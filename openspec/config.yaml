@@ -4,7 +4,7 @@ context: |
   Language: 简体中文
   All artifacts must be written in 简体中文.
   Keep OpenSpec structural headings and SHALL/MUST keywords in English.
-  项目纲领见 docs/PROJECT_CHARTER.md。提出变更时应以其中的产品定位、阶段目标和评估指标为依据。
+  产品定位见 README.md，架构与模块边界见 ARCHITECTURE.md，阶段目标和评估指标见 docs/PLANS.md。提出变更时应参考这些文档。
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
