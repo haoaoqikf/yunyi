@@ -4,7 +4,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from uuid import uuid4
 
 from .errors import UserError
@@ -72,7 +72,8 @@ class Turn:
             if o.kind in {"allow_once", "reject_once"}
         }
         future = asyncio.get_running_loop().create_future()
-        self.pending[key] = (future, choices)
+        with self.owner.pending_lock:
+            self.pending[key] = (future, choices)
         target = [loc.path for loc in tool_call.locations or []]
         target = target or [json.dumps(tool_call.raw_input, ensure_ascii=False)[:2000]]
         mid = self.record(
@@ -107,7 +108,8 @@ class Turn:
             outcome = AllowedOutcome(optionId=option) if option else DeniedOutcome()
             return RequestPermissionResponse(outcome=outcome)
         finally:
-            self.pending.pop(key, None)
+            with self.owner.pending_lock:
+                self.pending.pop(key, None)
 
     async def run(self, executable):
         state = "中断"
@@ -214,7 +216,9 @@ class Turn:
     async def cancel(self):
         self.cancelled = True
         self.cancel_requested.set()
-        for future, _ in self.pending.values():
+        with self.owner.pending_lock:
+            waiting = list(self.pending.values())
+        for future, _ in waiting:
             if not future.done():
                 future.set_result("reject_once")
         if self.connection and self.session:
@@ -225,6 +229,8 @@ class Delegations:
     def __init__(self, store, emit, spawn=spawn_executor):
         self.store, self.emit, self.spawn = store, emit, spawn
         self.running = {}
+        # 待决授权由 asyncio 线程写入，时间线在核心线程读取，读写都要经过这把锁。
+        self.pending_lock = Lock()
         self.loop = asyncio.new_event_loop()
         ready = Event()
 
@@ -281,8 +287,9 @@ class Delegations:
     def pending_keys(self):
         """当前进程内仍可决定的委托授权标识。"""
         keys = set()
-        for turn in list(self.running.values()):
-            keys.update(turn.pending)
+        with self.pending_lock:
+            for turn in list(self.running.values()):
+                keys.update(turn.pending)
         return keys
 
     def configure(self, path):

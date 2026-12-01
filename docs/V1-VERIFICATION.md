@@ -265,3 +265,11 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 
 变更 `introduce-agent-runtime` 的六项验证任务已完成并归档；归档同步主规格后执行了严格校验与本地文档链接检查。
 
+
+## 2026-12-02 交互授权就地呈现复验
+
+- **变更**　`add-approval-surfaces`：审批改为挂在消息上的交互实例（`surface` 表），时间线返回 `surfaces` 与核心判定的 `can_decide`；卡片在所属消息下方就地渲染，对话末尾面板只保留执行过程与取消；取消与完成不再清空消息详情；既有记录由 `0004` 迁移回填。
+- **核心与桌面测试**　`pytest packages/core/tests` 163 项通过，含允许、拒绝、取消、重启与 `0003`→head 回填用例；`npm test -w @yunyi/desktop` 78 项通过；`tsc --noEmit` 无错误；`openspec validate --all --strict` 通过。
+- **桌面验收**　用假供应商（`scripts/serve-fake-provider.py`）与隔离数据目录驱动打包后的核心，经 WebView2 调试端口检查 `scripts/verify-surfaces.cjs` 的 10 项断言：授权卡出现在触发它的消息下方而非对话末尾、显示工具与目标、未决提示随状态出现与消失、允许后写回「执行完成」且按钮消失、拒绝保留「已拒绝本次操作」、重开后两条记录都在且不可操作。
+- **偏差与限制**　验收期间 Windows 停在锁屏安全桌面，鼠标点击被系统拦截，界面断言改由调试端口完成而非 windows-mcp 点击；点击路径本身由 `surface.decide` 的单元与集成测试覆盖，锁定期间的鼠标路径尚未实测。
+- **已知问题**　打包宿主的界面资源在编译期内嵌，本轮未重新编译宿主，验收时通过请求拦截加载最新 `dist`；GNU 目标重建在当前环境缺少 libgcc，未完成。

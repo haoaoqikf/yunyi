@@ -23,20 +23,21 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--data-dir", required=True)
 parser.add_argument("--workspace", required=True)
 parser.add_argument("--target", default="验收.md")
+parser.add_argument("--rounds", type=int, default=3, help="可重复的授权轮次")
 args = parser.parse_args()
 
-provider = FakeProvider(
-    "openai",
-    [
+steps = []
+for index in range(args.rounds):
+    steps.append(
         {
             "kind": "tool",
             "name": "write_file",
-            "args": {"path": args.target, "content": "界面验收写入。"},
-        },
-        {"kind": "text", "text": "已写入。"},
-        {"kind": "text", "text": "已写入。"},
-    ],
-)
+            "args": {"path": f"{index + 1}-{args.target}", "content": "界面验收写入。"},
+        }
+    )
+    steps.append({"kind": "text", "text": "已写入。"})
+
+provider = FakeProvider("openai", steps)
 
 with provider:
     workspace = Path(args.workspace)

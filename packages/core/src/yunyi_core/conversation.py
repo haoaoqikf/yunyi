@@ -11,15 +11,24 @@ from .storage import message
 from .streaming_reply import ReplyPreview
 
 
-def surfaces(db):
-    """交互实例连同它的权威状态一起读出，能否操作由调用方判定。"""
+def surfaces(db, messages):
+    """交互实例连同它的权威状态一起读出，能否操作由调用方判定。
+
+    只取当前一页消息上的实例；长对话里审批会持续累积，不能每次全量返回。
+    """
+    ids = [row["id"] for row in messages]
+    if not ids:
+        return []
+    marks = ",".join("?" for _ in ids)
     rows = []
     for row in db.execute(
-        """SELECT s.*,a.state AS approval_state,r.state AS run_state
-           FROM surface s
-           LEFT JOIN approval a ON a.id=s.ref
-           LEFT JOIN agent_run r ON r.id=s.run
-           ORDER BY s.message,s.id"""
+        f"""SELECT s.*,a.state AS approval_state,r.state AS run_state
+            FROM surface s
+            LEFT JOIN approval a ON a.id=s.ref
+            LEFT JOIN agent_run r ON r.id=s.run
+            WHERE s.message IS NULL OR s.message IN ({marks})
+            ORDER BY s.message,s.id""",
+        ids,
     ):
         data = dict(row)
         data["payload"] = json.loads(data["payload"]) if data["payload"] else {}
@@ -40,8 +49,9 @@ def timeline(db, at=None):
         data = dict(row)
         data["detail"] = json.loads(data["detail"]) if data["detail"] else {}
         messages.append(data)
+    page = list(reversed(messages[:100]))
     return {
-        "messages": list(reversed(messages[:100])),
+        "messages": page,
         "older": len(messages) > 100,
         "newer": at is not None and latest > at,
         "items": [
@@ -51,7 +61,7 @@ def timeline(db, at=None):
         ],
         "memories": [dict(r) for r in db.execute("SELECT * FROM memory ORDER BY id")],
         "tasks": [dict(r) for r in db.execute("SELECT * FROM delegation ORDER BY id")],
-        "surfaces": surfaces(db),
+        "surfaces": surfaces(db, page),
     }
 
 
