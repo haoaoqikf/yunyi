@@ -1,12 +1,27 @@
 """交互实例的登记、决定与重启语义。"""
 
 import json
+from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine
+from sqlalchemy.engine import URL
 from support import harness
 from yunyi_core.delegation import Delegations
 from yunyi_core.errors import UserError
 from yunyi_core.storage import Store
+
+MIGRATIONS = Path(__file__).parents[1] / "migrations"
+
+
+def upgrade(engine, revision):
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS).replace("%", "%%"))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, revision)
 
 
 def write_once(app, provider, work):
@@ -80,3 +95,37 @@ def test_delegation_surface_interrupts_on_restart(tmp_path):
         assert row[0] == "已中断"
     finally:
         delegations.close()
+
+def test_backfill_turns_old_records_into_surfaces(tmp_path):
+    engine = create_engine(URL.create("sqlite", database=str(tmp_path / "old.db")))
+    try:
+        upgrade(engine, "0003")
+        with engine.begin() as db:
+            db.exec_driver_sql(
+                "INSERT INTO message(id,role,body,status) VALUES (1,'用户','写文件','等待授权')"
+            )
+            db.exec_driver_sql(
+                "INSERT INTO agent_run(id,question,state) VALUES (1,1,'等待授权')"
+            )
+            db.exec_driver_sql(
+                "INSERT INTO approval(id,run,tool_call_id,tool_name,args,target,state) "
+                "VALUES ('1:c1',1,'c1','write_file','{}','\"笔记.md\"','待确认')"
+            )
+            db.exec_driver_sql(
+                "INSERT INTO message(id,role,body,status,detail) VALUES (2,'委托','工具操作','完成',"
+                "'{\"task\":1,\"permission\":\"k1\",\"target\":[\"a.txt\"]}')"
+            )
+            db.exec_driver_sql(
+                "INSERT INTO message(id,role,body,status,detail) VALUES (3,'委托','已允许本次操作','完成',"
+                "'{\"task\":1,\"resolved\":\"k1\"}')"
+            )
+        upgrade(engine, "head")
+        with engine.connect() as db:
+            rows = {
+                r[0]: (r[1], r[2])
+                for r in db.exec_driver_sql("SELECT id,state,message FROM surface")
+            }
+    finally:
+        engine.dispose()
+    assert rows["approval:1:c1"] == ("待确认", 1)
+    assert rows["permission:k1"] == ("允许", 2)

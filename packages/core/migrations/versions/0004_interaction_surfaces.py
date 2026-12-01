@@ -37,7 +37,7 @@ def upgrade():
     # 委托授权：决定记录在同一条消息之后，未解决的一律视为已中断。
     op.execute(
         """INSERT OR IGNORE INTO surface(id,kind,origin,message,payload,state,outcome,created,decided)
-            SELECT 'permission:'||m.id,'approval','client',m.id,
+            SELECT 'permission:'||json_extract(m.detail,'$.permission'),'approval','client',m.id,
                    json_object('tool_name',json_extract(m.detail,'$.tool_kind'),
                                'target',json_extract(m.detail,'$.target')),
                    COALESCE((SELECT CASE WHEN x.body LIKE '已允许%' THEN '允许' ELSE '拒绝' END
