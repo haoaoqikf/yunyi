@@ -64,12 +64,28 @@ def _usage_dict(usage):
 
 
 class Runtime:
-    def __init__(self, store, vault, *, follow_pr, prepare_delegation, remember):
+    def __init__(
+        self,
+        store,
+        vault,
+        config,
+        *,
+        follow_pr,
+        prepare_delegation,
+        remember,
+        memories=None,
+        revise_memory=None,
+        disable_memory=None,
+    ):
         self.store = store
         self.vault = vault
+        self.config = config
         self.follow_pr = follow_pr
         self.prepare_delegation = prepare_delegation
         self.remember = remember
+        self.memories = memories
+        self.revise_memory = revise_memory
+        self.disable_memory = disable_memory
         self.loop = asyncio.new_event_loop()
         self.thread = Thread(target=self._serve, daemon=True)
         self.thread.start()
@@ -165,13 +181,14 @@ class Runtime:
             prepare_delegation=lambda goal: self.prepare_delegation(goal, item),
             remember=lambda rule: self.remember(rule, item, question),
             workdir=workdir,
+            config=self.config,
+            memories=self.memories,
+            revise_memory=self.revise_memory,
+            disable_memory=self.disable_memory,
         )
 
     def _workspace(self):
-        from ..storage import setting
-
-        with self.store.connect() as db:
-            return setting(db, "workspace", "") or ""
+        return self.config.get("local_workspace")["value"] or ""
 
     def _agent(self, model, ctx, workdir):
         capabilities = [Permissions("read-only")]
@@ -185,7 +202,8 @@ class Runtime:
         agent = Agent(
             model,
             output_type=[str, DeferredToolRequests],
-            instructions=INSTRUCTIONS,
+            # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
+            instructions=INSTRUCTIONS + "\n" + self.config.summary(),
             capabilities=capabilities,
         )
         tools.register(agent, ctx)

@@ -1,8 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ChevronLeft, SunMoon } from "lucide-react";
 import type { Appearance } from "./appearance";
-import { call, type SettingsData, type TimelineData } from "./client";
-import { MemoryPanel } from "./MemoryPanel";
+import type { SettingsData } from "./client";
 import { Settings } from "./Settings";
 
 interface Props {
@@ -11,12 +10,10 @@ interface Props {
   changeAppearance: (appearance: Appearance) => void;
   settings: SettingsData | null;
   refresh: () => Promise<void>;
-  timeline: TimelineData;
-  item: string | null;
-  selectItem: (item: string, message: number | null) => void;
-  locate: (message: number) => void;
+  /** 本地核心不可用时仍显示上次读到的模型配置与重试入口。 */
+  offline: boolean;
+  retry: () => void;
   onClose: () => void;
-  run: (action: () => Promise<unknown>) => void;
 }
 
 export default function Preferences(props: Props) {
@@ -41,6 +38,14 @@ export default function Preferences(props: Props) {
           返回对话
         </button>
         <h1>设置</h1>
+        {props.offline && (
+          <p className="notice" role="status">
+            本地核心未连接，显示的是上次读取的模型配置。
+            <button className="quiet" onClick={props.retry}>
+              重新连接
+            </button>
+          </p>
+        )}
         <label className="appearance">
           <SunMoon size={17} aria-hidden="true" />
           <span>外观</span>
@@ -55,45 +60,18 @@ export default function Preferences(props: Props) {
             <option value="dark">深色</option>
           </select>
         </label>
-        {props.settings && (
-          <>
-            <Settings data={props.settings} refresh={props.refresh} />
-            <details className="setting-group">
-              <summary>记忆与记录</summary>
-              <MemoryPanel
-                memories={props.timeline.memories}
-                item={props.item}
-                run={props.run}
-                locate={props.locate}
-              />
-            </details>
-            <details className="setting-group">
-              <summary>关注事项</summary>
-              {props.timeline.items.length ? (
-                <>
-                  <button onClick={() => props.run(() => call("github.poll"))}>
-                    立即采集
-                  </button>
-                  <ul className="followed">
-                    {props.timeline.items.map((item) => (
-                      <li key={item.id}>
-                        <button
-                          onClick={() =>
-                            props.selectItem(item.id, item.last_message)
-                          }
-                        >
-                          {item.id}
-                        </button>
-                        <small>{item.state}</small>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <p>可以在对话中说「关注 #42，等待评审」。</p>
-              )}
-            </details>
-          </>
+        {props.settings ? (
+          <Settings
+            data={props.settings}
+            refresh={props.refresh}
+            disabled={props.offline}
+          />
+        ) : (
+          <p className="setting-hint">
+            {props.offline
+              ? "还没有读取到模型配置，重新连接后再试。"
+              : "正在读取模型配置…"}
+          </p>
         )}
       </div>
     </main>

@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 from send2trash import send2trash
 
@@ -19,11 +20,44 @@ class ToolContext:
     prepare_delegation: object
     remember: object
     workdir: str | None
+    config: object = None
+    memories: object = None
+    revise_memory: object = None
+    disable_memory: object = None
 
 
 def _limit(value, size=600):
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     return text if len(text) <= size else text[:size] + "…"
+
+
+def request(ctx, spec, note=""):
+    """登记一个配置实例。值不经过模型，也不会写进实例记录。"""
+    payload = {
+        "item": spec.name,
+        "label": spec.label,
+        "action": "configure",
+        "form_type": spec.form or "text",
+        "fields": [spec.label],
+        "options": list(spec.options),
+        "hint": spec.hint,
+        "filled": False,
+        "note": note[:200],
+    }
+    with ctx.store.connect() as db:
+        db.execute(
+            """INSERT INTO surface(id,kind,origin,message,payload,state)
+               VALUES (?,?,?,?,?,?)""",
+            (
+                f"config:{uuid4()}",
+                "config",
+                "model",
+                ctx.question,
+                json.dumps(payload, ensure_ascii=False),
+                "待确认",
+            ),
+        )
+    return f"已在对话里请求配置「{spec.label}」，等待用户填写；不要声称该项已经生效。"
 
 
 def register(agent, ctx):
@@ -84,6 +118,67 @@ def register(agent, ctx):
         return f"已保存偏好：{rule}"
 
     @agent.tool_plain
+    def list_memories() -> str:
+        """列出当前保存的偏好与提醒规则，含适用范围和来源消息编号。"""
+        if ctx.memories is None:
+            return "当前无法读取偏好。"
+        return _limit(ctx.memories(), 1500)
+
+    @agent.tool_plain(requires_approval=True)
+    def revise_memory(id: int, rule: str) -> str:
+        """纠正一条已有偏好，保留原值与来源。"""
+        if ctx.revise_memory is None:
+            return "当前无法修改偏好。"
+        try:
+            ctx.revise_memory(id, rule)
+        except UserError as exc:
+            return str(exc)
+        return f"已纠正偏好 #{id}：{rule.strip()}"
+
+    @agent.tool_plain(requires_approval=True)
+    def disable_memory(id: int) -> str:
+        """停用一条偏好，使依赖它的提醒与回答不再使用。"""
+        if ctx.disable_memory is None:
+            return "当前无法停用偏好。"
+        try:
+            ctx.disable_memory(id)
+        except UserError as exc:
+            return str(exc)
+        return f"已停用偏好 #{id}"
+
+    @agent.tool_plain
+    def list_config() -> str:
+        """列出配置项、当前值与影响面。凭据只显示是否已配置。"""
+        if ctx.config is None:
+            return "当前无法读取配置。"
+        return _limit(ctx.config.snapshot(), 1500)
+
+    @agent.tool_plain
+    def request_config(item: str, note: str = "") -> str:
+        """在对话里就地请求一项配置。需要凭据或改变授权边界时使用。"""
+        if ctx.config is None:
+            return "当前无法配置。"
+        try:
+            spec = ctx.config.item(item)
+        except UserError as exc:
+            return str(exc)
+        return request(ctx, spec, note)
+
+    @agent.tool_plain
+    def configure_item(name: str, value: str = "") -> str:
+        """修改一项配置；可无确认的项直接生效，其余项会就地请求用户确认。"""
+        if ctx.config is None:
+            return "当前无法配置。"
+        try:
+            spec = ctx.config.item(name)
+        except UserError as exc:
+            return str(exc)
+        if spec.confirm != "direct":
+            return request(ctx, spec, "由对话发起")
+        result = ctx.config.set(spec.name, value)
+        return "已清除" if not result["configured"] else f"已设置{spec.label}。"
+
+    @agent.tool_plain
     def prepare_delegation(goal: str) -> str:
         """准备把复杂任务交给 Claude Code，等待用户确认工作目录。"""
         goal = goal.strip()
@@ -98,7 +193,7 @@ def register(agent, ctx):
         if not paths or len(paths) > 20:
             return "一次最多处理 20 个路径。"
         if not ctx.workdir:
-            return "请先在设置中选择本地工作目录。"
+            return "还没有授权本地工作目录。告诉我一个目录，我发起授权。"
         root = Path(ctx.workdir).resolve()
         targets = []
         for raw in paths:

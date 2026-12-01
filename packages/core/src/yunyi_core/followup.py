@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 import httpx
 from tzlocal import get_localzone
 
+from .config import Config
 from .errors import UserError
 from .storage import message, save_setting, setting
 
@@ -132,13 +133,14 @@ def history(pr, timeline, reviews):
 
 
 class Followup:
-    def __init__(self, store, vault, emit, factory=None):
+    def __init__(self, store, vault, emit, factory=None, config=None):
         self.store, self.vault, self.emit = store, vault, emit
+        self.config = config or Config(store, vault)
         self.cache = OrderedDict()
         self.factory = factory or (lambda token: GitHub(token, self.cache))
         self.lock = Lock()
 
-    def config(self):
+    def config_view(self):
         with self.store.connect() as db:
             return {
                 "repo": setting(db, "repo", ""),
@@ -146,24 +148,16 @@ class Followup:
             }
 
     def configure(self, repo, key=None):
-        repo = repo.strip().lower()
-        if not REPO.fullmatch(repo):
-            raise UserError("请输入 owner/repo 格式的仓库。")
-        with self.lock, self.store.connect() as db:
-            if key is None and not self.vault.get("github"):
-                raise UserError("请配置只读 GitHub 凭据。")
-            if setting(db, "repo") != repo:
+        repo = (repo or "").strip().lower()
+        if key is None and not self.vault.get("github"):
+            raise UserError("请配置只读 GitHub 凭据。")
+        result = self.config.set("github_repo", repo)
+        if key is not None:
+            self.config.set("github_token", key, origin="用户")
+        self.cache.clear()
+        if result["changed"]:
+            with self.lock, self.store.connect() as db:
                 save_setting(db, "covered_through", None)
-            self.cache.clear()
-            save_setting(db, "repo", repo)
-            if key is not None:
-                before = self.vault.get("github")
-                self.vault.put("github", key)
-                try:
-                    db.commit()
-                except Exception:
-                    self.vault.put("github", before)
-                    raise
         return {}
 
     def follow(self, number, reason, repo=None, source=None):
@@ -172,7 +166,7 @@ class Followup:
         with self.lock, self.store.connect() as db:
             scope = setting(db, "repo")
             if not scope or (repo and repo.lower() != scope):
-                raise UserError("请先在设置中授权该仓库。")
+                raise UserError("还没有授权 GitHub 仓库。告诉我 owner/repo，我在对话里发起授权。")
             item = f"{scope}#{number}"
             if not db.execute("SELECT 1 FROM item WHERE id=?", (item,)).fetchone():
                 save_setting(db, "covered_through", None)

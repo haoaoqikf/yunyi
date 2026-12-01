@@ -83,12 +83,7 @@ function boot(
     if (response !== undefined) return response;
     if (method === "timeline") return { ...data, messages: [...data.messages] };
     if (method === "settings")
-      return {
-        providers: [],
-        default: null,
-        github: { repo: "", has_key: false },
-        adapter: "",
-      };
+      return { providers: [], default: null };
     return { ready: true };
   });
   render(<App />);
@@ -108,8 +103,17 @@ function boot(
   function send(seq: number, body: string, components: ReplyComponent[] = []) {
     emit("chat.stream", { question: 10, seq, body, components });
   }
-  function finish(body: string, components: ReplyComponent[]) {
-    data.streaming = undefined;
+  /** 托盘通知定位事项：这是移除侧栏后仍然存在的定位入口。 */
+  function reminder(message: number, item: string) {
+    const sub = vi
+      .mocked(listen)
+      .mock.calls.find(([event]) => event === "open-reminder");
+    expect(sub).toBeTruthy();
+    act(() =>
+      sub![1]({ event: "open-reminder", id: 1, payload: { message, item } }),
+    );
+  }
+  function finish(body: string, components: ReplyComponent[]) {    data.streaming = undefined;
     data.messages = data.messages.map((m) =>
       m.id === 10 ? { ...m, status: "完成" } : m,
     );
@@ -124,7 +128,7 @@ function boot(
     });
     emit("timeline", {});
   }
-  return { data, emit, send, finish };
+  return { data, emit, send, finish, reminder };
 }
 const body = "这两组数据都来自同一个弹簧实验，接下来我们逐项对照并检查。";
 it("正文随流分字出现，表行与步骤在同一消息增量展示，确认后保留控件状态", async () => {
@@ -299,7 +303,7 @@ it.each(["展开更早的记录", "定位旧记录"])(
           body: "历史记录 " + (i + 11),
         })),
       ];
-      const { data, emit, send } = boot(
+      const { data, emit, send, reminder } = boot(
         messages,
         undefined,
         (method, params, db) => {
@@ -328,14 +332,10 @@ it.each(["展开更早的记录", "定位旧记录"])(
       );
       await screen.findByText("历史记录 120");
       if (mode === "定位旧记录") {
-        fireEvent.click(screen.getByRole("button", { name: "设置" }));
-        fireEvent.click(await screen.findByText("关注事项"));
+        reminder(10, "course#8");
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "更早的记录" }));
       }
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: mode === "展开更早的记录" ? "更早的记录" : /course#8/,
-        }),
-      );
       fireEvent.click(await screen.findByRole("button", { name: "重试" }));
       data.streaming = { question: 10, seq: 1, body: "", components: [] };
       emit("timeline", {});

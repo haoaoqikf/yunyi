@@ -36,12 +36,22 @@ export interface Provider {
   models: string[];
   has_key: boolean;
 }
+export interface ConfigInfo {
+  name: string;
+  label: string;
+  affects: "answer" | "long_term" | "boundary";
+  confirm: "direct" | "inline" | "surface";
+  form: string | null;
+  secret: boolean;
+  options: string[];
+  hint: string;
+  configured: boolean;
+  value: string;
+}
 export interface SettingsData {
   providers: Provider[];
   default: { id: string; model: string } | null;
-  github: { repo: string; has_key: boolean };
-  adapter: string;
-  workspace: string;
+  config?: ConfigInfo[];
 }
 export interface Day {
   date: string;
@@ -140,6 +150,15 @@ export interface Surface {
     tool_name?: string;
     target?: string | string[] | null;
     args?: unknown;
+    item?: string;
+    label?: string;
+    action?: string;
+    form_type?: string;
+    fields?: string[];
+    options?: string[];
+    hint?: string;
+    filled?: boolean;
+    note?: string;
   };
   state: string;
   outcome?: string | null;

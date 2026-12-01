@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Settings } from "../src/Settings";
-import { MemoryPanel } from "../src/MemoryPanel";
 import { call, type Api, type SettingsData } from "../src/client";
 vi.mock("../src/client", async (original) => ({
   ...(await original<typeof import("../src/client")>()),
@@ -21,9 +20,6 @@ afterEach(() => {
 const settings: SettingsData = {
   default: null,
   providers: [],
-  github: { repo: "", has_key: false },
-  adapter: "",
-  workspace: "",
 };
 
 it.each(["openai", "anthropic"] as Api[])(
@@ -106,44 +102,6 @@ it("导入默认跳过密钥，预览模型允许修正", async () => {
         copy_key: false,
         config: expect.objectContaining({ models: ["custom"] }),
       }),
-    ),
-  );
-});
-it("原对话记忆支持定位来源、纠正和停用", async () => {
-  const locate = vi.fn();
-  render(
-    <MemoryPanel
-      memories={[
-        {
-          id: 1,
-          item: "a/b#1",
-          source: 4,
-          rule: "要求修改时提醒",
-          updated: "今天",
-          enabled: 1,
-        },
-      ]}
-      item={null}
-      run={(fn) => void fn()}
-      locate={locate}
-    />,
-  );
-  fireEvent.click(screen.getByText("查看来源"));
-  expect(locate).toHaveBeenCalledWith(4);
-  fireEvent.click(screen.getByText("停用"));
-  expect(call).toHaveBeenCalledWith(
-    "memory.save",
-    expect.objectContaining({ id: 1, enabled: false }),
-  );
-  fireEvent.click(screen.getByText("纠正"));
-  fireEvent.change(screen.getByLabelText("纠正偏好"), {
-    target: { value: "修正" },
-  });
-  fireEvent.click(screen.getByText("确认保存"));
-  await waitFor(() =>
-    expect(call).toHaveBeenCalledWith(
-      "memory.save",
-      expect.objectContaining({ id: 1, rule: "修正" }),
     ),
   );
 });

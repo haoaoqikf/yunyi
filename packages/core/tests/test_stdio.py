@@ -4,6 +4,24 @@ import subprocess
 import sys
 
 from yunyi_core.protocol import validator
+from yunyi_core.storage import Store
+
+
+def run_core(data_dir, requests):
+    frames = "\n".join(json.dumps(r, ensure_ascii=False) for r in requests) + "\n"
+    process = subprocess.run(
+        [sys.executable, "-m", "yunyi_core", "--data-dir", str(data_dir)],
+        input=frames,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=True,
+        timeout=45,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
+    messages = [json.loads(line) for line in process.stdout.splitlines()]
+    assert all(validator.is_valid(m) for m in messages)
+    return {m["id"]: m for m in messages if m["kind"] == "response"}
 
 
 def test_core_entry_rejects_invalid_frame_and_correlates_following_requests(tmp_path):
@@ -44,3 +62,45 @@ def test_core_entry_rejects_invalid_frame_and_correlates_following_requests(tmp_
     replies = {m["id"]: m for m in messages if m["kind"] == "response"}
     assert replies["握手"]["result"] == {"ready": True}
     assert "未知" in replies["二"]["error"]
+
+
+def test_config_requests_are_reachable_over_the_wire(tmp_path):
+    """界面通过 passthrough 调用的是同一套方法名，这里按协议帧验证。"""
+    work = tmp_path / "work"
+    work.mkdir()
+    store = Store(tmp_path / "data")
+    with store.connect() as db:
+        db.execute(
+            "INSERT INTO surface(id,kind,origin,payload,state) VALUES (?,?,?,?,?)",
+            (
+                "config:1",
+                "config",
+                "model",
+                json.dumps({"item": "local_workspace"}, ensure_ascii=False),
+                "待确认",
+            ),
+        )
+    replies = run_core(
+        tmp_path / "data",
+        [
+            {"version": 1, "kind": "request", "method": "config.list", "id": "1", "params": {}},
+            {
+                "version": 1,
+                "kind": "request",
+                "method": "config.submit",
+                "id": "2",
+                "params": {"id": "config:1", "value": str(work)},
+            },
+        ],
+    )
+    items = {item["name"]: item for item in replies["1"]["result"]["items"]}
+    assert items["local_workspace"]["configured"] is False
+    assert replies["2"]["result"] == {"item": "local_workspace", "configured": True}
+
+    # 核心按行并发处理请求，撤销单独一轮，避免与写入竞争。
+    undone = run_core(
+        tmp_path / "data",
+        [{"version": 1, "kind": "request", "method": "config.undo", "id": "3", "params": {}}],
+    )
+    assert undone["3"]["result"]["item"] == "local_workspace"
+    assert undone["3"]["result"]["value"] == ""

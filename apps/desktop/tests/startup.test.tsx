@@ -140,8 +140,6 @@ it("在设置中点击系统提醒时，回到对应对话并保留草稿", asyn
       return {
         providers: [],
         default: null,
-        github: { repo: "", has_key: false },
-        adapter: "",
       };
     return {};
   });
@@ -169,4 +167,34 @@ it("在设置中点击系统提醒时，回到对应对话并保留草稿", asyn
   expect(savedArticle.classList.contains("highlight")).toBe(true);
   expect(savedArticle.scrollIntoView).toHaveBeenCalled();
   expect(editor.value).toBe("保留草稿");
+});
+
+it("未决的配置实例计入等待确认提示", async () => {
+  vi.mocked(invoke).mockResolvedValue(null);
+  vi.mocked(call).mockImplementation(async (method) => {
+    if (method === "timeline")
+      return {
+        ...empty,
+        surfaces: [
+          {
+            id: "config:1",
+            kind: "config",
+            origin: "model",
+            message: null,
+            payload: {
+              item: "github_token",
+              label: "GitHub 只读凭据",
+              form_type: "secret",
+            },
+            state: "待确认",
+            created: "今天",
+            decided: null,
+            can_decide: true,
+          },
+        ],
+      };
+    return {};
+  });
+  render(<App />);
+  expect(await screen.findByText("1 项等待你的确认")).toBeTruthy();
 });

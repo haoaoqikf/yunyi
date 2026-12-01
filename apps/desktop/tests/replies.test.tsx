@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -8,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { listen } from "@tauri-apps/api/event";
 import App from "../src/App";
 import {
   call,
@@ -97,13 +99,23 @@ function boot(
         ? {
             providers: [],
             default: null,
-            github: { repo: "", has_key: false },
-            adapter: "",
           }
         : { ready: true };
   });
   render(<App />);
 }
+
+/** 托盘通知定位事项：这是移除侧栏后仍然存在的定位入口。 */
+function openReminder(message: number, item: string) {
+  const sub = vi
+    .mocked(listen)
+    .mock.calls.find(([event]) => event === "open-reminder");
+  expect(sub).toBeTruthy();
+  act(() =>
+    sub![1]({ event: "open-reminder", id: 1, payload: { message, item } }),
+  );
+}
+
 it("一条回答同时包含正文与图表，点柱子展开相同查询的明细", async () => {
   boot({ chart: { type: "bar", days } });
   await screen.findByText("今天新增一项");
@@ -238,9 +250,7 @@ it("定位事项只给下一句话提供线索，随后直接在同一输入框�
   const input = await screen.findByRole("textbox", { name: "消息" });
   const thread = screen.getByRole("region", { name: "连续对话" });
   thread.querySelector("article")!.scrollIntoView = vi.fn();
-  fireEvent.click(screen.getByRole("button", { name: "设置" }));
-  fireEvent.click(await screen.findByText("关注事项"));
-  fireEvent.click(screen.getByRole("button", { name: /demo\/course#42/ }));
+  openReminder(1, item);
   for (const text of ["它在等什么？", "换个话题，教我 RC 充电。"]) {
     fireEvent.change(input, { target: { value: text } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));

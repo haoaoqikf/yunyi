@@ -22,6 +22,8 @@ import {
 } from "./client";
 import { AgentPanel } from "./AgentPanel";
 import { ApprovalSurface } from "./ApprovalSurface";
+import { ConfigSurface } from "./ConfigSurface";
+import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import {
   MessageContent,
@@ -102,7 +104,9 @@ export default function App() {
   const [data, setData] = useState(empty);
   const [stream] = useState(() => new ReplyStream());
   const [activity, setActivity] = useState<Activity[]>([]);
-  const [settings, setSettings] = useState<SettingsData | null>(null);
+  const [settings, setSettings] = useState<SettingsData | null>(
+    readCachedSettings,
+  );
   const [panel, setPanel] = useState("对话");
   const [settingsOpened, setSettingsOpened] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
@@ -182,10 +186,11 @@ export default function App() {
       };
     });
   }, [stream]);
-  const readSettings = useCallback(
-    async () => setSettings(await call<SettingsData>("settings")),
-    [],
-  );
+  const readSettings = useCallback(async () => {
+    const value = await call<SettingsData>("settings");
+    saveCachedSettings(value);
+    setSettings(value);
+  }, []);
   const connect = useCallback(
     async (restart = false) => {
       const attempt = ++connectSequence.current;
@@ -561,13 +566,21 @@ export default function App() {
               )}
               {surfaces
                 .filter((surface) => surface.message === m.id)
-                .map((surface) => (
-                  <ApprovalSurface
-                    key={surface.id}
-                    surface={surface}
-                    run={run}
-                  />
-                ))}
+                .map((surface) =>
+                  surface.kind === "config" ? (
+                    <ConfigSurface
+                      key={surface.id}
+                      surface={surface}
+                      run={run}
+                    />
+                  ) : (
+                    <ApprovalSurface
+                      key={surface.id}
+                      surface={surface}
+                      run={run}
+                    />
+                  ),
+                )}
             </article>
           ))}
           {data.tasks.map((t) => (
@@ -644,16 +657,9 @@ export default function App() {
             changeAppearance={changeAppearance}
             settings={settings}
             refresh={readSettings}
-            timeline={data}
-            item={focus}
-            selectItem={(item, id) => {
-              setFocus(item);
-              if (id) locate(id);
-              else backToChat();
-            }}
-            locate={locate}
+            offline={connection !== "ready"}
+            retry={() => void connect(true)}
             onClose={backToChat}
-            run={run}
           />
         </Suspense>
       )}

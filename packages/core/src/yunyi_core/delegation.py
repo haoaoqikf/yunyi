@@ -7,9 +7,10 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
+from .config import Config
 from .errors import UserError
 from .process_tree import spawn_executor
-from .storage import message, save_setting, setting
+from .storage import message, setting
 
 
 class Turn:
@@ -226,8 +227,10 @@ class Turn:
 
 
 class Delegations:
-    def __init__(self, store, emit, spawn=spawn_executor):
+    def __init__(self, store, emit, spawn=spawn_executor, config=None):
         self.store, self.emit, self.spawn = store, emit, spawn
+        # 适配器路径不是凭据，缺省配置不接触系统凭据存储。
+        self.config = config or Config(store, None)
         self.running = {}
         # 待决授权由 asyncio 线程写入，时间线在核心线程读取，读写都要经过这把锁。
         self.pending_lock = Lock()
@@ -293,15 +296,7 @@ class Delegations:
         return keys
 
     def configure(self, path):
-        exe = Path(path)
-        if (
-            not exe.is_absolute()
-            or not exe.is_file()
-            or exe.suffix.casefold() != ".exe"
-        ):
-            raise UserError("请选择已安装的独立 ACP 适配器可执行文件。")
-        with self.store.connect() as db:
-            save_setting(db, "adapter", str(exe))
+        self.config.set("acp_adapter", path or "")
         return {}
 
     def prepare(self, goal, directory="", item=None):
@@ -323,7 +318,7 @@ class Delegations:
         with self.store.connect() as db:
             exe = setting(db, "adapter")
             if not exe:
-                raise UserError("请先在设置中选择 ACP 适配器。")
+                raise UserError("还没有配置 ACP 适配器路径。告诉我可执行文件位置，我在对话里配置。")
             if not db.execute(
                 """UPDATE delegation SET state='执行中', directory=?
                               WHERE id=? AND state IN ('等待确认','中断','已取消')""",

@@ -591,7 +591,7 @@ class Conversation:
         with self.lock:
             return self._save_memory(rule, item, None, True, None, original=text)
 
-    def _save_memory(self, rule, item, id, enabled, kind, original=None):
+    def _save_memory(self, rule, item, id, enabled, kind=None, original=None):
         if (
             not isinstance(rule, str)
             or not rule.strip()
@@ -762,6 +762,33 @@ class Conversation:
                 self.streaming = None
         self.emit("timeline", {})
         return {"reply_id": reply_id} if reply_id else {}
+
+    def memories(self):
+        """在对话中查看偏好：含适用范围、来源消息编号与当前状态。"""
+        with self.store.connect() as db:
+            return [
+                dict(row)
+                for row in db.execute(
+                    "SELECT id,item,rule,enabled,source,kind,updated"
+                    " FROM memory ORDER BY enabled DESC,id"
+                )
+            ]
+
+    def revise_memory(self, id, rule):
+        with self.store.connect() as db:
+            row = db.execute("SELECT item FROM memory WHERE id=?", (id,)).fetchone()
+        if row is None:
+            raise UserError("记忆不存在。")
+        return self._save_memory(rule, row["item"], id, True)
+
+    def disable_memory(self, id):
+        with self.store.connect() as db:
+            row = db.execute(
+                "SELECT item,rule FROM memory WHERE id=?", (id,)
+            ).fetchone()
+        if row is None:
+            raise UserError("记忆不存在。")
+        return self._save_memory(row["rule"], row["item"], id, False)
 
     def remember_tool(self, rule, item, question):
         rule = rule.strip()

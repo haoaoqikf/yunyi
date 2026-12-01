@@ -22,22 +22,22 @@ const blank: Draft = {
   models: "",
   has_key: false,
 };
+
+/** 唯一的常驻配置界面：模型配置是对话能力的前置条件，其余配置由对话完成。 */
 export function Settings({
   data,
   refresh,
+  disabled = false,
 }: {
   data: SettingsData;
   refresh: () => Promise<void>;
+  disabled?: boolean;
 }) {
   const [draft, set] = useState<Draft>(blank);
   const [key, setKey] = useState("");
   const [remove, setRemove] = useState(false);
   const [importing, setImport] = useState(false);
   const [copy, setCopy] = useState(false);
-  const [repo, setRepo] = useState(data.github.repo);
-  const [token, setToken] = useState("");
-  const [adapter, setAdapter] = useState(data.adapter);
-  const [workspace, setWorkspace] = useState(data.workspace);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [model, setModel] = useState<Record<string, string>>({});
@@ -83,7 +83,7 @@ export function Settings({
       <p role="status" className="notice">
         {status}
       </p>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || disabled}>
         <legend>问答供应商</legend>
         {data.providers.map((p) => {
           const selected =
@@ -248,87 +248,6 @@ export function Settings({
           <button className="primary">
             {importing ? "确认导入" : "保存供应商"}
           </button>
-        </form>
-      </fieldset>
-      <fieldset disabled={busy}>
-        <legend>本地工作目录</legend>
-        <p className="setting-hint">
-          云仪只能在这个目录内读取文件、写入文件和执行命令；写入与命令仍会逐次确认。
-        </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              await call("workspace.configure", { path: workspace });
-            });
-          }}
-        >
-          <label>
-            授权目录
-            <input
-              placeholder="例如 C:\\Users\\me\\notes"
-              value={workspace}
-              onChange={(e) => setWorkspace(e.target.value)}
-            />
-          </label>
-          <button>保存目录</button>
-        </form>
-      </fieldset>
-      <fieldset disabled={busy}>
-        <legend>GitHub 只读采集</legend>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              await call("github.configure", { repo, key: token || undefined });
-              setToken("");
-            });
-          }}
-        >
-          <label>
-            授权仓库
-            <input
-              required
-              placeholder="owner/repo"
-              value={repo}
-              onChange={(e) => setRepo(e.target.value)}
-            />
-          </label>
-          <label>
-            只读凭据
-            <input
-              type="password"
-              autoComplete="new-password"
-              placeholder={data.github.has_key ? "已配置，留空保留" : "待配置"}
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-            />
-          </label>
-          <button>保存仓库</button>
-        </form>
-      </fieldset>
-      <fieldset disabled={busy}>
-        <legend>Claude Code 执行配置</legend>
-        <p className="setting-hint">
-          复杂任务可以直接说「把这件事交给 Claude」；确认工作目录后才会开始执行。
-        </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              await call("adapter.configure", { path: adapter });
-            });
-          }}
-        >
-          <label>
-            独立 ACP 适配器路径
-            <input
-              required
-              value={adapter}
-              onChange={(e) => setAdapter(e.target.value)}
-            />
-          </label>
-          <button>保存适配器</button>
         </form>
       </fieldset>
     </section>
