@@ -56,10 +56,10 @@
                 "$ref": "#/definitions/message"
               }
             },
-            "approvals": {
+            "surfaces": {
               "type": "array",
               "items": {
-                "$ref": "#/definitions/approval"
+                "$ref": "#/definitions/surface"
               }
             }
           }
@@ -414,19 +414,28 @@
         "$ref": "#/definitions/component"
       }
     },
-    "approval": {
+    "surface": {
       "type": "object",
-      "required": ["id", "run", "tool_call_id", "tool_name", "state"],
+      "required": [
+        "id",
+        "kind",
+        "origin",
+        "message",
+        "payload",
+        "state",
+        "can_decide"
+      ],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
-        "run": { "type": "integer", "minimum": 1 },
-        "tool_call_id": { "type": "string", "minLength": 1 },
-        "tool_name": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "args": { "type": "string", "maxLength": 4000 },
-        "target": { "type": "string", "maxLength": 4000 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "kind": { "type": "string", "maxLength": 32 },
+        "origin": { "type": "string", "maxLength": 32 },
+        "message": { "type": ["integer", "null"], "minimum": 1 },
+        "payload": { "type": "object" },
         "state": { "type": "string", "maxLength": 32 },
+        "outcome": { "type": ["string", "null"] },
         "created": { "type": "string" },
-        "decided": { "type": ["string", "null"] }
+        "decided": { "type": ["string", "null"] },
+        "can_decide": { "type": "boolean" }
       }
     },
     "activity": {

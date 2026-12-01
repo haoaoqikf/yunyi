@@ -573,17 +573,53 @@ th button {
   display: grid;
   gap: 0.75rem;
 }
-.agent-approval {
+.surface-approval {
   border: 1px solid var(--line, #d8d2c4);
+  border-left: 3px solid #c2762a;
   border-radius: 0.6rem;
-  padding: 0.75rem 0.9rem;
+  padding: 0.7rem 0.9rem;
+  margin-top: 0.6rem;
   display: grid;
-  gap: 0.4rem;
+  gap: 0.35rem;
 }
-.agent-approval p {
+.surface-approval[data-state="允许"] {
+  border-left-color: #2f7d4f;
+}
+.surface-approval[data-state="拒绝"],
+.surface-approval[data-state="已取消"],
+.surface-approval[data-state="已中断"] {
+  border-left-color: var(--line, #d8d2c4);
+  opacity: 0.75;
+}
+.surface-approval h4 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.95rem;
+}
+.surface-approval p {
   margin: 0;
   word-break: break-all;
-  opacity: 0.8;
+  opacity: 0.85;
+}
+.surface-state {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+.surface-state small {
+  opacity: 0.7;
+}
+.surface-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.2rem;
+}
+.surface-notice {
+  padding: 0.45rem 0.9rem;
+  font-size: 0.85rem;
+  color: #8a5a1e;
 }
 .agent-activity ol {
   margin: 0.4rem 0;

@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 from threading import Event, Thread
@@ -75,6 +76,7 @@ class Service:
             "memory.save": self.chat.memory,
             "workspace.configure": self.configure_workspace,
             "agent.approve": self.approve,
+            "surface.decide": self.decide_surface,
             "agent.cancel": self.cancel,
             "adapter.configure": self.tasks.configure,
             "task.prepare": self.tasks.prepare,
@@ -106,6 +108,21 @@ class Service:
             raise UserError("请选择允许一次或拒绝。")
         return self.chat.resume(run, approval, allow)
 
+    def decide_surface(self, id, allow):
+        """交互实例的唯一决定入口；具体处理仍交给原有的执行路径。"""
+        if type(allow) is not bool:
+            raise UserError("请选择允许一次或拒绝。")
+        with self.store.connect() as db:
+            row = db.execute("SELECT * FROM surface WHERE id=?", (id,)).fetchone()
+            if row is None or row["state"] != "待确认":
+                raise UserError("该操作已结束。")
+            payload = json.loads(row["payload"] or "{}")
+        if "run" in payload:
+            return self.chat.resume(payload["run"], payload["tool_call_id"], allow)
+        if "task" in payload:
+            return self.tasks.decide(payload["task"], payload["permission"], allow)
+        raise UserError("该操作无法在这里处理。")
+
     def cancel(self, run):
         self.runtime.cancel(run)
         self.emit("timeline", {})
@@ -124,15 +141,34 @@ class Service:
             return self.chat.remember(text, preference, item)
         return self.chat.send(text, item, reference)
 
+    @staticmethod
+    def _can_decide(surface, pending):
+        """能否操作只取决于权威状态；界面不得自行推导。"""
+        if surface["state"] != "待确认":
+            return False
+        if surface["ref"]:
+            return surface["approval_state"] == "待确认" and surface["run_state"] == "等待授权"
+        return surface["id"].removeprefix("permission:") in pending
+
     def timeline(self, at=None):
         with self.store.connect() as db:
             result = timeline(db, at)
-            result["approvals"] = [
-                dict(r)
-                for r in db.execute(
-                    "SELECT * FROM approval WHERE state='待确认' ORDER BY id"
-                )
-            ]
+        pending = self.tasks.pending_keys()
+        result["surfaces"] = [
+            {
+                "id": surface["id"],
+                "kind": surface["kind"],
+                "origin": surface["origin"],
+                "message": surface["message"],
+                "payload": surface["payload"],
+                "state": surface["state"],
+                "outcome": surface["outcome"],
+                "created": surface["created"],
+                "decided": surface["decided"],
+                "can_decide": self._can_decide(surface, pending),
+            }
+            for surface in result["surfaces"]
+        ]
         draft = self.chat.streaming
         if draft and any(m["id"] == draft["question"] and m["status"] == "发送中" for m in result["messages"]):
             result["streaming"] = draft

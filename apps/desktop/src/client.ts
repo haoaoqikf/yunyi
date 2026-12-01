@@ -131,14 +131,21 @@ export interface Task {
   directory: string;
   state: string;
 }
-export interface Approval {
+export interface Surface {
   id: string;
-  run: number;
-  tool_call_id: string;
-  tool_name: string;
-  args?: string | null;
-  target?: string | null;
+  kind: string;
+  origin: string;
+  message: number | null;
+  payload: {
+    tool_name?: string;
+    target?: string | string[] | null;
+    args?: unknown;
+  };
   state: string;
+  outcome?: string | null;
+  created: string;
+  decided?: string | null;
+  can_decide: boolean;
 }
 export interface Activity {
   run: number;
@@ -156,7 +163,7 @@ export interface TimelineData {
   memories: Memory[];
   items: Item[];
   tasks: Task[];
-  approvals?: Approval[];
+  surfaces?: Surface[];
 }
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);

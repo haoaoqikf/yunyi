@@ -22,10 +22,12 @@
       "data": { "run": 3, "question": 21, "seq": 1, "kind": "tool", "title": "read_file", "state": "执行中" }
     },
     {
-      "version": 1, "kind": "response", "id": "approvals",
-      "result": { "messages": [], "approvals": [
-        { "id": "3:call_1", "run": 3, "tool_call_id": "call_1", "tool_name": "write_file",
-          "args": "{\"path\":\"笔记.md\"}", "target": "\"笔记.md\"", "state": "待确认", "decided": null }
+      "version": 1, "kind": "response", "id": "surfaces",
+      "result": { "messages": [], "surfaces": [
+        { "id": "approval:3:call_1", "kind": "approval", "origin": "client", "message": 7,
+          "payload": { "tool_name": "write_file", "target": "\"笔记.md\"" },
+          "state": "待确认", "outcome": null, "created": "2026-12-01 10:00:00",
+          "decided": null, "can_decide": true }
       ] }
     },
     {

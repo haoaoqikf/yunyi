@@ -29,6 +29,7 @@ class Turn:
                     "UPDATE message SET body=body||? WHERE id=?",
                     (text, self.chunk_message),
                 )
+                mid = self.chunk_message
             else:
                 mid = message(
                     db,
@@ -39,6 +40,7 @@ class Turn:
                 )
                 self.chunk_message = mid if chunk else None
         self.owner.emit("timeline", {})
+        return mid
 
     async def session_update(self, session_id, update, **kwargs):
         if session_id != self.session:
@@ -72,24 +74,36 @@ class Turn:
         future = asyncio.get_running_loop().create_future()
         self.pending[key] = (future, choices)
         target = [loc.path for loc in tool_call.locations or []]
-        self.record(
+        target = target or [json.dumps(tool_call.raw_input, ensure_ascii=False)[:2000]]
+        mid = self.record(
             tool_call.title or "工具操作",
             permission=key,
             tool_call=tool_call.tool_call_id,
             tool_kind=tool_call.kind,
-            target=target
-            or [json.dumps(tool_call.raw_input, ensure_ascii=False)[:2000]],
+            target=target,
             allow="allow_once" in choices,
+        )
+        self.owner.open_surface(
+            f"permission:{key}",
+            mid,
+            {
+                "tool_name": tool_call.title or "工具操作",
+                "target": target,
+                "task": self.task["id"],
+                "permission": key,
+            },
         )
         try:
             selected = await future
             option = choices.get(selected)
-            self.record(
-                "已允许本次操作"
-                if selected == "allow_once" and option
-                else "已拒绝本次操作",
-                resolved=key,
-            )
+            allowed = selected == "allow_once" and bool(option)
+            if self.cancelled:
+                text, state = "已取消本次执行", "已取消"
+            else:
+                text = "已允许本次操作" if allowed else "已拒绝本次操作"
+                state = "允许" if allowed else "拒绝"
+            self.record(text, resolved=key)
+            self.owner.close_surface(f"permission:{key}", state, text)
             outcome = AllowedOutcome(optionId=option) if option else DeniedOutcome()
             return RequestPermissionResponse(outcome=outcome)
         finally:
@@ -234,6 +248,42 @@ class Delegations:
                     detail={"task": row["id"]},
                 )
             db.execute("UPDATE delegation SET state='中断' WHERE state='执行中'")
+            # 委托的待决授权只在进程内存里，重启后无法继续，实例一律标记为已中断。
+            db.execute(
+                """UPDATE surface SET state='已中断',decided=COALESCE(decided,CURRENT_TIMESTAMP)
+                   WHERE kind='approval' AND ref IS NULL AND state='待确认'"""
+            )
+
+    # ---- 交互实例 ----
+
+    def open_surface(self, id, message_id, payload):
+        with self.store.connect() as db:
+            db.execute(
+                """INSERT OR REPLACE INTO surface(id,kind,origin,message,payload,state)
+                   VALUES (?,?,?,?,?,?)""",
+                (
+                    id,
+                    "approval",
+                    "client",
+                    message_id,
+                    json.dumps(payload, ensure_ascii=False),
+                    "待确认",
+                ),
+            )
+
+    def close_surface(self, id, state, outcome=""):
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE surface SET state=?,outcome=?,decided=CURRENT_TIMESTAMP WHERE id=?",
+                (state, outcome or None, id),
+            )
+
+    def pending_keys(self):
+        """当前进程内仍可决定的委托授权标识。"""
+        keys = set()
+        for turn in list(self.running.values()):
+            keys.update(turn.pending)
+        return keys
 
     def configure(self, path):
         exe = Path(path)

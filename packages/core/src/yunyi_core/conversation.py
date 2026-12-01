@@ -11,6 +11,22 @@ from .storage import message
 from .streaming_reply import ReplyPreview
 
 
+def surfaces(db):
+    """交互实例连同它的权威状态一起读出，能否操作由调用方判定。"""
+    rows = []
+    for row in db.execute(
+        """SELECT s.*,a.state AS approval_state,r.state AS run_state
+           FROM surface s
+           LEFT JOIN approval a ON a.id=s.ref
+           LEFT JOIN agent_run r ON r.id=s.run
+           ORDER BY s.message,s.id"""
+    ):
+        data = dict(row)
+        data["payload"] = json.loads(data["payload"]) if data["payload"] else {}
+        rows.append(data)
+    return rows
+
+
 def timeline(db, at=None):
     messages = []
     latest = db.execute("SELECT COALESCE(MAX(id),0) FROM message").fetchone()[0]
@@ -35,6 +51,7 @@ def timeline(db, at=None):
         ],
         "memories": [dict(r) for r in db.execute("SELECT * FROM memory ORDER BY id")],
         "tasks": [dict(r) for r in db.execute("SELECT * FROM delegation ORDER BY id")],
+        "surfaces": surfaces(db),
     }
 
 
@@ -468,11 +485,8 @@ class Conversation:
 
     def _settle(self, mid, text, item, facts, sources, chart, outcome):
         if outcome.pending is not None:
-            detail = json.dumps({"run": outcome.run}, ensure_ascii=False)
             with self.store.connect() as db:
-                db.execute(
-                    "UPDATE message SET status='等待授权',detail=? WHERE id=?", (detail, mid)
-                )
+                db.execute("UPDATE message SET status='等待授权' WHERE id=?", (mid,))
             self.emit("timeline", {})
             return None
         if outcome.cancelled:
@@ -483,7 +497,11 @@ class Conversation:
         if outcome.stopped:
             with self.store.connect() as db:
                 reply_id = message(db, "云仪", outcome.error, item, reply_to=mid)
-                db.execute("UPDATE message SET status='完成',detail=NULL WHERE id=?", (mid,))
+                db.execute(
+                    "UPDATE message SET status='完成',"
+                    "detail=json_remove(COALESCE(detail,'{}'),'$.partial') WHERE id=?",
+                    (mid,),
+                )
             self.emit("timeline", {})
             return reply_id
         if outcome.error:
@@ -501,7 +519,11 @@ class Conversation:
             if components:
                 detail["components"] = components
             reply_id = message(db, "云仪", answer, item, reply_to=mid, detail=detail)
-            db.execute("UPDATE message SET status='完成',detail=NULL WHERE id=?", (mid,))
+            db.execute(
+                "UPDATE message SET status='完成',"
+                "detail=json_remove(COALESCE(detail,'{}'),'$.partial') WHERE id=?",
+                (mid,),
+            )
         self.emit("timeline", {})
         return reply_id
 

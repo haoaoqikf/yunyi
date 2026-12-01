@@ -15,8 +15,11 @@ def workspace(app, path):
 
 def pending(app):
     data = app.handlers["timeline"]()
-    assert len(data["approvals"]) == 1, data["approvals"]
-    return data["approvals"][0]
+    assert len(data["surfaces"]) == 1, data["surfaces"]
+    surface = data["surfaces"][0]
+    assert surface["can_decide"] is True
+    assert surface["message"] == data["messages"][0]["id"]
+    return {**surface, **surface["payload"]}
 
 
 def test_read_file_content_reaches_the_model(tmp_path, vault):
@@ -59,12 +62,11 @@ def test_write_waits_for_approval_and_denial_keeps_file(tmp_path, vault):
         assert "笔记.md" in approval["target"]
         assert not (work / "笔记.md").exists()
 
-        app.handlers["agent.approve"](
-            run=approval["run"], approval=approval["tool_call_id"], allow=False
-        )
+        app.handlers["surface.decide"](id=approval["id"], allow=False)
         assert not (work / "笔记.md").exists()
         data = app.handlers["timeline"]()
-        assert data["approvals"] == []
+        assert [s for s in data["surfaces"] if s["can_decide"]] == []
+        assert data["surfaces"][0]["state"] == "拒绝"
         assert data["messages"][0]["status"] == "完成"
         assert data["messages"][-1]["body"] == "已取消写入。"
 
@@ -174,7 +176,9 @@ def test_cancel_pending_approval_marks_it_cancelled(tmp_path, vault):
         approval = pending(app)
         app.handlers["agent.cancel"](run=approval["run"])
         data = app.handlers["timeline"]()
-        assert data["approvals"] == []
+        assert [s for s in data["surfaces"] if s["can_decide"]] == []
+        assert data["surfaces"][0]["state"] == "已取消"
+        assert data["surfaces"][0]["payload"]["tool_name"] == "write_file"
         assert data["messages"][0]["status"] == "已取消"
         assert not (work / "取消.md").exists()
 
@@ -214,10 +218,11 @@ def test_pending_approval_survives_restart(tmp_path, vault):
         reopened = Service(tmp_path / "data", lambda *_: None, vault)
         try:
             data = reopened.handlers["timeline"]()
-            assert [a["tool_call_id"] for a in data["approvals"]] == [approval["tool_call_id"]]
-            reopened.handlers["agent.approve"](
-                run=approval["run"], approval=approval["tool_call_id"], allow=True
-            )
+            assert [s["payload"]["tool_call_id"] for s in data["surfaces"]] == [
+                approval["tool_call_id"]
+            ]
+            assert data["surfaces"][0]["can_decide"] is True
+            reopened.handlers["surface.decide"](id=approval["id"], allow=True)
             assert (work / "重开.md").read_text(encoding="utf-8") == "重开后写入"
         finally:
             reopened.close()

@@ -21,6 +21,7 @@ import {
   type Activity,
 } from "./client";
 import { AgentPanel } from "./AgentPanel";
+import { ApprovalSurface } from "./ApprovalSurface";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import {
   MessageContent,
@@ -447,11 +448,8 @@ export default function App() {
       setFocus((current) => (current === focus ? null : current));
     });
   }
-  const resolved = new Set(
-    data.messages
-      .filter((m) => m.detail.resolved)
-      .map((m) => m.detail.task + "/" + m.detail.resolved),
-  );
+  const surfaces = data.surfaces ?? [];
+  const waiting = surfaces.filter((surface) => surface.can_decide).length;
   return (
     <div className="layout" data-connection={connection}>
       <header className="toolbar">
@@ -561,42 +559,21 @@ export default function App() {
                   ))}
                 </div>
               )}
-              {m.detail.permission && (
-                <div>
-                  <p>{m.detail.target?.join("，")}</p>
-                  {!resolved.has(m.detail.task + "/" + m.detail.permission) &&
-                    data.tasks.some(
-                      (t) => t.id === m.detail.task && t.state === "执行中",
-                    ) &&
-                    [true, false].map((allow) => (
-                      <button
-                        key={String(allow)}
-                        disabled={allow && !m.detail.allow}
-                        onClick={() =>
-                          run(() =>
-                            call("task.permission", {
-                              id: m.detail.task,
-                              permission: m.detail.permission,
-                              allow,
-                            }),
-                          )
-                        }
-                      >
-                        {allow ? "允许一次" : "拒绝"}
-                      </button>
-                    ))}
-                </div>
-              )}
+              {surfaces
+                .filter((surface) => surface.message === m.id)
+                .map((surface) => (
+                  <ApprovalSurface
+                    key={surface.id}
+                    surface={surface}
+                    run={run}
+                  />
+                ))}
             </article>
           ))}
           {data.tasks.map((t) => (
             <WorkDirectory key={t.id} task={t} run={run} />
           ))}
-          <AgentPanel
-            approvals={data.approvals ?? []}
-            activity={activity}
-            run={run}
-          />
+          <AgentPanel activity={activity} run={run} />
         </section>
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
@@ -609,6 +586,11 @@ export default function App() {
           </div>
         )}
         {online && <span className="sr-only">本地核心已连接</span>}
+        {waiting > 0 && (
+          <div className="surface-notice" role="status">
+            {waiting} 项等待你的确认
+          </div>
+        )}
         <form
           className="composer"
           onSubmit={(e) => {

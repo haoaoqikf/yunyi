@@ -138,6 +138,22 @@ class Runtime:
                 )
             ]
 
+    def _close_surfaces(self, run, state=None, outcome=None):
+        """把执行的终态写回交互实例：未决的结束，已决的补上结果。"""
+        with self.store.connect() as db:
+            if state:
+                db.execute(
+                    """UPDATE surface SET state=?,decided=COALESCE(decided,CURRENT_TIMESTAMP)
+                       WHERE run=? AND kind='approval' AND state='待确认'""",
+                    (state, run),
+                )
+            if outcome:
+                # 只补充已允许那一项的结果；拒绝与取消保留各自的措辞。
+                db.execute(
+                    "UPDATE surface SET outcome=? WHERE run=? AND kind='approval' AND state='允许'",
+                    (outcome, run),
+                )
+
     # ---- 装配 ----
 
     def _context(self, item, workdir, question):
@@ -247,6 +263,7 @@ class Runtime:
                         result = event.result
         except UsageLimitExceeded:
             self._set_state(run, "已停止")
+            self._close_surfaces(run, "已中断", "已停止")
             return Outcome(
                 run=run,
                 stopped=True,
@@ -257,11 +274,13 @@ class Runtime:
             )
         except RunCancelled:
             self._set_state(run, "已取消")
+            self._close_surfaces(run, "已取消", "已取消")
             return Outcome(run=run, cancelled=True)
         except Exception as exc:  # noqa: BLE001
             logging.exception("本地执行失败")
             mapped = models.translate(exc)
             self._set_state(run, "失败")
+            self._close_surfaces(run, "已中断", "执行失败")
             return Outcome(run=run, error=str(mapped or "本地执行失败，请重试。"))
 
         if result is None:
@@ -276,23 +295,52 @@ class Runtime:
 
         text = result.output if isinstance(result.output, str) else ""
         self._save_run(run, result.conversation, result.usage, "完成")
+        self._close_surfaces(run, outcome="执行完成")
         return Outcome(run=run, text=text)
 
     def _save_pending(self, run, requests):
         with self.store.connect() as db:
+            question = db.execute(
+                "SELECT question FROM agent_run WHERE id=?", (run,)
+            ).fetchone()[0]
             for call in requests.approvals:
                 args = (requests.validated_args or {}).get(call.tool_call_id, call.args)
                 target = args.get("path") or args.get("paths") or args.get("command") or ""
+                approval_id = f"{run}:{call.tool_call_id}"
                 db.execute(
                     """INSERT OR REPLACE INTO approval(id,run,tool_call_id,tool_name,args,target,state)
                        VALUES (?,?,?,?,?,?,?)""",
                     (
-                        f"{run}:{call.tool_call_id}",
+                        approval_id,
                         run,
                         call.tool_call_id,
                         call.tool_name,
                         json.dumps(args, ensure_ascii=False),
                         json.dumps(target, ensure_ascii=False),
+                        "待确认",
+                    ),
+                )
+                # 实例挂在触发它的用户消息上；能否操作仍由 approval 行与运行状态决定。
+                db.execute(
+                    """INSERT OR REPLACE INTO surface(id,kind,origin,message,run,ref,payload,state)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    (
+                        f"approval:{approval_id}",
+                        "approval",
+                        "client",
+                        question,
+                        run,
+                        approval_id,
+                        json.dumps(
+                            {
+                                "tool_name": call.tool_name,
+                                "target": target,
+                                "args": args,
+                                "run": run,
+                                "tool_call_id": call.tool_call_id,
+                            },
+                            ensure_ascii=False,
+                        ),
                         "待确认",
                     ),
                 )
@@ -311,6 +359,14 @@ class Runtime:
             ).rowcount
             if not changed:
                 raise UserError("授权请求已处理。")
+            db.execute(
+                "UPDATE surface SET state=?,outcome=?,decided=CURRENT_TIMESTAMP WHERE id=?",
+                (
+                    "允许" if allow else "拒绝",
+                    "已允许本次操作" if allow else "已拒绝本次操作",
+                    f"approval:{run}:{tool_call_id}",
+                ),
+            )
             remaining = db.execute(
                 "SELECT COUNT(*) FROM approval WHERE run=? AND state='待确认'", (run,)
             ).fetchone()[0]
@@ -363,9 +419,14 @@ class Runtime:
                 "UPDATE agent_run SET state='已取消' WHERE id=? AND state='等待授权'", (run,)
             )
             db.execute("UPDATE approval SET state='已取消' WHERE run=? AND state='待确认'", (run,))
+            db.execute(
+                """UPDATE surface SET state='已取消',decided=COALESCE(decided,CURRENT_TIMESTAMP)
+                   WHERE run=? AND kind='approval' AND state='待确认'""",
+                (run,),
+            )
             if row:
                 db.execute(
-                    "UPDATE message SET status='已取消',detail=NULL WHERE id=? AND status='等待授权'",
+                    "UPDATE message SET status='已取消' WHERE id=? AND status='等待授权'",
                     (row["question"],),
                 )
         return {}
