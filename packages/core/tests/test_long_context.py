@@ -79,3 +79,63 @@ def test_initial_and_revised_value_return_together_after_switching_topics(store)
         assert "午休 2 分钟" in sources[original]
         assert "改为 12 分钟" in sources[updated]
         chat.send("接下来聊聊别的事情")
+
+
+def test_compound_recall_reserves_sources_for_each_fact(store):
+    with store.connect() as db:
+        for turn in range(70):
+            question = f"核验无关票据 {turn}。"
+            if turn == 5:
+                question = "货柜封条编号是榆州甲三。"
+            elif turn == 10:
+                question = "我最初猜错了交货时段，以为是周四清晨。"
+            elif turn == 18:
+                question = "我猜数量增为原来的四倍，运费也会四倍。请推导实际倍率。"
+            elif 24 < turn < 37:
+                question = f"第 {turn} 次复核，请从最初记录找回货柜封条编号、错误的交货时段，分别写出。"
+            mid = message(db, "用户", question)
+            message(db, "云仪", "收到。", reply_to=mid)
+            if turn == 18:
+                original_guess = mid
+            if turn == 29:
+                # 带有已失效版本的原话不能通过新的分项检索进入候选。
+                hidden = message(db, "用户", "数量变四倍的错误倍率和正确倍率，废止版本",
+                                 detail={"memory_sources":[99999]})
+    model = Capture()
+    chat = Conversation(store, model, lambda *_: None)
+    question = ("合卷复核：请从最初记录找回货柜封条编号、错误的交货时段、数量变四倍的错误倍率和正确倍率，"
+                "分别写出。再给我一题有单位的独立练习。")
+    for _ in range(2):
+        chat.send(question)
+        ids = [s["id"] for s in model.source]
+        assert original_guess in ids and hidden not in ids
+        assert sum(len(r["body"]) for r in model.source) <= 24000
+
+
+def test_followup_on_prior_assignment_recovers_the_original_answer(store):
+    request = "周会末尾给我留一道迁移练习，让我独立计算包装损耗。"
+    with store.connect() as db:
+        for turn in range(60):
+            body = f"整理第 {turn} 批无关资料。"
+            answer = "收到。"
+            if turn == 5:
+                body, answer = request, "原始任务要求核对乙库丙架的三张包装单。"
+            if 20 < turn < 48:
+                body = f"请批改第 {turn} 次作答，编号 300，核对我的答案，用单据和单位检验。"
+                answer = "核对的结果已经记录。"
+            mid = message(db, "用户", body)
+            aid = message(db, "云仪", answer, reply_to=mid)
+            if turn == 5:
+                original = (mid, aid)
+
+    model = Capture()
+    chat = Conversation(store, model, lambda *_: None)
+    followup = ("我回来交周会末尾的迁移任务。编号 300，耗用 65 kg，余量 0 kg。"
+                "请从之前你给的任务找回原条件，逐项批改我的答案，用单据和单位检验。")
+    chat.send(followup)
+    assert set(original) <= {row["id"] for row in model.source}
+    with store.connect() as db:
+        next_question = message(db, "用户", request)
+        next_answer = message(db, "云仪", "这次任务要核对南库丁架的五张包装单。", reply_to=next_question)
+    chat.send(followup)
+    assert {*original, next_question, next_answer} <= {row["id"] for row in model.source}

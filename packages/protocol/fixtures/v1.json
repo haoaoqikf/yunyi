@@ -123,6 +123,13 @@
             "detail": {
               "components": [
                 {
+                  "type": "curve",
+                  "title": "电容充电实测",
+                  "x_label": "时间", "x_unit": "s",
+                  "y_label": "电压", "y_unit": "V",
+                  "points": [[0, 0], [0.5, 1.235]]
+                },
+                {
                   "type": "steps",
                   "title": "安排",
                   "items": [
@@ -169,6 +176,16 @@
     }
   ],
   "invalid": [
+    {
+      "version": 1, "kind": "response", "id": "bad-curve",
+      "result": { "messages": [{
+        "id": 4, "body": "电压读数", "detail": { "components": [{
+          "type": "curve", "title": "电容充电实测",
+          "x_label": "时间", "x_unit": "s", "y_label": "电压", "y_unit": "V",
+          "points": [[0, 0], [0.5, "1.235 V"]]
+        }] }
+      }] }
+    },
     {
       "version": 2,
       "kind": "request",

@@ -72,6 +72,55 @@ def test_memory_correction_disable_and_chart(store):
         assert chart == json.loads(model.calls[-1].split("\n", 1)[1])["按本地日期汇总"]
 
 
+def test_sidebar_reference_and_spoken_topic_changes_share_one_timeline(store):
+    from yunyi_core.service import Service
+
+    model = FakeModel()
+    service = Service(store.path.parent, lambda *_: None, vault={})
+    service.chat.providers = model
+    item = "demo/course#42"
+    try:
+        with store.connect() as db:
+            db.execute("INSERT INTO item(id,reason) VALUES (?,?)", (item, "等待紫色签章"))
+        send = service.handlers["chat.send"]
+        spring = send("弹簧实验记录：蓝夹子，质量 0.5 kg。")["id"]
+        send("它现在进展如何？", reference=item)
+        assert "等待紫色签章" in model.calls[-1]
+        circuit = send("电容充电的时间常数如何计算？", reference=item)["id"]
+        assert "等待紫色签章" not in model.calls[-1]
+        send("聊聊 #42 的审批")
+        send("先放下 #42，换个话题，回到之前的弹簧实验。夹子是什么颜色？", reference=item)
+        data = json.loads(model.calls[-1].split("\n", 1)[1])
+        assert any(r["id"] == spring and "蓝夹子" in r["body"] for r in data["引用原文"])
+        assert "等待紫色签章" not in model.calls[-1]
+        send("说回 #42，谁在等审批？")
+        assert "等待紫色签章" in model.calls[-1]
+        messages = service.timeline()["messages"]
+        assert [m["item"] for m in messages if m["role"] == "用户"] == [
+            None, item, None, item, None, item,
+        ]
+        assert messages[0]["id"] == spring < circuit < messages[-1]["id"]
+        with store.connect() as db:
+            db.execute("INSERT INTO item(id,reason) VALUES ('demo/course#43','等待黄印')")
+        send("这个 PR 在等什么？")
+        assert "等待紫色签章" in model.calls[-1] and "等待黄印" not in model.calls[-1]
+        send("评审结束了吗？", reference=item)
+        assert "等待紫色签章" in model.calls[-1]
+        for text in ("这个电容在 1 s 时的电压是多少？", "电容的充电状态如何判断？",
+                     "已知电容 C=1 μF，它在 2 V 时的能量是多少？",
+                     "请回到之前的弹簧实验。", "放下过去七天每天新增的 PR，换个话题，教我 RC 充电。"):
+            send("说回 #42")
+            send(text, reference=item)
+            assert service.timeline()["messages"][-1]["item"] is None
+            assert "等待紫色签章" not in model.calls[-1]
+            assert "按本地日期汇总" not in json.loads(model.calls[-1].split("\n", 1)[1])
+        send("请记住：讲课时用国际单位", reference=item)
+        send("请记住：这个 PR 的意见按提交时间排列", reference=item)
+        assert [m["item"] for m in service.timeline()["memories"]] == [None, item]
+    finally:
+        service.close()
+
+
 def test_chart_keeps_all_local_details_and_bounds_model_context(store):
     from datetime import datetime, timezone
 

@@ -147,7 +147,12 @@ pub async fn core_request(bridge: State<'_, Bridge>, request: Value) -> Result<V
         }
         proc.pending.clone()
     };
-    match tokio::time::timeout(Duration::from_secs(120), rx).await {
+    // 模型允许较长的读超时，桌面要等核心记录答复或原消息的失败状态。
+    let wait_seconds = match request["method"].as_str() {
+        Some("chat.send" | "chat.retry" | "provider.test") => 240,
+        _ => 120,
+    };
+    match tokio::time::timeout(Duration::from_secs(wait_seconds), rx).await {
         Ok(Ok(response)) => Ok(response),
         _ => {
             pending.lock().unwrap().remove(&id);

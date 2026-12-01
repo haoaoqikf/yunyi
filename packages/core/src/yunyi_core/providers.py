@@ -235,7 +235,8 @@ class Providers:
         try:
             with httpx.Client(
                 transport=self.transport,
-                timeout=45,
+                # 复杂的课堂答复可能在生成完整正文和图表后才返回第一个字节。
+                timeout=httpx.Timeout(180, connect=15, write=30, pool=15),
                 follow_redirects=False,
                 event_hooks={"request": [selected_headers]},
             ) as http:
@@ -264,6 +265,10 @@ class Providers:
             raise UserError(
                 f"供应商返回 HTTP {exc.status_code}，请检查地址和模型。"
             ) from None
+        except (openai.APITimeoutError, anthropic.APITimeoutError, httpx.TimeoutException) as exc:
+            if isinstance(exc, httpx.ReadTimeout) or isinstance(exc.__cause__, httpx.ReadTimeout):
+                raise UserError("等待模型回答超时，请重试。") from None
+            raise UserError("连接供应商或发送请求超时，请重试。") from None
         except (openai.APIError, anthropic.APIError, httpx.HTTPError):
             raise UserError("无法连接供应商，请检查网络与 API 地址。") from None
         if not isinstance(result, str) or not result.strip():

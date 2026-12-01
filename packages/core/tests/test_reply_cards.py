@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from yunyi_core.conversation import Conversation, timeline
+from yunyi_core.conversation import Conversation, _card_outline, timeline
 from yunyi_core.replies import parse_reply, unpack_reply
 
 
@@ -17,6 +17,11 @@ COMPARISON = {
     "columns": ["名称", "时间"],
     "rows": [["甲", "10"], ["乙", "2"]],
 }
+CURVE = {
+    "type": "curve", "title": "电容充电实测",
+    "x_label": "时间", "x_unit": "ms", "y_label": "电压", "y_unit": "V",
+    "points": [[0, 0], [0.5, 1.235], [2, 3.16]],
+}
 
 
 class Model:
@@ -29,7 +34,7 @@ class Model:
         return json.dumps(self.payload, ensure_ascii=False)
 
 
-@pytest.mark.parametrize("parts", [[STEPS, COMPARISON], [COMPARISON, STEPS]])
+@pytest.mark.parametrize("parts", [[STEPS, COMPARISON], [COMPARISON, CURVE, STEPS]])
 def test_multiple_components_roundtrip_and_followup(store, parts):
     model = Model({"body": "我的建议", "components": parts})
     chat = Conversation(store, model, lambda *_: None)
@@ -43,6 +48,9 @@ def test_multiple_components_roundtrip_and_followup(store, parts):
     source = next(item for item in sources if item["id"] == answer["id"])
     for part in parts:
         assert part["title"] in json.dumps(source, ensure_ascii=False)
+        if part["type"] == "curve":
+            assert "时间 (ms)｜电压 (V)" in source["body"]
+            assert "0.5｜1.235" in source["body"]
 
 
 def test_model_components_and_local_chart_share_one_answer(store):
@@ -90,6 +98,29 @@ def test_numeric_cells_use_the_shared_table_contract():
     assert unpack_reply(json.dumps({"components": [numeric]})) == (
         "用时比较", [COMPARISON]
     )
+
+
+@pytest.mark.parametrize("points", [
+    [], [[0, 1]], [[0, 1], [1, None]], [[0, 1], [1, True]],
+    [[0, 1], [1, float("nan")]], [[0, 1], [float("inf"), 2]],
+    [[0, 1], [1, 2**53 + 1]], [[0, 1], [0, 2]], [[1, 1], [-1, 2]],
+    [[0, 1], [1, "2.0"]], [[0, 1], [1, 2, 3]], [[i, i] for i in range(61)],
+])
+def test_invalid_curve_keeps_text_and_other_cards(points):
+    raw = json.dumps({"body": "保留结论", "components": [{**CURVE, "points": points}, STEPS]})
+    assert unpack_reply(raw) == ("保留结论", [STEPS])
+
+
+def test_dimensionless_curve_and_limits_keep_complete_numbers_for_followup():
+    points = [[i, (i - 30) / 7] for i in range(60)]
+    curve = {**CURVE, "y_unit": "", "points": points}
+    assert unpack_reply(json.dumps({"components": [curve]})) == (curve["title"], [curve])
+    excerpt = _card_outline(curve, 240, ["48"])
+    assert len(excerpt) <= 240
+    assert f"48｜{18 / 7}" in excerpt.splitlines()
+    assert f"0｜{-30 / 7}" in excerpt.splitlines()
+    assert f"59｜{29 / 7}" in excerpt.splitlines()
+    assert "节选" in excerpt
 
 
 def test_unusable_component_only_reply_can_be_retried(store):

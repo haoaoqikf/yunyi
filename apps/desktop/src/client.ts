@@ -52,7 +52,17 @@ export interface Chart {
   type: "bar";
   days: Day[];
 }
+export interface Curve {
+  type: "curve";
+  title: string;
+  x_label: string;
+  x_unit: string;
+  y_label: string;
+  y_unit: string;
+  points: [number, number][];
+}
 export type ReplyComponent =
+  | Curve
   | { type: "steps"; title: string; items: { label: string; detail: string }[] }
   | { type: "comparison"; title: string; columns: string[]; rows: string[][] };
 

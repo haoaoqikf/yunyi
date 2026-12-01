@@ -2,7 +2,7 @@ import re
 from threading import Event, Thread
 from uuid import uuid4
 
-from .conversation import Conversation, timeline
+from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
 from .followup import Followup
 from .providers import Providers, Vault, claude_config
@@ -69,11 +69,16 @@ class Service:
         }
         self.worker.start()
 
-    def send(self, text, item=None):
+    def send(self, text, item=None, reference=None):
         if not isinstance(text, str) or len(text.strip()) > 12000:
-            return self.chat.send(text, item)
+            return self.chat.send(text, item, reference)
         preference = explicit_preference(text)
         if preference:
+            if reference and not item:
+                with self.store.connect() as db:
+                    item, clarification = locate(db, preference, None, reference)
+                if clarification:
+                    return self.chat.send(text, reference=reference)
             return self.chat.remember(text, preference, item)
         follow = re.fullmatch(
             r"(?:请|帮我|请帮我)?(?:关注|跟进)\s*(?:(?P<repo>[\w.-]+/[\w.-]+))?"
@@ -83,7 +88,7 @@ class Service:
         )
         if follow:
             return self.prs.follow(int(follow["n"]), follow["reason"], follow["repo"])
-        return self.chat.send(text, item)
+        return self.chat.send(text, item, reference)
 
     def timeline(self, at=None):
         with self.store.connect() as db:

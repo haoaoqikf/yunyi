@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -9,12 +9,20 @@ import {
 import type { ReplyComponent } from "./client";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
+const CurveCard = lazy(() => import("./CurveCard"));
 
 export function ReplyCard({ part }: { part: ReplyComponent }) {
   const [sort, setSort] = useState<{
     column: number;
     descending: boolean;
   } | null>(null);
+  if (part.type === "curve") {
+    return (
+      <Suspense fallback={<p>正在加载曲线…</p>}>
+        <CurveCard part={part} />
+      </Suspense>
+    );
+  }
   if (part.type === "steps") {
     return (
       <section className="reply-card" aria-label={part.title}>

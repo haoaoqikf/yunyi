@@ -82,6 +82,21 @@ def test_protocols_and_auth_errors(store, vault, api, caplog, monkeypatch):
     assert b"sample-key" not in store.path.read_bytes()
 
 
+@pytest.mark.parametrize("api", ["anthropic", "openai"])
+@pytest.mark.parametrize("error, hint", [(httpx.ReadTimeout, "等待模型回答"), (httpx.ConnectTimeout, "连接供应商")])
+def test_model_wait_and_transport_timeout_messages(store, vault, api, error, hint):
+    def endpoint(req):
+        limits = req.extensions["timeout"]
+        assert limits["read"] == 180 and limits["connect"] == 15
+        raise error("sample-key", request=req)
+
+    manager = Providers(store, vault, httpx.MockTransport(endpoint))
+    pid = manager.save({**CONFIG, "api": api}, key="sample-key")["id"]
+    with pytest.raises(UserError, match=hint) as exc:
+        manager.answer("问题", pid, "m1")
+    assert "sample-key" not in str(exc.value)
+
+
 def test_real_windows_vault_lifecycle(store):
     backend = Vault()
     p = Providers(store, backend)

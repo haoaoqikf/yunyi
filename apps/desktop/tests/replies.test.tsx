@@ -32,7 +32,7 @@ const plot = vi.hoisted(() => ({
   dispose: vi.fn(),
 }));
 vi.mock("echarts/core", () => ({ use: vi.fn(), init: () => plot }));
-vi.mock("echarts/charts", () => ({ BarChart: {} }));
+vi.mock("echarts/charts", () => ({ BarChart: {}, LineChart: {} }));
 vi.mock("echarts/components", () => ({
   GridComponent: {},
   TooltipComponent: {},
@@ -140,10 +140,23 @@ const comparison: ReplyComponent = {
     ["午", "2"],
   ],
 };
+const curve: ReplyComponent = {
+  type: "curve",
+  title: "电容充电实测",
+  x_label: "时间",
+  x_unit: "ms",
+  y_label: "电压",
+  y_unit: "V",
+  points: [
+    [0, 0],
+    [0.5, 1.235],
+    [2, 3.16],
+  ],
+};
 it("按顺序展示同条消息的多个组件，继续对话仍保留展开和排序状态", async () => {
   let finish!: () => void;
   boot(
-    { components: [comparison, steps], chart: { type: "bar", days } },
+    { components: [comparison, curve, steps], chart: { type: "bar", days } },
     (method, _params, data) => {
       if (method === "chat.send")
         return new Promise<void>((resolve) => {
@@ -160,10 +173,33 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   const article = (await screen.findByText("今天新增一项")).closest("article")!;
   const reply = within(article);
   await reply.findByRole("figure");
+  const curveCard = within(
+    await reply.findByRole("region", { name: "电容充电实测" }),
+  );
   expect(reply.getAllByRole("heading").map((h) => h.textContent)).toEqual([
     "空档",
+    "电容充电实测",
     "阅读安排",
   ]);
+  const readout = curveCard.getByLabelText("所选数据点");
+  expect(readout.textContent).toBe("时间 0 ms · 电压 0 V");
+  const select = curveCard.getByRole<HTMLSelectElement>("combobox", {
+    name: "选择数据点",
+  });
+  fireEvent.change(select, { target: { value: "1" } });
+  expect(readout.textContent).toBe("时间 0.5 ms · 电压 1.235 V");
+  const plotted = plot.setOption.mock.calls.find(
+    ([option]) => option.series[0].type === "line",
+  )![0];
+  expect(plotted.xAxis.type).toBe("value");
+  expect(plotted.series[0].data[1]).toEqual([0.5, 1.235]);
+  const clickPoint = plot.on.mock.calls.find(
+    ([, query]) => query === "series.line",
+  )![2];
+  const { act } = await import("@testing-library/react");
+  act(() => clickPoint({ dataIndex: 2 }));
+  expect(select.value).toBe("2");
+  expect(readout.textContent).toBe("时间 2 ms · 电压 3.16 V");
   const table = reply.getByRole("table");
   fireEvent.click(within(table).getByRole("button", { name: "分钟" }));
   const disclosure = reply.getByText("午休").closest("details")!;
@@ -179,12 +215,39 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   await screen.findByText("午休最短");
   expect(input.value).toBe("下一条草稿");
   expect(disclosure.open && disclosure.isConnected).toBe(true);
+  expect(readout.isConnected && select.value === "2").toBe(true);
   expect(within(table).getAllByRole("row")[1].textContent).toBe("午2");
 });
 
 it("旧消息的单组件继续呈现", async () => {
   boot({ component: steps });
   expect((await screen.findByText("午休")).closest("details")).toBeTruthy();
+});
+
+it("定位事项只给下一句话提供线索，随后直接在同一输入框转题", async () => {
+  const sent: Record<string, unknown>[] = [];
+  const item = "demo/course#42";
+  boot({}, (method, params, data) => {
+    if (method === "timeline")
+      return {
+        ...data,
+        items: [{ id: item, state: "等评审", last_message: 1 }],
+      };
+    if (method === "chat.send") sent.push(params);
+  });
+  const input = await screen.findByRole("textbox", { name: "消息" });
+  const thread = screen.getByRole("region", { name: "连续对话" });
+  thread.querySelector("article")!.scrollIntoView = vi.fn();
+  fireEvent.click(screen.getByRole("button", { name: /demo\/course#42/ }));
+  for (const text of ["它在等什么？", "换个话题，教我 RC 充电。"]) {
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(screen.queryByText(item + " ×")).toBeNull());
+    await waitFor(() => expect(sent.at(-1)?.text).toBe(text));
+  }
+  expect(sent.map((turn) => turn.reference)).toEqual([item, null]);
+  expect(screen.getByRole("region", { name: "连续对话" })).toBe(thread);
+  expect(screen.getByRole("textbox", { name: "消息" })).toBe(input);
 });
 
 it("向上加载历史后仍保留后续记录，新提问在同一时间线追加", async () => {

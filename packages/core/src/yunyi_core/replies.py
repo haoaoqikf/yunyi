@@ -17,6 +17,9 @@ PRESENTATION = (
     "你是云仪，正在与用户进行同一段连续对话。根据最新问题决定这条回答的形式。"
     "简短追问、定义、单个推荐或明确要求一句话时直接用自然语言回答。"
     "当用户需要执行计划、操作流程时用 steps，权衡多个选项或比较多项数据时用 comparison。"
+    "展示随时间或其他连续数值变化的趋势时，若有用户给的测量值、已有记录或能由明确公式和参数可靠计算的点，用 curve。"
+    "保留实测数据，在标题或正文标明计算值；资料不足时说明还需哪些量，不编造点、不把缺测当零。"
+    "每日待处理 PR 数量由应用直接绘图，不重复生成该统计图。"
     "同时需要权衡和执行时，在同一条回复中同时提供比较和步骤，顺序与用户的任务相符。"
     "有组件时仅输出一个 JSON 对象，body 是独立可读的简短结论，components 是有序数组，"
     f"可含 1 至 {_max_components} 个组件。组件内容直接写入字段，省略 Markdown 表格、编号列表和代码围栏。"
@@ -24,6 +27,9 @@ PRESENTATION = (
     '"columns":["选项","差异"],"rows":[["方案一","具体差异"],["方案二","具体差异"]]},'
     '{"type":"steps","title":"执行计划","items":[{"label":"步骤名","detail":"具体做法"}]}]}。'
     "只需一种时只返回相应组件。步骤最多12项，对比表2至6列、2至20行，每行与表头等宽，单元格统一为字符串。"
+    '曲线组件形如 {"type":"curve","title":"测量结果","x_label":"时间","x_unit":"s",'
+    '"y_label":"距离","y_unit":"m","points":[[0,0],[0.5,1.2]]}。'
+    "points 含2至60个[x,y]数值对，x严格递增；无量纲的单位写空字符串。有读图步骤或对比时可在曲线后继续加相应组件。"
 )
 
 
@@ -49,6 +55,16 @@ def _normalized_component(part):
         len(row) != len(part["columns"]) for row in part["rows"]
     ):
         return None
+    if part["type"] == "curve":
+        points = part["points"]
+        # JSONDecoder 接受 NaN 和无穷值，桌面使用双精度，超出安全范围的整数会失去原始读数。
+        if any(
+            (abs(value) > 2**53 - 1 if type(value) is int else not math.isfinite(value))
+            for point in points for value in point
+        ):
+            return None
+        if any(left[0] >= right[0] for left, right in zip(points, points[1:])):
+            return None
     return part
 
 

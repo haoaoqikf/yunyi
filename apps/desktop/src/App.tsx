@@ -296,12 +296,13 @@ export default function App() {
           await call("github.follow", { number: Number(number), reason: text });
         else if (mode === "委托任务")
           await call("task.prepare", { goal: text, item: focus });
-        else await call("chat.send", { text, item: focus });
+        else await call("chat.send", { text, reference: focus });
       } catch (e) {
         setInput((draft) => draft || input);
         throw e;
       }
       setNumber((current) => (current === number ? "" : current));
+      setFocus((current) => (current === focus ? null : current));
     });
   }
   const resolved = new Set(

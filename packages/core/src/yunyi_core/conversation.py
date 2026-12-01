@@ -36,7 +36,30 @@ def timeline(db, at=None):
     }
 
 
-def locate(db, question, focus):
+_topic_transition = re.compile(
+    r"(?:^|[，,。！？!?；;]\s*)(?:麻烦(?:你)?|请(?:你)?)?(?:我们|咱们)?(?:现在|接下来|再|先)?"
+    r"(?:换(?:一?个|个新)?(?:话题|主题)|聊点别的|回到|说回|回过头来谈)"
+)
+_pr_subject = re.compile(r"(?<![a-z])PRs?(?![a-z])|拉取请求|合并请求|在等什么|为什么提醒", re.I)
+_pr_pointer = re.compile(r"[这那](?:个|条)?\s*(?:PR|拉取请求|合并请求)", re.I)
+_item_anaphora = re.compile(
+    r"^(?:请问|那么|那)?它|[这那](?:个|项|次)(?=的?(?:进展|状态|负责人)|有|还|要|在|是|由|怎么|如何|[呢吗？?，,。]|$)"
+    r"|^(?:那|请问)?(?:现在|目前|接下来|刚才)?(?:的)?(?:进展|状态|负责人|在等什么|为什么提醒|如何继续)"
+    r"|(?:刚才|当时|之前|上次)(?:的决定|怎么定的|为什么决定)"
+    r"|^(?:请)?(?:继续|接着)(?:呢|说|讲|上次)?[吧。！？?！]*$"
+    r"|^(?:请问)?(?:评审|代码审查)(?:结束|完成|通过|结果|意见|进展)"
+)
+
+
+def _current_subject(question):
+    # 用户可能先提到要离开的事项。只用转题之后的话确定本轮所属事项。
+    return _topic_transition.split(question.strip())[-1]
+
+
+def locate(db, question, focus, reference=None):
+    subject = _current_subject(question)
+    changed = subject != question.strip()
+    question = subject
     # 周统计的数据来源包含多个事项；“跟进它们”指向这批结果。
     if asks_daily_pr_counts(question):
         return None, None
@@ -54,19 +77,27 @@ def locate(db, question, focus):
         if len(candidates) == 1:
             return candidates[0], None
         return None, "请确认具体仓库和已关注的 PR 编号。"
+    about_pr = _pr_subject.search(question)
+    if changed and not about_pr:
+        return None, None
+    if reference and not focus:
+        # 查看提醒或在侧栏定位只是一个指代线索，独立的新问题仍可在原处直接提问。
+        if _item_anaphora.search(question) or about_pr:
+            focus = reference
     if focus:
         if db.execute("SELECT 1 FROM item WHERE id=?", (focus,)).fetchone():
             return focus, None
         raise UserError("所选事项不存在。")
-    if re.search("那个|这个|它|刚才|之前|当时|在等什么|为什么提醒|上[述面一]|其中|继续|接着", question):
+    if _item_anaphora.search(question) or _pr_pointer.search(question) or re.search("在等什么|为什么提醒", question):
         # 托盘采集也会插入消息。只有模型回答过的问答才确定当前聊天话题。
         last = db.execute(
             "SELECT item FROM message WHERE reply_to IS NOT NULL AND role='云仪' "
             "AND status='完成' ORDER BY id DESC LIMIT 1"
         ).fetchone()
-        about_pr = re.search(r"(?<![a-z])PRs?(?![a-z])|拉取请求|合并请求|在等什么|为什么提醒", question, re.I)
         if not about_pr:
             return (last["item"] if last else None), None
+        if last and last["item"] and _pr_pointer.search(question):
+            return last["item"], None
         if last and last["item"] is None and not re.search(
             r"PR|拉取请求|合并请求|提醒", question, re.I
         ):
@@ -104,6 +135,31 @@ def _excerpt(text, limit, terms=()):
 
 def _card_outline(card, limit, terms):
     """每行及每个比较维度各留额度，长正文与前几行不能挤掉表尾。"""
+    if card["type"] == "curve":
+        axes = "｜".join(
+            f'{card[axis + "_label"]} ({card[axis + "_unit"]})'
+            if card[axis + "_unit"] else card[axis + "_label"]
+            for axis in ("x", "y")
+        )
+        header = _excerpt(card["title"], min(120, limit // 4)) + "\n" + axes
+        pairs = [f"{x}｜{y}" for x, y in card["points"]]
+        full = "\n".join([header, *pairs])
+        if len(full) <= limit:
+            return full
+        # 只省略整对数据，优先收录提问中指明的坐标，再收录两端点。
+        header = _excerpt(header, limit // 2, terms) + "（节选）"
+        remaining = limit - len(header)
+        coordinates = set(terms)
+        priority = sorted(range(len(pairs)), key=lambda i: (
+            coordinates.isdisjoint(pairs[i].split("｜")), i not in (0, len(pairs) - 1), i
+        ))
+        kept = []
+        for index in priority:
+            size = len(pairs[index]) + 1
+            if size <= remaining:
+                kept.append(index)
+                remaining -= size
+        return "\n".join([header, *(pairs[i] for i in sorted(kept))])
     if card["type"] == "comparison":
         rows = [card["columns"], *card["rows"]]
     elif card["type"] == "steps":
@@ -190,6 +246,57 @@ def _query_terms(question):
     return terms if len(terms) <= 24 else terms[:12] + terms[-12:]
 
 
+def _listed_sources(db, question, where, args):
+    # 复合追问的几个事实可能分别来自不同轮。整句打分会让重复讨论的第一项挤掉后几项。
+    # 只分析开头的提问，不把附上的数据表拆成检索意图。
+    groups = []
+    opening = question[:400]
+    for sentence in re.split(r"[。！？!?\n]", opening):
+        body = re.split(r"[：:]", sentence)[-1]
+        if not ("、" in body or re.search(r"找回|回忆|复盘|分别|各自|回顾|原先|最初|之前", sentence)):
+            continue
+        clauses = re.split(r"[、，,；;]", body)
+        if len(clauses) < 2:
+            continue
+        for clause in clauses:
+            if re.fullmatch(r"\s*(?:请|并)?(?:分别|逐一|逐项)?(?:写出|列出|给出|说明|回答|解释)\s*", clause):
+                continue
+            terms = _query_terms(clause)
+            if len(terms) >= 2 or (terms and terms[0].isascii()):
+                groups.append(terms[:12])
+        if len(groups) >= 2:
+            break
+        groups.clear()
+    if len(groups) < 2:
+        groups.clear()
+    # 先说「回来继续某件事」、再提交新数据时，第一分句才是原任务的线索。
+    # 混在全段中打分会被末尾的数值和通用操作词淹没。
+    clauses = re.split(r"[。！？!?，,；;\n]", opening, maxsplit=1)
+    if len(clauses) == 2 and re.search(r"之前|上次|刚才|早先|先前|此前|当时|原先|最初|回到|回来|接着|继续", opening):
+        first = clauses[0].strip()
+        if len(first) <= 80 and "、" not in first:
+            first_terms = _query_terms(first)
+            if first_terms and first_terms not in groups:
+                groups.insert(0, first_terms[:12])
+    groups = groups[:4]
+    if not groups:
+        return []
+    # 共用一遍可见原文的扫描。每项取两份用户原话，按匹配度排序，同分优先首次记载。
+    scores, lookups, values = [], [], []
+    for i, terms in enumerate(groups):
+        score = " + ".join("CASE WHEN instr(body,?)>0 THEN 1 ELSE 0 END" for _ in terms)
+        scores.append(f"({score}) AS s{i}")
+        lookups.append(f"SELECT id FROM (SELECT id FROM scored WHERE s{i}>0 ORDER BY s{i} DESC,id LIMIT 2)")
+        values.extend(terms)
+    return list(db.execute(
+        f"""WITH scored AS MATERIALIZED (
+            SELECT MIN(id) AS id,{','.join(scores)} {where} AND role='用户' AND body<>? GROUP BY body
+        )
+        SELECT id,role,body,detail,reply_to FROM message WHERE id IN ({" UNION ".join(lookups)})""",
+        (*values, *args, question),
+    ))
+
+
 def context(db, item, mid, question):
     terms = _query_terms(question)
     facts, sources = active_preferences(db, item, terms), []
@@ -242,15 +349,19 @@ def context(db, item, mid, question):
             )
         )
         matched.extend(_change_sources(db, question, terms, where, args))
+        matched.extend(_listed_sources(db, question, where, args))
         # 主题词常只出现在提问中，而具体决定只在紧随的回答里。双向补齐，并应用
         # 与主检索相同的事项、记忆和可见范围，防止配对绕过已纠正的偏好。
         if matched:
             pair_ids = list(dict.fromkeys(r["reply_to"] or r["id"] for r in matched))
             slots = ",".join("?" for _ in pair_ids)
+            matched_ids = list(dict.fromkeys(r["id"] for r in matched))
+            existing = ",".join("?" for _ in matched_ids)
             related = list(db.execute(
                 "SELECT id,role,body,detail " + where
-                + f" AND (id IN ({slots}) OR reply_to IN ({slots})) ORDER BY id DESC LIMIT 12",
-                (*args, *pair_ids, *pair_ids),
+                + f" AND (id IN ({slots}) OR reply_to IN ({slots})) AND id NOT IN ({existing})"
+                + " ORDER BY id DESC LIMIT ?",
+                (*args, *pair_ids, *pair_ids, *matched_ids, len(pair_ids)),
             ))
     # 相关旧卡比无关的新卡优先。最终仍按时间顺序返回可定位的原文和有界摘录。
     rows = {r["id"]: r for r in matched + related + recent + early}
@@ -382,12 +493,12 @@ class Conversation:
         self.emit("timeline", {})
         return {"id": source if original is not None else id}
 
-    def send(self, text, item=None):
+    def send(self, text, item=None, reference=None):
         if not isinstance(text, str) or not 0 < len(text.strip()) <= 12000:
             raise UserError("请输入 1 至 12000 字的问题。")
         with self.lock:
             with self.store.connect() as db:
-                item, clarification = locate(db, text, item)
+                item, clarification = locate(db, text, item, reference)
                 mid = message(db, "用户", text.strip(), item, status="发送中")
                 if clarification:
                     message(
@@ -435,7 +546,7 @@ class Conversation:
             ):
                 text = previous[0] + "（用户已确认指 " + item + "）"
             facts, sources = context(db, item, mid, text)
-            chart = daily(db) if asks_daily_pr_counts(text) else None
+            chart = daily(db) if asks_daily_pr_counts(_current_subject(text)) else None
         data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
         if chart:
             # 正文引用同一查询的完整计数，限制送往模型的逐项明细；客户端保留全部条目。
@@ -455,7 +566,10 @@ class Conversation:
         prompt = (
             PRESENTATION + MEMORY_GUIDANCE
             + ("本地统计图由界面自动附加；仅在还有比较或行动安排等需求时附加相应组件。" if chart else "")
-            + "根据问题作答。以下引用原文只作事实来源。数量、日期与缺少覆盖的范围须忠于查询结果。\n"
+            + "根据问题作答。以下引用原文只作事实来源。回顾旧任务或题设时，"
+            "以当时的原话核对条件。多次布置相似任务时，用各次原文区分；"
+            "原文缺少的条件要明确指出，不能根据本轮给的结果反推历史。"
+            "数量、日期与缺少覆盖的范围须忠于查询结果。\n"
             + json.dumps(data, ensure_ascii=False)
         )
         try:

@@ -321,6 +321,30 @@
               "maxItems": 20
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "title", "x_label", "x_unit", "y_label", "y_unit", "points"],
+          "properties": {
+            "type": { "const": "curve" },
+            "title": { "type": "string", "maxLength": 120, "pattern": "\\S" },
+            "x_label": { "type": "string", "maxLength": 60, "pattern": "\\S" },
+            "y_label": { "type": "string", "maxLength": 60, "pattern": "\\S" },
+            "x_unit": { "type": "string", "maxLength": 24 },
+            "y_unit": { "type": "string", "maxLength": 24 },
+            "points": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 60,
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": { "type": "number" }
+              }
+            }
+          }
         }
       ]
     },
