@@ -33,7 +33,7 @@ def main():
     def emit(name, data):
         write(envelope("event", name=name, data=data))
 
-    service = Service(args.data_dir, emit)
+    service = Service(args.data_dir, emit, defer_polling=True)
 
     def handle(req):
         id = req["id"]
@@ -53,6 +53,7 @@ def main():
 
     try:
         emit("ready", {})
+        service.start_polling()
         with ThreadPoolExecutor(max_workers=8) as pool:
             for line in sys.stdin:
                 try:

@@ -1,12 +1,32 @@
 import json
 
 import httpx
+import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from yunyi_core.service import Service
+from yunyi_core.errors import UserError
 from yunyi_core.storage import Store
+
+
+def test_chat_explicit_delegation_prepares_without_execution(tmp_path, vault):
+    app = Service(tmp_path, lambda *_: None, vault)
+    try:
+        send = app.handlers["chat.send"]
+        task = send(text="委托任务：检查本地测试\n汇总结果")
+        timeline = app.handlers["timeline"]()
+        assert [(m["body"], m["detail"]["task"]) for m in timeline["messages"]] == [
+            ("检查本地测试\n汇总结果", task["id"])
+        ]
+        assert timeline["tasks"][0]["state"] == "等待确认"
+        with pytest.raises(UserError, match="任务目标"):
+            send(text="委托任务： ")
+        app.chat.send = lambda *args: args[0]
+        assert send(text="什么叫委托任务：目标？") == "什么叫委托任务：目标？"
+    finally:
+        app.close()
 
 
 def test_normal_chat_entry_follow_switch_model_and_clarify(tmp_path, vault):

@@ -187,8 +187,8 @@ it("快速完成前尚未呈现的流也逐字出现，重新打开已完成记�
   });
   expect(text.textContent!.length).toBeLessThan(body.length);
   await screen.findByText(body);
-  fireEvent.click(screen.getByRole("button", { name: "记忆" }));
-  fireEvent.click(screen.getByRole("button", { name: "对话" }));
+  fireEvent.click(screen.getByRole("button", { name: "设置" }));
+  fireEvent.click(await screen.findByRole("button", { name: "返回对话" }));
   expect(screen.getByText(body)).toBeTruthy();
   expect(document.querySelectorAll("#msg-11")).toHaveLength(1);
 });
@@ -250,7 +250,8 @@ it("减少动态效果时立即显示每份快照，仍在接收下一批正文�
 it("在其他页面完成的回答打开时直接显示全文，迟到的帧不会重播已完成消息", async () => {
   const { send, finish } = boot([question]);
   await screen.findByText("生成中");
-  fireEvent.click(screen.getByRole("button", { name: "记忆" }));
+  fireEvent.click(screen.getByRole("button", { name: "设置" }));
+  const back = await screen.findByRole("button", { name: "返回对话" });
   send(1, body, [table]);
   finish(body, [table]);
   await waitFor(() =>
@@ -259,7 +260,7 @@ it("在其他页面完成的回答打开时直接显示全文，迟到的帧不�
     ).toHaveLength(2),
   );
   send(2, "迟到的帧");
-  fireEvent.click(screen.getByRole("button", { name: "对话" }));
+  fireEvent.click(back);
   expect(screen.getByText(body)).toBeTruthy();
   expect(screen.queryByText("迟到的帧")).toBeNull();
 });
@@ -309,6 +310,10 @@ it.each(["展开更早的记录", "定位旧记录"])(
         },
       );
       await screen.findByText("历史记录 120");
+      if (mode === "定位旧记录") {
+        fireEvent.click(screen.getByRole("button", { name: "设置" }));
+        fireEvent.click(await screen.findByText("关注事项"));
+      }
       fireEvent.click(
         screen.getByRole("button", {
           name: mode === "展开更早的记录" ? "更早的记录" : /course#8/,

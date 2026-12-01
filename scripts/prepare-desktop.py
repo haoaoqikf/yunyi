@@ -17,6 +17,7 @@ parser.add_argument(
     help="桌面宿主的 Rust 目标",
 )
 target = parser.parse_args().target
+single_file = os.environ.get("YUNYI_CORE_ONEFILE") == "1"
 host = root / "apps/desktop/src-tauri"
 icons = host / "icons"
 icons.mkdir(exist_ok=True)
@@ -69,11 +70,10 @@ subprocess.run(
         "PyInstaller",
         "--noconfirm",
         "--distpath",
-        str(host / "binaries"),
+        str(host / "binaries" / "comparison" if single_file else host / "binaries"),
         "--workpath",
-        str(root / "build/pyinstaller"),
+        str(root / "build/pyinstaller" / f"{target}-{'onefile' if single_file else 'onedir'}"),
         str(root / "packages/core/desktop.spec"),
     ],
     check=True,
-    env={**os.environ, "YUNYI_BUILD_TRIPLE": target},
 )

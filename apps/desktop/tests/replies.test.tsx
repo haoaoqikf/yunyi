@@ -238,6 +238,8 @@ it("定位事项只给下一句话提供线索，随后直接在同一输入框�
   const input = await screen.findByRole("textbox", { name: "消息" });
   const thread = screen.getByRole("region", { name: "连续对话" });
   thread.querySelector("article")!.scrollIntoView = vi.fn();
+  fireEvent.click(screen.getByRole("button", { name: "设置" }));
+  fireEvent.click(await screen.findByText("关注事项"));
   fireEvent.click(screen.getByRole("button", { name: /demo\/course#42/ }));
   for (const text of ["它在等什么？", "换个话题，教我 RC 充电。"]) {
     fireEvent.change(input, { target: { value: text } });

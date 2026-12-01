@@ -1,3 +1,4 @@
+use crate::startup::{preview_messages, StartupCache};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -8,7 +9,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{path::BaseDirectory, AppHandle, Emitter, Manager, State};
 use tokio::sync::oneshot;
 
 type Pending = HashMap<String, oneshot::Sender<Value>>;
@@ -21,6 +22,20 @@ struct Process {
 
 #[derive(Default)]
 pub struct Bridge(Mutex<Option<Process>>);
+
+pub fn data_directory(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    let directory = match std::env::var_os("YUNYI_DATA_DIR") {
+        Some(directory) => std::path::PathBuf::from(directory),
+        None => app
+            .path()
+            .app_local_data_dir()
+            .map_err(|_| "无法定位数据目录")?,
+    };
+    if !directory.is_absolute() {
+        return Err("数据目录须为绝对路径".into());
+    }
+    Ok(directory)
+}
 
 impl Bridge {
     pub fn start(&self, app: &AppHandle) -> Result<(), String> {
@@ -35,19 +50,11 @@ impl Bridge {
                 return Ok(());
             }
         }
-        let exe = std::env::current_exe()
-            .map_err(|_| "无法定位核心")?
-            .with_file_name("yunyi-core.exe");
-        let directory = match std::env::var_os("YUNYI_DATA_DIR") {
-            Some(directory) => std::path::PathBuf::from(directory),
-            None => app
-                .path()
-                .app_local_data_dir()
-                .map_err(|_| "无法定位数据目录")?,
-        };
-        if !directory.is_absolute() {
-            return Err("数据目录须为绝对路径".into());
-        }
+        let exe = app
+            .path()
+            .resolve("core/yunyi-core.exe", BaseDirectory::Resource)
+            .map_err(|_| "无法定位核心")?;
+        let directory = data_directory(app)?;
         let mut child = Command::new(exe)
             .arg("--data-dir")
             .arg(directory)
@@ -117,7 +124,7 @@ impl Bridge {
                 }
                 thread::sleep(Duration::from_millis(100));
             }
-            // PyInstaller 单文件模式包含引导进程及其子进程。
+            // 异常退出时也回收核心可能启动的执行器。
             let _ = Command::new("taskkill.exe")
                 .args(["/T", "/F", "/PID", &process.child.id().to_string()])
                 .creation_flags(0x08000000)
@@ -128,7 +135,14 @@ impl Bridge {
 }
 
 #[tauri::command]
-pub async fn core_request(bridge: State<'_, Bridge>, request: Value) -> Result<Value, String> {
+pub async fn core_request(
+    app: AppHandle,
+    bridge: State<'_, Bridge>,
+    cache: State<'_, StartupCache>,
+    request: Value,
+) -> Result<Value, String> {
+    let preview_sequence = (request["method"] == "timeline" && request["params"]["at"].is_null())
+        .then(|| cache.next());
     let id = request["id"].as_str().ok_or("请求缺少标识")?.to_owned();
     let (tx, rx) = oneshot::channel();
     let pending = {
@@ -154,10 +168,25 @@ pub async fn core_request(bridge: State<'_, Bridge>, request: Value) -> Result<V
     }
     let wait_seconds = match request["method"].as_str() {
         Some("provider.test") => 240,
+        Some("status") => 12,
         _ => 120,
     };
     match tokio::time::timeout(Duration::from_secs(wait_seconds), rx).await {
-        Ok(Ok(response)) => Ok(response),
+        Ok(Ok(response)) => {
+            if let Some((sequence, messages)) =
+                preview_sequence.and_then(|sequence| Some((sequence, preview_messages(&response)?)))
+            {
+                let handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Ok(directory) = data_directory(&handle) {
+                        handle
+                            .state::<StartupCache>()
+                            .save(&directory, sequence, messages);
+                    }
+                });
+            }
+            Ok(response)
+        }
         _ => {
             pending.lock().unwrap().remove(&id);
             Err("核心未响应，请检查连接与原对话记录。".into())
@@ -166,13 +195,14 @@ pub async fn core_request(bridge: State<'_, Bridge>, request: Value) -> Result<V
 }
 
 #[tauri::command]
-pub fn reconnect(
-    app: AppHandle,
-    bridge: State<'_, Bridge>,
-    restart: Option<bool>,
-) -> Result<(), String> {
-    if restart == Some(true) {
-        bridge.stop();
-    }
-    bridge.start(&app)
+pub async fn reconnect(app: AppHandle, restart: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bridge = app.state::<Bridge>();
+        if restart == Some(true) {
+            bridge.stop();
+        }
+        bridge.start(&app)
+    })
+    .await
+    .map_err(|_| "无法启动本地核心".to_owned())?
 }

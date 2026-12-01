@@ -4,6 +4,7 @@ import { BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { Chart } from "./client";
+import { useChartColors } from "./appearance";
 
 use([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
@@ -11,20 +12,30 @@ export default function DailyChart({ chart }: { chart: Chart }) {
   const ref = useRef<HTMLDivElement>(null);
   const [selected, select] = useState<number | null>(null);
   const days = chart.days;
+  const { line, caption, grid } = useChartColors();
   useEffect(() => {
     if (!ref.current) return;
     const plot = init(ref.current);
     plot.setOption({
       grid: { left: 32, right: 12, top: 20, bottom: 30 },
       tooltip: { trigger: "axis" },
-      xAxis: { type: "category", data: days.map((d) => d.date.slice(5)) },
-      yAxis: { type: "value", minInterval: 1 },
+      xAxis: {
+        type: "category",
+        data: days.map((d) => d.date.slice(5)),
+        axisLabel: { color: caption },
+      },
+      yAxis: {
+        type: "value",
+        minInterval: 1,
+        axisLabel: { color: caption },
+        splitLine: { lineStyle: { color: grid } },
+      },
       series: [
         {
           type: "bar",
           data: days.map((d) => d.count),
           barMaxWidth: 38,
-          itemStyle: { color: "#32695e", borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: line, borderRadius: [4, 4, 0, 0] },
         },
       ],
     });
@@ -35,7 +46,7 @@ export default function DailyChart({ chart }: { chart: Chart }) {
       resize.disconnect();
       plot.dispose();
     };
-  }, [days]);
+  }, [days, line, caption, grid]);
   const day = selected === null ? null : days[selected];
   return (
     <figure>

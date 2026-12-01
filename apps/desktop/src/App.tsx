@@ -19,38 +19,13 @@ import {
   type ChatMessage,
   type ReplySnapshot,
 } from "./client";
-import { MemoryPanel } from "./MemoryPanel";
-import { Settings } from "./Settings";
+import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import {
   MessageContent,
   ReplyStream,
   withPendingReplies,
 } from "./StreamingReply";
-import {
-  ArrowUp,
-  ArrowUpRight,
-  BookOpen,
-  ChevronRight,
-  CircleDot,
-  Columns3,
-  Layers3,
-  ListOrdered,
-  MessageCircle,
-  Settings2,
-} from "lucide-react";
-const navIcons = { 对话: MessageCircle, 记忆: BookOpen, 设置: Settings2 };
-const prompts = [
-  {
-    icon: ListOrdered,
-    label: "拆解一个计划",
-    text: "帮我把一周的阅读计划拆成三个可以执行的步骤。",
-  },
-  {
-    icon: Columns3,
-    label: "比较两种方案",
-    text: "比较晨间和晚间阅读，列出各自的优势和适用场景。",
-  },
-];
+import { ArrowUp, CircleDot, Settings2 } from "lucide-react";
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -63,6 +38,18 @@ function localTime(utc: string) {
   return Number.isNaN(date.getTime()) ? utc : clock.format(date);
 }
 const DailyChart = lazy(() => import("./Chart"));
+const Preferences = lazy(() => import("./Preferences"));
+
+function scrollAnchor(thread: HTMLElement | null) {
+  if (!thread) return null;
+  const top = thread.getBoundingClientRect().top;
+  const node = [
+    ...thread.querySelectorAll<HTMLElement>('article[id^="msg-"]'),
+  ].find((message) => message.getBoundingClientRect().bottom > top);
+  return node
+    ? { id: node.id, offset: node.getBoundingClientRect().top - top }
+    : null;
+}
 
 function WorkDirectory({
   task,
@@ -113,19 +100,29 @@ export default function App() {
   const [stream] = useState(() => new ReplyStream());
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [panel, setPanel] = useState("对话");
+  const [settingsOpened, setSettingsOpened] = useState(false);
+  const [appearance, setAppearance] = useState(readAppearance);
   useLayoutEffect(() => {
     stream.setViewing(panel === "对话");
   }, [panel, stream]);
   const [focus, setFocus] = useState<string | null>(null);
   const [input, setInput] = useState("");
-  const [mode, setMode] = useState("提问");
-  const [number, setNumber] = useState("");
   const [notice, setNotice] = useState("");
-  const [online, setOnline] = useState(false);
+  const [connection, setConnection] = useState<
+    "starting" | "ready" | "offline"
+  >("starting");
+  const online = connection === "ready";
+  const [loaded, setLoaded] = useState(false);
+  const authority = useRef(false);
+  const preview = useRef(false);
+  const connectSequence = useRef(0);
   const [busy, setBusy] = useState(false);
+  const activeAction = useRef(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [anchor, setAnchor] = useState<number | null>(null);
   const thread = useRef<HTMLElement>(null);
+  const settingsEntry = useRef<HTMLButtonElement>(null);
+  const restoreScroll = useRef<ReturnType<typeof scrollAnchor>>(null);
   const followTail = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
   const sequence = useRef(0);
@@ -150,6 +147,12 @@ export default function App() {
       if (older.streaming) value.streaming = older.streaming;
     }
     if (id !== sequence.current) return;
+    if (preview.current && !followTail.current)
+      restoreScroll.current =
+        scrollAnchor(thread.current) ?? restoreScroll.current;
+    preview.current = false;
+    authority.current = true;
+    setLoaded(true);
     windowStart.current = value.messages[0]?.id ?? 0;
     stream.reconcile(
       updated ? { ...value, messages: [updated, ...value.messages] } : value,
@@ -181,23 +184,50 @@ export default function App() {
   );
   const connect = useCallback(
     async (restart = false) => {
+      const attempt = ++connectSequence.current;
+      setConnection("starting");
+      setNotice("");
       try {
         if (restart) stream.reset();
         await invoke("reconnect", { restart });
         await call("status");
-        await Promise.all([refresh(), readSettings()]);
-        setOnline(true);
-        setNotice("");
+        if (attempt !== connectSequence.current) return;
+        setConnection("ready");
+        await refresh();
       } catch (e) {
-        setOnline(false);
+        if (attempt !== connectSequence.current) return;
+        setConnection("offline");
         setNotice(errorText(e));
       }
     },
-    [refresh, readSettings, stream],
+    [refresh, stream],
   );
+  useEffect(() => {
+    if (panel === "设置" && online)
+      void readSettings().catch((e) => setNotice(errorText(e)));
+  }, [online, panel, readSettings]);
   useEffect(() => {
     let active = true;
     let redraw: ReturnType<typeof setTimeout> | undefined;
+    void invoke<ChatMessage[] | null>("startup_snapshot")
+      .then((messages) => {
+        if (
+          active &&
+          !authority.current &&
+          Array.isArray(messages) &&
+          messages.length &&
+          validEnvelope({
+            version: 1,
+            kind: "response",
+            id: "startup",
+            result: { messages },
+          })
+        ) {
+          preview.current = true;
+          setData({ ...empty, messages });
+        }
+      })
+      .catch(() => {});
     const subs = [
       listen<{ name: string; data: { text?: string } | ReplySnapshot }>(
         "core-event",
@@ -217,13 +247,15 @@ export default function App() {
       ),
       listen("core-offline", () => {
         if (active) {
+          connectSequence.current++;
           stream.reset();
-          setOnline(false);
+          setConnection("offline");
           setNotice("本地核心已断开。");
         }
       }),
       listen<{ message: number; item: string }>("open-reminder", (e) => {
         if (active) {
+          restoreScroll.current = null;
           setPanel("对话");
           setFocus(e.payload.item);
           keepHistory.current = false;
@@ -237,7 +269,12 @@ export default function App() {
       .then(() => {
         if (active) void connect();
       })
-      .catch(() => setNotice("请从云仪桌面程序连接本地核心。"));
+      .catch(() => {
+        if (active) {
+          setConnection("offline");
+          setNotice("请从云仪桌面程序连接本地核心。");
+        }
+      });
     return () => {
       active = false;
       clearTimeout(redraw);
@@ -262,9 +299,37 @@ export default function App() {
     )
       thread.current.scrollTop = thread.current.scrollHeight;
   }, [anchor, panel]);
-  useEffect(followOutput, [lastMessage?.id, lastMessage?.status, followOutput]);
+  useLayoutEffect(() => {
+    if (panel !== "对话" || !thread.current) return;
+    const saved = restoreScroll.current;
+    restoreScroll.current = null;
+    const node = saved && document.getElementById(saved.id);
+    if (node) {
+      thread.current.scrollTop +=
+        node.getBoundingClientRect().top -
+        thread.current.getBoundingClientRect().top -
+        saved.offset;
+    } else {
+      followOutput();
+    }
+  }, [data.messages, lastMessage?.status, followOutput, panel]);
+
+  function openSettings() {
+    restoreScroll.current = scrollAnchor(thread.current);
+    setSettingsOpened(true);
+    setPanel("设置");
+  }
+  function backToChat() {
+    setPanel("对话");
+    requestAnimationFrame(() => settingsEntry.current?.focus());
+  }
+  function changeAppearance(next: Appearance) {
+    saveAppearance(next);
+    setAppearance(next);
+  }
 
   function locate(id: number) {
+    restoreScroll.current = null;
     setPanel("对话");
     setAnchor(id);
     if (!data.messages.some((m) => m.id === id)) page(id);
@@ -280,6 +345,7 @@ export default function App() {
     try {
       const older = await call<TimelineData>("timeline", { at: first.id - 1 });
       if (pageEnd.current !== at || !keepHistory.current) return;
+      restoreScroll.current = scrollAnchor(thread.current);
       setData((current) =>
         current.messages[0]?.id === first.id
           ? {
@@ -296,6 +362,7 @@ export default function App() {
     }
   }
   function page(at: number | null) {
+    restoreScroll.current = null;
     keepHistory.current = false;
     followTail.current = at === null;
     if (at === null) setAnchor(null);
@@ -303,6 +370,8 @@ export default function App() {
     void refresh().catch((e) => setNotice(errorText(e)));
   }
   async function run(action: () => Promise<unknown>, changedId?: number) {
+    if (activeAction.current) return;
+    activeAction.current = true;
     setBusy(true);
     setNotice("");
     try {
@@ -323,6 +392,7 @@ export default function App() {
     } catch (e) {
       setNotice(errorText(e));
     } finally {
+      activeAction.current = false;
       setBusy(false);
     }
   }
@@ -348,7 +418,7 @@ export default function App() {
     }
   }
   function submit() {
-    if (!online || busy || !input.trim()) return;
+    if (!online || activeAction.current || !input.trim()) return;
     followTail.current = true;
     if (pageEnd.current !== null) keepHistory.current = false;
     pageEnd.current = null;
@@ -358,16 +428,11 @@ export default function App() {
     editor.current?.focus();
     void run(async () => {
       try {
-        if (mode === "关注 PR")
-          await call("github.follow", { number: Number(number), reason: text });
-        else if (mode === "委托任务")
-          await call("task.prepare", { goal: text, item: focus });
-        else await call("chat.send", { text, reference: focus });
+        await call("chat.send", { text, reference: focus });
       } catch (e) {
         setInput((draft) => draft || input);
         throw e;
       }
-      setNumber((current) => (current === number ? "" : current));
       setFocus((current) => (current === focus ? null : current));
     });
   }
@@ -377,323 +442,223 @@ export default function App() {
       .map((m) => m.detail.task + "/" + m.detail.resolved),
   );
   return (
-    <div className="layout">
-      <aside>
+    <div className="layout" data-connection={connection}>
+      <header className="toolbar">
         <div className="brand">
           <i className="brand-mark" aria-hidden="true" />
           云仪
         </div>
-        <nav>
-          {Object.entries(navIcons).map(([p, Icon]) => (
-            <button
-              key={p}
-              aria-current={panel === p ? "page" : undefined}
-              onClick={() => {
-                setPanel(p);
-                if (p === "设置")
-                  void readSettings().catch((e) => setNotice(errorText(e)));
-              }}
-            >
-              <Icon size={18} />
-              {p}
-            </button>
-          ))}
-        </nav>
-        <h2 className="section-label">关注的事项</h2>
-        {!data.items.length && <small className="no-items">暂无关注事项</small>}
-        {data.items.map((i) => (
-          <button
-            className="item"
-            key={i.id}
-            aria-pressed={focus === i.id}
-            onClick={() => {
-              setPanel("对话");
-              setFocus(i.id);
-              if (i.last_message) locate(i.last_message);
-            }}
-          >
-            {i.id}
-            <small>{i.state}</small>
+        {panel === "对话" && (
+          <button className="quiet" ref={settingsEntry} onClick={openSettings}>
+            <Settings2 size={17} aria-hidden="true" />
+            设置
           </button>
-        ))}
-        <div className="contours" aria-hidden="true" />
-        <footer>
-          <span className={online ? "dot online" : "dot"} />
-          {online ? "本地核心已连接" : "本地核心未连接"}
-        </footer>
-      </aside>
-      <main className={panel === "对话" ? "chat-view" : "panel-view"}>
-        <header>
-          <h1>
-            {panel === "对话"
-              ? "我的对话"
-              : panel === "记忆"
-                ? "偏好与来源"
-                : "应用设置"}
-          </h1>
-          <div className="header-tools">
-            {panel === "对话" && settings && (
-              <button className="model-picker" onClick={() => setPanel("设置")}>
-                <Layers3 size={15} />
-                {settings.default?.model || "配置模型"}
-                <ChevronRight size={13} />
-              </button>
-            )}
-            {online && data.items.length > 0 && (
-              <button
-                disabled={busy}
-                onClick={() => run(() => call("github.poll"))}
-              >
-                立即采集
+        )}
+      </header>
+      <main className="chat-view" aria-label="对话" hidden={panel !== "对话"}>
+        <section
+          className="thread"
+          aria-label="连续对话"
+          ref={thread}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            followTail.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+          }}
+        >
+          {data.older && (
+            <button disabled={loadingEarlier} onClick={loadEarlier}>
+              更早的记录
+            </button>
+          )}
+          {data.newer && (
+            <button onClick={() => page(null)}>返回最新记录</button>
+          )}
+          {loaded && !data.messages.length && (
+            <div className="empty">
+              <h2>今天想聊些什么？</h2>
+            </div>
+          )}
+          {withPendingReplies(data.messages).map((m) => (
+            <article
+              key={
+                m.role === "云仪" && m.reply_to ? "reply-" + m.reply_to : m.id
+              }
+              id={m.id < 0 ? "reply-in-progress-" + m.reply_to : "msg-" + m.id}
+              data-author={m.role === "用户" ? "user" : "assistant"}
+              className={anchor === m.id ? "highlight" : ""}
+            >
+              <div className="meta">
+                {m.role !== "用户" && <CircleDot size={16} />}
+                <b>{m.role}</b>
+                {m.detail.classroom && <small>课堂演练</small>}
+                {m.item && <span>{m.item}</span>}
+                <time>{localTime(m.created)}</time>
+                {m.id < 0 && <small>{m.status}</small>}
+              </div>
+              <MessageContent
+                message={m}
+                stream={stream}
+                onGrow={followOutput}
+                  visible={panel === "对话"}
+              />
+              {m.detail.chart && (
+                <Suspense fallback={<p>正在加载图表…</p>}>
+                  <DailyChart chart={m.detail.chart} />
+                </Suspense>
+              )}
+              {!!m.detail.sources?.length && (
+                <details>
+                  <summary>回答依据</summary>
+                  {m.detail.sources.map((id) => (
+                    <button key={id} onClick={() => locate(id)}>
+                      原文 #{id}
+                    </button>
+                  ))}
+                </details>
+              )}
+              {m.status === "失败" && (
+                <p>
+                  {m.detail.error}{" "}
+                  <button disabled={busy} onClick={() => void retry(m.id)}>
+                    重试
+                  </button>
+                </p>
+              )}
+              {loaded && m.reminder && (
+                <div className="feedback">
+                  <p>
+                    {m.rule} · {m.event_url}
+                  </p>
+                  {["有用", "无需提醒"].map((v) => (
+                    <button
+                      key={v}
+                      aria-pressed={v === m.feedback}
+                      onClick={() =>
+                        run(
+                          () =>
+                            call("reminder.feedback", {
+                              id: m.reminder,
+                              value: v,
+                            }),
+                          m.id,
+                        )
+                      }
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {m.detail.permission && (
+                <div>
+                  <p>{m.detail.target?.join("，")}</p>
+                  {!resolved.has(m.detail.task + "/" + m.detail.permission) &&
+                    data.tasks.some(
+                      (t) => t.id === m.detail.task && t.state === "执行中",
+                    ) &&
+                    [true, false].map((allow) => (
+                      <button
+                        key={String(allow)}
+                        disabled={allow && !m.detail.allow}
+                        onClick={() =>
+                          run(() =>
+                            call("task.permission", {
+                              id: m.detail.task,
+                              permission: m.detail.permission,
+                              allow,
+                            }),
+                          )
+                        }
+                      >
+                        {allow ? "允许一次" : "拒绝"}
+                      </button>
+                    ))}
+                </div>
+              )}
+            </article>
+          ))}
+          {data.tasks.map((t) => (
+            <WorkDirectory key={t.id} task={t} run={run} />
+          ))}
+        </section>
+        {(notice || connection === "offline") && (
+          <div className="chat-notice" role="status">
+            <span>{notice || "暂时无法连接云仪。"}</span>
+            {connection === "offline" && (
+              <button className="quiet" onClick={() => void connect(true)}>
+                重新连接
               </button>
             )}
           </div>
-        </header>
-        {notice && (
-          <p role="status" className="notice">
-            {notice}
-          </p>
         )}
-        {(!online || notice.includes("核心未响应")) && (
-          <button onClick={() => connect(true)}>重新连接</button>
-        )}
-        {panel === "设置" && settings && (
-          <Settings data={settings} refresh={readSettings} />
-        )}
-        {panel === "记忆" && (
-          <MemoryPanel
-            memories={data.memories}
-            item={focus}
-            run={run}
-            locate={locate}
+        {online && <span className="sr-only">本地核心已连接</span>}
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          {focus && (
+            <button
+              className="reference"
+              type="button"
+              onClick={() => setFocus(null)}
+            >
+              {focus} ×
+            </button>
+          )}
+          <textarea
+            ref={editor}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing &&
+                event.nativeEvent.keyCode !== 229
+              ) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            aria-label="消息"
+            required
+            maxLength={12000}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="给云仪发消息…"
           />
-        )}
-        {panel === "对话" && (
-          <>
-            <section
-              className="thread"
-              aria-label="连续对话"
-              ref={thread}
-              onScroll={(event) => {
-                const el = event.currentTarget;
-                followTail.current =
-                  el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-              }}
-            >
-              {data.older && (
-                <button disabled={loadingEarlier} onClick={loadEarlier}>
-                  更早的记录
-                </button>
-              )}
-              {data.newer && (
-                <button onClick={() => page(null)}>返回最新记录</button>
-              )}
-              {!data.messages.length && (
-                <div className="empty">
-                  <i className="brand-mark" aria-hidden="true" />
-                  <h2>今天想聊些什么？</h2>
-                  <div className="suggestions">
-                    {prompts.map(({ icon: Icon, label, text }) => (
-                      <button
-                        key={label}
-                        onClick={() => {
-                          setMode("提问");
-                          setInput(text);
-                          editor.current?.focus();
-                        }}
-                      >
-                        <Icon size={17} />
-                        {label}
-                        <ArrowUpRight size={14} />
-                      </button>
-                    ))}
-                  </div>
-                  {settings && !settings.default && (
-                    <button onClick={() => setPanel("设置")}>
-                      配置问答模型
-                    </button>
-                  )}
-                </div>
-              )}
-              {withPendingReplies(data.messages).map((m) => (
-                <article
-                  key={
-                    m.role === "云仪" && m.reply_to
-                      ? "reply-" + m.reply_to
-                      : m.id
-                  }
-                  id={
-                    m.id < 0 ? "reply-in-progress-" + m.reply_to : "msg-" + m.id
-                  }
-                  data-author={m.role === "用户" ? "user" : "assistant"}
-                  className={anchor === m.id ? "highlight" : ""}
-                >
-                  <div className="meta">
-                    {m.role !== "用户" && <CircleDot size={16} />}
-                    <b>{m.role}</b>
-                    {m.detail.classroom && <small>课堂演练</small>}
-                    {m.item && <span>{m.item}</span>}
-                    <time>{localTime(m.created)}</time>
-                    {m.id < 0 && <small>{m.status}</small>}
-                  </div>
-                  <MessageContent
-                    message={m}
-                    stream={stream}
-                    onGrow={followOutput}
-                  />
-                  {m.detail.chart && (
-                    <Suspense fallback={<p>正在加载图表…</p>}>
-                      <DailyChart chart={m.detail.chart} />
-                    </Suspense>
-                  )}
-                  {!!m.detail.sources?.length && (
-                    <details>
-                      <summary>回答依据</summary>
-                      {m.detail.sources.map((id) => (
-                        <button key={id} onClick={() => locate(id)}>
-                          原文 #{id}
-                        </button>
-                      ))}
-                    </details>
-                  )}
-                  {m.status === "失败" && (
-                    <p>
-                      {m.detail.error}{" "}
-                      <button disabled={busy} onClick={() => void retry(m.id)}>
-                        重试
-                      </button>
-                    </p>
-                  )}
-                  {m.reminder && (
-                    <div className="feedback">
-                      <p>
-                        {m.rule} · {m.event_url}
-                      </p>
-                      {["有用", "无需提醒"].map((v) => (
-                        <button
-                          key={v}
-                          aria-pressed={v === m.feedback}
-                          onClick={() =>
-                            run(
-                              () =>
-                                call("reminder.feedback", {
-                                  id: m.reminder,
-                                  value: v,
-                                }),
-                              m.id,
-                            )
-                          }
-                        >
-                          {v}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {m.detail.permission && (
-                    <div>
-                      <p>{m.detail.target?.join("，")}</p>
-                      {!resolved.has(
-                        m.detail.task + "/" + m.detail.permission,
-                      ) &&
-                        data.tasks.some(
-                          (t) => t.id === m.detail.task && t.state === "执行中",
-                        ) &&
-                        [true, false].map((allow) => (
-                          <button
-                            key={String(allow)}
-                            disabled={allow && !m.detail.allow}
-                            onClick={() =>
-                              run(() =>
-                                call("task.permission", {
-                                  id: m.detail.task,
-                                  permission: m.detail.permission,
-                                  allow,
-                                }),
-                              )
-                            }
-                          >
-                            {allow ? "允许一次" : "拒绝"}
-                          </button>
-                        ))}
-                    </div>
-                  )}
-                </article>
-              ))}
-              {data.tasks.map((t) => (
-                <WorkDirectory key={t.id} task={t} run={run} />
-              ))}
-            </section>
-            <form
-              className="composer"
-              onSubmit={(e) => {
-                e.preventDefault();
-                submit();
-              }}
-            >
-              <div className="actions">
-                <select
-                  aria-label="对话操作"
-                  value={mode}
-                  onChange={(e) => setMode(e.target.value)}
-                >
-                  <option>提问</option>
-                  <option>关注 PR</option>
-                  <option>委托任务</option>
-                </select>
-                {focus && (
-                  <button type="button" onClick={() => setFocus(null)}>
-                    {focus} ×
-                  </button>
-                )}
-                {mode === "关注 PR" && (
-                  <input
-                    type="number"
-                    min="1"
-                    aria-label="PR 编号"
-                    required
-                    placeholder="PR 编号"
-                    value={number}
-                    onChange={(e) => setNumber(e.target.value)}
-                  />
-                )}
-              </div>
-              <textarea
-                ref={editor}
-                onKeyDown={(event) => {
-                  if (
-                    event.key === "Enter" &&
-                    !event.shiftKey &&
-                    !event.nativeEvent.isComposing &&
-                    event.nativeEvent.keyCode !== 229
-                  ) {
-                    event.preventDefault();
-                    event.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                aria-label="消息"
-                required
-                maxLength={12000}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={
-                  mode === "关注 PR"
-                    ? "在等这个 PR 的什么进展？"
-                    : mode === "委托任务"
-                      ? "希望 Claude Code 在本地完成什么？"
-                      : "给云仪发消息…"
-                }
-              />
-              <button
-                className="primary"
-                disabled={!online || busy || !input.trim()}
-              >
-                <ArrowUp size={17} />
-                发送
-              </button>
-            </form>
-          </>
-        )}
+          <button
+            className="primary"
+            aria-label="发送"
+            disabled={!online || busy || !input.trim()}
+          >
+            <ArrowUp size={18} aria-hidden="true" />
+          </button>
+        </form>
       </main>
+      {settingsOpened && (
+        <Suspense fallback={<div className="preferences-loading" />}>
+          <Preferences
+            open={panel === "设置"}
+            appearance={appearance}
+            changeAppearance={changeAppearance}
+            settings={settings}
+            refresh={readSettings}
+            timeline={data}
+            item={focus}
+            selectItem={(item, id) => {
+              setFocus(item);
+              if (id) locate(id);
+              else backToChat();
+            }}
+            locate={locate}
+            onClose={backToChat}
+            run={run}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

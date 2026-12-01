@@ -4,12 +4,13 @@ from uuid import uuid4
 import win32api
 import win32con
 import win32job
-from acp import spawn_agent_process
 
 
 @asynccontextmanager
 async def spawn_executor(client, executable, *args, **kwargs):
     """适配器可能启动子进程。任务结束或核心退出时一并释放其临时目录。"""
+    from acp import spawn_agent_process
+
     job = win32job.CreateJobObject(None, "Local\\yunyi-" + str(uuid4()))
     try:
         limit = win32job.QueryInformationJobObject(

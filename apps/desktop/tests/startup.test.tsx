@@ -1,0 +1,172 @@
+// @vitest-environment jsdom
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import App from "../src/App";
+import { call, type ChatMessage } from "../src/client";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn().mockResolvedValue(() => {}),
+}));
+vi.mock("../src/client", async (original) => ({
+  ...(await original<typeof import("../src/client")>()),
+  call: vi.fn(),
+}));
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  localStorage.clear();
+  delete document.documentElement.dataset.appearance;
+});
+
+const saved: ChatMessage = {
+  id: 7,
+  body: "预览文字",
+  created: "2026-12-01 00:00:00",
+  status: "完成",
+  role: "用户",
+  item: null,
+  reminder: null,
+  rule: null,
+  feedback: null,
+  event_url: null,
+  detail: {},
+};
+const empty = { messages: [], items: [], memories: [], tasks: [] };
+
+it("先允许输入并恢复快照，核心就绪后对齐原消息并延迟读取设置", async () => {
+  let ready!: (status: unknown) => void;
+  vi.mocked(invoke).mockImplementation(async (action) =>
+    action === "startup_snapshot" ? [saved] : undefined,
+  );
+  vi.mocked(call).mockImplementation(async (method) => {
+    if (method === "status")
+      return new Promise((resolve) => {
+        ready = resolve;
+      });
+    if (method === "timeline")
+      return { ...empty, messages: [{ ...saved, body: "数据库全文" }] };
+    return {
+      providers: [],
+      default: null,
+      github: { repo: "", has_key: false },
+      adapter: "",
+    };
+  });
+  render(<App />);
+  const editor = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "消息",
+  });
+  const send = screen.getByRole<HTMLButtonElement>("button", { name: "发送" });
+  fireEvent.change(editor, { target: { value: "输入中的草稿" } });
+  expect(send.disabled).toBe(true);
+  expect(screen.queryByText("今天想聊些什么？")).toBeNull();
+  const article = (await screen.findByText("预览文字")).closest("article");
+  expect(
+    vi.mocked(call).mock.calls.some(([method]) => method === "settings"),
+  ).toBe(false);
+  await act(async () => ready({ ready: true }));
+  expect((await screen.findByText("数据库全文")).closest("article")).toBe(
+    article,
+  );
+  expect(send.disabled).toBe(false);
+  expect(screen.getAllByRole("button", { name: "设置" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "设置" }));
+  fireEvent.change(await screen.findByRole("combobox", { name: "外观" }), {
+    target: { value: "dark" },
+  });
+  expect(document.documentElement.dataset.appearance).toBe("dark");
+  await waitFor(() =>
+    expect(
+      vi.mocked(call).mock.calls.some(([method]) => method === "settings"),
+    ).toBe(true),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "返回对话" }));
+  expect(screen.getByRole("textbox", { name: "消息" })).toBe(editor);
+  expect(editor.value).toBe("输入中的草稿");
+});
+
+it("连接中断保留草稿，重连后空态有依据且连按只发送一次", async () => {
+  let sent!: () => void;
+  let online = false;
+  vi.mocked(invoke).mockResolvedValue(null);
+  vi.mocked(call).mockImplementation(async (method) => {
+    if (method === "status" && !online) throw Error("无法连接");
+    if (method === "timeline") return empty;
+    if (method === "chat.send")
+      return new Promise((resolve) => {
+        sent = () => resolve({});
+      });
+    return {};
+  });
+  render(<App />);
+  const editor = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "消息",
+  });
+  fireEvent.change(editor, { target: { value: "待发送草稿" } });
+  expect(await screen.findByText("无法连接")).toBeTruthy();
+  expect(screen.queryByText("今天想聊些什么？")).toBeNull();
+  online = true;
+  fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
+  expect(await screen.findByText("今天想聊些什么？")).toBeTruthy();
+  expect(editor.value).toBe("待发送草稿");
+  const composer = editor.closest("form")!;
+  fireEvent.keyDown(editor, { key: "Enter", isComposing: true });
+  expect(
+    vi.mocked(call).mock.calls.filter(([method]) => method === "chat.send"),
+  ).toHaveLength(0);
+  fireEvent.submit(composer);
+  fireEvent.submit(composer);
+  expect(
+    vi.mocked(call).mock.calls.filter(([method]) => method === "chat.send"),
+  ).toHaveLength(1);
+  await act(async () => sent());
+});
+
+it("在设置中点击系统提醒时，回到对应对话并保留草稿", async () => {
+  vi.mocked(invoke).mockResolvedValue(null);
+  vi.mocked(call).mockImplementation(async (method) => {
+    if (method === "timeline") return { ...empty, messages: [saved] };
+    if (method === "settings")
+      return {
+        providers: [],
+        default: null,
+        github: { repo: "", has_key: false },
+        adapter: "",
+      };
+    return {};
+  });
+  render(<App />);
+  const savedArticle = (await screen.findByText(saved.body)).closest(
+    "article",
+  )!;
+  savedArticle.scrollIntoView = vi.fn();
+  const editor = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "消息",
+  });
+  fireEvent.change(editor, { target: { value: "保留草稿" } });
+  fireEvent.click(screen.getByRole("button", { name: "设置" }));
+  await screen.findByRole("button", { name: "返回对话" });
+  const reminder = vi
+    .mocked(listen)
+    .mock.calls.find(([event]) => event === "open-reminder")![1];
+  await act(async () =>
+    reminder({
+      event: "open-reminder",
+      id: 1,
+      payload: { message: saved.id, item: "demo/course#42" },
+    }),
+  );
+  expect(savedArticle.classList.contains("highlight")).toBe(true);
+  expect(savedArticle.scrollIntoView).toHaveBeenCalled();
+  expect(editor.value).toBe("保留草稿");
+});

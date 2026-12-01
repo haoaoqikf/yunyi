@@ -28,7 +28,7 @@ def explicit_preference(text):
 
 
 class Service:
-    def __init__(self, directory, emit, vault=None):
+    def __init__(self, directory, emit, vault=None, *, defer_polling=False):
         self.store = Store(directory)
         if vault is None:
             # 数据目录可用于独立验收。凭据命名空间随数据库备份，空库获得新标识。
@@ -67,11 +67,18 @@ class Service:
             "task.permission": self.tasks.decide,
             "task.cancel": lambda id: self.tasks.decide(id),
         }
+        if not defer_polling:
+            self.start_polling()
+
+    def start_polling(self):
         self.worker.start()
 
     def send(self, text, item=None, reference=None):
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference)
+        delegate = re.fullmatch(r"委托任务\s*[：:]\s*(.*)", text.strip(), re.S)
+        if delegate:
+            return self.tasks.prepare(delegate[1].strip(), item=item or reference)
         preference = explicit_preference(text)
         if preference:
             if reference and not item:

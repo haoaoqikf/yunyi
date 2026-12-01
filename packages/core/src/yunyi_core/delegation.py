@@ -7,13 +7,6 @@ from pathlib import Path
 from threading import Event, Thread
 from uuid import uuid4
 
-from acp.schema import (
-    AllowedOutcome,
-    DeniedOutcome,
-    RequestPermissionResponse,
-    TextContentBlock,
-)
-
 from .errors import UserError
 from .process_tree import spawn_executor
 from .storage import message, save_setting, setting
@@ -66,6 +59,8 @@ class Turn:
             self.record("Claude Code 尚未认证，请检查执行配置。")
 
     async def request_permission(self, session_id, tool_call, options, **kwargs):
+        from acp.schema import AllowedOutcome, DeniedOutcome, RequestPermissionResponse
+
         if self.cancelled or session_id != self.session:
             return RequestPermissionResponse(outcome=DeniedOutcome())
         key = str(uuid4())
@@ -104,6 +99,8 @@ class Turn:
         state = "中断"
         stage = "启动"
         try:
+            from acp.schema import TextContentBlock
+
             env = {
                 k: os.environ[k]
                 for k in (

@@ -284,6 +284,7 @@ export function Settings({
       </fieldset>
       <fieldset disabled={busy}>
         <legend>Claude Code 执行配置</legend>
+        <p className="setting-hint">在对话中输入「委托任务：目标」可开始确认工作目录。</p>
         <form
           onSubmit={(e) => {
             e.preventDefault();

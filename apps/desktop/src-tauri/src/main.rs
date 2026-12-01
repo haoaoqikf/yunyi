@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod bridge;
+mod startup;
 use bridge::Bridge;
 use serde_json::Value;
 use tauri::{
@@ -43,6 +44,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
         .manage(Bridge::default())
+        .manage(startup::StartupCache::default())
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "打开云仪", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -70,7 +72,10 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            let _ = app.state::<Bridge>().start(app.handle());
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = handle.state::<Bridge>().start(&handle);
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -81,7 +86,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             bridge::core_request,
-            bridge::reconnect
+            bridge::reconnect,
+            startup::startup_snapshot
         ])
         .build(tauri::generate_context!())
         .expect("无法初始化桌面应用")

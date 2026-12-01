@@ -164,11 +164,17 @@ function Content({ body, parts }: { body: string; parts: ReplyComponent[] }) {
   );
 }
 
-type Props = { message: ChatMessage; stream: ReplyStream; onGrow: () => void };
+type Props = {
+  message: ChatMessage;
+  stream: ReplyStream;
+  onGrow: () => void;
+  visible: boolean;
+};
 export const MessageContent = memo(function MessageContent({
   message,
   stream,
   onGrow,
+  visible,
 }: Props) {
   const pending = message.status === "生成中";
   const question = message.reply_to;
@@ -188,6 +194,7 @@ export const MessageContent = memo(function MessageContent({
       parts={parts}
       stream={stream}
       onGrow={onGrow}
+      visible={visible}
     />
   ) : (
     <Content body={message.body} parts={parts} />
@@ -200,6 +207,7 @@ function LiveContent({
   parts,
   stream,
   onGrow,
+  visible: isVisible,
 }: Props & { parts: ReplyComponent[] }) {
   const pending = message.status === "生成中";
   const question = message.reply_to!;
@@ -216,6 +224,7 @@ function LiveContent({
   const target = useRef({ body, rows });
   const [cursor, setCursor] = useState({ text: 0, rows: 0 });
   const immediate =
+    !isVisible ||
     message.status === "回答中断" ||
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const behind =
@@ -223,12 +232,14 @@ function LiveContent({
   // 固定节拍不随每次网络分片重置。大段积压按比例追上，常规短块逐字揭示。
   useLayoutEffect(() => {
     target.current = { body, rows };
-    if (cursor.text > body.length || cursor.rows > rows)
+    if (immediate && (cursor.text !== body.length || cursor.rows !== rows))
+      setCursor({ text: body.length, rows });
+    else if (cursor.text > body.length || cursor.rows > rows)
       setCursor({
         text: Math.min(cursor.text, body.length),
         rows: Math.min(cursor.rows, rows),
       });
-  }, [body, rows, cursor]);
+  }, [body, rows, cursor, immediate]);
   useEffect(() => {
     if (!behind) return;
     const timer = window.setInterval(() => {

@@ -6,10 +6,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-import anthropic
 import httpx
-import openai
-from keyring.backends.Windows import WinVaultKeyring
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .errors import UserError
@@ -101,6 +98,8 @@ class Provider(BaseModel):
 
 class Vault:
     def __init__(self, namespace="yunyi"):
+        from keyring.backends.Windows import WinVaultKeyring
+
         self.backend = WinVaultKeyring()
         self.namespace = namespace
 
@@ -258,6 +257,11 @@ class Providers:
             key = self.vault.get(id)
             if not key:
                 raise UserError("请在供应商设置中配置 API 密钥。")
+        if row["api"] == "anthropic":
+            import anthropic as sdk
+        else:
+            import openai as sdk
+
         options = dict(api_key=key, base_url=row["base_url"], max_retries=0)
         messages = [{"role": "user", "content": prompt}]
 
@@ -291,28 +295,28 @@ class Providers:
             ) as http:
                 params = {"model": model, "messages": messages}
                 if row["api"] == "anthropic":
-                    client = anthropic.Anthropic(http_client=http, **options)
+                    client = sdk.Anthropic(http_client=http, **options)
                     create = client.messages.create
                     params["max_tokens"] = 4096
                 else:
-                    client = openai.OpenAI(http_client=http, **options)
+                    client = sdk.OpenAI(http_client=http, **options)
                     create = client.chat.completions.create
                 if on_text is None:
                     result, truncated = _complete_text(row["api"], create(**params).model_dump())
                 else:
                     with create(**params, stream=True) as stream:
                         result, truncated = _stream_text(row["api"], stream, on_text)
-        except (openai.APIStatusError, anthropic.APIStatusError) as exc:
+        except sdk.APIStatusError as exc:
             if exc.status_code in (401, 403):
                 raise UserError("供应商拒绝认证，请检查密钥及模型权限。") from None
             raise UserError(
                 f"供应商返回 HTTP {exc.status_code}，请检查地址和模型。"
             ) from None
-        except (openai.APITimeoutError, anthropic.APITimeoutError, httpx.TimeoutException) as exc:
+        except (sdk.APITimeoutError, httpx.TimeoutException) as exc:
             if isinstance(exc, httpx.ReadTimeout) or isinstance(exc.__cause__, httpx.ReadTimeout):
                 raise UserError("等待模型回答超时，请重试。") from None
             raise UserError("连接供应商或发送请求超时，请重试。") from None
-        except (openai.APIError, anthropic.APIError, httpx.HTTPError):
+        except (sdk.APIError, httpx.HTTPError):
             raise UserError("无法连接供应商，请检查网络与 API 地址。") from None
         if not isinstance(result, str) or not result.strip():
             raise UserError("供应商未返回文字，请检查模型配置。")

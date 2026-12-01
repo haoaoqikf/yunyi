@@ -123,7 +123,8 @@ async function send(page, question, reply) {
 }
 
 async function verifyRestoredPreference(page) {
-  await page.getByRole("button", { name: "记忆", exact: true }).click();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByText("记忆与记录", { exact: true }).click();
   const records = page.locator("article").filter({
     has: page.getByText(preference, { exact: true }),
   });

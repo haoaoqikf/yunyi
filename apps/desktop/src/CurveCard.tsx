@@ -5,6 +5,7 @@ import { LineChart } from "echarts/charts";
 import { GridComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { Curve } from "./client";
+import { useChartColors } from "./appearance";
 
 use([LineChart, GridComponent, CanvasRenderer]);
 
@@ -16,6 +17,7 @@ export default function CurveCard({ part }: { part: Curve }) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType | null>(null);
   const [selected, select] = useState(0);
+  const { line, selected: pointColor, caption, grid } = useChartColors();
   const index = Math.min(selected, part.points.length - 1);
   const [x, y] = part.points[index];
 
@@ -36,29 +38,45 @@ export default function CurveCard({ part }: { part: Curve }) {
   useEffect(() => {
     instance.current?.setOption({
       animation: false,
-      grid: { left: 12, right: 18, bottom: 6, top: 12, outerBoundsMode: "same" },
-      xAxis: { type: "value", scale: true },
-      yAxis: { type: "value", scale: true },
+      grid: {
+        left: 12,
+        right: 18,
+        bottom: 6,
+        top: 12,
+        outerBoundsMode: "same",
+      },
+      xAxis: {
+        type: "value",
+        scale: true,
+        axisLabel: { color: caption },
+        splitLine: { lineStyle: { color: grid } },
+      },
+      yAxis: {
+        type: "value",
+        scale: true,
+        axisLabel: { color: caption },
+        splitLine: { lineStyle: { color: grid } },
+      },
       series: [
         {
           type: "line",
           smooth: false,
           symbol: "circle",
           symbolSize: 8,
-          itemStyle: { color: "#32695e" },
+          itemStyle: { color: line },
           data: part.points.map((point, i) =>
             i === index
               ? {
                   value: point,
                   symbolSize: 13,
-                  itemStyle: { color: "#a46226" },
+                  itemStyle: { color: pointColor },
                 }
               : point,
           ),
         },
       ],
     });
-  }, [part.points, index]);
+  }, [part.points, index, line, pointColor, caption, grid]);
 
   return (
     <section className="reply-card" aria-label={part.title}>

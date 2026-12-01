@@ -28,9 +28,9 @@
     "targets": [
       "nsis"
     ],
-    "externalBin": [
-      "binaries/yunyi-core"
-    ],
+    "resources": {
+      "binaries/core/": "core/"
+    },
     "icon": [
       "icons/icon.ico"
     ],
