@@ -34,7 +34,7 @@ def test_chat_remembers_once_with_original_source_and_survives_restart(tmp_path,
         return "已查阅。"
 
     try:
-        restarted.providers.answer = answer
+        restarted.providers.stream_answer = lambda prompt, on_text: answer(prompt)
         restarted.handlers["chat.send"](text="我希望怎样记读书笔记？")
         assert rule in str(calls[-1]["事项与启用偏好"])
         assert not calls[-1]["引用原文"]
@@ -52,7 +52,7 @@ def test_requests_and_quotations_stay_in_conversation(tmp_path, vault):
     app = Service(tmp_path, lambda *_: None, vault)
     try:
         calls = []
-        app.providers.answer = lambda p: calls.append(p) or "答复。"
+        app.providers.stream_answer = lambda p, on_text: calls.append(p) or "答复。"
         for query in (
             "你还记住我喜欢什么吗？", "不要记住我喜欢哪本书", "记住我的偏好了吗",
             "“请记住：午后看书”这句话怎么翻译？", "记住这个词是什么意思",

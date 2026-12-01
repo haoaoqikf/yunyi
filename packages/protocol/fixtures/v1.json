@@ -1,6 +1,18 @@
 {
   "valid": [
     {
+      "version": 1, "kind": "response", "id": "retry",
+      "result": { "id": 9, "reply_id": 123 }
+    },
+    {
+      "version": 1, "kind": "event", "name": "chat.stream",
+      "data": { "question": 9, "seq": 2, "body": "从右端释放", "components": [] }
+    },
+    {
+      "version": 1, "kind": "response", "id": "resume",
+      "result": { "messages": [], "streaming": { "question": 9, "seq": 3, "body": "从右端释放", "components": [] } }
+    },
+    {
       "version": 1,
       "kind": "request",
       "id": "r1",
@@ -176,6 +188,18 @@
     }
   ],
   "invalid": [
+    {
+      "version": 1, "kind": "response", "id": "retry",
+      "result": { "id": 9, "reply_id": -9 }
+    },
+    {
+      "version": 1, "kind": "event", "name": "chat.stream",
+      "data": { "question": 9, "seq": 0, "body": "旧帧", "components": [] }
+    },
+    {
+      "version": 1, "kind": "response", "id": "resume",
+      "result": { "streaming": { "question": 9, "seq": 3, "body": "读图", "components": [ { "type": "html" } ] } }
+    },
     {
       "version": 1, "kind": "response", "id": "bad-curve",
       "result": { "messages": [{

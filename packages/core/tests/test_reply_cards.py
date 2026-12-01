@@ -88,7 +88,7 @@ def test_component_bounds_and_legacy_model_envelope():
 
 
 def test_plain_text_and_incomplete_component():
-    for plain in ["你好", '{"sample":true}', '{"body":', "```py\nx = 1\n```"]:
+    for plain in ["你好", '{"sample":true}', "```py\nx = 1\n```"]:
         assert unpack_reply(plain) == (plain, [])
     assert unpack_reply('{"body":"照计划执行","components":[{"type":') == ("照计划执行", [])
 

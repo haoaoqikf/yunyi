@@ -46,6 +46,10 @@
         "result": {
           "type": "object",
           "properties": {
+            "reply_id": { "type": "integer", "minimum": 1 },
+            "streaming": {
+              "$ref": "#/definitions/streamSnapshot"
+            },
             "messages": {
               "type": "array",
               "items": {
@@ -103,6 +107,8 @@
           "type": "object"
         }
       },
+      "if": { "properties": { "name": { "const": "chat.stream" } } },
+      "then": { "properties": { "data": { "$ref": "#/definitions/streamSnapshot" } } },
       "required": [
         "version",
         "kind",
@@ -112,6 +118,17 @@
     }
   ],
   "definitions": {
+    "streamSnapshot": {
+      "type": "object",
+      "required": ["question", "seq", "body", "components"],
+      "additionalProperties": false,
+      "properties": {
+        "question": { "type": "integer", "minimum": 1 },
+        "seq": { "type": "integer", "minimum": 1 },
+        "body": { "type": "string" },
+        "components": { "$ref": "#/definitions/components" }
+      }
+    },
     "id": {
       "type": "string",
       "minLength": 1,
@@ -135,6 +152,22 @@
         "detail": {
           "type": "object",
           "properties": {
+            "partial": {
+              "type": "object",
+              "required": ["body", "components"],
+              "properties": {
+                "body": { "type": "string" },
+                "components": { "$ref": "#/definitions/components" }
+              }
+            },
+            "classroom": {
+              "type": "object",
+              "required": ["origin", "message"],
+              "properties": {
+                "origin": { "type": "string", "minLength": 1 },
+                "message": { "type": "integer", "minimum": 1 }
+              }
+            },
             "chart": {
               "$ref": "#/definitions/chart"
             },

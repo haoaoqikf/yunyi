@@ -66,11 +66,21 @@ export type ReplyComponent =
   | { type: "steps"; title: string; items: { label: string; detail: string }[] }
   | { type: "comparison"; title: string; columns: string[]; rows: string[][] };
 
+export interface ReplyContent {
+  body: string;
+  components: ReplyComponent[];
+}
+export interface ReplySnapshot extends ReplyContent {
+  question: number;
+  seq: number;
+}
+
 export interface ChatMessage {
   id: number;
   role: string;
   body: string;
   status: string;
+  reply_to?: number | null;
   item: string | null;
   created: string;
   reminder: number | null;
@@ -78,6 +88,8 @@ export interface ChatMessage {
   feedback: string | null;
   event_url: string | null;
   detail: {
+    classroom?: { origin: string; message: number };
+    partial?: ReplyContent;
     error?: string;
     chart?: Chart;
     component?: ReplyComponent;
@@ -111,6 +123,7 @@ export interface Task {
   state: string;
 }
 export interface TimelineData {
+  streaming?: ReplySnapshot;
   older?: boolean;
   newer?: boolean;
   messages: ChatMessage[];

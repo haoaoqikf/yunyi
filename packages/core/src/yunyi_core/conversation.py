@@ -1,12 +1,14 @@
 import json
 import re
 from threading import Lock
+from time import monotonic, time_ns
 
 from .errors import UserError
 from .followup import asks_daily_pr_counts, daily
 from .memory_context import MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies
 from .replies import PRESENTATION, parse_reply
 from .storage import message
+from .streaming_reply import ReplyPreview
 
 
 def timeline(db, at=None):
@@ -390,15 +392,55 @@ class Conversation:
     def __init__(self, store, providers, emit):
         self.store, self.providers, self.emit = store, providers, emit
         self.lock = Lock()
+        self.streaming = None
+        self._sequence = time_ns() // 1000
         with store.connect() as db:
             db.execute(
-                "UPDATE message SET status='失败',detail=? WHERE status='发送中'",
-                (
-                    json.dumps(
-                        {"error": "上次请求已中断，可重试。"}, ensure_ascii=False
-                    ),
-                ),
+                """UPDATE message SET status='失败',
+                   detail=json_set(COALESCE(detail,'{}'),'$.error',?) WHERE status='发送中'""",
+                ("上次请求已中断，可重试。",),
             )
+
+    def _publish(self, mid, body, components):
+        self._sequence += 1
+        frame = {"question": mid, "seq": self._sequence, "body": body, "components": components}
+        self.streaming = frame
+        self.emit("chat.stream", frame)
+
+    def _stream_answer(self, mid, text, prompt):
+        stream = getattr(self.providers, "stream_answer", None)
+        if stream is None:
+            return self.providers.answer(prompt)
+
+        preview = ReplyPreview(text)
+        self._publish(mid, "", [])
+        next_frame = next_save = 0
+
+        def flush(force=False):
+            nonlocal next_frame, next_save
+            now = monotonic()
+            if not force and now < next_frame:
+                return
+            next_frame = now + 0.04
+            body, parts = preview.snapshot()
+            if body == self.streaming["body"] and parts == self.streaming["components"]:
+                return
+            self._publish(mid, body, parts)
+            # 窗口重连直接读内存；核心被终止时，从用户消息上最近的检查点恢复可读部分。
+            if now >= next_save:
+                detail = json.dumps({"partial": {"body": body, "components": parts}}, ensure_ascii=False)
+                with self.store.connect() as db:
+                    db.execute("UPDATE message SET detail=? WHERE id=? AND status='发送中'", (detail, mid))
+                next_save = now + 2
+
+        def on_text(delta):
+            preview.feed(delta)
+            flush()
+
+        try:
+            return stream(prompt, on_text)
+        finally:
+            flush(force=True)
 
     def memory(self, rule, item=None, id=None, enabled=True, kind=None):
         return self._save_memory(rule, item, id, enabled, kind)
@@ -523,8 +565,8 @@ class Conversation:
                 raise UserError("仅可重试失败的问题。")
             db.commit()
             self.emit("timeline", {})
-            self._answer(id)
-        return {"id": id}
+            reply_id = self._answer(id)
+        return {"id": id, "reply_id": reply_id} if reply_id is not None else {"id": id}
 
     def _answer(self, mid):
         with self.store.connect() as db:
@@ -572,8 +614,9 @@ class Conversation:
             "数量、日期与缺少覆盖的范围须忠于查询结果。\n"
             + json.dumps(data, ensure_ascii=False)
         )
+        reply_id = None
         try:
-            raw = self.providers.answer(prompt)
+            raw = self._stream_answer(mid, text, prompt)
             answer, components, reported = parse_reply(raw, text)
             dependencies = memory_dependencies(
                 text, facts, sources, reported, answer, components, _query_terms(text)
@@ -584,10 +627,14 @@ class Conversation:
                 if isinstance(exc, UserError)
                 else "请求失败，请检查供应商设置后重试。"
             )
+            detail = {"error": warning}
+            draft = self.streaming
+            if draft and (draft["body"] or draft["components"]):
+                detail["partial"] = {"body": draft["body"], "components": draft["components"]}
             with self.store.connect() as db:
                 db.execute(
                     "UPDATE message SET status='失败',detail=? WHERE id=?",
-                    (json.dumps({"error": warning}, ensure_ascii=False), mid),
+                    (json.dumps(detail, ensure_ascii=False), mid),
                 )
         else:
             with self.store.connect() as db:
@@ -598,6 +645,9 @@ class Conversation:
                     detail["chart"] = chart
                 if components:
                     detail["components"] = components
-                message(db, "云仪", answer, item, reply_to=mid, detail=detail)
-                db.execute("UPDATE message SET status='完成' WHERE id=?", (mid,))
+                reply_id = message(db, "云仪", answer, item, reply_to=mid, detail=detail)
+                db.execute("UPDATE message SET status='完成',detail=NULL WHERE id=?", (mid,))
+        finally:
+            self.streaming = None
         self.emit("timeline", {})
+        return reply_id

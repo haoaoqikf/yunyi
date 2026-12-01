@@ -205,3 +205,74 @@ def test_anthropic_distinct_text_blocks_keep_protocol_boundary(store, vault):
     manager = Providers(store, vault, httpx.MockTransport(endpoint))
     provider = manager.save({**CONFIG, "api": "anthropic"}, key="test-key")
     assert parse_reply(manager.answer("哪一个？", provider["id"], "m1")) == ("桂雨-9B463A", [], [337])
+
+
+@pytest.mark.parametrize("api", ["openai", "anthropic"])
+@pytest.mark.parametrize("complete", [True, False])
+def test_provider_stream_yields_before_next_network_chunk_and_requires_finish(store, vault, api, complete):
+    seen = []
+
+    def sse(data):
+        name = "event: " + data["type"] + "\n" if api == "anthropic" else ""
+        return (name + "data: " + json.dumps(data, ensure_ascii=False) + "\n\n").encode()
+
+    class CourseStream(httpx.SyncByteStream):
+        def __iter__(self):
+            if api == "openai":
+                def chunk(content):
+                    return sse({"choices": [{"index": 0, "delta": {"content": content}, "finish_reason": None}]})
+                yield sse({"choices": [{"index": 0, "delta": {"reasoning_content": "内部推理"}}]})
+                yield chunk("第一")
+                assert seen == ["第一"]
+                yield chunk("步")
+                if complete:
+                    yield sse({"choices": [{"index": 0, "delta": None, "finish_reason": "stop"}]})
+                    yield b"data: [DONE]\n\n"
+            else:
+                def start(i, text):
+                    return sse({"type": "content_block_start", "index": i, "content_block": {"type": "text", "text": text}})
+                def delta(i, text):
+                    return sse({"type": "content_block_delta", "index": i, "delta": {"type": "text_delta", "text": text}})
+                yield sse({"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "content": []}})
+                yield sse({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}})
+                yield sse({"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "内部推理"}})
+                yield sse({"type": "content_block_stop", "index": 0})
+                yield start(1, "")
+                yield delta(1, "第一")
+                assert seen == ["第一"]
+                yield sse({"type": "content_block_stop", "index": 1})
+                yield start(2, "")
+                yield delta(2, "步")
+                yield sse({"type": "content_block_stop", "index": 2})
+                if complete:
+                    yield sse({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}})
+                    yield sse({"type": "message_stop"})
+
+    def endpoint(request):
+        assert json.loads(request.content)["stream"] is True
+        assert request.headers["accept"] == "text/event-stream"
+        return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, stream=CourseStream())
+
+    manager = Providers(store, vault, httpx.MockTransport(endpoint))
+    pid = manager.save({**CONFIG, "api": api}, key="sample-key")["id"]
+    manager.select(pid, "m1")
+    if complete:
+        assert manager.stream_answer("题目", seen.append) == ("第一步" if api == "openai" else "第一\n\n步")
+    else:
+        with pytest.raises(UserError, match="生成途中断开"):
+            manager.stream_answer("题目", seen.append)
+    assert "".join(seen).replace("\n", "") == "第一步"
+
+
+def test_gateway_returning_final_json_to_stream_request_uses_the_same_response(store, vault):
+    calls = []
+    def endpoint(request):
+        calls.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "完整答复"}}]})
+
+    manager = Providers(store, vault, httpx.MockTransport(endpoint))
+    pid = manager.save(CONFIG, key="sample-key")["id"]
+    manager.select(pid, "m1")
+    seen = []
+    assert manager.stream_answer("普通问题", seen.append) == "完整答复"
+    assert len(calls) == 1 and not seen

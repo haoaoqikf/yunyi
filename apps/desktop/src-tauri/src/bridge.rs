@@ -147,9 +147,13 @@ pub async fn core_request(bridge: State<'_, Bridge>, request: Value) -> Result<V
         }
         proc.pending.clone()
     };
-    // 模型允许较长的读超时，桌面要等核心记录答复或原消息的失败状态。
+    // 正在持续产生数据的回答可能很长。供应商适配器负责读取超时，
+    // 核心退出时读线程会清空 pending，立即唤醒此处。
+    if matches!(request["method"].as_str(), Some("chat.send" | "chat.retry")) {
+        return rx.await.map_err(|_| "与核心的连接已断开".to_owned());
+    }
     let wait_seconds = match request["method"].as_str() {
-        Some("chat.send" | "chat.retry" | "provider.test") => 240,
+        Some("provider.test") => 240,
         _ => 120,
     };
     match tokio::time::timeout(Duration::from_secs(wait_seconds), rx).await {

@@ -92,7 +92,11 @@ class Service:
 
     def timeline(self, at=None):
         with self.store.connect() as db:
-            return timeline(db, at)
+            result = timeline(db, at)
+        draft = self.chat.streaming
+        if draft and any(m["id"] == draft["question"] and m["status"] == "发送中" for m in result["messages"]):
+            result["streaming"] = draft
+        return result
 
     def settings(self):
         with self.store.connect() as db:

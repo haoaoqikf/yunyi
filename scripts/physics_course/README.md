@@ -26,3 +26,11 @@ $sienaCsv = 'C:\Temp\shm_mass_spring_good.csv'
 ```powershell
 .venv/Scripts/python -m pytest scripts/physics_course/test_course.py
 ```
+
+### 在日常窗口接续课堂
+
+课堂默认保存在独立运行目录。需要在日常窗口接着问时，可先备份日常数据库，再运行以下命令。重新打开云仪后，导入的消息会显示「课堂演练」。工具保留问答、来源和组件，用原始编号去重，重复运行会跳过已恢复的记录。课堂里设置的教学偏好保留为历史消息，日常生效偏好仍由用户管理。
+
+```powershell
+.venv/Scripts/python -m scripts.physics_course.restore_history --run-dir $courseRun --target-db "$env:LOCALAPPDATA\app.yunyi.desktop\yunyi.sqlite3"
+```

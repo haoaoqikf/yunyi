@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -15,10 +16,16 @@ import {
   type TimelineData,
   type SettingsData,
   type Task,
+  type ChatMessage,
+  type ReplySnapshot,
 } from "./client";
 import { MemoryPanel } from "./MemoryPanel";
 import { Settings } from "./Settings";
-import { ReplyCard } from "./ReplyCard";
+import {
+  MessageContent,
+  ReplyStream,
+  withPendingReplies,
+} from "./StreamingReply";
 import {
   ArrowUp,
   ArrowUpRight,
@@ -103,8 +110,12 @@ const empty: TimelineData = {
 };
 export default function App() {
   const [data, setData] = useState(empty);
+  const [stream] = useState(() => new ReplyStream());
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [panel, setPanel] = useState("对话");
+  useLayoutEffect(() => {
+    stream.setViewing(panel === "对话");
+  }, [panel, stream]);
   const [focus, setFocus] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [mode, setMode] = useState("提问");
@@ -119,11 +130,31 @@ export default function App() {
   const editor = useRef<HTMLTextAreaElement>(null);
   const sequence = useRef(0);
   const pageEnd = useRef<number | null>(null);
+  const windowStart = useRef(0);
+  const retrying = useRef<number | null>(null);
   const keepHistory = useRef(false);
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
+    const seen = stream.seq;
     const value = await call<TimelineData>("timeline", { at: pageEnd.current });
+    const retryId = retrying.current;
+    let updated: ChatMessage | undefined;
+    if (
+      retryId &&
+      keepHistory.current &&
+      retryId < (value.messages[0]?.id ?? 0)
+    ) {
+      // 已展开的前页仍在屏幕上，当前窗口的更新不包含其中正在重试的问题。
+      const older = await call<TimelineData>("timeline", { at: retryId });
+      updated = older.messages.find((m) => m.id === retryId);
+      if (older.streaming) value.streaming = older.streaming;
+    }
     if (id !== sequence.current) return;
+    windowStart.current = value.messages[0]?.id ?? 0;
+    stream.reconcile(
+      updated ? { ...value, messages: [updated, ...value.messages] } : value,
+      seen,
+    );
     setData((current) => {
       const first = value.messages[0];
       // 刷新覆盖最新窗口中的状态，仅保留与该窗口相接的已加载历史。
@@ -135,10 +166,15 @@ export default function App() {
       return {
         ...value,
         older: current.older,
-        messages: [...current.messages.slice(0, overlap), ...value.messages],
+        messages: [
+          ...current.messages
+            .slice(0, overlap)
+            .map((m) => (updated && m.id === updated.id ? updated : m)),
+          ...value.messages,
+        ],
       };
     });
-  }, []);
+  }, [stream]);
   const readSettings = useCallback(
     async () => setSettings(await call<SettingsData>("settings")),
     [],
@@ -146,6 +182,7 @@ export default function App() {
   const connect = useCallback(
     async (restart = false) => {
       try {
+        if (restart) stream.reset();
         await invoke("reconnect", { restart });
         await call("status");
         await Promise.all([refresh(), readSettings()]);
@@ -156,24 +193,31 @@ export default function App() {
         setNotice(errorText(e));
       }
     },
-    [refresh, readSettings],
+    [refresh, readSettings, stream],
   );
   useEffect(() => {
     let active = true;
     let redraw: ReturnType<typeof setTimeout> | undefined;
     const subs = [
-      listen<{ name: string; data: { text?: string } }>("core-event", (e) => {
-        if (!active || !validEnvelope(e.payload)) return;
-        if (e.payload.name === "notice") setNotice(e.payload.data.text || "");
-        else if (e.payload.name !== "ready" && redraw === undefined) {
-          redraw = setTimeout(() => {
-            redraw = undefined;
-            void refresh().catch((e) => setNotice(errorText(e)));
-          }, 80);
-        }
-      }),
+      listen<{ name: string; data: { text?: string } | ReplySnapshot }>(
+        "core-event",
+        (e) => {
+          if (!active || !validEnvelope(e.payload)) return;
+          if (e.payload.name === "chat.stream")
+            stream.receive(e.payload.data as ReplySnapshot);
+          else if (e.payload.name === "notice" && "text" in e.payload.data)
+            setNotice(e.payload.data.text || "");
+          else if (e.payload.name !== "ready" && redraw === undefined) {
+            redraw = setTimeout(() => {
+              redraw = undefined;
+              void refresh().catch((e) => setNotice(errorText(e)));
+            }, 80);
+          }
+        },
+      ),
       listen("core-offline", () => {
         if (active) {
+          stream.reset();
           setOnline(false);
           setNotice("本地核心已断开。");
         }
@@ -199,7 +243,7 @@ export default function App() {
       clearTimeout(redraw);
       subs.forEach((s) => void s.then((unsub) => unsub()).catch(() => {}));
     };
-  }, [connect, refresh]);
+  }, [connect, refresh, stream]);
   const anchorVisible =
     anchor !== null && data.messages.some((m) => m.id === anchor);
   useEffect(() => {
@@ -209,7 +253,7 @@ export default function App() {
         ?.scrollIntoView({ block: "center" });
   }, [anchor, anchorVisible, panel]);
   const lastMessage = data.messages.at(-1);
-  useEffect(() => {
+  const followOutput = useCallback(() => {
     if (
       panel === "对话" &&
       anchor === null &&
@@ -217,7 +261,8 @@ export default function App() {
       thread.current
     )
       thread.current.scrollTop = thread.current.scrollHeight;
-  }, [lastMessage?.id, lastMessage?.status, anchor, panel]);
+  }, [anchor, panel]);
+  useEffect(followOutput, [lastMessage?.id, lastMessage?.status, followOutput]);
 
   function locate(id: number) {
     setPanel("对话");
@@ -279,6 +324,27 @@ export default function App() {
       setNotice(errorText(e));
     } finally {
       setBusy(false);
+    }
+  }
+  async function retry(question: number) {
+    const at = pageEnd.current;
+    const oldPage = at !== null || question < windowStart.current;
+    retrying.current = question;
+    try {
+      await run(async () => {
+        const result = await call<{ reply_id?: number }>("chat.retry", {
+          id: question,
+        });
+        if (result.reply_id && oldPage && pageEnd.current === at) {
+          if (at !== null) {
+            keepHistory.current = false;
+            pageEnd.current = result.reply_id;
+          }
+          setAnchor(result.reply_id);
+        }
+      });
+    } finally {
+      retrying.current = null;
     }
   }
   function submit() {
@@ -449,26 +515,32 @@ export default function App() {
                   )}
                 </div>
               )}
-              {data.messages.map((m) => (
+              {withPendingReplies(data.messages).map((m) => (
                 <article
-                  key={m.id}
-                  id={"msg-" + m.id}
+                  key={
+                    m.role === "云仪" && m.reply_to
+                      ? "reply-" + m.reply_to
+                      : m.id
+                  }
+                  id={
+                    m.id < 0 ? "reply-in-progress-" + m.reply_to : "msg-" + m.id
+                  }
                   data-author={m.role === "用户" ? "user" : "assistant"}
                   className={anchor === m.id ? "highlight" : ""}
                 >
                   <div className="meta">
                     {m.role !== "用户" && <CircleDot size={16} />}
                     <b>{m.role}</b>
+                    {m.detail.classroom && <small>课堂演练</small>}
                     {m.item && <span>{m.item}</span>}
                     <time>{localTime(m.created)}</time>
+                    {m.id < 0 && <small>{m.status}</small>}
                   </div>
-                  <div className="body">{m.body}</div>
-                  {(
-                    m.detail.components ??
-                    (m.detail.component ? [m.detail.component] : [])
-                  ).map((part, index) => (
-                    <ReplyCard key={index} part={part} />
-                  ))}
+                  <MessageContent
+                    message={m}
+                    stream={stream}
+                    onGrow={followOutput}
+                  />
                   {m.detail.chart && (
                     <Suspense fallback={<p>正在加载图表…</p>}>
                       <DailyChart chart={m.detail.chart} />
@@ -487,17 +559,11 @@ export default function App() {
                   {m.status === "失败" && (
                     <p>
                       {m.detail.error}{" "}
-                      <button
-                        disabled={busy}
-                        onClick={() =>
-                          run(() => call("chat.retry", { id: m.id }), m.id)
-                        }
-                      >
+                      <button disabled={busy} onClick={() => void retry(m.id)}>
                         重试
                       </button>
                     </p>
                   )}
-                  {m.status === "发送中" && <small>正在等待回答…</small>}
                   {m.reminder && (
                     <div className="feedback">
                       <p>

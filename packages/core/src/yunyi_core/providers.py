@@ -17,6 +17,52 @@ from .replies import unpack_reply
 from .storage import save_setting, setting
 
 
+def _complete_text(api, response):
+    if api == "anthropic":
+        blocks = (part["text"] for part in response.get("content", []) if part["type"] == "text")
+        return "\n\n".join(blocks), response.get("stop_reason") == "max_tokens"
+    choices = response.get("choices") or []
+    if not choices:
+        return "", False
+    return choices[0]["message"].get("content"), choices[0].get("finish_reason") == "length"
+
+
+def _stream_text(api, stream, on_text):
+    # 个别兼容服务忽略 stream 并返回普通 JSON。使用同一个请求的结果，不再发一次问题。
+    if "application/json" in stream.response.headers.get("content-type", "").lower():
+        stream.response.read()
+        return _complete_text(api, stream.response.json())
+
+    pieces = []
+    finished = truncated = had_text_block = False
+    for event in stream:
+        chunk = None
+        if api == "openai":
+            for choice in event.choices:
+                if choice.index == 0:
+                    chunk = choice.delta.content if choice.delta is not None else None
+                    if choice.finish_reason:
+                        finished = True
+                        truncated = choice.finish_reason == "length"
+                    break
+        elif event.type == "content_block_start" and event.content_block.type == "text":
+            # 保留不同文本块之间的边界，thinking 和工具参数不会进入界面或对话正文。
+            chunk = ("\n\n" if had_text_block else "") + event.content_block.text
+            had_text_block = True
+        elif event.type == "content_block_delta" and event.delta.type == "text_delta":
+            chunk = event.delta.text
+        elif event.type == "message_delta":
+            truncated = event.delta.stop_reason == "max_tokens"
+        elif event.type == "message_stop":
+            finished = True
+        if chunk:
+            pieces.append(chunk)
+            on_text(chunk)
+    if not finished:
+        raise UserError("模型回答在生成途中断开，请在原问题上重试。")
+    return "".join(pieces), truncated
+
+
 class Provider(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     name: str = Field(min_length=1, max_length=120)
@@ -198,7 +244,10 @@ class Providers:
             save_setting(db, "model", {"id": id, "model": model})
         return {}
 
-    def answer(self, prompt, id=None, model=None):
+    def stream_answer(self, prompt, on_text):
+        return self.answer(prompt, on_text=on_text)
+
+    def answer(self, prompt, id=None, model=None, *, on_text=None):
         with self.lock, self.store.connect() as db:
             if id is None:
                 choice = setting(db, "model")
@@ -217,7 +266,7 @@ class Providers:
             headers = {
                 "Host": request.url.netloc.decode("ascii"),
                 "Content-Type": "application/json",
-                "Accept": "application/json",
+                "Accept": "text/event-stream" if on_text is not None else "application/json",
                 "Content-Length": str(len(request.content)),
             }
             if row["api"] == "anthropic":
@@ -240,25 +289,19 @@ class Providers:
                 follow_redirects=False,
                 event_hooks={"request": [selected_headers]},
             ) as http:
+                params = {"model": model, "messages": messages}
                 if row["api"] == "anthropic":
                     client = anthropic.Anthropic(http_client=http, **options)
-                    response = client.messages.create(
-                        model=model, max_tokens=4096, messages=messages
-                    )
-                    truncated = response.stop_reason == "max_tokens"
-                    # Anthropic 可把自然语言与展示对象交付为各自独立的内容块。
-                    result = "\n\n".join(
-                        part.text for part in response.content if part.type == "text"
-                    )
+                    create = client.messages.create
+                    params["max_tokens"] = 4096
                 else:
                     client = openai.OpenAI(http_client=http, **options)
-                    response = client.chat.completions.create(
-                        model=model, messages=messages
-                    )
-                    truncated = bool(response.choices and response.choices[0].finish_reason == "length")
-                    result = (
-                        response.choices[0].message.content if response.choices else ""
-                    )
+                    create = client.chat.completions.create
+                if on_text is None:
+                    result, truncated = _complete_text(row["api"], create(**params).model_dump())
+                else:
+                    with create(**params, stream=True) as stream:
+                        result, truncated = _stream_text(row["api"], stream, on_text)
         except (openai.APIStatusError, anthropic.APIStatusError) as exc:
             if exc.status_code in (401, 403):
                 raise UserError("供应商拒绝认证，请检查密钥及模型权限。") from None
@@ -274,8 +317,12 @@ class Providers:
         if not isinstance(result, str) or not result.strip():
             raise UserError("供应商未返回文字，请检查模型配置。")
         if truncated and result.lstrip().startswith(("{", "```json")):
-            summary, parts = unpack_reply(result)
-            if parts or summary != result:
-                return result
+            try:
+                summary, parts = unpack_reply(result)
+            except UserError:
+                pass
+            else:
+                if parts or summary != result:
+                    return result
             raise UserError("模型的结构化回答超过输出长度。可重试或要求精简每项内容。")
         return result
