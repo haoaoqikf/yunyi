@@ -57,4 +57,6 @@
 - `apps/desktop/tests/config.test.tsx`：安全输入、目录提交、终态失效、核心离线时仍显示模型配置。
 - `scripts/serve-config-provider.py` 与 `scripts/verify-config.cjs`：安装版验收用的假供应商与桌面驱动，覆盖凭据输入、目录授权与设置页收窄三条检查。
 
-桌面安装包验收尚未在本轮执行：一是本机没有可用的链接环境（缺少 Visual Studio Build Tools，llvm-mingw 缺少 Rust GNU 目标所需的 `libgcc`），无法重建 Tauri 宿主；二是执行时桌面已锁屏，WebView 的定时器与 IPC 会暂停，无法可靠驱动界面。重新具备条件后按变更任务 7.3 补验；本轮以组件测试与协议帧测试覆盖界面与核心之间的接口。
+桌面安装包验收已在 `yunyi-e2e.exe` 上完成：把新核心覆盖到宿主旁的资源目录，经 WebView2 调试端口把前端替换为最新构建，`scripts/verify-config.cjs` 的 11 项检查全部通过——配置卡出现在触发它的消息下、凭据走安全输入框、完成后不可再操作、凭据值不出现在界面记录里、提交后待确认提示消失、设置页不再提供四项配置且仍保留模型配置。
+
+数据库复核同一轮验收：两条变更记录分别为「未配置 → 已配置」与「空 → 目录路径」，`message`、`surface`、`config_change`、`agent_step`、`approval` 五张表都不含提交的凭据明文。

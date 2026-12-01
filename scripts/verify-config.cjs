@@ -61,7 +61,13 @@ async function main() {
   await page.route("http://tauri.localhost/**", serve);
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector("textarea");
-  // 核心并行启动，等它连上再输入，否则输入会被忽略。
+  // 重载会打断进行中的 IPC 回调，必要时点一次重连再等核心就绪。
+  for (let i = 0; i < 10; i++) {
+    if (await page.locator(".sr-only").count()) break;
+    const retry = page.getByRole("button", { name: "重新连接" });
+    if (await retry.count()) await retry.first().click().catch(() => {});
+    await page.waitForTimeout(1500);
+  }
   await page.locator(".sr-only", { hasText: "本地核心已连接" }).waitFor();
 
   async function send(text) {
@@ -133,6 +139,8 @@ async function main() {
   await shot("settings");
 
   console.log(JSON.stringify({ shots }, null, 2));
+  // 通过 CDP 连接时保持句柄不会自行退出，验收结束直接结束进程。
+  process.exit(0);
 }
 
 main().catch(async (error) => {
