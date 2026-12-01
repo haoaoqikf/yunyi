@@ -9,7 +9,11 @@
     "dev": "npm run dev -w @yunyi/desktop",
     "build": "npm run build -w @yunyi/desktop",
     "test": "npm test -w @yunyi/desktop",
+    "test:e2e:memory": "node scripts/verify-memory-desktop.cjs",
     "desktop": "npm run tauri -w @yunyi/desktop -- dev",
     "bundle": "npm run tauri -w @yunyi/desktop -- build"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
   }
 }

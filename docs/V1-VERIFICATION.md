@@ -2,6 +2,41 @@
 
 本记录对应 [build-yunyi-v1 任务清单](../openspec/changes/archive/2026-12-01-build-yunyi-v1/tasks.md)。开发机为 Windows 11 x64，核心使用 Python 3.12，界面使用 Node.js 22。运行与配置步骤见[项目入口](../README.md)。
 
+## 桌面业务回归
+
+### 偏好去重与来源恢复
+
+在已解锁的 Windows 桌面上运行。按 [Windows 开发环境](../README.md#在-windows-开发机启动)准备前端、Rust 和伴随核心。测试版拥有独立的应用标识和托盘名称，可和日常实例同时运行。驱动使用 WebView2 本机调试端口、临时 `YUNYI_DATA_DIR` 和真实 Windows 托盘菜单。完成后自动清理测试进程和数据。
+
+```powershell
+.venv/Scripts/python -m pip install "pywinauto==0.6.9"
+npm run tauri -w @yunyi/desktop -- build --no-bundle --config src-tauri/tauri.e2e.conf.json
+npm run test:e2e:memory -- apps/desktop/src-tauri/target/release/yunyi-e2e.exe .venv/Scripts/python.exe
+```
+
+通过标准是用两种说法保存同一全局偏好，两次都收到回执。选择托盘「退出」、用同一数据目录重开后，仅有一条对应的启用记录；点击「查看来源」定位到第一条用户原话。驱动检查进程退出状态和界面结果。此用例可离线执行。
+
+Windows 11 x64 本地发布构建已通过该用例。两次独立的负例检查分别在测试界面注入重复记录与错误来源，均触发了对应的业务断言。
+
+### PR 通知与反馈回归
+
+核心回放入口如下。用例校验基线、断网恢复、重复采集、提醒规则与反馈持久化。
+
+```powershell
+.venv/Scripts/python -m pytest packages/core/tests/test_followup.py packages/core/tests/test_poll_transport.py
+```
+
+Windows 安装版使用已授权的隔离回放仓库或专用测试仓库，单独设置数据目录。准备测试作者和评审者，让作者关注示例 PR #42，注明「等待设计评审」。按顺序观察以下结果。
+
+| 操作与完成证据 | 预期结果 |
+| --- | --- |
+| 首次采集包含旧评审的历史，确认采集成功并显示回放数据对应的事项状态。 | 旧评审新增通知为零。记录当前对话中的事项和提醒。 |
+| 当前提交处于等待评审时关闭窗口，由评审者制造一次有效修改请求。等待后台轮询。 | 状态进入「需要修改」，只收到一条对应仓库和 PR 的 Windows 通知。 |
+| 用回放源重新提供同一事件，观察下一轮请求完成并读回状态。手工用例可从托盘重开，点击「立即采集」，等按钮重新启用并确认没有采集错误。 | 新增系统通知为零，原对话始终只有一条对应提醒。若无法证明下一轮采集已完成，将去重记为未验证。 |
+| 点击通知中心里的本次通知，在高亮消息上点击「有用」，从托盘退出后重开。 | 通知定位到本次事件对应的原消息；重启后同一条消息保留反馈、提醒规则和事件来源。 |
+
+当前可直接执行核心回放。安装版步骤是手工验收，由隔离数据源提供新评审和重复事件。下文保留此前的安装版实测记录。
+
 ## 已验证的路径
 
 | 路径 | 验证方式与结果 |

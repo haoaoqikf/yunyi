@@ -34,7 +34,7 @@ npm run desktop
 3. 点击事项可在原对话定位记录。在对话中输入「请记住：我偏好简短的周报」可以保存明确偏好。通过「记忆」查看来源、纠正偏好或停用事项提醒。在对话中问「最近七天每天新增多少个需要我处理的 PR？」，点柱子或日期即可查看明细。
 4. 本地委托使用独立安装的 `claude-agent-acp.exe` 与 Claude Code 自身的认证。在设置中填入适配器绝对路径，然后在原对话选择「委托任务」，填写目标并确认工作目录。执行器请求权限时可允许一次或拒绝，也可在执行过程中取消。
 
-应用数据保存在 Windows 当前用户的 `%LOCALAPPDATA%\app.yunyi.desktop`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。每个数据库有自己的凭据标识，问答和 GitHub 密钥保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。
+应用数据保存在 Windows 当前用户的 `%LOCALAPPDATA%\app.yunyi.desktop`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。每个数据库有自己的凭据标识，问答和 GitHub 密钥保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。偏好与 PR 通知的复跑步骤见[桌面业务回归](docs/V1-VERIFICATION.md#桌面业务回归)。
 
 ## 使用 OpenSpec
 
