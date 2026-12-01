@@ -18,7 +18,7 @@
 
 ### 桌面宿主与本地协议
 
-- `apps/desktop/` 使用 Tauri 2、Rust、React、TypeScript 和 Vite。Rust 启动打包成 Windows 可执行文件的 Python 核心，管理单实例、窗口、托盘和通知激活。关窗时隐藏窗口，退出时结束核心进程。安装包在一台干净的 Windows x64 环境验证。
+- `apps/desktop/` 使用 Tauri 2、Rust、React、TypeScript 和 Vite。Rust 启动打包成 Windows 可执行文件的 Python 核心，管理单实例、窗口、托盘和通知激活。关窗时隐藏窗口，退出时结束核心进程。本轮在 Windows x64 开发机上验证安装包。
 - `packages/core/` 使用 Python、Pydantic、SQLAlchemy 和 Alembic。核心统一读写本机 SQLite，创建初始迁移。界面通过 Tauri 命令访问核心，Rust 与核心使用标准输入输出上的逐行 JSON 消息。
 - `packages/protocol/` 保存版本化 JSON Schema 及两端共用样例。请求根据 ID 关联响应，异步消息供通知、回答和执行进度使用。凭据写入请求由应用设置显式触发，读取与诊断消息只返回配置状态。发布版界面资源随安装包分发。
 
@@ -55,4 +55,4 @@
 
 ## Migration Plan
 
-在 Windows 用户本地数据目录执行数据库初始迁移，再启动采集和界面查询。后续安装包需验证升级能读取已有 SQLite 数据与凭据。卸载和重新安装的自用验收保留用户数据，并独立验证干净安装路径。
+在 Windows 用户本地数据目录执行数据库初始迁移，再启动采集和界面查询。后续安装包需验证升级能读取已有 SQLite 数据与凭据。卸载和重新安装时应保留用户数据。
