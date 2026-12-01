@@ -155,3 +155,25 @@ def test_chart_coverage_midnight_dedup(store):
         assert len(days) == 7 and days[-3]["count"] is None
         assert days[-2]["count"] == len(days[-2]["items"]) == 1
         assert days[-1]["count"] == 0
+
+
+def test_rolling_week_query_phrasings():
+    from yunyi_core.followup import asks_daily_pr_counts
+
+    assert asks_daily_pr_counts("最近七天，每天新增多少个需要我处理的 PR？")
+    assert asks_daily_pr_counts("从今天往前数七个自然日，哪些日子新轮到我处理的合并请求最多？")
+    assert not asks_daily_pr_counts("最近七天，每天应该处理多少个阅读任务？")
+    assert not asks_daily_pr_counts("哪个 PR 在等我处理？")
+    assert not asks_daily_pr_counts("过去17天每天有多少个 PR？")
+    assert not asks_daily_pr_counts("未来一周每天应该处理多少个 PR？")
+
+
+def test_week_query_stays_global_with_multiple_tracked_prs(store):
+    from yunyi_core.conversation import locate
+
+    with store.connect() as db:
+        for number in (21, 22):
+            db.execute("INSERT INTO item(id, reason) VALUES (?, ?)", (f"e/r#{number}", "验收"))
+        question = "最近七天，每天新增多少个需要我处理的 PR？再按先后教我如何跟进它们。"
+        assert locate(db, question, None) == (None, None)
+        assert locate(db, question, "e/r#21") == (None, None)

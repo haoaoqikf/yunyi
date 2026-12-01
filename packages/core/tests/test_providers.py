@@ -152,3 +152,41 @@ def test_go_session_is_stable_per_provider(store, vault):
     other = manager.save(config, key="other-key")["id"]
     manager.answer("另一个供应商", other, "m1")
     assert seen[0].startswith("ses_") and seen[0] == seen[1] != seen[2]
+
+
+@pytest.mark.parametrize("api", ["anthropic", "openai"])
+def test_truncated_component_response_is_retryable(store, vault, api):
+    def endpoint(req):
+        fragment = '{"components":[{"type":"steps","title":"未完'
+        if api == "anthropic":
+            assert json.loads(req.content)["max_tokens"] >= 4096
+            payload = {"id": "r", "type": "message", "role": "assistant", "model": "m1",
+                       "stop_reason": "max_tokens", "content": [{"type": "text", "text": fragment}],
+                       "usage": {"input_tokens": 10, "output_tokens": 4096}}
+        else:
+            payload = {"choices": [{"index": 0, "message": {"role": "assistant", "content": fragment},
+                                    "finish_reason": "length"}]}
+        return httpx.Response(200, json=payload)
+
+    manager = Providers(store, vault, httpx.MockTransport(endpoint))
+    provider = manager.save({**CONFIG, "api": api}, key="test-key")
+    with pytest.raises(UserError, match="输出长度"):
+        manager.answer("问题", provider["id"], "m1")
+
+
+def test_anthropic_distinct_text_blocks_keep_protocol_boundary(store, vault):
+    from yunyi_core.replies import parse_reply
+
+    def endpoint(req):
+        return httpx.Response(200, json={
+            "id": "r", "type": "message", "role": "assistant", "model": "m1",
+            "stop_reason": "end_turn", "usage": {"input_tokens": 10, "output_tokens": 20},
+            "content": [
+                {"type": "text", "text": "桂雨-9B463A"},
+                {"type": "text", "text": '{"body":"桂雨-9B463A","components":[],"memory_sources":[337]}'},
+            ],
+        })
+
+    manager = Providers(store, vault, httpx.MockTransport(endpoint))
+    provider = manager.save({**CONFIG, "api": "anthropic"}, key="test-key")
+    assert parse_reply(manager.answer("哪一个？", provider["id"], "m1")) == ("桂雨-9B463A", [], [337])

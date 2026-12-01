@@ -9,6 +9,24 @@ from .providers import Providers, Vault, claude_config
 from .storage import Store, setting
 
 
+def explicit_preference(text):
+    """只将直接向云仪发出的祈使句识别为保存请求。"""
+    match = re.fullmatch(
+        r"(?:请(?:你)?(?:帮我)?|帮我)?记住\s*[：:，,]?\s*(.+)", text.strip(), re.S
+    )
+    if not match:
+        return None
+    rule = match[1].strip()
+    if (
+        not rule
+        or rule[0] in "了的过着吗：:，,"
+        or re.search(r"[?？]|什么|怎么|怎样|如何|是否|能否|哪个|哪里|哪些|几次|多少|谁|(?:吗|么)[。！!]*$", rule)
+        or re.match(r"一词|这个词|这两个字|(?:请)?(?:不要|别|不用|无需)(?:帮我)?(?:记住|记录|保存)", rule)
+    ):
+        return None
+    return rule
+
+
 class Service:
     def __init__(self, directory, emit, vault=None):
         self.store = Store(directory)
@@ -52,6 +70,11 @@ class Service:
         self.worker.start()
 
     def send(self, text, item=None):
+        if not isinstance(text, str) or len(text.strip()) > 12000:
+            return self.chat.send(text, item)
+        preference = explicit_preference(text)
+        if preference:
+            return self.chat.remember(text, preference, item)
         follow = re.fullmatch(
             r"(?:请|帮我|请帮我)?(?:关注|跟进)\s*(?:(?P<repo>[\w.-]+/[\w.-]+))?"
             r"(?:PR\s*)?#?(?P<n>\d+)[\s，,：:；;]+(?P<reason>.+)",

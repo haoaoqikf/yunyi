@@ -110,6 +110,62 @@
           }
         ]
       }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "multi",
+      "result": {
+        "messages": [
+          {
+            "id": 3,
+            "body": "安排",
+            "detail": {
+              "components": [
+                {
+                  "type": "steps",
+                  "title": "安排",
+                  "items": [
+                    {
+                      "label": "阅读",
+                      "detail": "十分钟"
+                    }
+                  ]
+                },
+                {
+                  "type": "comparison",
+                  "title": "时间",
+                  "columns": [
+                    "项目",
+                    "分钟"
+                  ],
+                  "rows": [
+                    [
+                      "阅读",
+                      "10"
+                    ],
+                    [
+                      "笔记",
+                      "2"
+                    ]
+                  ]
+                }
+              ],
+              "chart": {
+                "type": "bar",
+                "days": [
+                  {
+                    "date": "2026-12-01",
+                    "count": 0,
+                    "covered": true,
+                    "items": []
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
     }
   ],
   "invalid": [
@@ -225,6 +281,36 @@
                 "type": "html",
                 "value": "test"
               }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "multi",
+      "result": {
+        "messages": [
+          {
+            "id": 3,
+            "body": "安排",
+            "detail": {
+              "components": [
+                {
+                  "type": "steps",
+                  "title": "安排",
+                  "items": [
+                    {
+                      "label": "阅读",
+                      "detail": "十分钟"
+                    }
+                  ]
+                },
+                {
+                  "type": "html"
+                }
+              ]
             }
           }
         ]

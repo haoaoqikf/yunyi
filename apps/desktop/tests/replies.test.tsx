@@ -5,10 +5,16 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "../src/App";
-import { call, type TimelineData } from "../src/client";
+import {
+  call,
+  type TimelineData,
+  type ChatMessage,
+  type ReplyComponent,
+} from "../src/client";
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
@@ -54,7 +60,14 @@ const days = [
     ],
   },
 ];
-function boot(chart: boolean) {
+function boot(
+  detail: ChatMessage["detail"],
+  onRequest?: (
+    method: string,
+    params: Record<string, unknown>,
+    data: TimelineData,
+  ) => unknown,
+) {
   const data: TimelineData = {
     items: [],
     tasks: [],
@@ -71,12 +84,14 @@ function boot(chart: boolean) {
         feedback: null,
         reminder: null,
         event_url: null,
-        detail: chart ? { chart: { type: "bar", days } } : {},
+        detail,
       },
     ],
   };
-  vi.mocked(call).mockImplementation(async (method) =>
-    method === "timeline"
+  vi.mocked(call).mockImplementation(async (method, params = {}) => {
+    const response = onRequest?.(method, params, data);
+    if (response !== undefined) return response;
+    return method === "timeline"
       ? data
       : method === "settings"
         ? {
@@ -85,12 +100,12 @@ function boot(chart: boolean) {
             github: { repo: "", has_key: false },
             adapter: "",
           }
-        : { ready: true },
-  );
+        : { ready: true };
+  });
   render(<App />);
 }
 it("一条回答同时包含正文与图表，点柱子展开相同查询的明细", async () => {
-  boot(true);
+  boot({ chart: { type: "bar", days } });
   await screen.findByText("今天新增一项");
   await screen.findByText("每日新增待处理 PR");
   await waitFor(() => expect(plot.on).toHaveBeenCalled());
@@ -106,7 +121,130 @@ it("一条回答同时包含正文与图表，点柱子展开相同查询的明�
   expect(screen.queryByText("demo/repo#42")).toBeNull();
 });
 it("普通回答只显示文字", async () => {
-  boot(false);
+  boot({});
   await screen.findByText("今天新增一项");
   expect(screen.queryByRole("figure")).toBeNull();
+});
+
+const steps: ReplyComponent = {
+  type: "steps",
+  title: "阅读安排",
+  items: [{ label: "午休", detail: "读两分钟" }],
+};
+const comparison: ReplyComponent = {
+  type: "comparison",
+  title: "空档",
+  columns: ["时段", "分钟"],
+  rows: [
+    ["早", "10"],
+    ["午", "2"],
+  ],
+};
+it("按顺序展示同条消息的多个组件，继续对话仍保留展开和排序状态", async () => {
+  let finish!: () => void;
+  boot(
+    { components: [comparison, steps], chart: { type: "bar", days } },
+    (method, _params, data) => {
+      if (method === "chat.send")
+        return new Promise<void>((resolve) => {
+          finish = () => {
+            data.messages = [
+              ...data.messages,
+              { ...data.messages[0], id: 2, body: "午休最短", detail: {} },
+            ];
+            resolve();
+          };
+        });
+    },
+  );
+  const article = (await screen.findByText("今天新增一项")).closest("article")!;
+  const reply = within(article);
+  await reply.findByRole("figure");
+  expect(reply.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+    "空档",
+    "阅读安排",
+  ]);
+  const table = reply.getByRole("table");
+  fireEvent.click(within(table).getByRole("button", { name: "分钟" }));
+  const disclosure = reply.getByText("午休").closest("details")!;
+  fireEvent.click(reply.getByText("午休"));
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "消息",
+  });
+  fireEvent.change(input, { target: { value: "刚才哪个最短？" } });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  expect(input.value).toBe("");
+  fireEvent.change(input, { target: { value: "下一条草稿" } });
+  finish();
+  await screen.findByText("午休最短");
+  expect(input.value).toBe("下一条草稿");
+  expect(disclosure.open && disclosure.isConnected).toBe(true);
+  expect(within(table).getAllByRole("row")[1].textContent).toBe("午2");
+});
+
+it("旧消息的单组件继续呈现", async () => {
+  boot({ component: steps });
+  expect((await screen.findByText("午休")).closest("details")).toBeTruthy();
+});
+
+it("向上加载历史后仍保留后续记录，新提问在同一时间线追加", async () => {
+  boot({}, (method, params, data) => {
+    const latest = { ...data.messages[0], id: 101 };
+    if (method === "timeline") {
+      if (params.at === 100)
+        return {
+          ...data,
+          messages: [{ ...latest, id: 100, body: "相邻的旧记录" }],
+          older: false,
+        };
+      return {
+        ...data,
+        messages: [latest, ...data.messages.slice(1)],
+        older: true,
+      };
+    }
+    if (method === "chat.send")
+      data.messages = [
+        ...data.messages,
+        { ...latest, id: 102, body: "新的答复" },
+      ];
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "更早的记录" }));
+  await screen.findByText("相邻的旧记录");
+  expect(screen.getByText("今天新增一项")).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox", { name: "消息" }), {
+    target: { value: "继续" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "发送" }));
+  await screen.findByText("新的答复");
+  expect(screen.getAllByRole("article").map((article) => article.id)).toEqual([
+    "msg-100",
+    "msg-101",
+    "msg-102",
+  ]);
+});
+
+it("旧提醒可在展开后的时间线内更新反馈", async () => {
+  let feedback: string | null = null;
+  boot({}, (method, params, data) => {
+    if (method === "reminder.feedback") feedback = String(params.value);
+    if (method === "timeline") {
+      const older = params.at === 100;
+      const m = older
+        ? {
+            ...data.messages[0],
+            id: 100,
+            body: "旧提醒",
+            reminder: 4,
+            feedback,
+          }
+        : { ...data.messages[0], id: 101 };
+      return { ...data, messages: [m], older: !older };
+    }
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "更早的记录" }));
+  const button = await screen.findByRole("button", { name: "有用" });
+  fireEvent.click(button);
+  await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
+  expect(screen.getByText("今天新增一项")).toBeTruthy();
 });

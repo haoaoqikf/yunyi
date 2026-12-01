@@ -112,16 +112,32 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [online, setOnline] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [anchor, setAnchor] = useState<number | null>(null);
   const thread = useRef<HTMLElement>(null);
   const followTail = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
   const sequence = useRef(0);
   const pageEnd = useRef<number | null>(null);
+  const keepHistory = useRef(false);
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
     const value = await call<TimelineData>("timeline", { at: pageEnd.current });
-    if (id === sequence.current) setData(value);
+    if (id !== sequence.current) return;
+    setData((current) => {
+      const first = value.messages[0];
+      // 刷新覆盖最新窗口中的状态，仅保留与该窗口相接的已加载历史。
+      if (!keepHistory.current || !first) return value;
+      const overlap = current.messages.findIndex(
+        (message) => message.id === first.id,
+      );
+      if (overlap < 0) return value;
+      return {
+        ...value,
+        older: current.older,
+        messages: [...current.messages.slice(0, overlap), ...value.messages],
+      };
+    });
   }, []);
   const readSettings = useCallback(
     async () => setSettings(await call<SettingsData>("settings")),
@@ -166,6 +182,7 @@ export default function App() {
         if (active) {
           setPanel("对话");
           setFocus(e.payload.item);
+          keepHistory.current = false;
           pageEnd.current = e.payload.message;
           setAnchor(e.payload.message);
           void refresh().catch((e) => setNotice(errorText(e)));
@@ -183,12 +200,14 @@ export default function App() {
       subs.forEach((s) => void s.then((unsub) => unsub()).catch(() => {}));
     };
   }, [connect, refresh]);
+  const anchorVisible =
+    anchor !== null && data.messages.some((m) => m.id === anchor);
   useEffect(() => {
-    if (anchor !== null && panel === "对话")
+    if (anchorVisible && panel === "对话")
       document
         .getElementById("msg-" + anchor)
         ?.scrollIntoView({ block: "center" });
-  }, [anchor, panel, data]);
+  }, [anchor, anchorVisible, panel]);
   const lastMessage = data.messages.at(-1);
   useEffect(() => {
     if (
@@ -205,18 +224,57 @@ export default function App() {
     setAnchor(id);
     if (!data.messages.some((m) => m.id === id)) page(id);
   }
+  async function loadEarlier() {
+    const first = data.messages[0];
+    if (!first || loadingEarlier) return;
+    const at = pageEnd.current;
+    keepHistory.current = true;
+    followTail.current = false;
+    setAnchor(null);
+    setLoadingEarlier(true);
+    try {
+      const older = await call<TimelineData>("timeline", { at: first.id - 1 });
+      if (pageEnd.current !== at || !keepHistory.current) return;
+      setData((current) =>
+        current.messages[0]?.id === first.id
+          ? {
+              ...current,
+              older: older.older,
+              messages: [...older.messages, ...current.messages],
+            }
+          : current,
+      );
+    } catch (e) {
+      setNotice(errorText(e));
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }
   function page(at: number | null) {
+    keepHistory.current = false;
     followTail.current = at === null;
     if (at === null) setAnchor(null);
     pageEnd.current = at;
     void refresh().catch((e) => setNotice(errorText(e)));
   }
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, changedId?: number) {
     setBusy(true);
     setNotice("");
     try {
       await action();
       await refresh();
+      if (changedId && keepHistory.current) {
+        // 反馈或重试可能作用于最新一页以外的消息。
+        const updated = await call<TimelineData>("timeline", { at: changedId });
+        const changed = updated.messages.at(-1);
+        if (changed?.id === changedId)
+          setData((current) => ({
+            ...current,
+            messages: current.messages.map((m) =>
+              m.id === changedId ? changed : m,
+            ),
+          }));
+      }
     } catch (e) {
       setNotice(errorText(e));
     } finally {
@@ -226,16 +284,23 @@ export default function App() {
   function submit() {
     if (!online || busy || !input.trim()) return;
     followTail.current = true;
+    if (pageEnd.current !== null) keepHistory.current = false;
     pageEnd.current = null;
     setAnchor(null);
+    const text = input.trim();
+    setInput("");
+    editor.current?.focus();
     void run(async () => {
-      const text = input.trim();
-      if (mode === "关注 PR")
-        await call("github.follow", { number: Number(number), reason: text });
-      else if (mode === "委托任务")
-        await call("task.prepare", { goal: text, item: focus });
-      else await call("chat.send", { text, item: focus });
-      setInput((current) => (current === input ? "" : current));
+      try {
+        if (mode === "关注 PR")
+          await call("github.follow", { number: Number(number), reason: text });
+        else if (mode === "委托任务")
+          await call("task.prepare", { goal: text, item: focus });
+        else await call("chat.send", { text, item: focus });
+      } catch (e) {
+        setInput((draft) => draft || input);
+        throw e;
+      }
       setNumber((current) => (current === number ? "" : current));
     });
   }
@@ -349,7 +414,7 @@ export default function App() {
               }}
             >
               {data.older && (
-                <button onClick={() => page(data.messages[0].id - 1)}>
+                <button disabled={loadingEarlier} onClick={loadEarlier}>
                   更早的记录
                 </button>
               )}
@@ -397,9 +462,12 @@ export default function App() {
                     <time>{localTime(m.created)}</time>
                   </div>
                   <div className="body">{m.body}</div>
-                  {m.detail.component && (
-                    <ReplyCard part={m.detail.component} />
-                  )}
+                  {(
+                    m.detail.components ??
+                    (m.detail.component ? [m.detail.component] : [])
+                  ).map((part, index) => (
+                    <ReplyCard key={index} part={part} />
+                  ))}
                   {m.detail.chart && (
                     <Suspense fallback={<p>正在加载图表…</p>}>
                       <DailyChart chart={m.detail.chart} />
@@ -421,7 +489,7 @@ export default function App() {
                       <button
                         disabled={busy}
                         onClick={() =>
-                          run(() => call("chat.retry", { id: m.id }))
+                          run(() => call("chat.retry", { id: m.id }), m.id)
                         }
                       >
                         重试
@@ -439,11 +507,13 @@ export default function App() {
                           key={v}
                           aria-pressed={v === m.feedback}
                           onClick={() =>
-                            run(() =>
-                              call("reminder.feedback", {
-                                id: m.reminder,
-                                value: v,
-                              }),
+                            run(
+                              () =>
+                                call("reminder.feedback", {
+                                  id: m.reminder,
+                                  value: v,
+                                }),
+                              m.id,
                             )
                           }
                         >

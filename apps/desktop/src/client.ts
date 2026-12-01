@@ -71,6 +71,7 @@ export interface ChatMessage {
     error?: string;
     chart?: Chart;
     component?: ReplyComponent;
+    components?: ReplyComponent[];
     sources?: number[];
     task?: number;
     permission?: string;

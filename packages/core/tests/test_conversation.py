@@ -101,3 +101,67 @@ def test_chart_keeps_all_local_details_and_bounds_model_context(store):
         local_day = timeline(db)["messages"][-1]["detail"]["chart"]["days"][-1]
     assert model_day["count"] == local_day["count"] == len(local_day["items"]) == 12
     assert len(model_day["items"]) == 8 and model_day["省略明细数"] == 4
+
+
+def test_followup_uses_previous_cards_despite_unrelated_pr_notifications(store):
+    model = FakeModel()
+    chat = Conversation(store, model, lambda *_: None)
+    chat.send("你好")
+    chat.send("我有哪些可行的安排？")
+    with store.connect() as db:
+        original = db.execute("SELECT MAX(id) FROM message").fetchone()[0]
+        steps = {
+            "type": "steps", "title": "阅读安排",
+            "items": [{"label": "准备", "detail": "先读" * 400},
+                      {"label": "复盘", "detail": "使用星轨便签记录"}],
+        }
+        table = {
+            "type": "comparison", "title": "三个时间段", "columns": ["时段", "分钟"],
+            "rows": [["晨读", "10"], ["午休", "2"], ["晚上", "30"]],
+        }
+        db.execute(
+            "UPDATE message SET body=?,detail=? WHERE id=?",
+            ("一段很长的建议" * 90, json.dumps({"components": [steps, table]}, ensure_ascii=False), original),
+        )
+        for item in ("o/r#42", "o/r#43"):
+            db.execute("INSERT INTO item(id,reason) VALUES (?,?)", (item, "私有仓库事项"))
+            message(db, "云仪", "后台状态变化", item)
+
+    chat.send("刚才的时间段里哪个最短？")
+    prompt = model.calls[-1]
+    for value in ("阅读安排", "复盘", "使用星轨便签记录", "三个时间段", "午休", "2", "30"):
+        assert value in prompt
+    assert "私有仓库事项" not in prompt and "后台状态变化" not in prompt
+    with store.connect() as db:
+        assert timeline(db)["messages"][-1]["item"] is None
+
+    # 中间插入普通问答，使原卡片离开近期八条；重启后仍能由卡内词定位。
+    for i in range(5):
+        chat.send(f"今天想聊话题 {i}")
+    resumed = Conversation(Store(store.path.parent), model, lambda *_: None)
+    resumed.send("星轨便签用来做什么")
+    sources = json.loads(model.calls[-1].split("\n", 1)[1])["引用原文"]
+    assert any(s["id"] == original and "使用星轨便签记录" in s["body"] for s in sources)
+
+
+def test_chart_and_legacy_component_can_be_referenced_after_plain_reply(store):
+    model = FakeModel()
+    chat = Conversation(store, model, lambda *_: None)
+    with store.connect() as db:
+        question = message(db, "用户", "之前的统计")
+        message(db, "云仪", "已整理", reply_to=question, detail={
+            "component": {"type": "steps", "title": "实施", "items": [
+                {"label": "核实", "detail": "向负责人核实总数"}
+            ]},
+            "chart": {"type": "bar", "days": [
+                {"date": "2026-12-01", "covered": True, "count": 1,
+                 "items": [{"id": "demo/r#99", "url": "https://example.com"}]},
+                {"date": "2026-12-02", "covered": True, "count": 0, "items": []},
+                {"date": "2026-12-03", "covered": False, "count": None, "items": []},
+            ]},
+        })
+    chat.send("好，谢谢")
+    chat.send("前面那份统计有哪些日子没有采集记录")
+    prompt = model.calls[-1]
+    for value in ("向负责人核实总数", "2026-12-02 0", "2026-12-03 暂无数据", "demo/r#99"):
+        assert value in prompt

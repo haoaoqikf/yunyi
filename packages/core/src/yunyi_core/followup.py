@@ -330,6 +330,19 @@ class Followup:
         return {}
 
 
+def asks_daily_pr_counts(question):
+    """只为已有的滚动七日本地查询生成图表。"""
+    week = re.search(
+        r"(?<![\d零一二三四五六七八九十百千万])(?:(?:七|7)\s*(?:个)?(?:自然日|天)|一周)",
+        question,
+    )
+    by_day = re.search(r"每天|每日|逐日|按日|哪(?:一|些)?天|哪些日子|多少|统计", question)
+    pull_requests = re.search(r"(?<![a-z])PRs?(?![a-z])|合并请求|拉取请求", question, re.I)
+    if week and re.search(r"(?:未来|接下来|今后)(?:的)?\s*$", question[:week.start()]):
+        return False
+    return bool(week and by_day and pull_requests)
+
+
 def daily(db, today=None, zone=None):
     zone = zone or get_localzone()
     today = today or datetime.now(zone).date()

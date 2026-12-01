@@ -13,6 +13,7 @@ from keyring.backends.Windows import WinVaultKeyring
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .errors import UserError
+from .replies import unpack_reply
 from .storage import save_setting, setting
 
 
@@ -241,9 +242,11 @@ class Providers:
                 if row["api"] == "anthropic":
                     client = anthropic.Anthropic(http_client=http, **options)
                     response = client.messages.create(
-                        model=model, max_tokens=1024, messages=messages
+                        model=model, max_tokens=4096, messages=messages
                     )
-                    result = "".join(
+                    truncated = response.stop_reason == "max_tokens"
+                    # Anthropic 可把自然语言与展示对象交付为各自独立的内容块。
+                    result = "\n\n".join(
                         part.text for part in response.content if part.type == "text"
                     )
                 else:
@@ -251,6 +254,7 @@ class Providers:
                     response = client.chat.completions.create(
                         model=model, messages=messages
                     )
+                    truncated = bool(response.choices and response.choices[0].finish_reason == "length")
                     result = (
                         response.choices[0].message.content if response.choices else ""
                     )
@@ -264,4 +268,9 @@ class Providers:
             raise UserError("无法连接供应商，请检查网络与 API 地址。") from None
         if not isinstance(result, str) or not result.strip():
             raise UserError("供应商未返回文字，请检查模型配置。")
+        if truncated and result.lstrip().startswith(("{", "```json")):
+            summary, parts = unpack_reply(result)
+            if parts or summary != result:
+                return result
+            raise UserError("模型的结构化回答超过输出长度。可重试或要求精简每项内容。")
         return result

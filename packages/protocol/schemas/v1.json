@@ -140,6 +140,9 @@
             },
             "component": {
               "$ref": "#/definitions/component"
+            },
+            "components": {
+              "$ref": "#/definitions/components"
             }
           }
         }
@@ -320,6 +323,13 @@
           }
         }
       ]
+    },
+    "components": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "$ref": "#/definitions/component"
+      }
     }
   }
 }
