@@ -133,6 +133,7 @@ export function withPendingReplies(messages: ChatMessage[]) {
 const emptyParts: ReplyComponent[] = [];
 const Card = memo(ReplyCard);
 function contentSize(part: ReplyComponent) {
+  if (part.type === "linear_motion") return 1;
   if (part.type === "steps") return part.items.length;
   if (part.type === "curve") return part.points.length;
   return part.rows.length;
@@ -140,14 +141,16 @@ function contentSize(part: ReplyComponent) {
 function revealParts(parts: ReplyComponent[], budget: number) {
   const visible: ReplyComponent[] = [];
   for (const part of parts) {
-    if (budget < (part.type === "steps" ? 1 : 2)) break;
+    const minimum = part.type === "comparison" || part.type === "curve" ? 2 : 1;
+    if (budget < minimum) break;
     const size = contentSize(part);
     if (budget >= size) visible.push(part);
     else if (part.type === "steps")
       visible.push({ ...part, items: part.items.slice(0, budget) });
     else if (part.type === "comparison")
       visible.push({ ...part, rows: part.rows.slice(0, budget) });
-    else visible.push({ ...part, points: part.points.slice(0, budget) });
+    else if (part.type === "curve")
+      visible.push({ ...part, points: part.points.slice(0, budget) });
     budget -= size;
   }
   return visible;

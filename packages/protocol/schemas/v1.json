@@ -358,6 +358,18 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["type", "title", "initial_velocity", "acceleration", "duration"],
+          "properties": {
+            "type": { "const": "linear_motion" },
+            "title": { "type": "string", "maxLength": 120, "pattern": "\\S" },
+            "initial_velocity": { "type": "number", "minimum": -1000, "maximum": 1000 },
+            "acceleration": { "type": "number", "minimum": -1000, "maximum": 1000 },
+            "duration": { "type": "number", "minimum": 0.01, "maximum": 3600 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["type", "title", "x_label", "x_unit", "y_label", "y_unit", "points"],
           "properties": {
             "type": { "const": "curve" },

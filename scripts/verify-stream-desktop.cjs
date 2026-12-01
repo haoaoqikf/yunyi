@@ -60,7 +60,7 @@ async function main() {
             chars: body.length,
             cards: components.map((c) => [
               c.type,
-              (c.rows ?? c.items ?? c.points).length,
+              (c.rows ?? c.items ?? c.points)?.length ?? 1,
             ]),
           });
         }),

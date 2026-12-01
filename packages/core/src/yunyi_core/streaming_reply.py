@@ -145,7 +145,9 @@ class _Envelope:
                         "key/end" if ch == "{" else "value/end",
                     )
                 )
-            elif ch in "-0123456789tfn":
+            elif ch in "-0123456789tfnNI":
+                # 与最终 JSONDecoder 一样接收 NaN/Infinity，再由组件校验局部剔除；
+                # 不能让一个无效数值冻结整个封套，吞掉后面的有效组件或正文。
                 self.atom.append(ch)
             else:
                 raise ValueError

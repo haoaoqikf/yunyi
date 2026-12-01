@@ -7,6 +7,7 @@ import {
   Table2,
 } from "lucide-react";
 import type { ReplyComponent } from "./client";
+import { MotionCard } from "./MotionCard";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
 const CurveCard = lazy(() => import("./CurveCard"));
@@ -16,6 +17,7 @@ export function ReplyCard({ part }: { part: ReplyComponent }) {
     column: number;
     descending: boolean;
   } | null>(null);
+  if (part.type === "linear_motion") return <MotionCard part={part} />;
   if (part.type === "curve") {
     return (
       <Suspense fallback={<p>正在加载曲线…</p>}>

@@ -174,6 +174,23 @@ it("正文随流分字出现，表行与步骤在同一消息增量展示，确�
   expect(screen.queryByText("迟到")).toBeNull();
 });
 
+it("运动场景在生成中可操作，后续组件及完成事件不重置实验", async () => {
+  const motion: ReplyComponent = { type: "linear_motion", title: "小车", initial_velocity: 0, acceleration: 2, duration: 4 };
+  const { send, finish } = boot([question]);
+  await screen.findByText("生成中");
+  send(1, "观察小车", [{ ...motion }]);
+  const input = await screen.findByRole("spinbutton");
+  fireEvent.change(input, { target: { value: "2" } });
+  fireEvent.change(screen.getByLabelText("加速度倍率"), { target: { value: "2" } });
+  expect(screen.getByLabelText("运动读数").textContent).toBe("位移 8 m 速度 8 m/s");
+  send(2, "观察小车，再核对公式", [{ ...motion }, steps]);
+  await screen.findByText("检查平衡点");
+  finish("观察小车，再核对公式", [{ ...motion }, steps]);
+  await waitFor(() => expect(document.querySelector("#msg-11")).not.toBeNull());
+  expect(input.isConnected).toBe(true);
+  expect(screen.getByLabelText("运动读数").textContent).toBe("位移 8 m 速度 8 m/s");
+});
+
 it("快速完成前尚未呈现的流也逐字出现，重新打开已完成记录时直接显示全文", async () => {
   const { send, finish, data } = boot([]);
   await screen.findByText("本地核心已连接");

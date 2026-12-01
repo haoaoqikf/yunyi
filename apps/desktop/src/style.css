@@ -428,6 +428,64 @@ fieldset p.setting-hint {
 .curve-reader output {
   font-variant-numeric: tabular-nums;
 }
+.motion-stage {
+  background: var(--fill);
+  padding: 12px 22px 8px;
+}
+.motion-caption, .motion-scale, .motion-readout {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.motion-caption, .motion-scale {
+  color: var(--muted);
+  font-size: 12px;
+}
+.motion-track {
+  position: relative;
+  height: 48px;
+  margin: 0 5px 4px;
+  border-bottom: 2px solid var(--muted);
+  background: repeating-linear-gradient(to right, var(--muted) 0 1px, transparent 1px 10%) bottom / 100% 4px no-repeat;
+}
+.motion-car {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  transform: translateX(-50%);
+  color: var(--accent);
+}
+.motion-controls, .motion-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 22px;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+.motion-controls label {
+  margin: 0;
+}
+.motion-controls label:first-child {
+  flex: 1 1 145px;
+}
+.motion-controls input {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.motion-controls input[type="number"] {
+  width: 112px;
+  padding: 3px 6px;
+}
+.motion-controls input[aria-invalid="true"] {
+  outline: 2px solid var(--muted);
+}
+.motion-readout {
+  justify-content: flex-start;
+  border-top: 1px solid var(--line);
+}
 .days button {
   font-size: 12px;
 }

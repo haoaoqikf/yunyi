@@ -61,7 +61,15 @@ export interface Curve {
   y_unit: string;
   points: [number, number][];
 }
+export interface LinearMotion {
+  type: "linear_motion";
+  title: string;
+  initial_velocity: number;
+  acceleration: number;
+  duration: number;
+}
 export type ReplyComponent =
+  | LinearMotion
   | Curve
   | { type: "steps"; title: string; items: { label: string; detail: string }[] }
   | { type: "comparison"; title: string; columns: string[]; rows: string[][] };

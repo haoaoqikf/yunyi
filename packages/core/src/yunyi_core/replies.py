@@ -18,6 +18,16 @@ ARRAY_LIMITS = {
     for name, field in variant["properties"].items()
     if "maxItems" in field
 }
+_motion_fields = ("initial_velocity", "acceleration", "duration")
+_motion_properties = next(
+    variant["properties"] for variant in _definitions["component"]["oneOf"]
+    if variant["properties"]["type"]["const"] == "linear_motion"
+)
+# 协议是数值边界的唯一来源；短提示只把同一约束告诉模型。
+_motion_ranges = "、".join(
+    f'[{_motion_properties[name]["minimum"]},{_motion_properties[name]["maximum"]}]'
+    for name in _motion_fields
+)
 
 PRESENTATION = (
     "你是云仪，正在与用户进行同一段连续对话。根据最新问题决定这条回答的形式。"
@@ -25,6 +35,10 @@ PRESENTATION = (
     "当用户需要执行计划、操作流程时用 steps，权衡多个选项或比较多项数据时用 comparison。"
     "展示随时间或其他连续数值变化的趋势时，若有用户给的测量值、已有记录或能由明确公式和参数可靠计算的点，用 curve。"
     "保留实测数据，在标题或正文标明计算值；资料不足时说明还需哪些量，不编造点、不把缺测当零。"
+    "拖动时间或比较加速度时，一维恒加速度实验用"
+    '{"type":"linear_motion","title":"小车","initial_velocity":3,"acceleration":-1,"duration":6}。'
+    "起点为零、向右为正；参数单位依次为m/s、m/s²、s，"
+    f"范围依次为{_motion_ranges}；遵循题设，示例须说明。"
     "每日待处理 PR 数量由应用直接绘图，不重复生成该统计图。"
     "同时需要权衡和执行时，在同一条回复中同时提供比较和步骤，顺序与用户的任务相符。"
     "有组件时仅输出一个 JSON 对象，先写 body 正文（独立可读的简短结论），再写有序数组 components，"
@@ -62,6 +76,10 @@ def normalized_component(part):
                 ],
             }
     if not _component.is_valid(part):
+        return None
+    if part["type"] == "linear_motion" and any(
+        not math.isfinite(part[key]) for key in _motion_fields
+    ):
         return None
     if part["type"] == "comparison" and any(
         len(row) != len(part["columns"]) for row in part["rows"]

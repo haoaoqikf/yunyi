@@ -3,7 +3,9 @@ import json
 import pytest
 
 from yunyi_core.conversation import Conversation, _card_outline, timeline
+from yunyi_core.errors import UserError
 from yunyi_core.replies import parse_reply, unpack_reply
+from yunyi_core.storage import Store
 
 
 STEPS = {
@@ -34,7 +36,13 @@ class Model:
         return json.dumps(self.payload, ensure_ascii=False)
 
 
-@pytest.mark.parametrize("parts", [[STEPS, COMPARISON], [COMPARISON, CURVE, STEPS]])
+MOTION = {
+    "type": "linear_motion", "title": "反向运动", "initial_velocity": -3,
+    "acceleration": 2, "duration": 4,
+}
+
+
+@pytest.mark.parametrize("parts", [[STEPS, COMPARISON], [COMPARISON, CURVE, STEPS], [MOTION, STEPS]])
 def test_multiple_components_roundtrip_and_followup(store, parts):
     model = Model({"body": "我的建议", "components": parts})
     chat = Conversation(store, model, lambda *_: None)
@@ -51,6 +59,71 @@ def test_multiple_components_roundtrip_and_followup(store, parts):
         if part["type"] == "curve":
             assert "时间 (ms)｜电压 (V)" in source["body"]
             assert "0.5｜1.235" in source["body"]
+        if part["type"] == "linear_motion":
+            assert "初速度 -3 m/s，加速度 2 m/s²，时长 4 s" in source["body"]
+
+
+def test_motion_parameters_survive_store_restart_and_distant_followup(store):
+    model = Model({"body": "你好"})
+    chat = Conversation(store, model, lambda *_: None)
+    chat.send("你好")
+    scene = {**MOTION, "title": "星澜小车"}
+    model.payload = {"body": "拖动时间观察。", "components": [scene]}
+    chat.send("给星澜小车做个实验")
+    with store.connect() as db:
+        original = timeline(db)["messages"][-1]
+    model.payload = {"body": "收到"}
+    for index in range(6):
+        chat.send(f"换个话题，记录第 {index} 次例会")
+
+    reopened_store = Store(store.path.parent)
+    reopened = Conversation(reopened_store, model, lambda *_: None)
+    with reopened_store.connect() as db:
+        saved = next(row for row in timeline(db)["messages"] if row["id"] == original["id"])
+        assert saved["detail"]["components"] == [scene]
+    reopened.send("回到星澜小车，原题初速度、加速度和时长是多少？")
+    sources = json.loads(model.calls[-1].split("\n", 1)[1])["引用原文"]
+    source = next(row for row in sources if row["id"] == original["id"])
+    assert "星澜小车｜初速度 -3 m/s，加速度 2 m/s²，时长 4 s" in source["body"]
+
+
+@pytest.mark.parametrize("field,lower,upper", [
+    ("initial_velocity", -1000, 1000),
+    ("acceleration", -1000, 1000),
+    ("duration", 0.01, 3600),
+])
+def test_motion_parameter_bounds_preserve_body_and_valid_sibling(field, lower, upper):
+    for value in (lower, upper):
+        scene = {**MOTION, field: value}
+        raw = json.dumps({"body": "原题", "components": [scene, STEPS]})
+        assert unpack_reply(raw) == ("原题", [scene, STEPS]), (field, value)
+    for value in (lower - 0.001, upper + 0.001, True, None, "2", float("nan"), float("inf"), -float("inf")):
+        raw = json.dumps({"body": "原题", "components": [{**MOTION, field: value}, STEPS]})
+        assert unpack_reply(raw) == ("原题", [STEPS]), (field, value)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+def test_interrupted_invalid_motion_keeps_later_card_and_body(store, value):
+    raw = json.dumps({
+        "components": [{**MOTION, "acceleration": value}, STEPS],
+        "body": "保留已收到的结论",
+    }, ensure_ascii=False)
+
+    class InterruptedModel:
+        def stream_answer(self, prompt, on_text):
+            # 顶层还没有关闭时断流，只有预览可以恢复随后到达的正文和有效步骤。
+            for char in raw[:-1]:
+                on_text(char)
+            raise UserError("模拟连接中断")
+
+    chat = Conversation(store, InterruptedModel(), lambda *_: None)
+    question = chat.send("演示小车运动")
+    with store.connect() as db:
+        saved, = timeline(db)["messages"]
+    assert saved["id"] == question["id"] and saved["status"] == "失败"
+    assert saved["detail"]["partial"] == {
+        "body": "保留已收到的结论", "components": [STEPS],
+    }
 
 
 def test_model_components_and_local_chart_share_one_answer(store):
@@ -68,6 +141,16 @@ def test_model_components_and_local_chart_share_one_answer(store):
     "bad",
     [
         {"type": "web", "html": "<iframe/>"},
+        {**MOTION, "duration": 0},
+        {**MOTION, "acceleration": float("nan")},
+        {**MOTION, "initial_velocity": float("inf")},
+        {**MOTION, "duration": "4 s"},
+        {**MOTION, "acceleration": -1001},
+        {**MOTION, "title": ""},
+        {**MOTION, "title": " \t\n"},
+        {**MOTION, "title": "题" * 121},
+        {**MOTION, "formula": "run_arbitrary_code()"},
+        {key: value for key, value in MOTION.items() if key != "duration"},
         {**STEPS, "items": []},
         {**COMPARISON, "rows": [["短行"], ["正常", "行"]]},
         {**COMPARISON, "rows": [["1", "2", "3"], ["4", "5"]]},
