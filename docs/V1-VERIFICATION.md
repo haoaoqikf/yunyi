@@ -234,11 +234,34 @@ OpenAI SDK 升到 3.61.0、Anthropic SDK 升到 2.15.0，引入 `pydantic-ai-sli
 
 `scripts/prepare-desktop.py` 的目录构建与单文件构建都成功，目录产物约 60 MB。分别用新数据目录启动打包后的 `yunyi-core.exe`，均收到 `ready` 事件并返回 `status` 响应。首次构建缺少 `genai_prices` 发行版元数据导致启动失败，补充 `copy_metadata` 后修复。
 
-### 未执行
+### 桌面与安装版验收
 
-- 桌面 WebView2 自动化的批准、拒绝与取消回归（6.3）未执行，需要解锁桌面。
-- NSIS 安装包实测（6.4）未执行，需要在安装版中验证工具执行与审批。
-- 真实供应商冒烟未执行，本轮模型请求只发往本机假供应商。
+[桌面审批驱动](../scripts/verify-agent-desktop.ps1) 用隔离数据目录和本机假供应商启动 `yunyi-e2e.exe`，假供应商经真实 SDK 路径按问题返回工具调用；工作目录、文件与 SQLite 均为真实实现，界面经 WebView2 调试端口操作。
 
-因此 `introduce-agent-runtime` 变更保持未归档，等待上述三项完成。
+- 批准：确认卡片显示 `write_file` 与目标文件，确认前文件不存在；点「允许一次」后只写入一次，内容为「结论」，问题收尾为完成且待确认列表清空。
+- 拒绝：点「拒绝」后文件不存在，模型收到拒绝结果并给出「已拒绝写入。」。
+- 取消：读取工具先产生 3 条执行过程，待确认期间点「取消执行」；问题标记已取消，待确认列表清空，目标文件未创建。
+
+安装版用同版 E2E 安装包静默安装到独立目录，确认宿主与 `core/yunyi-core.exe` 落盘后，以上三项在安装版中全部复现；静默卸载后宿主可执行文件已移除。本轮安装包 SHA-256 为 `1a0179e53149b3ca23efffb84e61e52785ec79f1c4b22c6472db48afa98cf722`。
+
+Wry 会通过 `AdditionalBrowserArguments` 设置自己的 WebView2 参数，环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` 因此不生效。[E2E 配置](../apps/desktop/src-tauri/tauri.e2e.conf.json)只在测试版窗口声明本机调试端口 39333，正式配置不受影响。
+
+真实供应商冒烟在隔离数据目录中只读引用日常供应商行、模型选择与凭据命名空间，未复制密钥或对话：`OpenCode Go` 的 `deepseek-v4.1-flash` 用 3.92 秒返回「连接正常。」。桌面审批验收仍使用假供应商，真实模型在工具选择上的行为不在本轮证据范围内。
+
+```powershell
+# 仓库根目录的 .tools/ 内含 GNU Rust 与 llvm-mingw，仅测试环境使用。
+$env:CARGO_HOME="$PWD/.tools/cargo"; $env:RUSTUP_HOME="$PWD/.tools/rustup"
+$env:RUSTUP_TOOLCHAIN='stable-x86_64-pc-windows-gnu'
+$env:Path="$PWD/.tools/llvm-verified/llvm-mingw-20261117-ucrt-x86_64/bin;$PWD/.tools/rustup/toolchains/stable-x86_64-pc-windows-gnu/bin;$env:Path"
+$env:CC_x86_64_pc_windows_gnu='x86_64-w64-mingw32-clang'
+$env:CXX_x86_64_pc_windows_gnu='x86_64-w64-mingw32-clang++'
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER='x86_64-w64-mingw32-clang'
+$env:RUSTFLAGS='-C link-self-contained=yes'
+npm run bundle -- --config src-tauri/tauri.e2e.conf.json
+.\scripts\verify-agent-desktop.ps1 -Binary apps/desktop/src-tauri/target/release/yunyi-e2e.exe
+.\scripts\verify-agent-installed.ps1 -Installer "apps/desktop/src-tauri/target/release/bundle/nsis/云仪 E2E_0.1.0_x64-setup.exe"
+.venv/Scripts/python scripts/verify-real-provider.py
+```
+
+变更 `introduce-agent-runtime` 的六项验证任务已完成并归档；归档同步主规格后执行了严格校验与本地文档链接检查。
 

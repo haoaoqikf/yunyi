@@ -10,7 +10,8 @@
         "width": 1040,
         "height": 760,
         "minWidth": 620,
-        "minHeight": 460
+        "minHeight": 460,
+        "additionalBrowserArgs": "--remote-debugging-address=127.0.0.1 --remote-debugging-port=39333"
       }
     ]
   }

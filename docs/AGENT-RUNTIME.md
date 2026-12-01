@@ -66,4 +66,5 @@
 ## 验证
 
 - 集成测试使用本地假供应商驱动真实 SDK、真实文件系统与真实 SQLite，覆盖读取、写入、拒绝、回收站、命令拒绝、预算、取消与重启恢复。
-- 打包后的伴随进程由 `scripts/prepare-desktop.py` 构建，安装包验收记录见[首版验证记录](V1-VERIFICATION.md)。
+- [桌面审批驱动](../scripts/verify-agent-desktop.ps1)在 WebView2 中复核批准、拒绝与取消；[安装版驱动](../scripts/verify-agent-installed.ps1)用 NSIS 安装包复跑同一组行为。
+- 打包后的伴随进程由 `scripts/prepare-desktop.py` 构建，结果与真实供应商冒烟见[首版验证记录](V1-VERIFICATION.md)。
