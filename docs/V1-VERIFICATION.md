@@ -1,6 +1,6 @@
 # Windows 首版验证记录
 
-本记录对应 [build-yunyi-v1 任务清单](../openspec/changes/build-yunyi-v1/tasks.md)。开发机为 Windows 11 x64，核心使用 Python 3.12，界面使用 Node.js 22。运行与配置步骤见[项目入口](../README.md)。
+本记录对应 [build-yunyi-v1 任务清单](../openspec/changes/archive/2026-12-01-build-yunyi-v1/tasks.md)。开发机为 Windows 11 x64，核心使用 Python 3.12，界面使用 Node.js 22。运行与配置步骤见[项目入口](../README.md)。
 
 ## 已验证的路径
 

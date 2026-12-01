@@ -1,6 +1,6 @@
 ## Context
 
-仓库处于初始化阶段，应用、核心和共享协议将按 [Monorepo 规划](../../../ARCHITECTURE.md#仓库目录)建立。本变更的动机与能力范围见[提案](proposal.md)。首版在 Windows x64 单机上运行，Python 核心统一管理本地数据。
+仓库处于初始化阶段，应用、核心和共享协议将按 [Monorepo 规划](../../../../ARCHITECTURE.md#仓库目录)建立。本变更的动机与能力范围见[提案](proposal.md)。首版在 Windows x64 单机上运行，Python 核心统一管理本地数据。
 
 ## Goals / Non-Goals
 
