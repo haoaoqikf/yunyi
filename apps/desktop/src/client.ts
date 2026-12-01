@@ -41,6 +41,7 @@ export interface SettingsData {
   default: { id: string; model: string } | null;
   github: { repo: string; has_key: boolean };
   adapter: string;
+  workspace: string;
 }
 export interface Day {
   date: string;
@@ -130,6 +131,23 @@ export interface Task {
   directory: string;
   state: string;
 }
+export interface Approval {
+  id: string;
+  run: number;
+  tool_call_id: string;
+  tool_name: string;
+  args?: string | null;
+  target?: string | null;
+  state: string;
+}
+export interface Activity {
+  run: number;
+  question: number;
+  seq: number;
+  kind: string;
+  title: string;
+  state: string;
+}
 export interface TimelineData {
   streaming?: ReplySnapshot;
   older?: boolean;
@@ -138,6 +156,7 @@ export interface TimelineData {
   memories: Memory[];
   items: Item[];
   tasks: Task[];
+  approvals?: Approval[];
 }
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);

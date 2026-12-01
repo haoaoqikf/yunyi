@@ -1,0 +1,131 @@
+"""按当前选择构造模型，并保证请求只携带本次选中的凭据。"""
+
+import json
+import os
+from contextlib import contextmanager
+from threading import Lock
+from urllib.parse import urlsplit
+
+import httpx2
+from pydantic_ai.exceptions import (
+    ModelAPIError,
+    ModelAuthenticationError,
+    ModelConnectionError,
+    ModelEmptyResponseError,
+    ModelHTTPError,
+    ModelTimeoutError,
+)
+from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
+from pydantic_ai.providers.openai import OpenAIProvider
+
+from ..errors import UserError
+from ..storage import setting
+
+TIMEOUT = httpx2.Timeout(180, connect=15, write=30, pool=15)
+# 供应商 SDK 会自行读取这些环境变量并附加到请求上。构造客户端时临时移除，
+# 确保兼容网关只收到本次选中的凭据。
+_ENVIRONMENT = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "OPENAI_ORG_ID",
+    "OPENAI_PROJECT_ID",
+)
+_ENV_LOCK = Lock()
+
+
+@contextmanager
+def isolated_environment():
+    with _ENV_LOCK:
+        saved = {name: os.environ.pop(name) for name in _ENVIRONMENT if name in os.environ}
+        try:
+            yield
+        finally:
+            os.environ.update(saved)
+
+
+def _apply_headers(api, key, provider_id, host):
+    async def apply(request):
+        # 环境级头即使被 SDK 带上，也不能进入本次请求。
+        for name in ("x-api-key", "authorization", "openai-organization", "openai-project"):
+            request.headers.pop(name, None)
+        if api == "anthropic":
+            request.headers["x-api-key"] = key
+            if "anthropic-version" not in request.headers:
+                request.headers["anthropic-version"] = "2023-06-01"
+        else:
+            request.headers["authorization"] = "Bearer " + key
+        if host == "opencode.ai" and request.url.path.startswith(
+            ("/zen/go/", "/inference/go/")
+        ):
+            # 云仪的连续对话在重启和连接测试后仍使用同一条网关会话。
+            request.headers["x-opencode-session"] = "ses_" + provider_id.replace("-", "")
+
+    return apply
+
+
+def http_client(api, key, provider_id, base_url, transport=None):
+    return httpx2.AsyncClient(
+        transport=transport,
+        timeout=TIMEOUT,
+        follow_redirects=False,
+        event_hooks={"request": [_apply_headers(api, key, provider_id, urlsplit(base_url).hostname)]},
+    )
+
+
+def build(api, base_url, model, key, provider_id="", transport=None):
+    """构造一次请求使用的模型。调用方在每次请求前重新调用。"""
+    with isolated_environment():
+        client = http_client(api, key, provider_id, base_url, transport)
+        if api == "anthropic":
+            provider = AnthropicProvider(
+                api_key=key, base_url=base_url, http_client=client
+            )
+            return AnthropicModel(
+                model, provider=provider, settings=AnthropicModelSettings(max_tokens=4096)
+            )
+        provider = OpenAIProvider(api_key=key, base_url=base_url, http_client=client)
+        return OpenAIChatModel(model, provider=provider)
+
+
+def selected(store, vault, id=None, model=None):
+    """读取当前选择并构造模型，缺失配置时给出可操作提示。"""
+    with store.connect() as db:
+        if id is None:
+            choice = setting(db, "model")
+            if not choice:
+                raise UserError("请先在设置中选择默认供应商与模型。")
+            id, model = choice["id"], choice["model"]
+        row = db.execute("SELECT * FROM provider WHERE id=?", (id,)).fetchone()
+        if row is None:
+            raise UserError("所选供应商不存在，请重新选择。")
+        if model not in json.loads(row["models"]):
+            raise UserError("所选模型不属于该供应商，请重新选择。")
+        key = vault.get(id)
+    if not key:
+        raise UserError("请在供应商设置中配置 API 密钥。")
+    return build(row["api"], row["base_url"], model, key, id), model
+
+
+def translate(exc):
+    """把运行时异常转换成面向用户的提示，不泄露密钥与原始请求。"""
+    if isinstance(exc, ModelAuthenticationError):
+        return UserError("供应商拒绝认证，请检查密钥及模型权限。")
+    if isinstance(exc, ModelHTTPError):
+        if exc.status_code in (401, 403):
+            return UserError("供应商拒绝认证，请检查密钥及模型权限。")
+        return UserError(f"供应商返回 HTTP {exc.status_code}，请检查地址和模型。")
+    if isinstance(exc, ModelTimeoutError):
+        return UserError("等待模型回答超时，请重试。")
+    if isinstance(exc, ModelEmptyResponseError):
+        return UserError("供应商未返回文字，请检查模型配置。")
+    if isinstance(exc, ModelConnectionError):
+        return UserError("无法连接供应商，请检查网络与 API 地址。")
+    if isinstance(exc, ModelAPIError):
+        return UserError("供应商返回无法处理的响应，请检查地址和模型。")
+    return None

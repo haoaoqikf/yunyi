@@ -3,6 +3,8 @@ import pytest
 from yunyi_core.errors import UserError
 from yunyi_core.service import Service
 
+from support import StubRuntime
+
 
 @pytest.fixture
 def live_chat(tmp_path, vault):
@@ -42,7 +44,7 @@ def test_timeline_streams_body_and_growing_cards_before_single_final_reply(live_
             on_text(chunk)
         return "".join(chunks)
 
-    service.providers.stream_answer = generate
+    service.chat.runtime = StubRuntime(generate)
     question = service.handlers["chat.send"](text="如何记录实验读数？")["id"]
     assert [f["body"] for f in frames] == ["", "读", "读数", "读数"]
     assert [len(f["components"][0]["items"]) if f["components"] else 0 for f in frames] == [0, 0, 1, 2]
@@ -64,7 +66,7 @@ def test_interrupted_stream_keeps_partial_and_retry_replaces_it_on_same_question
         on_text("的正文")
         raise UserError("模型连接中断")
 
-    service.providers.stream_answer = disconnect
+    service.chat.runtime = StubRuntime(disconnect)
     question = service.handlers["chat.send"](text="回顾上节课")["id"]
     failed = service.timeline()
     user, = failed["messages"]
@@ -79,7 +81,7 @@ def test_interrupted_stream_keeps_partial_and_retry_replaces_it_on_same_question
         on_text("重试成功")
         return "重试成功"
 
-    service.providers.stream_answer = retry
+    service.chat.runtime = StubRuntime(retry)
     result = service.handlers["chat.retry"](id=question)
     user, answer = service.timeline()["messages"]
     assert result == {"id": question, "reply_id": answer["id"]}
@@ -106,7 +108,7 @@ def test_core_restart_recovers_checkpoint_without_storing_every_fragment(live_ch
         on_text("已保留")
         raise KeyboardInterrupt
 
-    service.providers.stream_answer = interrupted
+    service.chat.runtime = StubRuntime(interrupted)
     with pytest.raises(KeyboardInterrupt):
         service.handlers["chat.send"](text="实验记录")
     question = frames[-1]["question"]

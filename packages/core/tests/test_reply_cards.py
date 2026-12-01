@@ -7,6 +7,8 @@ from yunyi_core.errors import UserError
 from yunyi_core.replies import parse_reply, unpack_reply
 from yunyi_core.storage import Store
 
+from support import StubRuntime
+
 
 STEPS = {
     "type": "steps",
@@ -45,7 +47,7 @@ MOTION = {
 @pytest.mark.parametrize("parts", [[STEPS, COMPARISON], [COMPARISON, CURVE, STEPS], [MOTION, STEPS]])
 def test_multiple_components_roundtrip_and_followup(store, parts):
     model = Model({"body": "我的建议", "components": parts})
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     chat.send("阅读安排")
     with store.connect() as db:
         answer = timeline(db)["messages"][-1]
@@ -65,7 +67,7 @@ def test_multiple_components_roundtrip_and_followup(store, parts):
 
 def test_motion_parameters_survive_store_restart_and_distant_followup(store):
     model = Model({"body": "你好"})
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     chat.send("你好")
     scene = {**MOTION, "title": "星澜小车"}
     model.payload = {"body": "拖动时间观察。", "components": [scene]}
@@ -77,7 +79,7 @@ def test_motion_parameters_survive_store_restart_and_distant_followup(store):
         chat.send(f"换个话题，记录第 {index} 次例会")
 
     reopened_store = Store(store.path.parent)
-    reopened = Conversation(reopened_store, model, lambda *_: None)
+    reopened = Conversation(reopened_store, model, lambda *_: None, StubRuntime(model))
     with reopened_store.connect() as db:
         saved = next(row for row in timeline(db)["messages"] if row["id"] == original["id"])
         assert saved["detail"]["components"] == [scene]
@@ -110,13 +112,13 @@ def test_interrupted_invalid_motion_keeps_later_card_and_body(store, value):
     }, ensure_ascii=False)
 
     class InterruptedModel:
-        def stream_answer(self, prompt, on_text):
+        def __call__(self, prompt, on_text):
             # 顶层还没有关闭时断流，只有预览可以恢复随后到达的正文和有效步骤。
             for char in raw[:-1]:
                 on_text(char)
             raise UserError("模拟连接中断")
 
-    chat = Conversation(store, InterruptedModel(), lambda *_: None)
+    chat = Conversation(store, InterruptedModel(), lambda *_: None, StubRuntime(InterruptedModel()))
     question = chat.send("演示小车运动")
     with store.connect() as db:
         saved, = timeline(db)["messages"]
@@ -128,7 +130,7 @@ def test_interrupted_invalid_motion_keeps_later_card_and_body(store, value):
 
 def test_model_components_and_local_chart_share_one_answer(store):
     model = Model({"body": "先看记录，再安排跟进", "components": [STEPS]})
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     chat.send("最近七天每天新增多少个待处理 PR？还要给我跟进安排。")
     with store.connect() as db:
         detail = timeline(db)["messages"][-1]["detail"]
@@ -208,7 +210,7 @@ def test_dimensionless_curve_and_limits_keep_complete_numbers_for_followup():
 
 def test_unusable_component_only_reply_can_be_retried(store):
     model = Model({"components": [{"type": "unknown"}]})
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     mid = chat.send("给点建议")["id"]
     with store.connect() as db:
         question = timeline(db)["messages"][-1]

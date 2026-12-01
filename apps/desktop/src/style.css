@@ -567,3 +567,27 @@ th button {
     margin-bottom: 12px;
   }
 }
+
+.agent-panel {
+  margin-top: 1rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.agent-approval {
+  border: 1px solid var(--line, #d8d2c4);
+  border-radius: 0.6rem;
+  padding: 0.75rem 0.9rem;
+  display: grid;
+  gap: 0.4rem;
+}
+.agent-approval p {
+  margin: 0;
+  word-break: break-all;
+  opacity: 0.8;
+}
+.agent-activity ol {
+  margin: 0.4rem 0;
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.2rem;
+}

@@ -37,6 +37,7 @@ export function Settings({
   const [repo, setRepo] = useState(data.github.repo);
   const [token, setToken] = useState("");
   const [adapter, setAdapter] = useState(data.adapter);
+  const [workspace, setWorkspace] = useState(data.workspace);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [model, setModel] = useState<Record<string, string>>({});
@@ -250,6 +251,30 @@ export function Settings({
         </form>
       </fieldset>
       <fieldset disabled={busy}>
+        <legend>本地工作目录</legend>
+        <p className="setting-hint">
+          云仪只能在这个目录内读取文件、写入文件和执行命令；写入与命令仍会逐次确认。
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              await call("workspace.configure", { path: workspace });
+            });
+          }}
+        >
+          <label>
+            授权目录
+            <input
+              placeholder="例如 C:\\Users\\me\\notes"
+              value={workspace}
+              onChange={(e) => setWorkspace(e.target.value)}
+            />
+          </label>
+          <button>保存目录</button>
+        </form>
+      </fieldset>
+      <fieldset disabled={busy}>
         <legend>GitHub 只读采集</legend>
         <form
           onSubmit={(e) => {
@@ -284,7 +309,9 @@ export function Settings({
       </fieldset>
       <fieldset disabled={busy}>
         <legend>Claude Code 执行配置</legend>
-        <p className="setting-hint">在对话中输入「委托任务：目标」可开始确认工作目录。</p>
+        <p className="setting-hint">
+          复杂任务可以直接说「把这件事交给 Claude」；确认工作目录后才会开始执行。
+        </p>
         <form
           onSubmit={(e) => {
             e.preventDefault();

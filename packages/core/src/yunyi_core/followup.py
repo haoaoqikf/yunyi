@@ -166,7 +166,7 @@ class Followup:
                     raise
         return {}
 
-    def follow(self, number, reason, repo=None):
+    def follow(self, number, reason, repo=None, source=None):
         if type(number) is not int or number < 1 or not 0 < len(reason.strip()) <= 2000:
             raise UserError("请填写 PR 编号与等待原因。")
         with self.lock, self.store.connect() as db:
@@ -181,7 +181,11 @@ class Followup:
                        DO UPDATE SET reason=excluded.reason""",
                 (item, reason.strip()),
             )
-            message(db, "用户", f"关注 {item}，{reason.strip()}", item)
+            if source:
+                # 工具调用时原问题已是用户消息，只把它挂到事项上，避免重复一条。
+                db.execute("UPDATE message SET item=? WHERE id=?", (item, source))
+            else:
+                message(db, "用户", f"关注 {item}，{reason.strip()}", item)
         self.emit("timeline", {})
         return {"item": item}
 

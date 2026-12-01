@@ -18,7 +18,9 @@ import {
   type Task,
   type ChatMessage,
   type ReplySnapshot,
+  type Activity,
 } from "./client";
+import { AgentPanel } from "./AgentPanel";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import {
   MessageContent,
@@ -98,6 +100,7 @@ const empty: TimelineData = {
 export default function App() {
   const [data, setData] = useState(empty);
   const [stream] = useState(() => new ReplyStream());
+  const [activity, setActivity] = useState<Activity[]>([]);
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [panel, setPanel] = useState("对话");
   const [settingsOpened, setSettingsOpened] = useState(false);
@@ -235,7 +238,14 @@ export default function App() {
           if (!active || !validEnvelope(e.payload)) return;
           if (e.payload.name === "chat.stream")
             stream.receive(e.payload.data as ReplySnapshot);
-          else if (e.payload.name === "notice" && "text" in e.payload.data)
+          else if (e.payload.name === "agent.activity") {
+            const step = e.payload.data as Activity;
+            setActivity((current) =>
+              current.some((s) => s.run === step.run && s.seq === step.seq)
+                ? current
+                : [...current, step].slice(-12),
+            );
+          } else if (e.payload.name === "notice" && "text" in e.payload.data)
             setNotice(e.payload.data.text || "");
           else if (e.payload.name !== "ready" && redraw === undefined) {
             redraw = setTimeout(() => {
@@ -425,6 +435,7 @@ export default function App() {
     setAnchor(null);
     const text = input.trim();
     setInput("");
+    setActivity([]);
     editor.current?.focus();
     void run(async () => {
       try {
@@ -581,6 +592,11 @@ export default function App() {
           {data.tasks.map((t) => (
             <WorkDirectory key={t.id} task={t} run={run} />
           ))}
+          <AgentPanel
+            approvals={data.approvals ?? []}
+            activity={activity}
+            run={run}
+          />
         </section>
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">

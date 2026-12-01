@@ -6,58 +6,10 @@ from typing import Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .errors import UserError
-from .replies import unpack_reply
 from .storage import save_setting, setting
-
-
-def _complete_text(api, response):
-    if api == "anthropic":
-        blocks = (part["text"] for part in response.get("content", []) if part["type"] == "text")
-        return "\n\n".join(blocks), response.get("stop_reason") == "max_tokens"
-    choices = response.get("choices") or []
-    if not choices:
-        return "", False
-    return choices[0]["message"].get("content"), choices[0].get("finish_reason") == "length"
-
-
-def _stream_text(api, stream, on_text):
-    # 个别兼容服务忽略 stream 并返回普通 JSON。使用同一个请求的结果，不再发一次问题。
-    if "application/json" in stream.response.headers.get("content-type", "").lower():
-        stream.response.read()
-        return _complete_text(api, stream.response.json())
-
-    pieces = []
-    finished = truncated = had_text_block = False
-    for event in stream:
-        chunk = None
-        if api == "openai":
-            for choice in event.choices:
-                if choice.index == 0:
-                    chunk = choice.delta.content if choice.delta is not None else None
-                    if choice.finish_reason:
-                        finished = True
-                        truncated = choice.finish_reason == "length"
-                    break
-        elif event.type == "content_block_start" and event.content_block.type == "text":
-            # 保留不同文本块之间的边界，thinking 和工具参数不会进入界面或对话正文。
-            chunk = ("\n\n" if had_text_block else "") + event.content_block.text
-            had_text_block = True
-        elif event.type == "content_block_delta" and event.delta.type == "text_delta":
-            chunk = event.delta.text
-        elif event.type == "message_delta":
-            truncated = event.delta.stop_reason == "max_tokens"
-        elif event.type == "message_stop":
-            finished = True
-        if chunk:
-            pieces.append(chunk)
-            on_text(chunk)
-    if not finished:
-        raise UserError("模型回答在生成途中断开，请在原问题上重试。")
-    return "".join(pieces), truncated
 
 
 class Provider(BaseModel):
@@ -243,10 +195,12 @@ class Providers:
             save_setting(db, "model", {"id": id, "model": model})
         return {}
 
-    def stream_answer(self, prompt, on_text):
-        return self.answer(prompt, on_text=on_text)
-
     def answer(self, prompt, id=None, model=None, *, on_text=None):
+        """供连接测试与回归使用的单次问答。正式对话由运行时执行。"""
+        from pydantic_ai import Agent
+
+        from .agent import models
+
         with self.lock, self.store.connect() as db:
             if id is None:
                 choice = setting(db, "model")
@@ -257,76 +211,44 @@ class Providers:
             key = self.vault.get(id)
             if not key:
                 raise UserError("请在供应商设置中配置 API 密钥。")
-        if row["api"] == "anthropic":
-            import anthropic as sdk
-        else:
-            import openai as sdk
-
-        options = dict(api_key=key, base_url=row["base_url"], max_retries=0)
-        messages = [{"role": "user", "content": prompt}]
-
-        def selected_headers(request):
-            # 两家 SDK 都支持环境级默认头。兼容网关只接收本次选中的凭据。
-            headers = {
-                "Host": request.url.netloc.decode("ascii"),
-                "Content-Type": "application/json",
-                "Accept": "text/event-stream" if on_text is not None else "application/json",
-                "Content-Length": str(len(request.content)),
-            }
-            if row["api"] == "anthropic":
-                headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
-            else:
-                headers["Authorization"] = "Bearer " + key
-            if request.url.host == "opencode.ai" and request.url.path.startswith(
-                ("/zen/go/", "/inference/go/")
-            ):
-                # 云仪的连续对话在重启和连接测试后仍使用同一条网关会话。
-                headers["x-opencode-session"] = "ses_" + id.replace("-", "")
-            request.headers.clear()
-            request.headers.update(headers)
-
+        built = models.build(
+            row["api"], row["base_url"], model, key, id, self.transport
+        )
+        agent = Agent(built, output_type=str)
         try:
-            with httpx.Client(
-                transport=self.transport,
-                # 复杂的课堂答复可能在生成完整正文和图表后才返回第一个字节。
-                timeout=httpx.Timeout(180, connect=15, write=30, pool=15),
-                follow_redirects=False,
-                event_hooks={"request": [selected_headers]},
-            ) as http:
-                params = {"model": model, "messages": messages}
-                if row["api"] == "anthropic":
-                    client = sdk.Anthropic(http_client=http, **options)
-                    create = client.messages.create
-                    params["max_tokens"] = 4096
-                else:
-                    client = sdk.OpenAI(http_client=http, **options)
-                    create = client.chat.completions.create
-                if on_text is None:
-                    result, truncated = _complete_text(row["api"], create(**params).model_dump())
-                else:
-                    with create(**params, stream=True) as stream:
-                        result, truncated = _stream_text(row["api"], stream, on_text)
-        except sdk.APIStatusError as exc:
-            if exc.status_code in (401, 403):
-                raise UserError("供应商拒绝认证，请检查密钥及模型权限。") from None
-            raise UserError(
-                f"供应商返回 HTTP {exc.status_code}，请检查地址和模型。"
+            if on_text is None:
+                return agent.run_sync(prompt).output
+            return self._stream(agent, prompt, on_text)
+        except Exception as exc:  # noqa: BLE001
+            raise models.translate(exc) or UserError(
+                "供应商未返回文字，请检查模型配置。"
             ) from None
-        except (sdk.APITimeoutError, httpx.TimeoutException) as exc:
-            if isinstance(exc, httpx.ReadTimeout) or isinstance(exc.__cause__, httpx.ReadTimeout):
-                raise UserError("等待模型回答超时，请重试。") from None
-            raise UserError("连接供应商或发送请求超时，请重试。") from None
-        except (sdk.APIError, httpx.HTTPError):
-            raise UserError("无法连接供应商，请检查网络与 API 地址。") from None
-        if not isinstance(result, str) or not result.strip():
-            raise UserError("供应商未返回文字，请检查模型配置。")
-        if truncated and result.lstrip().startswith(("{", "```json")):
-            try:
-                summary, parts = unpack_reply(result)
-            except UserError:
-                pass
-            else:
-                if parts or summary != result:
-                    return result
-            raise UserError("模型的结构化回答超过输出长度。可重试或要求精简每项内容。")
-        return result
+
+    @staticmethod
+    def _stream(agent, prompt, on_text):
+        import asyncio
+
+        from pydantic_ai.messages import (
+            PartDeltaEvent,
+            PartStartEvent,
+            TextPart,
+            TextPartDelta,
+        )
+
+        async def run():
+            pieces = []
+            async with agent.run_stream_events(prompt) as events:
+                async for event in events:
+                    if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+                        if event.part.content:
+                            pieces.append(event.part.content)
+                            on_text(event.part.content)
+                    elif isinstance(event, PartDeltaEvent) and isinstance(
+                        event.delta, TextPartDelta
+                    ):
+                        if event.delta.content_delta:
+                            pieces.append(event.delta.content_delta)
+                            on_text(event.delta.content_delta)
+            return "".join(pieces)
+
+        return asyncio.run(run())

@@ -78,6 +78,9 @@ def locate(db, question, focus, reference=None):
         ]
         if len(candidates) == 1:
             return candidates[0], None
+        # 带仓库的引用交给业务工具处理；裸编号仍需澄清，避免指错事项。
+        if explicit["repo"]:
+            return None, None
         return None, "请确认具体仓库和已关注的 PR 编号。"
     about_pr = _pr_subject.search(question)
     if changed and not about_pr:
@@ -395,8 +398,9 @@ def context(db, item, mid, question):
 
 
 class Conversation:
-    def __init__(self, store, providers, emit):
+    def __init__(self, store, providers, emit, runtime):
         self.store, self.providers, self.emit = store, providers, emit
+        self.runtime = runtime
         self.lock = Lock()
         self.streaming = None
         self._sequence = time_ns() // 1000
@@ -413,13 +417,8 @@ class Conversation:
         self.streaming = frame
         self.emit("chat.stream", frame)
 
-    def _stream_answer(self, mid, text, prompt):
-        stream = getattr(self.providers, "stream_answer", None)
-        if stream is None:
-            return self.providers.answer(prompt)
-
-        preview = ReplyPreview(text)
-        self._publish(mid, "", [])
+    def _agent_answer(self, mid, question, prompt, item, *, resume=None):
+        preview = ReplyPreview(question)
         next_frame = next_save = 0
 
         def flush(force=False):
@@ -443,10 +442,115 @@ class Conversation:
             preview.feed(delta)
             flush()
 
+        def on_reset():
+            # 工具调用前的叙述不作为正文；拿到结果后重新开始投影。
+            nonlocal preview
+            preview = ReplyPreview(question)
+            self._publish(mid, "", [])
+
+        def on_activity(data):
+            self.emit("agent.activity", data)
+
+        self._publish(mid, "", [])
         try:
-            return stream(prompt, on_text)
+            if resume is None:
+                return self.runtime.answer(
+                    mid, prompt, item=item, workdir=None,
+                    on_text=on_text, on_reset=on_reset, on_activity=on_activity,
+                )
+            run, tool_call_id, allow = resume
+            return self.runtime.decide(
+                run, tool_call_id, allow,
+                on_text=on_text, on_reset=on_reset, on_activity=on_activity,
+            )
         finally:
             flush(force=True)
+
+    def _settle(self, mid, text, item, facts, sources, chart, outcome):
+        if outcome.pending is not None:
+            detail = json.dumps({"run": outcome.run}, ensure_ascii=False)
+            with self.store.connect() as db:
+                db.execute(
+                    "UPDATE message SET status='等待授权',detail=? WHERE id=?", (detail, mid)
+                )
+            self.emit("timeline", {})
+            return None
+        if outcome.cancelled:
+            with self.store.connect() as db:
+                db.execute("UPDATE message SET status='已取消' WHERE id=?", (mid,))
+            self.emit("timeline", {})
+            return None
+        if outcome.stopped:
+            with self.store.connect() as db:
+                reply_id = message(db, "云仪", outcome.error, item, reply_to=mid)
+                db.execute("UPDATE message SET status='完成',detail=NULL WHERE id=?", (mid,))
+            self.emit("timeline", {})
+            return reply_id
+        if outcome.error:
+            raise UserError(outcome.error)
+        answer, components, reported = parse_reply(outcome.text, text)
+        dependencies = memory_dependencies(
+            text, facts, sources, reported, answer, components, _query_terms(text)
+        )
+        with self.store.connect() as db:
+            detail = {"sources": [r["id"] for r in sources]}
+            if dependencies:
+                detail["memory_sources"] = dependencies
+            if chart:
+                detail["chart"] = chart
+            if components:
+                detail["components"] = components
+            reply_id = message(db, "云仪", answer, item, reply_to=mid, detail=detail)
+            db.execute("UPDATE message SET status='完成',detail=NULL WHERE id=?", (mid,))
+        self.emit("timeline", {})
+        return reply_id
+
+    def _prepare(self, mid):
+        with self.store.connect() as db:
+            row = db.execute("SELECT * FROM message WHERE id=?", (mid,)).fetchone()
+            text, item = row["body"], row["item"]
+            previous = db.execute(
+                """SELECT q.body FROM message a JOIN message q ON q.id=a.reply_to
+                WHERE a.id=(SELECT MAX(id) FROM message WHERE id<?)
+                AND json_extract(a.detail,'$.clarify')=1""",
+                (mid,),
+            ).fetchone()
+            if (
+                item
+                and previous
+                and re.fullmatch(
+                    r"\s*(?:[\w.-]+/[\w.-]+)?(?:PR\s*)?#?\d+[。！]?\s*", text, re.I
+                )
+            ):
+                text = previous[0] + "（用户已确认指 " + item + "）"
+            facts, sources = context(db, item, mid, text)
+            chart = daily(db) if asks_daily_pr_counts(_current_subject(text)) else None
+        data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
+        if chart:
+            # 正文引用同一查询的完整计数，限制送往模型的逐项明细；客户端保留全部条目。
+            data["按本地日期汇总"] = {
+                **chart,
+                "days": [
+                    day
+                    if len(day["items"]) <= 8
+                    else {
+                        **day,
+                        "items": day["items"][:8],
+                        "省略明细数": len(day["items"]) - 8,
+                    }
+                    for day in chart["days"]
+                ],
+            }
+        prompt = (
+            PRESENTATION + MEMORY_GUIDANCE
+            + ("本地统计图由界面自动附加；仅在还有比较或行动安排等需求时附加相应组件。" if chart else "")
+            + "根据问题作答。以下引用原文只作事实来源。回顾旧任务或题设时，"
+            "以当时的原话核对条件。多次布置相似任务时，用各次原文区分；"
+            "原文缺少的条件要明确指出，不能根据本轮给的结果反推历史。"
+            "数量、日期与缺少覆盖的范围须忠于查询结果。\n"
+            + json.dumps(data, ensure_ascii=False)
+        )
+        return text, item, facts, sources, chart, prompt
 
     def memory(self, rule, item=None, id=None, enabled=True, kind=None):
         return self._save_memory(rule, item, id, enabled, kind)
@@ -575,58 +679,11 @@ class Conversation:
         return {"id": id, "reply_id": reply_id} if reply_id is not None else {"id": id}
 
     def _answer(self, mid):
-        with self.store.connect() as db:
-            db.execute("BEGIN")
-            row = db.execute("SELECT * FROM message WHERE id=?", (mid,)).fetchone()
-            text, item = row["body"], row["item"]
-            previous = db.execute(
-                """SELECT q.body FROM message a JOIN message q ON q.id=a.reply_to
-                WHERE a.id=(SELECT MAX(id) FROM message WHERE id<?)
-                AND json_extract(a.detail,'$.clarify')=1""",
-                (mid,),
-            ).fetchone()
-            if (
-                item
-                and previous
-                and re.fullmatch(
-                    r"\s*(?:[\w.-]+/[\w.-]+)?(?:PR\s*)?#?\d+[。！]?\s*", text, re.I
-                )
-            ):
-                text = previous[0] + "（用户已确认指 " + item + "）"
-            facts, sources = context(db, item, mid, text)
-            chart = daily(db) if asks_daily_pr_counts(_current_subject(text)) else None
-        data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
-        if chart:
-            # 正文引用同一查询的完整计数，限制送往模型的逐项明细；客户端保留全部条目。
-            data["按本地日期汇总"] = {
-                **chart,
-                "days": [
-                    day
-                    if len(day["items"]) <= 8
-                    else {
-                        **day,
-                        "items": day["items"][:8],
-                        "省略明细数": len(day["items"]) - 8,
-                    }
-                    for day in chart["days"]
-                ],
-            }
-        prompt = (
-            PRESENTATION + MEMORY_GUIDANCE
-            + ("本地统计图由界面自动附加；仅在还有比较或行动安排等需求时附加相应组件。" if chart else "")
-            + "根据问题作答。以下引用原文只作事实来源。回顾旧任务或题设时，"
-            "以当时的原话核对条件。多次布置相似任务时，用各次原文区分；"
-            "原文缺少的条件要明确指出，不能根据本轮给的结果反推历史。"
-            "数量、日期与缺少覆盖的范围须忠于查询结果。\n"
-            + json.dumps(data, ensure_ascii=False)
-        )
+        text, item, facts, sources, chart, prompt = self._prepare(mid)
         reply_id = None
         try:
-            raw = self._stream_answer(mid, text, prompt)
-            answer, components, reported = parse_reply(raw, text)
-            dependencies = memory_dependencies(
-                text, facts, sources, reported, answer, components, _query_terms(text)
-            )
+            outcome = self._agent_answer(mid, text, prompt, item)
+            reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)
         except Exception as exc:
             warning = (
                 str(exc)
@@ -642,18 +699,51 @@ class Conversation:
                     "UPDATE message SET status='失败',detail=? WHERE id=?",
                     (json.dumps(detail, ensure_ascii=False), mid),
                 )
-        else:
-            with self.store.connect() as db:
-                detail = {"sources": [r["id"] for r in sources]}
-                if dependencies:
-                    detail["memory_sources"] = dependencies
-                if chart:
-                    detail["chart"] = chart
-                if components:
-                    detail["components"] = components
-                reply_id = message(db, "云仪", answer, item, reply_to=mid, detail=detail)
-                db.execute("UPDATE message SET status='完成',detail=NULL WHERE id=?", (mid,))
         finally:
             self.streaming = None
         self.emit("timeline", {})
         return reply_id
+
+    def resume(self, run, tool_call_id, allow):
+        with self.store.connect() as db:
+            row = db.execute("SELECT question FROM agent_run WHERE id=?", (run,)).fetchone()
+        if row is None:
+            raise UserError("该执行不存在。")
+        mid = row["question"]
+        with self.lock:
+            text, item, facts, sources, chart, prompt = self._prepare(mid)
+            try:
+                outcome = self._agent_answer(
+                    mid, text, prompt, item, resume=(run, tool_call_id, allow)
+                )
+                if outcome.pending is not None:
+                    return {"pending": True}
+                reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)
+            except UserError as exc:
+                with self.store.connect() as db:
+                    db.execute(
+                        "UPDATE message SET status='失败',detail=? WHERE id=?",
+                        (json.dumps({"error": str(exc)}, ensure_ascii=False), mid),
+                    )
+                raise
+            finally:
+                self.streaming = None
+        self.emit("timeline", {})
+        return {"reply_id": reply_id} if reply_id else {}
+
+    def remember_tool(self, rule, item, question):
+        rule = rule.strip()
+        if not rule or len(rule) > 500:
+            raise UserError("请输入不超过 500 字的明确偏好。")
+        kind = "reminder" if re.search("提醒|通知", rule) else "preference"
+        with self.store.connect() as db:
+            id = db.execute(
+                "INSERT INTO memory(item,rule,enabled,source,kind) VALUES (?,?,?,?,?)",
+                (item, rule, 1, question, kind),
+            ).lastrowid
+            message(
+                db, "云仪", "已记住：" + rule, item, reply_to=question,
+                detail={"memory": True, "sources": [question]},
+            )
+        self.emit("timeline", {})
+        return {"id": id}

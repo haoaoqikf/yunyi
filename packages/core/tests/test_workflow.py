@@ -1,88 +1,66 @@
-import json
-
-import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
+from support import harness
 from yunyi_core.service import Service
-from yunyi_core.errors import UserError
 from yunyi_core.storage import Store
 
 
-def test_chat_explicit_delegation_prepares_without_execution(tmp_path, vault):
-    app = Service(tmp_path, lambda *_: None, vault)
-    try:
-        send = app.handlers["chat.send"]
-        task = send(text="委托任务：检查本地测试\n汇总结果")
-        timeline = app.handlers["timeline"]()
-        assert [(m["body"], m["detail"]["task"]) for m in timeline["messages"]] == [
-            ("检查本地测试\n汇总结果", task["id"])
-        ]
-        assert timeline["tasks"][0]["state"] == "等待确认"
-        with pytest.raises(UserError, match="任务目标"):
-            send(text="委托任务： ")
-        app.chat.send = lambda *args: args[0]
-        assert send(text="什么叫委托任务：目标？") == "什么叫委托任务：目标？"
-    finally:
-        app.close()
-
-
-def test_normal_chat_entry_follow_switch_model_and_clarify(tmp_path, vault):
-    app = Service(tmp_path, lambda *_: None, vault)
-    requests = []
-
-    def endpoint(req):
-        body = json.loads(req.content)
-        requests.append((req.url.host, body["model"], body["messages"][0]["content"]))
-        return httpx.Response(
-            200,
-            json={
-                "id": "r",
-                "model": body["model"],
-                "created": 0,
-                "object": "chat.completion",
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {"role": "assistant", "content": "已查询"},
-                        "finish_reason": "stop",
-                    }
-                ],
-            },
+def test_delegation_is_prepared_by_tool_and_waits_for_directory(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.extend(
+            [
+                {
+                    "kind": "tool",
+                    "name": "prepare_delegation",
+                    "args": {"goal": "检查本地测试\n汇总结果"},
+                },
+                {"kind": "text", "text": "已准备委托，等待你确认工作目录。"},
+            ]
         )
+        app.handlers["chat.send"](text="帮我检查本地测试并汇总结果")
+        data = app.handlers["timeline"]()
+        assert data["tasks"][0]["state"] == "等待确认"
+        assert data["tasks"][0]["goal"] == "检查本地测试\n汇总结果"
+        assert data["messages"][-1]["body"] == "已准备委托，等待你确认工作目录。"
 
-    try:
-        app.providers.transport = httpx.MockTransport(endpoint)
+
+def test_follow_and_provider_switch_share_one_conversation(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
         app.handlers["github.configure"](repo="owner/repo", key="fixture")
-        for n in (42, 43):
-            res = app.handlers["chat.send"](text=f"帮我关注 owner/repo#{n}，等评审 {n}")
-            assert res["item"] == f"owner/repo#{n}"
-        for name in ("first", "second"):
-            id = app.handlers["provider.save"](
+        provider.steps.extend(
+            [
+                {
+                    "kind": "tool",
+                    "name": "follow_pr",
+                    "args": {"number": 42, "reason": "等评审 42"},
+                },
+                {"kind": "text", "text": "已关注 #42。"},
+            ]
+        )
+        app.handlers["chat.send"](text="帮我关注 owner/repo#42，等评审 42")
+        assert any(m["id"] == "owner/repo#42" for m in app.handlers["timeline"]()["items"])
+        assert len(provider.requests) == 2
+
+        from fixtures.fake_provider import FakeProvider
+
+        with FakeProvider("openai", [{"kind": "text", "text": "第二家供应商的回答"}]) as second:
+            pid = app.handlers["provider.save"](
                 config={
-                    "name": name,
+                    "name": "second",
                     "api": "openai",
-                    "base_url": f"https://{name}.example/v1",
-                    "models": [name],
+                    "base_url": second.base_url,
+                    "models": ["fake2"],
                 },
                 key="fixture",
             )["id"]
-            app.handlers["provider.select"](id=id, model=name)
-            if name == "first":
-                app.handlers["chat.send"](text="#42 的进展")
-            else:
-                app.handlers["chat.send"](text="刚才那个在等什么")
-                app.handlers["chat.send"](text="#42")
-        assert [r[:2] for r in requests] == [
-            ("first.example", "first"),
-            ("second.example", "second"),
-        ]
-        assert "等评审 42" in requests[-1][2] and "刚才那个在等什么" in requests[-1][2]
-        assert "等评审 43" not in requests[-1][2]
-    finally:
-        app.close()
+            app.handlers["provider.select"](id=pid, model="fake2")
+            app.handlers["chat.send"](text="刚才那个在等什么")
+            assert len(second.requests) == 1
+        assert len(provider.requests) == 2
+        assert app.handlers["timeline"]()["messages"][-1]["body"] == "第二家供应商的回答"
 
 
 def test_upgrade_first_revision_preserves_rules(tmp_path):

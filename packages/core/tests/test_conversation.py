@@ -5,6 +5,8 @@ from yunyi_core.conversation import Conversation, timeline
 from yunyi_core.errors import UserError
 from yunyi_core.storage import Store, message
 
+from support import StubRuntime
+
 
 class FakeModel:
     def __init__(self):
@@ -29,13 +31,13 @@ def test_restart_retry_switch_context_and_sources(store):
         message(db, "用户", "另一个 PR 的私有事实", "o/r#43")
         for i in range(30):
             message(db, "用户", str(i) * 800, "o/r#42")
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     chat.send("刚才那个在等什么")
     assert not model.calls
     model.fail = True
     mid = chat.send("PR #42 当时如何决定的")["id"]
     second = FakeModel()
-    chat = Conversation(Store(store.path.parent), second, lambda *_: None)
+    chat = Conversation(Store(store.path.parent), second, lambda *_: None, StubRuntime(second))
     chat.retry(mid)
     assert (
         len(second.calls) == 1
@@ -54,7 +56,7 @@ def test_restart_retry_switch_context_and_sources(store):
 
 def test_memory_correction_disable_and_chart(store):
     model = FakeModel()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     with store.connect() as db:
         db.execute("INSERT INTO item(id,reason) VALUES ('o/r#42','等待')")
     rule = chat.memory("旧偏好", "o/r#42")["id"]
@@ -77,7 +79,7 @@ def test_sidebar_reference_and_spoken_topic_changes_share_one_timeline(store):
 
     model = FakeModel()
     service = Service(store.path.parent, lambda *_: None, vault={})
-    service.chat.providers = model
+    service.chat.runtime = StubRuntime(model)
     item = "demo/course#42"
     try:
         with store.connect() as db:
@@ -141,7 +143,7 @@ def test_chart_keeps_all_local_details_and_bounds_model_context(store):
                 (item, item, at, "需要修改", "来源", 1),
             )
     model = FakeModel()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     chat.send("最近七天每天新增多少个待处理 PR")
     model_day = json.loads(model.calls[0].split("\n", 1)[1])["按本地日期汇总"]["days"][
         -1
@@ -154,7 +156,7 @@ def test_chart_keeps_all_local_details_and_bounds_model_context(store):
 
 def test_followup_uses_previous_cards_despite_unrelated_pr_notifications(store):
     model = FakeModel()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     chat.send("你好")
     chat.send("我有哪些可行的安排？")
     with store.connect() as db:
@@ -187,7 +189,7 @@ def test_followup_uses_previous_cards_despite_unrelated_pr_notifications(store):
     # 中间插入普通问答，使原卡片离开近期八条；重启后仍能由卡内词定位。
     for i in range(5):
         chat.send(f"今天想聊话题 {i}")
-    resumed = Conversation(Store(store.path.parent), model, lambda *_: None)
+    resumed = Conversation(Store(store.path.parent), model, lambda *_: None, StubRuntime(model))
     resumed.send("星轨便签用来做什么")
     sources = json.loads(model.calls[-1].split("\n", 1)[1])["引用原文"]
     assert any(s["id"] == original and "使用星轨便签记录" in s["body"] for s in sources)
@@ -195,7 +197,7 @@ def test_followup_uses_previous_cards_despite_unrelated_pr_notifications(store):
 
 def test_chart_and_legacy_component_can_be_referenced_after_plain_reply(store):
     model = FakeModel()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     with store.connect() as db:
         question = message(db, "用户", "之前的统计")
         message(db, "云仪", "已整理", reply_to=question, detail={

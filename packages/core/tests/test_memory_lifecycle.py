@@ -3,6 +3,8 @@ import json
 from yunyi_core.conversation import Conversation, timeline
 from yunyi_core.storage import Store, message
 
+from support import StubRuntime
+
 
 class Capture:
     def __init__(self):
@@ -15,7 +17,7 @@ class Capture:
 
 def test_preference_revisions_do_not_erase_independent_answers(store):
     model = Capture()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     first = "阅读记号一律使用靛青色的细绳"
     rule = chat.memory(first)["id"]
     model.answer_text = "标记用一种深蓝色线绳。"
@@ -26,7 +28,7 @@ def test_preference_revisions_do_not_erase_independent_answers(store):
     chat.send("在哪里交接机器？")
     chat.memory("阅读记号改成酒红色磁扣", id=rule)
     for restart in range(3):
-        chat = Conversation(Store(store.path.parent), model, lambda *_: None)
+        chat = Conversation(Store(store.path.parent), model, lambda *_: None, StubRuntime(model))
         model.answer_text = "好的。"
         chat.send("按我的偏好，该带什么？交接点也提醒我。")
         material = json.dumps(model.data, ensure_ascii=False)
@@ -44,7 +46,7 @@ def test_preference_revisions_do_not_erase_independent_answers(store):
 
 def test_retired_rule_in_legacy_card_disabled_and_reenabled(store):
     model = Capture()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     value = '签字盖章用“银色”'
     mid = chat.memory(value)["id"]
     legacy = {"component": {"type": "steps", "title": "盖章流程", "items": [
@@ -68,7 +70,7 @@ def test_retired_rule_in_legacy_card_disabled_and_reenabled(store):
 
 def test_declared_preference_sources_are_validated_and_scoped(store):
     model = Capture()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     with store.connect() as db:
         for pr in ("book/test#2", "book/test#3"):
             db.execute("INSERT INTO item(id,reason) VALUES (?,?)", (pr, "复查"))
@@ -94,7 +96,7 @@ def test_declared_preference_sources_are_validated_and_scoped(store):
 
 def test_many_preferences_and_history_recall_old_and_recent_versions(store):
     model = Capture()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     rule = chat.memory("书签图案采用雾凇羽毛")["id"]
     for i in range(60):
         chat.memory(f"路线代号 RB-{i:04} 的出发地点是营地 {i}")
@@ -107,7 +109,7 @@ def test_many_preferences_and_history_recall_old_and_recent_versions(store):
         # 让书签再次移出最近十六条。
         for j in range(18):
             chat.memory(f"会场 {revision[-1]}-{j} 安排接驳")
-        resumed = Conversation(Store(store.path.parent), model, lambda *_: None)
+        resumed = Conversation(Store(store.path.parent), model, lambda *_: None, StubRuntime(model))
         resumed.send("书签图案设置成什么了？")
         prefs = model.data["事项与启用偏好"]
         assert len(prefs) == 16
@@ -118,7 +120,7 @@ def test_many_preferences_and_history_recall_old_and_recent_versions(store):
 
 def test_gateway_prefix_keeps_body_clean_and_tracks_reported_dependency(store):
     model = Capture()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     memory_id = chat.memory("资料检索默认使用内部索引甲")["id"]
     with store.connect() as db:
         source = db.execute("SELECT source FROM memory WHERE id=?", (memory_id,)).fetchone()[0]

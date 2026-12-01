@@ -23,6 +23,7 @@ const settings: SettingsData = {
   providers: [],
   github: { repo: "", has_key: false },
   adapter: "",
+  workspace: "",
 };
 
 it.each(["openai", "anthropic"] as Api[])(

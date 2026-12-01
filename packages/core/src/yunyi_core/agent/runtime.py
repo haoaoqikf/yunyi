@@ -1,0 +1,375 @@
+"""Agent 运行时：独立事件循环线程，负责执行、暂停、恢复与取消。"""
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass
+from threading import Lock, Thread
+
+from pydantic_ai import (
+    Agent,
+    CancellationToken,
+    ConversationTypeAdapter,
+    DeferredToolRequests,
+    DeferredToolRequestsEvent,
+    DeferredToolResults,
+    RunCancelled,
+    ToolDenied,
+)
+from pydantic_ai.capabilities import WindowsWorkspace
+from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.messages import (
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
+    PartDeltaEvent,
+    PartStartEvent,
+    TextPart,
+    TextPartDelta,
+)
+from pydantic_ai.run import AgentRunResultEvent
+from pydantic_ai.usage import UsageLimits
+from pydantic_ai_harness import FileSystem, Shell
+from pydantic_ai_harness.permissions import Permissions
+
+from ..errors import UserError
+from . import models, tools
+from .prompt import INSTRUCTIONS
+
+REQUEST_LIMIT = 6
+TOOL_LIMIT = 12
+COMMAND_TIMEOUT = 60.0
+OUTPUT_CHARS = 8000
+
+
+@dataclass
+class Outcome:
+    run: int | None = None
+    text: str = ""
+    pending: object | None = None
+    cancelled: bool = False
+    stopped: bool = False
+    error: str | None = None
+
+
+def _usage_dict(usage):
+    if usage is None:
+        return {}
+    return {
+        "requests": usage.requests,
+        "tool_calls": usage.tool_calls,
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "cost": str(usage.cost) if usage.cost is not None else None,
+    }
+
+
+class Runtime:
+    def __init__(self, store, vault, *, follow_pr, prepare_delegation, remember):
+        self.store = store
+        self.vault = vault
+        self.follow_pr = follow_pr
+        self.prepare_delegation = prepare_delegation
+        self.remember = remember
+        self.loop = asyncio.new_event_loop()
+        self.thread = Thread(target=self._serve, daemon=True)
+        self.thread.start()
+        self.tokens = {}
+        self.lock = Lock()
+
+    def _serve(self):
+        asyncio.set_event_loop(self.loop)
+        self.loop.run_forever()
+
+    # ---- 持久化 ----
+
+    def _create_run(self, question, item, workdir):
+        with self.store.connect() as db:
+            return db.execute(
+                "INSERT INTO agent_run(question,item,state,workdir) VALUES (?,?,?,?)",
+                (question, item, "执行中", workdir),
+            ).lastrowid
+
+    def _set_state(self, run, state):
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE agent_run SET state=?,updated=CURRENT_TIMESTAMP WHERE id=?",
+                (state, run),
+            )
+
+    def _save_run(self, run, conversation, usage, state):
+        with self.store.connect() as db:
+            db.execute(
+                "UPDATE agent_run SET state=?,conversation=?,usage=?,updated=CURRENT_TIMESTAMP WHERE id=?",
+                (
+                    state,
+                    ConversationTypeAdapter.dump_json(conversation).decode(),
+                    json.dumps(_usage_dict(usage), ensure_ascii=False),
+                    run,
+                ),
+            )
+
+    def _step(self, run, question, kind, title, state, detail="", emit=None):
+        with self.store.connect() as db:
+            seq = db.execute(
+                "SELECT COALESCE(MAX(seq),0)+1 FROM agent_step WHERE run=?", (run,)
+            ).fetchone()[0]
+            db.execute(
+                "INSERT INTO agent_step(run,seq,kind,title,state,detail) VALUES (?,?,?,?,?,?)",
+                (run, seq, kind, title, state, detail[:2000]),
+            )
+        if emit:
+            emit(
+                {
+                    "run": run,
+                    "question": question,
+                    "seq": seq,
+                    "kind": kind,
+                    "title": title[:200],
+                    "state": state,
+                }
+            )
+
+    def _pending_approvals(self, run):
+        with self.store.connect() as db:
+            return [
+                dict(r)
+                for r in db.execute(
+                    "SELECT * FROM approval WHERE run=? ORDER BY id", (run,)
+                )
+            ]
+
+    # ---- 装配 ----
+
+    def _context(self, item, workdir, question):
+        return tools.ToolContext(
+            store=self.store,
+            item=item,
+            question=question,
+            follow_pr=self.follow_pr,
+            prepare_delegation=lambda goal: self.prepare_delegation(goal, item),
+            remember=lambda rule: self.remember(rule, item, question),
+            workdir=workdir,
+        )
+
+    def _workspace(self):
+        from ..storage import setting
+
+        with self.store.connect() as db:
+            return setting(db, "workspace", "") or ""
+
+    def _agent(self, model, ctx, workdir):
+        capabilities = [Permissions("read-only")]
+        if workdir:
+            capabilities = [
+                WindowsWorkspace(workdir),
+                FileSystem(root_dir=workdir, max_read_chars=OUTPUT_CHARS),
+                Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS),
+                Permissions("read-only"),
+            ]
+        agent = Agent(
+            model,
+            output_type=[str, DeferredToolRequests],
+            instructions=INSTRUCTIONS,
+            capabilities=capabilities,
+        )
+        tools.register(agent, ctx)
+        return agent
+
+    # ---- 执行 ----
+
+    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity):
+        workdir = workdir if workdir is not None else self._workspace()
+        run = self._create_run(question, item, workdir)
+        try:
+            model, _ = models.selected(self.store, self.vault)
+        except UserError as exc:
+            self._set_state(run, "失败")
+            return Outcome(run=run, error=str(exc))
+        ctx = self._context(item, workdir, question)
+        agent = self._agent(model, ctx, workdir)
+        token = CancellationToken()
+        with self.lock:
+            self.tokens[run] = token
+        try:
+            return self._submit(
+                self._execute(
+                    run, question, agent, prompt, None, None, None, token,
+                    on_text, on_reset, on_activity,
+                )
+            )
+        finally:
+            with self.lock:
+                self.tokens.pop(run, None)
+
+    def _submit(self, coro):
+        return asyncio.run_coroutine_threadsafe(coro, self.loop).result()
+
+    async def _execute(
+        self, run, question, agent, prompt, conversation, results, usage, token,
+        on_text, on_reset, on_activity,
+    ):
+        pending = None
+        result = None
+        try:
+            async with agent.run_stream_events(
+                prompt,
+                conversation=conversation,
+                deferred_tool_results=results,
+                usage=usage,
+                usage_limits=UsageLimits(
+                    request_limit=REQUEST_LIMIT, tool_calls_limit=TOOL_LIMIT
+                ),
+                cancellation_token=token,
+            ) as events:
+                async for event in events:
+                    if isinstance(event, PartStartEvent):
+                        if isinstance(event.part, TextPart) and event.part.content:
+                            on_text(event.part.content)
+                    elif isinstance(event, PartDeltaEvent):
+                        delta = event.delta
+                        if isinstance(delta, TextPartDelta) and delta.content_delta:
+                            on_text(delta.content_delta)
+                    elif isinstance(event, FunctionToolCallEvent):
+                        on_reset()
+                        self._step(
+                            run, question, "tool", event.part.tool_name, "执行中",
+                            json.dumps(event.part.args, ensure_ascii=False), on_activity,
+                        )
+                    elif isinstance(event, FunctionToolResultEvent):
+                        self._step(
+                            run, question, "result",
+                            getattr(event.part, "tool_name", "工具"),
+                            "完成", str(getattr(event.part, "content", ""))[:1000], on_activity,
+                        )
+                    elif isinstance(event, DeferredToolRequestsEvent):
+                        pending = event.requests
+                    elif isinstance(event, AgentRunResultEvent):
+                        result = event.result
+        except UsageLimitExceeded:
+            self._set_state(run, "已停止")
+            return Outcome(
+                run=run,
+                stopped=True,
+                error=(
+                    "本次本地任务已达到调用上限，已停止。已完成的部分保留。"
+                    "如果还需要继续，我可以把剩余工作交给 Claude。"
+                ),
+            )
+        except RunCancelled:
+            self._set_state(run, "已取消")
+            return Outcome(run=run, cancelled=True)
+        except Exception as exc:  # noqa: BLE001
+            logging.exception("本地执行失败")
+            mapped = models.translate(exc)
+            self._set_state(run, "失败")
+            return Outcome(run=run, error=str(mapped or "本地执行失败，请重试。"))
+
+        if result is None:
+            self._set_state(run, "失败")
+            return Outcome(run=run, error="本地执行没有返回结果，请重试。")
+
+        if pending is not None or isinstance(result.output, DeferredToolRequests):
+            requests = pending or result.output
+            self._save_pending(run, requests)
+            self._save_run(run, result.conversation, result.usage, "等待授权")
+            return Outcome(run=run, pending=requests)
+
+        text = result.output if isinstance(result.output, str) else ""
+        self._save_run(run, result.conversation, result.usage, "完成")
+        return Outcome(run=run, text=text)
+
+    def _save_pending(self, run, requests):
+        with self.store.connect() as db:
+            for call in requests.approvals:
+                args = (requests.validated_args or {}).get(call.tool_call_id, call.args)
+                target = args.get("path") or args.get("paths") or args.get("command") or ""
+                db.execute(
+                    """INSERT OR REPLACE INTO approval(id,run,tool_call_id,tool_name,args,target,state)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (
+                        f"{run}:{call.tool_call_id}",
+                        run,
+                        call.tool_call_id,
+                        call.tool_name,
+                        json.dumps(args, ensure_ascii=False),
+                        json.dumps(target, ensure_ascii=False),
+                        "待确认",
+                    ),
+                )
+
+    # ---- 恢复与取消 ----
+
+    def decide(self, run, tool_call_id, allow, on_text, on_reset, on_activity):
+        with self.store.connect() as db:
+            row = db.execute("SELECT * FROM agent_run WHERE id=?", (run,)).fetchone()
+            if row is None or row["state"] != "等待授权":
+                raise UserError("该执行不在等待授权。")
+            changed = db.execute(
+                """UPDATE approval SET state=?,decided=CURRENT_TIMESTAMP
+                   WHERE run=? AND tool_call_id=? AND state='待确认'""",
+                ("允许" if allow else "拒绝", run, tool_call_id),
+            ).rowcount
+            if not changed:
+                raise UserError("授权请求已处理。")
+            remaining = db.execute(
+                "SELECT COUNT(*) FROM approval WHERE run=? AND state='待确认'", (run,)
+            ).fetchone()[0]
+            if remaining:
+                return {"pending": remaining}
+            rows = [
+                dict(r)
+                for r in db.execute("SELECT * FROM approval WHERE run=? ORDER BY id", (run,))
+            ]
+            conversation = ConversationTypeAdapter.validate_json(row["conversation"])
+            workdir = row["workdir"]
+            item = row["item"]
+            question = row["question"]
+        results = DeferredToolResults()
+        for approval in rows:
+            results.approvals[approval["tool_call_id"]] = (
+                True if approval["state"] == "允许" else ToolDenied("用户拒绝了本次操作。")
+            )
+        self._set_state(run, "执行中")
+        ctx = self._context(item, workdir, question)
+        try:
+            model, _ = models.selected(self.store, self.vault)
+        except UserError as exc:
+            self._set_state(run, "失败")
+            return Outcome(run=run, error=str(exc))
+        agent = self._agent(model, ctx, workdir)
+        token = CancellationToken()
+        with self.lock:
+            self.tokens[run] = token
+        try:
+            return self._submit(
+                self._execute(
+                    run, question, agent, None, conversation, results, None, token,
+                    on_text, on_reset, on_activity,
+                )
+            )
+        finally:
+            with self.lock:
+                self.tokens.pop(run, None)
+
+    def cancel(self, run):
+        with self.lock:
+            token = self.tokens.get(run)
+        if token is not None:
+            token.cancel()
+            return {}
+        with self.store.connect() as db:
+            row = db.execute("SELECT question FROM agent_run WHERE id=?", (run,)).fetchone()
+            db.execute(
+                "UPDATE agent_run SET state='已取消' WHERE id=? AND state='等待授权'", (run,)
+            )
+            db.execute("UPDATE approval SET state='已取消' WHERE run=? AND state='待确认'", (run,))
+            if row:
+                db.execute(
+                    "UPDATE message SET status='已取消',detail=NULL WHERE id=? AND status='等待授权'",
+                    (row["question"],),
+                )
+        return {}
+
+    def close(self):
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(timeout=3)

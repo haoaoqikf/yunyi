@@ -213,3 +213,32 @@ node scripts/verify-desktop-startup.cjs candidate <测试安装目录的exe> <�
 165 项 Python 回归、70 项 React/协议回归、TypeScript、Vite、核心打包、Windows 发布及 NSIS 测试包构建通过。同版桌面偏好去重回归也通过，实际托盘退出并重启后仍定位首次来源。修复时间刻度精度、小数掉头残差、新提示预算回归及无效数值吞掉流式兄弟组件的问题。最终评分 94/100，主要限制是单一真实模型和单台 Windows 样本，尚未人工验证读屏体验。
 
 变更 [add-inline-motion-scene](../openspec/changes/archive/2026-12-01-add-inline-motion-scene/tasks.md) 的三项任务已完成；归档同步交互回复主规格，并执行全部规格严格校验及本地文档链接检查。
+
+## 2026-12-01 本地执行运行时
+
+问答链路改由 Pydantic AI 运行时驱动，通用文件与 PowerShell 工具来自 Pydantic AI Harness，回收站使用 Send2Trash；复杂任务仍通过 ACP 委托 Claude Code。设计与限制见[本地执行运行时](AGENT-RUNTIME.md)。
+
+### 依赖与兼容
+
+OpenAI SDK 升到 3.61.0、Anthropic SDK 升到 2.15.0，引入 `pydantic-ai-slim` 2.77.0 与 `pydantic-ai-harness` 0.77.0。两家 SDK 现在都基于 `httpx2`，请求头隔离改为在 `httpx2` 请求钩子中完成，并在构造客户端时临时移除供应商环境变量。
+
+`scripts/verify-agent-runtime.py` 用本机回环地址上的假供应商验证：两种接口的非流式与流式工具往返通过；环境变量 `OPENAI_ORG_ID`、`OPENAI_PROJECT_ID`、`ANTHROPIC_CUSTOM_HEADERS` 与供应商密钥都没有进入请求；构造结束后环境变量已恢复。
+
+### 测试
+
+- Python：159 项通过。其中新增 9 项本地执行端到端用例，使用真实 SDK、真实文件系统与真实 SQLite，覆盖读取、写入确认、拒绝后未写入、允许后写入一次、回收站、拒绝命令无副作用、预算耗尽后建议委托、取消待确认操作、审批时重启后继续处理，以及未配置工作目录时不装配文件工具。
+- 前端：74 项通过，新增执行活动与审批卡片用例；TypeScript 类型检查与 Vite 生产构建通过。
+- 单元测试规模：既有解析类用例保留，传输层旧用例改写为本地假供应商的端到端用例，没有按新工具逐个补写单元测试。
+
+### 打包
+
+`scripts/prepare-desktop.py` 的目录构建与单文件构建都成功，目录产物约 60 MB。分别用新数据目录启动打包后的 `yunyi-core.exe`，均收到 `ready` 事件并返回 `status` 响应。首次构建缺少 `genai_prices` 发行版元数据导致启动失败，补充 `copy_metadata` 后修复。
+
+### 未执行
+
+- 桌面 WebView2 自动化的批准、拒绝与取消回归（6.3）未执行，需要解锁桌面。
+- NSIS 安装包实测（6.4）未执行，需要在安装版中验证工具执行与审批。
+- 真实供应商冒烟未执行，本轮模型请求只发往本机假供应商。
+
+因此 `introduce-agent-runtime` 变更保持未归档，等待上述三项完成。
+

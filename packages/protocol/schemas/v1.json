@@ -55,6 +55,12 @@
               "items": {
                 "$ref": "#/definitions/message"
               }
+            },
+            "approvals": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/approval"
+              }
             }
           }
         }
@@ -107,8 +113,16 @@
           "type": "object"
         }
       },
-      "if": { "properties": { "name": { "const": "chat.stream" } } },
-      "then": { "properties": { "data": { "$ref": "#/definitions/streamSnapshot" } } },
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "chat.stream" } } },
+          "then": { "properties": { "data": { "$ref": "#/definitions/streamSnapshot" } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "agent.activity" } } },
+          "then": { "properties": { "data": { "$ref": "#/definitions/activity" } } }
+        }
+      ],
       "required": [
         "version",
         "kind",
@@ -398,6 +412,34 @@
       "maxItems": 4,
       "items": {
         "$ref": "#/definitions/component"
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["id", "run", "tool_call_id", "tool_name", "state"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "run": { "type": "integer", "minimum": 1 },
+        "tool_call_id": { "type": "string", "minLength": 1 },
+        "tool_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "args": { "type": "string", "maxLength": 4000 },
+        "target": { "type": "string", "maxLength": 4000 },
+        "state": { "type": "string", "maxLength": 32 },
+        "created": { "type": "string" },
+        "decided": { "type": ["string", "null"] }
+      }
+    },
+    "activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "question", "seq", "kind", "title", "state"],
+      "properties": {
+        "run": { "type": "integer", "minimum": 1 },
+        "question": { "type": "integer", "minimum": 1 },
+        "seq": { "type": "integer", "minimum": 1 },
+        "kind": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 200 },
+        "state": { "type": "string", "maxLength": 32 }
       }
     }
   }

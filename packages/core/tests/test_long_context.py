@@ -3,6 +3,8 @@ import json
 from yunyi_core.conversation import Conversation
 from yunyi_core.storage import Store, message
 
+from support import StubRuntime
+
 
 class Capture:
     def answer(self, prompt):
@@ -44,7 +46,7 @@ def test_repeated_questions_recover_distant_evidence_after_restart(store):
         ("砂钟工序需要什么夹具？", "银色夹具"),
     ]
     for sequence in (probes, probes[::-1], probes):
-        chat = Conversation(Store(store.path.parent), model, lambda *_: None)
+        chat = Conversation(Store(store.path.parent), model, lambda *_: None, StubRuntime(model))
         for question, expected in sequence:
             chat.send(question)
             assert any(expected in row["body"] for row in model.source), question
@@ -73,7 +75,7 @@ def test_initial_and_revised_value_return_together_after_switching_topics(store)
     model = Capture()
     question = "回到刚才的阅读安排：午休从最初几分钟改成了几分钟？只用一句话。"
     for _ in range(4):
-        chat = Conversation(Store(store.path.parent), model, lambda *_: None)
+        chat = Conversation(Store(store.path.parent), model, lambda *_: None, StubRuntime(model))
         chat.send(question)
         sources = {s["id"]: s["body"] for s in model.source}
         assert "午休 2 分钟" in sources[original]
@@ -102,7 +104,7 @@ def test_compound_recall_reserves_sources_for_each_fact(store):
                 hidden = message(db, "用户", "数量变四倍的错误倍率和正确倍率，废止版本",
                                  detail={"memory_sources":[99999]})
     model = Capture()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     question = ("合卷复核：请从最初记录找回货柜封条编号、错误的交货时段、数量变四倍的错误倍率和正确倍率，"
                 "分别写出。再给我一题有单位的独立练习。")
     for _ in range(2):
@@ -129,7 +131,7 @@ def test_followup_on_prior_assignment_recovers_the_original_answer(store):
                 original = (mid, aid)
 
     model = Capture()
-    chat = Conversation(store, model, lambda *_: None)
+    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     followup = ("我回来交周会末尾的迁移任务。编号 300，耗用 65 kg，余量 0 kg。"
                 "请从之前你给的任务找回原条件，逐项批改我的答案，用单据和单位检验。")
     chat.send(followup)

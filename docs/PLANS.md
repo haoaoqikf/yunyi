@@ -6,6 +6,8 @@
 
 首版委托场景以用户明确提出的本地项目任务为起点。云仪通过 ACP 转交任务、显示授权和进度，并在原对话中返回结果。Claude Code 负责执行。GitHub 跟进仍采用只读采集。[执行委托架构](../ARCHITECTURE.md#claude-code-执行委托)
 
+日常操作由本地执行运行时完成，通用工具复用 Pydantic AI Harness 与成熟库，授权与预算见[本地执行运行时](AGENT-RUNTIME.md)。
+
 问答供应商通过设置页配置，执行委托沿用 Claude Code 认证。已在 Windows x64 上用 npm 发行的 `claude-agent-acp` 0.113.0 完成 ACP v1 初始化握手。独立发布包和真实任务另行验收，进展见[首版验证记录](V1-VERIFICATION.md)。[适配器发布页](https://github.com/agentclientprotocol/claude-agent-acp/releases)
 
 ## 首版实施顺序
@@ -18,6 +20,7 @@
 | 4. 实现回答内图表 | 核心查询和汇总数据，调用当前选择的 Anthropic Messages 或 OpenAI Chat Completions 兼容供应商解释结果，客户端渲染正文与 ECharts 柱状图。 | 提问「最近七天每天新增多少个需要我处理的 PR？」，得到同一条回答中的正文和柱状图。点击柱子可查看当日明细，数据覆盖不足时标明已有记录的范围。 |
 | 5. 接入 Claude Code 委托 | 在 Python 核心接入本地 ACP 适配器，为用户明确委托的任务处理授权、进度、结果和取消。 | 在 Windows 完成 ACP v1 握手及 Claude 认证，在临时工作目录做只读检查，在原对话中看到进度与结果。另测允许或拒绝写入授权，以及执行中取消。 |
 | 6. 完成安装包验收 | 在 Windows x64 开发机验证安装、后台运行和数据库迁移。 | 确认安装版可从托盘重开、在核心退出后重连、通过通知定位原对话，并在重启后读回反馈与旧记录。 |
+| 7. 引入本地执行运行时 | 用 Pydantic AI 承载问答与工具循环，复用现成文件与 PowerShell 工具，加入授权、预算、取消与中断恢复；复杂任务仍委托 Claude Code。 | 在原对话完成读取、写入、回收站与命令操作；拒绝后副作用未发生；审批时重启仍可继续；达到预算时停止并询问是否委托。 |
 
 ## 验证与评估
 

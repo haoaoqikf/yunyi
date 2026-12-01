@@ -1,12 +1,15 @@
 import re
+from pathlib import Path
 from threading import Event, Thread
 from uuid import uuid4
 
+from .agent.runtime import Runtime
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
+from .errors import UserError
 from .followup import Followup
 from .providers import Providers, Vault, claude_config
-from .storage import Store, setting
+from .storage import Store, save_setting, setting
 
 
 def explicit_preference(text):
@@ -38,11 +41,20 @@ class Service:
                     (str(uuid4()),),
                 )
                 vault = Vault("yunyi/" + setting(db, "vault"))
+        self.emit = emit
         self.providers = Providers(self.store, vault)
-        self.chat = Conversation(self.store, self.providers, emit)
         self.prs = Followup(self.store, vault, emit)
         self.tasks = Delegations(self.store, emit)
-        self.emit = emit
+        self.runtime = Runtime(
+            self.store,
+            vault,
+            follow_pr=self.prs.follow,
+            prepare_delegation=lambda goal, item: self.tasks.prepare(goal, item=item),
+            remember=lambda rule, item, question: self.chat.remember_tool(
+                rule, item, question
+            ),
+        )
+        self.chat = Conversation(self.store, self.providers, emit, self.runtime)
         self.stop = Event()
         self.worker = Thread(target=self._poll, daemon=True)
         self.handlers = {
@@ -61,6 +73,9 @@ class Service:
             "chat.send": self.send,
             "chat.retry": self.chat.retry,
             "memory.save": self.chat.memory,
+            "workspace.configure": self.configure_workspace,
+            "agent.approve": self.approve,
+            "agent.cancel": self.cancel,
             "adapter.configure": self.tasks.configure,
             "task.prepare": self.tasks.prepare,
             "task.confirm": self.tasks.confirm,
@@ -73,12 +88,32 @@ class Service:
     def start_polling(self):
         self.worker.start()
 
+    def configure_workspace(self, path=""):
+        path = (path or "").strip()
+        if not path:
+            with self.store.connect() as db:
+                save_setting(db, "workspace", "")
+            return {"workspace": ""}
+        target = Path(path)
+        if not target.is_absolute() or not target.is_dir():
+            raise UserError("请选择已存在的本地工作目录。")
+        with self.store.connect() as db:
+            save_setting(db, "workspace", str(target.resolve()))
+        return {"workspace": str(target.resolve())}
+
+    def approve(self, run, approval, allow):
+        if type(allow) is not bool:
+            raise UserError("请选择允许一次或拒绝。")
+        return self.chat.resume(run, approval, allow)
+
+    def cancel(self, run):
+        self.runtime.cancel(run)
+        self.emit("timeline", {})
+        return {}
+
     def send(self, text, item=None, reference=None):
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference)
-        delegate = re.fullmatch(r"委托任务\s*[：:]\s*(.*)", text.strip(), re.S)
-        if delegate:
-            return self.tasks.prepare(delegate[1].strip(), item=item or reference)
         preference = explicit_preference(text)
         if preference:
             if reference and not item:
@@ -87,19 +122,17 @@ class Service:
                 if clarification:
                     return self.chat.send(text, reference=reference)
             return self.chat.remember(text, preference, item)
-        follow = re.fullmatch(
-            r"(?:请|帮我|请帮我)?(?:关注|跟进)\s*(?:(?P<repo>[\w.-]+/[\w.-]+))?"
-            r"(?:PR\s*)?#?(?P<n>\d+)[\s，,：:；;]+(?P<reason>.+)",
-            text.strip(),
-            re.I | re.S,
-        )
-        if follow:
-            return self.prs.follow(int(follow["n"]), follow["reason"], follow["repo"])
         return self.chat.send(text, item, reference)
 
     def timeline(self, at=None):
         with self.store.connect() as db:
             result = timeline(db, at)
+            result["approvals"] = [
+                dict(r)
+                for r in db.execute(
+                    "SELECT * FROM approval WHERE state='待确认' ORDER BY id"
+                )
+            ]
         draft = self.chat.streaming
         if draft and any(m["id"] == draft["question"] and m["status"] == "发送中" for m in result["messages"]):
             result["streaming"] = draft
@@ -111,6 +144,7 @@ class Service:
                 **self.providers.settings(),
                 "github": self.prs.config(),
                 "adapter": setting(db, "adapter", ""),
+                "workspace": setting(db, "workspace", ""),
             }
 
     def test_provider(self, id, model):
@@ -126,5 +160,9 @@ class Service:
             self.stop.wait(60)
 
     def close(self):
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
         self.stop.set()
+        self.runtime.close()
         self.tasks.close()

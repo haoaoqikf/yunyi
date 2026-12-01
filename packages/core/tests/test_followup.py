@@ -8,6 +8,8 @@ from yunyi_core.errors import UserError
 from yunyi_core.followup import Followup, daily
 from yunyi_core.storage import Store
 
+from support import StubRuntime
+
 
 class Repo:
     def __init__(self):
@@ -96,7 +98,7 @@ def test_replay_offline_restart_rules_feedback(store, vault):
     pr.poll()
     assert len(alerts) == 1
     pr.feedback(alerts[0]["id"], "无需提醒")
-    chat = Conversation(store, None, lambda *_: None)
+    chat = Conversation(store, None, lambda *_: None, StubRuntime(None))
     rule = chat.memory("要求修改时提醒我", "owner/repo#42")["id"]
     chat.memory("要求修改时提醒我", id=rule, enabled=False)
     repo.day = 4
