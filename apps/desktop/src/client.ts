@@ -52,6 +52,10 @@ export interface Chart {
   type: "bar";
   days: Day[];
 }
+export type ReplyComponent =
+  | { type: "steps"; title: string; items: { label: string; detail: string }[] }
+  | { type: "comparison"; title: string; columns: string[]; rows: string[][] };
+
 export interface ChatMessage {
   id: number;
   role: string;
@@ -66,6 +70,7 @@ export interface ChatMessage {
   detail: {
     error?: string;
     chart?: Chart;
+    component?: ReplyComponent;
     sources?: number[];
     task?: number;
     permission?: string;

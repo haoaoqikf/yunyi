@@ -223,6 +223,11 @@ class Providers:
                 headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
             else:
                 headers["Authorization"] = "Bearer " + key
+            if request.url.host == "opencode.ai" and request.url.path.startswith(
+                ("/zen/go/", "/inference/go/")
+            ):
+                # 云仪的连续对话在重启和连接测试后仍使用同一条网关会话。
+                headers["x-opencode-session"] = "ses_" + id.replace("-", "")
             request.headers.clear()
             request.headers.update(headers)
 

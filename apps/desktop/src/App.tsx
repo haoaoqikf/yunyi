@@ -18,6 +18,43 @@ import {
 } from "./client";
 import { MemoryPanel } from "./MemoryPanel";
 import { Settings } from "./Settings";
+import { ReplyCard } from "./ReplyCard";
+import {
+  ArrowUp,
+  ArrowUpRight,
+  BookOpen,
+  ChevronRight,
+  CircleDot,
+  Columns3,
+  Layers3,
+  ListOrdered,
+  MessageCircle,
+  Settings2,
+} from "lucide-react";
+const navIcons = { 对话: MessageCircle, 记忆: BookOpen, 设置: Settings2 };
+const prompts = [
+  {
+    icon: ListOrdered,
+    label: "拆解一个计划",
+    text: "帮我把一周的阅读计划拆成三个可以执行的步骤。",
+  },
+  {
+    icon: Columns3,
+    label: "比较两种方案",
+    text: "比较晨间和晚间阅读，列出各自的优势和适用场景。",
+  },
+];
+const clock = new Intl.DateTimeFormat("zh-CN", {
+  month: "numeric",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+function localTime(utc: string) {
+  const date = new Date(utc.includes("T") ? utc : utc.replace(" ", "T") + "Z");
+  return Number.isNaN(date.getTime()) ? utc : clock.format(date);
+}
 const DailyChart = lazy(() => import("./Chart"));
 
 function WorkDirectory({
@@ -76,6 +113,9 @@ export default function App() {
   const [online, setOnline] = useState(false);
   const [busy, setBusy] = useState(false);
   const [anchor, setAnchor] = useState<number | null>(null);
+  const thread = useRef<HTMLElement>(null);
+  const followTail = useRef(true);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const sequence = useRef(0);
   const pageEnd = useRef<number | null>(null);
   const refresh = useCallback(async () => {
@@ -87,18 +127,21 @@ export default function App() {
     async () => setSettings(await call<SettingsData>("settings")),
     [],
   );
-  const connect = useCallback(async (restart = false) => {
-    try {
-      await invoke("reconnect", {restart});
-      await call("status");
-      await Promise.all([refresh(), readSettings()]);
-      setOnline(true);
-      setNotice("");
-    } catch (e) {
-      setOnline(false);
-      setNotice(errorText(e));
-    }
-  }, [refresh, readSettings]);
+  const connect = useCallback(
+    async (restart = false) => {
+      try {
+        await invoke("reconnect", { restart });
+        await call("status");
+        await Promise.all([refresh(), readSettings()]);
+        setOnline(true);
+        setNotice("");
+      } catch (e) {
+        setOnline(false);
+        setNotice(errorText(e));
+      }
+    },
+    [refresh, readSettings],
+  );
   useEffect(() => {
     let active = true;
     let redraw: ReturnType<typeof setTimeout> | undefined;
@@ -107,10 +150,10 @@ export default function App() {
         if (!active || !validEnvelope(e.payload)) return;
         if (e.payload.name === "notice") setNotice(e.payload.data.text || "");
         else if (e.payload.name !== "ready" && redraw === undefined) {
-          redraw = setTimeout(()=>{
+          redraw = setTimeout(() => {
             redraw = undefined;
             void refresh().catch((e) => setNotice(errorText(e)));
-          },80);
+          }, 80);
         }
       }),
       listen("core-offline", () => {
@@ -146,12 +189,25 @@ export default function App() {
         .getElementById("msg-" + anchor)
         ?.scrollIntoView({ block: "center" });
   }, [anchor, panel, data]);
+  const lastMessage = data.messages.at(-1);
+  useEffect(() => {
+    if (
+      panel === "对话" &&
+      anchor === null &&
+      followTail.current &&
+      thread.current
+    )
+      thread.current.scrollTop = thread.current.scrollHeight;
+  }, [lastMessage?.id, lastMessage?.status, anchor, panel]);
+
   function locate(id: number) {
     setPanel("对话");
     setAnchor(id);
     if (!data.messages.some((m) => m.id === id)) page(id);
   }
   function page(at: number | null) {
+    followTail.current = at === null;
+    if (at === null) setAnchor(null);
     pageEnd.current = at;
     void refresh().catch((e) => setNotice(errorText(e)));
   }
@@ -168,6 +224,8 @@ export default function App() {
     }
   }
   function submit() {
+    if (!online || busy || !input.trim()) return;
+    followTail.current = true;
     pageEnd.current = null;
     setAnchor(null);
     void run(async () => {
@@ -177,8 +235,8 @@ export default function App() {
       else if (mode === "委托任务")
         await call("task.prepare", { goal: text, item: focus });
       else await call("chat.send", { text, item: focus });
-      setInput("");
-      setNumber("");
+      setInput((current) => (current === input ? "" : current));
+      setNumber((current) => (current === number ? "" : current));
     });
   }
   const resolved = new Set(
@@ -190,11 +248,11 @@ export default function App() {
     <div className="layout">
       <aside>
         <div className="brand">
-          <i />
+          <i className="brand-mark" aria-hidden="true" />
           云仪
         </div>
         <nav>
-          {["对话", "记忆", "设置"].map((p) => (
+          {Object.entries(navIcons).map(([p, Icon]) => (
             <button
               key={p}
               aria-current={panel === p ? "page" : undefined}
@@ -204,11 +262,13 @@ export default function App() {
                   void readSettings().catch((e) => setNotice(errorText(e)));
               }}
             >
+              <Icon size={18} />
               {p}
             </button>
           ))}
         </nav>
-        <h2>关注的事项</h2>
+        <h2 className="section-label">关注的事项</h2>
+        {!data.items.length && <small className="no-items">暂无关注事项</small>}
         {data.items.map((i) => (
           <button
             className="item"
@@ -224,12 +284,13 @@ export default function App() {
             <small>{i.state}</small>
           </button>
         ))}
+        <div className="contours" aria-hidden="true" />
         <footer>
           <span className={online ? "dot online" : "dot"} />
           {online ? "本地核心已连接" : "本地核心未连接"}
         </footer>
       </aside>
-      <main>
+      <main className={panel === "对话" ? "chat-view" : "panel-view"}>
         <header>
           <h1>
             {panel === "对话"
@@ -238,21 +299,32 @@ export default function App() {
                 ? "偏好与来源"
                 : "应用设置"}
           </h1>
-          {online && data.items.length > 0 && (
-            <button
-              disabled={busy}
-              onClick={() => run(() => call("github.poll"))}
-            >
-              立即采集
-            </button>
-          )}
+          <div className="header-tools">
+            {panel === "对话" && settings && (
+              <button className="model-picker" onClick={() => setPanel("设置")}>
+                <Layers3 size={15} />
+                {settings.default?.model || "配置模型"}
+                <ChevronRight size={13} />
+              </button>
+            )}
+            {online && data.items.length > 0 && (
+              <button
+                disabled={busy}
+                onClick={() => run(() => call("github.poll"))}
+              >
+                立即采集
+              </button>
+            )}
+          </div>
         </header>
         {notice && (
           <p role="status" className="notice">
             {notice}
           </p>
         )}
-        {(!online || notice.includes("核心未响应")) && <button onClick={()=>connect(true)}>重新连接</button>}
+        {(!online || notice.includes("核心未响应")) && (
+          <button onClick={() => connect(true)}>重新连接</button>
+        )}
         {panel === "设置" && settings && (
           <Settings data={settings} refresh={readSettings} />
         )}
@@ -266,7 +338,16 @@ export default function App() {
         )}
         {panel === "对话" && (
           <>
-            <section className="thread" aria-label="连续对话">
+            <section
+              className="thread"
+              aria-label="连续对话"
+              ref={thread}
+              onScroll={(event) => {
+                const el = event.currentTarget;
+                followTail.current =
+                  el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+              }}
+            >
               {data.older && (
                 <button onClick={() => page(data.messages[0].id - 1)}>
                   更早的记录
@@ -277,8 +358,24 @@ export default function App() {
               )}
               {!data.messages.length && (
                 <div className="empty">
-                  <i />
-                  <h2>从这里开始对话</h2>
+                  <i className="brand-mark" aria-hidden="true" />
+                  <h2>今天想聊些什么？</h2>
+                  <div className="suggestions">
+                    {prompts.map(({ icon: Icon, label, text }) => (
+                      <button
+                        key={label}
+                        onClick={() => {
+                          setMode("提问");
+                          setInput(text);
+                          editor.current?.focus();
+                        }}
+                      >
+                        <Icon size={17} />
+                        {label}
+                        <ArrowUpRight size={14} />
+                      </button>
+                    ))}
+                  </div>
                   {settings && !settings.default && (
                     <button onClick={() => setPanel("设置")}>
                       配置问答模型
@@ -290,14 +387,19 @@ export default function App() {
                 <article
                   key={m.id}
                   id={"msg-" + m.id}
+                  data-author={m.role === "用户" ? "user" : "assistant"}
                   className={anchor === m.id ? "highlight" : ""}
                 >
                   <div className="meta">
+                    {m.role !== "用户" && <CircleDot size={16} />}
                     <b>{m.role}</b>
                     {m.item && <span>{m.item}</span>}
-                    <time>{m.created} UTC</time>
+                    <time>{localTime(m.created)}</time>
                   </div>
                   <div className="body">{m.body}</div>
+                  {m.detail.component && (
+                    <ReplyCard part={m.detail.component} />
+                  )}
                   {m.detail.chart && (
                     <Suspense fallback={<p>正在加载图表…</p>}>
                       <DailyChart chart={m.detail.chart} />
@@ -419,6 +521,18 @@ export default function App() {
                 )}
               </div>
               <textarea
+                ref={editor}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.shiftKey &&
+                    !event.nativeEvent.isComposing &&
+                    event.nativeEvent.keyCode !== 229
+                  ) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
                 aria-label="消息"
                 required
                 maxLength={12000}
@@ -429,13 +543,14 @@ export default function App() {
                     ? "在等这个 PR 的什么进展？"
                     : mode === "委托任务"
                       ? "希望 Claude Code 在本地完成什么？"
-                      : "想跟进什么？"
+                      : "给云仪发消息…"
                 }
               />
               <button
                 className="primary"
                 disabled={!online || busy || !input.trim()}
               >
+                <ArrowUp size={17} />
                 发送
               </button>
             </form>

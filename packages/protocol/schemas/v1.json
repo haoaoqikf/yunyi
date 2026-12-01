@@ -137,6 +137,9 @@
           "properties": {
             "chart": {
               "$ref": "#/definitions/chart"
+            },
+            "component": {
+              "$ref": "#/definitions/component"
             }
           }
         }
@@ -218,6 +221,105 @@
           }
         }
       }
+    },
+    "component": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "title",
+            "items"
+          ],
+          "properties": {
+            "type": {
+              "const": "steps"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "\\S"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "label",
+                  "detail"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120,
+                    "pattern": "\\S"
+                  },
+                  "detail": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1200,
+                    "pattern": "\\S"
+                  }
+                }
+              },
+              "minItems": 1,
+              "maxItems": 12
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "title",
+            "columns",
+            "rows"
+          ],
+          "properties": {
+            "type": {
+              "const": "comparison"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "\\S"
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "pattern": "\\S"
+              },
+              "minItems": 2,
+              "maxItems": 6
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S"
+                },
+                "minItems": 2,
+                "maxItems": 6
+              },
+              "minItems": 2,
+              "maxItems": 20
+            }
+          }
+        }
+      ]
     }
   }
 }

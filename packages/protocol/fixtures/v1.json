@@ -52,6 +52,64 @@
           }
         ]
       }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "cards",
+      "result": {
+        "messages": [
+          {
+            "id": 2,
+            "body": "建议",
+            "detail": {
+              "component": {
+                "type": "steps",
+                "title": "安排",
+                "items": [
+                  {
+                    "label": "阅读",
+                    "detail": "十分钟"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "cards",
+      "result": {
+        "messages": [
+          {
+            "id": 2,
+            "body": "建议",
+            "detail": {
+              "component": {
+                "type": "comparison",
+                "title": "时间",
+                "columns": [
+                  "项目",
+                  "分钟"
+                ],
+                "rows": [
+                  [
+                    "阅读",
+                    "10"
+                  ],
+                  [
+                    "笔记",
+                    "2"
+                  ]
+                ]
+              }
+            }
+          }
+        ]
+      }
     }
   ],
   "invalid": [
@@ -127,6 +185,45 @@
                     "items": []
                   }
                 ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "cards",
+      "result": {
+        "messages": [
+          {
+            "id": 2,
+            "body": "建议",
+            "detail": {
+              "component": {
+                "type": "steps",
+                "title": "x",
+                "items": []
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "cards",
+      "result": {
+        "messages": [
+          {
+            "id": 2,
+            "body": "建议",
+            "detail": {
+              "component": {
+                "type": "html",
+                "value": "test"
               }
             }
           }

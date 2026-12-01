@@ -27,6 +27,7 @@ def test_protocols_and_auth_errors(store, vault, api, caplog, monkeypatch):
         assert req.url.path == (
             "/v1/messages" if api == "anthropic" else "/v1/chat/completions"
         )
+        assert "x-opencode-session" not in req.headers
         assert json.loads(req.content)["model"] == "m2"
         assert (
             req.headers.get("x-api-key") == "sample-key"
@@ -131,3 +132,23 @@ def test_import_choices_and_precedence(store, vault, tmp_path, monkeypatch):
     path.write_text("{}", encoding="utf-8")
     assert claude_config()[0]["warning"]
     assert p.settings()["providers"][1]["models"] == ["primary"]
+
+
+def test_go_session_is_stable_per_provider(store, vault):
+    seen = []
+    def endpoint(req):
+        seen.append(req.headers["x-opencode-session"])
+        return httpx.Response(200, json={
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "好"}}]
+        })
+
+    transport = httpx.MockTransport(endpoint)
+    manager = Providers(store, vault, transport)
+    config = {**CONFIG, "base_url": "https://opencode.ai/zen/go/v1"}
+    first = manager.save(config, key="test-key")["id"]
+    manager.select(first, "m1")
+    manager.answer("你好")
+    Providers(store, vault, transport).answer("再问")
+    other = manager.save(config, key="other-key")["id"]
+    manager.answer("另一个供应商", other, "m1")
+    assert seen[0].startswith("ses_") and seen[0] == seen[1] != seen[2]

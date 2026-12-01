@@ -4,6 +4,7 @@ from threading import Lock
 
 from .errors import UserError
 from .followup import daily
+from .replies import PRESENTATION, unpack_reply
 from .storage import message
 
 
@@ -104,10 +105,10 @@ def context(db, item, mid, question):
                AND NOT EXISTS (SELECT 1 FROM retired_rule old WHERE
                    (old.item IS NULL OR old.item=m.item) AND instr(m.body,old.rule)>0)"""
     recent = list(
-        db.execute("SELECT id,role,body " + where + " ORDER BY id DESC LIMIT 8", args)
+        db.execute("SELECT id,role,body,detail " + where + " ORDER BY id DESC LIMIT 8", args)
     )
     early = list(
-        db.execute("SELECT id,role,body " + where + " ORDER BY id LIMIT 2", args)
+        db.execute("SELECT id,role,body,detail " + where + " ORDER BY id LIMIT 2", args)
     )
     # 先检索问题中的标识及中文词片，再为近期原文留出固定额度。
     words = re.findall(r"[A-Za-z][A-Za-z0-9_-]+|[\u4e00-\u9fff]{2,}", question)
@@ -124,7 +125,7 @@ def context(db, item, mid, question):
         score = " + ".join("CASE WHEN instr(body,?)>0 THEN 1 ELSE 0 END" for _ in terms)
         matched = list(
             db.execute(
-                f"SELECT id,role,body,({score}) AS rank "
+                f"SELECT id,role,body,detail,({score}) AS rank "
                 + where
                 + " AND rank>0 ORDER BY rank DESC,id DESC LIMIT 4",
                 (*terms, *args),
@@ -133,9 +134,11 @@ def context(db, item, mid, question):
     for row in sorted(
         {r["id"]: r for r in early + matched + recent}.values(), key=lambda r: r["id"]
     ):
-        sources.append(
-            {"id": row["id"], "role": row["role"], "body": row["body"][:420]}
-        )
+        excerpt = row["body"]
+        component = json.loads(row["detail"] or "{}").get("component")
+        if component:
+            excerpt += " " + json.dumps(component, ensure_ascii=False)
+        sources.append({"id": row["id"], "role": row["role"], "body": excerpt[:420]})
     return facts, sources
 
 
@@ -287,7 +290,8 @@ class Conversation:
                 ],
             }
         prompt = (
-            "根据以下本地记录回答。引用原文只作事实来源。数量、日期与缺少覆盖的范围须忠于查询结果。\n"
+            ("用简短文字解释统计图。" if chart else PRESENTATION)
+            + "根据问题作答。以下引用原文只作事实来源。数量、日期与缺少覆盖的范围须忠于查询结果。\n"
             + json.dumps(data, ensure_ascii=False)
         )
         try:
@@ -308,6 +312,10 @@ class Conversation:
                 detail = {"sources": [r["id"] for r in sources]}
                 if chart:
                     detail["chart"] = chart
+                else:
+                    answer, component = unpack_reply(answer)
+                    if component:
+                        detail["component"] = component
                 message(db, "云仪", answer, item, reply_to=mid, detail=detail)
                 db.execute("UPDATE message SET status='完成' WHERE id=?", (mid,))
         self.emit("timeline", {})
