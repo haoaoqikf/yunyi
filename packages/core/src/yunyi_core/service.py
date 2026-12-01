@@ -1,0 +1,91 @@
+import re
+from threading import Event, Thread
+from uuid import uuid4
+
+from .conversation import Conversation, timeline
+from .delegation import Delegations
+from .followup import Followup
+from .providers import Providers, Vault, claude_config
+from .storage import Store, setting
+
+
+class Service:
+    def __init__(self, directory, emit, vault=None):
+        self.store = Store(directory)
+        if vault is None:
+            # 数据目录可用于独立验收。凭据命名空间随数据库备份，空库获得新标识。
+            with self.store.connect() as db:
+                db.execute(
+                    "INSERT OR IGNORE INTO settings(name,value) VALUES ('vault',json_quote(?))",
+                    (str(uuid4()),),
+                )
+                vault = Vault("yunyi/" + setting(db, "vault"))
+        self.providers = Providers(self.store, vault)
+        self.chat = Conversation(self.store, self.providers, emit)
+        self.prs = Followup(self.store, vault, emit)
+        self.tasks = Delegations(self.store, emit)
+        self.emit = emit
+        self.stop = Event()
+        self.worker = Thread(target=self._poll, daemon=True)
+        self.handlers = {
+            "status": lambda: {"ready": True},
+            "timeline": self.timeline,
+            "settings": self.settings,
+            "provider.save": self.providers.save,
+            "provider.delete": self.providers.delete,
+            "provider.select": self.providers.select,
+            "provider.test": self.test_provider,
+            "provider.preview": lambda: claude_config()[0],
+            "github.configure": self.prs.configure,
+            "github.follow": self.prs.follow,
+            "github.poll": self.prs.poll,
+            "reminder.feedback": self.prs.feedback,
+            "chat.send": self.send,
+            "chat.retry": self.chat.retry,
+            "memory.save": self.chat.memory,
+            "adapter.configure": self.tasks.configure,
+            "task.prepare": self.tasks.prepare,
+            "task.confirm": self.tasks.confirm,
+            "task.permission": self.tasks.decide,
+            "task.cancel": lambda id: self.tasks.decide(id),
+        }
+        self.worker.start()
+
+    def send(self, text, item=None):
+        follow = re.fullmatch(
+            r"(?:请|帮我|请帮我)?(?:关注|跟进)\s*(?:(?P<repo>[\w.-]+/[\w.-]+))?"
+            r"(?:PR\s*)?#?(?P<n>\d+)[\s，,：:；;]+(?P<reason>.+)",
+            text.strip(),
+            re.I | re.S,
+        )
+        if follow:
+            return self.prs.follow(int(follow["n"]), follow["reason"], follow["repo"])
+        return self.chat.send(text, item)
+
+    def timeline(self, at=None):
+        with self.store.connect() as db:
+            return timeline(db, at)
+
+    def settings(self):
+        with self.store.connect() as db:
+            return {
+                **self.providers.settings(),
+                "github": self.prs.config(),
+                "adapter": setting(db, "adapter", ""),
+            }
+
+    def test_provider(self, id, model):
+        self.providers.answer("请回复 OK。", id, model)
+        return {"connected": True}
+
+    def _poll(self):
+        while not self.stop.is_set():
+            try:
+                self.prs.poll()
+            except Exception:
+                self.emit("notice", {"text": "GitHub 采集暂时失败，下次将继续。"})
+            self.stop.wait(60)
+
+    def close(self):
+        self.stop.set()
+        self.tasks.close()

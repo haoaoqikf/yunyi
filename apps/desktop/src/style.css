@@ -1,0 +1,280 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: #24332e;
+  background: #faf9f5;
+  font:
+    15px/1.6 "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button,
+select {
+  cursor: pointer;
+}
+button {
+  background: #fffefb;
+  border: 1px solid #cbd3c8;
+  border-radius: 7px;
+  padding: 5px 12px;
+}
+button:hover,
+button[aria-pressed="true"] {
+  background: #e6ede3;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 212px 1fr;
+  min-height: 100vh;
+}
+aside {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: auto;
+  background: #eeefe7;
+  border-right: 1px solid #d8dbcf;
+  padding: 32px 18px;
+  display: flex;
+  flex-direction: column;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font:
+    600 25px Georgia,
+    "SimSun",
+    serif;
+  letter-spacing: 3px;
+}
+.brand i,
+.empty i {
+  display: inline-block;
+  border: 7px double #366957;
+  border-radius: 50%;
+  width: 31px;
+  height: 31px;
+}
+nav {
+  margin: 38px 0 20px;
+  display: grid;
+  gap: 5px;
+}
+nav button,
+.item {
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 9px 14px;
+}
+nav button[aria-current],
+.item[aria-pressed="true"] {
+  background: #dce5d7;
+  color: #214f3f;
+}
+aside h2 {
+  font-size: 13px;
+  color: #64746a;
+  font-weight: 500;
+}
+.item {
+  overflow-wrap: anywhere;
+}
+.item small {
+  display: block;
+}
+small,
+time {
+  color: #66746d;
+}
+footer {
+  margin-top: auto;
+  font-size: 12px;
+  color: #627168;
+  padding-top: 20px;
+}
+.dot {
+  display: inline-block;
+  background: #b5915e;
+  border-radius: 50%;
+  height: 8px;
+  width: 8px;
+  margin-right: 8px;
+}
+.dot.online {
+  background: #51846a;
+}
+main {
+  width: 100%;
+  max-width: 1000px;
+  margin: auto;
+  padding: 0 clamp(20px, 4vw, 64px) 32px;
+  align-self: start;
+  min-width: 0;
+}
+header {
+  min-height: 83px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #d6dbd0;
+}
+h1 {
+  font-size: 24px;
+  font-weight: 600;
+}
+h2,
+legend,
+figcaption {
+  font-weight: 600;
+  font-size: 17px;
+}
+.thread {
+  min-height: calc(100vh - 290px);
+}
+article,
+.task {
+  padding: 16px 4px;
+  border-bottom: 1px solid #dfe2d8;
+  scroll-margin: 20px;
+}
+.highlight {
+  background: #f1efdb;
+}
+.meta,
+.actions,
+.days,
+.provider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.meta {
+  color: #547060;
+  font-size: 12px;
+}
+.meta time {
+  margin-left: auto;
+}
+.body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 6px 0;
+}
+details,
+small {
+  font-size: 13px;
+}
+.empty {
+  text-align: center;
+  color: #64746b;
+  padding: 12vh 0;
+}
+.empty i {
+  width: 44px;
+  height: 44px;
+}
+.composer,
+fieldset,
+.task {
+  border: 1px solid #cdd5ca;
+  border-radius: 12px;
+  background: #fffefb;
+  padding: 16px;
+  margin: 14px 0;
+}
+.composer {
+  position: sticky;
+  bottom: 12px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.composer .actions {
+  grid-column: 1/-1;
+}
+.composer textarea {
+  border: 0;
+  resize: vertical;
+  min-height: 54px;
+}
+.primary {
+  background: #315e50;
+  color: white;
+  border-color: #315e50;
+}
+.primary:hover {
+  background: #234b40;
+}
+label {
+  display: grid;
+  gap: 3px;
+  margin: 8px 0;
+}
+label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+input,
+select,
+textarea {
+  min-width: 0;
+  padding: 7px 9px;
+  background: #fffefa;
+  border: 1px solid #cbd3c8;
+  border-radius: 6px;
+}
+fieldset {
+  min-width: 0;
+}
+.provider {
+  padding: 8px 0;
+  border-bottom: 1px solid #e2e5db;
+  margin-bottom: 10px;
+}
+.notice:not(:empty) {
+  background: #efe9da;
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+.plot {
+  height: 215px;
+}
+figure {
+  margin: 12px 0;
+}
+.days button {
+  font-size: 12px;
+}
+.settings > h2 {
+  display: none;
+}
+@media (max-width: 760px) {
+  .layout {
+    grid-template-columns: 145px 1fr;
+  }
+  aside {
+    padding: 22px 10px;
+  }
+  main {
+    padding: 0 14px 24px;
+  }
+  .meta time {
+    display: none;
+  }
+}

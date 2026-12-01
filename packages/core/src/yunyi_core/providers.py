@@ -1,0 +1,262 @@
+import json
+import os
+from pathlib import Path
+from threading import RLock
+from typing import Literal
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import anthropic
+import httpx
+import openai
+from keyring.backends.Windows import WinVaultKeyring
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .errors import UserError
+from .storage import save_setting, setting
+
+
+class Provider(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+    api: Literal["anthropic", "openai"]
+    base_url: str
+    models: list[str] = Field(min_length=1, max_length=100)
+
+    @field_validator("base_url")
+    @classmethod
+    def endpoint(cls, value):
+        parts = urlsplit(value)
+        if (
+            not parts.hostname
+            or parts.username
+            or parts.password
+            or parts.query
+            or parts.fragment
+            or (
+                parts.scheme != "https"
+                and not (
+                    parts.scheme == "http"
+                    and parts.hostname in {"localhost", "127.0.0.1", "::1"}
+                )
+            )
+        ):
+            raise ValueError("请输入 HTTPS 地址或本机 HTTP 地址")
+        return value.rstrip("/")
+
+    @field_validator("models")
+    @classmethod
+    def unique_models(cls, values):
+        if any(not value or len(value) > 256 for value in values):
+            raise ValueError("模型标识不能为空且最多为 256 字符")
+        return list(dict.fromkeys(values))
+
+
+class Vault:
+    def __init__(self, namespace="yunyi"):
+        self.backend = WinVaultKeyring()
+        self.namespace = namespace
+
+    def get(self, key):
+        return self.backend.get_password(self.namespace + "/" + key, "token")
+
+    def put(self, key, value):
+        if value:
+            self.backend.set_password(self.namespace + "/" + key, "token", value)
+        elif self.get(key) is not None:
+            self.backend.delete_password(self.namespace + "/" + key, "token")
+
+
+def claude_config():
+    directory = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    try:
+        data = json.loads((directory / "settings.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        data = None
+    env = data.get("env") if isinstance(data, dict) else None
+    env = env if isinstance(env, dict) else {}
+    candidates = [
+        env.get("ANTHROPIC_MODEL"),
+        data.get("model") if isinstance(data, dict) else None,
+        env.get("ANTHROPIC_DEFAULT_SONNET_MODEL"),
+    ]
+    model = next(
+        (v.strip() for v in candidates if isinstance(v, str) and v.strip()), ""
+    )
+    key = env.get("ANTHROPIC_API_KEY")
+    base = env.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com"
+    try:
+        base = Provider.endpoint(base)
+    except (TypeError, ValueError, AttributeError):
+        base = ""
+    warning = "" if model and base else "请手动补全 API 地址或模型。"
+    if not isinstance(data, dict):
+        warning = "无法读取 Claude Code 配置，请手动录入。"
+    return (
+        {
+            "name": "Claude Code",
+            "api": "anthropic",
+            "base_url": base,
+            "models": [model] if model else [],
+            "has_key": isinstance(key, str) and bool(key),
+            "warning": warning,
+        },
+        key if isinstance(key, str) else None,
+    )
+
+
+class Providers:
+    def __init__(self, store, vault, transport=None):
+        self.store = store
+        self.vault = vault
+        self.lock = RLock()
+        self.transport = transport
+
+    def settings(self):
+        with self.lock, self.store.connect() as db:
+            return {
+                "providers": [
+                    {
+                        **dict(row),
+                        "models": json.loads(row["models"]),
+                        "has_key": bool(self.vault.get(row["id"])),
+                    }
+                    for row in db.execute("SELECT * FROM provider ORDER BY rowid")
+                ],
+                "default": setting(db, "model"),
+            }
+
+    def save(self, config, id=None, key=None, copy_key=False):
+        provider = Provider.model_validate(config)
+        if copy_key:
+            if id or provider.api != "anthropic":
+                raise UserError("仅可向新导入的供应商复制密钥。")
+            _, key = claude_config()
+            if not key:
+                raise UserError("来源配置中缺少可复制的密钥。")
+        with self.lock, self.store.connect() as db:
+            if (
+                id
+                and not db.execute(
+                    "SELECT 1 FROM provider WHERE id=?", (id,)
+                ).fetchone()
+            ):
+                raise UserError("供应商已删除。")
+            id = id or str(uuid4())
+            before = self.vault.get(id)
+            db.execute(
+                """INSERT INTO provider VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                       name=excluded.name, api=excluded.api, base_url=excluded.base_url, models=excluded.models""",
+                (
+                    id,
+                    provider.name,
+                    provider.api,
+                    provider.base_url,
+                    json.dumps(provider.models),
+                ),
+            )
+            default = setting(db, "model")
+            if (
+                default
+                and default["id"] == id
+                and default["model"] not in provider.models
+            ):
+                save_setting(db, "model", None)
+            self._commit(db, id, before, key)
+            return {"id": id}
+
+    def _commit(self, db, id, before, value):
+        if value is None:
+            return
+        self.vault.put(id, value)
+        try:
+            db.commit()
+        except Exception:
+            self.vault.put(id, before)
+            raise
+
+    def delete(self, id):
+        with self.lock, self.store.connect() as db:
+            if not db.execute("DELETE FROM provider WHERE id=?", (id,)).rowcount:
+                raise UserError("供应商已删除。")
+            default = setting(db, "model")
+            if default and default["id"] == id:
+                save_setting(db, "model", None)
+            self._commit(db, id, self.vault.get(id), "")
+        return {}
+
+    def _selected(self, db, id, model):
+        row = db.execute("SELECT * FROM provider WHERE id=?", (id,)).fetchone()
+        if not row or model not in json.loads(row["models"]):
+            raise UserError("请选择已配置的供应商和模型。")
+        return row
+
+    def select(self, id, model):
+        with self.lock, self.store.connect() as db:
+            self._selected(db, id, model)
+            save_setting(db, "model", {"id": id, "model": model})
+        return {}
+
+    def answer(self, prompt, id=None, model=None):
+        with self.lock, self.store.connect() as db:
+            if id is None:
+                choice = setting(db, "model")
+                if not choice:
+                    raise UserError("请先在设置中选择默认供应商与模型。")
+                id, model = choice["id"], choice["model"]
+            row = self._selected(db, id, model)
+            key = self.vault.get(id)
+            if not key:
+                raise UserError("请在供应商设置中配置 API 密钥。")
+        options = dict(api_key=key, base_url=row["base_url"], max_retries=0)
+        messages = [{"role": "user", "content": prompt}]
+
+        def selected_headers(request):
+            # 两家 SDK 都支持环境级默认头。兼容网关只接收本次选中的凭据。
+            headers = {
+                "Host": request.url.netloc.decode("ascii"),
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Content-Length": str(len(request.content)),
+            }
+            if row["api"] == "anthropic":
+                headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+            else:
+                headers["Authorization"] = "Bearer " + key
+            request.headers.clear()
+            request.headers.update(headers)
+
+        try:
+            with httpx.Client(
+                transport=self.transport,
+                timeout=45,
+                follow_redirects=False,
+                event_hooks={"request": [selected_headers]},
+            ) as http:
+                if row["api"] == "anthropic":
+                    client = anthropic.Anthropic(http_client=http, **options)
+                    response = client.messages.create(
+                        model=model, max_tokens=1024, messages=messages
+                    )
+                    result = "".join(
+                        part.text for part in response.content if part.type == "text"
+                    )
+                else:
+                    client = openai.OpenAI(http_client=http, **options)
+                    response = client.chat.completions.create(
+                        model=model, messages=messages
+                    )
+                    result = (
+                        response.choices[0].message.content if response.choices else ""
+                    )
+        except (openai.APIStatusError, anthropic.APIStatusError) as exc:
+            if exc.status_code in (401, 403):
+                raise UserError("供应商拒绝认证，请检查密钥及模型权限。") from None
+            raise UserError(
+                f"供应商返回 HTTP {exc.status_code}，请检查地址和模型。"
+            ) from None
+        except (openai.APIError, anthropic.APIError, httpx.HTTPError):
+            raise UserError("无法连接供应商，请检查网络与 API 地址。") from None
+        if not isinstance(result, str) or not result.strip():
+            raise UserError("供应商未返回文字，请检查模型配置。")
+        return result

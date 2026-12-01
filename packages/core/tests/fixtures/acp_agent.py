@@ -1,0 +1,72 @@
+"""通过真实 stdio 协议进行握手、进度、权限及取消测试。"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def send(**value):
+    print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
+
+
+for line in sys.stdin:
+    req = json.loads(line)
+    method = req.get("method")
+    if method == "initialize":
+        assert req["params"]["protocolVersion"] == 1
+        assert "OPENAI_API_KEY" not in os.environ
+        send(id=req["id"], result={"protocolVersion": 1, "agentCapabilities": {}})
+    elif method == "session/new":
+        assert Path(req["params"]["cwd"]).resolve() == Path.cwd()
+        send(id=req["id"], result={"sessionId": "mock-session"})
+    elif method == "session/prompt":
+        prompt_id = req["id"]
+        goal = req["params"]["prompt"][0]["text"]
+        send(
+            method="session/update",
+            params={
+                "sessionId": "mock-session",
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": "已收到"},
+                },
+            },
+        )
+        send(
+            method="session/update",
+            params={
+                "sessionId": "mock-session",
+                "update": {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {"type": "text", "text": "任务"},
+                },
+            },
+        )
+        if goal == "中断":
+            sys.exit(2)
+        if goal in {"等待取消", "忽略取消"}:
+            continue
+        send(
+            id=123,
+            method="session/request_permission",
+            params={
+                "sessionId": "mock-session",
+                "toolCall": {
+                    "toolCallId": "test-write",
+                    "title": "写入确认",
+                    "locations": [{"path": "result.txt"}],
+                },
+                "options": [
+                    {"optionId": "yes", "kind": "allow_once", "name": "允许"},
+                    {"optionId": "no", "kind": "reject_once", "name": "拒绝"},
+                ],
+            },
+        )
+    elif method == "session/cancel":
+        if goal != "忽略取消":
+            send(id=prompt_id, result={"stopReason": "cancelled"})
+    elif req.get("id") == 123:
+        if req["result"]["outcome"].get("optionId") == "yes":
+            Path("result.txt").write_text("已授权", encoding="utf-8")
+        send(id=prompt_id, result={"stopReason": "end_turn"})

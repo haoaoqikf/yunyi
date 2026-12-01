@@ -1,0 +1,15 @@
+{
+  "name": "yunyi",
+  "private": true,
+  "workspaces": [
+    "apps/desktop",
+    "packages/protocol"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @yunyi/desktop",
+    "build": "npm run build -w @yunyi/desktop",
+    "test": "npm test -w @yunyi/desktop",
+    "desktop": "npm run tauri -w @yunyi/desktop -- dev",
+    "bundle": "npm run tauri -w @yunyi/desktop -- build"
+  }
+}

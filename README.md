@@ -6,11 +6,34 @@ yunyi 是一个以主动感知为核心的个人 AI 助理。它持续感知用�
 
 项目中文名「云仪」（yún yí）取自道教典籍《云笈七签》卷五十记载的一位耳神。这个名字借用聆听与感知的意象，寓意安静地感知变化、理解用户，并在恰当时机提醒。[古籍原文](https://www.shidianguji.com/book/HY1734/chapter/1knx0s5ltqbz9)
 
-项目当前处于初始化阶段。
+Windows 首版正在实施。桌面应用、Python 核心和共享协议已建立，验收进度见[首版验证记录](docs/V1-VERIFICATION.md)。
 
 - [架构文档](ARCHITECTURE.md)记录设计原则、Monorepo 目录规划、首版技术栈与模块边界。
 - [实施计划](docs/PLANS.md)记录首版范围、实施顺序和评估指标。
 - [协作约定](AGENTS.md)说明开发、验证与交付方式。
+
+## 在 Windows 开发机启动
+
+准备 x64 Windows、Node.js 22.12 或更高版本、Python 3.12、Rust、Microsoft C++ Build Tools 和 Windows SDK。在仓库根目录运行以下 PowerShell 命令。核心与图标在本地生成，随 Tauri 安装包分发。[Tauri 构建环境](https://v2.tauri.app/start/prerequisites/)
+
+```powershell
+python -m venv .venv
+.venv/Scripts/python -m pip install -c packages/core/requirements-dev.txt -e "packages/core[dev]"
+npm ci
+.venv/Scripts/python scripts/prepare-desktop.py
+npm run desktop
+```
+
+`npm run dev` 可单独开发界面，`.venv/Scripts/python -m yunyi_core --data-dir <目录>` 可单独启动逐行 JSON 核心。`npm run bundle` 构建 Windows NSIS 安装包。退出窗口后从托盘打开，选择托盘菜单中的「退出」可结束核心进程。
+
+## 配置和使用
+
+1. 在「设置」中添加问答供应商，填写兼容接口的 API 基址、模型 ID 和密钥。OpenAI 兼容基址通常包含 `/v1`。测试连接后选择默认模型。也可预览 Claude Code 用户设置、修正字段并确认导入，只有勾选「复制 API 密钥」才会复制凭据。
+2. 在「GitHub 只读采集」中填写单个 `owner/repo` 和限定到该仓库的只读令牌，授予拉取请求和仓库元数据的读取权限。在原对话中输入「关注 #42，等待设计评审」或选择「关注 PR」。首次采集建立基线，此后按分钟轮询，也可立即采集。
+3. 点击事项可在原对话定位记录。通过「记忆」查看来源、纠正偏好或停用事项提醒。在对话中问「最近七天每天新增多少个需要我处理的 PR？」，点柱子或日期即可查看明细。
+4. 本地委托使用独立安装的 `claude-agent-acp.exe` 与 Claude Code 自身的认证。在设置中填入适配器绝对路径，然后在原对话选择「委托任务」，填写目标并确认工作目录。执行器请求权限时可允许一次或拒绝，也可在执行过程中取消。
+
+应用数据保存在 Windows 当前用户的 `%LOCALAPPDATA%\app.yunyi.desktop`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。每个数据库有自己的凭据标识，问答和 GitHub 密钥保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。
 
 ## 使用 OpenSpec
 

@@ -1,0 +1,133 @@
+import json
+from uuid import uuid4
+
+import httpx
+import pytest
+from yunyi_core.errors import UserError
+from yunyi_core.providers import Providers, Vault, claude_config
+
+CONFIG = {
+    "name": "兼容网关",
+    "api": "openai",
+    "base_url": "https://unit.example/v1",
+    "models": ["m1", "m2"],
+}
+
+
+@pytest.mark.parametrize("api", ["anthropic", "openai"])
+def test_protocols_and_auth_errors(store, vault, api, caplog, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "X-Foreign: unrelated-secret")
+    monkeypatch.setenv("OPENAI_ORG_ID", "unrelated-org")
+    rejected = False
+
+    def endpoint(req):
+        assert (
+            "x-foreign" not in req.headers and "openai-organization" not in req.headers
+        )
+        assert req.url.path == (
+            "/v1/messages" if api == "anthropic" else "/v1/chat/completions"
+        )
+        assert json.loads(req.content)["model"] == "m2"
+        assert (
+            req.headers.get("x-api-key") == "sample-key"
+            if api == "anthropic"
+            else req.headers["authorization"] == "Bearer sample-key"
+        )
+        if rejected:
+            return httpx.Response(401, json={"error": {"message": "sample-key"}})
+        if api == "anthropic":
+            body = {
+                "type": "message",
+                "id": "m",
+                "model": "m2",
+                "role": "assistant",
+                "content": [{"type": "text", "text": "好"}],
+                "stop_reason": "end_turn",
+                "usage": {"input_tokens": 2, "output_tokens": 1},
+            }
+        else:
+            body = {
+                "id": "r",
+                "model": "m2",
+                "object": "chat.completion",
+                "created": 0,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "好"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            }
+        return httpx.Response(200, json=body)
+
+    p = Providers(store, vault, httpx.MockTransport(endpoint))
+    id = p.save(
+        {
+            **CONFIG,
+            "api": api,
+            "base_url": "https://unit.example"
+            if api == "anthropic"
+            else CONFIG["base_url"],
+        },
+        key="sample-key",
+    )["id"]
+    p.select(id, "m2")
+    assert p.answer("问题") == "好"
+    rejected = True
+    with pytest.raises(UserError, match="认证") as exc:
+        p.answer("问题")
+    assert "sample-key" not in str(exc.value) + caplog.text + json.dumps(p.settings())
+    assert b"sample-key" not in store.path.read_bytes()
+
+
+def test_real_windows_vault_lifecycle(store):
+    backend = Vault()
+    p = Providers(store, backend)
+    first, second = str(uuid4()), str(uuid4())
+    id = p.save(CONFIG, key=first)["id"]
+    try:
+        p.select(id, "m1")
+        assert backend.get(id) == first
+        p.save(CONFIG, id, key=second)
+        assert backend.get(id) == second
+        p.save(CONFIG, id, key="")
+        assert not p.settings()["providers"][0]["has_key"]
+        with pytest.raises(UserError, match="密钥"):
+            p.answer("问题")
+        p.save(CONFIG, id, key=first)
+        p.delete(id)
+        assert p.settings() == {"default": None, "providers": []}
+        assert not backend.get(id)
+        assert first.encode() not in store.path.read_bytes()
+    finally:
+        backend.put(id, "")
+
+
+def test_import_choices_and_precedence(store, vault, tmp_path, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    assert "手动" in claude_config()[0]["warning"]
+    path = tmp_path / "settings.json"
+    env = {
+        "ANTHROPIC_API_KEY": "source-secret",
+        "ANTHROPIC_DEFAULT_SONNET_MODEL": "fallback",
+    }
+
+    def preview(top, expected):
+        path.write_text(json.dumps({"model": top, "env": env}), encoding="utf-8")
+        values, _ = claude_config()
+        assert values["models"] == [expected]
+        assert "source-secret" not in json.dumps(values)
+        return {k: values[k] for k in ("name", "api", "base_url", "models")}
+
+    preview(None, "fallback")
+    preview("top", "top")
+    env["ANTHROPIC_MODEL"] = "primary"
+    config = preview("top", "primary")
+    p = Providers(store, vault)
+    skipped = p.save(config)["id"]
+    copied = p.save(config, copy_key=True)["id"]
+    assert vault.get(skipped) is None and vault.get(copied) == "source-secret"
+    path.write_text("{}", encoding="utf-8")
+    assert claude_config()[0]["warning"]
+    assert p.settings()["providers"][1]["models"] == ["primary"]

@@ -1,0 +1,137 @@
+{
+  "valid": [
+    {
+      "version": 1,
+      "kind": "request",
+      "id": "r1",
+      "method": "status",
+      "params": {}
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "r1",
+      "result": {
+        "ready": true
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "r2",
+      "error": "无法读取设置"
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "name": "timeline",
+      "data": {}
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "history",
+      "result": {
+        "messages": [
+          {
+            "id": 1,
+            "body": "今天没有新增待处理 PR。",
+            "detail": {
+              "chart": {
+                "type": "bar",
+                "days": [
+                  {
+                    "date": "2026-12-01",
+                    "count": 0,
+                    "covered": true,
+                    "items": []
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "version": 2,
+      "kind": "request",
+      "id": "r1",
+      "method": "status",
+      "params": {}
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "r2",
+      "result": {},
+      "error": "错误"
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "data": {}
+    },
+    {
+      "version": 1,
+      "kind": "request",
+      "id": "",
+      "method": "status",
+      "params": {}
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "history",
+      "result": {
+        "messages": [
+          {
+            "id": 1,
+            "body": "今天没有新增待处理 PR。",
+            "detail": {
+              "chart": {
+                "type": "bar",
+                "days": [
+                  {
+                    "date": "2026-12-01",
+                    "count": -1,
+                    "covered": true,
+                    "items": []
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "history",
+      "result": {
+        "messages": [
+          {
+            "id": 1,
+            "body": "今天没有新增待处理 PR。",
+            "detail": {
+              "chart": {
+                "type": "bar",
+                "days": [
+                  {
+                    "date": "2026-12-01",
+                    "count": 0,
+                    "covered": false,
+                    "items": []
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

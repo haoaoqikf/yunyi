@@ -1,0 +1,157 @@
+from datetime import date
+from zoneinfo import ZoneInfo
+
+import httpx
+import pytest
+from yunyi_core.conversation import Conversation, timeline
+from yunyi_core.errors import UserError
+from yunyi_core.followup import Followup, daily
+from yunyi_core.storage import Store
+
+
+class Repo:
+    def __init__(self):
+        self.client = self
+        self.head = "a"
+        self.day = 1
+        self.events = []
+        self.reviews = []
+        self.down = False
+
+    def close(self):
+        pass
+
+    def get(self, path):
+        if self.down:
+            raise httpx.ConnectError("断网")
+        if path == "/user":
+            return {"login": "author"}
+        assert path == "/repos/owner/repo/pulls/42"
+        return {
+            "user": {"login": "Author"},
+            "state": "open",
+            "head": {"sha": self.head},
+            "updated_at": self.at,
+            "html_url": "https://github.com/owner/repo/pull/42",
+        }
+
+    @property
+    def at(self):
+        return f"2026-11-{self.day:02d}T12:00:00Z"
+
+    def pages(self, path):
+        assert path.startswith("/repos/owner/repo/")
+        return self.events if path.endswith("/timeline") else self.reviews
+
+    def commit(self, sha):
+        self.head = sha
+        self.events.append(
+            {"event": "committed", "committer": {"date": self.at}, "sha": sha}
+        )
+
+    def review(self, status):
+        self.reviews.append(
+            {
+                "id": len(self.reviews) + 1,
+                "user": {"login": "reviewer"},
+                "state": status,
+                "submitted_at": self.at,
+                "commit_id": self.head,
+            }
+        )
+
+
+def test_replay_offline_restart_rules_feedback(store, vault):
+    repo = Repo()
+    alerts = []
+
+    def new(s):
+        return Followup(
+            s,
+            vault,
+            lambda event, data: alerts.append(data) if event == "reminder" else None,
+            lambda _: repo,
+        )
+
+    pr = new(store)
+    pr.configure("owner/repo", "read-only")
+    with pytest.raises(UserError):
+        pr.follow(42, "等审查", "other/repo")
+    pr.follow(42, "等审查")
+    repo.commit("a")
+    repo.review("CHANGES_REQUESTED")
+    pr.poll()
+    assert not alerts  # 首次建立基线
+    repo.day = 2
+    repo.commit("b")
+    pr.poll()
+    repo.down = True
+    with pytest.raises(UserError):
+        pr.poll()
+    repo.day = 3
+    repo.review("CHANGES_REQUESTED")
+    repo.down = False
+    pr = new(Store(store.path.parent))
+    pr.poll()
+    pr.poll()
+    assert len(alerts) == 1
+    pr.feedback(alerts[0]["id"], "无需提醒")
+    chat = Conversation(store, None, lambda *_: None)
+    rule = chat.memory("要求修改时提醒我", "owner/repo#42")["id"]
+    chat.memory("要求修改时提醒我", id=rule, enabled=False)
+    repo.day = 4
+    repo.commit("c")
+    pr.poll()
+    repo.day = 5
+    repo.review("CHANGES_REQUESTED")
+    pr.poll()
+    assert len(alerts) == 1
+    with Store(store.path.parent).connect() as db:
+        record = next(m for m in timeline(db)["messages"] if m["reminder"])
+        assert (
+            record["feedback"] == "无需提醒" and record["rule"] and record["event_url"]
+        )
+        assert db.execute("SELECT state FROM item").fetchone()[0] == "需要修改"
+
+
+def test_missing_pr_does_not_block_other_items(store, vault):
+    class PartialRepo(Repo):
+        def get(self, path):
+            if path.endswith("/41"):
+                response = httpx.Response(
+                    404, request=httpx.Request("GET", "https://api.github.com" + path)
+                )
+                response.raise_for_status()
+            return super().get(path)
+
+    repo = PartialRepo()
+    followup = Followup(store, vault, lambda *_: None, lambda _: repo)
+    followup.configure("owner/repo", "只读测试")
+    followup.follow(41, "等待")
+    followup.follow(42, "等审查")
+    repo.commit("a")
+    with pytest.raises(UserError, match="#41"):
+        followup.poll()
+    with store.connect() as db:
+        assert (
+            db.execute("SELECT state FROM item WHERE id='owner/repo#42'").fetchone()[0]
+            == "等待审查"
+        )
+        assert not db.execute("SELECT 1 FROM coverage").fetchone()
+
+
+def test_chart_coverage_midnight_dedup(store):
+    with store.connect() as db:
+        db.execute("INSERT INTO item(id,reason) VALUES ('a/b#1','等待')")
+        db.executemany(
+            "INSERT INTO coverage VALUES (?)", [("2026-11-02",), ("2026-11-03",)]
+        )
+        for n in (1, 2):
+            db.execute(
+                "INSERT INTO pr_event VALUES (?,?,?,?,?,?)",
+                (str(n), "a/b#1", "2026-11-01T16:15:00Z", "需要修改", "link", 1),
+            )
+        days = daily(db, date(2026, 11, 3), ZoneInfo("Asia/Shanghai"))["days"]
+        assert len(days) == 7 and days[-3]["count"] is None
+        assert days[-2]["count"] == len(days[-2]["items"]) == 1
+        assert days[-1]["count"] == 0

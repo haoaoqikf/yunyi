@@ -1,0 +1,106 @@
+import validate from "virtual:yunyi-protocol";
+import { invoke } from "@tauri-apps/api/core";
+
+export const validEnvelope = validate;
+export type Call = <T = Record<string, unknown>>(
+  method: string,
+  params?: Record<string, unknown>,
+) => Promise<T>;
+
+export const call: Call = async <T>(method: string, params = {}) => {
+  const id = crypto.randomUUID();
+  const request = { version: 1, kind: "request", id, method, params };
+  const response = await invoke<{
+    kind: string;
+    id: string;
+    error?: string;
+    result: T;
+  }>("core_request", { request });
+  if (
+    !validEnvelope(response) ||
+    response.kind !== "response" ||
+    response.id !== id
+  ) {
+    throw new Error("核心返回了不兼容的消息。");
+  }
+  if (response.error) throw new Error(response.error);
+  return response.result;
+};
+
+export type Api = "anthropic" | "openai";
+export interface Provider {
+  id: string;
+  name: string;
+  api: Api;
+  base_url: string;
+  models: string[];
+  has_key: boolean;
+}
+export interface SettingsData {
+  providers: Provider[];
+  default: { id: string; model: string } | null;
+  github: { repo: string; has_key: boolean };
+  adapter: string;
+}
+export interface Day {
+  date: string;
+  count: number | null;
+  covered: boolean;
+  items: { id: string; url: string }[];
+}
+export interface Chart {
+  type: "bar";
+  days: Day[];
+}
+export interface ChatMessage {
+  id: number;
+  role: string;
+  body: string;
+  status: string;
+  item: string | null;
+  created: string;
+  reminder: number | null;
+  rule: string | null;
+  feedback: string | null;
+  event_url: string | null;
+  detail: {
+    error?: string;
+    chart?: Chart;
+    sources?: number[];
+    task?: number;
+    permission?: string;
+    resolved?: string;
+    target?: string[];
+    allow?: boolean;
+  };
+}
+export interface Memory {
+  id: number;
+  item: string | null;
+  rule: string;
+  enabled: number;
+  source: number;
+  updated: string;
+}
+export interface Item {
+  last_message: number | null;
+  id: string;
+  reason: string;
+  state: string;
+}
+export interface Task {
+  id: number;
+  goal: string;
+  directory: string;
+  state: string;
+}
+export interface TimelineData {
+  older?: boolean;
+  newer?: boolean;
+  messages: ChatMessage[];
+  memories: Memory[];
+  items: Item[];
+  tasks: Task[];
+}
+export const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);

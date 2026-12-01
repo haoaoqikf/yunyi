@@ -18,7 +18,7 @@ yunyi 采集用户授权的数据，判断哪些变化值得关注，并通过�
 
 ## 仓库目录
 
-以下是首版目标布局。仓库目前处于初始化阶段，应用和包目录随功能实现创建。
+以下是首版已建立的应用、核心和共享协议目录。
 
 ```text
 yunyi/
@@ -66,14 +66,14 @@ yunyi/
 Tauri 在 Windows 用户会话中启动随应用打包的 Python 伴随进程。关闭窗口后，应用可驻留托盘，核心继续感知并将需要提醒的事项交给桌面宿主。正式版的本地通信通过 Tauri 命令与 Python 进程的标准输入输出完成。
 
 - **桌面应用**负责交互和平台能力。事项、回答和反馈通过协议与核心交换，数据库由核心访问。
-- **助理核心**负责把授权数据源的变化转换成事件，并执行去重、数据汇总、价值判断和事项更新。数据源、模型调用及本地存储通过各自的适配代码接入，便于独立测试，也便于后续在服务端复用核心逻辑。
+- **助理核心**负责把授权数据源的变化转换成事件，并执行去重、数据汇总、价值判断和事项更新。Anthropic Messages 与 OpenAI Chat Completions 适配器在每次调用时读取当前选择，密钥由 Windows 凭据管理器提供。SQLite 通过 Alembic 迁移，模型调用、GitHub 网络读取和 ACP 等待都在数据库事务外进行。
 - **共享协议**以 JSON Schema 为权威。Python 和 TypeScript 使用同一份结构和样例校验消息。本地进程通信和未来远程 API 可以承载同一套消息。
 
-AI 回答由有序的内容块组成。核心根据实际采集的数据做查询和汇总，模型决定怎样解释、是否需要图表及采用哪种图表。桌面端用内置组件渲染，正文和图表引用同一份查询结果。例如，回答「最近七天每天新增多少个需要我处理的 PR？」时，结论和柱状图出现在同一条消息中，点开某天可查看对应条目。
+首版回答可包含正文和柱状图。核心识别按日期统计待处理 PR 的问题，从本地事件生成每天的数量、覆盖状态和明细，把同一查询结果交给当前模型解释，并在回答中附上本地构造的图表。桌面端用 ECharts 渲染。例如，回答「最近七天每天新增多少个需要我处理的 PR？」时，结论和柱状图出现在同一条消息中，点开某天可查看对应条目。
 
 ## Claude Code 执行委托
 
-ACP（Agent Client Protocol）接在 Python 核心与 Claude 执行器之间。核心启动本地的 `claude-agent-acp` 适配器，通过标准输入输出交换 ACP v1 的 JSON-RPC 消息。适配器基于 Claude Agent SDK，提供 Windows 独立发布包。首版使用独立配置的适配器路径和 Claude API 密钥，调用 Claude 服务时需要联网。[ACP 传输规范](https://agentclientprotocol.com/protocol/v1/transports) · [Claude ACP 适配器](https://github.com/agentclientprotocol/claude-agent-acp#standalone-executables) · [Claude Agent SDK 认证说明](https://code.claude.com/docs/en/agent-sdk/overview)
+ACP（Agent Client Protocol）接在 Python 核心与 Claude 执行器之间。核心用 ACP Python SDK 启动本地的 `claude-agent-acp` 适配器，通过标准输入输出交换 ACP v1 的 JSON-RPC 消息。适配器基于 Claude Agent SDK，提供 Windows 独立发布包。用户配置适配器路径，Claude Code 管理执行认证。云仪问答供应商和 GitHub 的凭据仅供各自的适配器读取。[ACP 传输规范](https://agentclientprotocol.com/protocol/v1/transports) · [Claude ACP 适配器](https://github.com/agentclientprotocol/claude-agent-acp#standalone-executables) · [Claude Agent SDK 认证说明](https://code.claude.com/docs/en/agent-sdk/overview)
 
 - 用户明确委托并确认本地工作目录后，核心为该任务创建内部 ACP 会话，发送任务目标和所需上下文。云仪仍通过同一条连续对话展示任务进展与结果，ACP 会话 ID 只供任务关联使用。[ACP 会话规范](https://agentclientprotocol.com/protocol/v1/session-setup)
 - 核心将 Claude 的进度与结果关联到原事项，并把工具授权请求交给用户决定。Claude 的权限配置负责约束工具操作，首版需验证拒绝授权后对应操作确实未发生。[ACP 工具调用规范](https://agentclientprotocol.com/protocol/v1/tool-calls) · [Claude 工具权限](https://code.claude.com/docs/en/agent-sdk/permissions)

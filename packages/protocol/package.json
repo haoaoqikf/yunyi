@@ -1,0 +1,9 @@
+{
+  "name": "@yunyi/protocol",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {
+    "./schema": "./schemas/v1.json",
+    "./fixtures": "./fixtures/v1.json"
+  }
+}
