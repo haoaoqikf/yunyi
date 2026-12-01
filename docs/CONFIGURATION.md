@@ -55,6 +55,6 @@
 - `packages/core/tests/test_config_surface.py`：配置实例的登记、提交、取消、过期，凭据两条通道互斥，值不出现在模型请求与时间线中。
 - `packages/core/tests/test_stdio.py`：按 JSON 行协议帧验证 `config.list`、`config.submit`、`config.undo` 可被界面按同名方法调用。
 - `apps/desktop/tests/config.test.tsx`：安全输入、目录提交、终态失效、核心离线时仍显示模型配置。
-- `scripts/serve-config-provider.py`：驱动两条配置流程的本地假供应商，供安装版验收使用。
+- `scripts/serve-config-provider.py` 与 `scripts/verify-config.cjs`：安装版验收用的假供应商与桌面驱动，覆盖凭据输入、目录授权与设置页收窄三条检查。
 
-桌面安装包验收（安装版驱动凭据、目录、记忆三条流程）尚未在本轮执行：本机没有可用的链接环境（缺少 Visual Studio Build Tools，llvm-mingw 缺少 Rust GNU 目标所需的 `libgcc`），无法重建 Tauri 宿主。重新具备工具链后按变更任务 7.3 补验；本轮以组件测试与协议帧测试覆盖界面与核心之间的接口。
+桌面安装包验收尚未在本轮执行：一是本机没有可用的链接环境（缺少 Visual Studio Build Tools，llvm-mingw 缺少 Rust GNU 目标所需的 `libgcc`），无法重建 Tauri 宿主；二是执行时桌面已锁屏，WebView 的定时器与 IPC 会暂停，无法可靠驱动界面。重新具备条件后按变更任务 7.3 补验；本轮以组件测试与协议帧测试覆盖界面与核心之间的接口。
