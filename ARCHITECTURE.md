@@ -13,7 +13,7 @@ yunyi 采集用户授权的数据，判断哪些变化值得关注，并通过�
 - **理解与判断**结合用户的目标、偏好、习惯、知识背景、当前事项及历史决策的原因，判断事件的相关性、重要性和紧迫性，必要时补充信息。去重、归并、限频和数据汇总由确定性逻辑完成。
 - **事项跟进**记录发现、确认、推进、等待、反馈和完成的过程，识别长期未解决、状态变化或需要用户介入的事项。用户可以在同一条对话中谈到不同事项，再回到其中任何一件事的已有进展。
 - **用户可控的记忆**来自自然交流、授权感知和用户反馈。用户应能查看、纠正和控制云仪记住的信息，具体交互随记忆能力的设计确定。
-- **执行调度**优先复用 Codex、Hermes Agent、OpenClaw 等成熟工具。yunyi 负责委托、跟踪和验收，核心认知和记忆独立于具体模型与执行器。外部写入、消息发送、支付和删除等操作须有明确的用户授权。
+- **执行委托**由云仪理解任务、确认授权、跟踪进度并回报结果。首版的命令运行和文件操作交给 Claude Code，核心认知和记忆独立于具体执行器。外部写入、消息发送、支付和删除等操作须有明确的用户授权。
 - **按需呈现**根据用户此刻要做的事选择界面。比较数据时展示图表，查看进展时展示时间线，需要决定时给出选项，简单问题直接用文字回答。首页优先展示值得关注的事项并保留自然语言入口。用留白、克制的色彩、清晰的层级和精确的排版引导注意力，没有待关注事项时首页可以留白。
 
 ## 仓库目录
@@ -57,6 +57,7 @@ yunyi/
 | 桌面宿主 | Tauri 2、Rust | 管理窗口、系统托盘、通知和 Python 伴随进程。发布版通过内嵌 WebView 加载安装包中的界面资源。 |
 | 桌面界面 | React、TypeScript、Vite、Apache ECharts | 展示待关注事项和自然语言回答，渲染回答中的图表、卡片和时间线。 |
 | 助理核心 | Python、Pydantic | 管理采集进度、去重、价值判断、事项、反馈和模型调用，校验跨进程消息。 |
+| 执行委托 | ACP v1、Claude Code | Python 核心作为 ACP 客户端，通过本地适配器把用户委托的任务交给 Claude Code。 |
 | 存储 | SQLite、SQLAlchemy、Alembic | 在本机保存事件、事项、采集进度、判断和反馈，由核心进程统一写入。 |
 | 验证 | pytest、Vitest、Windows 安装包验证 | 验证核心逻辑、协议兼容、回答渲染和桌面运行路径，用事件回放评估提醒。 |
 
@@ -69,6 +70,14 @@ Tauri 在 Windows 用户会话中启动随应用打包的 Python 伴随进程。
 - **共享协议**以 JSON Schema 为权威。Python 和 TypeScript 使用同一份结构和样例校验消息。本地进程通信和未来远程 API 可以承载同一套消息。
 
 AI 回答由有序的内容块组成。核心根据实际采集的数据做查询和汇总，模型决定怎样解释、是否需要图表及采用哪种图表。桌面端用内置组件渲染，正文和图表引用同一份查询结果。例如，回答「最近七天每天新增多少个需要我处理的 PR？」时，结论和柱状图出现在同一条消息中，点开某天可查看对应条目。
+
+## Claude Code 执行委托
+
+ACP（Agent Client Protocol）接在 Python 核心与 Claude 执行器之间。核心启动本地的 `claude-agent-acp` 适配器，通过标准输入输出交换 ACP v1 的 JSON-RPC 消息。适配器基于 Claude Agent SDK，提供 Windows 独立发布包。首版使用独立配置的适配器路径和 Claude API 密钥，调用 Claude 服务时需要联网。[ACP 传输规范](https://agentclientprotocol.com/protocol/v1/transports) · [Claude ACP 适配器](https://github.com/agentclientprotocol/claude-agent-acp#standalone-executables) · [Claude Agent SDK 认证说明](https://code.claude.com/docs/en/agent-sdk/overview)
+
+- 用户明确委托并确认本地工作目录后，核心为该任务创建内部 ACP 会话，发送任务目标和所需上下文。云仪仍通过同一条连续对话展示任务进展与结果，ACP 会话 ID 只供任务关联使用。[ACP 会话规范](https://agentclientprotocol.com/protocol/v1/session-setup)
+- 核心将 Claude 的进度与结果关联到原事项，并把工具授权请求交给用户决定。Claude 的权限配置负责约束工具操作，首版需验证拒绝授权后对应操作确实未发生。[ACP 工具调用规范](https://agentclientprotocol.com/protocol/v1/tool-calls) · [Claude 工具权限](https://code.claude.com/docs/en/agent-sdk/permissions)
+- 用户可以从原对话取消委托。核心记录终态与已收到的结果，连接中断时保留已知进展，重试由用户发起。[ACP 任务进度与取消](https://agentclientprotocol.com/protocol/v1/prompt-turn)
 
 ## 后续扩展
 
