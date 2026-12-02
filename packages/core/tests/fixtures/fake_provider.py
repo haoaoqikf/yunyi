@@ -7,6 +7,7 @@
 
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -249,8 +250,22 @@ def _anthropic_stream(step):
     return _sse(events)
 
 
+class _Server(ThreadingHTTPServer):
+    """测试用服务器：核心在流式中断时断开连接是预期行为，不打印堆栈。"""
+
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass
+
+
 class FakeProvider:
-    """在线程中运行的最小供应商实现，记录收到的请求头和请求体。"""
+    """在线程中运行的最小供应商实现，记录收到的请求头和请求体。
+
+    `steps` 里每一项可以是字典，也可以是接收请求体的函数：后者用于按本次输入
+    决定回答（例如压缩摘要必须引用真实的来源编号）。字典可以带 `delay`，把正文
+    先送出再暂停，用来验证流式中断后的可读片段。
+    """
 
     def __init__(self, api, steps, *, fail_status=None):
         self.api = api
@@ -269,12 +284,25 @@ class FakeProvider:
             def do_POST(self):
                 length = int(self.headers.get("content-length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}")
+                if self.path.endswith("/count_tokens"):
+                    # 计数请求不是生成请求：不消耗脚本步骤，只回一个保守的输入计数。
+                    with owner._lock:
+                        owner.requests.append(
+                            {"path": self.path, "headers": dict(self.headers), "body": body}
+                        )
+                    self._send_json(
+                        200,
+                        {"input_tokens": max(1, len(json.dumps(body, ensure_ascii=False)) // 3)},
+                    )
+                    return
                 with owner._lock:
                     owner.requests.append({"path": self.path, "headers": dict(self.headers), "body": body})
                     if owner.fail_status:
                         self._send_json(owner.fail_status, {"error": {"message": "denied"}})
                         return
                     step = owner.steps.pop(0) if owner.steps else {"kind": "text", "text": "完成"}
+                    if callable(step):
+                        step = step(body)
                 if self.path.endswith("/messages"):
                     self._send_anthropic(body, step)
                 else:
@@ -290,29 +318,49 @@ class FakeProvider:
 
             def _send_openai(self, body, step):
                 if body.get("stream"):
-                    data = _openai_stream(step).encode()
-                    self.send_response(200)
-                    self.send_header("content-type", "text/event-stream")
-                    self.send_header("content-length", str(len(data)))
-                    self.end_headers()
-                    self.wfile.write(data)
+                    payload = _openai_stream(step)
+                    self._send_stream(payload, step.get("delay"))
                 else:
                     payload = _openai_tool(step["name"], step["args"]) if step["kind"] == "tool" else _openai_text(step["text"])
                     self._send_json(200, payload)
 
             def _send_anthropic(self, body, step):
                 if body.get("stream"):
-                    data = _anthropic_stream(step).encode()
+                    payload = _anthropic_stream(step)
+                    self._send_stream(payload, step.get("delay"))
+                else:
+                    payload = _anthropic_tool(step["name"], step["args"]) if step["kind"] == "tool" else _anthropic_text(step["text"])
+                    self._send_json(200, payload)
+
+            def _send_stream(self, payload, delay):
+                """正常一次性送出；带 delay 时先送正文帧再暂停，模拟流式中断。"""
+                if not delay:
+                    data = payload.encode()
                     self.send_response(200)
                     self.send_header("content-type", "text/event-stream")
                     self.send_header("content-length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
-                else:
-                    payload = _anthropic_tool(step["name"], step["args"]) if step["kind"] == "tool" else _anthropic_text(step["text"])
-                    self._send_json(200, payload)
+                    return
+                frames = [part + "\n\n" for part in payload.split("\n\n") if part.strip()]
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.send_header("connection", "close")
+                self.end_headers()
+                self.close_connection = True
+                stalled = False
+                try:
+                    for frame in frames:
+                        self.wfile.write(frame.encode())
+                        self.wfile.flush()
+                        if not stalled and ('"content": "' in frame or "text_delta" in frame):
+                            stalled = True
+                            time.sleep(float(delay))
+                except OSError:
+                    # 核心在流式过程中被终止时连接已断开，忽略写入失败。
+                    pass
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = _Server(("127.0.0.1", 0), Handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
     def __enter__(self):

@@ -32,3 +32,7 @@ packages = ["src/yunyi_core"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Windows 上 pytest 默认把临时目录放在 %TEMP%，上一次被中断的运行会留下
+# `pytest-current` 目录联接，退出清理时 stat 失败会让全部通过的运行返回 1。
+# 固定到仓库内（已被 .gitignore 忽略）的基目录，避免这个环境性误报。
+addopts = "--basetemp=.cache/pytest"
