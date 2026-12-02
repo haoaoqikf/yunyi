@@ -13,6 +13,12 @@ def upgrade():
     op.execute("ALTER TABLE memory ADD COLUMN kind TEXT NOT NULL DEFAULT 'preference'")
     op.execute("ALTER TABLE memory ADD COLUMN origin TEXT NOT NULL DEFAULT 'explicit'")
     op.execute("ALTER TABLE memory ADD COLUMN sensitivity TEXT NOT NULL DEFAULT 'unspecified'")
+    op.execute("""CREATE TABLE memory_candidate (
+        id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE,
+        source INTEGER NOT NULL REFERENCES message(id),
+        item TEXT REFERENCES item(id), kind TEXT NOT NULL, rule TEXT NOT NULL,
+        evidence TEXT NOT NULL, reason TEXT NOT NULL, state TEXT NOT NULL,
+        memory INTEGER REFERENCES memory(id))""")
     op.execute("""CREATE TABLE memory_revision (
         memory INTEGER NOT NULL REFERENCES memory(id),
         source INTEGER NOT NULL REFERENCES message(id),
@@ -32,6 +38,7 @@ def upgrade():
 
 
 def downgrade():
+    op.drop_table("memory_candidate")
     op.execute("DROP TRIGGER memory_before_revision")
     op.drop_table("memory_revision")
     op.drop_column("memory", "sensitivity")

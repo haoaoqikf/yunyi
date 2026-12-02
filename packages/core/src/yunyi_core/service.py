@@ -4,7 +4,7 @@ from threading import Event, Thread
 from uuid import uuid4
 
 from .agent.runtime import TOOL_LIMIT, Runtime
-from . import checkpoints
+from . import checkpoints, memory_learning
 from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
@@ -317,6 +317,8 @@ class Service:
                 if self.stop.is_set():
                     return
                 checkpoints.compact(self.store, self.providers, row["item"], row["last"] + 1)
+            if not self.stop.is_set():
+                memory_learning.learn(self.store, self.providers, self.emit)
 
     def close(self):
         if getattr(self, "_closed", False):
