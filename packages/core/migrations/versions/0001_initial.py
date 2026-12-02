@@ -20,6 +20,15 @@ def upgrade():
             status TEXT NOT NULL, item TEXT REFERENCES item(id), reply_to INTEGER UNIQUE REFERENCES message(id),
             created TEXT DEFAULT CURRENT_TIMESTAMP NOT NULL, detail TEXT)""",
         "CREATE INDEX message_item_history ON message(item, id)",
+        """CREATE TABLE conversation_checkpoint (
+            id INTEGER PRIMARY KEY, item TEXT REFERENCES item(id),
+            first_message INTEGER NOT NULL REFERENCES message(id),
+            last_message INTEGER NOT NULL REFERENCES message(id),
+            parent INTEGER REFERENCES conversation_checkpoint(id),
+            body TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+            input_tokens INTEGER, output_tokens INTEGER,
+            created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""",
+        "CREATE INDEX checkpoint_scope ON conversation_checkpoint(item, last_message)",
         """CREATE TABLE memory (
             id INTEGER PRIMARY KEY, item TEXT REFERENCES item(id), rule TEXT NOT NULL,
             enabled INTEGER NOT NULL, source INTEGER NOT NULL REFERENCES message(id),
@@ -46,6 +55,7 @@ def downgrade():
         "reminder",
         "pr_event",
         "memory",
+        "conversation_checkpoint",
         "message",
         "item",
         "settings",
