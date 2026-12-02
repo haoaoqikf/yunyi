@@ -130,7 +130,31 @@ class MemoryCandidate(BaseModel):
     reason: str = Field(max_length=200)
 
 
+class TrustCapability(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    version: int
+    label: str
+    description: str
+
+
+class TrustPanel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["grant", "status", "revoke"]
+    revision: int
+    granted: dict[str, int]
+    capabilities: list[TrustCapability]
+
+
+TRUST_ACTIONS = {
+    "grant": ("grant_all", "cancel_task"),
+    "status": ("request_revoke",),
+    "revoke": ("revoke_all", "cancel"),
+}
+
+
 MODELS = {
+    "execution_trust": TrustPanel,
     "memory_candidate": MemoryCandidate,
     "approval": Approval,
     "config": ConfigForm,
@@ -143,6 +167,7 @@ MODELS = {
 
 # 每类实例当前允许的动作标识。界面按返回的列表渲染，不自行增删。
 ACTION_IDS = {
+    "execution_trust": ("grant_all", "cancel_task", "request_revoke", "revoke_all", "cancel"),
     "approval": ("allow", "deny"), "config": ("submit", "cancel"),
     "memory_candidate": ("accept", "edit", "reject"),
 }
@@ -432,7 +457,13 @@ class Surfaces:
                 allowed = row["id"].removeprefix("permission:") in pending
             if not allowed:
                 return []
+        actions = ACTION_IDS.get(row["kind"], ())
+        if row["kind"] == "execution_trust":
+            payload = json.loads(row["payload"])
+            actions = TRUST_ACTIONS[payload["mode"]]
+            if payload["mode"] == "status" and not payload["granted"]:
+                actions = ()
         return [
             {"id": action, "style": PRIMARY if index == 0 else QUIET}
-            for index, action in enumerate(ACTION_IDS.get(row["kind"], ()))
+            for index, action in enumerate(actions)
         ]

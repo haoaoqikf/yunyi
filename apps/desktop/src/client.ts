@@ -290,6 +290,9 @@ export interface Surface {
   message: number | null;
   container: "inline" | "modal";
   payload: {
+    mode?: "grant" | "status" | "revoke";
+    granted?: Record<string, number>;
+    capabilities?: { id: string; label: string; description: string; version: number }[];
     category?: "background" | "preference" | "goal" | "habit";
     rule?: string;
     scope?: string | null;

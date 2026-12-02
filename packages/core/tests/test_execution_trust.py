@@ -46,3 +46,26 @@ def test_revocation_blocks_further_dispatch_and_cancels_inflight(tmp_path):
         assert [row[0] for row in db.execute("SELECT action FROM execution_audit ORDER BY id")] == [
             "grant", "start", "revoke", "stop_requested", "finish"
         ]
+
+
+def test_permission_management_in_conversation_without_model(tmp_path, vault):
+    from yunyi_core.service import Service
+
+    service = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+    try:
+        service.trust.grant(0, scope())
+        service.send("查看你的权限。")
+        card = next(s for s in service.timeline()["surfaces"] if s["kind"] == "execution_trust")
+        assert card["payload"]["granted"] == scope()
+        assert [a["id"] for a in card["actions"]] == ["request_revoke"]
+        assert not service.act(card["id"], "revoke_all", card["revision"])["applied"]
+        result = service.act(card["id"], "request_revoke", card["revision"])
+        confirmation = result["surface"]
+        assert result["applied"]
+        assert confirmation["payload"]["mode"] == "revoke"
+        assert not service.act(card["id"], "revoke_all", card["revision"])["applied"]
+        assert service.act(card["id"], "revoke_all", confirmation["revision"])["applied"]
+        assert not service.trust.permits("files")
+        assert not service.act(card["id"], "revoke_all", confirmation["revision"])["applied"]
+    finally:
+        service.close()

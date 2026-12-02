@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import schema from "@yunyi/protocol/schema";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SURFACE_VIEWS, SurfaceHost } from "../src/SurfaceHost";
 import type { Surface } from "../src/client";
@@ -132,4 +132,26 @@ it("文件卡只显示元数据", () => {
   expect(screen.getAllByText("笔记.md").length).toBeGreaterThan(0);
   expect(screen.getByText("12 字节")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("全局授权卡展示 PowerShell 的范围及两个可信动作", () => {
+  const act = vi.fn(async () => {});
+  const card = surface("execution_trust", {
+    mode: "grant",
+    granted: {},
+    capabilities: [{
+      id: "terminal", label: "PowerShell", version: 1,
+      description: "以当前 Windows 用户权限运行命令，可访问工作目录以外的资源。",
+    }],
+  });
+  card.actions = [
+    { id: "grant_all", style: "primary" },
+    { id: "cancel_task", style: "quiet" },
+  ];
+  render(<SurfaceHost surface={card} act={act} busy={false} />);
+  expect(screen.getByText(/当前 Windows 用户权限/)).toBeTruthy();
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+  fireEvent.click(screen.getByRole("button", { name: "永久授权全部功能" }));
+  fireEvent.click(screen.getByRole("button", { name: "取消任务" }));
+  expect(act.mock.calls).toEqual([["grant_all"], ["cancel_task"]]);
 });

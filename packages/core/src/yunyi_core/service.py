@@ -10,6 +10,7 @@ from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
 from .errors import UserError
+from .execution_trust import ExecutionTrust
 from .followup import Followup
 from .providers import Providers, Vault
 from .storage import Store, message, setting
@@ -46,6 +47,7 @@ class Service:
                 )
                 vault = Vault("yunyi/" + setting(db, "vault"))
         self.emit = emit
+        self.trust = ExecutionTrust(self.store)
         self.config = Config(self.store, vault)
         self.surfaces = Surfaces(self.store, self._publish)
         self.surfaces.bind("run", self._run_payload)
@@ -198,6 +200,9 @@ class Service:
             raise UserError("这个操作无法在这里处理。")
         if row["state"] != PENDING:
             return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
+        if row["kind"] == "execution_trust":
+            with self.surfaces.lock:
+                return self._act_trust(id, action, revision)
         if row["kind"] == "memory_candidate":
             applied = memory_learning.decide(self.store, self.surfaces, row, action, revision, value)
             if applied:
@@ -213,6 +218,41 @@ class Service:
             "applied": True,
             "surface": self.surfaces.project(current, self.tasks.pending_keys()),
         }
+
+    def _act_trust(self, id, action, revision):
+        row = self.surfaces.get(id)
+        if row["revision"] != revision or action not in {
+            item["id"] for item in self.surfaces.actions(row)
+        }:
+            return {"applied": False, "surface": self.surfaces.project(row)}
+        payload = json.loads(row["payload"])
+        current = self.trust.snapshot()
+        if payload["revision"] != current["revision"]:
+            self.surfaces.finish(id, "已过期", "授权状态已变化，请重新查看。")
+            applied = False
+        elif action == "request_revoke":
+            self.surfaces.update(id, payload={"mode": "revoke", **current})
+            applied = True
+        elif action == "revoke_all":
+            self.trust.revoke(payload["revision"])
+            self.surfaces.finish(id, "已完成", "已撤回全部授权。")
+            applied = True
+        elif action == "cancel":
+            self.surfaces.finish(id, "已取消", "已取消撤回。")
+            applied = True
+        else:
+            raise UserError("该任务的授权请求已结束。")
+        return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}
+
+    def _show_trust(self, text, mode):
+        current = self.trust.snapshot()
+        with self.store.connect() as db:
+            question = message(db, "用户", text)
+            reply = message(db, "云仪", "当前执行授权" if mode == "status" else "请确认是否撤回全部授权。", reply_to=question)
+        self.surfaces.open(f"trust:{question}", "execution_trust", "execution_trust",
+                           question, {"mode": mode, **current})
+        self.emit("timeline", {})
+        return {"id": question, "reply_id": reply}
 
     def _decide(self, row, payload, action):
         """审批决定仍交给原执行路径；委托路径的决定记录写在这里，避免两处写入。"""
@@ -276,6 +316,11 @@ class Service:
     def send(self, text, item=None, reference=None, focus=None):
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference, focus)
+        intent = text.strip().rstrip("。！？?!")
+        if intent in {"查看你的权限", "查看你现在拥有哪些权限", "你现在有哪些权限", "查看当前授权"}:
+            return self._show_trust(text, "status")
+        if intent in {"撤回你的全部授权", "撤回全部授权", "撤回云仪的全部授权"}:
+            return self._show_trust(text, "revoke")
         preference = explicit_preference(text)
         if preference:
             if reference and not item:
