@@ -2,7 +2,8 @@
 mod bridge;
 mod startup;
 use bridge::Bridge;
-use serde_json::Value;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -40,6 +41,46 @@ fn notify(app: &AppHandle, data: &Value) {
     }
 }
 
+fn emergency_stop(app: &AppHandle) {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let response = bridge::core_request(
+            app.clone(),
+            app.state::<Bridge>(),
+            app.state::<startup::StartupCache>(),
+            json!({"version":1,"kind":"request","id":format!("tray-stop-{id}"),
+                   "method":"trust.emergency_stop","params":{}}),
+        )
+        .await;
+        let text = match response {
+            Ok(reply) if reply["result"]["revoked"] == true => {
+                let result = &reply["result"];
+                let queued = result["queued_cancelled"].as_u64().unwrap_or_default();
+                let requested = result["stop_requested"].as_u64().unwrap_or_default();
+                let unknown = result["stop_unknown"].as_u64().unwrap_or_default();
+                format!("权限已撤回，已取消 {queued} 项等待任务，{requested} 项已请求停止，{unknown} 项待核实。")
+            }
+            _ => "核心未确认撤权，请打开云仪检查连接与任务状态。".to_owned(),
+        };
+        if Toast::new(&app.config().identifier)
+            .title("云仪紧急停止")
+            .text1(&text)
+            .show()
+            .is_err()
+        {
+            show(&app);
+        }
+        let _ = app.emit(
+            "core-event",
+            json!({
+                "version":1,"kind":"event","name":"notice","data":{"text":text}
+            }),
+        );
+    });
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
@@ -48,7 +89,14 @@ fn main() {
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "打开云仪", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
+            let stop = MenuItem::with_id(
+                app,
+                "emergency-stop",
+                "紧急停止并撤回全部授权",
+                true,
+                None::<&str>,
+            )?;
+            let menu = Menu::with_items(app, &[&open, &stop, &quit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip(app.config().product_name.as_deref().unwrap_or("云仪"))
@@ -56,6 +104,7 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "open" => show(app),
+                    "emergency-stop" => emergency_stop(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })

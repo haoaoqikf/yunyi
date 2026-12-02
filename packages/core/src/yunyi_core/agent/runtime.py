@@ -200,12 +200,13 @@ class Runtime:
         return self.config.get("local_workspace")["value"] or ""
 
     def _agent(self, model, ctx, workdir, run, *, compact=False):
-        capabilities = [ToolTrust(self.trust, run, workdir, self._workspace)]
-        if workdir and not compact:
+        shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS) if workdir and not compact else None
+        capabilities = [ToolTrust(self.trust, run, workdir, self._workspace, shell)]
+        if shell is not None:
             capabilities.extend([
                 WindowsWorkspace(workdir),
                 FileSystem(root_dir=workdir, max_read_chars=OUTPUT_CHARS),
-                Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS),
+                shell,
             ])
         agent = Agent(
             model,

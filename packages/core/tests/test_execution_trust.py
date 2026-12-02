@@ -69,3 +69,50 @@ def test_permission_management_in_conversation_without_model(tmp_path, vault):
         assert not service.act(card["id"], "revoke_all", confirmation["revision"])["applied"]
     finally:
         service.close()
+
+
+def test_concurrent_revocation_serializes_dispatch_and_invalidates_revision(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    trust = ExecutionTrust(Store(tmp_path))
+    trust.grant(0, scope())
+    entered, release, stopped = Event(), Event(), Event()
+
+    def dispatch(_):
+        entered.set()
+        assert release.wait(3)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        running = pool.submit(trust.start, "terminal", dispatch, stopped.set)
+        assert entered.wait(3)
+        revoked = pool.submit(trust.revoke)
+        release.set()
+        operation, _ = running.result(timeout=3)
+        assert revoked.result(timeout=3)["stop_requested"] == 1
+        assert stopped.is_set()
+    trust.grant(2, scope())
+    assert not trust.still_permits("terminal", 1)
+    trust.finish(operation, "已停止")
+
+
+def test_emergency_stop_without_provider_revokes_and_cancels_waiting_delegation(tmp_path, vault):
+    import sys
+    from yunyi_core.service import Service
+
+    service = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+    try:
+        service.tasks.configure(sys.executable)
+        task = service.tasks.prepare("测试委托")["id"]
+        service.confirm_delegation(task, str(tmp_path))
+        card = next(s for s in service.timeline()["surfaces"] if s["kind"] == "execution_trust")
+        service.trust.grant(0, scope())
+        result = service.handlers["trust.emergency_stop"]()
+        assert result == {
+            "revoked": True, "stop_requested": 0, "stop_unknown": 0, "queued_cancelled": 1,
+        }
+        assert service.timeline()["tasks"][0]["state"] == "已取消"
+        assert not service.trust.permits("delegation")
+        assert not service.act(card["id"], "grant_all", card["revision"])["applied"]
+    finally:
+        service.close()

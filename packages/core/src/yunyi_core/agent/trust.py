@@ -1,6 +1,8 @@
 """在 SDK 的工具执行关口检查云仪的全局授权。"""
 
 import asyncio
+import logging
+import re
 import hashlib
 import json
 
@@ -28,12 +30,13 @@ def decision_fingerprint(name, workdir, args):
 
 
 class ToolTrust(AbstractCapability):
-    def __init__(self, trust, run, workdir, configured_workspace):
+    def __init__(self, trust, run, workdir, configured_workspace, shell=None):
         super().__init__()
         self.trust = trust
         self.run = run
         self.workdir = workdir
         self.configured_workspace = configured_workspace
+        self.shell = shell
 
     async def wrap_tool_execute(self, ctx, *, call, tool_def, args, handler):
         name = call.tool_name
@@ -65,31 +68,73 @@ class ToolTrust(AbstractCapability):
 
         loop = asyncio.get_running_loop()
         task = None
+        background = name == "start_command"
+        stopped = asyncio.Event()
 
-        async def invoke(revision):
+        async def invoke(operation, revision):
             if not self.trust.still_permits(capability, revision):
                 raise ModelRetry("全局授权已撤回，当前操作已停止。")
             if capability in {"files", "terminal"} and self.workdir != self.configured_workspace():
                 raise ModelRetry("工作目录已变更，请重新发起任务。")
-            return await handler(args)
+            output = await handler(args)
+            if background:
+                match = re.search(r"\nID: ([\w-]+)$", output) if isinstance(output, str) else None
+                if match:
+                    asyncio.create_task(self._watch_command(ctx, operation, match[1], stopped))
+                    return output, True
+            return output, False
 
-        def dispatch(_):
+        def dispatch(operation):
             nonlocal task
             revision = self.trust.snapshot()["revision"]
-            task = loop.create_task(invoke(revision))
+            task = loop.create_task(invoke(operation, revision))
             return task
 
         def cancel():
-            loop.call_soon_threadsafe(task.cancel)
+            loop.call_soon_threadsafe(stopped.set if background else task.cancel)
 
         try:
             operation, task = self.trust.start(capability, dispatch, cancel, task=self.run)
         except UserError as exc:
             raise ModelRetry("全局授权已撤回，当前操作已停止。") from exc
+        try:
+            output, tracking = await (asyncio.shield(task) if background else task)
+        except asyncio.CancelledError:
+            if background:
+                stopped.set()
+                task.add_done_callback(lambda launch: self._settle_cancelled_launch(operation, launch))
+            else:
+                self.trust.finish(operation, "待核实")
+            raise
+        except Exception:
+            self.trust.finish(operation, "失败")
+            raise
+        if not tracking:
+            self.trust.finish(operation, "完成")
+        return output
+
+    def _settle_cancelled_launch(self, operation, launch):
+        if launch.cancelled() or launch.exception() or not launch.result()[1]:
+            self.trust.finish(operation, "待核实")
+
+    async def _watch_command(self, ctx, operation, command_id, stopped):
+        toolset = self.shell.get_toolset()
         result = "待核实"
         try:
-            output = await task
-            result = "完成"
-            return output
+            while not stopped.is_set():
+                try:
+                    await asyncio.wait_for(stopped.wait(), timeout=2)
+                    break
+                except TimeoutError:
+                    status = await toolset.check_command(ctx, command_id)
+                    if "[status: running]" not in status:
+                        if "[status: finished]" in status:
+                            result = "完成"
+                        return
+            outcome = await toolset.stop_command(ctx, command_id)
+            if "[stopped]" in outcome:
+                result = "已停止"
+        except Exception as exc:
+            logging.getLogger(__name__).warning("无法核对终端任务状态 (%s)", type(exc).__name__)
         finally:
             self.trust.finish(operation, result)

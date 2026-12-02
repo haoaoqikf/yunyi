@@ -75,6 +75,7 @@ class ExecutionTrust:
                 save_setting(db, TRUST_SETTING, {"revision": current["revision"] + 1, "granted": {}})
                 _audit(db, "revoke", detail=current["granted"])
             running = tuple(self._running.items())
+        failed = 0
         for operation, (capability, cancel) in running:
             try:
                 cancel()
@@ -82,9 +83,13 @@ class ExecutionTrust:
             except Exception:
                 logger.warning("执行停止请求失败，操作 %s", operation)
                 action = "stop_unknown"
+                failed += 1
             with self.store.connect() as db:
                 _audit(db, action, operation, capability)
-        return {"revoked": True, "stop_requested": len(running)}
+        return {
+            "revoked": True, "stop_requested": len(running) - failed,
+            "stop_unknown": failed,
+        }
 
     def start(self, capability, dispatch, cancel, *, task=None):
         """在锁内登记并派发。派发函数只启动操作，不等待操作结果。"""

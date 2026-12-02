@@ -272,3 +272,39 @@ def test_revocation_blocks_subsequent_write(tmp_path, vault):
         assert grants[-1]["phase"] == "pending"
         assert not (work / "second.txt").exists()
         assert (work / "first.txt").read_text(encoding="utf-8") == "first"
+
+
+def test_emergency_stop_terminates_running_powershell_job(tmp_path, vault):
+    import time
+
+    work = tmp_path / "work"
+    work.mkdir()
+    with harness(tmp_path, vault) as (app, provider):
+        workspace(app, work)
+        provider.steps.extend([
+            {"kind": "tool", "name": "start_command", "args": {
+                "command": "Set-Content started.txt started; Start-Sleep -Seconds 12; Set-Content finished.txt finished",
+            }},
+            {"kind": "text", "text": "已启动。"},
+        ])
+        app.send("启动测试命令")
+        assert decide(app, pending(app), "grant_all")["applied"]
+        deadline = time.monotonic() + 8
+        while not (work / "started.txt").exists() and time.monotonic() < deadline:
+            time.sleep(0.04)
+        assert (work / "started.txt").exists()
+        result = app.handlers["trust.emergency_stop"]()
+        assert result["revoked"] and result["stop_requested"] == 1
+        assert not app.trust.permits("terminal")
+        deadline = time.monotonic() + 8
+        end = None
+        while time.monotonic() < deadline:
+            with app.store.connect() as db:
+                end = db.execute(
+                    "SELECT detail FROM execution_audit WHERE action='finish' AND capability='terminal'"
+                ).fetchone()
+            if end:
+                break
+            time.sleep(0.04)
+        assert end and json.loads(end[0]) == {"result": "已停止"}
+        assert not (work / "finished.txt").exists()

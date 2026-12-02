@@ -54,7 +54,7 @@ def main():
     try:
         emit("ready", {})
         service.start_polling()
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool, ThreadPoolExecutor(max_workers=1) as control:
             for line in sys.stdin:
                 try:
                     req = json.loads(line)
@@ -63,7 +63,8 @@ def main():
                 except (ValueError, RecursionError):
                     emit("notice", {"text": "协议消息格式或版本无效。"})
                     continue
-                pool.submit(handle, req)
+                target = control if req["method"] == "trust.emergency_stop" else pool
+                target.submit(handle, req)
     finally:
         service.close()
 

@@ -106,6 +106,7 @@ class Service:
             "config.history": lambda limit=20: {"items": self.config.history(limit)},
             "surface.act": self.act,
             "agent.cancel": self.cancel,
+            "trust.emergency_stop": self.emergency_stop,
             "adapter.configure": self.tasks.configure,
             "task.prepare": self.tasks.prepare,
             "task.confirm": self.confirm_delegation,
@@ -273,6 +274,39 @@ class Service:
                 self.surfaces.finish(card["id"], "已完成", "已使用当前全局授权启动委托。")
             return result
 
+    def emergency_stop(self):
+        with self.trust_actions:
+            result = self._revoke_execution()
+        self.emit("timeline", {})
+        return result
+
+    def _revoke_execution(self, revision=None):
+        result = self.trust.revoke(revision)
+        with self.store.connect() as db:
+            waiting = [row[0] for row in db.execute(
+                """SELECT DISTINCT s.run FROM surface s
+                   JOIN agent_run r ON r.id=s.run
+                   WHERE s.kind='execution_trust' AND s.state=? AND r.state='等待授权'""",
+                (PENDING,),
+            )]
+            delegated = [dict(row) for row in db.execute(
+                """SELECT id,payload FROM surface WHERE kind='execution_trust' AND state=?
+                   AND id LIKE 'trust-delegation:%'""", (PENDING,),
+            )]
+            for row in delegated:
+                task = json.loads(row["payload"])["task"]
+                db.execute(
+                    "UPDATE delegation SET state='已取消' WHERE id=? AND state IN ('等待确认','中断')",
+                    (task,),
+                )
+        for run in waiting:
+            self.runtime.cancel(run)
+        for row in delegated:
+            self.surfaces.finish(row["id"], "已取消", "授权已撤回，委托已取消。")
+        self.surfaces.refresh_all("tasks")
+        result["queued_cancelled"] = len(waiting) + len(delegated)
+        return result
+
     def _act_trust(self, id, action, revision):
         row = self.surfaces.get(id)
         if row["revision"] != revision or action not in {
@@ -312,7 +346,7 @@ class Service:
             self.surfaces.update(id, payload={"mode": "revoke", **current})
             applied = True
         elif action == "revoke_all":
-            self.trust.revoke(payload["revision"])
+            self._revoke_execution(payload["revision"])
             self.surfaces.finish(id, "已完成", "已撤回全部授权。")
             applied = True
         elif action == "cancel":
