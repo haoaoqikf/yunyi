@@ -34,7 +34,7 @@ from pydantic_ai_harness.permissions import Permissions
 from .. import surface_policy
 from ..errors import UserError
 from . import models, tools
-from .prompt import TOOLS
+from .prompt import COMPACT_TOOLS, TOOLS
 
 REQUEST_LIMIT = 6
 TOOL_LIMIT = 12
@@ -195,9 +195,9 @@ class Runtime:
     def _workspace(self):
         return self.config.get("local_workspace")["value"] or ""
 
-    def _agent(self, model, ctx, workdir):
+    def _agent(self, model, ctx, workdir, *, compact=False):
         capabilities = [Permissions("read-only")]
-        if workdir:
+        if workdir and not compact:
             capabilities = [
                 WindowsWorkspace(workdir),
                 FileSystem(root_dir=workdir, max_read_chars=OUTPUT_CHARS),
@@ -208,10 +208,10 @@ class Runtime:
             model,
             output_type=[str, DeferredToolRequests],
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
-            instructions=TOOLS + "\n" + self.config.summary(),
+            instructions=COMPACT_TOOLS if compact else TOOLS + "\n" + self.config.summary(),
             capabilities=capabilities,
         )
-        tools.register(agent, ctx)
+        tools.register(agent, ctx, history_only=compact)
         return agent
 
     # ---- 执行 ----
@@ -226,7 +226,7 @@ class Runtime:
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         ctx = self._context(item, workdir, question)
-        agent = self._agent(model, ctx, workdir)
+        agent = self._agent(model, ctx, workdir, compact=budget.compact)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token

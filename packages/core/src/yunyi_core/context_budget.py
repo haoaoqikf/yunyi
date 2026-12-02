@@ -10,6 +10,10 @@ class ContextBudget:
     window: int = DEFAULT_CONTEXT_WINDOW
 
     @property
+    def compact(self) -> bool:
+        return self.input < 8192
+
+    @property
     def output(self) -> int:
         return max(4096, self.window // 5)
 

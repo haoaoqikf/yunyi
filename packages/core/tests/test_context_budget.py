@@ -1,6 +1,15 @@
 import pytest
+from support import harness
 
 from yunyi_core.context_budget import ContextBudget, estimate_tokens
+
+
+def test_small_window_ordinary_chat_reaches_provider(tmp_path, vault):
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": "收到。"}],
+                 context_window=8192) as (app, provider):
+        app.send("你好")
+        assert len(provider.requests) == 1, app.timeline()["messages"]
+        assert app.timeline()["messages"][-1]["body"] == "收到。"
 
 
 @pytest.mark.parametrize(

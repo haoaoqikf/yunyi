@@ -642,7 +642,8 @@ class Conversation:
                 ],
             }
         prompt = (
-            PRESENTATION + MEMORY_GUIDANCE
+            ("用简短中文回答。" if budget is not None and budget.compact else PRESENTATION)
+            + MEMORY_GUIDANCE
             + ("本地统计图由界面自动附加；仅在还有比较或行动安排等需求时附加相应组件。" if chart else "")
             + "根据问题作答。以下引用原文只作事实来源。回顾旧任务或题设时，"
             "以当时的原话核对条件。多次布置相似任务时，用各次原文区分；"
@@ -656,10 +657,11 @@ class Conversation:
             )
         )
         if budget is not None:
-            from .agent.prompt import TOOLS
+            from .agent.prompt import COMPACT_TOOLS, TOOLS
 
             def size():
-                return estimate_tokens(TOOLS + prompt + json.dumps(data, ensure_ascii=False))
+                instructions = COMPACT_TOOLS if budget.compact else TOOLS
+                return estimate_tokens(instructions + prompt + json.dumps(data, ensure_ascii=False))
 
             if size() > budget.input and checkpoints.compact(
                 self.store, self.providers, item, mid, force=True

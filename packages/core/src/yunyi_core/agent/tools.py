@@ -58,7 +58,7 @@ def request(ctx, spec, note=""):
     return f"已在对话里请求配置「{spec.label}」，等待用户填写；不要声称该项已经生效。"
 
 
-def register(agent, ctx):
+def register(agent, ctx, *, history_only=False):
     def history_rows(scope, clause, args, limit, width):
         from ..conversation import _display_excerpt, _excerpt
         from ..memory_context import history_filter
@@ -105,6 +105,9 @@ def register(agent, ctx):
                 for row in history_rows(scope, f" AND id IN ({slots})", ids, 4, 12000)]
         return {"历史资料": sorted(rows, key=lambda row: row["id"]),
                 "不可读取": sorted(set(ids) - {row["id"] for row in rows})}
+
+    if history_only:
+        return
 
     def table(name, title, columns, rows, limit=20):
         """把本地查询结果登记为表格实例；行与列有界，超出部分截断并标注。"""

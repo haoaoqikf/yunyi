@@ -9,7 +9,7 @@ from yunyi_core.agent.runtime import Outcome
 
 
 @contextmanager
-def harness(tmp_path, vault, api="openai", steps=None):
+def harness(tmp_path, vault, api="openai", steps=None, *, context_window=262144):
     """真实 Service + 本地假供应商，模型调用走完整 HTTP 路径。"""
     from fixtures.fake_provider import FakeProvider
 
@@ -24,7 +24,7 @@ def harness(tmp_path, vault, api="openai", steps=None):
                 "name": "假供应商",
                 "api": api,
                 "base_url": provider.base_url,
-                "models": [{"id": "fake"}],
+                "models": [{"id": "fake", "context_window": context_window}],
             },
             key="fixture-key",
         )["id"]
