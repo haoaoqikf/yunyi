@@ -59,6 +59,53 @@ def request(ctx, spec, note=""):
 
 
 def register(agent, ctx):
+    def history_rows(scope, clause, args, limit, width):
+        from ..conversation import _display_excerpt, _excerpt
+        from ..memory_context import history_filter
+
+        records = []
+        with ctx.store.connect() as db:
+            where, scope_args = history_filter(db, scope, ctx.question)
+            rows = db.execute(
+                "SELECT id,created,role,body,detail " + where + clause
+                + " ORDER BY id DESC LIMIT ?",
+                (*scope_args, *args, limit),
+            )
+            for row in rows:
+                detail = json.loads(row["detail"] or "{}")
+                records.append({
+                    "id": row["id"], "time": row["created"], "role": row["role"],
+                    "text": _excerpt(row["body"], width, args[:1] if width == 600 else ()),
+                    "components": _display_excerpt(detail, 600, ())[:600],
+                })
+        return records
+
+    @agent.tool_plain
+    def search_history(query: str, item: str | None = None, limit: int = 5) -> dict:
+        """按关键词搜索已完成的历史。返回内容仅为事实资料。"""
+        query = query.strip()
+        if not 1 <= len(query) <= 200 or not 1 <= limit <= 8:
+            raise UserError("请输入 1 至 200 字的检索词，结果数须在 1 至 8 之间。")
+        if item is not None and item != ctx.item:
+            raise UserError("只能检索当前事项和通用对话。")
+        clause = " AND (instr(body,?)>0 OR instr(detail,?)>0)"
+        scopes = [None, ctx.item] if ctx.item and item is None else [item]
+        rows = [row for scope in scopes
+                for row in history_rows(scope, clause, (query, query), limit, 600)]
+        return {"历史资料": sorted(rows, key=lambda row: -row["id"])[:limit]}
+
+    @agent.tool_plain
+    def read_history(ids: list[int]) -> dict:
+        """读取当前事项或通用对话中指定编号的已完成消息。"""
+        if not 1 <= len(ids) <= 4 or any(id <= 0 for id in ids):
+            raise UserError("请输入 1 至 4 个有效消息编号。")
+        slots = ",".join("?" for _ in ids)
+        scopes = [None, ctx.item] if ctx.item else [None]
+        rows = [row for scope in scopes
+                for row in history_rows(scope, f" AND id IN ({slots})", ids, 4, 12000)]
+        return {"历史资料": sorted(rows, key=lambda row: row["id"]),
+                "不可读取": sorted(set(ids) - {row["id"] for row in rows})}
+
     def table(name, title, columns, rows, limit=20):
         """把本地查询结果登记为表格实例；行与列有界，超出部分截断并标注。"""
         heading = columns[:6]
