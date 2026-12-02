@@ -272,3 +272,45 @@ def test_send_stores_and_prepare_injects_focus(store):
                 "SELECT detail FROM message WHERE id=?", (mid,)
             ).fetchone()[0]
             assert (detail is not None) is expected
+
+
+def test_focus_survives_streaming_failure_and_retry(tmp_path, vault):
+    """流式片段、失败与重试都只能改自己的字段，不能清掉这一轮的焦点。"""
+    from support import harness
+
+    with harness(tmp_path, vault,
+                 steps=[{"kind": "text", "text": "已按参数计算。"}]) as (app, provider):
+        part = compile(base())
+        with app.store.connect() as db:
+            source = message(db, "云仪", "结论", detail={"components": [part]})
+        focus = {
+            "message": source,
+            "title": "复利估算",
+            "state": {"years": 10},
+            "metrics": [],
+            "label": "复利估算：10 年",
+        }
+
+        sent = app.handlers["chat.send"](text="如果改成 5 年呢", focus=focus)
+        with app.store.connect() as db:
+            detail = json.loads(
+                db.execute("SELECT detail FROM message WHERE id=?", (sent["id"],)).fetchone()[0]
+            )
+        assert detail["focus"]["label"] == "复利估算：10 年"
+        assert "partial" not in detail
+
+        provider.fail_status = 500
+        failed = app.handlers["chat.send"](text="再算一次", focus=focus)
+        with app.store.connect() as db:
+            detail = json.loads(
+                db.execute("SELECT detail FROM message WHERE id=?", (failed["id"],)).fetchone()[0]
+            )
+        assert detail["focus"]["state"] == {"years": 10}
+        assert detail["error"]
+
+        provider.fail_status = None
+        provider.steps.append({"kind": "text", "text": "重试回答"})
+        app.handlers["chat.retry"](id=failed["id"])
+        assert "界面焦点是用户当前查看" in json.dumps(
+            provider.requests[-1]["body"], ensure_ascii=False
+        )

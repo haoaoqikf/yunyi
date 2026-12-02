@@ -518,6 +518,24 @@ def context(db, item, mid, question, *, include_preferences=True, budget=None):
     )
 
 
+def _record_failure(store, mid, warning, partial=None):
+    """把失败写回用户消息；焦点等本轮元数据必须保留，重试与回看都依赖它。"""
+    with store.connect() as db:
+        row = db.execute("SELECT detail FROM message WHERE id=?", (mid,)).fetchone()
+        try:
+            detail = json.loads(row["detail"] or "{}") if row else {}
+        except ValueError:
+            detail = {}
+        detail.pop("partial", None)
+        detail["error"] = warning
+        if partial is not None:
+            detail["partial"] = partial
+        db.execute(
+            "UPDATE message SET status='失败',detail=? WHERE id=?",
+            (json.dumps(detail, ensure_ascii=False), mid),
+        )
+
+
 class Conversation:
     def __init__(self, store, providers, emit, runtime, on_completed=None):
         self.on_completed = on_completed
@@ -554,10 +572,16 @@ class Conversation:
                 return
             self._publish(mid, body, parts)
             # 窗口重连直接读内存；核心被终止时，从用户消息上最近的检查点恢复可读部分。
+            # 只合并 partial：同一行上的焦点等本轮元数据必须保留，重试与回看都依赖它。
             if now >= next_save:
-                detail = json.dumps({"partial": {"body": body, "components": parts}}, ensure_ascii=False)
+                partial = json.dumps({"body": body, "components": parts}, ensure_ascii=False)
                 with self.store.connect() as db:
-                    db.execute("UPDATE message SET detail=? WHERE id=? AND status='发送中'", (detail, mid))
+                    db.execute(
+                        """UPDATE message
+                           SET detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?))
+                           WHERE id=? AND status='发送中'""",
+                        (partial, mid),
+                    )
                 next_save = now + 2
 
         def on_text(delta):
@@ -871,8 +895,11 @@ class Conversation:
 
     def retry(self, id):
         with self.lock, self.store.connect() as db:
+            # 焦点属于这一轮问题，重试只清除上一次的失败与半截回答。
             if not db.execute(
-                "UPDATE message SET status='发送中',detail=NULL WHERE id=? AND role='用户' AND status='失败'",
+                "UPDATE message SET status='发送中',"
+                "detail=json_remove(detail,'$.error','$.partial') "
+                "WHERE id=? AND role='用户' AND status='失败'",
                 (id,),
             ).rowcount:
                 raise UserError("仅可重试失败的问题。")
@@ -893,15 +920,11 @@ class Conversation:
                 if isinstance(exc, UserError)
                 else "请求失败，请检查供应商设置后重试。"
             )
-            detail = {"error": warning}
             draft = self.streaming
+            partial = None
             if draft and (draft["body"] or draft["components"]):
-                detail["partial"] = {"body": draft["body"], "components": draft["components"]}
-            with self.store.connect() as db:
-                db.execute(
-                    "UPDATE message SET status='失败',detail=? WHERE id=?",
-                    (json.dumps(detail, ensure_ascii=False), mid),
-                )
+                partial = {"body": draft["body"], "components": draft["components"]}
+            _record_failure(self.store, mid, warning, partial)
         finally:
             self.streaming = None
         self.emit("timeline", {})
@@ -923,11 +946,7 @@ class Conversation:
                     return {"pending": True}
                 reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)
             except UserError as exc:
-                with self.store.connect() as db:
-                    db.execute(
-                        "UPDATE message SET status='失败',detail=? WHERE id=?",
-                        (json.dumps({"error": str(exc)}, ensure_ascii=False), mid),
-                    )
+                _record_failure(self.store, mid, str(exc))
                 raise
             finally:
                 self.streaming = None
