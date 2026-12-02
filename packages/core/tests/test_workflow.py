@@ -30,6 +30,7 @@ def test_delegation_is_prepared_by_tool_and_waits_for_directory(tmp_path, vault)
 
 def test_follow_and_provider_switch_share_one_conversation(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
+        app.prs.poll = lambda: {}
         app.handlers["github.configure"](repo="owner/repo", key="fixture")
         provider.steps.extend(
             [
@@ -42,6 +43,10 @@ def test_follow_and_provider_switch_share_one_conversation(tmp_path, vault):
             ]
         )
         app.handlers["chat.send"](text="帮我关注 owner/repo#42，等评审 42")
+        timeline = app.handlers["timeline"]()
+        assert not timeline["items"]
+        card = next(s for s in timeline["surfaces"] if s["kind"] == "execution_trust")
+        assert app.act(card["id"], "grant_all", card["revision"])["applied"]
         assert any(m["id"] == "owner/repo#42" for m in app.handlers["timeline"]()["items"])
         assert len(provider.requests) == 2
 

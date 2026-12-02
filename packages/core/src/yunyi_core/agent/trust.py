@@ -25,6 +25,8 @@ class ToolTrust(AbstractCapability):
         name = call.tool_name
         if name in _FILE_TOOLS:
             capability = "files"
+        elif name == "follow_pr":
+            capability = "github"
         elif name in _TERMINAL_TOOLS:
             capability = "terminal"
         else:

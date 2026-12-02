@@ -179,3 +179,54 @@ def test_week_query_stays_global_with_multiple_tracked_prs(store):
         question = "最近七天，每天新增多少个需要我处理的 PR？再按先后教我如何跟进它们。"
         assert locate(db, question, None) == (None, None)
         assert locate(db, question, "e/r#21") == (None, None)
+
+
+def test_service_poll_pauses_without_trust_and_stops_between_requests(store, vault):
+    from yunyi_core.execution_trust import CAPABILITIES
+    from yunyi_core.followup import GitHub
+    from yunyi_core.service import Service
+
+    events, requests = [], []
+    scope = {key: spec[0] for key, spec in CAPABILITIES.items()}
+    app = Service(store.path.parent, lambda event, _: events.append(event), vault, defer_polling=True)
+    repo = Repo()
+    revoke_during_request = True
+
+    def respond(request):
+        path = request.url.path
+        requests.append(path)
+        if path == "/user" and revoke_during_request:
+            app.trust.revoke()
+        payload = repo.get(path) if "/timeline" not in path and "/reviews" not in path else []
+        return httpx.Response(200, json=payload)
+
+    def factory(token):
+        api = GitHub(token)
+        api.client.close()
+        api.client = httpx.Client(base_url="https://api.github.com", transport=httpx.MockTransport(respond))
+        return api
+
+    try:
+        app.prs.factory = factory
+        app.prs.configure("owner/repo", "read-only")
+        app.prs.follow(42, "等审查")
+        assert app.handlers["github.poll"]() == {"paused": True}
+        assert not requests
+        assert not app.timeline()["surfaces"]
+
+        app.trust.grant(0, scope)
+        assert app.handlers["github.poll"]() == {"paused": True}
+        assert requests == ["/user"]
+        with store.connect() as db:
+            assert db.execute("SELECT cursor FROM item").fetchone()[0] is None
+
+        revoke_during_request = False
+        app.trust.grant(2, scope)
+        assert app.handlers["github.poll"]() == {"items": 1}
+        assert requests[-4:] == [
+            "/user", "/repos/owner/repo/pulls/42",
+            "/repos/owner/repo/issues/42/timeline", "/repos/owner/repo/pulls/42/reviews",
+        ]
+        assert "notice" not in events
+    finally:
+        app.close()

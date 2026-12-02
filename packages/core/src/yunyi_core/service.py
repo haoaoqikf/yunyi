@@ -54,7 +54,7 @@ class Service:
         self.surfaces.bind("run", self._run_payload)
         self.surfaces.bind("tasks", self._tasks_payload)
         self.providers = Providers(self.store, vault)
-        self.prs = Followup(self.store, vault, emit, config=self.config)
+        self.prs = Followup(self.store, vault, emit, config=self.config, trust=self.trust)
         self.tasks = Delegations(self.store, emit, config=self.config, surfaces=self.surfaces)
         self.runtime = Runtime(
             self.store,
@@ -72,6 +72,7 @@ class Service:
             disable_memory=lambda id: self.chat.disable_memory(id),
         )
         self.stop = Event()
+        self.poll_wake = Event()
         self.cognition_wake = Event()
         self.chat = Conversation(
             self.store, self.providers, emit, self.runtime,
@@ -246,6 +247,7 @@ class Service:
         elif action == "grant_all":
             scope = {item["id"]: item["version"] for item in payload["capabilities"]}
             self.trust.grant(payload["revision"], scope)
+            self.poll_wake.set()
             self.surfaces.finish(id, "已完成", "已永久授权全部功能。")
             continuation = row["run"]
             applied = True
@@ -375,7 +377,8 @@ class Service:
                 self.prs.poll()
             except Exception:
                 self.emit("notice", {"text": "GitHub 采集暂时失败，下次将继续。"})
-            self.stop.wait(60)
+            self.poll_wake.wait(60)
+            self.poll_wake.clear()
 
     def _compact_history(self):
         while not self.stop.is_set():
@@ -407,6 +410,7 @@ class Service:
             return
         self._closed = True
         self.stop.set()
+        self.poll_wake.set()
         self.cognition_wake.set()
         self.cognition.join(timeout=1)
         self.runtime.close()

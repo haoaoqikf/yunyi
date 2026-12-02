@@ -1,7 +1,7 @@
 import re
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
-from threading import Lock
+from threading import Event, Lock
 from urllib.parse import urlsplit
 
 import httpx
@@ -15,9 +15,14 @@ REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+")
 WAIT, ACTION = "等待审查", "需要修改"
 
 
+class PollPaused(Exception):
+    pass
+
+
 class GitHub:
     def __init__(self, token, cache=None):
         self.cache = cache if cache is not None else OrderedDict()
+        self.request = None
         self.client = httpx.Client(
             base_url="https://api.github.com",
             timeout=20,
@@ -30,7 +35,8 @@ class GitHub:
     def _page(self, path):
         cached = self.cache.get(path)
         headers = {"If-None-Match": cached[0]} if cached else {}
-        response = self.client.get(path, headers=headers)
+        send = self.request or self.client.get
+        response = send(path, headers=headers)
         if cached and response.status_code == 304:
             self.cache.move_to_end(path)
             return cached[1:]
@@ -133,9 +139,10 @@ def history(pr, timeline, reviews):
 
 
 class Followup:
-    def __init__(self, store, vault, emit, factory=None, config=None):
+    def __init__(self, store, vault, emit, factory=None, config=None, trust=None):
         self.store, self.vault, self.emit = store, vault, emit
         self.config = config or Config(store, vault)
+        self.trust = trust
         self.cache = OrderedDict()
         self.factory = factory or (lambda token: GitHub(token, self.cache))
         self.lock = Lock()
@@ -183,10 +190,46 @@ class Followup:
         self.emit("timeline", {})
         return {"item": item}
 
+    def _require_poll_access(self, revision):
+        if revision is not None and not self.trust.still_permits("github", revision):
+            raise PollPaused()
+
+    def _request(self, api, revision, path, **kwargs):
+        stopped = Event()
+
+        def dispatch(_):
+            self._require_poll_access(revision)
+
+        try:
+            operation, _ = self.trust.start("github", dispatch, stopped.set, task="github.poll")
+        except UserError:
+            raise PollPaused() from None
+        outcome = "待核实"
+        try:
+            if stopped.is_set() or not self.trust.still_permits("github", revision):
+                raise PollPaused()
+            response = api.client.get(path, **kwargs)
+            outcome = "完成"
+            if stopped.is_set() or not self.trust.still_permits("github", revision):
+                raise PollPaused()
+            return response
+        finally:
+            self.trust.finish(operation, outcome)
+
     def poll(self):
+        try:
+            return self._poll()
+        except PollPaused:
+            return {"paused": True}
+
+    def _poll(self):
         alerts = []
         missing = []
         with self.lock:
+            revision = None
+            if self.trust is not None:
+                revision = self.trust.snapshot()["revision"]
+                self._require_poll_access(revision)
             with self.store.connect() as db:
                 scope = setting(db, "repo")
                 items = [
@@ -200,6 +243,8 @@ class Followup:
             if not token:
                 raise UserError("GitHub 只读凭据缺失。")
             api = self.factory(token)
+            if revision is not None:
+                api.request = lambda path, **kwargs: self._request(api, revision, path, **kwargs)
             try:
                 user = api.get("/user")["login"].casefold()
                 for item in items:
@@ -217,6 +262,7 @@ class Followup:
                             raise
                         missing.append(item)
                         continue
+                    self._require_poll_access(revision)
                     with self.store.connect() as db:
                         alerts.extend(self._apply(db, item, pr, rows, user))
             except (httpx.HTTPError, KeyError, ValueError):
@@ -232,6 +278,7 @@ class Followup:
                 raise UserError(
                     "部分 PR 无法读取，请检查 " + "、".join(missing[:3]) + "。"
                 )
+            self._require_poll_access(revision)
             with self.store.connect() as db:
                 today = datetime.now(get_localzone()).date()
                 last = setting(db, "covered_through")
