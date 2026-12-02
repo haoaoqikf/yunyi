@@ -50,6 +50,7 @@ class Service:
         self.emit = emit
         self.trust = ExecutionTrust(self.store)
         self.trust_actions = Lock()
+        self.decision_actions = Lock()
         self.config = Config(self.store, vault)
         self.surfaces = Surfaces(self.store, self._publish)
         self.surfaces.bind("run", self._run_payload)
@@ -226,10 +227,12 @@ class Service:
             return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}
         payload = json.loads(row["payload"] or "{}")
         if row["kind"] == "decision":
-            actions = [item["id"] for item in self.surfaces.actions(row)]
-            if revision != row["revision"] or action not in actions:
-                return {"applied": False, "surface": self.surfaces.project(row)}
-            self.chat.resume(row["run"], row["ref"].split(":", 1)[1], actions.index(action))
+            with self.decision_actions:
+                row = self.surfaces.get(id)
+                actions = [item["id"] for item in self.surfaces.actions(row)]
+                if revision != row["revision"] or action not in actions:
+                    return {"applied": False, "surface": self.surfaces.project(row)}
+                self.chat.resume(row["run"], row["ref"].split(":", 1)[1], actions.index(action))
         elif row["kind"] == "approval":
             self._decide(row, payload, action)
         else:
@@ -284,10 +287,7 @@ class Service:
         result = self.trust.revoke(revision)
         with self.store.connect() as db:
             waiting = [row[0] for row in db.execute(
-                """SELECT DISTINCT s.run FROM surface s
-                   JOIN agent_run r ON r.id=s.run
-                   WHERE s.kind='execution_trust' AND s.state=? AND r.state='等待授权'""",
-                (PENDING,),
+                "SELECT id FROM agent_run WHERE state='等待授权'",
             )]
             delegated = [dict(row) for row in db.execute(
                 """SELECT id,payload FROM surface WHERE kind='execution_trust' AND state=?

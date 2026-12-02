@@ -50,3 +50,32 @@ def test_trash_requires_exact_decision_even_with_global_grant(tmp_path, vault):
         assert click(app, second, "choose_1")["applied"]
         assert b.exists()
         assert app.trust.permits("files")
+
+
+def test_simultaneous_choices_cannot_resume_twice(tmp_path, vault):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.extend([
+            {"kind": "tool", "name": "request_confirmation", "args": {"question": "执行吗？"}},
+            {"kind": "text", "text": "收到。"},
+        ])
+        app.send("先问我再继续")
+        card = active(app, "decision")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(click, app, card, "choose_0") for _ in range(2)]
+            assert sorted(result.result(timeout=10)["applied"] for result in futures) == [False, True]
+        assert len(provider.requests) == 2
+        assert app.timeline()["messages"][-1]["body"] == "收到。"
+
+
+def test_emergency_stop_cancels_task_waiting_for_a_decision(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.append(
+            {"kind": "tool", "name": "request_confirmation", "args": {"question": "执行吗？"}},
+        )
+        app.send("先问我再继续")
+        card = active(app, "decision")
+        assert app.emergency_stop()["queued_cancelled"] == 1
+        assert not click(app, card, "choose_0")["applied"]
+        assert len(provider.requests) == 1
