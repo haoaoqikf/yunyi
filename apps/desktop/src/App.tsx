@@ -22,7 +22,8 @@ import {
   type Surface,
 } from "./client";
 import { AgentPanel } from "./AgentPanel";
-import { SurfaceHost } from "./SurfaceHost";
+import { SurfaceHost, SurfaceSlot } from "./SurfaceHost";
+import { ModalHost } from "./ModalHost";
 import { mergeSnapshot, mergeSurface } from "./surfaceState";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
@@ -129,6 +130,9 @@ export default function App() {
   const activeAction = useRef(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [anchor, setAnchor] = useState<number | null>(null);
+  // 弹窗队列：只在本次运行中由新出现的实例填充，重开应用不会自动弹窗。
+  const [modals, setModals] = useState<Surface[]>([]);
+  const dismissed = useRef(new Set<string>());
   const thread = useRef<HTMLElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
   const restoreScroll = useRef<ReturnType<typeof scrollAnchor>>(null);
@@ -264,6 +268,7 @@ export default function App() {
               ...current,
               surfaces: mergeSurface(current.surfaces ?? [], next),
             }));
+            enqueue(next);
           } else if (e.payload.name === "notice" && "text" in e.payload.data)
             setNotice(e.payload.data.text || "");
           else if (e.payload.name !== "ready" && redraw === undefined) {
@@ -490,12 +495,42 @@ export default function App() {
         ...current,
         surfaces: mergeSurface(current.surfaces ?? [], result.surface),
       }));
+      setModals((current) => {
+        if (!current.some((item) => item.id === result.surface.id)) return current;
+        if (result.surface.phase !== "pending")
+          return current.filter((item) => item.id !== result.surface.id);
+        return current.map((item) =>
+          item.id === result.surface.id ? result.surface : item,
+        );
+      });
     } catch (e) {
       setNotice(errorText(e));
     } finally {
       activeAction.current = false;
       setBusy(false);
     }
+  }
+  function enqueue(surface: Surface) {
+    // 只剩仍可操作的弹窗实例；已关闭过的实例不会因为后续变化再次弹出。
+    if (surface.container !== "modal" || surface.phase !== "pending") return;
+    if (dismissed.current.has(surface.id)) return;
+    setModals((current) =>
+      current.some((item) => item.id === surface.id)
+        ? current.map((item) => (item.id === surface.id ? surface : item))
+        : [...current, surface],
+    );
+  }
+  function openModal(surface: Surface) {
+    dismissed.current.delete(surface.id);
+    setModals((current) =>
+      current.some((item) => item.id === surface.id) ? current : [...current, surface],
+    );
+  }
+  function closeModal() {
+    setModals((current) => {
+      if (current.length) dismissed.current.add(current[0].id);
+      return current.slice(1);
+    });
   }
   const surfaces = data.surfaces ?? [];
   const waiting = surfaces.filter((surface) => surface.actions.length > 0).length;
@@ -611,11 +646,12 @@ export default function App() {
               {surfaces
                 .filter((surface) => surface.message === m.id)
                 .map((surface) => (
-                  <SurfaceHost
+                  <SurfaceSlot
                     key={surface.id}
                     surface={surface}
                     busy={busy}
                     act={(action, extra) => act(surface, action, extra)}
+                    onOpen={() => openModal(surface)}
                   />
                 ))}
             </article>
@@ -699,6 +735,14 @@ export default function App() {
             onClose={backToChat}
           />
         </Suspense>
+      )}
+      {online && modals.length > 0 && (
+        <ModalHost
+          surface={modals[0]}
+          busy={busy}
+          act={(action, extra) => act(modals[0], action, extra)}
+          onClose={closeModal}
+        />
       )}
     </div>
   );

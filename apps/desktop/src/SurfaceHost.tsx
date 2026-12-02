@@ -32,3 +32,31 @@ export function SurfaceHost(props: SurfaceBodyProps) {
   if (!Body) return null;
   return <Body {...props} />;
 }
+
+const PENDING: Record<string, string> = {
+  approval: "这项操作需要单独确认。",
+  config: "这项配置需要单独填写。",
+};
+
+/**
+ * 消息位置的占位：弹窗类实例关闭后回到这里，仍可再次打开。
+ * 占位只表达「还有一件事」，具体内容留在弹窗里。
+ */
+export function SurfaceSlot({
+  surface,
+  act,
+  busy,
+  onOpen,
+}: SurfaceBodyProps & { onOpen: () => void }) {
+  if (surface.container === "modal" && surface.phase === "pending") {
+    return (
+      <section className="surface-placeholder" aria-label="待确认">
+        <p>{PENDING[surface.kind] ?? "这项操作需要单独确认。"}</p>
+        <button type="button" onClick={onOpen}>
+          打开确认
+        </button>
+      </section>
+    );
+  }
+  return <SurfaceHost surface={surface} act={act} busy={busy} />;
+}

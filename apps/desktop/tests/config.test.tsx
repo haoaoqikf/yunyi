@@ -39,6 +39,7 @@ const secret: Surface = {
     { id: "submit", style: "primary" },
     { id: "cancel", style: "quiet" },
   ],
+  container: "inline",
   created: "2026-12-01 10:00:00",
   decided: null,
 };

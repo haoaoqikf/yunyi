@@ -177,19 +177,22 @@ class Surfaces:
     # ---- 写入 ----
 
     def open(
-        self, id, kind, origin, message, payload, *, run=None, ref=None, source=None, db=None
+        self, id, kind, origin, message, payload, *, run=None, ref=None, source=None,
+        container="inline", db=None,
     ):
         """登记或重置一个实例。重复登记同一标识视为同一次交互的重新开始。"""
         data = payload_of(kind, payload)
         with self._connection(db) as conn:
             conn.execute(
-                """INSERT INTO surface(id,kind,origin,message,run,ref,payload,state,source,revision)
-                   VALUES (?,?,?,?,?,?,?,?,?,1)
+                """INSERT INTO surface(id,kind,origin,message,run,ref,payload,state,source,
+                                      container,revision)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,1)
                    ON CONFLICT(id) DO UPDATE SET
                      kind=excluded.kind,origin=excluded.origin,message=excluded.message,
                      run=excluded.run,ref=excluded.ref,payload=excluded.payload,
                      state=excluded.state,outcome=NULL,decided=NULL,
-                     source=excluded.source,revision=surface.revision+1""",
+                     source=excluded.source,container=excluded.container,
+                     revision=surface.revision+1""",
                 (
                     id,
                     kind,
@@ -200,11 +203,13 @@ class Surfaces:
                     json.dumps(data, ensure_ascii=False),
                     PENDING,
                     source,
+                    container,
                 ),
             )
         self.touch(id)
 
-    def open_bound(self, id, kind, origin, message, source, *, run=None, ref=None):
+    def open_bound(self, id, kind, origin, message, source, *, run=None, ref=None,
+                   container="inline"):
         """登记一个绑定实例：首帧展示数据也由权威记录生成，调用方不提供数值。"""
         builder = self.builders.get(source)
         if builder is None:
@@ -212,7 +217,10 @@ class Surfaces:
         payload = builder(id)
         if payload is None:
             raise UserError("绑定的数据还不可用。")
-        self.open(id, kind, origin, message, payload, run=run, ref=ref, source=source)
+        self.open(
+            id, kind, origin, message, payload, run=run, ref=ref, source=source,
+            container=container,
+        )
 
     def update(self, id, *, state=None, outcome=_UNSET, payload=None, decided=False, db=None):
         sets, args = [], []
@@ -313,6 +321,7 @@ class Surfaces:
             "kind": row["kind"],
             "origin": row["origin"],
             "message": row["message"],
+            "container": row["container"],
             "payload": json.loads(row["payload"] or "{}"),
             "state": state,
             "outcome": row["outcome"],

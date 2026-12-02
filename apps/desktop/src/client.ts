@@ -150,6 +150,7 @@ export interface Surface {
   kind: string;
   origin: string;
   message: number | null;
+  container: "inline" | "modal";
   payload: {
     tool_name?: string;
     target?: string | string[] | null;

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from send2trash import send2trash
 
+from .. import surface_policy
 from ..errors import UserError
 from ..followup import daily
 
@@ -46,7 +47,13 @@ def request(ctx, spec, note=""):
         "note": note[:200],
     }
     ctx.surfaces.open(
-        f"config:{uuid4()}", "config", "model", ctx.question, payload
+        f"config:{uuid4()}",
+        "config",
+        "model",
+        ctx.question,
+        payload,
+        # 凭据输入需要独立注意力，其余配置就地填写。
+        container=surface_policy.config(payload["form_type"]),
     )
     return f"已在对话里请求配置「{spec.label}」，等待用户填写；不要声称该项已经生效。"
 

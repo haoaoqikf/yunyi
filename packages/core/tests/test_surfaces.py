@@ -248,3 +248,57 @@ def test_surface_table_has_source_column(tmp_path):
             row[1] for row in db.execute("PRAGMA table_info(surface)").fetchall()
         }
     assert {"revision", "source"} <= columns
+
+def test_registered_container_follows_operation_risk(tmp_path, vault):
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "已有.md").write_text("旧内容", encoding="utf-8")
+    (work / "旧稿.txt").write_text("旧", encoding="utf-8")
+    with harness(tmp_path, vault) as (app, provider):
+        app.handlers["workspace.configure"](path=str(work))
+        provider.steps.extend(
+            [
+                {"kind": "tool", "name": "write_file", "args": {"path": "新稿.md", "content": "新"}},
+                {"kind": "text", "text": "已写入。"},
+                {"kind": "tool", "name": "write_file", "args": {"path": "已有.md", "content": "覆盖"}},
+                {"kind": "text", "text": "已覆盖。"},
+                {"kind": "tool", "name": "move_to_trash", "args": {"paths": ["旧稿.txt"]}},
+                {"kind": "text", "text": "已移入回收站。"},
+            ]
+        )
+        app.handlers["chat.send"](text="写一个新文件")
+        first = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"][0]
+        assert first["container"] == "inline"
+        app.handlers["surface.act"](id=first["id"], action="allow", revision=first["revision"])
+
+        app.handlers["chat.send"](text="覆盖已有文件")
+        second = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"][-1]
+        assert second["container"] == "modal"
+        app.handlers["surface.act"](id=second["id"], action="deny", revision=second["revision"])
+
+        app.handlers["chat.send"](text="删掉旧稿")
+        third = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"][-1]
+        assert third["container"] == "modal"
+
+
+def test_secret_config_is_modal_and_path_config_is_inline(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.extend(
+            [
+                {"kind": "tool", "name": "request_config", "args": {"item": "github_token"}},
+                {"kind": "text", "text": "请填写。"},
+            ]
+        )
+        app.handlers["chat.send"](text="配置凭据")
+        token = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "config"][0]
+        assert token["container"] == "modal"
+
+        provider.steps.extend(
+            [
+                {"kind": "tool", "name": "request_config", "args": {"item": "local_workspace"}},
+                {"kind": "text", "text": "请填写。"},
+            ]
+        )
+        app.handlers["chat.send"](text="配置目录")
+        workspace = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "config"][-1]
+        assert workspace["container"] == "inline"

@@ -24,24 +24,50 @@ parser.add_argument("--data-dir", required=True)
 parser.add_argument("--workspace", required=True)
 parser.add_argument("--target", default="验收.md")
 parser.add_argument("--rounds", type=int, default=3, help="可重复的授权轮次")
+parser.add_argument(
+    "--tool",
+    choices=["write", "trash", "secret"],
+    default="write",
+    help="生成哪一类交互：写入、回收站删除或凭据配置",
+)
 args = parser.parse_args()
 
 steps = []
 for index in range(args.rounds):
-    steps.append(
-        {
-            "kind": "tool",
-            "name": "write_file",
-            "args": {"path": f"{index + 1}-{args.target}", "content": "界面验收写入。"},
-        }
-    )
-    steps.append({"kind": "text", "text": "已写入。"})
+    if args.tool == "trash":
+        steps.append(
+            {
+                "kind": "tool",
+                "name": "move_to_trash",
+                "args": {"paths": [f"{index + 1}-旧稿{index + 1}.txt"]},
+            }
+        )
+        steps.append({"kind": "text", "text": "已移入回收站。"})
+    elif args.tool == "secret":
+        steps.append(
+            {"kind": "tool", "name": "request_config", "args": {"item": "github_token"}}
+        )
+        steps.append({"kind": "text", "text": "请填写只读凭据。"})
+    else:
+        steps.append(
+            {
+                "kind": "tool",
+                "name": "write_file",
+                "args": {"path": f"{index + 1}-{args.target}", "content": "界面验收写入。"},
+            }
+        )
+        steps.append({"kind": "text", "text": "已写入。"})
 
 provider = FakeProvider("openai", steps)
 
 with provider:
     workspace = Path(args.workspace)
     workspace.mkdir(parents=True, exist_ok=True)
+    if args.tool == "trash":
+        for index in range(args.rounds):
+            (workspace / f"{index + 1}-旧稿{index + 1}.txt").write_text(
+                "验收用旧稿。", encoding="utf-8"
+            )
     service = Service(Path(args.data_dir), lambda *_: None, defer_polling=True)
     try:
         saved = service.providers.save(

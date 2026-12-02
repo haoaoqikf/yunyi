@@ -13,6 +13,7 @@ const base: Surface = {
   phase: "pending",
   revision: 2,
   actions: [],
+  container: "inline",
   created: "2026-12-01 10:00:00",
   decided: null,
 };

@@ -21,6 +21,7 @@ const pending: Surface = {
     { id: "allow", style: "primary" },
     { id: "deny", style: "quiet" },
   ],
+  container: "inline",
   created: "2026-12-01 10:00:00",
   decided: null,
 };

@@ -24,7 +24,7 @@
     {
       "version": 1, "kind": "event", "name": "surface.updated",
       "data": { "surface": {
-        "id": "run:3", "kind": "run", "origin": "client", "message": 21,
+        "id": "run:3", "kind": "run", "origin": "client", "message": 21, "container": "inline",
         "payload": { "state": "执行中", "calls": 2, "budget": 12, "step": "write_file", "workdir": "C:/work" },
         "state": "待确认", "outcome": null, "phase": "pending", "revision": 4, "actions": [],
         "created": "2026-12-01 10:00:00", "decided": null } }
@@ -32,12 +32,12 @@
     {
       "version": 1, "kind": "response", "id": "surfaces",
       "result": { "messages": [], "surfaces": [
-        { "id": "approval:3:call_1", "kind": "approval", "origin": "client", "message": 7,
+        { "id": "approval:3:call_1", "kind": "approval", "origin": "client", "message": 7, "container": "inline",
           "payload": { "tool_name": "write_file", "target": "\"笔记.md\"" },
           "state": "待确认", "outcome": null, "phase": "pending", "revision": 1,
           "actions": [{ "id": "allow", "style": "primary" }, { "id": "deny", "style": "quiet" }],
           "created": "2026-12-01 10:00:00", "decided": null },
-        { "id": "config:1", "kind": "config", "origin": "model", "message": 7,
+        { "id": "config:1", "kind": "config", "origin": "model", "message": 7, "container": "modal",
           "payload": { "item": "github_token", "label": "GitHub 只读凭据", "form_type": "secret" },
           "state": "已过期", "outcome": "已过期", "phase": "settled", "revision": 3,
           "actions": [],

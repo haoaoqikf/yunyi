@@ -435,6 +435,7 @@
         "kind": { "type": "string", "maxLength": 32 },
         "origin": { "type": "string", "maxLength": 32 },
         "message": { "type": ["integer", "null"], "minimum": 1 },
+        "container": { "enum": ["inline", "modal"] },
         "payload": { "type": "object" },
         "state": { "type": "string", "maxLength": 32 },
         "outcome": { "type": ["string", "null"] },

@@ -640,3 +640,43 @@ th button {
   display: grid;
   gap: 0.2rem;
 }
+
+.surface-placeholder {
+  border: 1px dashed var(--line, #d8d2c4);
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.9rem;
+  margin-top: 0.6rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.surface-placeholder p {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+.surface-modal {
+  position: relative;
+  border: none;
+  border-radius: 0.8rem;
+  padding: 1.1rem 1.2rem 1rem;
+  width: min(32rem, 90vw);
+  background: var(--surface, #fff);
+  color: inherit;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+}
+.surface-modal::backdrop {
+  background: rgba(20, 20, 20, 0.35);
+}
+.surface-modal-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+}
+.surface-modal .surface-approval,
+.surface-modal .surface-config {
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+}

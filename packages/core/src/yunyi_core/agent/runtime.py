@@ -31,6 +31,7 @@ from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import FileSystem, Shell
 from pydantic_ai_harness.permissions import Permissions
 
+from .. import surface_policy
 from ..errors import UserError
 from . import models, tools
 from .prompt import INSTRUCTIONS
@@ -329,6 +330,9 @@ class Runtime:
             question = db.execute(
                 "SELECT question FROM agent_run WHERE id=?", (run,)
             ).fetchone()[0]
+            workdir = db.execute(
+                "SELECT workdir FROM agent_run WHERE id=?", (run,)
+            ).fetchone()[0]
             for call in requests.approvals:
                 args = (requests.validated_args or {}).get(call.tool_call_id, call.args)
                 target = args.get("path") or args.get("paths") or args.get("command") or ""
@@ -361,6 +365,8 @@ class Runtime:
                     },
                     run=run,
                     ref=approval_id,
+                    # 承载空间由操作后果决定：删除与命令独占注意力，覆盖写入升级为弹窗。
+                    container=surface_policy.approval(call.tool_name, args, workdir),
                     db=db,
                 )
 

@@ -194,6 +194,7 @@ it("未决的配置实例计入等待确认提示", async () => {
               { id: "submit", style: "primary" },
               { id: "cancel", style: "quiet" },
             ],
+            container: "inline",
             created: "今天",
             decided: null,
           },
@@ -221,6 +222,7 @@ it("动作响应直接替换实例，不重新读取整页时间线", async () =
       { id: "allow", style: "primary" as const },
       { id: "deny", style: "quiet" as const },
     ],
+    container: "inline",
     created: "今天",
     decided: null,
   };
@@ -266,6 +268,7 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
     phase: "pending" as const,
     revision: 2,
     actions: [],
+    container: "inline",
     created: "今天",
     decided: null,
   };
@@ -318,4 +321,68 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
     .mocked(call)
     .mock.calls.filter(([method]) => method === "timeline");
   expect(timelineCalls).toHaveLength(1);
+});
+
+it("弹窗按到达顺序排队，重开时不在快照里自动弹出", async () => {
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute("open");
+  };
+  const question = { ...saved, body: "配置凭据", status: "完成" };
+  const modal = (id: string, label: string) => ({
+    id,
+    kind: "config",
+    origin: "model",
+    message: question.id,
+    container: "modal" as const,
+    payload: { item: "github_token", label, form_type: "secret" },
+    state: "待确认",
+    outcome: null,
+    phase: "pending" as const,
+    revision: 1,
+    actions: [
+      { id: "submit", style: "primary" as const },
+      { id: "cancel", style: "quiet" as const },
+    ],
+    created: "今天",
+    decided: null,
+  });
+  vi.mocked(invoke).mockResolvedValue(null);
+  vi.mocked(call).mockImplementation(async (method) => {
+    if (method === "timeline")
+      return {
+        ...empty,
+        messages: [question],
+        surfaces: [modal("config:old", "快照里的凭据")],
+      };
+    return {};
+  });
+  render(<App />);
+  expect(await screen.findByText("这项配置需要单独填写。")).toBeTruthy();
+  // 快照里已有的弹窗实例不自动弹出，只在原位留占位。
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  const handler = vi
+    .mocked(listen)
+    .mock.calls.find(([event]) => event === "core-event")![1] as (event: {
+    payload: unknown;
+  }) => void;
+  const push = (surface: unknown) =>
+    handler({
+      payload: { version: 1, kind: "event", name: "surface.updated", data: { surface } },
+    });
+  await act(async () => push(modal("config:a", "凭据 A")));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+  expect(screen.getByLabelText("凭据 A")).toBeTruthy();
+
+  await act(async () => push(modal("config:b", "凭据 B")));
+  expect(screen.queryByLabelText("凭据 B")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+  expect(await screen.findByLabelText("凭据 B")).toBeTruthy();
+  expect(
+    vi.mocked(call).mock.calls.filter(([method]) => method === "surface.act"),
+  ).toHaveLength(0);
 });
