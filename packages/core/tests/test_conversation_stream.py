@@ -91,6 +91,44 @@ def test_interrupted_stream_keeps_partial_and_retry_replaces_it_on_same_question
         service.handlers["chat.retry"](id=question)
 
 
+def test_bar_components_reach_the_wire_and_the_saved_reply(live_chat):
+    """模型交出柱状图后，流帧与最终回复都带得上，且每个帧都通过共享协议校验。"""
+    from yunyi_core.protocol import envelope, validator
+
+    service, frames = live_chat
+    bar = {
+        "type": "bar", "title": "各方案成本",
+        "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
+        "categories": ["方案一", "方案二"], "values": [120, 90],
+    }
+    chunks = [
+        '{"body":"成本对比","components":[{"type":"bar","title":"各方案成本",',
+        '"x_label":"方案","x_unit":"","y_label":"成本","y_unit":"元",',
+        '"categories":["方案一","方案二"],"values":[120,90]}]}',
+    ]
+
+    def generate(prompt, on_text):
+        for chunk in chunks:
+            on_text(chunk)
+        return "".join(chunks)
+
+    service.chat.runtime = StubRuntime(generate)
+    service.handlers["chat.send"](text="比较各方案成本")
+    # 桌面丢掉任何未通过协议校验的帧，所以这里按真实事件封套逐帧校验。
+    assert all(
+        validator.is_valid(envelope("event", name="chat.stream", data=frame))
+        for frame in frames
+    )
+    # 分类与数值成对：任何一帧都不出现半张柱状图。
+    for frame in frames:
+        for part in frame["components"]:
+            assert len(part["categories"]) == len(part["values"])
+    assert any(frame["components"] for frame in frames)
+    final = service.handlers["timeline"]()
+    assert final["messages"][-1]["body"] == "成本对比"
+    assert final["messages"][-1]["detail"]["components"] == [bar]
+
+
 def test_core_restart_recovers_checkpoint_without_storing_every_fragment(live_chat, tmp_path, vault, monkeypatch):
     service, frames = live_chat
     tick = 1.0
