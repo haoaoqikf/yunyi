@@ -1,6 +1,4 @@
 import json
-import os
-from pathlib import Path
 from threading import RLock
 from typing import Literal
 from urllib.parse import urlsplit
@@ -72,44 +70,6 @@ class Vault:
             self.backend.delete_password(self.namespace + "/" + key, "token")
 
 
-def claude_config():
-    directory = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    try:
-        data = json.loads((directory / "settings.json").read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        data = None
-    env = data.get("env") if isinstance(data, dict) else None
-    env = env if isinstance(env, dict) else {}
-    candidates = [
-        env.get("ANTHROPIC_MODEL"),
-        data.get("model") if isinstance(data, dict) else None,
-        env.get("ANTHROPIC_DEFAULT_SONNET_MODEL"),
-    ]
-    model = next(
-        (v.strip() for v in candidates if isinstance(v, str) and v.strip()), ""
-    )
-    key = env.get("ANTHROPIC_API_KEY")
-    base = env.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com"
-    try:
-        base = Provider.endpoint(base)
-    except (TypeError, ValueError, AttributeError):
-        base = ""
-    warning = "" if model and base else "请手动补全 API 地址或模型。"
-    if not isinstance(data, dict):
-        warning = "无法读取 Claude Code 配置，请手动录入。"
-    return (
-        {
-            "name": "Claude Code",
-            "api": "anthropic",
-            "base_url": base,
-            "models": [ModelConfig(id=model).model_dump()] if model else [],
-            "has_key": isinstance(key, str) and bool(key),
-            "warning": warning,
-        },
-        key if isinstance(key, str) else None,
-    )
-
-
 class Providers:
     def __init__(self, store, vault, transport=None):
         self.store = store
@@ -142,14 +102,8 @@ class Providers:
                 "default": setting(db, "model"),
             }
 
-    def save(self, config, id=None, key=None, copy_key=False):
+    def save(self, config, id=None, key=None):
         provider = Provider.model_validate(config)
-        if copy_key:
-            if id or provider.api != "anthropic":
-                raise UserError("仅可向新导入的供应商复制密钥。")
-            _, key = claude_config()
-            if not key:
-                raise UserError("来源配置中缺少可复制的密钥。")
         with self.lock, self.store.connect() as db:
             if (
                 id
@@ -159,7 +113,7 @@ class Providers:
             ):
                 raise UserError("供应商已删除。")
             id = id or str(uuid4())
-            before = self.vault.get(id)
+            before = self._existing_key(db, id, provider, key)
             db.execute(
                 """INSERT INTO provider VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                        name=excluded.name, api=excluded.api, base_url=excluded.base_url, models=excluded.models""",
@@ -180,6 +134,14 @@ class Providers:
                 save_setting(db, "model", None)
             self._commit(db, id, before, key)
             return {"id": id}
+
+    def _existing_key(self, db, id, provider, replacement):
+        key = self.vault.get(id)
+        if key and replacement is None:
+            row = db.execute("SELECT api, base_url FROM provider WHERE id=?", (id,)).fetchone()
+            if row and (row["api"], row["base_url"]) != (provider.api, provider.base_url):
+                raise UserError("修改接口或地址后，请重新填写或移除 API 密钥。")
+        return key
 
     def _commit(self, db, id, before, value):
         if value is None:
@@ -215,10 +177,6 @@ class Providers:
 
     def answer(self, prompt, id=None, model=None, *, on_text=None, usage=None):
         """供连接测试与回归使用的单次问答。正式对话由运行时执行。"""
-        from pydantic_ai import Agent
-
-        from .agent import models
-
         with self.lock, self.store.connect() as db:
             if id is None:
                 choice = setting(db, "model")
@@ -229,9 +187,29 @@ class Providers:
             key = self.vault.get(id)
             if not key:
                 raise UserError("请在供应商设置中配置 API 密钥。")
-        built = models.build(
-            row["api"], row["base_url"], model, key, id, self.transport
-        )
+        return self._answer(prompt, row, model, key, id, on_text, usage)
+
+    def test(self, id=None, model=None, config=None, key=None):
+        if config is None:
+            self.answer("请回复 OK。", id, model)
+        else:
+            provider = Provider.model_validate(config)
+            if key is None and id:
+                with self.lock:
+                    with self.store.connect() as db:
+                        key = self._existing_key(db, id, provider, key)
+            if not key:
+                raise UserError("请填写 API 密钥。")
+            self._answer("请回复 OK。", provider.model_dump(), provider.models[0].id, key,
+                         id or str(uuid4()), None, None)
+        return {"connected": True}
+
+    def _answer(self, prompt, row, model, key, id, on_text, usage):
+        from pydantic_ai import Agent
+
+        from .agent import models
+
+        built = models.build(row["api"], row["base_url"], model, key, id, self.transport)
         agent = Agent(built, output_type=str)
         try:
             if on_text is None:

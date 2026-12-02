@@ -2,6 +2,14 @@
 
 云仪只保留一个常驻配置界面：模型配置。其余配置在对话中说明即可完成，需要决定时呈现临时的确认界面，内嵌在对话位置或单独弹出。模型配置是启动助理的入口，对话是使用助理的统一入口，动态界面是对话能力的延伸。
 
+## 问答模型
+
+在「供应商管理」中添加或编辑连接配置。当前问答的下拉框只列出已保存的供应商及其模型，保存供应商不会切换原有默认模型。连接测试使用弹窗内的草稿和第一个模型，不写入配置或密钥。已有密钥仅在接口类型和地址不变时保留。
+
+新模型的上下文窗口默认 256 K。K 以 1024 Token 为单位，M 以 1000000 Token 为单位，切换单位时保留实际 Token 数。
+
+供应商预设采用 [DeepSeek API](https://api-docs.deepseek.com/guides/web_search)、[阿里云百炼中国内地](https://www.alibabacloud.com/help/zh/model-studio/regions/)、[火山方舟北京](https://console.volcengine.com/ark/region%3Acn-beijing/docs/base-url-and-authentication) 与 [OpenCode Go Chat Completions](https://opencode.ai/docs/console/harnesses/) 的接口地址。账户使用不同地域或套餐时可在高级设置修改地址。
+
 ## 配置项清单
 
 配置项是代码声明而不是数据驱动，随能力一起发布与评审。清单位于 `packages/core/src/yunyi_core/config.py`，新增能力必须先把配置项登记进去，才能被对话修改。

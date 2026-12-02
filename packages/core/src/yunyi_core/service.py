@@ -11,7 +11,7 @@ from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
 from .errors import UserError
 from .followup import Followup
-from .providers import Providers, Vault, claude_config
+from .providers import Providers, Vault
 from .storage import Store, message, setting
 from .surfaces import ACTION_IDS, PENDING, Surfaces
 
@@ -84,8 +84,7 @@ class Service:
             "provider.save": self.providers.save,
             "provider.delete": self.providers.delete,
             "provider.select": self.providers.select,
-            "provider.test": self.test_provider,
-            "provider.preview": lambda: claude_config()[0],
+            "provider.test": self.providers.test,
             "github.configure": self.prs.configure,
             "github.follow": self.prs.follow,
             "github.poll": self.prs.poll,
@@ -305,10 +304,6 @@ class Service:
             **self.providers.settings(),
             "config": self.config.snapshot(),
         }
-
-    def test_provider(self, id, model):
-        self.providers.answer("请回复 OK。", id, model)
-        return {"connected": True}
 
     def _poll(self):
         while not self.stop.is_set():

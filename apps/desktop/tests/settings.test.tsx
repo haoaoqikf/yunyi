@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Settings } from "../src/Settings";
-import { call, type Api, type SettingsData } from "../src/client";
+import { call, type SettingsData } from "../src/client";
 vi.mock("../src/client", async (original) => ({
   ...(await original<typeof import("../src/client")>()),
   call: vi.fn(),
@@ -22,86 +22,43 @@ const settings: SettingsData = {
   providers: [],
 };
 
-it.each(["openai", "anthropic"] as Api[])(
-  "录入与测试 %s 供应商",
-  async (api) => {
-    const p = {
-      id: "p",
-      name: "测试网关",
-      api,
-      base_url: "https://test.example",
-      models: [{ id: "m", context_window: 262144 }],
-      has_key: true,
-    };
-    render(
-      <Settings
-        data={{ ...settings, providers: [p] }}
-        refresh={async () => {}}
-      />,
-    );
-    fireEvent.click(screen.getByText("编辑"));
-    expect((screen.getByLabelText("API 密钥") as HTMLInputElement).value).toBe(
-      "",
-    );
-    fireEvent.change(screen.getByLabelText("接口类型"), {
-      target: { value: api },
-    });
-    fireEvent.change(screen.getByLabelText("API 密钥"), {
-      target: { value: "dummy-secret" },
-    });
-    fireEvent.click(screen.getByText("保存供应商"));
-    await waitFor(() =>
-      expect(call).toHaveBeenCalledWith(
-        "provider.save",
-        expect.objectContaining({
-          key: "dummy-secret",
-          config: expect.objectContaining({ api }),
-        }),
-      ),
-    );
-    await waitFor(() =>
-      expect(
-        (screen.getByLabelText("API 密钥") as HTMLInputElement).value,
-      ).toBe(""),
-    );
-    expect(document.body.textContent).not.toContain("dummy-secret");
-    fireEvent.click(screen.getByText("测试连接"));
-    await screen.findByText("连接成功");
-    fireEvent.click(screen.getByText("设为默认"));
-    await waitFor(() =>
-      expect(call).toHaveBeenCalledWith("provider.select", {
-        id: "p",
-        model: "m",
-      }),
-    );
-  },
-);
-it("导入默认跳过密钥，预览模型允许修正", async () => {
-  vi.mocked(call).mockResolvedValueOnce({
-    name: "导入",
-    api: "anthropic",
-    base_url: "https://test.example",
-    models: [{ id: "m", context_window: 262144 }],
-    has_key: true,
-    warning: "",
-  });
+it("保存预设前，当前问答仅展示已有供应商", async () => {
   render(<Settings data={settings} refresh={async () => {}} />);
-  fireEvent.click(screen.getByText("从 Claude Code 导入"));
-  const checkbox = (await screen.findByLabelText(
-    "复制 API 密钥",
-  )) as HTMLInputElement;
-  expect(checkbox.checked).toBe(false);
-  fireEvent.change(screen.getByLabelText(/模型 ID 和上下文容量/), {
-    target: { value: "custom" },
-  });
-  fireEvent.click(screen.getByText("确认导入"));
-  await waitFor(() =>
-    expect(call).toHaveBeenCalledWith(
-      "provider.save",
-      expect.objectContaining({
-        copy_key: false,
-        config: expect.objectContaining({ models: [{ id: "custom", context_window: 262144 }] }),
-      }),
-    ),
-  );
+  expect(screen.queryByText("DeepSeek 官方")).toBeNull();
+  fireEvent.click(screen.getByText("添加供应商"));
+  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "deepseek-flash" } });
+  expect(screen.getByLabelText("上下文窗口")).toHaveProperty("value", "256");
+  fireEvent.click(screen.getByText("保存供应商"));
+  await waitFor(() => expect(call).toHaveBeenCalledWith("provider.save", expect.objectContaining({
+    config: { name: "DeepSeek 官方", api: "openai", base_url: "https://api.deepseek.com",
+      models: [{ id: "deepseek-flash", context_window: 262144 }] },
+  })));
+  await screen.findByText("已保存供应商");
+  expect(call).not.toHaveBeenCalledWith("provider.select", expect.anything());
+});
+
+it("测试草稿可使用百万单位，且不会保存", async () => {
+  render(<Settings data={settings} refresh={async () => {}} />);
+  fireEvent.click(screen.getByText("添加供应商"));
+  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "OpenCode Go" } });
+  fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "m1" } });
+  fireEvent.change(screen.getByLabelText("单位"), { target: { value: "M" } });
+  fireEvent.change(screen.getByLabelText("上下文窗口"), { target: { value: "1" } });
+  fireEvent.click(screen.getByText("测试连接"));
+  await screen.findByText("连接成功");
+  expect(call).toHaveBeenCalledWith("provider.test", expect.objectContaining({
+    config: expect.objectContaining({ models: [{ id: "m1", context_window: 1_000_000 }] }),
+  }));
+  expect(call).not.toHaveBeenCalledWith("provider.save", expect.anything());
+});
+
+it("当前问答可选择已保存供应商", async () => {
+  render(<Settings data={{ ...settings, providers: [{
+    id: "p", name: "已有网关", api: "openai", base_url: "https://example.com",
+    models: [{ id: "m", context_window: 262144 }], has_key: true,
+  }] }} refresh={async () => {}} />);
+  fireEvent.change(screen.getByLabelText("已配置供应商"), { target: { value: "p" } });
+  await screen.findByText("已切换默认模型");
+  expect(call).toHaveBeenCalledWith("provider.select", { id: "p", model: "m" });
 });

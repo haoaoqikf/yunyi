@@ -1,58 +1,28 @@
 import { useState } from "react";
-import {
-  call,
-  errorText,
-  type Api,
-  type Provider,
-  type SettingsData,
-} from "./client";
+import { call, errorText, type Api, type Provider, type SettingsData } from "./client";
 
-interface Draft {
-  id?: string;
-  name: string;
-  api: Api;
-  base_url: string;
-  models: string;
-  has_key: boolean;
-}
-const blank: Draft = {
-  name: "",
-  api: "anthropic",
-  base_url: "https://api.anthropic.com",
-  models: "",
-  has_key: false,
-};
+const presets = [
+  ["DeepSeek 官方", "https://api.deepseek.com"],
+  ["阿里云百炼", "https://dashscope.aliyuncs.com/compatible-mode/v1"],
+  ["火山引擎", "https://ark.cn-beijing.volces.com/api/v3"],
+  ["OpenCode Go", "https://opencode.ai/inference/go/openai/v1"],
+] as const;
+const units = { K: 1024, M: 1_000_000 };
+type Unit = keyof typeof units;
+const newModel = () => ({ id: "", size: "256", unit: "K" as Unit });
+const blank = () => ({
+  name: "", api: "openai" as Api, base_url: "", models: [newModel()],
+});
 
-function formatModels(models: Provider["models"]) {
-  return models.map(({ id, context_window }) => `${id} ${context_window}`).join("\n");
-}
-
-/** 唯一的常驻配置界面：模型配置是对话能力的前置条件，其余配置由对话完成。 */
-export function Settings({
-  data,
-  refresh,
-  disabled = false,
-}: {
-  data: SettingsData;
-  refresh: () => Promise<void>;
-  disabled?: boolean;
+export function Settings({ data, refresh, disabled = false }: {
+  data: SettingsData; refresh: () => Promise<void>; disabled?: boolean;
 }) {
-  const [draft, set] = useState<Draft>(blank);
-  const [key, setKey] = useState("");
-  const [remove, setRemove] = useState(false);
-  const [importing, setImport] = useState(false);
-  const [copy, setCopy] = useState(false);
-  const [status, setStatus] = useState("");
+  const [editor, setEditor] = useState<{ provider?: Provider }>();
   const [busy, setBusy] = useState(false);
-  const [model, setModel] = useState<Record<string, string>>({});
-  function edit(p?: Provider) {
-    set(p ? { ...p, models: formatModels(p.models) } : blank);
-    setKey("");
-    setRemove(false);
-    setImport(false);
-    setCopy(false);
-  }
-  async function run(action: () => Promise<void>, note = "已保存") {
+  const [status, setStatus] = useState("");
+  const current = data.providers.find((p) => p.id === data.default?.id);
+
+  async function run(action: () => Promise<unknown>, note: string) {
     setBusy(true);
     setStatus("");
     try {
@@ -65,199 +35,160 @@ export function Settings({
       setBusy(false);
     }
   }
-  async function preview() {
+  function select(id: string, model?: string) {
+    if (id && model) void run(() => call("provider.select", { id, model }), "已切换默认模型");
+  }
+  return (
+    <section className="settings">
+      <p role="status" className="notice">{status}</p>
+      <fieldset disabled={busy || disabled || !!editor}>
+        <legend>当前问答</legend>
+        <label>已配置供应商
+          <select value={current?.id ?? ""} onChange={(e) => {
+            const provider = data.providers.find((p) => p.id === e.target.value);
+            if (provider) select(provider.id, provider.models[0]?.id);
+          }}>
+            <option value="" disabled>请选择供应商</option>
+            {data.providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
+        <label>默认模型
+          <select disabled={!current} value={data.default?.model ?? ""}
+            onChange={(e) => current && select(current.id, e.target.value)}>
+            {!current && <option value="">请选择模型</option>}
+            {current?.models.map((m) => <option key={m.id}>{m.id}</option>)}
+          </select>
+        </label>
+      </fieldset>
+      <fieldset disabled={busy || disabled || !!editor}>
+        <legend>供应商管理</legend>
+        <div className="settings-actions">
+          <button onClick={() => setEditor({})}>添加供应商</button>
+        </div>
+        {data.providers.map((p) => (
+          <div className="provider" key={p.id}>
+            <strong>{p.name}</strong>
+            <small>{p.id === current?.id ? "当前使用" : p.has_key ? "已配置密钥" : "待配置密钥"}</small>
+            <button onClick={() => setEditor({ provider: p })}>编辑</button>
+            <button onClick={() => {
+              if (window.confirm("删除此供应商及其密钥？"))
+                void run(() => call("provider.delete", { id: p.id }), "已删除供应商");
+            }}>删除</button>
+          </div>
+        ))}
+      </fieldset>
+      {editor && <ProviderEditor provider={editor.provider} close={() => setEditor(undefined)}
+        saved={async () => { await refresh(); setEditor(undefined); setStatus("已保存供应商"); }} />}
+    </section>
+  );
+}
+
+function ProviderEditor({ provider, close, saved }: {
+  provider?: Provider; close: () => void; saved: () => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(() => provider ? {
+    name: provider.name, api: provider.api, base_url: provider.base_url,
+    models: provider.models.map((m) => ({
+      id: m.id, size: String(m.context_window / units.K), unit: "K" as Unit,
+    })),
+  } : blank());
+  const [preset, setPreset] = useState("");
+  const [key, setKey] = useState("");
+  const [remove, setRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+
+  function changeModel(index: number, change: Partial<ReturnType<typeof newModel>>) {
+    setDraft({ ...draft, models: draft.models.map((m, i) => i === index ? { ...m, ...change } : m) });
+  }
+  async function submit(test: boolean) {
     setBusy(true);
+    setStatus("");
     try {
-      const p = await call<Omit<Provider, "id"> & { warning: string }>(
-        "provider.preview",
-      );
-      edit();
-      set({ ...p, models: formatModels(p.models) });
-      setImport(true);
-      setStatus(p.warning);
-    } catch (e) {
-      setStatus(errorText(e));
+      const config = { ...draft, models: draft.models.map((m) => {
+        const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
+        const context_window = Math.round(tokens);
+        if (!Number.isSafeInteger(context_window) || context_window < 8192 ||
+            Math.abs(tokens - context_window) > Number.EPSILON * Math.abs(tokens))
+          throw new Error("上下文窗口须换算为至少 8192 个完整 Token。");
+        return { id: m.id.trim(), context_window };
+      }) };
+      await call(test ? "provider.test" : "provider.save", {
+        config, id: provider?.id, key: remove ? "" : key || undefined,
+      });
+      if (test) setStatus("连接成功");
+      else await saved();
+    } catch (error) {
+      setStatus(errorText(error));
     } finally {
       setBusy(false);
     }
   }
-  return (
-    <section className="settings">
-      <h2>设置</h2>
-      <p role="status" className="notice">
-        {status}
-      </p>
-      <fieldset disabled={busy || disabled}>
-        <legend>问答供应商</legend>
-        {data.providers.map((p) => {
-          const selected =
-            model[p.id] ??
-            (data.default?.id === p.id ? data.default.model : p.models[0]?.id);
-          return (
-            <div className="provider" key={p.id}>
-              <strong>{p.name}</strong>
-              <small>{p.has_key ? "已配置密钥" : "待配置密钥"}</small>
-              <select
-                aria-label={p.name + " 模型"}
-                value={selected}
-                onChange={(e) => setModel({ ...model, [p.id]: e.target.value })}
-              >
-                {p.models.map((m) => (
-                  <option key={m.id}>{m.id}</option>
-                ))}
-              </select>
-              <button
-                onClick={() =>
-                  run(async () => {
-                    await call("provider.test", { id: p.id, model: selected });
-                  }, "连接成功")
-                }
-              >
-                测试连接
-              </button>
-              <button
-                onClick={() =>
-                  run(async () => {
-                    await call("provider.select", {
-                      id: p.id,
-                      model: selected,
-                    });
-                  })
-                }
-              >
-                {data.default?.id === p.id && data.default.model === selected
-                  ? "当前默认"
-                  : "设为默认"}
-              </button>
-              <button onClick={() => edit(p)}>编辑</button>
-              <button
-                onClick={() =>
-                  run(async () => {
-                    await call("provider.delete", { id: p.id });
-                    edit();
-                  }, "已删除供应商")
-                }
-              >
-                删除
-              </button>
-            </div>
-          );
-        })}
-        <div className="actions">
-          <button onClick={() => edit()}>新增供应商</button>
-          <button onClick={preview}>从 Claude Code 导入</button>
-        </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              const { name, api, base_url } = draft;
-              const config = {
-                name,
-                api,
-                base_url,
-                models: draft.models
-                  .split(/[\n,，]/)
-                  .map((s) => s.trim())
-                  .filter(Boolean)
-                  .map((line) => {
-                    const [id, window] = line.split(/\s+/);
-                    return { id, context_window: window === undefined ? 262144 : Number(window) };
-                  }),
-              };
-              await call("provider.save", {
-                config,
-                id: draft.id,
-                key: remove ? "" : key || undefined,
-                copy_key: importing && copy,
-              });
-              edit();
-            });
-          }}
-        >
-          <label>
-            显示名称
-            <input
-              required
-              value={draft.name}
-              onChange={(e) => set({ ...draft, name: e.target.value })}
-            />
-          </label>
-          <label>
-            接口类型
-            <select
-              value={draft.api}
-              onChange={(e) =>
-                set({
-                  ...draft,
-                  api: e.target.value as Api,
-                  base_url:
-                    e.target.value === "openai"
-                      ? "https://api.openai.com/v1"
-                      : "https://api.anthropic.com",
-                })
-              }
-            >
-              <option value="anthropic">Anthropic Messages</option>
+
+  return <div className="settings-overlay" onKeyDown={(e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      if (!busy) close();
+    }
+  }}>
+    <form className="settings-editor" role="dialog" aria-modal="true" aria-labelledby="provider-editor-title"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "test");
+      }}>
+      <h3 id="provider-editor-title">{provider ? "编辑供应商" : "添加供应商"}</h3>
+      <fieldset disabled={busy}>
+        {!provider && <label>供应商预设
+          <select autoFocus required value={preset} onChange={(e) => {
+            const name = e.target.value;
+            const entry = presets.find(([label]) => label === name);
+            setPreset(name);
+            setKey("");
+            setDraft({ ...blank(), name: entry?.[0] ?? "", base_url: entry?.[1] ?? "" });
+          }}>
+            <option value="" disabled>请选择</option>
+            {presets.map(([name]) => <option key={name}>{name}</option>)}
+            <option>自定义</option>
+          </select>
+        </label>}
+        {(provider || preset) && <>
+          <label>显示名称<input autoFocus={!!provider} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
+          <label>API 密钥<input type="password" autoComplete="new-password" disabled={remove}
+            placeholder={provider?.has_key ? "已配置，留空保留" : "请输入 API 密钥"}
+            value={key} onChange={(e) => setKey(e.target.value)} /></label>
+          {provider?.has_key && <label><input type="checkbox" checked={remove}
+            onChange={(e) => setRemove(e.target.checked)} />移除密钥</label>}
+          <details open={preset === "自定义" || !!provider}>
+            <summary>高级设置</summary>
+            <label>接口类型<select value={draft.api} onChange={(e) => setDraft({ ...draft, api: e.target.value as Api })}>
               <option value="openai">OpenAI Chat Completions</option>
-            </select>
-          </label>
-          <label>
-            API 地址
-            <input
-              type="url"
-              required
-              value={draft.base_url}
-              onChange={(e) => set({ ...draft, base_url: e.target.value })}
-            />
-          </label>
-          <label>
-            模型 ID 和上下文容量（每行一个，空格分隔，默认 262144 Token）
-            <textarea
-              required
-              value={draft.models}
-              onChange={(e) => set({ ...draft, models: e.target.value })}
-            />
-          </label>
-          <label>
-            API 密钥
-            <input
-              type="password"
-              autoComplete="new-password"
-              disabled={copy || remove}
-              value={key}
-              placeholder={
-                draft.id && draft.has_key ? "已配置，留空保留" : "待配置"
-              }
-              onChange={(e) => setKey(e.target.value)}
-            />
-          </label>
-          {draft.id && draft.has_key && (
-            <label>
-              <input
-                type="checkbox"
-                checked={remove}
-                onChange={(e) => setRemove(e.target.checked)}
-              />
-              移除密钥
-            </label>
-          )}
-          {importing && (
-            <label>
-              <input
-                type="checkbox"
-                disabled={!draft.has_key}
-                checked={copy}
-                onChange={(e) => setCopy(e.target.checked)}
-              />
-              复制 API 密钥
-            </label>
-          )}
-          <button className="primary">
-            {importing ? "确认导入" : "保存供应商"}
-          </button>
-        </form>
+              <option value="anthropic">Anthropic Messages</option>
+            </select></label>
+            <label>API 地址<input required type="url" value={draft.base_url}
+              onChange={(e) => setDraft({ ...draft, base_url: e.target.value })} /></label>
+          </details>
+          <h4>模型配置</h4>
+          {draft.models.map((m, i) => <div className="settings-model" key={i}>
+            <label>模型 ID<input required value={m.id} onChange={(e) => changeModel(i, { id: e.target.value })} /></label>
+            <label>上下文窗口<input type="number" step="any" min="0" placeholder="256" value={m.size}
+              onChange={(e) => changeModel(i, { size: e.target.value })} /></label>
+            <label>单位<select value={m.unit} onChange={(e) => {
+              const unit = e.target.value as Unit;
+              const tokens = m.size ? Math.round(Number(m.size) * units[m.unit]) : 262144;
+              changeModel(i, { unit, size: String(tokens / units[unit]) });
+            }}><option>K</option><option>M</option></select></label>
+            {draft.models.length > 1 && <button type="button" onClick={() =>
+              setDraft({ ...draft, models: draft.models.filter((_, j) => i !== j) })}>移除模型</button>}
+          </div>)}
+          <button type="button" onClick={() => setDraft({ ...draft, models: [...draft.models, newModel()] })}>添加模型</button>
+        </>}
       </fieldset>
-    </section>
-  );
+      <p role="status" className="notice">{status}</p>
+      <div className="settings-actions">
+        <button type="button" disabled={busy} onClick={close}>取消</button>
+        <button value="test" disabled={busy || !(provider || preset)}>测试连接</button>
+        <button className="settings-save" value="save" disabled={busy || !(provider || preset)}>保存供应商</button>
+      </div>
+    </form>
+  </div>;
 }

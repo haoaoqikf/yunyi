@@ -131,7 +131,7 @@ it("核心不可用时设置页仍显示缓存的模型配置与重试", () => {
     />,
   );
   expect(screen.getByText(/本地核心未连接/)).toBeTruthy();
-  expect(screen.getByText("问答供应商")).toBeTruthy();
+  expect(screen.getByText("供应商管理")).toBeTruthy();
   fireEvent.click(screen.getByText("重新连接"));
   expect(retry).toHaveBeenCalled();
 });
@@ -149,7 +149,7 @@ it("设置页不再提供其他配置入口", () => {
       onClose={() => {}}
     />,
   );
-  expect(screen.getByText("问答供应商")).toBeTruthy();
+  expect(screen.getByText("供应商管理")).toBeTruthy();
   for (const label of ["授权目录", "授权仓库", "只读凭据", "独立 ACP 适配器路径"]) {
     expect(screen.queryByLabelText(label)).toBeNull();
   }

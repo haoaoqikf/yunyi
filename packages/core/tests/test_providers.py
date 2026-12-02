@@ -6,7 +6,7 @@ import pytest
 from fixtures.fake_provider import FakeProvider
 from support import harness
 from yunyi_core.errors import UserError
-from yunyi_core.providers import Providers, Vault, claude_config
+from yunyi_core.providers import Providers, Vault
 
 CONFIG = {
     "name": "兼容网关",
@@ -121,38 +121,23 @@ def test_real_windows_vault_lifecycle(store):
         backend.put(id, "")
 
 
-def test_import_choices_and_precedence(store, vault, tmp_path, monkeypatch):
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
-    assert "手动" in claude_config()[0]["warning"]
-    path = tmp_path / "settings.json"
-    env = {
-        "ANTHROPIC_API_KEY": "source-secret",
-        "ANTHROPIC_DEFAULT_SONNET_MODEL": "fallback",
-    }
-
-    def preview(top, expected):
-        path.write_text(json.dumps({"model": top, "env": env}), encoding="utf-8")
-        values, _ = claude_config()
-        assert values["models"] == [{"id": expected, "context_window": 262144}]
-        assert "source-secret" not in json.dumps(values)
-        return {k: values[k] for k in ("name", "api", "base_url", "models")}
-
-    preview(None, "fallback")
-    preview("top", "top")
-    env["ANTHROPIC_MODEL"] = "primary"
-    config = preview("top", "primary")
-    p = Providers(store, vault)
-    skipped = p.save(config)["id"]
-    copied = p.save(config, copy_key=True)["id"]
-    assert vault.get(skipped) is None and vault.get(copied) == "source-secret"
-    path.write_text("{}", encoding="utf-8")
-    assert claude_config()[0]["warning"]
-    assert p.settings()["providers"][1]["models"] == [{"id": "primary", "context_window": 262144}]
-
-
 def test_streaming_answer_reaches_callback(tmp_path, vault):
     with harness(tmp_path, vault) as (service, provider):
         provider.steps.extend([{"kind": "text", "text": "流式答复"}])
         chunks = []
         assert service.providers.answer("问题", on_text=chunks.append) == "流式答复"
         assert "".join(chunks) == "流式答复"
+
+def test_draft_connection_does_not_save_and_does_not_forward_old_key(store, vault):
+    manager = Providers(store, vault)
+    with FakeProvider("openai", [{"kind": "text", "text": "OK"}]) as endpoint:
+        draft = {**CONFIG, "base_url": endpoint.base_url}
+        assert manager.test(config=draft, key="draft-key") == {"connected": True}
+        assert manager.settings() == {"providers": [], "default": None}
+        assert endpoint.requests[0]["body"]["model"] == "m1"
+    pid = manager.save(CONFIG, key="stored-key")["id"]
+    with pytest.raises(UserError, match="重新填写"):
+        manager.test(id=pid, config=draft)
+    with pytest.raises(UserError, match="重新填写"):
+        manager.save(draft, id=pid)
+    assert vault.get(pid) == "stored-key"
