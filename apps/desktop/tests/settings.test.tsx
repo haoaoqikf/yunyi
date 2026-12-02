@@ -30,7 +30,7 @@ it.each(["openai", "anthropic"] as Api[])(
       name: "测试网关",
       api,
       base_url: "https://test.example",
-      models: ["m"],
+      models: [{ id: "m", context_window: 262144 }],
       has_key: true,
     };
     render(
@@ -81,7 +81,7 @@ it("导入默认跳过密钥，预览模型允许修正", async () => {
     name: "导入",
     api: "anthropic",
     base_url: "https://test.example",
-    models: ["m"],
+    models: [{ id: "m", context_window: 262144 }],
     has_key: true,
     warning: "",
   });
@@ -91,7 +91,7 @@ it("导入默认跳过密钥，预览模型允许修正", async () => {
     "复制 API 密钥",
   )) as HTMLInputElement;
   expect(checkbox.checked).toBe(false);
-  fireEvent.change(screen.getByLabelText("模型 ID（每行一个）"), {
+  fireEvent.change(screen.getByLabelText(/模型 ID 和上下文容量/), {
     target: { value: "custom" },
   });
   fireEvent.click(screen.getByText("确认导入"));
@@ -100,7 +100,7 @@ it("导入默认跳过密钥，预览模型允许修正", async () => {
       "provider.save",
       expect.objectContaining({
         copy_key: false,
-        config: expect.objectContaining({ models: ["custom"] }),
+        config: expect.objectContaining({ models: [{ id: "custom", context_window: 262144 }] }),
       }),
     ),
   );

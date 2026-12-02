@@ -9,7 +9,14 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .errors import UserError
+from .context_budget import DEFAULT_CONTEXT_WINDOW
 from .storage import save_setting, setting
+
+
+class ModelConfig(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    id: str = Field(min_length=1, max_length=256)
+    context_window: int = Field(default=DEFAULT_CONTEXT_WINDOW, ge=8192, strict=True)
 
 
 class Provider(BaseModel):
@@ -17,7 +24,7 @@ class Provider(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     api: Literal["anthropic", "openai"]
     base_url: str
-    models: list[str] = Field(min_length=1, max_length=100)
+    models: list[ModelConfig] = Field(min_length=1, max_length=100)
 
     @field_validator("base_url")
     @classmethod
@@ -43,9 +50,9 @@ class Provider(BaseModel):
     @field_validator("models")
     @classmethod
     def unique_models(cls, values):
-        if any(not value or len(value) > 256 for value in values):
-            raise ValueError("模型标识不能为空且最多为 256 字符")
-        return list(dict.fromkeys(values))
+        if len({value.id for value in values}) != len(values):
+            raise ValueError("模型标识不能重复")
+        return values
 
 
 class Vault:
@@ -95,7 +102,7 @@ def claude_config():
             "name": "Claude Code",
             "api": "anthropic",
             "base_url": base,
-            "models": [model] if model else [],
+            "models": [ModelConfig(id=model).model_dump()] if model else [],
             "has_key": isinstance(key, str) and bool(key),
             "warning": warning,
         },
@@ -109,6 +116,17 @@ class Providers:
         self.vault = vault
         self.lock = RLock()
         self.transport = transport
+
+    def context_budget(self, db):
+        from .context_budget import ContextBudget
+
+        choice = setting(db, "model")
+        if not choice:
+            return ContextBudget()
+        row = self._selected(db, choice["id"], choice["model"])
+        model = next(entry for entry in json.loads(row["models"])
+                     if entry["id"] == choice["model"])
+        return ContextBudget(model["context_window"])
 
     def settings(self):
         with self.lock, self.store.connect() as db:
@@ -150,14 +168,14 @@ class Providers:
                     provider.name,
                     provider.api,
                     provider.base_url,
-                    json.dumps(provider.models),
+                    json.dumps(provider.model_dump()["models"]),
                 ),
             )
             default = setting(db, "model")
             if (
                 default
                 and default["id"] == id
-                and default["model"] not in provider.models
+                and default["model"] not in {entry.id for entry in provider.models}
             ):
                 save_setting(db, "model", None)
             self._commit(db, id, before, key)
@@ -185,7 +203,7 @@ class Providers:
 
     def _selected(self, db, id, model):
         row = db.execute("SELECT * FROM provider WHERE id=?", (id,)).fetchone()
-        if not row or model not in json.loads(row["models"]):
+        if not row or model not in {entry["id"] for entry in json.loads(row["models"])}:
             raise UserError("请选择已配置的供应商和模型。")
         return row
 

@@ -4,6 +4,7 @@ from threading import Lock
 from time import monotonic, time_ns
 
 from .errors import UserError
+from .context_budget import estimate_tokens
 from .followup import asks_daily_pr_counts, daily
 from .memory_context import MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies
 from . import panels
@@ -603,6 +604,7 @@ class Conversation:
             ):
                 text = previous[0] + "（用户已确认指 " + item + "）"
             facts, sources = context(db, item, mid, text)
+            budget = self.providers.context_budget(db) if hasattr(self.providers, "context_budget") else None
             chart = daily(db) if asks_daily_pr_counts(_current_subject(text)) else None
         data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
         if focus:
@@ -635,8 +637,18 @@ class Conversation:
                 if focus
                 else ""
             )
-            + json.dumps(data, ensure_ascii=False)
         )
+        if budget is not None:
+            from .agent.prompt import INSTRUCTIONS
+
+            def size():
+                return estimate_tokens(INSTRUCTIONS + prompt + json.dumps(data, ensure_ascii=False))
+
+            while sources and size() > budget.input:
+                sources.pop(0)
+            if size() > budget.input:
+                raise UserError("当前问题和必要信息超出模型窗口，请缩短问题或调整模型容量后重试。")
+        prompt += json.dumps(data, ensure_ascii=False)
         return text, item, facts, sources, chart, prompt
 
     def memory(self, rule, item=None, id=None, enabled=True, kind=None):
@@ -774,9 +786,9 @@ class Conversation:
         return {"id": id, "reply_id": reply_id} if reply_id is not None else {"id": id}
 
     def _answer(self, mid):
-        text, item, facts, sources, chart, prompt = self._prepare(mid)
         reply_id = None
         try:
+            text, item, facts, sources, chart, prompt = self._prepare(mid)
             outcome = self._agent_answer(mid, text, prompt, item)
             reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)
         except Exception as exc:

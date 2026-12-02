@@ -104,7 +104,7 @@ def selected(store, vault, id=None, model=None):
         row = db.execute("SELECT * FROM provider WHERE id=?", (id,)).fetchone()
         if row is None:
             raise UserError("所选供应商不存在，请重新选择。")
-        if model not in json.loads(row["models"]):
+        if model not in {entry["id"] for entry in json.loads(row["models"])}:
             raise UserError("所选模型不属于该供应商，请重新选择。")
         key = vault.get(id)
     if not key:

@@ -205,7 +205,7 @@ def test_pending_approval_survives_restart(tmp_path, vault):
                 "name": "假供应商",
                 "api": "openai",
                 "base_url": provider.base_url,
-                "models": ["fake"],
+                "models": [{"id": "fake"}],
             },
             key="fixture-key",
         )["id"]

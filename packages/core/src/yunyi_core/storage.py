@@ -8,6 +8,8 @@ from alembic.config import Config
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
+from .errors import UserError
+
 
 class Store:
     def __init__(self, directory: Path):
@@ -21,6 +23,14 @@ class Store:
         engine = create_engine(URL.create("sqlite", database=str(self.path)))
         try:
             with engine.begin() as connection:
+                exists = connection.exec_driver_sql(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider'"
+                ).scalar()
+                if exists and connection.exec_driver_sql(
+                    """SELECT 1 FROM provider, json_each(provider.models)
+                       WHERE json_each.type != 'object' LIMIT 1"""
+                ).scalar():
+                    raise UserError("此开发数据目录使用旧模型配置，请保留原目录并指定新的数据目录。")
                 config.attributes["connection"] = connection
                 command.upgrade(config, "head")
         finally:

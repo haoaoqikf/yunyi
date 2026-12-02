@@ -52,7 +52,7 @@ def test_follow_and_provider_switch_share_one_conversation(tmp_path, vault):
                     "name": "second",
                     "api": "openai",
                     "base_url": second.base_url,
-                    "models": ["fake2"],
+                    "models": [{"id": "fake2"}],
                 },
                 key="fixture",
             )["id"]

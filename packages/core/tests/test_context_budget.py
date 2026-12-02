@@ -17,3 +17,16 @@ def test_context_budget(window, expected):
 def test_default_window_and_utf8_estimate():
     assert ContextBudget().window == 262144
     assert estimate_tokens("A云") == 4
+
+
+def test_pre_release_store_rejects_old_model_shape_without_removing_data(store):
+    from yunyi_core.errors import UserError
+    from yunyi_core.storage import Store
+
+    with store.connect() as db:
+        db.execute("INSERT INTO provider VALUES ('old','old','openai','https://example.org',?)",
+                   ('["model"]',))
+    with pytest.raises(UserError, match="新的数据目录"):
+        Store(store.path.parent)
+    with store.connect() as db:
+        assert db.execute("SELECT models FROM provider WHERE id='old'").fetchone()[0] == '["model"]'

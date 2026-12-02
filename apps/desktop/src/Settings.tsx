@@ -23,6 +23,10 @@ const blank: Draft = {
   has_key: false,
 };
 
+function formatModels(models: Provider["models"]) {
+  return models.map(({ id, context_window }) => `${id} ${context_window}`).join("\n");
+}
+
 /** 唯一的常驻配置界面：模型配置是对话能力的前置条件，其余配置由对话完成。 */
 export function Settings({
   data,
@@ -42,7 +46,7 @@ export function Settings({
   const [busy, setBusy] = useState(false);
   const [model, setModel] = useState<Record<string, string>>({});
   function edit(p?: Provider) {
-    set(p ? { ...p, models: p.models.join("\n") } : blank);
+    set(p ? { ...p, models: formatModels(p.models) } : blank);
     setKey("");
     setRemove(false);
     setImport(false);
@@ -68,7 +72,7 @@ export function Settings({
         "provider.preview",
       );
       edit();
-      set({ ...p, models: p.models.join("\n") });
+      set({ ...p, models: formatModels(p.models) });
       setImport(true);
       setStatus(p.warning);
     } catch (e) {
@@ -88,7 +92,7 @@ export function Settings({
         {data.providers.map((p) => {
           const selected =
             model[p.id] ??
-            (data.default?.id === p.id ? data.default.model : p.models[0]);
+            (data.default?.id === p.id ? data.default.model : p.models[0]?.id);
           return (
             <div className="provider" key={p.id}>
               <strong>{p.name}</strong>
@@ -99,7 +103,7 @@ export function Settings({
                 onChange={(e) => setModel({ ...model, [p.id]: e.target.value })}
               >
                 {p.models.map((m) => (
-                  <option key={m}>{m}</option>
+                  <option key={m.id}>{m.id}</option>
                 ))}
               </select>
               <button
@@ -155,7 +159,11 @@ export function Settings({
                 models: draft.models
                   .split(/[\n,，]/)
                   .map((s) => s.trim())
-                  .filter(Boolean),
+                  .filter(Boolean)
+                  .map((line) => {
+                    const [id, window] = line.split(/\s+/);
+                    return { id, context_window: window === undefined ? 262144 : Number(window) };
+                  }),
               };
               await call("provider.save", {
                 config,
@@ -204,7 +212,7 @@ export function Settings({
             />
           </label>
           <label>
-            模型 ID（每行一个）
+            模型 ID 和上下文容量（每行一个，空格分隔，默认 262144 Token）
             <textarea
               required
               value={draft.models}

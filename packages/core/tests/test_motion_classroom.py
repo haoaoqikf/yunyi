@@ -11,7 +11,7 @@ seed = runpy.run_path(str(Path(__file__).parents[3] / "scripts/seed-motion-class
 def test_motion_classroom_is_empty_and_source_unchanged(store, tmp_path):
     with store.connect() as db:
         for id in ("chosen", "other"):
-            db.execute("INSERT INTO provider VALUES (?,?,?,?,?)", (id, id, "openai", "https://example.invalid/v1", '["test"]'))
+            db.execute("INSERT INTO provider VALUES (?,?,?,?,?)", (id, id, "openai", "https://example.invalid/v1", '[{"id":"test","context_window":262144}]'))
         save_setting(db, "model", {"id": "chosen", "model": "test"})
         save_setting(db, "vault", "source-namespace")
         save_setting(db, "github", {"repo": "private/repo"})

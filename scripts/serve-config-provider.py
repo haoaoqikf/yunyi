@@ -42,7 +42,7 @@ with provider:
                 "name": "验收假供应商",
                 "api": "openai",
                 "base_url": provider.base_url,
-                "models": ["fake"],
+                "models": [{"id": "fake"}],
             },
             key="fake-key",
         )

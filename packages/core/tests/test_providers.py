@@ -12,7 +12,7 @@ CONFIG = {
     "name": "兼容网关",
     "api": "openai",
     "base_url": "https://unit.example/v1",
-    "models": ["m1", "m2"],
+    "models": [{"id": "m1"}, {"id": "m2", "context_window": 8192}],
 }
 
 
@@ -27,6 +27,8 @@ def test_both_protocols_send_only_selected_credentials(store, vault, api, monkey
             {**CONFIG, "api": api, "base_url": provider.base_url}, key="sample-key"
         )["id"]
         manager.select(pid, "m2")
+        with manager.store.connect() as db:
+            assert manager.context_budget(db).window == 8192
         assert manager.answer("问题") == "好"
         assert len(provider.requests) == 1
         headers = {k.lower(): v for k, v in provider.requests[0]["headers"].items()}
@@ -131,7 +133,7 @@ def test_import_choices_and_precedence(store, vault, tmp_path, monkeypatch):
     def preview(top, expected):
         path.write_text(json.dumps({"model": top, "env": env}), encoding="utf-8")
         values, _ = claude_config()
-        assert values["models"] == [expected]
+        assert values["models"] == [{"id": expected, "context_window": 262144}]
         assert "source-secret" not in json.dumps(values)
         return {k: values[k] for k in ("name", "api", "base_url", "models")}
 
@@ -145,7 +147,7 @@ def test_import_choices_and_precedence(store, vault, tmp_path, monkeypatch):
     assert vault.get(skipped) is None and vault.get(copied) == "source-secret"
     path.write_text("{}", encoding="utf-8")
     assert claude_config()[0]["warning"]
-    assert p.settings()["providers"][1]["models"] == ["primary"]
+    assert p.settings()["providers"][1]["models"] == [{"id": "primary", "context_window": 262144}]
 
 
 def test_streaming_answer_reaches_callback(tmp_path, vault):

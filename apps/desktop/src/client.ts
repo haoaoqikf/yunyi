@@ -33,7 +33,7 @@ export interface Provider {
   name: string;
   api: Api;
   base_url: string;
-  models: string[];
+  models: { id: string; context_window: number }[];
   has_key: boolean;
 }
 export interface ConfigInfo {

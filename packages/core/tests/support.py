@@ -24,7 +24,7 @@ def harness(tmp_path, vault, api="openai", steps=None):
                 "name": "假供应商",
                 "api": api,
                 "base_url": provider.base_url,
-                "models": ["fake"],
+                "models": [{"id": "fake"}],
             },
             key="fixture-key",
         )["id"]

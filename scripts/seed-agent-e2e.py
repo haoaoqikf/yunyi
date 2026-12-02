@@ -28,7 +28,7 @@ def seed(data, work, port):
                 "假供应商",
                 "openai",
                 f"http://127.0.0.1:{port}/v1",
-                json.dumps(["fake"]),
+                json.dumps([{"id": "fake", "context_window": 262144}]),
             ),
         )
         save_setting(db, "model", {"id": provider, "model": "fake"})
