@@ -5,6 +5,17 @@ import re
 
 from .context_budget import estimate_tokens
 
+# 句末标点与空白不构成偏好内容；比较与去重时忽略它们。
+_TAIL = "。．.！!？?；;，,、 \t\r\n"
+
+
+def normalize_rule(rule):
+    """去掉句末标点与空白，让同一偏好的不同写法指向同一条记忆。"""
+    text = rule.strip()
+    while text and text[-1] in _TAIL:
+        text = text[:-1].rstrip()
+    return text
+
 
 def project_memory(db, item, terms, limit):
     rows = [dict(row) for row in db.execute(

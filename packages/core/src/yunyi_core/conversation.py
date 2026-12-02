@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from threading import Lock
 from time import monotonic, time_ns
@@ -8,7 +9,8 @@ from .context_budget import estimate_tokens
 from . import checkpoints
 from .followup import asks_daily_pr_counts, daily
 from .memory_context import (
-    MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies, project_memory,
+    MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies,
+    normalize_rule, project_memory,
 )
 from . import panels
 from .replies import PRESENTATION, parse_reply
@@ -794,6 +796,15 @@ class Conversation:
                     "SELECT id FROM memory WHERE item IS ? AND rule=? ORDER BY enabled DESC,id DESC LIMIT 1",
                     (item, rule),
                 ).fetchone()
+                if same is None:
+                    # 只差句末标点的重复表达仍指向首次记录，并保留首次写法。
+                    for row in db.execute(
+                        "SELECT id,rule FROM memory WHERE item IS ? ORDER BY enabled DESC,id DESC",
+                        (item,),
+                    ):
+                        if normalize_rule(row["rule"]) == normalize_rule(rule):
+                            same, rule = row, row["rule"]
+                            break
                 id = same["id"] if same else None
             unchanged = False
             if id is not None:
@@ -915,6 +926,8 @@ class Conversation:
             outcome = self._agent_answer(mid, text, prompt, item)
             reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)
         except Exception as exc:
+            # 面向用户的提示保持简短；日志保留异常类型与堆栈，便于定位真实故障。
+            logging.getLogger(__name__).exception("对话请求失败 (%s)", type(exc).__name__)
             warning = (
                 str(exc)
                 if isinstance(exc, UserError)

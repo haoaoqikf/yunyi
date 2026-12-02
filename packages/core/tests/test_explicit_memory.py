@@ -50,6 +50,26 @@ def test_chat_remembers_once_with_original_source_and_survives_restart(tmp_path,
         restarted.close()
 
 
+def test_same_preference_with_trailing_punctuation_keeps_one_row(tmp_path, vault):
+    """只差句末标点的重复表达指向首次记录，并保留首次写法。"""
+    app = Service(tmp_path, lambda *_: None, vault)
+    try:
+        first = app.handlers["chat.send"](text="请记住：我偏好简短的周报")
+        again = app.handlers["chat.send"](text="请记住：我偏好简短的周报。")
+        records = app.timeline()["memories"]
+        assert len(records) == 1
+        assert records[0]["rule"] == "我偏好简短的周报"
+        assert records[0]["source"] == first["id"]
+        reply = next(
+            message
+            for message in app.timeline()["messages"]
+            if message.get("reply_to") == again["id"]
+        )
+        assert reply["body"] == "已保存过这条偏好：我偏好简短的周报"
+    finally:
+        app.close()
+
+
 def test_requests_and_quotations_stay_in_conversation(tmp_path, vault):
     app = Service(tmp_path, lambda *_: None, vault)
     try:

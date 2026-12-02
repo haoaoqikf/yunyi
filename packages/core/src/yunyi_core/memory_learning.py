@@ -7,6 +7,7 @@ import re
 
 from .storage import message, save_setting, setting
 from .errors import UserError
+from .memory_context import normalize_rule
 
 CURSOR = "memory_learning_cursor"
 BATCH_SIZE = 8
@@ -72,8 +73,12 @@ def _record(db, candidate, evidence, surfaces):
     if len(scopes) != 1:
         return False
     item = scopes.pop()
-    seen = db.execute("SELECT 1 FROM memory WHERE item IS ? AND rule=?", (item, rule)).fetchone()
-    if seen:
+    # 只差句末标点的写法视为同一条规则，避免重复候选。
+    normalized = normalize_rule(rule)
+    if any(
+        normalize_rule(row["rule"]) == normalized
+        for row in db.execute("SELECT rule FROM memory WHERE item IS ?", (item,))
+    ):
         return False
     prior = db.execute(
         "SELECT 1 FROM memory WHERE (item IS NULL OR item IS ?) AND kind=?",
