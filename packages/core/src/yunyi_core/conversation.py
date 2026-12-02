@@ -472,7 +472,8 @@ def context(db, item, mid, question, *, include_preferences=True):
 
 
 class Conversation:
-    def __init__(self, store, providers, emit, runtime):
+    def __init__(self, store, providers, emit, runtime, on_completed=None):
+        self.on_completed = on_completed
         self.store, self.providers, self.emit = store, providers, emit
         self.runtime = runtime
         self.lock = Lock()
@@ -582,6 +583,8 @@ class Conversation:
                 (mid,),
             )
         self.emit("timeline", {})
+        if self.on_completed is not None:
+            self.on_completed()
         return reply_id
 
     def _prepare(self, mid):

@@ -66,11 +66,16 @@ class Service:
             revise_memory=lambda id, rule: self.chat.revise_memory(id, rule),
             disable_memory=lambda id: self.chat.disable_memory(id),
         )
-        self.chat = Conversation(self.store, self.providers, emit, self.runtime)
         self.stop = Event()
+        self.cognition_wake = Event()
+        self.chat = Conversation(
+            self.store, self.providers, emit, self.runtime,
+            on_completed=self.cognition_wake.set,
+        )
         self.worker = Thread(target=self._poll, daemon=True)
         self.cognition = Thread(target=self._compact_history, daemon=True)
         self.cognition.start()
+        self.cognition_wake.set()
         self.handlers = {
             "status": lambda: {"ready": True},
             "timeline": self.timeline,
@@ -313,7 +318,11 @@ class Service:
             self.stop.wait(60)
 
     def _compact_history(self):
-        while not self.stop.wait(10):
+        while not self.stop.is_set():
+            self.cognition_wake.wait(60)
+            self.cognition_wake.clear()
+            if self.stop.is_set():
+                return
             with self.store.connect() as db:
                 scopes = db.execute(
                     "SELECT item, MAX(id) AS last FROM message WHERE status='完成' GROUP BY item"
@@ -330,6 +339,7 @@ class Service:
             return
         self._closed = True
         self.stop.set()
+        self.cognition_wake.set()
         self.cognition.join(timeout=1)
         self.runtime.close()
         self.tasks.close()
