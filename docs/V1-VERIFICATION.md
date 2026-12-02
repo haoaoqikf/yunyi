@@ -349,3 +349,11 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 - **已知问题**　本机 pytest 在会话结束时清理临时目录会报 `PermissionError`（`pytest-current` 符号链接），用 `--basetemp` 规避；委托中断用例曾因适配器退出过快漏收进度，测试夹具改为退出前短暂等待。
 - **环境**　Windows 11 x64、Python 3.12、Node.js 22。
 
+
+
+## V1 全局执行授权
+
+- 核心全量回归 283 项通过。覆盖全局授权重启保留、范围升级、旧卡片失效、并发撤权、GitHub 静默暂停与恢复、ACP 原生模式与选项、决策参数绑定和真实 Windows 后台 PowerShell 急停。
+- 桌面 Vitest 129 项通过，TypeScript 类型检查与 Tauri Rust 编译检查通过。图表用例在高并发构建期间出现过一次超时，随后定向和限制并发的全量复测通过。
+- PyInstaller GNU 目标的伴随核心在隔离数据目录启动，无模型配置时，逐行协议的 `status` 与 `trust.emergency_stop` 均返回成功。
+- 本阶段沿用 Pydantic AI 的暂停恢复、Harness 的文件与终端工具、SQLite 和 Tauri。后台终端的状态核对只针对仍在跟踪的任务。急停回执区分撤权与停止请求，已经产生的副作用保留。
