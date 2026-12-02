@@ -41,7 +41,25 @@
           "payload": { "item": "github_token", "label": "GitHub 只读凭据", "form_type": "secret" },
           "state": "已过期", "outcome": "已过期", "phase": "settled", "revision": 3,
           "actions": [],
-          "created": "2026-12-01 10:00:00", "decided": "2026-12-01 11:00:00" }
+          "created": "2026-12-01 10:00:00", "decided": "2026-12-01 11:00:00" },
+        { "id": "tasks:7", "kind": "tasks", "origin": "model", "message": 7, "container": "inline",
+          "payload": { "items": [ { "label": "项目代码重构", "state": "执行中", "calls": 6, "budget": 12 } ] },
+          "state": "待确认", "outcome": null, "phase": "pending", "revision": 2, "actions": [],
+          "created": "2026-12-01 10:00:00", "decided": null },
+        { "id": "table:7", "kind": "table", "origin": "model", "message": 7, "container": "inline",
+          "payload": { "title": "关注的事项", "columns": ["事项", "状态"],
+                        "rows": [["demo/repo#42", "等待评审"]], "truncated": false },
+          "state": "待确认", "outcome": null, "phase": "pending", "revision": 1, "actions": [],
+          "created": "2026-12-01 10:00:00", "decided": null },
+        { "id": "chart:7", "kind": "chart", "origin": "model", "message": 7, "container": "inline",
+          "payload": { "title": "最近 7 天新增待处理 PR", "type": "bar", "days": [
+            { "date": "2026-12-01", "covered": true, "count": 2, "items": [] } ] },
+          "state": "待确认", "outcome": null, "phase": "pending", "revision": 1, "actions": [],
+          "created": "2026-12-01 10:00:00", "decided": null },
+        { "id": "file:7", "kind": "file", "origin": "model", "message": 7, "container": "inline",
+          "payload": { "name": "笔记.md", "path": "笔记.md", "size": 12, "state": "就绪" },
+          "state": "待确认", "outcome": null, "phase": "pending", "revision": 1, "actions": [],
+          "created": "2026-12-01 10:00:00", "decided": null }
       ] }
     },
     {

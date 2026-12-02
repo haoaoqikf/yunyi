@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import schema from "@yunyi/protocol/schema";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { SURFACE_VIEWS, SurfaceHost } from "../src/SurfaceHost";
+import type { Surface } from "../src/client";
+
+vi.mock("echarts/core", () => ({
+  use: vi.fn(),
+  init: () => ({ setOption: vi.fn(), on: vi.fn(), resize: vi.fn(), dispose: vi.fn() }),
+}));
+vi.mock("echarts/charts", () => ({ BarChart: {} }));
+vi.mock("echarts/components", () => ({
+  GridComponent: {},
+  TooltipComponent: {},
+}));
+vi.mock("echarts/renderers", () => ({ CanvasRenderer: {} }));
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
+
+afterEach(cleanup);
+
+function surface(kind: string, payload: Surface["payload"]): Surface {
+  return {
+    id: `${kind}:1`,
+    kind,
+    origin: "model",
+    message: 7,
+    container: "inline",
+    payload,
+    state: "待确认",
+    outcome: null,
+    phase: "pending",
+    revision: 1,
+    actions: [],
+    created: "2026-12-01 10:00:00",
+    decided: null,
+  };
+}
+
+const noop = async () => {};
+
+it("协议登记的类型都有对应视图", () => {
+  const kinds = (schema as { definitions: { surfaceKind: { enum: string[] } } })
+    .definitions.surfaceKind.enum;
+  expect(Object.keys(SURFACE_VIEWS).sort()).toEqual([...kinds].sort());
+});
+
+it("任务总览显示名称、阶段与调用数", () => {
+  render(
+    <SurfaceHost
+      surface={surface("tasks", {
+        items: [
+          { label: "项目代码重构", state: "执行中", calls: 6, budget: 12 },
+          { label: "技术资料整理", state: "执行中", calls: 3, budget: 12 },
+        ],
+      })}
+      act={noop}
+      busy={false}
+    />,
+  );
+  expect(screen.getByText("项目代码重构")).toBeTruthy();
+  expect(screen.getByText("执行中 · 6 / 12 次调用")).toBeTruthy();
+  expect(screen.getByText("技术资料整理")).toBeTruthy();
+});
+
+it("没有任务时说明当前为空", () => {
+  render(
+    <SurfaceHost surface={surface("tasks", { items: [] })} act={noop} busy={false} />,
+  );
+  expect(screen.getByText("当前没有进行中的任务。")).toBeTruthy();
+});
+
+it("表格实例可排序并标明截断", () => {
+  render(
+    <SurfaceHost
+      surface={surface("table", {
+        title: "关注的事项",
+        columns: ["事项", "状态"],
+        rows: [
+          ["demo/repo#42", "等待评审"],
+          ["demo/repo#7", "已合并"],
+        ],
+        truncated: true,
+      })}
+      act={noop}
+      busy={false}
+    />,
+  );
+  expect(screen.getByRole("table", { name: "关注的事项" })).toBeTruthy();
+  expect(screen.getByText("demo/repo#42")).toBeTruthy();
+  expect(screen.getByText("只显示前 20 行")).toBeTruthy();
+});
+
+it("图表实例与回答用同一份每日统计", async () => {
+  render(
+    <SurfaceHost
+      surface={surface("chart", {
+        title: "最近 7 天新增待处理 PR",
+        type: "bar",
+        days: [
+          { date: "2026-12-01", covered: true, count: 2, items: [] },
+          { date: "2026-12-02", covered: false, count: null, items: [] },
+        ],
+      })}
+      act={noop}
+      busy={false}
+    />,
+  );
+  expect(await screen.findByText("每日新增待处理 PR")).toBeTruthy();
+  expect(screen.getByText("12-02 · 暂无数据")).toBeTruthy();
+});
+
+it("文件卡只显示元数据", () => {
+  render(
+    <SurfaceHost
+      surface={surface("file", {
+        name: "笔记.md",
+        path: "笔记.md",
+        size: 12,
+        state: "就绪",
+      })}
+      act={noop}
+      busy={false}
+    />,
+  );
+  expect(screen.getAllByText("笔记.md").length).toBeGreaterThan(0);
+  expect(screen.getByText("12 字节")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});

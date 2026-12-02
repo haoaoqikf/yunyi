@@ -418,6 +418,9 @@
         "$ref": "#/definitions/component"
       }
     },
+    "surfaceKind": {
+      "enum": ["approval", "config", "run", "tasks", "table", "chart", "file"]
+    },
     "surface": {
       "type": "object",
       "required": [
@@ -432,7 +435,7 @@
       ],
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-        "kind": { "type": "string", "maxLength": 32 },
+        "kind": { "$ref": "#/definitions/surfaceKind" },
         "origin": { "type": "string", "maxLength": 32 },
         "message": { "type": ["integer", "null"], "minimum": 1 },
         "container": { "enum": ["inline", "modal"] },

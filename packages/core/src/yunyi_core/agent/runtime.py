@@ -116,6 +116,7 @@ class Runtime:
             )
         # 执行进度实例绑定运行状态；还没有实例时这里是空操作。
         self.surfaces.refresh("run", f"run:{run}")
+        self.surfaces.refresh_all("tasks")
 
     def _finish_run_surface(self, run, state, outcome=None):
         # 先按权威记录重建最后一帧，再标记实例结束；否则卡片会停在旧阶段。
@@ -147,6 +148,7 @@ class Runtime:
             )
         # 第一次真的有工具调用时才出现进度实例，普通问答不附加空卡片。
         self.surfaces.ensure_bound(f"run:{run}", "run", "client", question, "run")
+        self.surfaces.refresh_all("tasks")
         if emit:
             emit(
                 {

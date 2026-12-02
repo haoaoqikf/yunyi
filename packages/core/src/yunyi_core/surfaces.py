@@ -65,7 +65,71 @@ class Run(BaseModel):
     workdir: str = ""
 
 
-MODELS = {"approval": Approval, "config": ConfigForm, "run": Run}
+class TaskItem(BaseModel):
+    """总览里的一行任务：名称、阶段与已完成调用数。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str
+    state: str
+    calls: int = 0
+    budget: int = 0
+
+
+class Tasks(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[TaskItem] = Field(default_factory=list)
+
+
+class Table(BaseModel):
+    """本地查询结果的表格；行列有界，超出部分截断并标注。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    columns: list[str]
+    rows: list[list[str]]
+    truncated: bool = False
+
+
+class ChartDay(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    date: str
+    covered: bool
+    count: int | None = None
+    items: list[dict] = Field(default_factory=list)
+
+
+class ChartCard(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    type: str = "bar"
+    days: list[ChartDay] = Field(default_factory=list)
+
+
+class FileCard(BaseModel):
+    """文件卡片只展示元数据，不提供打开或执行能力。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    path: str
+    size: int = 0
+    state: str = "就绪"
+
+
+MODELS = {
+    "approval": Approval,
+    "config": ConfigForm,
+    "run": Run,
+    "tasks": Tasks,
+    "table": Table,
+    "chart": ChartCard,
+    "file": FileCard,
+}
 
 # 每类实例当前允许的动作标识。界面按返回的列表渲染，不自行增删。
 ACTION_IDS = {"approval": ("allow", "deny"), "config": ("submit", "cancel")}
@@ -156,6 +220,18 @@ class Surfaces:
             row = self.get(id)
             if row is not None:
                 self.publish(row)
+
+    def refresh_all(self, source):
+        """刷新所有仍待处理的绑定实例；一次执行可能同时挂着多张卡片。"""
+        with self.store.connect() as db:
+            ids = [
+                row[0]
+                for row in db.execute(
+                    "SELECT id FROM surface WHERE source=? AND state=?", (source, PENDING)
+                )
+            ]
+        for id in ids:
+            self.refresh(source, id)
 
     def ensure_bound(self, id, kind, origin, message, source):
         """第一次真正产生业务状态时才出现绑定实例，避免空卡片。"""

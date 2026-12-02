@@ -297,3 +297,11 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 - **桌面验收**　用 `serve-fake-provider.py --tool trash` 与隔离数据目录启动 `yunyi-e2e.exe`，经调试端口跑 `scripts/verify-modal.cjs` 8 项断言：弹窗显示工具、焦点进入弹窗且落在关闭、Esc 后文件仍在、原位占位可见、再次打开内容一致、拒绝后文件未删除且结果写回。证据目录 `.tools/modal-20261202-103226`。
 - **偏差与限制**　策略只按工具名与覆盖判断风险；「覆盖」用目标文件是否存在判断，相对的路径以运行的工作目录为准。
 - **已知问题**　无。
+
+## 2026-12-02 四类视图实例
+
+- **变更**　[add-surface-views](../openspec/changes/archive/2026-12-02-add-surface-views/tasks.md)：新增任务总览、表格、图表、文件卡四类实例；类型词汇在协议里封闭登记，核心、协议与桌面视图的一致性由参数化测试保证；表格与图表数据来自本地查询，文件卡只读。
+- **核心与桌面测试**　`pytest packages/core/tests` 206 项通过，含类型一致性、表格截断、图表与统计同源、任务总览列出当前执行、文件卡拒绝越界路径；`npm test -w @yunyi/desktop` 104 项通过，含四类视图渲染与协议视图一致性；`tsc --noEmit` 无错误。
+- **桌面验收**　用 `serve-fake-provider.py --tool views` 与隔离数据目录启动 `yunyi-e2e.exe`，经调试端口跑 `scripts/verify-views.cjs` 5 项断言：表格显示本地事项、图表显示每日统计、任务总览列出当前执行、文件卡显示文件名与路径且不提供任何操作。证据目录 `.tools/views-20261202-110013`。
+- **偏差与限制**　表格与图表只由本地查询构造，模型不提供行与点；文件卡不提供打开或定位，需要新增宿主权限时另开变更。
+- **已知问题**　验收脚本起初在图表懒加载完成前断言，已改为等待日期按钮出现。

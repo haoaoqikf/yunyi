@@ -210,6 +210,7 @@ class Turn:
                     "UPDATE delegation SET state=? WHERE id=?", (state, self.task["id"])
                 )
             self.record(state)
+            self.owner.surfaces.refresh_all("tasks")
 
     async def _cancel_deadline(self):
         await self.cancel_requested.wait()
@@ -292,6 +293,7 @@ class Delegations:
                 (goal, directory, "等待确认", item),
             ).lastrowid
             message(db, "用户", goal, item, detail={"task": id})
+        self.surfaces.refresh_all("tasks")
         self.emit("timeline", {})
         return {"id": id}
 
@@ -319,6 +321,7 @@ class Delegations:
             await turn.run(exe)
 
         asyncio.run_coroutine_threadsafe(start(), self.loop)
+        self.surfaces.refresh_all("tasks")
         self.emit("timeline", {})
         return {}
 

@@ -18,6 +18,7 @@ sys.path.insert(0, str(root / "packages/core/tests"))
 
 from fixtures.fake_provider import FakeProvider  # noqa: E402
 from yunyi_core.service import Service  # noqa: E402
+from yunyi_core.storage import Store  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--data-dir", required=True)
@@ -26,14 +27,14 @@ parser.add_argument("--target", default="验收.md")
 parser.add_argument("--rounds", type=int, default=3, help="可重复的授权轮次")
 parser.add_argument(
     "--tool",
-    choices=["write", "trash", "secret"],
+    choices=["write", "trash", "secret", "views"],
     default="write",
-    help="生成哪一类交互：写入、回收站删除或凭据配置",
+    help="生成哪一类交互：写入、回收站删除、凭据配置或四类视图",
 )
 args = parser.parse_args()
 
 steps = []
-for index in range(args.rounds):
+for index in range(args.rounds if args.tool != "views" else 0):
     if args.tool == "trash":
         steps.append(
             {
@@ -58,6 +59,15 @@ for index in range(args.rounds):
         )
         steps.append({"kind": "text", "text": "已写入。"})
 
+if args.tool == "views":
+    steps = [
+        {"kind": "tool", "name": "list_items", "args": {}},
+        {"kind": "tool", "name": "daily_pr_counts", "args": {"days": 7}},
+        {"kind": "tool", "name": "show_tasks", "args": {}},
+        {"kind": "tool", "name": "show_file", "args": {"path": "说明.txt"}},
+        {"kind": "text", "text": "都放在下面了。"},
+    ]
+
 provider = FakeProvider("openai", steps)
 
 with provider:
@@ -67,6 +77,13 @@ with provider:
         for index in range(args.rounds):
             (workspace / f"{index + 1}-旧稿{index + 1}.txt").write_text(
                 "验收用旧稿。", encoding="utf-8"
+            )
+    if args.tool == "views":
+        (workspace / "说明.txt").write_text("验收用说明文件。", encoding="utf-8")
+        with Store(Path(args.data_dir)).connect() as db:
+            db.execute(
+                "INSERT INTO item(id,reason,state) VALUES (?,?,?)",
+                ("demo/repo#42", "等待设计评审", "关注"),
             )
     service = Service(Path(args.data_dir), lambda *_: None, defer_polling=True)
     try:

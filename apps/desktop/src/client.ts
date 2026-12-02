@@ -169,6 +169,23 @@ export interface Surface {
     budget?: number;
     step?: string;
     workdir?: string;
+    items?: {
+      label?: string;
+      state?: string;
+      calls?: number;
+      budget?: number;
+      id?: string;
+      url?: string;
+    }[];
+    title?: string;
+    columns?: string[];
+    rows?: string[][];
+    truncated?: boolean;
+    type?: string;
+    days?: Day[];
+    name?: string;
+    path?: string;
+    size?: number;
   };
   state: string;
   outcome?: string | null;

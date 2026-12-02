@@ -59,6 +59,23 @@ def request(ctx, spec, note=""):
 
 
 def register(agent, ctx):
+    def table(name, title, columns, rows, limit=20):
+        """把本地查询结果登记为表格实例；行与列有界，超出部分截断并标注。"""
+        heading = columns[:6]
+        kept = [row[: len(heading)] for row in rows[:limit]]
+        ctx.surfaces.open(
+            f"{name}:{ctx.question}",
+            "table",
+            "client",
+            ctx.question,
+            {
+                "title": title,
+                "columns": [str(column) for column in heading],
+                "rows": [[str(cell) for cell in row] for row in kept],
+                "truncated": len(rows) > limit,
+            },
+        )
+
     @agent.tool_plain
     def list_items() -> str:
         """列出当前关注的事项及状态。"""
@@ -66,9 +83,16 @@ def register(agent, ctx):
             rows = [
                 dict(r)
                 for r in db.execute(
-                    "SELECT id,reason,state FROM item ORDER BY id LIMIT 20"
+                    "SELECT id,reason,state FROM item ORDER BY id LIMIT 21"
                 )
             ]
+        if rows:
+            table(
+                "table",
+                "关注的事项",
+                ["事项", "原因", "状态"],
+                [[row["id"], row["reason"], row["state"]] for row in rows],
+            )
         return _limit(rows or "当前没有关注事项。")
 
     @agent.tool_plain
@@ -93,7 +117,49 @@ def register(agent, ctx):
             return "统计天数需要在 1 到 30 之间。"
         with ctx.store.connect() as db:
             chart = daily(db)
-        return _limit({**chart, "days": chart["days"][-days:]}, 2000)
+        shown = chart["days"][-days:]
+        # 图表实例与正文引用同一份查询结果，数字必须一致。
+        ctx.surfaces.open(
+            f"chart:{ctx.question}",
+            "chart",
+            "client",
+            ctx.question,
+            {"title": f"最近 {days} 天新增待处理 PR", "type": "bar", "days": shown},
+        )
+        return _limit({**chart, "days": shown}, 2000)
+
+    @agent.tool_plain
+    def show_tasks() -> str:
+        """把正在执行或等待中的任务汇总到对话里，供用户查看进展。"""
+        ctx.surfaces.open_bound(
+            f"tasks:{ctx.question}", "tasks", "client", ctx.question, "tasks"
+        )
+        return "已在对话里展示当前任务。"
+
+    @agent.tool_plain
+    def show_file(path: str) -> str:
+        """把本地工作目录里的文件以卡片展示，只读，不打开也不执行。"""
+        if not ctx.workdir:
+            return "还没有配置本地工作目录。"
+        root = Path(ctx.workdir).resolve()
+        target = (root / path).resolve()
+        if root not in target.parents:
+            return "只能展示工作目录内的文件。"
+        if not target.is_file():
+            return "没有找到这个文件。"
+        ctx.surfaces.open(
+            f"file:{ctx.question}",
+            "file",
+            "client",
+            ctx.question,
+            {
+                "name": target.name,
+                "path": target.relative_to(root).as_posix(),
+                "size": target.stat().st_size,
+                "state": "就绪",
+            },
+        )
+        return "已在对话里展示文件。"
 
     @agent.tool_plain
     def follow_pr(number: int, reason: str, repo: str = "") -> str:

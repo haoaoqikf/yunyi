@@ -47,6 +47,7 @@ class Service:
         self.config = Config(self.store, vault)
         self.surfaces = Surfaces(self.store, self._publish)
         self.surfaces.bind("run", self._run_payload)
+        self.surfaces.bind("tasks", self._tasks_payload)
         self.providers = Providers(self.store, vault)
         self.prs = Followup(self.store, vault, emit, config=self.config)
         self.tasks = Delegations(self.store, emit, config=self.config, surfaces=self.surfaces)
@@ -134,6 +135,40 @@ class Service:
             "step": step["title"] if step else "",
             "workdir": row["workdir"] or "",
         }
+
+    def _tasks_payload(self, id):
+        """任务总览：本地执行的提问与委托目标，只列仍在进行或等待中的。"""
+        with self.store.connect() as db:
+            items = [
+                {
+                    "label": row["goal"][:80],
+                    "state": row["state"],
+                    "calls": 0,
+                    "budget": 0,
+                }
+                for row in db.execute(
+                    """SELECT goal,state FROM delegation
+                       WHERE state IN ('等待确认','执行中') ORDER BY id DESC LIMIT 5"""
+                )
+            ]
+            for row in db.execute(
+                """SELECT r.id,r.state,m.body FROM agent_run r
+                   JOIN message m ON m.id=r.question
+                   WHERE r.state IN ('执行中','等待授权') ORDER BY r.id DESC LIMIT 5"""
+            ):
+                calls = db.execute(
+                    "SELECT COUNT(*) FROM agent_step WHERE run=? AND kind='result'",
+                    (row["id"],),
+                ).fetchone()[0]
+                items.append(
+                    {
+                        "label": row["body"][:80],
+                        "state": row["state"],
+                        "calls": calls,
+                        "budget": TOOL_LIMIT,
+                    }
+                )
+        return {"items": items[:5]}
 
     def configure_workspace(self, path=""):
         return {"workspace": self.config.set("local_workspace", path or "")["value"]}

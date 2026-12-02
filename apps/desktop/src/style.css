@@ -680,3 +680,46 @@ th button {
   padding: 0;
   margin: 0;
 }
+
+.surface-tasks,
+.surface-table,
+.surface-file,
+.surface-chart {
+  border: 1px solid var(--line, #d8d2c4);
+  border-radius: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  margin-top: 0.6rem;
+  display: grid;
+  gap: 0.35rem;
+}
+.surface-tasks h4,
+.surface-table h4,
+.surface-file h4 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.95rem;
+}
+.surface-tasks p,
+.surface-table p,
+.surface-file p {
+  margin: 0;
+  word-break: break-all;
+  opacity: 0.85;
+}
+.surface-tasks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.3rem;
+}
+.surface-tasks li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.surface-tasks small {
+  opacity: 0.75;
+}
