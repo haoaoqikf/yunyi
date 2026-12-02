@@ -47,6 +47,14 @@ class ExecutionTrust:
         spec = CAPABILITIES.get(capability)
         return spec is not None and self.snapshot()["granted"].get(capability) == spec[0]
 
+    def still_permits(self, capability, revision):
+        current = self.snapshot()
+        spec = CAPABILITIES.get(capability)
+        return (
+            current["revision"] == revision and spec is not None
+            and current["granted"].get(capability) == spec[0]
+        )
+
     def grant(self, revision, scope):
         with self._lock:
             current = self.snapshot()

@@ -461,6 +461,8 @@ class Surfaces:
         if row["kind"] == "execution_trust":
             payload = json.loads(row["payload"])
             actions = TRUST_ACTIONS[payload["mode"]]
+            if payload["mode"] == "grant" and row["run_state"] != "等待授权":
+                return []
             if payload["mode"] == "status" and not payload["granted"]:
                 actions = ()
         return [

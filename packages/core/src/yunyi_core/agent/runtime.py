@@ -29,7 +29,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.run import AgentRunResultEvent
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import FileSystem, Shell
-from pydantic_ai_harness.permissions import Permissions
+from .trust import ToolTrust
 
 from .. import surface_policy
 from ..errors import UserError
@@ -72,6 +72,7 @@ class Runtime:
         config,
         *,
         surfaces,
+        trust,
         follow_pr,
         prepare_delegation,
         remember,
@@ -83,6 +84,7 @@ class Runtime:
         self.vault = vault
         self.config = config
         self.surfaces = surfaces
+        self.trust = trust
         self.follow_pr = follow_pr
         self.prepare_delegation = prepare_delegation
         self.remember = remember
@@ -195,15 +197,14 @@ class Runtime:
     def _workspace(self):
         return self.config.get("local_workspace")["value"] or ""
 
-    def _agent(self, model, ctx, workdir, *, compact=False):
-        capabilities = [Permissions("read-only")]
+    def _agent(self, model, ctx, workdir, run, *, compact=False):
+        capabilities = [ToolTrust(self.trust, run)]
         if workdir and not compact:
-            capabilities = [
+            capabilities.extend([
                 WindowsWorkspace(workdir),
                 FileSystem(root_dir=workdir, max_read_chars=OUTPUT_CHARS),
                 Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS),
-                Permissions("read-only"),
-            ]
+            ])
         agent = Agent(
             model,
             output_type=[str, DeferredToolRequests],
@@ -226,7 +227,7 @@ class Runtime:
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         ctx = self._context(item, workdir, question)
-        agent = self._agent(model, ctx, workdir, compact=budget.compact)
+        agent = self._agent(model, ctx, workdir, run, compact=budget.compact)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
@@ -320,8 +321,9 @@ class Runtime:
 
         if pending is not None or isinstance(result.output, DeferredToolRequests):
             requests = pending or result.output
-            self._save_pending(run, requests)
-            self._save_run(run, result.conversation, result.usage, "等待授权")
+            self._save_pending(run, requests, result.conversation, result.usage)
+            self.surfaces.refresh("run", f"run:{run}")
+            self.surfaces.refresh_all("tasks")
             return Outcome(run=run, pending=requests)
 
         text = result.output if isinstance(result.output, str) else ""
@@ -330,7 +332,12 @@ class Runtime:
         self._finish_run_surface(run, "完成")
         return Outcome(run=run, text=text)
 
-    def _save_pending(self, run, requests):
+    def _save_pending(self, run, requests, conversation, usage):
+        global_calls = {
+            call.tool_call_id for call in requests.approvals
+            if requests.metadata.get(call.tool_call_id, {}).get("execution_trust")
+        }
+        trust = self.trust.snapshot() if global_calls else None
         with self.store.connect() as db:
             question = db.execute(
                 "SELECT question FROM agent_run WHERE id=?", (run,)
@@ -338,6 +345,10 @@ class Runtime:
             workdir = db.execute(
                 "SELECT workdir FROM agent_run WHERE id=?", (run,)
             ).fetchone()[0]
+            db.execute(
+                "UPDATE agent_run SET state='等待授权',conversation=?,usage=?,updated=CURRENT_TIMESTAMP WHERE id=?",
+                (ConversationTypeAdapter.dump_json(conversation).decode(), json.dumps(_usage_dict(usage)), run),
+            )
             for call in requests.approvals:
                 args = (requests.validated_args or {}).get(call.tool_call_id, call.args)
                 target = args.get("path") or args.get("paths") or args.get("command") or ""
@@ -355,6 +366,9 @@ class Runtime:
                         "待确认",
                     ),
                 )
+                if call.tool_call_id in global_calls:
+                    db.execute("UPDATE approval SET state='等待全局授权' WHERE id=?", (approval_id,))
+                    continue
                 # 实例挂在触发它的用户消息上；能否操作仍由 approval 行与运行状态决定。
                 self.surfaces.open(
                     f"approval:{approval_id}",
@@ -375,6 +389,12 @@ class Runtime:
                     db=db,
                 )
 
+            if trust is not None:
+                self.surfaces.open(
+                    f"trust-run:{run}", "execution_trust", "execution_trust", question,
+                    {"mode": "grant", **trust}, run=run, db=db,
+                )
+
     # ---- 恢复与取消 ----
 
     def decide(self, run, tool_call_id, allow, on_text, on_reset, on_activity):
@@ -382,21 +402,31 @@ class Runtime:
             row = db.execute("SELECT * FROM agent_run WHERE id=?", (run,)).fetchone()
             if row is None or row["state"] != "等待授权":
                 raise UserError("该执行不在等待授权。")
-            changed = db.execute(
-                """UPDATE approval SET state=?,decided=CURRENT_TIMESTAMP
-                   WHERE run=? AND tool_call_id=? AND state='待确认'""",
-                ("允许" if allow else "拒绝", run, tool_call_id),
-            ).rowcount
+            if tool_call_id is None:
+                changed = db.execute(
+                    """UPDATE approval SET state='允许',decided=CURRENT_TIMESTAMP
+                       WHERE run=? AND state='等待全局授权'""",
+                    (run,),
+                ).rowcount
+            else:
+                changed = db.execute(
+                    """UPDATE approval SET state=?,decided=CURRENT_TIMESTAMP
+                       WHERE run=? AND tool_call_id=? AND state='待确认'""",
+                    ("允许" if allow else "拒绝", run, tool_call_id),
+                ).rowcount
             if not changed:
                 raise UserError("授权请求已处理。")
+            surface_id = f"trust-run:{run}" if tool_call_id is None else f"approval:{run}:{tool_call_id}"
             self.surfaces.finish(
-                f"approval:{run}:{tool_call_id}",
+                surface_id,
                 "允许" if allow else "拒绝",
-                "已允许本次操作" if allow else "已拒绝本次操作",
+                "已永久授权全部功能" if tool_call_id is None else (
+                    "已允许本次操作" if allow else "已拒绝本次操作"
+                ),
                 db=db,
             )
             remaining = db.execute(
-                "SELECT COUNT(*) FROM approval WHERE run=? AND state='待确认'", (run,)
+                "SELECT COUNT(*) FROM approval WHERE run=? AND state IN ('待确认','等待全局授权')", (run,)
             ).fetchone()[0]
             if remaining:
                 return {"pending": remaining}
@@ -421,7 +451,7 @@ class Runtime:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
-        agent = self._agent(model, ctx, workdir)
+        agent = self._agent(model, ctx, workdir, run)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
@@ -447,13 +477,14 @@ class Runtime:
             db.execute(
                 "UPDATE agent_run SET state='已取消' WHERE id=? AND state='等待授权'", (run,)
             )
-            db.execute("UPDATE approval SET state='已取消' WHERE run=? AND state='待确认'", (run,))
+            db.execute("UPDATE approval SET state='已取消' WHERE run=? AND state IN ('待确认','等待全局授权')", (run,))
             if row:
                 db.execute(
                     "UPDATE message SET status='已取消' WHERE id=? AND status='等待授权'",
                     (row["question"],),
                 )
         self.surfaces.finish_run(run, state="已取消")
+        self.surfaces.finish(f"trust-run:{run}", "已取消", "任务已取消。")
         return {}
 
     def close(self):

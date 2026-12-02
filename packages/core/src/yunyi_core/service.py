@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from uuid import uuid4
 
 from .agent.runtime import TOOL_LIMIT, Runtime
@@ -48,6 +48,7 @@ class Service:
                 vault = Vault("yunyi/" + setting(db, "vault"))
         self.emit = emit
         self.trust = ExecutionTrust(self.store)
+        self.trust_actions = Lock()
         self.config = Config(self.store, vault)
         self.surfaces = Surfaces(self.store, self._publish)
         self.surfaces.bind("run", self._run_payload)
@@ -60,6 +61,7 @@ class Service:
             vault,
             self.config,
             surfaces=self.surfaces,
+            trust=self.trust,
             follow_pr=self.prs.follow,
             prepare_delegation=lambda goal, item: self.tasks.prepare(goal, item=item),
             remember=lambda rule, item, question: self.chat.remember_tool(
@@ -201,8 +203,12 @@ class Service:
         if row["state"] != PENDING:
             return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
         if row["kind"] == "execution_trust":
-            with self.surfaces.lock:
-                return self._act_trust(id, action, revision)
+            with self.trust_actions:
+                result, continuation = self._act_trust(id, action, revision)
+            if continuation is not None:
+                self.chat.resume(continuation, None, True)
+                result["surface"] = self.surfaces.project(self.surfaces.get(id))
+            return result
         if row["kind"] == "memory_candidate":
             applied = memory_learning.decide(self.store, self.surfaces, row, action, revision, value)
             if applied:
@@ -224,12 +230,25 @@ class Service:
         if row["revision"] != revision or action not in {
             item["id"] for item in self.surfaces.actions(row)
         }:
-            return {"applied": False, "surface": self.surfaces.project(row)}
+            return {"applied": False, "surface": self.surfaces.project(row)}, None
         payload = json.loads(row["payload"])
         current = self.trust.snapshot()
-        if payload["revision"] != current["revision"]:
-            self.surfaces.finish(id, "已过期", "授权状态已变化，请重新查看。")
+        continuation = None
+        if action == "cancel_task":
+            self.cancel(row["run"])
+            applied = True
+        elif payload["revision"] != current["revision"]:
+            if payload["mode"] == "grant":
+                self.surfaces.update(id, payload={"mode": "grant", **current})
+            else:
+                self.surfaces.finish(id, "已过期", "授权状态已变化，请重新查看。")
             applied = False
+        elif action == "grant_all":
+            scope = {item["id"]: item["version"] for item in payload["capabilities"]}
+            self.trust.grant(payload["revision"], scope)
+            self.surfaces.finish(id, "已完成", "已永久授权全部功能。")
+            continuation = row["run"]
+            applied = True
         elif action == "request_revoke":
             self.surfaces.update(id, payload={"mode": "revoke", **current})
             applied = True
@@ -242,7 +261,7 @@ class Service:
             applied = True
         else:
             raise UserError("该任务的授权请求已结束。")
-        return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}
+        return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}, continuation
 
     def _show_trust(self, text, mode):
         current = self.trust.snapshot()

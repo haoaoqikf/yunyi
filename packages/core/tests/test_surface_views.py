@@ -5,6 +5,7 @@ from pathlib import Path
 
 from support import harness
 from yunyi_core.surfaces import MODELS
+from yunyi_core.execution_trust import CAPABILITIES
 
 
 def surface(data, kind):
@@ -74,6 +75,7 @@ def test_file_card_shows_metadata_only(tmp_path, vault):
     (work / "说明.txt").write_text("五个字符。", encoding="utf-8")
     with harness(tmp_path, vault) as (app, provider):
         app.handlers["workspace.configure"](path=str(work))
+        app.trust.grant(0, {key: spec[0] for key, spec in CAPABILITIES.items()})
         data = ask(app, provider, "show_file", {"path": "说明.txt"})
         files = surface(data, "file")
         assert len(files) == 1
@@ -91,6 +93,7 @@ def test_file_card_refuses_paths_outside_the_workspace(tmp_path, vault):
     outside.write_text("外部", encoding="utf-8")
     with harness(tmp_path, vault) as (app, provider):
         app.handlers["workspace.configure"](path=str(work))
+        app.trust.grant(0, {key: spec[0] for key, spec in CAPABILITIES.items()})
         data = ask(app, provider, "show_file", {"path": "../outside.txt"})
         assert surface(data, "file") == []
         assert data["messages"][-1]["body"] == "好的。"

@@ -40,7 +40,7 @@ def write_once(app, provider, work):
     )
     app.handlers["chat.send"](text="把结论写到 笔记.md")
     return [
-        s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"
+        s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "execution_trust"
     ][0]
 
 
@@ -51,13 +51,13 @@ def test_allowed_surface_keeps_request_and_result(tmp_path, vault):
         surface = write_once(app, provider, work)
         assert surface["phase"] == "pending"
         assert surface["actions"] == [
-            {"id": "allow", "style": "primary"},
-            {"id": "deny", "style": "quiet"},
+            {"id": "grant_all", "style": "primary"},
+            {"id": "cancel_task", "style": "quiet"},
         ]
         assert surface["message"] == app.handlers["timeline"]()["messages"][0]["id"]
 
         result = app.handlers["surface.act"](
-            id=surface["id"], action="allow", revision=surface["revision"]
+            id=surface["id"], action="grant_all", revision=surface["revision"]
         )
         assert result["applied"] is True
         done = result["surface"]
@@ -66,8 +66,8 @@ def test_allowed_surface_keeps_request_and_result(tmp_path, vault):
         assert done["actions"] == []
         assert done["revision"] > surface["revision"]
         assert done["decided"]
-        assert done["outcome"] == "执行完成"
-        assert done["payload"]["tool_name"] == "write_file"
+        assert done["outcome"] == "已永久授权全部功能"
+        assert done["payload"]["mode"] == "grant"
         assert (work / "笔记.md").read_text(encoding="utf-8") == "结论"
 
 
@@ -77,16 +77,16 @@ def test_denied_surface_keeps_its_wording(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
         surface = write_once(app, provider, work)
         done = app.handlers["surface.act"](
-            id=surface["id"], action="deny", revision=surface["revision"]
+            id=surface["id"], action="cancel_task", revision=surface["revision"]
         )["surface"]
-        assert done["state"] == "拒绝"
-        assert done["outcome"] == "已拒绝本次操作"
+        assert done["state"] == "已取消"
+        assert done["outcome"] == "任务已取消。"
         assert done["actions"] == []
         again = app.handlers["surface.act"](
-            id=surface["id"], action="allow", revision=done["revision"]
+            id=surface["id"], action="grant_all", revision=done["revision"]
         )
         assert again["applied"] is False
-        assert again["surface"]["state"] == "拒绝"
+        assert again["surface"]["state"] == "已取消"
 
 
 def test_stale_revision_is_not_applied(tmp_path, vault):
@@ -95,7 +95,7 @@ def test_stale_revision_is_not_applied(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
         surface = write_once(app, provider, work)
         result = app.handlers["surface.act"](
-            id=surface["id"], action="allow", revision=surface["revision"] - 1
+            id=surface["id"], action="grant_all", revision=surface["revision"] - 1
         )
         assert result["applied"] is False
         assert result["surface"]["state"] == "待确认"
@@ -175,7 +175,7 @@ def test_backfill_turns_old_records_into_surfaces(tmp_path):
             }
     finally:
         engine.dispose()
-    assert rows["approval:1:c1"] == ("待确认", 1, 0)
+    assert rows["approval:1:c1"] == ("已取消", 1, 1)
     assert rows["permission:k1"] == ("允许", 2, 0)
 
 def test_changes_are_coalesced_into_one_delivery(tmp_path):
@@ -249,7 +249,7 @@ def test_surface_table_has_source_column(tmp_path):
         }
     assert {"revision", "source"} <= columns
 
-def test_registered_container_follows_operation_risk(tmp_path, vault):
+def test_global_trust_covers_later_file_operations(tmp_path, vault):
     work = tmp_path / "work"
     work.mkdir()
     (work / "已有.md").write_text("旧内容", encoding="utf-8")
@@ -267,18 +267,17 @@ def test_registered_container_follows_operation_risk(tmp_path, vault):
             ]
         )
         app.handlers["chat.send"](text="写一个新文件")
-        first = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"][0]
+        first = next(s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "execution_trust")
         assert first["container"] == "inline"
-        app.handlers["surface.act"](id=first["id"], action="allow", revision=first["revision"])
+        app.handlers["surface.act"](id=first["id"], action="grant_all", revision=first["revision"])
 
         app.handlers["chat.send"](text="覆盖已有文件")
-        second = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"][-1]
-        assert second["container"] == "modal"
-        app.handlers["surface.act"](id=second["id"], action="deny", revision=second["revision"])
+        assert (work / "已有.md").read_text(encoding="utf-8") == "覆盖"
 
         app.handlers["chat.send"](text="删掉旧稿")
-        third = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"][-1]
-        assert third["container"] == "modal"
+        assert not (work / "旧稿.txt").exists()
+        trust = [s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "execution_trust"]
+        assert [s["id"] for s in trust] == [first["id"]]
 
 
 def test_secret_config_is_modal_and_path_config_is_inline(tmp_path, vault):

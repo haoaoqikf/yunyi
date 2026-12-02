@@ -301,7 +301,7 @@ def register(agent, ctx, *, history_only=False):
         ctx.prepare_delegation(goal)
         return "已准备委托，等待用户确认工作目录。"
 
-    @agent.tool_plain(requires_approval=True)
+    @agent.tool_plain
     def move_to_trash(paths: list[str]) -> str:
         """把文件或目录移入回收站。不执行永久删除。"""
         if not paths or len(paths) > 20:
