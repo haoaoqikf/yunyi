@@ -290,6 +290,10 @@ export interface Surface {
   message: number | null;
   container: "inline" | "modal";
   payload: {
+    category?: "background" | "preference" | "goal" | "habit";
+    rule?: string;
+    scope?: string | null;
+    reason?: string;
     tool_name?: string;
     target?: string | string[] | null;
     args?: unknown;

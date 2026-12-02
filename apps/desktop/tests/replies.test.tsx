@@ -127,7 +127,7 @@ function openReminder(message: number, item: string) {
 it("一条回答同时包含正文与图表，点柱子展开相同查询的明细", async () => {
   boot({ chart: { type: "bar", days } });
   await screen.findByText("今天新增一项");
-  await screen.findByText("每日新增待处理 PR");
+  await screen.findByText("每日新增待处理 PR", {}, { timeout: 3000 });
   await waitFor(() => expect(plot.on).toHaveBeenCalled());
   const chart = screen.getByText("每日新增待处理 PR");
   expect(chart.closest("article")?.textContent).toContain("今天新增一项");

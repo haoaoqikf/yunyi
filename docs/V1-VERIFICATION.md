@@ -331,3 +331,10 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 - 完成的助理答复按 Markdown 排版，生成中的正文保持纯文本。禁止渲染模型提供的 HTML 和外部图片。
 - 桌面回归使用 `npm test`，生产构建使用 `npm run build -w @yunyi/desktop`。极长历史的 DOM 规模和 Windows WebView2 的实际焦点行为仍需实机测量。
 
+# 单会话上下文重构阶段验证
+
+- Windows / Python 3.12：核心 pytest 全量 263 项通过。模拟供应商部分响应缺少 Token 用量，运行时仍执行发送前预算检查。
+- 桌面 Vitest：使用两个 worker 全量 127 项通过。图表用例等待异步加载，首次并发运行出现加载超时。
+- 桌面生产构建通过 TypeScript 检查及 Vite 打包。
+- 205 轮模拟回放验证检查点续接、模型切换、原文保留和旧决定检索。真实供应商和 8K 完整运行路径仍待验证。
+
