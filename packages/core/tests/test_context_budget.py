@@ -54,3 +54,32 @@ def test_checkpoint_versions_and_invalidated_source(store):
         assert (head["first_message"], head["last_message"], head["parent"]) == (first, second, parent["id"])
         db.execute("UPDATE message SET detail=? WHERE id=?", ('{"memory_sources":[999]}', first))
         assert checkpoints.latest(db, None, second + 1) is None
+
+
+def test_compaction_persists_usage_and_survives_bad_model_output(store):
+    import json
+    from types import SimpleNamespace
+
+    from yunyi_core import checkpoints
+    from yunyi_core.storage import message, save_setting
+
+    with store.connect() as db:
+        save_setting(db, "model", {"id": "provider", "model": "selected"})
+        first = message(db, "用户", "原始条件" * 200)
+
+    def answer(prompt, provider, model, *, usage):
+        assert (provider, model) == ("provider", "selected")
+        assert "原始条件" in prompt
+        usage.update(input_tokens=100, output_tokens=30)
+        return json.dumps({"summary": "保留条件", "sources": [first]})
+
+    providers = SimpleNamespace(context_budget=lambda db: ContextBudget(8192), answer=answer)
+    assert checkpoints.compact(store, providers, None, first + 1)
+    with store.connect() as db:
+        head = checkpoints.latest(db, None, first + 1)
+        assert (head["input_tokens"], head["output_tokens"]) == (100, 30)
+        second = message(db, "用户", "另一个问题")
+    providers.answer = lambda *args, **kwargs: "无效输出"
+    assert not checkpoints.compact(store, providers, None, second + 1, force=True)
+    with store.connect() as db:
+        assert checkpoints.latest(db, None, second + 1)["id"] == head["id"]

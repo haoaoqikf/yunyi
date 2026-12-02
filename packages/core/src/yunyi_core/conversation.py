@@ -5,6 +5,7 @@ from time import monotonic, time_ns
 
 from .errors import UserError
 from .context_budget import estimate_tokens
+from . import checkpoints
 from .followup import asks_daily_pr_counts, daily
 from .memory_context import MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies
 from . import panels
@@ -605,6 +606,7 @@ class Conversation:
                 text = previous[0] + "（用户已确认指 " + item + "）"
             facts, sources = context(db, item, mid, text)
             budget = self.providers.context_budget(db) if hasattr(self.providers, "context_budget") else None
+            checkpoint = checkpoints.latest(db, item, mid) if budget is not None else None
             chart = daily(db) if asks_daily_pr_counts(_current_subject(text)) else None
         data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
         if focus:
@@ -644,8 +646,17 @@ class Conversation:
             def size():
                 return estimate_tokens(INSTRUCTIONS + prompt + json.dumps(data, ensure_ascii=False))
 
+            if size() > budget.input and checkpoints.compact(
+                self.store, self.providers, item, mid, force=True
+            ):
+                with self.store.connect() as db:
+                    checkpoint = checkpoints.latest(db, item, mid)
+            if checkpoint is not None:
+                data["滚动摘要（历史资料）"] = json.loads(checkpoints.summary_input(checkpoint))
             while sources and size() > budget.input:
                 sources.pop(0)
+            if size() > budget.input:
+                data.pop("滚动摘要（历史资料）", None)
             if size() > budget.input:
                 raise UserError("当前问题和必要信息超出模型窗口，请缩短问题或调整模型容量后重试。")
         prompt += json.dumps(data, ensure_ascii=False)

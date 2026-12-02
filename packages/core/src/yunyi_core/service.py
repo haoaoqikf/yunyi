@@ -4,6 +4,7 @@ from threading import Event, Thread
 from uuid import uuid4
 
 from .agent.runtime import TOOL_LIMIT, Runtime
+from . import checkpoints
 from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
@@ -68,6 +69,8 @@ class Service:
         self.chat = Conversation(self.store, self.providers, emit, self.runtime)
         self.stop = Event()
         self.worker = Thread(target=self._poll, daemon=True)
+        self.cognition = Thread(target=self._compact_history, daemon=True)
+        self.cognition.start()
         self.handlers = {
             "status": lambda: {"ready": True},
             "timeline": self.timeline,
@@ -304,10 +307,22 @@ class Service:
                 self.emit("notice", {"text": "GitHub 采集暂时失败，下次将继续。"})
             self.stop.wait(60)
 
+    def _compact_history(self):
+        while not self.stop.wait(10):
+            with self.store.connect() as db:
+                scopes = db.execute(
+                    "SELECT item, MAX(id) AS last FROM message WHERE status='完成' GROUP BY item"
+                ).fetchall()
+            for row in scopes:
+                if self.stop.is_set():
+                    return
+                checkpoints.compact(self.store, self.providers, row["item"], row["last"] + 1)
+
     def close(self):
         if getattr(self, "_closed", False):
             return
         self._closed = True
         self.stop.set()
+        self.cognition.join(timeout=1)
         self.runtime.close()
         self.tasks.close()

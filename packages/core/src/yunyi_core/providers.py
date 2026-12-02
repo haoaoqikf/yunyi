@@ -213,7 +213,7 @@ class Providers:
             save_setting(db, "model", {"id": id, "model": model})
         return {}
 
-    def answer(self, prompt, id=None, model=None, *, on_text=None):
+    def answer(self, prompt, id=None, model=None, *, on_text=None, usage=None):
         """供连接测试与回归使用的单次问答。正式对话由运行时执行。"""
         from pydantic_ai import Agent
 
@@ -235,7 +235,11 @@ class Providers:
         agent = Agent(built, output_type=str)
         try:
             if on_text is None:
-                return agent.run_sync(prompt).output
+                result = agent.run_sync(prompt)
+                if usage is not None:
+                    usage.update(input_tokens=result.usage.input_tokens,
+                                 output_tokens=result.usage.output_tokens)
+                return result.output
             return self._stream(agent, prompt, on_text)
         except Exception as exc:  # noqa: BLE001
             raise models.translate(exc) or UserError(
