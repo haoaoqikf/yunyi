@@ -36,9 +36,15 @@ const plot = vi.hoisted(() => ({
   dispose: vi.fn(),
 }));
 vi.mock("echarts/core", () => ({ use: vi.fn(), init: () => plot }));
-vi.mock("echarts/charts", () => ({ BarChart: {}, LineChart: {} }));
+vi.mock("echarts/charts", () => ({
+  BarChart: {},
+  LineChart: {},
+  PieChart: {},
+  ScatterChart: {},
+}));
 vi.mock("echarts/components", () => ({
   GridComponent: {},
+  LegendComponent: {},
   TooltipComponent: {},
 }));
 vi.mock("echarts/renderers", () => ({ CanvasRenderer: {} }));

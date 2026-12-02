@@ -10,7 +10,8 @@ from .replies import (
     LITERAL_REQUEST,
     MAX_COMPONENTS,
     REPLY_FIELDS,
-    normalized_component,
+    accepted,
+    merged,
     readable_unicode,
 )
 
@@ -184,11 +185,7 @@ class _Envelope:
                                 else []
                             )
                     candidates.append(current)
-            self.cards = [
-                valid
-                for c in candidates
-                if (valid := normalized_component(c)) is not None
-            ]
+            self.cards = accepted(candidates)
         return body if isinstance(body, str) else "", self.cards
 
 
@@ -281,8 +278,7 @@ class ReplyPreview:
                     continue
                 elif isinstance(root, dict) and root and root.keys() <= REPLY_FIELDS:
                     body, cards = self.wire.snapshot()
-                    cards = cards[: MAX_COMPONENTS - len(self.parts)]
-                    self.parts = [*self.parts, *cards]
+                    self.parts = merged(self.parts, cards)
                     self.sections.extend(
                         (
                             self.prose.getvalue().strip(),

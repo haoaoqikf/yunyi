@@ -210,7 +210,7 @@ def test_invalid_entry_and_unknown_card_do_not_hide_valid_sibling():
 
 
 def test_legacy_object_and_long_cards_are_validated_at_entry_boundaries(monkeypatch):
-    import yunyi_core.streaming_reply as module
+    import yunyi_core.replies as module
 
     original, calls = module.normalized_component, []
 
@@ -232,6 +232,28 @@ def test_legacy_object_and_long_cards_are_validated_at_entry_boundaries(monkeypa
         stream.snapshot()
     assert stream.snapshot() == ("结论", [card])
     assert len(calls) < 24
+
+
+def test_panel_appears_only_after_it_closes():
+    panel = {
+        "type": "panel",
+        "title": "估算",
+        "state": [],
+        "computed": [],
+        "layout": {"type": "text", "text": "内容"},
+    }
+    raw = wire({"body": "结论", "components": [panel]})
+    stream = ReplyPreview()
+    cut = raw.index('"layout"')
+    for ch in raw[:cut]:
+        stream.feed(ch)
+        body, parts = stream.snapshot()
+        assert all(part["type"] != "panel" for part in parts)
+    for ch in raw[cut:]:
+        stream.feed(ch)
+    body, parts = stream.snapshot()
+    assert body == "结论"
+    assert [part["type"] for part in parts] == ["panel"]
 
 
 @pytest.mark.parametrize(
@@ -277,7 +299,7 @@ def test_fences_arrays_and_inline_markdown_remain_readable():
 
 
 def test_oversized_partial_table_has_bounded_validation_cost(monkeypatch):
-    import yunyi_core.streaming_reply as module
+    import yunyi_core.replies as module
 
     original = module.normalized_component
     lengths = []

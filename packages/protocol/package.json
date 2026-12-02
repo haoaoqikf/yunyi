@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     "./schema": "./schemas/v1.json",
-    "./fixtures": "./fixtures/v1.json"
+    "./fixtures": "./fixtures/v1.json",
+    "./expressions": "./fixtures/expressions.json"
   }
 }

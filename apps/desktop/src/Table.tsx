@@ -3,15 +3,17 @@ import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
 
-/** 可排序表格：回答组件与表格实例共用同一套排序行为。 */
+/** 可排序表格：回答组件、面板与表格实例共用同一套排序行为。 */
 export function SortableTable({
   label,
   columns,
   rows,
+  onSelect,
 }: {
   label: string;
   columns: string[];
   rows: string[][];
+  onSelect?: (row: string[]) => void;
 }) {
   const [sort, setSort] = useState<{
     column: number;
@@ -66,7 +68,21 @@ export function SortableTable({
         </thead>
         <tbody>
           {ordered.map((row, index) => (
-            <tr key={index}>
+            <tr
+              key={index}
+              className={onSelect ? "selectable" : undefined}
+              tabIndex={onSelect ? 0 : undefined}
+              onClick={onSelect ? () => onSelect(row) : undefined}
+              onKeyDown={
+                onSelect
+                  ? (event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      onSelect(row);
+                    }
+                  : undefined
+              }
+            >
               {row.map((value, column) => (
                 <td key={column}>{value}</td>
               ))}

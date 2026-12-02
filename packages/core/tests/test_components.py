@@ -12,6 +12,7 @@ from yunyi_core.components import (
     components_definition,
     example_json,
     normalized_component,
+    panel_node_definition,
 )
 from yunyi_core.replies import PRESENTATION
 
@@ -24,12 +25,16 @@ def test_protocol_mirror_matches_registry():
     # 镜像由 scripts/sync-protocol-schema.py 生成；跑一次就能修好这里的差异。
     assert SCHEMA["definitions"]["component"] == component_definition()
     assert SCHEMA["definitions"]["components"] == components_definition()
+    assert SCHEMA["definitions"]["panelNode"] == panel_node_definition()
     assert components_definition()["maxItems"] == MAX_COMPONENTS
 
 
 def test_every_example_passes_the_same_validation_as_model_output():
     for spec in COMPONENTS:
-        assert normalized_component(spec.example) == spec.example, spec.type
+        result = normalized_component(spec.example)
+        assert result is not None, spec.type
+        if spec.prepare is None:
+            assert result == spec.example, spec.type
 
 
 def test_prompt_is_generated_from_the_registry():
@@ -40,7 +45,7 @@ def test_prompt_is_generated_from_the_registry():
         [BY_TYPE["steps"].example, BY_TYPE["comparison"].example]
     )
     assert combined in PRESENTATION
-    for kind in ("curve", "bar", "linear_motion"):
+    for kind in ("curve", "bar", "linear_motion", "panel"):
         assert example_json(BY_TYPE[kind].example) in PRESENTATION
 
 

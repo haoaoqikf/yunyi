@@ -21,10 +21,12 @@ import {
   type ReplySnapshot,
   type Activity,
   type Surface,
+  type PanelFocus,
 } from "./client";
 import { AgentPanel } from "./AgentPanel";
 import { SurfaceHost, SurfaceSlot } from "./SurfaceHost";
 import { ModalHost } from "./ModalHost";
+import { PanelFocusContext } from "./panel/focus";
 import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces } from "./surfaceState";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
@@ -117,6 +119,7 @@ export default function App() {
     stream.setViewing(panel === "对话");
   }, [panel, stream]);
   const [focus, setFocus] = useState<string | null>(null);
+  const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
   const [input, setInput] = useState("");
   const [notice, setNotice] = useState("");
   const [surfaceError, setSurfaceError] = useState<{ id: string; text: string } | null>(null);
@@ -471,12 +474,17 @@ export default function App() {
     editor.current?.focus();
     void run(async () => {
       try {
-        await call("chat.send", { text, reference: focus });
+        await call("chat.send", {
+          text,
+          reference: focus,
+          ...(panelFocus ? { focus: panelFocus } : {}),
+        });
       } catch (e) {
         setInput((draft) => draft || input);
         throw e;
       }
       setFocus((current) => (current === focus ? null : current));
+      setPanelFocus(null);
     });
   }
   async function act(
@@ -562,16 +570,17 @@ export default function App() {
         )}
       </header>
       <main className="chat-view" aria-label="对话" hidden={panel !== "对话"}>
-        <section
-          className="thread"
-          aria-label="连续对话"
-          ref={thread}
-          onScroll={(event) => {
-            const el = event.currentTarget;
-            followTail.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-          }}
-        >
+        <PanelFocusContext.Provider value={setPanelFocus}>
+          <section
+            className="thread"
+            aria-label="连续对话"
+            ref={thread}
+            onScroll={(event) => {
+              const el = event.currentTarget;
+              followTail.current =
+                el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+            }}
+          >
           {data.older && (
             <button disabled={loadingEarlier} onClick={loadEarlier}>
               更早的记录
@@ -678,7 +687,8 @@ export default function App() {
               act={(action, extra) => act(surface, action, extra)}
               onOpen={() => openModal(surface)} />
           ))}
-        </section>
+          </section>
+        </PanelFocusContext.Provider>
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
             <span>{notice || "暂时无法连接云仪。"}</span>
@@ -716,14 +726,28 @@ export default function App() {
             submit();
           }}
         >
-          {focus && (
-            <button
-              className="reference"
-              type="button"
-              onClick={() => setFocus(null)}
-            >
-              {focus} ×
-            </button>
+          {(focus || panelFocus) && (
+            <div className="references">
+              {focus && (
+                <button
+                  className="reference"
+                  type="button"
+                  onClick={() => setFocus(null)}
+                >
+                  {focus} ×
+                </button>
+              )}
+              {panelFocus && (
+                <button
+                  className="reference panel-focus"
+                  type="button"
+                  onClick={() => setPanelFocus(null)}
+                  aria-label="移除界面焦点"
+                >
+                  界面：{panelFocus.label} ×
+                </button>
+              )}
+            </div>
           )}
           <textarea
             ref={editor}

@@ -21,6 +21,8 @@ from typing import Callable
 
 from jsonschema import Draft7Validator
 
+from . import panels
+
 # 一条回答的组件上限。协议文件里的 components.maxItems 由它生成。
 MAX_COMPONENTS = 4
 
@@ -289,6 +291,14 @@ COMPONENTS = (
         },
         check=_check_motion,
     ),
+    Component(
+        type="panel",
+        schema=panels.panel_schema(),
+        rule=panels.rule(),
+        example=panels.example_panel(),
+        prepare=panels.prepare_panel,
+        check=panels.check_panel,
+    ),
 )
 
 BY_TYPE = {spec.type: spec for spec in COMPONENTS}
@@ -301,12 +311,22 @@ ARRAY_LIMITS = {
     if "maxItems" in field
 }
 
-_VALIDATOR = Draft7Validator({"oneOf": [spec.schema for spec in COMPONENTS]})
+_VALIDATOR = Draft7Validator(
+    {
+        "definitions": {"panelNode": panels.node_definition()},
+        "oneOf": [spec.schema for spec in COMPONENTS],
+    }
+)
 
 
 def component_definition():
     """`definitions.component` 的内容。"""
     return {"oneOf": [spec.schema for spec in COMPONENTS]}
+
+
+def panel_node_definition():
+    """`definitions.panelNode` 的内容；面板节点是递归结构，单独成段。"""
+    return panels.node_definition()
 
 
 def components_definition():

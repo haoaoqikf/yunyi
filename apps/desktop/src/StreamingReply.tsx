@@ -137,6 +137,7 @@ const emptyParts: ReplyComponent[] = [];
 const Card = memo(ReplyCard);
 function contentSize(part: ReplyComponent) {
   if (part.type === "linear_motion") return 1;
+  if (part.type === "panel") return 1;
   if (part.type === "steps") return part.items.length;
   if (part.type === "curve") return part.points.length;
   if (part.type === "bar") return part.categories.length;
@@ -158,17 +159,18 @@ function revealParts(parts: ReplyComponent[], budget: number) {
       visible.push({ ...part, rows: part.rows.slice(0, budget) });
     else if (part.type === "curve")
       visible.push({ ...part, points: part.points.slice(0, budget) });
-    // 柱状图的分类与数值必须成对出现：预算不足时整体等待，不越过它显示后面的卡片。
+    // 面板、柱状图与实验是原子组件：预算不足时整体等待，不越过它显示后面的卡片。
     else break;
     budget -= size;
   }
   return visible;
 }
 
-function Content({ body, parts, formatted }: {
+function Content({ body, parts, formatted, messageId }: {
   body: string;
   parts: ReplyComponent[];
   formatted?: boolean;
+  messageId?: number;
 }) {
   return (
     <>
@@ -182,7 +184,11 @@ function Content({ body, parts, formatted }: {
         ) : body}
       </div>
       {parts.map((part, i) => (
-        <Card key={i + "/" + part.type + "/" + part.title} part={part} />
+        <Card
+          key={i + "/" + part.type + "/" + part.title}
+          part={part}
+          messageId={messageId}
+        />
       ))}
     </>
   );
@@ -221,7 +227,12 @@ export const MessageContent = memo(function MessageContent({
       visible={visible}
     />
   ) : (
-    <Content body={message.body} parts={parts} formatted={message.role === "云仪"} />
+    <Content
+      body={message.body}
+      parts={parts}
+      formatted={message.role === "云仪"}
+      messageId={message.id > 0 ? message.id : undefined}
+    />
   );
 });
 
@@ -301,6 +312,7 @@ function LiveContent({
       body={immediate ? body : body.slice(0, cursor.text)}
       parts={visible}
       formatted={!pending && !behind && message.status === "完成"}
+      messageId={message.id > 0 ? message.id : undefined}
     />
   );
 }

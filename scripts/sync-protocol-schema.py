@@ -13,7 +13,11 @@ import json
 import re
 from pathlib import Path
 
-from yunyi_core.components import component_definition, components_definition
+from yunyi_core.components import (
+    component_definition,
+    components_definition,
+    panel_node_definition,
+)
 
 path = Path(__file__).resolve().parents[1] / "packages/protocol/schemas/v1.json"
 
@@ -53,7 +57,8 @@ def _replace(text, name, value):
 
 
 text = path.read_text(encoding="utf-8")
-updated = _replace(text, "component", component_definition())
+updated = _replace(text, "panelNode", panel_node_definition())
+updated = _replace(updated, "component", component_definition())
 updated = _replace(updated, "components", components_definition())
 if updated == text:
     print("协议已与登记表一致。")

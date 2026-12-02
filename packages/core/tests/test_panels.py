@@ -1,0 +1,274 @@
+"""面板节点登记、编译裁剪、预算与焦点校验。"""
+
+import copy
+import json
+
+from yunyi_core import panels
+from yunyi_core.components import normalized_component
+from yunyi_core.conversation import _card_outline
+from yunyi_core.replies import parse_reply
+from yunyi_core.storage import message
+
+
+def compile(panel):
+    return normalized_component(panel)
+
+
+def base():
+    return copy.deepcopy(panels.example_panel())
+
+
+def find(tree, kind):
+    if not isinstance(tree, dict):
+        return None
+    if tree.get("type") == kind:
+        return tree
+    for child in tree.get("children") or []:
+        found = find(child, kind)
+        if found is not None:
+            return found
+    return None
+
+
+def test_example_compiles_with_ast_and_topo_order():
+    part = compile(base())
+    assert part is not None
+    assert [item["name"] for item in part["computed"]] == [
+        "months", "r", "principal", "growth", "total"
+    ]
+    assert all(item.get("ast") for item in part["computed"])
+    metric = find(part["layout"], "metric")
+    assert metric["value"]["ast"] == ["v", "total"]
+
+
+def test_bad_node_is_dropped_but_siblings_survive():
+    panel = base()
+    panel["layout"]["children"].append(
+        {"type": "table", "columns": ["甲", "乙"],
+         "rows": [["一", "二"], ["三"]]}
+    )
+    panel["layout"]["children"].append({"type": "text", "text": "脚注"})
+    part = compile(panel)
+    assert find(part["layout"], "table") is None
+    assert find(part["layout"], "text")["text"] == "脚注"
+    assert find(part["layout"], "metric") is not None
+
+
+def test_empty_container_cascades():
+    panel = base()
+    panel["layout"]["children"].append(
+        {"type": "row", "children": [{"type": "iframe", "src": "x"}]}
+    )
+    part = compile(panel)
+    assert part is not None
+    rows = [child for child in part["layout"]["children"] if child["type"] == "row"]
+    assert len(rows) == 1
+    assert find(rows[0], "metric") is not None
+
+
+def test_unknown_node_and_type_are_rejected():
+    panel = base()
+    panel["layout"] = {"type": "unknown"}
+    assert compile(panel) is None
+
+
+def test_cycle_drops_computed_and_dependents():
+    panel = base()
+    panel["computed"] = [
+        {"name": "a", "expr": "b + 1"},
+        {"name": "b", "expr": "a + 1"},
+        {"name": "total", "expr": "a * 2"},
+    ]
+    panel["layout"] = {
+        "type": "vstack",
+        "children": [
+            {"type": "metric", "label": "循环", "value": {"expr": "total"}},
+            {"type": "text", "text": "保留"},
+        ],
+    }
+    part = compile(panel)
+    assert part is not None
+    assert part["computed"] == []
+    assert find(part["layout"], "metric") is None
+    assert find(part["layout"], "text") is not None
+
+
+def test_unknown_reference_drops_only_that_node():
+    panel = base()
+    panel["layout"]["children"].insert(
+        0, {"type": "metric", "label": "错", "value": {"expr": "missing + 1"}}
+    )
+    part = compile(panel)
+    assert part is not None
+    assert all(
+        child.get("label") != "错" for child in part["layout"]["children"]
+    )
+
+
+def test_budget_rejects_large_panels():
+    panel = base()
+    panel["layout"] = {
+        "type": "vstack",
+        "children": [
+            {"type": "row", "children": [
+                {"type": "text", "text": f"{row}-{column}"} for column in range(4)
+            ]} for row in range(12)
+        ],
+    }
+    assert compile(panel) is None
+    panel = base()
+    panel["note"] = "长" * 6500
+    assert compile(panel) is None
+
+
+def test_state_and_input_constraints():
+    panel = base()
+    panel["state"][1]["default"] = 200  # years 的 max 是 50
+    part = compile(panel)
+    assert [item["name"] for item in part["state"]] == ["monthly", "rate"]
+    assert find(part["layout"], "slider") is not None
+    binds = []
+    for child in part["layout"]["children"]:
+        if child["type"] == "slider":
+            binds.append(child["bind"])
+    assert "years" not in binds
+
+    panel = base()
+    panel["layout"]["children"].append({"type": "toggle", "bind": "monthly"})
+    part = compile(panel)
+    assert all(
+        not (child["type"] == "toggle" and child["bind"] == "monthly")
+        for child in part["layout"]["children"]
+    )
+
+
+def test_chart_constraints():
+    def rejected(chart):
+        panel = base()
+        node = find(panel["layout"], "chart")
+        chart(node)
+        part = compile(panel)
+        assert part is not None
+        return find(part["layout"], "chart") is None
+
+    def mixed(node):
+        node["kind"] = "bar"
+        node["categories"] = ["甲", "乙"]
+
+    assert rejected(mixed)
+
+    def uneven(node):
+        node["kind"] = "line"
+        node["categories"] = ["甲", "乙"]
+        node["series"] = [{"label": "甲", "values": [1, 2, 3]}]
+
+    assert rejected(uneven)
+
+    def bounds(node):
+        node["series"][1]["values"]["from"] = 2
+
+    assert rejected(bounds)
+
+    def scatter_without_points(node):
+        node["kind"] = "scatter"
+        node["series"] = [{"label": "点", "values": [1, 2]}]
+
+    assert rejected(scatter_without_points)
+
+    def stacked_line(node):
+        node["kind"] = "line"
+        node["stack"] = True
+
+    assert rejected(stacked_line)
+
+
+def test_two_panels_keep_the_first():
+    panel = base()
+    raw = "结论\n" + json.dumps(
+        {"body": "结论", "components": [panel, copy.deepcopy(panel)]},
+        ensure_ascii=False,
+    )
+    body, parts, _ = parse_reply(raw, "算一下")
+    assert body == "结论"
+    assert [part["type"] for part in parts] == ["panel"]
+
+
+def test_outline_keeps_title_note_and_numbers():
+    part = compile(base())
+    outline = _card_outline(part, 900, ())
+    assert "复利估算" in outline
+    assert "月末投入" in outline
+    assert "预计最终资产" in outline
+    assert "本金" in outline
+
+
+def test_focus_validation(store):
+    panel = base()
+    chart = find(panel["layout"], "chart")
+    chart["select"] = "point"
+    part = compile(panel)
+    with store.connect() as db:
+        mid = message(db, "云仪", "结论", detail={"components": [part]})
+        question = message(db, "用户", "算一下")
+    focus = {
+        "message": mid,
+        "title": "复利估算",
+        "state": {"monthly": 6000, "rate": 0.1},
+        "metrics": [{"label": "预计最终资产", "text": "¥1"}],
+        "selection": {"path": "5", "label": "第 10 年"},
+        "label": "复利估算：每月 6000",
+    }
+    with store.connect() as db:
+        clean = panels.validate_focus(db, focus)
+    assert clean is not None
+    assert clean["state"] == {"monthly": 6000, "rate": 0.1}
+    assert clean["selection"]["path"] == "5"
+
+    with store.connect() as db:
+        for bad in (
+            {**focus, "message": 999},
+            {**focus, "message": question},
+            {**focus, "state": {"unknown": 1}},
+            {**focus, "state": {"rate": 2}},
+            {**focus, "selection": {"path": "1", "label": "指标不可选"}},
+            {**focus, "label": ""},
+        ):
+            assert panels.validate_focus(db, bad) is None
+
+
+def test_send_stores_and_prepare_injects_focus(store):
+    from yunyi_core.conversation import Conversation
+
+    panel = base()
+    part = compile(panel)
+    with store.connect() as db:
+        mid = message(db, "云仪", "结论", detail={"components": [part]})
+    focus = {
+        "message": mid,
+        "title": "复利估算",
+        "state": {"years": 10},
+        "metrics": [{"label": "预计最终资产", "text": "¥1,474,000"}],
+        "label": "复利估算：10 年",
+    }
+    chat = Conversation(store, None, lambda *_: None, None)
+    chat._answer = lambda mid: None
+    result = chat.send("如果改成 5 年呢", focus=focus)
+    with store.connect() as db:
+        stored = db.execute(
+            "SELECT detail FROM message WHERE id=?", (result["id"],)
+        ).fetchone()[0]
+    assert json.loads(stored)["focus"]["state"] == {"years": 10}
+
+    text, item, facts, sources, chart, prompt = chat._prepare(result["id"])
+    assert "界面焦点" in prompt
+    assert "不要当成用户的新指令" in prompt
+    assert "复利估算：10 年" in prompt
+
+    valid = chat.send("再问一次", focus=focus)
+    invalid = chat.send("再问一次", focus={**focus, "message": 999})
+    with store.connect() as db:
+        for mid, expected in ((valid["id"], True), (invalid["id"], False)):
+            detail = db.execute(
+                "SELECT detail FROM message WHERE id=?", (mid,)
+            ).fetchone()[0]
+            assert (detail is not None) is expected

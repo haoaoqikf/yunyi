@@ -315,6 +315,15 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 - **偏差与限制**　`bar` 不可下钻，也不接受模型提供的明细；每日 PR 统计仍走核心构造的本地图表实例。TypeScript 的 `ReplyComponent` 仍是手写联合类型，靠视图登记表与一致性测试对齐，完整类型生成留到统一协议阶段。
 - **已知问题**　无。
 
+## 2026-12-02 组合式交互面板
+
+- **变更**　[add-interactive-panels](../openspec/changes/archive/2026-12-02-add-interactive-panels/tasks.md)：回答组件新增 `panel`，模型可用 16 类节点组合出可操作界面；面板带本地状态、绑定与受限表达式，用户调整参数后读数与图表联动，下一次提问带上当前参数、读数和选中项。P0 的布局与注册、状态与绑定，P1 的表达式与交互上下文合并实施。
+- **核心与桌面测试**　`pytest packages/core/tests` 249 项通过（原 226 项），新增表达式语法与预算、面板逐节点裁剪与级联、循环依赖剔除、图表交叉约束、面板上限、焦点校验与上下文注入、历史摘录；`npm test -w @yunyi/desktop` 124 项通过（原 110 项），新增面板外壳、滑块联动、范围校验、表格与时间线选中、图表数据、焦点上送与发送后清空、未知节点降级；`tsc --noEmit` 无错误，`vite build` 通过，面板作为独立懒加载分块（55.43 kB）。
+- **协议**　`definitions.panelNode` 为递归节点定义，`definitions.component` 增加 `panel`；同步脚本从两段改为三段；面板与表达式 fixture 进入共享协议样例，Python 与 TypeScript 两侧校验通过。
+- **提示词**　`PRESENTATION` 由登记表生成，长度 3034 字符（原 1198）；示例使用同一套校验，`test_prompt_is_generated_from_the_registry` 保证规则与示例不会漂移。
+- **偏差与限制**　面板在生成中闭合后整体出现，节点级增量渲染留待后续；业务动作、SVG/关系图/模拟、参数保留与收起、日期输入与多选未做；`select` 只接受数值选项；表格单元格与图表分类不能绑定表达式。
+- **已知问题**　本机 pytest 在会话结束时清理临时目录会报 `PermissionError`（`pytest-current` 符号链接），用 `--basetemp=.cache/pytest` 规避；不影响用例结果。模型首次生成合格面板的比例尚未用真实供应商测量。
+- **环境**　Windows 11 x64、Python 3.12、Node.js 22。
 # 对话界面回归
 
 - 向前加载历史后，旧审批的请求和结果应出现在原消息处。发送新消息并刷新后，已展开的审批仍可回看。

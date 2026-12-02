@@ -89,10 +89,137 @@ export interface LinearMotion {
   acceleration: number;
   duration: number;
 }
+
+/** 面板：模型现场组合的界面。字段与核心 `panels.py` 的登记一一对应。 */
+export interface PanelFormat {
+  style?: "number" | "percent" | "currency" | "compact";
+  digits?: number;
+  prefix?: string;
+  suffix?: string;
+}
+export interface PanelExpr {
+  expr: string;
+  ast?: unknown[];
+}
+export type PanelValue = number | PanelExpr;
+export interface PanelOption {
+  value: number;
+  label: string;
+}
+export interface PanelStateDecl {
+  name: string;
+  kind: "number" | "boolean" | "select";
+  label: string;
+  default: number | boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  format?: PanelFormat;
+  options?: PanelOption[];
+}
+export interface PanelComputed {
+  name: string;
+  expr: string;
+  ast?: unknown[];
+  format?: PanelFormat;
+}
+export interface PanelSequence {
+  each: string;
+  from: number;
+  to: PanelValue;
+  step: number;
+  expr: string;
+  ast?: unknown[];
+}
+export interface PanelSeries {
+  label: string;
+  unit?: string;
+  values?: number[] | PanelSequence;
+  points?: [number, number][];
+}
+export interface PanelTimelineItem {
+  label: string;
+  time?: string;
+  detail?: string;
+}
+
+export type PanelNode =
+  | { type: "vstack"; children: PanelNode[] }
+  | { type: "row"; children: PanelNode[] }
+  | { type: "grid"; children: PanelNode[]; columns?: number }
+  | { type: "divider" }
+  | { type: "group"; title: string; children: PanelNode[] }
+  | { type: "text"; text: string; tone?: "body" | "muted" | "strong" }
+  | {
+      type: "metric";
+      label: string;
+      value: PanelValue;
+      format?: PanelFormat;
+      unit?: string;
+      tone?: "normal" | "hero";
+    }
+  | { type: "tag"; text: string; tone?: "neutral" | "positive" | "warning" }
+  | {
+      type: "progress";
+      label: string;
+      value: PanelValue;
+      max?: PanelValue;
+      format?: PanelFormat;
+    }
+  | {
+      type: "timeline";
+      items: PanelTimelineItem[];
+      select?: "item";
+    }
+  | {
+      type: "table";
+      title?: string;
+      columns: string[];
+      rows: string[][];
+      select?: "row";
+    }
+  | {
+      type: "chart";
+      kind: "line" | "bar" | "area" | "scatter" | "pie";
+      title?: string;
+      x: { label: string; unit?: string };
+      legend?: boolean;
+      stack?: boolean;
+      horizontal?: boolean;
+      categories?: string[];
+      series: PanelSeries[];
+      select?: "point" | "series";
+    }
+  | { type: "slider"; bind: string }
+  | { type: "number"; bind: string }
+  | { type: "select"; bind: string }
+  | { type: "toggle"; bind: string };
+
+export interface Panel {
+  type: "panel";
+  title: string;
+  state: PanelStateDecl[];
+  computed: PanelComputed[];
+  layout: PanelNode;
+  note?: string;
+}
+
+/** 用户操作面板后随下一次提问上送的焦点。 */
+export interface PanelFocus {
+  message: number;
+  title: string;
+  state: Record<string, number | boolean>;
+  metrics: { label: string; text: string }[];
+  selection?: { path: string; label: string };
+  label: string;
+}
+
 export type ReplyComponent =
   | Bar
   | LinearMotion
   | Curve
+  | Panel
   | { type: "steps"; title: string; items: { label: string; detail: string }[] }
   | { type: "comparison"; title: string; columns: string[]; rows: string[][] };
 

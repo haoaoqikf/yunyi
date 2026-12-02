@@ -260,18 +260,18 @@ class Service:
         self.emit("timeline", {})
         return {}
 
-    def send(self, text, item=None, reference=None):
+    def send(self, text, item=None, reference=None, focus=None):
         if not isinstance(text, str) or len(text.strip()) > 12000:
-            return self.chat.send(text, item, reference)
+            return self.chat.send(text, item, reference, focus)
         preference = explicit_preference(text)
         if preference:
             if reference and not item:
                 with self.store.connect() as db:
                     item, clarification = locate(db, preference, None, reference)
                 if clarification:
-                    return self.chat.send(text, reference=reference)
+                    return self.chat.send(text, reference=reference, focus=focus)
             return self.chat.remember(text, preference, item)
-        return self.chat.send(text, item, reference)
+        return self.chat.send(text, item, reference, focus)
 
     def timeline(self, at=None):
         self.surfaces.expire_configs()

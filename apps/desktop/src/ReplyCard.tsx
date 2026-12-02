@@ -6,6 +6,10 @@ import { SortableTable } from "./Table";
 
 const CurveCard = lazy(() => import("./CurveCard"));
 const BarCard = lazy(() => import("./BarCard"));
+// 面板带着图表运行时，独立成块，不拖慢首屏。
+const PanelCard = lazy(() =>
+  import("./Panel").then((module) => ({ default: module.PanelCard })),
+);
 
 function StepsCard({ part }: { part: Extract<ReplyComponent, { type: "steps" }> }) {
   return (
@@ -60,6 +64,7 @@ function ComparisonCard({
 export const REPLY_VIEWS: {
   [Kind in ReplyComponent["type"]]: ComponentType<{
     part: Extract<ReplyComponent, { type: Kind }>;
+    messageId?: number;
   }>;
 } = {
   steps: StepsCard,
@@ -67,16 +72,29 @@ export const REPLY_VIEWS: {
   curve: CurveCard,
   bar: BarCard,
   linear_motion: MotionCard,
+  panel: PanelCard as ComponentType<{
+    part: Extract<ReplyComponent, { type: "panel" }>;
+    messageId?: number;
+  }>,
 };
 
-export function ReplyCard({ part }: { part: ReplyComponent }) {
+export function ReplyCard({
+  part,
+  messageId,
+}: {
+  part: ReplyComponent;
+  messageId?: number;
+}) {
   // 联合类型与登记表的键由上面的类型约束保证一一对应，这里只是按类型取视图。
   const View = REPLY_VIEWS[part.type] as ComponentType<{
     part: ReplyComponent;
-  }>;
+    messageId?: number;
+  }> | undefined;
+  // 旧客户端或未知类型不渲染，避免历史里的新组件让界面白屏。
+  if (!View) return null;
   return (
     <Suspense fallback={<p>正在加载图表…</p>}>
-      <View part={part} />
+      <View part={part} messageId={messageId} />
     </Suspense>
   );
 }

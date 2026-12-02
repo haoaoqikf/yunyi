@@ -56,11 +56,13 @@ export function useChartColors() {
         selected: "#f2c487",
         caption: "#b6b9c5",
         grid: "#444650",
+        series: ["#a6c7ff", "#f2c487", "#7fc79b", "#c9a6f2"],
       }
     : {
         line: "#165dce",
         selected: "#955b1d",
         caption: "#555a66",
         grid: "#e2e3e9",
+        series: ["#165dce", "#b4681f", "#2f7d4f", "#7b4bb0"],
       };
 }

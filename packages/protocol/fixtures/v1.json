@@ -18,6 +18,25 @@
       }
     },
     {
+      "version": 1, "kind": "event", "name": "chat.stream",
+      "data": { "question": 31, "seq": 4, "body": "按月复利估算", "components": [
+        { "type": "panel", "title": "复利估算", "note": "月末投入、按月复利",
+          "state": [
+            { "name": "monthly", "kind": "number", "label": "每月投入", "default": 5000, "min": 0, "max": 100000, "step": 100, "unit": "元" },
+            { "name": "years", "kind": "number", "label": "年限", "default": 20, "min": 1, "max": 50, "step": 1 }
+          ],
+          "computed": [
+            { "name": "months", "expr": "years * 12", "ast": ["*", ["v", "years"], 12] }
+          ],
+          "layout": { "type": "vstack", "children": [
+            { "type": "metric", "label": "总月数", "value": { "expr": "months" } },
+            { "type": "slider", "bind": "years" },
+            { "type": "chart", "kind": "bar", "x": { "label": "年" }, "categories": ["一", "二"],
+              "series": [{ "label": "月份", "values": [12, 24] }] }
+          ] } }
+      ] }
+    },
+    {
       "version": 1, "kind": "event", "name": "agent.activity",
       "data": { "run": 3, "question": 21, "seq": 1, "kind": "tool", "title": "read_file", "state": "执行中" }
     },
@@ -281,6 +300,13 @@
     }
   ],
   "invalid": [
+    {
+      "version": 1, "kind": "event", "name": "chat.stream",
+      "data": { "question": 32, "seq": 5, "body": "未知节点", "components": [
+        { "type": "panel", "title": "未知节点", "state": [], "computed": [],
+          "layout": { "type": "iframe", "src": "x" } }
+      ] }
+    },
     {
       "version": 1, "kind": "event", "name": "chat.stream",
       "data": { "question": 1, "seq": 2, "body": "速度低于下界", "components": [

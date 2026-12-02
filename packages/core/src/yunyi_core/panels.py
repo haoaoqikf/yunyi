@@ -1,0 +1,753 @@
+"""可交互面板的登记、编译与焦点校验。
+
+面板是回答组件的一种（`type: "panel"`），由模型一次生成：
+
+- `state` 是有界输入，`computed` 是纯函数派生值，`layout` 是节点树，
+  `note` 是口径与假设。
+- 节点只能来自这里的登记表；每个节点先单独校验，再自底向上裁剪。这样
+  一个坏节点只丢自己，整块面板不必陪葬。
+- 表达式在这里编成 AST（`expressions.py`），桌面按 AST 求值。核心不参与
+  求值，只保证结构与引用成立。
+
+焦点（用户当前查看的参数、读数与选中项）也在这一层校验：回读消息里的
+面板声明，确认参数名、范围与选中路径都对得上，才算有效。
+"""
+
+import copy
+import json
+import math
+import re
+
+from jsonschema import Draft7Validator
+
+from . import expressions
+
+MAX_PANELS = 1
+MAX_NODES = 40
+MAX_DEPTH = 6
+MAX_CHILDREN = 12
+MAX_CHARS = 6000
+MAX_STATE = 8
+MAX_COMPUTED = 12
+MAX_SEQUENCE = 120
+MAX_METRICS = 6
+
+NAME = {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,23}$"}
+_FORMAT = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "style": {"enum": ["number", "percent", "currency", "compact"]},
+        "digits": {"type": "integer", "minimum": 0, "maximum": 4},
+        "prefix": {"type": "string", "maxLength": 8},
+        "suffix": {"type": "string", "maxLength": 8},
+    },
+}
+_EXPR = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["expr"],
+    "properties": {
+        "expr": {"type": "string", "minLength": 1, "maxLength": expressions.MAX_LENGTH},
+        "ast": {"type": "array"},
+    },
+}
+_VALUE = {"oneOf": [{"type": "number"}, _EXPR]}
+
+
+def _text(limit):
+    return {"type": "string", "minLength": 1, "maxLength": limit, "pattern": r"\S"}
+
+
+def _short(limit):
+    return {"type": "string", "maxLength": limit}
+
+
+_STATE_NUMBER = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["name", "kind", "label", "default"],
+    "properties": {
+        "name": NAME,
+        "kind": {"const": "number"},
+        "label": _text(40),
+        "default": {"type": "number"},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "step": {"type": "number", "exclusiveMinimum": 0},
+        "unit": _short(12),
+        "format": _FORMAT,
+    },
+}
+_STATE_BOOLEAN = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["name", "kind", "label", "default"],
+    "properties": {
+        "name": NAME,
+        "kind": {"const": "boolean"},
+        "label": _text(40),
+        "default": {"type": "boolean"},
+    },
+}
+_STATE_SELECT = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["name", "kind", "label", "default", "options"],
+    "properties": {
+        "name": NAME,
+        "kind": {"const": "select"},
+        "label": _text(40),
+        "default": {"type": "number"},
+        "options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["value", "label"],
+                "properties": {"value": {"type": "number"}, "label": _text(24)},
+            },
+        },
+    },
+}
+_STATE = {"oneOf": [_STATE_NUMBER, _STATE_BOOLEAN, _STATE_SELECT]}
+_STATE_VALIDATOR = Draft7Validator(_STATE)
+
+_SEQUENCE = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["each", "from", "to", "step", "expr"],
+    "properties": {
+        "each": NAME,
+        "from": {"type": "number"},
+        "to": _VALUE,
+        "step": {"type": "number", "exclusiveMinimum": 0},
+        "expr": {"type": "string", "minLength": 1, "maxLength": expressions.MAX_LENGTH},
+        "ast": {"type": "array"},
+    },
+}
+
+_SERIES = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["label"],
+    "properties": {
+        "label": _text(24),
+        "unit": _short(12),
+        "values": {"oneOf": [
+            {"type": "array", "minItems": 2, "maxItems": 12, "items": {"type": "number"}},
+            _SEQUENCE,
+        ]},
+        "points": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 60,
+            "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 2,
+                "items": {"type": "number"},
+            },
+        },
+    },
+}
+
+_CHILDREN = {"type": "array", "minItems": 1, "maxItems": MAX_CHILDREN}
+_SELECT = {"enum": ["point", "series"]}
+
+
+def _node(kind, properties, required=()):
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["type", *required],
+        "properties": {"type": {"const": kind}, **properties},
+    }
+
+
+NODES = {
+    "vstack": _node("vstack", {"children": _CHILDREN}, ("children",)),
+    "row": _node("row", {"children": _CHILDREN}, ("children",)),
+    "grid": _node("grid", {
+        "children": _CHILDREN,
+        "columns": {"type": "integer", "minimum": 2, "maximum": 3},
+    }, ("children",)),
+    "divider": _node("divider", {}),
+    "group": _node("group", {"title": _text(60), "children": _CHILDREN},
+                   ("title", "children")),
+    "text": _node("text", {
+        "text": _text(400),
+        "tone": {"enum": ["body", "muted", "strong"]},
+    }, ("text",)),
+    "metric": _node("metric", {
+        "label": _text(40),
+        "value": _VALUE,
+        "format": _FORMAT,
+        "unit": _short(12),
+        "tone": {"enum": ["normal", "hero"]},
+    }, ("label", "value")),
+    "tag": _node("tag", {
+        "text": _text(24),
+        "tone": {"enum": ["neutral", "positive", "warning"]},
+    }, ("text",)),
+    "progress": _node("progress", {
+        "label": _text(40),
+        "value": _VALUE,
+        "max": _VALUE,
+        "format": _FORMAT,
+    }, ("label", "value")),
+    "timeline": _node("timeline", {
+        "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["label"],
+                "properties": {
+                    "label": _text(60),
+                    "time": _short(24),
+                    "detail": _short(120),
+                },
+            },
+        },
+        "select": {"enum": ["item"]},
+    }, ("items",)),
+    "table": _node("table", {
+        "title": _short(60),
+        "columns": {"type": "array", "minItems": 2, "maxItems": 6, "items": _text(60)},
+        "rows": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 20,
+            "items": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 6,
+                "items": _text(512),
+            },
+        },
+        "select": {"enum": ["row"]},
+    }, ("columns", "rows")),
+    "chart": _node("chart", {
+        "kind": {"enum": ["line", "bar", "area", "scatter", "pie"]},
+        "title": _short(60),
+        "x": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["label"],
+            "properties": {"label": _text(40), "unit": _short(12)},
+        },
+        "legend": {"type": "boolean"},
+        "stack": {"type": "boolean"},
+        "horizontal": {"type": "boolean"},
+        "categories": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 12,
+            "items": _text(40),
+        },
+        "series": {"type": "array", "minItems": 1, "maxItems": 4, "items": _SERIES},
+        "select": _SELECT,
+    }, ("kind", "x", "series")),
+    "slider": _node("slider", {"bind": NAME}, ("bind",)),
+    "number": _node("number", {"bind": NAME}, ("bind",)),
+    "select": _node("select", {"bind": NAME}, ("bind",)),
+    "toggle": _node("toggle", {"bind": NAME}, ("bind",)),
+}
+
+CONTAINERS = ("vstack", "row", "grid", "group")
+INPUT_KINDS = {"slider": "number", "number": "number", "select": "select",
+               "toggle": "boolean"}
+SHALLOW = {kind: Draft7Validator(spec) for kind, spec in NODES.items()}
+
+
+def _recursive(spec, kind):
+    """把容器节点的 `children` 指向递归定义，用于协议镜像与整体校验。"""
+    if kind not in CONTAINERS:
+        return spec
+    spec = copy.deepcopy(spec)
+    spec["properties"]["children"]["items"] = {"$ref": "#/definitions/panelNode"}
+    return spec
+
+
+def node_definition():
+    return {"oneOf": [_recursive(spec, kind) for kind, spec in NODES.items()]}
+
+
+def panel_schema():
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["type", "title", "state", "computed", "layout"],
+        "properties": {
+            "type": {"const": "panel"},
+            "title": _text(120),
+            "state": {"type": "array", "maxItems": MAX_STATE, "items": _STATE},
+            "computed": {
+                "type": "array",
+                "maxItems": MAX_COMPUTED,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["name", "expr"],
+                    "properties": {
+                        "name": NAME,
+                        "expr": {"type": "string", "minLength": 1,
+                                 "maxLength": expressions.MAX_LENGTH},
+                        "ast": {"type": "array"},
+                        "format": _FORMAT,
+                    },
+                },
+            },
+            "layout": {"$ref": "#/definitions/panelNode"},
+            "note": _short(240),
+        },
+    }
+
+
+def example_panel():
+    return copy.deepcopy(EXAMPLE)
+
+
+EXAMPLE = {
+    "type": "panel",
+    "title": "复利估算",
+    "state": [
+        {"name": "monthly", "kind": "number", "label": "每月投入", "default": 5000,
+         "min": 0, "max": 100000, "step": 100, "unit": "元"},
+        {"name": "years", "kind": "number", "label": "投资年限", "default": 20,
+         "min": 1, "max": 50, "step": 1, "unit": "年"},
+        {"name": "rate", "kind": "number", "label": "年化收益率", "default": 0.08,
+         "min": 0, "max": 0.3, "step": 0.005,
+         "format": {"style": "percent", "digits": 1}},
+    ],
+    "computed": [
+        {"name": "months", "expr": "years * 12"},
+        {"name": "r", "expr": "rate / 12"},
+        {"name": "principal", "expr": "monthly * months"},
+        {"name": "growth",
+         "expr": "if(r == 0, 0, monthly * ((1 + r) ^ months - 1) / r - principal)"},
+        {"name": "total", "expr": "principal + growth"},
+    ],
+    "layout": {
+        "type": "vstack",
+        "children": [
+            {"type": "metric", "label": "预计最终资产", "value": {"expr": "total"},
+             "format": {"style": "currency", "digits": 0}, "tone": "hero"},
+            {"type": "row", "children": [
+                {"type": "metric", "label": "累计本金",
+                 "value": {"expr": "principal"}, "format": {"style": "currency"}},
+                {"type": "metric", "label": "累计收益",
+                 "value": {"expr": "growth"}, "format": {"style": "currency"}},
+            ]},
+            {"type": "slider", "bind": "monthly"},
+            {"type": "slider", "bind": "years"},
+            {"type": "slider", "bind": "rate"},
+            {"type": "chart", "kind": "area", "x": {"label": "年末", "unit": "年"},
+             "legend": True,
+             "series": [
+                 {"label": "本金", "values": {
+                     "each": "year", "from": 1, "to": {"expr": "years"}, "step": 1,
+                     "expr": "monthly * year * 12"}},
+                 {"label": "收益", "values": {
+                     "each": "year", "from": 1, "to": {"expr": "years"}, "step": 1,
+                     "expr": "monthly * ((1 + r) ^ (year * 12) - 1) / r"
+                             " - monthly * year * 12"}},
+             ]},
+        ],
+    },
+    "note": "按月末投入、按月复利估算，未计税费及市场波动。",
+}
+
+
+def rule():
+    return (
+        "需要用户调参数看结果、比较方案或做模拟时用 panel：title、state（1-3 个有界参数）、"
+        "computed（公式）、layout、note（口径与假设）。输入用 slider/number/select/toggle "
+        '并 bind 参数名；指标和图表用 {"expr":"..."} 引用参数或派生值；'
+        "图表 kind 取 line/bar/area/scatter/pie，分类图给 categories 与等长 values，"
+        '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'
+        f"一条回答最多一个面板，节点不超过 {MAX_NODES} 个；只写能由参数算出的值，"
+        "不写死结果。"
+    )
+
+
+# ---- 编译 ----
+
+
+def _finite(value):
+    return type(value) is int or (type(value) is float and math.isfinite(value))
+
+
+def _strip_ast(value):
+    if isinstance(value, dict):
+        return {k: _strip_ast(v) for k, v in value.items() if k != "ast"}
+    if isinstance(value, list):
+        return [_strip_ast(v) for v in value]
+    return value
+
+
+def _compile_expression(holder, names):
+    """把一个 `{"expr": …}` 编成带 AST 的对象；引用不在范围内时返回 None。"""
+    try:
+        tree = expressions.parse(holder["expr"])
+    except expressions.ExpressionError:
+        return None
+    if any(name not in names for name in expressions.names(tree)):
+        return None
+    return {**holder, "ast": tree}
+
+
+def _compile_values(node, names):
+    """编译节点或派生值里的表达式；任一失败返回 None（丢弃所属节点）。
+
+    序列（`each` + `expr`）的循环变量只在该序列自己的表达式里有效，边界
+    `to` 在循环外求值，因此不把循环变量放进它的可用名字。
+    """
+    if isinstance(node, dict):
+        if "each" in node and "expr" in node:
+            compiled = dict(node)
+            for key, value in node.items():
+                if key == "expr":
+                    continue
+                item = _compile_values(value, names)
+                if item is None:
+                    return None
+                compiled[key] = item
+            loop = names | {node["each"]} if isinstance(node["each"], str) else names
+            holder = _compile_expression(node, loop)
+            if holder is None:
+                return None
+            compiled["ast"] = holder["ast"]
+            return compiled
+        if "expr" in node:
+            return _compile_expression(node, names)
+        compiled = {}
+        for key, value in node.items():
+            item = _compile_values(value, names)
+            if item is None:
+                return None
+            compiled[key] = item
+        return compiled
+    if isinstance(node, list):
+        compiled = []
+        for value in node:
+            item = _compile_values(value, names)
+            if item is None:
+                return None
+            compiled.append(item)
+        return compiled
+    return node
+
+
+def _numbers_finite(node):
+    if isinstance(node, dict):
+        return all(
+            _finite(value) if isinstance(value, (int, float)) and not isinstance(value, bool)
+            else _numbers_finite(value)
+            for value in node.values()
+        )
+    if isinstance(node, list):
+        return all(
+            _finite(value) if isinstance(value, (int, float)) and not isinstance(value, bool)
+            else _numbers_finite(value)
+            for value in node
+        )
+    return True
+
+
+def _chart_ok(node):
+    kind, series = node["kind"], node["series"]
+    arrays = [s for s in series if isinstance(s.get("values"), list)]
+    sequences = [s for s in series if isinstance(s.get("values"), dict)]
+    points = [s for s in series if "points" in s]
+    if kind == "scatter":
+        return not arrays and not sequences and len(points) == len(series)
+    if points:
+        return False
+    if arrays and sequences:
+        return False
+    if arrays:
+        categories = node.get("categories") or []
+        if len(categories) < 2:
+            return False
+        if any(len(s["values"]) != len(categories) for s in arrays):
+            return False
+    if sequences:
+        if node.get("categories"):
+            return False
+        bounds = {
+            (s["values"]["each"], s["values"]["from"], s["values"]["step"],
+             json.dumps(s["values"]["to"], sort_keys=True))
+            for s in sequences
+        }
+        if len(bounds) != 1:
+            return False
+    if kind == "pie" and (len(series) != 1 or sequences):
+        return False
+    if node.get("stack") and kind not in ("bar", "area"):
+        return False
+    if node.get("horizontal") and kind != "bar":
+        return False
+    return True
+
+
+def _node_ok(node, state):
+    kind = node["type"]
+    if kind == "chart":
+        return _chart_ok(node) and _numbers_finite(node)
+    if kind == "table":
+        return all(len(row) == len(node["columns"]) for row in node["rows"])
+    if kind in INPUT_KINDS:
+        return state.get(node["bind"]) == INPUT_KINDS[kind]
+    if kind == "timeline":
+        return _numbers_finite(node)
+    return _numbers_finite(node)
+
+
+def _compile_node(node, depth, names, state):
+    if depth > MAX_DEPTH or not isinstance(node, dict):
+        return None
+    kind = node.get("type")
+    if kind not in NODES:
+        return None
+    children = node.get("children")
+    if children is not None:
+        if not isinstance(children, list):
+            return None
+        kept = [c for c in (_compile_node(item, depth + 1, names, state)
+                            for item in children) if c]
+        if not kept:
+            return None
+        node = {**node, "children": kept[:MAX_CHILDREN]}
+    node = _compile_values(node, names)
+    if node is None or not SHALLOW[kind].is_valid(node) or not _node_ok(node, state):
+        return None
+    return node
+
+
+def _count(tree):
+    if not isinstance(tree, dict):
+        return 0
+    return 1 + sum(_count(child) for child in tree.get("children") or [])
+
+
+def _state_ok(declaration):
+    if not isinstance(declaration, dict):
+        return False
+    kind = declaration.get("kind")
+    if kind == "number":
+        low, high = declaration.get("min"), declaration.get("max")
+        if low is not None and high is not None and not low < high:
+            return False
+        if not _finite(declaration.get("default")):
+            return False
+        if low is not None and declaration["default"] < low:
+            return False
+        if high is not None and declaration["default"] > high:
+            return False
+    if kind == "select":
+        values = [option.get("value") for option in declaration.get("options", [])]
+        if len(set(values)) != len(values) or declaration.get("default") not in values:
+            return False
+    return True
+
+
+def _ordered(computed, state_names):
+    """按依赖排出可用的派生值；未知引用与循环都剔除，依赖它们的节点随后失效。"""
+    entries, order = [], []
+    for item in computed:
+        name = item.get("name")
+        if name in state_names or any(name == kept["name"] for kept in entries):
+            continue
+        entries.append(item)
+    refs = {}
+    for item in entries:
+        try:
+            tree = expressions.parse(item["expr"])
+        except expressions.ExpressionError:
+            continue
+        refs[item["name"]] = expressions.names(tree)
+    candidates = {item["name"]: item for item in entries if item["name"] in refs}
+    changed = True
+    while changed:
+        changed = False
+        for name in list(candidates):
+            if any(ref not in state_names and ref not in candidates
+                   for ref in refs[name]):
+                del candidates[name]
+                changed = True
+    pending = [(name, {r for r in refs[name] if r in candidates})
+               for name in candidates]
+    progress = True
+    while progress and pending:
+        progress = False
+        for name, deps in list(pending):
+            if not deps - set(order):
+                order.append(name)
+                pending.remove((name, deps))
+                progress = True
+    return [candidates[name] for name in order]
+
+
+def prepare_panel(part):
+    """裁剪、编译、排序；返回可被协议校验的形态，失败时返回空对象。"""
+    if not isinstance(part, dict):
+        return {}
+    source = json.dumps(part, ensure_ascii=False)
+    if len(source) > MAX_CHARS:
+        return {}
+    state, kinds = [], {}
+    for declaration in part.get("state") or []:
+        if not isinstance(declaration, dict) or not _state_ok(declaration):
+            continue
+        if not _STATE_VALIDATOR.is_valid(declaration):
+            continue
+        name = declaration["name"]
+        if name in kinds:
+            continue
+        kinds[name] = declaration["kind"]
+        state.append(declaration)
+    computed = _ordered(part.get("computed") or [], set(kinds))
+    names = set(kinds) | {item["name"] for item in computed}
+    layout = _compile_node(part.get("layout"), 0, names, kinds)
+    if layout is None or _count(layout) > MAX_NODES:
+        return {}
+    compiled = {
+        "type": "panel",
+        "title": part.get("title"),
+        "state": state,
+        "computed": [],
+        "layout": layout,
+    }
+    if isinstance(part.get("note"), str):
+        compiled["note"] = part["note"]
+    for item in computed:
+        entry = _compile_values({"name": item["name"], "expr": item["expr"]}, names)
+        if entry is None:
+            continue
+        if "format" in item:
+            entry["format"] = item["format"]
+        compiled["computed"].append(entry)
+    return compiled
+
+
+def check_panel(part):
+    """结构之外的整体约束：预算、唯一性、图表与状态的自洽。"""
+    if not isinstance(part, dict) or part.get("type") != "panel":
+        return False
+    if _count(part["layout"]) > MAX_NODES:
+        return False
+    if len(json.dumps(_strip_ast(part), ensure_ascii=False)) > MAX_CHARS:
+        return False
+    names = {item["name"] for item in part.get("state", [])}
+    names |= {item["name"] for item in part.get("computed", [])}
+    for item in part.get("computed", []):
+        try:
+            tree = item.get("ast") or expressions.parse(item["expr"])
+            expressions.check(tree)
+        except expressions.ExpressionError:
+            return False
+        if any(name not in names for name in expressions.names(tree)):
+            return False
+    return True
+
+
+# ---- 焦点 ----
+
+
+def _find(tree, path):
+    node = tree
+    for index in path:
+        children = node.get("children") if isinstance(node, dict) else None
+        if not isinstance(children, list) or index >= len(children):
+            return None
+        node = children[index]
+    return node
+
+
+def _panel_in(detail):
+    if not isinstance(detail, dict):
+        return None
+    for component in detail.get("components") or []:
+        if isinstance(component, dict) and component.get("type") == "panel":
+            return component
+    return None
+
+
+def validate_focus(db, focus):
+    """校验并规范化焦点；任何不成立都返回 None，调用方按无焦点处理。"""
+    if not isinstance(focus, dict):
+        return None
+    message = focus.get("message")
+    if type(message) is not int or message < 1:
+        return None
+    row = db.execute(
+        "SELECT detail FROM message WHERE id=? AND role='云仪'", (message,)
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        detail = json.loads(row["detail"] or "{}")
+    except ValueError:
+        return None
+    panel = _panel_in(detail)
+    if panel is None:
+        return None
+    state = focus.get("state")
+    declarations = {item["name"]: item for item in panel.get("state") or []}
+    if not isinstance(state, dict) or len(state) > MAX_STATE:
+        return None
+    clean_state = {}
+    for name, value in state.items():
+        declaration = declarations.get(name)
+        if declaration is None:
+            return None
+        if declaration["kind"] == "boolean":
+            if type(value) is not bool:
+                return None
+        else:
+            if not _finite(value):
+                return None
+            if "min" in declaration and value < declaration["min"]:
+                return None
+            if "max" in declaration and value > declaration["max"]:
+                return None
+        clean_state[name] = value
+    title = focus.get("title")
+    label = focus.get("label")
+    if not isinstance(title, str) or not 0 < len(title) <= 120:
+        return None
+    if not isinstance(label, str) or not 0 < len(label) <= 240:
+        return None
+    metrics = []
+    for item in focus.get("metrics") or []:
+        if len(metrics) >= MAX_METRICS:
+            break
+        if not isinstance(item, dict):
+            continue
+        name, text = item.get("label"), item.get("text")
+        if isinstance(name, str) and isinstance(text, str) and name and text:
+            metrics.append({"label": name[:40], "text": text[:60]})
+    clean = {"message": message, "title": title, "state": clean_state,
+             "metrics": metrics, "label": label}
+    selection = focus.get("selection")
+    if selection is not None:
+        if not isinstance(selection, dict):
+            return None
+        path = selection.get("path")
+        text = selection.get("label")
+        if not (isinstance(path, str) and isinstance(text, str)
+                and 0 < len(text) <= 160):
+            return None
+        parts = [int(part) for part in path.split(".")] if re.fullmatch(
+            r"\d+(?:\.\d+)*", path) else []
+        node = _find(panel.get("layout") or {}, parts) if parts else None
+        if node is None or not node.get("select"):
+            return None
+        clean["selection"] = {"path": path, "label": text}
+    return clean

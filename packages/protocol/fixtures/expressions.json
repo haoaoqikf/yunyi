@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {"expr": "years * 12", "ast": ["*", ["v", "years"], 12], "bindings": {"years": 20}, "expected": 240},
+    {"expr": "rate / 12", "ast": ["/", ["v", "rate"], 12], "bindings": {"rate": 0.08}, "expected": 0.006666666666666667},
+    {"expr": "(1 + r) ^ months", "ast": ["^", ["+", 1, ["v", "r"]], ["v", "months"]], "bindings": {"r": 0.006666666666666667, "months": 240}, "expected": 4.926802770809699},
+    {"expr": "if(r == 0, 7, 9)", "ast": ["call", "if", [["==", ["v", "r"], 0], 7, 9]], "bindings": {"r": 0}, "expected": 7},
+    {"expr": "1 / 0", "ast": ["/", 1, 0], "bindings": {}, "expected": null},
+    {"expr": "sqrt(-1)", "ast": ["call", "sqrt", [["neg", 1]]], "bindings": {}, "expected": null},
+    {"expr": "round(2.5)", "ast": ["call", "round", [2.5]], "bindings": {}, "expected": 3},
+    {"expr": "round(-2.5)", "ast": ["call", "round", [["neg", 2.5]]], "bindings": {}, "expected": -3},
+    {"expr": "clamp(120, 0, 100)", "ast": ["call", "clamp", [120, 0, 100]], "bindings": {}, "expected": 100},
+    {"expr": "-2 ^ 2", "ast": ["neg", ["^", 2, 2]], "bindings": {}, "expected": -4},
+    {"expr": "max(1, min(5, 3))", "ast": ["call", "max", [1, ["call", "min", [5, 3]]]], "bindings": {}, "expected": 3},
+    {"expr": "if(total > 1000, 1, 0)", "ast": ["call", "if", [[">", ["v", "total"], 1000], 1, 0]], "bindings": {"total": 2000}, "expected": 1}
+  ]
+}

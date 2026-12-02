@@ -12,12 +12,15 @@ from .components import (
     normalized_component,
 )
 from .errors import UserError
+from .panels import MAX_PANELS
 
 __all__ = [
     "ARRAY_LIMITS",
     "MAX_COMPONENTS",
     "PRESENTATION",
     "REPLY_FIELDS",
+    "accepted",
+    "merged",
     "normalized_component",
     "parse_reply",
     "readable_unicode",
@@ -31,7 +34,7 @@ _COMBINED_EXAMPLE = example_json(
 _EXAMPLE_LINES = "".join(
     f"{spec.type} 如 {example_json(spec.example)}；"
     for spec in COMPONENTS
-    if spec.type in ("curve", "bar", "linear_motion")
+    if spec.type in ("curve", "bar", "linear_motion", "panel")
 )
 
 PRESENTATION = (
@@ -111,6 +114,37 @@ def readable_unicode(text):
     return _surrogates.sub("�", text)
 
 
+def accepted(candidates):
+    """按登记表校验并按上限收敛；同一条回复只保留一个面板。"""
+    parts = []
+    for candidate in candidates:
+        if len(parts) >= MAX_COMPONENTS:
+            break
+        part = normalized_component(candidate)
+        if part is None:
+            continue
+        if part["type"] == "panel" and sum(
+            1 for kept in parts if kept["type"] == "panel"
+        ) >= MAX_PANELS:
+            continue
+        parts.append(part)
+    return parts
+
+
+def merged(parts, cards):
+    """把新到组件并入已有列表：上限与面板唯一性对两侧都生效。"""
+    kept = list(parts)
+    for card in cards:
+        if len(kept) >= MAX_COMPONENTS:
+            break
+        if card["type"] == "panel" and sum(
+            1 for item in kept if item["type"] == "panel"
+        ) >= MAX_PANELS:
+            continue
+        kept.append(card)
+    return kept
+
+
 def parse_reply(raw, question=""):
     raw = readable_unicode(raw)
     if LITERAL_REQUEST.search(question):
@@ -122,16 +156,14 @@ def parse_reply(raw, question=""):
         sections.append(text[end:start].strip())
         end = stop
         candidates = value.get("components", [value.get("component")])
-        valid = []
-        if isinstance(candidates, list):
-            valid = [
-                part for candidate in candidates[:MAX_COMPONENTS]
-                if (part := normalized_component(candidate)) is not None
-            ][:MAX_COMPONENTS - len(parts)]
-        parts.extend(valid)
+        fresh = (
+            accepted(candidates[:MAX_COMPONENTS - len(parts)])
+            if isinstance(candidates, list) else []
+        )
+        parts.extend(fresh)
         body = value.get("body")
         body = body.strip() if isinstance(body, str) else ""
-        sections.append(body or "、".join(part["title"] for part in valid))
+        sections.append(body or "、".join(part["title"] for part in fresh))
         ids = value.get("memory_sources")
         if isinstance(ids, list):
             sources.extend(i for i in ids if type(i) is int)
