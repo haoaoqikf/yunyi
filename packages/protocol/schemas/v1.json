@@ -1489,7 +1489,7 @@
       }
     },
     "surfaceKind": {
-      "enum": ["approval", "config", "run", "tasks", "table", "chart", "file", "memory_candidate", "execution_trust"]
+      "enum": ["approval", "config", "run", "tasks", "table", "chart", "file", "memory_candidate", "execution_trust", "decision"]
     },
     "surface": {
       "type": "object",

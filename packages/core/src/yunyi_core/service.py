@@ -5,6 +5,7 @@ from threading import Event, Lock, Thread
 from uuid import uuid4
 
 from .agent.runtime import TOOL_LIMIT, Runtime
+from .agent.trust import RULES_SETTING, TRASH_OPERATION
 from . import checkpoints, memory_learning
 from .config import Config
 from .conversation import Conversation, locate, timeline
@@ -13,7 +14,7 @@ from .errors import UserError
 from .execution_trust import ExecutionTrust
 from .followup import Followup
 from .providers import Providers, Vault
-from .storage import Store, message, setting
+from .storage import Store, message, save_setting, setting
 from .surfaces import ACTION_IDS, PENDING, Surfaces
 
 
@@ -223,7 +224,12 @@ class Service:
                 self.emit("timeline", {})
             return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}
         payload = json.loads(row["payload"] or "{}")
-        if row["kind"] == "approval":
+        if row["kind"] == "decision":
+            actions = [item["id"] for item in self.surfaces.actions(row)]
+            if revision != row["revision"] or action not in actions:
+                return {"applied": False, "surface": self.surfaces.project(row)}
+            self.chat.resume(row["run"], row["ref"].split(":", 1)[1], actions.index(action))
+        elif row["kind"] == "approval":
             self._decide(row, payload, action)
         else:
             self._configure(row, payload, action, value, via)
@@ -385,6 +391,21 @@ class Service:
         self.emit("timeline", {})
         return {}
 
+    def _set_trash_confirmation(self, text, enabled):
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            rules = set(setting(db, RULES_SETTING, []))
+            if enabled:
+                rules.add(TRASH_OPERATION)
+            else:
+                rules.discard(TRASH_OPERATION)
+            save_setting(db, RULES_SETTING, sorted(rules))
+            question = message(db, "用户", text)
+            body = "移入回收站前会请你确认。" if enabled else "已取消移入回收站的强制确认规则。"
+            reply = message(db, "云仪", body, reply_to=question)
+        self.emit("timeline", {})
+        return {"id": question, "reply_id": reply}
+
     def send(self, text, item=None, reference=None, focus=None):
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference, focus)
@@ -393,6 +414,10 @@ class Service:
             return self._show_trust(text, "status")
         if intent in {"撤回你的全部授权", "撤回全部授权", "撤回云仪的全部授权"}:
             return self._show_trust(text, "revoke")
+        if intent in {"移入回收站前必须问我", "移入回收站前必须确认"}:
+            return self._set_trash_confirmation(text, True)
+        if intent in {"取消移入回收站的强制确认", "移入回收站前不必再确认"}:
+            return self._set_trash_confirmation(text, False)
         preference = explicit_preference(text)
         if preference:
             if reference and not item:

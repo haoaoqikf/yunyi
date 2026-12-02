@@ -155,3 +155,20 @@ it("全局授权卡展示 PowerShell 的范围及两个可信动作", () => {
   fireEvent.click(screen.getByRole("button", { name: "取消任务" }));
   expect(act.mock.calls).toEqual([["grant_all"], ["cancel_task"]]);
 });
+
+
+it("决策卡将方案选择作为核心动作提交", () => {
+  const act = vi.fn(async () => {});
+  const card = surface("decision", {
+    title: "采用哪种方案？",
+    choices: ["小改", "重构"],
+  });
+  card.actions = [
+    { id: "choose_0", style: "primary" },
+    { id: "choose_1", style: "quiet" },
+  ];
+  render(<SurfaceHost surface={card} act={act} busy={false} />);
+  expect(screen.getByText("采用哪种方案？")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "重构" }));
+  expect(act).toHaveBeenCalledWith("choose_1");
+});

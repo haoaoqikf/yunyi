@@ -137,6 +137,14 @@ class MemoryCandidate(BaseModel):
     reason: str = Field(max_length=200)
 
 
+class DecisionPanel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str
+    choices: list[str]
+    workdir: str | None = None
+    target: str | list[str] | None = None
+
+
 class TrustCapability(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str
@@ -164,6 +172,7 @@ TRUST_ACTIONS = {
 
 MODELS = {
     "execution_trust": TrustPanel,
+    "decision": DecisionPanel,
     "memory_candidate": MemoryCandidate,
     "approval": Approval,
     "config": ConfigForm,
@@ -176,6 +185,7 @@ MODELS = {
 
 # 每类实例当前允许的动作标识。界面按返回的列表渲染，不自行增删。
 ACTION_IDS = {
+    "decision": ("choose_0", "choose_1", "choose_2", "choose_3"),
     "execution_trust": ("grant_all", "cancel_task", "request_revoke", "revoke_all", "cancel"),
     "approval": ("allow", "deny"), "config": ("submit", "cancel"),
     "memory_candidate": ("accept", "edit", "reject"),
@@ -376,14 +386,14 @@ class Surfaces:
                 touched.update(
                     row[0]
                     for row in db.execute(
-                        "SELECT id FROM surface WHERE run=? AND kind='approval' AND state=?",
+                        "SELECT id FROM surface WHERE run=? AND kind IN ('approval','decision') AND state=?",
                         (run, PENDING),
                     )
                 )
                 db.execute(
                     """UPDATE surface SET state=?,decided=COALESCE(decided,CURRENT_TIMESTAMP),
                               revision=revision+1
-                       WHERE run=? AND kind='approval' AND state=?""",
+                       WHERE run=? AND kind IN ('approval','decision') AND state=?""",
                     (state, run, PENDING),
                 )
             if outcome:
@@ -467,6 +477,10 @@ class Surfaces:
             if not allowed:
                 return []
         actions = ACTION_IDS.get(row["kind"], ())
+        if row["kind"] == "decision":
+            if row["approval_state"] != PENDING or row["run_state"] != "等待授权":
+                return []
+            actions = actions[:len(json.loads(row["payload"])["choices"])]
         if row["kind"] == "approval":
             options = json.loads(row["payload"]).get("executor_options")
             if options is not None:

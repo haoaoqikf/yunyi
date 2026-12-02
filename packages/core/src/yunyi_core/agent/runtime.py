@@ -21,6 +21,8 @@ from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
+    ModelResponse,
+    ToolCallPart,
     PartDeltaEvent,
     PartStartEvent,
     TextPart,
@@ -198,7 +200,7 @@ class Runtime:
         return self.config.get("local_workspace")["value"] or ""
 
     def _agent(self, model, ctx, workdir, run, *, compact=False):
-        capabilities = [ToolTrust(self.trust, run)]
+        capabilities = [ToolTrust(self.trust, run, workdir, self._workspace)]
         if workdir and not compact:
             capabilities.extend([
                 WindowsWorkspace(workdir),
@@ -353,9 +355,10 @@ class Runtime:
                 args = (requests.validated_args or {}).get(call.tool_call_id, call.args)
                 target = args.get("path") or args.get("paths") or args.get("command") or ""
                 approval_id = f"{run}:{call.tool_call_id}"
+                decision = requests.metadata.get(call.tool_call_id, {}).get("decision")
                 db.execute(
-                    """INSERT OR REPLACE INTO approval(id,run,tool_call_id,tool_name,args,target,state)
-                       VALUES (?,?,?,?,?,?,?)""",
+                    """INSERT OR REPLACE INTO approval(id,run,tool_call_id,tool_name,args,target,state,decision)
+                       VALUES (?,?,?,?,?,?,?,?)""",
                     (
                         approval_id,
                         run,
@@ -364,8 +367,19 @@ class Runtime:
                         json.dumps(args, ensure_ascii=False),
                         json.dumps(target, ensure_ascii=False),
                         "待确认",
+                        json.dumps(decision, ensure_ascii=False) if decision else None,
                     ),
                 )
+                if decision:
+                    self.surfaces.open(
+                        f"approval:{approval_id}", "decision", "client", question,
+                        {
+                            "title": decision["title"], "choices": decision["choices"], "target": target,
+                            "workdir": workdir if decision.get("fingerprint") else None,
+                        },
+                        run=run, ref=approval_id, db=db,
+                    )
+                    continue
                 if call.tool_call_id in global_calls:
                     db.execute("UPDATE approval SET state='等待全局授权' WHERE id=?", (approval_id,))
                     continue
@@ -398,6 +412,8 @@ class Runtime:
     # ---- 恢复与取消 ----
 
     def decide(self, run, tool_call_id, allow, on_text, on_reset, on_activity):
+        choice = allow if type(allow) is int else None
+        outcome = None
         with self.store.connect() as db:
             row = db.execute("SELECT * FROM agent_run WHERE id=?", (run,)).fetchone()
             if row is None or row["state"] != "等待授权":
@@ -407,12 +423,28 @@ class Runtime:
                     """UPDATE approval SET state='允许',decided=CURRENT_TIMESTAMP
                        WHERE run=? AND state='等待全局授权'""",
                     (run,),
-                ).rowcount
+                ).rowcount or db.execute(
+                    "SELECT 1 FROM surface WHERE id=? AND state='已完成'",
+                    (f"trust-run:{run}",),
+                ).fetchone()
             else:
+                decision = db.execute(
+                    "SELECT decision FROM approval WHERE run=? AND tool_call_id=? AND state='待确认'",
+                    (run, tool_call_id),
+                ).fetchone()
+                raw = json.loads(decision[0]) if decision and decision[0] else None
+                if raw is not None:
+                    if choice is None or not 0 <= choice < len(raw["choices"]):
+                        raise UserError("这个选项已失效。")
+                    raw["choice"] = choice
+                    outcome = raw["choices"][choice]
+                    allow = "fingerprint" not in raw or choice == 0
+                elif choice is not None:
+                    raise UserError("该操作不支持方案选择。")
                 changed = db.execute(
-                    """UPDATE approval SET state=?,decided=CURRENT_TIMESTAMP
+                    """UPDATE approval SET state=?,decision=?,decided=CURRENT_TIMESTAMP
                        WHERE run=? AND tool_call_id=? AND state='待确认'""",
-                    ("允许" if allow else "拒绝", run, tool_call_id),
+                    ("允许" if allow else "拒绝", json.dumps(raw, ensure_ascii=False) if raw else None, run, tool_call_id),
                 ).rowcount
             if not changed:
                 raise UserError("授权请求已处理。")
@@ -420,16 +452,20 @@ class Runtime:
             self.surfaces.finish(
                 surface_id,
                 "允许" if allow else "拒绝",
-                "已永久授权全部功能" if tool_call_id is None else (
-                    "已允许本次操作" if allow else "已拒绝本次操作"
+                outcome or (
+                    "已永久授权全部功能" if tool_call_id is None else (
+                        "已允许本次操作" if allow else "已拒绝本次操作"
+                    )
                 ),
                 db=db,
             )
             remaining = db.execute(
                 "SELECT COUNT(*) FROM approval WHERE run=? AND state IN ('待确认','等待全局授权')", (run,)
             ).fetchone()[0]
-            if remaining:
-                return {"pending": remaining}
+            if remaining or db.execute(
+                "SELECT 1 FROM surface WHERE id=? AND state='待确认'", (f"trust-run:{run}",)
+            ).fetchone():
+                return Outcome(run=run, pending=True)
             rows = [
                 dict(r)
                 for r in db.execute("SELECT * FROM approval WHERE run=? ORDER BY id", (run,))
@@ -439,10 +475,19 @@ class Runtime:
             item = row["item"]
             question = row["question"]
         results = DeferredToolResults()
+        response = next((entry for entry in reversed(conversation.messages) if isinstance(entry, ModelResponse)), None)
+        call_ids = {part.tool_call_id for part in response.parts if isinstance(part, ToolCallPart)} if response else set()
         for approval in rows:
-            results.approvals[approval["tool_call_id"]] = (
-                True if approval["state"] == "允许" else ToolDenied("用户拒绝了本次操作。")
-            )
+            call_id = approval["tool_call_id"]
+            if call_id not in call_ids:
+                continue
+            allowed = approval["state"] == "允许"
+            results.approvals[call_id] = True if allowed else ToolDenied("用户取消了本次操作。")
+            if allowed and approval["decision"]:
+                decision = json.loads(approval["decision"])
+                results.metadata[call_id] = {"decision_choice": decision["choice"]}
+                if "fingerprint" in decision:
+                    results.metadata[call_id]["decision_fingerprint"] = decision["fingerprint"]
         self._set_state(run, "执行中")
         ctx = self._context(item, workdir, question)
         try:

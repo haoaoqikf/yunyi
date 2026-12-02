@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+from pydantic_ai import RunContext
+from pydantic_ai.exceptions import ApprovalRequired
 from send2trash import send2trash
 
 from .. import surface_policy
@@ -108,6 +110,22 @@ def register(agent, ctx, *, history_only=False):
 
     if history_only:
         return
+
+    @agent.tool
+    def request_confirmation(
+        context: RunContext, question: str, options: list[str] | None = None,
+    ) -> str:
+        """请用户确认具体操作或选择方案，提供简短问题及可选的 2 至 4 个方案。"""
+        title = question.strip()
+        choices = [option.strip() for option in options] if options is not None else ["确认", "取消"]
+        if not 0 < len(title) <= 480 or not 2 <= len(choices) <= 4 or any(
+            not 0 < len(option) <= 100 for option in choices
+        ) or len(set(choices)) != len(choices):
+            return "请提供简短问题及 2 至 4 个互不相同的简短选项。"
+        metadata = context.tool_call_metadata or {}
+        if (index := metadata.get("decision_choice")) is not None:
+            return f"用户选择：{choices[index]}"
+        raise ApprovalRequired(metadata={"decision": {"title": title, "choices": choices}})
 
     def table(name, title, columns, rows, limit=20):
         """把本地查询结果登记为表格实例；行与列有界，超出部分截断并标注。"""
