@@ -111,7 +111,7 @@ Tauri 在 Windows 用户会话中启动随应用打包的 Python 伴随进程。
 ACP（Agent Client Protocol）接在 Python 核心与 Claude 执行器之间。核心用 ACP Python SDK 启动本地的 `claude-agent-acp` 适配器，通过标准输入输出交换 ACP v1 的 JSON-RPC 消息。适配器基于 Claude Agent SDK，提供 Windows 独立发布包。用户配置适配器路径，Claude Code 管理执行认证。云仪问答供应商和 GitHub 的凭据仅供各自的适配器读取。[ACP 传输规范](https://agentclientprotocol.com/protocol/v1/transports) · [Claude ACP 适配器](https://github.com/agentclientprotocol/claude-agent-acp#standalone-executables) · [Claude Agent SDK 认证说明](https://code.claude.com/docs/en/agent-sdk/overview)
 
 - 用户明确委托并确认本地工作目录后，核心为该任务创建内部 ACP 会话，发送任务目标和所需上下文。云仪仍通过同一条连续对话展示任务进展与结果，ACP 会话 ID 只供任务关联使用。[ACP 会话规范](https://agentclientprotocol.com/protocol/v1/session-setup)
-- 核心将 Claude 的进度与结果关联到原事项，并把工具授权请求交给用户决定。Claude 的权限配置负责约束工具操作，首版需验证拒绝授权后对应操作确实未发生。[ACP 工具调用规范](https://agentclientprotocol.com/protocol/v1/tool-calls) · [Claude 工具权限](https://code.claude.com/docs/en/agent-sdk/permissions)
+- 委托启动经过全局执行授权关口。云仪在原对话中转交 Claude Code 提供的原生权限选项和用户决定，执行器继续使用自己的权限配置。撤回全局授权后，核心阻止新委托并尝试停止由云仪启动的在途任务。[ACP 工具调用规范](https://agentclientprotocol.com/protocol/v1/tool-calls)
 - 用户可以从原对话取消委托。核心记录终态与已收到的结果，连接中断时保留已知进展，重试由用户发起。[ACP 任务进度与取消](https://agentclientprotocol.com/protocol/v1/prompt-turn)
 
 ## 后续扩展

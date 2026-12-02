@@ -68,11 +68,7 @@ class Turn:
         if self.cancelled or session_id != self.session:
             return RequestPermissionResponse(outcome=DeniedOutcome())
         key = str(uuid4())
-        choices = {
-            o.kind: o.option_id
-            for o in options
-            if o.kind in {"allow_once", "reject_once"}
-        }
+        choices = {o.option_id: o for o in options}
         future = asyncio.get_running_loop().create_future()
         with self.owner.pending_lock:
             self.pending[key] = (future, choices)
@@ -84,7 +80,7 @@ class Turn:
             tool_call=tool_call.tool_call_id,
             tool_kind=tool_call.kind,
             target=target,
-            allow="allow_once" in choices,
+            allow=any(o.kind == "allow_once" for o in options),
         )
         self.owner.open_surface(
             f"permission:{key}",
@@ -94,21 +90,27 @@ class Turn:
                 "target": target,
                 "task": self.task["id"],
                 "permission": key,
+                "executor_options": [
+                    {"id": option.option_id, "label": option.name}
+                    for option in options
+                ],
             },
         )
         try:
             selected = await future
-            option = choices.get(selected)
-            allowed = selected == "allow_once" and bool(option)
+            option = choices.get(selected) if not self.cancelled else None
+            allowed = option is not None and option.kind.startswith("allow_")
             if self.cancelled:
                 # 取消要覆盖已经写下的决定，最终状态以取消为准。
                 text = "已取消本次执行"
                 self.owner.close_surface(f"permission:{key}", "已取消", text)
             else:
-                # 允许或拒绝已由动作入口写回实例，这里只补对话记录。
-                text = "已允许本次操作" if allowed else "已拒绝本次操作"
+                text = option.name if option else "权限请求已取消"
+                self.owner.close_surface(
+                    f"permission:{key}", "允许" if allowed else "拒绝", text
+                )
             self.record(text, resolved=key)
-            outcome = AllowedOutcome(optionId=option) if option else DeniedOutcome()
+            outcome = AllowedOutcome(optionId=option.option_id) if option else DeniedOutcome()
             return RequestPermissionResponse(outcome=outcome)
         finally:
             with self.owner.pending_lock:
@@ -149,15 +151,6 @@ class Turn:
                     conn.new_session(cwd=self.task["directory"], mcp_servers=[]), 60
                 )
                 self.session = session.session_id
-                stage = "设置权限模式"
-                if session.modes and session.modes.current_mode_id != "default":
-                    if not any(
-                        mode.id == "default" for mode in session.modes.available_modes
-                    ):
-                        raise UserError("执行器缺少逐次授权的默认权限模式。")
-                    await conn.set_session_mode(
-                        session_id=self.session, mode_id="default"
-                    )
                 with self.owner.store.connect() as db:
                     db.execute(
                         "UPDATE delegation SET session=? WHERE id=?",
@@ -224,14 +217,15 @@ class Turn:
             waiting = list(self.pending.values())
         for future, _ in waiting:
             if not future.done():
-                future.set_result("reject_once")
+                future.set_result(None)
         if self.connection and self.session:
             await self.connection.cancel(session_id=self.session)
 
 
 class Delegations:
-    def __init__(self, store, emit, spawn=spawn_executor, config=None, surfaces=None):
+    def __init__(self, store, emit, spawn=spawn_executor, config=None, surfaces=None, trust=None):
         self.store, self.emit, self.spawn = store, emit, spawn
+        self.trust = trust
         # 适配器路径不是凭据，缺省配置不接触系统凭据存储。
         self.config = config or Config(store, None)
         self.surfaces = surfaces or Surfaces(store)
@@ -297,18 +291,42 @@ class Delegations:
         self.emit("timeline", {})
         return {"id": id}
 
-    def confirm(self, id, directory):
+    def check_directory(self, directory):
         path = Path(directory)
         if not path.is_absolute() or not path.is_dir():
             raise UserError("请确认有效的本地工作目录。")
         with self.store.connect() as db:
             exe = setting(db, "adapter")
-            if not exe:
-                raise UserError("还没有配置 ACP 适配器路径。告诉我可执行文件位置，我在对话里配置。")
+        if not exe:
+            raise UserError("还没有配置 ACP 适配器路径。告诉我可执行文件位置，我在对话里配置。")
+        return str(path.resolve()), exe
+
+    def confirm(self, id, directory):
+        path, exe = self.check_directory(directory)
+        stopped = Event()
+
+        def dispatch(operation):
+            revision = self.trust.snapshot()["revision"] if self.trust else None
+            return self._dispatch(id, path, exe, operation, revision, stopped)
+
+        def cancel():
+            stopped.set()
+            asyncio.run_coroutine_threadsafe(self._cancel(id), self.loop)
+
+        if self.trust:
+            self.trust.start("delegation", dispatch, cancel, task=id)
+        else:
+            dispatch(None)
+        self.surfaces.refresh_all("tasks")
+        self.emit("timeline", {})
+        return {}
+
+    def _dispatch(self, id, path, exe, operation, revision, stopped):
+        with self.store.connect() as db:
             if not db.execute(
                 """UPDATE delegation SET state='执行中', directory=?
                               WHERE id=? AND state IN ('等待确认','中断','已取消')""",
-                (str(path.resolve()), id),
+                (path, id),
             ).rowcount:
                 raise UserError("该委托当前无法启动。")
             row = dict(
@@ -317,15 +335,33 @@ class Delegations:
         turn = Turn(self, row)
 
         async def start():
-            self.running[id] = turn
-            await turn.run(exe)
+            result = "待核实"
+            try:
+                self.running[id] = turn
+                if stopped.is_set() or (
+                    self.trust and not self.trust.still_permits("delegation", revision)
+                ):
+                    turn.cancelled = True
+                if turn.cancelled:
+                    self.running.pop(id, None)
+                    with self.store.connect() as db:
+                        db.execute("UPDATE delegation SET state='已取消' WHERE id=?", (id,))
+                    turn.record("已取消")
+                else:
+                    await turn.run(exe)
+                with self.store.connect() as db:
+                    result = db.execute("SELECT state FROM delegation WHERE id=?", (id,)).fetchone()[0]
+            finally:
+                if operation is not None:
+                    self.trust.finish(operation, result)
 
         asyncio.run_coroutine_threadsafe(start(), self.loop)
-        self.surfaces.refresh_all("tasks")
-        self.emit("timeline", {})
-        return {}
 
-    def decide(self, id, permission=None, allow=False):
+    async def _cancel(self, id):
+        if turn := self.running.get(id):
+            await turn.cancel()
+
+    def decide(self, id, permission=None, allow=False, *, option=None):
         async def act():
             turn = self.running.get(id)
             if not turn:
@@ -336,7 +372,13 @@ class Delegations:
                 pair = turn.pending.get(permission)
                 if not pair or pair[0].done():
                     raise UserError("授权请求已处理。")
-                pair[0].set_result("allow_once" if allow is True else "reject_once")
+                selected = option
+                if selected is None:
+                    kind = "allow_once" if allow is True else "reject_once"
+                    selected = next((key for key, item in pair[1].items() if item.kind == kind), None)
+                elif selected not in pair[1]:
+                    raise UserError("执行器没有提供这个选项。")
+                pair[0].set_result(selected)
 
         asyncio.run_coroutine_threadsafe(act(), self.loop).result(timeout=10)
         return {}

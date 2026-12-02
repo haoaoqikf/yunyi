@@ -1533,7 +1533,6 @@
         "revision": { "type": "integer", "minimum": 0 },
         "actions": {
           "type": "array",
-          "maxItems": 4,
           "items": { "$ref": "#/definitions/surfaceAction" }
         },
         "created": { "type": "string" },

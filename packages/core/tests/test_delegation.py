@@ -64,3 +64,78 @@ def test_real_stdio_mock(store, tmp_path, monkeypatch, goal, allow, state):
         assert data["tasks"][0]["session"] == "mock-session"
     finally:
         tasks.close()
+
+
+def test_service_delegation_uses_global_gate_and_native_options(store, tmp_path, vault):
+    from yunyi_core.service import Service
+
+    script = Path(__file__).parent / "fixtures/acp_agent.py"
+    app = Service(store.path.parent, lambda *_: None, vault, defer_polling=True)
+    spawns = []
+
+    def spawn(client, exe, **kwargs):
+        spawns.append(exe)
+        return spawn_executor(client, exe, str(script.resolve()), **kwargs)
+
+    def card(kind, prefix=""):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            for surface in app.timeline()["surfaces"]:
+                if surface["kind"] == kind and surface["id"].startswith(prefix) and surface["actions"]:
+                    return surface
+            time.sleep(0.04)
+        pytest.fail(f"没有可操作的 {kind} 卡片")
+
+    try:
+        app.tasks.spawn = spawn
+        app.tasks.configure(sys.executable)
+        discarded = app.tasks.prepare("取消委托")["id"]
+        app.handlers["task.confirm"](id=discarded, directory=str(tmp_path))
+        first = card("execution_trust", f"trust-delegation:{discarded}")
+        assert [a["id"] for a in first["actions"]] == ["grant_all", "cancel_task"]
+        assert app.act(first["id"], "cancel_task", first["revision"])["applied"]
+        assert not spawns
+
+        task = app.tasks.prepare("写入")["id"]
+        app.handlers["task.confirm"](id=task, directory=str(tmp_path))
+        grant = card("execution_trust", f"trust-delegation:{task}")
+        assert app.act(grant["id"], "grant_all", grant["revision"])["applied"]
+        approval = card("approval", "permission:")
+        assert [option["label"] for option in approval["payload"]["executor_options"]] == [
+            "允许", "拒绝", "信任此目录"
+        ]
+        assert not (tmp_path / "result.txt").exists()
+        assert not app.act(approval["id"], "allow", approval["revision"])["applied"]
+        assert app.act(approval["id"], "executor_2", approval["revision"])["applied"]
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not (tmp_path / "result.txt").exists():
+            time.sleep(0.04)
+        assert (tmp_path / "result.txt").read_text(encoding="utf-8") == "已授权"
+        assert len(spawns) == 1
+
+        waiting = app.tasks.prepare("等待取消")["id"]
+        app.handlers["task.confirm"](id=waiting, directory=str(tmp_path))
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if any(
+                m["body"] == "已收到任务" and m["detail"].get("task") == waiting
+                for m in app.timeline()["messages"]
+            ):
+                break
+            time.sleep(0.04)
+        else:
+            pytest.fail("委托没有收到任务")
+
+        app.send("撤回全部授权")
+        revoke = card("execution_trust", "trust:")
+        assert app.act(revoke["id"], "revoke_all", revoke["revision"])["applied"]
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            if any(t["id"] == waiting and t["state"] == "已取消" for t in app.timeline()["tasks"]):
+                break
+            time.sleep(0.04)
+        else:
+            pytest.fail("撤权后委托没有停止")
+    finally:
+        app.close()

@@ -292,6 +292,7 @@ export interface Surface {
   payload: {
     mode?: "grant" | "status" | "revoke";
     granted?: Record<string, number>;
+    executor_options?: { id: string; label: string }[] | null;
     capabilities?: { id: string; label: string; description: string; version: number }[];
     category?: "background" | "preference" | "goal" | "habit";
     rule?: string;

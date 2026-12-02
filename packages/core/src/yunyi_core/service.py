@@ -55,7 +55,9 @@ class Service:
         self.surfaces.bind("tasks", self._tasks_payload)
         self.providers = Providers(self.store, vault)
         self.prs = Followup(self.store, vault, emit, config=self.config, trust=self.trust)
-        self.tasks = Delegations(self.store, emit, config=self.config, surfaces=self.surfaces)
+        self.tasks = Delegations(
+            self.store, emit, config=self.config, surfaces=self.surfaces, trust=self.trust,
+        )
         self.runtime = Runtime(
             self.store,
             vault,
@@ -105,7 +107,7 @@ class Service:
             "agent.cancel": self.cancel,
             "adapter.configure": self.tasks.configure,
             "task.prepare": self.tasks.prepare,
-            "task.confirm": self.tasks.confirm,
+            "task.confirm": self.confirm_delegation,
             "task.permission": self.tasks.decide,
             "task.cancel": lambda id: self.tasks.decide(id),
         }
@@ -199,6 +201,8 @@ class Service:
             raise UserError("该操作已结束。")
         if revision is not None and revision != row["revision"]:
             return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
+        if row["kind"] == "approval" and json.loads(row["payload"]).get("executor_options") is not None:
+            return self._act_executor(row, action, revision)
         if action not in ACTION_IDS.get(row["kind"], ()):
             raise UserError("这个操作无法在这里处理。")
         if row["state"] != PENDING:
@@ -207,7 +211,10 @@ class Service:
             with self.trust_actions:
                 result, continuation = self._act_trust(id, action, revision)
             if continuation is not None:
-                self.chat.resume(continuation, None, True)
+                if isinstance(continuation, tuple):
+                    self.tasks.confirm(*continuation)
+                else:
+                    self.chat.resume(continuation, None, True)
                 result["surface"] = self.surfaces.project(self.surfaces.get(id))
             return result
         if row["kind"] == "memory_candidate":
@@ -226,6 +233,40 @@ class Service:
             "surface": self.surfaces.project(current, self.tasks.pending_keys()),
         }
 
+    def _act_executor(self, row, action, revision):
+        actions = self.surfaces.actions(row, self.tasks.pending_keys())
+        allowed = [item["id"] for item in actions]
+        if revision != row["revision"] or action not in allowed:
+            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
+        payload = json.loads(row["payload"])
+        option = payload["executor_options"][allowed.index(action)]
+        self.tasks.decide(payload["task"], payload["permission"], option=option["id"])
+        return {
+            "applied": True,
+            "surface": self.surfaces.project(self.surfaces.get(row["id"]), self.tasks.pending_keys()),
+        }
+
+    def confirm_delegation(self, id, directory):
+        with self.trust_actions:
+            if not self.trust.permits("delegation"):
+                path, _ = self.tasks.check_directory(directory)
+                with self.store.connect() as db:
+                    task = db.execute("SELECT item,state FROM delegation WHERE id=?", (id,)).fetchone()
+                    if task is None or task["state"] not in ("等待确认", "中断", "已取消"):
+                        raise UserError("该委托当前无法启动。")
+                    anchor = message(db, "委托", "等待全局执行授权。", task["item"], detail={"task": id})
+                self.surfaces.open(
+                    f"trust-delegation:{id}", "execution_trust", "execution_trust", anchor,
+                    {"mode": "grant", "task": id, "directory": path, **self.trust.snapshot()},
+                )
+                self.emit("timeline", {})
+                return {}
+            result = self.tasks.confirm(id, directory)
+            card = self.surfaces.get(f"trust-delegation:{id}")
+            if card and card["state"] == PENDING:
+                self.surfaces.finish(card["id"], "已完成", "已使用当前全局授权启动委托。")
+            return result
+
     def _act_trust(self, id, action, revision):
         row = self.surfaces.get(id)
         if row["revision"] != revision or action not in {
@@ -236,11 +277,21 @@ class Service:
         current = self.trust.snapshot()
         continuation = None
         if action == "cancel_task":
-            self.cancel(row["run"])
+            if task := payload.get("task"):
+                with self.store.connect() as db:
+                    db.execute(
+                        "UPDATE delegation SET state='已取消' WHERE id=? AND state IN ('等待确认','中断')",
+                        (task,),
+                    )
+                self.surfaces.finish(id, "已取消", "委托已取消。")
+                self.surfaces.refresh_all("tasks")
+                self.emit("timeline", {})
+            else:
+                self.cancel(row["run"])
             applied = True
         elif payload["revision"] != current["revision"]:
             if payload["mode"] == "grant":
-                self.surfaces.update(id, payload={"mode": "grant", **current})
+                self.surfaces.update(id, payload={**payload, **current})
             else:
                 self.surfaces.finish(id, "已过期", "授权状态已变化，请重新查看。")
             applied = False
@@ -249,7 +300,7 @@ class Service:
             self.trust.grant(payload["revision"], scope)
             self.poll_wake.set()
             self.surfaces.finish(id, "已完成", "已永久授权全部功能。")
-            continuation = row["run"]
+            continuation = (payload["task"], payload["directory"]) if payload.get("task") else row["run"]
             applied = True
         elif action == "request_revoke":
             self.surfaces.update(id, payload={"mode": "revoke", **current})

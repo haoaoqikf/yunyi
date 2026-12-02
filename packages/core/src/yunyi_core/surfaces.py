@@ -24,6 +24,12 @@ PENDING = "待确认"
 _UNSET = object()
 
 
+class ExecutorOption(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    label: str
+
+
 class Approval(BaseModel):
     """审批实例的展示字段：工具、目标与它所属的执行或委托。"""
 
@@ -36,6 +42,7 @@ class Approval(BaseModel):
     tool_call_id: str | None = None
     task: int | None = None
     permission: str | None = None
+    executor_options: list[ExecutorOption] | None = None
 
 
 class ConfigForm(BaseModel):
@@ -144,6 +151,8 @@ class TrustPanel(BaseModel):
     revision: int
     granted: dict[str, int]
     capabilities: list[TrustCapability]
+    task: int | None = None
+    directory: str | None = None
 
 
 TRUST_ACTIONS = {
@@ -458,10 +467,14 @@ class Surfaces:
             if not allowed:
                 return []
         actions = ACTION_IDS.get(row["kind"], ())
+        if row["kind"] == "approval":
+            options = json.loads(row["payload"]).get("executor_options")
+            if options is not None:
+                actions = tuple(f"executor_{index}" for index in range(len(options)))
         if row["kind"] == "execution_trust":
             payload = json.loads(row["payload"])
             actions = TRUST_ACTIONS[payload["mode"]]
-            if payload["mode"] == "grant" and row["run_state"] != "等待授权":
+            if payload["mode"] == "grant" and not payload.get("task") and row["run_state"] != "等待授权":
                 return []
             if payload["mode"] == "status" and not payload["granted"]:
                 actions = ()

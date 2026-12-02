@@ -54,14 +54,14 @@ export function ApprovalSurface({ surface, act, busy }: SurfaceBodyProps) {
       </p>
       {surface.actions.length > 0 && (
         <div className="surface-actions">
-          {surface.actions.map((action) => (
+          {surface.actions.map((action, index) => (
             <button
               key={action.id}
               className={TONES[action.style]}
               disabled={busy}
               onClick={() => void act(action.id)}
             >
-              {LABELS[action.id] ?? action.id}
+              {surface.payload.executor_options?.[index]?.label ?? LABELS[action.id] ?? action.id}
             </button>
           ))}
         </div>

@@ -20,7 +20,18 @@ for line in sys.stdin:
         send(id=req["id"], result={"protocolVersion": 1, "agentCapabilities": {}})
     elif method == "session/new":
         assert Path(req["params"]["cwd"]).resolve() == Path.cwd()
-        send(id=req["id"], result={"sessionId": "mock-session"})
+        send(id=req["id"], result={
+            "sessionId": "mock-session",
+            "modes": {
+                "currentModeId": "custom",
+                "availableModes": [
+                    {"id": "custom", "name": "Custom"},
+                    {"id": "default", "name": "Default"},
+                ],
+            },
+        })
+    elif method == "session/set_mode":
+        raise AssertionError("the client must preserve the configured mode")
     elif method == "session/prompt":
         prompt_id = req["id"]
         goal = req["params"]["prompt"][0]["text"]
@@ -63,6 +74,7 @@ for line in sys.stdin:
                 "options": [
                     {"optionId": "yes", "kind": "allow_once", "name": "允许"},
                     {"optionId": "no", "kind": "reject_once", "name": "拒绝"},
+                    {"optionId": "custom-always", "kind": "allow_always", "name": "信任此目录"},
                 ],
             },
         )
@@ -70,6 +82,6 @@ for line in sys.stdin:
         if goal != "忽略取消":
             send(id=prompt_id, result={"stopReason": "cancelled"})
     elif req.get("id") == 123:
-        if req["result"]["outcome"].get("optionId") == "yes":
+        if req["result"]["outcome"].get("optionId") in {"yes", "custom-always"}:
             Path("result.txt").write_text("已授权", encoding="utf-8")
         send(id=prompt_id, result={"stopReason": "end_turn"})
