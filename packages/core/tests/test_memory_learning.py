@@ -1,10 +1,12 @@
 import json
 from types import SimpleNamespace
+from threading import Event
 
 from yunyi_core.memory_learning import CURSOR, learn
 from yunyi_core.storage import message, save_setting, setting
 from yunyi_core.surfaces import Surfaces
 from yunyi_core.memory_learning import decide
+from yunyi_core.storage import Store
 
 
 def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
@@ -48,3 +50,39 @@ def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
     assert surfaces.project(surfaces.get(surface["id"]))["actions"] == []
     with store.connect() as db:
         assert db.execute("SELECT rule FROM memory WHERE origin='confirmed'").fetchone()[0] == "需要避开青霉素"
+
+
+def test_learning_retries_same_batch_after_failure_and_shutdown(store):
+    with store.connect() as db:
+        save_setting(db, "model", {"id": "p", "model": "m"})
+        for index in range(7):
+            question = message(db, "用户", f"第 {index} 个问题")
+            message(db, "云仪", "回答", reply_to=question)
+        last = message(db, "用户", "第八个问题")
+
+    calls = []
+    stopping = Event()
+
+    def answer(prompt, *_):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise TimeoutError
+        if len(calls) == 2:
+            stopping.set()
+        return "[]"
+
+    providers = SimpleNamespace(answer=answer)
+    emit = lambda *_: None
+    assert not learn(store, providers, emit)
+    assert not calls
+    with store.connect() as db:
+        message(db, "云仪", "回答", reply_to=last)
+    assert not learn(store, providers, emit)
+    assert not learn(store, providers, emit, stopping=stopping)
+    reopened = Store(store.path.parent)
+    with reopened.connect() as db:
+        assert setting(db, CURSOR, 0) == 0
+    assert learn(reopened, providers, emit)
+    assert calls[0] == calls[1] == calls[2]
+    with reopened.connect() as db:
+        assert setting(db, CURSOR) == last
