@@ -259,10 +259,10 @@ it("减少动态效果时立即显示每份快照，仍在接收下一批正文�
   const { send, finish } = boot([question]);
   const pending = (await screen.findByText("生成中")).closest("article")!;
   send(1, "半条", [steps]);
-  expect(within(pending).getByText("半条")).toBeTruthy();
+  expect(await within(pending).findByText("半条")).toBeTruthy();
   expect(within(pending).getByText("检查平衡点")).toBeTruthy();
   send(2, body, [steps, table]);
-  expect(within(pending).getByText(body)).toBeTruthy();
+  expect(await within(pending).findByText(body)).toBeTruthy();
   expect(within(pending).getAllByRole("row")).toHaveLength(3);
   finish(body, [steps, table]);
   await waitFor(() => expect(pending.id).toBe("msg-11"));

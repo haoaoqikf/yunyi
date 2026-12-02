@@ -18,3 +18,25 @@ export function mergeSnapshot(current: Surface[], page: Surface[]): Surface[] {
     return previous && previous.revision > item.revision ? previous : item;
   });
 }
+
+export function retainHistorySurfaces(
+  current: Surface[], page: Surface[], history: ReadonlySet<number>,
+): Surface[] {
+  const incoming = new Set(page.map((item) => item.id));
+  return [
+    ...current.filter((item) =>
+      item.message !== null && history.has(item.message) && !incoming.has(item.id),
+    ),
+    ...mergeSnapshot(current, page),
+  ];
+}
+
+export function indexSurfaces(surfaces: Surface[]) {
+  const byMessage = new Map<number | null, Surface[]>();
+  for (const surface of surfaces) {
+    const group = byMessage.get(surface.message);
+    if (group) group.push(surface);
+    else byMessage.set(surface.message, [surface]);
+  }
+  return byMessage;
+}

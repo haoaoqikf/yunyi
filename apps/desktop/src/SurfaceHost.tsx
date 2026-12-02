@@ -58,16 +58,20 @@ export function SurfaceSlot({
   act,
   busy,
   onOpen,
-}: SurfaceBodyProps & { onOpen: () => void }) {
+  error,
+}: SurfaceBodyProps & { onOpen: () => void; error?: string }) {
   if (surface.container === "modal" && surface.phase === "pending") {
     return (
       <section className="surface-placeholder" aria-label="待确认">
         <p>{PENDING[surface.kind] ?? "这项操作需要单独确认。"}</p>
-        <button type="button" onClick={onOpen}>
+        <button id={"surface-open-" + surface.id} type="button" onClick={onOpen}>
           打开确认
         </button>
       </section>
     );
   }
-  return <SurfaceHost surface={surface} act={act} busy={busy} />;
+  return <>
+    <SurfaceHost surface={surface} act={act} busy={busy} />
+    {error && <p role="alert">{error}</p>}
+  </>;
 }

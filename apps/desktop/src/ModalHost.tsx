@@ -14,11 +14,13 @@ export function ModalHost({
   act,
   busy,
   onClose,
+  error,
 }: {
   surface: Surface;
   act: Act;
   busy: boolean;
   onClose: () => void;
+  error?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -62,6 +64,7 @@ export function ModalHost({
         <X size={16} aria-hidden="true" />
       </button>
       <SurfaceHost surface={surface} act={act} busy={busy} />
+      {error && <p role="alert">{error}</p>}
     </dialog>
   );
 }

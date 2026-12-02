@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeSnapshot, mergeSurface } from "../src/surfaceState";
+import { mergeSnapshot, mergeSurface, retainHistorySurfaces } from "../src/surfaceState";
 import type { Surface } from "../src/client";
 
 const base: Surface = {
@@ -19,6 +19,15 @@ const base: Surface = {
 };
 
 describe("实例的增量合并", () => {
+  it("追加历史并刷新最新页时保留旧消息的卡片，且全局卡片不重复", () => {
+    const older = { ...base, outcome: "已拒绝", phase: "settled" as const };
+    const latest = { ...base, id: "latest", message: 2 };
+    const global = { ...base, id: "global", message: null };
+    const visible = retainHistorySurfaces([older, global], [latest, global], new Set([1]));
+    expect(visible).toEqual([older, latest, global]);
+    expect(retainHistorySurfaces(visible, [{ ...latest, revision: 3 }], new Set([1])))
+      .toEqual([older, { ...latest, revision: 3 }]);
+  });
   it("事件只更新已知实例", () => {
     const next = { ...base, revision: 3, state: "允许" };
     expect(mergeSurface([base], next)).toEqual([next]);

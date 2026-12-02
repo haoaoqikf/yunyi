@@ -282,6 +282,12 @@ it("向上加载历史后仍保留后续记录，新提问在同一时间线追�
         return {
           ...data,
           messages: [{ ...latest, id: 100, body: "相邻的旧记录" }],
+          surfaces: [{
+            id: "approval:old", kind: "approval", origin: "client", message: 100,
+            container: "inline", payload: { tool_name: "write_file" },
+            state: "拒绝", outcome: "已拒绝历史操作", phase: "settled",
+            revision: 2, actions: [], created: "2026-12-01 10:00:00",
+          }],
           older: false,
         };
       return {
@@ -298,12 +304,14 @@ it("向上加载历史后仍保留后续记录，新提问在同一时间线追�
   });
   fireEvent.click(await screen.findByRole("button", { name: "更早的记录" }));
   await screen.findByText("相邻的旧记录");
+  expect(screen.getByText("已拒绝历史操作")).toBeTruthy();
   expect(screen.getByText("今天新增一项")).toBeTruthy();
   fireEvent.change(screen.getByRole("textbox", { name: "消息" }), {
     target: { value: "继续" },
   });
   fireEvent.click(screen.getByRole("button", { name: "发送" }));
   await screen.findByText("新的答复");
+  expect(screen.getByText("已拒绝历史操作")).toBeTruthy();
   expect(screen.getAllByRole("article").map((article) => article.id)).toEqual([
     "msg-100",
     "msg-101",

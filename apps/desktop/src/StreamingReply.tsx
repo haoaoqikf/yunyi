@@ -1,5 +1,7 @@
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -9,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { ReplyCard } from "./ReplyCard";
+const Markdown = lazy(() => import("react-markdown"));
 import type {
   ChatMessage,
   ReplyComponent,
@@ -162,10 +165,22 @@ function revealParts(parts: ReplyComponent[], budget: number) {
   return visible;
 }
 
-function Content({ body, parts }: { body: string; parts: ReplyComponent[] }) {
+function Content({ body, parts, formatted }: {
+  body: string;
+  parts: ReplyComponent[];
+  formatted?: boolean;
+}) {
   return (
     <>
-      <div className="body">{body}</div>
+      <div className={formatted ? "body markdown" : "body"}>
+        {formatted ? (
+          <Suspense fallback={body}>
+            <Markdown skipHtml disallowedElements={["img"]} components={{
+              a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noopener noreferrer" />,
+            }}>{body}</Markdown>
+          </Suspense>
+        ) : body}
+      </div>
       {parts.map((part, i) => (
         <Card key={i + "/" + part.type + "/" + part.title} part={part} />
       ))}
@@ -206,7 +221,7 @@ export const MessageContent = memo(function MessageContent({
       visible={visible}
     />
   ) : (
-    <Content body={message.body} parts={parts} />
+    <Content body={message.body} parts={parts} formatted={message.role === "云仪"} />
   );
 });
 
@@ -285,6 +300,7 @@ function LiveContent({
     <Content
       body={immediate ? body : body.slice(0, cursor.text)}
       parts={visible}
+      formatted={!pending && !behind && message.status === "完成"}
     />
   );
 }

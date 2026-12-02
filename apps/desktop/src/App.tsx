@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -24,7 +25,7 @@ import {
 import { AgentPanel } from "./AgentPanel";
 import { SurfaceHost, SurfaceSlot } from "./SurfaceHost";
 import { ModalHost } from "./ModalHost";
-import { mergeSnapshot, mergeSurface } from "./surfaceState";
+import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces } from "./surfaceState";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import {
@@ -118,6 +119,7 @@ export default function App() {
   const [focus, setFocus] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [notice, setNotice] = useState("");
+  const [surfaceError, setSurfaceError] = useState<{ id: string; text: string } | null>(null);
   const [connection, setConnection] = useState<
     "starting" | "ready" | "offline"
   >("starting");
@@ -184,13 +186,15 @@ export default function App() {
         (message) => message.id === first.id,
       );
       if (overlap < 0) return merged;
+      const history = current.messages.slice(0, overlap);
       return {
         ...merged,
+        surfaces: retainHistorySurfaces(
+          current.surfaces ?? [], value.surfaces ?? [], new Set(history.map((m) => m.id)),
+        ),
         older: current.older,
         messages: [
-          ...current.messages
-            .slice(0, overlap)
-            .map((m) => (updated && m.id === updated.id ? updated : m)),
+          ...history.map((m) => (updated && m.id === updated.id ? updated : m)),
           ...merged.messages,
         ],
       };
@@ -386,6 +390,10 @@ export default function App() {
               ...current,
               older: older.older,
               messages: [...older.messages, ...current.messages],
+              surfaces: retainHistorySurfaces(
+                older.surfaces ?? [], current.surfaces ?? [],
+                new Set(older.messages.map((m) => m.id)),
+              ),
             }
           : current,
       );
@@ -479,7 +487,7 @@ export default function App() {
     if (activeAction.current) return;
     activeAction.current = true;
     setBusy(true);
-    setNotice("");
+    setSurfaceError(null);
     try {
       // 动作响应带回该实例的最新状态，界面不必为一次点击重取整页时间线。
       const result = await call<{ applied: boolean; surface: Surface }>(
@@ -504,7 +512,7 @@ export default function App() {
         );
       });
     } catch (e) {
-      setNotice(errorText(e));
+      setSurfaceError({ id: surface.id, text: errorText(e) });
     } finally {
       activeAction.current = false;
       setBusy(false);
@@ -527,13 +535,18 @@ export default function App() {
     );
   }
   function closeModal() {
-    setModals((current) => {
-      if (current.length) dismissed.current.add(current[0].id);
-      return current.slice(1);
+    const [closed, ...remaining] = modals;
+    if (!closed) return;
+    dismissed.current.add(closed.id);
+    setModals((current) => current.filter((item) => item.id !== closed.id));
+    if (!remaining.length) requestAnimationFrame(() => {
+      const trigger = document.getElementById("surface-open-" + closed.id);
+      (trigger ?? editor.current)?.focus();
     });
   }
-  const surfaces = data.surfaces ?? [];
-  const waiting = surfaces.filter((surface) => surface.actions.length > 0).length;
+  const byMessage = useMemo(() => indexSurfaces(data.surfaces ?? []), [data.surfaces]);
+  const waiting = (data.surfaces ?? []).filter((surface) => surface.actions.length > 0);
+  const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
   return (
     <div className="layout" data-connection={connection}>
       <header className="toolbar">
@@ -572,7 +585,7 @@ export default function App() {
               <h2>今天想聊些什么？</h2>
             </div>
           )}
-          {withPendingReplies(data.messages).map((m) => (
+          {messages.map((m) => (
             <article
               key={
                 m.role === "云仪" && m.reply_to ? "reply-" + m.reply_to : m.id
@@ -643,8 +656,7 @@ export default function App() {
                   ))}
                 </div>
               )}
-              {surfaces
-                .filter((surface) => surface.message === m.id)
+              {(byMessage.get(m.id) ?? [])
                 .map((surface) => (
                   <SurfaceSlot
                     key={surface.id}
@@ -652,6 +664,7 @@ export default function App() {
                     busy={busy}
                     act={(action, extra) => act(surface, action, extra)}
                     onOpen={() => openModal(surface)}
+                    error={surfaceError?.id === surface.id ? surfaceError.text : undefined}
                   />
                 ))}
             </article>
@@ -660,6 +673,11 @@ export default function App() {
             <WorkDirectory key={t.id} task={t} run={run} />
           ))}
           <AgentPanel activity={activity} run={run} />
+          {(byMessage.get(null) ?? []).map((surface) => (
+            <SurfaceSlot key={surface.id} surface={surface} busy={busy}
+              act={(action, extra) => act(surface, action, extra)}
+              onOpen={() => openModal(surface)} />
+          ))}
         </section>
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
@@ -669,13 +687,27 @@ export default function App() {
                 重新连接
               </button>
             )}
+            {notice && <button type="button" className="quiet" onClick={() => setNotice("")}>关闭提示</button>}
           </div>
         )}
         {online && <span className="sr-only">本地核心已连接</span>}
-        {waiting > 0 && (
-          <div className="surface-notice" role="status">
-            {waiting} 项等待你的确认
-          </div>
+        {waiting.length > 0 && (
+          <details className="surface-notice">
+            <summary>{waiting.length} 项等待你的确认</summary>
+            <ul>
+              {waiting.map((surface) => (
+                <li key={surface.id}>
+                  <button type="button" onClick={() => {
+                    if (surface.container === "modal") openModal(surface);
+                    else if (surface.message !== null) locate(surface.message);
+                  }} disabled={surface.container !== "modal" && surface.message === null}>
+                    {surface.payload.label || surface.payload.tool_name || surface.state}
+                    {surface.message !== null && " · 消息 #" + surface.message}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         <form
           className="composer"
@@ -742,6 +774,7 @@ export default function App() {
           busy={busy}
           act={(action, extra) => act(modals[0], action, extra)}
           onClose={closeModal}
+          error={surfaceError?.id === modals[0].id ? surfaceError.text : undefined}
         />
       )}
     </div>
