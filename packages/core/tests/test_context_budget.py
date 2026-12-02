@@ -19,6 +19,37 @@ def test_default_window_and_utf8_estimate():
     assert estimate_tokens("A云") == 4
 
 
+def test_request_count_prefers_provider_and_falls_back_locally(monkeypatch):
+    import asyncio
+
+    from pydantic_ai.exceptions import UsageLimitExceeded
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+    from pydantic_ai.models import ModelRequestParameters
+    from pydantic_ai.models.test import TestModel
+    from pydantic_ai.models.wrapper import WrapperModel
+    from pydantic_ai.usage import RequestUsage
+
+    from yunyi_core.agent.models import BudgetedModel
+
+    model = BudgetedModel(TestModel(), ContextBudget(8192))
+    params = ModelRequestParameters()
+    short = [ModelRequest(parts=[UserPromptPart("云仪")])]
+    long = [ModelRequest(parts=[UserPromptPart("云" * 4000)])]
+
+    async def counted(*args):
+        return RequestUsage(input_tokens=7)
+
+    async def unsupported(*args):
+        raise NotImplementedError
+
+    monkeypatch.setattr(WrapperModel, "count_tokens", counted)
+    assert asyncio.run(model.count_tokens(long, None, params)).input_tokens == 7
+    monkeypatch.setattr(WrapperModel, "count_tokens", unsupported)
+    assert asyncio.run(model.count_tokens(short, None, params)).input_tokens >= 6
+    with pytest.raises(UsageLimitExceeded):
+        asyncio.run(model.count_tokens(long, None, params))
+
+
 def test_pre_release_store_rejects_old_model_shape_without_removing_data(store):
     from yunyi_core.errors import UserError
     from yunyi_core.storage import Store

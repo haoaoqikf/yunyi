@@ -14,14 +14,49 @@ from pydantic_ai.exceptions import (
     ModelEmptyResponseError,
     ModelHTTPError,
     ModelTimeoutError,
+    UsageLimitExceeded,
 )
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse
 from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.usage import RequestUsage
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
+from ..context_budget import ContextBudget, estimate_tokens
 from ..errors import UserError
 from ..storage import setting
+
+
+class BudgetedModel(WrapperModel):
+    def __init__(self, wrapped, budget):
+        super().__init__(wrapped)
+        self.budget = budget
+
+    async def count_tokens(self, messages, model_settings, model_request_parameters):
+        counted = await self._count(messages, model_settings, model_request_parameters)
+        limit = self.budget.input
+        if any(isinstance(message, ModelResponse) for message in messages):
+            limit += self.budget.tools
+        if counted.input_tokens > limit:
+            raise UsageLimitExceeded("当前模型请求超过上下文预算。")
+        return counted
+
+    async def _count(self, messages, model_settings, model_request_parameters):
+        try:
+            counted = await super().count_tokens(messages, model_settings, model_request_parameters)
+            if counted.input_tokens:
+                return counted
+        except NotImplementedError:
+            pass
+        # 包含工具定义与序列化开销，适用于没有计数接口的兼容供应商。
+        encoded = ModelMessagesTypeAdapter.dump_json(messages, exclude={"__all__": {"metadata"}})
+        tools = model_request_parameters.function_tools + model_request_parameters.output_tools
+        tool_bytes = sum(estimate_tokens(json.dumps(tool.parameters_json_schema, ensure_ascii=False))
+                         + estimate_tokens(tool.name) + estimate_tokens(tool.description or "") + 32
+                         for tool in tools)
+        return RequestUsage(input_tokens=len(encoded) + tool_bytes)
 
 TIMEOUT = httpx2.Timeout(180, connect=15, write=30, pool=15)
 # 供应商 SDK 会自行读取这些环境变量并附加到请求上。构造客户端时临时移除，
@@ -104,12 +139,14 @@ def selected(store, vault, id=None, model=None):
         row = db.execute("SELECT * FROM provider WHERE id=?", (id,)).fetchone()
         if row is None:
             raise UserError("所选供应商不存在，请重新选择。")
-        if model not in {entry["id"] for entry in json.loads(row["models"])}:
+        configuration = next((entry for entry in json.loads(row["models"]) if entry["id"] == model), None)
+        if configuration is None:
             raise UserError("所选模型不属于该供应商，请重新选择。")
         key = vault.get(id)
     if not key:
         raise UserError("请在供应商设置中配置 API 密钥。")
-    return build(row["api"], row["base_url"], model, key, id), model
+    budget = ContextBudget(configuration["context_window"])
+    return BudgetedModel(build(row["api"], row["base_url"], model, key, id), budget), budget
 
 
 def translate(exc):

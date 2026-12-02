@@ -220,7 +220,7 @@ class Runtime:
         workdir = workdir if workdir is not None else self._workspace()
         run = self._create_run(question, item, workdir)
         try:
-            model, _ = models.selected(self.store, self.vault)
+            model, budget = models.selected(self.store, self.vault)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
@@ -234,7 +234,7 @@ class Runtime:
             return self._submit(
                 self._execute(
                     run, question, agent, prompt, None, None, None, token,
-                    on_text, on_reset, on_activity,
+                    on_text, on_reset, on_activity, budget,
                 )
             )
         finally:
@@ -246,7 +246,7 @@ class Runtime:
 
     async def _execute(
         self, run, question, agent, prompt, conversation, results, usage, token,
-        on_text, on_reset, on_activity,
+        on_text, on_reset, on_activity, budget,
     ):
         pending = None
         result = None
@@ -257,8 +257,11 @@ class Runtime:
                 deferred_tool_results=results,
                 usage=usage,
                 usage_limits=UsageLimits(
-                    request_limit=REQUEST_LIMIT, tool_calls_limit=TOOL_LIMIT
+                    request_limit=REQUEST_LIMIT, tool_calls_limit=TOOL_LIMIT,
+                    count_tokens_before_request=True,
+                    per_request_input_tokens_limit=budget.input + budget.tools,
                 ),
+                model_settings={"max_tokens": min(4096, budget.output)},
                 cancellation_token=token,
             ) as events:
                 async for event in events:
@@ -413,7 +416,7 @@ class Runtime:
         self._set_state(run, "执行中")
         ctx = self._context(item, workdir, question)
         try:
-            model, _ = models.selected(self.store, self.vault)
+            model, budget = models.selected(self.store, self.vault)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
@@ -426,7 +429,7 @@ class Runtime:
             return self._submit(
                 self._execute(
                     run, question, agent, None, conversation, results, None, token,
-                    on_text, on_reset, on_activity,
+                    on_text, on_reset, on_activity, budget,
                 )
             )
         finally:
