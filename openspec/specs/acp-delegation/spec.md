@@ -1,7 +1,7 @@
 # acp-delegation Specification
 
 ## Purpose
-让用户在原对话中把明确授权的本地项目任务交给 Claude Code，确认工作目录和工具操作并查看进展、结果与取消状态。
+让用户在原对话中把明确授权的本地项目任务交给 Claude Code，确认工作目录，并在云仪获得全局授权后查看执行器请求、进展、结果与取消状态。
 
 ## Requirements
 

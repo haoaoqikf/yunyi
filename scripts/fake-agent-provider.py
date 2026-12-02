@@ -10,8 +10,8 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-FILES = {"笔记": "笔记.md", "拒绝": "拒绝.md", "取消": "取消.md"}
-FINAL = {"笔记": "已写入。", "拒绝": "已拒绝写入。", "取消": "已取消。"}
+FILES = {"笔记": "笔记.md", "继续": "继续.md", "撤权": "撤权.md", "取消": "取消.md"}
+FINAL = {"笔记": "已写入。", "继续": "已继续写入。", "撤权": "已写入。", "取消": "已取消。"}
 
 
 def _openai_tool(name, args):

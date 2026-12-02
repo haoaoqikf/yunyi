@@ -19,7 +19,7 @@ try{
   $record.installed=@(Get-Item $exe).VersionInfo.FileVersion
   & (Join-Path $PSScriptRoot 'verify-agent-desktop.ps1') -Binary $exe -Python $Python `
     -Evidence (Join-Path $run.FullName 'run')
-  if($LASTEXITCODE){throw '安装版审批验收失败'}
+  if($LASTEXITCODE){throw '安装版全局授权验收失败'}
   $record.run=(Join-Path $run.FullName 'run')
 }finally{
   $uninstall=Join-Path $install 'uninstall.exe'
@@ -30,4 +30,4 @@ try{
   }
   $record | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $run.FullName 'install.json')
 }
-Write-Output ('安装版审批验收完成，证据：'+$run.FullName)
+Write-Output ('安装版全局授权验收完成，证据：'+$run.FullName)

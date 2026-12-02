@@ -59,8 +59,8 @@ try{
   if(!$live){throw '测试窗口未连接调试端口'}
 
   node (Join-Path $PSScriptRoot 'verify-agent-desktop.cjs') $cdpPort $work (Join-Path $run.FullName 'verify.json')
-  if($LASTEXITCODE){throw '桌面审批验收失败'}
-  Write-Output ('桌面审批验收完成，证据：'+$run.FullName)
+  if($LASTEXITCODE){throw '桌面全局授权验收失败'}
+  Write-Output ('桌面全局授权验收完成，证据：'+$run.FullName)
 }finally{
   if($app -and !$app.HasExited){
     taskkill.exe /T /F /PID $app.Id | Out-Null
