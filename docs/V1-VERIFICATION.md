@@ -294,7 +294,7 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 
 - **变更**　[modal-surfaces](../openspec/changes/archive/2026-12-02-modal-surfaces/tasks.md)：`surface` 增加 `container`，承载空间由核心的确定性策略决定（回收站删除、命令执行、覆盖已有文件、凭据配置进弹窗，其余内嵌）；界面用原生 `<dialog>` 独占呈现，队列按到达顺序推进，关闭（含 Esc）不代替决定，关闭后原位保留占位并可再次打开。
 - **核心与桌面测试**　`pytest packages/core/tests` 200 项通过，含策略判定（删除、命令、覆盖、新文件、凭据、目录）与登记时的承载空间；`npm test -w @yunyi/desktop` 98 项通过，含弹窗独占、Esc 只关闭、初始焦点在关闭上、占位可再次打开、队列推进与快照不自动弹出；`tsc --noEmit` 无错误。
-- **桌面验收**　用 `serve-fake-provider.py --tool trash` 与隔离数据目录启动 `yunyi-e2e.exe`，经调试端口跑 `scripts/verify-modal.cjs` 8 项断言：弹窗显示工具、焦点进入弹窗且落在关闭、Esc 后文件仍在、原位占位可见、再次打开内容一致、拒绝后文件未删除且结果写回。证据目录 `.tools/modal-20261202-103226`。
+- **桌面验收**　用 `serve-fake-provider.py --tool trash` 与隔离数据目录启动 `yunyi-e2e.exe`，经调试端口跑 `scripts/verify-modal.cjs` 8 项断言：弹窗显示工具、焦点进入弹窗且落在关闭、Esc 后文件仍在、原位占位可见、再次打开内容一致、拒绝后文件未删除且结果写回。证据目录 `.tools/modal-20261202-111155`（焦点守卫改动后复验）。
 - **偏差与限制**　策略只按工具名与覆盖判断风险；「覆盖」用目标文件是否存在判断，相对的路径以运行的工作目录为准。
 - **已知问题**　无。
 
