@@ -6,6 +6,7 @@ import logging
 import re
 
 from .storage import message, save_setting, setting
+from .errors import UserError
 
 CURSOR = "memory_learning_cursor"
 BATCH_SIZE = 8
@@ -14,7 +15,7 @@ KINDS = {"background", "preference", "goal", "habit"}
 LOW_RISK = re.compile(r"(?:我(?:一向|一直)?(?:偏好|喜欢))?(?:简短|详细|精简)的(?:回答|周报|总结)[。！]?$")
 
 
-def learn(store, providers, emit):
+def learn(store, providers, emit, surfaces=None):
     with store.connect() as db:
         cursor = setting(db, CURSOR, 0)
         choice = setting(db, "model")
@@ -44,7 +45,7 @@ def learn(store, providers, emit):
             if setting(db, CURSOR, 0) != cursor:
                 return False
             evidence = {row["id"]: row for row in rows}
-            changed = sum(_record(db, candidate, evidence) for candidate in proposals)
+            changed = sum(_record(db, candidate, evidence, surfaces) for candidate in proposals)
             save_setting(db, CURSOR, rows[-1]["id"])
         if changed:
             emit("timeline", {})
@@ -54,7 +55,7 @@ def learn(store, providers, emit):
         return False
 
 
-def _record(db, candidate, evidence):
+def _record(db, candidate, evidence, surfaces):
     if not isinstance(candidate, dict):
         return False
     kind, rule, sources = (candidate.get(key) for key in ("kind", "rule", "sources"))
@@ -99,4 +100,41 @@ def _record(db, candidate, evidence):
                VALUES (?,?,1,?,?,'automatic','low')""", (item, rule, source, kind),
         ).lastrowid
         db.execute("UPDATE memory_candidate SET memory=? WHERE id=?", (memory, inserted.lastrowid))
+    elif inserted.rowcount and surfaces is not None:
+        surfaces.open(
+            f"memory_candidate:{inserted.lastrowid}", "memory_candidate", "client", ids[-1],
+            {"category": kind, "rule": rule, "scope": item,
+             "reason": "请核实提炼内容与适用范围"},
+            ref=str(inserted.lastrowid), db=db,
+        )
     return bool(inserted.rowcount)
+
+
+def decide(store, surfaces, row, action, revision, value):
+    with store.connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute("SELECT revision,state FROM surface WHERE id=?", (row["id"],)).fetchone()
+        candidate = db.execute("SELECT * FROM memory_candidate WHERE id=?", (row["ref"],)).fetchone()
+        if (not current or current["revision"] != revision or not candidate
+                or candidate["state"] != "pending"):
+            return False
+        if action == "reject":
+            db.execute("UPDATE memory_candidate SET state='rejected' WHERE id=?", (candidate["id"],))
+            surfaces.finish(row["id"], "已拒绝", "未保存", db=db)
+            return True
+        rule = value.strip() if action == "edit" and isinstance(value, str) else (
+            candidate["rule"] if action == "accept" else ""
+        )
+        if not 1 <= len(rule) <= 500:
+            raise UserError("请输入 1 至 500 字的记忆内容。")
+        source = message(db, "用户", "确认记忆：" + rule, candidate["item"],
+                         detail={"memory": True, "sources": json.loads(candidate["evidence"])})
+        memory = db.execute(
+            """INSERT INTO memory(item,rule,enabled,source,kind,origin)
+               VALUES (?,?,1,?,?,'confirmed')""",
+            (candidate["item"], rule, source, candidate["kind"]),
+        ).lastrowid
+        db.execute("UPDATE memory_candidate SET state='accepted',memory=? WHERE id=?",
+                   (memory, candidate["id"]))
+        surfaces.finish(row["id"], "已接受", "已保存：" + rule, db=db)
+        return True

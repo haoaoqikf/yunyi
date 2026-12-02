@@ -6,6 +6,7 @@ import { TasksSurface } from "./TasksSurface";
 import { TableSurface } from "./TableSurface";
 import { ChartSurface } from "./ChartSurface";
 import { FileSurface } from "./FileSurface";
+import { MemoryCandidateSurface } from "./MemoryCandidateSurface";
 import type { Surface } from "./client";
 
 /** 视图提交动作的唯一出口；动作标识来自核心投影，界面只负责转发。 */
@@ -32,6 +33,7 @@ export const SURFACE_VIEWS: Record<string, ComponentType<SurfaceBodyProps>> = {
   table: TableSurface,
   chart: ChartSurface,
   file: FileSurface,
+  memory_candidate: MemoryCandidateSurface,
 };
 
 /**

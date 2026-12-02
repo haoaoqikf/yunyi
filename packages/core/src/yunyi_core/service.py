@@ -193,6 +193,11 @@ class Service:
             raise UserError("这个操作无法在这里处理。")
         if row["state"] != PENDING:
             return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
+        if row["kind"] == "memory_candidate":
+            applied = memory_learning.decide(self.store, self.surfaces, row, action, revision, value)
+            if applied:
+                self.emit("timeline", {})
+            return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}
         payload = json.loads(row["payload"] or "{}")
         if row["kind"] == "approval":
             self._decide(row, payload, action)
@@ -318,7 +323,7 @@ class Service:
                     return
                 checkpoints.compact(self.store, self.providers, row["item"], row["last"] + 1)
             if not self.stop.is_set():
-                memory_learning.learn(self.store, self.providers, self.emit)
+                memory_learning.learn(self.store, self.providers, self.emit, self.surfaces)
 
     def close(self):
         if getattr(self, "_closed", False):

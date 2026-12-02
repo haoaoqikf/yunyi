@@ -14,6 +14,7 @@
 import json
 from contextlib import contextmanager
 from threading import RLock, Timer
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -121,7 +122,16 @@ class FileCard(BaseModel):
     state: str = "就绪"
 
 
+class MemoryCandidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    category: Literal["background", "preference", "goal", "habit"]
+    rule: str = Field(min_length=1, max_length=500)
+    scope: str | None
+    reason: str = Field(max_length=200)
+
+
 MODELS = {
+    "memory_candidate": MemoryCandidate,
     "approval": Approval,
     "config": ConfigForm,
     "run": Run,
@@ -132,7 +142,10 @@ MODELS = {
 }
 
 # 每类实例当前允许的动作标识。界面按返回的列表渲染，不自行增删。
-ACTION_IDS = {"approval": ("allow", "deny"), "config": ("submit", "cancel")}
+ACTION_IDS = {
+    "approval": ("allow", "deny"), "config": ("submit", "cancel"),
+    "memory_candidate": ("accept", "edit", "reject"),
+}
 PRIMARY, QUIET = "primary", "quiet"
 
 

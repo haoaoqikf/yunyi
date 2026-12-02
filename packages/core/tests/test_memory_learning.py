@@ -3,6 +3,8 @@ from types import SimpleNamespace
 
 from yunyi_core.memory_learning import CURSOR, learn
 from yunyi_core.storage import message, save_setting, setting
+from yunyi_core.surfaces import Surfaces
+from yunyi_core.memory_learning import decide
 
 
 def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
@@ -26,7 +28,8 @@ def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
 
     events = []
     provider = SimpleNamespace(answer=answer)
-    assert learn(store, provider, lambda *args: events.append(args))
+    surfaces = Surfaces(store, lambda *_: None)
+    assert learn(store, provider, lambda *args: events.append(args), surfaces)
     assert not learn(store, provider, lambda *args: events.append(args))
     with store.connect() as db:
         assert setting(db, CURSOR) == ids[-1]
@@ -37,3 +40,11 @@ def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
             "accepted", "pending"
         ]
     assert events == [("timeline", {})]
+    surface = surfaces.get("memory_candidate:2")
+    revision = surface["revision"]
+    assert not decide(store, surfaces, surface, "edit", revision - 1, "修改值")
+    assert decide(store, surfaces, surface, "edit", revision, "需要避开青霉素")
+    assert not decide(store, surfaces, surface, "accept", revision, None)
+    assert surfaces.project(surfaces.get(surface["id"]))["actions"] == []
+    with store.connect() as db:
+        assert db.execute("SELECT rule FROM memory WHERE origin='confirmed'").fetchone()[0] == "需要避开青霉素"
