@@ -141,6 +141,26 @@ def _excerpt(text, limit, terms=()):
     return text[:front] + "…" + text[-(limit - front - 1):]
 
 
+def _pair_outline(header, pairs, limit, terms):
+    """按「左｜右」成对取舍：优先提问提到的值，其次首尾，再按顺序补足。"""
+    full = "\n".join([header, *pairs])
+    if len(full) <= limit:
+        return full
+    header = _excerpt(header, limit // 2, terms) + "（节选）"
+    remaining = limit - len(header)
+    wanted = set(terms)
+    priority = sorted(range(len(pairs)), key=lambda i: (
+        wanted.isdisjoint(pairs[i].split("｜")), i not in (0, len(pairs) - 1), i
+    ))
+    kept = []
+    for index in priority:
+        size = len(pairs[index]) + 1
+        if size <= remaining:
+            kept.append(index)
+            remaining -= size
+    return "\n".join([header, *(pairs[i] for i in sorted(kept))])
+
+
 def _card_outline(card, limit, terms):
     """每行及每个比较维度各留额度，长正文与前几行不能挤掉表尾。"""
     if card["type"] == "linear_motion":
@@ -149,31 +169,22 @@ def _card_outline(card, limit, terms):
             f'加速度 {card["acceleration"]} m/s²，时长 {card["duration"]} s',
             limit, terms,
         )
-    if card["type"] == "curve":
+    if card["type"] in ("curve", "bar"):
         axes = "｜".join(
             f'{card[axis + "_label"]} ({card[axis + "_unit"]})'
             if card[axis + "_unit"] else card[axis + "_label"]
             for axis in ("x", "y")
         )
         header = _excerpt(card["title"], min(120, limit // 4)) + "\n" + axes
-        pairs = [f"{x}｜{y}" for x, y in card["points"]]
-        full = "\n".join([header, *pairs])
-        if len(full) <= limit:
-            return full
-        # 只省略整对数据，优先收录提问中指明的坐标，再收录两端点。
-        header = _excerpt(header, limit // 2, terms) + "（节选）"
-        remaining = limit - len(header)
-        coordinates = set(terms)
-        priority = sorted(range(len(pairs)), key=lambda i: (
-            coordinates.isdisjoint(pairs[i].split("｜")), i not in (0, len(pairs) - 1), i
-        ))
-        kept = []
-        for index in priority:
-            size = len(pairs[index]) + 1
-            if size <= remaining:
-                kept.append(index)
-                remaining -= size
-        return "\n".join([header, *(pairs[i] for i in sorted(kept))])
+        # 只省略整对数据，优先收录提问中指明的值，再收录两端点。
+        if card["type"] == "curve":
+            pairs = [f"{x}｜{y}" for x, y in card["points"]]
+        else:
+            pairs = [
+                f"{name}｜{value}"
+                for name, value in zip(card["categories"], card["values"])
+            ]
+        return _pair_outline(header, pairs, limit, terms)
     if card["type"] == "comparison":
         rows = [card["columns"], *card["rows"]]
     elif card["type"] == "steps":

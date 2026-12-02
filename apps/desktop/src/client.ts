@@ -72,6 +72,16 @@ export interface Curve {
   y_unit: string;
   points: [number, number][];
 }
+export interface Bar {
+  type: "bar";
+  title: string;
+  x_label: string;
+  x_unit: string;
+  y_label: string;
+  y_unit: string;
+  categories: string[];
+  values: number[];
+}
 export interface LinearMotion {
   type: "linear_motion";
   title: string;
@@ -80,6 +90,7 @@ export interface LinearMotion {
   duration: number;
 }
 export type ReplyComponent =
+  | Bar
   | LinearMotion
   | Curve
   | { type: "steps"; title: string; items: { label: string; detail: string }[] }

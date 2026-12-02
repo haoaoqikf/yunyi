@@ -136,12 +136,16 @@ function contentSize(part: ReplyComponent) {
   if (part.type === "linear_motion") return 1;
   if (part.type === "steps") return part.items.length;
   if (part.type === "curve") return part.points.length;
+  if (part.type === "bar") return part.categories.length;
   return part.rows.length;
 }
 function revealParts(parts: ReplyComponent[], budget: number) {
   const visible: ReplyComponent[] = [];
   for (const part of parts) {
-    const minimum = part.type === "comparison" || part.type === "curve" ? 2 : 1;
+    const minimum =
+      part.type === "comparison" || part.type === "curve" || part.type === "bar"
+        ? 2
+        : 1;
     if (budget < minimum) break;
     const size = contentSize(part);
     if (budget >= size) visible.push(part);
@@ -151,6 +155,8 @@ function revealParts(parts: ReplyComponent[], budget: number) {
       visible.push({ ...part, rows: part.rows.slice(0, budget) });
     else if (part.type === "curve")
       visible.push({ ...part, points: part.points.slice(0, budget) });
+    // 柱状图的分类与数值必须成对出现：预算不足时整体等待，不越过它显示后面的卡片。
+    else break;
     budget -= size;
   }
   return visible;

@@ -253,6 +253,31 @@
           }
         ]
       }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "bar-card",
+      "result": {
+        "messages": [
+          {
+            "id": 5,
+            "body": "各方案成本",
+            "detail": {
+              "components": [
+                {
+                  "type": "bar",
+                  "title": "各方案成本",
+                  "x_label": "方案", "x_unit": "",
+                  "y_label": "成本", "y_unit": "元",
+                  "categories": ["方案一", "方案二"],
+                  "values": [120, 90]
+                }
+              ]
+            }
+          }
+        ]
+      }
     }
   ],
   "invalid": [
@@ -341,6 +366,43 @@
           "type": "curve", "title": "电容充电实测",
           "x_label": "时间", "x_unit": "s", "y_label": "电压", "y_unit": "V",
           "points": [[0, 0], [0.5, "1.235 V"]]
+        }] }
+      }] }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "bar-too-many",
+      "result": { "messages": [{
+        "id": 5, "body": "分类太多", "detail": { "components": [{
+          "type": "bar", "title": "各方案成本",
+          "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
+          "categories": ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三"],
+          "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        }] }
+      }] }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "bar-bad-category",
+      "result": { "messages": [{
+        "id": 5, "body": "分类不是名称", "detail": { "components": [{
+          "type": "bar", "title": "各方案成本",
+          "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
+          "categories": ["方案一", 2], "values": [120, 90]
+        }] }
+      }] }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "bar-missing-values",
+      "result": { "messages": [{
+        "id": 5, "body": "缺少数值", "detail": { "components": [{
+          "type": "bar", "title": "各方案成本",
+          "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
+          "categories": ["方案一", "方案二"]
         }] }
       }] }
     },

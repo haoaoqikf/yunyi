@@ -9,8 +9,10 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import schema from "@yunyi/protocol/schema";
 import { listen } from "@tauri-apps/api/event";
 import App from "../src/App";
+import { REPLY_VIEWS } from "../src/ReplyCard";
 import {
   call,
   type TimelineData,
@@ -164,6 +166,16 @@ const curve: ReplyComponent = {
     [0.5, 1.235],
     [2, 3.16],
   ],
+};
+const bar: ReplyComponent = {
+  type: "bar",
+  title: "各方案成本",
+  x_label: "方案",
+  x_unit: "",
+  y_label: "成本",
+  y_unit: "元",
+  categories: ["方案一", "方案二"],
+  values: [120, 90],
 };
 it("按顺序展示同条消息的多个组件，继续对话仍保留展开和排序状态", async () => {
   let finish!: () => void;
@@ -322,4 +334,39 @@ it("旧提醒可在展开后的时间线内更新反馈", async () => {
   fireEvent.click(button);
   await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
   expect(screen.getByText("今天新增一项")).toBeTruthy();
+});
+
+it("柱状图按分类顺序画柱，并把数值以列表给出", async () => {
+  boot({ components: [bar] });
+  const card = within(
+    await screen.findByRole("region", { name: "各方案成本" }),
+  );
+  expect(card.getByText("方案一 · 120 元")).toBeTruthy();
+  expect(card.getByText("方案二 · 90 元")).toBeTruthy();
+  expect(card.getByLabelText("成本按方案的柱状图")).toBeTruthy();
+  // 只读展示：柱状图不提供任何操作控件。
+  expect(card.queryByRole("button")).toBeNull();
+  await waitFor(() =>
+    expect(
+      plot.setOption.mock.calls.find(([option]) => option.series[0].type === "bar"),
+    ).toBeTruthy(),
+  );
+  const option = plot.setOption.mock.calls.find(
+    ([value]) => value.series[0].type === "bar",
+  )![0];
+  expect(option.xAxis.data).toEqual(["方案一", "方案二"]);
+  expect(option.series[0].data).toEqual([120, 90]);
+});
+
+it("回答组件的视图登记与协议类型取值一致", () => {
+  const kinds = (
+    schema as {
+      definitions: {
+        component: { oneOf: { properties: { type: { const: string } } }[] };
+      };
+    }
+  ).definitions.component.oneOf
+    .map((variant) => variant.properties.type.const)
+    .sort();
+  expect(Object.keys(REPLY_VIEWS).sort()).toEqual(kinds);
 });

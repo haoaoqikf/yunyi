@@ -3,6 +3,7 @@ import json
 import pytest
 from yunyi_core.conversation import Conversation, timeline
 from yunyi_core.errors import UserError
+from yunyi_core.replies import PRESENTATION
 from yunyi_core.storage import Store, message
 
 from support import StubRuntime
@@ -44,7 +45,8 @@ def test_restart_retry_switch_context_and_sources(store):
         and "先等设计评审" in second.calls[0]
         and "私有事实" not in second.calls[0]
     )
-    assert len(second.calls[0]) < 8000
+    # 组件契约是固定开销，随登记表演进；这里约束的是随对话增长的历史部分。
+    assert len(second.calls[0]) - len(PRESENTATION) < 7200
     with store.connect() as db:
         messages = timeline(db)["messages"]
         assert source in messages[-1]["detail"]["sources"]

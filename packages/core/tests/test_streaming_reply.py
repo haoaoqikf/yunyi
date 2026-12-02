@@ -117,6 +117,40 @@ def test_items_arrive_only_after_the_entire_entry_is_valid(
     assert stream.snapshot() == prior
 
 
+def test_bar_appears_only_when_categories_and_values_are_both_complete():
+    card = {
+        "type": "bar", "title": "各方案成本",
+        "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
+        "categories": ["方案一", "方案二"], "values": [120, 90],
+    }
+    raw = wire({"body": "对比", "components": [card]})
+    stream = ReplyPreview()
+    shown = []
+    for char in raw:
+        stream.feed(char)
+        body, cards = stream.snapshot()
+        assert "对比".startswith(body)
+        assert cards in ([], [card])
+        shown.append(bool(cards))
+    assert stream.snapshot() == ("对比", [card])
+    assert any(shown)
+
+
+def test_mismatched_bar_never_shows_and_keeps_later_card():
+    bad = {
+        "type": "bar", "title": "各方案成本",
+        "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
+        "categories": ["方案一", "方案二"], "values": [120],
+    }
+    good = {"type": "steps", "title": "核对", "items": [{"label": "回读", "detail": "核对数字"}]}
+    raw = wire({"body": "对比", "components": [bad, good]})
+    stream = ReplyPreview()
+    for char in raw:
+        stream.feed(char)
+        assert all(card["type"] == "steps" for card in stream.snapshot()[1])
+    assert stream.snapshot() == parse_reply(raw)[:2] == ("对比", [good])
+
+
 def test_code_fences_disclaimer_and_internal_metadata():
     part = {
         "type": "steps",

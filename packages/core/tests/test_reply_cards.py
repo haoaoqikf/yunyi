@@ -26,6 +26,11 @@ CURVE = {
     "x_label": "时间", "x_unit": "ms", "y_label": "电压", "y_unit": "V",
     "points": [[0, 0], [0.5, 1.235], [2, 3.16]],
 }
+BAR = {
+    "type": "bar", "title": "各方案成本",
+    "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
+    "categories": ["方案一", "方案二"], "values": [120, 90],
+}
 
 
 class Model:
@@ -44,7 +49,9 @@ MOTION = {
 }
 
 
-@pytest.mark.parametrize("parts", [[STEPS, COMPARISON], [COMPARISON, CURVE, STEPS], [MOTION, STEPS]])
+@pytest.mark.parametrize("parts", [
+    [STEPS, COMPARISON], [COMPARISON, CURVE, STEPS], [MOTION, STEPS], [BAR, STEPS],
+])
 def test_multiple_components_roundtrip_and_followup(store, parts):
     model = Model({"body": "我的建议", "components": parts})
     chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
@@ -63,6 +70,10 @@ def test_multiple_components_roundtrip_and_followup(store, parts):
             assert "0.5｜1.235" in source["body"]
         if part["type"] == "linear_motion":
             assert "初速度 -3 m/s，加速度 2 m/s²，时长 4 s" in source["body"]
+        if part["type"] == "bar":
+            # 无量纲的轴不写括号，分类与数值成对进入追问摘录。
+            assert "方案｜成本 (元)" in source["body"]
+            assert "方案一｜120" in source["body"]
 
 
 def test_motion_parameters_survive_store_restart_and_distant_followup(store):
@@ -183,6 +194,47 @@ def test_numeric_cells_use_the_shared_table_contract():
     assert unpack_reply(json.dumps({"components": [numeric]})) == (
         "用时比较", [COMPARISON]
     )
+
+
+@pytest.mark.parametrize("categories,values", [
+    (["一"], [1]),
+    ([], []),
+    (["一", "二"], [1]),
+    (["一", "  "], [1, 2]),
+    (["一", "二"], [1, None]),
+    (["一", "二"], [1, True]),
+    (["一", "二"], [1, float("nan")]),
+    (["一", "二"], [float("inf"), 1]),
+    (["一", "二"], [1, 2**53 + 1]),
+    ([str(i) for i in range(13)], [i for i in range(13)]),
+])
+def test_invalid_bar_keeps_text_and_other_cards(categories, values):
+    raw = json.dumps({
+        "body": "保留结论",
+        "components": [{**BAR, "categories": categories, "values": values}, STEPS],
+    })
+    assert unpack_reply(raw) == ("保留结论", [STEPS])
+
+
+def test_bar_values_stay_numbers():
+    # 数值参与绘图，不能像表格单元格那样转成字符串。
+    for values in (["120", "90"], [120, "90"], [120]):
+        raw = json.dumps({"body": "结论", "components": [{**BAR, "values": values}]})
+        assert unpack_reply(raw) == ("结论", [])
+    fractional = {**BAR, "values": [120.5, -90.25]}
+    assert unpack_reply(json.dumps({"components": [fractional]})) == (BAR["title"], [fractional])
+
+
+def test_bar_excerpt_keeps_the_category_being_asked_about():
+    categories = [f"方案{i}" for i in range(12)]
+    values = [i * 10 for i in range(12)]
+    bar = {**BAR, "categories": categories, "values": values}
+    excerpt = _card_outline(bar, 80, ["方案7"])
+    assert len(excerpt) <= 80
+    assert "方案7｜70" in excerpt.splitlines()
+    assert "方案0｜0" in excerpt.splitlines()
+    assert "方案11｜110" in excerpt.splitlines()
+    assert "节选" in excerpt
 
 
 @pytest.mark.parametrize("points", [

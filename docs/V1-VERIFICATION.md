@@ -305,3 +305,13 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 - **桌面验收**　用 `serve-fake-provider.py --tool views` 与隔离数据目录启动 `yunyi-e2e.exe`，经调试端口跑 `scripts/verify-views.cjs` 5 项断言：表格显示本地事项、图表显示每日统计、任务总览列出当前执行、文件卡显示文件名与路径且不提供任何操作。证据目录 `.tools/views-20261202-110013`。
 - **偏差与限制**　表格与图表只由本地查询构造，模型不提供行与点；文件卡不提供打开或定位，需要新增宿主权限时另开变更。
 - **已知问题**　验收脚本起初在图表懒加载完成前断言，已改为等待日期按钮出现。
+
+## 2026-12-02 回答组件登记与分类柱状图
+
+- **变更**　[add-reply-component-registry](../openspec/changes/archive/2026-12-02-add-reply-component-registry/tasks.md)：回答组件的类型、schema 片段、给模型的规则与示例收进核心登记表，协议里的组件定义由登记表同步、由测试比对；新增 `bar` 组件，让模型能画离散分类的数量对比，而不再回答「不能直接渲染柱状图」。
+- **核心与桌面测试**　`pytest packages/core/tests` 226 项通过（原 206 项），新增登记表与协议镜像一致、示例可被同一 schema 接受、柱状图等长与有限数值、超限被拒仍保留正文、流式生成时分类与数值成对后才上屏、追问摘录保留提问指向的分类；`npm test -w @yunyi/desktop` 110 项通过（原 108 项），新增柱状图渲染与「视图登记 == 协议类型取值」一致性用例；`tsc --noEmit` 无错误，`vite build` 通过且 `BarCard` 作为独立懒加载分块（1.72 kB）。
+- **协议**　`v1.json` 的 `definitions.component` 增加 `bar` 变体（2 至 12 个分类与等长数值，分类非空、数值有限），`definitions.components` 上限仍为 4；有效与三类无效样例进入共享 fixtures，`test_storage_protocol` 通过。
+- **提示词**　`PRESENTATION` 由登记表生成：规则里的数量上限取自 schema，示例取自登记表并用同一套校验，长度 1198 字符；上下文预算测试改为约束「扣除固定组件契约后的历史部分」，避免把契约演进误判成历史膨胀。
+- **偏差与限制**　`bar` 不可下钻，也不接受模型提供的明细；每日 PR 统计仍走核心构造的本地图表实例。TypeScript 的 `ReplyComponent` 仍是手写联合类型，靠视图登记表与一致性测试对齐，完整类型生成留到统一协议阶段。
+- **已知问题**　无。
+
