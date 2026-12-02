@@ -6,11 +6,10 @@ yunyi 是一个以主动感知为核心的个人 AI 助理。它持续感知用�
 
 项目中文名「云仪」（yún yí）取自道教典籍《云笈七签》卷五十记载的一位耳神。这个名字借用聆听与感知的意象，寓意安静地感知变化、理解用户，并在恰当时机提醒。[古籍原文](https://www.shidianguji.com/book/HY1734/chapter/1knx0s5ltqbz9)
 
-Windows 首版正在实施。桌面应用、Python 核心和共享协议已建立，验收进度见[首版验证记录](docs/V1-VERIFICATION.md)。
+Windows 首版正在实施。桌面应用、Python 核心和共享协议已建立。
 
 - [架构文档](ARCHITECTURE.md)记录设计原则、Monorepo 目录规划、首版技术栈与模块边界。
 - [实施计划](docs/PLANS.md)记录首版范围、实施顺序和评估指标。
-- [配置](docs/CONFIGURATION.md)记录唯一的模型配置入口、其余配置的对话路径与凭据边界。
 - [协作约定](AGENTS.md)说明开发、验证与交付方式。
 
 ## 在 Windows 开发机启动
@@ -42,7 +41,7 @@ npm run desktop
 4. 直接说「读一下这个目录的说明并总结」「把结论保存成新笔记」「把这些旧稿移到回收站」或「执行这条命令看看结果」，云仪会调用本地工具完成；首次执行时，原对话提供「永久授权全部功能」和「取消任务」。说「查看你的权限」可查看范围或撤回全部；托盘也可急停并撤权。单次本地任务有调用上限，达到上限时会询问是否把剩余工作交给 Claude。
 5. 复杂任务可以直接说「把这件事交给 Claude」。确认工作目录后，云仪依据全局授权启动委托。Claude Code 继续使用自己的权限配置，原对话会展示执行器提供的选项。可随时取消委托。
 
-应用数据保存在 Windows 当前用户的 `%LOCALAPPDATA%\app.yunyi.desktop`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。每个数据库有自己的凭据标识，问答和 GitHub 密钥保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。偏好与 PR 通知的复跑步骤见[桌面业务回归](docs/V1-VERIFICATION.md#桌面业务回归)。
+应用数据保存在 Windows 当前用户的 `%LOCALAPPDATA%\app.yunyi.desktop`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。每个数据库有自己的凭据标识，问答和 GitHub 密钥保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。
 
 ## 使用 OpenSpec
 

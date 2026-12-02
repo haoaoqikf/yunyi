@@ -6,9 +6,9 @@
 
 首版委托场景以用户明确提出的本地项目任务为起点。云仪通过 ACP 转交任务、显示授权和进度，并在原对话中返回结果。Claude Code 负责执行。GitHub 跟进仍采用只读采集。[执行委托架构](../ARCHITECTURE.md#claude-code-执行委托)
 
-日常操作由本地执行运行时完成，通用工具复用 Pydantic AI Harness 与成熟库，授权与预算见[本地执行运行时](AGENT-RUNTIME.md)。
+日常操作由本地执行运行时完成，通用工具复用 Pydantic AI Harness 与成熟库。
 
-问答供应商通过设置页配置，执行委托沿用 Claude Code 认证。已在 Windows x64 上用 npm 发行的 `claude-agent-acp` 0.113.0 完成 ACP v1 初始化握手。独立发布包和真实任务另行验收，进展见[首版验证记录](V1-VERIFICATION.md)。[适配器发布页](https://github.com/agentclientprotocol/claude-agent-acp/releases)
+问答供应商通过设置页配置，执行委托沿用 Claude Code 认证。已在 Windows x64 上用 npm 发行的 `claude-agent-acp` 0.113.0 完成 ACP v1 初始化握手。独立发布包和真实任务另行验收。[适配器发布页](https://github.com/agentclientprotocol/claude-agent-acp/releases)
 
 ## 首版实施顺序
 
@@ -24,7 +24,7 @@
 
 ## 交互承载的分期
 
-审批与配置登记为挂在某条消息上的交互实例后，承载空间、实时更新与视图词汇分四步推进，每项独立验收、独立归档；行为要求见[交互实例规格](../openspec/specs/interaction-surfaces/spec.md)，验收记录见[首版验证记录](V1-VERIFICATION.md)。
+审批与配置登记为挂在某条消息上的交互实例后，承载空间、实时更新与视图词汇分四步推进，每项独立验收、独立归档；行为要求见[交互实例规格](../openspec/specs/interaction-surfaces/spec.md)。
 
 | 变更 | 交付 |
 | --- | --- |
@@ -37,11 +37,11 @@
 
 ## 组合式界面
 
-[add-interactive-panels](../openspec/changes/archive/2026-12-02-add-interactive-panels/proposal.md) 把回答组件扩展为可组合面板：十六类只读与输入节点、本地状态与绑定、受限表达式、交互焦点。状态与计算只存在于当前查看会话，重开回到默认参数；业务动作、SVG/关系图/模拟、保存与收起留待后续。设计取舍见[生成式界面运行时](INTERFACE-RUNTIME.md)。
+[add-interactive-panels](../openspec/changes/archive/2026-12-02-add-interactive-panels/proposal.md) 把回答组件扩展为可组合面板：十六类只读与输入节点、本地状态与绑定、受限表达式、交互焦点。状态与计算只存在于当前查看会话，重开回到默认参数；业务动作、SVG/关系图/模拟、保存与收起留待后续。
 
 ## 验证与评估
 
-单会话上下文重构的验收覆盖模型窗口、滚动摘要、原文检索、记忆确认和重启恢复。先用隔离数据与模拟供应商验证行为，再以真实供应商回放评估回答质量和成本。实现以 `conversation-memory`、`model-providers` 与 `interaction-surfaces` 主规格为准，阶段结果见[首版验证记录](V1-VERIFICATION.md#单会话上下文重构阶段验证)。
+单会话上下文重构的验收覆盖模型窗口、滚动摘要、原文检索、记忆确认和重启恢复。先用隔离数据与模拟供应商验证行为，再以真实供应商回放评估回答质量和成本。实现以 `conversation-memory`、`model-providers` 与 `interaction-surfaces` 主规格为准。
 
 - 通过 pytest 验证采集恢复、去重、事项更新、数据汇总和回放，通过 Vitest 验证回答渲染和图表明细交互。协议消息使用 Python 和 TypeScript 共用的样例验证。
 - 回放样例覆盖应提醒、应保持沉默和重复变化。统计值得提醒的事件时也抽查未触发提醒的事件，为漏报评估提供依据。
@@ -60,7 +60,5 @@
 ## 后续方向
 
 基于首版自用反馈，逐步加深持续感知、用户理解、主动判断和事项跟进，再扩展到跨设备协同。语音交互、通用执行 Agent、更多第三方集成、多用户与商业化待核心能力验证后评估。
-
-[生成式界面运行时](INTERFACE-RUNTIME.md)调研了把回答组件扩展为可组合界面（布局、状态、受限计算、交互上下文）的方案与分期，尚未立项；确认方向后再起 OpenSpec 变更。
 
 后续按需要调研 Lumi、OpenAI Dots、MineContext、Sentient、GAIA、MIRA、Hermes Agent 和 OpenClaw，关注主动感知、长期记忆、个人事务管理与执行调度。调研时核实项目地址、架构、已实现的能力、维护状态和许可证，复用前检查许可证兼容性。
