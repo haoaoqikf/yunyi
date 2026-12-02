@@ -3,7 +3,8 @@
  * 数据来自核心的本地记录，文件卡不提供任何操作。
  *
  * 前置：以 `--remote-debugging-port=39333` 启动的桌面应用，数据目录由
- * `scripts/serve-fake-provider.py --tool views` 准备。
+ * `scripts/serve-fake-provider.py --tool views` 准备。文件卡读取工作目录内的
+ * 文件元数据，属于受全局授权约束的本地文件能力，脚本会先完成一次授权。
  *
  * 用法：node scripts/verify-views.cjs [输出目录]
  */
@@ -63,6 +64,11 @@ async function main() {
     { timeout: 45000 },
   );
   await page.press("textarea", "Enter");
+
+  // 文件卡需要本地文件能力；首次执行时先按全局授权关口完成授权。
+  const grant = page.locator('section[aria-label="授权云仪使用全部功能"]');
+  await grant.waitFor();
+  await grant.getByRole("button", { name: "永久授权全部功能" }).click();
 
   const article = page
     .locator("article", { hasText: "看看我关注的事项、统计、任务和文件" })

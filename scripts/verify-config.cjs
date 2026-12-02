@@ -80,23 +80,25 @@ async function main() {
     shots.push(file);
   }
 
-  // 一、凭据在对话内填写，值不落到对话正文
+  // 一、凭据在弹窗里填写，值不落到对话正文
   const token = "ghp_verify_sentinel_7f3";
   await send("帮我配置 GitHub 只读凭据");
-  const secret = page.locator('.surface-config[data-state="待确认"]').first();
+  const dialog = page.locator("dialog.surface-modal");
+  await dialog.waitFor();
+  const secret = dialog.locator('.surface-config[data-state="待确认"]').first();
   await secret.waitFor();
-  const article = page.locator("article", { hasText: "帮我配置 GitHub 只读凭据" }).first();
-  check(
-    (await article.locator(".surface-config").count()) === 1,
-    "配置卡出现在触发它的那条消息下",
-  );
   check((await secret.innerText()).includes("GitHub 只读凭据"), "卡片说明要配置的项");
   const input = secret.locator('input[type="password"]');
   check((await input.count()) === 1, "凭据使用安全输入框");
+  check(
+    (await page.locator('article[data-author="user"] .surface-placeholder').count()) === 1,
+    "凭据弹窗在原消息位置保留待填占位",
+  );
   await shot("secret-before");
 
   await input.fill(token);
   await secret.getByRole("button", { name: "保存" }).click();
+  await dialog.waitFor({ state: "detached" });
   const saved = page.locator('.surface-config[data-state="已完成"]').first();
   await saved.waitFor();
   check((await saved.getByRole("button").count()) === 0, "完成后不再可操作");
@@ -133,7 +135,7 @@ async function main() {
     );
   }
   check(
-    (await page.getByText("问答供应商").count()) > 0,
+    (await page.getByText("已配置供应商").count()) > 0,
     "设置页仍提供模型配置",
   );
   await shot("settings");
