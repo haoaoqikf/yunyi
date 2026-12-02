@@ -19,6 +19,8 @@ def test_choice_resumes_task_without_granting_execution(tmp_path, vault):
         app.send("先问我选择哪个方案")
         card = active(app, "decision")
         assert card["payload"]["choices"] == ["小改", "重构"]
+        # 普通确认就地呈现，不抢注意力。
+        assert card["container"] == "inline"
         assert click(app, card, "choose_1")["applied"]
         assert "用户选择：重构" in str(provider.requests[-1]["body"])
         assert not app.trust.permits("files")
@@ -40,6 +42,7 @@ def test_trash_requires_exact_decision_even_with_global_grant(tmp_path, vault):
         ])
         app.send("处理两份旧稿")
         grant, first = active(app, "execution_trust"), active(app, "decision")
+        assert first["container"] == "modal"
         assert click(app, grant, "grant_all")["applied"]
         assert a.exists() and b.exists()
         assert click(app, first, "choose_0")["applied"]

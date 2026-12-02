@@ -379,6 +379,8 @@ class Runtime:
                             "workdir": workdir if decision.get("fingerprint") else None,
                         },
                         run=run, ref=approval_id, db=db,
+                        # 覆盖写、删除与命令先独占注意力；普通确认仍在消息内就地呈现。
+                        container=surface_policy.approval(call.tool_name, args, workdir),
                     )
                     continue
                 if call.tool_call_id in global_calls:
