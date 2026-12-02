@@ -7,6 +7,26 @@ import type { Surface } from "../src/client";
 
 afterEach(cleanup);
 
+it("记忆候选提交修改并在终态保留原文", () => {
+  const act = vi.fn(async () => {});
+  const candidate: Surface = {
+    ...pending,
+    id: "memory_candidate:2",
+    kind: "memory_candidate",
+    payload: { category: "preference", rule: "周报简短", scope: null, reason: "请核实" },
+    actions: [{ id: "edit", style: "primary" }],
+  };
+  const { rerender } = render(<SurfaceHost surface={candidate} act={act} busy={false} />);
+  fireEvent.change(screen.getByLabelText("修改候选内容"), { target: { value: "周报三行" } });
+  fireEvent.click(screen.getByRole("button", { name: "保存修改" }));
+  expect(act).toHaveBeenCalledWith("edit", { value: "周报三行" });
+  rerender(<SurfaceHost surface={{ ...candidate, phase: "settled", actions: [], outcome: "已保存：周报三行" }}
+    act={act} busy={false} />);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByText("周报简短")).toBeTruthy();
+  expect(screen.getByText("已保存：周报三行")).toBeTruthy();
+});
+
 const pending: Surface = {
   id: "approval:3:call_1",
   kind: "approval",

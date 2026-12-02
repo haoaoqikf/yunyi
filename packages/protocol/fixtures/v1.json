@@ -1,6 +1,21 @@
 {
   "valid": [
     {
+      "version": 1, "kind": "request", "id": "save-model", "method": "provider.save",
+      "params": {"config": {"name": "测试", "api": "openai", "base_url": "https://example.org",
+        "models": [{"id": "默认窗口"}, {"id": "小窗口", "context_window": 8192}]}}
+    },
+    {
+      "version": 1, "kind": "event", "name": "surface.updated",
+      "data": {"surface": {
+        "id": "memory_candidate:2", "kind": "memory_candidate", "origin": "client",
+        "message": 8, "container": "inline", "state": "待确认", "phase": "pending",
+        "payload": {"category": "preference", "rule": "周报简短", "scope": null, "reason": "请核实"},
+        "revision": 1, "outcome": null, "created": "2026-12-02 10:00:00", "decided": null,
+        "actions": [{"id": "accept", "style": "primary"}, {"id": "edit", "style": "quiet"}, {"id": "reject", "style": "quiet"}]
+      }}
+    },
+    {
       "version": 1, "kind": "response", "id": "motion-history-and-resume",
       "result": {
         "messages": [
