@@ -21,6 +21,7 @@ class ToolContext:
     remember: object
     workdir: str | None
     config: object = None
+    surfaces: object = None
     memories: object = None
     revise_memory: object = None
     disable_memory: object = None
@@ -44,19 +45,9 @@ def request(ctx, spec, note=""):
         "filled": False,
         "note": note[:200],
     }
-    with ctx.store.connect() as db:
-        db.execute(
-            """INSERT INTO surface(id,kind,origin,message,payload,state)
-               VALUES (?,?,?,?,?,?)""",
-            (
-                f"config:{uuid4()}",
-                "config",
-                "model",
-                ctx.question,
-                json.dumps(payload, ensure_ascii=False),
-                "待确认",
-            ),
-        )
+    ctx.surfaces.open(
+        f"config:{uuid4()}", "config", "model", ctx.question, payload
+    )
     return f"已在对话里请求配置「{spec.label}」，等待用户填写；不要声称该项已经生效。"
 
 

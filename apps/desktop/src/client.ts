@@ -141,6 +141,10 @@ export interface Task {
   directory: string;
   state: string;
 }
+export interface SurfaceAction {
+  id: string;
+  style: "primary" | "danger" | "quiet";
+}
 export interface Surface {
   id: string;
   kind: string;
@@ -162,9 +166,11 @@ export interface Surface {
   };
   state: string;
   outcome?: string | null;
+  phase: "pending" | "settled";
+  revision: number;
+  actions: SurfaceAction[];
   created: string;
   decided?: string | null;
-  can_decide: boolean;
 }
 export interface Activity {
   run: number;

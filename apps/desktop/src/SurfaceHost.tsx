@@ -1,0 +1,32 @@
+import type { ComponentType } from "react";
+import { ApprovalSurface } from "./ApprovalSurface";
+import { ConfigSurface } from "./ConfigSurface";
+import type { Surface } from "./client";
+
+/** 视图提交动作的唯一出口；动作标识来自核心投影，界面只负责转发。 */
+export type Act = (
+  action: string,
+  extra?: Record<string, unknown>,
+) => Promise<void>;
+
+export interface SurfaceBodyProps {
+  surface: Surface;
+  act: Act;
+  busy: boolean;
+}
+
+/** 类型到视图的登记表。新增类型在这里登记，未登记的类型不渲染。 */
+const BODIES: Record<string, ComponentType<SurfaceBodyProps>> = {
+  approval: ApprovalSurface,
+  config: ConfigSurface,
+};
+
+/**
+ * 承载宿主：只决定实例放在哪里，内容与动作交给按类型登记的视图。
+ * 视图不得读取承载空间，也不得自行判断能否操作。
+ */
+export function SurfaceHost(props: SurfaceBodyProps) {
+  const Body = BODIES[props.surface.kind];
+  if (!Body) return null;
+  return <Body {...props} />;
+}

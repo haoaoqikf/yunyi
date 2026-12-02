@@ -9,31 +9,7 @@ from .memory_context import MEMORY_GUIDANCE, active_preferences, history_filter,
 from .replies import PRESENTATION, parse_reply
 from .storage import message
 from .streaming_reply import ReplyPreview
-
-
-def surfaces(db, messages):
-    """交互实例连同它的权威状态一起读出，能否操作由调用方判定。
-
-    只取当前一页消息上的实例；长对话里审批会持续累积，不能每次全量返回。
-    """
-    ids = [row["id"] for row in messages]
-    if not ids:
-        return []
-    marks = ",".join("?" for _ in ids)
-    rows = []
-    for row in db.execute(
-        f"""SELECT s.*,a.state AS approval_state,r.state AS run_state
-            FROM surface s
-            LEFT JOIN approval a ON a.id=s.ref
-            LEFT JOIN agent_run r ON r.id=s.run
-            WHERE s.message IS NULL OR s.message IN ({marks})
-            ORDER BY s.message,s.id""",
-        ids,
-    ):
-        data = dict(row)
-        data["payload"] = json.loads(data["payload"]) if data["payload"] else {}
-        rows.append(data)
-    return rows
+from .surfaces import page as surface_page
 
 
 def timeline(db, at=None):
@@ -61,7 +37,7 @@ def timeline(db, at=None):
         ],
         "memories": [dict(r) for r in db.execute("SELECT * FROM memory ORDER BY id")],
         "tasks": [dict(r) for r in db.execute("SELECT * FROM delegation ORDER BY id")],
-        "surfaces": surfaces(db, page),
+        "surfaces": surface_page(db, page),
     }
 
 

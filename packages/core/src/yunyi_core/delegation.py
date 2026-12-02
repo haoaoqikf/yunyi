@@ -11,6 +11,7 @@ from .config import Config
 from .errors import UserError
 from .process_tree import spawn_executor
 from .storage import message, setting
+from .surfaces import Surfaces
 
 
 class Turn:
@@ -100,12 +101,13 @@ class Turn:
             option = choices.get(selected)
             allowed = selected == "allow_once" and bool(option)
             if self.cancelled:
-                text, state = "已取消本次执行", "已取消"
+                # 取消要覆盖已经写下的决定，最终状态以取消为准。
+                text = "已取消本次执行"
+                self.owner.close_surface(f"permission:{key}", "已取消", text)
             else:
+                # 允许或拒绝已由动作入口写回实例，这里只补对话记录。
                 text = "已允许本次操作" if allowed else "已拒绝本次操作"
-                state = "允许" if allowed else "拒绝"
             self.record(text, resolved=key)
-            self.owner.close_surface(f"permission:{key}", state, text)
             outcome = AllowedOutcome(optionId=option) if option else DeniedOutcome()
             return RequestPermissionResponse(outcome=outcome)
         finally:
@@ -227,10 +229,11 @@ class Turn:
 
 
 class Delegations:
-    def __init__(self, store, emit, spawn=spawn_executor, config=None):
+    def __init__(self, store, emit, spawn=spawn_executor, config=None, surfaces=None):
         self.store, self.emit, self.spawn = store, emit, spawn
         # 适配器路径不是凭据，缺省配置不接触系统凭据存储。
         self.config = config or Config(store, None)
+        self.surfaces = surfaces or Surfaces(store)
         self.running = {}
         # 待决授权由 asyncio 线程写入，时间线在核心线程读取，读写都要经过这把锁。
         self.pending_lock = Lock()
@@ -257,35 +260,16 @@ class Delegations:
                     detail={"task": row["id"]},
                 )
             db.execute("UPDATE delegation SET state='中断' WHERE state='执行中'")
-            # 委托的待决授权只在进程内存里，重启后无法继续，实例一律标记为已中断。
-            db.execute(
-                """UPDATE surface SET state='已中断',decided=COALESCE(decided,CURRENT_TIMESTAMP)
-                   WHERE kind='approval' AND ref IS NULL AND state='待确认'"""
-            )
+        # 委托的待决授权只在进程内存里，重启后无法继续，实例一律标记为已中断。
+        self.surfaces.interrupt_delegations()
 
     # ---- 交互实例 ----
 
     def open_surface(self, id, message_id, payload):
-        with self.store.connect() as db:
-            db.execute(
-                """INSERT OR REPLACE INTO surface(id,kind,origin,message,payload,state)
-                   VALUES (?,?,?,?,?,?)""",
-                (
-                    id,
-                    "approval",
-                    "client",
-                    message_id,
-                    json.dumps(payload, ensure_ascii=False),
-                    "待确认",
-                ),
-            )
+        self.surfaces.open(id, "approval", "client", message_id, payload)
 
     def close_surface(self, id, state, outcome=""):
-        with self.store.connect() as db:
-            db.execute(
-                "UPDATE surface SET state=?,outcome=?,decided=CURRENT_TIMESTAMP WHERE id=?",
-                (state, outcome or None, id),
-            )
+        self.surfaces.finish(id, state, outcome or None)
 
     def pending_keys(self):
         """当前进程内仍可决定的委托授权标识。"""

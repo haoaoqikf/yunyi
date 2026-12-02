@@ -10,8 +10,6 @@ vi.mock("../src/client", async (original) => ({
   call: vi.fn(),
 }));
 
-import { call } from "../src/client";
-
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -34,28 +32,36 @@ const secret: Surface = {
     note: "",
   },
   state: "待确认",
+  outcome: null,
+  phase: "pending",
+  revision: 1,
+  actions: [
+    { id: "submit", style: "primary" },
+    { id: "cancel", style: "quiet" },
+  ],
   created: "2026-12-01 10:00:00",
   decided: null,
-  can_decide: true,
 };
 
 const settings: SettingsData = { providers: [], default: null };
 
 it("凭据只经安全输入框提交，值不进入对话", async () => {
-  render(<ConfigSurface surface={secret} run={(fn) => void fn()} />);
+  const act = vi.fn(async () => {});
+  render(<ConfigSurface surface={secret} act={act} busy={false} />);
   const input = screen.getByLabelText("GitHub 只读凭据") as HTMLInputElement;
   expect(input.type).toBe("password");
   fireEvent.change(input, { target: { value: "ghp_secret" } });
   fireEvent.click(screen.getByText("保存"));
   await waitFor(() =>
-    expect(call).toHaveBeenCalledWith("config.secret", {
-      id: "config:1",
+    expect(act).toHaveBeenCalledWith("submit", {
       value: "ghp_secret",
+      via: "secret",
     }),
   );
 });
 
 it("目录类配置走普通提交", async () => {
+  const act = vi.fn(async () => {});
   render(
     <ConfigSurface
       surface={{
@@ -67,7 +73,8 @@ it("目录类配置走普通提交", async () => {
           form_type: "path",
         },
       }}
-      run={(fn) => void fn()}
+      act={act}
+      busy={false}
     />,
   );
   fireEvent.change(screen.getByLabelText("本地工作目录"), {
@@ -75,9 +82,9 @@ it("目录类配置走普通提交", async () => {
   });
   fireEvent.click(screen.getByText("保存"));
   await waitFor(() =>
-    expect(call).toHaveBeenCalledWith("config.submit", {
-      id: "config:1",
+    expect(act).toHaveBeenCalledWith("submit", {
       value: "C:\\notes",
+      via: "form",
     }),
   );
 });
@@ -89,10 +96,12 @@ it("已完成或已过期的实例保留结果且不可再操作", () => {
         ...secret,
         state: "已过期",
         outcome: "已过期",
-        can_decide: false,
+        phase: "settled",
+        actions: [],
         payload: { ...secret.payload, filled: true },
       }}
-      run={(fn) => void fn()}
+      act={vi.fn(async () => {})}
+      busy={false}
     />,
   );
   expect(screen.getByText("已过期")).toBeTruthy();
@@ -100,11 +109,10 @@ it("已完成或已过期的实例保留结果且不可再操作", () => {
 });
 
 it("取消把待确认的实例置为已取消", async () => {
-  render(<ConfigSurface surface={secret} run={(fn) => void fn()} />);
+  const act = vi.fn(async () => {});
+  render(<ConfigSurface surface={secret} act={act} busy={false} />);
   fireEvent.click(screen.getByText("取消"));
-  await waitFor(() =>
-    expect(call).toHaveBeenCalledWith("config.cancel", { id: "config:1" }),
-  );
+  await waitFor(() => expect(act).toHaveBeenCalledWith("cancel"));
 });
 
 it("核心不可用时设置页仍显示缓存的模型配置与重试", () => {

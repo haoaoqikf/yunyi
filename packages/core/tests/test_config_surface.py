@@ -18,12 +18,19 @@ def ask(app, provider, name, args, text="好的。"):
     return app.handlers["timeline"]()
 
 
+def act(app, surface, action, **extra):
+    return app.handlers["surface.act"](
+        id=surface["id"], action=action, revision=surface["revision"], **extra
+    )
+
+
 def test_request_config_registers_a_surface_without_a_value(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
         data = ask(app, provider, "request_config", {"item": "github_token"})
         surface = data["surfaces"][0]
         assert surface["kind"] == "config"
-        assert surface["can_decide"] is True
+        assert surface["phase"] == "pending"
+        assert [action["id"] for action in surface["actions"]] == ["submit", "cancel"]
         assert surface["message"] == data["messages"][0]["id"]
         assert surface["payload"] == {
             "item": "github_token",
@@ -41,33 +48,46 @@ def test_request_config_registers_a_surface_without_a_value(tmp_path, vault):
 def test_secret_must_use_the_secure_channel(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
         data = ask(app, provider, "request_config", {"item": "github_token"})
-        id = data["surfaces"][0]["id"]
+        surface = data["surfaces"][0]
         with pytest.raises(UserError, match="安全输入框"):
-            app.handlers["config.submit"](id=id, value="ghp_secret_value")
+            act(app, surface, "submit", value="ghp_secret_value", via="form")
         assert vault.get("github") is None
 
-        result = app.handlers["config.secret"](id=id, value="ghp_secret_value")
-        assert result == {"item": "github_token", "configured": True}
+        result = act(app, surface, "submit", value="ghp_secret_value", via="secret")
+        assert result["applied"] is True
+        assert result["surface"]["state"] == "已完成"
         assert vault.get("github") == "ghp_secret_value"
 
         done = app.handlers["timeline"]()
         surface = done["surfaces"][0]
         assert surface["state"] == "已完成"
-        assert surface["can_decide"] is False
+        assert surface["phase"] == "settled"
+        assert surface["actions"] == []
         assert surface["outcome"] == "已配置"
         assert surface["payload"]["filled"] is True
         assert done["messages"][-1]["body"] == "已保存GitHub 只读凭据。"
         assert done["messages"][-1]["detail"]["config"] == "github_token"
 
-        with pytest.raises(UserError, match="已结束"):
-            app.handlers["config.secret"](id=id, value="ghp_other")
+        ended = app.handlers["surface.act"](
+            id=surface["id"],
+            action="submit",
+            revision=surface["revision"],
+            value="ghp_other",
+            via="secret",
+        )
+        assert ended["applied"] is False
+        assert vault.get("github") == "ghp_secret_value"
 
 
 def test_submitted_value_never_reaches_the_model(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
         data = ask(app, provider, "request_config", {"item": "github_token"})
-        app.handlers["config.secret"](
-            id=data["surfaces"][0]["id"], value="ghp_secret_value"
+        act(
+            app,
+            data["surfaces"][0],
+            "submit",
+            value="ghp_secret_value",
+            via="secret",
         )
         ask(app, provider, "list_config", {})
         sent = json.dumps(provider.requests, ensure_ascii=False)
@@ -90,9 +110,17 @@ def test_expired_config_surface_is_not_actionable(tmp_path, vault):
             )
         expired = app.handlers["timeline"]()["surfaces"][0]
         assert expired["state"] == "已过期"
-        assert expired["can_decide"] is False
-        with pytest.raises(UserError, match="已结束"):
-            app.handlers["config.secret"](id=id, value="ghp_late")
+        assert expired["phase"] == "settled"
+        assert expired["actions"] == []
+        late = app.handlers["surface.act"](
+            id=id,
+            action="submit",
+            revision=expired["revision"],
+            value="ghp_late",
+            via="secret",
+        )
+        assert late["applied"] is False
+        assert vault.get("github") is None
 
 
 def test_plain_config_item_is_submitted_without_the_secret_channel(tmp_path, vault):
@@ -103,11 +131,9 @@ def test_plain_config_item_is_submitted_without_the_secret_channel(tmp_path, vau
         surface = data["surfaces"][0]
         assert surface["payload"]["form_type"] == "path"
         with pytest.raises(UserError, match="不需要安全输入"):
-            app.handlers["config.secret"](id=surface["id"], value=str(exe))
+            act(app, surface, "submit", value=str(exe), via="secret")
 
-        assert app.handlers["config.submit"](
-            id=surface["id"], value=str(exe)
-        )["configured"] is True
+        assert act(app, surface, "submit", value=str(exe), via="form")["applied"] is True
         assert app.handlers["config.list"]()["items"][3]["value"] == str(exe)
 
 
@@ -128,13 +154,15 @@ def test_boundary_config_is_requested_instead_of_written(tmp_path, vault):
 def test_config_request_can_be_cancelled(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
         data = ask(app, provider, "request_config", {"item": "github_token"})
-        id = data["surfaces"][0]["id"]
-        app.handlers["config.cancel"](id=id)
-        surface = app.handlers["timeline"]()["surfaces"][0]
-        assert surface["state"] == "已取消"
-        assert surface["can_decide"] is False
-        with pytest.raises(UserError, match="已结束"):
-            app.handlers["config.cancel"](id=id)
+        surface = data["surfaces"][0]
+        assert act(app, surface, "cancel")["applied"] is True
+        done = app.handlers["timeline"]()["surfaces"][0]
+        assert done["state"] == "已取消"
+        assert done["actions"] == []
+        again = app.handlers["surface.act"](
+            id=done["id"], action="cancel", revision=done["revision"]
+        )
+        assert again["applied"] is False
 
 
 def test_configuration_summary_reaches_the_model_without_values(tmp_path, vault):
@@ -203,8 +231,8 @@ def test_memories_are_listed_revised_and_disabled_in_conversation(tmp_path, vaul
         )
         app.handlers["chat.send"](text="把那条偏好改成周一汇总")
         approval = app.handlers["timeline"]()["surfaces"][-1]
-        assert approval["can_decide"] is True
-        app.handlers["surface.decide"](id=approval["id"], allow=True)
+        assert approval["actions"]
+        assert act(app, approval, "allow")["applied"] is True
         rules = [m["rule"] for m in app.handlers["timeline"]()["memories"]]
         assert rules == ["我偏好周一汇总的周报"]
 
@@ -220,6 +248,6 @@ def test_memories_are_listed_revised_and_disabled_in_conversation(tmp_path, vaul
         )
         app.handlers["chat.send"](text="停用这条偏好")
         approval = app.handlers["timeline"]()["surfaces"][-1]
-        app.handlers["surface.decide"](id=approval["id"], allow=True)
+        assert act(app, approval, "allow")["applied"] is True
         assert app.handlers["timeline"]()["memories"][0]["enabled"] == 0
         assert listed["surfaces"] == []

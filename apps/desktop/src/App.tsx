@@ -19,10 +19,10 @@ import {
   type ChatMessage,
   type ReplySnapshot,
   type Activity,
+  type Surface,
 } from "./client";
 import { AgentPanel } from "./AgentPanel";
-import { ApprovalSurface } from "./ApprovalSurface";
-import { ConfigSurface } from "./ConfigSurface";
+import { SurfaceHost } from "./SurfaceHost";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import {
@@ -453,8 +453,41 @@ export default function App() {
       setFocus((current) => (current === focus ? null : current));
     });
   }
+  async function act(
+    surface: Surface,
+    action: string,
+    extra?: Record<string, unknown>,
+  ) {
+    if (activeAction.current) return;
+    activeAction.current = true;
+    setBusy(true);
+    setNotice("");
+    try {
+      // 动作响应带回该实例的最新状态，界面不必为一次点击重取整页时间线。
+      const result = await call<{ applied: boolean; surface: Surface }>(
+        "surface.act",
+        {
+          id: surface.id,
+          action,
+          revision: surface.revision,
+          ...extra,
+        },
+      );
+      setData((current) => ({
+        ...current,
+        surfaces: (current.surfaces ?? []).map((item) =>
+          item.id === result.surface.id ? result.surface : item,
+        ),
+      }));
+    } catch (e) {
+      setNotice(errorText(e));
+    } finally {
+      activeAction.current = false;
+      setBusy(false);
+    }
+  }
   const surfaces = data.surfaces ?? [];
-  const waiting = surfaces.filter((surface) => surface.can_decide).length;
+  const waiting = surfaces.filter((surface) => surface.actions.length > 0).length;
   return (
     <div className="layout" data-connection={connection}>
       <header className="toolbar">
@@ -566,21 +599,14 @@ export default function App() {
               )}
               {surfaces
                 .filter((surface) => surface.message === m.id)
-                .map((surface) =>
-                  surface.kind === "config" ? (
-                    <ConfigSurface
-                      key={surface.id}
-                      surface={surface}
-                      run={run}
-                    />
-                  ) : (
-                    <ApprovalSurface
-                      key={surface.id}
-                      surface={surface}
-                      run={run}
-                    />
-                  ),
-                )}
+                .map((surface) => (
+                  <SurfaceHost
+                    key={surface.id}
+                    surface={surface}
+                    busy={busy}
+                    act={(action, extra) => act(surface, action, extra)}
+                  />
+                ))}
             </article>
           ))}
           {data.tasks.map((t) => (

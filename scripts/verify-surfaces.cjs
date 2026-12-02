@@ -63,7 +63,13 @@ async function main() {
   await page.waitForSelector("textarea", { timeout: 30000 });
 
   async function send(text) {
+    // 重载后核心可能仍在连接，发送按钮在就绪前是禁用的；等它可以点了再提交。
     await page.fill("textarea", text);
+    await page.waitForFunction(
+      () => !document.querySelector('button[aria-label="发送"]').disabled,
+      null,
+      { timeout: 45000 },
+    );
     await page.press("textarea", "Enter");
   }
   async function shot(name) {

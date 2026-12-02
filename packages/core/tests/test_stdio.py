@@ -87,15 +87,22 @@ def test_config_requests_are_reachable_over_the_wire(tmp_path):
             {
                 "version": 1,
                 "kind": "request",
-                "method": "config.submit",
+                "method": "surface.act",
                 "id": "2",
-                "params": {"id": "config:1", "value": str(work)},
+                "params": {
+                    "id": "config:1",
+                    "action": "submit",
+                    "revision": 0,
+                    "value": str(work),
+                    "via": "form",
+                },
             },
         ],
     )
     items = {item["name"]: item for item in replies["1"]["result"]["items"]}
     assert items["local_workspace"]["configured"] is False
-    assert replies["2"]["result"] == {"item": "local_workspace", "configured": True}
+    assert replies["2"]["result"]["applied"] is True
+    assert replies["2"]["result"]["surface"]["state"] == "已完成"
 
     # 核心按行并发处理请求，撤销单独一轮，避免与写入竞争。
     undone = run_core(

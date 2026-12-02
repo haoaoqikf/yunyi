@@ -1,8 +1,7 @@
-import { useState } from "react";
 import { ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
-import { call, type Surface } from "./client";
+import type { SurfaceBodyProps } from "./SurfaceHost";
 
-const labels: Record<string, string> = {
+const STATES: Record<string, string> = {
   待确认: "等待你的决定",
   允许: "已允许",
   拒绝: "已拒绝",
@@ -10,37 +9,31 @@ const labels: Record<string, string> = {
   已中断: "已中断",
 };
 
-function describe(surface: Surface) {
+/** 动作文案属于视图；核心只给动作标识与视觉语气。 */
+const LABELS: Record<string, string> = {
+  allow: "允许一次",
+  deny: "拒绝",
+};
+
+const TONES: Record<string, string | undefined> = {
+  primary: undefined,
+  danger: "danger",
+  quiet: "quiet",
+};
+
+function describe(surface: SurfaceBodyProps["surface"]) {
   const value = surface.payload?.target;
   if (Array.isArray(value)) return value.filter(Boolean).join("，");
   return typeof value === "string" ? value : "";
 }
 
-export function ApprovalSurface({
-  surface,
-  run,
-}: {
-  surface: Surface;
-  run: (fn: () => Promise<unknown>) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const decided = surface.state !== "待确认";
-  const Icon = !decided
-    ? ShieldAlert
-    : surface.state === "允许"
-      ? ShieldCheck
-      : ShieldX;
-
-  function decide(allow: boolean) {
-    setBusy(true);
-    run(async () => {
-      try {
-        await call("surface.decide", { id: surface.id, allow });
-      } finally {
-        setBusy(false);
-      }
-    });
-  }
+export function ApprovalSurface({ surface, act, busy }: SurfaceBodyProps) {
+  const Icon =
+    surface.phase === "pending"
+      ? ShieldAlert
+      : surface.state === "允许"
+        ? ShieldCheck
+        : ShieldX;
 
   return (
     <section
@@ -54,19 +47,23 @@ export function ApprovalSurface({
       </h4>
       <p>{describe(surface) || "本地操作"}</p>
       <p className="surface-state">
-        {labels[surface.state] ?? surface.state}
-        {surface.outcome && surface.outcome !== labels[surface.state] && (
+        {STATES[surface.state] ?? surface.state}
+        {surface.outcome && surface.outcome !== STATES[surface.state] && (
           <small>{surface.outcome}</small>
         )}
       </p>
-      {surface.can_decide && (
+      {surface.actions.length > 0 && (
         <div className="surface-actions">
-          <button disabled={busy} onClick={() => decide(true)}>
-            允许一次
-          </button>
-          <button disabled={busy} onClick={() => decide(false)}>
-            拒绝
-          </button>
+          {surface.actions.map((action) => (
+            <button
+              key={action.id}
+              className={TONES[action.style]}
+              disabled={busy}
+              onClick={() => void act(action.id)}
+            >
+              {LABELS[action.id] ?? action.id}
+            </button>
+          ))}
         </div>
       )}
     </section>

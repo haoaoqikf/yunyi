@@ -1,4 +1,4 @@
-"""交互实例的登记、决定与重启语义。"""
+"""交互实例的登记、动作、版本与重启语义。"""
 
 import json
 from pathlib import Path
@@ -12,6 +12,7 @@ from support import harness
 from yunyi_core.delegation import Delegations
 from yunyi_core.errors import UserError
 from yunyi_core.storage import Store
+from yunyi_core.surfaces import Surfaces
 
 MIGRATIONS = Path(__file__).parents[1] / "migrations"
 
@@ -45,13 +46,22 @@ def test_allowed_surface_keeps_request_and_result(tmp_path, vault):
     work.mkdir()
     with harness(tmp_path, vault) as (app, provider):
         surface = write_once(app, provider, work)
-        assert surface["can_decide"] is True
+        assert surface["phase"] == "pending"
+        assert surface["actions"] == [
+            {"id": "allow", "style": "primary"},
+            {"id": "deny", "style": "quiet"},
+        ]
         assert surface["message"] == app.handlers["timeline"]()["messages"][0]["id"]
 
-        app.handlers["surface.decide"](id=surface["id"], allow=True)
-        done = app.handlers["timeline"]()["surfaces"][0]
+        result = app.handlers["surface.act"](
+            id=surface["id"], action="allow", revision=surface["revision"]
+        )
+        assert result["applied"] is True
+        done = result["surface"]
         assert done["state"] == "允许"
-        assert done["can_decide"] is False
+        assert done["phase"] == "settled"
+        assert done["actions"] == []
+        assert done["revision"] > surface["revision"]
         assert done["decided"]
         assert done["outcome"] == "执行完成"
         assert done["payload"]["tool_name"] == "write_file"
@@ -63,13 +73,47 @@ def test_denied_surface_keeps_its_wording(tmp_path, vault):
     work.mkdir()
     with harness(tmp_path, vault) as (app, provider):
         surface = write_once(app, provider, work)
-        app.handlers["surface.decide"](id=surface["id"], allow=False)
-        done = app.handlers["timeline"]()["surfaces"][0]
+        done = app.handlers["surface.act"](
+            id=surface["id"], action="deny", revision=surface["revision"]
+        )["surface"]
         assert done["state"] == "拒绝"
         assert done["outcome"] == "已拒绝本次操作"
-        assert done["can_decide"] is False
-        with pytest.raises(UserError):
-            app.handlers["surface.decide"](id=surface["id"], allow=True)
+        assert done["actions"] == []
+        again = app.handlers["surface.act"](
+            id=surface["id"], action="allow", revision=done["revision"]
+        )
+        assert again["applied"] is False
+        assert again["surface"]["state"] == "拒绝"
+
+
+def test_stale_revision_is_not_applied(tmp_path, vault):
+    work = tmp_path / "work"
+    work.mkdir()
+    with harness(tmp_path, vault) as (app, provider):
+        surface = write_once(app, provider, work)
+        result = app.handlers["surface.act"](
+            id=surface["id"], action="allow", revision=surface["revision"] - 1
+        )
+        assert result["applied"] is False
+        assert result["surface"]["state"] == "待确认"
+        assert result["surface"]["actions"]
+        assert not (work / "笔记.md").exists()
+
+
+def test_unknown_kind_and_extra_fields_are_rejected(tmp_path):
+    surfaces = Surfaces(Store(tmp_path))
+    with pytest.raises(UserError, match="尚未登记"):
+        surfaces.open("s1", "carousel", "model", None, {"title": "轮播"})
+    with pytest.raises(UserError, match="不符合"):
+        surfaces.open(
+            "s2",
+            "approval",
+            "client",
+            None,
+            {"tool_name": "write_file", "severity": "low"},
+        )
+    with surfaces.store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM surface").fetchone()[0] == 0
 
 
 def test_delegation_surface_interrupts_on_restart(tmp_path):
@@ -88,13 +132,14 @@ def test_delegation_surface_interrupts_on_restart(tmp_path):
         )
     delegations = Delegations(store, lambda *_: None)
     try:
-        with store.connect() as db:
-            row = db.execute(
-                "SELECT state FROM surface WHERE id='permission:gone'"
-            ).fetchone()
-        assert row[0] == "已中断"
+        surfaces = Surfaces(store)
+        row = surfaces.get("permission:gone")
+        assert row["state"] == "已中断"
+        assert row["revision"] == 1
+        assert surfaces.project(row)["actions"] == []
     finally:
         delegations.close()
+
 
 def test_backfill_turns_old_records_into_surfaces(tmp_path):
     engine = create_engine(URL.create("sqlite", database=str(tmp_path / "old.db")))
@@ -122,10 +167,10 @@ def test_backfill_turns_old_records_into_surfaces(tmp_path):
         upgrade(engine, "head")
         with engine.connect() as db:
             rows = {
-                r[0]: (r[1], r[2])
-                for r in db.exec_driver_sql("SELECT id,state,message FROM surface")
+                r[0]: (r[1], r[2], r[3])
+                for r in db.exec_driver_sql("SELECT id,state,message,revision FROM surface")
             }
     finally:
         engine.dispose()
-    assert rows["approval:1:c1"] == ("待确认", 1)
-    assert rows["permission:k1"] == ("允许", 2)
+    assert rows["approval:1:c1"] == ("待确认", 1, 0)
+    assert rows["permission:k1"] == ("允许", 2, 0)

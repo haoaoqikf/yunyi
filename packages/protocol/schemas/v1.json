@@ -419,11 +419,12 @@
       "required": [
         "id",
         "kind",
-        "origin",
         "message",
         "payload",
         "state",
-        "can_decide"
+        "phase",
+        "revision",
+        "actions"
       ],
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 256 },
@@ -433,9 +434,24 @@
         "payload": { "type": "object" },
         "state": { "type": "string", "maxLength": 32 },
         "outcome": { "type": ["string", "null"] },
+        "phase": { "enum": ["pending", "settled"] },
+        "revision": { "type": "integer", "minimum": 0 },
+        "actions": {
+          "type": "array",
+          "maxItems": 4,
+          "items": { "$ref": "#/definitions/surfaceAction" }
+        },
         "created": { "type": "string" },
-        "decided": { "type": ["string", "null"] },
-        "can_decide": { "type": "boolean" }
+        "decided": { "type": ["string", "null"] }
+      }
+    },
+    "surfaceAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "style"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "style": { "enum": ["primary", "danger", "quiet"] }
       }
     },
     "activity": {

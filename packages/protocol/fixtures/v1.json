@@ -26,8 +26,14 @@
       "result": { "messages": [], "surfaces": [
         { "id": "approval:3:call_1", "kind": "approval", "origin": "client", "message": 7,
           "payload": { "tool_name": "write_file", "target": "\"笔记.md\"" },
-          "state": "待确认", "outcome": null, "created": "2026-12-01 10:00:00",
-          "decided": null, "can_decide": true }
+          "state": "待确认", "outcome": null, "phase": "pending", "revision": 1,
+          "actions": [{ "id": "allow", "style": "primary" }, { "id": "deny", "style": "quiet" }],
+          "created": "2026-12-01 10:00:00", "decided": null },
+        { "id": "config:1", "kind": "config", "origin": "model", "message": 7,
+          "payload": { "item": "github_token", "label": "GitHub 只读凭据", "form_type": "secret" },
+          "state": "已过期", "outcome": "已过期", "phase": "settled", "revision": 3,
+          "actions": [],
+          "created": "2026-12-01 10:00:00", "decided": "2026-12-01 11:00:00" }
       ] }
     },
     {

@@ -2,10 +2,8 @@
 
 import json
 
-import pytest
 from fixtures.fake_provider import FakeProvider
 from support import harness
-from yunyi_core.errors import UserError
 from yunyi_core.service import Service
 
 
@@ -17,9 +15,16 @@ def pending(app):
     data = app.handlers["timeline"]()
     assert len(data["surfaces"]) == 1, data["surfaces"]
     surface = data["surfaces"][0]
-    assert surface["can_decide"] is True
+    assert surface["phase"] == "pending"
+    assert surface["actions"]
     assert surface["message"] == data["messages"][0]["id"]
     return {**surface, **surface["payload"]}
+
+
+def decide(app, surface, action):
+    return app.handlers["surface.act"](
+        id=surface["id"], action=action, revision=surface["revision"]
+    )
 
 
 def test_read_file_content_reaches_the_model(tmp_path, vault):
@@ -62,10 +67,10 @@ def test_write_waits_for_approval_and_denial_keeps_file(tmp_path, vault):
         assert "笔记.md" in approval["target"]
         assert not (work / "笔记.md").exists()
 
-        app.handlers["surface.decide"](id=approval["id"], allow=False)
+        decide(app, approval, "deny")
         assert not (work / "笔记.md").exists()
         data = app.handlers["timeline"]()
-        assert [s for s in data["surfaces"] if s["can_decide"]] == []
+        assert [s for s in data["surfaces"] if s["actions"]] == []
         assert data["surfaces"][0]["state"] == "拒绝"
         assert data["messages"][0]["status"] == "完成"
         assert data["messages"][-1]["body"] == "已取消写入。"
@@ -88,14 +93,11 @@ def test_approval_writes_file_once(tmp_path, vault):
         )
         app.handlers["chat.send"](text="把结论写到 笔记.md")
         approval = pending(app)
-        app.handlers["agent.approve"](
-            run=approval["run"], approval=approval["tool_call_id"], allow=True
-        )
+        assert decide(app, approval, "allow")["applied"] is True
         assert (work / "笔记.md").read_text(encoding="utf-8") == "结论"
-        with pytest.raises(UserError, match="等待授权"):
-            app.handlers["agent.approve"](
-                run=approval["run"], approval=approval["tool_call_id"], allow=True
-            )
+        again = decide(app, approval, "allow")
+        assert again["applied"] is False
+        assert again["surface"]["actions"] == []
 
 
 def test_trash_moves_file_out_of_place(tmp_path, vault):
@@ -112,9 +114,7 @@ def test_trash_moves_file_out_of_place(tmp_path, vault):
         )
         app.handlers["chat.send"](text="把 旧稿.txt 移到回收站")
         approval = pending(app)
-        app.handlers["agent.approve"](
-            run=approval["run"], approval=approval["tool_call_id"], allow=True
-        )
+        assert decide(app, approval, "allow")["applied"] is True
         assert not (work / "旧稿.txt").exists()
         assert app.handlers["timeline"]()["messages"][-1]["body"] == "已移入回收站。"
 
@@ -136,9 +136,7 @@ def test_denied_command_creates_no_side_effect(tmp_path, vault):
         )
         app.handlers["chat.send"](text="执行命令生成 made.txt")
         approval = pending(app)
-        app.handlers["agent.approve"](
-            run=approval["run"], approval=approval["tool_call_id"], allow=False
-        )
+        assert decide(app, approval, "deny")["applied"] is True
         assert not (work / "made.txt").exists()
         assert app.handlers["timeline"]()["messages"][-1]["body"] == "已拒绝执行。"
 
@@ -176,7 +174,7 @@ def test_cancel_pending_approval_marks_it_cancelled(tmp_path, vault):
         approval = pending(app)
         app.handlers["agent.cancel"](run=approval["run"])
         data = app.handlers["timeline"]()
-        assert [s for s in data["surfaces"] if s["can_decide"]] == []
+        assert [s for s in data["surfaces"] if s["actions"]] == []
         assert data["surfaces"][0]["state"] == "已取消"
         assert data["surfaces"][0]["payload"]["tool_name"] == "write_file"
         assert data["messages"][0]["status"] == "已取消"
@@ -221,8 +219,12 @@ def test_pending_approval_survives_restart(tmp_path, vault):
             assert [s["payload"]["tool_call_id"] for s in data["surfaces"]] == [
                 approval["tool_call_id"]
             ]
-            assert data["surfaces"][0]["can_decide"] is True
-            reopened.handlers["surface.decide"](id=approval["id"], allow=True)
+            assert data["surfaces"][0]["actions"]
+            reopened.handlers["surface.act"](
+                id=approval["id"],
+                action="allow",
+                revision=data["surfaces"][0]["revision"],
+            )
             assert (work / "重开.md").read_text(encoding="utf-8") == "重开后写入"
         finally:
             reopened.close()

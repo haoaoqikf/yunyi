@@ -187,9 +187,15 @@ it("未决的配置实例计入等待确认提示", async () => {
               form_type: "secret",
             },
             state: "待确认",
+            outcome: null,
+            phase: "pending",
+            revision: 1,
+            actions: [
+              { id: "submit", style: "primary" },
+              { id: "cancel", style: "quiet" },
+            ],
             created: "今天",
             decided: null,
-            can_decide: true,
           },
         ],
       };
@@ -197,4 +203,52 @@ it("未决的配置实例计入等待确认提示", async () => {
   });
   render(<App />);
   expect(await screen.findByText("1 项等待你的确认")).toBeTruthy();
+});
+
+it("动作响应直接替换实例，不重新读取整页时间线", async () => {
+  const question = { ...saved, body: "写一个文件", status: "等待授权" };
+  const pendingSurface = {
+    id: "approval:1:call_1",
+    kind: "approval",
+    origin: "client",
+    message: question.id,
+    payload: { tool_name: "write_file", target: "笔记.md" },
+    state: "待确认",
+    outcome: null,
+    phase: "pending" as const,
+    revision: 1,
+    actions: [
+      { id: "allow", style: "primary" as const },
+      { id: "deny", style: "quiet" as const },
+    ],
+    created: "今天",
+    decided: null,
+  };
+  vi.mocked(invoke).mockResolvedValue(null);
+  vi.mocked(call).mockImplementation(async (method) => {
+    if (method === "timeline")
+      return { ...empty, messages: [question], surfaces: [pendingSurface] };
+    if (method === "surface.act")
+      return {
+        applied: true,
+        surface: {
+          ...pendingSurface,
+          state: "允许",
+          outcome: "执行完成",
+          phase: "settled" as const,
+          revision: 2,
+          actions: [],
+          decided: "今天",
+        },
+      };
+    return {};
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "允许一次" }));
+  expect(await screen.findByText("已允许")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "允许一次" })).toBeNull();
+  const timelineCalls = vi
+    .mocked(call)
+    .mock.calls.filter(([method]) => method === "timeline");
+  expect(timelineCalls).toHaveLength(1);
 });
