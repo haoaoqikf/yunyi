@@ -43,6 +43,12 @@ const scenarios = {
     script: "verify-config.cjs",
     args: (ctx) => [String(port), ctx.work, ctx.out],
   },
+  real: {
+    // 真实供应商：复制日常配置，不启动假供应商，也绝不清理凭据条目。
+    seed: "seed-real-provider.py",
+    script: "verify-real-ui.cjs",
+    args: (ctx) => [ctx.out],
+  },
 };
 
 async function freePort() {
@@ -160,18 +166,30 @@ async function main() {
   let provider = null;
   let app = null;
   try {
-    provider = startProvider(
-      scenario.provider[0],
-      [
-        ...scenario.provider.slice(1),
-        "--data-dir", ctx.data,
-        ...(scenario.provider[0].includes("fake-provider")
-          ? ["--workspace", ctx.work]
-          : []),
-      ],
-      path.join(run, "provider.log"),
-    );
-    await waitProvider(provider, 120000);
+    if (scenario.seed) {
+      await exec(
+        python,
+        [
+          "-X", "utf8", path.join(__dirname, scenario.seed),
+          "--data-dir", ctx.data,
+          "--workspace", ctx.work,
+        ],
+        { timeout: 120000, windowsHide: true },
+      );
+    } else {
+      provider = startProvider(
+        scenario.provider[0],
+        [
+          ...scenario.provider.slice(1),
+          "--data-dir", ctx.data,
+          ...(scenario.provider[0].includes("fake-provider")
+            ? ["--workspace", ctx.work]
+            : []),
+        ],
+        path.join(run, "provider.log"),
+      );
+      await waitProvider(provider, 120000);
+    }
 
     const environment = {
       ...process.env,
@@ -205,7 +223,8 @@ async function main() {
   } finally {
     await stopTree(app?.pid);
     await stopTree(provider?.child?.pid);
-    await cleanupCredentials(CLEANUP(root), ctx.data);
+    // 真实供应商与日常安装共用凭据命名空间，删条目会删掉用户的密钥。
+    if (!scenario.seed) await cleanupCredentials(CLEANUP(root), ctx.data);
   }
 }
 
