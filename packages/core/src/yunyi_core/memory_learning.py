@@ -15,7 +15,7 @@ KINDS = {"background", "preference", "goal", "habit"}
 LOW_RISK = re.compile(r"(?:我(?:一向|一直)?(?:偏好|喜欢))?(?:简短|详细|精简)的(?:回答|周报|总结)[。！]?$")
 
 
-def learn(store, providers, emit, surfaces=None):
+def learn(store, providers, emit, surfaces=None, *, stopping=None):
     with store.connect() as db:
         cursor = setting(db, CURSOR, 0)
         choice = setting(db, "model")
@@ -42,7 +42,7 @@ def learn(store, providers, emit, surfaces=None):
             return False
         with store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if setting(db, CURSOR, 0) != cursor:
+            if (stopping is not None and stopping.is_set()) or setting(db, CURSOR, 0) != cursor:
                 return False
             evidence = {row["id"]: row for row in rows}
             changed = sum(_record(db, candidate, evidence, surfaces) for candidate in proposals)

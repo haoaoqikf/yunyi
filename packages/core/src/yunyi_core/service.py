@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from threading import Event, Thread
 from uuid import uuid4
@@ -323,16 +324,24 @@ class Service:
             self.cognition_wake.clear()
             if self.stop.is_set():
                 return
-            with self.store.connect() as db:
-                scopes = db.execute(
-                    "SELECT item, MAX(id) AS last FROM message WHERE status='完成' GROUP BY item"
-                ).fetchall()
-            for row in scopes:
-                if self.stop.is_set():
-                    return
-                checkpoints.compact(self.store, self.providers, row["item"], row["last"] + 1)
-            if not self.stop.is_set():
-                memory_learning.learn(self.store, self.providers, self.emit, self.surfaces)
+            try:
+                self._cognition_pass()
+            except Exception as exc:
+                logging.getLogger(__name__).warning("后台会话维护失败 (%s)", type(exc).__name__)
+
+    def _cognition_pass(self):
+        with self.store.connect() as db:
+            scopes = db.execute(
+                "SELECT item, MAX(id) AS last FROM message WHERE status='完成' GROUP BY item"
+            ).fetchall()
+        for row in scopes:
+            if self.stop.is_set():
+                return
+            checkpoints.compact(self.store, self.providers, row["item"], row["last"] + 1,
+                                stopping=self.stop)
+        if not self.stop.is_set():
+            memory_learning.learn(self.store, self.providers, self.emit, self.surfaces,
+                                  stopping=self.stop)
 
     def close(self):
         if getattr(self, "_closed", False):

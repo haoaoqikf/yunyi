@@ -38,7 +38,7 @@ def test_chat_remembers_once_with_original_source_and_survives_restart(tmp_path,
     try:
         restarted.chat.runtime = StubRuntime(lambda prompt, on_text: answer(prompt))
         restarted.handlers["chat.send"](text="我希望怎样记读书笔记？")
-        assert rule in str(calls[-1]["事项与启用偏好"])
+        assert rule in str(calls[-1]["基础记忆"])
         assert not calls[-1]["引用原文"]
         restarted.handlers["memory.save"](id=memory["id"], rule=rule, enabled=False)
         restarted.handlers["chat.send"](text="我的笔记习惯呢？")

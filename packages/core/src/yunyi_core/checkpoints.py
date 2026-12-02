@@ -8,7 +8,7 @@ from .memory_context import history_filter
 from .storage import setting
 
 
-def compact(store, providers, item, before, *, force=False):
+def compact(store, providers, item, before, *, force=False, stopping=None):
     with store.connect() as db:
         choice = setting(db, "model")
         if not choice:
@@ -39,6 +39,8 @@ def compact(store, providers, item, before, *, force=False):
         result = json.loads(answer)
         with store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if stopping is not None and stopping.is_set():
+                return False
             current = latest(db, item, before)
             if (current["id"] if current else None) != (parent["id"] if parent else None):
                 return False
@@ -74,10 +76,19 @@ def next_batch(db, item, before, maximum):
     for row in rows:
         record = dict(row)
         cost = estimate_tokens(json.dumps(record, ensure_ascii=False))
-        if selected and used + cost > maximum:
-            break
-        if cost > maximum // 2:
-            record["body"] = record["body"].encode()[:maximum // 2].decode(errors="ignore")
+        if used + cost > maximum:
+            if selected:
+                break
+            overhead = estimate_tokens(json.dumps({**record, "body": ""}, ensure_ascii=False))
+            remaining = maximum - used - overhead
+            if remaining <= 0:
+                break
+            # JSON escaping can expand content, so verify the complete encoded record.
+            body = record["body"].encode()[:remaining].decode(errors="ignore")
+            while body and estimate_tokens(json.dumps({**record, "body": body},
+                                                      ensure_ascii=False)) > maximum - used:
+                body = body[:len(body) // 2]
+            record["body"] = body
         selected.append(record)
         used += estimate_tokens(json.dumps(record, ensure_ascii=False))
     return parent, selected

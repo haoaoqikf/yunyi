@@ -1,4 +1,5 @@
 import json
+from threading import Event
 from types import SimpleNamespace
 
 from yunyi_core import checkpoints
@@ -41,3 +42,21 @@ def test_checkpoint_replay_preserves_old_evidence_and_current_item_state(store):
         assert any(fact.get("state") == "已完成" for fact in facts)
         assert any("原值甲" in row["body"] for row in history)
         assert any("改为乙" in row["body"] for row in history)
+
+
+def test_interrupted_checkpoint_does_not_advance_and_restarts(store):
+    stopping = Event()
+    with store.connect() as db:
+        save_setting(db, "model", {"id": "p", "model": "m"})
+        mid = message(db, "用户", "会话内容" * 200)
+
+    def interrupted(*args, **kwargs):
+        stopping.set()
+        return json.dumps({"summary": "会话内容", "sources": [mid]})
+
+    provider = SimpleNamespace(context_budget=lambda db: ContextBudget(8192), answer=interrupted)
+    assert not checkpoints.compact(store, provider, None, mid + 1, stopping=stopping)
+    reopened = Store(store.path.parent)
+    with reopened.connect() as db:
+        assert checkpoints.latest(db, None, mid + 1) is None
+    assert checkpoints.compact(reopened, provider, None, mid + 1)
