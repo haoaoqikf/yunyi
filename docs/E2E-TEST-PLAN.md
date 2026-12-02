@@ -16,18 +16,20 @@
 | 层 | 入口 | 真实程度 | 覆盖 |
 | --- | --- | --- | --- |
 | L1 核心进程端到端 | `pytest packages/core/tests/e2e` | 真实 `python -m yunyi_core` 子进程 + 真实 SQLite + 真实 HTTP 假供应商（Pydantic AI 全链路）+ 真实 Windows 凭据 + 真实文件系统 | 对话、上下文、压缩、记忆、权限、实例、配置、重启 |
+| L1R 真实供应商端到端 | `.venv/Scripts/python scripts/verify-real-e2e.py`、`node scripts/verify-desktop-ui.cjs real` | 日常安装的真实模型与凭据命名空间（只读复制配置）+ 真实网络 + 真实窗口 | 真实流式回答、组件、记忆、授权工具、旧事实召回、中断恢复、面板焦点、长历史、界面渲染 |
 | L2 桌面界面端到端 | `node scripts/verify-*.cjs` + Playwright + WebView2 | 真实 `yunyi-e2e.exe` 宿主与窗口，核心为打包进程 | 启动快照、流式呈现、实例交互、弹窗、配置、四类视图、运动课堂 |
 | L3 安装包端到端 | `scripts/verify-agent-installed.ps1` | NSIS 静默安装后再跑 L2 | 安装、卸载、托盘、伴随核心 |
-| L4 真实外部服务 | `scripts/verify-real-provider.py`、`verify-acp.py`、真实 GitHub | 真实网络与凭据 | 供应商连通、ACP 握手与任务、只读采集 |
+| L4 真实外部服务 | `scripts/verify-acp.py`、真实 GitHub | 真实网络与凭据 | ACP 握手与任务、只读采集 |
 
-L1 在隔离的临时数据目录中运行，不触碰日常数据；每个场景结束时删除本次写入的凭据条目并停止子进程。
+L1 在隔离的临时数据目录中运行，不触碰日常数据；每个场景结束时删除本次写入的凭据条目并停止子进程。L1R 只读复制日常供应商行、默认模型与凭据命名空间，不读取密钥；临时目录结束后删除，但**绝不删除凭据条目**——它与日常安装共用命名空间。
 
 ## 3 环境与前置
 
 - Windows x64、Python 3.12（`.venv`）、Node.js 22、仓库依赖已安装。
 - L1 需要可写的 Windows 凭据管理器（`test_real_windows_vault_lifecycle` 已在用同一路径）。
+- L1R 需要在日常安装里配置好默认模型；未配置时脚本直接报错退出，不会创建半成品数据。
 - L2/L3 需要先构建：`npm run build`、`python scripts/prepare-desktop.py`、`npm run bundle`；窗口自动化另需安装了 `pywinauto` 的 Python。
-- L4 需要用户自己的模型密钥、GitHub 只读令牌与 Claude Code 适配器；缺一即记为未执行。
+- L4 需要 GitHub 只读令牌与 Claude Code 适配器；缺一即记为未执行。
 
 ## 4 场景矩阵
 
@@ -94,12 +96,25 @@ L1 在隔离的临时数据目录中运行，不触碰日常数据；每个场�
 
 UI-04 至 UI-06 由 `node scripts/verify-desktop-ui.cjs <config|views|modal>` 一键准备隔离安装目录、假供应商与宿主，再运行对应断言脚本；UI-03 使用 `scripts/verify-agent-desktop.ps1`。两者都只启动专用 `yunyi-e2e.exe`，不触碰日常窗口。
 
-### 4.6 L3/L4
+### 4.6 L1R 真实供应商
+
+| 编号 | 前置 | 动作 | 预期 | 入口 |
+| --- | --- | --- | --- | --- |
+| REAL-01 | 日常安装已配置默认模型 | 发送一句短问题 | 真实流式快照至少两帧、末帧与落库正文一致；消息完成且无残留片段 | `verify-real-e2e.py` `connect` |
+| REAL-04 | 同上 | 要求比较表与两步选择 | 真实输出被解析为比较表与步骤；表格至少两列两行，类型在登记表内 | `verify-real-e2e.py` `components` |
+| REAL-05 | 同上 | 显式记住偏好，带句号重复一次，重启后追问 | 只保留一条启用偏好；重启后回答体现该偏好 | `verify-real-e2e.py` `memory` |
+| REAL-06 | 同上 + 工作目录与一份文件 | 要求读取文件 | 首次停在全局授权；授权后回答包含文件里的验收令牌 | `verify-real-e2e.py` `tool_trust` |
+| REAL-07 | 预置旧事实与十余轮无关记录 | 提问旧事实 | 回答包含旧事实里的暗号 | `verify-real-e2e.py` `recall` |
+| REAL-08 | 同上 | 流式中途强杀核心再重启并重试 | 消息为失败且保留片段；重试得到完整回答 | `verify-real-e2e.py` `interrupt` |
+| REAL-09 | 同上 | 要求交互面板，再带调整后的焦点追问 | 真实输出包含面板；焦点写入用户消息，回答采用调整后的参数 | `verify-real-e2e.py` `panel_focus` |
+| REAL-10 | 预置 30 条已完成问答 | 提问并检查窗口预算 | 1M 窗口不触发压缩；请求完成且回答非空 | `verify-real-e2e.py` `context_window` |
+| REAL-11 | 隔离数据目录已复制真实配置 | 在真实窗口发送比较表问题并重开 | 表格渲染、正文非空；核心时间线已完成且组件已保存；重开后仍在 | `verify-desktop-ui.cjs real` |
+
+### 4.7 L3/L4
 
 | 编号 | 前置 | 动作 | 预期 | 入口 |
 | --- | --- | --- | --- | --- |
 | PKG-01 | 已构建安装包 | 静默安装、运行、卸载 | 安装目录含伴随核心；托盘可见；卸载后主程序移除 | `verify-agent-installed.ps1` |
-| REAL-01 | 用户模型密钥 | 发送连接测试问题 | 收到真实回答且不泄露密钥 | `verify-real-provider.py` |
 | REAL-02 | Claude Code 适配器 | ACP 初始化与只读任务 | 握手成功，结果回到原对话 | `verify-acp.py` |
 | REAL-03 | GitHub 只读令牌 | 关注 PR 并轮询 | 建立基线、采集增量、提醒可反馈 | 人工 |
 
@@ -125,6 +140,9 @@ UI-04 至 UI-06 由 `node scripts/verify-desktop-ui.cjs <config|views|modal>` �
 | DEF-07 | P3 | 基线 | Windows 上 `pytest` 默认临时目录残留 `pytest-current` 目录联接，会话结束清理时报 `PermissionError`：全部用例通过却返回 1。 | [pyproject.toml](../packages/core/pyproject.toml) 固定仓库内基目录。 | 311 项通过，退出码 0。 |
 | DEF-08 | P3 | CHAT-09 | 假供应商把 Anthropic 的 `count_tokens` 当成生成请求，消耗脚本步骤，真实链路拿不到回答。 | [fake_provider.py](../packages/core/tests/fixtures/fake_provider.py) 单独处理计数请求，并支持按请求作答与流式延迟。 | Anthropic 场景通过。 |
 | DEF-09 | P3 | UI-03 | 全局授权卡在继续执行时会被执行路径再写一次终态（`允许` 而不是 `已完成`），文案以结果为准，界面无差异。 | 未改：改动会同时影响委托路径，收益不足，留待统一。 | 记录为已知差异。 |
+| DEF-10 | P2 | REAL-05 | 同一偏好带不带句末标点会被存成两条记录；后台提炼的重复判断也按原文精确比较。 | [memory_context.py](../packages/core/src/yunyi_core/memory_context.py) 提供忽略句末标点与空白的比较；`_save_memory` 命中已有记录时保留首次写法，[memory_learning.py](../packages/core/src/yunyi_core/memory_learning.py) 同步去重。 | 新增单测 `test_same_preference_with_trailing_punctuation_keeps_one_row`；REAL-05 通过。 |
+| DEF-11 | P3 | REAL-10 | 真实链路出现过一次运行失败，消息只显示通用提示，原因只留在核心 stderr；本机随后四次复跑均通过，未能复现。 | [conversation.py](../packages/core/src/yunyi_core/conversation.py) 在兜底捕获处记录异常类型与堆栈；真实 E2E 把核心 stderr 随证据保存。 | 四次复跑通过；保留为待观察项，失败消息可原题重试。 |
+| DEF-12 | P3 | REAL-11 | 新写的真实界面脚本先等发送按钮启用再填内容，而按钮在空输入时本来就是禁用的，导致自锁超时。 | 改为先填内容再等启用，并加入重连等待与失败截图。 | REAL-11 通过。 |
 
 ## 7 执行记录
 
@@ -134,7 +152,7 @@ UI-04 至 UI-06 由 `node scripts/verify-desktop-ui.cjs <config|views|modal>` �
 
 | 命令 | 结果 |
 | --- | --- |
-| `.venv/Scripts/python -m pytest packages/core/tests` | 311 通过，0 失败，359 秒，退出码 0 |
+| `.venv/Scripts/python -m pytest packages/core/tests` | 312 通过，0 失败，371 秒，退出码 0 |
 | `npm test` | 129 通过，0 失败，12 秒，退出码 0 |
 | `openspec validate --all --strict` | 12 个能力规格通过 |
 
@@ -157,6 +175,22 @@ UI-04 至 UI-06 由 `node scripts/verify-desktop-ui.cjs <config|views|modal>` �
 | UI-06 不可逆操作弹窗 | `node scripts/verify-desktop-ui.cjs modal` | `.tools/ui-modal-001537` |
 | 授权卡与执行进度（合并自原 UI-03） | `node scripts/verify-desktop-ui.cjs surfaces` | `.tools/ui-surfaces-002052` |
 
+**L1R 真实供应商**：8/8 通过，另加 1 个真实窗口场景。供应商为日常安装中的 OpenCode Go `deepseek-v4.1-flash`（窗口 1M），配置只读复制到隔离目录。命令 `.venv/Scripts/python scripts/verify-real-e2e.py`，证据在 `.tools/real-e2e-*`。
+
+| 场景 | 耗时 | 输入/输出 Token | 结果 |
+| --- | --- | --- | --- |
+| REAL-01 连接与流式 | 12.36s | 3,193 / 5 | 通过 |
+| REAL-04 比较表与步骤 | 23.27s | 3,227 / 914 | 通过 |
+| REAL-05 记忆、去重与重启 | 21.89s | 3,220 / 189 | 通过 |
+| REAL-06 文件读取与全局授权 | 18.30s | 15,691 / 262 | 通过（3 次请求） |
+| REAL-07 旧事实召回 | 13.72s | 3,470 / 214 | 通过 |
+| REAL-08 中断恢复与重试 | 34.62s | 3,204 / 737 | 通过 |
+| REAL-09 真实面板与焦点 | 25.91s | 6,752 / 1,321 | 通过 |
+| REAL-10 长历史与窗口预算 | 14.33s | 4,226 / 188 | 通过 |
+| REAL-11 真实窗口渲染 | — | 约 3,000 / 200 | 通过（`.tools/ui-real-013655`） |
+
+真实调用合计约 4.6 万输入 Token（不含调试期间的重复运行）。REAL-08 的用量只统计重试后的一次请求。
+
 **未执行**
 
 | 场景 | 原因 | 影响 |
@@ -166,7 +200,8 @@ UI-04 至 UI-06 由 `node scripts/verify-desktop-ui.cjs <config|views|modal>` �
 | UI-07 流式演示 | 脚本面向真实供应商的演示提问，假供应商没有对应脚本。 | 流式呈现由 CHAT-02、Vitest 与历史验收覆盖。 |
 | UI-08 运动课堂 | 需要托盘与种子数据脚本，依赖 `pywinauto`。 | 运动组件由核心与界面单测覆盖。 |
 | PKG-01 安装包 | 同 UI-01，未重新构建 NSIS。 | 安装、卸载与伴随核心的安装版路径本轮未复验。 |
-| REAL-01 ~ REAL-03 | 需要用户模型密钥、GitHub 只读令牌与 Claude Code 适配器。 | 真实供应商、真实采集与真实 ACP 留待发布前人工验收。 |
+| REAL-02 ACP 委托 | 需要 Claude Code 适配器与认证。 | 真实 ACP 留待发布前人工验收。 |
+| REAL-03 GitHub 采集 | 需要 GitHub 只读令牌与真实仓库。 | 只读采集留待发布前人工验收。 |
 
 **复跑方式**
 
@@ -174,12 +209,15 @@ UI-04 至 UI-06 由 `node scripts/verify-desktop-ui.cjs <config|views|modal>` �
 .venv/Scripts/python -m pytest packages/core/tests
 npm test
 node scripts/verify-desktop-ui.cjs views
+.venv/Scripts/python scripts/verify-real-e2e.py
+node scripts/verify-desktop-ui.cjs real
 ```
-
 
 ## 8 风险与限制
 
-- 假供应商只验证结构与链路，不评估回答质量；质量评估需要真实供应商回放。
+- 假供应商只验证结构与链路；真实供应商场景验证真实兼容性，但仍不评估回答质量，质量评估需要固定回放样例。
 - L1 使用真实 Windows 凭据管理器写入临时命名空间，异常中断可能残留条目，需要按数据库中的命名空间清理。
-- 界面自动化依赖 WebView2 调试端口与 `pywinauto`；缺失时 L2/L3 记为未执行，不记为通过。
-- 事件顺序与时间相关，L1 一律等待业务状态而不是固定睡眠；超时即失败并保留日志。
+- L1R 与日常安装共用凭据命名空间：清理流程绝不能删除这些条目，脚本只在场景结束后删除临时数据目录。
+- 真实调用的耗时与费用随供应商波动；`interrupt` 与 `context_window` 依赖模型真实输出长度，失败时先区分产品缺陷与模型行为。
+- 界面自动化依赖 WebView2 调试端口与 `pywinauto`；缺失时相应用例记为未执行，不记为通过。
+- 事件顺序与时间相关，L1 一律等待业务状态而不是固定睡眠；超时即失败并保留日志与核心 stderr。
