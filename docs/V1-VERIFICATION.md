@@ -360,3 +360,9 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 - 独立 Windows 桌面与 NSIS 安装版通过同一套 WebView2 场景，覆盖首次取消、授予后继续、后续写入、对话撤回与急停控制通路。首次安装版证据位于 `.tools/agent-installed-20261202-212213456`。
 - 安装版验证后补充决策卡并发提交与急停取消待决任务两条回归，相关核心定向检查 9 项通过。
 - 最终版本重打包并再次通过 NSIS 安装版 WebView2 验收，证据位于 `.tools/agent-installed-20261202-212649416`。验证使用隔离数据目录和本机假供应商，急停通过桌面到核心的控制请求验证。
+
+### 日常版覆盖安装
+
+- 用最终构建的 `云仪_0.1.0_x64-setup.exe`（SHA256 `BAE83BF8A10A48DA1724F958A8AE76EE346D9E727885FD43EA8FFD27A28002A4`）静默覆盖安装到日常路径 `.tools/installed-c07cc04`，安装后核心哈希 `F5A407C0…410C08` 与构建产物一致，卸载项与开始菜单快捷方式由安装器刷新为直接启动。
+- 日常数据从安装目录 `data` 迁移到默认数据目录 `%LOCALAPPDATA%\app.yunyi.desktop`：13 条消息逐行比对一致，数据库由 `0008` 升级到 `0011`，`quick_check` 为 `ok`，`model` 与 `vault` 设置保留，凭据标识 `yunyi/68eb678a…` 不变。迁移前备份位于 `.tools/backups/daily-20261202-215609`，安装目录内的旧数据副本已清理。
+- 从开始菜单快捷方式启动后，核心以默认数据目录运行，界面回放原对话；发送「查看你的权限」得到 V1 全局授权面板，显示未授权及本地文件、PowerShell、GitHub、Claude Code 委托四项未覆盖。
