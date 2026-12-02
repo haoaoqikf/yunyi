@@ -83,3 +83,23 @@ def test_compaction_persists_usage_and_survives_bad_model_output(store):
     assert not checkpoints.compact(store, providers, None, second + 1, force=True)
     with store.connect() as db:
         assert checkpoints.latest(db, None, second + 1)["id"] == head["id"]
+
+
+def test_memory_projection_prefers_matching_category_and_preserves_revision(store):
+    import json
+
+    from yunyi_core.memory_context import project_memory
+    from yunyi_core.storage import message
+
+    with store.connect() as db:
+        first = message(db, "用户", "周报目标")
+        latest = message(db, "用户", "更新目标")
+        db.execute("INSERT INTO memory(rule,enabled,source,kind) VALUES ('周报目标',1,?,'goal')",
+                   (first,))
+        db.execute("UPDATE memory SET rule='周报简短',source=? WHERE source=?", (latest, first))
+        document, chosen = project_memory(db, None, ["周报"], 68)
+        assert document == {"goal": [{"rule": "周报简短", "source": latest}]}
+        assert chosen[0]["source"] == latest
+        assert estimate_tokens(json.dumps(document, ensure_ascii=False)) <= 68
+        revision = db.execute("SELECT source,rule FROM memory_revision").fetchone()
+        assert tuple(revision) == (first, "周报目标")

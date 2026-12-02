@@ -26,10 +26,10 @@ class Store:
                 exists = connection.exec_driver_sql(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider'"
                 ).scalar()
-                if exists and not connection.exec_driver_sql(
-                    """SELECT 1 FROM sqlite_master WHERE type='table'
-                       AND name='conversation_checkpoint'"""
-                ).scalar():
+                if exists and connection.exec_driver_sql(
+                    """SELECT count(*) FROM sqlite_master WHERE type='table'
+                       AND name IN ('conversation_checkpoint','memory_revision')"""
+                ).scalar() != 2:
                     raise UserError("此开发数据目录使用旧结构，请保留原目录并指定新的数据目录。")
                 config.attributes["connection"] = connection
                 command.upgrade(config, "head")

@@ -7,7 +7,9 @@ from .errors import UserError
 from .context_budget import estimate_tokens
 from . import checkpoints
 from .followup import asks_daily_pr_counts, daily
-from .memory_context import MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies
+from .memory_context import (
+    MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies, project_memory,
+)
 from . import panels
 from .replies import PRESENTATION, parse_reply
 from .storage import message
@@ -379,9 +381,10 @@ def _listed_sources(db, question, where, args):
     ))
 
 
-def context(db, item, mid, question):
+def context(db, item, mid, question, *, include_preferences=True):
     terms = _query_terms(question)
-    facts, sources = active_preferences(db, item, terms), []
+    facts = active_preferences(db, item, terms) if include_preferences else []
+    sources = []
     if item:
         row = db.execute(
             "SELECT reason,state,head FROM item WHERE id=?", (item,)
@@ -604,11 +607,20 @@ class Conversation:
                 )
             ):
                 text = previous[0] + "（用户已确认指 " + item + "）"
-            facts, sources = context(db, item, mid, text)
             budget = self.providers.context_budget(db) if hasattr(self.providers, "context_budget") else None
+            facts, sources = context(db, item, mid, text, include_preferences=budget is None)
             checkpoint = checkpoints.latest(db, item, mid) if budget is not None else None
+            memory_document = None
+            if budget is not None:
+                memory_document, selected_memory = project_memory(
+                    db, item, _query_terms(text), budget.memory,
+                )
+                facts.extend(selected_memory)
             chart = daily(db) if asks_daily_pr_counts(_current_subject(text)) else None
         data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
+        if memory_document is not None:
+            data["事项与启用偏好"] = [fact for fact in facts if "rule" not in fact]
+            data["基础记忆"] = memory_document
         if focus:
             data["界面焦点"] = focus
         if chart:
@@ -719,7 +731,7 @@ class Conversation:
                     )
                     else "reminder"
                 )
-            if kind not in ("preference", "reminder", "mute"):
+            if kind not in ("background", "preference", "goal", "habit", "reminder", "mute"):
                 raise UserError("未知的偏好类型。")
             if (
                 item
@@ -855,7 +867,7 @@ class Conversation:
             return [
                 dict(row)
                 for row in db.execute(
-                    "SELECT id,item,rule,enabled,source,kind,updated"
+                    "SELECT id,item,rule,enabled,source,kind,updated,origin,sensitivity"
                     " FROM memory ORDER BY enabled DESC,id"
                 )
             ]
