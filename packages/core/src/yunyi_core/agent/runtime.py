@@ -34,7 +34,7 @@ from pydantic_ai_harness.permissions import Permissions
 from .. import surface_policy
 from ..errors import UserError
 from . import models, tools
-from .prompt import INSTRUCTIONS
+from .prompt import TOOLS
 
 REQUEST_LIMIT = 6
 TOOL_LIMIT = 12
@@ -208,7 +208,7 @@ class Runtime:
             model,
             output_type=[str, DeferredToolRequests],
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
-            instructions=INSTRUCTIONS + "\n" + self.config.summary(),
+            instructions=TOOLS + "\n" + self.config.summary(),
             capabilities=capabilities,
         )
         tools.register(agent, ctx)

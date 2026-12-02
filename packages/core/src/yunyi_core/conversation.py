@@ -656,10 +656,10 @@ class Conversation:
             )
         )
         if budget is not None:
-            from .agent.prompt import INSTRUCTIONS
+            from .agent.prompt import TOOLS
 
             def size():
-                return estimate_tokens(INSTRUCTIONS + prompt + json.dumps(data, ensure_ascii=False))
+                return estimate_tokens(TOOLS + prompt + json.dumps(data, ensure_ascii=False))
 
             if size() > budget.input and checkpoints.compact(
                 self.store, self.providers, item, mid, force=True
