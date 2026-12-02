@@ -28,7 +28,7 @@ def test_history_tools_scope_and_completed_messages(store):
         pending = message(db, "用户", "共同条件", status="发送中")
         question = message(db, "用户", "回顾")
     register(SimpleNamespace(tool_plain=add),
-             SimpleNamespace(store=store, item="o/r#1", question=question))
+             SimpleNamespace(store=store, item="o/r#1", question=question), history_only=True)
     assert [r["id"] for r in tools["search_history"]("共同条件")["历史资料"]] == [current, public]
     assert tools["read_history"]([hidden, pending, 999])["不可读取"] == [hidden, pending, 999]
     assert tools["read_history"]([public])["历史资料"][0]["text"] == "共同条件"
@@ -60,7 +60,7 @@ def test_history_tools_return_facts_without_credentials_or_approval_parameters(s
         )
         question = message(db, "用户", "回顾凭据")
     register(SimpleNamespace(tool_plain=add),
-             SimpleNamespace(store=store, item=None, question=question))
+             SimpleNamespace(store=store, item=None, question=question), history_only=True)
     result = tools["read_history"]([target])
     text = json.dumps(result, ensure_ascii=False)
     assert "ghp_secret_value" not in text and "sk-secret-value" not in text
