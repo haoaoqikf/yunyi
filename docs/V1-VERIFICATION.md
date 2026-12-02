@@ -353,9 +353,10 @@ npm run bundle -- --config src-tauri/tauri.e2e.conf.json
 
 ## V1 全局执行授权
 
-- 核心全量回归 283 项通过。覆盖全局授权重启保留、范围升级、旧卡片失效、并发撤权、GitHub 静默暂停与恢复、ACP 原生模式与选项、决策参数绑定和真实 Windows 后台 PowerShell 急停。
+- 核心最终全量回归 285 项通过。覆盖全局授权重启保留、范围升级、旧卡片失效、并发撤权、GitHub 静默暂停与恢复、ACP 原生模式与选项、决策参数绑定和真实 Windows 后台 PowerShell 急停。
 - 桌面 Vitest 129 项通过，TypeScript 类型检查与 Tauri Rust 编译检查通过。图表用例在高并发构建期间出现过一次超时，随后定向和限制并发的全量复测通过。
 - PyInstaller GNU 目标的伴随核心在隔离数据目录启动，无模型配置时，逐行协议的 `status` 与 `trust.emergency_stop` 均返回成功。
 - 本阶段沿用 Pydantic AI 的暂停恢复、Harness 的文件与终端工具、SQLite 和 Tauri。后台终端的状态核对只针对仍在跟踪的任务。急停回执区分撤权与停止请求，已经产生的副作用保留。
 - 独立 Windows 桌面与 NSIS 安装版通过同一套 WebView2 场景，覆盖首次取消、授予后继续、后续写入、对话撤回与急停控制通路。首次安装版证据位于 `.tools/agent-installed-20261202-212213456`。
 - 安装版验证后补充决策卡并发提交与急停取消待决任务两条回归，相关核心定向检查 9 项通过。
+- 最终版本重打包并再次通过 NSIS 安装版 WebView2 验收，证据位于 `.tools/agent-installed-20261202-212649416`。验证使用隔离数据目录和本机假供应商，急停通过桌面到核心的控制请求验证。
