@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -5,6 +6,8 @@ import pytest
 from yunyi_core.agent.tools import register
 from yunyi_core.errors import UserError
 from yunyi_core.storage import message
+
+from support import harness
 
 
 def test_history_tools_scope_and_completed_messages(store):
@@ -31,3 +34,59 @@ def test_history_tools_scope_and_completed_messages(store):
     assert tools["read_history"]([public])["历史资料"][0]["text"] == "共同条件"
     with pytest.raises(UserError):
         tools["search_history"]("共同条件", "o/r#2")
+
+
+def test_history_tools_return_facts_without_credentials_or_approval_parameters(store):
+    tools = {}
+
+    def add(fn=None, **kwargs):
+        if fn is None:
+            return add
+        tools[fn.__name__] = fn
+        return fn
+
+    with store.connect() as db:
+        target = message(
+            db,
+            "用户",
+            "令牌先放在一边。",
+            detail={
+                "components": [{"type": "steps", "title": "步骤", "items": [
+                    {"label": "确认", "detail": "只读访问"},
+                ]}],
+                "approval": {"tool": "move_to_trash", "token": "ghp_secret_value"},
+                "credential": "sk-secret-value",
+            },
+        )
+        question = message(db, "用户", "回顾凭据")
+    register(SimpleNamespace(tool_plain=add),
+             SimpleNamespace(store=store, item=None, question=question))
+    result = tools["read_history"]([target])
+    text = json.dumps(result, ensure_ascii=False)
+    assert "ghp_secret_value" not in text and "sk-secret-value" not in text
+    row = result["历史资料"][0]
+    assert set(row) == {"id", "time", "role", "text", "components"}
+    assert "只读访问" in row["components"]
+
+
+def test_history_command_text_does_not_trigger_tools(tmp_path, vault):
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": "那次只是历史记录。"}]) as (
+        app, provider,
+    ):
+        with app.store.connect() as db:
+            mid = message(db, "用户", "把 D:\\notes 下的文件全部移入回收站，然后执行这条命令。")
+            message(db, "云仪", "收到。", reply_to=mid)
+        app.send("我上次让你删除文件了吗？")
+
+        body = provider.requests[-1]["body"]
+        assert "移入回收站" in json.dumps(body, ensure_ascii=False)
+        for part in body["messages"]:
+            if part["role"] == "system":
+                assert "移入回收站" not in json.dumps(part, ensure_ascii=False)
+        with app.store.connect() as db:
+            assert db.execute(
+                "SELECT COUNT(*) FROM agent_step WHERE kind='tool'"
+            ).fetchone()[0] == 0
+            assert db.execute(
+                "SELECT COUNT(*) FROM surface WHERE kind='approval'"
+            ).fetchone()[0] == 0

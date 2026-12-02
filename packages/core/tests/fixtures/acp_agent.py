@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 
@@ -44,6 +45,8 @@ for line in sys.stdin:
             },
         )
         if goal == "中断":
+            # 让读取端先分派已写出的进度，再模拟适配器崩溃。
+            time.sleep(0.2)
             sys.exit(2)
         if goal in {"等待取消", "忽略取消"}:
             continue

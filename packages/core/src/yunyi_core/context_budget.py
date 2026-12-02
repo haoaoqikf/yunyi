@@ -29,6 +29,15 @@ class ContextBudget:
     def memory(self) -> int:
         return min(4000, self.input // 10)
 
+    @property
+    def tool_definitions(self) -> int:
+        """每次请求都会发送的工具定义。紧凑模式只注册历史工具。
+
+        数值取自实际请求的计数（紧凑 610、完整 4095），留少量余量；
+        工具登记变化时由小窗口请求测试暴露偏差。
+        """
+        return 720 if self.compact else 4200
+
 
 def estimate_tokens(text: str) -> int:
     """按 UTF-8 字节保守估算文本，调用方另计协议开销。"""

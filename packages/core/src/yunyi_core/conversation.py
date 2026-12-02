@@ -381,10 +381,14 @@ def _listed_sources(db, question, where, args):
     ))
 
 
-def context(db, item, mid, question, *, include_preferences=True):
+# 没有模型窗口信息时的历史额度，按估算 Token 计。
+HISTORY_BUDGET = 24000
+
+
+def authoritative_facts(db, item, question, *, include_preferences=True):
+    """事项、提醒与启用偏好等权威状态；它们先于摘要和历史进入上下文。"""
     terms = _query_terms(question)
     facts = active_preferences(db, item, terms) if include_preferences else []
-    sources = []
     if item:
         row = db.execute(
             "SELECT reason,state,head FROM item WHERE id=?", (item,)
@@ -399,6 +403,12 @@ def context(db, item, mid, question, *, include_preferences=True):
                     (item,),
                 )
             )
+    return facts
+
+
+def history_sources(db, item, mid, question, limit=HISTORY_BUDGET):
+    """在 Token 额度内选取历史原文，命中证据与问答配对优先于无关的近期条目。"""
+    terms = _query_terms(question)
     where, args = history_filter(db, item, mid)
     recent = list(
         db.execute("SELECT id,role,body,detail " + where + " ORDER BY id DESC LIMIT 8", args)
@@ -451,24 +461,61 @@ def context(db, item, mid, question, *, include_preferences=True):
     # 相关旧卡比无关的新卡优先。最终仍按时间顺序返回可定位的原文和有界摘录。
     rows = {r["id"]: r for r in matched + related + recent + early}
     latest_ids = {r["id"] for r in recent[:2]}
-    # 最多 24k 个历史正文字符，其中组件至多 12k，另外保留原文编号与角色。
-    body_space = sum(min(len(r["body"]), 1600 if id in latest_ids else 420) for id, r in rows.items())
-    display_budget = min(12000, 24000 - body_space)
-    for id, row in rows.items():
-        body = _excerpt(row["body"], 1600 if id in latest_ids else 420, terms)
-        if row["detail"] and display_budget >= 1200:
-            display = _display_excerpt(json.loads(row["detail"]), min(6000, display_budget), terms)
-            if display:
-                addition = ("\n" + display)[:display_budget]
-                body += addition
-                display_budget -= len(addition)
-        source = {"id": id, "role": row["role"], "body": body}
-        dependencies = json.loads(row["detail"] or "{}").get("memory_sources")
-        if dependencies:
-            source["memory_sources"] = dependencies
-        sources.append(source)
+    evidence_ids = {r["id"] for r in matched + related}
+    recent_ids = {r["id"] for r in recent}
+    early_ids = {r["id"] for r in early}
+    # 额度不足时先保留检索命中及其问答配对，再保留最近两轮与最早记录，
+    # 最后才放无关的近期条目。逐条按 Token 计入，绝不整段挤掉命中的旧证据。
+    tiers = (
+        sorted(evidence_ids),
+        [id for id in latest_ids if id not in evidence_ids],
+        sorted(id for id in early_ids if id not in evidence_ids and id not in latest_ids),
+        sorted(id for id in recent_ids
+               if id not in evidence_ids and id not in latest_ids and id not in early_ids),
+    )
+    display_budget = min(12000, limit // 2)
+    sources = []
+    used = 0
+    overhead = 96  # 编号、角色与 JSON 字段的占位，按条计入以免叠加后越界
+    for tier in tiers:
+        for id in tier:
+            row = rows[id]
+            remaining = limit - used
+            if remaining <= overhead:
+                break
+            body = _excerpt(row["body"], 1600 if id in latest_ids else 420, terms)
+            if row["detail"] and display_budget >= 1200:
+                display = _display_excerpt(
+                    json.loads(row["detail"]), min(6000, display_budget), terms,
+                )
+                if display:
+                    addition = ("\n" + display)[:display_budget]
+                    body += addition
+                    display_budget -= len(addition)
+            cost = estimate_tokens(body) + overhead
+            if cost > remaining:
+                # 放不下时只保留与问题相关的原句，仍然放不下才跳过这一条。
+                body = _excerpt(row["body"], 200, terms)
+                cost = estimate_tokens(body) + overhead
+                if cost > remaining:
+                    continue
+            source = {"id": id, "role": row["role"], "body": body}
+            dependencies = json.loads(row["detail"] or "{}").get("memory_sources")
+            if dependencies:
+                source["memory_sources"] = dependencies
+            sources.append(source)
+            used += cost
     sources.sort(key=lambda s: s["id"])
-    return facts, sources
+    return sources
+
+
+def context(db, item, mid, question, *, include_preferences=True, budget=None):
+    """兼容入口：权威状态与按额度裁剪的历史原文。"""
+    return (
+        authoritative_facts(db, item, question, include_preferences=include_preferences),
+        history_sources(db, item, mid, question,
+                        HISTORY_BUDGET if budget is None else budget),
+    )
 
 
 class Conversation:
@@ -611,8 +658,8 @@ class Conversation:
             ):
                 text = previous[0] + "（用户已确认指 " + item + "）"
             budget = self.providers.context_budget(db) if hasattr(self.providers, "context_budget") else None
-            facts, sources = context(db, item, mid, text, include_preferences=budget is None)
-            checkpoint = checkpoints.latest(db, item, mid) if budget is not None else None
+            facts = authoritative_facts(db, item, text, include_preferences=budget is None)
+            sources = history_sources(db, item, mid, text) if budget is None else []
             memory_document = None
             if budget is not None:
                 memory_document, selected_memory = project_memory(
@@ -659,21 +706,42 @@ class Conversation:
         if budget is not None:
             from .agent.prompt import COMPACT_TOOLS, TOOLS
 
-            def size():
-                instructions = COMPACT_TOOLS if budget.compact else TOOLS
-                return estimate_tokens(instructions + prompt + json.dumps(data, ensure_ascii=False))
+            instructions = COMPACT_TOOLS if budget.compact else TOOLS
 
-            if size() > budget.input and checkpoints.compact(
-                self.store, self.providers, item, mid, force=True
-            ):
+            def size():
+                # 与请求计数同口径：消息按角色序列化后再估算，并计入工具定义。
+                body = json.dumps([
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": prompt + json.dumps(data, ensure_ascii=False)},
+                ], ensure_ascii=False)
+                return int(estimate_tokens(body) * 1.05) + budget.tool_definitions
+
+            def recall(room):
+                with self.store.connect() as db:
+                    return history_sources(db, item, mid, text, max(0, room))
+
+            # 摘要优先于逐条原文；历史原文只占用扣除摘要与权威状态后的剩余额度，
+            # 命中证据与问答配对仍先于无关的近期条目。
+            checkpoint = None
+            if size() > budget.input:
                 with self.store.connect() as db:
                     checkpoint = checkpoints.latest(db, item, mid)
+                if checkpoint is None and checkpoints.compact(
+                    self.store, self.providers, item, mid, force=True
+                ):
+                    with self.store.connect() as db:
+                        checkpoint = checkpoints.latest(db, item, mid)
             if checkpoint is not None:
                 data["滚动摘要（历史资料）"] = json.loads(checkpoints.summary_input(checkpoint))
-            while sources and size() > budget.input:
-                sources.pop(0)
-            if size() > budget.input:
+            data["引用原文"] = []
+            sources = recall(budget.input - size())
+            data["引用原文"] = sources
+            if size() > budget.input and "滚动摘要（历史资料）" in data:
+                # 摘要自身放不下时退回权威状态与必要历史，仍保留命中的旧证据。
                 data.pop("滚动摘要（历史资料）", None)
+                data["引用原文"] = []
+                sources = recall(budget.input - size())
+                data["引用原文"] = sources
             if size() > budget.input:
                 raise UserError("当前问题和必要信息超出模型窗口，请缩短问题或调整模型容量后重试。")
         prompt += json.dumps(data, ensure_ascii=False)

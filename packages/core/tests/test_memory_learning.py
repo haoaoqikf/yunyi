@@ -26,6 +26,11 @@ def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
                  sensitive=True, inferred=False, conflict=False),
             dict(kind="goal", rule="无效来源", sources=[999],
                  sensitive=False, inferred=False, conflict=False),
+            # 推断与冲突候选同样只等待确认，不会自动写入。
+            dict(kind="habit", rule="每天七点跑步", sources=ids[3:5],
+                 sensitive=False, inferred=True, conflict=False),
+            dict(kind="preference", rule="我偏好详细的周报", sources=ids[5:7],
+                 sensitive=False, inferred=False, conflict=True),
         ])
 
     events = []
@@ -39,7 +44,7 @@ def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
             ("我偏好简短的周报", "automatic")
         ]
         assert [row[0] for row in db.execute("SELECT state FROM memory_candidate ORDER BY id")] == [
-            "accepted", "pending"
+            "accepted", "pending", "pending", "pending"
         ]
     assert events == [("timeline", {})]
     surface = surfaces.get("memory_candidate:2")

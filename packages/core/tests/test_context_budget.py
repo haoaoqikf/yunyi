@@ -12,6 +12,55 @@ def test_small_window_ordinary_chat_reaches_provider(tmp_path, vault):
         assert app.timeline()["messages"][-1]["body"] == "收到。"
 
 
+def test_small_window_recall_keeps_evidence_and_reaches_provider(tmp_path, vault):
+    import json
+
+    from yunyi_core.storage import message
+
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": "周四十七点。"}],
+                 context_window=8192) as (app, provider):
+        with app.store.connect() as db:
+            for turn in range(30):
+                body = f"第 {turn} 次无关整理。" + "无关记录。" * 200
+                reply = "已整理。"
+                if turn == 2:
+                    body = "云杉样本的移交时间后来怎么定的？"
+                    reply = "周四十七点整，白色封套。"
+                question = message(db, "用户", body)
+                message(db, "云仪", reply, reply_to=question)
+        app.send("云杉样本的移交时间是什么？")
+
+        # 8K 窗口下仍能发出请求，并保留命中的旧证据而不是整条丢弃。
+        # 后台提炼也会调用模型，因此按问题内容定位本轮聊天请求。
+        sent = [
+            json.dumps(request["body"], ensure_ascii=False)
+            for request in provider.requests
+            if "云杉样本的移交时间是什么" in json.dumps(request["body"], ensure_ascii=False)
+        ]
+        assert sent, app.timeline()["messages"]
+        assert "周四十七点整" in sent[-1]
+
+
+def test_mid_window_full_tools_with_long_history_reaches_provider(tmp_path, vault):
+    import json
+
+    from yunyi_core.storage import message
+
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": "收到。"}],
+                 context_window=32768) as (app, provider):
+        with app.store.connect() as db:
+            for turn in range(40):
+                question = message(db, "用户", f"第 {turn} 轮。" + "记录。" * 600)
+                message(db, "云仪", "收到。" + "记录。" * 600, reply_to=question)
+        app.send("总结一下之前的记录。")
+
+        replies = [row for row in app.timeline()["messages"] if row["role"] == "云仪"]
+        # 完整工具集的定义也要计入预算，32K 窗口下长历史不能把请求挤出上限。
+        assert replies[-1]["status"] == "完成", replies[-1]
+        assert any("总结一下之前的记录" in json.dumps(request["body"], ensure_ascii=False)
+                   for request in provider.requests)
+
+
 @pytest.mark.parametrize(
     ("window", "expected"),
     [(8192, (4096, 819, 3277)), (262144, (52428, 26214, 183502)),
