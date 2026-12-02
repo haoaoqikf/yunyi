@@ -26,16 +26,20 @@ export function ModalHost({
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (typeof element.showModal === "function") {
-      element.showModal();
-    } else {
-      element.setAttribute("open", "");
+    // 已经打开的对话框再次 showModal 会抛错，先看状态。
+    if (!element.open) {
+      if (typeof element.showModal === "function") element.showModal();
+      else element.setAttribute("open", "");
     }
-    close.current?.focus();
     return () => {
       if (typeof element.close === "function" && element.open) element.close();
     };
   }, []);
+
+  useEffect(() => {
+    // 队列推进到下一个实例时，焦点仍停在关闭上。
+    close.current?.focus();
+  }, [surface.id]);
 
   return (
     <dialog
