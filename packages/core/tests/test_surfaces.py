@@ -10,6 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from support import harness
 from yunyi_core.delegation import Delegations
+from yunyi_core.service import Service
 from yunyi_core.errors import UserError
 from yunyi_core.storage import Store
 from yunyi_core.surfaces import Surfaces
@@ -38,7 +39,9 @@ def write_once(app, provider, work):
         ]
     )
     app.handlers["chat.send"](text="把结论写到 笔记.md")
-    return app.handlers["timeline"]()["surfaces"][0]
+    return [
+        s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"
+    ][0]
 
 
 def test_allowed_surface_keeps_request_and_result(tmp_path, vault):
@@ -174,3 +177,74 @@ def test_backfill_turns_old_records_into_surfaces(tmp_path):
         engine.dispose()
     assert rows["approval:1:c1"] == ("待确认", 1, 0)
     assert rows["permission:k1"] == ("允许", 2, 0)
+
+def test_changes_are_coalesced_into_one_delivery(tmp_path):
+    store = Store(tmp_path)
+    delivered = []
+    surfaces = Surfaces(store, delivered.append, window=60)
+    surfaces.open("probe", "approval", "client", None, {"tool_name": "write_file"})
+    for _ in range(5):
+        surfaces.update("probe", outcome="已拒绝本次操作")
+    surfaces.flush()
+    assert len(delivered) == 1, delivered
+    assert delivered[0]["id"] == "probe"
+    assert delivered[0]["revision"] == 6
+    assert delivered[0]["state"] == "待确认"
+
+
+def test_update_event_carries_the_full_instance(tmp_path, vault):
+    events = []
+    app = Service(
+        tmp_path / "data", lambda name, data: events.append((name, data)), vault,
+        defer_polling=True,
+    )
+    try:
+        app.surfaces.open("probe", "approval", "client", None, {"tool_name": "write_file"})
+        app.surfaces.finish("probe", "拒绝", "已拒绝本次操作")
+        app.surfaces.flush()
+        updates = [data["surface"] for name, data in events if name == "surface.updated"]
+        assert updates, events
+        assert updates[-1]["state"] == "拒绝"
+        assert updates[-1]["actions"] == []
+        assert updates[-1]["phase"] == "settled"
+    finally:
+        app.close()
+
+
+def test_plain_answer_has_no_run_surface(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.append({"kind": "text", "text": "你好。"})
+        app.handlers["chat.send"](text="你好")
+        assert app.handlers["timeline"]()["surfaces"] == []
+
+
+def test_run_surface_reports_evidence_and_settles(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.extend(
+            [
+                {"kind": "tool", "name": "list_items", "args": {}},
+                {"kind": "tool", "name": "list_items", "args": {}},
+                {"kind": "text", "text": "看过了。"},
+            ]
+        )
+        app.handlers["chat.send"](text="看看事项")
+        data = app.handlers["timeline"]()
+        runs = [s for s in data["surfaces"] if s["kind"] == "run"]
+        assert len(runs) == 1
+        run = runs[0]
+        assert run["message"] == data["messages"][0]["id"]
+        assert run["payload"]["calls"] == 2
+        assert run["payload"]["budget"] == 12
+        assert run["payload"]["step"] == "list_items"
+        assert run["phase"] == "settled"
+        assert run["state"] == "完成"
+        assert run["actions"] == []
+        assert run["payload"]["state"] == "完成"
+
+
+def test_surface_table_has_source_column(tmp_path):
+    with Store(tmp_path).connect() as db:
+        columns = {
+            row[1] for row in db.execute("PRAGMA table_info(surface)").fetchall()
+        }
+    assert {"revision", "source"} <= columns

@@ -113,6 +113,13 @@ class Runtime:
                 "UPDATE agent_run SET state=?,updated=CURRENT_TIMESTAMP WHERE id=?",
                 (state, run),
             )
+        # 执行进度实例绑定运行状态；还没有实例时这里是空操作。
+        self.surfaces.refresh("run", f"run:{run}")
+
+    def _finish_run_surface(self, run, state, outcome=None):
+        # 先按权威记录重建最后一帧，再标记实例结束；否则卡片会停在旧阶段。
+        self.surfaces.refresh("run", f"run:{run}")
+        self.surfaces.finish(f"run:{run}", state, outcome)
 
     def _save_run(self, run, conversation, usage, state):
         with self.store.connect() as db:
@@ -125,6 +132,8 @@ class Runtime:
                     run,
                 ),
             )
+        # 暂停在授权时也要更新进度实例，否则卡片会停在「执行中」。
+        self.surfaces.refresh("run", f"run:{run}")
 
     def _step(self, run, question, kind, title, state, detail="", emit=None):
         with self.store.connect() as db:
@@ -135,6 +144,8 @@ class Runtime:
                 "INSERT INTO agent_step(run,seq,kind,title,state,detail) VALUES (?,?,?,?,?,?)",
                 (run, seq, kind, title, state, detail[:2000]),
             )
+        # 第一次真的有工具调用时才出现进度实例，普通问答不附加空卡片。
+        self.surfaces.ensure_bound(f"run:{run}", "run", "client", question, "run")
         if emit:
             emit(
                 {
@@ -209,6 +220,7 @@ class Runtime:
             model, _ = models.selected(self.store, self.vault)
         except UserError as exc:
             self._set_state(run, "失败")
+            self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         ctx = self._context(item, workdir, question)
         agent = self._agent(model, ctx, workdir)
@@ -273,6 +285,7 @@ class Runtime:
         except UsageLimitExceeded:
             self._set_state(run, "已停止")
             self._close_surfaces(run, "已中断", "已停止")
+            self._finish_run_surface(run, "已停止", "已达到调用上限")
             return Outcome(
                 run=run,
                 stopped=True,
@@ -284,16 +297,19 @@ class Runtime:
         except RunCancelled:
             self._set_state(run, "已取消")
             self._close_surfaces(run, "已取消", "已取消")
+            self._finish_run_surface(run, "已取消")
             return Outcome(run=run, cancelled=True)
         except Exception as exc:  # noqa: BLE001
             logging.exception("本地执行失败")
             mapped = models.translate(exc)
             self._set_state(run, "失败")
             self._close_surfaces(run, "已中断", "执行失败")
+            self._finish_run_surface(run, "失败", "执行失败")
             return Outcome(run=run, error=str(mapped or "本地执行失败，请重试。"))
 
         if result is None:
             self._set_state(run, "失败")
+            self._finish_run_surface(run, "失败", "没有返回结果")
             return Outcome(run=run, error="本地执行没有返回结果，请重试。")
 
         if pending is not None or isinstance(result.output, DeferredToolRequests):
@@ -305,6 +321,7 @@ class Runtime:
         text = result.output if isinstance(result.output, str) else ""
         self._save_run(run, result.conversation, result.usage, "完成")
         self._close_surfaces(run, outcome="执行完成")
+        self._finish_run_surface(run, "完成")
         return Outcome(run=run, text=text)
 
     def _save_pending(self, run, requests):
@@ -391,6 +408,7 @@ class Runtime:
             model, _ = models.selected(self.store, self.vault)
         except UserError as exc:
             self._set_state(run, "失败")
+            self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         agent = self._agent(model, ctx, workdir)
         token = CancellationToken()

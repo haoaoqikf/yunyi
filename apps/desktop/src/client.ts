@@ -163,6 +163,11 @@ export interface Surface {
     hint?: string;
     filled?: boolean;
     note?: string;
+    state?: string;
+    calls?: number;
+    budget?: number;
+    step?: string;
+    workdir?: string;
   };
   state: string;
   outcome?: string | null;

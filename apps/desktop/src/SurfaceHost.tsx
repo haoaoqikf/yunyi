@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { ApprovalSurface } from "./ApprovalSurface";
 import { ConfigSurface } from "./ConfigSurface";
+import { RunSurface } from "./RunSurface";
 import type { Surface } from "./client";
 
 /** 视图提交动作的唯一出口；动作标识来自核心投影，界面只负责转发。 */
@@ -19,6 +20,7 @@ export interface SurfaceBodyProps {
 const BODIES: Record<string, ComponentType<SurfaceBodyProps>> = {
   approval: ApprovalSurface,
   config: ConfigSurface,
+  run: RunSurface,
 };
 
 /**

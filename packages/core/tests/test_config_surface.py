@@ -230,7 +230,9 @@ def test_memories_are_listed_revised_and_disabled_in_conversation(tmp_path, vaul
             ]
         )
         app.handlers["chat.send"](text="把那条偏好改成周一汇总")
-        approval = app.handlers["timeline"]()["surfaces"][-1]
+        approval = [
+            s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"
+        ][-1]
         assert approval["actions"]
         assert act(app, approval, "allow")["applied"] is True
         rules = [m["rule"] for m in app.handlers["timeline"]()["memories"]]
@@ -247,7 +249,9 @@ def test_memories_are_listed_revised_and_disabled_in_conversation(tmp_path, vaul
             ]
         )
         app.handlers["chat.send"](text="停用这条偏好")
-        approval = app.handlers["timeline"]()["surfaces"][-1]
+        approval = [
+            s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "approval"
+        ][-1]
         assert act(app, approval, "allow")["applied"] is True
         assert app.handlers["timeline"]()["memories"][0]["enabled"] == 0
-        assert listed["surfaces"] == []
+        assert [s for s in listed["surfaces"] if s["kind"] == "config"] == []

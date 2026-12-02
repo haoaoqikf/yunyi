@@ -91,3 +91,29 @@ it("同一视图在消息内与独立挂载下表现一致", () => {
   fireEvent.click(screen.getByRole("button", { name: "允许一次" }));
   expect(act).toHaveBeenCalledWith("allow");
 });
+
+it("执行进度视图只显示可核对的事实", () => {
+  render(
+    <SurfaceHost
+      surface={{
+        ...pending,
+        id: "run:3",
+        kind: "run",
+        payload: {
+          state: "执行中",
+          calls: 2,
+          budget: 12,
+          step: "write_file",
+          workdir: "C:/work",
+        },
+      }}
+      act={vi.fn(async () => {})}
+      busy={false}
+    />,
+  );
+  expect(screen.getByText("执行中")).toBeTruthy();
+  expect(screen.getByText("最近一步：write_file")).toBeTruthy();
+  expect(screen.getByText(/2 \/ 12 次调用/)).toBeTruthy();
+  expect(screen.getByText("C:/work")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});

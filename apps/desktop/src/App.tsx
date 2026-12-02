@@ -23,6 +23,7 @@ import {
 } from "./client";
 import { AgentPanel } from "./AgentPanel";
 import { SurfaceHost } from "./SurfaceHost";
+import { mergeSnapshot, mergeSurface } from "./surfaceState";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, type Appearance } from "./appearance";
 import {
@@ -167,21 +168,26 @@ export default function App() {
       seen,
     );
     setData((current) => {
-      const first = value.messages[0];
+      // 整页读取决定实例集合，同 id 取版本较高的内容，避免乱序事件把新状态盖回旧值。
+      const merged = {
+        ...value,
+        surfaces: mergeSnapshot(current.surfaces ?? [], value.surfaces ?? []),
+      };
+      const first = merged.messages[0];
       // 刷新覆盖最新窗口中的状态，仅保留与该窗口相接的已加载历史。
-      if (!keepHistory.current || !first) return value;
+      if (!keepHistory.current || !first) return merged;
       const overlap = current.messages.findIndex(
         (message) => message.id === first.id,
       );
-      if (overlap < 0) return value;
+      if (overlap < 0) return merged;
       return {
-        ...value,
+        ...merged,
         older: current.older,
         messages: [
           ...current.messages
             .slice(0, overlap)
             .map((m) => (updated && m.id === updated.id ? updated : m)),
-          ...value.messages,
+          ...merged.messages,
         ],
       };
     });
@@ -251,6 +257,13 @@ export default function App() {
                 ? current
                 : [...current, step].slice(-12),
             );
+          } else if (e.payload.name === "surface.updated") {
+            // 只更新已知实例：集合仍以整页读取为准。
+            const next = (e.payload.data as { surface: Surface }).surface;
+            setData((current) => ({
+              ...current,
+              surfaces: mergeSurface(current.surfaces ?? [], next),
+            }));
           } else if (e.payload.name === "notice" && "text" in e.payload.data)
             setNotice(e.payload.data.text || "");
           else if (e.payload.name !== "ready" && redraw === undefined) {
@@ -475,9 +488,7 @@ export default function App() {
       );
       setData((current) => ({
         ...current,
-        surfaces: (current.surfaces ?? []).map((item) =>
-          item.id === result.surface.id ? result.surface : item,
-        ),
+        surfaces: mergeSurface(current.surfaces ?? [], result.surface),
       }));
     } catch (e) {
       setNotice(errorText(e));

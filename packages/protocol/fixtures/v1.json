@@ -22,6 +22,14 @@
       "data": { "run": 3, "question": 21, "seq": 1, "kind": "tool", "title": "read_file", "state": "执行中" }
     },
     {
+      "version": 1, "kind": "event", "name": "surface.updated",
+      "data": { "surface": {
+        "id": "run:3", "kind": "run", "origin": "client", "message": 21,
+        "payload": { "state": "执行中", "calls": 2, "budget": 12, "step": "write_file", "workdir": "C:/work" },
+        "state": "待确认", "outcome": null, "phase": "pending", "revision": 4, "actions": [],
+        "created": "2026-12-01 10:00:00", "decided": null } }
+    },
+    {
       "version": 1, "kind": "response", "id": "surfaces",
       "result": { "messages": [], "surfaces": [
         { "id": "approval:3:call_1", "kind": "approval", "origin": "client", "message": 7,

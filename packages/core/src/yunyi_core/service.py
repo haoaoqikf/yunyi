@@ -3,7 +3,7 @@ import re
 from threading import Event, Thread
 from uuid import uuid4
 
-from .agent.runtime import Runtime
+from .agent.runtime import TOOL_LIMIT, Runtime
 from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
@@ -45,7 +45,8 @@ class Service:
                 vault = Vault("yunyi/" + setting(db, "vault"))
         self.emit = emit
         self.config = Config(self.store, vault)
-        self.surfaces = Surfaces(self.store)
+        self.surfaces = Surfaces(self.store, self._publish)
+        self.surfaces.bind("run", self._run_payload)
         self.providers = Providers(self.store, vault)
         self.prs = Followup(self.store, vault, emit, config=self.config)
         self.tasks = Delegations(self.store, emit, config=self.config, surfaces=self.surfaces)
@@ -99,6 +100,40 @@ class Service:
 
     def start_polling(self):
         self.worker.start()
+
+    def _publish(self, row):
+        """实例变化按合并窗口送达；集合仍由整页读取决定，事件只更新已知实例。"""
+        self.emit(
+            "surface.updated",
+            {"surface": self.surfaces.project(row, self.tasks.pending_keys())},
+        )
+
+    def _run_payload(self, id):
+        """执行进度只取可核对的事实：阶段、已完成调用数、预算与最近一步。"""
+        try:
+            run = int(id.removeprefix("run:"))
+        except ValueError:
+            return None
+        with self.store.connect() as db:
+            row = db.execute(
+                "SELECT state,workdir FROM agent_run WHERE id=?", (run,)
+            ).fetchone()
+            if row is None:
+                return None
+            calls = db.execute(
+                "SELECT COUNT(*) FROM agent_step WHERE run=? AND kind='result'", (run,)
+            ).fetchone()[0]
+            step = db.execute(
+                "SELECT title FROM agent_step WHERE run=? AND kind='tool' ORDER BY seq DESC LIMIT 1",
+                (run,),
+            ).fetchone()
+        return {
+            "state": row["state"],
+            "calls": calls,
+            "budget": TOOL_LIMIT,
+            "step": step["title"] if step else "",
+            "workdir": row["workdir"] or "",
+        }
 
     def configure_workspace(self, path=""):
         return {"workspace": self.config.set("local_workspace", path or "")["value"]}

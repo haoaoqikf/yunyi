@@ -252,3 +252,70 @@ it("动作响应直接替换实例，不重新读取整页时间线", async () =
     .mock.calls.filter(([method]) => method === "timeline");
   expect(timelineCalls).toHaveLength(1);
 });
+
+it("执行进度事件只更新已知实例，不重新读取整页时间线", async () => {
+  const question = { ...saved, body: "看看事项", status: "完成" };
+  const run = {
+    id: "run:3",
+    kind: "run",
+    origin: "client",
+    message: question.id,
+    payload: { state: "执行中", calls: 0, budget: 12, step: "" },
+    state: "待确认",
+    outcome: null,
+    phase: "pending" as const,
+    revision: 2,
+    actions: [],
+    created: "今天",
+    decided: null,
+  };
+  vi.mocked(invoke).mockResolvedValue(null);
+  vi.mocked(call).mockImplementation(async (method) => {
+    if (method === "timeline")
+      return { ...empty, messages: [question], surfaces: [run] };
+    return {};
+  });
+  render(<App />);
+  expect(await screen.findByText("0 / 12 次调用")).toBeTruthy();
+
+  const handler = vi
+    .mocked(listen)
+    .mock.calls.find(([event]) => event === "core-event")![1] as (event: {
+    payload: unknown;
+  }) => void;
+  await act(async () =>
+    handler({
+      payload: {
+        version: 1,
+        kind: "event",
+        name: "surface.updated",
+        data: {
+          surface: {
+            ...run,
+            revision: 3,
+            payload: { ...run.payload, calls: 1, step: "list_items" },
+          },
+        },
+      },
+    }),
+  );
+  expect(await screen.findByText("1 / 12 次调用")).toBeTruthy();
+  expect(screen.getByText("最近一步：list_items")).toBeTruthy();
+
+  // 未知实例直接丢弃：翻走的历史实例不该被事件吸回屏幕。
+  await act(async () =>
+    handler({
+      payload: {
+        version: 1,
+        kind: "event",
+        name: "surface.updated",
+        data: { surface: { ...run, id: "run:99", revision: 1 } },
+      },
+    }),
+  );
+  expect(screen.queryAllByLabelText("执行进度")).toHaveLength(1);
+  const timelineCalls = vi
+    .mocked(call)
+    .mock.calls.filter(([method]) => method === "timeline");
+  expect(timelineCalls).toHaveLength(1);
+});

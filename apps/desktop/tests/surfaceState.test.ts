@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { mergeSnapshot, mergeSurface } from "../src/surfaceState";
+import type { Surface } from "../src/client";
+
+const base: Surface = {
+  id: "s1",
+  kind: "approval",
+  origin: "client",
+  message: 1,
+  payload: {},
+  state: "待确认",
+  outcome: null,
+  phase: "pending",
+  revision: 2,
+  actions: [],
+  created: "2026-12-01 10:00:00",
+  decided: null,
+};
+
+describe("实例的增量合并", () => {
+  it("事件只更新已知实例", () => {
+    const next = { ...base, revision: 3, state: "允许" };
+    expect(mergeSurface([base], next)).toEqual([next]);
+    expect(mergeSurface([], next)).toEqual([]);
+  });
+
+  it("旧版本事件被忽略", () => {
+    const current = { ...base, revision: 5, state: "允许" };
+    const stale = { ...base, revision: 4, state: "待确认" };
+    expect(mergeSurface([current], stale)).toEqual([current]);
+  });
+
+  it("整页快照决定集合，同一实例取较高版本", () => {
+    const older = { ...base, id: "s2", revision: 1 };
+    const current = { ...base, revision: 7, state: "允许" };
+    const page = [{ ...base, revision: 6, state: "待确认" }, older];
+    expect(mergeSnapshot([current], page)).toEqual([
+      { ...current, revision: 7 },
+      older,
+    ]);
+  });
+
+  it("快照里已有的实例不再回退到旧版本", () => {
+    const current = { ...base, revision: 3 };
+    expect(mergeSnapshot([current], [{ ...base, revision: 2 }])).toEqual([
+      current,
+    ]);
+  });
+});

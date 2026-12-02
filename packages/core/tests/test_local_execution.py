@@ -13,8 +13,9 @@ def workspace(app, path):
 
 def pending(app):
     data = app.handlers["timeline"]()
-    assert len(data["surfaces"]) == 1, data["surfaces"]
-    surface = data["surfaces"][0]
+    approvals = [s for s in data["surfaces"] if s["kind"] == "approval"]
+    assert len(approvals) == 1, data["surfaces"]
+    surface = approvals[0]
     assert surface["phase"] == "pending"
     assert surface["actions"]
     assert surface["message"] == data["messages"][0]["id"]
@@ -70,7 +71,7 @@ def test_write_waits_for_approval_and_denial_keeps_file(tmp_path, vault):
         decide(app, approval, "deny")
         assert not (work / "笔记.md").exists()
         data = app.handlers["timeline"]()
-        assert [s for s in data["surfaces"] if s["actions"]] == []
+        assert [s for s in data["surfaces"] if s["kind"] == "approval" and s["actions"]] == []
         assert data["surfaces"][0]["state"] == "拒绝"
         assert data["messages"][0]["status"] == "完成"
         assert data["messages"][-1]["body"] == "已取消写入。"
@@ -174,9 +175,10 @@ def test_cancel_pending_approval_marks_it_cancelled(tmp_path, vault):
         approval = pending(app)
         app.handlers["agent.cancel"](run=approval["run"])
         data = app.handlers["timeline"]()
-        assert [s for s in data["surfaces"] if s["actions"]] == []
-        assert data["surfaces"][0]["state"] == "已取消"
-        assert data["surfaces"][0]["payload"]["tool_name"] == "write_file"
+        assert [s for s in data["surfaces"] if s["kind"] == "approval" and s["actions"]] == []
+        cancelled = [s for s in data["surfaces"] if s["kind"] == "approval"][0]
+        assert cancelled["state"] == "已取消"
+        assert cancelled["payload"]["tool_name"] == "write_file"
         assert data["messages"][0]["status"] == "已取消"
         assert not (work / "取消.md").exists()
 
@@ -216,14 +218,15 @@ def test_pending_approval_survives_restart(tmp_path, vault):
         reopened = Service(tmp_path / "data", lambda *_: None, vault)
         try:
             data = reopened.handlers["timeline"]()
-            assert [s["payload"]["tool_call_id"] for s in data["surfaces"]] == [
+            approvals = [s for s in data["surfaces"] if s["kind"] == "approval"]
+            assert [s["payload"]["tool_call_id"] for s in approvals] == [
                 approval["tool_call_id"]
             ]
-            assert data["surfaces"][0]["actions"]
+            assert approvals[0]["actions"]
             reopened.handlers["surface.act"](
                 id=approval["id"],
                 action="allow",
-                revision=data["surfaces"][0]["revision"],
+                revision=approvals[0]["revision"],
             )
             assert (work / "重开.md").read_text(encoding="utf-8") == "重开后写入"
         finally:

@@ -13,7 +13,7 @@
 
 import json
 from contextlib import contextmanager
-from threading import RLock
+from threading import RLock, Timer
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -53,7 +53,19 @@ class ConfigForm(BaseModel):
     note: str = ""
 
 
-MODELS = {"approval": Approval, "config": ConfigForm}
+class Run(BaseModel):
+    """执行进度实例的展示字段：只放可核对的事实，不含模型自述的进度。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    state: str
+    calls: int = 0
+    budget: int = 0
+    step: str = ""
+    workdir: str = ""
+
+
+MODELS = {"approval": Approval, "config": ConfigForm, "run": Run}
 
 # 每类实例当前允许的动作标识。界面按返回的列表渲染，不自行增删。
 ACTION_IDS = {"approval": ("allow", "deny"), "config": ("submit", "cancel")}
@@ -91,17 +103,25 @@ def page(db, messages):
     ]
 
 
+
 class Surfaces:
     """实例的读写入口。写入统一在这里递增版本，读取统一在这里投影动作。
 
-    传入 `db` 时沿用调用方的事务：审批登记要与 `approval` 行同一次提交，
-    另开连接会在 SQLite 的写锁上互相等待。
+    写入后按实例合并推送：同一实例在 `window` 秒内的连续变化只送达一次最新值，
+    界面因此不需要自己攒事件。传入 `db` 时沿用调用方的事务：审批登记要与
+    `approval` 行同一次提交，另开连接会在 SQLite 的写锁上互相等待。
     """
 
-    def __init__(self, store):
+    def __init__(self, store, publish=None, window=0.1):
         self.store = store
-        # 核心按行并发处理请求，同一实例的写入与版本比较共用一把锁。
+        self.publish = publish
+        self.window = window
+        # 核心按行并发处理请求，写入、队列与版本比较共用一把锁。
         self.lock = RLock()
+        self._queue = {}
+        self._timer = None
+        # 绑定来源 -> 从权威记录重建展示数据的函数；由服务装配，核心不猜业务字段。
+        self.builders = {}
 
     @contextmanager
     def _connection(self, db=None):
@@ -112,20 +132,64 @@ class Surfaces:
                 with self.store.connect() as conn:
                     yield conn
 
+    # ---- 推送 ----
+
+    def bind(self, source, builder):
+        self.builders[source] = builder
+
+    def touch(self, id):
+        """把一次变化排进合并窗口；窗口结束后按实例送最新值。"""
+        if self.publish is None:
+            return
+        with self.lock:
+            self._queue[id] = True
+            if self._timer is None:
+                self._timer = Timer(self.window, self.flush)
+                self._timer.daemon = True
+                self._timer.start()
+
+    def flush(self):
+        """立即送达排队的变化。测试用它避免等待定时器。"""
+        with self.lock:
+            queue, self._queue, self._timer = self._queue, {}, None
+        for id in queue:
+            row = self.get(id)
+            if row is not None:
+                self.publish(row)
+
+    def ensure_bound(self, id, kind, origin, message, source):
+        """第一次真正产生业务状态时才出现绑定实例，避免空卡片。"""
+        if self.get(id) is None:
+            self.open_bound(id, kind, origin, message, source)
+        else:
+            self.refresh(source, id)
+
+    def refresh(self, source, id):
+        """按绑定的业务状态重建实例展示数据；已结束的实例不再刷新。"""
+        builder = self.builders.get(source)
+        row = self.get(id)
+        if builder is None or row is None or row["state"] != PENDING:
+            return
+        payload = builder(id)
+        if payload is not None:
+            self.update(id, payload=payload_of(row["kind"], payload))
+
     # ---- 写入 ----
 
-    def open(self, id, kind, origin, message, payload, *, run=None, ref=None, db=None):
+    def open(
+        self, id, kind, origin, message, payload, *, run=None, ref=None, source=None, db=None
+    ):
         """登记或重置一个实例。重复登记同一标识视为同一次交互的重新开始。"""
         data = payload_of(kind, payload)
         with self._connection(db) as conn:
             conn.execute(
-                """INSERT INTO surface(id,kind,origin,message,run,ref,payload,state,revision)
-                   VALUES (?,?,?,?,?,?,?,?,1)
+                """INSERT INTO surface(id,kind,origin,message,run,ref,payload,state,source,revision)
+                   VALUES (?,?,?,?,?,?,?,?,?,1)
                    ON CONFLICT(id) DO UPDATE SET
                      kind=excluded.kind,origin=excluded.origin,message=excluded.message,
                      run=excluded.run,ref=excluded.ref,payload=excluded.payload,
                      state=excluded.state,outcome=NULL,decided=NULL,
-                     revision=surface.revision+1""",
+                     source=excluded.source,revision=surface.revision+1""",
                 (
                     id,
                     kind,
@@ -135,8 +199,20 @@ class Surfaces:
                     ref,
                     json.dumps(data, ensure_ascii=False),
                     PENDING,
+                    source,
                 ),
             )
+        self.touch(id)
+
+    def open_bound(self, id, kind, origin, message, source, *, run=None, ref=None):
+        """登记一个绑定实例：首帧展示数据也由权威记录生成，调用方不提供数值。"""
+        builder = self.builders.get(source)
+        if builder is None:
+            raise UserError("这个绑定的数据来源尚未登记。")
+        payload = builder(id)
+        if payload is None:
+            raise UserError("绑定的数据还不可用。")
+        self.open(id, kind, origin, message, payload, run=run, ref=ref, source=source)
 
     def update(self, id, *, state=None, outcome=_UNSET, payload=None, decided=False, db=None):
         sets, args = [], []
@@ -156,14 +232,23 @@ class Surfaces:
         sets.append("revision=revision+1")
         with self._connection(db) as conn:
             conn.execute(f"UPDATE surface SET {','.join(sets)} WHERE id=?", (*args, id))
+        self.touch(id)
 
     def finish(self, id, state, outcome=None, db=None):
         self.update(id, state=state, outcome=outcome, decided=True, db=db)
 
     def finish_run(self, run, *, state=None, outcome=None):
         """把一次执行的终态写回它的实例：未决的结束，已允许的补上结果。"""
+        touched = set()
         with self._connection() as db:
             if state:
+                touched.update(
+                    row[0]
+                    for row in db.execute(
+                        "SELECT id FROM surface WHERE run=? AND kind='approval' AND state=?",
+                        (run, PENDING),
+                    )
+                )
                 db.execute(
                     """UPDATE surface SET state=?,decided=COALESCE(decided,CURRENT_TIMESTAMP),
                               revision=revision+1
@@ -172,11 +257,20 @@ class Surfaces:
                 )
             if outcome:
                 # 只补充已允许那一项的结果；拒绝与取消保留各自的措辞。
+                touched.update(
+                    row[0]
+                    for row in db.execute(
+                        "SELECT id FROM surface WHERE run=? AND kind='approval' AND state='允许'",
+                        (run,),
+                    )
+                )
                 db.execute(
                     """UPDATE surface SET outcome=?,revision=revision+1
                        WHERE run=? AND kind='approval' AND state='允许'""",
                     (outcome, run),
                 )
+        for id in touched:
+            self.touch(id)
 
     def interrupt_delegations(self):
         """委托的待决授权只在进程内存里，重启后一律标记为已中断。"""

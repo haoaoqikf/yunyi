@@ -121,6 +121,10 @@
         {
           "if": { "properties": { "name": { "const": "agent.activity" } } },
           "then": { "properties": { "data": { "$ref": "#/definitions/activity" } } }
+        },
+        {
+          "if": { "properties": { "name": { "const": "surface.updated" } } },
+          "then": { "properties": { "data": { "$ref": "#/definitions/surfaceUpdate" } } }
         }
       ],
       "required": [
@@ -452,6 +456,14 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 32 },
         "style": { "enum": ["primary", "danger", "quiet"] }
+      }
+    },
+    "surfaceUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["surface"],
+      "properties": {
+        "surface": { "$ref": "#/definitions/surface" }
       }
     },
     "activity": {

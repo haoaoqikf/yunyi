@@ -126,13 +126,38 @@ async function main() {
   );
   await shot("denied");
 
-  // 三、重开后仍可回看，但按钮失效
+  // 三、执行进度随执行推进在同一实例上更新，页面不重载
+  await send("再写一个文件，看看进度");
+  const progress = page
+    .locator("article", { hasText: "再写一个文件，看看进度" })
+    .first();
+  const run = progress.locator(".surface-run");
+  await run.waitFor();
+  await run.getByText("等待你的确认").waitFor({ timeout: 30000 });
+  check((await run.innerText()).includes("0 / 12"), "进度卡显示已完成调用数");
+  const handle = await run.elementHandle();
+  await progress
+    .locator('.surface-approval[data-state="待确认"]')
+    .getByRole("button", { name: "允许一次" })
+    .click();
+  await page.waitForFunction(
+    (card) => card.dataset.state === "完成",
+    await run.elementHandle(),
+    { timeout: 30000 },
+  );  check(
+    await handle.evaluate((element) => element.isConnected),
+    "进度卡在原位更新，页面没有重载",
+  );
+  check((await run.innerText()).includes("1 / 12"), "完成后写回调用数");
+  await shot("live-run");
+
+  // 四、重开后仍可回看，但按钮失效
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector("textarea", { timeout: 30000 });
   await page.waitForSelector(".surface-approval", { timeout: 30000 });
   check(
-    (await page.locator(".surface-approval").count()) === 2,
-    "重开后两条授权记录都还在",
+    (await page.locator(".surface-approval").count()) === 3,
+    "重开后三条授权记录都还在",
   );
   check(
     (await page.locator(".surface-approval button").count()) === 0,
