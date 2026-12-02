@@ -5,6 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 from support import harness
 from yunyi_core.service import Service
+from yunyi_core.errors import UserError
 from yunyi_core.storage import Store
 
 
@@ -63,7 +64,7 @@ def test_follow_and_provider_switch_share_one_conversation(tmp_path, vault):
         assert app.handlers["timeline"]()["messages"][-1]["body"] == "第二家供应商的回答"
 
 
-def test_upgrade_first_revision_preserves_rules(tmp_path):
+def test_pre_release_store_leaves_old_revision_intact(tmp_path):
     from pathlib import Path
 
     config = Config()
@@ -83,10 +84,9 @@ def test_upgrade_first_revision_preserves_rules(tmp_path):
         db.exec_driver_sql(
             "INSERT INTO memory(item,rule,enabled,source) VALUES ('o/r#1','提醒我',1,1)"
         )
+    with pytest.raises(UserError, match="新的数据目录"):
+        Store(tmp_path)
+    with engine.connect() as db:
+        assert db.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0001"
+        assert db.exec_driver_sql("SELECT rule FROM memory WHERE source=1").scalar() == "提醒我"
     engine.dispose()
-    with Store(tmp_path).connect() as db:
-        rule = db.execute("SELECT * FROM memory").fetchone()
-        assert rule["kind"] == "reminder" and rule["source"] == 1
-        assert (
-            db.execute("SELECT body FROM message WHERE id=1").fetchone()[0] == "提醒我"
-        )
