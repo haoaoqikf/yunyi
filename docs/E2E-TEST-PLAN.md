@@ -242,4 +242,5 @@ node scripts/verify-desktop-ui.cjs real
 - `.venv/Scripts/python scripts/verify-real-e2e.py --only workspace_continuation` 使用日常模型的只读配置和隔离数据库，能力概览与实际写入通过。2026-12-03 实测 25.39 秒，5 次模型请求，输入 24,764 Token，输出 381 Token。证据目录为 `.tools/real-e2e-20261203-111132`。
 - Claude Code 的审批、进度和取消使用真实子进程及 ACP 替身验证。实际 Claude Code 认证与任务继续沿用 REAL-02 发布前验收。
 - Python 核心回归分批运行，287 项单元与集成用例和 33 项进程级用例均通过。桌面 Vitest 复跑通过 129 项，`npm run build` 通过。首次并行运行时图表用例超时，复跑未重现。
-- PyInstaller 构建 Windows 伴随核心成功。打包后的核心在隔离数据目录发出就绪事件，未配置问答模型时也能回答「你能干什么」。日常安装与数据保持原状。
+- PyInstaller 构建 Windows 伴随核心成功。打包后的核心在隔离数据目录发出就绪事件，未配置问答模型时也能回答「你能干什么」。
+- 2026-12-03 已将 `f80129c` 的伴随核心更新到日常安装位置。桌面快捷方式继续指向现有宿主，应用重启后窗口有响应，伴随核心以原数据目录运行，新安装核心在隔离目录通过能力问答冒烟检查。旧核心目录 `core.previous-f80129c` 的递归删除被工具策略拦截，暂留在安装目录。
