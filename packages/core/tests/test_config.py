@@ -25,16 +25,14 @@ def test_each_item_declares_value_scope_and_form(store, vault):
     views = {view["name"]: view for view in config.snapshot()}
     assert set(views) == {
         "local_workspace",
-        "github_repo",
-        "github_token",
         "acp_adapter",
     }
     for view in views.values():
         assert view["label"] and view["affects"] in CONFIRM
         assert view["confirm"] == CONFIRM[view["affects"]]
         assert view["form"]
-    assert views["github_token"]["form"] == "secret"
-    assert views["github_token"]["configured"] is False
+    assert config.get("task_secret:sample")["form"] == "secret"
+    assert config.get("task_secret:sample")["configured"] is False
 
 
 def test_affects_decides_confirmation_strength(store, vault):
@@ -55,10 +53,6 @@ def test_invalid_value_keeps_previous_configuration(tmp_path, store, vault):
         config.set("local_workspace", "相对/目录")
     assert config.get("local_workspace")["value"] == str(work.resolve())
 
-    config.set("github_repo", "owner/repo")
-    with pytest.raises(UserError):
-        config.set("github_repo", "不是仓库")
-    assert config.get("github_repo")["value"] == "owner/repo"
 
 
 def test_adapter_requires_an_executable(tmp_path, store, vault):
@@ -93,14 +87,14 @@ def test_undo_without_history_is_rejected(store, vault):
 
 def test_secret_value_never_enters_records(store, vault):
     config = Config(store, vault)
-    config.set("github_token", "ghp_1234567890")
+    config.set("task_secret:sample", "ghp_1234567890")
 
-    assert vault.get("github") == "ghp_1234567890"
+    assert vault.get("task_secret:sample") == "ghp_1234567890"
     history = config.history()
     assert history[0]["new"] == "已配置"
     assert "ghp_" not in json.dumps(history, ensure_ascii=False)
     assert "ghp_" not in config.summary()
-    assert "已配置" in config.summary()
+    assert config.get("task_secret:sample")["configured"]
     assert len(config.summary().splitlines()) <= 21
     with pytest.raises(UserError, match="凭据"):
         config.undo()
@@ -108,9 +102,6 @@ def test_secret_value_never_enters_records(store, vault):
 
 def test_clearing_a_value_is_recorded(store, vault):
     config = Config(store, vault)
-    config.set("github_repo", "owner/repo")
-    assert config.clear("github_repo")["configured"] is False
-    assert config.get("github_repo")["value"] == ""
 
 
 def test_unknown_item_is_rejected(store, vault):
@@ -121,10 +112,10 @@ def test_unknown_item_is_rejected(store, vault):
 def test_secret_format_is_bounded(store, vault):
     config = Config(store, vault)
     with pytest.raises(UserError):
-        config.set("github_token", "ghp has space")
+        config.set("task_secret:sample", "ghp has space")
     with pytest.raises(UserError):
-        config.set("github_token", "x" * 5000)
-    assert config.get("github_token")["configured"] is False
+        config.set("task_secret:sample", "x" * 5000)
+    assert config.get("task_secret:sample")["configured"] is False
 
 
 def test_config_change_migration_round_trips(tmp_path):
@@ -138,8 +129,8 @@ def test_config_change_migration_round_trips(tmp_path):
             getattr(command, action)(config, revision)
 
     try:
-        migrate("upgrade", "head")
+        migrate("upgrade", "0005")
         migrate("downgrade", "0004")
-        migrate("upgrade", "head")
+        migrate("upgrade", "0005")
     finally:
         engine.dispose()

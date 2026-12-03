@@ -28,47 +28,6 @@ def test_delegation_is_prepared_by_tool_and_waits_for_directory(tmp_path, vault)
         assert data["messages"][-1]["body"] == "已准备委托，等待你确认工作目录。"
 
 
-def test_follow_and_provider_switch_share_one_conversation(tmp_path, vault):
-    with harness(tmp_path, vault) as (app, provider):
-        app.prs.poll = lambda: {}
-        app.handlers["github.configure"](repo="owner/repo", key="fixture")
-        provider.steps.extend(
-            [
-                {
-                    "kind": "tool",
-                    "name": "follow_pr",
-                    "args": {"number": 42, "reason": "等评审 42"},
-                },
-                {"kind": "text", "text": "已关注 #42。"},
-            ]
-        )
-        app.handlers["chat.send"](text="帮我关注 owner/repo#42，等评审 42")
-        timeline = app.handlers["timeline"]()
-        assert not timeline["items"]
-        card = next(s for s in timeline["surfaces"] if s["kind"] == "execution_trust")
-        assert app.act(card["id"], "grant_all", card["revision"])["applied"]
-        assert any(m["id"] == "owner/repo#42" for m in app.handlers["timeline"]()["items"])
-        assert len(provider.requests) == 2
-
-        from fixtures.fake_provider import FakeProvider
-
-        with FakeProvider("openai", [{"kind": "text", "text": "第二家供应商的回答"}]) as second:
-            pid = app.handlers["provider.save"](
-                config={
-                    "name": "second",
-                    "api": "openai",
-                    "base_url": second.base_url,
-                    "models": [{"id": "fake2"}],
-                },
-                key="fixture",
-            )["id"]
-            app.handlers["provider.select"](id=pid, model="fake2")
-            app.handlers["chat.send"](text="刚才那个在等什么")
-            assert len(second.requests) == 1
-        assert len(provider.requests) == 2
-        assert app.handlers["timeline"]()["messages"][-1]["body"] == "第二家供应商的回答"
-
-
 def test_pre_release_store_leaves_old_revision_intact(tmp_path):
     from pathlib import Path
 

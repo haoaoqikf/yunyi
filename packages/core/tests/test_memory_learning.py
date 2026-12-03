@@ -5,11 +5,10 @@ from threading import Event
 from yunyi_core.memory_learning import CURSOR, learn
 from yunyi_core.storage import message, save_setting, setting
 from yunyi_core.surfaces import Surfaces
-from yunyi_core.memory_learning import decide
 from yunyi_core.storage import Store
 
 
-def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
+def test_learning_publishes_repeat_and_skips_sensitive_candidates(store):
     with store.connect() as db:
         save_setting(db, "model", {"id": "p", "model": "m"})
         ids = []
@@ -44,17 +43,11 @@ def test_learning_publishes_repeat_and_keeps_sensitive_candidate_pending(store):
             ("我偏好简短的周报", "automatic")
         ]
         assert [row[0] for row in db.execute("SELECT state FROM memory_candidate ORDER BY id")] == [
-            "accepted", "pending", "pending", "pending"
+            "accepted"
         ]
     assert events == [("timeline", {})]
-    surface = surfaces.get("memory_candidate:2")
-    revision = surface["revision"]
-    assert not decide(store, surfaces, surface, "edit", revision - 1, "修改值")
-    assert decide(store, surfaces, surface, "edit", revision, "需要避开青霉素")
-    assert not decide(store, surfaces, surface, "accept", revision, None)
-    assert surfaces.project(surfaces.get(surface["id"]))["actions"] == []
     with store.connect() as db:
-        assert db.execute("SELECT rule FROM memory WHERE origin='confirmed'").fetchone()[0] == "需要避开青霉素"
+        assert db.execute("SELECT count(*) FROM surface").fetchone()[0] == 0
 
 
 def test_learning_retries_same_batch_after_failure_and_shutdown(store):

@@ -11,7 +11,6 @@ from send2trash import send2trash
 
 from .. import surface_policy
 from ..errors import UserError
-from ..followup import daily
 from .capabilities import question_kind
 
 
@@ -23,7 +22,7 @@ class ToolContext:
     store: object
     item: str | None
     question: int
-    follow_pr: object
+    background: object
     prepare_delegation: object
     remember: object
     workdir: str | None
@@ -179,7 +178,7 @@ def register(agent, ctx, *, history_only=False):
         """查看某个事项的原因、状态和最近进展。"""
         with ctx.store.connect() as db:
             row = db.execute(
-                "SELECT id,reason,state,head FROM item WHERE id=?", (item,)
+                "SELECT id,reason,state FROM item WHERE id=?", (item,)
             ).fetchone()
             if row is None:
                 return f"没有找到事项 {item}。"
@@ -188,24 +187,6 @@ def register(agent, ctx, *, history_only=False):
                 (item,),
             ).fetchall()
         return _limit({"事项": dict(row), "最近": [dict(m) for m in latest]})
-
-    @agent.tool_plain
-    def daily_pr_counts(days: int = 7) -> str:
-        """按本地日期统计需要处理的 PR 数量及覆盖范围。"""
-        if not 1 <= days <= 30:
-            return "统计天数需要在 1 到 30 之间。"
-        with ctx.store.connect() as db:
-            chart = daily(db)
-        shown = chart["days"][-days:]
-        # 图表实例与正文引用同一份查询结果，数字必须一致。
-        ctx.surfaces.open(
-            f"chart:{ctx.question}",
-            "chart",
-            "client",
-            ctx.question,
-            {"title": f"最近 {days} 天新增待处理 PR", "type": "bar", "days": shown},
-        )
-        return _limit({**chart, "days": shown}, 2000)
 
     @agent.tool_plain
     def show_tasks() -> str:
@@ -241,15 +222,45 @@ def register(agent, ctx, *, history_only=False):
         return "已在对话里展示文件。"
 
     @agent.tool_plain
-    def follow_pr(number: int, reason: str, repo: str = "") -> str:
-        """关注一个 PR，并记录等待原因，例如等待设计评审。"""
-        if number <= 0 or not reason.strip():
-            return "需要 PR 编号和等待原因。"
+    def write_background_script(id: str, filename: str, code: str) -> str:
+        """按用户明确要求在任务目录中写入新版 .ps1。stdout 输出一个 JSON 对象，kind 为 silent、conversation、notification 或 failed。发送消息时提供 text、source、key。"""
+        folder = ctx.background.directory(id)
+        if Path(filename).name != filename or Path(filename).suffix.lower() != ".ps1":
+            raise UserError("请提供不含目录的 .ps1 文件名。")
+        if len(code) > 100000 or folder.resolve() != folder:
+            raise UserError("脚本过长或任务目录无效。")
+        if any((parent / ".git").exists() for parent in (folder, *folder.parents)):
+            raise UserError("请使用云仪用户数据目录。")
+        folder.mkdir(parents=True, exist_ok=True)
         try:
-            ctx.follow_pr(number, reason.strip(), repo.strip() or None, ctx.question)
-        except UserError as exc:
-            return str(exc)
-        return f"已关注 #{number}，原因：{reason.strip()}"
+            with (folder / filename).open("x", encoding="utf-8-sig") as output:
+                output.write(code)
+        except FileExistsError:
+            raise UserError("请选择不同的脚本版本文件名。") from None
+        return str(folder / filename)
+
+    @agent.tool_plain
+    def save_background_task(id: str, name: str, script: str, schedule: dict,
+                             timeout: int = 120, delivery: str = "conversation",
+                             revision: int | None = None) -> dict:
+        """仅按明确的持续任务指令登记。schedule 支持 once（带时区的 at）、daily（HH:MM 的 time 与 IANA zone）、interval（seconds）。delivery 可为 silent、conversation、notification。修改时传当前 revision。"""
+        return ctx.background.save(id, name, script, schedule, timeout, delivery, revision, ctx.question)
+
+    @agent.tool_plain
+    def list_background_tasks(id: str | None = None) -> dict:
+        """查看后台任务。给出标识时查询最近运行。"""
+        return ctx.background.get(id)
+
+    @agent.tool_plain
+    def manage_background_task(id: str, action: str, revision: int) -> dict:
+        """执行用户明确要求的 run、pause、resume 或 stop。"""
+        return ctx.background.action(id, action, revision)
+
+    @agent.tool_plain
+    def request_background_secret(id: str, note: str) -> str:
+        """用安全输入框授权任务专用凭据。脚本通过 YUNYI_TASK_SECRET 读取。说明来源及用途。"""
+        ctx.background.directory(id)
+        return request(ctx, ctx.config.item("task_secret:" + id), note)
 
     @agent.tool_plain(requires_approval=True)
     def remember_preference(rule: str) -> str:

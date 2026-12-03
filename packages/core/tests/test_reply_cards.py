@@ -139,17 +139,6 @@ def test_interrupted_invalid_motion_keeps_later_card_and_body(store, value):
     }
 
 
-def test_model_components_and_local_chart_share_one_answer(store):
-    model = Model({"body": "先看记录，再安排跟进", "components": [STEPS]})
-    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
-    chat.send("最近七天每天新增多少个待处理 PR？还要给我跟进安排。")
-    with store.connect() as db:
-        detail = timeline(db)["messages"][-1]["detail"]
-    assert detail["components"] == [STEPS]
-    assert detail["chart"]["type"] == "bar"
-    assert len(detail["chart"]["days"]) == 7
-
-
 @pytest.mark.parametrize(
     "bad",
     [

@@ -90,10 +90,10 @@ function boot(
         status: "完成",
         created: "今天",
         item: null,
-        rule: null,
-        feedback: null,
-        reminder: null,
-        event_url: null,
+
+
+
+
         detail,
       },
     ],
@@ -127,15 +127,15 @@ function openReminder(message: number, item: string) {
 it("一条回答同时包含正文与图表，点柱子展开相同查询的明细", async () => {
   boot({ chart: { type: "bar", days } });
   await screen.findByText("今天新增一项");
-  await screen.findByText("每日新增待处理 PR", {}, { timeout: 3000 });
+  await screen.findByText("每日新增事项", {}, { timeout: 3000 });
   await waitFor(() => expect(plot.on).toHaveBeenCalled());
-  const chart = screen.getByText("每日新增待处理 PR");
+  const chart = screen.getByText("每日新增事项");
   expect(chart.closest("article")?.textContent).toContain("今天新增一项");
   expect(screen.getByText("11-30 · 暂无数据")).toBeTruthy();
   const click = plot.on.mock.calls.find(([event]) => event === "click")![1];
   const { act } = await import("@testing-library/react");
   act(() => click({ dataIndex: 1 }));
-  expect(screen.getByText("2026-12-01 · 1 个 PR")).toBeTruthy();
+  expect(screen.getByText("2026-12-01 · 1 项")).toBeTruthy();
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
   fireEvent.click(screen.getByText("11-30 · 暂无数据"));
   expect(screen.queryByText("demo/repo#42")).toBeNull();
@@ -325,29 +325,29 @@ it("向上加载历史后仍保留后续记录，新提问在同一时间线追�
   ]);
 });
 
-it("旧提醒可在展开后的时间线内更新反馈", async () => {
-  let feedback: string | null = null;
+it("后台任务的暂停动作提交当前版本", async () => {
+  const actions: unknown[] = [];
+  let paused = false;
   boot({}, (method, params, data) => {
-    if (method === "reminder.feedback") feedback = String(params.value);
+    if (method === "background.action") {
+      actions.push(params);
+      paused = true;
+      return {};
+    }
     if (method === "timeline") {
-      const older = params.at === 100;
-      const m = older
-        ? {
-            ...data.messages[0],
-            id: 100,
-            body: "旧提醒",
-            reminder: 4,
-            feedback,
-          }
-        : { ...data.messages[0], id: 101 };
-      return { ...data, messages: [m], older: !older };
+      return {
+        ...data,
+        background: [{
+          id: "sample", name: "持续观察", source: data.messages[0].id,
+          state: paused ? "暂停" : "启用", revision: paused ? 3 : 2,
+          due: null, blocked: false,
+        }],
+      };
     }
   });
-  fireEvent.click(await screen.findByRole("button", { name: "更早的记录" }));
-  const button = await screen.findByRole("button", { name: "有用" });
-  fireEvent.click(button);
-  await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
-  expect(screen.getByText("今天新增一项")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "暂停" }));
+  await screen.findByRole("button", { name: "恢复" });
+  expect(actions).toEqual([{ id: "sample", action: "pause", revision: 2 }]);
 });
 
 it("柱状图按分类顺序画柱，并把数值以列表给出", async () => {

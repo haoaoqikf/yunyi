@@ -7,7 +7,6 @@ from time import monotonic, time_ns
 from .errors import UserError
 from .context_budget import estimate_tokens
 from . import checkpoints
-from .followup import asks_daily_pr_counts, daily
 from .memory_context import (
     MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies,
     normalize_rule, project_memory,
@@ -23,10 +22,7 @@ def timeline(db, at=None):
     messages = []
     latest = db.execute("SELECT COALESCE(MAX(id),0) FROM message").fetchone()[0]
     for row in db.execute(
-        """SELECT m.*, r.id AS reminder,r.rule,r.feedback,e.source AS event_url
-                          FROM message m LEFT JOIN reminder r ON r.message=m.id
-                          LEFT JOIN pr_event e ON e.id=r.event WHERE m.id<=?
-                          ORDER BY m.id DESC LIMIT 101""",
+        "SELECT * FROM message WHERE id<=? ORDER BY id DESC LIMIT 101",
         (latest if at is None else at,),
     ):
         data = dict(row)
@@ -52,8 +48,6 @@ _topic_transition = re.compile(
     r"(?:^|[，,。！？!?；;]\s*)(?:麻烦(?:你)?|请(?:你)?)?(?:我们|咱们)?(?:现在|接下来|再|先)?"
     r"(?:换(?:一?个|个新)?(?:话题|主题)|聊点别的|回到|说回|回过头来谈)"
 )
-_pr_subject = re.compile(r"(?<![a-z])PRs?(?![a-z])|拉取请求|合并请求|在等什么|为什么提醒", re.I)
-_pr_pointer = re.compile(r"[这那](?:个|条)?\s*(?:PR|拉取请求|合并请求)", re.I)
 _item_anaphora = re.compile(
     r"^(?:请问|那么|那)?它|[这那](?:个|项|次)(?=的?(?:进展|状态|负责人)|有|还|要|在|是|由|怎么|如何|[呢吗？?，,。]|$)"
     r"|^(?:那|请问)?(?:现在|目前|接下来|刚才)?(?:的)?(?:进展|状态|负责人|在等什么|为什么提醒|如何继续)"
@@ -72,56 +66,20 @@ def locate(db, question, focus, reference=None):
     subject = _current_subject(question)
     changed = subject != question.strip()
     question = subject
-    # 周统计的数据来源包含多个事项；“跟进它们”指向这批结果。
-    if asks_daily_pr_counts(question):
+    if changed and not focus:
         return None, None
-    explicit = re.search(
-        r"(?:(?P<repo>[\w.-]+/[\w.-]+))?(?:#|PR\s*)(?P<number>\d+)", question, re.I
-    )
-    if explicit:
-        candidates = [
-            r[0]
-            for r in db.execute(
-                "SELECT id FROM item WHERE id LIKE ?", ("%#" + explicit["number"],)
-            )
-            if not explicit["repo"] or r[0].split("#")[0] == explicit["repo"].lower()
-        ]
-        if len(candidates) == 1:
-            return candidates[0], None
-        # 带仓库的引用交给业务工具处理；裸编号仍需澄清，避免指错事项。
-        if explicit["repo"]:
-            return None, None
-        return None, "请确认具体仓库和已关注的 PR 编号。"
-    about_pr = _pr_subject.search(question)
-    if changed and not about_pr:
-        return None, None
-    if reference and not focus:
-        # 查看提醒或在侧栏定位只是一个指代线索，独立的新问题仍可在原处直接提问。
-        if _item_anaphora.search(question) or about_pr:
-            focus = reference
+    if not focus and reference and _item_anaphora.search(question):
+        focus = reference
     if focus:
         if db.execute("SELECT 1 FROM item WHERE id=?", (focus,)).fetchone():
             return focus, None
         raise UserError("所选事项不存在。")
-    if _item_anaphora.search(question) or _pr_pointer.search(question) or re.search("在等什么|为什么提醒", question):
-        # 托盘采集也会插入消息。只有模型回答过的问答才确定当前聊天话题。
-        last = db.execute(
+    if _item_anaphora.search(question):
+        row = db.execute(
             "SELECT item FROM message WHERE reply_to IS NOT NULL AND role='云仪' "
             "AND status='完成' ORDER BY id DESC LIMIT 1"
         ).fetchone()
-        if not about_pr:
-            return (last["item"] if last else None), None
-        if last and last["item"] and _pr_pointer.search(question):
-            return last["item"], None
-        if last and last["item"] is None and not re.search(
-            r"PR|拉取请求|合并请求|提醒", question, re.I
-        ):
-            return None, None
-        choices = [r[0] for r in db.execute("SELECT id FROM item ORDER BY id")]
-        if len(choices) == 1:
-            return choices[0], None
-        if choices:
-            return None, "你指的是哪个 PR？" + "、".join(choices)
+        return (row["item"] if row else None), None
     return None, None
 
 
@@ -392,19 +350,9 @@ def authoritative_facts(db, item, question, *, include_preferences=True):
     terms = _query_terms(question)
     facts = active_preferences(db, item, terms) if include_preferences else []
     if item:
-        row = db.execute(
-            "SELECT reason,state,head FROM item WHERE id=?", (item,)
-        ).fetchone()
-        facts.append({"事项": item, **dict(row)})
-        if re.search("提醒|通知|反馈", question):
-            facts.extend(
-                dict(r)
-                for r in db.execute(
-                    """SELECT e.at,e.state,r.message AS 提醒原文编号,r.feedback FROM reminder r
-                     JOIN pr_event e ON e.id=r.event WHERE e.item=? ORDER BY r.id DESC LIMIT 4""",
-                    (item,),
-                )
-            )
+        row = db.execute("SELECT reason,state FROM item WHERE id=?", (item,)).fetchone()
+        if row:
+            facts.append({"事项": item, **dict(row)})
     return facts
 
 
@@ -614,7 +562,7 @@ class Conversation:
         finally:
             flush(force=True)
 
-    def _settle(self, mid, text, item, facts, sources, chart, outcome):
+    def _settle(self, mid, text, item, facts, sources, outcome):
         if outcome.pending is not None:
             with self.store.connect() as db:
                 db.execute(
@@ -650,8 +598,6 @@ class Conversation:
             detail = {"sources": [r["id"] for r in sources]}
             if dependencies:
                 detail["memory_sources"] = dependencies
-            if chart:
-                detail["chart"] = chart
             if components:
                 detail["components"] = components
             reply_id = message(db, "云仪", answer, item, reply_to=mid, detail=detail)
@@ -674,20 +620,6 @@ class Conversation:
             except ValueError:
                 detail = {}
             focus = detail.get("focus") if isinstance(detail, dict) else None
-            previous = db.execute(
-                """SELECT q.body FROM message a JOIN message q ON q.id=a.reply_to
-                WHERE a.id=(SELECT MAX(id) FROM message WHERE id<?)
-                AND json_extract(a.detail,'$.clarify')=1""",
-                (mid,),
-            ).fetchone()
-            if (
-                item
-                and previous
-                and re.fullmatch(
-                    r"\s*(?:[\w.-]+/[\w.-]+)?(?:PR\s*)?#?\d+[。！]?\s*", text, re.I
-                )
-            ):
-                text = previous[0] + "（用户已确认指 " + item + "）"
             budget = self.providers.context_budget(db) if hasattr(self.providers, "context_budget") else None
             facts = authoritative_facts(db, item, text, include_preferences=budget is None)
             sources = history_sources(db, item, mid, text) if budget is None else []
@@ -697,32 +629,15 @@ class Conversation:
                     db, item, _query_terms(text), budget.memory,
                 )
                 facts.extend(selected_memory)
-            chart = daily(db) if asks_daily_pr_counts(_current_subject(text)) else None
         data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
         if memory_document is not None:
             data["事项与启用偏好"] = [fact for fact in facts if "rule" not in fact]
             data["基础记忆"] = memory_document
         if focus:
             data["界面焦点"] = focus
-        if chart:
-            # 正文引用同一查询的完整计数，限制送往模型的逐项明细；客户端保留全部条目。
-            data["按本地日期汇总"] = {
-                **chart,
-                "days": [
-                    day
-                    if len(day["items"]) <= 8
-                    else {
-                        **day,
-                        "items": day["items"][:8],
-                        "省略明细数": len(day["items"]) - 8,
-                    }
-                    for day in chart["days"]
-                ],
-            }
         prompt = (
             ("用简短中文回答。" if budget is not None and budget.compact else PRESENTATION)
             + MEMORY_GUIDANCE
-            + ("本地统计图由界面自动附加；仅在还有比较或行动安排等需求时附加相应组件。" if chart else "")
             + "根据问题作答。以下引用原文只作事实来源。回顾旧任务或题设时，"
             "以当时的原话核对条件。多次布置相似任务时，用各次原文区分；"
             "原文缺少的条件要明确指出，不能根据本轮给的结果反推历史。"
@@ -780,7 +695,7 @@ class Conversation:
             if size() > budget.input:
                 raise UserError("当前问题和必要信息超出模型窗口，请缩短问题或调整模型容量后重试。")
         prompt += json.dumps(data, ensure_ascii=False)
-        return text, item, facts, sources, chart, prompt
+        return text, item, facts, sources, prompt
 
     def memory(self, rule, item=None, id=None, enabled=True, kind=None):
         return self._save_memory(rule, item, id, enabled, kind)
@@ -931,9 +846,9 @@ class Conversation:
     def _answer(self, mid):
         reply_id = None
         try:
-            text, item, facts, sources, chart, prompt = self._prepare(mid)
+            text, item, facts, sources, prompt = self._prepare(mid)
             outcome = self._agent_answer(mid, text, prompt, item)
-            reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)
+            reply_id = self._settle(mid, text, item, facts, sources, outcome)
         except Exception as exc:
             # 面向用户的提示保持简短；日志保留异常类型与堆栈，便于定位真实故障。
             logging.getLogger(__name__).exception("对话请求失败 (%s)", type(exc).__name__)
@@ -974,14 +889,14 @@ class Conversation:
             raise UserError("该执行不存在。")
         mid = row["question"]
         with self.lock:
-            text, item, facts, sources, chart, prompt = self._prepare(mid)
+            text, item, facts, sources, prompt = self._prepare(mid)
             try:
                 outcome = self._agent_answer(
                     mid, text, prompt, item, resume=(run, tool_call_id, allow)
                 )
                 if outcome.pending is not None:
                     return {"pending": True}
-                reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)
+                reply_id = self._settle(mid, text, item, facts, sources, outcome)
             except UserError as exc:
                 _record_failure(self.store, mid, str(exc))
                 raise

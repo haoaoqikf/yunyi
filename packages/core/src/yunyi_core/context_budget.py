@@ -33,10 +33,10 @@ class ContextBudget:
     def tool_definitions(self) -> int:
         """每次请求都会发送的工具定义。紧凑模式只注册历史工具。
 
-        数值取自实际请求的计数（紧凑 610、含网页工具的完整请求 5187），留少量余量；
+        数值依据实际请求校准，完整模式包含网页和后台任务工具，并保留余量；
         工具登记变化时由小窗口请求测试暴露偏差。
         """
-        return 720 if self.compact else 5400
+        return 720 if self.compact else 7600
 
 
 def estimate_tokens(text: str) -> int:

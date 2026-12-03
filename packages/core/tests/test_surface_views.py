@@ -48,17 +48,6 @@ def test_list_items_opens_a_bounded_table(tmp_path, vault):
         assert table["rows"][0][0].startswith("demo/repo#")
 
 
-def test_daily_counts_opens_a_chart_with_the_same_numbers(tmp_path, vault):
-    with harness(tmp_path, vault) as (app, provider):
-        data = ask(app, provider, "daily_pr_counts", {"days": 7})
-        charts = surface(data, "chart")
-        assert len(charts) == 1
-        payload = charts[0]["payload"]
-        assert payload["type"] == "bar"
-        assert len(payload["days"]) == 7
-        assert {"date", "covered", "count", "items"} <= set(payload["days"][0])
-
-
 def test_task_overview_lists_the_current_run(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
         data = ask(app, provider, "show_tasks", {})

@@ -47,10 +47,7 @@ def describe(config, granted, workdir, compact):
         "PowerShell 命令（含硬件查询）": availability(
             "terminal", workdir, "需配置本地工作目录"
         ),
-        "GitHub PR 持续跟进与主动提醒": availability(
-            "github", config["github_repo"] and config["github_token"],
-            "需配置仓库和只读凭据", background=True,
-        ),
+        "定时任务、持续观察与会话投递": availability("background", True, ""),
         "方案整理、数据分析、交互展示与长期偏好": "已支持",
         "Claude Code 委托": availability(
             "delegation", config["acp_adapter"], "需配置 ACP 适配器"

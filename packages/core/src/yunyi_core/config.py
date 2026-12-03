@@ -14,7 +14,7 @@ from .errors import UserError
 from .storage import save_setting, setting
 
 CONFIRM = {"answer": "direct", "long_term": "inline", "boundary": "surface"}
-REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+")
+TASK_SECRET = re.compile(r"task_secret:([a-z0-9][a-z0-9-]{0,63})")
 MAX_SECRET = 4096
 
 
@@ -53,15 +53,6 @@ def _workspace(value):
     return str(target.resolve())
 
 
-def _repo(value):
-    value = value.strip().lower()
-    if not value:
-        return ""
-    if not REPO.fullmatch(value):
-        raise UserError("请输入 owner/repo 格式的仓库。")
-    return value
-
-
 def _adapter(value):
     value = value.strip()
     if not value:
@@ -90,25 +81,6 @@ ITEMS = (
         form="path",
         hint="云仪只能在这个目录内读写文件与执行命令。",
         validate=_workspace,
-    ),
-    Item(
-        "github_repo",
-        "GitHub 授权仓库",
-        "boundary",
-        "repo",
-        form="text",
-        hint="用 owner/repo 指定一个只读采集的仓库。",
-        validate=_repo,
-    ),
-    Item(
-        "github_token",
-        "GitHub 只读凭据",
-        "boundary",
-        "github",
-        form="secret",
-        secret=True,
-        hint="限定到该仓库的只读令牌，由安全输入框直接提交。",
-        validate=_secret,
     ),
     Item(
         "acp_adapter",
@@ -141,6 +113,10 @@ class Config:
         for item in self.items:
             if item.name == name:
                 return item
+        if TASK_SECRET.fullmatch(name):
+            return Item(name, "后台任务凭据", "boundary", name, form="secret",
+                        secret=True, hint="凭据仅在对应脚本的进程环境中提供。",
+                        validate=_secret)
         raise UserError(f"没有名为 {name} 的配置项。")
 
     def _state(self, db, item):

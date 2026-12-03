@@ -240,11 +240,8 @@ export interface ChatMessage {
   reply_to?: number | null;
   item: string | null;
   created: string;
-  reminder: number | null;
-  rule: string | null;
-  feedback: string | null;
-  event_url: string | null;
   detail: {
+    source?: string;
     classroom?: { origin: string; message: number };
     partial?: ReplyContent;
     error?: string;
@@ -358,6 +355,16 @@ export interface TimelineData {
   items: Item[];
   tasks: Task[];
   surfaces?: Surface[];
+  background?: {
+    id: string;
+    name: string;
+    source: number | null;
+    due: string | null;
+    state: string;
+    revision: number;
+    blocked: boolean;
+    error?: string | null;
+  }[];
 }
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);

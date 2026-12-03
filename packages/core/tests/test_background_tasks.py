@@ -1,0 +1,98 @@
+from datetime import timedelta
+from threading import Event
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+
+from yunyi_core.background import BackgroundTasks, check_script, next_time, now
+from yunyi_core.errors import UserError
+from yunyi_core.execution_trust import ExecutionTrust
+from yunyi_core.storage import Store
+
+
+@pytest.fixture
+def external_store():
+    with TemporaryDirectory(prefix='yunyi-background-') as directory:
+        yield Store(Path(directory))
+
+
+def test_real_powershell_delivery_dedup_and_restart(external_store, vault):
+    store = external_store
+    events = []
+    wake = Event()
+    trust = ExecutionTrust(store)
+    tasks = BackgroundTasks(store, trust, vault, lambda *args: events.append(args), wake)
+    folder = tasks.directory("example")
+    folder.mkdir(parents=True)
+    script = """[Console]::OutputEncoding=[Text.Encoding]::UTF8
+@{ kind='notification'; text='任务测试'; source='本地测试'; key='same' } | ConvertTo-Json -Compress
+"""
+    check_script(script)
+    (folder / "v1.ps1").write_text(script, encoding="utf-8-sig")
+    schedule = {"kind": "interval", "seconds": 60}
+    with pytest.raises(UserError, match="全局授权"):
+        tasks.save("example", "测试", "v1.ps1", schedule)
+    trust.grant(0, {item["id"]: item["version"] for item in trust.snapshot()["capabilities"]})
+    task = tasks.save("example", "测试", "v1.ps1", schedule, delivery="notification")
+    for _ in range(2):
+        tasks.action("example", "run", task["revision"])
+        thread = tasks.running.get("example")
+        if thread:
+            thread[0].join(8)
+        assert tasks.get("example")["runs"][0]["state"] == "完成"
+    assert [name for name, _ in events].count("reminder") == 1
+    with store.connect() as db:
+        assert db.execute("SELECT count(*) FROM message").fetchone()[0] == 1
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='pr_event'").fetchone()
+    tasks.close()
+    reopened = BackgroundTasks(store, trust, vault, lambda *_: None, wake)
+    assert len(reopened.get("example")["runs"]) == 2
+    paused = reopened.action("example", "pause", task["revision"])
+    assert paused["due"] is None
+    with pytest.raises(UserError, match="已变化"):
+        reopened.action("example", "resume", task["revision"])
+    trust.revoke()
+    with pytest.raises(UserError, match="全局授权"):
+        reopened.action("example", "run", paused["revision"])
+    reopened.close()
+
+
+def test_same_day_and_bounded_interval():
+    stamp = now().replace(hour=0, minute=0, second=0, microsecond=0)
+    assert next_time({"kind": "interval", "seconds": 60}, stamp) == stamp + timedelta(minutes=1)
+    daily = {"kind": "daily", "time": "09:00", "zone": "Asia/Shanghai"}
+    next_due = next_time(daily, stamp)
+    assert next_due == stamp + timedelta(hours=1)
+    assert next_time(daily, next_due) == next_due + timedelta(days=1)
+
+
+@pytest.mark.parametrize(("cancel", "expected"), [
+    ("timeout", "超时"), ("pause", "已停止"), ("revoke", "已停止"),
+])
+def test_inflight_task_stops_without_delivery(external_store, vault, cancel, expected):
+    store = external_store
+    trust = ExecutionTrust(store)
+    trust.grant(0, {item["id"]: item["version"] for item in trust.snapshot()["capabilities"]})
+    events = []
+    tasks = BackgroundTasks(store, trust, vault, lambda *args: events.append(args), Event())
+    folder = tasks.directory("slow")
+    folder.mkdir(parents=True)
+    (folder / "v1.ps1").write_text("Start-Sleep -Seconds 120", encoding="utf-8")
+    task = tasks.save(
+        "slow", "长任务", "v1.ps1", {"kind": "interval", "seconds": 60},
+        timeout=1 if cancel == "timeout" else 30,
+    )
+    try:
+        tasks.action("slow", "run", task["revision"])
+        thread, _ = tasks.running["slow"]
+        if cancel == "pause":
+            tasks.action("slow", "pause", task["revision"])
+        if cancel == "revoke":
+            assert trust.revoke()["stop_requested"] == 1
+        thread.join(10)
+        assert not thread.is_alive()
+        assert tasks.get("slow")["runs"][0]["state"] == expected
+        assert not any(name == "reminder" for name, _ in events)
+    finally:
+        tasks.close()

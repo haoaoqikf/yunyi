@@ -50,7 +50,7 @@ export default function DailyChart({ chart }: { chart: Chart }) {
   const day = selected === null ? null : days[selected];
   return (
     <figure>
-      <figcaption>每日新增待处理 PR</figcaption>
+      <figcaption>每日新增事项</figcaption>
       <div ref={ref} className="plot" />
       <div className="days">
         {days.map((d, i) => (
@@ -66,7 +66,7 @@ export default function DailyChart({ chart }: { chart: Chart }) {
       {day && (
         <section>
           <strong>
-            {day.date} · {day.covered ? day.count + " 个 PR" : "暂无数据"}
+            {day.date} · {day.covered ? day.count + " 项" : "暂无数据"}
           </strong>
           <ul>
             {day.items.map((p) => (

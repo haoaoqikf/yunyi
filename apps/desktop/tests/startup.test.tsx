@@ -35,10 +35,10 @@ const saved: ChatMessage = {
   status: "完成",
   role: "用户",
   item: null,
-  reminder: null,
-  rule: null,
-  feedback: null,
-  event_url: null,
+
+
+
+
   detail: {},
 };
 const empty = { messages: [], items: [], memories: [], tasks: [] };

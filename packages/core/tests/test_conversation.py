@@ -33,10 +33,8 @@ def test_restart_retry_switch_context_and_sources(store):
         for i in range(30):
             message(db, "用户", str(i) * 800, "o/r#42")
     chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
-    chat.send("刚才那个在等什么")
-    assert not model.calls
     model.fail = True
-    mid = chat.send("PR #42 当时如何决定的")["id"]
+    mid = chat.send("当时如何决定的", item="o/r#42")["id"]
     second = FakeModel()
     chat = Conversation(Store(store.path.parent), second, lambda *_: None, StubRuntime(second))
     chat.retry(mid)
@@ -50,110 +48,25 @@ def test_restart_retry_switch_context_and_sources(store):
     with store.connect() as db:
         messages = timeline(db)["messages"]
         assert source in messages[-1]["detail"]["sources"]
-        assert any("哪个 PR" in m["body"] for m in messages)
         assert sum(m["id"] == mid or m["reply_to"] == mid for m in messages) == 2
     with pytest.raises(UserError):
         chat.retry(mid)
 
 
-def test_memory_correction_disable_and_chart(store):
+def test_memory_correction_disable_in_scoped_conversation(store):
     model = FakeModel()
     chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     with store.connect() as db:
         db.execute("INSERT INTO item(id,reason) VALUES ('o/r#42','等待')")
     rule = chat.memory("旧偏好", "o/r#42")["id"]
-    chat.send("#42 的进展")
+    chat.send("事项进展", item="o/r#42")
     assert "旧偏好" in model.calls[-1]
     chat.memory("新偏好", id=rule)
-    chat.send("#42 的进展")
+    chat.send("事项进展", item="o/r#42")
     assert "新偏好" in model.calls[-1] and "旧偏好" not in model.calls[-1]
     chat.memory("新偏好", id=rule, enabled=False)
-    chat.send("#42 的进展")
+    chat.send("事项进展", item="o/r#42")
     assert "新偏好" not in model.calls[-1]
-    chat.send("最近七天每天新增多少个需要处理的 PR")
-    with store.connect() as db:
-        chart = timeline(db)["messages"][-1]["detail"]["chart"]
-        assert chart == json.loads(model.calls[-1].split("\n", 1)[1])["按本地日期汇总"]
-
-
-def test_sidebar_reference_and_spoken_topic_changes_share_one_timeline(store):
-    from yunyi_core.service import Service
-
-    model = FakeModel()
-    service = Service(store.path.parent, lambda *_: None, vault={})
-    service.chat.runtime = StubRuntime(model)
-    item = "demo/course#42"
-    try:
-        with store.connect() as db:
-            db.execute("INSERT INTO item(id,reason) VALUES (?,?)", (item, "等待紫色签章"))
-        send = service.handlers["chat.send"]
-        spring = send("弹簧实验记录：蓝夹子，质量 0.5 kg。")["id"]
-        send("它现在进展如何？", reference=item)
-        assert "等待紫色签章" in model.calls[-1]
-        circuit = send("电容充电的时间常数如何计算？", reference=item)["id"]
-        assert "等待紫色签章" not in model.calls[-1]
-        send("聊聊 #42 的审批")
-        send("先放下 #42，换个话题，回到之前的弹簧实验。夹子是什么颜色？", reference=item)
-        data = json.loads(model.calls[-1].split("\n", 1)[1])
-        assert any(r["id"] == spring and "蓝夹子" in r["body"] for r in data["引用原文"])
-        assert "等待紫色签章" not in model.calls[-1]
-        send("说回 #42，谁在等审批？")
-        assert "等待紫色签章" in model.calls[-1]
-        messages = service.timeline()["messages"]
-        assert [m["item"] for m in messages if m["role"] == "用户"] == [
-            None, item, None, item, None, item,
-        ]
-        assert messages[0]["id"] == spring < circuit < messages[-1]["id"]
-        with store.connect() as db:
-            db.execute("INSERT INTO item(id,reason) VALUES ('demo/course#43','等待黄印')")
-        send("这个 PR 在等什么？")
-        assert "等待紫色签章" in model.calls[-1] and "等待黄印" not in model.calls[-1]
-        send("评审结束了吗？", reference=item)
-        assert "等待紫色签章" in model.calls[-1]
-        for text in ("这个电容在 1 s 时的电压是多少？", "电容的充电状态如何判断？",
-                     "已知电容 C=1 μF，它在 2 V 时的能量是多少？",
-                     "请回到之前的弹簧实验。", "放下过去七天每天新增的 PR，换个话题，教我 RC 充电。"):
-            send("说回 #42")
-            send(text, reference=item)
-            assert service.timeline()["messages"][-1]["item"] is None
-            assert "等待紫色签章" not in model.calls[-1]
-            assert "按本地日期汇总" not in json.loads(model.calls[-1].split("\n", 1)[1])
-        send("请记住：讲课时用国际单位", reference=item)
-        send("请记住：这个 PR 的意见按提交时间排列", reference=item)
-        assert [m["item"] for m in service.timeline()["memories"]] == [None, item]
-    finally:
-        service.close()
-
-
-def test_chart_keeps_all_local_details_and_bounds_model_context(store):
-    from datetime import datetime, timezone
-
-    from tzlocal import get_localzone
-
-    now = datetime.now(timezone.utc)
-    at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    with store.connect() as db:
-        db.execute(
-            "INSERT INTO coverage VALUES (?)",
-            (now.astimezone(get_localzone()).date().isoformat(),),
-        )
-        for number in range(12):
-            item = f"o/r#{number + 1}"
-            db.execute("INSERT INTO item(id,reason) VALUES (?,?)", (item, "审查"))
-            db.execute(
-                "INSERT INTO pr_event VALUES (?,?,?,?,?,?)",
-                (item, item, at, "需要修改", "来源", 1),
-            )
-    model = FakeModel()
-    chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
-    chat.send("最近七天每天新增多少个待处理 PR")
-    model_day = json.loads(model.calls[0].split("\n", 1)[1])["按本地日期汇总"]["days"][
-        -1
-    ]
-    with store.connect() as db:
-        local_day = timeline(db)["messages"][-1]["detail"]["chart"]["days"][-1]
-    assert model_day["count"] == local_day["count"] == len(local_day["items"]) == 12
-    assert len(model_day["items"]) == 8 and model_day["省略明细数"] == 4
 
 
 def test_followup_uses_previous_cards_despite_unrelated_pr_notifications(store):

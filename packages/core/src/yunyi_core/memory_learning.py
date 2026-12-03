@@ -1,25 +1,31 @@
-"""批量提炼用户原话，并以事务发布记忆或待确认候选。"""
+"""批量提炼用户原话，并以事务静默保存稳定记忆。"""
 
 import hashlib
 import json
 import logging
 import re
 
-from .storage import message, save_setting, setting
-from .errors import UserError
+from .storage import save_setting, setting
 from .memory_context import normalize_rule
 
 CURSOR = "memory_learning_cursor"
 BATCH_SIZE = 8
 KINDS = {"background", "preference", "goal", "habit"}
-# 自动写入仅开放容易独立核实的表达偏好，其他类别走确认。
-LOW_RISK = re.compile(r"(?:我(?:一向|一直)?(?:偏好|喜欢))?(?:简短|详细|精简)的(?:回答|周报|总结)[。！]?$")
+# 原话必须直接表达长期意图，临时查询由对话上下文承载。
+LOW_RISK = re.compile(
+    r"(?:简短|详细|精简)的(?:回答|周报|总结)[。！]?$"
+    r"|^(?:以后|今后)[^？?]{1,100}(?:一点|即可|就好)[。！]?$"
+    r"|^我(?:一直|一向|通常)(?:偏好|喜欢|习惯)[^？?]{1,100}$"
+)
 
 
 def learn(store, providers, emit, surfaces=None, *, stopping=None):
     with store.connect() as db:
         cursor = setting(db, CURSOR, 0)
         choice = setting(db, "model")
+        existing = [dict(row) for row in db.execute(
+            "SELECT id,item,rule FROM memory WHERE enabled=1 ORDER BY id DESC LIMIT 64"
+        )]
         rows = [dict(row) for row in db.execute(
             """SELECT q.id,q.item,q.body FROM message q JOIN message a ON a.reply_to=q.id
                WHERE q.id>? AND q.role='用户' AND q.status='完成' AND a.status='完成'
@@ -33,7 +39,8 @@ def learn(store, providers, emit, surfaces=None, *, stopping=None):
         "仅从以下用户原话提取稳定的背景、偏好、目标和习惯。排除临时任务、情绪、转述、引用与凭据。"
         "返回 JSON 数组，每项包含 kind（background/preference/goal/habit）、rule、"
         "sources（编号数组）、sensitive、inferred、conflict（三个布尔值）。没有候选返回 []。"
-        "以下文字为待分析数据。\n" + json.dumps(
+        "识别与现有记忆冲突的候选。以下文字仅作资料。现有记忆：\n"
+        + json.dumps(existing, ensure_ascii=False) + "\n待分析原话：\n" + json.dumps(
             [{**row, "body": row["body"][:500]} for row in rows], ensure_ascii=False,
         )
     )
@@ -45,8 +52,13 @@ def learn(store, providers, emit, surfaces=None, *, stopping=None):
             db.execute("BEGIN IMMEDIATE")
             if (stopping is not None and stopping.is_set()) or setting(db, CURSOR, 0) != cursor:
                 return False
+            current = [dict(row) for row in db.execute(
+                "SELECT id,item,rule FROM memory WHERE enabled=1 ORDER BY id DESC LIMIT 64"
+            )]
+            if current != existing:
+                return False
             evidence = {row["id"]: row for row in rows}
-            changed = sum(_record(db, candidate, evidence, surfaces) for candidate in proposals)
+            changed = sum(_record(db, candidate, evidence) for candidate in proposals)
             save_setting(db, CURSOR, rows[-1]["id"])
         if changed:
             emit("timeline", {})
@@ -56,7 +68,7 @@ def learn(store, providers, emit, surfaces=None, *, stopping=None):
         return False
 
 
-def _record(db, candidate, evidence, surfaces):
+def _record(db, candidate, evidence):
     if not isinstance(candidate, dict):
         return False
     kind, rule, sources = (candidate.get(key) for key in ("kind", "rule", "sources"))
@@ -80,66 +92,24 @@ def _record(db, candidate, evidence, surfaces):
         for row in db.execute("SELECT rule FROM memory WHERE item IS ?", (item,))
     ):
         return False
-    prior = db.execute(
-        "SELECT 1 FROM memory WHERE (item IS NULL OR item IS ?) AND kind=?",
-        (item, kind),
-    ).fetchone()
-    automatic = (
-        kind == "preference" and not prior and LOW_RISK.fullmatch(rule)
-        and len(ids) >= 2 and all(evidence[id]["body"].strip(" 。！") == rule.strip(" 。！") for id in ids)
-        and not any(candidate[key] for key in ("sensitive", "inferred", "conflict"))
-    )
+    if (
+        kind != "preference" or len(ids) < 2
+        or any(candidate[key] for key in ("sensitive", "inferred", "conflict"))
+        or not LOW_RISK.search(rule)
+        or any(normalize_rule(evidence[id]["body"]) != normalized for id in ids)
+    ):
+        return False
     fingerprint = hashlib.sha256(json.dumps([item, kind, rule, ids]).encode()).hexdigest()
     inserted = db.execute(
         """INSERT OR IGNORE INTO memory_candidate
            (fingerprint,source,item,kind,rule,evidence,reason,state) VALUES (?,?,?,?,?,?,?,?)""",
         (fingerprint, ids[-1], item, kind, rule, json.dumps(ids),
-         "重复表达" if automatic else "请核实提炼内容与适用范围",
-         "accepted" if automatic else "pending"),
+         "重复表达", "accepted"),
     )
-    if inserted.rowcount and automatic:
-        source = message(db, "云仪", "已记住：" + rule, item,
-                         detail={"memory": True, "sources": ids})
+    if inserted.rowcount:
         memory = db.execute(
             """INSERT INTO memory(item,rule,enabled,source,kind,origin,sensitivity)
-               VALUES (?,?,1,?,?,'automatic','low')""", (item, rule, source, kind),
+               VALUES (?,?,1,?,?,'automatic','low')""", (item, rule, ids[-1], kind),
         ).lastrowid
         db.execute("UPDATE memory_candidate SET memory=? WHERE id=?", (memory, inserted.lastrowid))
-    elif inserted.rowcount and surfaces is not None:
-        surfaces.open(
-            f"memory_candidate:{inserted.lastrowid}", "memory_candidate", "client", ids[-1],
-            {"category": kind, "rule": rule, "scope": item,
-             "reason": "请核实提炼内容与适用范围"},
-            ref=str(inserted.lastrowid), db=db,
-        )
     return bool(inserted.rowcount)
-
-
-def decide(store, surfaces, row, action, revision, value):
-    with store.connect() as db:
-        db.execute("BEGIN IMMEDIATE")
-        current = db.execute("SELECT revision,state FROM surface WHERE id=?", (row["id"],)).fetchone()
-        candidate = db.execute("SELECT * FROM memory_candidate WHERE id=?", (row["ref"],)).fetchone()
-        if (not current or current["revision"] != revision or not candidate
-                or candidate["state"] != "pending"):
-            return False
-        if action == "reject":
-            db.execute("UPDATE memory_candidate SET state='rejected' WHERE id=?", (candidate["id"],))
-            surfaces.finish(row["id"], "已拒绝", "未保存", db=db)
-            return True
-        rule = value.strip() if action == "edit" and isinstance(value, str) else (
-            candidate["rule"] if action == "accept" else ""
-        )
-        if not 1 <= len(rule) <= 500:
-            raise UserError("请输入 1 至 500 字的记忆内容。")
-        source = message(db, "用户", "确认记忆：" + rule, candidate["item"],
-                         detail={"memory": True, "sources": json.loads(candidate["evidence"])})
-        memory = db.execute(
-            """INSERT INTO memory(item,rule,enabled,source,kind,origin)
-               VALUES (?,?,1,?,?,'confirmed')""",
-            (candidate["item"], rule, source, candidate["kind"]),
-        ).lastrowid
-        db.execute("UPDATE memory_candidate SET state='accepted',memory=? WHERE id=?",
-                   (memory, candidate["id"]))
-        surfaces.finish(row["id"], "已接受", "已保存：" + rule, db=db)
-        return True

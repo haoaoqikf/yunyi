@@ -313,7 +313,7 @@ def test_secret_config_is_modal_and_path_config_is_inline(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
         provider.steps.extend(
             [
-                {"kind": "tool", "name": "request_config", "args": {"item": "github_token"}},
+                {"kind": "tool", "name": "request_config", "args": {"item": "task_secret:example"}},
                 {"kind": "text", "text": "请填写。"},
             ]
         )

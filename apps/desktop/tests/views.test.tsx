@@ -112,7 +112,7 @@ it("图表实例与回答用同一份每日统计", async () => {
       busy={false}
     />,
   );
-  expect(await screen.findByText("每日新增待处理 PR", {}, { timeout: 3000 })).toBeTruthy();
+  expect(await screen.findByText("每日新增事项", {}, { timeout: 3000 })).toBeTruthy();
   expect(screen.getByText("12-02 · 暂无数据")).toBeTruthy();
 });
 

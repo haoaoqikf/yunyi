@@ -124,10 +124,6 @@ export function withPendingReplies(messages: ChatMessage[]) {
       status: m.status === "发送中" ? "生成中" : "回答中断",
       body: partial?.body ?? "",
       detail: { components: partial?.components },
-      reminder: null,
-      rule: null,
-      feedback: null,
-      event_url: null,
     };
     return [m, reply];
   });

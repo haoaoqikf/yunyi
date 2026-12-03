@@ -34,7 +34,7 @@ def test_local_write_pauses_for_trust_then_continues(tmp_path):
         trust = json.loads(h.scalar(
             "SELECT value FROM settings WHERE name='execution_trust'"
         ))
-        assert set(trust["granted"]) == {"files", "terminal", "github", "delegation"}
+        assert set(trust["granted"]) == {"files", "terminal", "background", "delegation"}
         assert h.scalar(
             "SELECT COUNT(*) FROM execution_audit WHERE action='grant'"
         ) == 1
@@ -151,21 +151,21 @@ def test_secret_config_requires_secure_channel_and_stays_out_of_records(tmp_path
     with running(
         tmp_path,
         steps=[{"kind": "tool", "name": "request_config",
-                "args": {"item": "github_token"}},
+                "args": {"item": "task_secret:sample"}},
                {"kind": "text", "text": "请填写只读凭据。"}],
     ) as h:
-        h.chat("帮我配置 GitHub 只读凭据")
+        h.chat("帮我配置 后台任务凭据")
         card = h.surface("config")
         assert card["container"] == "modal"
 
         with pytest.raises(CoreError, match="安全输入框"):
             h.act(card, "submit", value="ghp_e2e_secret", via="form")
-        assert h.vault.get("github") is None
+        assert h.vault.get("task_secret:sample") is None
 
         result = h.act(card, "submit", value="ghp_e2e_secret", via="secret")
         assert result["applied"] is True
         assert result["surface"]["state"] == "已完成"
-        assert h.vault.get("github") == "ghp_e2e_secret"
+        assert h.vault.get("task_secret:sample") == "ghp_e2e_secret"
 
         timeline = json.dumps(h.timeline(), ensure_ascii=False)
         assert "ghp_e2e_secret" not in timeline

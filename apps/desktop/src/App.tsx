@@ -291,7 +291,7 @@ export default function App() {
           setNotice("本地核心已断开。");
         }
       }),
-      listen<{ message: number; item: string }>("open-reminder", (e) => {
+      listen<{ message: number; item: string | null }>("open-reminder", (e) => {
         if (active) {
           restoreScroll.current = null;
           setPanel("对话");
@@ -661,31 +661,26 @@ export default function App() {
                   </button>
                 </p>
               )}
-              {loaded && m.reminder && (
-                <div className="feedback">
-                  <p>
-                    {m.rule} · {m.event_url}
+              {m.detail.source && <p>来源：{m.detail.source}</p>}
+              {(data.background ?? []).filter((task) => task.source === m.id).map((task) => (
+                <div className="feedback" key={task.id}>
+                  <p>{task.name} · {task.blocked ? "等待授权" : task.error ?? task.state}
+                    {task.due && ` · 下次 ${new Date(task.due).toLocaleString()}`}
                   </p>
-                  {["有用", "无需提醒"].map((v) => (
-                    <button
-                      key={v}
-                      aria-pressed={v === m.feedback}
-                      onClick={() =>
-                        run(
-                          () =>
-                            call("reminder.feedback", {
-                              id: m.reminder,
-                              value: v,
-                            }),
-                          m.id,
-                        )
-                      }
-                    >
-                      {v}
+                  {([
+                    ["run", "立即运行"],
+                    [task.state === "启用" ? "pause" : "resume", task.state === "启用" ? "暂停" : "恢复"],
+                    ["stop", "停止"],
+                  ] as const).map(([action, label]) => (
+                    <button key={action} disabled={busy || (action === "run" && task.blocked)}
+                      onClick={() => void run(() => call("background.action", {
+                        id: task.id, action, revision: task.revision,
+                      }), m.id)}>
+                      {label}
                     </button>
                   ))}
                 </div>
-              )}
+              ))}
               {messageSurfaces(m.id)}
             </article>
           ))}

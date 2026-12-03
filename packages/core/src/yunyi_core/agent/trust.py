@@ -42,8 +42,8 @@ class ToolTrust(AbstractCapability):
         name = call.tool_name
         if name in _FILE_TOOLS:
             capability = "files"
-        elif name == "follow_pr":
-            capability = "github"
+        elif name in {"write_background_script", "save_background_task", "manage_background_task"}:
+            capability = "background"
         elif name in _TERMINAL_TOOLS:
             capability = "terminal"
         else:

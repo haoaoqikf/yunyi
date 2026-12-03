@@ -1,0 +1,350 @@
+"""运行登记在用户数据目录中的通用 PowerShell 任务。"""
+
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from threading import RLock, Thread
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from .errors import UserError
+from .storage import message
+
+log = logging.getLogger(__name__)
+TASK_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def next_time(schedule, stamp):
+    kind = schedule["kind"]
+    if kind == "interval":
+        return stamp + timedelta(seconds=schedule["seconds"])
+    if kind == "once":
+        return None
+    zone = ZoneInfo(schedule["zone"])
+    local = stamp.astimezone(zone)
+    hour, minute = map(int, schedule["time"].split(":"))
+    due = local.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+    if due.astimezone(timezone.utc) <= stamp:
+        due += timedelta(days=1)
+    return due.astimezone(timezone.utc)
+
+
+def check_script(code):
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    if not shell:
+        raise UserError("找不到 PowerShell。")
+    command = (
+        "[Console]::InputEncoding=[Text.Encoding]::UTF8;"
+        "$tokens=$errors=$null;"
+        "[void][Management.Automation.Language.Parser]::ParseInput("
+        "[Console]::In.ReadToEnd(),[ref]$tokens,[ref]$errors);"
+        "if($errors.Count){exit 1}"
+    )
+    result = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-Command", command],
+        input=code.encode("utf-8"), capture_output=True, timeout=10,
+        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+    )
+    if result.returncode:
+        raise UserError("PowerShell 脚本语法检查失败。")
+
+
+def validate_schedule(schedule):
+    if not isinstance(schedule, dict):
+        raise UserError("请指定有效的计划。")
+    kind = schedule.get("kind")
+    try:
+        if kind == "interval" and type(schedule["seconds"]) is int and 30 <= schedule["seconds"] <= 86400:
+            return {"kind": kind, "seconds": schedule["seconds"]}
+        if kind == "daily" and re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", schedule["time"]):
+            ZoneInfo(schedule["zone"])
+            return {"kind": kind, "time": schedule["time"], "zone": schedule["zone"]}
+        if kind == "once":
+            date = datetime.fromisoformat(schedule["at"])
+            if date.tzinfo is not None:
+                return {"kind": kind, "at": date.astimezone(timezone.utc).isoformat()}
+    except (KeyError, ValueError, TypeError):
+        pass
+    raise UserError("计划需要带时区的指定时间、每日时间，或 30 至 86400 秒的间隔。")
+
+
+class BackgroundTasks:
+    def __init__(self, store, trust, vault, emit, wake):
+        self.store, self.trust, self.emit, self.wake = store, trust, emit, wake
+        self.vault = vault
+        self.root = store.path.parent.resolve() / "tasks"
+        self.lock = RLock()
+        self.running = {}
+        self.failures = {}
+        self.closed = False
+        with store.connect() as db:
+            db.execute("UPDATE background_run SET state='中断',finished=CURRENT_TIMESTAMP WHERE state='运行中'")
+
+    def directory(self, id):
+        if not isinstance(id, str) or not TASK_ID.fullmatch(id):
+            raise UserError("任务标识只能包含小写字母、数字和连字符。")
+        return self.root / id
+
+    def entry(self, id, script):
+        folder = self.directory(id)
+        if not isinstance(script, str) or Path(script).is_absolute():
+            raise UserError("请输入相对于任务目录的脚本入口。")
+        path = (folder / script).resolve()
+        if (folder.resolve() != folder or self.root.resolve() != self.root
+                or not path.is_relative_to(folder) or path.suffix.lower() != ".ps1" or not path.is_file()
+                or path.stat().st_size > 500000):
+            raise UserError("任务入口须为任务目录内的 PowerShell 脚本。")
+        if any((parent / ".git").exists() for parent in path.parents):
+            raise UserError("请将后台脚本放在 Git 仓库之外。")
+        return path
+
+    def save(self, id, name, script, schedule, timeout=120, delivery="conversation", revision=None, source=None):
+        if not self.trust.permits("background"):
+            raise UserError("登记后台任务需要全局授权。")
+        script_path = self.entry(id, script)
+        content = script_path.read_bytes()
+        check_script(content.decode("utf-8-sig"))
+        digest = hashlib.sha256(content).hexdigest()
+        schedule = validate_schedule(schedule)
+        if not isinstance(name, str) or not name.strip() or len(name) > 120:
+            raise UserError("请输入有效的任务名称。")
+        if type(timeout) is not int or not 1 <= timeout <= 3600 or delivery not in {"silent", "conversation", "notification"}:
+            raise UserError("请检查超时和投递方式。")
+        stamp = now()
+        due = schedule.get("at") if schedule["kind"] == "once" else next_time(schedule, stamp).isoformat()
+        with self.lock, self.store.connect() as db:
+            prior = db.execute("SELECT revision,state FROM background_task WHERE id=?", (id,)).fetchone()
+            if prior and (revision != prior["revision"] or id in self.running):
+                raise UserError("任务已变化或正在运行，请重新查看任务。")
+            if prior is None and revision is not None:
+                raise UserError("任务不存在。")
+            db.execute(
+                """INSERT INTO background_task(id,name,script,digest,schedule,timeout,delivery,source,due,state,revision)
+                   VALUES (?,?,?,?,?,?,?,?,?, '启用',1)
+                   ON CONFLICT(id) DO UPDATE SET name=excluded.name,script=excluded.script,digest=excluded.digest,
+                     schedule=excluded.schedule,timeout=excluded.timeout,delivery=excluded.delivery,
+                     due=excluded.due,revision=background_task.revision+1""",
+                (id, name.strip(), script, digest, json.dumps(schedule), timeout, delivery, source, due),
+            )
+        self.failures.pop(id, None)
+        self.wake.set()
+        self.emit("timeline", {})
+        return self.get(id)
+
+    def get(self, id=None):
+        blocked = not self.trust.permits("background")
+        with self.store.connect() as db:
+            if id is None:
+                return {"items": [self._view(row, blocked) for row in db.execute("SELECT * FROM background_task ORDER BY id")]}
+            row = db.execute("SELECT * FROM background_task WHERE id=?", (id,)).fetchone()
+            if not row:
+                raise UserError("任务不存在。")
+            runs = db.execute("SELECT * FROM background_run WHERE task=? ORDER BY rowid DESC LIMIT 20", (id,))
+            return {**self._view(row, blocked), "runs": [dict(run) for run in runs]}
+
+    def _view(self, row, blocked):
+        view = {key: row[key] for key in row.keys() if key != "digest"}
+        return {**view, "schedule": json.loads(row["schedule"]),
+                "blocked": blocked,
+                "error": self.failures.get(row["id"], (None, None))[1]}
+
+    def action(self, id, action, revision):
+        with self.lock:
+            row = self.get(id)
+            if row["revision"] != revision:
+                raise UserError("任务已变化，请重新查看。")
+            if action == "run":
+                self._start(row, manual=True)
+            elif action in {"pause", "resume", "stop"}:
+                state = {"pause": "暂停", "resume": "启用", "stop": "已停止"}[action]
+                due = None
+                if action == "resume":
+                    stamp = now()
+                    schedule = row["schedule"]
+                    due = schedule.get("at") if schedule["kind"] == "once" else next_time(schedule, stamp).isoformat()
+                with self.store.connect() as db:
+                    db.execute("UPDATE background_task SET state=?,due=?,revision=revision+1 WHERE id=?", (state, due, id))
+                if action != "resume" and id in self.running:
+                    self.running[id][1]()
+            else:
+                raise UserError("未知的任务动作。")
+        self.wake.set()
+        return self.get(id)
+
+    def tick(self):
+        if not self.trust.permits("background"):
+            return
+        stamp = now()
+        with self.lock, self.store.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM background_task WHERE state='启用' AND due<=? ORDER BY due", (stamp.isoformat(),)
+            ).fetchall()
+        for row in rows:
+            with self.lock:
+                if self.closed or row["id"] in self.running or len(self.running) >= 2:
+                    continue
+                current = self.get(row["id"])
+                if current["revision"] != row["revision"] or current["due"] != row["due"]:
+                    continue
+                due = datetime.fromisoformat(row["due"])
+                if current["schedule"]["kind"] == "daily":
+                    latest = next_time(current["schedule"], stamp - timedelta(hours=2, microseconds=1))
+                    if latest > stamp:
+                        with self.store.connect() as db:
+                            db.execute("UPDATE background_task SET due=? WHERE id=?", (latest.isoformat(), row["id"]))
+                        continue
+                    current["due"] = latest.isoformat()
+                failure = self.failures.get(row["id"])
+                if failure and failure[0] > stamp:
+                    continue
+                try:
+                    self._start(current)
+                    self.failures.pop(row["id"], None)
+                except (UserError, OSError) as exc:
+                    reason = str(exc) if isinstance(exc, UserError) else "PowerShell 无法启动"
+                    self.failures[row["id"]] = (stamp + timedelta(seconds=60), reason)
+                    log.warning("后台任务 %s 暂时无法启动", row["id"])
+                    self.emit("timeline", {})
+
+    def _start(self, row, manual=False):
+        id = row["id"]
+        if self.closed or id in self.running or len(self.running) >= 2:
+            raise UserError("后台任务正在运行或执行名额已满。")
+        with self.store.connect() as db:
+            digest = db.execute("SELECT digest FROM background_task WHERE id=?", (id,)).fetchone()[0]
+        run = uuid4().hex
+        stamp = now()
+        due = next_time(row["schedule"], stamp)
+        process = None
+        cancelled = False
+        secret = None
+
+        def cancel():
+            nonlocal cancelled
+            cancelled = True
+            if process and process.poll() is None:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                                   capture_output=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
+                if process.poll() is None:
+                    process.kill()
+
+        def launch(_):
+            nonlocal process, secret
+            path = self.entry(id, row["script"])
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                raise UserError("脚本内容已变化，请验证后重新登记。")
+            shell = shutil.which("pwsh") or shutil.which("powershell")
+            if shell is None:
+                raise UserError("找不到 PowerShell。")
+            with self.store.connect() as db:
+                db.execute("INSERT INTO background_run(id,task,state,scheduled) VALUES (?,?,'运行中',?)",
+                           (run, id, stamp.isoformat() if manual else row["due"]))
+                if not manual:
+                    db.execute("UPDATE background_task SET due=? WHERE id=?", (due.isoformat() if due else None, id))
+            try:
+                env = os.environ.copy()
+                env.pop("YUNYI_TASK_SECRET", None)
+                secret = self.vault.get(f"task_secret:{id}")
+                if secret:
+                    env["YUNYI_TASK_SECRET"] = secret
+                process = subprocess.Popen(
+                    [shell, "-NoProfile", "-NonInteractive", "-File", str(path)],
+                    cwd=self.directory(id), env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                )
+            except OSError:
+                self._settle(row, run, "失败", None)
+                raise
+            return process
+
+        operation, _ = self.trust.start("background", launch, cancel, task=id)
+
+        def collect():
+            state, result = "失败", None
+            try:
+                stdout, _ = process.communicate(timeout=row["timeout"])
+                if cancelled:
+                    state = "已停止"
+                elif process.returncode == 0 and len(stdout) <= 65536:
+                    output = stdout.decode("utf-8-sig")
+                    if secret and secret in output:
+                        raise ValueError("credential in task output")
+                    result = json.loads(output)
+                    self._validate_result(result)
+                    state = "完成" if result["kind"] != "failed" else "失败"
+            except subprocess.TimeoutExpired:
+                state = "超时"
+                try:
+                    cancel()
+                    process.communicate(timeout=5)
+                except (OSError, subprocess.SubprocessError):
+                    log.warning("后台任务 %s 超时后停止状态待核实", id)
+            except (ValueError, UnicodeError, OSError):
+                result = None
+            finally:
+                try:
+                    self._settle(row, run, state, result)
+                finally:
+                    self.trust.finish(operation, state)
+                    with self.lock:
+                        self.running.pop(id, None)
+                    self.wake.set()
+
+        thread = Thread(target=collect, daemon=True, name=f"background-{id}")
+        self.running[id] = (thread, cancel)
+        thread.start()
+
+    @staticmethod
+    def _validate_result(result):
+        if not isinstance(result, dict) or result.get("kind") not in {"silent", "conversation", "notification", "failed"}:
+            raise ValueError("invalid task result")
+        if result["kind"] in {"conversation", "notification"} and not all(
+            isinstance(result.get(field), str) and result[field].strip() and len(result[field]) <= limit
+            for field, limit in (("text", 16000), ("key", 240), ("source", 2048))
+        ):
+            raise ValueError("invalid delivery")
+
+    def _settle(self, row, run, state, result):
+        alert = None
+        with self.store.connect() as db:
+            db.execute("UPDATE background_run SET state=?,finished=CURRENT_TIMESTAMP,result=? WHERE id=?",
+                       (state, json.dumps(result, ensure_ascii=False) if result is not None else None, run))
+            if state == "完成" and result and result["kind"] in {"conversation", "notification"} and row["delivery"] != "silent":
+                db.execute(
+                    "INSERT OR IGNORE INTO background_delivery(task,key) VALUES (?,?)",
+                    (row["id"], result["key"]),
+                )
+                if db.execute("SELECT changes()").fetchone()[0]:
+                    mid = message(db, "云仪", result["text"], detail={
+                        "background_task": row["id"], "source": result["source"], "run": run,
+                    })
+                    db.execute("UPDATE background_delivery SET message=? WHERE task=? AND key=?",
+                               (mid, row["id"], result["key"]))
+                    if row["delivery"] == result["kind"] == "notification":
+                        alert = {"message": mid, "item": None, "text": result["text"][:200]}
+        if alert:
+            self.emit("reminder", alert)
+        self.emit("timeline", {})
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            running = tuple(self.running.values())
+        for _, cancel in running:
+            try:
+                cancel()
+            except (OSError, subprocess.SubprocessError):
+                log.warning("后台任务进程未能及时停止")
+        for thread, _ in running:
+            thread.join(timeout=2)

@@ -77,7 +77,7 @@ class Runtime:
         *,
         surfaces,
         trust,
-        follow_pr,
+        background,
         prepare_delegation,
         remember,
         memories=None,
@@ -89,7 +89,7 @@ class Runtime:
         self.config = config
         self.surfaces = surfaces
         self.trust = trust
-        self.follow_pr = follow_pr
+        self.background = background
         self.prepare_delegation = prepare_delegation
         self.remember = remember
         self.memories = memories
@@ -198,7 +198,7 @@ class Runtime:
             store=self.store,
             item=item,
             question=question,
-            follow_pr=self.follow_pr,
+            background=self.background,
             prepare_delegation=lambda goal: self.prepare_delegation(goal, item),
             remember=lambda rule: self.remember(rule, item, question),
             workdir=workdir,

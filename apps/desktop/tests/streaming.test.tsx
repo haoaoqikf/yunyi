@@ -43,10 +43,10 @@ const question: ChatMessage = {
   created: "今天",
   item: null,
   detail: {},
-  reminder: null,
-  rule: null,
-  feedback: null,
-  event_url: null,
+
+
+
+
 };
 const table: ReplyComponent = {
   type: "comparison",

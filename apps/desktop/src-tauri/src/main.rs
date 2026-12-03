@@ -24,7 +24,7 @@ fn notify(app: &AppHandle, data: &Value) {
     let handle = app.clone();
     if Toast::new(&app.config().identifier)
         .title("云仪")
-        .text1(data["text"].as_str().unwrap_or("PR 有新进展"))
+        .text1(data["text"].as_str().unwrap_or("后台任务有新结果"))
         .on_activated(move |_| {
             show(&handle);
             let _ = handle.emit("open-reminder", &target);

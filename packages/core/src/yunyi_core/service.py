@@ -14,7 +14,7 @@ from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
 from .errors import UserError
 from .execution_trust import ExecutionTrust
-from .followup import Followup
+from .background import BackgroundTasks
 from .providers import Providers, Vault
 from .storage import Store, message, save_setting, setting
 from .surfaces import ACTION_IDS, PENDING, Surfaces
@@ -58,7 +58,8 @@ class Service:
         self.surfaces.bind("run", self._run_payload)
         self.surfaces.bind("tasks", self._tasks_payload)
         self.providers = Providers(self.store, vault)
-        self.prs = Followup(self.store, vault, emit, config=self.config, trust=self.trust)
+        self.poll_wake = Event()
+        self.background = BackgroundTasks(self.store, self.trust, vault, emit, self.poll_wake)
         self.tasks = Delegations(
             self.store, emit, config=self.config, surfaces=self.surfaces, trust=self.trust,
         )
@@ -68,7 +69,7 @@ class Service:
             self.config,
             surfaces=self.surfaces,
             trust=self.trust,
-            follow_pr=self.prs.follow,
+            background=self.background,
             prepare_delegation=lambda goal, item: self.tasks.prepare(goal, item=item),
             remember=lambda rule, item, question: self.chat.remember_tool(
                 rule, item, question
@@ -78,7 +79,6 @@ class Service:
             disable_memory=lambda id: self.chat.disable_memory(id),
         )
         self.stop = Event()
-        self.poll_wake = Event()
         self.cognition_wake = Event()
         self.chat = Conversation(
             self.store, self.providers, emit, self.runtime,
@@ -97,10 +97,9 @@ class Service:
             "provider.delete": self.providers.delete,
             "provider.select": self.providers.select,
             "provider.test": self.providers.test,
-            "github.configure": self.prs.configure,
-            "github.follow": self.prs.follow,
-            "github.poll": self.prs.poll,
-            "reminder.feedback": self.prs.feedback,
+            "background.save": self.background.save,
+            "background.get": self.background.get,
+            "background.action": self.background.action,
             "chat.send": self.send,
             "chat.retry": self.chat.retry,
             "memory.save": self.chat.memory,
@@ -221,11 +220,6 @@ class Service:
                     self.chat.resume(continuation, None, True)
                 result["surface"] = self.surfaces.project(self.surfaces.get(id))
             return result
-        if row["kind"] == "memory_candidate":
-            applied = memory_learning.decide(self.store, self.surfaces, row, action, revision, value)
-            if applied:
-                self.emit("timeline", {})
-            return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}
         payload = json.loads(row["payload"] or "{}")
         if row["kind"] == "decision":
             with self.decision_actions:
@@ -469,6 +463,11 @@ class Service:
         if intent in {"取消移入回收站的强制确认", "移入回收站前不必再确认"}:
             return self._set_trash_confirmation(text, False)
         preference = explicit_preference(text)
+        if not preference and re.fullmatch(
+            r"(?:以后|今后)(?:的)?(?:技术|新闻|工作|学习)?(?:回答|总结|周报|回复)(?:都|请|要|尽量)?"
+            r"(?:简短|简洁|详细|精简)(?:一点|一些)?", intent,
+        ):
+            preference = intent
         if preference:
             if reference and not item:
                 with self.store.connect() as db:
@@ -483,6 +482,7 @@ class Service:
             self.surfaces.expire_configs()
         with self.store.connect() as db:
             result = timeline(db, at)
+        result["background"] = self.background.get()["items"]
         pending = self.tasks.pending_keys()
         result["surfaces"] = [
             self.surfaces.project(surface, pending) for surface in result["surfaces"]
@@ -501,10 +501,10 @@ class Service:
     def _poll(self):
         while not self.stop.is_set():
             try:
-                self.prs.poll()
+                self.background.tick()
             except Exception:
-                self.emit("notice", {"text": "GitHub 采集暂时失败，下次将继续。"})
-            self.poll_wake.wait(60)
+                logging.getLogger(__name__).exception("后台调度失败")
+            self.poll_wake.wait(1)
             self.poll_wake.clear()
 
     def _compact_history(self):
@@ -540,5 +540,6 @@ class Service:
         self.poll_wake.set()
         self.cognition_wake.set()
         self.cognition.join(timeout=1)
+        self.background.close()
         self.runtime.close()
         self.tasks.close()
