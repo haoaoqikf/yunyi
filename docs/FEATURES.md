@@ -118,6 +118,6 @@
 - 服务端、多端同步与移动端入口安排在后续版本。
 - 真实问答供应商已由 L1R 场景自动验收（见[测试计划](E2E-TEST-PLAN.md#4-场景矩阵)）；真实 Claude Code 适配器与真实 GitHub 仓库仍需凭据，只做发布前人工验收。
 - 桌面界面的托盘自动化依赖 `pywinauto`，当前虚拟环境未安装，托盘退出与运动课堂两项验收无法自动执行。
-- 安装版验收需要重新构建 NSIS 安装包；本机 Rust GNU 工具链缺少 `dlltool` 与 `libgcc`，`tauri build` 暂时失败，本轮以「现有宿主 + 最新核心」的隔离布局代替。
+- 安装版已更新到 `%LOCALAPPDATA%\Programs\云仪`，宿主沿用 21:52 构建的安装包，伴随核心换成当前构建；本机 Rust GNU 工具链缺少 `dlltool` 与 `libgcc`，安装包本身尚未重建，重新运行旧安装器会把核心退回旧版本。
 
 端到端场景与执行结果见[端到端测试计划](E2E-TEST-PLAN.md)。L1 场景由 `pytest packages/core/tests/e2e` 自动执行，L1R 由 `.venv/Scripts/python scripts/verify-real-e2e.py` 与 `node scripts/verify-desktop-ui.cjs real` 执行，桌面场景由 `node scripts/verify-desktop-ui.cjs <场景>` 驱动。
