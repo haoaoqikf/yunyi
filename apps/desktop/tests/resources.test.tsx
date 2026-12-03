@@ -101,7 +101,7 @@ it("网页可切换源码并隔离运行", async () => {
     />,
   );
   const frame = await screen.findByTitle("calculator.html");
-  expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
   fireEvent.click(screen.getByText("查看源码"));
   expect(await screen.findByText(/复利计算器/)).toBeTruthy();
 });

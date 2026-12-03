@@ -6,6 +6,7 @@ const PanelCard = lazy(() =>
   import("./Panel").then((module) => ({ default: module.PanelCard })),
 );
 import type { Panel, ResourceReference } from "./client";
+import { openExternal } from "./client";
 import { allowUrl, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, cleanWebParams } from "./viewState";
 import { resourceKindLabel } from "./Resources";
@@ -298,7 +299,7 @@ function WebView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
         <iframe
           ref={frame}
           title={resource.name}
-          sandbox="allow-scripts allow-forms"
+          sandbox="allow-scripts"
           srcDoc={text}
           onLoad={() => {
             // 页面可显式提交参数；父页面在重开时把已保存的参数交回页面。
@@ -338,7 +339,21 @@ function TextView({ resource, onRetry, markdown }: {
       {markdown ? (
         <div className="body markdown">
           <Suspense fallback={<pre>{text}</pre>}>
-            <Markdown skipHtml urlTransform={allowUrl}>{text}</Markdown>
+            <Markdown skipHtml urlTransform={allowUrl} components={{
+              a: ({ node: _node, href, children, ...link }) => (
+                <a
+                  {...link}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => {
+                    if (!href) return;
+                    event.preventDefault();
+                    void openExternal(href);
+                  }}
+                >{children}</a>
+              ),
+            }}>{text}</Markdown>
           </Suspense>
         </div>
       ) : (
