@@ -33,33 +33,27 @@ def local_tools_available(workdir, compact):
 def describe(config, granted, workdir, compact):
     def availability(capability, configured, missing, *, background=False):
         if compact and not background:
-            return "当前模型窗口的紧凑模式只提供历史检索工具，请切换到更大窗口的模型。"
+            return "紧凑模式，操作工具不可用"
         if not configured:
-            return f"{missing}，首次执行时需要确认授权。"
+            return f"{missing}；待执行授权"
         if capability not in granted:
-            return "配置已就绪，执行前需要确认授权。"
-        return "当前配置和授权已就绪。"
+            return "需要确认授权"
+        return "授权已就绪"
 
     return {
-        "files": "支持读取、写入和编辑本地文件。" + availability(
-            "files", workdir, "请先在对话中配置本地工作目录"
+        "文件读取、写入、编辑": availability(
+            "files", workdir, "需配置本地工作目录"
         ),
-        "terminal": "支持使用 PowerShell 执行命令，包括查询本机硬件信息。" + availability(
-            "terminal", workdir, "请先在对话中配置本地工作目录"
+        "PowerShell 命令（含硬件查询）": availability(
+            "terminal", workdir, "需配置本地工作目录"
         ),
-        "github": "支持持续跟进 GitHub PR，并在需要你处理时主动提醒。" + availability(
+        "GitHub PR 持续跟进与主动提醒": availability(
             "github", config["github_repo"] and config["github_token"],
-            "请先配置 GitHub 仓库和只读凭据", background=True,
+            "需配置仓库和只读凭据", background=True,
         ),
-        "conversation": "可以帮你整理方案、分析数据、制作交互图表并记住长期偏好。",
-        "delegation": "可以按需委托 Claude Code 处理专业任务。" + availability(
-            "delegation", config["acp_adapter"], "请先配置 Claude Code 的 ACP 适配器"
+        "方案整理、数据分析、交互展示与长期偏好": "已支持",
+        "Claude Code 委托": availability(
+            "delegation", config["acp_adapter"], "需配置 ACP 适配器"
         ),
-        "web": "通用网页搜索尚未接入。",
+        "通用网页搜索": "尚未接入",
     }
-
-
-def render(snapshot, kind="overview"):
-    if kind != "overview":
-        return snapshot[kind]
-    return "\n".join(f"- {description}" for description in snapshot.values())

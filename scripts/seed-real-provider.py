@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "packages/core/src"))
 
-from yunyi_core.storage import Store, save_setting, setting  # noqa: E402
+from yunyi_core.storage import Store, message, save_setting, setting  # noqa: E402
 
 SOURCE = Path(os.environ["LOCALAPPDATA"]) / "app.yunyi.desktop" / "yunyi.sqlite3"
 
@@ -25,6 +25,7 @@ def main():
     parser.add_argument("--data-dir", required=True)
     parser.add_argument("--workspace", default="", help="可选：写入本地工作目录")
     parser.add_argument("--source", type=Path, default=SOURCE)
+    parser.add_argument("--old-capability-replies", action="store_true")
     args = parser.parse_args()
     if not args.source.is_file():
         raise SystemExit("找不到日常数据库，请先在云仪中配置供应商。")
@@ -50,6 +51,13 @@ def main():
         save_setting(db, "vault", namespace)
         if args.workspace:
             save_setting(db, "workspace", str(Path(args.workspace).resolve()))
+        if args.old_capability_replies:
+            for question, answer in (
+                ("你能编辑文件吗？", "我不能写入或编辑文件。"),
+                ("能通过终端查询硬件吗？", "我没有终端工具。"),
+            ):
+                mid = message(db, "用户", question)
+                message(db, "云仪", answer, reply_to=mid)
     print(
         json.dumps(
             {

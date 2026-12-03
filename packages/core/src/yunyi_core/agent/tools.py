@@ -130,6 +130,9 @@ def register(agent, ctx, *, history_only=False):
             not 0 < len(option) <= 100 for option in choices
         ) or len(set(choices)) != len(choices):
             return "请提供简短问题及 2 至 4 个互不相同的简短选项。"
+        authorization_terms = ("执行授权", "全局授权", "全部授权", "写入授权", "读写授权", "终端授权")
+        if any(term in text for text in [title, *choices] for term in authorization_terms):
+            return "通用确认不能处理执行授权。用户已明确请求本地操作时，直接调用对应工具，由核心展示授权流程。"
         metadata = context.tool_call_metadata or {}
         if (index := metadata.get("decision_choice")) is not None:
             return f"用户选择：{choices[index]}"

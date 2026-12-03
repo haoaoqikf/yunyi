@@ -36,21 +36,30 @@ def check_started_command(workdir):
     return next_step
 
 
-def test_overview_uses_live_state_without_calling_model(tmp_path):
-    with running(tmp_path, prepare=seed_old_replies) as h:
+def test_overview_model_receives_live_state_and_history_without_action_tools(tmp_path):
+    def answer(body):
+        sent = json.dumps(body, ensure_ascii=False)
+        assert all(word in sent for word in ("没有终端", "PowerShell", "需配置本地工作目录"))
+        assert {tool["function"]["name"] for tool in body["tools"]} == {"search_history", "read_history"}
+        return {"kind": "text", "text": "刚才提到的硬件信息可以用 PowerShell 查询。"}
+
+    with running(tmp_path, prepare=seed_old_replies, steps=[answer]) as h:
         overview = h.reply_to(h.chat("你能干什么？")["id"])["body"]
-        assert all(word in overview for word in ("写入", "编辑", "PowerShell", "主动提醒", "工作目录"))
-        assert "没有编辑" not in overview
-        assert h.provider.requests == []
+        assert overview == "刚才提到的硬件信息可以用 PowerShell 查询。"
+        assert len(h.provider.requests) == 1
         assert h.surfaces() == []
 
 
 @pytest.mark.parametrize("window, expected", [(8192, "紧凑模式"), (262144, "需要确认授权")])
 def test_specific_capability_respects_current_window_and_trust(tmp_path, window, expected):
-    with running(tmp_path, window=window, workspace=True) as h:
+    def answer(body):
+        assert expected in json.dumps(body, ensure_ascii=False)
+        return {"kind": "text", "text": expected}
+
+    with running(tmp_path, window=window, workspace=True, steps=[answer]) as h:
         question = h.chat("可以用终端查看硬件信息吗？")
         assert expected in h.reply_to(question["id"])["body"]
-        assert h.provider.requests == []
+        assert len(h.provider.requests) == 1
 
 
 @pytest.mark.parametrize("operation", ["write", "command"])
@@ -70,6 +79,8 @@ def test_config_submission_restarts_original_task_once(tmp_path, operation):
         tool,
         *([check_started_command(tmp_path / "work")] if operation == "command" else []),
         {"kind": "text", "text": "已完成操作。"},
+        {"kind": "text", "text": "授权已就绪"},
+        {"kind": "text", "text": "需要确认授权"},
     ]) as h:
         original = h.chat(text)["id"]
         config = h.surface("config")
@@ -92,6 +103,8 @@ def test_config_submission_restarts_original_task_once(tmp_path, operation):
         assert "授权已就绪" in h.reply_to(h.chat(query)["id"])["body"]
         h.core.request("trust.emergency_stop")
         assert "需要确认授权" in h.reply_to(h.chat(query)["id"])["body"]
+        assert "授权已就绪" in json.dumps(h.provider.requests[-2]["body"], ensure_ascii=False)
+        assert "需要确认授权" in json.dumps(h.provider.requests[-1]["body"], ensure_ascii=False)
         assert "当前能力以核心状态为准" in json.dumps(
             h.provider.requests[0]["body"], ensure_ascii=False
         )
@@ -114,11 +127,13 @@ def test_emergency_stop_invalidates_workspace_task_approval(tmp_path):
     with running(tmp_path, steps=[
         {"kind": "tool", "name": "request_workspace_for_task", "args": {}},
         {"kind": "text", "text": "请先配置目录。"},
+        {"kind": "tool", "name": "request_confirmation", "args": {"question": "要恢复全部授权吗？"}},
         {"kind": "tool", "name": "write_file", "args": {"path": "笔记.md", "content": "done"}},
     ]) as h:
         sent = h.chat("能写文件吗？请把结论写入笔记.md")
         assert h.act(h.surface("config"), "submit", value=str(h.work), via="form")["applied"]
         approval = h.surface("execution_trust")
+        assert not h.surfaces("decision")
         h.core.request("trust.emergency_stop")
         assert not h.act(approval, "grant_all")["applied"]
         assert h.message(sent["id"])["status"] == "已取消"

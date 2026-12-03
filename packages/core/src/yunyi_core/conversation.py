@@ -5,7 +5,6 @@ from threading import Lock
 from time import monotonic, time_ns
 
 from .errors import UserError
-from .agent.capabilities import question_kind, render
 from .context_budget import estimate_tokens
 from . import checkpoints
 from .followup import asks_daily_pr_counts, daily
@@ -927,18 +926,6 @@ class Conversation:
     def _answer(self, mid):
         reply_id = None
         try:
-            if hasattr(self.runtime, "capability_snapshot"):
-                with self.store.connect() as db:
-                    request = db.execute("SELECT body,item FROM message WHERE id=?", (mid,)).fetchone()
-                    kind = question_kind(request["body"])
-                    if kind:
-                        compact = self.providers.context_budget(db).compact
-                        answer = render(self.runtime.capability_snapshot(compact), kind)
-                        reply_id = message(db, "云仪", answer, request["item"], reply_to=mid)
-                        db.execute("UPDATE message SET status='完成' WHERE id=?", (mid,))
-            if reply_id is not None:
-                self.emit("timeline", {})
-                return reply_id
             text, item, facts, sources, chart, prompt = self._prepare(mid)
             outcome = self._agent_answer(mid, text, prompt, item)
             reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)

@@ -214,15 +214,19 @@ class Runtime:
 
     def instructions(self, compact, *, workdir=None):
         base = COMPACT_TOOLS if compact else TOOLS + "\n" + self.config.summary()
-        if compact:
-            state = "支持文件读写和 PowerShell。当前仅有历史检索工具。"
-        else:
-            state = capability_state.render(self.capability_snapshot(compact, workdir=workdir))
-        return base + "\n当前能力以核心状态为准，旧对话里的能力自述不能覆盖它。\n" + state
+        state = self.capability_snapshot(compact, workdir=workdir)
+        return (
+            base + "\n当前能力以核心状态为准，旧对话里的能力自述不能覆盖它。"
+            "回答能力问题时，沿着最近正在讨论的具体话题，举一两个能帮用户做的事，"
+            "说明相关前置条件。有明确话题时无需列出其他能力。"
+            "无需转述旧自述，也不要推测它在当时是否正确。"
+            "纯能力询问只作答，不发起配置、审批、委托或执行。\n"
+            + json.dumps(state, ensure_ascii=False, separators=(",", ":"))
+        )
 
-    def _agent(self, model, ctx, workdir, run, *, compact=False):
+    def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False):
         shell = None
-        if capability_state.local_tools_available(workdir, compact):
+        if not inquiry and capability_state.local_tools_available(workdir, compact):
             shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
         capabilities = [ToolTrust(self.trust, run, workdir, self._workspace, shell)]
         if shell is not None:
@@ -238,7 +242,7 @@ class Runtime:
             instructions=self.instructions(compact, workdir=workdir),
             capabilities=capabilities,
         )
-        tools.register(agent, ctx, history_only=compact)
+        tools.register(agent, ctx, history_only=compact or inquiry)
         return agent
 
     # ---- 执行 ----
@@ -253,7 +257,10 @@ class Runtime:
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         ctx = self._context(item, workdir, question)
-        agent = self._agent(model, ctx, workdir, run, compact=budget.compact)
+        with self.store.connect() as db:
+            body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
+        inquiry = capability_state.question_kind(body) is not None
+        agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token

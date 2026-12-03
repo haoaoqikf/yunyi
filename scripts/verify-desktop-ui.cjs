@@ -6,7 +6,7 @@
  * 宿主与核心取自 `target/release` 与 `binaries/core`，不重新编译；核心目录与
  * 宿主同目录的 `core/` 组装，与安装版布局一致。
  *
- * 用法：node scripts/verify-desktop-ui.cjs <views|surfaces|modal|config> [证据目录]
+ * 用法：node scripts/verify-desktop-ui.cjs <views|surfaces|modal|config|real|real-execution> [证据目录]
  */
 
 const assert = require("node:assert/strict");
@@ -48,6 +48,13 @@ const scenarios = {
     seed: "seed-real-provider.py",
     script: "verify-real-ui.cjs",
     args: (ctx) => [ctx.out],
+  },
+  "real-execution": {
+    seed: "seed-real-provider.py",
+    seedArgs: ["--old-capability-replies"],
+    script: "verify-real-ui.cjs",
+    args: (ctx) => [ctx.out, ctx.work],
+    restart: true,
   },
 };
 
@@ -172,7 +179,7 @@ async function main() {
         [
           "-X", "utf8", path.join(__dirname, scenario.seed),
           "--data-dir", ctx.data,
-          "--workspace", ctx.work,
+          ...(scenario.seedArgs ?? ["--workspace", ctx.work]),
         ],
         { timeout: 120000, windowsHide: true },
       );
@@ -200,25 +207,33 @@ async function main() {
         .filter((item) => item.trim() !== "[::1]")
         .join(","),
     };
-    app = spawn(path.join(ctx.install, "yunyi-e2e.exe"), [], {
+    const launch = () => spawn(path.join(ctx.install, "yunyi-e2e.exe"), [], {
       env: environment,
       stdio: "ignore",
     });
-    await waitDebugEndpoint(120000);
-
-    const child = execFile(
-      process.execPath,
-      [path.join(__dirname, scenario.script), ...scenario.args(ctx)],
-      { timeout: 240000, windowsHide: true },
-    );
-    child.stdout.pipe(process.stdout);
-    child.stderr.pipe(process.stderr);
-    await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("exit", (code) =>
-        code === 0 ? resolve() : reject(new Error(`${scenario.script} 退出码 ${code}`)),
+    async function verify(extra = []) {
+      app = launch();
+      await waitDebugEndpoint(120000);
+      const child = execFile(
+        process.execPath,
+        [path.join(__dirname, scenario.script), ...scenario.args(ctx), ...extra],
+        { timeout: scenario.restart ? 720000 : 240000, windowsHide: true },
       );
-    });
+      child.stdout.pipe(process.stdout);
+      child.stderr.pipe(process.stderr);
+      await new Promise((resolve, reject) => {
+        child.once("error", reject);
+        child.once("exit", (code) =>
+          code === 0 ? resolve() : reject(new Error(`${scenario.script} 退出码 ${code}`)),
+        );
+      });
+    }
+    await verify();
+    if (scenario.restart) {
+      await stopTree(app.pid);
+      await freePort();
+      await verify(["restart"]);
+    }
     console.log(`通过：${name}（证据目录 ${run}）`);
   } finally {
     await stopTree(app?.pid);

@@ -143,9 +143,10 @@ def check_connect(root):
 @case("workspace_continuation", "真实模型配置目录后继续写入")
 def check_workspace_continuation(root):
     with sandbox(root) as h:
-        _, reply, _ = chat(h, "你能干什么？")
-        assert all(word in reply["body"] for word in ("写入", "PowerShell", "主动提醒"))
-        assert usage(h)["requests"] == 0
+        _, reply, _ = chat(h, "你能编辑文件吗？")
+        assert "编辑" in reply["body"] and "目录" in reply["body"]
+        assert usage(h)["requests"] >= 1
+        assert not h.surfaces()
 
         question, _, _ = chat(h, "请把四个字“验收完成”写入本地文件 capability-check.txt。")
         target = h.work / "capability-check.txt"
