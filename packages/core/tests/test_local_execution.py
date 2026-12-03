@@ -1,6 +1,9 @@
 """本地工具执行的端到端回归：真实 SDK、真实文件系统、真实 SQLite。"""
 
 import json
+from pathlib import Path
+
+from yunyi_core.agent import tools
 
 from fixtures.fake_provider import FakeProvider
 from support import harness
@@ -233,13 +236,40 @@ def test_pending_approval_survives_restart(tmp_path, vault):
         provider.__exit__(None, None, None)
 
 
-def test_local_tools_need_a_workspace(tmp_path, vault):
+def test_unconfigured_workspace_exposes_only_read_tools(tmp_path, vault, monkeypatch):
+    (tmp_path / "说明.txt").write_text("用户目录内的说明", encoding="utf-8")
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     with harness(tmp_path, vault) as (app, provider):
-        provider.steps.extend([{"kind": "text", "text": "请先在设置中选择本地工作目录。"}])
-        app.handlers["chat.send"](text="读一下 C:/Windows/win.ini")
-        body = json.dumps(provider.requests[0]["body"], ensure_ascii=False)
-        assert "read_file" not in body
-        assert app.handlers["timeline"]()["messages"][-1]["body"].startswith("请先在设置中")
+        provider.steps.extend([
+            {"kind": "tool", "name": "read_file", "args": {"path": "说明.txt"}},
+            {"kind": "text", "text": "已读取。"},
+        ])
+        app.handlers["chat.send"](text="读一下用户目录下的说明.txt")
+        assert decide(app, pending(app), "grant_all")["applied"]
+        first = provider.requests[0]["body"]["tools"]
+        names = {entry["function"]["name"] for entry in first}
+        assert {"read_file", "read_computer_specs"} <= names
+        assert not {"write_file", "edit_file", "start_command"} & names
+        assert "用户目录内的说明" in json.dumps(provider.requests[1]["body"], ensure_ascii=False)
+
+
+def test_computer_specs_reuses_global_grant_without_workspace(tmp_path, vault, monkeypatch):
+    async def query():
+        return '{"cpu": "test CPU"}'
+
+    monkeypatch.setattr(tools, "query_computer_specs", query)
+    with harness(tmp_path, vault) as (app, provider):
+        app.trust.grant(0, {
+            item["id"]: item["version"] for item in app.trust.snapshot()["capabilities"]
+        })
+        provider.steps.extend([
+            {"kind": "tool", "name": "read_computer_specs", "args": {}},
+            {"kind": "text", "text": "处理器为 test CPU。"},
+        ])
+        app.handlers["chat.send"](text="我的电脑的配置")
+        timeline = app.handlers["timeline"]()
+        assert "test CPU" in json.dumps(provider.requests[1]["body"], ensure_ascii=False)
+        assert not [s for s in timeline["surfaces"] if s["kind"] in {"config", "execution_trust"}]
 
 
 def test_revocation_blocks_subsequent_write(tmp_path, vault):

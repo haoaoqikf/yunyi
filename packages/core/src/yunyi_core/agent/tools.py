@@ -12,6 +12,7 @@ from send2trash import send2trash
 from .. import surface_policy
 from ..errors import UserError
 from .capabilities import question_kind
+from .computer_specs import query_computer_specs
 
 
 WORKSPACE_CONTINUATION = "local-workspace-continuation"
@@ -129,8 +130,14 @@ def register(agent, ctx, *, history_only=False):
             not 0 < len(option) <= 100 for option in choices
         ) or len(set(choices)) != len(choices):
             return "请提供简短问题及 2 至 4 个互不相同的简短选项。"
-        authorization_terms = ("执行授权", "全局授权", "全部授权", "写入授权", "读写授权", "终端授权")
-        if any(term in text for text in [title, *choices] for term in authorization_terms):
+        authorization_terms = (
+            "执行授权", "全局授权", "全部授权", "写入授权", "读写授权", "终端授权",
+        )
+        confirmation_text = " ".join([title, *choices])
+        if any(term in confirmation_text for term in authorization_terms) or (
+            "授权" in confirmation_text
+            and any(term in confirmation_text for term in ("定时任务", "后台任务", "持续观察"))
+        ):
             return "通用确认不能处理执行授权。用户已明确请求本地操作时，直接调用对应工具，由核心展示授权流程。"
         metadata = context.tool_call_metadata or {}
         if (index := metadata.get("decision_choice")) is not None:
@@ -319,8 +326,13 @@ def register(agent, ctx, *, history_only=False):
         return request(ctx, spec, note)
 
     @agent.tool_plain
+    async def read_computer_specs() -> str:
+        """只读查询本机 CPU、内存、显卡、主板和 Windows 版本，无需配置目录。"""
+        return await query_computer_specs()
+
+    @agent.tool_plain
     def request_workspace_for_task() -> str:
-        """仅在当前用户明确要求操作本地文件或执行命令、且缺目录时暂停任务并请求配置。纯能力询问或单独配置目录不要使用。"""
+        """用户明确要求写入、修改文件或执行通用命令且缺目录时，暂停任务并请求配置。只读文件或查看硬件无需配置目录。"""
         if ctx.config is None or ctx.workdir or ctx.config.get("local_workspace")["configured"]:
             return "工作目录已配置或配置服务不可用。"
         with ctx.store.connect() as db:

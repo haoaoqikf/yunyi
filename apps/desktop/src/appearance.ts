@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
 
 export type Appearance = "system" | "light" | "dark";
@@ -37,6 +38,27 @@ function subscribeAppearance(update: () => void) {
     observer.disconnect();
     preference?.removeEventListener?.("change", update);
   };
+}
+
+function rgb(color: string) {
+  const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
+  return channels?.slice(1).map(Number);
+}
+
+export function syncNativeTitlebar(toolbar: HTMLElement) {
+  if (!("__TAURI_INTERNALS__" in window)) return;
+  const update = () => {
+    const style = getComputedStyle(toolbar);
+    const caption = rgb(style.backgroundColor);
+    const text = rgb(style.color);
+    if (caption && text) {
+      void invoke("sync_titlebar", { caption, text }).catch((error) => {
+        console.warn("无法同步 Windows 标题栏颜色", error);
+      });
+    }
+  };
+  update();
+  return subscribeAppearance(update);
 }
 
 function isDark() {

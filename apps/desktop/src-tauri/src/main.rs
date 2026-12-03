@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod bridge;
 mod startup;
+mod titlebar;
 use bridge::Bridge;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -145,7 +146,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             bridge::core_request,
             bridge::reconnect,
-            startup::startup_snapshot
+            startup::startup_snapshot,
+            titlebar::sync_titlebar
         ])
         .build(tauri::generate_context!())
         .expect("无法初始化桌面应用")

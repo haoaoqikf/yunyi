@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from threading import Lock, Thread
 
 from pydantic_ai import (
@@ -242,12 +243,14 @@ class Runtime:
         capabilities = [ToolTrust(self.trust, run, workdir, self._workspace, shell)]
         if not inquiry and not compact:
             capabilities.extend(web_capabilities())
-        if shell is not None:
+        if not inquiry and not compact:
+            root = workdir or str(Path.home())
             capabilities.extend([
-                WindowsWorkspace(workdir),
-                FileSystem(root_dir=workdir, max_read_chars=OUTPUT_CHARS),
-                shell,
+                WindowsWorkspace(root),
+                FileSystem(root_dir=root, max_read_chars=OUTPUT_CHARS, read_only=not workdir),
             ])
+        if shell is not None:
+            capabilities.append(shell)
         agent = Agent(
             model,
             output_type=[str, DeferredToolRequests],

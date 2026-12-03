@@ -46,8 +46,18 @@ def test_real_powershell_delivery_dedup_and_restart(external_store, vault):
         assert db.execute("SELECT count(*) FROM message").fetchone()[0] == 1
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='pr_event'").fetchone()
     tasks.close()
+    trust = ExecutionTrust(Store(store.path.parent))
     reopened = BackgroundTasks(store, trust, vault, lambda *_: None, wake)
     assert len(reopened.get("example")["runs"]) == 2
+    with store.connect() as db:
+        db.execute("UPDATE background_task SET due=? WHERE id='example'", (now().isoformat(),))
+    reopened.tick()
+    thread = reopened.running.get("example")
+    if thread:
+        thread[0].join(8)
+    runs = reopened.get("example")["runs"]
+    assert len(runs) == 3
+    assert runs[0]["state"] == "完成"
     paused = reopened.action("example", "pause", task["revision"])
     assert paused["due"] is None
     with pytest.raises(UserError, match="已变化"):

@@ -31,20 +31,22 @@ def local_tools_available(workdir, compact):
 
 
 def describe(config, granted, workdir, compact):
-    def availability(capability, configured, missing, *, background=False):
-        if compact and not background:
+    def availability(capability, configured, missing):
+        if compact:
             return "紧凑模式，操作工具不可用"
         if not configured:
-            return f"{missing}；待执行授权"
+            return f"{missing}；" + ("授权已就绪" if capability in granted else "需要确认授权")
         if capability not in granted:
             return "需要确认授权"
         return "授权已就绪"
 
     return {
-        "文件读取、写入、编辑": availability(
+        "文件读取（默认当前用户主目录）": availability("files", True, ""),
+        "本机硬件与系统信息": availability("terminal", True, ""),
+        "文件写入与编辑": availability(
             "files", workdir, "需配置本地工作目录"
         ),
-        "PowerShell 命令（含硬件查询）": availability(
+        "通用 PowerShell 命令": availability(
             "terminal", workdir, "需配置本地工作目录"
         ),
         "定时任务、持续观察与会话投递": availability("background", True, ""),

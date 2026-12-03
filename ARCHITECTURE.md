@@ -33,7 +33,7 @@ flowchart TD
 
 - **启动与恢复**。宿主启动 Python 伴随进程并提供有界的启动快照。界面可用有效快照先显示近期消息，随后以核心时间线为准。核心保存流式回复检查点，支持中断后从原问题重试。[桌面运行规格](openspec/specs/desktop-runtime/spec.md) · [丰富回答规格](openspec/specs/rich-replies/spec.md)
 - **业务状态与权限**。核心决定交互实例的承载方式、可用动作和版本，并在执行入口校验授权。界面转发动作并合并核心返回的状态。模型提供的界面内容经核心校验后按有限结构渲染，面板只在本地执行受限表达式求值。[交互实例规格](openspec/specs/interaction-surfaces/spec.md) · [交互面板规格](openspec/specs/interface-panels/spec.md) · [全局执行授权规格](openspec/specs/global-execution-trust/spec.md)
-- **本地运行时**。Pydantic AI 管理模型调用、工具循环和暂停恢复。核心持有事项、会话上下文、配置与授权，按用户配置的工作目录运行文件工具和 PowerShell。PowerShell 使用当前 Windows 用户权限，工作目录配置不构成隔离边界。[本地执行规格](openspec/specs/local-execution/spec.md)
+- **本地运行时**。Pydantic AI 管理模型调用、工具循环和暂停恢复。核心持有事项、会话上下文、配置与授权，按用户配置的工作目录运行文件工具和通用 PowerShell。未配置时，文件工具在当前用户主目录内只读，本机硬件查询由固定 PowerShell 查询单独提供。PowerShell 使用当前 Windows 用户权限，工作目录配置不构成隔离边界。[本地执行规格](openspec/specs/local-execution/spec.md)
 
 ### Claude Code 执行委托
 

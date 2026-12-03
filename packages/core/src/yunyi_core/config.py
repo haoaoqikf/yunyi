@@ -79,7 +79,7 @@ ITEMS = (
         "boundary",
         "workspace",
         form="path",
-        hint="云仪只能在这个目录内读写文件与执行命令。",
+        hint="文件操作以此目录为范围，通用 PowerShell 从此目录启动。",
         validate=_workspace,
     ),
     Item(

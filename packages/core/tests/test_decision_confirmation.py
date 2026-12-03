@@ -26,6 +26,22 @@ def test_choice_resumes_task_without_granting_execution(tmp_path, vault):
         assert not app.trust.permits("files")
 
 
+def test_background_authorization_cannot_be_requested_as_a_general_decision(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        app.trust.grant(0, {
+            item["id"]: item["version"] for item in app.trust.snapshot()["capabilities"]
+        })
+        provider.steps.extend([
+            {"kind": "tool", "name": "request_confirmation",
+             "args": {"question": "是否授权定时任务？"}},
+            {"kind": "text", "text": "已使用全局授权。"},
+        ])
+        app.send("每天帮我整理简报")
+        assert "通用确认不能处理执行授权" in str(provider.requests[-1]["body"])
+        assert not [surface for surface in app.timeline()["surfaces"]
+                    if surface["kind"] in {"decision", "execution_trust"}]
+
+
 def test_trash_requires_exact_decision_even_with_global_grant(tmp_path, vault):
     work = tmp_path / "work"
     work.mkdir()

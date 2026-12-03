@@ -17,7 +17,7 @@ _FILE_TOOLS = frozenset({
     "find_files", "create_directory", "file_info", "list_files", "grep",
     "show_file", "move_to_trash",
 })
-_TERMINAL_TOOLS = frozenset({"run_command", "start_command", "check_command", "stop_command", "shell"})
+_TERMINAL_TOOLS = frozenset({"run_command", "start_command", "check_command", "stop_command", "shell", "read_computer_specs"})
 
 
 RULES_SETTING = "required_decisions"

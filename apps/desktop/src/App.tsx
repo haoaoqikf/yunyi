@@ -30,7 +30,7 @@ import { ModalHost } from "./ModalHost";
 import { PanelFocusContext } from "./panel/focus";
 import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces } from "./surfaceState";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
-import { readAppearance, saveAppearance, type Appearance } from "./appearance";
+import { readAppearance, saveAppearance, syncNativeTitlebar, type Appearance } from "./appearance";
 import {
   MessageContent,
   ReplyStream,
@@ -115,6 +115,10 @@ export default function App() {
   const [panel, setPanel] = useState("对话");
   const [settingsOpened, setSettingsOpened] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
+  const toolbar = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (toolbar.current) return syncNativeTitlebar(toolbar.current);
+  }, []);
   useLayoutEffect(() => {
     stream.setViewing(panel === "对话");
   }, [panel, stream]);
@@ -588,7 +592,7 @@ export default function App() {
   const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
   return (
     <div className="layout" data-connection={connection}>
-      <header className="toolbar">
+      <header className="toolbar" ref={toolbar}>
         <div className="brand">
           <i className="brand-mark" aria-hidden="true" />
           云仪
