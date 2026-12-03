@@ -1,8 +1,9 @@
 /** 面板外壳：标题、重置、脚注，以及焦点上送。 */
 
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import type { Panel, PanelFocus, PanelNode } from "./client";
 import { evaluate } from "./panel/expr";
+import { PanelExpandContext } from "./panel/expand";
 import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
 import { PanelNodeView } from "./panel/nodes";
@@ -41,9 +42,15 @@ function buildLabel(
   return `${part.title}：${pieces.join("、")}${suffix}`.slice(0, 240);
 }
 
-function PanelShell({ part, messageId }: { part: Panel; messageId?: number }) {
+function PanelShell({ part, messageId, expandable = true, publishFocus = true }: {
+  part: Panel;
+  messageId?: number;
+  expandable?: boolean;
+  publishFocus?: boolean;
+}) {
   const { values, scope, changed, reset } = usePanel();
   const [selection, setSelection] = useState<PanelSelection | null>(null);
+  const expand = useContext(PanelExpandContext);
   const publish = usePanelFocus();
   const metrics = useMemo(() => {
     const collected: PanelFocus["metrics"] = [];
@@ -55,7 +62,7 @@ function PanelShell({ part, messageId }: { part: Panel; messageId?: number }) {
     [part, values, selection],
   );
   useEffect(() => {
-    if (publish === null || messageId === undefined || messageId <= 0) return;
+    if (!publishFocus || publish === null || messageId === undefined || messageId <= 0) return;
     if (!changed && selection === null) {
       // 参数还在默认值且没有选中项时，不应把焦点挂在输入框上。
       publish(null);
@@ -72,23 +79,34 @@ function PanelShell({ part, messageId }: { part: Panel; messageId?: number }) {
       });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [publish, messageId, part.title, values, metrics, selection, label, changed]);
+  }, [publishFocus, publish, messageId, part.title, values, metrics, selection, label, changed]);
 
   return (
     <SelectionContext.Provider value={{ selection, select: setSelection }}>
       <section className="panel" aria-label={part.title}>
         <header className="panel-head">
           <h3>{part.title}</h3>
-          <button
-            type="button"
-            className="quiet panel-reset"
-            onClick={() => {
-              reset();
-              setSelection(null);
-            }}
-          >
-            重置参数
-          </button>
+          <div className="panel-actions">
+            {expandable && expand && messageId !== undefined && messageId > 0 && (
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => expand(part, messageId)}
+              >
+                在右侧打开
+              </button>
+            )}
+            <button
+              type="button"
+              className="quiet panel-reset"
+              onClick={() => {
+                reset();
+                setSelection(null);
+              }}
+            >
+              重置参数
+            </button>
+          </div>
         </header>
         <div className="panel-body">
           <PanelNodeView node={part.layout} path="" />
@@ -107,13 +125,19 @@ function PanelShell({ part, messageId }: { part: Panel; messageId?: number }) {
 export function PanelCard({
   part,
   messageId,
+  side = false,
 }: {
   part: Panel;
   messageId?: number;
+  side?: boolean;
 }) {
+  const storageKey =
+    messageId !== undefined && messageId > 0
+      ? `panel:${messageId}:${part.title}`
+      : undefined;
   return (
-    <PanelRuntimeProvider panel={part}>
-      <PanelShell part={part} messageId={messageId} />
+    <PanelRuntimeProvider panel={part} storageKey={storageKey}>
+      <PanelShell part={part} messageId={messageId} expandable={!side} publishFocus={!side} />
     </PanelRuntimeProvider>
   );
 }

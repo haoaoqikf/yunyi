@@ -84,6 +84,7 @@ class Runtime:
         memories=None,
         revise_memory=None,
         disable_memory=None,
+        resources=None,
     ):
         self.store = store
         self.vault = vault
@@ -96,6 +97,7 @@ class Runtime:
         self.memories = memories
         self.revise_memory = revise_memory
         self.disable_memory = disable_memory
+        self.resources = resources
         self.loop = asyncio.new_event_loop()
         self.thread = Thread(target=self._serve, daemon=True)
         self.thread.start()
@@ -194,11 +196,12 @@ class Runtime:
 
     # ---- 装配 ----
 
-    def _context(self, item, workdir, question):
+    def _context(self, item, workdir, question, run=None):
         return tools.ToolContext(
             store=self.store,
             item=item,
             question=question,
+            run=run,
             background=self.background,
             prepare_delegation=lambda goal: self.prepare_delegation(goal, item),
             remember=lambda rule: self.remember(rule, item, question),
@@ -208,6 +211,7 @@ class Runtime:
             memories=self.memories,
             revise_memory=self.revise_memory,
             disable_memory=self.disable_memory,
+            resources=self.resources,
         )
 
     def _workspace(self):
@@ -263,7 +267,7 @@ class Runtime:
 
     # ---- 执行 ----
 
-    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity):
+    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=()):
         workdir = workdir if workdir is not None else self._workspace()
         run = self._create_run(question, item, workdir)
         try:
@@ -272,7 +276,7 @@ class Runtime:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
-        ctx = self._context(item, workdir, question)
+        ctx = self._context(item, workdir, question, run)
         with self.store.connect() as db:
             body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
         inquiry = capability_state.question_kind(body) is not None
@@ -283,13 +287,28 @@ class Runtime:
         try:
             return self._submit(
                 self._execute(
-                    run, question, agent, prompt, None, None, None, token,
+                    run, question, agent, self._prompt_payload(prompt, images), None, None, None, token,
                     on_text, on_reset, on_activity, budget,
                 )
             )
         finally:
             with self.lock:
                 self.tokens.pop(run, None)
+
+    @staticmethod
+    def _prompt_payload(prompt, images):
+        """文本与图片一起提交；图片只来自本轮用户附件。"""
+        if not images:
+            return prompt
+        from pydantic_ai.messages import BinaryContent
+
+        return [
+            prompt,
+            *[
+                BinaryContent(data=image["data"], media_type=image["media_type"])
+                for image in images[:4]
+            ],
+        ]
 
     def _submit(self, coro):
         return asyncio.run_coroutine_threadsafe(coro, self.loop).result()
@@ -542,7 +561,7 @@ class Runtime:
                 results.metadata[call_id] = {"decision_choice": decision["choice"]}
                 if "fingerprint" in decision:
                     results.metadata[call_id]["decision_fingerprint"] = decision["fingerprint"]
-        ctx = self._context(item, workdir, question)
+        ctx = self._context(item, workdir, question, run)
         try:
             model, budget = models.selected(self.store, self.vault)
         except UserError as exc:

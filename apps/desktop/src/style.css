@@ -35,6 +35,262 @@
 body {
   margin: 0;
 }
+.layout.resource-open .chat-view {
+  margin-right: min(46vw, 680px);
+}
+.resource-panel {
+  position: fixed;
+  z-index: 5;
+  inset: 53px 0 0 auto;
+  width: min(46vw, 680px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+}
+.resource-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.resource-panel > header > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.resource-panel > header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-panel > header small {
+  color: var(--muted);
+}
+.resource-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 16px 18px;
+  overflow: auto;
+}
+.resource-loading {
+  color: var(--muted);
+  margin: auto;
+}
+.resource-failure {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin: auto;
+  color: var(--muted);
+  text-align: center;
+}
+.resource-failure button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.image-view {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  display: block;
+  margin: auto;
+  max-width: 100%;
+  cursor: zoom-in;
+}
+.image-view img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 150px);
+  margin: auto;
+  border-radius: 10px;
+}
+.image-view.zoomed {
+  cursor: zoom-out;
+  align-self: flex-start;
+}
+.image-view.zoomed img {
+  max-width: none;
+  max-height: none;
+}
+.video-view {
+  width: 100%;
+  max-height: calc(100dvh - 150px);
+  border-radius: 10px;
+  background: #000;
+}
+.pdf-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdf-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pdf-toolbar button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+}
+.pdf-canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  text-align: center;
+  background: var(--surface);
+}
+.pdf-canvas canvas {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  box-shadow: 0 2px 14px var(--shadow);
+}
+.pdf-view p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pdf-view a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.text-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.code-view {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.web-view {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.web-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+.web-view iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 60dvh;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.inline-image {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+.inline-image img {
+  display: block;
+  max-width: min(100%, 440px);
+  max-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.inline-video {
+  margin: 12px 0;
+  max-width: 100%;
+}
+.inline-video video {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 10px;
+  background: #000;
+}
+.inline-video figcaption {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.message-resources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.resource-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+}
+.resource-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-chip small {
+  color: var(--muted);
+}
+.resource-thumb {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.resource-thumb img {
+  display: block;
+  width: 88px;
+  height: 88px;
+  object-fit: cover;
+}
+.resource-thumb span {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.resource-missing,
+.resource-loading {
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .layout.resource-open .chat-view {
+    display: none;
+  }
+  .resource-panel {
+    width: 100%;
+  }
+}
 [hidden] {
   display: none !important;
 }
@@ -252,7 +508,10 @@ article[data-author="user"] .body {
 .composer {
   flex: none;
   display: grid;
-  grid-template: "input send" auto / minmax(0, 1fr) auto;
+  grid-template:
+    "drafts drafts drafts" auto
+    "reference reference reference" auto
+    "input attach send" auto / minmax(0, 1fr) auto auto;
   align-items: end;
   gap: 5px 8px;
   padding: 7px;
@@ -262,8 +521,48 @@ article[data-author="user"] .body {
   border-radius: 22px;
   box-shadow: 0 5px 22px var(--shadow);
 }
-.composer:has(.references) {
-  grid-template-areas: "reference reference" "input send";
+.attachment-drafts {
+  grid-area: drafts;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-self: start;
+  padding: 2px 4px;
+}
+.attachment-draft {
+  position: relative;
+}
+.attachment-draft img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.attachment-draft button {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+}
+.attach-image {
+  grid-area: attach;
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
 }
 .composer:focus-within {
   border-color: var(--blue);
@@ -807,6 +1106,11 @@ th button {
   justify-content: space-between;
   gap: 12px;
   padding: 10px var(--panel-inset) 0;
+}
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .panel-head h3 {
   margin: 0;

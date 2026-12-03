@@ -27,11 +27,13 @@ class ToolContext:
     prepare_delegation: object
     remember: object
     workdir: str | None
+    run: int | None = None
     config: object = None
     surfaces: object = None
     memories: object = None
     revise_memory: object = None
     disable_memory: object = None
+    resources: object = None
 
 
 def _limit(value, size=600):
@@ -227,6 +229,21 @@ def register(agent, ctx, *, history_only=False):
             },
         )
         return "已在对话里展示文件。"
+
+    @agent.tool_plain
+    def share_resource(path: str, name: str | None = None) -> str:
+        """把本地文件登记为回答里的资源。图片和视频会内嵌在回答中，文档、代码、PDF 和网页可从原消息打开。返回的 Markdown 链接要原样写进回答。"""
+        if ctx.resources is None or ctx.run is None:
+            return "当前无法登记资源。"
+        try:
+            ref = ctx.resources.register_path(
+                path, workdir=ctx.workdir, source="assistant", run=ctx.run, name=name,
+            )
+        except UserError as exc:
+            return str(exc)
+        marker = "!" if ref["kind"] in ("image", "video") else ""
+        link = f"{marker}[{ref['name']}](resource:{ref['id']}/{ref['version']})"
+        return f"已登记资源。请在回答里原样使用这个链接：{link}"
 
     @agent.tool_plain
     def write_background_script(id: str, filename: str, code: str) -> str:

@@ -4,7 +4,7 @@ import {
   createContext,
   useContext,
   useMemo,
-  useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import type { Panel, PanelStateDecl, PanelValue } from "../client";
@@ -26,12 +26,60 @@ export interface PanelRuntime {
 
 const Runtime = createContext<PanelRuntime | null>(null);
 
+interface PanelStore {
+  values: PanelValues;
+  listeners: Set<() => void>;
+  subscribe: (notify: () => void) => () => void;
+  snapshot: () => PanelValues;
+  set: (name: string, value: number | boolean) => void;
+  reset: (defaults: PanelValues) => void;
+}
+
+function createStore(defaults: PanelValues): PanelStore {
+  const listeners = new Set<() => void>();
+  const store: PanelStore = {
+    values: defaults,
+    listeners,
+    subscribe: (notify) => {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+    snapshot: () => store.values,
+    set: (name, value) => {
+      store.values = { ...store.values, [name]: value };
+      listeners.forEach((notify) => notify());
+    },
+    reset: (next) => {
+      store.values = next;
+      listeners.forEach((notify) => notify());
+    },
+  };
+  return store;
+}
+
+// 内嵌与右侧共用同一面板版本的状态；只在本进程内保留，避免写入敏感输入。
+const shared = new Map<string, PanelStore>();
+function sharedStore(key: string, defaults: PanelValues) {
+  let store = shared.get(key);
+  if (store === undefined) {
+    store = createStore(defaults);
+    shared.set(key, store);
+  }
+  return store;
+}
+
+export function resetSharedPanel(key: string) {
+  shared.delete(key);
+}
+
 export function PanelRuntimeProvider({
   panel,
   children,
+  storageKey,
 }: {
   panel: Panel;
   children: ReactNode;
+  storageKey?: string;
 }) {
   const defaults = useMemo(
     () =>
@@ -40,7 +88,11 @@ export function PanelRuntimeProvider({
       ) as PanelValues,
     [panel],
   );
-  const [values, setValues] = useState<PanelValues>(defaults);
+  const store = useMemo(
+    () => (storageKey ? sharedStore(storageKey, defaults) : createStore(defaults)),
+    [storageKey, defaults],
+  );
+  const values = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const runtime = useMemo<PanelRuntime>(() => {
     // 核心已按依赖排好顺序，这里顺序求值即可。
     const scope: PanelScope = { ...values };
@@ -59,12 +111,11 @@ export function PanelRuntimeProvider({
       changed: panel.state.some(
         (item) => values[item.name] !== item.default,
       ),
-      set: (name, value) =>
-        setValues((current) => ({ ...current, [name]: value })),
-      reset: () => setValues(defaults),
+      set: store.set,
+      reset: () => store.reset(defaults),
       declaration: (name) => panel.state.find((item) => item.name === name),
     };
-  }, [panel, values, defaults]);
+  }, [panel, values, defaults, store]);
   return <Runtime.Provider value={runtime}>{children}</Runtime.Provider>;
 }
 

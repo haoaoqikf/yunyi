@@ -18,6 +18,7 @@ from .background import BackgroundTasks
 from .providers import Providers, Vault
 from .storage import Store, message, save_setting, setting
 from .surfaces import ACTION_IDS, PENDING, Surfaces
+from .resources import Resources
 
 
 def explicit_preference(text):
@@ -41,6 +42,7 @@ def explicit_preference(text):
 class Service:
     def __init__(self, directory, emit, vault=None, *, defer_polling=False):
         self.store = Store(directory)
+        self.resources = Resources(self.store)
         if vault is None:
             # 数据目录可用于独立验收。凭据命名空间随数据库备份，空库获得新标识。
             with self.store.connect() as db:
@@ -77,12 +79,14 @@ class Service:
             memories=lambda: self.chat.memories(),
             revise_memory=lambda id, rule: self.chat.revise_memory(id, rule),
             disable_memory=lambda id: self.chat.disable_memory(id),
+            resources=self.resources,
         )
         self.stop = Event()
         self.cognition_wake = Event()
         self.chat = Conversation(
             self.store, self.providers, emit, self.runtime,
             on_completed=self.cognition_wake.set,
+            resources=self.resources,
         )
         self.runtime.interrupt_unfinished()
         self.worker = Thread(target=self._poll, daemon=True)
@@ -92,6 +96,8 @@ class Service:
         self.handlers = {
             "status": lambda: {"ready": True},
             "timeline": self.timeline,
+            "resource.get": self.resource_get,
+            "browser.open": self.open_external,
             "settings": self.settings,
             "provider.save": self.providers.save,
             "provider.delete": self.providers.delete,
@@ -450,7 +456,10 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
-    def send(self, text, item=None, reference=None, focus=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None):
+        if attachments:
+            # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
+            return self.chat.send(text, item, reference, focus, attachments)
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference, focus)
         intent = text.strip().rstrip("。！？?!")
@@ -491,6 +500,41 @@ class Service:
         if draft and any(m["id"] == draft["question"] and m["status"] == "发送中" for m in result["messages"]):
             result["streaming"] = draft
         return result
+
+    def resource_get(self, id, version=1, start=0, length=1024 * 1024):
+        import base64
+
+        chunk = 4 * 1024 * 1024
+        if type(length) is not int or not 1 <= length <= chunk:
+            raise UserError("单次资源读取须在 1 字节至 4 MB 之间。")
+        if type(start) is not int or start < 0:
+            raise UserError("资源读取位置无效。")
+        if not self.resources.allowed(id, version):
+            raise UserError("此资源尚未关联到对话消息。")
+        metadata = self.resources.metadata(id, version)
+        data = self.resources.read(id, version, start, length)
+        return {
+            "resource": {
+                key: metadata[key]
+                for key in ("id", "version", "kind", "name", "media_type", "size")
+            },
+            "content_base64": base64.b64encode(data).decode("ascii"),
+        }
+
+    def open_external(self, url):
+        """只打开用户点击的普通网页链接；本地文件与脚本地址不走系统浏览器。"""
+        if not isinstance(url, str) or len(url) > 2048:
+            raise UserError("链接无效。")
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(url.strip())
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise UserError("只能打开 http 或 https 链接。")
+        import webbrowser
+
+        if not webbrowser.open(url.strip(), new=2):
+            raise UserError("无法打开系统浏览器。")
+        return {"opened": True}
 
     def settings(self):
         return {

@@ -5,17 +5,31 @@
     {
       "type": "object",
       "additionalProperties": false,
-      "if": { "properties": { "method": { "const": "provider.save" } } },
+      "if": {
+        "properties": {
+          "method": {
+            "const": "provider.save"
+          }
+        }
+      },
       "then": {
         "properties": {
           "params": {
             "type": "object",
-            "required": ["config"],
+            "required": [
+              "config"
+            ],
             "properties": {
               "config": {
                 "type": "object",
-                "required": ["models"],
-                "properties": { "models": { "$ref": "#/definitions/providerModels" } }
+                "required": [
+                  "models"
+                ],
+                "properties": {
+                  "models": {
+                    "$ref": "#/definitions/providerModels"
+                  }
+                }
               }
             }
           }
@@ -62,17 +76,31 @@
         "result": {
           "type": "object",
           "properties": {
-            "reply_id": { "type": "integer", "minimum": 1 },
+            "reply_id": {
+              "type": "integer",
+              "minimum": 1
+            },
             "steps": {
               "type": "array",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["seq", "title", "state"],
+                "required": [
+                  "seq",
+                  "title",
+                  "state"
+                ],
                 "properties": {
-                  "seq": { "type": "integer", "minimum": 1 },
-                  "title": { "type": "string" },
-                  "state": { "type": "string" }
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
                 }
               }
             },
@@ -90,6 +118,13 @@
               "items": {
                 "$ref": "#/definitions/surface"
               }
+            },
+            "resource": {
+              "$ref": "#/definitions/resourceMetadata"
+            },
+            "content_base64": {
+              "type": "string",
+              "maxLength": 5592408
             }
           }
         }
@@ -144,16 +179,52 @@
       },
       "allOf": [
         {
-          "if": { "properties": { "name": { "const": "chat.stream" } } },
-          "then": { "properties": { "data": { "$ref": "#/definitions/streamSnapshot" } } }
+          "if": {
+            "properties": {
+              "name": {
+                "const": "chat.stream"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/definitions/streamSnapshot"
+              }
+            }
+          }
         },
         {
-          "if": { "properties": { "name": { "const": "agent.activity" } } },
-          "then": { "properties": { "data": { "$ref": "#/definitions/activity" } } }
+          "if": {
+            "properties": {
+              "name": {
+                "const": "agent.activity"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/definitions/activity"
+              }
+            }
+          }
         },
         {
-          "if": { "properties": { "name": { "const": "surface.updated" } } },
-          "then": { "properties": { "data": { "$ref": "#/definitions/surfaceUpdate" } } }
+          "if": {
+            "properties": {
+              "name": {
+                "const": "surface.updated"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "data": {
+                "$ref": "#/definitions/surfaceUpdate"
+              }
+            }
+          }
         }
       ],
       "required": [
@@ -165,6 +236,88 @@
     }
   ],
   "definitions": {
+    "resourceReference": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video",
+            "document",
+            "code",
+            "pdf",
+            "web"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      },
+      "additionalProperties": false
+    },
+    "resourceMetadata": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "kind",
+        "name",
+        "media_type",
+        "size"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F-]{36}$"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "enum": [
+            "image",
+            "video",
+            "document",
+            "code",
+            "pdf",
+            "web"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "media_type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 104857600
+        }
+      },
+      "additionalProperties": false
+    },
     "panelNode": {
       "oneOf": [
         {
@@ -849,13 +1002,35 @@
     },
     "streamSnapshot": {
       "type": "object",
-      "required": ["question", "seq", "body", "components"],
+      "required": [
+        "question",
+        "seq",
+        "body",
+        "components"
+      ],
       "additionalProperties": false,
       "properties": {
-        "question": { "type": "integer", "minimum": 1 },
-        "seq": { "type": "integer", "minimum": 1 },
-        "body": { "type": "string" },
-        "components": { "$ref": "#/definitions/components" }
+        "question": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "body": {
+          "type": "string"
+        },
+        "components": {
+          "$ref": "#/definitions/components"
+        },
+        "resources": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/resourceReference"
+          }
+        }
       }
     },
     "id": {
@@ -883,18 +1058,34 @@
           "properties": {
             "partial": {
               "type": "object",
-              "required": ["body", "components"],
+              "required": [
+                "body",
+                "components"
+              ],
               "properties": {
-                "body": { "type": "string" },
-                "components": { "$ref": "#/definitions/components" }
+                "body": {
+                  "type": "string"
+                },
+                "components": {
+                  "$ref": "#/definitions/components"
+                }
               }
             },
             "classroom": {
               "type": "object",
-              "required": ["origin", "message"],
+              "required": [
+                "origin",
+                "message"
+              ],
               "properties": {
-                "origin": { "type": "string", "minLength": 1 },
-                "message": { "type": "integer", "minimum": 1 }
+                "origin": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "integer",
+                  "minimum": 1
+                }
               }
             },
             "chart": {
@@ -906,6 +1097,13 @@
             "components": {
               "$ref": "#/definitions/components"
             }
+          }
+        },
+        "resources": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/resourceReference"
           }
         }
       }
@@ -1455,33 +1653,98 @@
       }
     },
     "providerModels": {
-      "type": "array", "minItems": 1, "maxItems": 100,
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
       "items": {
-        "type": "object", "additionalProperties": false, "required": ["id"],
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-          "context_window": { "type": "integer", "minimum": 8192, "default": 262144 }
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "context_window": {
+            "type": "integer",
+            "minimum": 8192,
+            "default": 262144
+          },
+          "image_input": {
+            "enum": [
+              "supported",
+              "unsupported",
+              "unknown"
+            ],
+            "default": "unknown"
+          }
         }
       }
     },
     "surfaceKind": {
-      "enum": ["approval", "config", "run", "tasks", "table", "chart", "file", "memory_candidate", "execution_trust", "decision"]
+      "enum": [
+        "approval",
+        "config",
+        "run",
+        "tasks",
+        "table",
+        "chart",
+        "file",
+        "memory_candidate",
+        "execution_trust",
+        "decision"
+      ]
     },
     "surface": {
       "type": "object",
-      "if": { "properties": { "kind": { "const": "memory_candidate" } } },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "memory_candidate"
+          }
+        }
+      },
       "then": {
         "properties": {
-          "container": { "const": "inline" },
+          "container": {
+            "const": "inline"
+          },
           "payload": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["category", "rule", "scope", "reason"],
+            "required": [
+              "category",
+              "rule",
+              "scope",
+              "reason"
+            ],
             "properties": {
-              "category": { "enum": ["background", "preference", "goal", "habit"] },
-              "rule": { "type": "string", "minLength": 1, "maxLength": 500 },
-              "scope": { "type": ["string", "null"] },
-              "reason": { "type": "string", "maxLength": 200 }
+              "category": {
+                "enum": [
+                  "background",
+                  "preference",
+                  "goal",
+                  "habit"
+                ]
+              },
+              "rule": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "scope": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 200
+              }
             }
           }
         }
@@ -1497,53 +1760,145 @@
         "actions"
       ],
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-        "kind": { "$ref": "#/definitions/surfaceKind" },
-        "origin": { "type": "string", "maxLength": 32 },
-        "message": { "type": ["integer", "null"], "minimum": 1 },
-        "run": { "type": "integer", "minimum": 1 },
-        "container": { "enum": ["inline", "modal"] },
-        "payload": { "type": "object" },
-        "state": { "type": "string", "maxLength": 32 },
-        "outcome": { "type": ["string", "null"] },
-        "phase": { "enum": ["pending", "settled"] },
-        "revision": { "type": "integer", "minimum": 0 },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "kind": {
+          "$ref": "#/definitions/surfaceKind"
+        },
+        "origin": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "message": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "run": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "container": {
+          "enum": [
+            "inline",
+            "modal"
+          ]
+        },
+        "payload": {
+          "type": "object"
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "outcome": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "enum": [
+            "pending",
+            "settled"
+          ]
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
         "actions": {
           "type": "array",
-          "items": { "$ref": "#/definitions/surfaceAction" }
+          "items": {
+            "$ref": "#/definitions/surfaceAction"
+          }
         },
-        "created": { "type": "string" },
-        "decided": { "type": ["string", "null"] }
+        "created": {
+          "type": "string"
+        },
+        "decided": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     },
     "surfaceAction": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "style"],
+      "required": [
+        "id",
+        "style"
+      ],
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 32 },
-        "style": { "enum": ["primary", "danger", "quiet"] }
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "style": {
+          "enum": [
+            "primary",
+            "danger",
+            "quiet"
+          ]
+        }
       }
     },
     "surfaceUpdate": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["surface"],
+      "required": [
+        "surface"
+      ],
       "properties": {
-        "surface": { "$ref": "#/definitions/surface" }
+        "surface": {
+          "$ref": "#/definitions/surface"
+        }
       }
     },
     "activity": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["run", "question", "seq", "kind", "title", "state"],
+      "required": [
+        "run",
+        "question",
+        "seq",
+        "kind",
+        "title",
+        "state"
+      ],
       "properties": {
-        "run": { "type": "integer", "minimum": 1 },
-        "question": { "type": "integer", "minimum": 1 },
-        "seq": { "type": "integer", "minimum": 1 },
-        "kind": { "type": "string", "maxLength": 32 },
-        "title": { "type": "string", "maxLength": 200 },
-        "state": { "type": "string", "maxLength": 32 }
+        "run": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "question": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "state": {
+          "type": "string",
+          "maxLength": 32
+        }
       }
     }
   }

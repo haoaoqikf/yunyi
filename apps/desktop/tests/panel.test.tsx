@@ -301,3 +301,17 @@ it.each([
   expect(within(table).getByText("17")).toBeTruthy();
   expect(within(table).getByText("28")).toBeTruthy();
 });
+
+it("内嵌与右侧面板共享同一版本的参数状态", () => {
+  render(
+    <>
+      <PanelCard part={panel} messageId={77} />
+      <PanelCard part={panel} messageId={77} />
+    </>,
+  );
+  const sliders = screen.getAllByLabelText(/每月投入/);
+  fireEvent.change(sliders[0], { target: { value: "6000" } });
+  expect((sliders[1] as HTMLInputElement).value).toBe("6000");
+  fireEvent.click(screen.getAllByRole("button", { name: "重置参数" })[1]);
+  expect((sliders[0] as HTMLInputElement).value).toBe("5000");
+});

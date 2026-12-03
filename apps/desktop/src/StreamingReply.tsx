@@ -16,8 +16,12 @@ import type {
   ChatMessage,
   ReplyComponent,
   ReplySnapshot,
+  ResourceReference,
   TimelineData,
 } from "./client";
+import { allowUrl, findResource } from "./resource";
+import { InlineVideo, ResourceImage, ResourceChip } from "./Resources";
+import { openExternal } from "./client";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -161,17 +165,46 @@ function revealParts(parts: ReplyComponent[], budget: number) {
   return visible;
 }
 
-function ReplyText({ text, formatted, className = "" }: {
+function ReplyText({ text, formatted, className = "", resources = [], onOpen }: {
   text: string;
   formatted?: boolean;
   className?: string;
+  resources?: ResourceReference[];
+  onOpen: (resource: ResourceReference) => void;
 }) {
   return (
     <div className={`body ${formatted ? "markdown" : ""} ${className}`.trim()}>
       {formatted ? (
         <Suspense fallback={text}>
-          <Markdown skipHtml disallowedElements={["img"]} components={{
-            a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noopener noreferrer" />,
+          <Markdown skipHtml urlTransform={allowUrl} components={{
+            a: ({ node: _node, href, children, ...link }) => {
+              const resource = findResource(resources, href ?? "");
+              if (resource) return <ResourceChip resource={resource} onOpen={onOpen} />;
+              if (href?.startsWith("resource:")) {
+                // 引用尚未就绪或已被核心降级时不把它当成外部网页打开。
+                return <span className="resource-missing">{children}</span>;
+              }
+              return (
+                <a
+                  {...link}
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(event) => {
+                    if (!href) return;
+                    event.preventDefault();
+                    void openExternal(href);
+                  }}
+                >{children}</a>
+              );
+            },
+            img: ({ node: _node, src, alt }) => {
+              const resource = findResource(resources, src ?? "");
+              if (!resource) return <span className="resource-missing">{alt || "外部图片不可显示"}</span>;
+              return resource.kind === "video"
+                ? <InlineVideo resource={resource} onOpen={onOpen} />
+                : <ResourceImage resource={resource} alt={alt || resource.name} onOpen={onOpen} />;
+            },
           }}>{text}</Markdown>
         </Suspense>
       ) : text}
@@ -179,11 +212,13 @@ function ReplyText({ text, formatted, className = "" }: {
   );
 }
 
-function Content({ body, parts, formatted, messageId }: {
+function Content({ body, parts, formatted, messageId, resources = [], onOpen }: {
   body: string;
   parts: ReplyComponent[];
   formatted?: boolean;
   messageId?: number;
+  resources?: ResourceReference[];
+  onOpen: (resource: ResourceReference) => void;
 }) {
   // 只有带主图的回答采用约定的出处标题。其他回答保留原有排版。
   const hasChart = parts.some(({ type }) => type === "curve" || type === "bar");
@@ -193,6 +228,8 @@ function Content({ body, parts, formatted, messageId }: {
       <ReplyText
         text={afterChart > 0 ? body.slice(0, afterChart).trimEnd() : body}
         formatted={formatted}
+        resources={resources}
+        onOpen={onOpen}
       />
       {parts.map((part, i) => (
         <Card
@@ -202,7 +239,7 @@ function Content({ body, parts, formatted, messageId }: {
         />
       ))}
       {afterChart > 0 && (
-        <ReplyText text={body.slice(afterChart)} formatted={formatted} className="reply-notes" />
+        <ReplyText text={body.slice(afterChart)} formatted={formatted} className="reply-notes" resources={resources} onOpen={onOpen} />
       )}
     </>
   );
@@ -213,12 +250,16 @@ type Props = {
   stream: ReplyStream;
   onGrow: () => void;
   visible: boolean;
+  resources?: ResourceReference[];
+  onOpen: (resource: ResourceReference) => void;
 };
 export const MessageContent = memo(function MessageContent({
   message,
   stream,
   onGrow,
   visible,
+  resources,
+  onOpen,
 }: Props) {
   const pending = message.status === "生成中";
   const question = message.reply_to;
@@ -239,6 +280,8 @@ export const MessageContent = memo(function MessageContent({
       stream={stream}
       onGrow={onGrow}
       visible={visible}
+      resources={resources}
+      onOpen={onOpen}
     />
   ) : (
     <Content
@@ -246,6 +289,8 @@ export const MessageContent = memo(function MessageContent({
       parts={parts}
       formatted={message.role === "云仪"}
       messageId={message.id > 0 ? message.id : undefined}
+      resources={resources}
+      onOpen={onOpen}
     />
   );
 });
@@ -257,6 +302,8 @@ function LiveContent({
   stream,
   onGrow,
   visible: isVisible,
+  resources,
+  onOpen,
 }: Props & { parts: ReplyComponent[] }) {
   const pending = message.status === "生成中";
   const question = message.reply_to!;
@@ -269,6 +316,7 @@ function LiveContent({
   );
   const body = snapshot?.body ?? message.body;
   const cards = snapshot?.components ?? parts;
+  const shownResources = snapshot?.resources ?? resources;
   const rows = cards.reduce((sum, card) => sum + contentSize(card), 0);
   const target = useRef({ body, rows });
   const [cursor, setCursor] = useState({ text: 0, rows: 0 });
@@ -327,6 +375,8 @@ function LiveContent({
       parts={visible}
       formatted={!pending && !behind && message.status === "完成"}
       messageId={message.id > 0 ? message.id : undefined}
+      resources={shownResources}
+      onOpen={onOpen}
     />
   );
 }

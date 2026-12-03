@@ -15,6 +15,7 @@ class ModelConfig(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     id: str = Field(min_length=1, max_length=256)
     context_window: int = Field(default=DEFAULT_CONTEXT_WINDOW, ge=8192, strict=True)
+    image_input: Literal["supported", "unsupported", "unknown"] = "unknown"
 
 
 class Provider(BaseModel):
@@ -87,6 +88,20 @@ class Providers:
         model = next(entry for entry in json.loads(row["models"])
                      if entry["id"] == choice["model"])
         return ContextBudget(model["context_window"])
+
+    def image_capability(self):
+        """当前模型是否接收图片输入；配置缺失时留给请求阶段报告。"""
+        try:
+            with self.lock, self.store.connect() as db:
+                choice = setting(db, "model")
+                if not choice:
+                    return "unknown"
+                row = self._selected(db, choice["id"], choice["model"])
+                model = next(entry for entry in json.loads(row["models"])
+                             if entry["id"] == choice["model"])
+                return model.get("image_input", "unknown")
+        except (UserError, StopIteration, ValueError):
+            return "unknown"
 
     def settings(self):
         with self.lock, self.store.connect() as db:

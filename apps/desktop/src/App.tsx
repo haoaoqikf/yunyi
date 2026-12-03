@@ -23,6 +23,8 @@ import {
   type Activity,
   type Surface,
   type PanelFocus,
+  type Panel,
+  type ResourceReference,
 } from "./client";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
@@ -36,7 +38,10 @@ import {
   ReplyStream,
   withPendingReplies,
 } from "./StreamingReply";
-import { ArrowUp, CircleDot, Settings2 } from "lucide-react";
+import { MessageResources } from "./Resources";
+import { PanelSidePane, ResourcePanel } from "./ResourcePanel";
+import { PanelExpandContext } from "./panel/expand";
+import { ArrowUp, CircleDot, ImagePlus, Settings2, X } from "lucide-react";
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -106,6 +111,37 @@ const empty: TimelineData = {
   items: [],
   tasks: [],
 };
+
+interface ImageDraft {
+  name: string;
+  media_type: string;
+  content_base64: string;
+  preview: string;
+}
+
+const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+
+function readImage(file: File): Promise<ImageDraft> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("读取图片失败。"));
+    reader.onload = () => {
+      const value = String(reader.result ?? "");
+      const comma = value.indexOf(",");
+      if (comma < 0) {
+        reject(new Error("读取图片失败。"));
+        return;
+      }
+      resolve({
+        name: file.name || "截图.png",
+        media_type: file.type || "image/png",
+        content_base64: value.slice(comma + 1),
+        preview: value,
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
 export default function App() {
   const [data, setData] = useState(empty);
   const [stream] = useState(() => new ReplyStream());
@@ -125,6 +161,11 @@ export default function App() {
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
   const [input, setInput] = useState("");
+  const [openResource, setOpenResource] = useState<ResourceReference | null>(null);
+  const [openPanel, setOpenPanel] = useState<{ part: Panel; messageId: number } | null>(null);
+  const resourceOpener = useRef<HTMLElement | null>(null);
+  const [drafts, setDrafts] = useState<ImageDraft[]>([]);
+  const filePicker = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
   const [surfaceError, setSurfaceError] = useState<{ id: string; text: string } | null>(null);
   const [connection, setConnection] = useState<
@@ -356,7 +397,42 @@ export default function App() {
     }
   }, [data.messages, lastMessage?.status, followOutput, panel]);
 
+  const openResourcePane = useCallback((resource: ResourceReference) => {
+    const active = document.activeElement;
+    resourceOpener.current = active instanceof HTMLElement ? active : null;
+    setOpenPanel(null);
+    setOpenResource(resource);
+  }, []);
+  const openPanelPane = useCallback((part: Panel, messageId?: number) => {
+    if (messageId === undefined || messageId <= 0) return;
+    const active = document.activeElement;
+    resourceOpener.current = active instanceof HTMLElement ? active : null;
+    setOpenResource(null);
+    setOpenPanel({ part, messageId });
+  }, []);
+  const closeSidePane = useCallback(() => {
+    setOpenResource(null);
+    setOpenPanel(null);
+  }, []);
+  async function addImages(files: File[]) {
+    const images = files.filter((file) => file.type.startsWith("image/"));
+    if (!images.length) return;
+    if (drafts.length + images.length > 4) {
+      setNotice("一次最多发送 4 张图片。");
+      return;
+    }
+    const accepted = images.filter((file) => file.size <= MAX_IMAGE_BYTES);
+    if (accepted.length < images.length) setNotice("单张图片须小于 12 MB。");
+    try {
+      const next = await Promise.all(accepted.map(readImage));
+      setDrafts((current) => [...current, ...next].slice(0, 4));
+    } catch (error) {
+      setNotice(errorText(error));
+    }
+  }
   function openSettings() {
+    setOpenResource(null);
+    setOpenPanel(null);
     restoreScroll.current = scrollAnchor(thread.current);
     setSettingsOpened(true);
     setPanel("设置");
@@ -464,13 +540,15 @@ export default function App() {
     }
   }
   function submit() {
-    if (!online || activeAction.current || !input.trim()) return;
+    if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
     followTail.current = true;
     if (pageEnd.current !== null) keepHistory.current = false;
     pageEnd.current = null;
     setAnchor(null);
-    const text = input.trim();
+    const text = input.trim() || "请看这张图片。";
+    const sending = drafts;
     setInput("");
+    setDrafts([]);
     editor.current?.focus();
     void run(async () => {
       try {
@@ -478,9 +556,19 @@ export default function App() {
           text,
           reference: focus,
           ...(panelFocus ? { focus: panelFocus } : {}),
+          ...(sending.length
+            ? {
+                attachments: sending.map(({ name, media_type, content_base64 }) => ({
+                  name,
+                  media_type,
+                  content_base64,
+                })),
+              }
+            : {}),
         });
       } catch (e) {
         setInput((draft) => draft || input);
+        setDrafts((current) => (current.length ? current : sending));
         throw e;
       }
       setFocus((current) => (current === focus ? null : current));
@@ -623,7 +711,10 @@ export default function App() {
       && surface.actions.length > 0 && !visiblePending.has(surface.id),
   );
   return (
-    <div className="layout" data-connection={connection}>
+    <div
+      className={"layout" + (openResource || openPanel ? " resource-open" : "")}
+      data-connection={connection}
+    >
       <header className="toolbar" ref={toolbar}>
         <div className="brand">
           <i className="brand-mark" aria-hidden="true" />
@@ -636,8 +727,23 @@ export default function App() {
           </button>
         )}
       </header>
+      {openResource ? (
+        <ResourcePanel
+          resource={openResource}
+          opener={resourceOpener.current}
+          onClose={closeSidePane}
+        />
+      ) : openPanel ? (
+        <PanelSidePane
+          panel={openPanel.part}
+          messageId={openPanel.messageId}
+          opener={resourceOpener.current}
+          onClose={closeSidePane}
+        />
+      ) : null}
       <main className="chat-view" aria-label="对话" hidden={panel !== "对话"}>
         <PanelFocusContext.Provider value={setPanelFocus}>
+          <PanelExpandContext.Provider value={openPanelPane}>
           <section
             className="thread"
             aria-label="连续对话"
@@ -683,6 +789,13 @@ export default function App() {
                 stream={stream}
                 onGrow={followOutput}
                 visible={panel === "对话"}
+                resources={m.resources}
+                onOpen={openResourcePane}
+              />
+              <MessageResources
+                resources={m.resources}
+                body={m.body}
+                onOpen={openResourcePane}
               />
               {m.detail.chart && (
                 <Suspense fallback={<p>正在加载图表…</p>}>
@@ -729,6 +842,7 @@ export default function App() {
               onOpen={() => openModal(surface)} />
           ))}
           </section>
+          </PanelExpandContext.Provider>
         </PanelFocusContext.Provider>
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
@@ -769,6 +883,24 @@ export default function App() {
             submit();
           }}
         >
+          {drafts.length > 0 && (
+            <div className="attachment-drafts" aria-label="待发送的图片">
+              {drafts.map((draft, index) => (
+                <div className="attachment-draft" key={`${draft.name}-${index}`}>
+                  <img src={draft.preview} alt={draft.name} />
+                  <button
+                    type="button"
+                    aria-label={`移除 ${draft.name}`}
+                    onClick={() =>
+                      setDrafts((current) => current.filter((_, i) => i !== index))
+                    }
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           {(focus || panelFocus) && (
             <div className="references">
               {focus && (
@@ -794,6 +926,13 @@ export default function App() {
           )}
           <textarea
             ref={editor}
+            onPaste={(event) => {
+              const files = Array.from(event.clipboardData.files);
+              if (files.some((file) => file.type.startsWith("image/"))) {
+                event.preventDefault();
+                void addImages(files);
+              }
+            }}
             onKeyDown={(event) => {
               if (
                 event.key === "Enter" &&
@@ -806,16 +945,36 @@ export default function App() {
               }
             }}
             aria-label="消息"
-            required
             maxLength={12000}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="给云仪发消息…"
           />
+          <input
+            ref={filePicker}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              void addImages(files);
+            }}
+          />
+          <button
+            type="button"
+            className="quiet attach-image"
+            aria-label="添加图片"
+            disabled={!online || busy || drafts.length >= 4}
+            onClick={() => filePicker.current?.click()}
+          >
+            <ImagePlus size={18} aria-hidden="true" />
+          </button>
           <button
             className="primary"
             aria-label="发送"
-            disabled={!online || busy || !input.trim()}
+            disabled={!online || busy || (!input.trim() && !drafts.length)}
           >
             <ArrowUp size={18} aria-hidden="true" />
           </button>

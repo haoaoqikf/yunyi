@@ -1,3 +1,5 @@
+import base64
+import binascii
 import json
 import logging
 import re
@@ -13,9 +15,32 @@ from .memory_context import (
 )
 from . import panels
 from .replies import PRESENTATION, parse_reply
+from .resources import infer_kind
 from .storage import message
 from .streaming_reply import ReplyPreview
 from .surfaces import page as surface_page
+
+
+def _resource_refs(db, ids):
+    """一页消息共用一次资源查询，避免每条消息各开一次。"""
+    ids = [id for id in ids if isinstance(id, int)]
+    if not ids:
+        return {}
+    slots = ",".join("?" for _ in ids)
+    rows = db.execute(
+        f"""SELECT mr.message AS owner,r.id,mr.version,r.kind,v.name
+            FROM message_resource mr
+            JOIN resource r ON r.id=mr.resource
+            JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
+            WHERE mr.message IN ({slots})
+            ORDER BY mr.message,mr.position""",
+        ids,
+    )
+    result = {id: [] for id in ids}
+    for row in rows:
+        item = dict(row)
+        result[item.pop("owner")].append(item)
+    return result
 
 
 def timeline(db, at=None):
@@ -27,8 +52,12 @@ def timeline(db, at=None):
     ):
         data = dict(row)
         data["detail"] = json.loads(data["detail"]) if data["detail"] else {}
+        data["resources"] = []
         messages.append(data)
     page = list(reversed(messages[:100]))
+    refs = _resource_refs(db, [item["id"] for item in page])
+    for item in page:
+        item["resources"] = refs.get(item["id"], [])
     return {
         "messages": page,
         "older": len(messages) > 100,
@@ -481,12 +510,14 @@ def _record_failure(store, mid, warning, partial=None):
 
 
 class Conversation:
-    def __init__(self, store, providers, emit, runtime, on_completed=None):
+    def __init__(self, store, providers, emit, runtime, on_completed=None, resources=None):
         self.on_completed = on_completed
         self.store, self.providers, self.emit = store, providers, emit
         self.runtime = runtime
+        self.resources = resources
         self.lock = Lock()
         self.streaming = None
+        self._resources_cache = {}
         self._sequence = time_ns() // 1000
         with store.connect() as db:
             db.execute(
@@ -495,13 +526,27 @@ class Conversation:
                 ("上次请求已中断，可重试。",),
             )
 
+    def _stream_resources(self, mid):
+        """流式帧不逐帧查库；新登记的资源最多晚半秒出现。"""
+        now = monotonic()
+        cached = self._resources_cache.get(mid)
+        if cached is not None and now - cached[0] < 0.5:
+            return cached[1]
+        resources = self.resources.for_question_run(mid)
+        self._resources_cache[mid] = (now, resources)
+        return resources
+
     def _publish(self, mid, body, components):
         self._sequence += 1
         frame = {"question": mid, "seq": self._sequence, "body": body, "components": components}
+        if self.resources is not None:
+            resources = self._stream_resources(mid)
+            if resources:
+                frame["resources"] = resources
         self.streaming = frame
         self.emit("chat.stream", frame)
 
-    def _agent_answer(self, mid, question, prompt, item, *, resume=None):
+    def _agent_answer(self, mid, question, prompt, item, *, resume=None, images=()):
         preview = ReplyPreview(question)
         next_frame = next_save = 0
 
@@ -547,6 +592,7 @@ class Conversation:
                 return self.runtime.answer(
                     mid, prompt, item=item, workdir=None,
                     on_text=on_text, on_reset=on_reset, on_activity=on_activity,
+                    images=images,
                 )
             run, tool_call_id, allow = resume
             return self.runtime.decide(
@@ -600,6 +646,14 @@ class Conversation:
                 "detail=json_remove(COALESCE(detail,'{}'),'$.partial') WHERE id=?",
                 (mid,),
             )
+        if self.resources is not None:
+            if outcome.run is not None:
+                self.resources.attach_run_refs(outcome.run, reply_id)
+            # 模型给出的 resource: 链接必须指向本轮已登记的资源，否则只保留文字。
+            body = self.resources.link_body(answer, mid, reply_id)
+            if body != answer:
+                with self.store.connect() as db:
+                    db.execute("UPDATE message SET body=? WHERE id=?", (body, reply_id))
         self.emit("timeline", {})
         if self.on_completed is not None:
             self.on_completed()
@@ -617,6 +671,9 @@ class Conversation:
             budget = self.providers.context_budget(db) if hasattr(self.providers, "context_budget") else None
             facts = authoritative_facts(db, item, text, include_preferences=budget is None)
             sources = history_sources(db, item, mid, text) if budget is None else []
+            attachments = (
+                self.resources.for_message(mid) if self.resources is not None else []
+            )
             memory_document = None
             if budget is not None:
                 memory_document, selected_memory = project_memory(
@@ -624,6 +681,10 @@ class Conversation:
                 )
                 facts.extend(selected_memory)
         data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
+        if attachments:
+            data["本轮附件"] = [
+                {"名称": item["name"], "类型": item["kind"]} for item in attachments[:16]
+            ]
         if memory_document is not None:
             data["事项与启用偏好"] = [fact for fact in facts if "rule" not in fact]
             data["基础记忆"] = memory_document
@@ -689,7 +750,24 @@ class Conversation:
             if size() > budget.input:
                 raise UserError("当前问题和必要信息超出模型窗口，请缩短问题或调整模型容量后重试。")
         prompt += json.dumps(data, ensure_ascii=False)
-        return text, item, facts, sources, prompt
+        images = []
+        for attachment in attachments:
+            if attachment["kind"] != "image" or len(images) >= 4:
+                continue
+            try:
+                content = self.resources.read(
+                    attachment["id"], attachment["version"], 0, 20 * 1024 * 1024
+                )
+            except UserError:
+                continue
+            images.append({
+                "name": attachment["name"],
+                "media_type": self.resources.metadata(
+                    attachment["id"], attachment["version"]
+                )["media_type"],
+                "data": content,
+            })
+        return text, item, facts, sources, prompt, images
 
     def memory(self, rule, item=None, id=None, enabled=True, kind=None):
         return self._save_memory(rule, item, id, enabled, kind)
@@ -793,9 +871,34 @@ class Conversation:
         self.emit("timeline", {})
         return {"id": source if original is not None else id}
 
-    def send(self, text, item=None, reference=None, focus=None):
+    @staticmethod
+    def _attachments(payload):
+        if not payload:
+            return []
+        if not isinstance(payload, list) or len(payload) > 4:
+            raise UserError("一次最多发送 4 张图片。")
+        clean = []
+        for item in payload:
+            if not isinstance(item, dict):
+                raise UserError("附件内容无效。")
+            name, content = item.get("name"), item.get("content_base64")
+            if not isinstance(name, str) or not isinstance(content, str):
+                raise UserError("附件内容无效。")
+            try:
+                data = base64.b64decode(content, validate=True)
+            except (binascii.Error, ValueError):
+                raise UserError("附件内容编码无效。") from None
+            if not data or len(data) > 20 * 1024 * 1024:
+                raise UserError("每张图片须小于 20 MB。")
+            if infer_kind(name, item.get("media_type")) != "image":
+                raise UserError("当前只支持发送图片。")
+            clean.append((name, data, item.get("media_type")))
+        return clean
+
+    def send(self, text, item=None, reference=None, focus=None, attachments=None):
         if not isinstance(text, str) or not 0 < len(text.strip()) <= 12000:
             raise UserError("请输入 1 至 12000 字的问题。")
+        attachments = self._attachments(attachments)
         with self.lock:
             with self.store.connect() as db:
                 item, clarification = locate(db, text, item, reference)
@@ -817,6 +920,18 @@ class Conversation:
                         detail={"clarify": True},
                     )
                     db.execute("UPDATE message SET status='完成' WHERE id=?", (mid,))
+            if self.resources is not None:
+                try:
+                    for name, data, media_type in attachments:
+                        self.resources.register_for_message(
+                            mid, data, name, media_type=media_type, source="user"
+                        )
+                except UserError:
+                    # 附件登记失败时不把半轮问题留在“发送中”。
+                    with self.store.connect() as db:
+                        db.execute("UPDATE message SET status='失败' WHERE id=?", (mid,))
+                    self.emit("timeline", {})
+                    raise
             self.emit("timeline", {})
             if not clarification:
                 self._answer(mid)
@@ -839,18 +954,32 @@ class Conversation:
 
     def _answer(self, mid):
         reply_id = None
+        images = []
         try:
-            text, item, facts, sources, prompt = self._prepare(mid)
-            outcome = self._agent_answer(mid, text, prompt, item)
-            reply_id = self._settle(mid, text, item, facts, sources, outcome)
+            text, item, facts, sources, prompt, images = self._prepare(mid)
+            if images and self.providers.image_capability() == "unsupported":
+                # 当前模型不会收到图片；失败状态与重新选择模型后的重试入口都在原对话。
+                _record_failure(
+                    self.store, mid,
+                    "当前模型不支持图片输入。请在设置中切换到支持图片的模型后重试。",
+                )
+            else:
+                outcome = self._agent_answer(mid, text, prompt, item, images=images)
+                reply_id = self._settle(mid, text, item, facts, sources, outcome)
         except Exception as exc:
             # 面向用户的提示保持简短；日志保留异常类型与堆栈，便于定位真实故障。
             logging.getLogger(__name__).exception("对话请求失败 (%s)", type(exc).__name__)
-            warning = (
-                str(exc)
-                if isinstance(exc, UserError)
-                else "请求失败，请检查供应商设置后重试。"
-            )
+            if images and (
+                not isinstance(exc, UserError)
+                or re.search(r"HTTP (?:400|413|415|422)|无法处理|未返回文字", str(exc))
+            ):
+                warning = "当前模型可能不支持图片输入，请切换支持图片的模型后重试。"
+            else:
+                warning = (
+                    str(exc)
+                    if isinstance(exc, UserError)
+                    else "请求失败，请检查供应商设置后重试。"
+                )
             draft = self.streaming
             partial = None
             if draft and (draft["body"] or draft["components"]):
@@ -858,6 +987,7 @@ class Conversation:
             _record_failure(self.store, mid, warning, partial)
         finally:
             self.streaming = None
+            self._resources_cache.pop(mid, None)
         self.emit("timeline", {})
         return reply_id
 
@@ -883,7 +1013,7 @@ class Conversation:
             raise UserError("该执行不存在。")
         mid = row["question"]
         with self.lock:
-            text, item, facts, sources, prompt = self._prepare(mid)
+            text, item, facts, sources, prompt, _images = self._prepare(mid)
             try:
                 outcome = self._agent_answer(
                     mid, text, prompt, item, resume=(run, tool_call_id, allow)

@@ -32,7 +32,7 @@ it("保存预设前，当前问答仅展示已有供应商", async () => {
   fireEvent.click(screen.getByText("保存供应商"));
   await waitFor(() => expect(call).toHaveBeenCalledWith("provider.save", expect.objectContaining({
     config: { name: "DeepSeek 官方", api: "openai", base_url: "https://api.deepseek.com",
-      models: [{ id: "deepseek-flash", context_window: 262144 }] },
+      models: [{ id: "deepseek-flash", context_window: 262144, image_input: "unknown" }] },
   })));
   await screen.findByText("已保存供应商");
   expect(call).not.toHaveBeenCalledWith("provider.select", expect.anything());
@@ -48,7 +48,7 @@ it("测试草稿可使用百万单位，且不会保存", async () => {
   fireEvent.click(screen.getByText("测试连接"));
   await screen.findByText("连接成功");
   expect(call).toHaveBeenCalledWith("provider.test", expect.objectContaining({
-    config: expect.objectContaining({ models: [{ id: "m1", context_window: 1_000_000 }] }),
+    config: expect.objectContaining({ models: [{ id: "m1", context_window: 1_000_000, image_input: "unknown" }] }),
   }));
   expect(call).not.toHaveBeenCalledWith("provider.save", expect.anything());
 });

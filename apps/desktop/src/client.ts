@@ -33,7 +33,11 @@ export interface Provider {
   name: string;
   api: Api;
   base_url: string;
-  models: { id: string; context_window: number }[];
+  models: {
+    id: string;
+    context_window: number;
+    image_input?: "supported" | "unsupported" | "unknown";
+  }[];
   has_key: boolean;
 }
 export interface ConfigInfo {
@@ -221,6 +225,7 @@ export interface ReplyContent {
 export interface ReplySnapshot extends ReplyContent {
   question: number;
   seq: number;
+  resources?: ResourceReference[];
 }
 
 export interface ChatMessage {
@@ -231,6 +236,7 @@ export interface ChatMessage {
   reply_to?: number | null;
   item: string | null;
   created: string;
+  resources?: ResourceReference[];
   detail: {
     source?: string;
     classroom?: { origin: string; message: number };
@@ -246,6 +252,13 @@ export interface ChatMessage {
     target?: string[];
     allow?: boolean;
   };
+}
+
+export interface ResourceReference {
+  id: string;
+  version: number;
+  kind: "image" | "video" | "document" | "code" | "pdf" | "web";
+  name: string;
 }
 export interface Memory {
   id: number;
@@ -359,3 +372,12 @@ export interface TimelineData {
 }
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
+
+/** 外部网页交给系统浏览器；核心不可用时退回窗口打开。 */
+export async function openExternal(url: string) {
+  try {
+    await call("browser.open", { url });
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}

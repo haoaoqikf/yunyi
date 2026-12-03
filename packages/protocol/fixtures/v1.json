@@ -1,131 +1,437 @@
 {
   "valid": [
     {
-      "version": 1, "kind": "response", "id": "agent-steps",
-      "result": { "steps": [{ "seq": 1, "title": "search_web", "state": "完成" }] }
-    },
-    {
-      "version": 1, "kind": "request", "id": "save-model", "method": "provider.save",
-      "params": {"config": {"name": "测试", "api": "openai", "base_url": "https://example.org",
-        "models": [{"id": "默认窗口"}, {"id": "小窗口", "context_window": 8192}]}}
-    },
-    {
-      "version": 1, "kind": "event", "name": "surface.updated",
-      "data": {"surface": {
-        "id": "memory_candidate:2", "kind": "memory_candidate", "origin": "client",
-        "message": 8, "container": "inline", "state": "待确认", "phase": "pending",
-        "payload": {"category": "preference", "rule": "周报简短", "scope": null, "reason": "请核实"},
-        "revision": 1, "outcome": null, "created": "2026-12-02 10:00:00", "decided": null,
-        "actions": [{"id": "accept", "style": "primary"}, {"id": "edit", "style": "quiet"}, {"id": "reject", "style": "quiet"}]
-      }}
-    },
-    {
-      "version": 1, "kind": "response", "id": "history-and-resume",
+      "version": 1,
+      "kind": "response",
+      "id": "agent-steps",
       "result": {
-        "messages": [
-          { "id": 20, "body": "边界题设", "detail": { "components": [
-          ] } },
-          { "id": 21, "body": "演示小车", "detail": { "partial": { "body": "可恢复的实验", "components": [
-          ] } } }
-        ],
-        "streaming": { "question": 21, "seq": 3, "body": "可恢复的实验", "components": [
-        ] }
+        "steps": [
+          {
+            "seq": 1,
+            "title": "search_web",
+            "state": "完成"
+          }
+        ]
       }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 31, "seq": 4, "body": "按月复利估算", "components": [
-        { "type": "panel", "title": "复利估算", "note": "月末投入、按月复利",
-          "state": [
-            { "name": "monthly", "kind": "number", "label": "每月投入", "default": 5000, "min": 0, "max": 100000, "step": 100, "unit": "元" },
-            { "name": "years", "kind": "number", "label": "年限", "default": 20, "min": 1, "max": 50, "step": 1 }
-          ],
-          "computed": [
-            { "name": "months", "expr": "years * 12", "ast": ["*", ["v", "years"], 12] }
-          ],
-          "layout": { "type": "vstack", "children": [
-            { "type": "metric", "label": "总月数", "value": { "expr": "months" } },
-            { "type": "slider", "bind": "years" },
-            { "type": "chart", "kind": "bar", "x": { "label": "年" }, "categories": ["一", "二"],
-              "series": [{ "label": "月份", "values": [12, 24] }] }
-          ] } }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "agent.activity",
-      "data": { "run": 3, "question": 21, "seq": 1, "kind": "tool", "title": "read_file", "state": "执行中" }
-    },
-    {
-      "version": 1, "kind": "event", "name": "surface.updated",
-      "data": { "surface": {
-        "id": "run:3", "kind": "run", "origin": "client", "message": 21, "container": "inline",
-        "payload": { "state": "执行中", "calls": 2, "step": "write_file", "workdir": "C:/work" },
-        "state": "待确认", "outcome": null, "phase": "pending", "revision": 4, "actions": [],
-        "created": "2026-12-01 10:00:00", "decided": null } }
-    },
-    {
-      "version": 1, "kind": "response", "id": "surfaces",
-      "result": { "messages": [], "surfaces": [
-        { "id": "approval:3:call_1", "kind": "approval", "origin": "client", "message": 7, "container": "inline",
-          "payload": { "tool_name": "write_file", "target": "\"笔记.md\"" },
-          "state": "待确认", "outcome": null, "phase": "pending", "revision": 1,
-          "actions": [{ "id": "allow", "style": "primary" }, { "id": "deny", "style": "quiet" }],
-          "created": "2026-12-01 10:00:00", "decided": null },
-        { "id": "config:1", "kind": "config", "origin": "model", "message": 7, "container": "modal",
-          "payload": { "item": "task_secret:example", "label": "后台任务凭据", "form_type": "secret" },
-          "state": "已过期", "outcome": "已过期", "phase": "settled", "revision": 3,
-          "actions": [],
-          "created": "2026-12-01 10:00:00", "decided": "2026-12-01 11:00:00" },
-        { "id": "tasks:7", "kind": "tasks", "origin": "model", "message": 7, "container": "inline",
-          "payload": { "items": [ { "label": "项目代码重构", "state": "执行中", "calls": 6 } ] },
-          "state": "待确认", "outcome": null, "phase": "pending", "revision": 2, "actions": [],
-          "created": "2026-12-01 10:00:00", "decided": null },
-        { "id": "table:7", "kind": "table", "origin": "model", "message": 7, "container": "inline",
-          "payload": { "title": "关注的事项", "columns": ["事项", "状态"],
-                        "rows": [["demo/repo#42", "等待评审"]], "truncated": false },
-          "state": "待确认", "outcome": null, "phase": "pending", "revision": 1, "actions": [],
-          "created": "2026-12-01 10:00:00", "decided": null },
-        { "id": "chart:7", "kind": "chart", "origin": "model", "message": 7, "container": "inline",
-          "payload": { "title": "最近 7 天新增事项", "type": "bar", "days": [
-            { "date": "2026-12-01", "covered": true, "count": 2, "items": [] } ] },
-          "state": "待确认", "outcome": null, "phase": "pending", "revision": 1, "actions": [],
-          "created": "2026-12-01 10:00:00", "decided": null },
-        { "id": "file:7", "kind": "file", "origin": "model", "message": 7, "container": "inline",
-          "payload": { "name": "笔记.md", "path": "笔记.md", "size": 12, "state": "就绪" },
-          "state": "待确认", "outcome": null, "phase": "pending", "revision": 1, "actions": [],
-          "created": "2026-12-01 10:00:00", "decided": null }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "观察小车", "components": [
-      ] }
-    },
-    {
-      "version": 1, "kind": "response", "id": "retry",
-      "result": { "id": 9, "reply_id": 123 }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 9, "seq": 2, "body": "从右端释放", "components": [] }
-    },
-    {
-      "version": 1, "kind": "response", "id": "resume",
-      "result": { "messages": [], "streaming": { "question": 9, "seq": 3, "body": "从右端释放", "components": [] } }
     },
     {
       "version": 1,
       "kind": "request",
-      "id": "r1",
-      "method": "status",
-      "params": {}
+      "id": "save-model",
+      "method": "provider.save",
+      "params": {
+        "config": {
+          "name": "测试",
+          "api": "openai",
+          "base_url": "https://example.org",
+          "models": [
+            {
+              "id": "默认窗口"
+            },
+            {
+              "id": "小窗口",
+              "context_window": 8192
+            }
+          ]
+        }
+      }
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "name": "surface.updated",
+      "data": {
+        "surface": {
+          "id": "memory_candidate:2",
+          "kind": "memory_candidate",
+          "origin": "client",
+          "message": 8,
+          "container": "inline",
+          "state": "待确认",
+          "phase": "pending",
+          "payload": {
+            "category": "preference",
+            "rule": "周报简短",
+            "scope": null,
+            "reason": "请核实"
+          },
+          "revision": 1,
+          "outcome": null,
+          "created": "2026-12-02 10:00:00",
+          "decided": null,
+          "actions": [
+            {
+              "id": "accept",
+              "style": "primary"
+            },
+            {
+              "id": "edit",
+              "style": "quiet"
+            },
+            {
+              "id": "reject",
+              "style": "quiet"
+            }
+          ]
+        }
+      }
     },
     {
       "version": 1,
       "kind": "response",
-      "id": "r1",
+      "id": "history-and-resume",
       "result": {
-        "ready": true
+        "messages": [
+          {
+            "id": 20,
+            "body": "边界题设",
+            "detail": {
+              "components": []
+            }
+          },
+          {
+            "id": 21,
+            "body": "演示小车",
+            "detail": {
+              "partial": {
+                "body": "可恢复的实验",
+                "components": []
+              }
+            }
+          }
+        ],
+        "streaming": {
+          "question": 21,
+          "seq": 3,
+          "body": "可恢复的实验",
+          "components": []
+        }
+      }
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "name": "chat.stream",
+      "data": {
+        "question": 31,
+        "seq": 4,
+        "body": "按月复利估算",
+        "components": [
+          {
+            "type": "panel",
+            "title": "复利估算",
+            "note": "月末投入、按月复利",
+            "state": [
+              {
+                "name": "monthly",
+                "kind": "number",
+                "label": "每月投入",
+                "default": 5000,
+                "min": 0,
+                "max": 100000,
+                "step": 100,
+                "unit": "元"
+              },
+              {
+                "name": "years",
+                "kind": "number",
+                "label": "年限",
+                "default": 20,
+                "min": 1,
+                "max": 50,
+                "step": 1
+              }
+            ],
+            "computed": [
+              {
+                "name": "months",
+                "expr": "years * 12",
+                "ast": [
+                  "*",
+                  [
+                    "v",
+                    "years"
+                  ],
+                  12
+                ]
+              }
+            ],
+            "layout": {
+              "type": "vstack",
+              "children": [
+                {
+                  "type": "metric",
+                  "label": "总月数",
+                  "value": {
+                    "expr": "months"
+                  }
+                },
+                {
+                  "type": "slider",
+                  "bind": "years"
+                },
+                {
+                  "type": "chart",
+                  "kind": "bar",
+                  "x": {
+                    "label": "年"
+                  },
+                  "categories": [
+                    "一",
+                    "二"
+                  ],
+                  "series": [
+                    {
+                      "label": "月份",
+                      "values": [
+                        12,
+                        24
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "name": "agent.activity",
+      "data": {
+        "run": 3,
+        "question": 21,
+        "seq": 1,
+        "kind": "tool",
+        "title": "read_file",
+        "state": "执行中"
+      }
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "name": "surface.updated",
+      "data": {
+        "surface": {
+          "id": "run:3",
+          "kind": "run",
+          "origin": "client",
+          "message": 21,
+          "container": "inline",
+          "payload": {
+            "state": "执行中",
+            "calls": 2,
+            "step": "write_file",
+            "workdir": "C:/work"
+          },
+          "state": "待确认",
+          "outcome": null,
+          "phase": "pending",
+          "revision": 4,
+          "actions": [],
+          "created": "2026-12-01 10:00:00",
+          "decided": null
+        }
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "surfaces",
+      "result": {
+        "messages": [],
+        "surfaces": [
+          {
+            "id": "approval:3:call_1",
+            "kind": "approval",
+            "origin": "client",
+            "message": 7,
+            "container": "inline",
+            "payload": {
+              "tool_name": "write_file",
+              "target": "\"笔记.md\""
+            },
+            "state": "待确认",
+            "outcome": null,
+            "phase": "pending",
+            "revision": 1,
+            "actions": [
+              {
+                "id": "allow",
+                "style": "primary"
+              },
+              {
+                "id": "deny",
+                "style": "quiet"
+              }
+            ],
+            "created": "2026-12-01 10:00:00",
+            "decided": null
+          },
+          {
+            "id": "config:1",
+            "kind": "config",
+            "origin": "model",
+            "message": 7,
+            "container": "modal",
+            "payload": {
+              "item": "task_secret:example",
+              "label": "后台任务凭据",
+              "form_type": "secret"
+            },
+            "state": "已过期",
+            "outcome": "已过期",
+            "phase": "settled",
+            "revision": 3,
+            "actions": [],
+            "created": "2026-12-01 10:00:00",
+            "decided": "2026-12-01 11:00:00"
+          },
+          {
+            "id": "tasks:7",
+            "kind": "tasks",
+            "origin": "model",
+            "message": 7,
+            "container": "inline",
+            "payload": {
+              "items": [
+                {
+                  "label": "项目代码重构",
+                  "state": "执行中",
+                  "calls": 6
+                }
+              ]
+            },
+            "state": "待确认",
+            "outcome": null,
+            "phase": "pending",
+            "revision": 2,
+            "actions": [],
+            "created": "2026-12-01 10:00:00",
+            "decided": null
+          },
+          {
+            "id": "table:7",
+            "kind": "table",
+            "origin": "model",
+            "message": 7,
+            "container": "inline",
+            "payload": {
+              "title": "关注的事项",
+              "columns": [
+                "事项",
+                "状态"
+              ],
+              "rows": [
+                [
+                  "demo/repo#42",
+                  "等待评审"
+                ]
+              ],
+              "truncated": false
+            },
+            "state": "待确认",
+            "outcome": null,
+            "phase": "pending",
+            "revision": 1,
+            "actions": [],
+            "created": "2026-12-01 10:00:00",
+            "decided": null
+          },
+          {
+            "id": "chart:7",
+            "kind": "chart",
+            "origin": "model",
+            "message": 7,
+            "container": "inline",
+            "payload": {
+              "title": "最近 7 天新增事项",
+              "type": "bar",
+              "days": [
+                {
+                  "date": "2026-12-01",
+                  "covered": true,
+                  "count": 2,
+                  "items": []
+                }
+              ]
+            },
+            "state": "待确认",
+            "outcome": null,
+            "phase": "pending",
+            "revision": 1,
+            "actions": [],
+            "created": "2026-12-01 10:00:00",
+            "decided": null
+          },
+          {
+            "id": "file:7",
+            "kind": "file",
+            "origin": "model",
+            "message": 7,
+            "container": "inline",
+            "payload": {
+              "name": "笔记.md",
+              "path": "笔记.md",
+              "size": 12,
+              "state": "就绪"
+            },
+            "state": "待确认",
+            "outcome": null,
+            "phase": "pending",
+            "revision": 1,
+            "actions": [],
+            "created": "2026-12-01 10:00:00",
+            "decided": null
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "name": "chat.stream",
+      "data": {
+        "question": 1,
+        "seq": 2,
+        "body": "观察小车",
+        "components": []
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "retry",
+      "result": {
+        "id": 9,
+        "reply_id": 123
+      }
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "name": "chat.stream",
+      "data": {
+        "question": 9,
+        "seq": 2,
+        "body": "从右端释放",
+        "components": []
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "resume",
+      "result": {
+        "messages": [],
+        "streaming": {
+          "question": 9,
+          "seq": 3,
+          "body": "从右端释放",
+          "components": []
+        }
       }
     },
     {
@@ -238,9 +544,20 @@
                 {
                   "type": "curve",
                   "title": "电容充电实测",
-                  "x_label": "时间", "x_unit": "s",
-                  "y_label": "电压", "y_unit": "V",
-                  "points": [[0, 0], [0.5, 1.235]]
+                  "x_label": "时间",
+                  "x_unit": "s",
+                  "y_label": "电压",
+                  "y_unit": "V",
+                  "points": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      0.5,
+                      1.235
+                    ]
+                  ]
                 },
                 {
                   "type": "steps",
@@ -301,85 +618,346 @@
                 {
                   "type": "bar",
                   "title": "各方案成本",
-                  "x_label": "方案", "x_unit": "",
-                  "y_label": "成本", "y_unit": "元",
-                  "categories": ["方案一", "方案二"],
-                  "values": [120, 90]
+                  "x_label": "方案",
+                  "x_unit": "",
+                  "y_label": "成本",
+                  "y_unit": "元",
+                  "categories": [
+                    "方案一",
+                    "方案二"
+                  ],
+                  "values": [
+                    120,
+                    90
+                  ]
                 }
               ]
             }
           }
         ]
       }
+    },
+    {
+      "version": 1,
+      "kind": "request",
+      "id": "resource-read",
+      "method": "resource.get",
+      "params": {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "version": 1,
+        "start": 0,
+        "length": 128
+      }
+    },
+    {
+      "version": 1,
+      "kind": "request",
+      "id": "resource-read",
+      "method": "resource.get",
+      "params": {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "version": 1,
+        "start": 0,
+        "length": 128
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "resource-content",
+      "result": {
+        "resource": {
+          "id": "00000000-0000-4000-8000-000000000000",
+          "version": 1,
+          "kind": "image",
+          "name": "photo.png",
+          "media_type": "image/png",
+          "size": 3
+        },
+        "content_base64": "aW1n"
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "resource-message",
+      "result": {
+        "messages": [
+          {
+            "id": 30,
+            "body": "看看这张图",
+            "detail": {},
+            "resources": [
+              {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "version": 1,
+                "kind": "image",
+                "name": "photo.png"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "event",
+      "name": "chat.stream",
+      "data": {
+        "question": 30,
+        "seq": 3,
+        "body": "图片如下",
+        "components": [],
+        "resources": [
+          {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "version": 1,
+            "kind": "image",
+            "name": "photo.png"
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "request",
+      "id": "open-link",
+      "method": "browser.open",
+      "params": {
+        "url": "https://example.org"
+      }
     }
   ],
   "invalid": [
-    { "version": 1, "kind": "event", "name": "chat.stream", "data": { "question": 1, "seq": 2, "body": "原题", "components": [ { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": 4 } ] } },
     {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 32, "seq": 5, "body": "未知节点", "components": [
-        { "type": "panel", "title": "未知节点", "state": [], "computed": [],
-          "layout": { "type": "iframe", "src": "x" } }
-      ] }
+      "version": 1,
+      "kind": "event",
+      "name": "chat.stream",
+      "data": {
+        "question": 1,
+        "seq": 2,
+        "body": "原题",
+        "components": [
+          {
+            "type": "linear_motion",
+            "title": "小车",
+            "initial_velocity": 0,
+            "acceleration": 2,
+            "duration": 4
+          }
+        ]
+      }
     },
     {
-      "version": 1, "kind": "response", "id": "retry",
-      "result": { "id": 9, "reply_id": -9 }
+      "version": 1,
+      "kind": "event",
+      "name": "chat.stream",
+      "data": {
+        "question": 32,
+        "seq": 5,
+        "body": "未知节点",
+        "components": [
+          {
+            "type": "panel",
+            "title": "未知节点",
+            "state": [],
+            "computed": [],
+            "layout": {
+              "type": "iframe",
+              "src": "x"
+            }
+          }
+        ]
+      }
     },
     {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 9, "seq": 0, "body": "旧帧", "components": [] }
+      "version": 1,
+      "kind": "response",
+      "id": "retry",
+      "result": {
+        "id": 9,
+        "reply_id": -9
+      }
     },
     {
-      "version": 1, "kind": "response", "id": "resume",
-      "result": { "streaming": { "question": 9, "seq": 3, "body": "读图", "components": [ { "type": "html" } ] } }
+      "version": 1,
+      "kind": "event",
+      "name": "chat.stream",
+      "data": {
+        "question": 9,
+        "seq": 0,
+        "body": "旧帧",
+        "components": []
+      }
     },
     {
-      "version": 1, "kind": "response", "id": "bad-curve",
-      "result": { "messages": [{
-        "id": 4, "body": "电压读数", "detail": { "components": [{
-          "type": "curve", "title": "电容充电实测",
-          "x_label": "时间", "x_unit": "s", "y_label": "电压", "y_unit": "V",
-          "points": [[0, 0], [0.5, "1.235 V"]]
-        }] }
-      }] }
+      "version": 1,
+      "kind": "response",
+      "id": "resume",
+      "result": {
+        "streaming": {
+          "question": 9,
+          "seq": 3,
+          "body": "读图",
+          "components": [
+            {
+              "type": "html"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "bad-curve",
+      "result": {
+        "messages": [
+          {
+            "id": 4,
+            "body": "电压读数",
+            "detail": {
+              "components": [
+                {
+                  "type": "curve",
+                  "title": "电容充电实测",
+                  "x_label": "时间",
+                  "x_unit": "s",
+                  "y_label": "电压",
+                  "y_unit": "V",
+                  "points": [
+                    [
+                      0,
+                      0
+                    ],
+                    [
+                      0.5,
+                      "1.235 V"
+                    ]
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "version": 1,
       "kind": "response",
       "id": "bar-too-many",
-      "result": { "messages": [{
-        "id": 5, "body": "分类太多", "detail": { "components": [{
-          "type": "bar", "title": "各方案成本",
-          "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
-          "categories": ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二", "十三"],
-          "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
-        }] }
-      }] }
+      "result": {
+        "messages": [
+          {
+            "id": 5,
+            "body": "分类太多",
+            "detail": {
+              "components": [
+                {
+                  "type": "bar",
+                  "title": "各方案成本",
+                  "x_label": "方案",
+                  "x_unit": "",
+                  "y_label": "成本",
+                  "y_unit": "元",
+                  "categories": [
+                    "一",
+                    "二",
+                    "三",
+                    "四",
+                    "五",
+                    "六",
+                    "七",
+                    "八",
+                    "九",
+                    "十",
+                    "十一",
+                    "十二",
+                    "十三"
+                  ],
+                  "values": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "version": 1,
       "kind": "response",
       "id": "bar-bad-category",
-      "result": { "messages": [{
-        "id": 5, "body": "分类不是名称", "detail": { "components": [{
-          "type": "bar", "title": "各方案成本",
-          "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
-          "categories": ["方案一", 2], "values": [120, 90]
-        }] }
-      }] }
+      "result": {
+        "messages": [
+          {
+            "id": 5,
+            "body": "分类不是名称",
+            "detail": {
+              "components": [
+                {
+                  "type": "bar",
+                  "title": "各方案成本",
+                  "x_label": "方案",
+                  "x_unit": "",
+                  "y_label": "成本",
+                  "y_unit": "元",
+                  "categories": [
+                    "方案一",
+                    2
+                  ],
+                  "values": [
+                    120,
+                    90
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "version": 1,
       "kind": "response",
       "id": "bar-missing-values",
-      "result": { "messages": [{
-        "id": 5, "body": "缺少数值", "detail": { "components": [{
-          "type": "bar", "title": "各方案成本",
-          "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
-          "categories": ["方案一", "方案二"]
-        }] }
-      }] }
+      "result": {
+        "messages": [
+          {
+            "id": 5,
+            "body": "缺少数值",
+            "detail": {
+              "components": [
+                {
+                  "type": "bar",
+                  "title": "各方案成本",
+                  "x_label": "方案",
+                  "x_unit": "",
+                  "y_label": "成本",
+                  "y_unit": "元",
+                  "categories": [
+                    "方案一",
+                    "方案二"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
     },
     {
       "version": 2,
@@ -526,6 +1104,44 @@
             }
           }
         ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "resource-bad-kind",
+      "result": {
+        "messages": [
+          {
+            "id": 30,
+            "body": "看看",
+            "detail": {},
+            "resources": [
+              {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "version": 1,
+                "kind": "html",
+                "name": "photo.png"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "version": 1,
+      "kind": "response",
+      "id": "resource-too-large",
+      "result": {
+        "resource": {
+          "id": "00000000-0000-4000-8000-000000000000",
+          "version": 1,
+          "kind": "image",
+          "name": "photo.png",
+          "media_type": "image/png",
+          "size": 104857601
+        },
+        "content_base64": ""
       }
     }
   ]

@@ -1,0 +1,323 @@
+import base64
+import json
+
+import pytest
+
+from support import harness
+from yunyi_core.conversation import timeline
+from yunyi_core.errors import UserError
+from yunyi_core.resources import Resources
+from yunyi_core.storage import Store, message
+
+
+def test_resource_round_trip_and_range(tmp_path):
+    resources = Resources(Store(tmp_path))
+    item = resources.register(b"0123456789", "report.txt", kind="document")
+
+    assert resources.read(item["id"], item["version"]) == b"0123456789"
+    assert resources.read(item["id"], item["version"], 3, 4) == b"3456"
+    assert resources.metadata(item["id"])["name"] == "report.txt"
+
+
+def test_resource_rejects_invalid_ids_and_names(tmp_path):
+    resources = Resources(Store(tmp_path))
+    for name in ("../secret.txt", "a/b.txt", "", ".", "x" * 241):
+        try:
+            resources.register(b"text", name)
+            assert False, f"invalid name accepted: {name}"
+        except UserError:
+            pass
+    try:
+        resources.read("../../secret")
+        assert False, "invalid identifier should fail"
+    except UserError:
+        pass
+    try:
+        resources.read("00000000-0000-4000-8000-000000000000", 0)
+        assert False, "invalid version should fail"
+    except UserError:
+        pass
+
+
+def test_resource_reference_is_saved_with_message(tmp_path):
+    store = Store(tmp_path)
+    resources = Resources(store)
+    item = resources.register(b"image", "photo.png", kind="image")
+    with store.connect() as db:
+        message_id = message(db, "用户", "看看这张图")
+    resources.attach(message_id, item["id"])
+
+    assert resources.for_message(message_id)[0]["id"] == item["id"]
+    with store.connect() as db:
+        data = timeline(db)
+    assert data["messages"][-1]["resources"] == [
+        {"id": item["id"], "version": 1, "kind": "image", "name": "photo.png"}
+    ]
+
+
+def test_same_source_gets_new_version_and_keeps_old_content(tmp_path):
+    resources = Resources(Store(tmp_path))
+    first = resources.register(
+        b"<html>one</html>", "calculator.html", source_key="file:c:\\work\\calculator.html"
+    )
+    second = resources.register(
+        b"<html>two</html>", "calculator.html", source_key="file:c:\\work\\calculator.html"
+    )
+
+    assert first["version"] == 1 and second["version"] == 2
+    assert first["id"] == second["id"]
+    assert resources.read(first["id"], 1) == b"<html>one</html>"
+    assert resources.read(first["id"], 2) == b"<html>two</html>"
+    # 内容未变时复用同一版本，不再写入新文件。
+    third = resources.register(
+        b"<html>two</html>", "calculator.html", source_key="file:c:\\work\\calculator.html"
+    )
+    assert third["version"] == 2
+
+
+def test_resource_survives_restart(tmp_path):
+    first = Resources(Store(tmp_path)).register(b"persisted", "note.md", source="user")
+    reopened = Resources(Store(tmp_path))
+    assert reopened.read(first["id"], first["version"]) == b"persisted"
+    assert reopened.metadata(first["id"])["source"] == "user"
+
+
+def test_links_must_reference_resources_of_the_same_turn(tmp_path):
+    store = Store(tmp_path)
+    resources = Resources(store)
+    item = resources.register(b"image", "photo.png", kind="image")
+    with store.connect() as db:
+        question = message(db, "用户", "看图")
+        reply = message(db, "云仪", "", reply_to=question)
+    resources.attach(question, item["id"])
+
+    body = (
+        f"结果 ![图](resource:{item['id']}/1) 和 "
+        "[伪造](resource:11111111-1111-4111-8111-111111111111/1)"
+    )
+    cleaned = resources.link_body(body, question, reply)
+    assert f"resource:{item['id']}/1" in cleaned
+    assert "伪造" in cleaned and "11111111" not in cleaned
+    assert resources.for_message(reply)[0]["id"] == item["id"]
+
+
+def test_run_resources_move_to_reply_and_history_reads_them(tmp_path):
+    store = Store(tmp_path)
+    resources = Resources(store)
+    with store.connect() as db:
+        question = message(db, "用户", "生成计算器")
+        run = db.execute(
+            "INSERT INTO agent_run(question,state) VALUES (?, '完成')", (question,)
+        ).lastrowid
+    item = resources.register(b"<html></html>", "calculator.html", kind="web", source="assistant")
+    resources.attach_run(run, item["id"])
+    assert resources.for_question_run(question)[0]["id"] == item["id"]
+
+    with store.connect() as db:
+        reply = message(db, "云仪", "已生成", reply_to=question)
+    resources.attach_run_refs(run, reply)
+    assert resources.for_message(reply)[0]["id"] == item["id"]
+    with store.connect() as db:
+        data = timeline(db)
+    assert [m["resources"] for m in data["messages"] if m["id"] == reply][0][0]["kind"] == "web"
+
+
+def test_resource_must_be_linked_before_range_read(tmp_path):
+    resources = Resources(Store(tmp_path))
+    item = resources.register(b"secret", "note.txt")
+    assert not resources.allowed(item["id"], item["version"])
+
+
+def test_share_resource_tool_attaches_to_reply(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        workspace = tmp_path / "work"
+        workspace.mkdir()
+        (workspace / "chart.png").write_bytes(b"png-bytes")
+        app.config.set("local_workspace", str(workspace))
+        provider.steps.extend([
+            {"kind": "tool", "name": "share_resource", "args": {"path": "chart.png"}},
+            {"kind": "text", "text": "已生成图表。"},
+        ])
+        app.handlers["chat.send"](text="生成一张图表")
+        data = app.handlers["timeline"]()
+        reply = data["messages"][-1]
+        assert reply["body"] == "已生成图表。"
+        assert reply["resources"] == [
+            {"id": reply["resources"][0]["id"], "version": 1, "kind": "image", "name": "chart.png"}
+        ]
+
+
+def test_concurrent_updates_keep_contiguous_versions(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    resources = Resources(Store(tmp_path))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        items = list(pool.map(
+            lambda index: resources.register(
+                f"content-{index}".encode(), "calc.html", source_key="file:c:\\calc.html"
+            ),
+            range(6),
+        ))
+    assert sorted(item["version"] for item in items) == [1, 2, 3, 4, 5, 6]
+    assert len({item["id"] for item in items}) == 1
+    for version in range(1, 7):
+        assert resources.read(items[0]["id"], version)
+
+
+def test_resource_get_returns_ranges_only_for_linked_content(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, _provider):
+        with app.store.connect() as db:
+            question = message(db, "用户", "看附件")
+        linked = app.resources.register_for_message(question, b"abcdef", "a.txt")
+        result = app.handlers["resource.get"](
+            id=linked["id"], version=1, start=1, length=3
+        )
+        assert base64.b64decode(result["content_base64"]) == b"bcd"
+        assert result["resource"]["size"] == 6
+
+        loose = app.resources.register(b"secret", "b.txt")
+        with pytest.raises(UserError, match="尚未关联"):
+            app.handlers["resource.get"](id=loose["id"], version=1, start=0, length=3)
+
+
+def test_timeline_only_carries_resource_metadata(tmp_path):
+    store = Store(tmp_path)
+    resources = Resources(store)
+    with store.connect() as db:
+        question = message(db, "用户", "看看大图")
+    ref = resources.register_for_message(question, b"x" * (1024 * 1024), "large.png", source="user")
+    with store.connect() as db:
+        data = timeline(db)
+    serialized = json.dumps(data, ensure_ascii=False)
+    assert len(serialized) < 5000
+    assert data["messages"][-1]["resources"] == [
+        {"id": ref["id"], "version": 1, "kind": "image", "name": "large.png"}
+    ]
+
+
+def test_external_links_open_in_system_browser(tmp_path, vault, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url, new=0: opened.append(url) or True)
+    with harness(tmp_path, vault) as (app, _provider):
+        assert app.handlers["browser.open"](url="https://example.org/read")["opened"]
+        assert opened == ["https://example.org/read"]
+        with pytest.raises(UserError, match="http"):
+            app.handlers["browser.open"](url="file:///C:/secret.txt")
+
+
+def test_generated_web_page_bundles_local_assets(tmp_path):
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "style.css").write_text("body { background: url('dot.png'); color: red; }", encoding="utf-8")
+    (site / "app.js").write_text("document.title = '计算器';", encoding="utf-8")
+    (site / "dot.png").write_bytes(b"png")
+    (tmp_path / "secret.css").write_text(".secret { color: black; }", encoding="utf-8")
+    (site / "index.html").write_text(
+        "<!doctype html><html><head><link rel=\"stylesheet\" href=\"style.css\">"
+        "<link rel=\"stylesheet\" href=\"../secret.css\"></head>"
+        "<body><h1>复利计算器</h1><img src=\"dot.png\">"
+        "<script src=\"app.js\"></script></body></html>",
+        encoding="utf-8",
+    )
+
+    resources = Resources(Store(tmp_path / "data"))
+    ref = resources.register_path("site", workdir=tmp_path)
+    html = resources.read(ref["id"], ref["version"]).decode("utf-8")
+
+    assert ref["kind"] == "web"
+    assert "color: red" in html and "data:image/png;base64" in html
+    assert "document.title = '计算器'" in html
+    assert 'href="style.css"' not in html and 'src="app.js"' not in html
+    # 目录外素材不进入网页内容。
+    assert "secret" not in html
+
+
+def test_unsupported_model_explains_and_keeps_image_for_retry(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        settings = app.providers.settings()
+        current = settings["providers"][0]
+        app.providers.save(
+            {
+                "name": current["name"],
+                "api": current["api"],
+                "base_url": current["base_url"],
+                "models": [{"id": "fake", "image_input": "unsupported"}],
+            },
+            id=current["id"],
+        )
+        image = base64.b64encode(b"not-a-real-png").decode("ascii")
+        requests_before = len(provider.requests)
+        app.handlers["chat.send"](
+            text="看图",
+            attachments=[{"name": "shot.png", "media_type": "image/png", "content_base64": image}],
+        )
+        data = app.handlers["timeline"]()
+        question = data["messages"][-1]
+        assert question["status"] == "失败"
+        assert "不支持图片输入" in question["detail"]["error"]
+        assert question["resources"][0]["kind"] == "image"
+        # 能力明确不支持时不发出模型请求，切换模型后重试仍带着原图。
+        assert len(provider.requests) == requests_before
+
+
+def test_anthropic_model_receives_base64_image(tmp_path, vault):
+    with harness(tmp_path, vault, api="anthropic") as (app, provider):
+        settings = app.providers.settings()
+        current = settings["providers"][0]
+        app.providers.save(
+            {
+                "name": current["name"],
+                "api": current["api"],
+                "base_url": current["base_url"],
+                "models": [{"id": "fake", "image_input": "supported"}],
+            },
+            id=current["id"],
+        )
+        provider.steps.append({"kind": "text", "text": "看到了。"})
+        image = base64.b64encode(b"png-bytes").decode("ascii")
+        app.handlers["chat.send"](
+            text="看图",
+            attachments=[{"name": "shot.png", "media_type": "image/png", "content_base64": image}],
+        )
+        body = json.dumps(provider.requests[-1]["body"], ensure_ascii=False)
+        assert '"type": "image"' in body or '"type":"image"' in body
+        assert image in body
+
+
+def test_unknown_image_capability_reports_model_hint(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.fail_status = 400
+        image = base64.b64encode(b"not-a-real-png").decode("ascii")
+        app.handlers["chat.send"](
+            text="看图",
+            attachments=[{"name": "shot.png", "media_type": "image/png", "content_base64": image}],
+        )
+        data = app.handlers["timeline"]()
+        assert data["messages"][-1]["status"] == "失败"
+        assert "可能不支持图片输入" in data["messages"][-1]["detail"]["error"]
+
+
+def test_supported_model_receives_image_attachment(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        settings = app.providers.settings()
+        current = settings["providers"][0]
+        app.providers.save(
+            {
+                "name": current["name"],
+                "api": current["api"],
+                "base_url": current["base_url"],
+                "models": [{"id": "fake", "image_input": "supported"}],
+            },
+            id=current["id"],
+        )
+        provider.steps.append({"kind": "text", "text": "看到了图片。"})
+        image = base64.b64encode(b"not-a-real-png").decode("ascii")
+        app.handlers["chat.send"](
+            text="看图",
+            attachments=[{"name": "shot.png", "media_type": "image/png", "content_base64": image}],
+        )
+        data = app.handlers["timeline"]()
+        assert data["messages"][-1]["body"] == "看到了图片。"
+        question = next(m for m in data["messages"] if m["role"] == "用户")
+        assert question["resources"][0]["kind"] == "image"
+        assert "image_url" in json.dumps(provider.requests[-1]["body"], ensure_ascii=False)

@@ -9,7 +9,13 @@ const presets = [
 ] as const;
 const units = { K: 1024, M: 1_000_000 };
 type Unit = keyof typeof units;
-const newModel = () => ({ id: "", size: "256", unit: "K" as Unit });
+type ImageInput = "supported" | "unsupported" | "unknown";
+const newModel = () => ({
+  id: "",
+  size: "256",
+  unit: "K" as Unit,
+  image_input: "unknown" as ImageInput,
+});
 const blank = () => ({
   name: "", api: "openai" as Api, base_url: "", models: [newModel()],
 });
@@ -90,6 +96,7 @@ function ProviderEditor({ provider, close, saved }: {
     name: provider.name, api: provider.api, base_url: provider.base_url,
     models: provider.models.map((m) => ({
       id: m.id, size: String(m.context_window / units.K), unit: "K" as Unit,
+      image_input: (m.image_input ?? "unknown") as ImageInput,
     })),
   } : blank());
   const [preset, setPreset] = useState("");
@@ -111,7 +118,7 @@ function ProviderEditor({ provider, close, saved }: {
         if (!Number.isSafeInteger(context_window) || context_window < 8192 ||
             Math.abs(tokens - context_window) > Number.EPSILON * Math.abs(tokens))
           throw new Error("上下文窗口须换算为至少 8192 个完整 Token。");
-        return { id: m.id.trim(), context_window };
+        return { id: m.id.trim(), context_window, image_input: m.image_input };
       }) };
       await call(test ? "provider.test" : "provider.save", {
         config, id: provider?.id, key: remove ? "" : key || undefined,
@@ -177,6 +184,12 @@ function ProviderEditor({ provider, close, saved }: {
               const tokens = m.size ? Math.round(Number(m.size) * units[m.unit]) : 262144;
               changeModel(i, { unit, size: String(tokens / units[unit]) });
             }}><option>K</option><option>M</option></select></label>
+            <label>图片输入<select value={m.image_input} onChange={(e) =>
+              changeModel(i, { image_input: e.target.value as ImageInput })}>
+              <option value="unknown">未确定</option>
+              <option value="supported">支持</option>
+              <option value="unsupported">不支持</option>
+            </select></label>
             {draft.models.length > 1 && <button type="button" onClick={() =>
               setDraft({ ...draft, models: draft.models.filter((_, j) => i !== j) })}>移除模型</button>}
           </div>)}
