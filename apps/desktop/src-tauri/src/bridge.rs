@@ -28,8 +28,9 @@ pub fn data_directory(app: &AppHandle) -> Result<std::path::PathBuf, String> {
         Some(directory) => std::path::PathBuf::from(directory),
         None => app
             .path()
-            .app_local_data_dir()
-            .map_err(|_| "无法定位数据目录")?,
+            .home_dir()
+            .map_err(|_| "无法定位用户主目录")?
+            .join(".yunyi"),
     };
     if !directory.is_absolute() {
         return Err("数据目录须为绝对路径".into());

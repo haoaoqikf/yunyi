@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, RunEvent, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_winrt_notification::Toast;
 
@@ -87,6 +87,15 @@ fn main() {
         .manage(Bridge::default())
         .manage(startup::StartupCache::default())
         .setup(|app| {
+            let window = &app.config().app.windows[0];
+            let webview_dir = app
+                .path()
+                .local_data_dir()?
+                .join(format!("{}.webview", app.config().identifier));
+            WebviewWindowBuilder::from_config(app, window)?
+                .data_directory(webview_dir)
+                .build()?;
+
             let open = MenuItem::with_id(app, "open", "打开云仪", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
             let stop = MenuItem::with_id(

@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "云仪",
         "width": 1040,
         "height": 760,

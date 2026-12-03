@@ -42,7 +42,7 @@ npm run desktop
 4. 直接说「读一下这个目录的说明并总结」「把结论保存成新笔记」「把这些旧稿移到回收站」或「执行这条命令看看结果」，云仪会调用本地工具完成；首次执行时，原对话提供「永久授权全部功能」和「取消任务」。说「查看你的权限」可查看范围或撤回全部；托盘也可急停并撤权。执行面板在原问题下方显示进度，可以展开查看步骤，也可以停止任务。
 5. 复杂任务可以直接说「把这件事交给 Claude」。确认工作目录后，云仪依据全局授权启动委托。Claude Code 继续使用自己的权限配置，原对话会展示执行器提供的选项。可随时取消委托。
 
-应用数据保存在 Windows 当前用户的 `%LOCALAPPDATA%\app.yunyi.desktop`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。每个数据库有自己的凭据标识，问答和任务凭据保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。
+个人数据默认保存在 `%USERPROFILE%\.yunyi`，包含数据库、后台任务和启动预览。WebView2 数据保存在 `%LOCALAPPDATA%\app.yunyi.desktop.webview`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。独立启动核心时，`--data-dir` 优先于环境变量。每个数据库有自己的凭据标识，问答和任务凭据保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。
 
 ## 使用 OpenSpec
 

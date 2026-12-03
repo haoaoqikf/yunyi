@@ -7,6 +7,29 @@ from yunyi_core.protocol import validator
 from yunyi_core.storage import Store
 
 
+def test_core_data_directory_precedence(tmp_path):
+    env = {**os.environ, "USERPROFILE": str(tmp_path), "HOME": str(tmp_path)}
+    env.pop("YUNYI_DATA_DIR", None)
+    override = tmp_path / "override"
+    explicit = tmp_path / "explicit"
+    cases = [
+        ([], env, tmp_path / ".yunyi"),
+        ([], {**env, "YUNYI_DATA_DIR": str(override)}, override),
+        (["--data-dir", str(explicit)], {**env, "YUNYI_DATA_DIR": str(override)}, explicit),
+    ]
+    for arguments, environment, directory in cases:
+        process = subprocess.run(
+            [sys.executable, "-m", "yunyi_core", *arguments],
+            input=b"",
+            capture_output=True,
+            check=True,
+            timeout=45,
+            env=environment,
+        )
+        assert json.loads(process.stdout.splitlines()[0])["name"] == "ready"
+        assert (directory / "yunyi.sqlite3").is_file()
+
+
 def run_core(data_dir, requests):
     frames = "\n".join(json.dumps(r, ensure_ascii=False) for r in requests) + "\n"
     process = subprocess.run(

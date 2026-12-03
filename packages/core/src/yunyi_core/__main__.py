@@ -16,10 +16,13 @@ from yunyi_core.service import Service
 
 def main():
     parser = argparse.ArgumentParser(description="云仪桌面伴随进程")
-    parser.add_argument(
-        "--data-dir", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "云仪"
-    )
+    parser.add_argument("--data-dir", type=Path)
     args = parser.parse_args()
+    if args.data_dir is None:
+        override = os.environ.get("YUNYI_DATA_DIR")
+        args.data_dir = Path(override) if override is not None else Path.home() / ".yunyi"
+    if not args.data_dir.is_absolute():
+        parser.error("数据目录须为绝对路径")
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     logging.getLogger("httpx").setLevel(logging.WARNING)
