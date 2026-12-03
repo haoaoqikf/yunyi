@@ -578,7 +578,7 @@ export default function App() {
           (item) => item.kind !== "run" && item.run === run && item.phase === "pending",
         ).map((item) => slot(item)));
       }
-      if (surface.run !== undefined && runs.has(surface.run)) return null;
+      if (surface.phase === "pending" && surface.run !== undefined && runs.has(surface.run)) return null;
       return slot(surface);
     });
   }

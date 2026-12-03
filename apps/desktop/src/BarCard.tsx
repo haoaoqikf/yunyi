@@ -38,7 +38,7 @@ export default function BarCard({ part }: { part: Bar }) {
       },
       yAxis: {
         type: "value",
-        scale: true,
+        scale: false,
         axisLabel: { color: caption },
         splitLine: { lineStyle: { color: grid } },
       },

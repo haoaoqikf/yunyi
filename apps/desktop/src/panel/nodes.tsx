@@ -131,6 +131,7 @@ function BoundInput({ node }: { node: BoundNode }) {
       </span>
       <input
         type="range"
+        aria-label={decl.label}
         min={decl.min ?? 0}
         max={decl.max ?? 100}
         step={decl.step ?? 1}

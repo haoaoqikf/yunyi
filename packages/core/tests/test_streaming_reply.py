@@ -10,38 +10,15 @@ def wire(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
-def test_complete_motion_can_be_used_while_the_next_card_is_pending():
-    scene = {"type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": 4}
-    stream = ReplyPreview()
-    stream.feed('{"body":"观察运动","components":[' + wire(scene)[:-2])
-    assert stream.snapshot() == ("观察运动", [])
-    stream.feed('4},{"type":"steps"')
-    assert stream.snapshot() == ("观察运动", [scene])
-
-
-@pytest.mark.parametrize("atom", ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"])
-@pytest.mark.parametrize("field", ["initial_velocity", "acceleration", "duration"])
-@pytest.mark.parametrize("body_first", [True, False])
-def test_nonfinite_motion_atoms_do_not_swallow_siblings_or_later_body(atom, field, body_first):
-    scene = {
-        "type": "linear_motion", "title": "无效实验",
-        "initial_velocity": 0, "acceleration": 2, "duration": 4,
-        field: "INVALID_NUMBER",
-    }
-    first = {"type": "steps", "title": "先观察", "items": [{"label": "观察", "detail": "确认起点"}]}
-    last = {"type": "steps", "title": "再核对", "items": [{"label": "核对", "detail": "保留这一步"}]}
-    parts = [first, scene, last]
-    document = {"body": "可读结论", "components": parts} if body_first else {
-        "components": parts, "body": "可读结论",
-    }
-    raw = wire(document).replace('"INVALID_NUMBER"', atom)
-    stream = ReplyPreview()
+def test_retired_motion_type_is_ignored_and_valid_siblings_remain():
+    scene = {"type": "linear_motion", "title": "旧实验", "initial_velocity": 0, "acceleration": 2, "duration": 4}
+    step = {"type": "steps", "title": "说明", "items": [{"label": "观察", "detail": "记录变化"}]}
+    raw = wire({"body": "保留正文", "components": [scene, step]})
+    preview = ReplyPreview()
     for char in raw:
-        stream.feed(char)
-        body, cards = stream.snapshot()
-        assert all(card["type"] == "steps" for card in cards)
-        assert atom not in body
-    assert stream.snapshot() == parse_reply(raw)[:2] == ("可读结论", [first, last])
+        preview.feed(char)
+    assert preview.snapshot() == ("保留正文", [step])
+    assert parse_reply(raw)[:2] == ("保留正文", [step])
 
 
 def test_text_and_json_string_are_visible_before_completion():

@@ -247,10 +247,12 @@ def check_components(root):
         assert components, f"没有返回组件：{reply['body'][:200]}"
         kinds = [item["type"] for item in components]
         assert set(kinds) <= {
-            "comparison", "steps", "curve", "bar", "linear_motion", "panel"
+            "comparison", "steps", "curve", "bar", "panel"
         }, kinds
         table = next((item for item in components if item["type"] == "comparison"), None)
         assert table is not None, kinds
+        steps = next((item for item in components if item["type"] == "steps"), None)
+        assert steps is not None and len(steps["items"]) == 2, kinds
         assert len(table["columns"]) >= 2, table
         assert len(table["rows"]) >= 2, table
         return {

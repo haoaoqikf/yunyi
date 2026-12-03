@@ -132,34 +132,11 @@ _BAR = {
     },
 }
 
-_MOTION = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["type", "title", "initial_velocity", "acceleration", "duration"],
-    "properties": {
-        "type": {"const": "linear_motion"},
-        "title": _text(120),
-        "initial_velocity": {"type": "number", "minimum": -1000, "maximum": 1000},
-        "acceleration": {"type": "number", "minimum": -1000, "maximum": 1000},
-        "duration": {"type": "number", "minimum": 0.01, "maximum": 3600},
-    },
-}
-
-
 def _count(schema, field):
     limits = schema["properties"][field]
     return limits["minItems"], limits["maxItems"]
 
 
-def _range(schema, field):
-    limits = schema["properties"][field]
-    return limits["minimum"], limits["maximum"]
-
-
-_MOTION_FIELDS = ("initial_velocity", "acceleration", "duration")
-_MOTION_RANGE = "、".join(
-    "[%s,%s]" % _range(_MOTION, field) for field in _MOTION_FIELDS
-)
 _CURVE_MIN, _CURVE_MAX = _count(_CURVE, "points")
 _BAR_MIN, _BAR_MAX = _count(_BAR, "categories")
 _COLUMNS_MIN, _COLUMNS_MAX = _count(_COMPARISON, "columns")
@@ -203,10 +180,6 @@ def _check_curve(part):
 def _check_bar(part):
     categories, values = part["categories"], part["values"]
     return len(categories) == len(values) and all(_number(value) for value in values)
-
-
-def _check_motion(part):
-    return all(_number(part[field]) for field in _MOTION_FIELDS)
 
 
 @dataclass(frozen=True)
@@ -277,19 +250,6 @@ COMPONENTS = (
             "categories": ["方案一", "方案二"], "values": [120, 90],
         },
         check=_check_bar,
-    ),
-    Component(
-        type="linear_motion",
-        schema=_MOTION,
-        rule=(
-            "拖动时间或比较加速度的一维恒加速度实验用 linear_motion"
-            f"（起点为零、向右为正，单位 m/s、m/s²、s，范围依次为 {_MOTION_RANGE}）。"
-        ),
-        example={
-            "type": "linear_motion", "title": "小车",
-            "initial_velocity": 3, "acceleration": -1, "duration": 6,
-        },
-        check=_check_motion,
     ),
     Component(
         type="panel",

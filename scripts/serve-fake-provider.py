@@ -8,6 +8,7 @@
 """
 
 import argparse
+import json
 import sys
 import time
 from pathlib import Path
@@ -17,6 +18,7 @@ sys.path.insert(0, str(root / "packages/core/src"))
 sys.path.insert(0, str(root / "packages/core/tests"))
 
 from fixtures.fake_provider import FakeProvider  # noqa: E402
+from yunyi_core.panels import example_panel  # noqa: E402
 from yunyi_core.service import Service  # noqa: E402
 from yunyi_core.storage import Store  # noqa: E402
 
@@ -60,12 +62,22 @@ for index in range(args.rounds if args.tool != "views" else 0):
         steps.append({"kind": "text", "text": "已写入。"})
 
 if args.tool == "views":
+    panel = example_panel()
+    panel["state"][0]["label"] = "每月投入金额（按当前计划持续投入，不含临时追加的资金）"
     steps = [
         {"kind": "tool", "name": "list_items", "args": {}},
-        {"kind": "tool", "name": "daily_pr_counts", "args": {"days": 7}},
         {"kind": "tool", "name": "show_tasks", "args": {}},
         {"kind": "tool", "name": "show_file", "args": {"path": "说明.txt"}},
-        {"kind": "text", "text": "都放在下面了。"},
+        {"kind": "text", "text": json.dumps({
+            "body": "已查询关注事项、任务和文件。下面是验收用的示例统计。",
+            "components": [{
+                "type": "bar", "title": "示例统计",
+                "x_label": "日期", "x_unit": "", "y_label": "数量", "y_unit": "项",
+                "categories": ["周一", "周二"], "values": [2, 3],
+            }, panel],
+        }, ensure_ascii=False)},
+        {"kind": "text", "text": "第一次生成的片段。", "delay": 45},
+        {"kind": "text", "text": "重试后的完整回答。"},
     ]
 
 provider = FakeProvider("openai", steps)

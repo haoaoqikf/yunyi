@@ -1,7 +1,6 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { ListOrdered, Table2 } from "lucide-react";
 import type { ReplyComponent } from "./client";
-import { MotionCard } from "./MotionCard";
 import { SortableTable } from "./Table";
 
 const CurveCard = lazy(() => import("./CurveCard"));
@@ -71,7 +70,6 @@ export const REPLY_VIEWS: {
   comparison: ComparisonCard,
   curve: CurveCard,
   bar: BarCard,
-  linear_motion: MotionCard,
   panel: PanelCard as ComponentType<{
     part: Extract<ReplyComponent, { type: "panel" }>;
     messageId?: number;

@@ -174,12 +174,6 @@ def _card_outline(card, limit, terms):
     """每行及每个比较维度各留额度，长正文与前几行不能挤掉表尾。"""
     if card["type"] == "panel":
         return _panel_outline(card, limit, terms)
-    if card["type"] == "linear_motion":
-        return _excerpt(
-            f'{card["title"]}｜初速度 {card["initial_velocity"]} m/s，'
-            f'加速度 {card["acceleration"]} m/s²，时长 {card["duration"]} s',
-            limit, terms,
-        )
     if card["type"] in ("curve", "bar"):
         axes = "｜".join(
             f'{card[axis + "_label"]} ({card[axis + "_unit"]})'

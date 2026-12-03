@@ -82,14 +82,6 @@ export interface Bar {
   categories: string[];
   values: number[];
 }
-export interface LinearMotion {
-  type: "linear_motion";
-  title: string;
-  initial_velocity: number;
-  acceleration: number;
-  duration: number;
-}
-
 /** 面板：模型现场组合的界面。字段与核心 `panels.py` 的登记一一对应。 */
 export interface PanelFormat {
   style?: "number" | "percent" | "currency" | "compact";
@@ -217,7 +209,6 @@ export interface PanelFocus {
 
 export type ReplyComponent =
   | Bar
-  | LinearMotion
   | Curve
   | Panel
   | { type: "steps"; title: string; items: { label: string; detail: string }[] }

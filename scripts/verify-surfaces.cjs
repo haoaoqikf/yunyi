@@ -1,5 +1,5 @@
 /**
- * 桌面验收：授权卡与执行进度挂载在触发它的消息下；授权后写回结果与调用数；
+ * 桌面验收：授权卡与执行进度挂载在触发它的消息下；授权后显示结果与执行步骤；
  * 重开后记录仍可回看但不再可操作。
  *
  * 前置：以 `--remote-debugging-port=39333` 启动的桌面应用，数据目录由
@@ -55,7 +55,8 @@ async function main() {
   const target = path.join(work, "1-验收.md");
   fs.rmSync(target, { force: true });
 
-  const browser = await chromium.connectOverCDP("http://127.0.0.1:39333");
+  const port = process.env.YUNYI_E2E_PORT || "39333";
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const page = browser.contexts()[0].pages()[0];
   page.setDefaultTimeout(30000);
   await page.route("http://tauri.localhost/**", serve);
@@ -89,17 +90,15 @@ async function main() {
   const run = article.locator(".surface-run");
   await run.waitFor();
   check((await run.innerText()).includes("等待你的确认"), "进度卡显示等待授权");
-  check((await run.innerText()).includes("0 / 12"), "进度卡显示已完成调用数");
   await shot("trust-before");
 
   await trust.getByRole("button", { name: "永久授权全部功能" }).click();
-  await page.waitForFunction(
-    (card) => card.dataset.state === "完成",
-    await run.elementHandle(),
-    { timeout: 45000 },
-  );
+  const completed = run.getByRole("button", { name: /已完成.*查看过程/ });
+  await completed.waitFor({ timeout: 45000 });
   check(fs.readFileSync(target, "utf8") === "界面验收写入。", "授权后写入生效");
-  check((await run.innerText()).includes("1 / 12"), "完成后写回调用数");
+  await completed.click();
+  await run.locator(".run-steps").getByText("写入文件", { exact: true }).waitFor();
+  check(true, "展开后可查看已执行的写入步骤");
   check(
     (await trust.innerText()).includes("已永久授权全部功能"),
     "授权结果留在同一张卡上",
@@ -124,5 +123,6 @@ async function main() {
 
 main().catch((error) => {
   console.error(`FAIL ${error.message}`);
-  process.exitCode = 1;
+  // CDP 连接仍可能持有句柄，交由外层运行器清理测试宿主。
+  process.exit(1);
 });

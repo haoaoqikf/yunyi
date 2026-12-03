@@ -113,6 +113,20 @@ function boot(
   render(<App />);
 }
 
+it("打开旧时间线时只跳过已退役组件", async () => {
+  boot({
+    components: [
+      { type: "linear_motion", title: "旧实验" } as unknown as ReplyComponent,
+      { type: "comparison", title: "保留的比较表", columns: ["名称", "数量"], rows: [["甲", "2"]] },
+    ],
+  });
+  const body = await screen.findByText("今天新增一项");
+  const article = body.closest("article")!;
+  expect(article.id).toBe("msg-1");
+  expect(within(article).queryByText("旧实验")).toBeNull();
+  expect(within(article).getByRole("table", { name: "保留的比较表" })).toBeTruthy();
+});
+
 /** 托盘通知定位事项：这是移除侧栏后仍然存在的定位入口。 */
 function openReminder(message: number, item: string) {
   const sub = vi

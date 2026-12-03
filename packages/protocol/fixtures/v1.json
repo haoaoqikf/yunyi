@@ -20,19 +20,15 @@
       }}
     },
     {
-      "version": 1, "kind": "response", "id": "motion-history-and-resume",
+      "version": 1, "kind": "response", "id": "history-and-resume",
       "result": {
         "messages": [
           { "id": 20, "body": "边界题设", "detail": { "components": [
-            { "type": "linear_motion", "title": "负向边界", "initial_velocity": -1000, "acceleration": -1000, "duration": 0.01 },
-            { "type": "linear_motion", "title": "正向边界", "initial_velocity": 1000, "acceleration": 1000, "duration": 3600 }
           ] } },
           { "id": 21, "body": "演示小车", "detail": { "partial": { "body": "可恢复的实验", "components": [
-            { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": 4 }
           ] } } }
         ],
         "streaming": { "question": 21, "seq": 3, "body": "可恢复的实验", "components": [
-          { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": 4 }
         ] }
       }
     },
@@ -103,7 +99,6 @@
     {
       "version": 1, "kind": "event", "name": "chat.stream",
       "data": { "question": 1, "seq": 2, "body": "观察小车", "components": [
-        { "type": "linear_motion", "title": "小车实验", "initial_velocity": 0, "acceleration": 2, "duration": 4 }
       ] }
     },
     {
@@ -319,77 +314,12 @@
     }
   ],
   "invalid": [
+    { "version": 1, "kind": "event", "name": "chat.stream", "data": { "question": 1, "seq": 2, "body": "原题", "components": [ { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": 4 } ] } },
     {
       "version": 1, "kind": "event", "name": "chat.stream",
       "data": { "question": 32, "seq": 5, "body": "未知节点", "components": [
         { "type": "panel", "title": "未知节点", "state": [], "computed": [],
           "layout": { "type": "iframe", "src": "x" } }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "速度低于下界", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": -1000.001, "acceleration": 2, "duration": 4 }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "速度高于上界", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": 1000.001, "acceleration": 2, "duration": 4 }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "加速度低于下界", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": -1000.001, "duration": 4 }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "加速度高于上界", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 1000.001, "duration": 4 }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "时长低于下界", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": 0.009 }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "时长高于上界", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": 3600.001 }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "不能把布尔值当速度", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": true, "acceleration": 2, "duration": 4 }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "参数不能附带单位字符串", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": "4 s" }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "不允许额外表达式", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2, "duration": 4, "formula": "run_arbitrary_code()" }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "时长缺失", "components": [
-        { "type": "linear_motion", "title": "小车", "initial_velocity": 0, "acceleration": 2 }
-      ] }
-    },
-    {
-      "version": 1, "kind": "event", "name": "chat.stream",
-      "data": { "question": 1, "seq": 2, "body": "观察小车", "components": [
-        { "type": "linear_motion", "title": "小车实验", "initial_velocity": 0, "acceleration": 2, "duration": 0 }
       ] }
     },
     {

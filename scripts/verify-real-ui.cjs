@@ -55,7 +55,8 @@ async function main() {
   if (!fs.existsSync(path.join(dist, "index.html"))) {
     throw new Error("缺少构建产物，请先运行 npm run build");
   }
-  const browser = await chromium.connectOverCDP("http://127.0.0.1:39333");
+  const port = process.env.YUNYI_E2E_PORT || "39333";
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   connection = browser;
   const page = browser.contexts()[0].pages()[0];
   page.setDefaultTimeout(60000);
@@ -78,7 +79,7 @@ async function main() {
   }
   const timeline = () => request("timeline");
 
-  await page.route("http://tauri.localhost/**", serve);
+  if (!process.env.YUNYI_E2E_INSTALLER) await page.route("http://tauri.localhost/**", serve);
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector("textarea");
   // 重载可能打断首次连接；必要时点一次重新连接，再等核心就绪。

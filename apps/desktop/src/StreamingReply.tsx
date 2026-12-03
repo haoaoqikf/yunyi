@@ -132,7 +132,6 @@ export function withPendingReplies(messages: ChatMessage[]) {
 const emptyParts: ReplyComponent[] = [];
 const Card = memo(ReplyCard);
 function contentSize(part: ReplyComponent) {
-  if (part.type === "linear_motion") return 1;
   if (part.type === "panel") return 1;
   if (part.type === "steps") return part.items.length;
   if (part.type === "curve") return part.points.length;

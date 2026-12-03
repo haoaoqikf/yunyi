@@ -12,6 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright-core");
+const { captureAppearance } = require("./capture-desktop-appearance.cjs");
 
 const work = process.argv[2];
 const out = process.argv[3] || process.env.TEMP;
@@ -56,7 +57,8 @@ async function main() {
   const target = path.join(work, "1-旧稿1.txt");
   check(fs.existsSync(target), "验收前旧稿存在");
 
-  const browser = await chromium.connectOverCDP("http://127.0.0.1:39333");
+  const port = process.env.YUNYI_E2E_PORT || "39333";
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const page = browser.contexts()[0].pages()[0];
   page.setDefaultTimeout(30000);
   await page.route("http://tauri.localhost/**", serve);
@@ -96,6 +98,7 @@ async function main() {
   );
   await page.screenshot({ path: path.join(out, "yunyi-modal.png") });
   shots.push(path.join(out, "yunyi-modal.png"));
+  shots.push(...await captureAppearance(page, out, "approval"));
 
   // Esc 只关闭：不产生决定，文件仍在原处。
   await page.keyboard.press("Escape");
@@ -118,13 +121,9 @@ async function main() {
   await dialog.getByRole("button", { name: "取消此操作" }).click();
   await dialog.waitFor({ state: "detached" });
   check(fs.existsSync(target), "取消后文件没有被删除");
-  await page.waitForSelector('section[aria-label="任务决策"]', { timeout: 30000 });
-  check(
-    (await page.locator('section[aria-label="任务决策"]').first().innerText()).includes(
-      "取消此操作",
-    ),
-    "拒绝结果写回实例",
-  );
+  const decision = page.getByRole("region", { name: "任务决策" });
+  await decision.getByText("取消此操作", { exact: true }).waitFor();
+  check(await decision.getByRole("button").count() === 0, "拒绝结果写回实例并移除动作");
 
   console.log(`SHOTS ${shots.join(";")}`);
   await browser.close();
@@ -132,5 +131,6 @@ async function main() {
 
 main().catch((error) => {
   console.error(`FAIL ${error.message}`);
-  process.exitCode = 1;
+  // CDP 连接仍可能持有句柄，交由外层运行器清理测试宿主。
+  process.exit(1);
 });

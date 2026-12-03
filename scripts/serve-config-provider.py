@@ -1,6 +1,6 @@
-"""桌面验收用的本地假供应商：驱动两条配置流程。
+"""桌面验收用的本地假供应商：驱动工作目录配置流程。
 
-按脚本依次返回：请求 GitHub 只读凭据、请求本地工作目录，各自跟随一句说明。
+按脚本依次返回：请求本地工作目录，随后返回一句说明。
 其余请求返回普通文字。地址写入指定数据目录的供应商设置。
 
 用法：
@@ -24,8 +24,6 @@ parser.add_argument("--data-dir", required=True)
 args = parser.parse_args()
 
 steps = [
-    {"kind": "tool", "name": "request_config", "args": {"item": "github_token"}},
-    {"kind": "text", "text": "已在对话里打开安全输入框，填好令牌我就保存。"},
     {"kind": "tool", "name": "request_config", "args": {"item": "local_workspace"}},
     {"kind": "text", "text": "请把要授权的目录填在下面的输入框里。"},
 ]

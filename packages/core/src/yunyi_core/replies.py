@@ -34,7 +34,7 @@ _COMBINED_EXAMPLE = example_json(
 _EXAMPLE_LINES = "".join(
     f"{spec.type} 如 {example_json(spec.example)}；"
     for spec in COMPONENTS
-    if spec.type in ("curve", "bar", "linear_motion", "panel")
+    if spec.type in ("curve", "bar", "panel")
 )
 
 PRESENTATION = (

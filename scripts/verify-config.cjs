@@ -13,6 +13,7 @@
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright-core");
+const { captureAppearance } = require("./capture-desktop-appearance.cjs");
 
 const port = process.argv[2] || "39333";
 const work = process.argv[3];
@@ -80,32 +81,6 @@ async function main() {
     shots.push(file);
   }
 
-  // 一、凭据在弹窗里填写，值不落到对话正文
-  const token = "ghp_verify_sentinel_7f3";
-  await send("帮我配置 GitHub 只读凭据");
-  const dialog = page.locator("dialog.surface-modal");
-  await dialog.waitFor();
-  const secret = dialog.locator('.surface-config[data-state="待确认"]').first();
-  await secret.waitFor();
-  check((await secret.innerText()).includes("GitHub 只读凭据"), "卡片说明要配置的项");
-  const input = secret.locator('input[type="password"]');
-  check((await input.count()) === 1, "凭据使用安全输入框");
-  check(
-    (await page.locator('article[data-author="user"] .surface-placeholder').count()) === 1,
-    "凭据弹窗在原消息位置保留待填占位",
-  );
-  await shot("secret-before");
-
-  await input.fill(token);
-  await secret.getByRole("button", { name: "保存" }).click();
-  await dialog.waitFor({ state: "detached" });
-  const saved = page.locator('.surface-config[data-state="已完成"]').first();
-  await saved.waitFor();
-  check((await saved.getByRole("button").count()) === 0, "完成后不再可操作");
-  check(!(await page.content()).includes(token), "凭据值不出现在界面记录里");
-  await shot("secret-after");
-
-  // 二、目录类配置同样在对话内完成
   await send(`把 ${work} 设为本地工作目录`);
   const folder = page
     .locator('.surface-config[data-state="待确认"]')
@@ -125,7 +100,7 @@ async function main() {
   );
   await shot("workspace-after");
 
-  // 三、设置页只剩模型配置与外观
+  // 设置页只剩模型配置与外观
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByRole("button", { name: "返回对话" }).waitFor();
   for (const label of ["授权目录", "授权仓库", "只读凭据", "独立 ACP 适配器路径"]) {
@@ -139,6 +114,7 @@ async function main() {
     "设置页仍提供模型配置",
   );
   await shot("settings");
+  shots.push(...await captureAppearance(page, out, "settings"));
 
   console.log(JSON.stringify({ shots }, null, 2));
   // 通过 CDP 连接时保持句柄不会自行退出，验收结束直接结束进程。

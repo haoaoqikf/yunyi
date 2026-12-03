@@ -51,10 +51,13 @@ interface Data {
 const MAX_POINTS = 120;
 
 function sequenceValues(sequence: PanelSequence, scope: Scope): (number | null)[] {
-  const end = evaluate(sequence.to, scope);
+  const end = evaluate(
+    typeof sequence.to === "number" ? sequence.to : sequence.to.ast ?? sequence.to,
+    scope,
+  );
   if (typeof end !== "number" || !Number.isFinite(end)) return [];
   const values: (number | null)[] = [];
-  for (let index = 0; index < MAX_POINTS; index++) {
+  for (let index = 0; index <= MAX_POINTS; index++) {
     const x = sequence.from + index * sequence.step;
     if (sequence.step > 0 && x > end + 1e-9) break;
     if (sequence.step < 0 && x < end - 1e-9) break;
@@ -81,22 +84,23 @@ function buildData(node: ChartNode, scope: Scope): Data {
   );
   if (sequences.length) {
     const first = sequences[0].values;
-    const values = sequenceValues(first, scope);
+    const samples = sequenceValues(first, scope);
+    const values = samples.slice(0, MAX_POINTS);
     const categories = values.map((_, index) =>
       humanNumber(first.from + index * first.step),
     );
+    const series = node.series.map((item) => {
+      const sampled = item.values === first ? values : item.values && !Array.isArray(item.values)
+        ? sequenceValues(item.values, scope)
+        : [];
+      return { label: item.label, data: values.map((_, index) => sampled[index] ?? null) };
+    });
     return {
       categories,
-      series: node.series.map((series) => ({
-        label: series.label,
-        data:
-          series.values && !Array.isArray(series.values)
-            ? sequenceValues(series.values, scope)
-            : [],
-      })),
+      series,
       points: [],
       pie: [],
-      truncated: values.length >= MAX_POINTS,
+      truncated: samples.length > MAX_POINTS,
     };
   }
   if (node.kind === "pie") {
@@ -271,12 +275,12 @@ export function PanelChartNode({
       nameLocation: "middle" as const,
       nameGap: 22,
       nameTextStyle: { color: colors.caption },
-      axisLabel: { color: colors.caption, interval: 0 },
+      axisLabel: { color: colors.caption, hideOverlap: true },
       axisLine: { lineStyle: { color: colors.grid } },
     };
     const valueAxis = {
       type: "value" as const,
-      scale: true,
+      scale: node.kind !== "bar",
       axisLabel: { color: colors.caption },
       splitLine: { lineStyle: { color: colors.grid } },
     };

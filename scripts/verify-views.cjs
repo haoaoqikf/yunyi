@@ -1,6 +1,5 @@
 /**
- * 桌面验收：四类视图实例（任务总览、表格、图表、文件卡）在同一条消息里呈现，
- * 数据来自核心的本地记录，文件卡不提供任何操作。
+ * 桌面验收：任务总览、表格、文件卡随原问题呈现，模型生成的柱状图随回答呈现。
  *
  * 前置：以 `--remote-debugging-port=39333` 启动的桌面应用，数据目录由
  * `scripts/serve-fake-provider.py --tool views` 准备。文件卡读取工作目录内的
@@ -11,7 +10,10 @@
 
 const fs = require("fs");
 const path = require("path");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const { chromium } = require("playwright-core");
+const { captureAppearance } = require("./capture-desktop-appearance.cjs");
 
 const out = process.argv[2] || process.env.TEMP;
 const dist = path.join(__dirname, "..", "apps", "desktop", "dist");
@@ -51,10 +53,11 @@ async function main() {
   if (!fs.existsSync(path.join(dist, "index.html"))) {
     throw new Error("缺少构建产物，请先运行 npm run build");
   }
-  const browser = await chromium.connectOverCDP("http://127.0.0.1:39333");
+  const port = process.env.YUNYI_E2E_PORT || "39333";
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const page = browser.contexts()[0].pages()[0];
   page.setDefaultTimeout(30000);
-  await page.route("http://tauri.localhost/**", serve);
+  if (!process.env.YUNYI_E2E_INSTALLER) await page.route("http://tauri.localhost/**", serve);
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector("textarea");
   await page.fill("textarea", "看看我关注的事项、统计、任务和文件");
@@ -74,20 +77,19 @@ async function main() {
     .locator("article", { hasText: "看看我关注的事项、统计、任务和文件" })
     .first();
   const table = article.locator(".surface-table");
-  const chart = article.locator(".surface-chart");
+  const chart = page.getByRole("region", { name: "示例统计" });
   const tasks = article.locator(".surface-tasks");
   const file = article.locator(".surface-file");
   await table.waitFor();
   await chart.waitFor();
   await tasks.waitFor();
   await file.waitFor();
-  // 图表按需加载，等日期按钮出现后再断言。
-  await chart.locator(".days button").first().waitFor({ timeout: 30000 });
+  await chart.getByRole("img", { name: "数量按日期的柱状图" }).waitFor();
 
   check((await table.innerText()).includes("demo/repo#42"), "表格显示本地事项");
   check(
-    (await chart.locator(".days").innerText()).includes("12-"),
-    "图表显示每日统计",
+    /周二\s*·\s*3\s*项/.test(await chart.innerText()),
+    "模型生成的柱状图显示分类与数值",
   );
   check(
     (await tasks.innerText()).includes("看看我关注的事项、统计、任务和文件"),
@@ -97,6 +99,46 @@ async function main() {
   check((await file.locator("button").count()) === 0, "文件卡不提供打开或执行");
   await page.screenshot({ path: path.join(out, "yunyi-views.png") });
   shots.push(path.join(out, "yunyi-views.png"));
+  shots.push(...await captureAppearance(page, out, "conversation"));
+  const panel = page.getByRole("region", { name: "复利估算" });
+  await panel.getByText("预计最终资产").waitFor();
+  check(await panel.getByRole("slider", { name: /每月投入金额.*临时追加/ }).isVisible(),
+    "长中文标签完整保留为滑块名称");
+  const slider = panel.getByRole("slider", { name: "投资年限" });
+  const metric = panel.locator('[data-tone="hero"] .panel-metric-value');
+  const initial = await metric.innerText();
+  await slider.focus();
+  await slider.press("ArrowRight");
+  check(await metric.innerText() !== initial, "键盘调整年限后重算读数");
+  const details = panel.locator(".panel-readout");
+  await details.locator("summary").click();
+  check(await details.getByRole("row").count() === 22, "调整后图表有 21 个采样点");
+  await details.locator("summary").click();
+  await panel.getByRole("button", { name: "重置参数" }).click();
+  check(await metric.innerText() === initial, "重置后恢复默认读数");
+  shots.push(...await captureAppearance(page, out, "panel", panel));
+
+  const hostPid = Number(process.env.YUNYI_E2E_HOST_PID);
+  if (Number.isSafeInteger(hostPid) && hostPid > 0) {
+    await page.locator("textarea").fill("验证中断后重试");
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    await page.getByText("第一次生成的片段。", { exact: true }).waitFor();
+    const command = `$core = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=${hostPid} AND Name='yunyi-core.exe'")
+if ($core.Count -ne 1) { throw "找不到唯一的隔离核心进程" }
+Stop-Process -Id $core[0].ProcessId -Force -ErrorAction Stop`;
+    await promisify(execFile)("powershell.exe", ["-NoProfile", "-Command", command], { windowsHide: true });
+    const reconnect = page.getByRole("button", { name: "重新连接" });
+    await reconnect.click();
+    await page.getByText("本地核心已连接", { exact: true }).waitFor();
+    check(await panel.getByText("预计最终资产").isVisible(), "核心重连后保留历史组合面板");
+    const interrupted = page.locator('article[data-author="user"]', { hasText: "验证中断后重试" });
+    await interrupted.getByRole("button", { name: "重试", exact: true }).click();
+    const completed = page.getByText("重试后的完整回答。", { exact: true });
+    await completed.waitFor();
+    check(await completed.count() === 1, "原问题重试后只保留一条完整回答");
+    check(await page.getByText("第一次生成的片段。", { exact: true }).count() === 0,
+      "旧流式片段没有覆盖重试结果");
+  }
 
   console.log(`SHOTS ${shots.join(";")}`);
   await browser.close();
@@ -104,5 +146,6 @@ async function main() {
 
 main().catch((error) => {
   console.error(`FAIL ${error.message}`);
-  process.exitCode = 1;
+  // CDP 连接仍可能持有句柄，交由外层运行器清理测试宿主。
+  process.exit(1);
 });

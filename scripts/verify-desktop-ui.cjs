@@ -14,6 +14,7 @@ const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
+const net = require("node:net");
 const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
 
@@ -21,7 +22,17 @@ const exec = promisify(execFile);
 const root = path.join(__dirname, "..");
 const release = path.join(root, "apps", "desktop", "src-tauri", "target", "release");
 const python = path.join(root, ".venv", "Scripts", "python.exe");
-const port = 39333;
+let port;
+
+function allocatePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer().once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close((error) => error ? reject(error) : resolve(port));
+    });
+  });
+}
 const scenarios = {
   views: {
     provider: ["serve-fake-provider.py", "--tool", "views"],
@@ -65,9 +76,12 @@ async function freePort() {
   if (response?.ok) throw new Error(`调试端口 ${port} 已被占用，请先结束残留实例`);
 }
 
-async function waitDebugEndpoint(timeout) {
+async function waitDebugEndpoint(app, timeout) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
+    if (app.exitCode !== null || app.signalCode !== null) {
+      throw new Error(`测试宿主在 WebView2 就绪前退出（${app.exitCode ?? app.signalCode}）`);
+    }
     const response = await fetch(`http://127.0.0.1:${port}/json/version`, {
       signal: AbortSignal.timeout(500),
     }).catch(() => null);
@@ -146,13 +160,15 @@ async function main() {
   const scenario = scenarios[name];
   assert.ok(scenario, `用法：node scripts/verify-desktop-ui.cjs <${Object.keys(scenarios)}> [证据目录]`);
   const binary = path.join(release, "yunyi-e2e.exe");
+  const installer = process.env.YUNYI_E2E_INSTALLER;
   const core = path.join(root, "apps", "desktop", "src-tauri", "binaries", "core");
   assert.ok(fs.existsSync(binary), "缺少 yunyi-e2e.exe，请先构建桌面宿主");
   assert.ok(fs.existsSync(path.join(core, "yunyi-core.exe")), "缺少伴随核心，请先运行 prepare-desktop.py");
   assert.ok(fs.existsSync(path.join(root, "apps", "desktop", "dist", "index.html")), "缺少界面构建产物，请先运行 npm run build");
+  port = await allocatePort();
   await freePort();
 
-  const run = evidence || path.join(root, ".tools", `ui-${name}-${Date.now()}`);
+  const run = evidence ? path.resolve(evidence) : path.join(root, ".tools", `ui-${name}-${Date.now()}`);
   const ctx = {
     install: path.join(run, "install"),
     data: path.join(run, "data"),
@@ -163,12 +179,20 @@ async function main() {
   for (const dir of [ctx.install, ctx.work, ctx.out]) {
     await fsp.mkdir(dir, { recursive: true });
   }
-  await fsp.copyFile(binary, path.join(ctx.install, "yunyi-e2e.exe"));
-  await fsp.copyFile(
-    path.join(release, "WebView2Loader.dll"),
-    path.join(ctx.install, "WebView2Loader.dll"),
-  );
-  await fsp.cp(core, path.join(ctx.install, "core"), { recursive: true });
+  if (installer) {
+    assert.match(path.basename(installer), /^云仪 E2E_.*-setup\.exe$/i, "必须使用隔离 E2E 安装包");
+    await exec(path.resolve(installer), ["/S", `/D=${ctx.install}`], {
+      timeout: 180000, windowsHide: true, windowsVerbatimArguments: true,
+    });
+    assert.ok(fs.existsSync(path.join(ctx.install, "yunyi-e2e.exe")), "安装目录中缺少 E2E 宿主");
+  } else {
+    await fsp.copyFile(binary, path.join(ctx.install, "yunyi-e2e.exe"));
+    await fsp.copyFile(
+      path.join(release, "WebView2Loader.dll"),
+      path.join(ctx.install, "WebView2Loader.dll"),
+    );
+    await fsp.cp(core, path.join(ctx.install, "core"), { recursive: true });
+  }
 
   let provider = null;
   let app = null;
@@ -202,6 +226,8 @@ async function main() {
       ...process.env,
       YUNYI_DATA_DIR: ctx.data,
       WEBVIEW2_USER_DATA_FOLDER: ctx.profile,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+        `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`,
       NO_PROXY: (process.env.NO_PROXY || "")
         .split(",")
         .filter((item) => item.trim() !== "[::1]")
@@ -213,11 +239,15 @@ async function main() {
     });
     async function verify(extra = []) {
       app = launch();
-      await waitDebugEndpoint(120000);
+      await Promise.race([
+        waitDebugEndpoint(app, 120000),
+        new Promise((_, reject) => app.once("error", reject)),
+      ]);
       const child = execFile(
         process.execPath,
         [path.join(__dirname, scenario.script), ...scenario.args(ctx), ...extra],
-        { timeout: scenario.restart ? 720000 : 240000, windowsHide: true },
+        { timeout: scenario.restart ? 720000 : 240000, windowsHide: true,
+          env: { ...process.env, YUNYI_E2E_PORT: String(port), YUNYI_E2E_HOST_PID: String(app.pid) } },
       );
       child.stdout.pipe(process.stdout);
       child.stderr.pipe(process.stderr);
@@ -240,6 +270,12 @@ async function main() {
     await stopTree(provider?.child?.pid);
     // 真实供应商与日常安装共用凭据命名空间，删条目会删掉用户的密钥。
     if (!scenario.seed) await cleanupCredentials(CLEANUP(root), ctx.data);
+    if (installer) {
+      const uninstaller = path.join(ctx.install, "uninstall.exe");
+      if (fs.existsSync(uninstaller)) {
+        await exec(uninstaller, ["/S"], { timeout: 60000, windowsHide: true });
+      }
+    }
   }
 }
 

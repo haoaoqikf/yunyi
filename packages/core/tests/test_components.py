@@ -45,7 +45,7 @@ def test_prompt_is_generated_from_the_registry():
         [BY_TYPE["steps"].example, BY_TYPE["comparison"].example]
     )
     assert combined in PRESENTATION
-    for kind in ("curve", "bar", "linear_motion", "panel"):
+    for kind in ("curve", "bar", "panel"):
         assert example_json(BY_TYPE[kind].example) in PRESENTATION
 
 
