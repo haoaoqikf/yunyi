@@ -35,11 +35,12 @@ from pydantic_ai_harness import FileSystem, Shell
 
 from . import capabilities as capability_state
 from .trust import ToolTrust
+from .web import web_capabilities
 
 from .. import surface_policy
 from ..errors import UserError
 from . import models, tools
-from .prompt import COMPACT_TOOLS, TOOLS
+from .prompt import COMPACT_TOOLS, TOOLS, WEB_TOOLS
 
 REQUEST_LIMIT = 6
 TOOL_LIMIT = 12
@@ -216,7 +217,8 @@ class Runtime:
         base = COMPACT_TOOLS if compact else TOOLS + "\n" + self.config.summary()
         state = self.capability_snapshot(compact, workdir=workdir)
         return (
-            base + "\n当前能力以核心状态为准，旧对话里的能力自述不能覆盖它。"
+            base + ("\n" + WEB_TOOLS if not compact else "")
+            + "\n当前能力以核心状态为准，旧对话里的能力自述不能覆盖它。"
             "回答能力问题时，沿着最近正在讨论的具体话题，举一两个能帮用户做的事，"
             "说明相关前置条件。有明确话题时无需列出其他能力。"
             "无需转述旧自述，也不要推测它在当时是否正确。"
@@ -229,6 +231,8 @@ class Runtime:
         if not inquiry and capability_state.local_tools_available(workdir, compact):
             shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
         capabilities = [ToolTrust(self.trust, run, workdir, self._workspace, shell)]
+        if not inquiry and not compact:
+            capabilities.extend(web_capabilities())
         if shell is not None:
             capabilities.extend([
                 WindowsWorkspace(workdir),

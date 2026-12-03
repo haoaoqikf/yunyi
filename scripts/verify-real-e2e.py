@@ -13,6 +13,7 @@
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -80,7 +81,7 @@ def sandbox(root, prepare=None):
     info = provision(store)
     work = root / "work"
     work.mkdir(parents=True, exist_ok=True)
-    core = CoreProcess(data)
+    core = CoreProcess(data, executable=os.environ.get("YUNYI_E2E_CORE_EXE"))
     harness = Harness(core, None, None, None, work, data)
     harness.info = info
     try:
@@ -120,6 +121,77 @@ def usage(harness):
         total["output_tokens"] += data.get("output_tokens") or 0
         total["requests"] += data.get("requests") or 0
     return total
+
+
+def web_turn(harness, prompt, tool, *, success=True):
+    question, reply, seconds = chat(harness, prompt)
+    assert question["status"] == "完成", question
+    steps = [
+        dict(row) for row in harness.rows(
+            "SELECT kind,title,state,detail FROM agent_step "
+            "WHERE run IN (SELECT id FROM agent_run WHERE question=?) ORDER BY seq",
+            question["id"],
+        )
+    ]
+    relevant = [step for step in steps if step["title"] == tool]
+    assert any(step["kind"] == "tool" for step in relevant), steps
+    assert any(
+        step["kind"] == "result" and (step["state"] == "完成") == success
+        for step in relevant
+    ), relevant
+    return {"seconds": seconds, "answer": reply["body"], "steps": relevant}
+
+
+@case("web_search", "真实对话搜索与打开搜索结果")
+def check_web_search(root):
+    with sandbox(root) as h:
+        search = web_turn(
+            h,
+            "请实际用网页搜索查找 Python PEP 8 的官方正文，先只搜索。"
+            "用纯文本回复一条官方结果，包含标题、一句摘要和完整 URL，不用表格或卡片。",
+            "search_web",
+        )
+        assert "peps.python.org/pep-0008" in search["answer"], search
+        assert any(
+            "peps.python.org/pep-0008" in step["detail"]
+            for step in search["steps"] if step["kind"] == "result"
+        ), search
+        followup = web_turn(
+            h,
+            "打开你上一条给出的官方结果，实际读一下，告诉我每级缩进推荐几个空格，附原文出处。",
+            "web_fetch",
+        )
+        assert re.search(r"(?:4|四)\s*个?\s*空格", followup["answer"]), followup
+        assert "peps.python.org/pep-0008" in followup["answer"], followup
+        assert any(
+            "peps.python.org/pep-0008" in step["detail"]
+            for step in followup["steps"] if step["kind"] == "tool"
+        ), followup
+        return {"search": search, "followup": followup, "usage": usage(h)}
+
+
+@case("web_fetch", "真实对话读取指定网址及失败处理")
+def check_web_fetch(root):
+    with sandbox(root) as h:
+        fetched = web_turn(
+            h,
+            "请实际打开 https://example.com/ ，告诉我网页的英文主标题并附来源。",
+            "web_fetch",
+        )
+        assert "Example Domain" in fetched["answer"], fetched
+        assert "https://example.com" in fetched["answer"], fetched
+        assert any(
+            "Example Domain" in step["detail"]
+            for step in fetched["steps"] if step["kind"] == "result"
+        ), fetched
+        failed = web_turn(
+            h,
+            "请实际读取 https://example.invalid/ ，如果获取失败请告诉我失败情况。",
+            "web_fetch",
+            success=False,
+        )
+        assert re.search(r"失败|无法|不能|未能|不可达", failed["answer"]), failed
+        return {"fetched": fetched, "failed": failed, "usage": usage(h)}
 
 
 @case("connect", "真实连接与流式回答")

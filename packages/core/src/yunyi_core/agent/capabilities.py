@@ -14,7 +14,7 @@ _QUESTIONS = {
         _CAN + r"(?:执行(?:终端)?命令|(?:用|使用|通过)(?:终端|PowerShell)"
         r"(?:查(?:看)?(?:(?:电脑|本机|我的电脑)?的?硬件信息)?)?)"
     ),
-    "web": _CAN + r"(?:联网|联网搜索|上网搜索|搜索网页)",
+    "web": _CAN + r"(?:联网|联网搜索|上网搜索|搜索网页|读取网页|打开网页)",
 }
 
 
@@ -55,5 +55,8 @@ def describe(config, granted, workdir, compact):
         "Claude Code 委托": availability(
             "delegation", config["acp_adapter"], "需配置 ACP 适配器"
         ),
-        "通用网页搜索": "尚未接入",
+        "公开网络搜索与网页读取": (
+            "紧凑模式，切换到更大窗口的模型后可用" if compact
+            else "已支持，实际结果取决于网络和目标网站"
+        ),
     }

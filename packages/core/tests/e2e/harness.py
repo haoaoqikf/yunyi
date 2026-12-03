@@ -35,8 +35,11 @@ class CoreError(RuntimeError):
 class CoreProcess:
     """按行驱动的核心进程；请求按 id 配对，事件按到达顺序保存。"""
 
-    def __init__(self, data_dir):
+    def __init__(self, data_dir, *, executable=None):
         self.data_dir = Path(data_dir)
+        self.command = [str(executable)] if executable else [
+            sys.executable, "-X", "utf8", "-m", "yunyi_core",
+        ]
         self.process = None
         self.events = []          # [(name, data)]
         self.responses = {}
@@ -51,8 +54,7 @@ class CoreProcess:
     def start(self):
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
         self.process = subprocess.Popen(
-            [sys.executable, "-X", "utf8", "-m", "yunyi_core",
-             "--data-dir", str(self.data_dir)],
+            [*self.command, "--data-dir", str(self.data_dir)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -61,6 +63,8 @@ class CoreProcess:
             bufsize=1,
             env=env,
         )
+        # 打包程序的 Windows 启动诊断可能使用系统编码，协议 stdout 仍严格按 UTF-8 解码。
+        self.process.stderr.reconfigure(errors="replace")
         self._stdout_thread = threading.Thread(target=self._read_stdout, daemon=True)
         self._stderr_thread = threading.Thread(target=self._read_stderr, daemon=True)
         self._stdout_thread.start()

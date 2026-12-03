@@ -63,6 +63,7 @@
 | 预算 | 单次本地任务限制模型请求与成功工具调用次数；达到上限停止并询问是否委托。 | `REQUEST_LIMIT`、`TOOL_LIMIT` |
 | 取消与急停 | 可取消在途任务；托盘急停撤回全部授权并停止在途操作。 | `agent.cancel`、`trust.emergency_stop` |
 | 审计 | 授权、开始、停止、完成与配置变更都留痕。 | `execution_audit`、`config_change` |
+| 公开网络访问 | 在对话里搜索关键词、读取指定网址，或继续打开上一轮的搜索结果，并附实际来源。 | [网页工具](../packages/core/src/yunyi_core/agent/web.py) |
 
 ## 6 主动感知
 
