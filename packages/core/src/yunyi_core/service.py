@@ -5,6 +5,7 @@ from threading import Event, Lock, Thread
 from uuid import uuid4
 
 from .agent.runtime import TOOL_LIMIT, Runtime
+from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
 from . import checkpoints, memory_learning
 from .config import Config
@@ -236,7 +237,8 @@ class Service:
         elif row["kind"] == "approval":
             self._decide(row, payload, action)
         else:
-            self._configure(row, payload, action, value, via)
+            if not self._configure(row, payload, action, value, via):
+                return {"applied": False, "surface": self.surfaces.project(self.surfaces.get(id))}
         current = self.surfaces.get(id)
         return {
             "applied": True,
@@ -381,14 +383,19 @@ class Service:
 
     def _configure(self, row, payload, action, value, via):
         """配置实例的唯一写入通道：值由界面直接提交，不经过模型。"""
-        if action == "cancel":
-            self.surfaces.finish(row["id"], "已取消", "已取消")
-            self.emit("timeline", {})
-            return
-        if via not in ("form", "secret"):
-            raise UserError("这项配置需要通过界面提交。")
         with self.config.lock:
+            current = self.surfaces.get(row["id"])
+            if current["state"] != PENDING or current["revision"] != row["revision"]:
+                return False
+            if action == "cancel":
+                self.surfaces.finish(row["id"], "已取消", "已取消")
+                self.emit("timeline", {})
+                return True
+            if via not in ("form", "secret"):
+                raise UserError("这项配置需要通过界面提交。")
             item = self.config.item(payload.get("item", ""))
+            if row["ref"] == WORKSPACE_CONTINUATION and isinstance(value, str) and not value.strip():
+                raise UserError("请选择已存在的本地工作目录。")
             if item.secret != (via == "secret"):
                 raise UserError(
                     "请通过安全输入框提交这项配置。"
@@ -413,6 +420,9 @@ class Service:
                     # 原问题已有一条回答，回复位只有一个；配置结果另起一条可回看的记录。
                     message(db, "云仪", body, detail={"config": item.name})
         self.emit("timeline", {})
+        if result["configured"] and row["ref"] == WORKSPACE_CONTINUATION:
+            self.chat.continue_workspace_task(row["message"])
+        return True
 
     @staticmethod
     def _change_text(item, result):
@@ -463,7 +473,8 @@ class Service:
         return self.chat.send(text, item, reference, focus)
 
     def timeline(self, at=None):
-        self.surfaces.expire_configs()
+        with self.config.lock:
+            self.surfaces.expire_configs()
         with self.store.connect() as db:
             result = timeline(db, at)
         pending = self.tasks.pending_keys()

@@ -140,6 +140,27 @@ def check_connect(root):
         }
 
 
+@case("workspace_continuation", "真实模型配置目录后继续写入")
+def check_workspace_continuation(root):
+    with sandbox(root) as h:
+        _, reply, _ = chat(h, "你能干什么？")
+        assert all(word in reply["body"] for word in ("写入", "PowerShell", "主动提醒"))
+        assert usage(h)["requests"] == 0
+
+        question, _, _ = chat(h, "请把四个字“验收完成”写入本地文件 capability-check.txt。")
+        target = h.work / "capability-check.txt"
+        config = h.surface("config")
+        assert config["message"] == question["id"]
+        assert h.act(config, "submit", value=str(h.work), via="form")["applied"]
+        assert not target.exists()
+        approval = h.surface("execution_trust")
+        assert h.act(approval, "grant_all")["applied"]
+        assert target.read_text(encoding="utf-8").strip() == "验收完成"
+        assert "capability-check.txt" in h.reply_to(question["id"])["body"]
+        assert h.message(question["id"])["status"] == "完成"
+        return {"usage": usage(h)}
+
+
 @case("components", "真实模型输出比较表与步骤")
 def check_components(root):
     with sandbox(root) as h:

@@ -12,6 +12,10 @@ from send2trash import send2trash
 from .. import surface_policy
 from ..errors import UserError
 from ..followup import daily
+from .capabilities import question_kind
+
+
+WORKSPACE_CONTINUATION = "local-workspace-continuation"
 
 
 @dataclass
@@ -35,7 +39,7 @@ def _limit(value, size=600):
     return text if len(text) <= size else text[:size] + "…"
 
 
-def request(ctx, spec, note=""):
+def request(ctx, spec, note="", *, continuation=False):
     """登记一个配置实例。值不经过模型，也不会写进实例记录。"""
     payload = {
         "item": spec.name,
@@ -48,12 +52,16 @@ def request(ctx, spec, note=""):
         "filled": False,
         "note": note[:200],
     }
+    surface_id = f"config:workspace-task:{ctx.question}" if continuation else f"config:{uuid4()}"
+    if continuation and ctx.surfaces.get(surface_id) is not None:
+        return "本次任务已登记过工作目录配置。"
     ctx.surfaces.open(
-        f"config:{uuid4()}",
+        surface_id,
         "config",
         "model",
         ctx.question,
         payload,
+        ref=WORKSPACE_CONTINUATION if continuation else None,
         # 凭据输入需要独立注意力，其余配置就地填写。
         container=surface_policy.config(payload["form_type"]),
     )
@@ -295,6 +303,17 @@ def register(agent, ctx, *, history_only=False):
         except UserError as exc:
             return str(exc)
         return request(ctx, spec, note)
+
+    @agent.tool_plain
+    def request_workspace_for_task() -> str:
+        """仅在当前用户明确要求操作本地文件或执行命令、且缺目录时暂停任务并请求配置。纯能力询问或单独配置目录不要使用。"""
+        if ctx.config is None or ctx.workdir or ctx.config.get("local_workspace")["configured"]:
+            return "工作目录已配置或配置服务不可用。"
+        with ctx.store.connect() as db:
+            question = db.execute("SELECT body FROM message WHERE id=?", (ctx.question,)).fetchone()
+        if question is None or question_kind(question["body"]) is not None:
+            return "能力询问无需发起配置。"
+        return request(ctx, ctx.config.item("local_workspace"), "提交后继续当前任务", continuation=True)
 
     @agent.tool_plain
     def configure_item(name: str, value: str = "") -> str:

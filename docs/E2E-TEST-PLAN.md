@@ -233,3 +233,13 @@ node scripts/verify-desktop-ui.cjs real
 - 真实调用的耗时与费用随供应商波动；`interrupt` 与 `context_window` 依赖模型真实输出长度，失败时先区分产品缺陷与模型行为。
 - 界面自动化依赖 WebView2 调试端口与 `pywinauto`；缺失时相应用例记为未执行，不记为通过。
 - 事件顺序与时间相关，L1 一律等待业务状态而不是固定睡眠；超时即失败并保留日志与核心 stderr。
+
+## 9 能力自述与目录配置续跑
+
+- 行为契约见[本地执行规格](../openspec/specs/local-execution/spec.md)。配置步骤和续跑均沿用现有交互协议。
+- 能力问答回放保留旧的文件和终端错误自述，验证当前状态优先，以及纯询问零模型请求、零配置卡。进程级用例覆盖紧凑模式、授权变化、无效目录、取消、撤权和重复提交。
+- Windows PowerShell 用例通过 `start_command` 启动，等待终态后通过 `check_command` 取回结果，并核对隔离目录中的目标文件。文件写入用例也检查授权前无副作用。
+- `.venv/Scripts/python scripts/verify-real-e2e.py --only workspace_continuation` 使用日常模型的只读配置和隔离数据库，能力概览与实际写入通过。2026-12-03 实测 25.39 秒，5 次模型请求，输入 24,764 Token，输出 381 Token。证据目录为 `.tools/real-e2e-20261203-111132`。
+- Claude Code 的审批、进度和取消使用真实子进程及 ACP 替身验证。实际 Claude Code 认证与任务继续沿用 REAL-02 发布前验收。
+- Python 核心回归分批运行，287 项单元与集成用例和 33 项进程级用例均通过。桌面 Vitest 复跑通过 129 项，`npm run build` 通过。首次并行运行时图表用例超时，复跑未重现。
+- PyInstaller 构建 Windows 伴随核心成功。打包后的核心在隔离数据目录发出就绪事件，未配置问答模型时也能回答「你能干什么」。日常安装与数据保持原状。

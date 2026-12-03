@@ -5,6 +5,7 @@ from threading import Lock
 from time import monotonic, time_ns
 
 from .errors import UserError
+from .agent.capabilities import question_kind, render
 from .context_budget import estimate_tokens
 from . import checkpoints
 from .followup import asks_daily_pr_counts, daily
@@ -732,7 +733,11 @@ class Conversation:
         if budget is not None:
             from .agent.prompt import COMPACT_TOOLS, TOOLS
 
-            instructions = COMPACT_TOOLS if budget.compact else TOOLS
+            instructions = (
+                self.runtime.instructions(budget.compact)
+                if hasattr(self.runtime, "instructions")
+                else COMPACT_TOOLS if budget.compact else TOOLS
+            )
 
             def size():
                 # 与请求计数同口径：消息按角色序列化后再估算，并计入工具定义。
@@ -744,7 +749,7 @@ class Conversation:
 
             def recall(room):
                 with self.store.connect() as db:
-                    return history_sources(db, item, mid, text, max(0, room))
+                    return history_sources(db, item, mid, text, max(0, room * 100 // 105))
 
             # 摘要优先于逐条原文；历史原文只占用扣除摘要与权威状态后的剩余额度，
             # 命中证据与问答配对仍先于无关的近期条目。
@@ -922,6 +927,18 @@ class Conversation:
     def _answer(self, mid):
         reply_id = None
         try:
+            if hasattr(self.runtime, "capability_snapshot"):
+                with self.store.connect() as db:
+                    request = db.execute("SELECT body,item FROM message WHERE id=?", (mid,)).fetchone()
+                    kind = question_kind(request["body"])
+                    if kind:
+                        compact = self.providers.context_budget(db).compact
+                        answer = render(self.runtime.capability_snapshot(compact), kind)
+                        reply_id = message(db, "云仪", answer, request["item"], reply_to=mid)
+                        db.execute("UPDATE message SET status='完成' WHERE id=?", (mid,))
+            if reply_id is not None:
+                self.emit("timeline", {})
+                return reply_id
             text, item, facts, sources, chart, prompt = self._prepare(mid)
             outcome = self._agent_answer(mid, text, prompt, item)
             reply_id = self._settle(mid, text, item, facts, sources, chart, outcome)
@@ -942,6 +959,21 @@ class Conversation:
             self.streaming = None
         self.emit("timeline", {})
         return reply_id
+
+    def continue_workspace_task(self, mid):
+        with self.lock:
+            with self.store.connect() as db:
+                updated = db.execute(
+                    "UPDATE message SET status='发送中' WHERE id=? AND status='完成' "
+                    "AND EXISTS (SELECT 1 FROM message WHERE reply_to=?)",
+                    (mid, mid),
+                ).rowcount
+                if not updated:
+                    return
+                # 保留配置阶段的回复，把正式回复位留给执行结果。
+                db.execute("UPDATE message SET reply_to=NULL WHERE reply_to=?", (mid,))
+            self.emit("timeline", {})
+            self._answer(mid)
 
     def resume(self, run, tool_call_id, allow):
         with self.store.connect() as db:

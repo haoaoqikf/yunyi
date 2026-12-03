@@ -27,10 +27,13 @@ from pydantic_ai.messages import (
     PartStartEvent,
     TextPart,
     TextPartDelta,
+    ToolReturnPart,
 )
 from pydantic_ai.run import AgentRunResultEvent
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import FileSystem, Shell
+
+from . import capabilities as capability_state
 from .trust import ToolTrust
 
 from .. import surface_policy
@@ -199,8 +202,28 @@ class Runtime:
     def _workspace(self):
         return self.config.get("local_workspace")["value"] or ""
 
+    def capability_snapshot(self, compact, *, workdir=None):
+        config = {entry["name"]: entry["configured"] for entry in self.config.snapshot()}
+        trust = self.trust.snapshot()
+        granted = {
+            entry["id"] for entry in trust["capabilities"]
+            if trust["granted"].get(entry["id"]) == entry["version"]
+        }
+        workspace = config["local_workspace"] if workdir is None else bool(workdir)
+        return capability_state.describe(config, granted, workspace, compact)
+
+    def instructions(self, compact, *, workdir=None):
+        base = COMPACT_TOOLS if compact else TOOLS + "\n" + self.config.summary()
+        if compact:
+            state = "支持文件读写和 PowerShell。当前仅有历史检索工具。"
+        else:
+            state = capability_state.render(self.capability_snapshot(compact, workdir=workdir))
+        return base + "\n当前能力以核心状态为准，旧对话里的能力自述不能覆盖它。\n" + state
+
     def _agent(self, model, ctx, workdir, run, *, compact=False):
-        shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS) if workdir and not compact else None
+        shell = None
+        if capability_state.local_tools_available(workdir, compact):
+            shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
         capabilities = [ToolTrust(self.trust, run, workdir, self._workspace, shell)]
         if shell is not None:
             capabilities.extend([
@@ -212,7 +235,7 @@ class Runtime:
             model,
             output_type=[str, DeferredToolRequests],
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
-            instructions=COMPACT_TOOLS if compact else TOOLS + "\n" + self.config.summary(),
+            instructions=self.instructions(compact, workdir=workdir),
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact)
@@ -286,13 +309,29 @@ class Runtime:
                         self._step(
                             run, question, "result",
                             getattr(event.part, "tool_name", "工具"),
-                            "完成", str(getattr(event.part, "content", ""))[:1000], on_activity,
+                            "完成" if isinstance(event.part, ToolReturnPart) and event.part.outcome == "success"
+                            else "待核实",
+                            str(getattr(event.part, "content", ""))[:1000], on_activity,
                         )
                     elif isinstance(event, DeferredToolRequestsEvent):
                         pending = event.requests
                     elif isinstance(event, AgentRunResultEvent):
                         result = event.result
         except UsageLimitExceeded:
+            with self.store.connect() as db:
+                returned = [
+                    row["title"] for row in db.execute(
+                        "SELECT title FROM agent_step WHERE run=? AND kind='result' AND state='完成' ORDER BY seq",
+                        (run,),
+                    )
+                ]
+                goal = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
+            if len(goal) > 120:
+                goal = goal[:120] + "…"
+            progress = (
+                "已收到工具结果：" + "、".join(dict.fromkeys(returned)) + "。"
+                if returned else "尚未收到工具执行结果。"
+            )
             self._set_state(run, "已停止")
             self._close_surfaces(run, "已中断", "已停止")
             self._finish_run_surface(run, "已停止", "已达到调用上限")
@@ -300,8 +339,9 @@ class Runtime:
                 run=run,
                 stopped=True,
                 error=(
-                    "本次本地任务已达到调用上限，已停止。已完成的部分保留。"
-                    "如果还需要继续，我可以把剩余工作交给 Claude。"
+                    "本次任务已达到调用上限，执行已停止。" + progress +
+                    f"仍待核对原任务「{goal}」的最终结果。"
+                    "你想指定剩余步骤，还是委托 Claude Code 继续？"
                 ),
             )
         except RunCancelled:
