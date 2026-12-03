@@ -7,7 +7,7 @@ const PanelCard = lazy(() =>
 );
 import type { Panel, ResourceReference } from "./client";
 import { openExternal } from "./client";
-import { allowUrl, useResourceText, useResourceUrl } from "./resource";
+import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, cleanWebParams } from "./viewState";
 import { resourceKindLabel } from "./Resources";
 
@@ -166,7 +166,6 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
   const { url, error } = useResourceUrl(resource);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
-  const [pages, setPages] = useState(0);
   const [page, setPage] = useState(() => readViewState(resource).page ?? 1);
   const [scale, setScale] = useState(() => readViewState(resource).zoom ?? 1);
   const [failure, setFailure] = useState("");
@@ -176,11 +175,12 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
     let active = true;
     let task: PDFDocumentLoadingTask | null = null;
     void (async () => {
-      const [pdfjs, worker] = await Promise.all([
+      const [pdfjs, Worker] = await Promise.all([
         import("pdfjs-dist"),
-        import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+        import("pdfjs-dist/build/pdf.worker.min.mjs?worker"),
       ]);
-      pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+      // 由 Vite 打包 worker，安装版按 JavaScript MIME 提供，不依赖 .mjs 资源。
+      pdfjs.GlobalWorkerOptions.workerPort = new Worker.default();
       task = pdfjs.getDocument({ url });
       const loaded = await task.promise;
       if (!active) {
@@ -188,7 +188,6 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
         return;
       }
       setDocument(loaded);
-      setPages(loaded.numPages);
       const saved = readViewState(resource).page ?? 1;
       setPage(Math.min(Math.max(1, saved), loaded.numPages));
     })().catch(() => {
@@ -246,9 +245,9 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
           onClick={() => setPage((value) => Math.max(1, value - 1))}>
           <ChevronLeft size={16} aria-hidden="true" />
         </button>
-        <span>{pages ? `${page} / ${pages}` : "加载中…"}</span>
-        <button type="button" className="quiet" aria-label="下一页" disabled={!pages || page >= pages}
-          onClick={() => setPage((value) => Math.min(pages, value + 1))}>
+        <span>{document ? `${page} / ${document.numPages}` : "加载中…"}</span>
+        <button type="button" className="quiet" aria-label="下一页" disabled={!document || page >= document.numPages}
+          onClick={() => setPage((value) => Math.min(document?.numPages ?? value, value + 1))}>
           <ChevronRight size={16} aria-hidden="true" />
         </button>
         <button type="button" className="quiet" aria-label="缩小" disabled={scale <= 0.5}
@@ -284,6 +283,7 @@ function WebView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
   }, [resource.id, resource.version]);
+  const [initialParams] = useState(() => readViewState(resource).webParams ?? {});
   if (error) return <Failure text={error} onRetry={onRetry} />;
   if (text === undefined) return <Loading text="正在加载网页…" />;
   return (
@@ -300,17 +300,7 @@ function WebView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
           ref={frame}
           title={resource.name}
           sandbox="allow-scripts"
-          srcDoc={text}
-          onLoad={() => {
-            // 页面可显式提交参数；父页面在重开时把已保存的参数交回页面。
-            frame.current?.contentWindow?.postMessage(
-              {
-                type: "yunyi.restore",
-                params: readViewState(resource).webParams ?? {},
-              },
-              "*",
-            );
-          }}
+          srcDoc={injectViewParams(text, initialParams)}
         />
       )}
     </div>

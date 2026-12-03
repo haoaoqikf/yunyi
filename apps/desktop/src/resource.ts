@@ -147,3 +147,16 @@ export function useResourceText(ref: ResourceReference | null) {
   }, [ref?.id, ref?.version]);
   return state;
 }
+
+
+/** 在生成网页开头注入参数恢复脚本，避免父页面在 iframe 加载前后发送时机不确定。 */
+export function injectViewParams(html: string, params: Record<string, unknown>) {
+  if (!params || !Object.keys(params).length) return html;
+  const payload = JSON.stringify(params).replace(/</g, "\\u003c");
+  const script = `<script>(function(){var params=${payload};` +
+    `function send(){try{window.postMessage({type:"yunyi.restore",params:params},"*")}catch(e){}}` +
+    `send();setTimeout(send,100);setTimeout(send,600);})();</script>`;
+  return /<head[^>]*>/i.test(html)
+    ? html.replace(/<head([^>]*)>/i, `<head$1>${script}`)
+    : script + html;
+}

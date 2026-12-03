@@ -54,6 +54,12 @@ const scenarios = {
     script: "verify-config.cjs",
     args: (ctx) => [String(port), ctx.work, ctx.out],
   },
+  resources: {
+    // 资源面板不依赖模型：直接写入隔离数据，验证图片、PDF、网页与视频。
+    seed: "seed-resources.py",
+    script: "verify-resources.cjs",
+    args: (ctx) => [ctx.data, ctx.out],
+  },
   real: {
     // 真实供应商：复制日常配置，不启动假供应商，也绝不清理凭据条目。
     seed: "seed-real-provider.py",
