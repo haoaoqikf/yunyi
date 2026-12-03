@@ -42,8 +42,6 @@ from ..errors import UserError
 from . import models, tools
 from .prompt import COMPACT_TOOLS, TOOLS, WEB_TOOLS
 
-REQUEST_LIMIT = 6
-TOOL_LIMIT = 12
 COMMAND_TIMEOUT = 60.0
 OUTPUT_CHARS = 8000
 
@@ -103,6 +101,17 @@ class Runtime:
         self.tokens = {}
         self.lock = Lock()
 
+    def interrupt_unfinished(self):
+        with self.store.connect() as db:
+            runs = db.execute(
+                "UPDATE agent_run SET state='已中断' WHERE state='执行中' RETURNING id"
+            ).fetchall()
+        for row in runs:
+            self._close_surfaces(row["id"], "已中断", "上次执行已中断。")
+            self._finish_run_surface(row["id"], "已中断", "上次执行已中断。")
+        if runs:
+            self.surfaces.refresh_all("tasks")
+
     def _serve(self):
         asyncio.set_event_loop(self.loop)
         self.loop.run_forever()
@@ -145,17 +154,17 @@ class Runtime:
         # 暂停在授权时也要更新进度实例，否则卡片会停在「执行中」。
         self.surfaces.refresh("run", f"run:{run}")
 
-    def _step(self, run, question, kind, title, state, detail="", emit=None):
+    def _step(self, run, question, kind, title, state, detail="", emit=None, *, call_id):
         with self.store.connect() as db:
             seq = db.execute(
                 "SELECT COALESCE(MAX(seq),0)+1 FROM agent_step WHERE run=?", (run,)
             ).fetchone()[0]
             db.execute(
-                "INSERT INTO agent_step(run,seq,kind,title,state,detail) VALUES (?,?,?,?,?,?)",
-                (run, seq, kind, title, state, detail[:2000]),
+                "INSERT INTO agent_step(run,seq,kind,title,state,detail,call_id) VALUES (?,?,?,?,?,?,?)",
+                (run, seq, kind, title, state, detail[:2000], call_id),
             )
         # 第一次真的有工具调用时才出现进度实例，普通问答不附加空卡片。
-        self.surfaces.ensure_bound(f"run:{run}", "run", "client", question, "run")
+        self.surfaces.ensure_bound(f"run:{run}", "run", "client", question, "run", run=run)
         self.surfaces.refresh_all("tasks")
         if emit:
             emit(
@@ -295,7 +304,7 @@ class Runtime:
                 deferred_tool_results=results,
                 usage=usage,
                 usage_limits=UsageLimits(
-                    request_limit=REQUEST_LIMIT, tool_calls_limit=TOOL_LIMIT,
+                    request_limit=None, tool_calls_limit=None,
                     count_tokens_before_request=True,
                     per_request_input_tokens_limit=budget.input + budget.tools,
                 ),
@@ -315,6 +324,7 @@ class Runtime:
                         self._step(
                             run, question, "tool", event.part.tool_name, "执行中",
                             json.dumps(event.part.args, ensure_ascii=False), on_activity,
+                            call_id=event.tool_call_id,
                         )
                     elif isinstance(event, FunctionToolResultEvent):
                         self._step(
@@ -323,43 +333,21 @@ class Runtime:
                             "完成" if isinstance(event.part, ToolReturnPart) and event.part.outcome == "success"
                             else "待核实",
                             str(getattr(event.part, "content", ""))[:1000], on_activity,
+                            call_id=event.tool_call_id,
                         )
                     elif isinstance(event, DeferredToolRequestsEvent):
                         pending = event.requests
                     elif isinstance(event, AgentRunResultEvent):
                         result = event.result
         except UsageLimitExceeded:
-            with self.store.connect() as db:
-                returned = [
-                    row["title"] for row in db.execute(
-                        "SELECT title FROM agent_step WHERE run=? AND kind='result' AND state='完成' ORDER BY seq",
-                        (run,),
-                    )
-                ]
-                goal = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
-            if len(goal) > 120:
-                goal = goal[:120] + "…"
-            progress = (
-                "已收到工具结果：" + "、".join(dict.fromkeys(returned)) + "。"
-                if returned else "尚未收到工具执行结果。"
-            )
+            logging.info("本地执行超出上下文容量，运行编号 %s", run)
+            error = "当前模型的上下文容量不足，任务已停止。"
             self._set_state(run, "已停止")
-            self._close_surfaces(run, "已中断", "已停止")
-            self._finish_run_surface(run, "已停止", "已达到调用上限")
-            return Outcome(
-                run=run,
-                stopped=True,
-                error=(
-                    "本次任务已达到调用上限，执行已停止。" + progress +
-                    f"仍待核对原任务「{goal}」的最终结果。"
-                    "你想指定剩余步骤，还是委托 Claude Code 继续？"
-                ),
-            )
+            self._close_surfaces(run, "已中断", error)
+            self._finish_run_surface(run, "已停止", error)
+            return Outcome(run=run, stopped=True, error=error)
         except RunCancelled:
-            self._set_state(run, "已取消")
-            self._close_surfaces(run, "已取消", "已取消")
-            self._finish_run_surface(run, "已取消")
-            return Outcome(run=run, cancelled=True)
+            return self._cancelled(run)
         except Exception as exc:  # noqa: BLE001
             logging.exception("本地执行失败")
             mapped = models.translate(exc)
@@ -375,7 +363,10 @@ class Runtime:
 
         if pending is not None or isinstance(result.output, DeferredToolRequests):
             requests = pending or result.output
-            self._save_pending(run, requests, result.conversation, result.usage)
+            with self.lock:
+                if token.cancelled:
+                    return self._cancelled(run)
+                self._save_pending(run, requests, result.conversation, result.usage)
             self.surfaces.refresh("run", f"run:{run}")
             self.surfaces.refresh_all("tasks")
             return Outcome(run=run, pending=requests)
@@ -385,6 +376,12 @@ class Runtime:
         self._close_surfaces(run, outcome="执行完成")
         self._finish_run_surface(run, "完成")
         return Outcome(run=run, text=text)
+
+    def _cancelled(self, run):
+        self._set_state(run, "已取消")
+        self._close_surfaces(run, "已取消", "已取消")
+        self._finish_run_surface(run, "已取消")
+        return Outcome(run=run, cancelled=True)
 
     def _save_pending(self, run, requests, conversation, usage):
         global_calls = {
@@ -542,7 +539,6 @@ class Runtime:
                 results.metadata[call_id] = {"decision_choice": decision["choice"]}
                 if "fingerprint" in decision:
                     results.metadata[call_id]["decision_fingerprint"] = decision["fingerprint"]
-        self._set_state(run, "执行中")
         ctx = self._context(item, workdir, question)
         try:
             model, budget = models.selected(self.store, self.vault)
@@ -553,7 +549,16 @@ class Runtime:
         agent = self._agent(model, ctx, workdir, run)
         token = CancellationToken()
         with self.lock:
+            with self.store.connect() as db:
+                started = db.execute(
+                    """UPDATE agent_run SET state='执行中',updated=CURRENT_TIMESTAMP
+                       WHERE id=? AND state='等待授权'""", (run,)
+                ).rowcount
+            if not started:
+                return Outcome(run=run, cancelled=True)
             self.tokens[run] = token
+        self.surfaces.refresh("run", f"run:{run}")
+        self.surfaces.refresh_all("tasks")
         try:
             return self._submit(
                 self._execute(
@@ -568,22 +573,27 @@ class Runtime:
     def cancel(self, run):
         with self.lock:
             token = self.tokens.get(run)
-        if token is not None:
-            token.cancel()
-            return {}
-        with self.store.connect() as db:
-            row = db.execute("SELECT question FROM agent_run WHERE id=?", (run,)).fetchone()
-            db.execute(
-                "UPDATE agent_run SET state='已取消' WHERE id=? AND state='等待授权'", (run,)
-            )
-            db.execute("UPDATE approval SET state='已取消' WHERE run=? AND state IN ('待确认','等待全局授权')", (run,))
-            if row:
+            if token is not None:
+                token.cancel()
+            with self.store.connect() as db:
+                row = db.execute(
+                    """UPDATE agent_run SET state='已取消',updated=CURRENT_TIMESTAMP
+                       WHERE id=? AND state='等待授权' RETURNING question""", (run,)
+                ).fetchone()
+                if row is None:
+                    return {}
+                db.execute(
+                    "UPDATE approval SET state='已取消' WHERE run=? AND state IN ('待确认','等待全局授权')",
+                    (run,),
+                )
                 db.execute(
                     "UPDATE message SET status='已取消' WHERE id=? AND status='等待授权'",
                     (row["question"],),
                 )
         self.surfaces.finish_run(run, state="已取消")
         self.surfaces.finish(f"trust-run:{run}", "已取消", "任务已取消。")
+        self._finish_run_surface(run, "已取消")
+        self.surfaces.refresh_all("tasks")
         return {}
 
     def close(self):

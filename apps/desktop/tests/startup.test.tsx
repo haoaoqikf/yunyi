@@ -262,7 +262,7 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
     kind: "run",
     origin: "client",
     message: question.id,
-    payload: { state: "执行中", calls: 0, budget: 12, step: "" },
+    payload: { state: "执行中", calls: 0, step: "" },
     state: "待确认",
     outcome: null,
     phase: "pending" as const,
@@ -279,7 +279,7 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
     return {};
   });
   render(<App />);
-  expect(await screen.findByText("0 / 12 次调用")).toBeTruthy();
+  expect(await screen.findByText("查看过程")).toBeTruthy();
 
   const handler = vi
     .mocked(listen)
@@ -302,8 +302,7 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
       },
     }),
   );
-  expect(await screen.findByText("1 / 12 次调用")).toBeTruthy();
-  expect(screen.getByText("最近一步：list_items")).toBeTruthy();
+  expect(await screen.findByText("最近一步 · 查看关注事项")).toBeTruthy();
 
   // 未知实例直接丢弃：翻走的历史实例不该被事件吸回屏幕。
   await act(async () =>
@@ -316,7 +315,7 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
       },
     }),
   );
-  expect(screen.queryAllByLabelText("执行进度")).toHaveLength(1);
+  expect(screen.queryAllByLabelText("任务执行")).toHaveLength(1);
   const timelineCalls = vi
     .mocked(call)
     .mock.calls.filter(([method]) => method === "timeline");

@@ -1,6 +1,10 @@
 {
   "valid": [
     {
+      "version": 1, "kind": "response", "id": "agent-steps",
+      "result": { "steps": [{ "seq": 1, "title": "search_web", "state": "完成" }] }
+    },
+    {
       "version": 1, "kind": "request", "id": "save-model", "method": "provider.save",
       "params": {"config": {"name": "测试", "api": "openai", "base_url": "https://example.org",
         "models": [{"id": "默认窗口"}, {"id": "小窗口", "context_window": 8192}]}}
@@ -59,7 +63,7 @@
       "version": 1, "kind": "event", "name": "surface.updated",
       "data": { "surface": {
         "id": "run:3", "kind": "run", "origin": "client", "message": 21, "container": "inline",
-        "payload": { "state": "执行中", "calls": 2, "budget": 12, "step": "write_file", "workdir": "C:/work" },
+        "payload": { "state": "执行中", "calls": 2, "step": "write_file", "workdir": "C:/work" },
         "state": "待确认", "outcome": null, "phase": "pending", "revision": 4, "actions": [],
         "created": "2026-12-01 10:00:00", "decided": null } }
     },
@@ -77,7 +81,7 @@
           "actions": [],
           "created": "2026-12-01 10:00:00", "decided": "2026-12-01 11:00:00" },
         { "id": "tasks:7", "kind": "tasks", "origin": "model", "message": 7, "container": "inline",
-          "payload": { "items": [ { "label": "项目代码重构", "state": "执行中", "calls": 6, "budget": 12 } ] },
+          "payload": { "items": [ { "label": "项目代码重构", "state": "执行中", "calls": 6 } ] },
           "state": "待确认", "outcome": null, "phase": "pending", "revision": 2, "actions": [],
           "created": "2026-12-01 10:00:00", "decided": null },
         { "id": "table:7", "kind": "table", "origin": "model", "message": 7, "container": "inline",

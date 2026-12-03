@@ -68,7 +68,6 @@ class Run(BaseModel):
 
     state: str
     calls: int = 0
-    budget: int = 0
     step: str = ""
     workdir: str = ""
 
@@ -81,7 +80,6 @@ class TaskItem(BaseModel):
     label: str
     state: str
     calls: int = 0
-    budget: int = 0
 
 
 class Tasks(BaseModel):
@@ -189,6 +187,7 @@ ACTION_IDS = {
     "execution_trust": ("grant_all", "cancel_task", "request_revoke", "revoke_all", "cancel"),
     "approval": ("allow", "deny"), "config": ("submit", "cancel"),
     "memory_candidate": ("accept", "edit", "reject"),
+    "run": ("stop",),
 }
 PRIMARY, QUIET = "primary", "quiet"
 
@@ -290,10 +289,10 @@ class Surfaces:
         for id in ids:
             self.refresh(source, id)
 
-    def ensure_bound(self, id, kind, origin, message, source):
+    def ensure_bound(self, id, kind, origin, message, source, *, run=None):
         """第一次真正产生业务状态时才出现绑定实例，避免空卡片。"""
         if self.get(id) is None:
-            self.open_bound(id, kind, origin, message, source)
+            self.open_bound(id, kind, origin, message, source, run=run)
         else:
             self.refresh(source, id)
 
@@ -454,6 +453,7 @@ class Surfaces:
             "kind": row["kind"],
             "origin": row["origin"],
             "message": row["message"],
+            **({"run": row["run"]} if row["run"] is not None else {}),
             "container": row["container"],
             "payload": json.loads(row["payload"] or "{}"),
             "state": state,
@@ -469,6 +469,10 @@ class Surfaces:
         """能否操作只取决于权威状态；界面只渲染这里返回的列表。"""
         if row["state"] != PENDING:
             return []
+        if row["kind"] == "run":
+            state = json.loads(row["payload"]).get("state")
+            if state not in ("执行中", "等待授权"):
+                return []
         if row["kind"] == "approval":
             if row["ref"]:
                 allowed = row["approval_state"] == PENDING and row["run_state"] == "等待授权"

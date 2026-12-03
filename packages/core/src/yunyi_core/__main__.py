@@ -63,7 +63,8 @@ def main():
                 except (ValueError, RecursionError):
                     emit("notice", {"text": "协议消息格式或版本无效。"})
                     continue
-                target = control if req["method"] == "trust.emergency_stop" else pool
+                stopping = req["method"] == "surface.act" and req["params"].get("action") == "stop"
+                target = control if stopping or req["method"] == "trust.emergency_stop" else pool
                 target.submit(handle, req)
     finally:
         service.close()

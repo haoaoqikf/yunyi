@@ -234,12 +234,41 @@ def test_run_surface_reports_evidence_and_settles(tmp_path, vault):
         run = runs[0]
         assert run["message"] == data["messages"][0]["id"]
         assert run["payload"]["calls"] == 2
-        assert run["payload"]["budget"] == 12
+        assert "budget" not in run["payload"]
+        steps = app.handlers["agent.steps"](run=run["run"])["steps"]
+        assert [(step["title"], step["state"]) for step in steps] == [("list_items", "完成")] * 2
         assert run["payload"]["step"] == "list_items"
         assert run["phase"] == "settled"
         assert run["state"] == "完成"
         assert run["actions"] == []
         assert run["payload"]["state"] == "完成"
+
+
+def test_steps_match_parallel_calls_by_id_and_preserve_old_records(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, _provider):
+        with app.store.connect() as db:
+            question = db.execute(
+                "INSERT INTO message(role,body,status) VALUES ('用户','核对事项','完成')"
+            ).lastrowid
+            run = db.execute(
+                "INSERT INTO agent_run(question,state) VALUES (?,'完成')", (question,)
+            ).lastrowid
+            db.executemany(
+                """INSERT INTO agent_step(run,seq,kind,title,state,call_id)
+                   VALUES (?,?,?,?,?,?)""",
+                [
+                    (run, 1, "tool", "list_items", "执行中", None),
+                    (run, 2, "result", "list_items", "完成", None),
+                    (run, 3, "tool", "search_web", "执行中", "a"),
+                    (run, 4, "tool", "search_web", "执行中", "b"),
+                    (run, 5, "result", "search_web", "待核实", "b"),
+                    (run, 6, "result", "search_web", "完成", "a"),
+                ],
+            )
+        steps = app.handlers["agent.steps"](run=run)["steps"]
+        assert [(step["seq"], step["state"]) for step in steps] == [
+            (1, "完成"), (3, "完成"), (4, "待核实"),
+        ]
 
 
 def test_surface_table_has_source_column(tmp_path):

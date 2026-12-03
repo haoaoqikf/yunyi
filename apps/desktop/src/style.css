@@ -206,11 +206,6 @@ article[data-author="user"] .body {
   outline-offset: 5px;
   border-radius: 9px;
 }
-article > details {
-  margin-top: 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
 .empty {
   display: grid;
   min-height: 100%;
@@ -625,14 +620,8 @@ th button {
   }
 }
 
-.agent-panel {
-  margin-top: 1rem;
-  display: grid;
-  gap: 0.75rem;
-}
 .surface-approval,
-.surface-config,
-.surface-run {
+.surface-config {
   border: 1px solid var(--line, #d8d2c4);
   border-left: 3px solid #c2762a;
   border-radius: 0.6rem;
@@ -642,24 +631,19 @@ th button {
   gap: 0.35rem;
 }
 .surface-approval[data-state="允许"],
-.surface-config[data-state="已完成"],
-.surface-run[data-state="完成"] {
+.surface-config[data-state="已完成"] {
   border-left-color: #2f7d4f;
 }
 .surface-approval[data-state="拒绝"],
 .surface-config[data-state="已取消"],
 .surface-config[data-state="已过期"],
 .surface-approval[data-state="已取消"],
-.surface-approval[data-state="已中断"],
-.surface-run[data-state="已停止"],
-.surface-run[data-state="已取消"],
-.surface-run[data-state="失败"] {
+.surface-approval[data-state="已中断"] {
   border-left-color: var(--line, #d8d2c4);
   opacity: 0.75;
 }
 .surface-approval h4,
-.surface-config h4,
-.surface-run h4 {
+.surface-config h4 {
   margin: 0;
   display: flex;
   align-items: center;
@@ -667,8 +651,7 @@ th button {
   font-size: 0.95rem;
 }
 .surface-approval p,
-.surface-config p,
-.surface-run p {
+.surface-config p {
   margin: 0;
   word-break: break-all;
   opacity: 0.85;
@@ -691,11 +674,48 @@ th button {
   font-size: 0.85rem;
   color: #8a5a1e;
 }
-.agent-activity ol {
-  margin: 0.4rem 0;
-  padding-left: 1.2rem;
-  display: grid;
-  gap: 0.2rem;
+.surface-run {
+  align-self: stretch;
+  min-width: 0;
+  margin-top: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--fill);
+  padding: 0.65rem 0.9rem;
+}
+.run-heading, .run-toggle, .run-steps li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+.run-heading {
+  justify-content: space-between;
+}
+.run-toggle {
+  min-width: 0;
+  text-align: left;
+  padding-inline: 0;
+}
+.run-toggle svg {
+  flex: none;
+}
+.run-toggle small, .run-detail, .run-steps small {
+  color: var(--muted);
+}
+.run-detail, .run-steps {
+  margin: 0.35rem 0 0;
+  font-size: 0.88rem;
+}
+.run-steps {
+  padding: 0;
+  list-style: none;
+  max-height: 18rem;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.run-steps li {
+  justify-content: space-between;
+  padding: 0.35rem 0;
 }
 
 .surface-placeholder {

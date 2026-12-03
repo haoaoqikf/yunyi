@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   lazy,
   Suspense,
@@ -23,8 +24,8 @@ import {
   type Surface,
   type PanelFocus,
 } from "./client";
-import { AgentPanel } from "./AgentPanel";
-import { SurfaceHost, SurfaceSlot } from "./SurfaceHost";
+import { SurfaceSlot } from "./SurfaceHost";
+import { runNumber } from "./RunSurface";
 import { ModalHost } from "./ModalHost";
 import { PanelFocusContext } from "./panel/focus";
 import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces } from "./surfaceState";
@@ -108,7 +109,6 @@ const empty: TimelineData = {
 export default function App() {
   const [data, setData] = useState(empty);
   const [stream] = useState(() => new ReplyStream());
-  const [activity, setActivity] = useState<Activity[]>([]);
   const [settings, setSettings] = useState<SettingsData | null>(
     readCachedSettings,
   );
@@ -261,14 +261,7 @@ export default function App() {
           if (!active || !validEnvelope(e.payload)) return;
           if (e.payload.name === "chat.stream")
             stream.receive(e.payload.data as ReplySnapshot);
-          else if (e.payload.name === "agent.activity") {
-            const step = e.payload.data as Activity;
-            setActivity((current) =>
-              current.some((s) => s.run === step.run && s.seq === step.seq)
-                ? current
-                : [...current, step].slice(-12),
-            );
-          } else if (e.payload.name === "surface.updated") {
+          else if (e.payload.name === "surface.updated") {
             // 只更新已知实例：集合仍以整页读取为准。
             const next = (e.payload.data as { surface: Surface }).surface;
             setData((current) => ({
@@ -278,7 +271,11 @@ export default function App() {
             enqueue(next);
           } else if (e.payload.name === "notice" && "text" in e.payload.data)
             setNotice(e.payload.data.text || "");
-          else if (e.payload.name !== "ready" && redraw === undefined) {
+          else if (
+            e.payload.name !== "ready" &&
+            (e.payload.name !== "agent.activity" || (e.payload.data as Activity).seq === 1) &&
+            redraw === undefined
+          ) {
             redraw = setTimeout(() => {
               redraw = undefined;
               void refresh().catch((e) => setNotice(errorText(e)));
@@ -470,7 +467,6 @@ export default function App() {
     setAnchor(null);
     const text = input.trim();
     setInput("");
-    setActivity([]);
     editor.current?.focus();
     void run(async () => {
       try {
@@ -492,9 +488,12 @@ export default function App() {
     action: string,
     extra?: Record<string, unknown>,
   ) {
-    if (activeAction.current) return;
-    activeAction.current = true;
-    setBusy(true);
+    const stopping = surface.kind === "run" && action === "stop";
+    if (!stopping && activeAction.current) return;
+    if (!stopping) {
+      activeAction.current = true;
+      setBusy(true);
+    }
     setSurfaceError(null);
     try {
       // 动作响应带回该实例的最新状态，界面不必为一次点击重取整页时间线。
@@ -503,7 +502,7 @@ export default function App() {
         {
           id: surface.id,
           action,
-          revision: surface.revision,
+          ...(stopping ? {} : { revision: surface.revision }),
           ...extra,
         },
       );
@@ -522,8 +521,10 @@ export default function App() {
     } catch (e) {
       setSurfaceError({ id: surface.id, text: errorText(e) });
     } finally {
-      activeAction.current = false;
-      setBusy(false);
+      if (!stopping) {
+        activeAction.current = false;
+        setBusy(false);
+      }
     }
   }
   function enqueue(surface: Surface) {
@@ -553,7 +554,37 @@ export default function App() {
     });
   }
   const byMessage = useMemo(() => indexSurfaces(data.surfaces ?? []), [data.surfaces]);
-  const waiting = (data.surfaces ?? []).filter((surface) => surface.actions.length > 0);
+  function messageSurfaces(message: number) {
+    const attached = byMessage.get(message) ?? [];
+    const runs = new Set(attached.filter((surface) => surface.kind === "run").map(runNumber));
+    function slot(surface: Surface, children?: ReactNode) {
+      return (
+        <SurfaceSlot
+          key={surface.id}
+          surface={surface}
+          busy={busy}
+          act={(action, extra) => act(surface, action, extra)}
+          onOpen={() => openModal(surface)}
+          error={surfaceError?.id === surface.id ? surfaceError.text : undefined}
+        >
+          {children}
+        </SurfaceSlot>
+      );
+    }
+    return attached.map((surface) => {
+      if (surface.kind === "run") {
+        const run = runNumber(surface);
+        return slot(surface, attached.filter(
+          (item) => item.kind !== "run" && item.run === run && item.phase === "pending",
+        ).map((item) => slot(item)));
+      }
+      if (surface.run !== undefined && runs.has(surface.run)) return null;
+      return slot(surface);
+    });
+  }
+  const waiting = (data.surfaces ?? []).filter(
+    (surface) => surface.kind !== "run" && surface.actions.length > 0,
+  );
   const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
   return (
     <div className="layout" data-connection={connection}>
@@ -622,16 +653,6 @@ export default function App() {
                   <DailyChart chart={m.detail.chart} />
                 </Suspense>
               )}
-              {!!m.detail.sources?.length && (
-                <details>
-                  <summary>回答依据</summary>
-                  {m.detail.sources.map((id) => (
-                    <button key={id} onClick={() => locate(id)}>
-                      原文 #{id}
-                    </button>
-                  ))}
-                </details>
-              )}
               {m.status === "失败" && (
                 <p>
                   {m.detail.error}{" "}
@@ -665,23 +686,12 @@ export default function App() {
                   ))}
                 </div>
               )}
-              {(byMessage.get(m.id) ?? [])
-                .map((surface) => (
-                  <SurfaceSlot
-                    key={surface.id}
-                    surface={surface}
-                    busy={busy}
-                    act={(action, extra) => act(surface, action, extra)}
-                    onOpen={() => openModal(surface)}
-                    error={surfaceError?.id === surface.id ? surfaceError.text : undefined}
-                  />
-                ))}
+              {messageSurfaces(m.id)}
             </article>
           ))}
           {data.tasks.map((t) => (
             <WorkDirectory key={t.id} task={t} run={run} />
           ))}
-          <AgentPanel activity={activity} run={run} />
           {(byMessage.get(null) ?? []).map((surface) => (
             <SurfaceSlot key={surface.id} surface={surface} busy={busy}
               act={(action, extra) => act(surface, action, extra)}

@@ -1,35 +1,45 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentPanel } from "../src/AgentPanel";
-import type { Activity } from "../src/client";
+import { RunSurface } from "../src/RunSurface";
+import { call, type Surface } from "../src/client";
 
 vi.mock("../src/client", async (original) => ({
   ...(await original<typeof import("../src/client")>()),
   call: vi.fn(),
 }));
 
-import { call } from "../src/client";
-
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
-const steps: Activity[] = [
-  { run: 3, question: 7, seq: 1, kind: "tool", title: "write_file", state: "执行中" },
-];
+const running: Surface = {
+  id: "run:3", run: 3, message: 7, kind: "run", origin: "client",
+  container: "inline", payload: { state: "执行中", step: "search_web" },
+  phase: "pending", state: "待确认", outcome: null,
+  actions: [{ id: "stop", style: "primary" }], revision: 1,
+  created: "今天", decided: null,
+};
 
-it("展示执行过程并可以取消", async () => {
-  render(<AgentPanel activity={steps} run={(fn) => void fn()} />);
-  expect(screen.getByText("执行过程")).toBeTruthy();
-  expect(screen.getByText("write_file")).toBeTruthy();
+it("按需读取过程，停止动作可在生成期间使用，完成后自动收起", async () => {
+  vi.mocked(call).mockResolvedValue({ steps: [{ seq: 1, title: "search_web", state: "完成" }] });
+  const act = vi.fn(async () => {});
+  const { rerender } = render(<RunSurface surface={running} act={act} busy />);
+  expect(call).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /查看过程/ }));
+  expect((await screen.findByRole("listitem")).textContent).toContain("搜索网页");
+  expect(call).toHaveBeenCalledWith("agent.steps", { run: 3 });
+  fireEvent.click(screen.getByRole("button", { name: "停止" }));
+  expect(act).toHaveBeenCalledWith("stop");
 
-  fireEvent.click(screen.getByRole("button", { name: "取消执行" }));
-  await vi.waitFor(() => expect(call).toHaveBeenCalledWith("agent.cancel", { run: 3 }));
-});
-
-it("没有执行活动时不渲染", () => {
-  const { container } = render(<AgentPanel activity={[]} run={(fn) => void fn()} />);
-  expect(container.innerHTML).toBe("");
+  rerender(<RunSurface
+    surface={{ ...running, phase: "settled", actions: [], payload: { state: "完成" } }}
+    act={act}
+    busy={false}
+  />);
+  expect(screen.queryByRole("listitem")).toBeNull();
+  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /已完成 查看过程/ }));
+  expect(await screen.findByRole("listitem")).toBeTruthy();
 });

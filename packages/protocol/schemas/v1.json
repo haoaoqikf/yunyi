@@ -63,6 +63,19 @@
           "type": "object",
           "properties": {
             "reply_id": { "type": "integer", "minimum": 1 },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["seq", "title", "state"],
+                "properties": {
+                  "seq": { "type": "integer", "minimum": 1 },
+                  "title": { "type": "string" },
+                  "state": { "type": "string" }
+                }
+              }
+            },
             "streaming": {
               "$ref": "#/definitions/streamSnapshot"
             },
@@ -1525,6 +1538,7 @@
         "kind": { "$ref": "#/definitions/surfaceKind" },
         "origin": { "type": "string", "maxLength": 32 },
         "message": { "type": ["integer", "null"], "minimum": 1 },
+        "run": { "type": "integer", "minimum": 1 },
         "container": { "enum": ["inline", "modal"] },
         "payload": { "type": "object" },
         "state": { "type": "string", "maxLength": 32 },

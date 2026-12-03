@@ -56,8 +56,8 @@ it("任务总览显示名称、阶段与调用数", () => {
     <SurfaceHost
       surface={surface("tasks", {
         items: [
-          { label: "项目代码重构", state: "执行中", calls: 6, budget: 12 },
-          { label: "技术资料整理", state: "执行中", calls: 3, budget: 12 },
+          { label: "项目代码重构", state: "执行中", calls: 6 },
+          { label: "技术资料整理", state: "执行中", calls: 3 },
         ],
       })}
       act={noop}
@@ -65,7 +65,7 @@ it("任务总览显示名称、阶段与调用数", () => {
     />,
   );
   expect(screen.getByText("项目代码重构")).toBeTruthy();
-  expect(screen.getByText("执行中 · 6 / 12 次调用")).toBeTruthy();
+  expect(screen.getByText("执行中 · 6 次调用")).toBeTruthy();
   expect(screen.getByText("技术资料整理")).toBeTruthy();
 });
 

@@ -7,7 +7,6 @@ export function TasksSurface({ surface }: SurfaceBodyProps) {
     label?: string;
     state?: string;
     calls?: number;
-    budget?: number;
   }[];
   return (
     <section className="surface-tasks" aria-label="当前任务">
@@ -24,7 +23,7 @@ export function TasksSurface({ surface }: SurfaceBodyProps) {
               <span>{item.label}</span>
               <small>
                 {item.state}
-                {item.budget ? ` · ${item.calls} / ${item.budget} 次调用` : ""}
+                {item.calls ? ` · ${item.calls} 次调用` : ""}
               </small>
             </li>
           ))}

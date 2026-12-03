@@ -4,7 +4,8 @@ import re
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
-from .agent.runtime import TOOL_LIMIT, Runtime
+from .agent.runtime import Runtime
+from .agent.progress import steps_for_run
 from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
 from . import checkpoints, memory_learning
@@ -83,6 +84,7 @@ class Service:
             self.store, self.providers, emit, self.runtime,
             on_completed=self.cognition_wake.set,
         )
+        self.runtime.interrupt_unfinished()
         self.worker = Thread(target=self._poll, daemon=True)
         self.cognition = Thread(target=self._compact_history, daemon=True)
         self.cognition.start()
@@ -108,6 +110,7 @@ class Service:
             "config.history": lambda limit=20: {"items": self.config.history(limit)},
             "surface.act": self.act,
             "agent.cancel": self.cancel,
+            "agent.steps": self.agent_steps,
             "trust.emergency_stop": self.emergency_stop,
             "adapter.configure": self.tasks.configure,
             "task.prepare": self.tasks.prepare,
@@ -129,7 +132,7 @@ class Service:
         )
 
     def _run_payload(self, id):
-        """执行进度只取可核对的事实：阶段、已完成调用数、预算与最近一步。"""
+        """执行进度只取可核对的事实：阶段、已完成调用数与最近一步。"""
         try:
             run = int(id.removeprefix("run:"))
         except ValueError:
@@ -150,7 +153,6 @@ class Service:
         return {
             "state": row["state"],
             "calls": calls,
-            "budget": TOOL_LIMIT,
             "step": step["title"] if step else "",
             "workdir": row["workdir"] or "",
         }
@@ -163,7 +165,6 @@ class Service:
                     "label": row["goal"][:80],
                     "state": row["state"],
                     "calls": 0,
-                    "budget": 0,
                 }
                 for row in db.execute(
                     """SELECT goal,state FROM delegation
@@ -184,7 +185,6 @@ class Service:
                         "label": row["body"][:80],
                         "state": row["state"],
                         "calls": calls,
-                        "budget": TOOL_LIMIT,
                     }
                 )
         return {"items": items[:5]}
@@ -234,6 +234,8 @@ class Service:
                 if revision != row["revision"] or action not in actions:
                     return {"applied": False, "surface": self.surfaces.project(row)}
                 self.chat.resume(row["run"], row["ref"].split(":", 1)[1], actions.index(action))
+        elif row["kind"] == "run":
+            self.cancel(int(id.removeprefix("run:")))
         elif row["kind"] == "approval":
             self._decide(row, payload, action)
         else:
@@ -429,6 +431,10 @@ class Service:
         if not result["configured"]:
             return f"已清除{item.label}。"
         return f"已设置{item.label}：{result['value']}。"
+
+    def agent_steps(self, run):
+        with self.store.connect() as db:
+            return {"steps": steps_for_run(db, run)}
 
     def cancel(self, run):
         self.runtime.cancel(run)

@@ -3,6 +3,7 @@
 import json
 import re
 import sys
+from threading import Event
 from time import monotonic, sleep
 
 import pytest
@@ -140,9 +141,41 @@ def test_emergency_stop_invalidates_workspace_task_approval(tmp_path):
         assert not (h.work / "笔记.md").exists()
 
 
-def test_call_limit_reports_recorded_progress(tmp_path):
-    with running(tmp_path, steps=[{"kind": "tool", "name": "list_items", "args": {}}] * 7) as h:
+def test_task_continues_past_previous_request_and_tool_limits(tmp_path):
+    tools = [{"kind": "tool", "name": "list_items", "args": {}}] * 13
+    with running(tmp_path, steps=[*tools, {"kind": "text", "text": "事项整理完毕。"}]) as h:
         sent = h.chat("整理我关注的事项")
-        body = h.reply_to(sent["id"])["body"]
-        assert all(word in body for word in ("调用上限", "list_items", "整理我关注的事项", "Claude Code"))
+        assert h.reply_to(sent["id"])["body"] == "事项整理完毕。"
+        run = h.surface("run", pending=False)
+        assert run["payload"]["calls"] == 13
+        assert len(h.provider.requests) >= 14
+        assert not run["actions"]
         assert not h.surfaces("delegation")
+
+
+def test_stop_prevents_next_tool_call(tmp_path):
+    requested = Event()
+    release = Event()
+
+    def next_call(_):
+        requested.set()
+        release.wait(10)
+        return {"kind": "tool", "name": "list_items", "args": {}}
+
+    first_tool = {"kind": "tool", "name": "list_items", "args": {}}
+    with running(tmp_path, steps=[first_tool, next_call]) as h:
+        request = h.core.submit("chat.send", {"text": "整理关注事项"})
+        try:
+            assert requested.wait(10), "模型尚未请求下一轮"
+            run = h.surface("run")
+            assert [action["id"] for action in run["actions"]] == ["stop"]
+            assert h.act(run, "stop", revision=None)["applied"]
+        finally:
+            release.set()
+        h.core.wait_response(request)
+        settled = h.surface("run", pending=False)
+        assert settled["payload"]["state"] == "已取消"
+        assert not settled["actions"]
+        steps = h.core.request("agent.steps", {"run": run["run"]})["steps"]
+        assert len(steps) == 1
+        assert steps[0]["state"] == "完成"

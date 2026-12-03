@@ -288,6 +288,7 @@ export interface Surface {
   kind: string;
   origin: string;
   message: number | null;
+  run?: number;
   container: "inline" | "modal";
   payload: {
     mode?: "grant" | "status" | "revoke";
@@ -313,14 +314,12 @@ export interface Surface {
     note?: string;
     state?: string;
     calls?: number;
-    budget?: number;
     step?: string;
     workdir?: string;
     items?: {
       label?: string;
       state?: string;
       calls?: number;
-      budget?: number;
       id?: string;
       url?: string;
     }[];

@@ -79,7 +79,7 @@ it("终态没有动作按钮但保留决定与结果", () => {
   );
   expect(screen.getByText("write_file")).toBeTruthy();
   expect(screen.getByText("已拒绝本次操作")).toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });
 
 it("动作列表为空时不显示按钮", () => {
@@ -91,7 +91,7 @@ it("动作列表为空时不显示按钮", () => {
     />,
   );
   expect(screen.getByText("已中断")).toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });
 
 it("同一视图在消息内与独立挂载下表现一致", () => {
@@ -123,7 +123,6 @@ it("执行进度视图只显示可核对的事实", () => {
         payload: {
           state: "执行中",
           calls: 2,
-          budget: 12,
           step: "write_file",
           workdir: "C:/work",
         },
@@ -133,8 +132,6 @@ it("执行进度视图只显示可核对的事实", () => {
     />,
   );
   expect(screen.getByText("执行中")).toBeTruthy();
-  expect(screen.getByText("最近一步：write_file")).toBeTruthy();
-  expect(screen.getByText(/2 \/ 12 次调用/)).toBeTruthy();
-  expect(screen.getByText("C:/work")).toBeTruthy();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByText("最近一步 · 写入文件")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });

@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import { ApprovalSurface } from "./ApprovalSurface";
 import { ConfigSurface } from "./ConfigSurface";
 import { RunSurface } from "./RunSurface";
@@ -21,6 +21,7 @@ export interface SurfaceBodyProps {
   surface: Surface;
   act: Act;
   busy: boolean;
+  children?: ReactNode;
 }
 
 /**
@@ -65,6 +66,7 @@ export function SurfaceSlot({
   busy,
   onOpen,
   error,
+  children,
 }: SurfaceBodyProps & { onOpen: () => void; error?: string }) {
   if (surface.container === "modal" && surface.phase === "pending") {
     return (
@@ -77,7 +79,7 @@ export function SurfaceSlot({
     );
   }
   return <>
-    <SurfaceHost surface={surface} act={act} busy={busy} />
+    <SurfaceHost surface={surface} act={act} busy={busy}>{children}</SurfaceHost>
     {error && <p role="alert">{error}</p>}
   </>;
 }

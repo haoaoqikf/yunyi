@@ -142,19 +142,19 @@ def test_denied_command_creates_no_side_effect(tmp_path, vault):
         assert app.handlers["timeline"]()["messages"][0]["status"] == "已取消"
 
 
-def test_budget_limit_stops_the_run_and_offers_delegation(tmp_path, vault):
-    work = tmp_path / "work"
-    work.mkdir()
+def test_context_limit_reports_actual_cause(tmp_path, vault, monkeypatch):
+    from pydantic_ai.exceptions import UsageLimitExceeded
+    from yunyi_core.agent.models import BudgetedModel
+
+    async def count_tokens(*_args, **_kwargs):
+        raise UsageLimitExceeded("超过测试上下文容量")
+
+    monkeypatch.setattr(BudgetedModel, "count_tokens", count_tokens)
     with harness(tmp_path, vault) as (app, provider):
-        workspace(app, work)
-        provider.steps.extend(
-            [{"kind": "tool", "name": "list_items", "args": {}} for _ in range(20)]
-        )
-        app.handlers["chat.send"](text="一直查事项")
+        app.handlers["chat.send"](text="查看关注事项")
         data = app.handlers["timeline"]()
-        assert data["messages"][0]["status"] == "完成"
-        assert "上限" in data["messages"][-1]["body"]
-        assert "Claude" in data["messages"][-1]["body"]
+        assert "上下文容量不足" in data["messages"][-1]["body"]
+        assert not provider.requests
 
 
 def test_cancel_pending_approval_marks_it_cancelled(tmp_path, vault):
