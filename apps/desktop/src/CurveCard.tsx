@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { ChartLine } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { init, use, type EChartsType } from "echarts/core";
 import { LineChart } from "echarts/charts";
 import { GridComponent } from "echarts/components";
@@ -16,16 +15,27 @@ function axisTitle(label: string, unit: string) {
 export default function CurveCard({ part }: { part: Curve }) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType | null>(null);
-  const [selected, select] = useState(0);
+  const [selected, select] = useState<number | null>(null);
+  const [preview, setPreview] = useState<number | null>(null);
+  const isYear = part.x_label === "年份" || (part.x_label === "年" && part.x_unit === "年");
+  const markers = useMemo(() => {
+    if (!isYear) return new Set<number>();
+    const peak = part.points.reduce((highest, point, i) =>
+      point[1] > part.points[highest][1] ? i : highest, 0);
+    return new Set([peak, part.points.length - 1]);
+  }, [isYear, part.points]);
   const { line, selected: pointColor, caption, grid } = useChartColors();
-  const index = Math.min(selected, part.points.length - 1);
-  const [x, y] = part.points[index];
+  const last = part.points.length - 1;
+  const index = Math.min(selected ?? (isYear ? last : 0), last);
+  const [x, y] = part.points[Math.min(preview ?? index, last)];
 
   useEffect(() => {
     if (!container.current) return;
     const plot = init(container.current);
     instance.current = plot;
     plot.on("click", "series.line", (event) => select(event.dataIndex));
+    plot.on("mouseover", "series.line", (event) => setPreview(event.dataIndex));
+    plot.on("globalout", () => setPreview(null));
     const observer = new ResizeObserver(() => plot.resize());
     observer.observe(container.current);
     return () => {
@@ -42,19 +52,26 @@ export default function CurveCard({ part }: { part: Curve }) {
         left: 12,
         right: 18,
         bottom: 6,
-        top: 12,
+        top: isYear ? 26 : 12,
         outerBoundsMode: "same",
       },
       xAxis: {
         type: "value",
         scale: true,
-        axisLabel: { color: caption },
-        splitLine: { lineStyle: { color: grid } },
+        min: isYear ? "dataMin" : undefined,
+        max: isYear ? "dataMax" : undefined,
+        minInterval: isYear ? 1 : undefined,
+        axisLabel: { color: caption, hideOverlap: true, ...(isYear && { formatter: (value: number) => String(value) }) },
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: grid } },
+        splitLine: { show: false },
       },
       yAxis: {
         type: "value",
         scale: true,
         axisLabel: { color: caption },
+        axisTick: { show: false },
+        axisLine: { show: false },
         splitLine: { lineStyle: { color: grid } },
       },
       series: [
@@ -62,28 +79,33 @@ export default function CurveCard({ part }: { part: Curve }) {
           type: "line",
           smooth: false,
           symbol: "circle",
-          symbolSize: 8,
+          symbolSize: 4,
+          lineStyle: { width: 2 },
           itemStyle: { color: line },
-          data: part.points.map((point, i) =>
-            i === index
-              ? {
-                  value: point,
-                  symbolSize: 13,
-                  itemStyle: { color: pointColor },
-                }
-              : point,
-          ),
+          data: part.points.map((point, i) => {
+            const active = i === index && (selected !== null || !isYear);
+            const landmark = markers.has(i);
+            if (!active && !landmark) return point;
+            return {
+              value: point,
+              symbolSize: active ? 9 : 8,
+              itemStyle: { color: active ? pointColor : line },
+              label: landmark ? {
+                show: true,
+                color: caption,
+                position: i === last ? "bottom" : "top",
+                formatter: String(point[0]),
+              } : undefined,
+            };
+          }),
         },
       ],
     });
-  }, [part.points, index, line, pointColor, caption, grid]);
+  }, [part.points, index, last, selected, isYear, markers, line, pointColor, caption, grid]);
 
   return (
     <section className="reply-card" aria-label={part.title}>
-      <h3>
-        <ChartLine size={17} />
-        {part.title}
-      </h3>
+      <h3>{part.title}</h3>
       <div className="curve-axis">{axisTitle(part.y_label, part.y_unit)}</div>
       <div
         ref={container}

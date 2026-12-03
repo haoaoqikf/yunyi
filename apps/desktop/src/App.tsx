@@ -586,16 +586,48 @@ export default function App() {
       return slot(surface);
     });
   }
-  const waiting = (data.surfaces ?? []).filter(
-    (surface) => surface.kind !== "run" && surface.actions.length > 0,
-  );
   const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
+  const [visiblePending, setVisiblePending] = useState<ReadonlySet<string>>(new Set());
+  const [pendingDestination, setPendingDestination] = useState<string | null>(null);
+  useEffect(() => {
+    if (panel !== "对话" || !thread.current || typeof IntersectionObserver === "undefined") return;
+    const seen = new Set<string>();
+    let active = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (!active) return;
+      for (const { isIntersecting, target } of entries) {
+        const id = (target as HTMLElement).dataset.pendingSurface!;
+        if (isIntersecting) seen.add(id);
+        else seen.delete(id);
+      }
+      setVisiblePending(new Set(seen));
+    }, { root: thread.current });
+    for (const node of thread.current.querySelectorAll("[data-pending-surface]")) observer.observe(node);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [data.surfaces, messages, panel]);
+
+  useEffect(() => {
+    if (pendingDestination === null || panel !== "对话") return;
+    const destination = document.getElementById("pending-" + pendingDestination);
+    if (!destination) return;
+    destination.scrollIntoView({ block: "center" });
+    destination.focus({ preventScroll: true });
+    setPendingDestination(null);
+  }, [pendingDestination, data.surfaces, messages, panel]);
+
+  const waiting = (data.surfaces ?? []).filter(
+    (surface) => surface.kind !== "run" && surface.phase === "pending"
+      && surface.actions.length > 0 && !visiblePending.has(surface.id),
+  );
   return (
     <div className="layout" data-connection={connection}>
       <header className="toolbar" ref={toolbar}>
         <div className="brand">
           <i className="brand-mark" aria-hidden="true" />
-          云仪
+          <span className="sr-only">云仪</span>
         </div>
         {panel === "对话" && (
           <button className="quiet" ref={settingsEntry} onClick={openSettings}>
@@ -639,18 +671,18 @@ export default function App() {
               className={anchor === m.id ? "highlight" : ""}
             >
               <div className="meta">
-                {m.role !== "用户" && <CircleDot size={16} />}
-                <b>{m.role}</b>
+                {m.role !== "用户" && <CircleDot size={14} aria-hidden="true" />}
+                {m.role !== "用户" && <b>{m.role}</b>}
                 {m.detail.classroom && <small>课堂演练</small>}
                 {m.item && <span>{m.item}</span>}
-                <time>{localTime(m.created)}</time>
+                <time dateTime={m.created} tabIndex={m.role === "用户" ? 0 : undefined}>{localTime(m.created)}</time>
                 {m.id < 0 && <small>{m.status}</small>}
               </div>
               <MessageContent
                 message={m}
                 stream={stream}
                 onGrow={followOutput}
-                  visible={panel === "对话"}
+                visible={panel === "对话"}
               />
               {m.detail.chart && (
                 <Suspense fallback={<p>正在加载图表…</p>}>
@@ -716,12 +748,14 @@ export default function App() {
             <ul>
               {waiting.map((surface) => (
                 <li key={surface.id}>
-                  <button type="button" onClick={() => {
-                    if (surface.container === "modal") openModal(surface);
-                    else if (surface.message !== null) locate(surface.message);
-                  }} disabled={surface.container !== "modal" && surface.message === null}>
-                    {surface.payload.label || surface.payload.tool_name || surface.state}
-                    {surface.message !== null && " · 消息 #" + surface.message}
+                  <button type="button" onClick={(event) => {
+                    if (surface.message !== null) locate(surface.message);
+                    setPendingDestination(surface.id);
+                    event.currentTarget.closest("details")?.removeAttribute("open");
+                  }}>
+                    {surface.payload.label || surface.payload.target
+                      || data.messages.find((message) => message.id === surface.message)?.body
+                      || surface.payload.tool_name || surface.state}
                   </button>
                 </li>
               ))}

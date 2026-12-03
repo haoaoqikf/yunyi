@@ -7,9 +7,20 @@ async function captureAppearance(page, out, name, anchor) {
     width: innerWidth, height: innerHeight,
   }));
   const files = [];
+  const cdp = await page.context().newCDPSession(page);
+  const sizes = [
+    ["wide", 1040, 760, 1],
+    ["narrow", 620, 500, 1],
+    ["dpi125", 832, 608, 1.25],
+    ["dpi150", 693, 507, 1.5],
+  ];
   try {
-    for (const [size, width, height] of [["wide", 1040, 760], ["narrow", 620, 500]]) {
+    for (const [size, width, height, deviceScaleFactor] of sizes) {
       await page.setViewportSize({ width, height });
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width, height, deviceScaleFactor, mobile: false,
+      });
+      assert.ok(Math.abs(await page.evaluate(() => devicePixelRatio) - deviceScaleFactor) < 0.001);
       for (const appearance of ["light", "dark"]) {
         if (anchor) await anchor.evaluate((element) => element.scrollIntoView({ block: "start" }));
         const overflowing = await page.evaluate(async (theme) => {
@@ -31,6 +42,8 @@ async function captureAppearance(page, out, name, anchor) {
       }
     }
   } finally {
+    await cdp.send("Emulation.clearDeviceMetricsOverride");
+    await cdp.detach();
     await page.setViewportSize(viewport);
     await page.evaluate((theme) => {
       if (theme === null) delete document.documentElement.dataset.appearance;

@@ -64,6 +64,12 @@ for index in range(args.rounds if args.tool != "views" else 0):
 if args.tool == "views":
     panel = example_panel()
     panel["state"][0]["label"] = "每月投入金额（按当前计划持续投入，不含临时追加的资金）"
+    metrics, secondary, *controls, chart = panel["layout"]["children"]
+    chart.update(title="资产走势", select="point", stack=True)
+    chart["series"][1]["values"]["expr"] = f'if(r == 0, 0, {chart["series"][1]["values"]["expr"]})'
+    panel["layout"]["children"] = [metrics, secondary, {
+        "type": "row", "children": [chart, {"type": "vstack", "children": controls}],
+    }]
     steps = [
         {"kind": "tool", "name": "list_items", "args": {}},
         {"kind": "tool", "name": "show_tasks", "args": {}},
@@ -75,6 +81,21 @@ if args.tool == "views":
                 "x_label": "日期", "x_unit": "", "y_label": "数量", "y_unit": "项",
                 "categories": ["周一", "周二"], "values": [2, 3],
             }, panel],
+        }, ensure_ascii=False)},
+        {"kind": "text", "text": json.dumps({
+            "body": (
+                "中国年末常住人口在 2021 年达到阶段峰值，此后连续四年下降。\n\n"
+                "### 统计口径与来源\n\n2020 年的年末数据经过第七次全国人口普查校准。"
+            ),
+            "components": [{
+                "type": "curve", "title": "中国年末常住人口",
+                "x_label": "年份", "x_unit": "年", "y_label": "年末人口", "y_unit": "万人",
+                "points": list(zip(range(2006, 2026), [
+                    131448, 132129, 132802, 133450, 134091, 134735, 135404,
+                    136072, 136782, 137462, 138271, 139008, 139538, 140005,
+                    141212, 141260, 141175, 140967, 140828, 140489,
+                ])),
+            }],
         }, ensure_ascii=False)},
         {"kind": "text", "text": "第一次生成的片段。", "delay": 45},
         {"kind": "text", "text": "重试后的完整回答。"},

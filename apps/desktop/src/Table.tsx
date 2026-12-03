@@ -1,7 +1,12 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
+const writtenNumber = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
+
+function numberValue(value: string) {
+  return Number(value.trim().replaceAll(",", ""));
+}
 
 /** 可排序表格：回答组件、面板与表格实例共用同一套排序行为。 */
 export function SortableTable({
@@ -19,13 +24,16 @@ export function SortableTable({
     column: number;
     descending: boolean;
   } | null>(null);
-  const ordered = sort
-    ? [...rows].sort(
-        (a, b) =>
-          collator.compare(a[sort.column], b[sort.column]) *
-          (sort.descending ? -1 : 1),
-      )
-    : rows;
+  const numeric = useMemo(() => columns.map((_, column) =>
+    rows.length > 0 && rows.every((row) => writtenNumber.test(row[column]?.trim() ?? ""))),
+  [columns, rows]);
+  const ordered = sort ? [...rows].sort((a, b) => {
+    const { column, descending } = sort;
+    const order = numeric[column]
+      ? numberValue(a[column]) - numberValue(b[column])
+      : collator.compare(a[column], b[column]);
+    return descending ? -order : order;
+  }) : rows;
   return (
     <div className="table-scroll">
       <table aria-label={label}>
@@ -42,6 +50,7 @@ export function SortableTable({
                 <th
                   key={index}
                   scope="col"
+                  data-numeric={numeric[index]}
                   aria-sort={
                     active
                       ? sort.descending
@@ -84,7 +93,7 @@ export function SortableTable({
               }
             >
               {row.map((value, column) => (
-                <td key={column}>{value}</td>
+                <td key={column} data-numeric={numeric[column]}>{value}</td>
               ))}
             </tr>
           ))}

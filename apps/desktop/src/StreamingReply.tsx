@@ -161,23 +161,39 @@ function revealParts(parts: ReplyComponent[], budget: number) {
   return visible;
 }
 
+function ReplyText({ text, formatted, className = "" }: {
+  text: string;
+  formatted?: boolean;
+  className?: string;
+}) {
+  return (
+    <div className={`body ${formatted ? "markdown" : ""} ${className}`.trim()}>
+      {formatted ? (
+        <Suspense fallback={text}>
+          <Markdown skipHtml disallowedElements={["img"]} components={{
+            a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noopener noreferrer" />,
+          }}>{text}</Markdown>
+        </Suspense>
+      ) : text}
+    </div>
+  );
+}
+
 function Content({ body, parts, formatted, messageId }: {
   body: string;
   parts: ReplyComponent[];
   formatted?: boolean;
   messageId?: number;
 }) {
+  // 只有带主图的回答采用约定的出处标题。其他回答保留原有排版。
+  const hasChart = parts.some(({ type }) => type === "curve" || type === "bar");
+  const afterChart = hasChart ? body.search(/^#{2,4} 统计口径与来源[ \t]*$/m) : -1;
   return (
     <>
-      <div className={formatted ? "body markdown" : "body"}>
-        {formatted ? (
-          <Suspense fallback={body}>
-            <Markdown skipHtml disallowedElements={["img"]} components={{
-              a: ({ node: _node, ...link }) => <a {...link} target="_blank" rel="noopener noreferrer" />,
-            }}>{body}</Markdown>
-          </Suspense>
-        ) : body}
-      </div>
+      <ReplyText
+        text={afterChart > 0 ? body.slice(0, afterChart).trimEnd() : body}
+        formatted={formatted}
+      />
       {parts.map((part, i) => (
         <Card
           key={i + "/" + part.type + "/" + part.title}
@@ -185,6 +201,9 @@ function Content({ body, parts, formatted, messageId }: {
           messageId={messageId}
         />
       ))}
+      {afterChart > 0 && (
+        <ReplyText text={body.slice(afterChart)} formatted={formatted} className="reply-notes" />
+      )}
     </>
   );
 }

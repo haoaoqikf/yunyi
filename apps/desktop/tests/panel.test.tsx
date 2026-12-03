@@ -277,8 +277,8 @@ it.each([120, 121])("序列共 %i 点时保留缺失值，并只在确有省略�
   });
   fireEvent.click(screen.getByText("数据"));
   const table = screen.getByRole("table", { name: "图表数据" });
-  expect(within(table).getAllByRole("row")).toHaveLength(25);
-  expect(screen.getByText("其余 96 行已省略。")).toBeTruthy();
+  expect(within(table).getAllByRole("row")).toHaveLength(121);
+  expect(within(table).getAllByRole("row").at(-1)?.textContent).toContain("120");
   expect(Boolean(screen.queryByText("数据点过多，只显示前 120 项。"))).toBe(end > 120);
 });
 

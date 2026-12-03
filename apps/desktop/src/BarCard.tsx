@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { BarChart3 } from "lucide-react";
 import { init, use } from "echarts/core";
 import { BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
@@ -29,16 +28,21 @@ export default function BarCard({ part }: { part: Bar }) {
     if (!container.current) return;
     const plot = init(container.current);
     plot.setOption({
+      animation: false,
       grid: { left: 12, right: 18, top: 12, bottom: 6, outerBoundsMode: "same" },
       tooltip: { trigger: "axis" },
       xAxis: {
         type: "category",
         data: part.categories,
-        axisLabel: { color: caption, interval: 0 },
+        axisLabel: { color: caption, hideOverlap: true },
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: grid } },
       },
       yAxis: {
         type: "value",
         scale: false,
+        axisTick: { show: false },
+        axisLine: { show: false },
         axisLabel: { color: caption },
         splitLine: { lineStyle: { color: grid } },
       },
@@ -61,10 +65,7 @@ export default function BarCard({ part }: { part: Bar }) {
 
   return (
     <section className="reply-card" aria-label={part.title}>
-      <h3>
-        <BarChart3 size={17} />
-        {part.title}
-      </h3>
+      <h3>{part.title}</h3>
       <div className="curve-axis">{axisTitle(part.y_label, part.y_unit)}</div>
       <div
         ref={container}

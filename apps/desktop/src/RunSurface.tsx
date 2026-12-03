@@ -78,7 +78,7 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
   const canStop = surface.actions.some((action) => action.id === "stop");
 
   return (
-    <section className="surface-run" aria-label="任务执行">
+    <section className="surface-run" data-completed={state === "完成" && !expanded} aria-label="任务执行">
       <div className="run-heading">
         <button
           className="run-toggle quiet"

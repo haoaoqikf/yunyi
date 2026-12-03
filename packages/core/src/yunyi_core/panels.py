@@ -367,7 +367,8 @@ EXAMPLE = {
 def rule():
     return (
         "需要用户调参数看结果、比较方案或做模拟时用 panel：title、state（1-3 个有界参数）、"
-        "computed（公式）、layout、note（口径与假设）。输入用 slider/number/select/toggle "
+        "computed（公式）、layout、note（口径与假设）。先让关键读数和结果容易找到，常用参数放在受影响的结果旁，"
+        "用 row 并排需要同时对照的内容，按窄窗从上到下的顺序声明节点。输入用 slider/number/select/toggle "
         '并 bind 参数名；指标和图表用 {"expr":"..."} 引用参数或派生值；'
         "图表 kind 取 line/bar/area/scatter/pie，分类图给 categories 与等长 values，"
         '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'

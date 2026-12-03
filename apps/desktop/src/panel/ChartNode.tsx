@@ -140,62 +140,60 @@ export function PanelChartNode({
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType | null>(null);
   const data = useMemo(() => buildData(node, scope), [node, scope]);
-  const latest = useRef(data);
-  latest.current = data;
   const colors = useChartColors();
   const palette = colors.series.join(",");
+
+  function selectPoint(clicked: { dataIndex?: number; seriesIndex?: number; name?: string }) {
+    if (!node.select) return;
+    const current = data;
+    if (node.kind === "pie") {
+      const item = clicked.dataIndex === undefined
+        ? current.pie.find((slice) => slice.name === clicked.name)
+        : current.pie[clicked.dataIndex];
+      if (item) {
+        select({
+          path,
+          label: `${item.name} · ${formatValue(item.value)}`,
+        });
+      }
+      return;
+    }
+    if (clicked.dataIndex === undefined) return;
+    if (node.kind === "scatter") {
+      const series = current.points[clicked.seriesIndex ?? 0];
+      const point = series?.points[clicked.dataIndex];
+      if (series && point) {
+        select({
+          path,
+          label: `${series.label} · (${humanNumber(point[0])}, ${humanNumber(point[1])})`,
+        });
+      }
+      return;
+    }
+    const category = current.categories[clicked.dataIndex];
+    const series = current.series[clicked.seriesIndex ?? 0];
+    if (category === undefined || !series) return;
+    if (node.select === "series") {
+      select({
+        path,
+        label: `${series.label} · 共 ${current.categories.length} 项`,
+      });
+      return;
+    }
+    const value = series.data[clicked.dataIndex];
+    select({
+      path,
+      label: `${series.label} · ${category} · ${formatValue(value)}`,
+    });
+  }
+  const selectLatestPoint = useRef(selectPoint);
+  selectLatestPoint.current = selectPoint;
 
   useEffect(() => {
     if (!container.current) return;
     const plot = init(container.current);
     instance.current = plot;
-    plot.on("click", (event: unknown) => {
-      if (!node.select) return;
-      const clicked = event as {
-        dataIndex?: number;
-        seriesIndex?: number;
-        name?: string;
-        value?: unknown;
-      };
-      const current = latest.current;
-      if (node.kind === "pie") {
-        const item = current.pie.find((slice) => slice.name === clicked.name);
-        if (item) {
-          select({
-            path,
-            label: `${item.name} · ${formatValue(item.value)}`,
-          });
-        }
-        return;
-      }
-      if (clicked.dataIndex === undefined) return;
-      if (node.kind === "scatter") {
-        const series = current.points[clicked.seriesIndex ?? 0];
-        const point = series?.points[clicked.dataIndex];
-        if (series && point) {
-          select({
-            path,
-            label: `${series.label} · (${humanNumber(point[0])}, ${humanNumber(point[1])})`,
-          });
-        }
-        return;
-      }
-      const category = current.categories[clicked.dataIndex];
-      const series = current.series[clicked.seriesIndex ?? 0];
-      if (category === undefined || !series) return;
-      if (node.select === "series") {
-        select({
-          path,
-          label: `${series.label} · 共 ${current.categories.length} 项`,
-        });
-        return;
-      }
-      const value = series.data[clicked.dataIndex];
-      select({
-        path,
-        label: `${series.label} · ${category} · ${formatValue(value)}`,
-      });
-    });
+    plot.on("click", (event) => selectLatestPoint.current(event));
     const resize = new ResizeObserver(() => plot.resize());
     resize.observe(container.current);
     return () => {
@@ -203,7 +201,7 @@ export function PanelChartNode({
       plot.dispose();
       instance.current = null;
     };
-  }, [node.select, node.kind, path, select]);
+  }, []);
 
   useEffect(() => {
     const plot = instance.current;
@@ -249,7 +247,7 @@ export function PanelChartNode({
             name: axisTitle(node.x.label, node.x.unit),
             nameTextStyle: { color: colors.caption },
             axisLabel: { color: colors.caption },
-            splitLine: { lineStyle: { color: colors.grid } },
+            splitLine: { show: false },
           },
           yAxis: {
             type: "value",
@@ -299,7 +297,7 @@ export function PanelChartNode({
           stack: node.stack ? "total" : undefined,
           smooth: false,
           symbol: "circle",
-          symbolSize: 6,
+          symbolSize: 4,
           barMaxWidth: 28,
           itemStyle: {
             color: palette[index % palette.length],
@@ -341,7 +339,11 @@ export function PanelChartNode({
       ]),
     };
   }, [data, node]);
-  const shown = readout.rows.slice(0, 24);
+
+  const scatterRows = node.kind === "scatter"
+    ? data.points.flatMap(({ points }, seriesIndex) =>
+      points.map((_, dataIndex) => ({ seriesIndex, dataIndex })))
+    : [];
 
   return (
     <figure className="panel-chart" aria-label={node.title ?? "图表"}>
@@ -370,19 +372,30 @@ export function PanelChartNode({
               </tr>
             </thead>
             <tbody>
-              {shown.map((row, index) => (
+              {readout.rows.map((row, index) => (
                 <tr key={index}>
-                  {row.map((cell, column) => (
-                    <td key={column}>{cell}</td>
-                  ))}
+                  {row.map((cell, column) => {
+                    const isValue = column === row.length - 1 || (node.kind !== "scatter" && column > 0);
+                    return (
+                      <td key={column} data-numeric={isValue || (node.kind === "scatter" && column === 1)}>
+                        {node.select && isValue ? (
+                          <button className="quiet chart-data-point" type="button"
+                            aria-label={`选择 ${row[0]} · ${readout.columns[column]} ${cell}`}
+                            onClick={() => selectPoint(scatterRows[index] ?? {
+                              dataIndex: index,
+                              seriesIndex: column - 1,
+                            })}>
+                            {cell}
+                          </button>
+                        ) : cell}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        {readout.rows.length > shown.length && (
-          <p className="panel-note">其余 {readout.rows.length - shown.length} 行已省略。</p>
-        )}
       </details>
     </figure>
   );

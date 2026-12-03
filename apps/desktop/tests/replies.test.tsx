@@ -398,3 +398,33 @@ it("回答组件的视图登记与协议类型取值一致", () => {
     .sort();
   expect(Object.keys(REPLY_VIEWS).sort()).toEqual(kinds);
 });
+
+it("图表紧随结论，统计口径和来源排在图后，年份不加分组符", async () => {
+  boot({
+    components: [{
+      type: "curve", title: "人口趋势", x_label: "年份", x_unit: "年",
+      y_label: "年末人口", y_unit: "万人", points: [[2006, 131448], [2021, 141260], [2025, 140489]],
+    }],
+  }, (method, _params, data) => {
+    if (method === "timeline") {
+      data.messages[0].body = "人口在 2021 年达到阶段峰值。\n\n### 统计口径与来源\n\n2020 年数据经普查校准。";
+    }
+  });
+  const chart = await screen.findByRole("region", { name: "人口趋势" });
+  const summary = await screen.findByText("人口在 2021 年达到阶段峰值。");
+  const note = await screen.findByText("2020 年数据经普查校准。");
+  expect(summary.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(chart.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(plot.setOption.mock.lastCall?.[0].xAxis.axisLabel.formatter(2006)).toBe("2006");
+});
+
+it("比较表按真实数值排序并标记数字列", async () => {
+  boot({ components: [{
+    type: "comparison", title: "读数对比", columns: ["测量", "数值"],
+    rows: [["甲", "1.9"], ["乙", "-2"], ["丙", "1.12"], ["丁", "1,020"]],
+  }] });
+  const table = within(await screen.findByRole("table", { name: "读数对比" }));
+  fireEvent.click(table.getByRole("button", { name: "数值" }));
+  expect(table.getAllByRole("row").slice(1).map((row) =>
+    row.querySelector('[data-numeric="true"]')?.textContent)).toEqual(["-2", "1.12", "1.9", "1,020"]);
+});

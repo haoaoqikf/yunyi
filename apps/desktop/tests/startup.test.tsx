@@ -24,6 +24,7 @@ vi.mock("../src/client", async (original) => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
   delete document.documentElement.dataset.appearance;
 });
@@ -169,7 +170,13 @@ it("在设置中点击系统提醒时，回到对应对话并保留草稿", asyn
   expect(editor.value).toBe("保留草稿");
 });
 
-it("未决的配置实例计入等待确认提示", async () => {
+it("视野外的待确认配置可定位，进入视野后收起入口", async () => {
+  let observe!: IntersectionObserverCallback;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: IntersectionObserverCallback) { observe = callback; }
+    observe() {}
+    disconnect() {}
+  });
   vi.mocked(invoke).mockResolvedValue(null);
   vi.mocked(call).mockImplementation(async (method) => {
     if (method === "timeline")
@@ -204,6 +211,17 @@ it("未决的配置实例计入等待确认提示", async () => {
   });
   render(<App />);
   expect(await screen.findByText("1 项等待你的确认")).toBeTruthy();
+  const destination = document.getElementById("pending-config:1")!;
+  destination.scrollIntoView = vi.fn();
+  fireEvent.click(screen.getByRole("button", { name: "GitHub 只读凭据" }));
+  expect(destination.scrollIntoView).toHaveBeenCalled();
+  expect(document.activeElement).toBe(destination);
+  const bounds = destination.getBoundingClientRect();
+  act(() => observe([{
+    target: destination, isIntersecting: true, intersectionRatio: 1,
+    boundingClientRect: bounds, intersectionRect: bounds, rootBounds: bounds, time: 0,
+  }], {} as IntersectionObserver));
+  expect(screen.queryByText("1 项等待你的确认")).toBeNull();
 });
 
 it("动作响应直接替换实例，不重新读取整页时间线", async () => {

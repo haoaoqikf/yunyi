@@ -113,10 +113,36 @@ async function main() {
   const details = panel.locator(".panel-readout");
   await details.locator("summary").click();
   check(await details.getByRole("row").count() === 22, "调整后图表有 21 个采样点");
+  const readPoint = details.getByRole("button").first();
+  await readPoint.focus();
+  await readPoint.press("Enter");
+  check(await panel.locator(".panel-chart .panel-selection").isVisible(), "键盘可选取面板图表数据点");
   await details.locator("summary").click();
   await panel.getByRole("button", { name: "重置参数" }).click();
   check(await metric.innerText() === initial, "重置后恢复默认读数");
   shots.push(...await captureAppearance(page, out, "panel", panel));
+
+  await page.locator("textarea").fill("给我用图表表示一下中国近20年来的人口数量变化。");
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  const populationChart = page.getByRole("region", { name: "中国年末常住人口" });
+  await populationChart.getByRole("img").waitFor();
+  const notes = page.getByText("2020 年的年末数据经过第七次全国人口普查校准。", { exact: true });
+  await notes.waitFor();
+  const populationReply = populationChart.locator("xpath=ancestor::article");
+  check(await populationReply.evaluate((element) => {
+    const blocks = [...element.querySelectorAll(".body, .reply-card")];
+    return blocks.length === 3 && blocks[1].classList.contains("reply-card")
+      && blocks[2].classList.contains("reply-notes");
+  }), "人口趋势按结论、图表、统计口径的顺序呈现");
+  const year = populationChart.getByRole("combobox", { name: "选择数据点" });
+  await year.focus();
+  await year.press("Home");
+  check((await populationChart.getByLabel("所选数据点").innerText()).includes("131448"),
+    "人口图可用键盘读取起始年份");
+  await year.press("End");
+  check((await populationChart.getByLabel("所选数据点").innerText()).includes("140489"),
+    "人口图可用键盘读取最新年份");
+  shots.push(...await captureAppearance(page, out, "population", populationReply));
 
   const hostPid = Number(process.env.YUNYI_E2E_HOST_PID);
   if (Number.isSafeInteger(hostPid) && hostPid > 0) {

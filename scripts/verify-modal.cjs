@@ -61,7 +61,7 @@ async function main() {
   const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const page = browser.contexts()[0].pages()[0];
   page.setDefaultTimeout(30000);
-  await page.route("http://tauri.localhost/**", serve);
+  if (!process.env.YUNYI_E2E_INSTALLER) await page.route("http://tauri.localhost/**", serve);
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector("textarea");
 
