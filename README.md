@@ -8,8 +8,10 @@ yunyi 是一个以主动感知为核心的个人 AI 助理。它持续感知用�
 
 Windows 首版正在实施。桌面应用、Python 核心和共享协议已建立。
 
-- [架构文档](ARCHITECTURE.md)以分层架构图开头，记录设计原则、Monorepo 目录规划、首版技术栈与模块边界。
+- [架构文档](ARCHITECTURE.md)记录运行时分层、模块职责、跨进程通信和共享协议。
+- [前端规范](docs/FRONTEND.md)记录桌面界面的设计、布局、视觉、交互与工程约定。
 - [实施计划](docs/PLANS.md)记录首版范围、实施顺序和评估指标。
+- [OpenSpec 主规格](openspec/specs/)记录现行功能要求，[变更目录](openspec/changes/)保留提案、设计和任务。
 - [协作约定](AGENTS.md)说明开发、验证与交付方式。
 
 ## 在 Windows 开发机启动

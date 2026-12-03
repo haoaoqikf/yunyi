@@ -41,7 +41,7 @@
 
 ## 验证与评估
 
-功能与代码入口见[功能清单](FEATURES.md)，分层、场景矩阵与执行记录见[端到端测试计划](E2E-TEST-PLAN.md)。
+现行功能要求见 [OpenSpec 主规格](../openspec/specs/)。核心端到端场景见 [pytest 用例](../packages/core/tests/e2e/)，桌面验收场景见 [桌面验证脚本](../scripts/verify-desktop-ui.cjs)，真实供应商链路见 [真实问答验证脚本](../scripts/verify-real-e2e.py)。
 
 单会话上下文重构的验收覆盖模型窗口、滚动摘要、原文检索、记忆确认和重启恢复。先用隔离数据与模拟供应商验证行为，再以真实供应商回放评估回答质量和成本。实现以 `conversation-memory`、`model-providers` 与 `interaction-surfaces` 主规格为准。
 
