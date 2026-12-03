@@ -388,7 +388,11 @@ class Resources:
             if reference not in allowed:
                 return label
             if reply is not None:
-                self.attach(reply, *reference)
+                try:
+                    self.attach(reply, *reference)
+                except UserError:
+                    # 单条消息的资源上限只影响展示，不让整条回答失败。
+                    pass
             return f"{marker}[{label}](resource:{reference[0]}/{reference[1]})"
 
         return _RESOURCE_LINK.sub(replace, body)
