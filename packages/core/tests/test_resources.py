@@ -286,7 +286,7 @@ def test_anthropic_model_receives_base64_image(tmp_path, vault):
 
 def test_unknown_image_capability_reports_model_hint(tmp_path, vault):
     with harness(tmp_path, vault) as (app, provider):
-        provider.fail_status = 400
+        provider.fail_status = 415
         image = base64.b64encode(b"not-a-real-png").decode("ascii")
         app.handlers["chat.send"](
             text="看图",

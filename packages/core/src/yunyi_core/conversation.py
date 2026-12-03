@@ -980,7 +980,7 @@ class Conversation:
             logging.getLogger(__name__).exception("对话请求失败 (%s)", type(exc).__name__)
             if images and (
                 not isinstance(exc, UserError)
-                or re.search(r"HTTP (?:400|413|415|422)|无法处理|未返回文字", str(exc))
+                or re.search(r"HTTP (?:413|415|422)|无法处理", str(exc))
             ):
                 warning = "当前模型可能不支持图片输入，请切换支持图片的模型后重试。"
             else:
