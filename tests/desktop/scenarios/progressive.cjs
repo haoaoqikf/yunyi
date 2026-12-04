@@ -3,6 +3,34 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { checkReadingLane } = require("./visual-live.cjs");
 
+function contrast(foreground, background) {
+  function luminance(rgb) {
+    const linear = rgb.match(/[\d.]+/g).slice(0, 3).map(channel => {
+      const v = Number(channel) / 255;
+      return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+    });
+    return linear[0] * .2126 + linear[1] * .7152 + linear[2] * .0722;
+  }
+  const a = luminance(foreground), b = luminance(background);
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+}
+
+async function checkContrast(locator, background, name) {
+  const surface = await background.elementHandle();
+  try {
+    const [ink, canvas] = await locator.evaluate((el, background) => new Promise(resolve => {
+      // 外观切换和 Chromium 绘制异步；在同一帧取前景与背景，避免读到两套主题。
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve([
+        getComputedStyle(el).color,
+        getComputedStyle(background).backgroundColor,
+      ])));
+    }), surface);
+    assert(contrast(ink, canvas) >= 4.5, `${name}: ${ink} / ${canvas} 必须达到 4.5:1`);
+  } finally {
+    await surface.dispose();
+  }
+}
+
 async function progressive(page, { data }) {
   const advance = (index) => fs.writeFileSync(path.join(data, `advance-${index}`), "");
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
@@ -93,13 +121,22 @@ async function progressive(page, { data }) {
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
   if (evidence) {
     fs.mkdirSync(evidence, {recursive: true});
-    await bar.scrollIntoViewIfNeeded();
+    await bar.evaluate(el => el.scrollIntoView({block: "center"}));
     await page.screenshot({path: path.join(evidence, "chat-light.png")});
+    await panel.evaluate(el => el.scrollIntoView({block: "center"}));
+    await page.screenshot({path: path.join(evidence, "chat-interactive.png")});
   }
   await page.setViewportSize({width: 390, height: 845});
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
   await checkReadingLane(reply, page, bar.locator(".panel-chart"));
-  assert.equal(await page.locator(".toolbar").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(22, 23, 25)");
+  const toolbar = page.locator(".toolbar");
+  assert.equal(await toolbar.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(22, 23, 25)");
+  await checkContrast(toolbar.locator(".brand"), toolbar, "深色应用标题");
+  await checkContrast(reply.locator(".body").first(), toolbar, "深色正文");
+  await checkContrast(panel.getByText("支点固定。", {exact: true}), toolbar, "深色面板正文");
+  await checkContrast(heading, toolbar, "深色标题");
+  await checkContrast(metric, toolbar, "深色数值");
+  await checkContrast(bar.getByRole("cell", { name: "乙", exact: true }), toolbar, "深色表格");
   if (evidence) {
     await bar.scrollIntoViewIfNeeded();
     await page.screenshot({path: path.join(evidence, "chat-narrow-dark.png")});
@@ -128,12 +165,35 @@ async function progressive(page, { data }) {
   await page.locator('.layout[data-preview-layout="split"]').waitFor();
   await checkReadingLane(reply, page, bar.locator(".panel-chart"));
   assert.equal(await side.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(245, 245, 247)", "浅灰预览与白色对话分层");
-  if (evidence) await page.screenshot({path: path.join(evidence, "chat-light-split.png")});
+  const expandedPlot = side.locator("canvas").first();
+  await expandedPlot.waitFor();
+  assert.equal(await side.getByText("正在加载面板…").count(), 0);
+  if (evidence) {
+    await bar.evaluate(el => el.scrollIntoView({block: "center"}));
+    await page.screenshot({path: path.join(evidence, "chat-light-split.png")});
+  }
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(29, 31, 34)");
+  await checkContrast(side.locator(".resource-title strong"), side, "深色预览标题");
   if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-split.png")});
   await side.getByRole("button", {name: "关闭", exact: true}).click();
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "图表选项");
+  await page.getByRole("button", {name: "设置", exact: true}).click();
+  const preferences = page.getByRole("main", {name: "设置"});
+  const title = preferences.getByRole("heading", {name: "设置"});
+  await title.waitFor();
+  const appearance = preferences.getByRole("combobox", {name: "外观"});
+  await appearance.selectOption("light");
+  assert.equal(await page.locator("html").getAttribute("data-appearance"), "light");
+  await checkContrast(title, preferences, "浅色设置标题");
+  if (evidence) await page.screenshot({path: path.join(evidence, "settings-light.png")});
+  await appearance.selectOption("dark");
+  assert.equal(await page.locator("html").getAttribute("data-appearance"), "dark");
+  await checkContrast(title, preferences, "深色设置标题");
+  if (evidence) await page.screenshot({path: path.join(evidence, "settings-dark.png")});
+  await appearance.selectOption("system");
+  await preferences.getByRole("button", {name: "返回对话"}).click();
+  await editor.waitFor();
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();
   await restored.getByRole("region", { name: "目录决策" }).locator("svg[role=img]").waitFor();

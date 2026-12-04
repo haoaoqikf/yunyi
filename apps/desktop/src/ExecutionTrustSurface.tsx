@@ -1,4 +1,5 @@
 import type { SurfaceBodyProps } from "./SurfaceHost";
+import { Button } from "./design-system/components/Button";
 
 const TITLES = {
   grant: "授权云仪使用全部功能",
@@ -17,8 +18,8 @@ const LABELS: Record<string, string> = {
 export function ExecutionTrustSurface({ surface, act, busy }: SurfaceBodyProps) {
   const { mode = "status", granted = {}, capabilities = [] } = surface.payload;
   return (
-    <section aria-label={TITLES[mode]} className="approval">
-      <strong>{TITLES[mode]}</strong>
+    <section aria-label={TITLES[mode]} className="surface-approval execution-trust">
+      <h4>{TITLES[mode]}</h4>
       {mode === "status" && <p>{Object.keys(granted).length ? "已全局授权" : "未授权"}</p>}
       {mode === "revoke" ? (
         <p>云仪将阻止新的执行和后台采集，并尝试停止在途任务。已经发生的操作不会自动恢复。</p>
@@ -33,11 +34,13 @@ export function ExecutionTrustSurface({ surface, act, busy }: SurfaceBodyProps) 
         </ul>
       )}
       {surface.outcome && <p>{surface.outcome}</p>}
-      {surface.actions.map(({ id }) => (
-        <button key={id} type="button" disabled={busy} onClick={() => void act(id)}>
-          {LABELS[id]}
-        </button>
-      ))}
+      <div className="surface-actions">
+        {surface.actions.map(({ id }) => (
+          <Button key={id} disabled={busy} onClick={() => void act(id)}>
+            {LABELS[id]}
+          </Button>
+        ))}
+      </div>
     </section>
   );
 }

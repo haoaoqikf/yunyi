@@ -14,17 +14,21 @@ export default function DailyChart({ chart }: { chart: Chart }) {
   const colors = useChartColors();
   const options = useMemo(() => ({
       textStyle: chartText(colors),
-      grid: { left: 32, right: 12, top: 20, bottom: 30 },
+      grid: { left: 12, right: 10, top: 22, bottom: 14, containLabel: true },
       tooltip: { trigger: "axis", ...chartTooltip(colors) },
       xAxis: {
         type: "category",
         data: days.map((d) => d.date.slice(5)),
-        axisLabel: { color: colors.caption },
+        axisTick: { show: false },
+        axisLine: { lineStyle: { color: colors.grid } },
+        axisLabel: { ...chartText(colors), hideOverlap: true, margin: 8 },
       },
       yAxis: {
         type: "value",
         minInterval: 1,
-        axisLabel: { color: colors.caption },
+        splitNumber: 4,
+        axisLine: { show: false },
+        axisLabel: { ...chartText(colors), hideOverlap: true, margin: 8 },
         splitLine: { lineStyle: { color: colors.grid } },
       },
       series: [
@@ -38,8 +42,8 @@ export default function DailyChart({ chart }: { chart: Chart }) {
   }), [days, colors]);
   const day = selected === null ? null : days[selected];
   return (
-    <figure>
-      <figcaption>每日新增事项</figcaption>
+    <figure className="daily-chart">
+      <figcaption className="figure-heading">每日新增事项</figcaption>
       <ChartView options={options} onPointClick={(event) => select(event.dataIndex)} />
       <div className="days">
         {days.map((d, i) => (

@@ -1,11 +1,13 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Download, FileWarning, Maximize2, Minimize2, Minus, Plus, RotateCw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
 const Markdown = lazy(() => import("react-markdown"));
 const PanelCard = lazy(() =>
   import("./Panel").then((module) => ({ default: module.PanelCard })),
 );
 import type { Panel, ResourceReference } from "./client";
+import { Button } from "./design-system/components/Button";
+import { Icon } from "./design-system/icons/Icon";
 import { openExternal } from "./client";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams } from "./viewState";
@@ -16,10 +18,11 @@ type PreviewControls = { onTogglePreviewFocus?: () => void; previewFocused?: boo
 function PreviewFocusButton({ onTogglePreviewFocus, previewFocused }: PreviewControls) {
   if (!onTogglePreviewFocus) return null;
   const label = previewFocused ? "恢复分栏" : "全宽预览";
-  const Icon = previewFocused ? Minimize2 : Maximize2;
   return (
-    <button type="button" className="quiet" onClick={onTogglePreviewFocus}
-      aria-label={label} title={label}><Icon size={16} aria-hidden="true" />{label}</button>
+    <Button variant="quiet" onClick={onTogglePreviewFocus} aria-label={label} title={label}>
+      <Icon name={previewFocused ? "collapse" : "expand"} size="toolbar" />
+      <span>{label}</span>
+    </Button>
   );
 }
 
@@ -48,9 +51,9 @@ export function ResourcePanel({ resource, onClose, onTogglePreviewFocus, preview
         </div>
         <div className="resource-panel-actions">
           <PreviewFocusButton onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused} />
-          <button ref={closeButton} type="button" className="quiet" onClick={onClose}>
-            <X size={16} aria-hidden="true" />关闭
-          </button>
+          <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="关闭" title="关闭">
+            <Icon name="close" size="toolbar" /><span>关闭</span>
+          </Button>
         </div>
       </header>
       <div className="resource-body">
@@ -84,20 +87,22 @@ export function PanelSidePane({ panel, messageId, onClose, onTogglePreviewFocus,
     <aside className="resource-panel" aria-label={`${panel.title} 面板`}>
       <header>
         <div>
-          <strong>{panel.title}</strong>
+          <div className="resource-title"><strong>{panel.title}</strong></div>
           <small>交互面板</small>
         </div>
         <div className="resource-panel-actions">
           <PreviewFocusButton onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused} />
-          <button ref={closeButton} type="button" className="quiet" onClick={onClose}>
-            <X size={16} aria-hidden="true" />关闭
-          </button>
+          <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="关闭" title="关闭">
+            <Icon name="close" size="toolbar" /><span>关闭</span>
+          </Button>
         </div>
       </header>
       <div className="resource-body">
-        <Suspense fallback={<p className="resource-loading">正在加载面板…</p>}>
-          <PanelCard part={panel} messageId={messageId} side />
-        </Suspense>
+        <div className="preview-figure">
+          <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
+            <PanelCard part={panel} messageId={messageId} side />
+          </Suspense>
+        </div>
       </div>
     </aside>
   );

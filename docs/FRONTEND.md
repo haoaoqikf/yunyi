@@ -27,7 +27,16 @@
 - 正文优先易读，标题靠字号和字重区分。操作和注释比正文轻，不使用过细字重；用 Windows 系统字体栈，不打包苹果字体。代码与路径用等宽字体，表格和变化读数用等宽数字。静态图融入正文，阴影留给浮层。
 - 图标采用同一套线端、视觉重量和语义尺寸，在不同字号旁保持对齐。常用动作保持中性，图标按钮有可读名称，陌生动作带文字。不要用颜色独自表达状态。
 - 图表和工程图在标题同排提供轻量「更多」动作，用户可查看数据或文字结构，或主动在右侧打开。菜单支持键盘和 Escape，打开侧栏后返回原触发器。折线优先用真实坐标、清楚的标签和克制的网格；多系列线型不同，双折线在空间允许时有端点标注；缺失值断开，不为动效调整数据。交互面板以细线分组，滑杆保留原生键盘能力和可读的当前值。
-评审借鉴 [Apple Design Skill 的跨平台指南](https://github.com/dickwu/apple-design-skill/blob/main/references/cross-platform.md)，采用 Windows 的系统交互。风格参考包括 Apple Notes 的内容优先、Spotlight 的简洁入口与按需呈现、Keynote 的留白与信息层级，以及 Apple 设置界面一致的组件与交互。
+### 对照样本与验收
+
+| 界面 | 官方参考 | 在云仪检查什么 |
+| --- | --- | --- |
+| 对话与长回答 | [Apple 支持中文站](https://support.apple.com/zh-cn) · [HIG 排版](https://developer.apple.com/design/human-interface-guidelines/typography) | 标题、正文、注释、数字一眼可区分；先读结论，再看图；输入框与工具栏不抢注意力。以 Windows 简中系统字体实测，不复制官网营销字号。 |
+| 色彩与图标 | [HIG 色彩](https://developer.apple.com/design/human-interface-guidelines/color) · [HIG 图标](https://developer.apple.com/design/human-interface-guidelines/icons) | 白色阅读区、微冷灰工具面、明确的前景层级；蓝色只承担主动作与链接，数据独立用色；图标和同排文字的视觉重量一致。 |
+| 设置与预览 | [macOS 系统设置](https://support.apple.com/zh-cn/guide/mac-help/mh15217/mac) · [macOS 预览](https://support.apple.com/zh-cn/guide/preview/prvw11470/mac) | 相关选项成组，单行标签与控件对应；资源名称和短工具条在上，文件内容占据主体，文件像素不重着色。 |
+| 图表 | [HIG Charts](https://developer.apple.com/design/human-interface-guidelines/charts) | 标题和单位写清；弱化网格与轴线，同一数据不重复堆信息；轴标签无裁切，展开明细有键盘入口。 |
+
+先用同一条完整回答比较改动前后的浅色、深色、窄窗口和分栏实跑截图。截图必须包含实际加载完的内容，不拿静态稿或加载态充当效果图。日常文本以及附属说明按有效背景检查 4.5:1，不用透明度压低正文可读性。用业务端到端覆盖设置、资源、进度、任务以及批准和取消动作；Windows 安装版和真实模型的结论单独记录。审美以实际读图为判断，构建成功或 CSS 检查不能代替。
 
 ## 4. 交互规范
 

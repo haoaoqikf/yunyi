@@ -94,6 +94,8 @@ jobs:
           npm run build
           npx playwright-core install chromium --only-shell
       - name: Verify task locations and gradual presentation through the core
+        env:
+          YUNYI_CHAT_LAYOUT_EVIDENCE: .tools/desktop-visual-evidence
         run: |
           python -m pytest --basetemp "$env:RUNNER_TEMP/yunyi-workspace-tests" packages/core/tests/integration/test_workspace_business.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -104,3 +106,11 @@ jobs:
           npm run test:e2e -- browser statistics
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser resources
+      - name: Save Windows Chromium visual evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-chromium-interface
+          path: .tools/desktop-visual-evidence/*.png
+          if-no-files-found: ignore
+          retention-days: 7

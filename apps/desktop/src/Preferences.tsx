@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { ChevronLeft, SunMoon } from "lucide-react";
+import { Button } from "./design-system/components/Button";
+import { Icon } from "./design-system/icons/Icon";
 import type { Appearance } from "./appearance";
 import type { SettingsData } from "./client";
 import { Settings } from "./Settings";
@@ -33,11 +34,14 @@ export default function Preferences(props: Props) {
       }}
     >
       <div className="preferences-inner">
-        <button ref={back} className="quiet back" onClick={props.onClose}>
-          <ChevronLeft size={17} />
+        <Button ref={back} variant="quiet" className="back" onClick={props.onClose}>
+          <Icon name="back" size="toolbar" />
           返回对话
-        </button>
-        <h1>设置</h1>
+        </Button>
+        <header className="preferences-heading">
+          <h1>设置</h1>
+          <p>调整外观，管理云仪使用的问答模型。</p>
+        </header>
         {props.offline && (
           <p className="notice" role="status">
             本地核心未连接，显示的是上次读取的模型配置。
@@ -47,7 +51,7 @@ export default function Preferences(props: Props) {
           </p>
         )}
         <label className="appearance">
-          <SunMoon size={17} aria-hidden="true" />
+          <span className="setting-glyph"><Icon name="appearance" size="toolbar" /></span>
           <span>外观</span>
           <select
             value={props.appearance}

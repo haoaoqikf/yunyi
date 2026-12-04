@@ -64,16 +64,16 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   const xTitle = axisTitle(node.x.label, node.x.unit);
   const yTitle = axisTitle(node.y?.label ?? (node.kind === "histogram" ? "频数" : "数值"), node.kind === "heatmap" ? node.y?.unit : node.y?.unit ?? valueUnit(node));
   const category = (labels: string[], name: string) => ({
-    type: "category", data: labels, name, nameLocation: "middle", nameGap: 32,
+    type: "category", data: labels, name, nameLocation: "middle", nameGap: 26,
     axisLabel, axisLine: { lineStyle: { color: colors.grid } }, ...title,
   });
   const value = (name: string, showGrid: boolean, scale: boolean) => ({
-    type: "value", name, scale, axisLabel: { ...axisLabel, formatter: chartNumber }, ...title,
+    type: "value", name, scale, splitNumber: 4, axisLine: { show: false }, axisLabel: { ...axisLabel, formatter: chartNumber }, ...title,
     splitLine: { show: showGrid, lineStyle: { color: colors.grid } },
   });
   const count = node.kind === "bar" || node.kind === "mixed" || node.kind === "histogram" || node.kind === "waterfall";
   if (data.mode === "numeric") {
-    return { xAxis: value(xTitle, false, true), yAxis: value(yTitle, true, true) };
+    return { xAxis: { ...value(xTitle, false, true), nameLocation: "middle", nameGap: 25 }, yAxis: value(yTitle, true, true) };
   }
   if (data.mode === "heatmap") {
     return {
@@ -85,7 +85,7 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   const categories = category(names, xTitle);
   if (node.horizontal) {
     return {
-      xAxis: value(yTitle, true, !count),
+      xAxis: { ...value(yTitle, true, !count), nameLocation: "middle", nameGap: 25 },
       yAxis: { ...categories, nameLocation: "end", nameGap: 8 },
     };
   }
@@ -119,10 +119,10 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
     legend: lineChart ? { ...legend, top: undefined, bottom: 0, left: 0 } : legend,
     tooltip: { trigger: "axis", ...tooltip },
     grid: {
-      left: data.mode === "heatmap" || node.horizontal ? 56 : 38,
-      right: endLabels ? 74 : 16,
+      left: data.mode === "heatmap" || node.horizontal ? 32 : 12,
+      right: endLabels ? 74 : 10,
       top: legend.show && !lineChart ? 40 : 28,
-      bottom: data.mode === "heatmap" ? 70 : lineChart && legend.show ? 63 : 44,
+      bottom: data.mode === "heatmap" ? 70 : lineChart && legend.show ? 58 : 36,
       containLabel: true,
     },
     ...axisOptions(node, data, colors),
@@ -340,7 +340,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
         connectNulls: false,
         symbol: "circle",
         symbolSize: 5,
-        barMaxWidth: 28,
+        barMaxWidth: 44,
         tooltip: {
           valueFormatter: (value: number) => displayValue(value, valueUnit(node, series.unit)),
         },
