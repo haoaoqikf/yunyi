@@ -339,7 +339,7 @@ class Runtime:
                 previous = body, parts, sources
                 hint = (" 图表用有界 values 序列，slider 用 bind 关联数值 state。" if has_controls else "")
                 if part is None:
-                    raise ModelRetry("没有有效 panel。请返回含 body 和 component 的 JSON，检查 type、title 和 layout。" + target_guidance + hint)
+                    raise ModelRetry(PANEL_FOCUS.strip() + "上次没有有效 panel；按字段结构完整替换原回复。" + target_guidance + hint)
                 raise ModelRetry("面板校验后缺少 " + "、".join(sorted(missing)) + "。请重写完整 JSON。" + target_guidance + hint)
         return agent
 

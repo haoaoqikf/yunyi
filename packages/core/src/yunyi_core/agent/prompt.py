@@ -33,7 +33,18 @@ _NAMED_VISUAL = re.compile(
     + _VISUAL_NAMES_RE + ")"
 )
 
+_STATIC_LINE_FORMAT = (
+    '固定观测值折线图使用这个完整结构，用本题数据替换示例：'
+    '{"body":"## 观察结果\\n\\n**先说结论。**","component":{"type":"panel","title":"两条序列",'
+    '"layout":{"type":"chart","kind":"line","x":{"label":"日期"},"y":{"label":"数值","unit":"单位"},'
+    '"categories":["1日","2日"],"series":[{"label":"第一组","values":[7,4]},'
+    '{"label":"第二组","values":[3,2]}]}},"tail":"图后补充说明。"}。'
+    '日期是 categories 的字符串，每组 values 使用相同顺序和长度，数值不带单位；只有一组时删掉第二组。'
+    '连续数值横轴改用每组 points 的 [x,y] 对。若题目要求滑杆，不用上述固定数组，使用后面的联动结构。'
+)
+
 _VISUAL_KIND_GUIDANCE = {
+    "line": _STATIC_LINE_FORMAT,
     "funnel": '漏斗图必须写 kind=funnel；layout.x 写阶段名称，categories 写给定阶段，'
               '只给一个 series，其 values 按相同顺序写原始人数，不能把百分比当人数。用 body 点出最显著结论，用 tail 补充用户要求的口径或解释。',
     "waterfall": '瀑布图写 kind=waterfall；categories 是贡献项，series 单个 values 写每步带符号增量，不提交累计总量。',
@@ -97,6 +108,7 @@ def wants_visual(text):
 PANEL_FOCUS = (
     '\n用户明确要内置面板。不生成网页。只输出一个 JSON 对象，body 是简短结论，'
     'component 是含 type=panel、title、layout 的一个面板对象。需要图后解释时，放在 JSON 最后的 tail 普通文本字段，不能全塞进 body；面板口径脚注用 note。'
+    'Markdown（标题、加粗、列表）只放在 body 或 tail 字符串中，换行用 JSON 转义；整个对象之外不要写 Markdown、代码围栏或文字。'
     '普通静态表、图或说明不需要 state/computed；只有要求调整参数才声明输入和派生值。'
 )
 

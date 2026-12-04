@@ -37,7 +37,8 @@ function start(script, data, onEvent = () => {}) {
   if (!runVisualLive) child.stderr.pipe(process.stderr);
   else readline.createInterface({ input: child.stderr }).on("line", (line) => {
     if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
-      || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line))
+      || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line)
+      || /^VISUAL_PANEL native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+$/.test(line))
       console.error(line);
   });
   let readyResolve;
