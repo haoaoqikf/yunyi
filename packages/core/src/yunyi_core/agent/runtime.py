@@ -44,7 +44,9 @@ from .workspaces import audio_only, resolve_workspace
 from .. import surface_policy
 from ..errors import UserError
 from . import models, tools
-from .prompt import COMPACT_TOOLS, TOOLS, VISUAL_FOCUS, WEB_TOOLS, wants_visual
+from .prompt import (
+    COMPACT_TOOLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS, wants_native_panel, wants_visual,
+)
 
 COMMAND_TIMEOUT = 60.0
 OUTPUT_CHARS = 8000
@@ -244,7 +246,7 @@ class Runtime:
         )
 
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
-               audio_task=False):
+               audio_task=False, native_panel=False):
         shell = None
         if not inquiry and not audio_task and capability_state.local_tools_available(workdir, compact):
             shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
@@ -265,7 +267,8 @@ class Runtime:
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
             instructions=(
                 self.instructions(compact, workdir=workdir)
-                + (VISUAL_FOCUS if visual and not compact else "")
+                + (PANEL_FOCUS if native_panel and not compact
+                   else VISUAL_FOCUS if visual and not compact else "")
             ),
             capabilities=capabilities,
         )
@@ -294,15 +297,16 @@ class Runtime:
                 choice.prior_request, ensure_ascii=False,
             )
         visual = not inquiry and wants_visual(body)
+        native_panel = not inquiry and wants_native_panel(body)
         try:
-            model, budget = models.selected(self.store, self.vault, visual=visual)
+            model, budget = models.selected(self.store, self.vault, visual=visual or native_panel)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         ctx = self._context(item, workdir, question, run)
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
-                            visual=visual, audio_task=audio_only(body))
+                            visual=visual, audio_task=audio_only(body), native_panel=native_panel)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
@@ -615,14 +619,15 @@ class Runtime:
                     results.metadata[call_id]["decision_fingerprint"] = decision["fingerprint"]
         ctx = self._context(item, workdir, question, run)
         visual = wants_visual(body)
+        native_panel = wants_native_panel(body)
         try:
-            model, budget = models.selected(self.store, self.vault, visual=visual)
+            model, budget = models.selected(self.store, self.vault, visual=visual or native_panel)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,
-                            audio_task=audio_only(body))
+                            audio_task=audio_only(body), native_panel=native_panel)
         token = CancellationToken()
         with self.lock:
             with self.store.connect() as db:

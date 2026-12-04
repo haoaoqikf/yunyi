@@ -48,8 +48,15 @@ async function visualLive(page, { evidence, timeout, report }) {
           const panel = reply.locator(".panel").first();
           const slider = panel.getByRole("slider").first();
           const plot = panel.locator("canvas").first();
-          await plot.waitFor();
-          await slider.waitFor();
+          await panel.waitFor({timeout: 6000}).catch(() => {
+            throw new Error("最终回答缺少结构化面板");
+          });
+          await plot.waitFor({timeout: 6000}).catch(() => {
+            throw new Error("面板缺少可绘制的图");
+          });
+          await slider.waitFor({timeout: 6000}).catch(() => {
+            throw new Error("面板缺少可操作的滑杆");
+          });
           const metric = panel.locator(".panel-metric-value").first();
           const beforeMetric = await metric.innerText();
           const priorValue = await slider.inputValue();

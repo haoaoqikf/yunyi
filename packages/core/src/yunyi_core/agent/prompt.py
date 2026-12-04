@@ -8,8 +8,24 @@ _VISUAL_INTENT = re.compile(
 )
 
 
+def wants_native_panel(text):
+    return bool(re.search(r"(?:云仪|内置|原生|声明式|结构化|组合)的?(?:交互)?面板", text))
+
+
 def wants_visual(text):
-    return bool(_VISUAL_INTENT.search(text))
+    return not wants_native_panel(text) and bool(_VISUAL_INTENT.search(text))
+
+
+PANEL_FOCUS = (
+    '\n用户要的是内置声明式界面。不调用工具、不生成网页。唯一输出是裸 JSON 对象：'
+    '先写简短 body，再写 components 数组，里面放一个 type=panel 的完整对象。'
+    '按 title、state、computed、layout、note 的顺序写。用一个有 min/max/step/default 的 number 状态。'
+    '根 layout 为 vstack，依次放图表、有关读数、绑定状态的 slider。'
+    '图表的 values 要用序列表达式依赖 slider 状态，不能用固定数组；指标也引用该状态。'
+    '格式参考：{"type":"chart","kind":"line","x":{"label":"横轴"},"series":'
+    '[{"label":"读数","values":{"each":"x","from":0,"to":6,"step":1,"expr":"amount * x"}}]}。'
+    '这里的 amount 要换成自己声明的参数，note 用一句话说明口径。按用户的问题选择准确单位和表达式。'
+)
 
 
 VISUAL_FOCUS = (
