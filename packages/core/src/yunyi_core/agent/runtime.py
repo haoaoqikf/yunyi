@@ -40,7 +40,7 @@ from pydantic_ai_harness import FileSystem, Shell
 from . import capabilities as capability_state
 from .trust import ToolTrust
 from .web import web_capabilities
-from .workspaces import audio_only, resolve_workspace
+from .workspaces import audio_only, question_text, resolve_workspace
 
 from .. import surface_policy
 from ..errors import UserError
@@ -276,14 +276,34 @@ class Runtime:
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
         if native_panel and not compact:
+            requested = question_text(self.store, ctx.question)
+            required = {
+                kind for kind, words in (
+                    ("chart", ("折线图", "曲线", "柱状图", "散点图", "图表")),
+                    ("slider", ("滑杆", "滑块", "滑条")),
+                )
+                if any(word in requested for word in words)
+                and not any(f"{prefix}{word}" in requested for word in words for prefix in ("不要", "无需", "不用"))
+            }
+
+            def node_kinds(node):
+                for child in node.get("children", []):
+                    yield from node_kinds(child)
+                yield node["type"]
+
             @agent.output_validator
             def require_panel(output):
-                # 工具审批仍按原机制暂停；只有最终文本需要可验证的原生面板。
-                if isinstance(output, str) and not any(
-                    part.get("type") == "panel" for part in parse_reply(output)[1]
-                ):
-                    raise ModelRetry("没有得到有效的 panel。请用一个 JSON 对象返回正文和 components；"
-                                     "检查 panel 的 state、computed、layout 和 note。")
+                # 工具审批仍按原机制暂停；最终文本须包含请求的可验证节点，而不只是一张空面板。
+                if not isinstance(output, str):
+                    return output
+                part = next((item for item in parse_reply(output)[1] if item["type"] == "panel"), None)
+                if part is None:
+                    raise ModelRetry("没有有效 panel。请返回含 body 和 components 的 JSON，检查 state、computed、layout 和 note。")
+                missing = required.difference(node_kinds(part["layout"]))
+                if missing:
+                    raise ModelRetry("面板校验后缺少 " + "、".join(sorted(missing)) +
+                                     "。请重写完整 JSON；chart 的每个序列用 values（包含 each/from/to/step/expr），"
+                                     "slider 用 bind 指向一个已声明的数值参数。")
                 return output
         return agent
 

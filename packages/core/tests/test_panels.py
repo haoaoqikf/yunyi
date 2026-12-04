@@ -314,3 +314,25 @@ def test_focus_survives_streaming_failure_and_retry(tmp_path, vault):
         assert "界面焦点是用户当前查看" in json.dumps(
             provider.requests[-1]["body"], ensure_ascii=False
         )
+
+
+def test_native_panel_retries_when_requested_chart_is_missing(tmp_path, vault):
+    from support import harness
+
+    valid = base()
+    partial = copy.deepcopy(valid)
+    partial["layout"]["children"] = [
+        node for node in partial["layout"]["children"] if node["type"] != "chart"
+    ]
+    steps = [
+        {"kind": "text", "text": json.dumps({"body": "估算结果", "components": [part]}, ensure_ascii=False)}
+        for part in (partial, valid)
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        q = app.handlers["chat.send"](text="用云仪内置面板算复利，显示图表并用滑杆调参数。")["id"]
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == q)
+        part, = answer["detail"]["components"]
+        assert find(part["layout"], "chart") is not None
+        assert find(part["layout"], "slider") is not None
+        assert any("面板校验后缺少 chart" in json.dumps(request["body"], ensure_ascii=False)
+                   for request in provider.requests)
