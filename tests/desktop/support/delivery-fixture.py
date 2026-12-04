@@ -30,7 +30,7 @@ HTML = """<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>交�
 VISUAL_HTML = """<!doctype html><html lang="zh"><meta charset="utf-8">
 <title>电压演示</title><svg viewBox="0 0 240 100" width="240" height="100" role="img" aria-label="电压条">
 <rect id="voltage" y="20" width="64" height="60" fill="#2869bb"/></svg>
-<label>电压 <input id="level" type="range" min="1" max="6" value="2"></label>
+<label style="display:block;margin-top:390px">电压 <input id="level" type="range" min="1" max="6" value="2"></label>
 <script>level.oninput=()=>voltage.setAttribute('width', String(Number(level.value)*32));</script></html>"""
 
 

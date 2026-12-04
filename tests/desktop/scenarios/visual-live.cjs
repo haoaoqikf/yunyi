@@ -46,11 +46,17 @@ async function visualLive(page, { evidence, timeout, report }) {
       await artwork.waitFor();
       const slider = frame.getByRole("slider").first();
       await slider.waitFor({timeout: 16000});
+      const handle = await slider.elementHandle();
+      await (await handle.ownerFrame()).waitForFunction(
+        (el) => el.getBoundingClientRect().bottom <= window.innerHeight && window.scrollY === 0,
+        handle, { timeout: 3000 },
+      );
       const art = await artwork.boundingBox();
       const control = await slider.boundingBox();
       const host = await iframe.boundingBox();
       assert(art.width >= 150 && art.height >= 90, `${id} 主图面积不足`);
-      assert(art.y < host.y + host.height && control.y < host.y + host.height, `${id} 主图和操作未同时进入演示首屏`);
+      assert(art.y >= host.y - 1 && art.y + art.height <= host.y + host.height + 1
+        && control.y >= host.y - 1 && control.y + control.height <= host.y + host.height + 1, `${id} 主图和操作未同时进入演示首屏`);
       const before = await slider.inputValue();
       const beforeGraphic = await artwork.screenshot();
       await slider.press("ArrowRight");

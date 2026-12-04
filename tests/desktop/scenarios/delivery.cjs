@@ -47,8 +47,15 @@ async function showVisual(page) {
   const frame = inline.frameLocator("iframe");
   const voltage = frame.locator("#voltage");
   await voltage.waitFor();
+  const slider = frame.getByRole("slider", {name: "电压"});
+  const handle = await slider.elementHandle();
+  // 夹具控件超出默认 iframe 高度；必须在键盘聚焦引发滚动前完整可见。
+  await (await handle.ownerFrame()).waitForFunction(
+    (el) => el.getBoundingClientRect().bottom <= window.innerHeight && window.scrollY === 0, handle,
+  );
+  assert((await iframe.boundingBox()).height <= 620);
   const before = await voltage.getAttribute("width");
-  await frame.getByRole("slider", {name: "电压"}).press("ArrowRight");
+  await slider.press("ArrowRight");
   assert.notEqual(await voltage.getAttribute("width"), before);
 }
 

@@ -291,16 +291,23 @@ export function WebView({ resource, onRetry, inline = false }: { resource: Resou
   const { text, error } = useResourceText(resource);
   const [source, setSource] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  const [visualHeight, setVisualHeight] = useState(0);
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
-      const data = event.data as { type?: string; params?: unknown };
-      if (data?.type !== "yunyi.params") return;
-      saveViewState(resource, { webParams: cleanWebParams(data.params) });
+      const data = event.data as { type?: string; params?: unknown; height?: unknown };
+      if (inline && data?.type === "yunyi.visual-size" && event.origin === "null"
+        && typeof data.height === "number" && Number.isFinite(data.height) && data.height > 0) {
+        // 只增长，避免用 vh 排版的页面反复放大缩小；消息不能影响其它资源或窗口。
+        const height = Math.min(620, Math.ceil(data.height));
+        setVisualHeight((current) => Math.max(current, height));
+      } else if (data?.type === "yunyi.params") {
+        saveViewState(resource, { webParams: cleanWebParams(data.params) });
+      }
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [resource.id, resource.version]);
+  }, [inline, resource.id, resource.version]);
   const [initialParams, setInitialParams] = useState(() => readViewState(resource).webParams ?? {});
   function switchView() {
     if (source) setInitialParams(readViewState(resource).webParams ?? {});
@@ -322,7 +329,8 @@ export function WebView({ resource, onRetry, inline = false }: { resource: Resou
           ref={frame}
           title={resource.name}
           sandbox="allow-scripts"
-          srcDoc={injectViewParams(text, initialParams)}
+          style={inline && visualHeight ? { minHeight: visualHeight } : undefined}
+          srcDoc={injectViewParams(text, initialParams, inline)}
         />
       )}
     </div>

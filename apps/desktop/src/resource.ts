@@ -149,18 +149,40 @@ export function useResourceText(ref: ResourceReference | null) {
 }
 
 
-/** 在生成网页开头注入参数恢复脚本，避免父页面在 iframe 加载前后发送时机不确定。 */
-export function injectViewParams(html: string, params: Record<string, unknown>) {
-  if (!params || !Object.keys(params).length) return html;
-  const payload = JSON.stringify(params).replace(/</g, "\\u003c");
-  const script = `<script>(function(){var params=${payload};` +
-    `function restore(){window.postMessage({type:"yunyi.restore",params:params},"*")}` +
-    `if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",restore,{once:true})}` +
-    `else{restore()}})();</script>`;
+/** 给不透明沙箱内的演示测量图和控件。父页面只接受有界的像素高度。 */
+const visualSizeScript = `<script>(function(){
+  function start(){
+    function measure(){
+      var bottom=0;
+      document.querySelectorAll("svg,canvas,input[type=range]").forEach(function(el){
+        var rect=el.getBoundingClientRect();
+        if(rect.width>0 && rect.height>0) bottom=Math.max(bottom,rect.bottom+window.scrollY);
+      });
+      if(bottom>0) parent.postMessage({type:"yunyi.visual-size",height:Math.ceil(bottom+16)},"*");
+    }
+    measure();
+    new ResizeObserver(measure).observe(document.body);
+    window.addEventListener("load",measure,{once:true});
+    window.addEventListener("resize",measure);
+  }
+  if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",start,{once:true});
+  else start();
+})();</script>`;
+
+/** 保留文档模式，在页面运行前装好查看状态和可选的尺寸通知。 */
+export function injectViewParams(html: string, params: Record<string, unknown>, inline = false) {
+  let script = inline ? visualSizeScript : "";
+  if (params && Object.keys(params).length) {
+    const payload = JSON.stringify(params).replace(/</g, "\\u003c");
+    script += `<script>(function(){var params=${payload};` +
+      `function restore(){window.postMessage({type:"yunyi.restore",params:params},"*")}` +
+      `if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",restore,{once:true})}` +
+      `else{restore()}})();</script>`;
+  }
+  if (!script) return html;
   if (/<head(?:\s[^>]*)?>/i.test(html)) {
     return html.replace(/<head(?:\s[^>]*)?>/i, (head) => head + script);
   }
-  // 保留文档模式；把脚本放在 doctype 前会使部分预览进入怪异模式。
   const doctype = html.match(/^\s*<!doctype[^>]*>/i)?.[0];
   return doctype ? doctype + script + html.slice(doctype.length) : script + html;
 }
