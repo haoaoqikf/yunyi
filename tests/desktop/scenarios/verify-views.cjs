@@ -13,7 +13,6 @@ const path = require("path");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { chromium } = require("playwright-core");
-const { captureAppearance } = require("./capture-desktop-appearance.cjs");
 
 const out = process.argv[2] || process.env.TEMP;
 const dist = path.join(__dirname, "../../..", "apps", "desktop", "dist");
@@ -99,7 +98,6 @@ async function main() {
   check((await file.locator("button").count()) === 0, "文件卡不提供打开或执行");
   await page.screenshot({ path: path.join(out, "yunyi-views.png") });
   shots.push(path.join(out, "yunyi-views.png"));
-  shots.push(...await captureAppearance(page, out, "conversation"));
   const panel = page.getByRole("region", { name: "复利估算" });
   await panel.getByText("预计最终资产").waitFor();
   check(await panel.getByRole("slider", { name: /每月投入金额.*临时追加/ }).isVisible(),
@@ -120,7 +118,6 @@ async function main() {
   await details.locator("summary").click();
   await panel.getByRole("button", { name: "重置参数" }).click();
   check(await metric.innerText() === initial, "重置后恢复默认读数");
-  shots.push(...await captureAppearance(page, out, "panel", panel));
 
   await page.locator("textarea").fill("给我用图表表示一下中国近20年来的人口数量变化。");
   await page.getByRole("button", { name: "发送", exact: true }).click();
@@ -142,7 +139,6 @@ async function main() {
   await year.press("End");
   check((await populationChart.getByLabel("所选数据点").innerText()).includes("140489"),
     "人口图可用键盘读取最新年份");
-  shots.push(...await captureAppearance(page, out, "population", populationReply));
 
   const hostPid = Number(process.env.YUNYI_E2E_HOST_PID);
   if (Number.isSafeInteger(hostPid) && hostPid > 0) {

@@ -52,7 +52,7 @@ npm run desktop
 
 ## 业务测试与验收
 
-优先从对话或真实核心协议入口验证业务结果，单测只保护难在端到端稳定覆盖的边界。完整命令、环境和覆盖范围见[桌面业务验收](tests/desktop/README.md)。真实供应商抽查、物理课堂和性能对照位于 [experiments](experiments/README.md)，不进入日常测试。
+优先从对话或真实核心协议入口验证业务结果，单测只保护难在端到端稳定覆盖的边界。完整命令、环境和覆盖范围见[桌面业务验收](tests/desktop/README.md)。真实供应商与 ACP 发布前抽查位于 [experiments](experiments/README.md)，不进入日常测试。
 
 ## 使用 OpenSpec
 

@@ -12,7 +12,6 @@
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright-core");
-const { captureAppearance } = require("./capture-desktop-appearance.cjs");
 
 const work = process.argv[2];
 const out = process.argv[3] || process.env.TEMP;
@@ -98,7 +97,6 @@ async function main() {
   );
   await page.screenshot({ path: path.join(out, "yunyi-modal.png") });
   shots.push(path.join(out, "yunyi-modal.png"));
-  shots.push(...await captureAppearance(page, out, "approval"));
 
   // Esc 只关闭：不产生决定，文件仍在原处。
   await page.keyboard.press("Escape");

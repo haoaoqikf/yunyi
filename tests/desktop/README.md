@@ -29,6 +29,8 @@ npm run test:e2e:desktop -- delivery
 
 交付场景从空白会话出发：生成并操作网页、下载两个同名且内容不同的 PDF、检查两个文件都保留、从结果卡请求打开正确目录、确认没有多余工作目录或全局授权卡，重启后再回看。项目专用的测试核心只安装到临时测试目录，不进入正式包。它从本机假服务器读取文件，Windows 场景调用真实系统定位；浏览器场景只检查传给系统入口的路径。失败截图保留在隔离的证据目录。
 
-`resources`、`views`、`surfaces`、`modal`、`config` 仍可通过同一个 Windows 入口单独运行。真实供应商、ACP 真服务和性能实验见 [experiments](../../experiments/README.md)。
+`resources`、`views`、`surfaces`、`modal`、`config` 仍可通过同一个 Windows 入口单独运行。真实供应商与 ACP 发布前验收见 [experiments](../../experiments/README.md)。
 
 测试精简：文档读取失败后的重试、生成网页的源码切换与隔离、交付文件的目录定位均已有浏览器业务场景，移除了三条仅检查组件渲染或动作转发的重复测试。
+
+已下线的物理课堂、一次性启动性能对照、重复供应商探针和外观采样已移除；常规截图、失败证据及业务断言仍保留。

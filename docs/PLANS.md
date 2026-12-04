@@ -23,7 +23,7 @@
 ### 测试架构
 
 - Windows 桌面验收从真实对话入口检查最终结果；Python 核心协议套件覆盖低成本的业务分支。Chromium 桥接验证独立命名，不当作 Windows 原生证据。
-- 测试夹具与启动脚本在 [tests/desktop](../tests/desktop/README.md)；真实模型验证与性能对照按需运行，不作为日常回归门槛。
+- 测试夹具与启动脚本在 [tests/desktop](../tests/desktop/README.md)；真实供应商与 ACP 验证按需运行，不作为日常回归门槛。
 
 
 - 用隔离数据和模拟服务做可重复回归，用安装版、真实供应商、授权仓库与真实适配器完成发布前验收。[核心端到端用例](../packages/core/tests/e2e/) · [桌面验证脚本](../tests/desktop/verify-desktop-ui.cjs) · [真实问答验证脚本](../experiments/providers/verify-real-e2e.py) · [ACP 验证脚本](../experiments/providers/verify-acp.py)

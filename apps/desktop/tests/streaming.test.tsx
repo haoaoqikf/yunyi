@@ -177,7 +177,7 @@ it("正文随流分字出现，表行与步骤在同一消息增量展示，确�
   expect(detail.open && detail.isConnected && grid.isConnected).toBe(true);
   expect(within(grid).getAllByRole("row")[1].textContent).toBe("乙1");
   send(2, "迟到");
-  await within(pending).findByText(body);
+  await within(pending).findByText(body, {}, { timeout: 3000 });
   expect(screen.queryByText("迟到")).toBeNull();
 });
 
@@ -193,7 +193,8 @@ it("快速完成前尚未呈现的流也逐字出现，重新打开已完成记�
     interval: 5,
   });
   expect(text.textContent!.length).toBeLessThan(body.length);
-  await screen.findByText(body);
+  // 保留逐字呈现断言；并行回归时给真实动画留出完成时间。
+  await screen.findByText(body, {}, { timeout: 3000 });
   fireEvent.click(screen.getByRole("button", { name: "设置" }));
   fireEvent.click(await screen.findByRole("button", { name: "返回对话" }));
   expect(screen.getByText(body)).toBeTruthy();

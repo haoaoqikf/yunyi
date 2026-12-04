@@ -13,7 +13,6 @@
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright-core");
-const { captureAppearance } = require("./capture-desktop-appearance.cjs");
 
 const port = process.argv[2] || "39333";
 const work = process.argv[3];
@@ -114,7 +113,6 @@ async function main() {
     "设置页仍提供模型配置",
   );
   await shot("settings");
-  shots.push(...await captureAppearance(page, out, "settings"));
 
   console.log(JSON.stringify({ shots }, null, 2));
   // 通过 CDP 连接时保持句柄不会自行退出，验收结束直接结束进程。
