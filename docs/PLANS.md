@@ -40,6 +40,12 @@
 - 安装版验证：使用仓库 `.tools` 中的 Rust GNU 工具链和 llvm-mingw 构建 E2E NSIS 安装包，在隔离目录安装后由 Playwright 驱动实际 WebView2 通过。图片、PDF 本地渲染、生成网页沙箱与内联脚本、计算器参数接续、视频播放均通过；核心与宿主的安装目录布局、资源和迁移正常。真实供应商的图片请求未使用外部凭据验证，OpenAI Chat Completions 与 Anthropic Messages 的图片请求体由假供应商回归覆盖。
 - 生成网页的沙箱不开放同源权限。安装版会为应用自身脚本注入 CSP 哈希，使 `unsafe-inline` 失效；为使沙箱页面的内联脚本可运行，配置只对 `script-src` 关闭自动哈希注入。该取舍应随预览协议演进继续收紧。
 
+### 2026-12-04 个人数据目录迁移
+
+- 桌面与独立核心默认把数据库、后台任务、对话资源和启动预览放在 `%USERPROFILE%\.yunyi`，WebView2 数据放在 `%LOCALAPPDATA%\app.yunyi.desktop.webview`。独立核心按 `--data-dir`、`YUNYI_DATA_DIR`、默认目录的顺序解析，可用环境变量指定其他绝对路径。
+- 隔离数据验证：核心入口 3 项、桌面 129 项、Rust 2 项测试通过。Windows x64 NSIS 覆盖安装和重启后，SQLite 从 0012 升级到 0013，49 条历史消息、默认模型与供应商凭据状态核对通过，完整性检查通过。
+- 本机迁移：先比对确认新库（59 条消息、schema 0013、完整性通过）已取代旧库（49 条消息、schema 0012），再删除 `%LOCALAPPDATA%\app.yunyi.desktop` 与被替代的 `%LOCALAPPDATA%\app.yunyi.desktop.e2e`；删除前后确认安装版只使用新目录，删除后两个目录均不存在且安装版继续从新目录读写。验收脚本的默认数据库路径同步改为 `YUNYI_DATA_DIR` 或用户主目录。
+
 ## 后续方向
 
 根据首版自用反馈，优先改进持续感知、上下文理解和事项跟进，再评估跨设备协同。

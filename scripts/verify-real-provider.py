@@ -24,7 +24,8 @@ def main():
     parser.add_argument(
         "--source",
         type=Path,
-        default=Path(os.environ["LOCALAPPDATA"]) / "app.yunyi.desktop" / "yunyi.sqlite3",
+        default=Path(os.environ.get("YUNYI_DATA_DIR") or Path.home() / ".yunyi")
+        / "yunyi.sqlite3",
     )
     parser.add_argument("--timeout", type=float, default=180.0)
     args = parser.parse_args()

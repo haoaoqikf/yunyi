@@ -25,7 +25,7 @@ def main(argv=None):
     try:
         database = args.config_db
         if database is None:
-            data_dir = os.environ.get("YUNYI_DATA_DIR") or Path(os.environ["LOCALAPPDATA"]) / "app.yunyi.desktop"
+            data_dir = os.environ.get("YUNYI_DATA_DIR") or Path.home() / ".yunyi"
             database = Path(data_dir) / "yunyi.sqlite3"
         if directory.is_relative_to(database.resolve().parent):
             raise ValueError("运行目录须位于原应用数据目录之外。")

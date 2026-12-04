@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / "packages/core/src"))
 
 from yunyi_core.storage import Store, message, save_setting, setting  # noqa: E402
 
-SOURCE = Path(os.environ["LOCALAPPDATA"]) / "app.yunyi.desktop" / "yunyi.sqlite3"
+SOURCE = Path(os.environ.get("YUNYI_DATA_DIR") or Path.home() / ".yunyi") / "yunyi.sqlite3"
 
 
 def main():

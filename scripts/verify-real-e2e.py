@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "packages/core/tests"))
 from e2e.harness import CoreProcess, Harness  # noqa: E402
 from yunyi_core.storage import Store, save_setting, setting  # noqa: E402
 
-SOURCE = Path(os.environ["LOCALAPPDATA"]) / "app.yunyi.desktop" / "yunyi.sqlite3"
+SOURCE = Path(os.environ.get("YUNYI_DATA_DIR") or Path.home() / ".yunyi") / "yunyi.sqlite3"
 CHAT_TIMEOUT = 240
 
 CASES = []
