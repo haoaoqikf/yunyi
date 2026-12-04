@@ -1,0 +1,50 @@
+.visual-reply .web-view {
+  position: relative;
+}
+.visual-reply :is(.web-fit-checking, .web-fit-checking iframe) {
+  min-height: 90px;
+}
+.visual-reply .web-fit-checking iframe {
+  visibility: hidden;
+}
+.visual-reply .web-fit-status {
+  position: absolute;
+  inset: 16px;
+  align-content: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.visual-tools {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-height: 30px;
+  padding-right: 8px;
+}
+.visual-expand {
+  min-width: 28px;
+  min-height: 26px;
+  display: grid;
+  place-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  opacity: 0;
+  pointer-events: none;
+}
+.visual-reply:hover .visual-expand,
+.visual-reply:focus-within .visual-expand,
+.visual-expand:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.visual-reply:has(.web-fit-fallback) {
+  display: block;
+  border: 0;
+  background: none;
+}
+@media (hover: none) {
+  .visual-expand { opacity: 1; pointer-events: auto; }
+}

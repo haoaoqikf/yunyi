@@ -33,7 +33,7 @@ flowchart TD
 
 - **启动与恢复**。宿主启动 Python 伴随进程并提供有界的启动快照。界面可用有效快照先显示近期消息，随后以核心时间线为准。核心投影真实生成阶段及可渲染内容，网页登记即发布资源引用，并保存流式回复检查点，支持中断后回看及从原问题重试。[桌面运行规格](openspec/specs/desktop-runtime/spec.md) · [丰富回答规格](openspec/specs/rich-replies/spec.md)
 - **业务状态与权限**。核心决定交互实例的承载方式、可用动作和版本，并在执行入口校验授权。界面转发动作并合并核心返回的状态。模型提供的界面内容经核心校验后按有限结构渲染，面板只在本地执行受限表达式求值。[交互实例规格](openspec/specs/interaction-surfaces/spec.md) · [交互面板规格](openspec/specs/interface-panels/spec.md) · [全局执行授权规格](openspec/specs/global-execution-trust/spec.md)
-- **对话资源**。核心登记用户附件、助手生成的内容和已授权文件，保存稳定标识与递增版本；消息只携带元数据引用，正文按 4 MB 分块经受限读取通道获取。资源文件位于数据根的 `resources/<标识>/<版本>.bin`，生成网页在登记时把同目录素材内联为离线页面。桌面按登记类型分派图片、视频、文本、代码、PDF 和网页视图，网页在无同源权限的沙箱中运行。外部网页链接交给系统浏览器。资源契约见[对话资源规格](openspec/specs/conversation-resources/spec.md)。
+- **对话资源**。核心登记用户附件、助手生成的内容和已授权文件，保存稳定标识与递增版本；消息只携带元数据引用，正文按 4 MB 分块经受限读取通道获取。资源文件位于数据根的 `resources/<标识>/<版本>.bin`，生成网页在登记时把同目录素材内联为离线页面。桌面按登记类型分派视图；沙箱仅提供有界的尺寸反馈，是否内嵌由桌面空间和用户选择决定。并排与全宽预览复用同一资源实例。网页在无同源权限的沙箱中运行。外部网页链接交给系统浏览器。资源契约见[对话资源规格](openspec/specs/conversation-resources/spec.md)。
 - **产物交付与高影响动作**。Python 核心决定生成资源的存放位置，下载与导出走专用工具、按独立的默认下载目录或已授权的目标交付。外部发送和扣款的具体确认独立于全局授权，仅由可信表面驱动，核心固定确认内容并防止重复派发。任意 PowerShell 和 ACP 的权限不由这个确认服务接管。[本地执行规格](openspec/specs/local-execution/spec.md) · [高影响确认规格](openspec/specs/high-impact-confirmation/spec.md)
 - **本地运行时**。Pydantic AI 管理模型调用、工具循环和暂停恢复。核心持有事项、会话上下文、配置与授权，按当前任务中解析的项目目录运行项目文件工具和通用 PowerShell；长期目录只是已知候选。没有项目时只读文件以用户主目录为范围。硬件查询和音量等系统动作走固定工具，不使用项目目录。PowerShell 使用当前 Windows 用户权限，工作目录配置不构成隔离边界。[本地执行规格](openspec/specs/local-execution/spec.md)
 

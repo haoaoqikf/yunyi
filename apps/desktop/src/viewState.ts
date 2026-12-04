@@ -6,8 +6,13 @@ export interface ResourceViewState {
   scroll?: number;
   page?: number;
   zoom?: number;
-  webParams?: Record<string, string | number | boolean>;
+  webParams?: WebParams;
 }
+
+type WebParams = Record<string, string | number | boolean>;
+type WebParamsListener = (params: WebParams, origin: Window) => void;
+const webListeners = new Map<string, Set<WebParamsListener>>();
+const webParamsCache = new Map<string, WebParams>();
 
 const key = (ref: ResourceReference) => "yunyi:resource:" + resourceKey(ref);
 
@@ -42,4 +47,33 @@ export function cleanWebParams(value: unknown) {
     else if (typeof item === "boolean") result[name] = item;
   }
   return result;
+}
+
+export function readWebParams(ref: ResourceReference) {
+  return webParamsCache.get(resourceKey(ref)) ?? cleanWebParams(readViewState(ref).webParams);
+}
+
+/** 局部广播只在同一资源版本的预览之间传递显式声明的标量参数。 */
+export function subscribeWebParams(ref: ResourceReference, receive: WebParamsListener) {
+  const id = resourceKey(ref);
+  const listeners = webListeners.get(id) ?? new Set<WebParamsListener>();
+  listeners.add(receive);
+  webListeners.set(id, listeners);
+  return () => {
+    listeners.delete(receive);
+    if (!listeners.size) webListeners.delete(id);
+  };
+}
+
+export function publishWebParams(ref: ResourceReference, value: unknown, origin: Window) {
+  const next = cleanWebParams(value);
+  const previous = readWebParams(ref);
+  const keys = Object.keys(next);
+  if (keys.length === Object.keys(previous).length && keys.every((name) => next[name] === previous[name])) return;
+  const id = resourceKey(ref);
+  webParamsCache.delete(id);
+  webParamsCache.set(id, next);
+  if (webParamsCache.size > 64) webParamsCache.delete(webParamsCache.keys().next().value!);
+  saveViewState(ref, { webParams: next });
+  for (const receive of webListeners.get(id) ?? []) receive(next, origin);
 }

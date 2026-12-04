@@ -19,7 +19,7 @@ import type {
   TimelineData,
 } from "./client";
 import { allowUrl, findResource } from "./resource";
-import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply } from "./Resources";
+import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, hideAttachedResourceLinks, type OpenResource } from "./Resources";
 import { openExternal } from "./client";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
@@ -115,7 +115,7 @@ function ReplyText({ text, formatted, className = "", resources = [], onOpen }: 
   formatted?: boolean;
   className?: string;
   resources?: ResourceReference[];
-  onOpen: (resource: ResourceReference) => void;
+  onOpen: OpenResource;
 }) {
   return (
     <div className={`body ${formatted ? "markdown" : ""} ${className}`.trim()}>
@@ -124,7 +124,9 @@ function ReplyText({ text, formatted, className = "", resources = [], onOpen }: 
           <Markdown skipHtml urlTransform={allowUrl} components={{
             a: ({ node: _node, href, children, ...link }) => {
               const resource = findResource(resources, href ?? "");
-              if (resource) return <ResourceChip resource={resource} onOpen={onOpen} />;
+              if (resource) return resource.kind === "image"
+                ? <ResourceImage resource={resource} alt={resource.name} onOpen={onOpen} />
+                : <ResourceChip resource={resource} onOpen={onOpen} />;
               if (href?.startsWith("resource:")) {
                 // 引用尚未就绪或已被核心降级时不把它当成外部网页打开。
                 return <span className="resource-missing">{children}</span>;
@@ -146,9 +148,9 @@ function ReplyText({ text, formatted, className = "", resources = [], onOpen }: 
             img: ({ node: _node, src, alt }) => {
               const resource = findResource(resources, src ?? "");
               if (!resource) return <span className="resource-missing">{alt || "外部图片不可显示"}</span>;
-              return resource.kind === "video"
-                ? <InlineVideo resource={resource} onOpen={onOpen} />
-                : <ResourceImage resource={resource} alt={alt || resource.name} onOpen={onOpen} />;
+              if (resource.kind === "video") return <InlineVideo resource={resource} onOpen={onOpen} />;
+              if (resource.kind === "image") return <ResourceImage resource={resource} alt={alt || resource.name} onOpen={onOpen} />;
+              return <ResourceChip resource={resource} onOpen={onOpen} />;
             },
           }}>{text}</Markdown>
         </Suspense>
@@ -165,17 +167,18 @@ function Content({ body, parts, formatted, messageId, resources = [], onOpen, as
   pending: boolean;
   messageId?: number;
   resources?: ResourceReference[];
-  onOpen: (resource: ResourceReference) => void;
+  onOpen: OpenResource;
 }) {
   const visual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
+  const content = !assistant ? body : formatted
+    ? uniqueResourceLinks(body, visual)
+    : hideAttachedResourceLinks(body, resources);
   const others = assistant && (
-    <MessageResources resources={resources} body={formatted ? body : ""} onOpen={onOpen} />
+    <MessageResources resources={resources} body={formatted ? content : ""} onOpen={onOpen} featured={visual} assistant />
   );
   if (visual && assistant) {
     const href = `resource:${visual.id}/${visual.version}`;
-    const notes = body.replace(/!?\[[^\]\n]*\]\((resource:[^)\s]+)\)/g, (link, target) =>
-      target === href ? "" : link
-    ).trim();
+    const notes = content.trim();
     return (
       <>
         <VisualReply key={href} resource={visual} onOpen={onOpen} />
@@ -192,11 +195,11 @@ function Content({ body, parts, formatted, messageId, resources = [], onOpen, as
   }
   // 只有带主图的回答采用约定的出处标题。其他回答保留原有排版。
   const hasChart = parts.some(({ type }) => type === "curve" || type === "bar");
-  const afterChart = hasChart ? body.search(/^#{2,4} 统计口径与来源[ \t]*$/m) : -1;
+  const afterChart = hasChart ? content.search(/^#{2,4} 统计口径与来源[ \t]*$/m) : -1;
   return (
     <>
       <ReplyText
-        text={afterChart > 0 ? body.slice(0, afterChart).trimEnd() : body}
+        text={afterChart > 0 ? content.slice(0, afterChart).trimEnd() : content}
         formatted={formatted}
         resources={resources}
         onOpen={onOpen}
@@ -210,7 +213,7 @@ function Content({ body, parts, formatted, messageId, resources = [], onOpen, as
         />
       ))}
       {afterChart > 0 && (
-        <ReplyText text={body.slice(afterChart)} formatted={formatted} className="reply-notes" resources={resources} onOpen={onOpen} />
+        <ReplyText text={content.slice(afterChart)} formatted={formatted} className="reply-notes" resources={resources} onOpen={onOpen} />
       )}
       {others}
     </>
@@ -223,7 +226,7 @@ type Props = {
   onGrow: () => void;
   visible: boolean;
   resources?: ResourceReference[];
-  onOpen: (resource: ResourceReference) => void;
+  onOpen: OpenResource;
   onStop?: (run: number) => Promise<void>;
 };
 

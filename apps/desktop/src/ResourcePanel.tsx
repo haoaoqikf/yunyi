@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw, X } from "lucide-react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Download, FileWarning, Maximize2, Minimize2, Minus, Plus, RotateCw, X } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
 const Markdown = lazy(() => import("react-markdown"));
 const PanelCard = lazy(() =>
@@ -8,14 +8,25 @@ const PanelCard = lazy(() =>
 import type { Panel, ResourceReference } from "./client";
 import { openExternal } from "./client";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
-import { readViewState, saveViewState, cleanWebParams } from "./viewState";
+import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams } from "./viewState";
 import { resourceKindLabel } from "./Resources";
 
-export function ResourcePanel({ resource, onClose, opener }: {
+type PreviewControls = { onTogglePreviewFocus?: () => void; previewFocused?: boolean };
+
+function PreviewFocusButton({ onTogglePreviewFocus, previewFocused }: PreviewControls) {
+  if (!onTogglePreviewFocus) return null;
+  const label = previewFocused ? "恢复分栏" : "全宽预览";
+  const Icon = previewFocused ? Minimize2 : Maximize2;
+  return (
+    <button type="button" className="quiet" onClick={onTogglePreviewFocus}
+      aria-label={label} title={label}><Icon size={16} aria-hidden="true" />{label}</button>
+  );
+}
+
+export function ResourcePanel({ resource, onClose, onTogglePreviewFocus, previewFocused }: {
   resource: ResourceReference;
   onClose: () => void;
-  opener?: HTMLElement | null;
-}) {
+} & PreviewControls) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -26,9 +37,8 @@ export function ResourcePanel({ resource, onClose, opener }: {
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      (opener ?? document.querySelector<HTMLElement>(".composer textarea"))?.focus();
     };
-  }, [onClose, opener]);
+  }, [onClose]);
   return (
     <aside className="resource-panel" aria-label={`${resource.name} 资源面板`}>
       <header>
@@ -36,10 +46,12 @@ export function ResourcePanel({ resource, onClose, opener }: {
           <strong>{resource.name}</strong>
           <small>{resourceKindLabel(resource)}</small>
         </div>
-        <button ref={closeButton} type="button" className="quiet" onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-          关闭
-        </button>
+        <div className="resource-panel-actions">
+          <PreviewFocusButton onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused} />
+          <button ref={closeButton} type="button" className="quiet" onClick={onClose}>
+            <X size={16} aria-hidden="true" />关闭
+          </button>
+        </div>
       </header>
       <div className="resource-body">
         <ResourceView
@@ -52,12 +64,11 @@ export function ResourcePanel({ resource, onClose, opener }: {
   );
 }
 
-export function PanelSidePane({ panel, messageId, onClose, opener }: {
+export function PanelSidePane({ panel, messageId, onClose, onTogglePreviewFocus, previewFocused }: {
   panel: Panel;
   messageId: number;
   onClose: () => void;
-  opener?: HTMLElement | null;
-}) {
+} & PreviewControls) {
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeButton.current?.focus();
@@ -67,9 +78,8 @@ export function PanelSidePane({ panel, messageId, onClose, opener }: {
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      (opener ?? document.querySelector<HTMLElement>(".composer textarea"))?.focus();
     };
-  }, [onClose, opener]);
+  }, [onClose]);
   return (
     <aside className="resource-panel" aria-label={`${panel.title} 面板`}>
       <header>
@@ -77,10 +87,12 @@ export function PanelSidePane({ panel, messageId, onClose, opener }: {
           <strong>{panel.title}</strong>
           <small>交互面板</small>
         </div>
-        <button ref={closeButton} type="button" className="quiet" onClick={onClose}>
-          <X size={16} aria-hidden="true" />
-          关闭
-        </button>
+        <div className="resource-panel-actions">
+          <PreviewFocusButton onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused} />
+          <button ref={closeButton} type="button" className="quiet" onClick={onClose}>
+            <X size={16} aria-hidden="true" />关闭
+          </button>
+        </div>
       </header>
       <div className="resource-body">
         <Suspense fallback={<p className="resource-loading">正在加载面板…</p>}>
@@ -287,36 +299,125 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
   );
 }
 
-export function WebView({ resource, onRetry, inline = false }: { resource: ResourceReference; onRetry: () => void; inline?: boolean }) {
+const MAX_INLINE_HEIGHT = 620;
+const MIN_INLINE_WIDTH = 280;
+
+function validDimension(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1_000_000;
+}
+
+export function WebView({ resource, onRetry, inline = false, fallback, expand }: {
+  resource: ResourceReference;
+  onRetry: () => void;
+  inline?: boolean;
+  fallback?: ReactNode;
+  expand?: ReactNode;
+}) {
   const { text, error } = useResourceText(resource);
   const [source, setSource] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
+  const fitContainer = useRef<HTMLDivElement>(null);
   const [visualHeight, setVisualHeight] = useState(0);
-  useEffect(() => {
+  const [fit, setFit] = useState<"checking" | "inline" | "wide">("checking");
+  const [initialParams, setInitialParams] = useState(() => readWebParams(resource));
+  const webReady = useRef(false);
+  const fitTimer = useRef<number>(0);
+  const waitForBlur = useRef(false);
+  const rejectedWidth = useRef(0);
+  const loseFit = () => {
+    rejectedWidth.current = frame.current?.clientWidth ?? 0;
+    if (document.activeElement === frame.current) waitForBlur.current = true;
+    else setFit("wide");
+  };
+  useLayoutEffect(() => {
+    const stop = subscribeWebParams(resource, (params, origin) => {
+      const target = frame.current?.contentWindow;
+      if (target && target !== origin) target.postMessage({ type: "yunyi.restore", params }, "*");
+    });
+    const blurTo = () => {
+      if (!waitForBlur.current || document.activeElement === frame.current) return;
+      waitForBlur.current = false;
+      setFit("wide");
+    };
     const receive = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow) return;
-      const data = event.data as { type?: string; params?: unknown; height?: unknown };
-      if (inline && data?.type === "yunyi.visual-size" && event.origin === "null"
-        && typeof data.height === "number" && Number.isFinite(data.height) && data.height > 0) {
-        // 只增长，避免用 vh 排版的页面反复放大缩小；消息不能影响其它资源或窗口。
-        const height = Math.min(620, Math.ceil(data.height));
-        setVisualHeight((current) => Math.max(current, height));
-      } else if (data?.type === "yunyi.params") {
-        saveViewState(resource, { webParams: cleanWebParams(data.params) });
+      const view = frame.current;
+      if (!view || event.origin !== "null" || !event.source || event.source !== view.contentWindow) return;
+      const data = event.data as {
+        type?: string; params?: unknown; height?: unknown; width?: unknown;
+        usableWidth?: unknown; viewportHeight?: unknown; extent?: unknown; clipped?: unknown;
+      };
+      if (inline && data?.type === "yunyi.visual-size") {
+        const { width, usableWidth, height, viewportHeight, extent, clipped } = data;
+        if (!validDimension(width) || !validDimension(usableWidth) || !validDimension(height)
+          || !validDimension(viewportHeight) || !validDimension(extent) || typeof clipped !== "boolean"
+          || Math.abs(width - view.clientWidth) > 3 || usableWidth - width > 3
+          || Math.abs(viewportHeight - view.clientHeight) > 20) return;
+        if (clipped || width < MIN_INLINE_WIDTH || extent > usableWidth + 3 || height > MAX_INLINE_HEIGHT + 2) {
+          window.clearTimeout(fitTimer.current);
+          loseFit();
+        } else {
+          // 本帧就把所需高度与可见状态一起提交；离屏 iframe 可能不再发 resize。
+          // 后续高度只增长，避免 vh 布局和父容器互相驱动。
+          if (height > view.clientHeight + 2)
+            setVisualHeight((current) => Math.max(current, Math.min(MAX_INLINE_HEIGHT, Math.ceil(height))));
+          window.clearTimeout(fitTimer.current);
+          waitForBlur.current = false;
+          setFit((current) => current === "checking" ? "inline" : current);
+        }
+      } else if (data?.type === "yunyi.preview-ready") {
+        webReady.current = true;
+      } else if (data?.type === "yunyi.params" && webReady.current) {
+        publishWebParams(resource, data.params, event.source);
       }
     };
     window.addEventListener("message", receive);
-    return () => window.removeEventListener("message", receive);
+    document.addEventListener("focusin", blurTo);
+    return () => {
+      window.removeEventListener("message", receive);
+      document.removeEventListener("focusin", blurTo);
+      window.clearTimeout(fitTimer.current);
+      stop();
+    };
   }, [inline, resource.id, resource.version]);
-  const [initialParams, setInitialParams] = useState(() => readViewState(resource).webParams ?? {});
+  useLayoutEffect(() => {
+    if (!inline || fit !== "wide" || !fitContainer.current) return;
+    const target = fitContainer.current;
+    const observer = new ResizeObserver(() => {
+      if (target.clientWidth < Math.max(MIN_INLINE_WIDTH, rejectedWidth.current + 32)) return;
+      // 只有显著变宽才以保存的状态复测；若再次失败，门槛随实际失败宽度前移。
+      webReady.current = false;
+      setInitialParams(readWebParams(resource));
+      setVisualHeight(0);
+      setFit("checking");
+    });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [inline, fit, resource.id, resource.version]);
   function switchView() {
-    if (source) setInitialParams(readViewState(resource).webParams ?? {});
+    webReady.current = false;
+    if (source) setInitialParams(readWebParams(resource));
     setSource(!source);
+  }
+  function loaded() {
+    if (!inline || fit !== "checking") return;
+    // 没有尺寸回报也不能让不可用的 iframe 一直占据会话。
+    fitTimer.current = window.setTimeout(() => {
+      setFit((current) => {
+        if (current !== "checking") return current;
+        rejectedWidth.current = frame.current?.clientWidth ?? 0;
+        return "wide";
+      });
+    }, 1800);
   }
   if (error) return <Failure text={error} onRetry={onRetry} retryLabel="重新加载预览" />;
   if (text === undefined) return <Loading text="正在加载预览…" />;
+  if (inline && fit === "wide")
+    return <div ref={fitContainer} className="web-view web-fit-fallback">{fallback}</div>;
+  const checking = inline && fit === "checking";
   return (
-    <div className="web-view">
+    <div ref={fitContainer} className={checking ? "web-view web-fit-checking" : "web-view"}>
+      {checking && <span className="web-fit-status" role="status">正在加载预览…</span>}
+      {inline && <div className="visual-tools">{!checking && expand}</div>}
       {!inline && <div className="web-toolbar">
         <button type="button" className="quiet" onClick={switchView}>
           {source ? "查看页面" : "查看源码"}
@@ -329,6 +430,9 @@ export function WebView({ resource, onRetry, inline = false }: { resource: Resou
           ref={frame}
           title={resource.name}
           sandbox="allow-scripts"
+          aria-hidden={checking || undefined}
+          tabIndex={checking ? -1 : undefined}
+          onLoad={loaded}
           style={inline && visualHeight ? { minHeight: visualHeight } : undefined}
           srcDoc={injectViewParams(text, initialParams, inline)}
         />

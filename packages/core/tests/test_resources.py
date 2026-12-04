@@ -324,3 +324,25 @@ def test_supported_model_receives_image_attachment(tmp_path, vault):
         question = next(m for m in data["messages"] if m["role"] == "用户")
         assert question["resources"][0]["kind"] == "image"
         assert "image_url" in json.dumps(provider.requests[-1]["body"], ensure_ascii=False)
+
+
+def test_web_delivery_respects_explicit_conversation_presentation(tmp_path, vault):
+    """通过真实对话、工具与时间线验证：明确展示方式优先于供应商建议。"""
+    with harness(tmp_path, vault) as (app, provider):
+        for question, model_inline, expect_inline in (
+            ("做一个复利演示，只给我链接，不要内嵌。", True, False),
+            ("做一个复利演示，这次直接嵌进来。", False, True),
+        ):
+            provider.steps.extend([
+                {"kind": "tool", "name": "create_web_artifact", "args": {
+                    "name": "capital.html", "html": "<!doctype html><h1>复利演示</h1>",
+                    "inline_visual": model_inline,
+                }},
+                {"kind": "text", "text": "已生成复利演示。"},
+            ])
+            sent = app.handlers["chat.send"](text=question)["id"]
+            reply = next(m for m in app.handlers["timeline"]()["messages"] if m.get("reply_to") == sent)
+            artifact, = reply["resources"]
+            assert artifact["kind"] == "web"
+            assert bool(artifact.get("inline_visual")) is expect_inline
+            assert app.resources.read(artifact["id"], artifact["version"]).startswith(b"<!doctype html>")

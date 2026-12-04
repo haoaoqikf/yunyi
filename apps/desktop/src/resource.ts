@@ -149,21 +149,43 @@ export function useResourceText(ref: ResourceReference | null) {
 }
 
 
-/** 给不透明沙箱内的演示测量图和控件。父页面只接受有界的像素高度。 */
+/** 不透明沙箱只回报展示尺寸；不把文档、参数、链接或命令交给父页面。 */
 const visualSizeScript = `<script>(function(){
   function start(){
     function measure(){
-      var bottom=0;
-      document.querySelectorAll("svg,canvas,input[type=range]").forEach(function(el){
+      var root=document.documentElement,body=document.body,clipped=false,right=0,bottom=0;
+      if(!body) return;
+      var width=root.clientWidth;
+      document.querySelectorAll("main,svg,canvas,input:not([type=hidden]),select,button,textarea,[role=slider]").forEach(function(el){
         var rect=el.getBoundingClientRect();
-        if(rect.width>0 && rect.height>0) bottom=Math.max(bottom,rect.bottom+window.scrollY);
+        if(rect.width<=0 || rect.height<=0) return;
+        right=Math.max(right,rect.right+window.scrollX);
+        bottom=Math.max(bottom,rect.bottom+window.scrollY);
+        if(rect.left+window.scrollX < -3 || rect.top+window.scrollY < -3) clipped=true;
+        var at=el.parentElement;
+        while(at && at!==root && at!==body){
+          var style=getComputedStyle(at),box=at.getBoundingClientRect();
+          if((/^(hidden|clip|auto|scroll)$/.test(style.overflowX) &&
+            (rect.left<box.left-3 || rect.right>box.right+3)) ||
+            (/^(hidden|clip|auto|scroll)$/.test(style.overflowY) &&
+            (rect.top<box.top-3 || rect.bottom>box.bottom+3))) clipped=true;
+          at=at.parentElement;
+        }
       });
-      if(bottom>0) parent.postMessage({type:"yunyi.visual-size",height:Math.ceil(bottom+16)},"*");
+      parent.postMessage({type:"yunyi.visual-size",width:window.innerWidth,usableWidth:width,
+        extent:Math.ceil(Math.max(right,root.scrollWidth,body.scrollWidth)),
+        height:Math.ceil(Math.max(bottom+12,root.scrollHeight,body.scrollHeight)),
+        viewportHeight:root.clientHeight,clipped:clipped},"*");
     }
+    var ticket=0;
+    // 测量阶段 iframe 刻意不可见；离屏窗口可能暂停动画帧，但这里仍需握手。
+    function schedule(){ clearTimeout(ticket);ticket=setTimeout(measure,20); }
     measure();
-    new ResizeObserver(measure).observe(document.body);
-    window.addEventListener("load",measure,{once:true});
-    window.addEventListener("resize",measure);
+    if(window.ResizeObserver) new ResizeObserver(schedule).observe(document.body);
+    window.addEventListener("load",schedule,{once:true});
+    window.addEventListener("resize",schedule);
+    document.addEventListener("input",schedule);
+    document.addEventListener("change",schedule);
   }
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",start,{once:true});
   else start();
@@ -172,14 +194,15 @@ const visualSizeScript = `<script>(function(){
 /** 保留文档模式，在页面运行前装好查看状态和可选的尺寸通知。 */
 export function injectViewParams(html: string, params: Record<string, unknown>, inline = false) {
   let script = inline ? visualSizeScript : "";
-  if (params && Object.keys(params).length) {
-    const payload = JSON.stringify(params).replace(/</g, "\\u003c");
-    script += `<script>(function(){var params=${payload};` +
-      `function restore(){window.postMessage({type:"yunyi.restore",params:params},"*")}` +
-      `if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",restore,{once:true})}` +
-      `else{restore()}})();</script>`;
-  }
-  if (!script) return html;
+  const payload = JSON.stringify(params ?? {}).replace(/</g, "\\u003c");
+  // 初次装载时，先在沙箱内派发恢复参数，再允许它发布参数变化。
+  // 否则同时开两种预览会短暂把正在操作的预览重置成网页自己的初始值。
+  script += `<script>(function(){var params=${payload};` +
+    `function restore(){if(Object.keys(params).length)window.dispatchEvent(new MessageEvent("message",` +
+    `{data:{type:"yunyi.restore",params:params},source:window,origin:"null"}));` +
+    `parent.postMessage({type:"yunyi.preview-ready"},"*")}` +
+    `if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",restore,{once:true})}` +
+    `else{restore()}})();</script>`;
   if (/<head(?:\s[^>]*)?>/i.test(html)) {
     return html.replace(/<head(?:\s[^>]*)?>/i, (head) => head + script);
   }

@@ -8,12 +8,35 @@ _VISUAL_INTENT = re.compile(
 )
 
 
+_WEB_LINK_ONLY = re.compile(
+    r"(?<!不要)(?<!别)(?:只|仅)(?:给(?:我)?|发(?:我)?|留|保留|提供|要|显示)(?:个|一个|一条)?(?:打开)?链接|"
+    r"不(?:要|用|必)(?:在对话里|在消息里)?内嵌"
+)
+_WEB_INLINE_ONLY = re.compile(
+    r"(?:直接(?:在对话里|在消息里)?(?:内嵌|嵌进来|嵌入)|(?:在对话里|在消息里)直接(?:显示|展示|内嵌|嵌入))"
+)
+_WEB_FULL_PAGE = re.compile(
+    r"(?:完整|多页|独立|大型)(?:的)?(?:交互式)?(?:网页|网站)|作品集网站|(?:带|包含|含有)(?:侧边栏|导航栏|站点导航)"
+)
+
+
+def web_display_hint(text):
+    """只用本轮用户的显式展示要求，未指定时由模型提出候选。"""
+    choices = [(m.start(), value)
+               for pattern, value in ((_WEB_LINK_ONLY, False), (_WEB_INLINE_ONLY, True))
+               for m in pattern.finditer(text)]
+    return max(choices)[1] if choices else None
+
+
 def wants_native_panel(text):
     return bool(re.search(r"(?:云仪|内置|原生|声明式|结构化|组合)的?(?:交互)?面板", text))
 
 
 def wants_visual(text):
-    return not wants_native_panel(text) and bool(_VISUAL_INTENT.search(text))
+    hint = web_display_hint(text)
+    explicit_embed = hint is True and bool(re.search(r"内嵌|嵌进|嵌入|网页|演示", text))
+    return (not wants_native_panel(text) and hint is not False
+            and (explicit_embed or (not _WEB_FULL_PAGE.search(text) and bool(_VISUAL_INTENT.search(text)))))
 
 
 PANEL_FOCUS = (
@@ -70,8 +93,8 @@ TOOLS = (
     "查看电脑配置用 read_computer_specs。Windows 默认播放设备的音量、静音用 control_output_audio，"
     "打开声音用 unmute，不走 PowerShell，不问目录，不编造执行结果。未选定项目时文件工具在用户主目录内只读。"
     "生成给用户看的 Markdown、CSV、文本或源代码文件，用 create_text_artifact，无需项目目录。"
-    "生成或修改给用户看的自包含网页，用 create_web_artifact 直接登记并预览，不用先写文件或选择目录。"
-    "用户明确要求形象、可视化或不靠文字演示原理时，默认用 create_web_artifact 且 inline_visual=true，制作一个可在原回复操作的 SVG 或 Canvas 演示，不以长段落、步骤卡或只有数字的滑杆冒充视觉解释。"
+    "用 create_web_artifact 登记自包含网页，无需目录；带导航、长表单或需独立阅读的完整网页默认传 inline_visual=false，回复一个打开入口，不能替用户打开。"
+    "形象讲解原理时，紧凑、适合消息宽度的 SVG/Canvas 演示才传 inline_visual=true；只给链接或内嵌的要求以用户本轮原话为准。提议内嵌不保证排得下，桌面可以降级为入口。"
     "演示以一张清晰的主图为视觉焦点，把一两个可键盘操作的控件放在图旁或图上方，首屏一起可见。用克制的主题色、图例和清晰对比；不引第三方脚本，适配窄屏，避免全屏标题和空白。"
     "用简洁完整的 HTML 与少量脚本，确保工具参数包含完整 html。完成后只留简短提示和工具返回的真实链接，不重复图上内容；用户不要文字时只回链接。"
 

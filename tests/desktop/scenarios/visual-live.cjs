@@ -12,6 +12,7 @@ async function graphicChanges(plot, before) {
 }
 
 const cases = [
+  ["web-card", "做一个完整网页作为作品集。要有顶部导航、项目展示和自我介绍。请实际生成保存为 HTML，只给我打开链接，不要在对话里内嵌。"],
   ["short-chat", "请用一句完整的话回答：你好，欢迎来到云仪。不要调用工具。"],
   ["mixed-panel", "用一段中文、一张折线图和一个能联动读数的滑杆，讲解定速运动。先说明距离等于速度乘以时间；用一张云仪内置的声明式面板（不要调用网页工具）展示时间、速度和距离。要求可以拖动速度，并改变面板的距离指标读数和图上的轨迹。最后在面板脚注加一条口径说明，使用秒和米。"],
   ["pythagoras", "给我用形象的表达讲解一下，证明一下勾股定理。"],
@@ -36,6 +37,29 @@ async function visualLive(page, { evidence, timeout, report }) {
       });
       await question.waitFor();
       const failed = question.getByRole("button", { name: "重试", exact: true });
+      if (id === "web-card") {
+        const reply = page.locator("article[data-author=assistant][id^='msg-']").last();
+        await reply.waitFor({timeout});
+        assert.equal(await failed.count(), 0);
+        const fullWeb = reply.locator("button.resource-chip").first();
+        await fullWeb.waitFor();
+        assert.equal(await reply.locator("iframe").count(), 0, "完整站点点击前不能运行内嵌页面");
+        const preview = page.locator("aside.resource-panel");
+        assert.equal(await preview.count(), 0, "不能自动打开右栏");
+        await fullWeb.click();
+        const iframe = preview.locator("iframe");
+        await iframe.waitFor();
+        assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
+        const frame = preview.frameLocator("iframe");
+        await frame.locator("body").waitFor();
+        assert((await frame.locator("body").innerText()).trim().length > 15, "完整网页没有正文");
+        if (evidence) {
+          fs.mkdirSync(evidence, {recursive: true});
+          await preview.screenshot({path: path.join(evidence, id + ".png")});
+        }
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "完整网页只在点击后进入沙箱预览");
+        continue;
+      }
       if (id === "short-chat" || id === "mixed-panel") {
         // 真实模型验收形态；流的精确先后和保持控件状态由可控节奏的浏览器回归验证。
         const reply = page.locator("article[data-author=assistant][id^='msg-']").last();

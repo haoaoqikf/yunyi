@@ -20,6 +20,7 @@ from .capabilities import question_kind
 from .computer_specs import query_computer_specs
 from .audio import AudioAction, Volume, output_audio
 from .workspaces import audio_only, question_text, setting_intent, user_paths
+from .prompt import web_display_hint
 
 
 WORKSPACE_CONTINUATION = "local-workspace-continuation"
@@ -258,7 +259,7 @@ def register(agent, ctx, *, history_only=False):
         assets: dict[str, str] | None = None,
         inline_visual: bool = False,
     ) -> str:
-        """将完整自包含 HTML 交付给当前回答；不需要工作目录。视觉演示传 inline_visual=true，让用户直接在对话内操作。
+        """将自包含 HTML 交付到当前回答，无需目录。默认只提供打开入口；紧凑演示才建议 inline_visual=true。
         修改已有的对话网页时，使用原资源链接中的 ID 和版本；原版本保留。
         name 只传文件名，绝对不能传路径。assets 可选，用文件名映射同目录 CSS 或
         JavaScript 等文本内容，核心自动打包。返回的 Markdown 链接原样写入回答。
@@ -266,9 +267,10 @@ def register(agent, ctx, *, history_only=False):
         if ctx.resources is None or ctx.run is None:
             return "当前无法创建网页产物。"
         try:
+            preference = web_display_hint(question_text(ctx.store, ctx.question))
             ref = ctx.resources.register_web_artifact(
                 ctx.run, name, html, previous_id=previous_id, previous_version=previous_version,
-                assets=assets, inline_visual=inline_visual,
+                assets=assets, inline_visual=inline_visual if preference is None else preference,
             )
         except UserError as exc:
             return str(exc)

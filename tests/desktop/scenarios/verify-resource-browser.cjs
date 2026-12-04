@@ -114,6 +114,9 @@ async function main() {
     const url = `http://127.0.0.1:${server.address().port}/`;
     await page.goto(url);
     const editor = page.locator(".composer textarea");
+    const splitter = page.getByRole("separator", { name: "调整对话与预览宽度" });
+    const mode = () => page.locator("[data-preview-layout]").getAttribute("data-preview-layout");
+    const ratio = async () => Number(await splitter.getAttribute("aria-valuenow"));
     const chip = (name) => page.getByRole("button", { name, exact: false });
     const panel = (name) => page.getByRole("complementary", { name: name + " 资源面板" });
     const close = async (pane) => {
@@ -137,7 +140,29 @@ async function main() {
     assert.equal(await image.getByRole("img").getAttribute("src"), await inline.getAttribute("src"));
     assert.equal(core.calls.filter((r) => r.method === "resource.get" && r.params.id === seed.image).length, 1);
     await image.getByRole("button", { name: "放大图片" }).click();
-    await image.getByRole("button", { name: "还原图片大小" }).waitFor();
+    const imageZoom = image.getByRole("button", { name: "还原图片大小" });
+    await imageZoom.waitFor();
+    await splitter.waitFor();
+    assert.equal(await mode(), "split");
+    assert(Math.abs(await ratio() - 55) <= 1, "双栏默认约为 55:45");
+    const grip = await splitter.boundingBox();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2 - 100, grip.y + grip.height / 2, { steps: 7 });
+    await page.mouse.up();
+    assert(await ratio() < 52, "拖分隔条会改变双方宽度");
+    const dragged = await ratio();
+    await splitter.focus();
+    await splitter.press("ArrowRight");
+    const keyed = await ratio();
+    assert(keyed > dragged, "方向键可调整宽度");
+    await imageZoom.waitFor();
+    await close(image);
+    await inlineButton.click();
+    assert.equal(await ratio(), keyed, "重新打开仍保留拖动后的比例");
+    assert.equal(await page.evaluate(() => Math.round(Number(localStorage.getItem("yunyi.preview-split")) * 100)), keyed);
+    await splitter.dblclick();
+    assert(Math.abs(await ratio() - 55) <= 1, "双击恢复默认分栏");
     await editor.fill("保留这段验收草稿");
     const scrollBefore = await page.locator(".thread").evaluate((el) => el.scrollTop);
     await page.keyboard.press("Escape");
@@ -145,10 +170,10 @@ async function main() {
     assert.equal(await editor.inputValue(), "保留这段验收草稿");
     assert.ok(Math.abs(await page.locator(".thread").evaluate((el) => el.scrollTop) - scrollBefore) <= 1);
     assert.equal(await inlineButton.evaluate((el) => document.activeElement === el), true);
-    pass("内嵌图片与右侧共用同一资源；放大、Esc、焦点、草稿和阅读位置");
+    pass("图片从单一入口放大；鼠标、键盘、双击与比例恢复，图片状态及草稿保留");
 
     await page.setViewportSize({ width: 680, height: 780 });
-    await page.getByTitle("打开sample.png", { exact: true }).click();
+    await inlineButton.click();
     await image.getByRole("img").waitFor();
     await close(image);
     await editor.waitFor();
@@ -177,8 +202,12 @@ async function main() {
     await close(document);
     pass("Markdown 文档首次读取失败后可恢复，并呈现标题及完整正文");
 
+    await page.setViewportSize({ width: 680, height: 780 });
     await chip("two-pages.pdf").click();
     const pdf = panel("two-pages.pdf");
+    assert.equal(await mode(), "focus");
+    assert.equal(await splitter.count(), 0);
+    assert.equal(await editor.isVisible(), false);
     await pdf.getByText("1 / 2").waitFor();
     await pixels("red");
     assert.equal(await pdf.getByRole("button", { name: "上一页" }).isDisabled(), true);
@@ -199,6 +228,9 @@ async function main() {
     await pdf.getByRole("link", { name: "下载 PDF" }).click();
     assert.equal((await download).suggestedFilename(), "two-pages.pdf");
     await close(pdf);
+    await editor.waitFor();
+    assert.equal(await editor.inputValue(), "保留这段验收草稿");
+    await page.setViewportSize({ width: 1400, height: 900 });
     await chip("broken.pdf").click();
     const brokenPdf = panel("broken.pdf");
     await brokenPdf.getByText(/PDF 当前无法解析/).waitFor();
@@ -209,12 +241,25 @@ async function main() {
     const oldCard = page.locator("article", { hasText: "旧版网页：" }).getByRole("button", { name: /calculator.html/ });
     const newCard = page.locator("article", { hasText: "新版网页卡片如下。" }).getByRole("button", { name: /calculator.html/ });
     const website = panel("calculator.html");
+    assert.equal(await website.count(), 0, "完整网页不能自动开右栏");
+    assert.equal(core.calls.filter((r) => r.method === "resource.get" && r.params.id === seed.web).length, 0,
+      "完整网页点击前不应读取、运行");
     const calculator = website.frameLocator("iframe");
     await oldCard.click();
     assert.equal(await website.locator("iframe").getAttribute("sandbox"), "allow-scripts");
     await calculator.getByRole("heading", {name:"复利计算器", exact:true}).waitFor();
+    assert.equal(await mode(), "split");
+    const activeFrame = await website.locator("iframe").elementHandle();
+    await website.getByRole("button", {name:"全宽预览"}).click();
+    assert.equal(await mode(), "focus");
+    await website.getByRole("button", {name:"恢复分栏"}).click();
+    assert.equal(await mode(), "split");
+    assert.equal(await activeFrame.evaluate((el) => el.isConnected), true, "切换全宽不新建网页 iframe");
     await calculator.locator("#principal").fill("20000");
     await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();
+    await splitter.press("ArrowLeft");
+    assert.equal(await activeFrame.evaluate((el) => el.isConnected), true, "调整分栏不重建网页");
+    assert.equal(await calculator.locator("#principal").inputValue(), "20000", "调整分栏不重置已输入参数");
     await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.startsWith("yunyi:resource:") && localStorage.getItem(key).includes("20000")));
     await website.getByRole("button", {name:"查看源码"}).click();
     assert.match(await website.locator("pre").innerText(), /复利计算器/);
@@ -227,7 +272,55 @@ async function main() {
     assert.equal(await calculator.locator("#principal").inputValue(), "30000");
     await close(website);
     assert.equal(sourceRestored, "20000", "切源码再回来要保留参数");
-    pass("沙箱网页执行、正文链接与文件卡、源码切换保留参数、不同版本独立");
+    pass("完整网页只在点击后加载；全宽与分栏切换不重载，源码切换和多版本状态独立");
+
+    const demoArticle = page.locator("article", { hasText: "在回复里操作复利演示。" });
+    const inlineDemo = demoArticle.frameLocator("iframe");
+    const inlineSlider = inlineDemo.getByRole("slider", { name: "初始本金" });
+    await inlineSlider.waitFor().catch(async (error) => {
+      const observed = await page.locator("article").evaluateAll((articles) => articles.filter((a) =>
+        a.textContent?.includes("复利演示") || a.querySelector('iframe[title="inline-calculator.html"]')
+      ).map((a) => ({ text: a.textContent?.slice(0, 200), frames: a.querySelectorAll("iframe").length })));
+      throw new Error("内嵌滑杆未出现：" + JSON.stringify(observed), { cause: error });
+    });
+    await inlineSlider.press("ArrowRight");
+    const adjusted = await inlineSlider.inputValue();
+    assert.notEqual(adjusted, "10000");
+    assert.equal(await panel("inline-calculator.html").count(), 0, "操作内嵌滑杆不应打开预览");
+    const expand = demoArticle.getByRole("button", {name: /放大查看|在右侧放大/});
+    await expand.focus();
+    await expand.click();
+    const expanded = panel("inline-calculator.html");
+    const sliderExpanded = expanded.frameLocator("iframe").getByRole("slider", { name: "初始本金" });
+    await sliderExpanded.waitFor();
+    await page.waitForFunction((value) => Object.values(localStorage).some((entry) =>
+      entry.includes('"principal":' + value)), adjusted);
+    assert.equal(await sliderExpanded.inputValue(), adjusted, "预览使用同一版本已保存的参数");
+    const expandedSlider = expanded.frameLocator("iframe").getByRole("slider", { name: "初始本金" });
+    await expandedSlider.press("ArrowRight");
+    const fromExpanded = await expandedSlider.inputValue();
+    assert.notEqual(fromExpanded, adjusted);
+    await close(expanded);
+    await inlineSlider.waitFor();
+    assert.equal(await inlineSlider.inputValue(), fromExpanded, "放大视图的参数应同步回同一版本内嵌演示");
+    await page.setViewportSize({width: 320, height: 760});
+    await demoArticle.getByRole("button", {name: /inline-calculator.html/}).waitFor();
+    assert.equal(await demoArticle.locator("iframe").count(), 0);
+    await page.setViewportSize({width: 1400, height: 900});
+    await inlineSlider.waitFor();
+    assert.equal(await inlineSlider.inputValue(), fromExpanded, "恢复宽度后内嵌演示与参数接续");
+
+    const rejectedInline = page.locator("article", { hasText: "超宽演示应显示打开入口。" });
+    const wideCard = rejectedInline.getByRole("button", { name: /wide-demo.html/ });
+    await wideCard.waitFor();
+    assert.equal(await rejectedInline.locator("iframe").count(), 0, "横向裁切的演示只保留入口");
+    assert.equal(await panel("wide-demo.html").count(), 0, "降级不能自动打开右栏");
+    await wideCard.click();
+    const wide = panel("wide-demo.html");
+    await wide.frameLocator("iframe").getByRole("heading", { name: "Wide demo" }).waitFor();
+    assert.equal(await mode(), "focus");
+    await close(wide);
+    pass("小演示就地操作且放大保留参数；超宽演示安全降级为手动入口");
 
     await page.getByTitle("打开broken.png").click();
     const brokenImage = panel("broken.png");

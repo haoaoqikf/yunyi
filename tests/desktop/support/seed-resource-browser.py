@@ -66,6 +66,19 @@ new_web = resources.register(
 )
 reply(f"旧版网页：[打开计算器](resource:{web['id']}/1)", (web,))
 reply("新版网页卡片如下。", (new_web,))
+demo = resources.register(
+    HTML.replace("复利计算器", "内嵌复利演示")
+    .replace('type="number" value="10000"', 'type="range" min="10000" max="35000" step="5000" value="10000"')
+    .encode(),
+    "inline-calculator.html", kind="web", inline_visual=True,
+)
+reply("在回复里操作复利演示。", (demo,))
+wide = resources.register(
+    b'<!doctype html><html lang="zh"><meta charset="utf-8"><title>Wide demo</title>'
+    b'<main style="min-width:1120px"><h1>Wide demo</h1><input type="range"></main></html>',
+    "wide-demo.html", kind="web", inline_visual=True,
+)
+reply("超宽演示应显示打开入口。", (wide,))
 missing = resources.register(png_bytes(12, 8), "temporarily-missing.png", kind="image")
 reply("暂时找不到的图片。", (missing,))
 file = resources.root / missing["id"] / "1.bin"
@@ -74,4 +87,4 @@ document = resources.register("# 验收文档\n\n完整正文。".encode(), "not
 reply("暂时找不到的 Markdown 文档。", (document,))
 doc_file = resources.root / document["id"] / "1.bin"
 doc_file.rename(doc_file.with_suffix(".saved"))
-print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"]}))
+print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"]}))
