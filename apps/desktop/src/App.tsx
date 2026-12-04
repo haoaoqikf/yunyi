@@ -772,9 +772,8 @@ export default function App() {
           <span>云仪</span>
         </div>
         {panel === "对话" && (
-          <Button variant="quiet" ref={settingsEntry} onClick={openSettings}>
+          <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
-            设置
           </Button>
         )}
       </header>
@@ -979,7 +978,7 @@ export default function App() {
               void addImages(files);
             }}
           />
-          <IconButton className="attach-image" icon="addImage" label="添加图片"
+          <IconButton className="attach-image" icon="add" label="添加图片"
             disabled={!online || busy || drafts.length >= 4}
             onClick={() => filePicker.current?.click()}
           />

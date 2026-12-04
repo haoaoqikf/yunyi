@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "./design-system/components/Button";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
 const categories: Record<string, string> = {
@@ -14,7 +15,8 @@ export function MemoryCandidateSurface({ surface, act, busy }: SurfaceBodyProps)
   const canEdit = surface.actions.some(({ id }) => id === "edit");
   const category = String(surface.payload.category ?? "");
   return (
-    <section aria-label="记忆候选">
+    <section className="surface-memory" aria-label="记忆候选">
+      <h4 className="ds-surface-title">记忆候选</h4>
       <p>{categories[category] ?? category} · {String(surface.payload.scope ?? "全局")}</p>
       <p>{rule}</p>
       <p>{String(surface.payload.reason ?? "")}</p>
@@ -24,12 +26,14 @@ export function MemoryCandidateSurface({ surface, act, busy }: SurfaceBodyProps)
           <textarea maxLength={500} value={draft} onChange={(event) => setDraft(event.target.value)} />
         </label>
       )}
-      {surface.actions.map(({ id }) => (
-        <button key={id} type="button" disabled={busy || (id === "edit" && !draft.trim())}
-          onClick={() => void act(id, id === "edit" ? { value: draft } : undefined)}>
-          {labels[id] ?? id}
-        </button>
-      ))}
+      <div className="surface-actions">
+        {surface.actions.map(({ id }) => (
+          <Button key={id} variant={id === "reject" ? "quiet" : "default"} disabled={busy || (id === "edit" && !draft.trim())}
+            onClick={() => void act(id, id === "edit" ? { value: draft } : undefined)}>
+            {labels[id] ?? id}
+          </Button>
+        ))}
+      </div>
       {surface.outcome && <p>{surface.outcome}</p>}
     </section>
   );

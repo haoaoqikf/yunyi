@@ -1,5 +1,5 @@
 import { useContext, useId, useMemo, useState } from "react";
-import { FigureActions, FigureTitleContext } from "./figureActions";
+import { FigureActions, FigureTitleContext, FigureChromeTitleContext } from "./figureActions";
 import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
 
 export type DiagramAttribute = { name: string; data_type?: string; key?: "primary" | "foreign" | "unique" };
@@ -172,6 +172,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
   const arrow = useId();
   const shape = useMemo(() => ["sequence", "gantt", "er"].includes(node.kind) ? null : layoutDiagram(node), [node]);
   const outerTitle = useContext(FigureTitleContext);
+  const chromeTitle = useContext(FigureChromeTitleContext);
   const label = node.title ?? outerTitle ?? ({
     flow: "流程图", architecture: "分层架构图", state: "状态转换图",
     sequence: "交互时序图", gantt: "项目进度甘特图", er: "实体关系图",
@@ -184,7 +185,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
   return (
     <figure className="panel-diagram" aria-label={label}>
       <figcaption className="figure-heading">
-        <h3>{label}</h3>
+        <h3 className={label === chromeTitle ? "sr-only" : undefined}>{label}</h3>
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
           toggle={() => setTranscriptOpen((open) => !open)} />
       </figcaption>
@@ -272,10 +273,11 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
   const width = step * node.nodes.length + 22;
   const height = eventTop + eventStep * node.edges.length + 12;
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const chromeTitle = useContext(FigureChromeTitleContext);
   return (
     <figure className="panel-diagram" aria-label={label}>
       <figcaption className="figure-heading">
-        <h3>{label}</h3>
+        <h3 className={label === chromeTitle ? "sr-only" : undefined}>{label}</h3>
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
           toggle={() => setTranscriptOpen((open) => !open)} />
       </figcaption>

@@ -6,10 +6,12 @@ import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChar
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { ChartView } from "../design-system/charts/ChartView";
+import { TrendComparison } from "../design-system/charts/TrendComparison";
+import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
-import { FigureActions, FigureTitleContext } from "./figureActions";
+import { FigureActions, FigureTitleContext, FigureChromeTitleContext } from "./figureActions";
 import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 
@@ -498,7 +500,9 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const [readoutOpen, setReadoutOpen] = useState(false);
   const outerTitle = useContext(FigureTitleContext);
   const title = node.title ?? outerTitle;
+  const chromeTitle = useContext(FigureChromeTitleContext);
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
+  const comparison = useMemo(() => comparisonFrom(node, data), [node, data]);
   const colors = useChartColors();
   const options = useMemo(() => makeOptions(node, data, colors), [node, data, colors]);
 
@@ -510,14 +514,19 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const readout = useMemo(() => readChart(node, data), [data, node]);
 
   return (
-    <figure className="panel-chart" aria-label={title ?? labels[node.kind]}>
+    <figure className={comparison ? "panel-chart has-trend" : "panel-chart"} aria-label={title ?? labels[node.kind]}>
       <figcaption className="figure-heading">
-        {title && <h3>{title}</h3>}
+        {title && <h3 className={comparison || title === chromeTitle ? "sr-only" : undefined}>{title}</h3>}
         <FigureActions label="图表选项" disclosure="数据" open={readoutOpen}
           toggle={() => setReadoutOpen((open) => !open)} />
       </figcaption>
-      <ChartView options={options} onPointClick={selectPoint}
-        label={`${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`} />
+      {comparison ? (
+        <TrendComparison {...comparison} title={title ?? "双系列对比"}
+          onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
+      ) : (
+        <ChartView options={options} onPointClick={selectPoint}
+          label={`${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`} />
+      )}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
       <div className="panel-readout" hidden={!readoutOpen}>

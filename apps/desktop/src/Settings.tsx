@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "./design-system/components/Button";
 import { call, errorText, type Api, type Provider, type SettingsData } from "./client";
 
 const presets = [
@@ -70,17 +71,17 @@ export function Settings({ data, refresh, disabled = false }: {
       <fieldset disabled={busy || disabled || !!editor}>
         <legend>供应商管理</legend>
         <div className="settings-actions">
-          <button onClick={() => setEditor({})}>添加供应商</button>
+          <Button data-purpose="commit" onClick={() => setEditor({})}>添加供应商</Button>
         </div>
         {data.providers.map((p) => (
           <div className="provider" key={p.id}>
             <strong>{p.name}</strong>
             <small>{p.id === current?.id ? "当前使用" : p.has_key ? "已配置密钥" : "待配置密钥"}</small>
-            <button onClick={() => setEditor({ provider: p })}>编辑</button>
-            <button onClick={() => {
+            <Button variant="quiet" onClick={() => setEditor({ provider: p })}>编辑</Button>
+            <Button variant="quiet" onClick={() => {
               if (window.confirm("删除此供应商及其密钥？"))
                 void run(() => call("provider.delete", { id: p.id }), "已删除供应商");
-            }}>删除</button>
+            }}>删除</Button>
           </div>
         ))}
       </fieldset>
@@ -207,7 +208,7 @@ function ProviderEditor({ provider, close, saved }: {
       <div className="settings-actions">
         <button type="button" disabled={busy} onClick={close}>取消</button>
         <button value="test" disabled={busy || !(provider || preset)}>测试连接</button>
-        <button className="settings-save" value="save" disabled={busy || !(provider || preset)}>保存供应商</button>
+        <Button type="submit" data-purpose="commit" value="save" disabled={busy || !(provider || preset)}>保存供应商</Button>
       </div>
     </form>
   </div>;

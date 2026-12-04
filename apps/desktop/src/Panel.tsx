@@ -6,7 +6,7 @@ import { evaluate } from "./panel/expr";
 import { PanelExpandContext } from "./panel/expand";
 import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
-import { FigureActionsContext, FigureTitleContext } from "./panel/figureActions";
+import { FigureActionsContext, FigureTitleContext, FigureChromeTitleContext } from "./panel/figureActions";
 import { PanelNodeView } from "./panel/nodes";
 import { PanelRuntimeProvider, usePanel } from "./panel/runtime";
 import { SelectionContext, type PanelSelection } from "./panel/selection";
@@ -43,12 +43,13 @@ function buildLabel(
   return `${part.title}${pieces.length ? "：" + pieces.join("、") : ""}${suffix}`.slice(0, 240);
 }
 
-function PanelShell({ part, messageId, block, expandable = true, publishFocus = true }: {
+function PanelShell({ part, messageId, block, expandable = true, publishFocus = true, chromeTitle }: {
   part: Panel;
   messageId?: number;
   block?: number;
   expandable?: boolean;
   publishFocus?: boolean;
+  chromeTitle?: string;
 }) {
   const { values, scope, changed, reset } = usePanel();
   const [selection, setSelection] = useState<PanelSelection | null>(null);
@@ -62,7 +63,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   const figure = part.layout.type === "chart" || part.layout.type === "diagram" ? part.layout : null;
   const figureVisible = figure !== null && !(dense && expandable && !showFull);
   const titleFallback = isStatic && figureVisible && !figure.title ? part.title : undefined;
-  const innerLabel = figureVisible && (figure.title === part.title || titleFallback !== undefined);
+  const innerLabel = figureVisible && (figure.title === part.title || titleFallback !== undefined || (isStatic && figure.type === "chart"));
   const showPanelExpand = sideAction && !figureVisible;
   const expandPanel = useCallback(() => {
     if (expand && messageId !== undefined && messageId > 0) expand(part, messageId);
@@ -104,9 +105,10 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
     <SelectionContext.Provider value={{ selection, select: setSelection }}>
       <FigureActionsContext.Provider value={sideAction ? expandPanel : null}>
       <FigureTitleContext.Provider value={titleFallback}>
+      <FigureChromeTitleContext.Provider value={chromeTitle}>
       <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}>
-        {(!innerLabel || showPanelExpand || !isStatic) && <header className="panel-head">
-          {!innerLabel && <h3>{part.title}</h3>}
+        {((!innerLabel && !chromeTitle) || showPanelExpand || !isStatic) && <header className="panel-head">
+          {!innerLabel && !chromeTitle && <h3>{part.title}</h3>}
           <div className="panel-actions">
             {showPanelExpand && (
               <button
@@ -147,6 +149,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
           </details>
         )}
       </section>
+      </FigureChromeTitleContext.Provider>
       </FigureTitleContext.Provider>
       </FigureActionsContext.Provider>
     </SelectionContext.Provider>
@@ -170,7 +173,7 @@ export function PanelCard({
       : undefined;
   return (
     <PanelRuntimeProvider panel={part} storageKey={storageKey}>
-      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} />
+      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} chromeTitle={side ? part.title : undefined} />
     </PanelRuntimeProvider>
   );
 }

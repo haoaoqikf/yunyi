@@ -103,6 +103,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser progressive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:e2e -- browser approved-design
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser statistics
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser resources

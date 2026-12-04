@@ -4,6 +4,8 @@ import { ActionDisclosure } from "../design-system/components/ActionDisclosure";
 export const FigureActionsContext = createContext<(() => void) | null>(null);
 export const FigureTitleContext = createContext<string | undefined>(undefined);
 
+export const FigureChromeTitleContext = createContext<string | undefined>(undefined);
+
 export function FigureActions({ label, disclosure, open, toggle }: {
   label: string; disclosure: string; open: boolean; toggle: () => void;
 }) {

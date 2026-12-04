@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { Button } from "./design-system/components/Button";
+import { Icon } from "./design-system/icons/Icon";
 import { SurfaceHost, type Act } from "./SurfaceHost";
 import type { Surface } from "./client";
 
@@ -54,15 +55,16 @@ export function ModalHost({
         onClose();
       }}
     >
-      <button
+      <Button
         ref={close}
+        variant="quiet"
         type="button"
-        className="quiet surface-modal-close"
+        className="surface-modal-close"
         aria-label="关闭"
         onClick={onClose}
       >
-        <X size={16} aria-hidden="true" />
-      </button>
+        <Icon name="close" size="toolbar" />
+      </Button>
       <SurfaceHost surface={surface} act={act} busy={busy} />
       {error && <p role="alert">{error}</p>}
     </dialog>

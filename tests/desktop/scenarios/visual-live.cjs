@@ -54,7 +54,7 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
   const lane = await reply.evaluate((article, figure) => {
     const before = article.querySelector(":scope > .body");
     const after = [...article.querySelectorAll(":scope > .body")].at(-1);
-    const caption = figure?.querySelector("figcaption h3, figcaption") || figure?.closest(".panel")?.querySelector(".panel-head h3");
+    const caption = figure?.querySelector(".trend-result") || figure?.querySelector("figcaption h3, figcaption") || figure?.closest(".panel")?.querySelector(".panel-head h3");
     const composer = document.querySelector(".composer");
     const box = (element) => {
       const {left, right, width} = element.getBoundingClientRect();
@@ -67,7 +67,7 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
   assert(near(lane.before.left, lane.figure.left) && near(lane.before.left, lane.title.left)
     && near(lane.before.left, lane.after.left) && near(lane.before.left, lane.composer.left), "正文、图、图题和输入区没有沿同一条左边线");
   assert(near(lane.before.right, lane.figure.right) && near(lane.before.right, lane.after.right), "图文没有共享右边线");
-  assert(lane.before.width <= 721 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
+  assert(lane.before.width <= 961 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
 }
 
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead }) {
@@ -129,7 +129,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       if (id === "weather" || id === "compound-reading") {
         const reply = await finalReply();
         const chart = reply.locator(".panel-chart").first();
-        await chart.locator("canvas").waitFor();
+        await chart.locator("canvas, .trend-reader svg").first().waitFor();
         assert.match(await chart.getByRole("img").getAttribute("aria-label"), /折线图/);
         assert.equal(await reply.locator("iframe").count(), 0);
         assert.equal(await page.locator("aside.resource-panel").count(), 0);

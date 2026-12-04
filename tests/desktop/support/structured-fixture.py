@@ -77,12 +77,31 @@ def fragments():
     ]
 
 
+def approved_design(*, missing=False):
+    years = list(range(21))
+    chart = {
+        "type": "chart", "kind": "line", "title": "资产增长趋势",
+        "x": {"label": "投资年限", "unit": "年"}, "y": {"label": "期末资产", "unit": "万元"},
+        "categories": [f"第 {year} 年" for year in years],
+        "series": [
+            {"label": f"年化 {rate}%", "values": [round(10 * (1 + rate / 100) ** year, 4) for year in years]}
+            for rate in (5, 7)
+        ],
+    }
+    if missing:
+        chart["series"][0]["values"][10] = None
+    return [encode({"component": {"type": "panel", "title": "复利对比", "layout": chart}}) +
+            "\n\n### 为什么差距越拉越大？\n\n每年的收益都会计入下一年的本金。\n\n按固定年化收益率计算，不追加投入，不计税费。"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
-    data = parser.parse_args().data_dir.resolve()
+    parser.add_argument("--approved-design", action="store_true")
+    args = parser.parse_args()
+    data = args.data_dir.resolve()
     data.mkdir(parents=True)
-    parts = fragments()
+    progressive_parts = fragments()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -93,6 +112,8 @@ def main():
             if not request.get("stream"):
                 self.send_error(400)
                 return
+            text = encode(request.get("messages", []))
+            parts = approved_design(missing="缺失一个中点" in text) if args.approved_design else progressive_parts
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("connection", "close")

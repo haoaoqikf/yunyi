@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { KeyRound, Settings2 } from "lucide-react";
+import { Button } from "./design-system/components/Button";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
 const STATES: Record<string, string> = {
@@ -76,14 +77,15 @@ export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
             />
           )}
           {surface.actions.map((action) => (
-            <button
+            <Button
               key={action.id}
-              className={action.style === "quiet" ? "quiet" : undefined}
+              variant={action.style === "quiet" ? "quiet" : "default"}
+              data-purpose={action.id === "submit" ? "commit" : undefined}
               disabled={busy || (action.id === "submit" && !value.trim())}
               onClick={() => (action.id === "submit" ? submit() : void act(action.id))}
             >
               {LABELS[action.id] ?? action.id}
-            </button>
+            </Button>
           ))}
         </div>
       )}

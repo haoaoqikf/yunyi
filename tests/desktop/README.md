@@ -46,3 +46,8 @@ npm run test:e2e:desktop -- delivery
 浏览器分组 `progress` 验证首段文字、网页抢先可用、等待与停止；`progressive`
 验证图表、滑杆和说明边到边渲染、交互状态衔接。两组使用可控节奏的 HTTP 模型夹具，
 不能替代可信主分支上的 OpenCode Go 普通问答、结构化面板、勾股与杠杆真实供应商验收。
+
+
+### 桌面视觉基准
+
+`npm run test:e2e -- browser approved-design` 从真实核心加载确定性复利资料，验证双系列项的期末差额、后十年贡献、键盘读数、深色窄窗以及历史恢复。设定 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可输出 1440×1040 界面实跑图。模型供应商与 Windows 安装版分别验收，不能由该场景替代。

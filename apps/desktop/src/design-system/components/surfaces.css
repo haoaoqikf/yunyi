@@ -1,0 +1,47 @@
+/* 稳定的桌面视觉角色：窗口、内容、列表、对话内操作。 */
+.ds-surface-title {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-value-label) var(--font-ui);
+  font-weight: 600;
+}
+.ds-surface-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+.ds-surface-heading svg { flex: none; }
+.ds-row-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.ds-row-list > li {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) 0;
+}
+.ds-row-list > li + li { border-block-start: 1px solid var(--line); }
+.ds-row-meta { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.ds-button[data-purpose="commit"] {
+  border-color: transparent;
+  background: var(--action-fill);
+  color: var(--on-accent);
+  border-radius: var(--radius-1);
+}
+.ds-button[data-purpose="commit"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--action-fill), var(--ink) 10%);
+}
+.ds-button[data-purpose="commit"]:disabled {
+  background: var(--fill);
+  color: var(--muted);
+}
+@media (forced-colors: active) {
+  .ds-button[data-purpose="commit"] { border-color: ButtonText; }
+}
