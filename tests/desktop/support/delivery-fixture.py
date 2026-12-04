@@ -27,6 +27,13 @@ HTML = """<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>交�
 </body></html>"""
 
 
+VISUAL_HTML = """<!doctype html><html lang="zh"><meta charset="utf-8">
+<title>电压演示</title><svg viewBox="0 0 240 100" width="240" height="100" role="img" aria-label="电压条">
+<rect id="voltage" y="20" width="64" height="60" fill="#2869bb"/></svg>
+<label>电压 <input id="level" type="range" min="1" max="6" value="2"></label>
+<script>level.oninput=()=>voltage.setAttribute('width', String(Number(level.value)*32));</script></html>"""
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", required=True, type=Path)
@@ -70,6 +77,12 @@ def main():
                 {"kind": "tool", "name": "download_file", "args": {"url": url}},
                 {"kind": "text", "text": f"{sequence}下载完成。"},
             ])
+        steps.extend([
+            {"kind": "tool", "name": "create_web_artifact", "args": {
+                "name": "voltage.html", "html": VISUAL_HTML, "inline_visual": True,
+            }},
+            {"kind": "text", "text": "可以拖动滑杆查看电压变化。"},
+        ])
         if args.suggestions:
             steps = [
                 {"kind": "tool", "name": "read_computer_specs", "args": {}},

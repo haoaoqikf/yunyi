@@ -41,7 +41,7 @@ from .web import web_capabilities
 from .. import surface_policy
 from ..errors import UserError
 from . import models, tools
-from .prompt import COMPACT_TOOLS, TOOLS, WEB_TOOLS
+from .prompt import COMPACT_TOOLS, TOOLS, VISUAL_FOCUS, WEB_TOOLS, wants_visual
 
 COMMAND_TIMEOUT = 60.0
 OUTPUT_CHARS = 8000
@@ -240,7 +240,7 @@ class Runtime:
             + json.dumps(state, ensure_ascii=False, separators=(",", ":"))
         )
 
-    def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False):
+    def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False):
         shell = None
         if not inquiry and capability_state.local_tools_available(workdir, compact):
             shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
@@ -259,7 +259,10 @@ class Runtime:
             model,
             output_type=[str, DeferredToolRequests],
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
-            instructions=self.instructions(compact, workdir=workdir),
+            instructions=(
+                self.instructions(compact, workdir=workdir)
+                + (VISUAL_FOCUS if visual and not compact else "")
+            ),
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
@@ -270,17 +273,18 @@ class Runtime:
     def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=()):
         workdir = workdir if workdir is not None else self._workspace()
         run = self._create_run(question, item, workdir)
+        with self.store.connect() as db:
+            body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
+        inquiry = capability_state.question_kind(body) is not None
+        visual = not inquiry and wants_visual(body)
         try:
-            model, budget = models.selected(self.store, self.vault)
+            model, budget = models.selected(self.store, self.vault, visual=visual)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         ctx = self._context(item, workdir, question, run)
-        with self.store.connect() as db:
-            body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
-        inquiry = capability_state.question_kind(body) is not None
-        agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry)
+        agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry, visual=visual)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token

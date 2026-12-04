@@ -15,32 +15,10 @@ from .memory_context import (
 )
 from . import panels
 from .replies import PRESENTATION, parse_reply
-from .resources import infer_kind
+from .resources import Resources, infer_kind
 from .storage import message
 from .streaming_reply import ReplyPreview
 from .surfaces import page as surface_page
-
-
-def _resource_refs(db, ids):
-    """一页消息共用一次资源查询，避免每条消息各开一次。"""
-    ids = [id for id in ids if isinstance(id, int)]
-    if not ids:
-        return {}
-    slots = ",".join("?" for _ in ids)
-    rows = db.execute(
-        f"""SELECT mr.message AS owner,r.id,mr.version,r.kind,v.name
-            FROM message_resource mr
-            JOIN resource r ON r.id=mr.resource
-            JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
-            WHERE mr.message IN ({slots})
-            ORDER BY mr.message,mr.position""",
-        ids,
-    )
-    result = {id: [] for id in ids}
-    for row in rows:
-        item = dict(row)
-        result[item.pop("owner")].append(item)
-    return result
 
 
 def timeline(db, at=None):
@@ -55,7 +33,7 @@ def timeline(db, at=None):
         data["resources"] = []
         messages.append(data)
     page = list(reversed(messages[:100]))
-    refs = _resource_refs(db, [item["id"] for item in page])
+    refs = Resources.message_refs(db, [item["id"] for item in page])
     for item in page:
         item["resources"] = refs.get(item["id"], [])
     return {

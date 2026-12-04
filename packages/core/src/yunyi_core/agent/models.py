@@ -124,7 +124,8 @@ def http_client(api, key, provider_id, base_url, transport=None):
     )
 
 
-def build(api, base_url, model, key, provider_id="", transport=None, *, max_tokens=DEFAULT_MAX_OUTPUT_TOKENS):
+def build(api, base_url, model, key, provider_id="", transport=None, *,
+          max_tokens=DEFAULT_MAX_OUTPUT_TOKENS, visual=False):
     """构造一次请求使用的模型。调用方在每次请求前重新调用。"""
     with isolated_environment():
         client = http_client(api, key, provider_id, base_url, transport)
@@ -136,10 +137,19 @@ def build(api, base_url, model, key, provider_id="", transport=None, *, max_toke
                 model, provider=provider, settings=AnthropicModelSettings(max_tokens=max_tokens)
             )
         provider = OpenAIProvider(api_key=key, base_url=base_url, http_client=client)
-        return OpenAIChatModel(model, provider=provider)
+        url = urlsplit(base_url)
+        # DeepSeek 在 Go 默认启用思考，推理与 HTML 共用单次输出额度。
+        # 仅对明确的视觉讲解使用短生成路径；普通推理和其它网关不变。
+        settings = (
+            {"extra_body": {"thinking": {"type": "disabled"}}}
+            if visual and model.startswith("deepseek-v4") and url.hostname == "opencode.ai"
+            and url.path.startswith(("/inference/go/", "/zen/go/"))
+            else None
+        )
+        return OpenAIChatModel(model, provider=provider, settings=settings)
 
 
-def selected(store, vault, id=None, model=None):
+def selected(store, vault, id=None, model=None, *, visual=False):
     """读取当前选择并构造模型，缺失配置时给出可操作提示。"""
     with store.connect() as db:
         if id is None:
@@ -159,7 +169,9 @@ def selected(store, vault, id=None, model=None):
     budget = ContextBudget(
         configuration["context_window"], configuration.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS),
     )
-    return BudgetedModel(build(row["api"], row["base_url"], model, key, id), budget), budget
+    return BudgetedModel(
+        build(row["api"], row["base_url"], model, key, id, visual=visual and not budget.compact), budget,
+    ), budget
 
 
 def translate(exc):

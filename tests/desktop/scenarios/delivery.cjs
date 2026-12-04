@@ -36,6 +36,22 @@ async function send(page, text) {
   await input.fill(text);
   await input.press("Enter");
 }
+async function showVisual(page) {
+  const reply = page.locator("article[data-author=assistant]", { hasText: "查看说明" })
+    .filter({ has: page.getByRole("region", { name: "交互演示", exact: true }) });
+  const inline = reply.getByRole("region", { name: "交互演示", exact: true });
+  const iframe = inline.locator("iframe");
+  await iframe.waitFor();
+  assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
+  assert.equal(await reply.locator(".visual-notes[open]").count(), 0);
+  const frame = inline.frameLocator("iframe");
+  const voltage = frame.locator("#voltage");
+  await voltage.waitFor();
+  const before = await voltage.getAttribute("width");
+  await frame.getByRole("slider", {name: "电压"}).press("ArrowRight");
+  assert.notEqual(await voltage.getAttribute("width"), before);
+}
+
 async function delivery(page, ctx, { restarted = false } = {}) {
   page.setDefaultTimeout(25000);
   // 累计监听，避免只检查最终 DOM 而漏掉中途出现即消失的授权卡。
@@ -72,11 +88,14 @@ async function delivery(page, ctx, { restarted = false } = {}) {
     assert.deepEqual(fs.readdirSync(root).sort(), ["delivery (1).pdf", "delivery.pdf"]);
     assert.match(fs.readFileSync(path.join(root, "delivery.pdf"), "utf8"), /Fixture 1/);
     assert.match(fs.readFileSync(path.join(root, "delivery (1).pdf"), "utf8"), /Fixture 2/);
+    await send(page, "用一张可操作的图讲解电压变化");
+    await showVisual(page);
   } else {
     await showWeb(page, false);
+    await showVisual(page);
     await page.locator("section.surface-file").getByRole("heading", { name: "delivery (1).pdf", exact: true }).waitFor();
   }
   assert.equal(await page.evaluate(() => window.__deliveryPromptSeen), false);
-  console.log(restarted ? "PASS 重启后仍能打开原网页、找到下载记录" : "PASS 聊天生成可操作网页、下载不覆盖且定位目录正确，未弹目录或授权");
+  console.log(restarted ? "PASS 重启后可打开原网页、操作内嵌演示并找到下载记录" : "PASS 实际核心保存的网页可预览和内嵌操作，下载不覆盖且不重复授权");
 }
 module.exports = { delivery };

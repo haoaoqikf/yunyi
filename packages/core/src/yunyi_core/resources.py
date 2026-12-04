@@ -372,26 +372,27 @@ class Resources:
         with self.store.connect() as db:
             return self._refs(db, "message_resource", "message", message_id)
 
-    def for_messages(self, message_ids):
+    @staticmethod
+    def message_refs(db, message_ids):
+        """一页消息一次查询；与流式回复共用资源引用序列化。"""
         ids = [message_id for message_id in message_ids if isinstance(message_id, int)]
         if not ids:
             return {}
         slots = ",".join("?" for _ in ids)
-        with self.store.connect() as db:
-            rows = db.execute(
-                f"""SELECT mr.message AS owner,r.id,mr.version,r.kind,v.name,v.inline_visual
-                    FROM message_resource mr
-                    JOIN resource r ON r.id=mr.resource
-                    JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
-                    WHERE mr.message IN ({slots})
-                    ORDER BY mr.message,mr.position""",
-                ids,
-            )
-            result = {message_id: [] for message_id in ids}
-            for row in rows:
-                item = self._visual_ref(row)
-                result[item.pop("owner")].append(item)
-            return result
+        rows = db.execute(
+            f"""SELECT mr.message AS owner,r.id,mr.version,r.kind,v.name,v.inline_visual
+                FROM message_resource mr
+                JOIN resource r ON r.id=mr.resource
+                JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
+                WHERE mr.message IN ({slots})
+                ORDER BY mr.message,mr.position""",
+            ids,
+        )
+        result = {message_id: [] for message_id in ids}
+        for row in rows:
+            item = Resources._visual_ref(row)
+            result[item.pop("owner")].append(item)
+        return result
 
     def for_run(self, run):
         with self.store.connect() as db:
