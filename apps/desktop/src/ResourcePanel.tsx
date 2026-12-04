@@ -287,7 +287,7 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
   );
 }
 
-function WebView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
+export function WebView({ resource, onRetry, inline = false }: { resource: ResourceReference; onRetry: () => void; inline?: boolean }) {
   const { text, error } = useResourceText(resource);
   const [source, setSource] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -310,11 +310,11 @@ function WebView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
   if (text === undefined) return <Loading text="正在加载网页…" />;
   return (
     <div className="web-view">
-      <div className="web-toolbar">
+      {!inline && <div className="web-toolbar">
         <button type="button" className="quiet" onClick={switchView}>
           {source ? "查看页面" : "查看源码"}
         </button>
-      </div>
+      </div>}
       {source ? (
         <pre className="code-view">{text}</pre>
       ) : (

@@ -9,6 +9,10 @@ const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
 const runSuggestions = process.argv[2] === "suggestions";
+const runVisualLive = process.argv[2] === "visual-live";
+const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
+if (runVisualLive && !liveKey) throw new Error("缺少 OPENCODE_GO_API_KEY，未运行真实模型");
+delete process.env.OPENCODE_GO_API_KEY;
 const repo = path.resolve(__dirname, "../../..");
 const dist = path.join(repo, "apps/desktop/dist");
 const python = process.env.YUNYI_TEST_PYTHON || "python";
@@ -18,12 +22,13 @@ const { app: { security: { csp } } } = require("../../../apps/desktop/src-tauri/
 function start(script, data, onEvent = () => {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(all|https?|no)_proxy$/i.test(key)));
   env.NO_PROXY = "127.0.0.1,localhost";
+  if (script === "visual-live-core.py") env.OPENCODE_GO_API_KEY = liveKey;
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : [])],
     { env });
   const pending = new Map();
   const stdout = readline.createInterface({ input: child.stdout });
-  child.stderr.pipe(process.stderr);
+  if (!runVisualLive) child.stderr.pipe(process.stderr);
   let readyResolve;
   let readyReject;
   let readyTimer;
@@ -42,7 +47,7 @@ function start(script, data, onEvent = () => {}) {
   };
   child.on("error", settled);
   child.on("exit", (code) => settled(new Error(`测试进程退出：${script} (${code}) ${diagnostics}`)));
-  child.stderr.on("data", (chunk) => { diagnostics = (diagnostics + chunk).slice(-2000); });
+  child.stderr.on("data", (chunk) => { if (!runVisualLive) diagnostics = (diagnostics + chunk).slice(-2000); });
   stdout.on("line", (line) => {
     let packet;
     try { packet = JSON.parse(line); } catch { if (line !== "ready") return; }
@@ -59,7 +64,7 @@ function start(script, data, onEvent = () => {}) {
     ready,
     request(packet) {
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(packet.id); reject(new Error("核心请求超时：" + packet.method)); }, 24000);
+        const timer = setTimeout(() => { pending.delete(packet.id); reject(new Error("核心请求超时：" + packet.method)); }, runVisualLive ? 240000 : 24000);
         pending.set(packet.id, { resolve, reject, timer });
         child.stdin.write(JSON.stringify(packet) + "\n");
       });
@@ -74,7 +79,7 @@ function start(script, data, onEvent = () => {}) {
   };
 }
 async function main() {
-  const run = fs.mkdtempSync(path.join(os.tmpdir(), "yunyi-delivery-"));
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), runVisualLive ? "yunyi-visual-live-" : "yunyi-delivery-"));
   const data = path.join(run, "data");
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -94,9 +99,11 @@ async function main() {
   };
   let failed = true;
   try {
-    provider = start("delivery-fixture.py", data);
-    await provider.ready;
-    core = start("delivery-core.py", data, forward);
+    if (!runVisualLive) {
+      provider = start("delivery-fixture.py", data);
+      await provider.ready;
+    }
+    core = start(runVisualLive ? "visual-live-core.py" : "delivery-core.py", data, forward);
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
@@ -132,7 +139,9 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
-      if (runSuggestions) {
+      if (runVisualLive) {
+        await require("../scenarios/visual-live.cjs").visualLive(page, process.env.YUNYI_VISUAL_EVIDENCE);
+      } else if (runSuggestions) {
         await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events });
       } else {
         await delivery(page, {data});
@@ -153,7 +162,7 @@ async function main() {
     await core?.close();
     await provider?.close();
     server.close();
-    if (!failed) fs.rmSync(run, {recursive: true, force: true});
+    if (!failed || runVisualLive) fs.rmSync(run, {recursive: true, force: true});
     else console.error("隔离失败证据：" + run);
   }
 }

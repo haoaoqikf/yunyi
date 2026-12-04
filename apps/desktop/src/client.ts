@@ -258,6 +258,7 @@ export interface ChatMessage {
 }
 
 export interface ResourceReference {
+  inline_visual?: true;
   id: string;
   version: number;
   kind: "image" | "video" | "document" | "code" | "pdf" | "web";

@@ -99,6 +99,7 @@ class Resources:
         media_type=None,
         source="user",
         source_key=None,
+        *, inline_visual=False,
     ):
         """登记一份内容；同一来源标识内容未变时复用已有版本。"""
         if not isinstance(data, (bytes, bytearray, memoryview)):
@@ -129,11 +130,12 @@ class Resources:
                     if row is not None:
                         resource_id = row["id"]
                         latest = db.execute(
-                            "SELECT version,digest FROM resource_version"
+                            "SELECT version,digest,inline_visual FROM resource_version"
                             " WHERE id=? ORDER BY version DESC LIMIT 1",
                             (resource_id,),
                         ).fetchone()
-                        if latest is not None and latest["digest"] == digest:
+                        if (latest is not None and latest["digest"] == digest
+                                and latest["inline_visual"] == int(inline_visual)):
                             return self._metadata(db, resource_id, latest["version"])
                         version = (latest["version"] if latest else 0) + 1
                         db.execute(
@@ -152,9 +154,9 @@ class Resources:
                     self._write(target, data)
                     db.execute(
                         "INSERT INTO resource_version"
-                        "(id,version,name,media_type,size,digest,path)"
-                        " VALUES (?,?,?,?,?,?,?)",
-                        (resource_id, version, name, media_type, len(data), digest, relative),
+                        "(id,version,name,media_type,size,digest,path,inline_visual)"
+                        " VALUES (?,?,?,?,?,?,?,?)",
+                        (resource_id, version, name, media_type, len(data), digest, relative, int(inline_visual)),
                     )
                 except Exception:
                     target.unlink(missing_ok=True)
@@ -172,7 +174,7 @@ class Resources:
             raise
         return ref
 
-    def register_web_artifact(self, run, name, html, *, previous_id=None, previous_version=1, assets=None):
+    def register_web_artifact(self, run, name, html, *, previous_id=None, previous_version=1, assets=None, inline_visual=False):
         """将自包含网页作为对话产物保存；调用者不能指定磁盘位置。"""
         if not isinstance(html, str) or not html.strip():
             raise UserError("请提供要预览的 HTML 内容。")
@@ -224,6 +226,7 @@ class Resources:
             key = row["source_key"]
         ref = self.register(
             data, name, kind="web", media_type="text/html", source="assistant", source_key=key,
+            inline_visual=inline_visual,
         )
         self.attach_run(run, ref["id"], ref["version"])
         return ref
@@ -265,7 +268,7 @@ class Resources:
     @staticmethod
     def _metadata(db, resource_id, version):
         row = db.execute(
-            """SELECT r.id,r.kind,r.source,v.version,v.name,v.media_type,v.size,v.digest,v.path
+            """SELECT r.id,r.kind,r.source,v.version,v.name,v.media_type,v.size,v.digest,v.path,v.inline_visual
                FROM resource r JOIN resource_version v ON v.id=r.id
                WHERE r.id=? AND v.version=?""",
             (resource_id, version),
@@ -376,7 +379,7 @@ class Resources:
         slots = ",".join("?" for _ in ids)
         with self.store.connect() as db:
             rows = db.execute(
-                f"""SELECT mr.message AS owner,r.id,mr.version,r.kind,v.name
+                f"""SELECT mr.message AS owner,r.id,mr.version,r.kind,v.name,v.inline_visual
                     FROM message_resource mr
                     JOIN resource r ON r.id=mr.resource
                     JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
@@ -386,7 +389,7 @@ class Resources:
             )
             result = {message_id: [] for message_id in ids}
             for row in rows:
-                item = dict(row)
+                item = self._visual_ref(row)
                 result[item.pop("owner")].append(item)
             return result
 
@@ -408,14 +411,14 @@ class Resources:
         """同一轮问答可引用的资源：用户附件、回答资源和本轮执行登记。"""
         with self.store.connect() as db:
             rows = db.execute(
-                """SELECT r.id,mr.version,r.kind,v.name
+                """SELECT r.id,mr.version,r.kind,v.name,v.inline_visual
                    FROM message_resource mr
                    JOIN resource r ON r.id=mr.resource
                    JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
                    WHERE mr.message=? OR mr.message IN
                      (SELECT id FROM message WHERE reply_to=?)
                    UNION ALL
-                   SELECT r.id,rr.version,r.kind,v.name
+                   SELECT r.id,rr.version,r.kind,v.name,v.inline_visual
                    FROM run_resource rr
                    JOIN resource r ON r.id=rr.resource
                    JOIN resource_version v ON v.id=rr.resource AND v.version=rr.version
@@ -423,7 +426,7 @@ class Resources:
                    ORDER BY name""",
                 (question, question, question),
             )
-            return self._dedupe([dict(row) for row in rows])
+            return self._dedupe([self._visual_ref(row) for row in rows])
 
     def attach_run_refs(self, run, message_id):
         """回答落库后把执行期间登记的资源复制为消息引用。"""
@@ -458,14 +461,23 @@ class Resources:
     @staticmethod
     def _refs(db, table, column, owner):
         rows = db.execute(
-            f"""SELECT r.id,t.version,r.kind,v.name
+            f"""SELECT r.id,t.version,r.kind,v.name,v.inline_visual
                 FROM {table} t
                 JOIN resource r ON r.id=t.resource
                 JOIN resource_version v ON v.id=t.resource AND v.version=t.version
                 WHERE t.{column}=? ORDER BY t.position""",
             (owner,),
         )
-        return [dict(row) for row in rows]
+        return [Resources._visual_ref(row) for row in rows]
+
+    @staticmethod
+    def _visual_ref(row):
+        ref = dict(row)
+        if not ref["inline_visual"]:
+            ref.pop("inline_visual")
+        else:
+            ref["inline_visual"] = True
+        return ref
 
     @staticmethod
     def _dedupe(items):

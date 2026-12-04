@@ -20,7 +20,7 @@ import type {
   TimelineData,
 } from "./client";
 import { allowUrl, findResource } from "./resource";
-import { InlineVideo, ResourceImage, ResourceChip } from "./Resources";
+import { InlineVideo, ResourceImage, ResourceChip, VisualReply } from "./Resources";
 import { openExternal } from "./client";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
@@ -220,6 +220,25 @@ function Content({ body, parts, formatted, messageId, resources = [], onOpen }: 
   resources?: ResourceReference[];
   onOpen: (resource: ResourceReference) => void;
 }) {
+  const visual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
+  if (visual && formatted) {
+    const href = `resource:${visual.id}/${visual.version}`;
+    const notes = body.replace(/!?\[[^\]\n]*\]\((resource:[^)\s]+)\)/g, (link, target) =>
+      target === href ? "" : link
+    ).trim();
+    return (
+      <>
+        <VisualReply key={href} resource={visual} onOpen={onOpen} />
+        {(notes || parts.length > 0) && (
+          <details className="visual-notes">
+            <summary>查看说明</summary>
+            {notes && <ReplyText text={notes} formatted resources={resources} onOpen={onOpen} />}
+            {parts.map((part, i) => <Card key={i + "/" + part.type} part={part} messageId={messageId} />)}
+          </details>
+        )}
+      </>
+    );
+  }
   // 只有带主图的回答采用约定的出处标题。其他回答保留原有排版。
   const hasChart = parts.some(({ type }) => type === "curve" || type === "bar");
   const afterChart = hasChart ? body.search(/^#{2,4} 统计口径与来源[ \t]*$/m) : -1;

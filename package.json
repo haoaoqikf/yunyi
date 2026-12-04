@@ -16,6 +16,7 @@
     "test:e2e": "node tests/desktop/run.cjs",
     "test:e2e:core": "node tests/desktop/run.cjs core",
     "test:e2e:desktop": "node tests/desktop/run.cjs desktop",
+    "test:e2e:visual:live": "node tests/desktop/support/delivery-browser.cjs visual-live",
     "test:e2e:browser": "node tests/desktop/run.cjs browser"
   },
   "devDependencies": {

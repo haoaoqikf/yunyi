@@ -18,6 +18,7 @@ from pydantic_ai.exceptions import (
     ModelHTTPError,
     ModelTimeoutError,
     UsageLimitExceeded,
+    UnexpectedModelBehavior,
 )
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse, UserPromptPart
 from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
@@ -181,6 +182,8 @@ def translate(exc):
         return UserError("供应商未返回文字，请检查模型配置。")
     if isinstance(exc, ModelConnectionError):
         return UserError("无法连接供应商，请检查网络与 API 地址。")
+    if isinstance(exc, UnexpectedModelBehavior) and "create_web_artifact" in str(exc):
+        return UserError("模型没有完整生成网页参数。请重试，或让它先生成更简单的一张示意图。")
     if isinstance(exc, ModelAPIError):
         return UserError("供应商返回无法处理的响应，请检查地址和模型。")
     return None

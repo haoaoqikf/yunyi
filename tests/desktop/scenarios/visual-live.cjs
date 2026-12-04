@@ -1,0 +1,62 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const cases = [
+  ["pythagoras", "给我用形象的表达讲解一下，证明一下勾股定理。"],
+  ["lever", "不用长段文字，直接在对话里用一幅可操作的图解释杠杆为什么能省力：把支点、两边力臂和负载画出来，滑动一个参数能看到力臂和所需的力怎样一起变化。"],
+];
+
+async function visualLive(page, evidence) {
+  await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  const editor = page.getByRole("textbox", { name: "消息" });
+  const failures = [];
+  for (const [id, prompt] of cases) {
+    try {
+      const previous = page.locator("article[data-author=assistant] .visual-reply");
+      const index = await previous.count();
+      await editor.fill(prompt);
+      await editor.press("Enter");
+      const visual = previous.nth(index);
+      const failed = page.locator("article[data-author=user]").last().getByRole("button", { name: "重试", exact: true });
+      const outcome = await Promise.race([
+        visual.waitFor({ timeout: 230000 }).then(() => "visual"),
+        failed.waitFor({ timeout: 230000 }).then(() => "failed"),
+      ]);
+      assert.equal(outcome, "visual", `${id} 真实模型请求未产生内嵌图`);
+      const iframe = visual.locator("iframe");
+      await iframe.waitFor();
+      assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
+      const frame = visual.frameLocator("iframe");
+      const artwork = frame.locator("svg, canvas").first();
+      await artwork.waitFor();
+      const slider = frame.getByRole("slider").first();
+      await slider.waitFor({timeout: 16000});
+      const art = await artwork.boundingBox();
+      const control = await slider.boundingBox();
+      const host = await iframe.boundingBox();
+      assert(art.width >= 150 && art.height >= 90, `${id} 主图面积不足`);
+      assert(art.y < host.y + host.height && control.y < host.y + host.height, `${id} 主图和操作未同时进入演示首屏`);
+      const before = await slider.inputValue();
+      const beforeGraphic = await artwork.screenshot();
+      await slider.press("ArrowRight");
+      if (before === await slider.inputValue()) await slider.press("ArrowLeft");
+      assert.notEqual(await slider.inputValue(), before, `${id} 无法操作滑杆`);
+      assert(!beforeGraphic.equals(await artwork.screenshot()), `${id} 操作后主图没有变化`);
+      const reply = visual.locator("xpath=ancestor::article");
+      assert.equal(await reply.locator(".visual-notes[open]").count(), 0);
+      if (evidence) {
+        fs.mkdirSync(evidence, {recursive: true});
+        await visual.screenshot({path: path.join(evidence, id + ".png")});
+      }
+      console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "内嵌主图、首屏控件、键盘操作改变图形，说明默认收起");
+    } catch (error) {
+      failures.push(id);
+      // 只输出断言摘要，不把模型网页、运行环境或凭据写入日志。
+      console.error("FAIL", id, error.name, String(error.message).split("\n")[0].slice(0, 160));
+    }
+  }
+  assert.deepEqual(failures, [], "真实视觉验收失败");
+}
+
+module.exports = { visualLive };

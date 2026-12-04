@@ -259,8 +259,9 @@ def register(agent, ctx, *, history_only=False):
     def create_web_artifact(
         name: str, html: str, previous_id: str | None = None, previous_version: int = 1,
         assets: dict[str, str] | None = None,
+        inline_visual: bool = False,
     ) -> str:
-        """把完整、自包含的 HTML 直接保存为当前回答的右侧预览。不需要工作目录。
+        """将完整自包含 HTML 交付给当前回答；不需要工作目录。视觉演示传 inline_visual=true，让用户直接在对话内操作。
         修改已有的对话网页时，使用原资源链接中的 ID 和版本；原版本保留。
         name 只传文件名，绝对不能传路径。assets 可选，用文件名映射同目录 CSS 或
         JavaScript 等文本内容，核心自动打包。返回的 Markdown 链接原样写入回答。
@@ -270,11 +271,11 @@ def register(agent, ctx, *, history_only=False):
         try:
             ref = ctx.resources.register_web_artifact(
                 ctx.run, name, html, previous_id=previous_id, previous_version=previous_version,
-                assets=assets,
+                assets=assets, inline_visual=inline_visual,
             )
         except UserError as exc:
             return str(exc)
-        return f"已生成网页。请原样展示：[{{ref['name']}}](resource:{{ref['id']}}/{{ref['version']}})"
+        return f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})"
 
     def delivery_folder(folder):
         saved = ctx.config.get("download_directory")["value"] if ctx.config else ""

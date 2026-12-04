@@ -1389,3 +1389,48 @@ tr.selectable:focus-visible {
 .starter-suggestions .conversation-suggestions {
   justify-content: center;
 }
+
+/* 回答以演示为主，正文不抢占首屏。 */
+.thread article[data-author="assistant"] > .body {
+  max-width: min(100%, 40em);
+  text-wrap: pretty;
+}
+.thread article[data-author="assistant"] .markdown > p + p {
+  margin-top: .85em;
+}
+.visual-reply {
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.visual-reply .web-view iframe {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  height: clamp(320px, 51vh, 500px);
+  border: 0;
+  background: var(--surface);
+}
+.visual-reply footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 3px 12px;
+  border-top: 1px solid var(--line);
+}
+.visual-loading {
+  min-height: 240px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.visual-notes {
+  margin-top: 8px;
+}
+.visual-notes > summary {
+  width: fit-content;
+  padding-block: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}

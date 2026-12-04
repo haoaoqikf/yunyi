@@ -1,8 +1,10 @@
-import { useRef } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { Code, File, FileText, Globe, Image as ImageIcon, Play } from "lucide-react";
 import type { ResourceReference } from "./client";
 import { parseResourceHref, resourceKey, useResourceUrl } from "./resource";
 import { readViewState, saveViewState } from "./viewState";
+
+const VisualWebView = lazy(() => import("./ResourcePanel").then(({ WebView }) => ({ default: WebView })));
 
 const labels: Record<ResourceReference["kind"], string> = {
   image: "图片",
@@ -82,7 +84,7 @@ export function MessageResources({ resources, body, onOpen }: {
     }
   }
   const remaining = (resources ?? []).filter(
-    (resource) => !used.has(resourceKey(resource)),
+    (resource) => !resource.inline_visual && !used.has(resourceKey(resource)),
   );
   if (!remaining.length) return null;
   return (
@@ -181,4 +183,19 @@ export function InlineResource({ resource, onOpen }: {
     return <ResourceChip resource={resource} onOpen={onOpen} />;
   }
   return <ResourceChip resource={resource} onOpen={onOpen} />;
+}
+
+export function VisualReply({ resource, onOpen }: {
+  resource: ResourceReference;
+  onOpen: (resource: ResourceReference) => void;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <section className="visual-reply" aria-label="交互演示">
+      <Suspense fallback={<div className="visual-loading">正在加载交互演示…</div>}>
+        <VisualWebView key={attempt} resource={resource} inline onRetry={() => setAttempt(attempt + 1)} />
+      </Suspense>
+      <footer><button type="button" className="quiet" onClick={() => onOpen(resource)}>在右侧放大</button></footer>
+    </section>
+  );
 }

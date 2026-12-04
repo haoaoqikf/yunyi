@@ -12,6 +12,10 @@
 
 先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。能力建议场景从编辑草稿和查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用模拟内存读数，Linux 以夹具替代 Windows PowerShell。Windows CI 的 `core-observations` 独立验证实际 PowerShell 和核心协议，不依赖 WebView2。
 
+## 真实模型视觉验收
+
+`npm run test:e2e:visual:live` 使用真实的 OpenCode Go（`deepseek-v4.1-flash`）、真实核心、生产构建与 Chromium；仅替换桌面宿主传输及测试凭据来源。需要 `OPENCODE_GO_API_KEY`；无密钥直接失败，不回落到假模型。GitHub Actions 只在可信 `main` 运行，并可下载两条合成题目的演示截图。
+
 ## Windows 安装版验收
 
 在已装 Windows C++ 构建工具、Rust、WebView2 和 Node 的环境中：
