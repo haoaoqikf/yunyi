@@ -13,6 +13,7 @@ import {
 import { ReplyCard } from "./ReplyCard";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkCjkFriendly from "remark-cjk-friendly";
 import remend from "remend";
 import type {
   ChatMessage,
@@ -114,7 +115,7 @@ export function withPendingReplies(messages: ChatMessage[]) {
 const emptyParts: ReplyComponent[] = [];
 const emptyResources: ResourceReference[] = [];
 const Card = memo(ReplyCard);
-const markdownPlugins = [remarkGfm];
+const markdownPlugins = [remarkGfm, remarkCjkFriendly];
 type ReplyMarkdownValue = {
   source: string;
   resources: ResourceReference[];

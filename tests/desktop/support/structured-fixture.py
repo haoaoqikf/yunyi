@@ -64,7 +64,7 @@ def fragments():
     ]}}
     return [
         ('## 杠杆实验原理', '\n\n**动力臂越长，所需的力越小。'),
-        '**\n\n[参考资料](https://example.',
+        '**2 倍力臂作为示例。\n\n[参考资料](https://example.',
         'org/reference)\n\n| 参数 | 含义 |\n| --- | --- |\n| 动力臂 | 力臂长度 |\n\n',
         '{"component":' + encode(panel)[:-1] + ',"layout":{"type":"vstack","children":[' + encode(fig) + ',',
         encode(metric) + ',' + encode(slider) + ',',

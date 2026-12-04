@@ -22,6 +22,7 @@ async function progressive(page, { data }) {
   assert.equal(await panel.count(), 0, "正文先就绪");
   advance(1);
   await reply.getByText("参考资料", {exact: true}).waitFor();
+  assert.equal(await reply.locator("strong").first().textContent(), "动力臂越长，所需的力越小。", "粗体中文标点后直接跟数字也不露标记");
   assert.equal(await reply.getByRole("link", {name: "参考资料"}).count(), 0, "未完成链接不可点");
   advance(2);
   await reply.getByRole("link", {name: "参考资料"}).waitFor();

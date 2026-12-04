@@ -119,9 +119,13 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           items.map((item) => item.matches(".panel") ? "panel" : "text"));
         assert(order.indexOf("panel") > 0 && order.lastIndexOf("text") > order.indexOf("panel"));
         await checkReadingLane(reply, page);
+        const rendered = await reply.locator(":scope > .markdown").allInnerTexts();
+        assert(!rendered.some((part) => part.includes("**")), "可见正文仍包含未渲染的加粗标记");
         if (evidence) {
           fs.mkdirSync(evidence, {recursive: true});
-          await reply.screenshot({path: path.join(evidence, "weather-light.png")});
+          await page.setViewportSize({width: 1360, height: 1120});
+          await chart.scrollIntoViewIfNeeded();
+          await page.screenshot({path: path.join(evidence, "weather-light.png")});
         }
         await openChartData(chart);
         const values = (await chart.getByRole("table").getByRole("row").all()).slice(1);
@@ -135,7 +139,10 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         await page.setViewportSize({width: 390, height: 845});
         await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
         await checkReadingLane(reply, page);
-        if (evidence) await reply.screenshot({path: path.join(evidence, "weather-narrow-dark.png")});
+        if (evidence) {
+          await chart.scrollIntoViewIfNeeded();
+          await page.screenshot({path: path.join(evidence, "weather-narrow-dark.png")});
+        }
         await page.setViewportSize({width: 1360, height: 900});
         await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference"});
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "原始数值、原位图文、窄窗深色及内容列对齐");
