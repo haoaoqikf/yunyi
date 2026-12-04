@@ -33,8 +33,8 @@ def test_timeline_streams_body_and_growing_cards_before_single_final_reply(live_
     monkeypatch.setattr("yunyi_core.conversation.monotonic", lambda: tick)
     chunks = [
         '{"body":"读',
-        '数","components":[{"type":"steps","title":"操作","items":[{"label":"第一","detail":"观察"},',
-        '{"label":"第二","detail":"计时"}]}]}',
+        '数","components":[{"type":"panel","title":"操作","layout":{"type":"disclosure","items":[{"label":"第一","detail":"观察"},',
+        '{"label":"第二","detail":"计时"}]}}]}',
     ]
 
     def generate(prompt, on_text):
@@ -47,7 +47,7 @@ def test_timeline_streams_body_and_growing_cards_before_single_final_reply(live_
     service.chat.runtime = StubRuntime(generate)
     question = service.handlers["chat.send"](text="如何记录实验读数？")["id"]
     assert [f["body"] for f in frames] == ["", "读", "读数", "读数"]
-    assert [len(f["components"][0]["items"]) if f["components"] else 0 for f in frames] == [0, 0, 1, 2]
+    assert [len(f["components"][0]["layout"]["items"]) if f["components"] else 0 for f in frames] == [0, 0, 1, 2]
     assert [f["seq"] for f in frames] == sorted({f["seq"] for f in frames})
     assert all(f["question"] == question for f in frames)
     final = service.handlers["timeline"]()
@@ -96,16 +96,12 @@ def test_bar_components_reach_the_wire_and_the_saved_reply(live_chat):
     from yunyi_core.protocol import envelope, validator
 
     service, frames = live_chat
-    bar = {
-        "type": "bar", "title": "各方案成本",
-        "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
-        "categories": ["方案一", "方案二"], "values": [120, 90],
-    }
-    chunks = [
-        '{"body":"成本对比","components":[{"type":"bar","title":"各方案成本",',
-        '"x_label":"方案","x_unit":"","y_label":"成本","y_unit":"元",',
-        '"categories":["方案一","方案二"],"values":[120,90]}]}',
-    ]
+    from yunyi_core.replies import _SIMPLE, parse_reply
+    import json
+
+    wire = json.dumps({"component": _SIMPLE}, ensure_ascii=False)
+    chunks = ["成本对比\n", wire[:-12], wire[-12:], "\n口径：元"]
+    expected = parse_reply("".join(chunks))[1]
 
     def generate(prompt, on_text):
         for chunk in chunks:
@@ -122,11 +118,11 @@ def test_bar_components_reach_the_wire_and_the_saved_reply(live_chat):
     # 分类与数值成对：任何一帧都不出现半张柱状图。
     for frame in frames:
         for part in frame["components"]:
-            assert len(part["categories"]) == len(part["values"])
+            assert len(part["layout"]["categories"]) == len(part["layout"]["series"][0]["values"])
     assert any(frame["components"] for frame in frames)
     final = service.handlers["timeline"]()
-    assert final["messages"][-1]["body"] == "成本对比"
-    assert final["messages"][-1]["detail"]["components"] == [bar]
+    assert final["messages"][-1]["body"] == "成本对比\n\n口径：元"
+    assert final["messages"][-1]["detail"]["components"] == expected
 
 
 def test_core_restart_recovers_checkpoint_without_storing_every_fragment(live_chat, tmp_path, vault, monkeypatch):

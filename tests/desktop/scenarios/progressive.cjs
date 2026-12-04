@@ -38,17 +38,39 @@ async function progressive(page, { data }) {
   await explanation.locator("summary").click();
   await panel.getByText("忽略摩擦。", { exact: true }).waitFor();
   const bar = reply.getByRole("region", { name: "三组配重" });
-  await bar.getByText("乙 · 6 牛", { exact: true }).waitFor();
-  assert.equal(await bar.getByText(/丙 ·/).count(), 0, "未配对的分类不补零");
+  const dataTable = bar.locator(".panel-readout");
+  await dataTable.locator("summary").click();
+  await dataTable.getByRole("cell", { name: "乙", exact: true }).waitFor();
+  assert.equal(await dataTable.getByRole("cell", { name: "丙", exact: true }).count(), 0, "未配对的分类不补零");
   assert.equal(await slider.inputValue(), selected, "补充说明到达后不重置已操作参数");
   advance(4);
 
-  await bar.getByText("丙 · 9 牛", { exact: true }).waitFor();
+  await dataTable.getByRole("cell", { name: "丙", exact: true }).waitFor();
   await page.locator("article[data-author=assistant][id^=msg-]").first().waitFor();
   assert.equal(await slider.inputValue(), selected, "最终回复继续使用已操作的面板");
   assert.notEqual(await explanation.getAttribute("open"), null, "说明的展开状态也保留");
   assert.equal(await chartHandle.evaluate((el) => el.isConnected), true, "图表实例不重挂");
   assert.equal(await sliderHandle.evaluate((el) => el.isConnected), true, "控件不重挂");
+  const diagram = reply.getByRole("region", { name: "目录决策" });
+  await diagram.locator("svg").waitFor();
+  assert.equal(await diagram.locator("svg").getByText("否", { exact: true }).count(), 1, "流程图表达分支");
+  const comparison = reply.getByRole("table", { name: "核对时间" });
+  await comparison.getByRole("button", { name: "耗时" }).click();
+  assert.match(await comparison.getByRole("row").nth(1).innerText(), /默认/);
+  const step = reply.getByText("核对选择", { exact: false });
+  await step.click();
+  await reply.getByText("看本次保存的位置。", { exact: true }).waitFor();
+  const order = await reply.locator(".body, section.panel").evaluateAll((items) =>
+    items.map((item) => item.getAttribute("aria-label") ?? item.textContent.trim()));
+  assert.deepEqual(order, [
+    "动力臂越长，所需的力越小。", "杠杆实验", "下面比较三组配重。", "三组配重",
+    "再看保存目录的分支。", "目录决策", "核对时间", "下一步", "最后核对选中的目录。",
+  ]);
+  await page.reload();
+  const restored = page.locator("article[data-author=assistant][id^=msg-]").first();
+  await restored.getByRole("region", { name: "目录决策" }).locator("svg").waitFor();
+  assert.deepEqual(await restored.locator(".body, section.panel").evaluateAll((items) =>
+    items.map((item) => item.getAttribute("aria-label") ?? item.textContent.trim())), order);
   console.log("PASS 真实核心流式链路：正文→图→控件→说明；柱图只见已配对数据，参数保留至最终回答");
 }
 

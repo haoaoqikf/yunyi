@@ -1,190 +1,321 @@
-/** 面板图表：折线、柱状、面积、散点、饼图，数据随参数即时重算。 */
+/** 声明式统计图：仅由验证后的数据生成 ECharts 配置。 */
 
 import { useEffect, useMemo, useRef } from "react";
 import { init, use, type EChartsType } from "echarts/core";
-import { BarChart, LineChart, PieChart, ScatterChart } from "echarts/charts";
-import {
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-} from "echarts/components";
+import { BarChart, BoxplotChart, HeatmapChart, LineChart, PieChart, ScatterChart } from "echarts/charts";
+import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
-import type { PanelSeries, PanelSequence } from "../client";
 import { useChartColors } from "../appearance";
-import { evaluate, type Scope } from "./expr";
-import { formatValue, humanNumber } from "./format";
+import { buildChartData, type ChartNode } from "./chartData";
 import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 
 use([
-  LineChart,
-  BarChart,
-  ScatterChart,
-  PieChart,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-  CanvasRenderer,
+  LineChart, BarChart, BoxplotChart, ScatterChart, PieChart, HeatmapChart,
+  GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer,
 ]);
 
-type ChartKind = "line" | "bar" | "area" | "scatter" | "pie";
-interface ChartNode {
-  kind: ChartKind;
-  x: { label: string; unit?: string };
-  legend?: boolean;
-  stack?: boolean;
-  horizontal?: boolean;
-  categories?: string[];
-  series: PanelSeries[];
-  select?: "point" | "series";
-  title?: string;
-}
+const labels: Record<ChartNode["kind"], string> = {
+  line: "折线图", bar: "柱状图", area: "面积图", scatter: "散点图",
+  mixed: "柱线组合图", histogram: "直方图", heatmap: "热力图", pie: "饼图", ring: "环形图", boxplot: "箱线图",
+};
 
-interface Data {
-  categories: string[];
-  series: { label: string; data: (number | null)[] }[];
-  points: { label: string; points: [number, number][] }[];
-  pie: { name: string; value: number }[];
-  truncated: boolean;
-}
-
-const MAX_POINTS = 120;
-
-function sequenceValues(sequence: PanelSequence, scope: Scope): (number | null)[] {
-  const end = evaluate(
-    typeof sequence.to === "number" ? sequence.to : sequence.to.ast ?? sequence.to,
-    scope,
-  );
-  if (typeof end !== "number" || !Number.isFinite(end)) return [];
-  const values: (number | null)[] = [];
-  for (let index = 0; index <= MAX_POINTS; index++) {
-    const x = sequence.from + index * sequence.step;
-    if (sequence.step > 0 && x > end + 1e-9) break;
-    if (sequence.step < 0 && x < end - 1e-9) break;
-    const value = evaluate(sequence.ast, { ...scope, [sequence.each]: x });
-    values.push(typeof value === "number" ? value : null);
-  }
-  return values;
-}
-
-function buildData(node: ChartNode, scope: Scope): Data {
-  const empty = { categories: [], series: [], points: [], pie: [], truncated: false };
-  if (node.kind === "scatter") {
-    return {
-      ...empty,
-      points: node.series.map((series) => ({
-        label: series.label,
-        points: series.points ?? [],
-      })),
-    };
-  }
-  const sequences = node.series.filter(
-    (series): series is PanelSeries & { values: PanelSequence } =>
-      !!series.values && !Array.isArray(series.values),
-  );
-  if (sequences.length) {
-    const first = sequences[0].values;
-    const samples = sequenceValues(first, scope);
-    const values = samples.slice(0, MAX_POINTS);
-    const categories = values.map((_, index) =>
-      humanNumber(first.from + index * first.step),
-    );
-    const series = node.series.map((item) => {
-      const sampled = item.values === first ? values : item.values && !Array.isArray(item.values)
-        ? sequenceValues(item.values, scope)
-        : [];
-      return { label: item.label, data: values.map((_, index) => sampled[index] ?? null) };
-    });
-    return {
-      categories,
-      series,
-      points: [],
-      pie: [],
-      truncated: samples.length > MAX_POINTS,
-    };
-  }
-  if (node.kind === "pie") {
-    const values = node.series[0]?.values;
-    const list = Array.isArray(values) ? values : [];
-    return {
-      ...empty,
-      pie: (node.categories ?? []).map((name, index) => ({
-        name,
-        value: list[index] ?? 0,
-      })),
-    };
-  }
-  return {
-    ...empty,
-    categories: node.categories ?? [],
-    series: node.series.map((series) => ({
-      label: series.label,
-      data: Array.isArray(series.values) ? series.values : [],
-    })),
-  };
-}
+type Data = ReturnType<typeof buildChartData>;
+type Colors = ReturnType<typeof useChartColors>;
+type Point = { dataIndex?: number; seriesIndex?: number; dimension?: number };
+const boxDimensions = ["下须", "第一四分位", "中位数", "第三四分位", "上须"];
+type Choice = { label: string; series?: string };
+type TableRow = { labels: string[]; values: { value: number | null; point?: Point }[] };
 
 function axisTitle(label: string, unit?: string) {
   return unit ? `${label}（${unit}）` : label;
 }
 
-export function PanelChartNode({
-  node,
-  path,
-}: {
-  node: ChartNode;
-  path: string;
-}) {
+function chartNumber(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : "—";
+}
+
+function displayValue(value: number | null | undefined, unit?: string) {
+  const text = chartNumber(value);
+  return unit && text !== "—" ? `${text} ${unit}` : text;
+}
+
+function valueUnit(node: ChartNode, unit?: string) {
+  if (node.kind === "histogram") return node.y?.unit;
+  return unit || (node.kind === "heatmap" ? undefined : node.y?.unit)
+    || node.series.find((series) => !!series.unit)?.unit;
+}
+
+function axisOptions(node: ChartNode, data: Data, colors: Colors) {
+  const axisLabel = { color: colors.caption, hideOverlap: true };
+  const title = { nameTextStyle: { color: colors.caption } };
+  const xTitle = axisTitle(node.x.label, node.x.unit);
+  const yTitle = axisTitle(node.y?.label ?? (node.kind === "histogram" ? "频数" : "数值"), node.kind === "heatmap" ? node.y?.unit : node.y?.unit ?? valueUnit(node));
+  const category = (labels: string[], name: string) => ({
+    type: "category", data: labels, name, nameLocation: "middle", nameGap: 29,
+    axisLabel, axisLine: { lineStyle: { color: colors.grid } }, ...title,
+  });
+  const value = (name: string, showGrid: boolean, scale: boolean) => ({
+    type: "value", name, scale, axisLabel: { ...axisLabel, formatter: chartNumber }, ...title,
+    splitLine: { show: showGrid, lineStyle: { color: colors.grid } },
+  });
+  const count = node.kind === "bar" || node.kind === "mixed" || node.kind === "histogram";
+  if (data.mode === "numeric") {
+    return { xAxis: value(xTitle, false, true), yAxis: value(yTitle, true, true) };
+  }
+  if (data.mode === "heatmap") {
+    return {
+      xAxis: category(node.categories ?? [], xTitle),
+      yAxis: { ...category(node.yCategories ?? [], yTitle), nameLocation: "end", nameGap: 8 },
+    };
+  }
+  const names = data.mode === "histogram" ? data.bins.map(({ label }) => label) : data.categories;
+  const categories = category(names, xTitle);
+  if (node.horizontal) {
+    return {
+      xAxis: value(yTitle, true, !count),
+      yAxis: { ...categories, nameLocation: "end", nameGap: 8 },
+    };
+  }
+  return { xAxis: categories, yAxis: value(yTitle, true, !count) };
+}
+
+function makeOptions(node: ChartNode, data: Data, colors: Colors) {
+  const palette = colors.series;
+  const color = (i: number) => palette[i % palette.length];
+  const legend = {
+    show: node.legend ?? node.series.length > 1,
+    textStyle: { color: colors.caption },
+    top: 0,
+  };
+  const cartesian = {
+    animation: false,
+    legend,
+    tooltip: { trigger: "axis", renderMode: "richText", confine: true },
+    grid: {
+      left: data.mode === "heatmap" || node.horizontal ? 64 : 44,
+      right: 24,
+      top: legend.show ? 42 : 28,
+      bottom: data.mode === "heatmap" ? 77 : 50,
+      containLabel: true,
+    },
+    ...axisOptions(node, data, colors),
+  };
+  if (data.mode === "slices") {
+    return {
+      animation: false,
+      legend,
+      tooltip: {
+        trigger: "item", renderMode: "richText", confine: true,
+        valueFormatter: (value: number) => displayValue(value, valueUnit(node)),
+      },
+      series: [{
+        type: "pie",
+        radius: node.kind === "ring" ? ["37%", "68%"] : [0, "68%"],
+        center: ["50%", "55%"],
+        data: data.slices.filter(({ value }) => value !== null),
+        label: { color: colors.caption },
+        itemStyle: { borderWidth: 0 },
+        color: palette,
+      }],
+    };
+  }
+  if (data.mode === "heatmap") {
+    const cells = data.cells.filter((cell) => cell[2] !== null);
+    const values = cells.map((cell) => cell[2] as number);
+    const low = Math.min(...values), high = Math.max(...values);
+    return {
+      ...cartesian,
+      tooltip: { trigger: "item", renderMode: "richText", confine: true },
+      visualMap: {
+        min: values.length ? low : 0,
+        max: values.length ? high : 1,
+        dimension: 2,
+        orient: "horizontal",
+        left: "center",
+        bottom: 0,
+        itemWidth: 9,
+        itemHeight: 56,
+        textStyle: { color: colors.caption },
+        inRange: { color: [colors.grid, color(0)] },
+      },
+      series: [{
+        type: "heatmap",
+        name: node.series[0]?.label,
+        data: cells,
+        label: { show: cells.length <= 20 },
+      }],
+    };
+  }
+  if (data.mode === "boxplot") {
+    return {
+      ...cartesian,
+      tooltip: { trigger: "item", renderMode: "richText", confine: true },
+      series: [{
+        type: "boxplot",
+        name: node.series[0]?.label,
+        data: data.boxes,
+        itemStyle: { borderColor: color(0), color: colors.grid },
+      }],
+    };
+  }
+  if (data.mode === "histogram") {
+    return {
+      ...cartesian,
+      series: [{
+        type: "bar",
+        name: node.y?.label ?? "频数",
+        data: data.bins.map(({ count }) => count),
+        barWidth: "100%",
+        itemStyle: { color: color(0), borderColor: colors.grid, borderWidth: 1 },
+      }],
+    };
+  }
+  if (data.mode === "numeric") {
+    const scatter = node.kind === "scatter";
+    return {
+      ...cartesian,
+      tooltip: { trigger: scatter ? "item" : "axis", renderMode: "richText", confine: true },
+      series: data.points.map((series, index) => ({
+        type: scatter ? "scatter" : "line",
+        name: series.label,
+        data: series.values,
+        connectNulls: false,
+        symbolSize: scatter ? 8 : 4,
+        stack: node.stack ? "total" : undefined,
+        itemStyle: { color: color(index) },
+        areaStyle: node.kind === "area" ? { opacity: .18 } : undefined,
+      })),
+    };
+  }
+  return {
+    ...cartesian,
+    series: data.series.map((series, index) => {
+      const type = series.kind ?? (node.kind === "bar" ? "bar" : "line");
+      return {
+        type,
+        name: series.label,
+        data: series.values,
+        stack: node.stack ? "total" : undefined,
+        connectNulls: false,
+        symbol: "circle",
+        symbolSize: 4,
+        barMaxWidth: 28,
+        tooltip: {
+          valueFormatter: (value: number) => displayValue(value, valueUnit(node, series.unit)),
+        },
+        itemStyle: {
+          color: color(index),
+          borderRadius: type === "bar" ? node.horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] : undefined,
+        },
+        lineStyle: { color: color(index) },
+        areaStyle: node.kind === "area" ? { opacity: .18 } : undefined,
+      };
+    }),
+  };
+}
+
+function readChart(node: ChartNode, data: Data) {
+  const x = axisTitle(node.x.label, node.x.unit);
+  const y = axisTitle(node.y?.label ?? "数值", node.y?.unit ?? valueUnit(node));
+  let columns: string[];
+  let rows: TableRow[];
+  function toCell(value: number | null, point: Point) {
+    return { value, point: value === null ? undefined : point };
+  }
+  if (data.mode === "slices") {
+    let chartIndex = -1;
+    columns = [x, y];
+    rows = data.slices.map(({ name, value }) => {
+      if (value !== null) chartIndex++;
+      return { labels: [name], values: [toCell(value, { dataIndex: chartIndex })] };
+    });
+  } else if (data.mode === "heatmap") {
+    let chartIndex = -1;
+    columns = [x, axisTitle(node.y?.label ?? "行", node.y?.unit), axisTitle(node.series[0].label, valueUnit(node))];
+    rows = data.cells.map(([i, j, value]) => {
+      if (value !== null) chartIndex++;
+      return { labels: [node.categories?.[i] ?? "", node.yCategories?.[j] ?? ""],
+        values: [toCell(value, { dataIndex: chartIndex })] };
+    });
+  } else if (data.mode === "boxplot") {
+    columns = [x, ...boxDimensions.map((name) => axisTitle(name, valueUnit(node)))];
+    rows = data.boxes.map((box, index) => ({
+      labels: [data.categories[index]],
+      values: box.map((value, dimension) => toCell(value, { dataIndex: index, dimension })),
+    }));
+  } else if (data.mode === "histogram") {
+    columns = [x, axisTitle(node.y?.label ?? "频数", node.y?.unit)];
+    rows = data.bins.map(({ label, count }, index) => ({
+      labels: [label], values: [toCell(count, { dataIndex: index })],
+    }));
+  } else if (data.mode === "numeric") {
+    columns = ["系列", x, y];
+    rows = data.points.flatMap((series, i) => series.values.map(([valueX, value], index) => ({
+      labels: [series.label, chartNumber(valueX)],
+      values: [toCell(value, { seriesIndex: i, dataIndex: index })],
+    })));
+  } else {
+    columns = [x, ...data.series.map((series) => axisTitle(series.label, valueUnit(node, series.unit)))];
+    rows = data.categories.map((category, index) => ({
+      labels: [category],
+      values: data.series.map((series, i) => toCell(series.values[index] ?? null, { dataIndex: index, seriesIndex: i })),
+    }));
+  }
+  return { columns, rows };
+}
+
+function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | null {
+  const index = clicked.dataIndex;
+  const seriesIndex = clicked.seriesIndex ?? 0;
+  if (index === undefined) return null;
+  if (data.mode === "slices") {
+    const entry = data.slices.filter(({ value }) => value !== null)[index];
+    return entry ? { label: `${entry.name} · ${displayValue(entry.value, valueUnit(node))}` } : null;
+  }
+  if (data.mode === "boxplot") {
+    const box = data.boxes[index];
+    const dimension = clicked.dimension ?? 2;
+    return box ? {
+      label: `${data.categories[index]} · ${boxDimensions[dimension]} ${displayValue(box[dimension], valueUnit(node))}`,
+    } : null;
+  }
+  if (data.mode === "histogram") {
+    const entry = data.bins[index];
+    return entry ? { label: `${entry.label} · ${entry.count} 项` } : null;
+  }
+  if (data.mode === "heatmap") {
+    const entry = data.cells.filter((cell) => cell[2] !== null)[index];
+    return entry ? { label: `${node.categories?.[entry[0]]} · ${node.yCategories?.[entry[1]]} · ${displayValue(entry[2], valueUnit(node))}` } : null;
+  }
+  if (data.mode === "numeric") {
+    const series = data.points[seriesIndex];
+    const point = series?.values[index];
+    return point && point[1] !== null ? {
+      label: `${series.label} · (${displayValue(point[0], node.x.unit)}, ${displayValue(point[1], valueUnit(node, series.unit))})`,
+      series: `${series.label} · 共 ${series.values.length} 项`,
+    } : null;
+  }
+  const series = data.series[seriesIndex];
+  return series && series.values[index] != null ? {
+    label: `${series.label} · ${data.categories[index]} · ${displayValue(series.values[index], valueUnit(node, series.unit))}`,
+    series: `${series.label} · 共 ${data.categories.length} 项`,
+  } : null;
+}
+
+export function PanelChartNode({ node, path }: { node: ChartNode; path: string }) {
   const { scope } = usePanel();
   const { selection, select } = useSelection();
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType | null>(null);
-  const data = useMemo(() => buildData(node, scope), [node, scope]);
+  const data = useMemo(() => buildChartData(node, scope), [node, scope]);
   const colors = useChartColors();
-  const palette = colors.series.join(",");
+  const options = useMemo(() => makeOptions(node, data, colors), [node, data, colors.caption, colors.grid, colors.line]);
 
-  function selectPoint(clicked: { dataIndex?: number; seriesIndex?: number; name?: string }) {
+  function selectPoint(point: Point) {
     if (!node.select) return;
-    const current = data;
-    if (node.kind === "pie") {
-      const item = clicked.dataIndex === undefined
-        ? current.pie.find((slice) => slice.name === clicked.name)
-        : current.pie[clicked.dataIndex];
-      if (item) {
-        select({
-          path,
-          label: `${item.name} · ${formatValue(item.value)}`,
-        });
-      }
-      return;
-    }
-    if (clicked.dataIndex === undefined) return;
-    if (node.kind === "scatter") {
-      const series = current.points[clicked.seriesIndex ?? 0];
-      const point = series?.points[clicked.dataIndex];
-      if (series && point) {
-        select({
-          path,
-          label: `${series.label} · (${humanNumber(point[0])}, ${humanNumber(point[1])})`,
-        });
-      }
-      return;
-    }
-    const category = current.categories[clicked.dataIndex];
-    const series = current.series[clicked.seriesIndex ?? 0];
-    if (category === undefined || !series) return;
-    if (node.select === "series") {
-      select({
-        path,
-        label: `${series.label} · 共 ${current.categories.length} 项`,
-      });
-      return;
-    }
-    const value = series.data[clicked.dataIndex];
-    select({
-      path,
-      label: `${series.label} · ${category} · ${formatValue(value)}`,
-    });
+    const choice = describeChoice(node, data, point);
+    if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label });
   }
   const selectLatestPoint = useRef(selectPoint);
   selectLatestPoint.current = selectPoint;
@@ -204,192 +335,38 @@ export function PanelChartNode({
   }, []);
 
   useEffect(() => {
-    const plot = instance.current;
-    if (!plot) return;
-    const palette = colors.series;
-    const legend = {
-      show: node.legend ?? node.series.length > 1,
-      textStyle: { color: colors.caption },
-      top: 0,
-    };
-    const grid = { left: 40, right: 16, top: legend.show ? 28 : 12, bottom: 26 };
-    if (node.kind === "pie") {
-      plot.setOption(
-        {
-          animation: false,
-          tooltip: { trigger: "item" },
-          legend,
-          series: [
-            {
-              type: "pie",
-              radius: ["18%", "68%"],
-              center: ["50%", "55%"],
-              data: data.pie,
-              label: { color: colors.caption },
-              itemStyle: { borderWidth: 0 },
-              color: palette,
-            },
-          ],
-        },
-        { notMerge: true },
-      );
-      return;
-    }
-    if (node.kind === "scatter") {
-      plot.setOption(
-        {
-          animation: false,
-          tooltip: { trigger: "item" },
-          legend,
-          grid,
-          xAxis: {
-            type: "value",
-            name: axisTitle(node.x.label, node.x.unit),
-            nameTextStyle: { color: colors.caption },
-            axisLabel: { color: colors.caption },
-            splitLine: { show: false },
-          },
-          yAxis: {
-            type: "value",
-            axisLabel: { color: colors.caption },
-            splitLine: { lineStyle: { color: colors.grid } },
-          },
-          series: data.points.map((series, index) => ({
-            type: "scatter",
-            name: series.label,
-            data: series.points,
-            symbolSize: 9,
-            itemStyle: { color: palette[index % palette.length] },
-          })),
-        },
-        { notMerge: true },
-      );
-      return;
-    }
-    const categoryAxis = {
-      type: "category" as const,
-      data: data.categories,
-      name: axisTitle(node.x.label, node.x.unit),
-      nameLocation: "middle" as const,
-      nameGap: 22,
-      nameTextStyle: { color: colors.caption },
-      axisLabel: { color: colors.caption, hideOverlap: true },
-      axisLine: { lineStyle: { color: colors.grid } },
-    };
-    const valueAxis = {
-      type: "value" as const,
-      scale: node.kind !== "bar",
-      axisLabel: { color: colors.caption },
-      splitLine: { lineStyle: { color: colors.grid } },
-    };
-    plot.setOption(
-      {
-        animation: false,
-        tooltip: { trigger: "axis" },
-        legend,
-        grid,
-        xAxis: node.horizontal ? valueAxis : categoryAxis,
-        yAxis: node.horizontal ? categoryAxis : valueAxis,
-        series: data.series.map((series, index) => ({
-          type: node.kind === "bar" ? "bar" : "line",
-          name: series.label,
-          data: series.data,
-          stack: node.stack ? "total" : undefined,
-          smooth: false,
-          symbol: "circle",
-          symbolSize: 4,
-          barMaxWidth: 28,
-          itemStyle: {
-            color: palette[index % palette.length],
-            borderRadius: node.kind === "bar" ? [4, 4, 0, 0] : undefined,
-          },
-          lineStyle: { color: palette[index % palette.length] },
-          areaStyle:
-            node.kind === "area" ? { opacity: 0.18 } : undefined,
-        })),
-      },
-      { notMerge: true },
-    );
-  }, [data, node, colors.caption, colors.grid, palette]);
+    instance.current?.setOption(options, { notMerge: true });
+  }, [options]);
 
-  const readout = useMemo(() => {
-    if (node.kind === "pie") {
-      return {
-        columns: ["分类", "数值"],
-        rows: data.pie.map((item) => [item.name, formatValue(item.value)]),
-      };
-    }
-    if (node.kind === "scatter") {
-      return {
-        columns: ["系列", node.x.label, "数值"],
-        rows: data.points.flatMap((series) =>
-          series.points.map((point) => [
-            series.label,
-            humanNumber(point[0]),
-            humanNumber(point[1]),
-          ]),
-        ),
-      };
-    }
-    return {
-      columns: [node.x.label, ...data.series.map((series) => series.label)],
-      rows: data.categories.map((category, index) => [
-        category,
-        ...data.series.map((series) => formatValue(series.data[index])),
-      ]),
-    };
-  }, [data, node]);
-
-  const scatterRows = node.kind === "scatter"
-    ? data.points.flatMap(({ points }, seriesIndex) =>
-      points.map((_, dataIndex) => ({ seriesIndex, dataIndex })))
-    : [];
+  const readout = useMemo(() => readChart(node, data), [data, node]);
 
   return (
-    <figure className="panel-chart" aria-label={node.title ?? "图表"}>
+    <figure className="panel-chart" aria-label={node.title ?? labels[node.kind]}>
       {node.title && <figcaption>{node.title}</figcaption>}
-      <div
-        ref={container}
-        className="plot"
-        role="img"
-        aria-label={`${node.title ?? axisTitle(node.x.label, node.x.unit)}（${node.kind}）`}
-      />
+      <div ref={container} className="plot" role="img"
+        aria-label={`${node.title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`} />
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
-      {selection?.path === path && (
-        <output className="panel-selection">已选：{selection.label}</output>
-      )}
+      {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
       <details className="panel-readout">
         <summary>数据</summary>
         <div className="table-scroll">
           <table aria-label="图表数据">
             <thead>
-              <tr>
-                {readout.columns.map((column) => (
-                  <th key={column} scope="col">
-                    {column}
-                  </th>
-                ))}
-              </tr>
+              <tr>{readout.columns.map((column, index) => <th key={index} scope="col">{column}</th>)}</tr>
             </thead>
             <tbody>
-              {readout.rows.map((row, index) => (
+              {readout.rows.map(({ labels, values }, index) => (
                 <tr key={index}>
-                  {row.map((cell, column) => {
-                    const isValue = column === row.length - 1 || (node.kind !== "scatter" && column > 0);
-                    return (
-                      <td key={column} data-numeric={isValue || (node.kind === "scatter" && column === 1)}>
-                        {node.select && isValue ? (
-                          <button className="quiet chart-data-point" type="button"
-                            aria-label={`选择 ${row[0]} · ${readout.columns[column]} ${cell}`}
-                            onClick={() => selectPoint(scatterRows[index] ?? {
-                              dataIndex: index,
-                              seriesIndex: column - 1,
-                            })}>
-                            {cell}
-                          </button>
-                        ) : cell}
-                      </td>
-                    );
+                  {labels.map((label, column) => <td key={column} data-numeric={data.mode === "numeric" && column === 1}>{label}</td>)}
+                  {values.map(({ value, point }, column) => {
+                    const cell = chartNumber(value);
+                    return <td key={labels.length + column} data-numeric>
+                      {node.select && point
+                        ? <button className="quiet chart-data-point" type="button"
+                          aria-label={`选择 ${labels.join(" · ")} · ${readout.columns[labels.length + column]} ${cell}`}
+                          onClick={() => selectPoint(point)}>{cell}</button>
+                        : cell}
+                    </td>;
                   })}
                 </tr>
               ))}

@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from e2e.harness import CoreError, running
-from yunyi_core.components import BY_TYPE
 
 
 def test_cold_start_reports_ready_and_empty_timeline(tmp_path):
@@ -33,7 +32,7 @@ def test_stream_snapshots_and_saved_reply_agree(tmp_path):
         )
         assert frames[0]["body"] == ""
         for frame in frames:
-            assert set(frame) == {"question", "seq", "body", "components"}
+            assert {"question", "seq", "body", "components"} <= set(frame)
 
         row = h.message(sent["id"])
         assert row["status"] == "完成"
@@ -44,7 +43,9 @@ def test_stream_snapshots_and_saved_reply_agree(tmp_path):
 
 
 def test_components_are_saved_with_the_reply(tmp_path):
-    steps = BY_TYPE["steps"].example
+    steps = {"type": "panel", "title": "步骤", "layout": {
+        "type": "disclosure", "items": [{"label": "开始", "detail": "打开设置。"}],
+    }}
     answer = json.dumps(
         {"body": "结论", "components": [steps]}, ensure_ascii=False
     )
@@ -55,11 +56,11 @@ def test_components_are_saved_with_the_reply(tmp_path):
         assert reply["body"] == "结论"
         components = reply["detail"]["components"]
         assert len(components) == 1
-        assert components[0]["type"] == "steps"
+        assert components[0]["layout"]["type"] == "disclosure"
         assert components[0]["title"] == steps["title"]
 
         frames = h.core.named("chat.stream")
-        assert frames[-1]["components"][0]["type"] == "steps"
+        assert frames[-1]["components"][0]["layout"]["type"] == "disclosure"
 
 
 def test_provider_failure_is_retryable_on_the_same_question(tmp_path):

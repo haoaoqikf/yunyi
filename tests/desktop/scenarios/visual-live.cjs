@@ -15,6 +15,8 @@ const cases = [
   ["web-card", "做一个完整网页作为作品集。要有顶部导航、项目展示和自我介绍。请实际生成保存为 HTML，只给我打开链接，不要在对话里内嵌。"],
   ["short-chat", "请用一句完整的话回答：你好，欢迎来到云仪。不要调用工具。"],
   ["mixed-panel", "用一段中文、一张折线图和一个能联动读数的滑杆，讲解定速运动。先说明距离等于速度乘以时间；用一张云仪内置的声明式面板（不要调用网页工具）展示时间、速度和距离。要求可以拖动速度，并改变面板的距离指标读数和图上的轨迹。最后在面板脚注加一条口径说明，使用秒和米。"],
+  ["native-flow", "给第一次用云仪的人讲清楚这套文件保存规则：用户指定目录时优先用它；没指定时如果当前任务有项目目录就保存到项目内；没有项目目录就放到默认输出目录。最后解释这不会改变下一个任务的默认目录。"],
+  ["native-trend", "请帮我看这组每月账户结余，2025 年 1 月 20 元、2 月 35 元、3 月 27 元、4 月 51 元、5 月 49 元。先说总体变化，解释两次回落，并在最后标明统计口径是月末余额。"],
   ["pythagoras", "给我用形象的表达讲解一下，证明一下勾股定理。"],
   ["lever", "不用长段文字，直接在对话里用一幅可操作的图解释杠杆为什么能省力：把支点、两边力臂和负载画出来，滑动一个参数能看到力臂和所需的力怎样一起变化。"],
 ];
@@ -37,9 +39,17 @@ async function visualLive(page, { evidence, timeout, report }) {
       });
       await question.waitFor();
       const failed = question.getByRole("button", { name: "重试", exact: true });
+      const currentReply = question.locator(`xpath=following-sibling::article[1][@data-author='assistant' and starts-with(@id,'msg-')]`);
+      async function finalReply() {
+        const result = await Promise.race([
+          currentReply.waitFor({ timeout }).then(() => "ready"),
+          failed.waitFor({ timeout }).then(() => "failed"),
+        ]);
+        assert.equal(result, "ready", "应用将模型回答标记为失败，可在原问题立即重试");
+        return currentReply;
+      }
       if (id === "web-card") {
-        const reply = page.locator("article[data-author=assistant][id^='msg-']").last();
-        await reply.waitFor({timeout});
+        const reply = await finalReply();
         assert.equal(await failed.count(), 0);
         const fullWeb = reply.locator("button.resource-chip").first();
         await fullWeb.waitFor();
@@ -62,8 +72,7 @@ async function visualLive(page, { evidence, timeout, report }) {
       }
       if (id === "short-chat" || id === "mixed-panel") {
         // 真实模型验收形态；流的精确先后和保持控件状态由可控节奏的浏览器回归验证。
-        const reply = page.locator("article[data-author=assistant][id^='msg-']").last();
-        await reply.waitFor({ timeout });
+        const reply = await finalReply();
         assert.equal(await failed.count(), 0);
         const text = reply.locator(".body").first();
         await text.waitFor();
@@ -99,8 +108,37 @@ async function visualLive(page, { evidence, timeout, report }) {
             await reply.screenshot({path: path.join(evidence, id + ".png")});
           }
         }
+        if (id === "short-chat") assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id,
           id === "mixed-panel" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
+        continue;
+      }
+      if (id === "native-flow" || id === "native-trend") {
+        const reply = await finalReply();
+        const visualBlock = reply.locator(id === "native-flow" ? "section.panel .panel-diagram" : "section.panel .panel-chart").first();
+        await visualBlock.waitFor({timeout: 7000});
+        assert.equal(await reply.locator("iframe").count(), 0);
+        if (id === "native-flow") {
+          const svg = visualBlock.locator("svg");
+          assert(await svg.locator("[data-diagram-edge]").count() >= 4, "目录的分支未完整表达");
+          const readable = visualBlock.locator("details");
+          await readable.locator("summary").click();
+          assert.match(await readable.innerText(), /默认.*目录/);
+        } else {
+          await visualBlock.locator("canvas").waitFor();
+          assert.match(await visualBlock.getByRole("img").getAttribute("aria-label"), /折线图/);
+          await visualBlock.locator("summary").click();
+          const values = await visualBlock.getByRole("table").innerText();
+          for (const value of ["20", "35", "27", "51", "49"]) assert(values.includes(value));
+        }
+        const order = await reply.locator(".body, section.panel").evaluateAll((items) =>
+          items.map((item) => item.matches(".panel") ? "panel" : "text"));
+        assert(order.indexOf("panel") > 0 && order.lastIndexOf("text") > order.indexOf("panel"), "图没有插在说明文字之间");
+        if (evidence) {
+          fs.mkdirSync(evidence, {recursive: true});
+          await reply.screenshot({path: path.join(evidence, id + ".png")});
+        }
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "未提示画图，模型在正文之间主动插入有效内置图");
         continue;
       }
       const outcome = await Promise.race([

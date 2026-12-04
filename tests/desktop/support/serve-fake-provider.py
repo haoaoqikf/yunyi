@@ -70,6 +70,7 @@ if args.tool == "config":
     ]
 
 if args.tool == "views":
+    from yunyi_core.components import history_panel
     panel = example_panel()
     panel["state"][0]["label"] = "每月投入金额（按当前计划持续投入，不含临时追加的资金）"
     metrics, secondary, *controls, chart = panel["layout"]["children"]
@@ -84,27 +85,25 @@ if args.tool == "views":
         {"kind": "tool", "name": "show_file", "args": {"path": "说明.txt"}},
         {"kind": "text", "text": json.dumps({
             "body": "已查询关注事项、任务和文件。下面是验收用的示例统计。",
-            "components": [{
+            "components": [history_panel({
                 "type": "bar", "title": "示例统计",
                 "x_label": "日期", "x_unit": "", "y_label": "数量", "y_unit": "项",
                 "categories": ["周一", "周二"], "values": [2, 3],
-            }, panel],
+            }), panel],
         }, ensure_ascii=False)},
-        {"kind": "text", "text": json.dumps({
-            "body": (
-                "中国年末常住人口在 2021 年达到阶段峰值，此后连续四年下降。\n\n"
-                "### 统计口径与来源\n\n2020 年的年末数据经过第七次全国人口普查校准。"
-            ),
-            "components": [{
+        {"kind": "text", "text": (
+            "中国年末常住人口在 2021 年达到阶段峰值，此后连续四年下降。\n\n"
+            + json.dumps({"component": history_panel({
                 "type": "curve", "title": "中国年末常住人口",
                 "x_label": "年份", "x_unit": "年", "y_label": "年末人口", "y_unit": "万人",
-                "points": list(zip(range(2006, 2026), [
+                "points": [list(pair) for pair in zip(range(2006, 2026), [
                     131448, 132129, 132802, 133450, 134091, 134735, 135404,
                     136072, 136782, 137462, 138271, 139008, 139538, 140005,
                     141212, 141260, 141175, 140967, 140828, 140489,
-                ])),
-            }],
-        }, ensure_ascii=False)},
+                ])],
+            })}, ensure_ascii=False)
+            + "\n\n### 统计口径与来源\n\n2020 年的年末数据经过第七次全国人口普查校准。"
+        )},
         {"kind": "text", "text": "第一次生成的片段。", "delay": 45},
         {"kind": "text", "text": "重试后的完整回答。"},
     ]

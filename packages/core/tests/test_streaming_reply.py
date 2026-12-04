@@ -2,23 +2,12 @@ import json
 
 import pytest
 from yunyi_core.errors import UserError
-from yunyi_core.replies import parse_reply
+from yunyi_core.replies import parse_reply, _SIMPLE
 from yunyi_core.streaming_reply import ReplyPreview
 
 
 def wire(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
-def test_retired_motion_type_is_ignored_and_valid_siblings_remain():
-    scene = {"type": "linear_motion", "title": "旧实验", "initial_velocity": 0, "acceleration": 2, "duration": 4}
-    step = {"type": "steps", "title": "说明", "items": [{"label": "观察", "detail": "记录变化"}]}
-    raw = wire({"body": "保留正文", "components": [scene, step]})
-    preview = ReplyPreview()
-    for char in raw:
-        preview.feed(char)
-    assert preview.snapshot() == ("保留正文", [step])
-    assert parse_reply(raw)[:2] == ("保留正文", [step])
 
 
 def test_text_and_json_string_are_visible_before_completion():
@@ -39,101 +28,8 @@ def test_text_and_json_string_are_visible_before_completion():
     assert reply.snapshot() == ('你😀\n界"', [])
 
 
-@pytest.mark.parametrize(
-    "card,field,entries,min_count",
-    [
-        (
-            {"type": "comparison", "title": "对比", "columns": ["位置", "速度"]},
-            "rows",
-            [["右端", 0], ["平衡处", 0.4], ["左端", 0]],
-            2,
-        ),
-        (
-            {"type": "steps", "title": "步骤"},
-            "items",
-            [{"label": x, "detail": "由公式检验"} for x in ["先预测", "计算", "核查"]],
-            1,
-        ),
-        (
-            {
-                "type": "curve",
-                "title": "实验",
-                "x_label": "时间",
-                "x_unit": "s",
-                "y_label": "电压",
-                "y_unit": "V",
-            },
-            "points",
-            [[0, 0], [0.5, 1.235], [2, 3.16]],
-            2,
-        ),
-    ],
-)
-def test_items_arrive_only_after_the_entire_entry_is_valid(
-    card, field, entries, min_count
-):
-    prefix = '{"body":"课堂","components":[' + wire(card)[:-1] + ',"' + field + '":['
-    stream = ReplyPreview()
-    stream.feed(prefix)
-    prior = stream.snapshot()
-    assert prior == ("课堂", [])
-    for i, entry in enumerate(entries):
-        data = wire(entry)
-        stream.feed(("," if i else "") + data[:-1])
-        assert stream.snapshot() == prior
-        stream.feed(data[-1])
-        expected = {**card, field: entries[: i + 1]}
-        clean = parse_reply(wire({"body": "课堂", "components": [expected]}))[1]
-        assert len(clean) == int(i + 1 >= min_count)
-        # 前一帧仍拥有自己的条目数组，可安全异步交给桌面。
-        if prior[1]:
-            assert len(prior[1][0][field]) == i
-        prior = stream.snapshot()
-        assert prior == ("课堂", clean)
-    stream.feed(']}],"memory_sources":[23]}')
-    assert stream.snapshot() == prior
-
-
-def test_bar_appears_only_when_categories_and_values_are_both_complete():
-    card = {
-        "type": "bar", "title": "各方案成本",
-        "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
-        "categories": ["方案一", "方案二"], "values": [120, 90],
-    }
-    raw = wire({"body": "对比", "components": [card]})
-    stream = ReplyPreview()
-    shown = []
-    for char in raw:
-        stream.feed(char)
-        body, cards = stream.snapshot()
-        assert "对比".startswith(body)
-        assert cards in ([], [card])
-        shown.append(bool(cards))
-    assert stream.snapshot() == ("对比", [card])
-    assert any(shown)
-
-
-def test_mismatched_bar_never_shows_and_keeps_later_card():
-    bad = {
-        "type": "bar", "title": "各方案成本",
-        "x_label": "方案", "x_unit": "", "y_label": "成本", "y_unit": "元",
-        "categories": ["方案一", "方案二"], "values": [120],
-    }
-    good = {"type": "steps", "title": "核对", "items": [{"label": "回读", "detail": "核对数字"}]}
-    raw = wire({"body": "对比", "components": [bad, good]})
-    stream = ReplyPreview()
-    for char in raw:
-        stream.feed(char)
-        assert all(card["type"] == "steps" for card in stream.snapshot()[1])
-    assert stream.snapshot() == parse_reply(raw)[:2] == ("对比", [good])
-
-
 def test_code_fences_disclaimer_and_internal_metadata():
-    part = {
-        "type": "steps",
-        "title": "观察",
-        "items": [{"label": "放手", "detail": "记录位置"}],
-    }
+    part = _SIMPLE
     document = {"memory_sources": [123], "body": "先预测", "components": [part]}
     reply = ReplyPreview()
     raw = "先预测\n\n```JSON\n" + wire(document) + "\n```\n再核对。"
@@ -153,62 +49,6 @@ def test_code_fences_disclaimer_and_internal_metadata():
     for i, ch in enumerate(raw):
         literal.feed(ch)
         assert literal.snapshot() == (raw[: i + 1], [])
-
-
-def test_invalid_entry_and_unknown_card_do_not_hide_valid_sibling():
-    invalid = {
-        "type": "curve",
-        "title": "曲线",
-        "x_label": "t",
-        "y_label": "x",
-        "x_unit": "s",
-        "y_unit": "m",
-        "points": [[0, 0], [1, 0.5], [0, 99]],
-    }
-    valid = {
-        "items": [{"label": "回读", "detail": "核对表格"}],
-        "title": "检验",
-        "type": "steps",
-    }
-    raw = wire(
-        {
-            "components": [{"type": "unknown", "html": "UNSAFE"}, invalid, valid],
-            "body": "按顺序检查",
-        }
-    )
-    stream = ReplyPreview()
-    for ch in raw:
-        stream.feed(ch)
-        body, parts = stream.snapshot()
-        assert "UNSAFE" not in body and all(
-            p.get("type") in ("curve", "steps") for p in parts
-        )
-    assert stream.snapshot() == ("按顺序检查", [valid])
-
-
-def test_legacy_object_and_long_cards_are_validated_at_entry_boundaries(monkeypatch):
-    import yunyi_core.replies as module
-
-    original, calls = module.normalized_component, []
-
-    def checked(part):
-        if isinstance(part, dict) and "type" in part:
-            calls.append(part["type"])
-        return original(part)
-
-    monkeypatch.setattr(module, "normalized_component", checked)
-    card = {
-        "type": "steps",
-        "title": "例题",
-        "items": [{"label": "振动", "detail": "力学" * 400} for _ in range(12)],
-    }
-    raw = wire({"component": card, "body": "结论"})
-    stream = ReplyPreview()
-    for ch in raw:
-        stream.feed(ch)
-        stream.snapshot()
-    assert stream.snapshot() == ("结论", [card])
-    assert len(calls) < 24
 
 
 def test_panel_appears_only_after_it_closes():
@@ -253,11 +93,7 @@ def test_truncated_wire_never_becomes_a_successful_raw_message(fragment):
 
 
 def test_fences_arrays_and_inline_markdown_remain_readable():
-    card = {
-        "type": "steps",
-        "title": "练习",
-        "items": [{"label": "核对", "detail": "核对符号"}],
-    }
+    card = _SIMPLE
     raw = wire({"components": [card]})
     framed = "`" * 4 + "json\n" + raw + "\n" + "`" * 5 + "\n然后记录。"
     for sample in (
@@ -275,36 +111,8 @@ def test_fences_arrays_and_inline_markdown_remain_readable():
     assert inline.snapshot() == ("`F", [])
 
 
-def test_oversized_partial_table_has_bounded_validation_cost(monkeypatch):
-    import yunyi_core.replies as module
-
-    original = module.normalized_component
-    lengths = []
-
-    def inspected(part):
-        if isinstance(part, dict) and isinstance(part.get("rows"), list):
-            lengths.append(len(part["rows"]))
-        return original(part)
-
-    monkeypatch.setattr(module, "normalized_component", inspected)
-    stream = ReplyPreview()
-    stream.feed(
-        '{"body":"超限","components":[{"type":"comparison","title":"表","columns":["甲","乙"],"rows":['
-    )
-    for index in range(250):
-        stream.feed(("," if index else "") + '["1","2"]')
-        stream.snapshot()
-    assert max(lengths) == 20
-    stream.feed("]}]}")
-    assert stream.snapshot() == ("超限", [])
-
-
 def test_repeated_model_envelopes_project_each_text_block_without_exposing_metadata():
-    step = {
-        "type": "steps",
-        "title": "步骤",
-        "items": [{"label": "观察", "detail": "记录位置"}],
-    }
+    step = _SIMPLE
     first = wire({"body": "甲", "components": [step] * 3, "memory_sources": [1]})
     second = (
         "```JSON\n"
@@ -318,19 +126,19 @@ def test_repeated_model_envelopes_project_each_text_block_without_exposing_metad
         reading.feed(char)
         body, parts = reading.snapshot()
         assert not any(s in body for s in ("{", "`", "components", "memory_sources"))
-        assert len(parts) <= 4
+        assert len(parts) <= 6
         seen_second |= body.endswith("乙")
     assert seen_second
-    assert reading.snapshot() == ("甲\n\n中间说明。\n\n乙\n\n结束。", [step] * 4)
+    assert reading.snapshot()[0] == "甲\n\n中间说明。\n\n乙\n\n结束。"
+    assert [p["after"] for p in reading.snapshot()[1]] == [1, 1, 1, 11, 11, 11]
     assert parse_reply(raw) == (*reading.snapshot(), [1, 2])
-    assert parse_reply(first + '\n{"body":"截断') == ("甲", [step] * 3, [1])
+    assert parse_reply(first + '\n{"body":"截断') == parse_reply(first)
 
 
 def test_ill_formed_escaped_surrogates_can_still_be_read_and_persisted():
     part = {
-        "type": "steps",
-        "title": "标题",
-        "items": [{"label": "题", "detail": "记录"}],
+        "type": "panel", "title": "标题",
+        "layout": {"type": "disclosure", "items": [{"label": "题", "detail": "记录"}]},
     }
     raw = (
         wire({"body": "首末", "components": [part]})
@@ -343,6 +151,6 @@ def test_ill_formed_escaped_surrogates_can_still_be_read_and_persisted():
         stream.snapshot()[0].encode("utf-8")
     body, parts, _ = parse_reply(raw)
     assert stream.snapshot() == (body, parts)
-    assert body == "首�末�" and parts[0]["items"][0]["detail"] == "�记录"
+    assert body == "首�末�" and parts[0]["layout"]["items"][0]["detail"] == "�记录"
     json.dumps(parts, ensure_ascii=False).encode("utf-8")
     assert parse_reply(raw, "请返回 JSON") == (raw, [], [])

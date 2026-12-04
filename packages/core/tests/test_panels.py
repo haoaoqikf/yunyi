@@ -5,7 +5,7 @@ import json
 
 from yunyi_core import panels
 from yunyi_core.components import normalized_component
-from yunyi_core.conversation import _card_outline
+from yunyi_core.conversation import _panel_outline
 from yunyi_core.replies import parse_reply
 from yunyi_core.storage import message
 
@@ -195,7 +195,7 @@ def test_two_panels_keep_the_first():
 
 def test_outline_keeps_title_note_and_numbers():
     part = compile(base())
-    outline = _card_outline(part, 900, ())
+    outline = _panel_outline(part, 900, ())
     assert "复利估算" in outline
     assert "月末投入" in outline
     assert "预计最终资产" in outline

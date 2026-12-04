@@ -51,19 +51,14 @@ const question: ChatMessage = {
 
 
 };
-const table: ReplyComponent = {
-  type: "comparison",
-  title: "实验数据",
-  columns: ["编号", "绝对值"],
-  rows: [
-    ["甲", "2"],
-    ["乙", "1"],
-  ],
-};
+const table = {
+  type: "panel", title: "实验数据", state: [], computed: [],
+  layout: { type: "table", title: "实验数据", columns: ["编号", "绝对值"],
+    rows: [["甲", "2"], ["乙", "1"]] },
+} satisfies ReplyComponent;
 const steps: ReplyComponent = {
-  type: "steps",
-  title: "检查步骤",
-  items: [{ label: "检查平衡点", detail: "此处加速度为零" }],
+  type: "panel", title: "检查步骤", state: [], computed: [],
+  layout: { type: "disclosure", items: [{ label: "检查平衡点", detail: "此处加速度为零" }] },
 };
 function boot(
   messages: ChatMessage[],
@@ -157,7 +152,7 @@ it("正文就绪即出现，表行与步骤在同一消息增量展示，确认�
   fireEvent.click(within(grid).getByRole("button", { name: "绝对值" }));
   expect(within(grid).getAllByRole("row")[1].textContent).toBe("乙1");
   send(2, "过期帧");
-  const larger = { ...table, rows: [...table.rows, ["丙", "3"]] };
+  const larger = { ...table, layout: { ...table.layout, rows: [...table.layout.rows, ["丙", "3"]] } };
   send(4, body, [larger, steps]);
   await within(grid).findByText("丙");
   const detail = (await within(pending).findByText("检查平衡点")).closest(

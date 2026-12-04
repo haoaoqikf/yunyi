@@ -11,6 +11,7 @@ const { delivery } = require("../scenarios/delivery.cjs");
 const runSuggestions = process.argv[2] === "suggestions";
 const runProgress = process.argv[2] === "progress";
 const runProgressive = process.argv[2] === "progressive";
+const runStatistics = process.argv[2] === "statistics";
 const runVisualLive = process.argv[2] === "visual-live";
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
 if (runVisualLive && !liveKey) throw new Error("缺少 OPENCODE_GO_API_KEY，未运行真实模型");
@@ -110,7 +111,7 @@ async function main() {
   let failed = true;
   try {
     if (!runVisualLive) {
-      provider = start(runProgressive ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start(runStatistics ? "statistics-fixture.py" : runProgressive ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : "delivery-core.py", data, forward);
@@ -167,6 +168,8 @@ async function main() {
         });
       } else if (runProgress) {
         await require("../scenarios/progress.cjs").progress(page);
+      } else if (runStatistics) {
+        await require("../scenarios/statistics.cjs").statistics(page);
       } else if (runProgressive) {
         await require("../scenarios/progressive.cjs").progressive(page, {data});
       } else if (runSuggestions) {

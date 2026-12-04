@@ -21,11 +21,14 @@ vi.mock("echarts/charts", () => ({
   LineChart: {},
   PieChart: {},
   ScatterChart: {},
+  HeatmapChart: {},
+  BoxplotChart: {},
 }));
 vi.mock("echarts/components", () => ({
   GridComponent: {},
   LegendComponent: {},
   TooltipComponent: {},
+  VisualMapComponent: {},
 }));
 vi.mock("echarts/renderers", () => ({ CanvasRenderer: {} }));
 vi.stubGlobal(

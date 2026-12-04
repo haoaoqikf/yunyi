@@ -485,14 +485,19 @@
             "body": "建议",
             "detail": {
               "component": {
-                "type": "steps",
+                "type": "panel",
                 "title": "安排",
-                "items": [
-                  {
-                    "label": "阅读",
-                    "detail": "十分钟"
-                  }
-                ]
+                "state": [],
+                "computed": [],
+                "layout": {
+                  "type": "disclosure",
+                  "items": [
+                    {
+                      "label": "阅读",
+                      "detail": "十分钟"
+                    }
+                  ]
+                }
               }
             }
           }
@@ -510,22 +515,28 @@
             "body": "建议",
             "detail": {
               "component": {
-                "type": "comparison",
+                "type": "panel",
                 "title": "时间",
-                "columns": [
-                  "项目",
-                  "分钟"
-                ],
-                "rows": [
-                  [
-                    "阅读",
-                    "10"
+                "state": [],
+                "computed": [],
+                "layout": {
+                  "type": "table",
+                  "title": "时间",
+                  "columns": [
+                    "项目",
+                    "分钟"
                   ],
-                  [
-                    "笔记",
-                    "2"
+                  "rows": [
+                    [
+                      "阅读",
+                      "10"
+                    ],
+                    [
+                      "笔记",
+                      "2"
+                    ]
                   ]
-                ]
+                }
               }
             }
           }
@@ -544,50 +555,76 @@
             "detail": {
               "components": [
                 {
-                  "type": "curve",
+                  "type": "panel",
                   "title": "电容充电实测",
-                  "x_label": "时间",
-                  "x_unit": "s",
-                  "y_label": "电压",
-                  "y_unit": "V",
-                  "points": [
-                    [
-                      0,
-                      0
-                    ],
-                    [
-                      0.5,
-                      1.235
+                  "state": [],
+                  "computed": [],
+                  "layout": {
+                    "type": "chart",
+                    "kind": "line",
+                    "x": {
+                      "label": "时间",
+                      "unit": "s"
+                    },
+                    "y": {
+                      "label": "电压",
+                      "unit": "V"
+                    },
+                    "series": [
+                      {
+                        "label": "电压",
+                        "points": [
+                          [
+                            0,
+                            0
+                          ],
+                          [
+                            0.5,
+                            1.235
+                          ]
+                        ]
+                      }
                     ]
-                  ]
+                  }
                 },
                 {
-                  "type": "steps",
+                  "type": "panel",
                   "title": "安排",
-                  "items": [
-                    {
-                      "label": "阅读",
-                      "detail": "十分钟"
-                    }
-                  ]
+                  "state": [],
+                  "computed": [],
+                  "layout": {
+                    "type": "disclosure",
+                    "items": [
+                      {
+                        "label": "阅读",
+                        "detail": "十分钟"
+                      }
+                    ]
+                  }
                 },
                 {
-                  "type": "comparison",
+                  "type": "panel",
                   "title": "时间",
-                  "columns": [
-                    "项目",
-                    "分钟"
-                  ],
-                  "rows": [
-                    [
-                      "阅读",
-                      "10"
+                  "state": [],
+                  "computed": [],
+                  "layout": {
+                    "type": "table",
+                    "title": "时间",
+                    "columns": [
+                      "项目",
+                      "分钟"
                     ],
-                    [
-                      "笔记",
-                      "2"
+                    "rows": [
+                      [
+                        "阅读",
+                        "10"
+                      ],
+                      [
+                        "笔记",
+                        "2"
+                      ]
                     ]
-                  ]
+                  }
                 }
               ],
               "chart": {
@@ -618,20 +655,35 @@
             "detail": {
               "components": [
                 {
-                  "type": "bar",
+                  "type": "panel",
                   "title": "各方案成本",
-                  "x_label": "方案",
-                  "x_unit": "",
-                  "y_label": "成本",
-                  "y_unit": "元",
-                  "categories": [
-                    "方案一",
-                    "方案二"
-                  ],
-                  "values": [
-                    120,
-                    90
-                  ]
+                  "state": [],
+                  "computed": [],
+                  "layout": {
+                    "type": "chart",
+                    "kind": "bar",
+                    "x": {
+                      "label": "方案",
+                      "unit": ""
+                    },
+                    "y": {
+                      "label": "成本",
+                      "unit": "元"
+                    },
+                    "categories": [
+                      "方案一",
+                      "方案二"
+                    ],
+                    "series": [
+                      {
+                        "label": "成本",
+                        "values": [
+                          120,
+                          90
+                        ]
+                      }
+                    ]
+                  }
                 }
               ]
             }
@@ -821,22 +873,37 @@
             "detail": {
               "components": [
                 {
-                  "type": "curve",
+                  "type": "panel",
                   "title": "电容充电实测",
-                  "x_label": "时间",
-                  "x_unit": "s",
-                  "y_label": "电压",
-                  "y_unit": "V",
-                  "points": [
-                    [
-                      0,
-                      0
-                    ],
-                    [
-                      0.5,
-                      "1.235 V"
+                  "state": [],
+                  "computed": [],
+                  "layout": {
+                    "type": "chart",
+                    "kind": "line",
+                    "x": {
+                      "label": "时间",
+                      "unit": "s"
+                    },
+                    "y": {
+                      "label": "电压",
+                      "unit": "V"
+                    },
+                    "series": [
+                      {
+                        "label": "电压",
+                        "points": [
+                          [
+                            0,
+                            0
+                          ],
+                          [
+                            0.5,
+                            "1.235 V"
+                          ]
+                        ]
+                      }
                     ]
-                  ]
+                  }
                 }
               ]
             }
@@ -1050,9 +1117,14 @@
             "body": "建议",
             "detail": {
               "component": {
-                "type": "steps",
+                "type": "panel",
                 "title": "x",
-                "items": []
+                "state": [],
+                "computed": [],
+                "layout": {
+                  "type": "disclosure",
+                  "items": []
+                }
               }
             }
           }
@@ -1090,14 +1162,19 @@
             "detail": {
               "components": [
                 {
-                  "type": "steps",
+                  "type": "panel",
                   "title": "安排",
-                  "items": [
-                    {
-                      "label": "阅读",
-                      "detail": "十分钟"
-                    }
-                  ]
+                  "state": [],
+                  "computed": [],
+                  "layout": {
+                    "type": "disclosure",
+                    "items": [
+                      {
+                        "label": "阅读",
+                        "detail": "十分钟"
+                      }
+                    ]
+                  }
                 },
                 {
                   "type": "html"

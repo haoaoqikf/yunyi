@@ -32,17 +32,34 @@ def fragments():
     }
     metric = {"type": "metric", "label": "所需力", "value": {"expr": "effort"}}
     slider = {"type": "slider", "bind": "arm"}
-    bar = {
-        "type": "bar", "title": "三组配重", "x_label": "配重", "x_unit": "", "y_label": "重量",
-        "y_unit": "牛", "categories": ["甲", "乙", "丙"],
-    }
+    bar = {"type": "panel", "title": "三组配重", "layout": {
+        "type": "chart", "kind": "bar", "x": {"label": "配重"},
+        "y": {"label": "重量", "unit": "牛"}, "categories": ["甲", "乙", "丙"],
+    }}
+    diagram = {"type": "panel", "title": "目录决策", "layout": {
+        "type": "diagram", "kind": "flow",
+        "nodes": [{"id": "a", "label": "存在项目目录？", "shape": "decision"},
+                  {"id": "b", "label": "使用项目目录"},
+                  {"id": "c", "label": "使用默认目录"}],
+        "edges": [{"from": "a", "to": "b", "label": "是"},
+                  {"from": "a", "to": "c", "label": "否"}],
+    }}
+    comparison = {"type": "panel", "title": "核对时间", "layout": {
+        "type": "table", "title": "核对时间", "columns": ["选项", "耗时"],
+        "rows": [["项目", "10"], ["默认", "2"]],
+    }}
+    details = {"type": "panel", "title": "下一步", "layout": {
+        "type": "disclosure", "items": [{"label": "核对选择", "detail": "看本次保存的位置。"}],
+    }}
     return [
-        '{"body":"动力臂越长，所需的力越小。","components":[',
-        encode(panel)[:-1] + ',"layout":{"type":"vstack","children":[' + encode(fig) + ',',
+        '动力臂越长，所需的力越小。\n\n',
+        '{"component":' + encode(panel)[:-1] + ',"layout":{"type":"vstack","children":[' + encode(fig) + ',',
         encode(metric) + ',' + encode(slider) + ',',
-        '{"type":"text","text":"支点固定。"}]},"note":"忽略摩擦。"},' + encode(bar)[:-1] +
-        ',"values":[3,6,',
-        '9]}]}',
+        '{"type":"text","text":"支点固定。"}]},"note":"忽略摩擦。"}}\n\n下面比较三组配重。\n\n'
+        + '{"component":' + encode(bar)[:-2] + ',"series":[{"label":"重量","values":[3,6,',
+        '9]}]}}}\n\n再看保存目录的分支。\n\n'
+        + encode({"component": diagram}) + '\n\n' + encode({"component": comparison}) + '\n\n'
+        + encode({"component": details}) + '\n\n最后核对选中的目录。',
     ]
 
 

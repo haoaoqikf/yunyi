@@ -14,7 +14,8 @@ from .memory_context import (
     normalize_rule, project_memory,
 )
 from . import panels
-from .replies import PRESENTATION, parse_reply
+from .components import history_detail
+from .replies import PRESENTATION, map_text, parse_reply
 from .resources import Resources, infer_kind
 from .storage import message
 from .streaming_reply import ReplyPreview
@@ -29,7 +30,7 @@ def timeline(db, at=None):
         (latest if at is None else at,),
     ):
         data = dict(row)
-        data["detail"] = json.loads(data["detail"]) if data["detail"] else {}
+        data["detail"] = history_detail(json.loads(data["detail"]), data["body"]) if data["detail"] else {}
         data["resources"] = []
         messages.append(data)
     page = list(reversed(messages[:100]))
@@ -134,96 +135,67 @@ def _pair_outline(header, pairs, limit, terms):
 
 
 def _panel_outline(card, limit, terms):
-    """面板摘要：标题、口径、指标公式、表格前几行与图表系列，按额度截断。"""
-    lines = [_excerpt(card["title"], min(80, limit // 4), terms)]
-    if card.get("note"):
-        lines.append(_excerpt(card["note"], min(160, limit // 3)))
-    visited = 0
+    """摘录始终保留配对数据与匹配的问题词，不把图表摘要当成原始数据。"""
+    layout = card["layout"]
+    head = [_excerpt(card["title"], min(120, limit // 3), terms)]
+    pairs = []
+    textual = False
 
     def walk(node):
-        nonlocal visited
-        if visited >= 40 or not isinstance(node, dict):
-            return
-        visited += 1
+        nonlocal textual
         kind = node.get("type")
         if kind == "metric":
             value = node["value"]
-            text = value["expr"] if isinstance(value, dict) else value
-            lines.append(f'{node["label"]}：{text}')
+            head.append(f'{node["label"]}：{value["expr"] if isinstance(value, dict) else value}')
         elif kind == "text":
-            lines.append(node["text"])
+            head.append(node["text"])
         elif kind == "table":
-            lines.append("｜".join(node["columns"]))
-            for row in node["rows"][:3]:
-                lines.append("｜".join(row))
+            textual = True
+            head.append("｜".join(node["columns"]))
+            pairs.extend("｜".join(row) for row in node["rows"])
         elif kind == "chart":
-            labels = "、".join(series["label"] for series in node["series"])
-            title = node.get("title") or "图表"
-            lines.append(f'{title}（{node["kind"]}）：{labels}')
-            for series in node["series"][:2]:
-                values = series.get("values")
-                if isinstance(values, list):
-                    lines.append(
-                        f'{series["label"]}：' + "、".join(str(value) for value in values)
-                    )
-                elif isinstance(values, dict):
-                    lines.append(f'{series["label"]}：按参数由表达式计算')
-        elif kind == "timeline":
-            lines.extend(item["label"] for item in node["items"][:4])
+            x, y = node["x"], node.get("y") or {}
+            label = "｜".join(f'{axis["label"]} ({axis["unit"]})' if axis.get("unit") else axis["label"]
+                             for axis in (x, y) if axis.get("label"))
+            head.append(label)
+            for s in node["series"]:
+                if "points" in s:
+                    pairs.extend(f"{point[0]}｜{point[1]}" for point in s["points"])
+                elif isinstance(s.get("values"), list):
+                    pairs.extend(f"{label}｜{value}" for label, value in zip(node.get("categories", []), s["values"]))
+                elif isinstance(s.get("values"), dict):
+                    head.append(f'{s["label"]}：按参数由表达式计算')
+        elif kind in ("timeline", "disclosure"):
+            textual = True
+            pairs.extend(item["label"] + ("｜" + item["detail"] if item.get("detail") else "")
+                         for item in node["items"])
+        elif kind == "diagram":
+            labels = {item["id"]: item["label"] for item in node["nodes"]}
+            pairs.extend(f'{labels[edge["from"]]}｜{edge.get("label", "")}｜{labels[edge["to"]]}'
+                         for edge in node["edges"])
+            if not pairs:
+                pairs.extend(labels.values())
         for child in node.get("children") or []:
             walk(child)
 
-    walk(card.get("layout") or {})
-    return _excerpt("\n".join(lines), limit, terms)
-
-
-def _card_outline(card, limit, terms):
-    """每行及每个比较维度各留额度，长正文与前几行不能挤掉表尾。"""
-    if card["type"] == "panel":
-        return _panel_outline(card, limit, terms)
-    if card["type"] in ("curve", "bar"):
-        axes = "｜".join(
-            f'{card[axis + "_label"]} ({card[axis + "_unit"]})'
-            if card[axis + "_unit"] else card[axis + "_label"]
-            for axis in ("x", "y")
-        )
-        header = _excerpt(card["title"], min(120, limit // 4)) + "\n" + axes
-        # 只省略整对数据，优先收录提问中指明的值，再收录两端点。
-        if card["type"] == "curve":
-            pairs = [f"{x}｜{y}" for x, y in card["points"]]
-        else:
-            pairs = [
-                f"{name}｜{value}"
-                for name, value in zip(card["categories"], card["values"])
-            ]
-        return _pair_outline(header, pairs, limit, terms)
-    if card["type"] == "comparison":
-        rows = [card["columns"], *card["rows"]]
-    elif card["type"] == "steps":
-        rows = [[step["label"], step["detail"]] for step in card["items"]]
-    else:
-        return ""
-    title = _excerpt(card["title"], min(120, limit // 4))
-    available = limit - len(title) - len(rows)
-    row_text = ["｜".join(row) for row in rows]
-    hits = sorted(
-        ((sum(len(t) for t in terms if t in line), i) for i, line in enumerate(row_text)),
-        reverse=True,
-    )
-    # 大表仍保留各行概要；匹配的行额外保留单元格内与本次问题相关的原文。
-    focused = {i for score, i in hits[:2] if score}
-    reserve = available // 3 if focused else 0
-    width = (available - reserve) // max(1, len(rows))
-    lines = [title]
-    for i, row in enumerate(rows):
-        row_width = width + (reserve // len(focused) if i in focused else 0)
-        cell_width = max(3, row_width // len(row) - 1)
-        lines.append("｜".join(_excerpt(value, cell_width, terms) for value in row))
-    return "\n".join(lines)
+    walk(layout)
+    if card.get("note"):
+        head.append(card["note"])
+    if textual and pairs:
+        title = _excerpt("\n".join(head), limit // 3, terms)
+        remaining = max(0, limit - len(title) - len(pairs))
+        hits = sorted(((sum(term in line for term in terms), i) for i, line in enumerate(pairs)), reverse=True)
+        focused = {i for count, i in hits[:2] if count}
+        reserve = remaining // 2 if focused else 0
+        base = (remaining - reserve) // len(pairs)
+        lines = [_excerpt(line, base + (reserve // len(focused) if i in focused else 0), terms)
+                 for i, line in enumerate(pairs)]
+        return "\n".join([title, *filter(None, lines)])
+    return _pair_outline("\n".join(head), pairs, limit, terms)
 
 
 def _display_excerpt(detail, limit, terms):
-    cards = detail.get("components") or ([detail["component"]] if detail.get("component") else [])
+    cards = history_detail(detail).get("components", [])
     chart = detail.get("chart")
     count = len(cards) + bool(chart)
     focus = detail.get("focus")
@@ -235,7 +207,7 @@ def _display_excerpt(detail, limit, terms):
     if not count:
         return suffix
     section_width = limit // count
-    sections = [_card_outline(card, section_width, terms) for card in cards]
+    sections = [_panel_outline(card, section_width, terms) for card in cards]
     if chart:
         days = chart["days"]
         width = section_width // max(1, len(days)) - 1
@@ -646,7 +618,9 @@ class Conversation:
         # 保存回复和资源引用应是同一笔提交，避免已出现的预览在流结束时闪退。
         refs = (self.resources.for_run(outcome.run)
                 if self.resources is not None and outcome.run is not None else [])
-        body = self.resources.link_body(answer, mid) if self.resources is not None else answer
+        body = answer
+        if self.resources is not None:
+            body, components = map_text(answer, components, lambda text: self.resources.link_body(text, mid))
         with self.store.connect() as db:
             detail = {"sources": [r["id"] for r in sources]}
             if dependencies:

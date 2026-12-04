@@ -18,11 +18,14 @@ vi.mock("echarts/charts", () => ({
   LineChart: {},
   PieChart: {},
   ScatterChart: {},
+  HeatmapChart: {},
+  BoxplotChart: {},
 }));
 vi.mock("echarts/components", () => ({
   GridComponent: {},
   LegendComponent: {},
   TooltipComponent: {},
+  VisualMapComponent: {},
 }));
 vi.mock("echarts/renderers", () => ({ CanvasRenderer: {} }));
 vi.stubGlobal(
@@ -247,7 +250,7 @@ it("序列边界 AST 随参数扩展数据并在重置时还原", async () => {
     ] }] },
   };
   render(<PanelCard part={sequencePanel} />);
-  const chart = screen.getByRole("img", { name: "逐年读数（line）" });
+  const chart = screen.getByRole("img", { name: "逐年读数（折线图）" });
   const figure = chart.closest("figure")!;
   fireEvent.click(within(figure).getByText("数据"));
   await waitFor(() => expect(within(figure).getAllByRole("row")).toHaveLength(21));
@@ -273,7 +276,7 @@ it.each([120, 121])("序列共 %i 点时保留缺失值，并只在确有省略�
   await waitFor(() => {
     const option = plot.setOption.mock.lastCall?.[0];
     expect(option?.series[0].data).toHaveLength(120);
-    expect(option.series[0].data.slice(0, 2)).toEqual([null, 1]);
+    expect(option.series[0].data.slice(0, 2)).toEqual([[1, null], [2, 1]]);
   });
   fireEvent.click(screen.getByText("数据"));
   const table = screen.getByRole("table", { name: "图表数据" });

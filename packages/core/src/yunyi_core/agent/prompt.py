@@ -8,6 +8,13 @@ _VISUAL_INTENT = re.compile(
 )
 
 
+_NATIVE_CHART = re.compile(
+    r"统计图|折线图|柱状图|条形图|饼图|环形图|散点图|直方图|热力图|箱线图|"
+    r"流程图|分层架构图|状态图|时序图|时间线|趋势图|对比图"
+)
+_EXPLICIT_WEB = re.compile(r"网页|网站|HTML|iframe", re.I)
+
+
 _WEB_LINK_ONLY = re.compile(
     r"(?<!不要)(?<!别)(?:只|仅)(?:给(?:我)?|发(?:我)?|留|保留|提供|要|显示)(?:个|一个|一条)?(?:打开)?链接|"
     r"不(?:要|用|必)(?:在对话里|在消息里)?内嵌"
@@ -33,6 +40,8 @@ def wants_native_panel(text):
 
 
 def wants_visual(text):
+    if _NATIVE_CHART.search(text) and not _EXPLICIT_WEB.search(text):
+        return False
     hint = web_display_hint(text)
     explicit_embed = hint is True and bool(re.search(r"内嵌|嵌进|嵌入|网页|演示", text))
     return (not wants_native_panel(text) and hint is not False
@@ -40,14 +49,19 @@ def wants_visual(text):
 
 
 PANEL_FOCUS = (
-    '\n用户要的是内置声明式界面。不调用工具、不生成网页。唯一输出是裸 JSON 对象：'
-    '先写简短 body，再写 components 数组，里面放一个 type=panel 的完整对象。'
-    '按 title、state、computed、layout、note 的顺序写。用一个有 min/max/step/default 的 number 状态。'
-    '根 layout 为 vstack，依次放图表、有关读数、绑定状态的 slider。'
-    '图表的 values 要用序列表达式依赖 slider 状态，不能用固定数组；指标也引用该状态。'
-    '格式参考：{"type":"chart","kind":"line","x":{"label":"横轴"},"series":'
-    '[{"label":"读数","values":{"each":"x","from":0,"to":6,"step":1,"expr":"amount * x"}}]}。'
-    '这里的 amount 要换成自己声明的参数，note 用一句话说明口径。按用户的问题选择准确单位和表达式。'
+    '\n用户明确要内置面板。不生成网页。只输出一个 JSON 对象，body 是简短结论，'
+    'component 是含 type=panel、title、layout 的一个面板对象。脚注用 note。'
+    '普通静态表、图或说明不需要 state/computed；只有要求调整参数才声明输入和派生值。'
+)
+
+PANEL_CONTROLS = (
+    '需要联动时，按 title、state、computed、layout、note 依次输出。'
+    '用一个有 min/max/step/default 的 number 状态、绑定它的 slider；'
+    'layout 用 vstack 排图表、读数和控件。chart 的 series 用 values 序列，'
+    'each 是循环变量，from/to/step 是范围；expr 引用已声明的参数和循环变量。'
+    '例如 speed 已声明，values 可写 '
+    '{"each":"t","from":0,"to":10,"step":1,"expr":"speed * t"}；'
+    '另用 metric.value={"expr":"speed * 10"} 显示同口径结果。不要给固定且无法联动的数据数组。'
 )
 
 

@@ -21,6 +21,8 @@ import re
 from jsonschema import Draft7Validator
 
 from . import expressions
+from .chart_schema import chart_ok, chart_properties
+from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, check_diagram
 
 MAX_PANELS = 1
 MAX_NODES = 40
@@ -129,33 +131,7 @@ _SEQUENCE = {
     },
 }
 
-_SERIES = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["label"],
-    "properties": {
-        "label": _text(24),
-        "unit": _short(12),
-        "values": {"oneOf": [
-            {"type": "array", "minItems": 2, "maxItems": 12, "items": {"type": "number"}},
-            _SEQUENCE,
-        ]},
-        "points": {
-            "type": "array",
-            "minItems": 2,
-            "maxItems": 60,
-            "items": {
-                "type": "array",
-                "minItems": 2,
-                "maxItems": 2,
-                "items": {"type": "number"},
-            },
-        },
-    },
-}
-
 _CHILDREN = {"type": "array", "minItems": 1, "maxItems": MAX_CHILDREN}
-_SELECT = {"enum": ["point", "series"]}
 
 
 def _node(kind, properties, required=()):
@@ -217,8 +193,8 @@ NODES = {
         "select": {"enum": ["item"]},
     }, ("items",)),
     "table": _node("table", {
-        "title": _short(60),
-        "columns": {"type": "array", "minItems": 2, "maxItems": 6, "items": _text(60)},
+        "title": _short(120),
+        "columns": {"type": "array", "minItems": 2, "maxItems": 6, "items": _text(120)},
         "rows": {
             "type": "array",
             "minItems": 2,
@@ -232,27 +208,14 @@ NODES = {
         },
         "select": {"enum": ["row"]},
     }, ("columns", "rows")),
-    "chart": _node("chart", {
-        "kind": {"enum": ["line", "bar", "area", "scatter", "pie"]},
-        "title": _short(60),
-        "x": {
-            "type": "object",
-            "additionalProperties": False,
-            "required": ["label"],
-            "properties": {"label": _text(40), "unit": _short(12)},
-        },
-        "legend": {"type": "boolean"},
-        "stack": {"type": "boolean"},
-        "horizontal": {"type": "boolean"},
-        "categories": {
-            "type": "array",
-            "minItems": 2,
-            "maxItems": 12,
-            "items": _text(40),
-        },
-        "series": {"type": "array", "minItems": 1, "maxItems": 4, "items": _SERIES},
-        "select": _SELECT,
-    }, ("kind", "x", "series")),
+    "chart": _node("chart", chart_properties(_SEQUENCE, _text, _short), ("kind", "x", "series")),
+    "diagram": _node("diagram", DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED),
+    "disclosure": _node("disclosure", {
+        "items": {"type": "array", "minItems": 1, "maxItems": 12, "items": {
+            "type": "object", "additionalProperties": False, "required": ["label", "detail"],
+            "properties": {"label": _text(120), "detail": _text(1200)},
+        }},
+    }, ("items",)),
     "slider": _node("slider", {"bind": NAME}, ("bind",)),
     "number": _node("number", {"bind": NAME}, ("bind",)),
     "select": _node("select", {"bind": NAME}, ("bind",)),
@@ -305,6 +268,7 @@ def panel_schema():
             },
             "layout": {"$ref": "#/definitions/panelNode"},
             "note": _short(240),
+            "after": {"type": "integer", "minimum": 0},
         },
     }
 
@@ -372,7 +336,7 @@ def rule():
         '并 bind 参数名；指标和图表用 {"expr":"..."} 引用参数或派生值；'
         "图表 kind 取 line/bar/area/scatter/pie，分类图给 categories 与等长 values，"
         '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'
-        f"一条回答最多一个面板，节点不超过 {MAX_NODES} 个；只写能由参数算出的值，"
+        f"一条回答最多一个带输入状态的面板，节点不超过 {MAX_NODES} 个；只写能由参数算出的值，"
         "不写死结果。"
     )
 
@@ -381,7 +345,7 @@ def rule():
 
 
 def _finite(value):
-    return type(value) is int or (type(value) is float and math.isfinite(value))
+    return (type(value) is int and abs(value) <= 2**53 - 1) or (type(value) is float and math.isfinite(value))
 
 
 def _strip_ast(value):
@@ -416,7 +380,7 @@ def _compile_values(node, names):
                 if key == "expr":
                     continue
                 item = _compile_values(value, names)
-                if item is None:
+                if item is None and value is not None:
                     return None
                 compiled[key] = item
             loop = names | {node["each"]} if isinstance(node["each"], str) else names
@@ -430,7 +394,7 @@ def _compile_values(node, names):
         compiled = {}
         for key, value in node.items():
             item = _compile_values(value, names)
-            if item is None:
+            if item is None and value is not None:
                 return None
             compiled[key] = item
         return compiled
@@ -438,7 +402,7 @@ def _compile_values(node, names):
         compiled = []
         for value in node:
             item = _compile_values(value, names)
-            if item is None:
+            if item is None and value is not None:
                 return None
             compiled.append(item)
         return compiled
@@ -461,46 +425,12 @@ def _numbers_finite(node):
     return True
 
 
-def _chart_ok(node):
-    kind, series = node["kind"], node["series"]
-    arrays = [s for s in series if isinstance(s.get("values"), list)]
-    sequences = [s for s in series if isinstance(s.get("values"), dict)]
-    points = [s for s in series if "points" in s]
-    if kind == "scatter":
-        return not arrays and not sequences and len(points) == len(series)
-    if points:
-        return False
-    if arrays and sequences:
-        return False
-    if arrays:
-        categories = node.get("categories") or []
-        if len(categories) < 2:
-            return False
-        if any(len(s["values"]) != len(categories) for s in arrays):
-            return False
-    if sequences:
-        if node.get("categories"):
-            return False
-        bounds = {
-            (s["values"]["each"], s["values"]["from"], s["values"]["step"],
-             json.dumps(s["values"]["to"], sort_keys=True))
-            for s in sequences
-        }
-        if len(bounds) != 1:
-            return False
-    if kind == "pie" and (len(series) != 1 or sequences):
-        return False
-    if node.get("stack") and kind not in ("bar", "area"):
-        return False
-    if node.get("horizontal") and kind != "bar":
-        return False
-    return True
-
-
 def _node_ok(node, state):
     kind = node["type"]
     if kind == "chart":
-        return _chart_ok(node) and _numbers_finite(node)
+        return chart_ok(node) and _numbers_finite(node)
+    if kind == "diagram":
+        return check_diagram(node)
     if kind == "table":
         return all(len(row) == len(node["columns"]) for row in node["rows"])
     if kind in INPUT_KINDS:
@@ -514,7 +444,7 @@ def _compile_node(node, depth, names, state):
     if depth > MAX_DEPTH or not isinstance(node, dict):
         return None
     kind = node.get("type")
-    if kind not in NODES:
+    if not isinstance(kind, str) or kind not in NODES:
         return None
     children = node.get("children")
     if children is not None:
@@ -525,6 +455,10 @@ def _compile_node(node, depth, names, state):
         if not kept:
             return None
         node = {**node, "children": kept[:MAX_CHILDREN]}
+    if kind == "table" and isinstance(node.get("rows"), list):
+        node = {**node, "rows": [[str(cell) if type(cell) in (int, float) and _finite(cell)
+                                    else cell for cell in row]
+                                  if isinstance(row, list) else row for row in node["rows"]]}
     node = _compile_values(node, names)
     if node is None or not SHALLOW[kind].is_valid(node) or not _node_ok(node, state):
         return None
@@ -595,25 +529,28 @@ def _ordered(computed, state_names):
     return [candidates[name] for name in order]
 
 
-def prepare_panel(part):
+def prepare_panel(part, *, max_chars=MAX_CHARS):
     """裁剪、编译、排序；返回可被协议校验的形态，失败时返回空对象。"""
-    if not isinstance(part, dict):
+    if not isinstance(part, dict) or any(
+        key in part and not isinstance(part[key], list) for key in ("state", "computed")
+    ):
         return {}
     source = json.dumps(part, ensure_ascii=False)
-    if len(source) > MAX_CHARS:
+    if len(source) > max_chars:
         return {}
     state, kinds = [], {}
     for declaration in part.get("state") or []:
-        if not isinstance(declaration, dict) or not _state_ok(declaration):
-            continue
-        if not _STATE_VALIDATOR.is_valid(declaration):
+        if not isinstance(declaration, dict) or not _STATE_VALIDATOR.is_valid(declaration) or not _state_ok(declaration):
             continue
         name = declaration["name"]
         if name in kinds:
             continue
         kinds[name] = declaration["kind"]
         state.append(declaration)
-    computed = _ordered(part.get("computed") or [], set(kinds))
+    supplied = part.get("computed") or []
+    computed = _ordered([entry for entry in supplied if isinstance(entry, dict)
+                        and isinstance(entry.get("name"), str)
+                        and isinstance(entry.get("expr"), str)], set(kinds))
     names = set(kinds) | {item["name"] for item in computed}
     layout = _compile_node(part.get("layout"), 0, names, kinds)
     if layout is None or _count(layout) > MAX_NODES:
@@ -637,13 +574,13 @@ def prepare_panel(part):
     return compiled
 
 
-def check_panel(part):
+def check_panel(part, *, max_chars=MAX_CHARS):
     """结构之外的整体约束：预算、唯一性、图表与状态的自洽。"""
     if not isinstance(part, dict) or part.get("type") != "panel":
         return False
     if _count(part["layout"]) > MAX_NODES:
         return False
-    if len(json.dumps(_strip_ast(part), ensure_ascii=False)) > MAX_CHARS:
+    if len(json.dumps(_strip_ast(part), ensure_ascii=False)) > max_chars:
         return False
     names = {item["name"] for item in part.get("state", [])}
     names |= {item["name"] for item in part.get("computed", [])}
@@ -671,13 +608,13 @@ def _find(tree, path):
     return node
 
 
-def _panel_in(detail):
-    if not isinstance(detail, dict):
-        return None
-    for component in detail.get("components") or []:
-        if isinstance(component, dict) and component.get("type") == "panel":
-            return component
-    return None
+def _panel_in(detail, title, index=None):
+    from .components import history_detail
+
+    parts = history_detail(detail).get("components", [])
+    if type(index) is int:
+        return parts[index] if 0 <= index < len(parts) and parts[index].get("title") == title else None
+    return next((part for part in parts if part.get("title") == title), None)
 
 
 def validate_focus(db, focus):
@@ -696,7 +633,7 @@ def validate_focus(db, focus):
         detail = json.loads(row["detail"] or "{}")
     except ValueError:
         return None
-    panel = _panel_in(detail)
+    panel = _panel_in(detail, focus.get("title"), focus.get("block"))
     if panel is None:
         return None
     state = focus.get("state")
@@ -747,7 +684,7 @@ def validate_focus(db, focus):
             return None
         parts = [int(part) for part in path.split(".")] if re.fullmatch(
             r"\d+(?:\.\d+)*", path) else []
-        node = _find(panel.get("layout") or {}, parts) if parts else None
+        node = _find(panel.get("layout") or {}, parts) if parts or path == "" else None
         if node is None or not node.get("select"):
             return None
         clean["selection"] = {"path": path, "label": text}

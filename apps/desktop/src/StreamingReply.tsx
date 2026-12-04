@@ -1,4 +1,5 @@
 import {
+  Fragment,
   lazy,
   memo,
   Suspense,
@@ -170,54 +171,48 @@ function Content({ body, parts, formatted, messageId, resources = [], onOpen, as
   onOpen: OpenResource;
 }) {
   const visual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
-  const content = !assistant ? body : formatted
-    ? uniqueResourceLinks(body, visual)
-    : hideAttachedResourceLinks(body, resources);
+  const clean = (text: string) => !assistant ? text : formatted
+    ? uniqueResourceLinks(text, visual)
+    : hideAttachedResourceLinks(text, resources);
+  const content = clean(body);
   const others = assistant && (
     <MessageResources resources={resources} body={formatted ? content : ""} onOpen={onOpen} featured={visual} assistant />
   );
+  const renderText = (text: string, key?: string) => text.trim() &&
+    <ReplyText key={key} text={text} formatted={formatted} resources={resources} onOpen={onOpen} />;
+  let cursor = 0;
+  const points = parts.some((part) => part.after !== undefined) ? Array.from(body) : [];
+  const mixed = parts.map((part, index) => {
+    const end = part.after ?? (points.length || Array.from(body).length);
+    const text = points.length ? points.slice(cursor, end).join("") : index === 0 ? body : "";
+    cursor = Math.max(cursor, end);
+    return (
+      <Fragment key={index}>
+        {renderText(clean(text), "text")}
+        <Card key="visual" part={part} messageId={messageId} block={index} />
+      </Fragment>
+    );
+  });
+  const tail = parts.length === 0 ? content : clean(points.slice(cursor).join(""));
+
   if (visual && assistant) {
     const href = `resource:${visual.id}/${visual.version}`;
-    const notes = content.trim();
     return (
       <>
         <VisualReply key={href} resource={visual} onOpen={onOpen} />
-        {(notes || parts.length > 0) && (
+        {(content.trim() || parts.length > 0) && (
           <details className="visual-notes">
             <summary>查看说明</summary>
-            {notes && <ReplyText text={notes} formatted={formatted} resources={resources} onOpen={onOpen} />}
-            {parts.map((part, i) => <Card key={i + "/" + part.type} part={part} messageId={messageId} streaming={pending} />)}
+            {mixed}
+            {renderText(tail)}
           </details>
         )}
         {others}
       </>
     );
   }
-  // 只有带主图的回答采用约定的出处标题。其他回答保留原有排版。
-  const hasChart = parts.some(({ type }) => type === "curve" || type === "bar");
-  const afterChart = hasChart ? content.search(/^#{2,4} 统计口径与来源[ \t]*$/m) : -1;
-  return (
-    <>
-      <ReplyText
-        text={afterChart > 0 ? content.slice(0, afterChart).trimEnd() : content}
-        formatted={formatted}
-        resources={resources}
-        onOpen={onOpen}
-      />
-      {parts.map((part, i) => (
-        <Card
-          key={i + "/" + part.type + "/" + part.title}
-          part={part}
-          messageId={messageId}
-          streaming={pending}
-        />
-      ))}
-      {afterChart > 0 && (
-        <ReplyText text={content.slice(afterChart)} formatted={formatted} className="reply-notes" resources={resources} onOpen={onOpen} />
-      )}
-      {others}
-    </>
-  );
+  return <>{mixed}{renderText(tail)}{others}</>;
+
 }
 
 type Props = {

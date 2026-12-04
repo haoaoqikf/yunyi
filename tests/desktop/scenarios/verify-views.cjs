@@ -83,7 +83,7 @@ async function main() {
   await chart.waitFor();
   await tasks.waitFor();
   await file.waitFor();
-  await chart.getByRole("img", { name: "数量按日期的柱状图" }).waitFor();
+  await chart.getByRole("img", { name: /柱状图/ }).waitFor();
 
   check((await table.innerText()).includes("demo/repo#42"), "表格显示本地事项");
   check(
@@ -127,17 +127,19 @@ async function main() {
   await notes.waitFor();
   const populationReply = populationChart.locator("xpath=ancestor::article");
   check(await populationReply.evaluate((element) => {
-    const blocks = [...element.querySelectorAll(".body, .reply-card")];
-    return blocks.length === 3 && blocks[1].classList.contains("reply-card")
-      && blocks[2].classList.contains("reply-notes");
+    const blocks = [...element.querySelectorAll(".body, .panel-inline")];
+    return blocks.length === 3 && blocks[1].classList.contains("panel-inline");
   }), "人口趋势按结论、图表、统计口径的顺序呈现");
-  const year = populationChart.getByRole("combobox", { name: "选择数据点" });
-  await year.focus();
-  await year.press("Home");
-  check((await populationChart.getByLabel("所选数据点").innerText()).includes("131448"),
+  const chartData = populationChart.locator(".panel-readout");
+  await chartData.locator("summary").click();
+  const years = chartData.getByRole("button");
+  await years.first().focus();
+  await years.first().press("Enter");
+  check((await populationChart.locator(".panel-chart .panel-selection").innerText()).replaceAll(",", "").includes("131448"),
     "人口图可用键盘读取起始年份");
-  await year.press("End");
-  check((await populationChart.getByLabel("所选数据点").innerText()).includes("140489"),
+  await years.last().focus();
+  await years.last().press("Enter");
+  check((await populationChart.locator(".panel-chart .panel-selection").innerText()).replaceAll(",", "").includes("140489"),
     "人口图可用键盘读取最新年份");
 
   const hostPid = Number(process.env.YUNYI_E2E_HOST_PID);

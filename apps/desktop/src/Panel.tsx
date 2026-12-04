@@ -1,6 +1,6 @@
 /** 面板外壳：标题、重置、脚注，以及焦点上送。 */
 
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Panel, PanelFocus, PanelNode } from "./client";
 import { evaluate } from "./panel/expr";
 import { PanelExpandContext } from "./panel/expand";
@@ -39,12 +39,13 @@ function buildLabel(
     return `${declaration.label} ${formatValue(values[declaration.name], declaration.format)}${unit}`;
   });
   const suffix = selection ? `（已选 ${selection.label}）` : "";
-  return `${part.title}：${pieces.join("、")}${suffix}`.slice(0, 240);
+  return `${part.title}${pieces.length ? "：" + pieces.join("、") : ""}${suffix}`.slice(0, 240);
 }
 
-function PanelShell({ part, messageId, expandable = true, publishFocus = true }: {
+function PanelShell({ part, messageId, block, expandable = true, publishFocus = true }: {
   part: Panel;
   messageId?: number;
+  block?: number;
   expandable?: boolean;
   publishFocus?: boolean;
 }) {
@@ -52,6 +53,13 @@ function PanelShell({ part, messageId, expandable = true, publishFocus = true }:
   const [selection, setSelection] = useState<PanelSelection | null>(null);
   const expand = useContext(PanelExpandContext);
   const publish = usePanelFocus();
+  const published = useRef(false);
+  const isStatic = !part.state.length && !part.computed.length;
+  const dense = part.layout.type === "diagram" && part.layout.nodes.length > 8;
+  const [showFull, setShowFull] = useState(false);
+  const sideAction = expandable && expand && messageId !== undefined && messageId > 0;
+  const innerLabel = (part.layout.type === "chart" || part.layout.type === "diagram") && part.layout.title === part.title;
+
   const metrics = useMemo(() => {
     const collected: PanelFocus["metrics"] = [];
     collectMetrics(part.layout, scope, collected);
@@ -65,12 +73,15 @@ function PanelShell({ part, messageId, expandable = true, publishFocus = true }:
     if (!publishFocus || publish === null || messageId === undefined || messageId <= 0) return;
     if (!changed && selection === null) {
       // 参数还在默认值且没有选中项时，不应把焦点挂在输入框上。
-      publish(null);
+      if (published.current) publish(null);
+      published.current = false;
       return;
     }
     const timer = window.setTimeout(() => {
+      published.current = true;
       publish({
         message: messageId,
+        block,
         title: part.title,
         state: values,
         metrics,
@@ -79,15 +90,15 @@ function PanelShell({ part, messageId, expandable = true, publishFocus = true }:
       });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [publishFocus, publish, messageId, part.title, values, metrics, selection, label, changed]);
+  }, [publishFocus, publish, messageId, block, part.title, values, metrics, selection, label, changed]);
 
   return (
     <SelectionContext.Provider value={{ selection, select: setSelection }}>
-      <section className="panel" aria-label={part.title}>
+      <section className={isStatic && expandable ? "panel panel-inline" : "panel"} aria-label={part.title}>
         <header className="panel-head">
-          <h3>{part.title}</h3>
+          {!innerLabel && <h3>{part.title}</h3>}
           <div className="panel-actions">
-            {expandable && expand && messageId !== undefined && messageId > 0 && (
+            {sideAction && (
               <button
                 type="button"
                 className="quiet"
@@ -96,7 +107,7 @@ function PanelShell({ part, messageId, expandable = true, publishFocus = true }:
                 在右侧打开
               </button>
             )}
-            <button
+            {!isStatic && <button
               type="button"
               className="quiet panel-reset"
               onClick={() => {
@@ -105,11 +116,14 @@ function PanelShell({ part, messageId, expandable = true, publishFocus = true }:
               }}
             >
               重置参数
-            </button>
+            </button>}
           </div>
         </header>
         <div className="panel-body">
-          <PanelNodeView node={part.layout} path="" />
+          {dense && expandable && !showFull ? (
+            <button type="button" className="quiet" onClick={() => setShowFull(true)}>在对话中展开图</button>
+          ) : <PanelNodeView node={part.layout} path="" />}
+
         </div>
         {selection && (
           <p className="panel-selection" aria-live="polite">
@@ -130,10 +144,12 @@ function PanelShell({ part, messageId, expandable = true, publishFocus = true }:
 export function PanelCard({
   part,
   messageId,
+  block,
   side = false,
 }: {
   part: Panel;
   messageId?: number;
+  block?: number;
   side?: boolean;
 }) {
   const storageKey =
@@ -142,7 +158,7 @@ export function PanelCard({
       : undefined;
   return (
     <PanelRuntimeProvider panel={part} storageKey={storageKey}>
-      <PanelShell part={part} messageId={messageId} expandable={!side} publishFocus={!side} />
+      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} />
     </PanelRuntimeProvider>
   );
 }

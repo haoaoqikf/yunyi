@@ -47,7 +47,7 @@ from ..errors import UserError
 from ..replies import parse_reply
 from . import models, tools
 from .prompt import (
-    COMPACT_TOOLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS, wants_native_panel, wants_visual,
+    COMPACT_TOOLS, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS, wants_native_panel, wants_visual,
 )
 
 COMMAND_TIMEOUT = 60.0
@@ -263,27 +263,32 @@ class Runtime:
             ])
         if shell is not None:
             capabilities.append(shell)
+        requested = question_text(self.store, ctx.question) if native_panel and not compact else ""
+        def wants(words):
+            return any(word in requested and not any(
+                f"{prefix}{word}" in requested for prefix in ("不要", "无需", "不用")
+            ) for word in words)
+        has_controls = wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
         agent = Agent(
             model,
             output_type=[str, DeferredToolRequests],
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
             instructions=(
                 self.instructions(compact, workdir=workdir)
-                + (PANEL_FOCUS if native_panel and not compact
+                + (PANEL_FOCUS + (PANEL_CONTROLS if has_controls else "") if native_panel and not compact
                    else VISUAL_FOCUS if visual and not compact else "")
             ),
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
         if native_panel and not compact:
-            requested = question_text(self.store, ctx.question)
             required = {
                 kind for kind, words in (
                     ("chart", ("折线图", "曲线", "柱状图", "散点图", "图表")),
                     ("slider", ("滑杆", "滑块", "滑条")),
+                    ("diagram", ("流程图", "时序图", "状态图", "架构图")),
                 )
-                if any(word in requested for word in words)
-                and not any(f"{prefix}{word}" in requested for word in words for prefix in ("不要", "无需", "不用"))
+                if wants(words)
             }
 
             def node_kinds(node):
@@ -296,14 +301,17 @@ class Runtime:
                 # 工具审批仍按原机制暂停；最终文本须包含请求的可验证节点，而不只是一张空面板。
                 if not isinstance(output, str):
                     return output
-                part = next((item for item in parse_reply(output)[1] if item["type"] == "panel"), None)
+                try:
+                    parts = parse_reply(output, requested)[1]
+                except UserError:
+                    parts = []
+                part = next((item for item in parts if item["state"]), parts[0] if parts else None)
                 if part is None:
-                    raise ModelRetry("没有有效 panel。请返回含 body 和 components 的 JSON，检查 state、computed、layout 和 note。")
+                    raise ModelRetry("没有有效 panel。请返回含 body 和 component 的 JSON，检查 state、computed、layout 和 note。")
                 missing = required.difference(node_kinds(part["layout"]))
                 if missing:
-                    raise ModelRetry("面板校验后缺少 " + "、".join(sorted(missing)) +
-                                     "。请重写完整 JSON；chart 的每个序列用 values（包含 each/from/to/step/expr），"
-                                     "slider 用 bind 指向一个已声明的数值参数。")
+                    hint = (" 图表用有界 values 序列，slider 用 bind 关联数值 state。" if has_controls else "")
+                    raise ModelRetry("面板校验后缺少 " + "、".join(sorted(missing)) + "。请重写完整 JSON。" + hint)
                 return output
         return agent
 

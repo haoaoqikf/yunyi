@@ -1,12 +1,14 @@
 /** 面板节点视图：布局、信息、表格与输入；类型由核心登记表约束。 */
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
 import { SortableTable } from "../Table";
 import { PanelChartNode } from "./ChartNode";
 import { formatValue } from "./format";
 import { usePanel, usePanelValue } from "./runtime";
 import { useSelection } from "./selection";
+
+const DiagramView = lazy(() => import("./DiagramNode").then((m) => ({ default: m.DiagramView })));
 
 function childPath(parent: string, index: number) {
   return parent === "" ? String(index) : `${parent}.${index}`;
@@ -248,6 +250,21 @@ export function PanelNodeView({ node, path }: { node: PanelNode; path: string })
                   {item.detail && <span className="panel-timeline-detail">{item.detail}</span>}
                 </div>
               )}
+            </li>
+          ))}
+        </ol>
+      );
+    case "diagram":
+      return <Suspense fallback={null}><DiagramView node={node} /></Suspense>;
+    case "disclosure":
+      return (
+        <ol className="steps">
+          {node.items.map((item, index) => (
+            <li key={index}>
+              <details>
+                <summary><span>{String(index + 1).padStart(2, "0")}</span>{item.label}</summary>
+                <p>{item.detail}</p>
+              </details>
             </li>
           ))}
         </ol>

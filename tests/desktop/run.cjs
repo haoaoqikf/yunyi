@@ -20,8 +20,9 @@ if (layer === "desktop") {
     suggestions: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "suggestions"]),
     progress: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "progress"]),
     progressive: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "progressive"]),
+    statistics: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "statistics"]),
   };
-  if (scenario && !Object.hasOwn(groups, scenario)) throw Error("可选浏览器场景：delivery、resources、suggestions、progress、progressive");
+  if (scenario && !Object.hasOwn(groups, scenario)) throw Error("可选浏览器场景：delivery、resources、suggestions、progress、progressive、statistics");
   if (scenario) groups[scenario](); else for (const group of Object.values(groups)) group();
 } else if (layer === "core") {
   if (process.platform !== "win32") throw Error("真实核心子进程套件需要 Windows；Chromium 桥接验证可在 Linux 运行。");

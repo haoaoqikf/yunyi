@@ -1,3 +1,4 @@
+import type { DiagramNode } from "./panel/DiagramNode";
 import validate from "virtual:yunyi-protocol";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -68,25 +69,6 @@ export interface Chart {
   type: "bar";
   days: Day[];
 }
-export interface Curve {
-  type: "curve";
-  title: string;
-  x_label: string;
-  x_unit: string;
-  y_label: string;
-  y_unit: string;
-  points: [number, number][];
-}
-export interface Bar {
-  type: "bar";
-  title: string;
-  x_label: string;
-  x_unit: string;
-  y_label: string;
-  y_unit: string;
-  categories: string[];
-  values: number[];
-}
 /** 面板：模型现场组合的界面。字段与核心 `panels.py` 的登记一一对应。 */
 export interface PanelFormat {
   style?: "number" | "percent" | "currency" | "compact";
@@ -132,8 +114,12 @@ export interface PanelSequence {
 export interface PanelSeries {
   label: string;
   unit?: string;
-  values?: number[] | PanelSequence;
-  points?: [number, number][];
+  kind?: "line" | "bar";
+  values?: (number | null)[] | PanelSequence;
+  points?: [number, number | null][];
+  samples?: number[];
+  cells?: [number, number, number | null][];
+  boxes?: [number, number, number, number, number][];
 }
 export interface PanelTimelineItem {
   label: string;
@@ -142,6 +128,8 @@ export interface PanelTimelineItem {
 }
 
 export type PanelNode =
+  | DiagramNode
+  | { type: "disclosure"; items: { label: string; detail: string }[] }
   | { type: "vstack"; children: PanelNode[] }
   | { type: "row"; children: PanelNode[] }
   | { type: "grid"; children: PanelNode[]; columns?: number }
@@ -178,11 +166,13 @@ export type PanelNode =
     }
   | {
       type: "chart";
-      kind: "line" | "bar" | "area" | "scatter" | "pie";
+      kind: "line" | "bar" | "area" | "scatter" | "pie" | "ring" | "mixed" | "histogram" | "heatmap" | "boxplot";
       title?: string;
       x: { label: string; unit?: string };
-      legend?: boolean;
-      stack?: boolean;
+      y?: { label: string; unit?: string };
+      yCategories?: string[];
+      binCount?: number;
+      legend?: boolean;      stack?: boolean;
       horizontal?: boolean;
       categories?: string[];
       series: PanelSeries[];
@@ -200,11 +190,13 @@ export interface Panel {
   computed: PanelComputed[];
   layout: PanelNode;
   note?: string;
+  after?: number;
 }
 
 /** 用户操作面板后随下一次提问上送的焦点。 */
 export interface PanelFocus {
   message: number;
+  block?: number;
   title: string;
   state: Record<string, number | boolean>;
   metrics: { label: string; text: string }[];
@@ -212,12 +204,7 @@ export interface PanelFocus {
   label: string;
 }
 
-export type ReplyComponent =
-  | Bar
-  | Curve
-  | Panel
-  | { type: "steps"; title: string; items: { label: string; detail: string }[] }
-  | { type: "comparison"; title: string; columns: string[]; rows: string[][] };
+export type ReplyComponent = Panel;
 
 export interface ReplyContent {
   body: string;

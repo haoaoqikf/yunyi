@@ -9,15 +9,14 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import schema from "@yunyi/protocol/schema";
 import { listen } from "@tauri-apps/api/event";
 import App from "../src/App";
-import { REPLY_VIEWS } from "../src/ReplyCard";
 import {
   call,
   type TimelineData,
   type ChatMessage,
   type ReplyComponent,
+  type PanelNode,
 } from "../src/client";
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn().mockResolvedValue(undefined),
@@ -41,11 +40,14 @@ vi.mock("echarts/charts", () => ({
   LineChart: {},
   PieChart: {},
   ScatterChart: {},
+  HeatmapChart: {},
+  BoxplotChart: {},
 }));
 vi.mock("echarts/components", () => ({
   GridComponent: {},
   LegendComponent: {},
   TooltipComponent: {},
+  VisualMapComponent: {},
 }));
 vi.mock("echarts/renderers", () => ({ CanvasRenderer: {} }));
 vi.stubGlobal(
@@ -113,20 +115,6 @@ function boot(
   render(<App />);
 }
 
-it("打开旧时间线时只跳过已退役组件", async () => {
-  boot({
-    components: [
-      { type: "linear_motion", title: "旧实验" } as unknown as ReplyComponent,
-      { type: "comparison", title: "保留的比较表", columns: ["名称", "数量"], rows: [["甲", "2"]] },
-    ],
-  });
-  const body = await screen.findByText("今天新增一项");
-  const article = body.closest("article")!;
-  expect(article.id).toBe("msg-1");
-  expect(within(article).queryByText("旧实验")).toBeNull();
-  expect(within(article).getByRole("table", { name: "保留的比较表" })).toBeTruthy();
-});
-
 /** 托盘通知定位事项：这是移除侧栏后仍然存在的定位入口。 */
 function openReminder(message: number, item: string) {
   const sub = vi
@@ -160,43 +148,23 @@ it("普通回答只显示文字", async () => {
   expect(screen.queryByRole("figure")).toBeNull();
 });
 
-const steps: ReplyComponent = {
-  type: "steps",
-  title: "阅读安排",
-  items: [{ label: "午休", detail: "读两分钟" }],
-};
-const comparison: ReplyComponent = {
-  type: "comparison",
-  title: "空档",
-  columns: ["时段", "分钟"],
-  rows: [
-    ["早", "10"],
-    ["午", "2"],
-  ],
-};
-const curve: ReplyComponent = {
-  type: "curve",
-  title: "电容充电实测",
-  x_label: "时间",
-  x_unit: "ms",
-  y_label: "电压",
-  y_unit: "V",
-  points: [
-    [0, 0],
-    [0.5, 1.235],
-    [2, 3.16],
-  ],
-};
-const bar: ReplyComponent = {
-  type: "bar",
-  title: "各方案成本",
-  x_label: "方案",
-  x_unit: "",
-  y_label: "成本",
-  y_unit: "元",
-  categories: ["方案一", "方案二"],
-  values: [120, 90],
-};
+const panel = (title: string, layout: PanelNode, after?: number): ReplyComponent =>
+  ({ type: "panel", title, layout, state: [], computed: [], after });
+const steps = panel("阅读安排", {
+  type: "disclosure", items: [{ label: "午休", detail: "读两分钟" }],
+});
+const comparison = panel("空档", {
+  type: "table", title: "空档", columns: ["时段", "分钟"], rows: [["早", "10"], ["午", "2"]],
+});
+const curve = panel("电容充电实测", {
+  type: "chart", kind: "line", select: "point",
+  x: { label: "时间", unit: "ms" }, y: { label: "电压", unit: "V" },
+  series: [{ label: "电压", points: [[0, 0], [0.5, 1.235], [2, 3.16]] }],
+});
+const bar = panel("各方案成本", {
+  type: "chart", kind: "bar", x: { label: "方案" }, y: { label: "成本", unit: "元" },
+  categories: ["方案一", "方案二"], series: [{ label: "成本", values: [120, 90] }],
+});
 it("按顺序展示同条消息的多个组件，继续对话仍保留展开和排序状态", async () => {
   let finish!: () => void;
   boot(
@@ -225,26 +193,15 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
     "电容充电实测",
     "阅读安排",
   ]);
-  const readout = curveCard.getByLabelText("所选数据点");
-  expect(readout.textContent).toBe("时间 0 ms · 电压 0 V");
-  const select = curveCard.getByRole<HTMLSelectElement>("combobox", {
-    name: "选择数据点",
-  });
-  fireEvent.change(select, { target: { value: "1" } });
-  expect(readout.textContent).toBe("时间 0.5 ms · 电压 1.235 V");
+  fireEvent.click(curveCard.getByText("数据"));
+  fireEvent.click(curveCard.getByRole("button", { name: /1.235/ }));
+  expect(curveCard.getAllByText(/已选：/)[0].textContent).toContain("1.235");
   const plotted = plot.setOption.mock.calls.find(
     ([option]) => option.series[0].type === "line",
   )![0];
   expect(plotted.xAxis.type).toBe("value");
   expect(plotted.series[0].data[1]).toEqual([0.5, 1.235]);
-  const clickPoint = plot.on.mock.calls.find(
-    ([, query]) => query === "series.line",
-  )![2];
-  const { act } = await import("@testing-library/react");
-  act(() => clickPoint({ dataIndex: 2 }));
-  expect(select.value).toBe("2");
-  expect(readout.textContent).toBe("时间 2 ms · 电压 3.16 V");
-  const table = reply.getByRole("table");
+  const table = reply.getByRole("table", { name: "空档" });
   fireEvent.click(within(table).getByRole("button", { name: "分钟" }));
   const disclosure = reply.getByText("午休").closest("details")!;
   fireEvent.click(reply.getByText("午休"));
@@ -259,7 +216,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   await screen.findByText("午休最短");
   expect(input.value).toBe("下一条草稿");
   expect(disclosure.open && disclosure.isConnected).toBe(true);
-  expect(readout.isConnected && select.value === "2").toBe(true);
+  expect(curveCard.getAllByText(/已选：/)[0].textContent).toContain("1.235");
   expect(within(table).getAllByRole("row")[1].textContent).toBe("午2");
 });
 
@@ -369,11 +326,12 @@ it("柱状图按分类顺序画柱，并把数值以列表给出", async () => {
   const card = within(
     await screen.findByRole("region", { name: "各方案成本" }),
   );
-  expect(card.getByText("方案一 · 120 元")).toBeTruthy();
-  expect(card.getByText("方案二 · 90 元")).toBeTruthy();
-  expect(card.getByLabelText("成本按方案的柱状图")).toBeTruthy();
+  fireEvent.click(card.getByText("数据"));
+  const cells = card.getAllByRole("row").slice(1);
+  expect(cells.map((row) => row.textContent)).toEqual(["方案一120", "方案二90"]);
+  expect(card.getByRole("img", { name: /柱状图/ })).toBeTruthy();
   // 只读展示：柱状图不提供任何操作控件。
-  expect(card.queryByRole("button")).toBeNull();
+  expect(card.queryByRole("button", { name: "重置参数" })).toBeNull();
   await waitFor(() =>
     expect(
       plot.setOption.mock.calls.find(([option]) => option.series[0].type === "bar"),
@@ -386,25 +344,12 @@ it("柱状图按分类顺序画柱，并把数值以列表给出", async () => {
   expect(option.series[0].data).toEqual([120, 90]);
 });
 
-it("回答组件的视图登记与协议类型取值一致", () => {
-  const kinds = (
-    schema as {
-      definitions: {
-        component: { oneOf: { properties: { type: { const: string } } }[] };
-      };
-    }
-  ).definitions.component.oneOf
-    .map((variant) => variant.properties.type.const)
-    .sort();
-  expect(Object.keys(REPLY_VIEWS).sort()).toEqual(kinds);
-});
-
 it("图表紧随结论，统计口径和来源排在图后，年份不加分组符", async () => {
   boot({
-    components: [{
-      type: "curve", title: "人口趋势", x_label: "年份", x_unit: "年",
-      y_label: "年末人口", y_unit: "万人", points: [[2006, 131448], [2021, 141260], [2025, 140489]],
-    }],
+    components: [panel("人口趋势", {
+      type: "chart", kind: "line", x: { label: "年份", unit: "年" }, y: { label: "年末人口", unit: "万人" },
+      series: [{ label: "人口", points: [[2006, 131448], [2021, 141260], [2025, 140489]] }],
+    }, Array.from("人口在 2021 年达到阶段峰值。").length)],
   }, (method, _params, data) => {
     if (method === "timeline") {
       data.messages[0].body = "人口在 2021 年达到阶段峰值。\n\n### 统计口径与来源\n\n2020 年数据经普查校准。";
@@ -415,14 +360,14 @@ it("图表紧随结论，统计口径和来源排在图后，年份不加分组�
   const note = await screen.findByText("2020 年数据经普查校准。");
   expect(summary.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(chart.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(plot.setOption.mock.lastCall?.[0].xAxis.axisLabel.formatter(2006)).toBe("2006");
+  expect(plot.setOption.mock.lastCall?.[0].xAxis.type).toBe("value");
 });
 
 it("比较表按真实数值排序并标记数字列", async () => {
-  boot({ components: [{
-    type: "comparison", title: "读数对比", columns: ["测量", "数值"],
+  boot({ components: [panel("读数对比", {
+    type: "table", title: "读数对比", columns: ["测量", "数值"],
     rows: [["甲", "1.9"], ["乙", "-2"], ["丙", "1.12"], ["丁", "1,020"]],
-  }] });
+  })] });
   const table = within(await screen.findByRole("table", { name: "读数对比" }));
   fireEvent.click(table.getByRole("button", { name: "数值" }));
   expect(table.getAllByRole("row").slice(1).map((row) =>

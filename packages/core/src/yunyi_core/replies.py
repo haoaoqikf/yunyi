@@ -3,53 +3,36 @@
 import json
 import re
 
-from .components import (
-    ARRAY_LIMITS,
-    BY_TYPE,
-    COMPONENTS,
-    MAX_COMPONENTS,
-    example_json,
-    normalized_component,
-)
+from .components import MAX_COMPONENTS, example_json, normalized_component
 from .errors import UserError
-from .panels import MAX_PANELS
+from .panels import MAX_PANELS, rule
 
-__all__ = [
-    "ARRAY_LIMITS",
-    "MAX_COMPONENTS",
-    "PRESENTATION",
-    "REPLY_FIELDS",
-    "accepted",
-    "merged",
-    "normalized_component",
-    "parse_reply",
-    "readable_unicode",
-    "unpack_reply",
-]
-
-# 提示词里的组件规则、示例与校验同出一张登记表：改一处不会漏掉另一处。
-_COMBINED_EXAMPLE = example_json(
-    [BY_TYPE["steps"].example, BY_TYPE["comparison"].example]
-)
-_EXAMPLE_LINES = "".join(
-    f"{spec.type} 如 {example_json(spec.example)}；"
-    for spec in COMPONENTS
-    if spec.type in ("curve", "bar", "panel")
-)
-
+_SIMPLE = {"type": "panel", "title": "各方案成本", "layout": {
+    "type": "chart", "kind": "bar", "x": {"label": "方案"}, "y": {"label": "成本", "unit": "元"},
+    "categories": ["一", "二"], "series": [{"label": "成本", "values": [120, 90]}], "select": "point"
+}}
+_FLOW = {"type": "panel", "title": "是否有可用目录", "layout": {
+    "type": "diagram", "kind": "flow", "nodes": [
+        {"id": "project", "label": "找到项目目录？", "shape": "decision"},
+        {"id": "save", "label": "用项目目录"}, {"id": "default", "label": "用默认目录"}],
+    "edges": [{"from": "project", "to": "save", "label": "是"},
+              {"from": "project", "to": "default", "label": "否"}]
+}}
 PRESENTATION = (
-    "你是云仪，正在与用户进行同一段连续对话。根据最新问题决定这条回答的形式。"
-    "简短追问、定义、单个推荐或明确要求一句话时直接用自然语言回答。"
-    + "".join(spec.rule for spec in COMPONENTS)
-    + "同时需要权衡和执行时，按任务顺序同时给出比较和步骤。"
-    "有组件时只输出一个 JSON 对象：先写 body 简短结论，再写有序数组 components"
-    f"（1 至 {MAX_COMPONENTS} 个）；字段直接写入，省略 Markdown 表格、编号列表和代码围栏。"
-    '例如 {"body":"结论","components":' + _COMBINED_EXAMPLE + "}。"
-    + _EXAMPLE_LINES
-    + "组件先写类型、标题与表头或坐标轴，再按阅读顺序写条目或数据，便于边读边显示；"
-    "柱状图先写 categories 再写 values。面板先写 state 和 computed，再写 layout："
-    "用 vstack 从主图到控件组织节点，补充说明最后放在 note。"
-    "只需一种时只返回该组件。"
+    "你是云仪，在同一段连续对话中回答。简短问答直接写正文。"
+    "能更清楚地说明趋势、比较、比例、分布、流程或关系时，主动用原生图表或图解，"
+    "不用用户先要求画图，不为简单题硬插图。数值来自给定数据、可靠来源或可核算公式，"
+    "写明单位和出处，缺失写 null，不编造、不补零。图表不生成网页。"
+    "在需要图的段落之后另起一行写一个裸 JSON 对象 {\"component\":{...}}，再另起一行继续正文；"
+    "多张图分别写对象，写在解释它的段落旁，不在文末堆放。不要输出代码围栏。"
+    "简单内容只写 type=panel、title、layout，不写 state/computed。"
+    "比较方案用 table（columns、rows，每行等宽）、操作步骤用 disclosure（items 的 label/detail）。"
+    "趋势用 line/area（数值横轴用 points 的 [x,y]）；排名用 bar（horizontal=true）；"
+    "构成用 pie/ring；关系用 scatter；同单位柱线对照用 mixed（各系列写 kind）；"
+    "分布用 histogram（series.samples 原始样本）；矩阵用 heatmap（categories、yCategories、series.cells 的 [x索引,y索引,值]）。"
+    "过程分支或分层架构用 diagram（flow/architecture，写节点、连线、分支标签；architecture 的 groups 按层排序）；事件顺序用 timeline。状态转换用 diagram state；系统调用用 diagram sequence（nodes 为参与方、edges 按发生顺序）。分布的五数概括用 boxplot。"
+    "例如先写结论，再单独一行输出 " + example_json({"component": _SIMPLE}) + " 再换行继续解释。流程图示例："
+    + example_json({"component": _FLOW}) + "。" + rule()
 )
 
 
@@ -124,8 +107,8 @@ def accepted(candidates):
         part = normalized_component(candidate)
         if part is None:
             continue
-        if part["type"] == "panel" and sum(
-            1 for kept in parts if kept["type"] == "panel"
+        if part["state"] and sum(
+            1 for kept in parts if kept["state"]
         ) >= MAX_PANELS:
             continue
         parts.append(part)
@@ -138,12 +121,38 @@ def merged(parts, cards):
     for card in cards:
         if len(kept) >= MAX_COMPONENTS:
             break
-        if card["type"] == "panel" and sum(
-            1 for item in kept if item["type"] == "panel"
+        if card["state"] and sum(
+            1 for item in kept if item["state"]
         ) >= MAX_PANELS:
             continue
         kept.append(card)
     return kept
+
+
+def joined_sections(sections):
+    return "\n\n".join(dict.fromkeys(section for section in sections if section))
+
+
+def place(cards, sections):
+    position = len(joined_sections(sections))
+    return [{**card, "after": position} for card in cards]
+
+
+def map_text(body, parts, transform):
+    """对文字段落执行资源链接转换，同时重定位穿插在它们之间的面板。"""
+    result, cards, start, length = [], [], 0, 0
+    for part in parts:
+        if "after" not in part:
+            cards.append(part)
+            continue
+        end = part["after"]
+        segment = transform(body[start:end])
+        result.append(segment)
+        length += len(segment)
+        cards.append({**part, "after": length})
+        start = end
+    result.append(transform(body[start:]))
+    return "".join(result), cards
 
 
 def parse_reply(raw, question=""):
@@ -161,10 +170,10 @@ def parse_reply(raw, question=""):
             accepted(candidates[:MAX_COMPONENTS - len(parts)])
             if isinstance(candidates, list) else []
         )
-        parts = merged(parts, fresh)
         body = value.get("body")
         body = body.strip() if isinstance(body, str) else ""
-        sections.append(body or "、".join(part["title"] for part in fresh))
+        sections.append(body)
+        parts = merged(parts, place(fresh, sections))
         ids = value.get("memory_sources")
         if isinstance(ids, list):
             sources.extend(i for i in ids if type(i) is int)
@@ -172,8 +181,8 @@ def parse_reply(raw, question=""):
         return raw, [], []
     sections.append(text[end:].strip())
     # 多个文本块可能重复结论。各块按原顺序展示，共用整条回复的组件上限。
-    body = "\n\n".join(dict.fromkeys(section for section in sections if section))
-    if not body:
+    body = joined_sections(sections)
+    if not body and not parts:
         raise UserError("模型返回的回复格式不完整，请重试。")
     # JSONDecoder 接受孤立的代理码；传输与 SQLite 都要求合法的 UTF-8。
     body = readable_unicode(body)

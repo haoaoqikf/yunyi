@@ -6,12 +6,13 @@ from dataclasses import dataclass
 from io import StringIO
 
 from .replies import (
-    ARRAY_LIMITS,
     LITERAL_REQUEST,
     MAX_COMPONENTS,
     REPLY_FIELDS,
     accepted,
     merged,
+    joined_sections,
+    place,
     readable_unicode,
 )
 
@@ -60,7 +61,7 @@ class _Envelope:
             path[0] in ("components", "component")
             and (
                 len(path) <= (3 if path[0] == "components" else 2)
-                or path[-2:] == ("layout", "children")
+                or ("layout" in path and len(path) <= 7)
             )
         ):
             self.cards_dirty = True
@@ -179,30 +180,42 @@ class _Envelope:
                 current = open_frames[path].value
                 if isinstance(current, dict):
                     current = dict(current)
-                    for field in ("items", "rows", "points", "categories", "values"):
-                        sequence = open_frames.get((*path, field))
-                        if sequence and isinstance(sequence.value, list):
-                            current[field] = (
-                                list(sequence.value)
-                                if len(sequence.value) <= ARRAY_LIMITS[field]
-                                else []
-                            )
-                    bar = current.get("type") == "bar"
-                    values_open = (*path, "values") in open_frames
-                    categories_open = (*path, "categories") in open_frames
-                    if bar and (values_open or categories_open):
-                        # 只展示已对齐的前缀；最终闭合后仍按两列严格等长校验。
-                        categories, values = current.get("categories"), current.get("values")
-                        if isinstance(categories, list) and isinstance(values, list):
-                            pairs = min(len(categories), len(values))
-                            current["categories"], current["values"] = categories[:pairs], values[:pairs]
                     if current.get("type") == "panel" and "layout" not in current:
                         layout = open_frames.get((*path, "layout"))
                         children = open_frames.get((*path, "layout", "children"))
-                        if layout and children and isinstance(layout.value, dict) and isinstance(children.value, list):
-                            # 状态声明/派生公式必须先闭合；表达式和节点走正常的整体验证。
-                            # 只投影根布局已完成的子节点，不解析半截图、输入或表达式。
-                            current["layout"] = {**layout.value, "children": children.value}
+                        if layout and isinstance(layout.value, dict):
+                            root = dict(layout.value)
+                            if children and isinstance(children.value, list):
+                                # 只投影已完整校验的根节点；半个控件或公式不显示。
+                                root["children"] = list(children.value)
+                            for field in ("rows", "items"):
+                                frame = open_frames.get((*path, "layout", field))
+                                if frame and isinstance(frame.value, list):
+                                    root[field] = list(frame.value)
+                            if root.get("type") == "chart":
+                                series_path = (*path, "layout", "series")
+                                series = open_frames.get(series_path)
+                                if series and isinstance(series.value, list):
+                                    available = list(series.value)
+                                    current_path = (*series_path, len(available))
+                                    entry = open_frames.get(current_path)
+                                    if entry and isinstance(entry.value, dict):
+                                        partial = dict(entry.value)
+                                        open_values = open_frames.get((*current_path, "values"))
+                                        open_points = open_frames.get((*current_path, "points"))
+                                        if open_points and isinstance(open_points.value, list):
+                                            partial["points"] = list(open_points.value)
+                                        if open_values and isinstance(open_values.value, list):
+                                            partial["values"] = list(open_values.value)
+                                            categories = root.get("categories")
+                                            if not available and isinstance(categories, list):
+                                                count = min(len(categories), len(partial["values"]))
+                                                root["categories"] = categories[:count]
+                                                partial["values"] = partial["values"][:count]
+                                        if "values" in partial or "points" in partial:
+                                            available.append(partial)
+                                    root["series"] = available
+                            current["layout"] = root
                     candidates.append(current)
             self.cards = accepted(candidates)
         return body if isinstance(body, str) else "", self.cards
@@ -297,13 +310,13 @@ class ReplyPreview:
                     continue
                 elif isinstance(root, dict) and root and root.keys() <= REPLY_FIELDS:
                     body, cards = self.wire.snapshot()
-                    self.parts = merged(self.parts, cards)
                     self.sections.extend(
                         (
                             self.prose.getvalue().strip(),
-                            body.strip() or "、".join(card["title"] for card in cards),
+                            body.strip(),
                         )
                     )
+                    self.parts = merged(self.parts, place(cards, self.sections))
                     self.prose = StringIO()
                     self.skip_closer = bool(self.fence)
                 else:
@@ -330,9 +343,9 @@ class ReplyPreview:
         cards = self.parts
         if has_object:
             body, current = self.wire.snapshot()
-            cards = merged(cards, current)
             body = body.strip()
             if self.wire.reading_body and sections[-1].startswith(body):
                 body = ""
             sections.append(body)
-        return "\n\n".join(dict.fromkeys(s for s in sections if s)), cards
+            cards = merged(cards, place(current, sections))
+        return joined_sections(sections), cards
