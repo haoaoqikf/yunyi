@@ -44,12 +44,18 @@ flowchart TD
 ## 演进与当前范围
 
 - 新增跨层能力时先更新共享契约和共用样例，再同步两端实现。回复组件与面板节点的协议定义由核心登记表经[同步脚本](scripts/sync-protocol-schema.py)生成。
-- 主动感知通过仓库外任务实现。核心管理任务登记、到期唤醒、执行授权、运行记录和投递。任务脚本自行选择授权数据源与变化条件，保存各自的检查点。现有及计划中的能力以 [OpenSpec 主规格](openspec/specs/)和[实施计划](docs/PLANS.md)为索引。
+- 主动感知通过仓库外任务实现。核心管理任务登记、到期唤醒、执行授权、运行记录和投递。任务脚本自行选择授权数据源与变化条件，保存各自的检查点。观察脚本提交结构化事件，核心统一记录、归并与投递；仓库不包含具体观察器。现有及计划中的能力以 [OpenSpec 主规格](openspec/specs/)和[实施计划](docs/PLANS.md)为索引。
 - 服务端、移动端与多端同步属于后续扩展。远程入口优先复用核心和协议，跨设备共享状态届时由服务端负责，设备本地数据仍由设备采集。
 
 ## 后台任务脚本契约
 
 - 路径为个人数据目录中的 `tasks/<任务 ID>/`，默认根目录为 `%USERPROFILE%\.yunyi`。登记已通过语法检查的相对 `.ps1` 入口。编辑通过新版本入口登记，核心在启动前核对脚本摘要。
-- 使用 UTF-8 在标准输出写入一个 JSON 对象。`kind` 可为 `silent`、`conversation`、`notification` 或 `failed`。投递结果包含 `text`、`source` 和稳定的 `key`。重试和重复采集时，同一事件使用相同的键。
+- 使用 UTF-8 在标准输出写入一个 JSON 对象。旧任务继续使用 `silent`、`conversation`、`notification` 或 `failed`。旧投递附 `text`、`source` 和稳定的 `key`。
+- 观察任务使用 [v1 JSON 契约](packages/protocol/schemas/observation-event-v1.json)（`kind=event`、`version=1`）。示例是协议数据，实际采样与规则保存在对应任务目录：
+  ```json
+  {"kind":"event","version":1,"id":"episode17-open","source":"local-windows","subject":"memory","type":"alert","time":"2026-12-04T05:00:00Z","facts":{"usage_percent":91,"threshold_percent":85}}
+  ```
+  `type` 是 `alert` 或 `recovered`。时间包含时区，`facts` 为简短的标量键值。无变化用 `silent`，失败用 `failed`。同一事件重试沿用 ID；一次异常到恢复对应同一来源和对象。
+- 核心按任务、来源和事件 ID 去重；按来源和对象识别首次异常、持续异常和恢复，并拒绝较旧的状态覆盖。投递设置在任务登记时确定：`notification` 首次异常发系统通知，恢复只进时间线；`conversation` 仅写对话；`silent` 只留记录。任务详情包含最近事件。Windows 休眠或云仪退出时不采样；独立上报入口留到确需外部调度时再接入。
 - 私有来源凭据通过任务专用的安全表单提交，脚本通过 `YUNYI_TASK_SECRET` 读取。各类来源的权限和字段由脚本约定。
 - 同时最多运行两个任务。每条任务最多保留一项在途执行。每日任务只补发两小时内的最新一期，间隔任务恢复后执行一次。系统休眠或云仪退出期间等待核心恢复。

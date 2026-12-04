@@ -13,11 +13,21 @@ from threading import RLock, Thread
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from . import observation
 from .errors import UserError
-from .storage import message
+from .execution_trust import TRUST_SETTING
+from .storage import message, setting
 
 log = logging.getLogger(__name__)
 TASK_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+
+
+def is_within_git_checkout(path):
+    """普通仓库有 .git/HEAD，worktree 与 submodule 则有 .git 指针文件。"""
+    return any(
+        (marker := parent / ".git").is_file() or (marker / "HEAD").is_file()
+        for parent in (path, *path.parents)
+    )
 
 
 def now():
@@ -104,7 +114,7 @@ class BackgroundTasks:
                 or not path.is_relative_to(folder) or path.suffix.lower() != ".ps1" or not path.is_file()
                 or path.stat().st_size > 500000):
             raise UserError("任务入口须为任务目录内的 PowerShell 脚本。")
-        if any((parent / ".git").exists() for parent in path.parents):
+        if is_within_git_checkout(path):
             raise UserError("请将后台脚本放在 Git 仓库之外。")
         return path
 
@@ -150,7 +160,8 @@ class BackgroundTasks:
             if not row:
                 raise UserError("任务不存在。")
             runs = db.execute("SELECT * FROM background_run WHERE task=? ORDER BY rowid DESC LIMIT 20", (id,))
-            return {**self._view(row, blocked), "runs": [dict(run) for run in runs]}
+            return {**self._view(row, blocked), "runs": [dict(run) for run in runs],
+                    "observations": observation.recent(db, id)}
 
     def _view(self, row, blocked):
         view = {key: row[key] for key in row.keys() if key != "digest"}
@@ -228,6 +239,7 @@ class BackgroundTasks:
         process = None
         cancelled = False
         secret = None
+        trust_revision = None
 
         def cancel():
             nonlocal cancelled
@@ -240,7 +252,8 @@ class BackgroundTasks:
                     process.kill()
 
         def launch(_):
-            nonlocal process, secret
+            nonlocal process, secret, trust_revision
+            trust_revision = self.trust.snapshot()["revision"]
             path = self.entry(id, row["script"])
             if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                 raise UserError("脚本内容已变化，请验证后重新登记。")
@@ -280,8 +293,7 @@ class BackgroundTasks:
                     output = stdout.decode("utf-8-sig")
                     if secret and secret in output:
                         raise ValueError("credential in task output")
-                    result = json.loads(output)
-                    self._validate_result(result)
+                    result = self._validate_result(json.loads(output))
                     state = "完成" if result["kind"] != "failed" else "失败"
             except subprocess.TimeoutExpired:
                 state = "超时"
@@ -294,7 +306,7 @@ class BackgroundTasks:
                 result = None
             finally:
                 try:
-                    self._settle(row, run, state, result)
+                    state = self._settle(row, run, state, result, trust_revision)
                 finally:
                     self.trust.finish(operation, state)
                     with self.lock:
@@ -307,20 +319,38 @@ class BackgroundTasks:
 
     @staticmethod
     def _validate_result(result):
-        if not isinstance(result, dict) or result.get("kind") not in {"silent", "conversation", "notification", "failed"}:
+        if not isinstance(result, dict):
+            raise ValueError("invalid task result")
+        if result.get("kind") == "event":
+            return observation.validate_event(result)
+        if result.get("kind") not in ("silent", "conversation", "notification", "failed"):
             raise ValueError("invalid task result")
         if result["kind"] in {"conversation", "notification"} and not all(
             isinstance(result.get(field), str) and result[field].strip() and len(result[field]) <= limit
             for field, limit in (("text", 16000), ("key", 240), ("source", 2048))
         ):
             raise ValueError("invalid delivery")
+        return result
 
-    def _settle(self, row, run, state, result):
+    def _settle(self, row, run, state, result, trust_revision=None):
         alert = None
         with self.store.connect() as db:
+            is_event = result is not None and result["kind"] == "event"
+            if is_event:
+                # 与暂停、重新登记及撤权的数据库更新串行；拒绝已失效运行的迟到结果。
+                db.execute("BEGIN IMMEDIATE")
+                current = db.execute(
+                    "SELECT state,revision FROM background_task WHERE id=?", (row["id"],),
+                ).fetchone()
+                authorization = setting(db, TRUST_SETTING, {})
+                if (current is None or current["state"] != "启用" or current["revision"] != row["revision"]
+                        or authorization.get("revision") != trust_revision):
+                    state, result = "已停止", None
             db.execute("UPDATE background_run SET state=?,finished=CURRENT_TIMESTAMP,result=? WHERE id=?",
                        (state, json.dumps(result, ensure_ascii=False) if result is not None else None, run))
-            if state == "完成" and result and result["kind"] in {"conversation", "notification"} and row["delivery"] != "silent":
+            if state == "完成" and result and is_event:
+                alert = observation.record(db, row, run, result)
+            elif state == "完成" and result and result["kind"] in {"conversation", "notification"} and row["delivery"] != "silent":
                 db.execute(
                     "INSERT OR IGNORE INTO background_delivery(task,key) VALUES (?,?)",
                     (row["id"], result["key"]),
@@ -336,6 +366,7 @@ class BackgroundTasks:
         if alert:
             self.emit("reminder", alert)
         self.emit("timeline", {})
+        return state
 
     def close(self):
         with self.lock:

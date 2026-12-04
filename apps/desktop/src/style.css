@@ -1368,3 +1368,24 @@ tr.selectable:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+.starter-suggestions {
+  width: min(calc(100% - 2 * var(--gutter)), var(--content-width));
+  margin-inline: auto;
+}
+.conversation-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin-block: 10px 3px;
+}
+.conversation-suggestions button {
+  min-height: 32px;
+  padding-inline: 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.starter-suggestions .conversation-suggestions {
+  justify-content: center;
+}

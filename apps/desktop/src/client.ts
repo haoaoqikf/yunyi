@@ -240,6 +240,8 @@ export interface ChatMessage {
   detail: {
     source?: string;
     classroom?: { origin: string; message: number };
+    background_task?: string;
+    observation?: { id: string; subject: string; type: "alert" | "recovered"; time: string };
     partial?: ReplyContent;
     error?: string;
     chart?: Chart;

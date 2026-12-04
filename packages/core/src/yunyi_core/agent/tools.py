@@ -11,6 +11,7 @@ from pydantic_ai.exceptions import ApprovalRequired
 from send2trash import send2trash
 
 from .. import surface_policy
+from ..background import is_within_git_checkout
 from ..errors import UserError
 from ..file_delivery import export_file, fetch_download, safe_filename
 from ..resources import MAX_IMPORT_BYTES, infer_kind
@@ -356,13 +357,18 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def write_background_script(id: str, filename: str, code: str) -> str:
-        """按用户明确要求在任务目录中写入新版 .ps1。stdout 输出一个 JSON 对象，kind 为 silent、conversation、notification 或 failed。发送消息时提供 text、source、key。"""
+        """按明确的持续任务请求在仓库外写入新版 .ps1，脚本仅使用任务所需能力。
+        stdout 写一个 UTF-8 JSON：无变化用 kind=silent，采集失败用 kind=failed。
+        持续观察上报 kind=event, version=1, id(重试不变), source, subject,
+        type(alert 或 recovered), time(带时区的 ISO 时间), facts(简短可核对的键值)。
+        采集与阈值由脚本判断；只报告异常和恢复，不让脚本决定是否发通知。
+        旧的定时内容投递仍可用 kind=conversation 或 notification，附 text、source、key。"""
         folder = ctx.background.directory(id)
         if Path(filename).name != filename or Path(filename).suffix.lower() != ".ps1":
             raise UserError("请提供不含目录的 .ps1 文件名。")
         if len(code) > 100000 or folder.resolve() != folder:
             raise UserError("脚本过长或任务目录无效。")
-        if any((parent / ".git").exists() for parent in (folder, *folder.parents)):
+        if is_within_git_checkout(folder):
             raise UserError("请使用云仪用户数据目录。")
         folder.mkdir(parents=True, exist_ok=True)
         try:
@@ -381,7 +387,7 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def list_background_tasks(id: str | None = None) -> dict:
-        """查看后台任务。给出标识时查询最近运行。"""
+        """查看后台任务。给出标识时查询最近运行及观察事件。"""
         return ctx.background.get(id)
 
     @agent.tool_plain
@@ -453,7 +459,7 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     async def read_computer_specs() -> str:
-        """只读查询本机 CPU、内存、显卡、主板和 Windows 版本，无需配置目录。"""
+        """只读查询本机 CPU、内存容量与当前物理内存占用率、显卡、主板和 Windows 版本，无需配置目录。"""
         return await query_computer_specs()
 
     @agent.tool_plain

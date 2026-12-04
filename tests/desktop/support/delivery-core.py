@@ -35,13 +35,16 @@ class FixtureVault:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, type=Path)
-    data = parser.parse_args().data_dir.resolve(strict=True)
+    parser.add_argument("--suggestions", action="store_true")
+    args = parser.parse_args()
+    data = args.data_dir.resolve(strict=True)
     assert data.parent.name.startswith("yunyi-delivery-")
     for key in list(os.environ):
         if key.lower() in {"all_proxy", "http_proxy", "https_proxy", "no_proxy"}:
             os.environ.pop(key, None)
     os.environ["NO_PROXY"] = "127.0.0.1,localhost"
-    expected = json.loads((data / "delivery-fixture.json").read_text(encoding="utf-8"))["pdf"]
+    fixture = json.loads((data / "delivery-fixture.json").read_text(encoding="utf-8"))
+    expected = fixture["pdf"]
     from urllib.parse import urlsplit
     parsed = urlsplit(expected)
     assert parsed.scheme == "http" and parsed.hostname == "127.0.0.1" and parsed.path == "/delivery.pdf"
@@ -72,4 +75,32 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
+    if args.suggestions:
+        readings = iter((64, 68))
+
+        async def fixture_specs():
+            return json.dumps({"memory_usage_percent": next(readings)})
+
+        tools.query_computer_specs = fixture_specs
+        if sys.platform != "win32":
+            # Linux 以专用子进程替代这一只读 PowerShell 夹具。核心仍走真实调度、
+            # 进程启动、stdout、校验、SQLite、通知与暂停路径。
+            fixture_bin = data / "fixture-bin"
+            fixture_bin.mkdir()
+            shell = fixture_bin / "pwsh"
+            shell.write_text("#!" + sys.executable + "\n" + """from pathlib import Path
+import sys
+expected = {script!r}
+if "-Command" in sys.argv:
+    assert sys.stdin.buffer.read().decode("utf-8") == expected
+elif "-File" in sys.argv:
+    script = Path(sys.argv[-1])
+    assert script.read_text(encoding="utf-8-sig") == expected
+    sys.stdout.buffer.write(script.with_name("sample.json").read_bytes())
+else:
+    raise SystemExit(1)
+""".format(script=fixture["watch_script"]), encoding="utf-8")
+            shell.chmod(0o700)
+            os.environ["PATH"] = str(fixture_bin) + os.pathsep + os.environ["PATH"]
+    sys.argv = [sys.argv[0], "--data-dir", str(data)]
     main()

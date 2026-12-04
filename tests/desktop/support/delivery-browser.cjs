@@ -8,6 +8,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
+const runSuggestions = process.argv[2] === "suggestions";
 const repo = path.resolve(__dirname, "../../..");
 const dist = path.join(repo, "apps/desktop/dist");
 const python = process.env.YUNYI_TEST_PYTHON || "python";
@@ -17,7 +18,8 @@ const { app: { security: { csp } } } = require("../../../apps/desktop/src-tauri/
 function start(script, data, onEvent = () => {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(all|https?|no)_proxy$/i.test(key)));
   env.NO_PROXY = "127.0.0.1,localhost";
-  const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data],
+  const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
+    ...(runSuggestions ? ["--suggestions"] : [])],
     { env });
   const pending = new Map();
   const stdout = readline.createInterface({ input: child.stdout });
@@ -85,7 +87,9 @@ async function main() {
     fs.createReadStream(file).pipe(res);
   });
   let provider, core, browser, page;
+  const events = [];
   const forward = (packet) => {
+    if (runSuggestions) events.push(packet);
     if (page) void page.evaluate((event) => window.__deliveryDispatch?.(event), packet).catch(() => {});
   };
   let failed = true;
@@ -98,9 +102,11 @@ async function main() {
     browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
     page = await browser.newPage({ viewport: {width: 1360, height: 900} });
     const errors = [];
+    const calls = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.exposeBinding("__deliveryCoreRequest", ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
+      if (runSuggestions) calls.push(request);
       return core.request(request);
     });
     await page.addInitScript(() => {
@@ -126,12 +132,16 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
-      await delivery(page, {data});
-      await core.close();
-      core = start("delivery-core.py", data, forward);
-      await core.ready;
-      await page.reload();
-      await delivery(page, {data}, {restarted: true});
+      if (runSuggestions) {
+        await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events });
+      } else {
+        await delivery(page, {data});
+        await core.close();
+        core = start("delivery-core.py", data, forward);
+        await core.ready;
+        await page.reload();
+        await delivery(page, {data}, {restarted: true});
+      }
       assert.deepEqual(errors, []);
     } catch (error) {
       await page.screenshot({path: path.join(run, "failed.png")}).catch(() => {});

@@ -5,12 +5,12 @@
 | 入口 | 实际覆盖 | 已替换的边界 |
 | --- | --- | --- |
 | `npm run test:e2e:core` | Windows 上真实核心子进程、逐行协议和 SQLite | 本机假模型等外部服务 |
-| `npm run test:e2e:browser` | Chromium + 真实构建产物 + 核心，默认运行交付和预览 | Tauri 传输、测试专用外部输入及系统目录定位 |
+| `npm run test:e2e:browser` | Chromium + 真实构建产物 + 核心，默认运行交付、预览和能力建议 | Tauri 传输、测试专用外部输入及系统目录定位 |
 | `npm run test:e2e:desktop -- delivery` | Windows 测试安装版 + 真实 Tauri IPC、WebView2、核心、目录定位调用 | 模型、文件 HTTP 服务及测试目录，不接触日常凭据 |
 
 ## 浏览器验证
 
-先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery` 或 `-- resources`。
+先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。能力建议场景从编辑草稿和查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用模拟内存读数，Linux 以夹具替代 Windows PowerShell。Windows CI 的 `core-observations` 独立验证实际 PowerShell 和核心协议，不依赖 WebView2。
 
 ## Windows 安装版验收
 

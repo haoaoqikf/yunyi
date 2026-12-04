@@ -11,12 +11,15 @@ from pydantic_ai.exceptions import ModelRetry
 _QUERY = """
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$os = Get-CimInstance Win32_OperatingSystem
+$hasMemory = $os.TotalVisibleMemorySize -gt 0 -and $null -ne $os.FreePhysicalMemory -and $os.FreePhysicalMemory -le $os.TotalVisibleMemorySize
 [ordered]@{
     cpu = @(Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors)
     memory_bytes = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+    memory_usage_percent = if ($hasMemory) { [math]::Round(100 * (1 - $os.FreePhysicalMemory / $os.TotalVisibleMemorySize), 1) } else { $null }
     gpu = @(Get-CimInstance Win32_VideoController | Select-Object Name)
     motherboard = @(Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer, Product)
-    windows = Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture
+    windows = $os | Select-Object Caption, Version, BuildNumber, OSArchitecture
 } | ConvertTo-Json -Depth 4 -Compress
 """
 

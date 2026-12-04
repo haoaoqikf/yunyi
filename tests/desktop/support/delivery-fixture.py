@@ -17,6 +17,10 @@ from fixtures.fake_provider import FakeProvider
 
 PDF_BYTES = run_path(str(Path(__file__).with_name("seed-resources.py")))["pdf_bytes"]()
 
+WATCH_SCRIPT = """[Console]::OutputEncoding=[Text.Encoding]::UTF8
+Get-Content -LiteralPath (Join-Path $PSScriptRoot "sample.json") -Raw
+"""
+
 HTML = """<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>交付验收</title></head>
 <body><h1>交付验收网页</h1><input id="n" value="2" type="number"><output id="result">4</output>
 <script>const n=document.getElementById('n'); n.oninput=()=>{document.getElementById('result').textContent=n.value*n.value};</script>
@@ -26,6 +30,7 @@ HTML = """<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>交�
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", required=True, type=Path)
+    p.add_argument("--suggestions", action="store_true")
     args = p.parse_args()
     data = args.data_dir.resolve()
     marker = data / "delivery-fixture.json"
@@ -65,6 +70,22 @@ def main():
                 {"kind": "tool", "name": "download_file", "args": {"url": url}},
                 {"kind": "text", "text": f"{sequence}下载完成。"},
             ])
+        if args.suggestions:
+            steps = [
+                {"kind": "tool", "name": "read_computer_specs", "args": {}},
+                {"kind": "text", "text": "本机物理内存占用 64%。"},
+                {"kind": "tool", "name": "write_background_script", "args": {
+                    "id": "recent-memory", "filename": "v1.ps1", "code": WATCH_SCRIPT,
+                }},
+                {"kind": "tool", "name": "save_background_task", "args": {
+                    "id": "recent-memory", "name": "电脑物理内存观察", "script": "v1.ps1",
+                    "schedule": {"kind": "interval", "seconds": 3600}, "delivery": "notification",
+                }},
+                {"kind": "text", "text": "内存观察已登记。"},
+                {"kind": "tool", "name": "read_computer_specs", "args": {}},
+                {"kind": "text", "text": "本机物理内存占用 68%。"},
+                {"kind": "text", "text": "这是一条与内存无关的回答。"},
+            ]
         with FakeProvider("openai", steps) as model:
             with Store(data).connect() as db:
                 db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
@@ -75,7 +96,8 @@ def main():
                 save_setting(db, "execution_trust", {"revision": 1, "granted": {
                     key: spec[0] for key, spec in CAPABILITIES.items()
                 }})
-            marker.write_text(json.dumps({"pdf": url}), encoding="utf-8")
+            marker.write_text(json.dumps({"pdf": url, "watch_script": WATCH_SCRIPT if args.suggestions else None}),
+                              encoding="utf-8")
             print("ready", flush=True)
             try:
                 sys.stdin.read()

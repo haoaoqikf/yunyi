@@ -26,6 +26,7 @@ import {
   type Panel,
   type ResourceReference,
 } from "./client";
+import { contextualSuggestions, ConversationSuggestions, STARTER_SUGGESTIONS } from "./ConversationSuggestions";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
 import { ModalHost } from "./ModalHost";
@@ -575,6 +576,11 @@ export default function App() {
       setPanelFocus(null);
     });
   }
+  function chooseSuggestion(draft: string) {
+    if (input || drafts.length || !online || activeAction.current) return;
+    setInput(draft);
+    editor.current?.focus();
+  }
   async function act(
     surface: Surface,
     action: string,
@@ -710,6 +716,13 @@ export default function App() {
     (surface) => surface.kind !== "run" && surface.phase === "pending"
       && surface.actions.length > 0 && !visiblePending.has(surface.id),
   );
+  const showSuggestions = loaded && online && !busy && !input && !drafts.length
+    && !focus && !panelFocus && !openResource && !openPanel && !modals.length
+    && panel === "对话" && anchor === null && !data.newer && !data.streaming
+    && !messages.some((message) => message.id < 0)
+    && !(data.surfaces ?? []).some((surface) => surface.phase === "pending" && surface.actions.length > 0);
+  const suggestions = showSuggestions ? contextualSuggestions(data, lastMessage) : [];
+
   return (
     <div
       className={"layout" + (openResource || openPanel ? " resource-open" : "")}
@@ -831,6 +844,9 @@ export default function App() {
                 </div>
               ))}
               {messageSurfaces(m.id)}
+              {m.id === lastMessage?.id && (
+                <ConversationSuggestions items={suggestions} label="建议的下一步" onChoose={chooseSuggestion} />
+              )}
             </article>
           ))}
           {data.tasks.map((t) => (
@@ -875,6 +891,11 @@ export default function App() {
               ))}
             </ul>
           </details>
+        )}
+        {showSuggestions && !data.messages.length && (
+          <div className="starter-suggestions">
+            <ConversationSuggestions items={STARTER_SUGGESTIONS} label="可以试试" onChoose={chooseSuggestion} />
+          </div>
         )}
         <form
           className="composer"
