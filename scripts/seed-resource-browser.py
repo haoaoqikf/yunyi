@@ -1,0 +1,73 @@
+"""Isolated real-core fixtures for the browser resource acceptance suite."""
+
+import json
+import sys
+from pathlib import Path
+
+from runpy import run_path
+
+fixtures = run_path(str(Path(__file__).with_name("seed-resources.py")))
+HTML, png_bytes = fixtures["HTML"], fixtures["png_bytes"]
+from yunyi_core.resources import Resources
+from yunyi_core.storage import Store, message
+
+
+def pdf_two_pages():
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    ]
+    for stream in (5, 6):
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents {stream} 0 R >>".encode()
+        )
+    for color in (b"1 0 0", b"0 0 1"):
+        stream = color + b" rg 10 10 280 180 re f"
+        objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+    result = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for idx, obj in enumerate(objects, 1):
+        offsets.append(len(result))
+        result += b"%d 0 obj\n%s\nendobj\n" % (idx, obj)
+    xref = len(result)
+    result += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    result += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    result += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(result)
+
+
+data = Path(sys.argv[1])
+store = Store(data)
+resources = Resources(store)
+
+
+def reply(body, refs=()):
+    with store.connect() as db:
+        question = message(db, "用户", "验收预览")
+        answer = message(db, "云仪", body, reply_to=question, detail={"components": []})
+    for ref in refs:
+        resources.attach(answer, ref["id"], ref["version"])
+
+
+image = resources.register(png_bytes(), "sample.png", kind="image")
+reply(f"同一张图 ![正文图片](resource:{image['id']}/1)", (image,))
+reply("图片卡片如下。", (image,))
+broken_image = resources.register(b"not a PNG", "broken.png", kind="image")
+reply("损坏图片如下。", (broken_image,))
+pdf = resources.register(pdf_two_pages(), "two-pages.pdf", kind="pdf")
+broken_pdf = resources.register(b"not a PDF", "broken.pdf", kind="pdf")
+reply("PDF 卡片如下。", (pdf, broken_pdf))
+web = resources.register(
+    HTML.encode(), "calculator.html", kind="web", source_key="browser/resource-calculator"
+)
+new_web = resources.register(
+    HTML.replace("复利计算器", "新版复利计算器").replace('value="10000"', 'value="30000"').encode(),
+    "calculator.html", kind="web", source_key="browser/resource-calculator"
+)
+reply(f"旧版网页：[打开计算器](resource:{web['id']}/1)", (web,))
+reply("新版网页卡片如下。", (new_web,))
+missing = resources.register(png_bytes(12, 8), "temporarily-missing.png", kind="image")
+reply("暂时找不到的图片。", (missing,))
+file = resources.root / missing["id"] / "1.bin"
+file.rename(file.with_suffix(".saved"))
+print(json.dumps({"image": image["id"], "missing": missing["id"]}))

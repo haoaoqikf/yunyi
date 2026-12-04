@@ -154,9 +154,13 @@ export function injectViewParams(html: string, params: Record<string, unknown>) 
   if (!params || !Object.keys(params).length) return html;
   const payload = JSON.stringify(params).replace(/</g, "\\u003c");
   const script = `<script>(function(){var params=${payload};` +
-    `function send(){try{window.postMessage({type:"yunyi.restore",params:params},"*")}catch(e){}}` +
-    `send();setTimeout(send,100);setTimeout(send,600);})();</script>`;
-  return /<head[^>]*>/i.test(html)
-    ? html.replace(/<head([^>]*)>/i, `<head$1>${script}`)
-    : script + html;
+    `function restore(){window.postMessage({type:"yunyi.restore",params:params},"*")}` +
+    `if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",restore,{once:true})}` +
+    `else{restore()}})();</script>`;
+  if (/<head(?:\s[^>]*)?>/i.test(html)) {
+    return html.replace(/<head(?:\s[^>]*)?>/i, (head) => head + script);
+  }
+  // 保留文档模式；把脚本放在 doctype 前会使部分预览进入怪异模式。
+  const doctype = html.match(/^\s*<!doctype[^>]*>/i)?.[0];
+  return doctype ? doctype + script + html.slice(doctype.length) : script + html;
 }

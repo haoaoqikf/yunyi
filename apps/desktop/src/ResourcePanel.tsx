@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw, X } from "lucide-react";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
 const Markdown = lazy(() => import("react-markdown"));
 const PanelCard = lazy(() =>
   import("./Panel").then((module) => ({ default: module.PanelCard })),
@@ -91,7 +91,8 @@ export function PanelSidePane({ panel, messageId, onClose, opener }: {
   );
 }
 
-function Failure({ text, onRetry }: { text: string; onRetry: () => void }) {  return (
+function Failure({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
     <div className="resource-failure" role="status">
       <FileWarning size={22} aria-hidden="true" />
       <p>{text}</p>
@@ -121,7 +122,8 @@ function ResourceView({ resource, onRetry }: {
 function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
   const { url, error } = useResourceUrl(resource);
   const [zoomed, setZoomed] = useState(false);
-  if (error) return <Failure text={error} onRetry={onRetry} />;
+  const [broken, setBroken] = useState(false);
+  if (error || broken) return <Failure text={error ?? "图片无法解码，文件可能已损坏。"} onRetry={onRetry} />;
   if (!url) return <Loading text="正在加载图片…" />;
   return (
     <button
@@ -130,7 +132,7 @@ function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry
       onClick={() => setZoomed((value) => !value)}
       aria-label={zoomed ? "还原图片大小" : "放大图片"}
     >
-      <img src={url} alt={resource.name} />
+      <img src={url} alt={resource.name} onError={() => setBroken(true)} />
     </button>
   );
 }
@@ -174,19 +176,20 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
     if (!url) return;
     let active = true;
     let task: PDFDocumentLoadingTask | null = null;
+    let worker: PDFWorker | null = null;
+    let port: Worker | null = null;
     void (async () => {
-      const [pdfjs, Worker] = await Promise.all([
+      const [pdfjs, WorkerModule] = await Promise.all([
         import("pdfjs-dist"),
         import("pdfjs-dist/build/pdf.worker.min.mjs?worker"),
       ]);
-      // 由 Vite 打包 worker，安装版按 JavaScript MIME 提供，不依赖 .mjs 资源。
-      pdfjs.GlobalWorkerOptions.workerPort = new Worker.default();
-      task = pdfjs.getDocument({ url });
+      if (!active) return;
+      // 每个预览独立拥有工作线程，切换文件时不会共享或销毁别人的线程。
+      port = new WorkerModule.default();
+      worker = pdfjs.PDFWorker.create({ port });
+      task = pdfjs.getDocument({ url, worker });
       const loaded = await task.promise;
-      if (!active) {
-        void task.destroy();
-        return;
-      }
+      if (!active) return;
       setDocument(loaded);
       const saved = readViewState(resource).page ?? 1;
       setPage(Math.min(Math.max(1, saved), loaded.numPages));
@@ -195,32 +198,47 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
     });
     return () => {
       active = false;
-      void task?.destroy();
+      void (async () => {
+        try {
+          await task?.destroy();
+        } catch {
+          // 快速关闭时工作线程中的加载可能已被中断。
+        } finally {
+          worker?.destroy();
+          port?.terminate();
+        }
+      })();
     };
   }, [url, resource.id, resource.version]);
 
   useEffect(() => {
     if (!document || !canvas.current) return;
     let active = true;
+    let renderTask: RenderTask | null = null;
     const target = Math.min(Math.max(1, page), document.numPages);
     void document.getPage(target).then(async (pdfPage) => {
       if (!active || !canvas.current) return;
       const ratio = window.devicePixelRatio || 1;
       const viewport = pdfPage.getViewport({ scale: scale * ratio });
-      canvas.current.width = Math.floor(viewport.width);
-      canvas.current.height = Math.floor(viewport.height);
-      canvas.current.style.width = `${Math.floor(viewport.width / ratio)}px`;
-      await pdfPage.render({
-        canvas: canvas.current,
-        canvasContext: canvas.current.getContext("2d")!,
-        viewport,
-      }).promise;
+      // 先绘制到独立画布，连续翻页或缩放时仅呈现最后一次完成的渲染。
+      const next = window.document.createElement("canvas");
+      next.width = Math.floor(viewport.width);
+      next.height = Math.floor(viewport.height);
+      renderTask = pdfPage.render({ canvas: next, viewport });
+      await renderTask.promise;
+      const visible = canvas.current;
+      if (!active || !visible) return;
+      visible.width = next.width;
+      visible.height = next.height;
+      visible.style.width = `${Math.floor(viewport.width / ratio)}px`;
+      visible.getContext("2d")!.drawImage(next, 0, 0);
     }).catch(() => {
       if (active) setFailure("这一页无法显示。");
     });
     saveViewState(resource, { page: target, zoom: scale });
     return () => {
       active = false;
+      renderTask?.cancel();
     };
   }, [document, page, scale, resource]);
 
@@ -283,13 +301,17 @@ function WebView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
   }, [resource.id, resource.version]);
-  const [initialParams] = useState(() => readViewState(resource).webParams ?? {});
+  const [initialParams, setInitialParams] = useState(() => readViewState(resource).webParams ?? {});
+  function switchView() {
+    if (source) setInitialParams(readViewState(resource).webParams ?? {});
+    setSource(!source);
+  }
   if (error) return <Failure text={error} onRetry={onRetry} />;
   if (text === undefined) return <Loading text="正在加载网页…" />;
   return (
     <div className="web-view">
       <div className="web-toolbar">
-        <button type="button" className="quiet" onClick={() => setSource((value) => !value)}>
+        <button type="button" className="quiet" onClick={switchView}>
           {source ? "查看页面" : "查看源码"}
         </button>
       </div>

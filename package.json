@@ -10,6 +10,7 @@
     "build": "npm run build -w @yunyi/desktop",
     "test": "npm test -w @yunyi/desktop",
     "test:e2e:memory": "node scripts/verify-memory-desktop.cjs",
+    "test:e2e:resources": "node scripts/verify-resource-browser.cjs",
     "desktop": "npm run tauri -w @yunyi/desktop -- dev",
     "bundle": "npm run tauri -w @yunyi/desktop -- build"
   },

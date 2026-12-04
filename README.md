@@ -44,6 +44,12 @@ npm run desktop
 
 个人数据默认保存在 `%USERPROFILE%\.yunyi`，包含数据库、对话资源、后台任务和启动预览。WebView2 数据保存在 `%LOCALAPPDATA%\app.yunyi.desktop.webview`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。独立启动核心时，`--data-dir` 优先于环境变量。每个数据库有自己的凭据标识，问答和任务凭据保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。
 
+## 资源预览回归验证
+
+安装前端和 Python 核心依赖后，运行 `npm run build` 和 `npm run test:e2e:resources`。可用 `YUNYI_TEST_PYTHON` 指定虚拟环境的 Python，用 `YUNYI_TEST_CHROMIUM` 指定 Chromium；未指定浏览器时可先执行 `npx playwright-core install chromium --only-shell`。
+
+这组测试使用构建产物、Chromium、独立 SQLite 数据和真实 Python 资源接口，覆盖正文与文件卡、页码与缩放、网页切换与恢复、已保存版本和失败重试。它不调用真实模型。Windows 安装版的 WebView2 与 Tauri 通信仍用 `scripts/verify-resources.cjs` 验收。
+
 ## 使用 OpenSpec
 
 仓库使用 OpenSpec 的 `spec-driven` 工作流，项目语言和上下文见[配置文件](openspec/config.yaml)。在新开发机上可用 `npm install -g @fission-ai/openspec@1.11.0` 安装与本仓库初始化时一致的 CLI。

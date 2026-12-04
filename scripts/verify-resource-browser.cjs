@@ -1,0 +1,250 @@
+/**
+ * Browser/Core acceptance test: actual production React assets + Chromium +
+ * real Python JSON-lines service and SQLite. Only the Tauri transport is replaced.
+ * npm run build; YUNYI_TEST_PYTHON=... node scripts/verify-resource-browser.cjs
+ * Optionally set YUNYI_TEST_CHROMIUM to an installed Chromium executable.
+ */
+const assert = require("node:assert/strict");
+const { spawn, execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const readline = require("node:readline");
+const { chromium } = require("playwright-core");
+
+const root = path.resolve(__dirname, "..");
+const dist = path.join(root, "apps", "desktop", "dist");
+const python = process.env.YUNYI_TEST_PYTHON || "python";
+const types = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
+  ".html": "text/html; charset=utf-8", ".woff2": "font/woff2" };
+const { app: { security: { csp } } } = require("../apps/desktop/src-tauri/tauri.conf.json");
+
+function startCore(data) {
+  const process = spawn(python, [path.join(__dirname, "serve-resource-browser.py"), "--data-dir", data]);
+  const calls = [];
+  const pending = new Map();
+  const lines = readline.createInterface({ input: process.stdout });
+  process.stderr.on("data", (data) => console.error(data.toString()));
+  lines.on("line", (line) => {
+    const packet = JSON.parse(line);
+    const request = pending.get(packet.id);
+    if (packet.kind === "response" && request) {
+      pending.delete(packet.id);
+      clearTimeout(request.timer);
+      request.resolve(packet);
+    }
+  });
+  process.on("exit", () => {
+    for (const request of pending.values()) {
+      clearTimeout(request.timer);
+      request.reject(new Error("Python 核心已退出"));
+    }
+  });
+  return {
+    calls,
+    request(request) {
+      calls.push(request);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(request.id);
+          reject(new Error("核心请求超时：" + request.method));
+        }, 12000);
+        pending.set(request.id, { resolve, reject, timer });
+        process.stdin.write(JSON.stringify(request) + "\n");
+      });
+    },
+    async close() {
+      if (process.exitCode !== null) return;
+      process.stdin.end();
+      const kill = setTimeout(() => process.kill(), 5000);
+      try { await new Promise((resolve) => process.once("exit", resolve)); }
+      finally { clearTimeout(kill); }
+    },
+  };
+}
+
+async function main() {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "yunyi-resource-e2e-"));
+  const seed = JSON.parse(execFileSync(python, [path.join(__dirname, "seed-resource-browser.py"), data], { encoding: "utf8" }));
+  let core = startCore(data);
+  const server = http.createServer((req, res) => {
+    const pathname = new URL(req.url, "http://localhost").pathname;
+    const file = path.resolve(dist, "." + (pathname === "/" ? "/index.html" : pathname));
+    if (!file.startsWith(dist + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404).end(); return;
+    }
+    res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream",
+      "Content-Security-Policy": csp });
+    fs.createReadStream(file).pipe(res);
+  });
+  let browser;
+  let passes = 0;
+  function pass(label) { console.log("PASS", ++passes, label); }
+  try {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    browser = await chromium.launch({
+      executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined,
+      args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    });
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.exposeBinding("__yunyiTestRequest", ({ frame }, request) => {
+      if (frame !== page.mainFrame()) throw new Error("only the application may use the bridge");
+      return core.request(request);
+    });
+    await page.addInitScript(() => {
+      if (window !== window.top) return;
+      let callback = 0;
+      window.__TAURI_INTERNALS__ = {
+        transformCallback: () => ++callback,
+        invoke: async (command, args) => {
+          if (command === "core_request") return window.__yunyiTestRequest(args.request);
+          if (command === "plugin:event|listen") return ++callback;
+          if (command === "startup_snapshot") return null;
+          if (["reconnect", "sync_titlebar", "plugin:event|unlisten"].includes(command)) return;
+          throw new Error("unexpected desktop command: " + command);
+        },
+      };
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+    });
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    await page.goto(url);
+    const editor = page.locator(".composer textarea");
+    const chip = (name) => page.getByRole("button", { name, exact: false });
+    const panel = (name) => page.getByRole("complementary", { name: name + " 资源面板" });
+    const close = async (pane) => {
+      await pane.getByRole("button", { name: "关闭" }).click();
+      await pane.waitFor({ state: "detached" });
+    };
+    const pixels = (color) => page.waitForFunction(({ name, color }) => {
+      const canvas = document.querySelector(`canvas[aria-label="${name}"]`);
+      if (!canvas) return false;
+      const [r,g,b,a] = canvas.getContext("2d").getImageData(canvas.width/2, canvas.height/2, 1, 1).data;
+      return a === 255 && (color === "red" ? r > 240 && b < 10 && g < 10 : b > 240 && r < 10 && g < 10);
+    }, { name: "two-pages.pdf", color });
+
+    const inline = page.getByRole("img", { name: "正文图片" });
+    await inline.waitFor();
+    await page.waitForFunction(() => Array.from(document.images).some((img) => img.alt === "正文图片" && img.naturalWidth === 96));
+    const inlineButton = page.getByRole("button", { name: "正文图片" });
+    await inlineButton.click();
+    const image = panel("sample.png");
+    await image.getByRole("img").waitFor();
+    assert.equal(await image.getByRole("img").getAttribute("src"), await inline.getAttribute("src"));
+    assert.equal(core.calls.filter((r) => r.method === "resource.get" && r.params.id === seed.image).length, 1);
+    await image.getByRole("button", { name: "放大图片" }).click();
+    await image.getByRole("button", { name: "还原图片大小" }).waitFor();
+    await editor.fill("保留这段验收草稿");
+    const scrollBefore = await page.locator(".thread").evaluate((el) => el.scrollTop);
+    await page.keyboard.press("Escape");
+    await image.waitFor({ state: "detached" });
+    assert.equal(await editor.inputValue(), "保留这段验收草稿");
+    assert.ok(Math.abs(await page.locator(".thread").evaluate((el) => el.scrollTop) - scrollBefore) <= 1);
+    assert.equal(await inlineButton.evaluate((el) => document.activeElement === el), true);
+    pass("内嵌图片与右侧共用同一资源；放大、Esc、焦点、草稿和阅读位置");
+
+    await page.setViewportSize({ width: 680, height: 780 });
+    await page.getByTitle("打开sample.png", { exact: true }).click();
+    await image.getByRole("img").waitFor();
+    await close(image);
+    await editor.waitFor();
+    assert.equal(await editor.inputValue(), "保留这段验收草稿");
+    await page.setViewportSize({ width: 1400, height: 900 });
+    pass("窄窗口从图片卡打开并返回原对话");
+
+    await page.getByTitle("打开temporarily-missing.png").click();
+    const missing = panel("temporarily-missing.png");
+    await missing.getByRole("button", { name: "重试" }).waitFor();
+    const file = path.join(data, "resources", seed.missing, "1.bin");
+    fs.renameSync(file.replace(/\.bin$/, ".saved"), file);
+    await missing.getByRole("button", { name: "重试" }).click();
+    await page.waitForFunction(() => document.querySelector('aside img[alt="temporarily-missing.png"]')?.naturalWidth === 12);
+    await close(missing);
+    pass("资源暂缺时显示清晰反馈，恢复文件后可重试");
+
+    await chip("two-pages.pdf").click();
+    const pdf = panel("two-pages.pdf");
+    await pdf.getByText("1 / 2").waitFor();
+    await pixels("red");
+    assert.equal(await pdf.getByRole("button", { name: "上一页" }).isDisabled(), true);
+    const width = await pdf.locator("canvas").evaluate((el) => el.width);
+    await pdf.getByRole("button", { name: "下一页" }).click();
+    await pdf.getByText("2 / 2").waitFor();
+    await pixels("blue");
+    assert.equal(await pdf.getByRole("button", { name: "下一页" }).isDisabled(), true);
+    await pdf.getByRole("button", { name: "放大", exact: true }).click();
+    await page.waitForFunction((w) => document.querySelector("aside canvas")?.width > w, width);
+    await pixels("blue");
+    for (const name of ["上一页", "缩小", "下一页", "放大"]) {
+      await pdf.getByRole("button", { name, exact: true }).dispatchEvent("click");
+    }
+    await pdf.getByText("2 / 2").waitFor();
+    await pixels("blue");
+    const download = page.waitForEvent("download");
+    await pdf.getByRole("link", { name: "下载 PDF" }).click();
+    assert.equal((await download).suggestedFilename(), "two-pages.pdf");
+    await close(pdf);
+    await chip("broken.pdf").click();
+    const brokenPdf = panel("broken.pdf");
+    await brokenPdf.getByText(/PDF 当前无法解析/).waitFor();
+    await brokenPdf.getByRole("link", { name: "下载 PDF" }).waitFor();
+    await close(brokenPdf);
+    pass("两页 PDF 实际绘制、翻页边界、缩放、下载、坏文件回退");
+
+    const oldCard = page.locator("article", { hasText: "旧版网页：" }).getByRole("button", { name: /calculator.html/ });
+    const newCard = page.locator("article", { hasText: "新版网页卡片如下。" }).getByRole("button", { name: /calculator.html/ });
+    const website = panel("calculator.html");
+    const calculator = website.frameLocator("iframe");
+    await oldCard.click();
+    assert.equal(await website.locator("iframe").getAttribute("sandbox"), "allow-scripts");
+    await calculator.getByRole("heading", {name:"复利计算器", exact:true}).waitFor();
+    await calculator.locator("#principal").fill("20000");
+    await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();
+    await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.startsWith("yunyi:resource:") && localStorage.getItem(key).includes("20000")));
+    await website.getByRole("button", {name:"查看源码"}).click();
+    assert.match(await website.locator("pre").innerText(), /复利计算器/);
+    await website.getByRole("button", {name:"查看页面"}).click();
+    await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();
+    const sourceRestored = await calculator.locator("#principal").inputValue();
+    await close(website);
+    await newCard.click();
+    await calculator.getByRole("heading", {name:"新版复利计算器", exact:true}).waitFor();
+    assert.equal(await calculator.locator("#principal").inputValue(), "30000");
+    await close(website);
+    assert.equal(sourceRestored, "20000", "切源码再回来要保留参数");
+    pass("沙箱网页执行、正文链接与文件卡、源码切换保留参数、不同版本独立");
+
+    await page.getByTitle("打开broken.png").click();
+    const brokenImage = panel("broken.png");
+    await brokenImage.getByText(/图片.*无法/).waitFor();
+    await brokenImage.getByRole("button", { name: "重试" }).waitFor();
+    await close(brokenImage);
+    pass("坏图片显示明确的解码失败，不留空白");
+
+    const previousCalls = core.calls;
+    await core.close();
+    core = startCore(data);
+    await page.reload();
+    await oldCard.click();
+    await calculator.locator("#principal").waitFor();
+    await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();
+    await close(website);
+    await chip("two-pages.pdf").click();
+    await pdf.getByText("2 / 2").waitFor();
+    await pixels("blue");
+    assert.ok(await pdf.locator("canvas").evaluate((el) => el.width) > width);
+    assert.equal([...previousCalls, ...core.calls].some((call) => call.method.startsWith("chat.")), false);
+    assert.deepEqual(pageErrors, []);
+    pass("重启核心后旧版网页和 PDF 状态恢复；预览未发起模型调用、无未处理页面错误");
+  } finally {
+    await browser?.close();
+    server.close();
+    await core.close();
+    fs.rmSync(data, { recursive: true, force: true });
+  }
+}
+main().catch((error) => { console.error(error); process.exitCode = 1; });
