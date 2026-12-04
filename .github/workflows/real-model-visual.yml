@@ -18,6 +18,10 @@ jobs:
   real-visual:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [pythagoras, lever]
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v6
@@ -38,6 +42,7 @@ jobs:
       - name: Run visual scenarios against OpenCode Go
         env:
           OPENCODE_GO_API_KEY: ${{ secrets.OPENCODE_GO_API_KEY }}
+          YUNYI_VISUAL_CASE: ${{ matrix.case }}
           YUNYI_VISUAL_EVIDENCE: .tools/real-model-visual
           PYDANTIC_AI_NO_BANNER: "1"
           PYTHONUTF8: "1"
@@ -46,7 +51,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: visual-replies
+          name: visual-reply-${{ matrix.case }}
           path: .tools/real-model-visual/*.png
           if-no-files-found: ignore
           retention-days: 7

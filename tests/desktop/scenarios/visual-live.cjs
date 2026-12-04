@@ -12,18 +12,31 @@ async function visualLive(page, evidence) {
   const editor = page.getByRole("textbox", { name: "消息" });
   const failures = [];
   for (const [id, prompt] of cases) {
+    if (process.env.YUNYI_VISUAL_CASE && process.env.YUNYI_VISUAL_CASE !== id) continue;
     try {
+      console.log("START", id);
       const previous = page.locator("article[data-author=assistant] .visual-reply");
       const index = await previous.count();
       await editor.fill(prompt);
       await editor.press("Enter");
       const visual = previous.nth(index);
-      const failed = page.locator("article[data-author=user]").last().getByRole("button", { name: "重试", exact: true });
+      const question = page.locator("article[data-author=user]").filter({
+        has: page.getByText(prompt, {exact: true}),
+      });
+      await question.waitFor();
+      const failed = question.getByRole("button", { name: "重试", exact: true });
       const outcome = await Promise.race([
         visual.waitFor({ timeout: 230000 }).then(() => "visual"),
         failed.waitFor({ timeout: 230000 }).then(() => "failed"),
       ]);
-      assert.equal(outcome, "visual", `${id} 真实模型请求未产生内嵌图`);
+      if (outcome === "failed") {
+        const error = await failed.locator("..").innerText();
+        // 输出应用的预定义错误类别，不记录提供方原始正文。
+        const status = /HTTP (\d{3})/.exec(error)?.[1];
+        const known = ["供应商拒绝认证", "等待模型回答超时", "无法连接供应商", "模型没有完整生成网页参数",
+          "本地执行失败", "上下文容量不足"].find((entry) => error.includes(entry));
+        throw new Error(`模型请求失败：${known ?? (status ? "HTTP " + status : "应用未知错误")}`);
+      }
       const iframe = visual.locator("iframe");
       await iframe.waitFor();
       assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");

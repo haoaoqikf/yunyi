@@ -1,10 +1,13 @@
 """真实供应商的浏览器验收入口：仅替换凭据取得方式，不替换模型和工具。"""
 
 import argparse
+import logging
+import re
 import os
 from pathlib import Path
 import sys
 from types import ModuleType
+from uuid import uuid4
 
 if sys.platform != "win32":
     class UnavailableWindowsAPI(ModuleType):
@@ -22,7 +25,22 @@ from yunyi_core.agent import runtime
 from yunyi_core.storage import Store, save_setting
 
 MODEL = "deepseek-v4.1-flash"
-PROVIDER = "2b5d526e-c23d-4f3d-bf8d-b3d0b32b8b67"
+PROVIDER = str(uuid4())
+
+
+class SafeDiagnostics(logging.Handler):
+    def emit(self, record):
+        if not record.exc_info or record.exc_info[1] is None:
+            return
+        error = record.exc_info[1]
+        kind = type(error).__name__
+        if not re.fullmatch(r"[A-Za-z]+", kind):
+            kind = "Unknown"
+        status = getattr(error, "status_code", None)
+        code = status if type(status) is int and 100 <= status <= 599 else "none"
+        name = next((tool for tool in ("create_web_artifact", "create_text_artifact")
+                     if tool in str(error)), "none")
+        print(f"VISUAL_DIAG error={kind} http={code} tool={name}", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":
@@ -34,6 +52,9 @@ if __name__ == "__main__":
     key = os.environ.pop("OPENCODE_GO_API_KEY", "")
     if not key:
         raise SystemExit("缺少真实模型密钥，不能进行验收")
+
+    logging.getLogger().handlers[:] = [SafeDiagnostics()]
+    logging.getLogger().setLevel(logging.ERROR)
 
     class LiveVault:
         def __init__(self, _namespace):

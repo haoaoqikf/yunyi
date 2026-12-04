@@ -29,6 +29,10 @@ function start(script, data, onEvent = () => {}) {
   const pending = new Map();
   const stdout = readline.createInterface({ input: child.stdout });
   if (!runVisualLive) child.stderr.pipe(process.stderr);
+  else readline.createInterface({ input: child.stderr }).on("line", (line) => {
+    if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line))
+      console.error(line);
+  });
   let readyResolve;
   let readyReject;
   let readyTimer;
