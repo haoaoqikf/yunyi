@@ -5,9 +5,9 @@
  * `apps/desktop/dist`，避免为了换界面而重新编译宿主；核心仍是打包后的进程。
  *
  * 前置：以调试端口 39333 启动的桌面应用，数据目录已由
- * scripts/serve-config-provider.py 配好假供应商。
+ * tests/desktop/support/serve-fake-provider.py --tool config 配好假供应商。
  *
- * 用法：node scripts/verify-config.cjs [调试端口] [工作目录] [输出目录]
+ * 用法：node tests/desktop/scenarios/verify-config.cjs [调试端口] [工作目录] [输出目录]
  */
 
 const fs = require("fs");
@@ -18,7 +18,7 @@ const { captureAppearance } = require("./capture-desktop-appearance.cjs");
 const port = process.argv[2] || "39333";
 const work = process.argv[3];
 const out = process.argv[4] || process.env.TEMP;
-const dist = path.join(__dirname, "..", "apps", "desktop", "dist");
+const dist = path.join(__dirname, "../../..", "apps", "desktop", "dist");
 const shots = [];
 const types = {
   ".html": "text/html; charset=utf-8",

@@ -1,8 +1,8 @@
 /**
  * 桌面验收：原消息中的图片、PDF、生成网页和视频在右侧资源面板打开。
  *
- * 前置：`scripts/seed-resources.py` 已写入隔离数据，桌面应用以远程调试端口启动。
- * 用法：node scripts/verify-resources.cjs <数据目录> <输出目录>
+ * 前置：`tests/desktop/support/seed-resources.py` 已写入隔离数据，桌面应用以远程调试端口启动。
+ * 用法：node tests/desktop/scenarios/verify-resources.cjs <数据目录> <输出目录>
  */
 
 const fs = require("fs");
@@ -10,7 +10,7 @@ const path = require("path");
 const { chromium } = require("playwright-core");
 
 const out = process.argv[3] || process.env.TEMP;
-const dist = path.join(__dirname, "..", "apps", "desktop", "dist");
+const dist = path.join(__dirname, "../../..", "apps", "desktop", "dist");
 const shots = [];
 const types = {
   ".html": "text/html; charset=utf-8",

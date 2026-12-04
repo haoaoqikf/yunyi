@@ -173,15 +173,6 @@ it("决策卡将方案选择作为核心动作提交", () => {
   expect(act).toHaveBeenCalledWith("choose_1");
 });
 
-it("交付文件卡只转发核心提供的定位动作", () => {
-  const act = vi.fn(async () => {});
-  const card = surface("file", {name: "book.pdf", path: "Downloads/book.pdf", size: 10});
-  card.actions = [{id: "reveal", style: "primary"}];
-  render(<SurfaceHost surface={card} act={act} busy={false} />);
-  fireEvent.click(screen.getByRole("button", { name: "打开所在目录" }));
-  expect(act).toHaveBeenCalledExactlyOnceWith("reveal");
-});
-
 it("高影响确认展示确切内容并只转发选择", () => {
   const act = vi.fn(async () => {});
   const card = surface("decision", {

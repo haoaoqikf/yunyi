@@ -4,7 +4,7 @@
 供应商设置。保持运行，直到被终止。
 
 用法：
-    python scripts/serve-fake-provider.py --data-dir <目录> --workspace <目录>
+    python tests/desktop/support/serve-fake-provider.py --data-dir <目录> --workspace <目录>
 """
 
 import argparse
@@ -13,7 +13,7 @@ import sys
 import time
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[1]
+root = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(root / "packages/core/src"))
 sys.path.insert(0, str(root / "packages/core/tests"))
 
@@ -24,19 +24,21 @@ from yunyi_core.storage import Store  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--data-dir", required=True)
-parser.add_argument("--workspace", required=True)
+parser.add_argument("--workspace")
 parser.add_argument("--target", default="验收.md")
 parser.add_argument("--rounds", type=int, default=3, help="可重复的授权轮次")
 parser.add_argument(
     "--tool",
-    choices=["write", "trash", "secret", "views"],
+    choices=["write", "trash", "secret", "views", "config"],
     default="write",
     help="生成哪一类交互：写入、回收站删除、凭据配置或四类视图",
 )
 args = parser.parse_args()
+if args.tool != "config" and not args.workspace:
+    parser.error("这个场景需要隔离的工作目录")
 
 steps = []
-for index in range(args.rounds if args.tool != "views" else 0):
+for index in range(args.rounds if args.tool not in {"views", "config"} else 0):
     if args.tool == "trash":
         steps.append(
             {
@@ -60,6 +62,12 @@ for index in range(args.rounds if args.tool != "views" else 0):
             }
         )
         steps.append({"kind": "text", "text": "已写入。"})
+
+if args.tool == "config":
+    steps = [
+        {"kind": "tool", "name": "request_config", "args": {"item": "local_workspace"}},
+        {"kind": "text", "text": "请把要授权的目录填在下面的输入框里。"},
+    ]
 
 if args.tool == "views":
     panel = example_panel()
@@ -104,8 +112,9 @@ if args.tool == "views":
 provider = FakeProvider("openai", steps)
 
 with provider:
-    workspace = Path(args.workspace)
-    workspace.mkdir(parents=True, exist_ok=True)
+    workspace = Path(args.workspace) if args.tool != "config" else None
+    if workspace is not None:
+        workspace.mkdir(parents=True, exist_ok=True)
     if args.tool == "trash":
         for index in range(args.rounds):
             (workspace / f"{index + 1}-旧稿{index + 1}.txt").write_text(
@@ -130,7 +139,8 @@ with provider:
             key="fake-key",
         )
         service.providers.select(saved["id"], "fake")
-        service.handlers["workspace.configure"](path=str(workspace))
+        if workspace is not None:
+            service.handlers["workspace.configure"](path=str(workspace))
     finally:
         service.close()
     print(f"ready {provider.base_url}", flush=True)

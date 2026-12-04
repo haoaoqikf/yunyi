@@ -50,11 +50,9 @@ npm run desktop
 - 「下载」和「导出」默认写入系统下载目录的「云仪」子目录。结果卡可定位，重名会编号。可以在对话里配置独立的默认下载目录；用户指定的已授权项目目录优先。导出失败时资源仍可在原消息回看。
 - 已授予的全局能力不会因常规文件操作再弹批准卡。现有项目范围、显式撤权、外部执行器自身权限照旧。邮件发送与支付目前只是核心确认机制和假服务验收，未接入真实服务。
 
-## 资源预览回归验证
+## 业务测试与验收
 
-安装前端和 Python 核心依赖后，运行 `npm run build` 和 `npm run test:e2e:resources`。可用 `YUNYI_TEST_PYTHON` 指定虚拟环境的 Python，用 `YUNYI_TEST_CHROMIUM` 指定 Chromium；未指定浏览器时可先执行 `npx playwright-core install chromium --only-shell`。
-
-这组测试使用构建产物、Chromium、独立 SQLite 数据和真实 Python 资源接口，覆盖正文与文件卡、页码与缩放、网页切换与恢复、已保存版本和失败重试。它不调用真实模型。Windows 安装版的 WebView2 与 Tauri 通信仍用 `scripts/verify-resources.cjs` 验收。
+优先从对话或真实核心协议入口验证业务结果，单测只保护难在端到端稳定覆盖的边界。完整命令、环境和覆盖范围见[桌面业务验收](tests/desktop/README.md)。真实供应商抽查、物理课堂和性能对照位于 [experiments](experiments/README.md)，不进入日常测试。
 
 ## 使用 OpenSpec
 

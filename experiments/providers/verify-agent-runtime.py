@@ -1,7 +1,7 @@
 """P0 校验：依赖可导入、模型可构造、工具往返可用、请求头不外泄。
 
 用法：
-    .venv/Scripts/python scripts/verify-agent-runtime.py
+    .venv/Scripts/python experiments/providers/verify-agent-runtime.py
 
 脚本只访问本机回环地址上的假供应商，不发出真实模型请求。
 """
@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "packages/core/src"))
 sys.path.insert(0, str(ROOT / "packages/core/tests"))
 

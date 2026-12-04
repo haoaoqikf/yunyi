@@ -44,4 +44,4 @@
 - [Resources.tsx](../apps/desktop/src/Resources.tsx) 渲染消息内的资源入口与内嵌媒体，[ResourcePanel.tsx](../apps/desktop/src/ResourcePanel.tsx) 按类型分派右侧视图。读取逻辑集中在 [resource.ts](../apps/desktop/src/resource.ts)：按 4 MB 分块获取内容、组装 Blob，并复用同一资源版本的缓存；查看位置由 [viewState.ts](../apps/desktop/src/viewState.ts) 按版本保存。新增资源类型时同步协议枚举、核心登记和两端视图。
 - [SurfaceHost.tsx](../apps/desktop/src/SurfaceHost.tsx) 按类型分派实例视图，[ModalHost.tsx](../apps/desktop/src/ModalHost.tsx) 负责弹窗承载。动作携带实例版本发往核心，桌面按版本合并更新并在刷新时对齐时间线。
 - [面板运行时](../apps/desktop/src/panel/) 依据核心编译的表达式树在本地计算。参数、读数和选择属于当前查看状态。业务写入及授权由核心处理。
-- 跨进程消息通过 [client.ts](../apps/desktop/src/client.ts) 交换，遵循[共享协议](../packages/protocol/schemas/v1.json)。修改组件时核对协议类型、视图登记和对应测试。界面回归使用 `npm test`，桌面链路通过[桌面验证脚本](../scripts/verify-desktop-ui.cjs)按场景检查。
+- 跨进程消息通过 [client.ts](../apps/desktop/src/client.ts) 交换，遵循[共享协议](../packages/protocol/schemas/v1.json)。修改组件时核对协议类型、视图登记和对应测试。界面回归使用 `npm test`，桌面链路通过[桌面验证脚本](../tests/desktop/verify-desktop-ui.cjs)按场景检查。

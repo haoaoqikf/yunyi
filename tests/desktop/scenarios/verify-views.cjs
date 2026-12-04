@@ -2,10 +2,10 @@
  * 桌面验收：任务总览、表格、文件卡随原问题呈现，模型生成的柱状图随回答呈现。
  *
  * 前置：以 `--remote-debugging-port=39333` 启动的桌面应用，数据目录由
- * `scripts/serve-fake-provider.py --tool views` 准备。文件卡读取工作目录内的
+ * `tests/desktop/support/serve-fake-provider.py --tool views` 准备。文件卡读取工作目录内的
  * 文件元数据，属于受全局授权约束的本地文件能力，脚本会先完成一次授权。
  *
- * 用法：node scripts/verify-views.cjs [输出目录]
+ * 用法：node tests/desktop/scenarios/verify-views.cjs [输出目录]
  */
 
 const fs = require("fs");
@@ -16,7 +16,7 @@ const { chromium } = require("playwright-core");
 const { captureAppearance } = require("./capture-desktop-appearance.cjs");
 
 const out = process.argv[2] || process.env.TEMP;
-const dist = path.join(__dirname, "..", "apps", "desktop", "dist");
+const dist = path.join(__dirname, "../../..", "apps", "desktop", "dist");
 const shots = [];
 const types = {
   ".html": "text/html; charset=utf-8",

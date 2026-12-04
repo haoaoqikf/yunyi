@@ -20,7 +20,13 @@
 
 ## 验证与评估
 
-- 用隔离数据和模拟服务做可重复回归，用安装版、真实供应商、授权仓库与真实适配器完成发布前验收。[核心端到端用例](../packages/core/tests/e2e/) · [桌面验证脚本](../scripts/verify-desktop-ui.cjs) · [真实问答验证脚本](../scripts/verify-real-e2e.py) · [ACP 验证脚本](../scripts/verify-acp.py)
+### 测试架构
+
+- Windows 桌面验收从真实对话入口检查最终结果；Python 核心协议套件覆盖低成本的业务分支。Chromium 桥接验证独立命名，不当作 Windows 原生证据。
+- 测试夹具与启动脚本在 [tests/desktop](../tests/desktop/README.md)；真实模型验证与性能对照按需运行，不作为日常回归门槛。
+
+
+- 用隔离数据和模拟服务做可重复回归，用安装版、真实供应商、授权仓库与真实适配器完成发布前验收。[核心端到端用例](../packages/core/tests/e2e/) · [桌面验证脚本](../tests/desktop/verify-desktop-ui.cjs) · [真实问答验证脚本](../experiments/providers/verify-real-e2e.py) · [ACP 验证脚本](../experiments/providers/verify-acp.py)
 - 固定事件回放应覆盖应提醒、应保持沉默和重复变化，并抽查未触发提醒的事件以评估漏报。
 
 | 评估维度 | 观察内容 |
@@ -40,7 +46,7 @@
 
 - 核心新增资源标识、递增版本、执行期登记和消息引用，内容保存在数据根 `resources/<标识>/<版本>.bin`；读取按 4 MB 分块，时间线与流式快照只带元数据。生成网页登记时把同目录 CSS、脚本和图片内联为离线页面，目录外素材不进入页面。
 - 桌面对话支持选图和粘贴截图，图片随消息提交；模型能力为不支持时不发请求并在原问题保留重试入口，未知能力收到 4xx 时提示切换模型。回答中的图片和视频内嵌显示，文档、代码、PDF 和网页在右侧查看；图片放大与内嵌共用同一版本缓存，视频位置、PDF 页码与缩放、文档滚动位置按版本保存。PDF 使用本地渲染器翻页缩放，不依赖 WebView2 自带阅读器。声明式面板可从内嵌卡片在右侧打开并共享参数。
-- 隔离数据验证：核心端 287 项全部通过，桌面 138 项测试、TypeScript 类型检查和生产构建通过；协议共享样例在两端校验通过，OpenSpec 严格验证 15 项通过。资源面板安装版场景由 `node scripts/verify-desktop-ui.cjs resources` 覆盖。同时修正了小窗口模式的提示词长度和工具定义预留，使 8K、32K 窗口的历史召回与长历史测试恢复通过。
+- 隔离数据验证：核心端 287 项全部通过，桌面 138 项测试、TypeScript 类型检查和生产构建通过；协议共享样例在两端校验通过，OpenSpec 严格验证 15 项通过。资源面板安装版场景由 `node tests/desktop/verify-desktop-ui.cjs resources` 覆盖。同时修正了小窗口模式的提示词长度和工具定义预留，使 8K、32K 窗口的历史召回与长历史测试恢复通过。
 - 安装版验证：使用仓库 `.tools` 中的 Rust GNU 工具链和 llvm-mingw 构建 E2E NSIS 安装包，在隔离目录安装后由 Playwright 驱动实际 WebView2 通过。图片、PDF 本地渲染、生成网页沙箱与内联脚本、计算器参数接续、视频播放均通过；核心与宿主的安装目录布局、资源和迁移正常。真实供应商的图片请求未使用外部凭据验证，OpenAI Chat Completions 与 Anthropic Messages 的图片请求体由假供应商回归覆盖。
 - 生成网页的沙箱不开放同源权限。安装版会为应用自身脚本注入 CSP 哈希，使 `unsafe-inline` 失效；为使沙箱页面的内联脚本可运行，配置只对 `script-src` 关闭自动哈希注入。该取舍应随预览协议演进继续收紧。
 

@@ -100,7 +100,7 @@ async function quitFromTray(app, python) {
   try {
     await exec(
       python,
-      [path.join(__dirname, "quit-e2e-tray.py"), title, String(app.child.pid)],
+      [path.join(__dirname, "../support", "quit-e2e-tray.py"), title, String(app.child.pid)],
       { timeout: 35_000, windowsHide: true },
     );
   } catch (error) {

@@ -11,7 +11,7 @@ from yunyi_core import expressions
 
 CASES = json.loads(
     (
-        Path(__file__).parents[2] / "protocol/fixtures/expressions.json"
+        Path(__file__).parents[3] / "protocol/fixtures/expressions.json"
     ).read_text(encoding="utf-8")
 )["cases"]
 

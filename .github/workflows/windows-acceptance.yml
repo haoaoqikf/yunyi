@@ -1,0 +1,54 @@
+name: Windows business acceptance
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop-delivery:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      PYTHONUTF8: "1"
+      PYDANTIC_AI_NO_BANNER: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install repository dependencies
+        run: |
+          python -m venv .venv
+          $python = (Resolve-Path .venv/Scripts/python.exe).Path
+          & $python -m pip install -c packages/core/requirements-dev.txt -e "packages/core[dev]"
+          "YUNYI_TEST_PYTHON=$python" >> $env:GITHUB_ENV
+          npm ci
+      - name: Build isolated test installer
+        run: |
+          & $env:YUNYI_TEST_PYTHON scripts/prepare-desktop.py
+          npm run tauri -w @yunyi/desktop -- build --config src-tauri/tauri.e2e.conf.json --bundles nsis
+          $installer = Get-ChildItem apps/desktop/src-tauri/target -Recurse -File -Filter "云仪 E2E_*-setup.exe" | Select-Object -First 1
+          if (!$installer) { throw "Missing isolated E2E installer" }
+          "YUNYI_E2E_INSTALLER=$($installer.FullName)" >> $env:GITHUB_ENV
+      - name: Verify native chat, preview, download and restart
+        run: npm run test:e2e:desktop -- delivery .tools/windows-acceptance
+      - name: Save fixture failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-delivery-failure
+          path: |
+            .tools/windows-acceptance/*/out/*.png
+            .tools/windows-acceptance/*/provider.log
+          if-no-files-found: ignore
+          retention-days: 7

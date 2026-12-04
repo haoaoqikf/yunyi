@@ -5,7 +5,7 @@
 保持原样（与日常安装共用命名空间，绝不删除）。
 
 用法：
-    .venv/Scripts/python scripts/verify-real-e2e.py [--only NAME,...] [--keep]
+    .venv/Scripts/python experiments/providers/verify-real-e2e.py [--only NAME,...] [--keep]
 
 输出：每个场景一行 PASS/FAIL，报告写入证据目录 report.json。
 """
@@ -22,7 +22,7 @@ import traceback
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "packages/core/src"))
 sys.path.insert(0, str(ROOT / "packages/core/tests"))
 

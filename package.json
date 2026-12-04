@@ -9,10 +9,14 @@
     "dev": "npm run dev -w @yunyi/desktop",
     "build": "npm run build -w @yunyi/desktop",
     "test": "npm test -w @yunyi/desktop",
-    "test:e2e:memory": "node scripts/verify-memory-desktop.cjs",
-    "test:e2e:resources": "node scripts/verify-resource-browser.cjs",
+    "test:e2e:memory": "node tests/desktop/scenarios/verify-memory-desktop.cjs",
+    "test:e2e:resources": "node tests/desktop/run.cjs browser resources",
     "desktop": "npm run tauri -w @yunyi/desktop -- dev",
-    "bundle": "npm run tauri -w @yunyi/desktop -- build"
+    "bundle": "npm run tauri -w @yunyi/desktop -- build",
+    "test:e2e": "node tests/desktop/run.cjs",
+    "test:e2e:core": "node tests/desktop/run.cjs core",
+    "test:e2e:desktop": "node tests/desktop/run.cjs desktop",
+    "test:e2e:browser": "node tests/desktop/run.cjs browser"
   },
   "devDependencies": {
     "playwright-core": "1.65.1"

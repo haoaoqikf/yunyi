@@ -70,4 +70,8 @@ missing = resources.register(png_bytes(12, 8), "temporarily-missing.png", kind="
 reply("暂时找不到的图片。", (missing,))
 file = resources.root / missing["id"] / "1.bin"
 file.rename(file.with_suffix(".saved"))
-print(json.dumps({"image": image["id"], "missing": missing["id"]}))
+document = resources.register("# 验收文档\n\n完整正文。".encode(), "note.md", kind="document")
+reply("暂时找不到的 Markdown 文档。", (document,))
+doc_file = resources.root / document["id"] / "1.bin"
+doc_file.rename(doc_file.with_suffix(".saved"))
+print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"]}))

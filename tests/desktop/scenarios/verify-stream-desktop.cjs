@@ -11,7 +11,7 @@ async function main() {
   const [port, output] = process.argv.slice(2);
   assert.ok(
     /^\d+$/.test(port) && output,
-    "用法：node scripts/verify-stream-desktop.cjs <本机端口> <报告文件>",
+    "用法：node tests/desktop/scenarios/verify-stream-desktop.cjs <本机端口> <报告文件>",
   );
   const browser = await chromium.connectOverCDP("http://127.0.0.1:" + port);
   try {

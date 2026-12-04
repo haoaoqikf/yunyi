@@ -1,0 +1,28 @@
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const root = path.resolve(__dirname, "../..");
+const [layer, scenario, ...options] = process.argv.slice(2);
+const python = process.env.YUNYI_TEST_PYTHON || "python";
+function run(binary, args) {
+  const r = spawnSync(binary, args, { cwd: root, env: process.env, stdio: "inherit" });
+  if (r.error) throw r.error;
+  if (r.status !== 0) process.exit(r.status ?? 1);
+}
+if (layer === "desktop") {
+  if (process.platform !== "win32") throw Error("桌面验收需要 Windows / WebView2，请在非 Windows 环境使用 test:e2e:browser。");
+  run(process.execPath, [path.join(__dirname, "verify-desktop-ui.cjs"), scenario ?? "delivery", ...options]);
+} else if (layer === "browser") {
+  const groups = {
+    delivery: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs")]),
+    resources: () => run(process.execPath, [path.join(__dirname, "scenarios/verify-resource-browser.cjs")]),
+  };
+  if (scenario && !Object.hasOwn(groups, scenario)) throw Error("可选浏览器场景：delivery、resources");
+  if (scenario) groups[scenario](); else for (const group of Object.values(groups)) group();
+} else if (layer === "core") {
+  if (process.platform !== "win32") throw Error("真实核心子进程套件需要 Windows；Chromium 桥接验证可在 Linux 运行。");
+  run(python, ["-m", "pytest", "packages/core/tests/e2e", ...(scenario ? [scenario, ...options] : options)]);
+} else {
+  throw Error("用法：npm run test:e2e -- <core|browser|desktop> [场景]");
+}

@@ -1,0 +1,34 @@
+# 桌面业务验收
+
+日常核心回归、浏览器桥接验证、Windows 安装版验收各自有入口。测试从用户输入、资源卡点击等业务入口开始，不以组件内部状态代替结果。
+
+| 入口 | 实际覆盖 | 已替换的边界 |
+| --- | --- | --- |
+| `npm run test:e2e:core` | Windows 上真实核心子进程、逐行协议和 SQLite | 本机假模型等外部服务 |
+| `npm run test:e2e:browser` | Chromium + 真实构建产物 + 核心，默认运行交付和预览 | Tauri 传输、测试专用外部输入及系统目录定位 |
+| `npm run test:e2e:desktop -- delivery` | Windows 测试安装版 + 真实 Tauri IPC、WebView2、核心、目录定位调用 | 模型、文件 HTTP 服务及测试目录，不接触日常凭据 |
+
+## 浏览器验证
+
+先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery` 或 `-- resources`。
+
+## Windows 安装版验收
+
+在已装 Windows C++ 构建工具、Rust、WebView2 和 Node 的环境中：
+
+```powershell
+python -m venv .venv
+$env:YUNYI_TEST_PYTHON = (Resolve-Path .venv/Scripts/python.exe).Path
+& $env:YUNYI_TEST_PYTHON -m pip install -c packages/core/requirements-dev.txt -e "packages/core[dev]"
+npm ci
+& $env:YUNYI_TEST_PYTHON scripts/prepare-desktop.py
+npm run tauri -w @yunyi/desktop -- build --config src-tauri/tauri.e2e.conf.json --bundles nsis
+$env:YUNYI_E2E_INSTALLER = (Get-ChildItem apps/desktop/src-tauri/target -Recurse -Filter "云仪 E2E_*-setup.exe" | Select-Object -First 1).FullName
+npm run test:e2e:desktop -- delivery
+```
+
+交付场景从空白会话出发：生成并操作网页、下载两个同名且内容不同的 PDF、检查两个文件都保留、从结果卡请求打开正确目录、确认没有多余工作目录或全局授权卡，重启后再回看。项目专用的测试核心只安装到临时测试目录，不进入正式包。它从本机假服务器读取文件，Windows 场景调用真实系统定位；浏览器场景只检查传给系统入口的路径。失败截图保留在隔离的证据目录。
+
+`resources`、`views`、`surfaces`、`modal`、`config` 仍可通过同一个 Windows 入口单独运行。真实供应商、ACP 真服务和性能实验见 [experiments](../../experiments/README.md)。
+
+测试精简：文档读取失败后的重试、生成网页的源码切换与隔离、交付文件的目录定位均已有浏览器业务场景，移除了三条仅检查组件渲染或动作转发的重复测试。

@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { call, type ChatMessage, type ResourceReference } from "../src/client";
-import { ResourcePanel } from "../src/ResourcePanel";
 import { MessageResources } from "../src/Resources";
 import { MessageContent, ReplyStream } from "../src/StreamingReply";
 import { cleanWebParams } from "../src/viewState";
@@ -70,40 +69,6 @@ it("正文已经内嵌的资源链接不再重复列出", async () => {
     />,
   );
   expect(screen.queryByTitle("打开图.png")).toBeNull();
-});
-
-it("文档在右侧完整阅读，失败时提供重试", async () => {
-  mockCall.mockResolvedValue({
-    resource: { media_type: "text/markdown", size: 5 },
-    content_base64: encode("hello"),
-  });
-  render(
-    <ResourcePanel
-      resource={resource()}
-      onClose={() => {}}
-      opener={null}
-    />,
-  );
-  expect(await screen.findByText("hello")).toBeTruthy();
-});
-
-it("网页可切换源码并隔离运行", async () => {
-  const html = "<h1>复利计算器</h1><script>1 + 1</script>";
-  mockCall.mockResolvedValue({
-    resource: { media_type: "text/html", size: html.length },
-    content_base64: encode(html),
-  });
-  render(
-    <ResourcePanel
-      resource={resource({ kind: "web", name: "calculator.html" })}
-      onClose={() => {}}
-      opener={null}
-    />,
-  );
-  const frame = await screen.findByTitle("calculator.html");
-  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
-  fireEvent.click(screen.getByText("查看源码"));
-  expect(await screen.findByText(/复利计算器/)).toBeTruthy();
 });
 
 it("回答中的资源链接与内嵌图片打开同一版本", async () => {

@@ -1,0 +1,150 @@
+/** Chromium 验证：用跨进程的真实核心，只替代 Tauri 传输与 Windows 系统入口。 */
+const assert = require("node:assert/strict");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const readline = require("node:readline");
+const { chromium } = require("playwright-core");
+const { delivery } = require("../scenarios/delivery.cjs");
+const repo = path.resolve(__dirname, "../../..");
+const dist = path.join(repo, "apps/desktop/dist");
+const python = process.env.YUNYI_TEST_PYTHON || "python";
+const types = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".html": "text/html; charset=utf-8" };
+const { app: { security: { csp } } } = require("../../../apps/desktop/src-tauri/tauri.conf.json");
+
+function start(script, data, onEvent = () => {}) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(all|https?|no)_proxy$/i.test(key)));
+  env.NO_PROXY = "127.0.0.1,localhost";
+  const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data],
+    { env });
+  const pending = new Map();
+  const stdout = readline.createInterface({ input: child.stdout });
+  child.stderr.pipe(process.stderr);
+  let readyResolve;
+  let readyReject;
+  let readyTimer;
+  let diagnostics = "";
+  const ready = new Promise((resolve, reject) => {
+    readyResolve = resolve; readyReject = reject;
+    readyTimer = setTimeout(() => reject(new Error("测试进程启动超时：" + script)), 20000);
+  });
+  const settled = (error) => {
+    clearTimeout(readyTimer);
+    readyReject(error);
+    for (const p of pending.values()) {
+      clearTimeout(p.timer); p.reject(error);
+    }
+    pending.clear();
+  };
+  child.on("error", settled);
+  child.on("exit", (code) => settled(new Error(`测试进程退出：${script} (${code}) ${diagnostics}`)));
+  child.stderr.on("data", (chunk) => { diagnostics = (diagnostics + chunk).slice(-2000); });
+  stdout.on("line", (line) => {
+    let packet;
+    try { packet = JSON.parse(line); } catch { if (line !== "ready") return; }
+    if (line === "ready" || packet?.name === "ready") {
+      clearTimeout(readyTimer); readyResolve();
+    } else if (packet?.kind === "event") {
+      onEvent(packet);
+    } else if (packet?.kind === "response" && pending.has(packet.id)) {
+      const p = pending.get(packet.id);
+      pending.delete(packet.id); clearTimeout(p.timer); p.resolve(packet);
+    }
+  });
+  return {
+    ready,
+    request(packet) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { pending.delete(packet.id); reject(new Error("核心请求超时：" + packet.method)); }, 24000);
+        pending.set(packet.id, { resolve, reject, timer });
+        child.stdin.write(JSON.stringify(packet) + "\n");
+      });
+    },
+    async close() {
+      if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+      const exit = new Promise((resolve) => child.once("exit", resolve));
+      child.stdin.end();
+      const kill = setTimeout(() => child.kill(), 5000);
+      try { await exit; } finally { clearTimeout(kill); }
+    },
+  };
+}
+async function main() {
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), "yunyi-delivery-"));
+  const data = path.join(run, "data");
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const file = path.resolve(dist, "." + (url.pathname === "/" ? "/index.html" : url.pathname));
+    if (!file.startsWith(dist + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404).end(); return;
+    }
+    res.writeHead(200, { "Content-Type": types[path.extname(file)] || "application/octet-stream",
+      "Content-Security-Policy": csp });
+    fs.createReadStream(file).pipe(res);
+  });
+  let provider, core, browser, page;
+  const forward = (packet) => {
+    if (page) void page.evaluate((event) => window.__deliveryDispatch?.(event), packet).catch(() => {});
+  };
+  let failed = true;
+  try {
+    provider = start("delivery-fixture.py", data);
+    await provider.ready;
+    core = start("delivery-core.py", data, forward);
+    await core.ready;
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
+    page = await browser.newPage({ viewport: {width: 1360, height: 900} });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.exposeBinding("__deliveryCoreRequest", ({frame}, request) => {
+      assert.equal(frame, page.mainFrame());
+      return core.request(request);
+    });
+    await page.addInitScript(() => {
+      if (window !== window.top) return;
+      let callback = 0;
+      const callbacks = new Map(), listeners = new Map();
+      window.__deliveryDispatch = (payload) => {
+        for (const [id, info] of listeners) if (info.event === "core-event") {
+          callbacks.get(info.handler)?.({ event: info.event, id, payload });
+        }
+      };
+      window.__TAURI_INTERNALS__ = {
+        transformCallback: (fn) => { callbacks.set(++callback, fn); return callback; },
+        invoke: async (cmd, args) => {
+          if (cmd === "core_request") return window.__deliveryCoreRequest(args.request);
+          if (cmd === "plugin:event|listen") { listeners.set(++callback, args); return callback; }
+          if (cmd === "startup_snapshot") return null;
+          if (["reconnect", "sync_titlebar", "plugin:event|unlisten"].includes(cmd)) return;
+          throw new Error("未声明的宿主命令：" + cmd);
+        },
+      };
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
+    });
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    try {
+      await delivery(page, {data});
+      await core.close();
+      core = start("delivery-core.py", data, forward);
+      await core.ready;
+      await page.reload();
+      await delivery(page, {data}, {restarted: true});
+      assert.deepEqual(errors, []);
+    } catch (error) {
+      await page.screenshot({path: path.join(run, "failed.png")}).catch(() => {});
+      throw error;
+    }
+    failed = false;
+  } finally {
+    await browser?.close();
+    await core?.close();
+    await provider?.close();
+    server.close();
+    if (!failed) fs.rmSync(run, {recursive: true, force: true});
+    else console.error("隔离失败证据：" + run);
+  }
+}
+main().catch((e) => { console.error(e); process.exitCode = 1; });

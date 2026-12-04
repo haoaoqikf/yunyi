@@ -1,0 +1,87 @@
+"""隔离的 HTTP 模型/文件夹具。只给桌面交付场景使用。"""
+
+import argparse
+import json
+from runpy import run_path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import sys
+from threading import Thread
+
+from yunyi_core.execution_trust import CAPABILITIES
+from yunyi_core.storage import Store, save_setting
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "packages/core/tests"))
+from fixtures.fake_provider import FakeProvider
+
+PDF_BYTES = run_path(str(Path(__file__).with_name("seed-resources.py")))["pdf_bytes"]()
+
+HTML = """<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>交付验收</title></head>
+<body><h1>交付验收网页</h1><input id="n" value="2" type="number"><output id="result">4</output>
+<script>const n=document.getElementById('n'); n.oninput=()=>{document.getElementById('result').textContent=n.value*n.value};</script>
+</body></html>"""
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--data-dir", required=True, type=Path)
+    args = p.parse_args()
+    data = args.data_dir.resolve()
+    marker = data / "delivery-fixture.json"
+    data.mkdir(parents=True, exist_ok=True)
+    # 一条场景只在干净的临时数据库中运行，从不读取日常数据及凭据。
+    if (data / "yunyi.sqlite3").exists() or marker.exists():
+        p.error("交付验收必须使用全新的隔离数据目录")
+
+    class PdfServer(BaseHTTPRequestHandler):
+        downloads = 0
+
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            if self.path != "/delivery.pdf":
+                self.send_error(404)
+                return
+            type(self).downloads += 1
+            body = PDF_BYTES.replace(b"Yunyi PDF", f"Fixture {type(self).downloads}".encode())
+            self.send_response(200)
+            self.send_header("Content-Type", "application/pdf")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), PdfServer) as pdf:
+        worker = Thread(target=pdf.serve_forever, daemon=True)
+        worker.start()
+        url = f"http://127.0.0.1:{pdf.server_port}/delivery.pdf"
+        steps = [
+            {"kind": "tool", "name": "create_web_artifact", "args": {"name": "delivery.html", "html": HTML}},
+            {"kind": "text", "text": "网页已生成，可以预览。"},
+        ]
+        for sequence in ("第一次", "第二次"):
+            steps.extend([
+                {"kind": "tool", "name": "download_file", "args": {"url": url}},
+                {"kind": "text", "text": f"{sequence}下载完成。"},
+            ])
+        with FakeProvider("openai", steps) as model:
+            with Store(data).connect() as db:
+                db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
+                           ("delivery-test", "本机假供应商", "openai", model.base_url,
+                            json.dumps([{"id": "fake", "context_window": 262144}])))
+                save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
+                save_setting(db, "vault", "delivery-fixture")
+                save_setting(db, "execution_trust", {"revision": 1, "granted": {
+                    key: spec[0] for key, spec in CAPABILITIES.items()
+                }})
+            marker.write_text(json.dumps({"pdf": url}), encoding="utf-8")
+            print("ready", flush=True)
+            try:
+                sys.stdin.read()
+            finally:
+                pdf.shutdown()
+
+
+if __name__ == "__main__":
+    main()

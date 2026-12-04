@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "verify-physics-history.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "verify-physics-history.py"
 audit = runpy.run_path(str(SCRIPT))
 
 

@@ -2,7 +2,7 @@
 
 - [x] 1.1 升级 OpenAI、Anthropic SDK 约束，引入 `pydantic-ai-slim` 与 `pydantic-ai-harness`，重新锁定开发依赖。
 - [x] 1.2 新增 `agent/models.py`，按当前选择构造模型并保持请求头隔离、网关会话头和错误脱敏。
-- [x] 1.3 编写 `scripts/verify-agent-runtime.py`，离线验证依赖导入、模型构造与最小运行。
+- [x] 1.3 编写 `experiments/providers/verify-agent-runtime.py`，离线验证依赖导入、模型构造与最小运行。
 - [x] 1.4 更新 PyInstaller 配置，验证单文件与目录两种构建都能加载新依赖。
 
 ## 2. 运行时与问答链路

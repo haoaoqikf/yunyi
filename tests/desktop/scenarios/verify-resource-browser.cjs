@@ -1,7 +1,7 @@
 /**
  * Browser/Core acceptance test: actual production React assets + Chromium +
  * real Python JSON-lines service and SQLite. Only the Tauri transport is replaced.
- * npm run build; YUNYI_TEST_PYTHON=... node scripts/verify-resource-browser.cjs
+ * npm run build; YUNYI_TEST_PYTHON=... node tests/desktop/scenarios/verify-resource-browser.cjs
  * Optionally set YUNYI_TEST_CHROMIUM to an installed Chromium executable.
  */
 const assert = require("node:assert/strict");
@@ -13,15 +13,15 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 
-const root = path.resolve(__dirname, "..");
+const root = path.resolve(__dirname, "../../..");
 const dist = path.join(root, "apps", "desktop", "dist");
 const python = process.env.YUNYI_TEST_PYTHON || "python";
 const types = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".html": "text/html; charset=utf-8", ".woff2": "font/woff2" };
-const { app: { security: { csp } } } = require("../apps/desktop/src-tauri/tauri.conf.json");
+const { app: { security: { csp } } } = require(path.join(root, "apps/desktop/src-tauri/tauri.conf.json"));
 
 function startCore(data) {
-  const process = spawn(python, [path.join(__dirname, "serve-resource-browser.py"), "--data-dir", data]);
+  const process = spawn(python, [path.join(__dirname, "../support", "serve-resource-browser.py"), "--data-dir", data]);
   const calls = [];
   const pending = new Map();
   const lines = readline.createInterface({ input: process.stdout });
@@ -66,7 +66,7 @@ function startCore(data) {
 
 async function main() {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "yunyi-resource-e2e-"));
-  const seed = JSON.parse(execFileSync(python, [path.join(__dirname, "seed-resource-browser.py"), data], { encoding: "utf8" }));
+  const seed = JSON.parse(execFileSync(python, [path.join(__dirname, "../support", "seed-resource-browser.py"), data], { encoding: "utf8" }));
   let core = startCore(data);
   const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
@@ -165,6 +165,17 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('aside img[alt="temporarily-missing.png"]')?.naturalWidth === 12);
     await close(missing);
     pass("资源暂缺时显示清晰反馈，恢复文件后可重试");
+
+    await chip("note.md").click();
+    const document = panel("note.md");
+    await document.getByRole("button", { name: "重试" }).waitFor();
+    const docFile = path.join(data, "resources", seed.document, "1.bin");
+    fs.renameSync(docFile.replace(/\.bin$/, ".saved"), docFile);
+    await document.getByRole("button", { name: "重试" }).click();
+    await document.getByRole("heading", { name: "验收文档" }).waitFor();
+    await document.getByText("完整正文。", { exact: true }).waitFor();
+    await close(document);
+    pass("Markdown 文档首次读取失败后可恢复，并呈现标题及完整正文");
 
     await chip("two-pages.pdf").click();
     const pdf = panel("two-pages.pdf");

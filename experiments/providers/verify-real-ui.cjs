@@ -3,9 +3,9 @@
  * 与重开后的持久化。
  *
  * 前置：以 `--remote-debugging-port=39333` 启动的桌面应用，数据目录由
- * `scripts/seed-real-provider.py` 复制了日常供应商配置。
+ * `experiments/providers/seed-real-provider.py` 复制了日常供应商配置。
  *
- * 用法：node scripts/verify-real-ui.cjs [输出目录]
+ * 用法：node experiments/providers/verify-real-ui.cjs [输出目录]
  */
 
 const fs = require("fs");
@@ -15,7 +15,7 @@ const { chromium } = require("playwright-core");
 const out = process.argv[2] || process.env.TEMP;
 const workspace = process.argv[3];
 const restarting = process.argv[4] === "restart";
-const dist = path.join(__dirname, "..", "apps", "desktop", "dist");
+const dist = path.join(__dirname, "../..", "apps", "desktop", "dist");
 const question =
   "请用比较表列出三种早餐搭配的热量、准备时间和价格，再用两句话给结论。";
 const shots = [];

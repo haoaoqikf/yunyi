@@ -3,7 +3,7 @@ import json
 import pytest
 
 from yunyi_core.storage import Store, message, save_setting
-from scripts.physics_course.restore_history import restore_history
+from experiments.physics_course.restore_history import restore_history
 
 
 def test_restore_into_existing_timeline_preserves_evidence_and_personal_settings(tmp_path):

@@ -4,12 +4,12 @@
 | --- | --- | --- |
 | 前端全量 | `npm test` | 15 个文件，120 项通过。覆盖历史组件降级、流式重试、五类面板图表及输入联动。 |
 | 核心回归 | `.venv/Scripts/python.exe -m pytest packages/core/tests --basetemp <独立目录> -q` | 267 项全部通过。首轮共用临时目录时，重启授权恢复用例失败。该用例单独复跑通过，随后独立目录全量复跑通过。 |
-| 本地工作目录及设置 | `node scripts/verify-desktop-ui.cjs config` | 通过，四种外观截图位于 `.tools/ui-config-1796302721491/out`。 |
-| 授权确认与取消 | `node scripts/verify-desktop-ui.cjs modal` | 通过，验证焦点、关闭、重开、取消写回及文件保留。截图位于 `.tools/ui-modal-1796302833618/out`。 |
-| 文件写入与进度恢复 | `node scripts/verify-desktop-ui.cjs surfaces` | 通过，验证授权后写入、查看执行步骤、重开后的操作状态。 |
-| 业务视图与动态回答混排 | `node scripts/verify-desktop-ui.cjs views` | 通过，验证三种业务视图、柱状图、长中文滑块标签、参数联动、重连后保留历史面板，以及流式中断后在原问题处重试。截图位于 `.tools/ui-views-1796303446990/out`。 |
-| 真实模型桌面回答 | `node scripts/verify-desktop-ui.cjs real` | 通过，真实答复含比较表，重开后可回看。此项使用隔离桌面测试宿主。 |
-| 真实模型组件组合与追问 | `.venv/Scripts/python.exe scripts/verify-real-e2e.py --only components,panel_focus` | 两项通过。各场景运行一次，尚无跨模型稳定性数据。 |
+| 本地工作目录及设置 | `node tests/desktop/verify-desktop-ui.cjs config` | 通过，四种外观截图位于 `.tools/ui-config-1796302721491/out`。 |
+| 授权确认与取消 | `node tests/desktop/verify-desktop-ui.cjs modal` | 通过，验证焦点、关闭、重开、取消写回及文件保留。截图位于 `.tools/ui-modal-1796302833618/out`。 |
+| 文件写入与进度恢复 | `node tests/desktop/verify-desktop-ui.cjs surfaces` | 通过，验证授权后写入、查看执行步骤、重开后的操作状态。 |
+| 业务视图与动态回答混排 | `node tests/desktop/verify-desktop-ui.cjs views` | 通过，验证三种业务视图、柱状图、长中文滑块标签、参数联动、重连后保留历史面板，以及流式中断后在原问题处重试。截图位于 `.tools/ui-views-1796303446990/out`。 |
+| 真实模型桌面回答 | `node tests/desktop/verify-desktop-ui.cjs real` | 通过，真实答复含比较表，重开后可回看。此项使用隔离桌面测试宿主。 |
+| 真实模型组件组合与追问 | `.venv/Scripts/python.exe experiments/providers/verify-real-e2e.py --only components,panel_focus` | 两项通过。各场景运行一次，尚无跨模型稳定性数据。 |
 
 ## 固定响应覆盖
 

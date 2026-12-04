@@ -6,7 +6,7 @@
  * 宿主与核心取自 `target/release` 与 `binaries/core`，不重新编译；核心目录与
  * 宿主同目录的 `core/` 组装，与安装版布局一致。
  *
- * 用法：node scripts/verify-desktop-ui.cjs <views|surfaces|modal|config|real|real-execution> [证据目录]
+ * 用法：node tests/desktop/verify-desktop-ui.cjs <views|surfaces|modal|config|real|real-execution> [证据目录]
  */
 
 const assert = require("node:assert/strict");
@@ -19,9 +19,12 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { promisify } = require("node:util");
 
 const exec = promisify(execFile);
-const root = path.join(__dirname, "..");
+const root = path.join(__dirname, "..", "..");
 const release = path.join(root, "apps", "desktop", "src-tauri", "target", "release");
-const python = path.join(root, ".venv", "Scripts", "python.exe");
+const python = process.env.YUNYI_TEST_PYTHON || path.join(root, ".venv", "Scripts", "python.exe");
+const deliverySupport = path.join(__dirname, "support");
+const scenariosDir = path.join(__dirname, "scenarios");
+const experiments = path.join(root, "experiments", "providers");
 let port;
 
 function allocatePort() {
@@ -34,6 +37,13 @@ function allocatePort() {
   });
 }
 const scenarios = {
+  delivery: {
+    provider: [path.join(deliverySupport, "delivery-fixture.py")],
+    script: path.join(deliverySupport, "delivery-native.cjs"),
+    args: (ctx) => [ctx.data, ctx.out],
+    restart: true,
+    deliveryFixture: true,
+  },
   views: {
     provider: ["serve-fake-provider.py", "--tool", "views"],
     script: "verify-views.cjs",
@@ -50,7 +60,7 @@ const scenarios = {
     args: (ctx) => [ctx.work, ctx.out],
   },
   config: {
-    provider: ["serve-config-provider.py"],
+    provider: ["serve-fake-provider.py", "--tool", "config"],
     script: "verify-config.cjs",
     args: (ctx) => [String(port), ctx.work, ctx.out],
   },
@@ -62,14 +72,14 @@ const scenarios = {
   },
   real: {
     // 真实供应商：复制日常配置，不启动假供应商，也绝不清理凭据条目。
-    seed: "seed-real-provider.py",
-    script: "verify-real-ui.cjs",
+    seed: path.join(experiments, "seed-real-provider.py"),
+    script: path.join(experiments, "verify-real-ui.cjs"),
     args: (ctx) => [ctx.out],
   },
   "real-execution": {
-    seed: "seed-real-provider.py",
+    seed: path.join(experiments, "seed-real-provider.py"),
     seedArgs: ["--old-capability-replies"],
-    script: "verify-real-ui.cjs",
+    script: path.join(experiments, "verify-real-ui.cjs"),
     args: (ctx) => [ctx.out, ctx.work],
     restart: true,
   },
@@ -98,10 +108,11 @@ async function waitDebugEndpoint(app, timeout) {
 }
 
 function startProvider(script, args, log) {
+  const absolute = path.isAbsolute(script) ? script : path.join(deliverySupport, script);
   const child = spawn(
     python,
-    ["-X", "utf8", path.join(__dirname, script), ...args],
-    { stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+    ["-X", "utf8", absolute, ...args],
+    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
   );
   const stream = fs.createWriteStream(log);
   let output = "";
@@ -162,9 +173,9 @@ if namespace:
 `;
 
 async function main() {
-  const [name, evidence] = process.argv.slice(2);
+  const [name = "delivery", evidence] = process.argv.slice(2);
   const scenario = scenarios[name];
-  assert.ok(scenario, `用法：node scripts/verify-desktop-ui.cjs <${Object.keys(scenarios)}> [证据目录]`);
+  assert.ok(scenario, `用法：node tests/desktop/verify-desktop-ui.cjs <${Object.keys(scenarios)}> [证据目录]`);
   const binary = path.join(release, "yunyi-e2e.exe");
   const installer = process.env.YUNYI_E2E_INSTALLER;
   const core = path.join(root, "apps", "desktop", "src-tauri", "binaries", "core");
@@ -174,7 +185,11 @@ async function main() {
   port = await allocatePort();
   await freePort();
 
-  const run = evidence ? path.resolve(evidence) : path.join(root, ".tools", `ui-${name}-${Date.now()}`);
+  const base = evidence ? path.resolve(evidence) : path.join(root, ".tools");
+  await fsp.mkdir(base, { recursive: true });
+  const run = scenario.deliveryFixture
+    ? await fsp.mkdtemp(path.join(base, "yunyi-delivery-"))
+    : evidence ? base : path.join(base, `ui-${name}-${Date.now()}`);
   const ctx = {
     install: path.join(run, "install"),
     data: path.join(run, "data"),
@@ -203,11 +218,24 @@ async function main() {
   let provider = null;
   let app = null;
   try {
+    if (scenario.deliveryFixture) {
+      const fixture = path.join(run, "fixture");
+      await exec(python, [
+        "-m", "PyInstaller", "--noconfirm", "--distpath", fixture,
+        "--workpath", path.join(run, "fixture-build"), path.join(deliverySupport, "delivery-core.spec"),
+      ], {
+        timeout: 600000, windowsHide: true, maxBuffer: 6 * 1024 * 1024,
+        env: { ...process.env, YUNYI_CORE_ONEFILE: "0" },
+      });
+      const isolatedCore = path.join(ctx.install, "core");
+      await fsp.rm(isolatedCore, { recursive: true, force: true });
+      await fsp.cp(path.join(fixture, "core"), isolatedCore, { recursive: true });
+    }
     if (scenario.seed) {
       await exec(
         python,
         [
-          "-X", "utf8", path.join(__dirname, scenario.seed),
+          "-X", "utf8", (path.isAbsolute(scenario.seed) ? scenario.seed : path.join(deliverySupport, scenario.seed)),
           "--data-dir", ctx.data,
           ...(scenario.seedArgs ?? ["--workspace", ctx.work]),
         ],
@@ -234,10 +262,11 @@ async function main() {
       WEBVIEW2_USER_DATA_FOLDER: ctx.profile,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
         `--remote-debugging-address=127.0.0.1 --remote-debugging-port=${port}`,
-      NO_PROXY: (process.env.NO_PROXY || "")
+      NO_PROXY: scenario.deliveryFixture ? "127.0.0.1,localhost" : (process.env.NO_PROXY || "")
         .split(",")
         .filter((item) => item.trim() !== "[::1]")
         .join(","),
+      ...(scenario.deliveryFixture ? { YUNYI_E2E_NATIVE_REVEAL: "1" } : {}),
     };
     const launch = () => spawn(path.join(ctx.install, "yunyi-e2e.exe"), [], {
       env: environment,
@@ -251,7 +280,8 @@ async function main() {
       ]);
       const child = execFile(
         process.execPath,
-        [path.join(__dirname, scenario.script), ...scenario.args(ctx), ...extra],
+        [path.isAbsolute(scenario.script) ? scenario.script : path.join(scenariosDir, scenario.script),
+          ...scenario.args(ctx), ...extra],
         { timeout: scenario.restart ? 720000 : 240000, windowsHide: true,
           env: { ...process.env, YUNYI_E2E_PORT: String(port), YUNYI_E2E_HOST_PID: String(app.pid) } },
       );
@@ -275,7 +305,7 @@ async function main() {
     await stopTree(app?.pid);
     await stopTree(provider?.child?.pid);
     // 真实供应商与日常安装共用凭据命名空间，删条目会删掉用户的密钥。
-    if (!scenario.seed) await cleanupCredentials(CLEANUP(root), ctx.data);
+    if (!scenario.seed && !scenario.deliveryFixture) await cleanupCredentials(CLEANUP(root), ctx.data);
     if (installer) {
       const uninstaller = path.join(ctx.install, "uninstall.exe");
       if (fs.existsSync(uninstaller)) {

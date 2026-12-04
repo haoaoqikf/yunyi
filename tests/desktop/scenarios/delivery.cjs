@@ -1,0 +1,82 @@
+/** 共享业务场景，Windows WebView2 与 Chromium 桥接层使用同一组断言。 */
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
+
+async function waitFile(file) {
+  for (let i = 0; i < 200; i++) {
+    if (fs.existsSync(file)) return;
+    await delay(50);
+  }
+  throw new Error("未收到目录定位结果");
+}
+function forbidden(page) {
+  return page.getByText(/本地工作目录|永久授权全部功能/);
+}
+async function requireNoPermission(page) {
+  assert.equal(await forbidden(page).count(), 0, "常规操作不应弹工作目录或再次授权");
+}
+async function showWeb(page, expectedAfterInput) {
+  const card = page.locator("article", { hasText: "网页已生成，可以预览。" });
+  await card.getByRole("button", { name: /delivery.html/ }).click();
+  const pane = page.getByRole("complementary", { name: "delivery.html 资源面板" });
+  const frame = pane.frameLocator("iframe");
+  await frame.getByRole("heading", { name: "交付验收网页" }).waitFor();
+  if (expectedAfterInput) {
+    await frame.locator("#n").fill("5");
+    await frame.locator("#result").filter({ hasText: /^25$/ }).waitFor();
+  }
+  await requireNoPermission(page);
+  await pane.getByRole("button", { name: "关闭" }).click();
+  await pane.waitFor({ state: "detached" });
+}
+async function send(page, text) {
+  const input = page.locator(".composer textarea");
+  await input.fill(text);
+  await input.press("Enter");
+}
+async function delivery(page, ctx, { restarted = false } = {}) {
+  page.setDefaultTimeout(25000);
+  // 累计监听，避免只检查最终 DOM 而漏掉中途出现即消失的授权卡。
+  await page.evaluate(() => {
+    window.__deliveryPromptSeen = false;
+    const watch = () => {
+      if (document.body.innerText.match(/本地工作目录|永久授权全部功能/)) window.__deliveryPromptSeen = true;
+    };
+    new MutationObserver(watch).observe(document.body, { subtree: true, childList: true, characterData: true });
+    watch();
+  });
+  const root = path.join(ctx.data, "downloads");
+  if (!restarted) {
+    await send(page, "做个网页给我看");
+    await showWeb(page, true);
+    for (const [sequence, filename] of [["第一次", "delivery.pdf"], ["第二次", "delivery (1).pdf"]]) {
+      await send(page, sequence + "下载这份 PDF");
+      await page.getByText(sequence + "下载完成。", { exact: true }).waitFor();
+      await requireNoPermission(page);
+      const card = page.locator("section.surface-file", { has: page.getByRole("heading", { name: filename, exact: true }) });
+      await card.getByText(path.join(root, filename), { exact: true }).waitFor();
+    }
+    const folder = page.locator("section.surface-file", { has: page.getByRole("heading", { name: "delivery (1).pdf", exact: true }) });
+    await folder.getByRole("button", { name: "打开所在目录" }).click();
+    const receipt = path.join(ctx.data, "revealed.json");
+    await waitFile(receipt);
+    assert.equal(fs.realpathSync(JSON.parse(fs.readFileSync(receipt, "utf8"))), fs.realpathSync(root));
+    const second = page.locator("article", { hasText: "第二次下载完成。" });
+    await second.getByRole("button", { name: /delivery.pdf/ }).click();
+    const pdf = page.getByRole("complementary", { name: "delivery.pdf 资源面板" });
+    await pdf.getByText("1 / 1", { exact: true }).waitFor();
+    await pdf.getByRole("button", { name: "关闭" }).click();
+    await pdf.waitFor({ state: "detached" });
+    assert.deepEqual(fs.readdirSync(root).sort(), ["delivery (1).pdf", "delivery.pdf"]);
+    assert.match(fs.readFileSync(path.join(root, "delivery.pdf"), "utf8"), /Fixture 1/);
+    assert.match(fs.readFileSync(path.join(root, "delivery (1).pdf"), "utf8"), /Fixture 2/);
+  } else {
+    await showWeb(page, false);
+    await page.locator("section.surface-file").getByRole("heading", { name: "delivery (1).pdf", exact: true }).waitFor();
+  }
+  assert.equal(await page.evaluate(() => window.__deliveryPromptSeen), false);
+  console.log(restarted ? "PASS 重启后仍能打开原网页、找到下载记录" : "PASS 聊天生成可操作网页、下载不覆盖且定位目录正确，未弹目录或授权");
+}
+module.exports = { delivery };

@@ -68,7 +68,7 @@ async function launch(binary, directory, python) {
     return exec(
       python,
       [
-        path.join(__dirname, "quit-e2e-tray.py"),
+        path.join(__dirname, "../../tests/desktop/support/quit-e2e-tray.py"),
         title,
         String(child.pid),
         ...args,
@@ -302,7 +302,7 @@ async function main() {
       output &&
       /^\d+$/.test(runs) &&
       Number(runs) > 0,
-    "用法：node scripts/verify-desktop-startup.cjs <baseline|candidate> <yunyi-e2e.exe> <带 pywinauto 的 Python> <报告路径> [次数] [旧版测试 exe]",
+    "用法：node experiments/desktop/verify-desktop-startup.cjs <baseline|candidate> <yunyi-e2e.exe> <带 pywinauto 的 Python> <报告路径> [次数] [旧版测试 exe]",
   );
   if (old) assert.equal(path.basename(old).toLowerCase(), "yunyi-e2e.exe");
   const directory = await fs.mkdtemp(
