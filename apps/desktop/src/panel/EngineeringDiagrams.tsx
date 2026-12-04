@@ -1,0 +1,202 @@
+import type { ReactNode } from "react";
+import type { DiagramAttribute, DiagramNode } from "./DiagramNode";
+
+function short(value: string, capacity: number) {
+  let used = 0, result = "";
+  for (const character of value) {
+    used += /[\u0000-\u007f]/.test(character) ? 1 : 2;
+    if (used > capacity) return result.trimEnd() + "…";
+    result += character;
+  }
+  return result;
+}
+
+function DiagramBody({ label, width, height, children, transcript, unit }: {
+  label: string; width: number; height: number;
+  children: ReactNode; transcript: ReactNode; unit?: string;
+}) {
+  return (
+    <figure className="panel-diagram" aria-label={label}>
+      <figcaption>{label}{unit && <small> · {unit}</small>}</figcaption>
+      <div className="diagram-viewport" tabIndex={0} aria-label={`${label}图形；图较大时可滚动查看`}>
+        <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`}
+          style={{ width: `${width}px`, minWidth: `${Math.min(650, width)}px`, maxWidth: width > 900 ? "none" : "100%" }}>
+          {children}
+        </svg>
+      </div>
+      <details className="diagram-transcript">
+        <summary>查看文字结构</summary>
+        {transcript}
+      </details>
+    </figure>
+  );
+}
+
+const DAY_MS = 86400000;
+const isoDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+
+/** 横轴用 UTC 的日序数，结束日计入；位置与宽度由日期计算，不接受模型给的像素。 */
+export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label: string; arrow: string }) {
+  const labelWidth = 166, plotWidth = 650, header = 47, rowHeight = 36;
+  const width = labelWidth + plotWidth + 23;
+  const height = header + rowHeight * node.nodes.length + 22;
+  const groups = new Map((node.groups ?? []).map((group) => [group.id, group.label]));
+  const parsed = node.nodes.map((task, row) => ({
+    ...task, row,
+    startDay: Date.parse(task.start!) / DAY_MS,
+    endDay: Date.parse(task.end!) / DAY_MS + 1,
+  }));
+  const first = Math.min(...parsed.map((task) => task.startDay));
+  const last = Math.max(...parsed.map((task) => task.endDay));
+  const span = last - first;
+  const interval = [1, 2, 3, 7, 14, 21, 30, 45, 60, 90, 180, 365].find((value) => span / value <= 7) ?? 365;
+  const ticks = Array.from({ length: Math.ceil(span / interval) }, (_, n) => first + interval * n);
+  const x = (day: number) => labelWidth + ((day - first) / span) * plotWidth;
+  const y = (row: number) => header + rowHeight * row + rowHeight / 2;
+  const tasks = new Map(parsed.map((task) => [task.id, task]));
+  return (
+    <DiagramBody label={label} width={width} height={height} unit="按日，含结束日"
+      transcript={<>
+        <ul>{parsed.map((task) => <li key={task.id}>
+          {[task.label, task.group && groups.get(task.group), `${task.start} 至 ${task.end}`,
+            task.progress !== undefined && `进度 ${task.progress}%`, task.detail].filter(Boolean).join(" · ")}
+        </li>)}</ul>
+        {node.edges.length > 0 && <ol>{node.edges.map((edge) => <li key={`${edge.from}/${edge.to}`}>
+          {tasks.get(edge.from)?.label} → {tasks.get(edge.to)?.label}{edge.label ? `（${edge.label}）` : ""}
+        </li>)}</ol>}
+      </>}>
+      <defs>
+        <marker id={arrow} viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse"
+          markerWidth="8" markerHeight="8" orient="auto">
+          <path d="M0,1 L10,5 L0,9 Z" fill="var(--muted)" />
+        </marker>
+      </defs>
+      <text x="10" y="27" fill="var(--muted)" fontSize="11">任务</text>
+      {parsed.map((task) => (
+        <g key={task.id}>
+          {task.row % 2 === 0 && <rect x="1" y={y(task.row) - rowHeight / 2} width={width - 12}
+            height={rowHeight} fill="var(--fill)" opacity=".58" />}
+          <line x1="1" y1={y(task.row) + rowHeight / 2} x2={width - 12} y2={y(task.row) + rowHeight / 2} stroke="var(--line)" />
+        </g>
+      ))}
+      {ticks.map((day) => (
+        <g key={day} data-gantt-tick={isoDay(day)}>
+          <line x1={x(day)} y1={35} x2={x(day)} y2={height - 18} stroke="var(--line)" />
+          <text x={x(day) + 3} y="27" fill="var(--muted)" fontSize="10">
+            {isoDay(day)}
+          </text>
+        </g>
+      ))}
+      <line x1={x(last)} y1={35} x2={x(last)} y2={height - 18} stroke="var(--line)" />
+      {node.edges.map((edge) => {
+        const before = tasks.get(edge.from)!, after = tasks.get(edge.to)!;
+        const from = x(before.endDay), to = x(after.startDay);
+        // 在任务条下缘和目标行上缘之间折线连接，重叠排期也按真实日期画。
+        const lane = Math.min(width - 10, Math.max(from + 8, Math.min(to - 8, from + 14)));
+        const startY = y(before.row) + 10, endY = y(after.row) - 4;
+        return <path key={`${edge.from}/${edge.to}`} data-diagram-edge
+          d={`M ${from} ${startY} H ${lane} V ${endY} H ${to}`}
+          stroke="var(--muted)" fill="none" strokeWidth="1.3" strokeDasharray="4 3" markerEnd={`url(#${arrow})`} />;
+      })}
+      {parsed.map((task) => {
+        const left = x(task.startDay), length = x(task.endDay) - left;
+        const group = task.group && groups.get(task.group);
+        return <g key={task.id} data-diagram-node={task.id}>
+          <title>{[task.label, task.start + " 至 " + task.end, task.detail].filter(Boolean).join(" · ")}</title>
+          <text x="10" y={y(task.row) + (group ? -1 : 4)} fill="var(--ink)" fontSize="12">{short(task.label, 24)}</text>
+          {group && <text x="10" y={y(task.row) + 11} fill="var(--muted)" fontSize="9">{short(group, 28)}</text>}
+          <rect data-gantt-band x={left} y={y(task.row) - 8} width={length} height="16" rx="4"
+            fill="var(--blue)" opacity={task.progress !== undefined ? ".25" : ".8"} />
+          {task.progress !== undefined && task.progress > 0 && <rect data-gantt-progress
+            x={left} y={y(task.row) - 8} width={length * (task.progress / 100)}
+            height="16" rx="4" fill="var(--blue)" />}
+        </g>;
+      })}
+    </DiagramBody>
+  );
+}
+
+const KeyNames: Record<NonNullable<DiagramAttribute["key"]>, string> = {
+  primary: "PK", foreign: "FK", unique: "UQ",
+};
+
+/** 表格按输入顺序排版，关系通过列间空隙与行间空隙连接，不穿过实体正文。 */
+export function EntityDiagram({ node, label }: { node: DiagramNode; label: string }) {
+  const columns = Math.min(3, node.nodes.length);
+  const maxFields = Math.max(...node.nodes.map((entity) => entity.attributes?.length ?? 0));
+  const fieldHeight = 23, head = 38, itemWidth = 218, gutter = 77, rowGap = 58, margin = 57;
+  const rowHeight = head + fieldHeight * maxFields + 8;
+  const rows = Math.ceil(node.nodes.length / columns);
+  const height = margin * 2 + rows * rowHeight + (rows - 1) * rowGap;
+  const width = margin * 2 + columns * itemWidth + (columns - 1) * gutter;
+  const entities = new Map(node.nodes.map((entity, index) => {
+    const left = margin + (index % columns) * (itemWidth + gutter);
+    const top = margin + Math.floor(index / columns) * (rowHeight + rowGap);
+    return [entity.id, { ...entity, left, top }] as const;
+  }));
+  return (
+    <DiagramBody label={label} width={width} height={height}
+      transcript={<>
+        <dl>{node.nodes.map((entity) => (
+          <div key={entity.id}>
+            <dt>{entity.label}</dt>
+            <dd>{entity.detail && <p>{entity.detail}</p>}
+              <ul>{entity.attributes?.map((column) => (
+                <li key={column.name}>{[column.key && KeyNames[column.key], column.name, column.data_type].filter(Boolean).join(" · ")}</li>
+              ))}</ul>
+            </dd>
+          </div>
+        ))}</dl>
+        {node.edges.length > 0 && <ol>{node.edges.map((edge, index) => <li key={index}>
+          {entities.get(edge.from)?.label}（{edge.from_cardinality}） ↔ {entities.get(edge.to)?.label}（{edge.to_cardinality}）
+          {edge.label ? ` · ${edge.label}` : ""}
+        </li>)}</ol>}
+      </>}>
+      {node.edges.map((edge, index) => {
+        const origin = entities.get(edge.from)!, target = entities.get(edge.to)!;
+        const offset = (index % 5 - 2) * 5;
+        const sx = origin.left + itemWidth, tx = target.left;
+        const sy = origin.top + head / 2 + offset, ty = target.top + head / 2 + offset;
+        const adjacent = origin.top === target.top && sx < tx && tx - sx === gutter;
+        const east = sx + 18 + (index % 4) * 4, west = tx - 18 - (index % 4) * 4;
+        const lane = Math.min(height - 18, origin.top + rowHeight + 17 + (index % 6) * 5);
+        const path = adjacent ? `M ${sx} ${sy} L ${tx} ${ty}`
+          : `M ${sx} ${sy} H ${east} V ${lane} H ${west} V ${ty} H ${tx}`;
+        return <g key={index}>
+          <title>{[origin.label, edge.label, target.label, `${edge.from_cardinality} ↔ ${edge.to_cardinality}`].filter(Boolean).join(" · ")}</title>
+          <path data-diagram-edge d={path} fill="none" stroke="var(--muted)" strokeWidth="1.4" strokeLinejoin="round" />
+          <text data-er-cardinality="from" x={sx + 4} y={sy - 4} fontSize="11" fill="var(--ink)"
+            paintOrder="stroke" stroke="var(--surface)" strokeWidth="4">{edge.from_cardinality}</text>
+          <text data-er-cardinality="to" x={tx - 4} y={ty - 4} textAnchor="end" fontSize="11" fill="var(--ink)"
+            paintOrder="stroke" stroke="var(--surface)" strokeWidth="4">{edge.to_cardinality}</text>
+          {edge.label && <text x={adjacent ? (sx + tx) / 2 : (east + west) / 2} y={adjacent ? sy + 16 : lane - 5}
+            textAnchor="middle" fontSize="11" fill="var(--ink)" paintOrder="stroke" stroke="var(--surface)" strokeWidth="4">
+            {short(edge.label, adjacent ? 10 : 24)}
+          </text>}
+        </g>;
+      })}
+      {Array.from(entities.values()).map((entity) => (
+        <g data-diagram-node={entity.id} key={entity.id}>
+          <title>{[entity.label, entity.detail].filter(Boolean).join(" · ")}</title>
+          <rect x={entity.left} y={entity.top} width={itemWidth} height={head + fieldHeight * (entity.attributes?.length ?? 0) + 5}
+            rx="10" fill="var(--surface)" stroke="var(--line)" />
+          <rect x={entity.left + 1} y={entity.top + 1} width={itemWidth - 2} height={head - 1} rx="9" fill="var(--fill)" />
+          <text x={entity.left + 12} y={entity.top + 25} fill="var(--ink)" fontSize="13" fontWeight="600">
+            {short(entity.label, 26)}
+          </text>
+          {entity.attributes?.map((column, index) => {
+            const top = entity.top + head + fieldHeight * index;
+            return <g key={column.name} data-er-field={column.name}>
+              <title>{[column.key && KeyNames[column.key], column.name, column.data_type].filter(Boolean).join(" · ")}</title>
+              <line x1={entity.left + 1} y1={top} x2={entity.left + itemWidth - 1} y2={top} stroke="var(--line)" />
+              {column.key && <text x={entity.left + 9} y={top + 15} fill="var(--blue)" fontSize="9" fontWeight="600">{KeyNames[column.key]}</text>}
+              <text x={entity.left + 37} y={top + 15} fill="var(--ink)" fontSize="11">{short(column.name, 16)}</text>
+              {column.data_type && <text x={entity.left + itemWidth - 8} y={top + 15} textAnchor="end"
+                fill="var(--muted)" fontSize="10">{short(column.data_type, 10)}</text>}
+            </g>;
+          })}
+        </g>
+      ))}
+    </DiagramBody>
+  );
+}

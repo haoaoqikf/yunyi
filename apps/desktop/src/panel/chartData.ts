@@ -1,4 +1,4 @@
-import type { PanelNode, PanelSequence, PanelSeries } from "../client";
+import type { ChartTreeItem, PanelNode, PanelSequence, PanelSeries } from "../client";
 import { evaluate, type Scope } from "./expr";
 
 export type ChartNode = Extract<PanelNode, { type: "chart" }>;
@@ -20,8 +20,28 @@ interface Bin {
   count: number;
 }
 
+interface Flow {
+  source: string;
+  target: string;
+  value: number;
+}
+
+interface Hierarchy {
+  id: string;
+  name: string;
+  value: number;
+  children?: Hierarchy[];
+}
+
+export interface WaterfallStep {
+  name: string;
+  change: number;
+  from: number;
+  total: number;
+}
+
 interface ChartData {
-  mode: "categorical" | "numeric" | "slices" | "histogram" | "heatmap" | "boxplot";
+  mode: "categorical" | "numeric" | "slices" | "histogram" | "heatmap" | "boxplot" | "funnel" | "waterfall" | "flow" | "tree";
   categories: string[];
   series: DataSeries[];
   points: (Pick<PanelSeries, "label" | "unit"> & { values: Point[] })[];
@@ -29,6 +49,10 @@ interface ChartData {
   bins: Bin[];
   cells: Cell[];
   boxes: Box[];
+  flow: Flow[];
+  tree: Hierarchy[];
+  treeReadout: { id: string; path: string; value: number }[];
+  waterfall: WaterfallStep[];
   truncated: boolean;
 }
 
@@ -82,10 +106,72 @@ function histogram(samples: number[], binCount?: number): Bin[] {
   });
 }
 
+/** JS 双精度的最简十进制表示转成同一整数尺度，避免 0.1 + 0.2 的显示误差。 */
+function amounts(values: number[]) {
+  const coefficients = values.map((value) => {
+    const [mantissa, rawExponent = "0"] = String(value).split("e");
+    const [integer, fraction = ""] = mantissa.split(".");
+    return { digits: BigInt(integer + fraction), scale: fraction.length - Number(rawExponent) };
+  });
+  const scale = Math.max(0, ...coefficients.map((item) => item.scale));
+  const steps = coefficients.map(({ digits, scale: places }) => digits * 10n ** BigInt(scale - places));
+  return { steps, decode: (value: bigint) => Number(value + "e-" + scale) };
+}
+
+function hierarchy(nodes: ChartTreeItem[], prefix = ""): Hierarchy[] {
+  return nodes.map((node, index) => {
+    const id = prefix + index;
+    const children = node.children ? hierarchy(node.children, id + "/") : undefined;
+    const value = children ? (() => {
+      const { steps, decode } = amounts(children.map((child) => child.value));
+      return decode(steps.reduce((sum, contribution) => sum + contribution, 0n));
+    })() : node.value ?? 0;
+    return { id, name: node.label, value, children };
+  });
+}
+
+function hierarchyReadout(tree: Hierarchy[], parent: string[] = []): ChartData["treeReadout"] {
+  return tree.flatMap((node) => {
+    const route = [...parent, node.name];
+    return [{ id: node.id, path: route.join(" / "), value: node.value }, ...hierarchyReadout(node.children ?? [], route)];
+  });
+}
+
 export function buildChartData(node: ChartNode, scope: Scope): ChartData {
   const empty: ChartData = {
-    mode: "categorical", categories: [], series: [], points: [], slices: [], bins: [], cells: [], boxes: [], truncated: false,
+    mode: "categorical", categories: [], series: [], points: [], slices: [], bins: [], cells: [], boxes: [], flow: [], tree: [], treeReadout: [], waterfall: [], truncated: false,
   };
+  if (node.kind === "sankey" || node.kind === "relation") {
+    const nodes = node.graphNodes ?? [];
+    const flow = (node.series[0]?.links ?? []).map(([source, target, value]) => ({
+      source: nodes[source], target: nodes[target], value,
+    }));
+    return { ...empty, mode: "flow", flow };
+  }
+  if (node.kind === "treemap") {
+    const tree = hierarchy(node.series[0]?.tree ?? []);
+    return { ...empty, mode: "tree", tree, treeReadout: hierarchyReadout(tree) };
+  }
+  if (node.kind === "waterfall") {
+    const values = node.series[0]?.values;
+    const categories = node.categories ?? [];
+    if (!Array.isArray(values) || values.length !== categories.length || values.some((value) => value === null))
+      return { ...empty, mode: "waterfall" };
+    const { steps, decode } = amounts(values as number[]);
+    let total = 0n;
+    const waterfall = categories.map((name, index) => {
+      const from = decode(total);
+      total += steps[index];
+      return { name, change: decode(steps[index]), from, total: decode(total) };
+    });
+    return { ...empty, mode: "waterfall", categories: node.categories ?? [], waterfall };
+  }
+  if (node.kind === "funnel") {
+    const values = node.series[0]?.values;
+    return { ...empty, mode: "funnel", slices: (node.categories ?? []).map((name, index) => ({
+      name, value: Array.isArray(values) ? values[index] ?? null : null,
+    })) };
+  }
   if (node.kind === "boxplot") {
     return { ...empty, mode: "boxplot", boxes: node.series[0]?.boxes ?? [], categories: node.categories ?? [] };
   }

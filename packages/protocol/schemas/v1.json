@@ -779,7 +779,12 @@
                 "mixed",
                 "histogram",
                 "heatmap",
-                "boxplot"
+                "boxplot",
+                "funnel",
+                "waterfall",
+                "sankey",
+                "relation",
+                "treemap"
               ]
             },
             "title": {
@@ -854,6 +859,17 @@
               },
               "minItems": 2,
               "maxItems": 24
+            },
+            "graphNodes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "\\S"
+              },
+              "minItems": 2,
+              "maxItems": 32
             },
             "binCount": {
               "type": "integer",
@@ -1057,6 +1073,131 @@
                     },
                     "minItems": 2,
                     "maxItems": 24
+                  },
+                  "links": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": [
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1e+150
+                        }
+                      ],
+                      "minItems": 3,
+                      "maxItems": 3
+                    },
+                    "minItems": 1,
+                    "maxItems": 96
+                  },
+                  "tree": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "label"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 32,
+                          "pattern": "\\S"
+                        },
+                        "value": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "maximum": 1e+150
+                        },
+                        "children": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "label"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "label": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 32,
+                                "pattern": "\\S"
+                              },
+                              "value": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 1e+150
+                              },
+                              "children": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "required": [
+                                    "label"
+                                  ],
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 32,
+                                      "pattern": "\\S"
+                                    },
+                                    "value": {
+                                      "type": "number",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 1e+150
+                                    },
+                                    "children": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "required": [
+                                          "label"
+                                        ],
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "label": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 32,
+                                            "pattern": "\\S"
+                                          },
+                                          "value": {
+                                            "type": "number",
+                                            "exclusiveMinimum": 0,
+                                            "maximum": 1e+150
+                                          }
+                                        }
+                                      },
+                                      "minItems": 1,
+                                      "maxItems": 16
+                                    }
+                                  }
+                                },
+                                "minItems": 1,
+                                "maxItems": 16
+                              }
+                            }
+                          },
+                          "minItems": 1,
+                          "maxItems": 16
+                        }
+                      }
+                    },
+                    "minItems": 1,
+                    "maxItems": 16
                   }
                 }
               },
@@ -1089,7 +1230,9 @@
                 "flow",
                 "architecture",
                 "state",
-                "sequence"
+                "sequence",
+                "gantt",
+                "er"
               ]
             },
             "title": {
@@ -1137,6 +1280,52 @@
                   "group": {
                     "type": "string",
                     "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$"
+                  },
+                  "start": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "end": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+                  },
+                  "progress": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "attributes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 42,
+                          "pattern": "\\S"
+                        },
+                        "data_type": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 28,
+                          "pattern": "\\S"
+                        },
+                        "key": {
+                          "enum": [
+                            "primary",
+                            "foreign",
+                            "unique"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 12
                   }
                 },
                 "required": [
@@ -1166,6 +1355,22 @@
                     "minLength": 1,
                     "maxLength": 24,
                     "pattern": "\\S"
+                  },
+                  "from_cardinality": {
+                    "enum": [
+                      "1",
+                      "0..1",
+                      "0..*",
+                      "1..*"
+                    ]
+                  },
+                  "to_cardinality": {
+                    "enum": [
+                      "1",
+                      "0..1",
+                      "0..*",
+                      "1..*"
+                    ]
                   }
                 },
                 "required": [

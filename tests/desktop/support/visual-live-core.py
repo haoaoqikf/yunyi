@@ -43,6 +43,10 @@ def report_error(error):
 
 class SafeDiagnostics(logging.Handler):
     def emit(self, record):
+        if record.name == "yunyi_core.panel_output":
+            message = record.getMessage()
+            if re.fullmatch(r"native_panel missing=(?:panel|(?:(?:chart|diagram|slider),?){1,3}) text=\d+", message):
+                print("VISUAL_PANEL " + message, file=sys.stderr, flush=True)
         if record.exc_info and record.exc_info[1] is not None:
             report_error(record.exc_info[1])
 
@@ -122,6 +126,7 @@ if __name__ == "__main__":
 
     logging.getLogger().handlers[:] = [SafeDiagnostics()]
     logging.getLogger().setLevel(logging.ERROR)
+    logging.getLogger("yunyi_core.panel_output").setLevel(logging.WARNING)
 
     class LiveVault:
         def __init__(self, _namespace):

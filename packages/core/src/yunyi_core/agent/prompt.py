@@ -10,7 +10,7 @@ _VISUAL_INTENT = re.compile(
 
 _NATIVE_CHART = re.compile(
     r"统计图|折线图|柱状图|条形图|饼图|环形图|散点图|直方图|热力图|箱线图|"
-    r"流程图|分层架构图|状态图|时序图|时间线|趋势图|对比图"
+    r"流程图|分层架构图|状态图|时序图|时间线|趋势图|对比图|甘特图|ER 图|ER图|瀑布图|漏斗图|桑基图|关系图|矩形树图"
 )
 _EXPLICIT_WEB = re.compile(r"网页|网站|HTML|iframe", re.I)
 
@@ -55,13 +55,18 @@ PANEL_FOCUS = (
 )
 
 PANEL_CONTROLS = (
-    '需要联动时，按 title、state、computed、layout、note 依次输出。'
-    '用一个有 min/max/step/default 的 number 状态、绑定它的 slider；'
-    'layout 用 vstack 排图表、读数和控件。chart 的 series 用 values 序列，'
-    'each 是循环变量，from/to/step 是范围；expr 引用已声明的参数和循环变量。'
-    '例如 speed 已声明，values 可写 '
-    '{"each":"t","from":0,"to":10,"step":1,"expr":"speed * t"}；'
-    '另用 metric.value={"expr":"speed * 10"} 显示同口径结果。不要给固定且无法联动的数据数组。'
+    '有联动时复制下面的字段结构，只替换标题、标签、单位和公式来解本题。'
+    '输入的 kind 必须是 number，滑块用 bind 引用该状态。'
+    '不要添加未登记字段；纵轴标签在 y，数列在 series 内的 values。'
+    'to 用数字或 {"expr":"状态名"}，不写裸变量字符串。'
+    '完整结构示例：'
+    '{"body":"调整输入会改变结果。","component":{"type":"panel","title":"结果演示",'
+    '"state":[{"name":"factor","kind":"number","label":"输入","min":1,"max":10,"step":1,"default":3}],'
+    '"computed":[],"layout":{"type":"vstack","children":['
+    '{"type":"chart","kind":"line","x":{"label":"横轴"},"y":{"label":"纵轴"},'
+    '"series":[{"label":"结果","values":{"each":"i","from":0,"to":10,"step":1,"expr":"factor * i"}}]},'
+    '{"type":"metric","label":"末项","value":{"expr":"factor * 10"}},'
+    '{"type":"slider","bind":"factor"}]},"note":"演示采用等间距采样。"}}'
 )
 
 

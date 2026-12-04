@@ -282,37 +282,53 @@ class Runtime:
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
         if native_panel and not compact:
-            required = {
-                kind for kind, words in (
-                    ("chart", ("折线图", "曲线", "柱状图", "散点图", "图表")),
-                    ("slider", ("滑杆", "滑块", "滑条")),
-                    ("diagram", ("流程图", "时序图", "状态图", "架构图")),
-                )
-                if wants(words)
-            }
+            kinds = (
+                ("chart", ("折线图", "曲线", "柱状图", "散点图", "瀑布图", "漏斗图", "桑基图", "关系图", "热力图", "箱线图")),
+                ("slider", ("滑杆", "滑块", "滑条")),
+                ("diagram", ("流程图", "时序图", "状态图", "架构图", "甘特图", "ER 图", "ER图")),
+            )
+            required = {kind for kind, words in kinds if wants(words)}
+            if "diagram" not in required and wants(("图表",)):
+                required.add("chart")
 
             def node_kinds(node):
                 for child in node.get("children", []):
                     yield from node_kinds(child)
                 yield node["type"]
 
+            previous = None
+
             @agent.output_validator
             def require_panel(output):
-                # 工具审批仍按原机制暂停；最终文本须包含请求的可验证节点，而不只是一张空面板。
+                # 只让模型补一次缺失结构。第二次仍不完整，就保留有效文字，不吞整条回复。
+                nonlocal previous
                 if not isinstance(output, str):
                     return output
                 try:
-                    parts = parse_reply(output, requested)[1]
+                    body, parts, sources = parse_reply(output, requested)
                 except UserError:
-                    parts = []
+                    body, parts, sources = "", [], []
                 part = next((item for item in parts if item["state"]), parts[0] if parts else None)
+                missing = required.difference(node_kinds(part["layout"])) if part else {"panel"}
+                if not missing:
+                    return output
+                logging.getLogger("yunyi_core.panel_output").warning(
+                    "native_panel missing=%s text=%d", ",".join(sorted(missing)), len(body),
+                )
+                if previous is not None:
+                    best = max((previous, (body, parts, sources)), key=lambda candidate: (
+                        bool(candidate[0]), len(candidate[1]), len(candidate[0]),
+                    ))
+                    note = "所需的图形或控件未完整生成。"
+                    return json.dumps({
+                        "body": (best[0] + "\n\n" + note).strip(), "components": best[1],
+                        "memory_sources": best[2],
+                    }, ensure_ascii=False)
+                previous = body, parts, sources
+                hint = (" 图表用有界 values 序列，slider 用 bind 关联数值 state。" if has_controls else "")
                 if part is None:
-                    raise ModelRetry("没有有效 panel。请返回含 body 和 component 的 JSON，检查 state、computed、layout 和 note。")
-                missing = required.difference(node_kinds(part["layout"]))
-                if missing:
-                    hint = (" 图表用有界 values 序列，slider 用 bind 关联数值 state。" if has_controls else "")
-                    raise ModelRetry("面板校验后缺少 " + "、".join(sorted(missing)) + "。请重写完整 JSON。" + hint)
-                return output
+                    raise ModelRetry("没有有效 panel。请返回含 body 和 component 的 JSON，检查 type、title 和 layout。" + hint)
+                raise ModelRetry("面板校验后缺少 " + "、".join(sorted(missing)) + "。请重写完整 JSON。" + hint)
         return agent
 
     # ---- 执行 ----

@@ -23,6 +23,10 @@ vi.mock("echarts/charts", () => ({
   ScatterChart: {},
   HeatmapChart: {},
   BoxplotChart: {},
+  FunnelChart: {},
+  SankeyChart: {},
+  GraphChart: {},
+  TreemapChart: {},
 }));
 vi.mock("echarts/components", () => ({
   GridComponent: {},

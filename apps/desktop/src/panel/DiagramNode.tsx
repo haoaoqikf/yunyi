@@ -1,13 +1,19 @@
 import { useId, useMemo } from "react";
+import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
 
-type DiagramItem = { id: string; label: string; detail?: string; shape?: "process" | "decision" | "terminal" | "initial" | "final"; group?: string };
-type DiagramEdge = { from: string; to: string; label?: string };
+export type DiagramAttribute = { name: string; data_type?: string; key?: "primary" | "foreign" | "unique" };
+export type DiagramItem = {
+  id: string; label: string; detail?: string; shape?: "process" | "decision" | "terminal" | "initial" | "final"; group?: string;
+  start?: string; end?: string; progress?: number; attributes?: DiagramAttribute[];
+};
+type Cardinality = "1" | "0..1" | "0..*" | "1..*";
+type DiagramEdge = { from: string; to: string; label?: string; from_cardinality?: Cardinality; to_cardinality?: Cardinality };
 type DiagramGroup = { id: string; label: string };
 
 export type DiagramNode = {
   type: "diagram";
   title?: string;
-  kind: "flow" | "architecture" | "state" | "sequence";
+  kind: "flow" | "architecture" | "state" | "sequence" | "gantt" | "er";
   direction?: "down" | "right";
   nodes: DiagramItem[];
   edges: DiagramEdge[];
@@ -162,8 +168,13 @@ function lines(text: string, maxUnits: number) {
 
 export function DiagramView({ node }: { node: DiagramNode }) {
   const arrow = useId();
-  const shape = useMemo(() => node.kind === "sequence" ? null : layoutDiagram(node), [node]);
-  const label = node.title ?? ({ flow: "流程图", architecture: "分层架构图", state: "状态转换图", sequence: "交互时序图" }[node.kind]);
+  const shape = useMemo(() => ["sequence", "gantt", "er"].includes(node.kind) ? null : layoutDiagram(node), [node]);
+  const label = node.title ?? ({
+    flow: "流程图", architecture: "分层架构图", state: "状态转换图",
+    sequence: "交互时序图", gantt: "项目进度甘特图", er: "实体关系图",
+  }[node.kind]);
+  if (node.kind === "gantt") return <GanttDiagram node={node} label={label} arrow={arrow} />;
+  if (node.kind === "er") return <EntityDiagram node={node} label={label} />;
   if (!shape) return <SequenceDiagram node={node} label={label} arrow={arrow} />;
   const lookup = new Map(node.nodes.map((item) => [item.id, item]));
   const groupLabel = new Map((node.groups ?? []).map((group) => [group.id, group.label]));

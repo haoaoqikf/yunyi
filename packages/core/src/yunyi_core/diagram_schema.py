@@ -1,9 +1,19 @@
-"""结构化流程、架构、状态和时序图：仅数据，布局由桌面端决定。"""
+"""结构化流程、架构、状态、时序、甘特和实体关系图。"""
+
+from datetime import date
+import math
 
 MAX_DIAGRAM_NODES = 24
 MAX_DIAGRAM_EDGES = 36
 MAX_DIAGRAM_GROUPS = 8
+MAX_GANTT_TASKS = 16
+MAX_GANTT_DAYS = 1461
+MAX_ER_ENTITIES = 12
+MAX_ER_RELATIONS = 24
+MAX_ER_COLUMNS = 12
 _ID = {"type": "string", "pattern": r"^[A-Za-z][A-Za-z0-9_-]{0,31}$"}
+_DATE = {"type": "string", "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+_CARDINALITY = {"enum": ["1", "0..1", "0..*", "1..*"]}
 
 
 def _label(limit):
@@ -20,16 +30,22 @@ def _array(items, limit, minimum=0):
 
 
 DIAGRAM_NODE_FIELDS = {
-    "kind": {"enum": ["flow", "architecture", "state", "sequence"]},
+    "kind": {"enum": ["flow", "architecture", "state", "sequence", "gantt", "er"]},
     "title": _label(80),
     "direction": {"enum": ["down", "right"]},
     "nodes": _array(_object({
         "id": _ID, "label": _label(54), "detail": _label(100),
         "shape": {"enum": ["process", "decision", "terminal", "initial", "final"]},
         "group": _ID,
+        "start": _DATE, "end": _DATE, "progress": {"type": "number", "minimum": 0, "maximum": 100},
+        "attributes": _array(_object({
+            "name": _label(42), "data_type": _label(28),
+            "key": {"enum": ["primary", "foreign", "unique"]},
+        }, ("name",)), MAX_ER_COLUMNS, 1),
     }, ("id", "label")), MAX_DIAGRAM_NODES, 1),
     "edges": _array(_object({
         "from": _ID, "to": _ID, "label": _label(24),
+        "from_cardinality": _CARDINALITY, "to_cardinality": _CARDINALITY,
     }, ("from", "to")), MAX_DIAGRAM_EDGES),
     "groups": _array(_object({
         "id": _ID, "label": _label(40),
@@ -60,15 +76,80 @@ def check_diagram(node):
         or node.get("direction") == "right"
     ):
         return False
+    if any(
+        (kind != "gantt" and task.keys() & {"start", "end", "progress"})
+        or (kind != "er" and "attributes" in task)
+        for task in node["nodes"]
+    ):
+        return False
+    if kind == "gantt" and not _check_gantt(node):
+        return False
+    if kind == "er" and not _check_er(node):
+        return False
     seen = set()
     for edge in node["edges"]:
         pair = (edge["from"], edge["to"])
+        cardinalities = edge.keys() & {"from_cardinality", "to_cardinality"}
+        if cardinalities and kind != "er":
+            return False
+        identity = (*pair, edge.get("label")) if kind == "er" else pair
         if (pair[0] not in node_ids or pair[1] not in node_ids
-            or (kind != "sequence" and pair in seen)
+            or (kind != "sequence" and identity in seen)
             or pair[0] in final or pair[1] in initial):
             return False
-        seen.add(pair)
+        seen.add(identity)
+    if kind == "gantt" and not _acyclic(node["edges"], node_ids):
+        return False
     return True
+
+
+def _check_gantt(node):
+    if len(node["nodes"]) > MAX_GANTT_TASKS or node.get("direction"):
+        return False
+    spans = []
+    for task in node["nodes"]:
+        if "shape" in task or "start" not in task or "end" not in task:
+            return False
+        progress = task.get("progress")
+        if progress is not None and not math.isfinite(progress):
+            return False
+        try:
+            start, end = date.fromisoformat(task["start"]), date.fromisoformat(task["end"])
+        except ValueError:
+            return False
+        if end < start:
+            return False
+        spans.append((start, end))
+    return (max(end for _, end in spans) - min(start for start, _ in spans)).days + 1 <= MAX_GANTT_DAYS
+
+
+def _acyclic(edges, node_ids):
+    inbound = {id: 0 for id in node_ids}
+    outbound = {id: [] for id in node_ids}
+    for edge in edges:
+        outbound[edge["from"]].append(edge["to"])
+        inbound[edge["to"]] += 1
+    queue = [id for id, count in inbound.items() if count == 0]
+    for id in queue:
+        for following in outbound[id]:
+            inbound[following] -= 1
+            if not inbound[following]:
+                queue.append(following)
+    return len(queue) == len(node_ids)
+
+
+def _check_er(node):
+    if (len(node["nodes"]) > MAX_ER_ENTITIES or len(node["edges"]) > MAX_ER_RELATIONS
+        or node.get("groups") or node.get("direction")):
+        return False
+    for entity in node["nodes"]:
+        attributes = entity.get("attributes")
+        if not attributes or entity.keys() & {"shape", "group"}:
+            return False
+        names = {column["name"].strip().casefold() for column in attributes}
+        if len(names) != len(attributes):
+            return False
+    return all("from_cardinality" in edge and "to_cardinality" in edge for edge in node["edges"])
 
 
 DIAGRAM_EXAMPLE = {

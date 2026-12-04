@@ -111,6 +111,11 @@ export interface PanelSequence {
   expr: string;
   ast?: unknown[];
 }
+export interface ChartTreeItem {
+  label: string;
+  value?: number;
+  children?: ChartTreeItem[];
+}
 export interface PanelSeries {
   label: string;
   unit?: string;
@@ -120,6 +125,8 @@ export interface PanelSeries {
   samples?: number[];
   cells?: [number, number, number | null][];
   boxes?: [number, number, number, number, number][];
+  links?: [number, number, number][];
+  tree?: ChartTreeItem[];
 }
 export interface PanelTimelineItem {
   label: string;
@@ -166,11 +173,12 @@ export type PanelNode =
     }
   | {
       type: "chart";
-      kind: "line" | "bar" | "area" | "scatter" | "pie" | "ring" | "mixed" | "histogram" | "heatmap" | "boxplot";
+      kind: "line" | "bar" | "area" | "scatter" | "pie" | "ring" | "mixed" | "histogram" | "heatmap" | "boxplot" | "funnel" | "waterfall" | "sankey" | "relation" | "treemap";
       title?: string;
       x: { label: string; unit?: string };
       y?: { label: string; unit?: string };
       yCategories?: string[];
+      graphNodes?: string[];
       binCount?: number;
       legend?: boolean;      stack?: boolean;
       horizontal?: boolean;

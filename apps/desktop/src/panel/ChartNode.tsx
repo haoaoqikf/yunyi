@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { init, use, type EChartsType } from "echarts/core";
-import { BarChart, BoxplotChart, HeatmapChart, LineChart, PieChart, ScatterChart } from "echarts/charts";
+import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import { useChartColors } from "../appearance";
@@ -12,17 +12,26 @@ import { useSelection } from "./selection";
 
 use([
   LineChart, BarChart, BoxplotChart, ScatterChart, PieChart, HeatmapChart,
+  FunnelChart, SankeyChart, GraphChart, TreemapChart,
   GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer,
 ]);
 
 const labels: Record<ChartNode["kind"], string> = {
   line: "折线图", bar: "柱状图", area: "面积图", scatter: "散点图",
   mixed: "柱线组合图", histogram: "直方图", heatmap: "热力图", pie: "饼图", ring: "环形图", boxplot: "箱线图",
+  funnel: "漏斗图", waterfall: "瀑布图", sankey: "桑基图", relation: "关系网络图", treemap: "矩形树图",
 };
 
 type Data = ReturnType<typeof buildChartData>;
 type Colors = ReturnType<typeof useChartColors>;
-type Point = { dataIndex?: number; seriesIndex?: number; dimension?: number };
+type Point = {
+  dataIndex?: number;
+  seriesIndex?: number;
+  dimension?: number;
+  dataType?: string;
+  data?: unknown;
+  key?: string;
+};
 const boxDimensions = ["下须", "第一四分位", "中位数", "第三四分位", "上须"];
 type Choice = { label: string; series?: string };
 type TableRow = { labels: string[]; values: { value: number | null; point?: Point }[] };
@@ -59,7 +68,7 @@ function axisOptions(node: ChartNode, data: Data, colors: Colors) {
     type: "value", name, scale, axisLabel: { ...axisLabel, formatter: chartNumber }, ...title,
     splitLine: { show: showGrid, lineStyle: { color: colors.grid } },
   });
-  const count = node.kind === "bar" || node.kind === "mixed" || node.kind === "histogram";
+  const count = node.kind === "bar" || node.kind === "mixed" || node.kind === "histogram" || node.kind === "waterfall";
   if (data.mode === "numeric") {
     return { xAxis: value(xTitle, false, true), yAxis: value(yTitle, true, true) };
   }
@@ -101,6 +110,119 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
     },
     ...axisOptions(node, data, colors),
   };
+  if (data.mode === "flow") {
+    const maximum = Math.max(1, ...data.flow.map(({ value }) => value));
+    const sankey = node.kind === "sankey";
+    const vertices = (node.graphNodes ?? []).map((name, i) => ({ name, itemStyle: { color: color(i) } }));
+    const links = data.flow.map((item) => ({
+      ...item,
+      lineStyle: sankey ? undefined : { width: 1 + 3 * item.value / maximum },
+    }));
+    return {
+      animation: false,
+      tooltip: { trigger: "item", renderMode: "richText", confine: true },
+      series: [sankey ? {
+        type: "sankey",
+        name: node.series[0]?.label,
+        data: vertices,
+        links,
+        left: 18,
+        right: 80,
+        top: 14,
+        bottom: 14,
+        nodeGap: 11,
+        nodeWidth: 14,
+        label: { color: colors.caption, width: 78, overflow: "truncate" },
+        lineStyle: { color: "gradient", opacity: .38 },
+        emphasis: { focus: "adjacency" },
+      } : {
+        type: "graph",
+        name: node.series[0]?.label,
+        layout: "circular",
+        data: vertices,
+        links,
+        left: 38,
+        right: 38,
+        top: 30,
+        bottom: 30,
+        symbolSize: 21,
+        label: { show: true, position: "bottom", color: colors.caption, width: 76, overflow: "truncate" },
+        edgeSymbol: ["none", "arrow"],
+        edgeSymbolSize: 10,
+        lineStyle: { color: colors.caption, opacity: .48, curveness: .18 },
+        emphasis: { focus: "adjacency" },
+      }],
+    };
+  }
+  if (data.mode === "tree") {
+    return {
+      animation: false,
+      tooltip: { trigger: "item", renderMode: "richText", confine: true,
+        valueFormatter: (value: number) => displayValue(value, valueUnit(node)) },
+      series: [{
+        type: "treemap",
+        data: data.tree,
+        color: palette,
+        left: 0,
+        right: 0,
+        top: 4,
+        bottom: 4,
+        roam: false,
+        nodeClick: false,
+        breadcrumb: { show: false },
+        upperLabel: { show: true, height: 20, color: colors.caption },
+        label: { color: "#fff", overflow: "truncate" },
+        itemStyle: { borderColor: colors.grid, borderWidth: 2, gapWidth: 2 },
+      }],
+    };
+  }
+  if (data.mode === "funnel") {
+    return {
+      animation: false,
+      tooltip: { trigger: "item", renderMode: "richText", confine: true,
+        valueFormatter: (value: number) => displayValue(value, valueUnit(node)) },
+      series: [{
+        type: "funnel",
+        name: node.series[0]?.label,
+        data: data.slices,
+        color: palette,
+        top: 8,
+        bottom: 8,
+        left: "9%",
+        width: "64%",
+        sort: "none",
+        gap: 3,
+        label: { color: colors.caption, position: "right", width: 65, overflow: "truncate" },
+      }],
+    };
+  }
+  if (data.mode === "waterfall") {
+    // 同一柱位的正负方向独立堆叠；跨零时拆成两段，不把下跌误画为绝对柱。
+    const split = data.waterfall.map(({ from, total, change }) => {
+      const low = Math.min(from, total), high = Math.max(from, total);
+      return { pos: Math.max(low, 0), neg: Math.min(high, 0),
+        up: Math.max(0, high) - Math.max(0, low),
+        down: Math.min(low, 0) - Math.min(high, 0),
+        color: change >= 0 ? color(0) : color(1) };
+    });
+    return {
+      ...cartesian,
+      legend: { show: false },
+      tooltip: {
+        trigger: "item", renderMode: "richText", confine: true,
+        formatter: ({ dataIndex }: { dataIndex: number }) => {
+          const step = data.waterfall[dataIndex];
+          if (!step) return "";
+          return `变化：${displayValue(step.change, valueUnit(node))}    累计：${displayValue(step.total, valueUnit(node))}`;
+        },
+      },
+      series: (["pos", "neg", "up", "down"] as const).map((part, i) => ({
+        type: "bar", stack: "waterfall", stackStrategy: "samesign", silent: i < 2,
+        tooltip: { show: i >= 2 }, barMaxWidth: 32,
+        data: split.map((item) => ({ value: item[part], itemStyle: { color: i < 2 ? "transparent" : item.color } })),
+      })),
+    };
+  }
   if (data.mode === "slices") {
     return {
       animation: false,
@@ -223,7 +345,29 @@ function readChart(node: ChartNode, data: Data) {
   function toCell(value: number | null, point: Point) {
     return { value, point: value === null ? undefined : point };
   }
-  if (data.mode === "slices") {
+  if (data.mode === "flow") {
+    columns = ["起点", "终点", axisTitle(node.series[0].label, valueUnit(node))];
+    rows = data.flow.map(({ source, target, value }, index) => ({
+      labels: [source, target], values: [toCell(value, { dataIndex: index, dataType: "edge" })],
+    }));
+  } else if (data.mode === "tree") {
+    columns = [x, y];
+    rows = data.treeReadout.map(({ id, path, value }) => ({
+      labels: [path], values: [toCell(value, { key: id })],
+    }));
+  } else if (data.mode === "waterfall") {
+    const unit = valueUnit(node);
+    columns = [x, axisTitle("变化量", unit), axisTitle("累计值", unit)];
+    rows = data.waterfall.map(({ name, change, total }, i) => ({
+      labels: [name], values: [toCell(change, { dataIndex: i, dimension: 0 }),
+        toCell(total, { dataIndex: i, dimension: 1 })],
+    }));
+  } else if (data.mode === "funnel") {
+    columns = [x, y];
+    rows = data.slices.map(({ name, value }, i) => ({
+      labels: [name], values: [toCell(value, { dataIndex: i })],
+    }));
+  } else if (data.mode === "slices") {
     let chartIndex = -1;
     columns = [x, y];
     rows = data.slices.map(({ name, value }) => {
@@ -268,7 +412,33 @@ function readChart(node: ChartNode, data: Data) {
 function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | null {
   const index = clicked.dataIndex;
   const seriesIndex = clicked.seriesIndex ?? 0;
+  if (data.mode === "tree") {
+    const datum = clicked.data;
+    const id = clicked.key ?? (datum && typeof datum === "object" && "id" in datum ? datum.id : null);
+    const entry = data.treeReadout.find((row) => row.id === id);
+    return entry ? { label: `${entry.path} · ${displayValue(entry.value, valueUnit(node))}` } : null;
+  }
   if (index === undefined) return null;
+  if (data.mode === "flow") {
+    if (clicked.dataType === "node") {
+      const name = node.graphNodes?.[index];
+      return name ? { label: name } : null;
+    }
+    const item = data.flow[index];
+    return item ? { label: `${item.source} → ${item.target} · ${displayValue(item.value, valueUnit(node))}` } : null;
+  }
+  if (data.mode === "waterfall") {
+    const item = data.waterfall[index];
+    if (!item) return null;
+    const unit = valueUnit(node);
+    if (clicked.dimension === 0) return { label: `${item.name} · 变化 ${displayValue(item.change, unit)}` };
+    if (clicked.dimension === 1) return { label: `${item.name} · 累计 ${displayValue(item.total, unit)}` };
+    return { label: `${item.name} · 变化 ${displayValue(item.change, unit)} · 累计 ${displayValue(item.total, unit)}` };
+  }
+  if (data.mode === "funnel") {
+    const item = data.slices[index];
+    return item ? { label: `${item.name} · ${displayValue(item.value, valueUnit(node))}` } : null;
+  }
   if (data.mode === "slices") {
     const entry = data.slices.filter(({ value }) => value !== null)[index];
     return entry ? { label: `${entry.name} · ${displayValue(entry.value, valueUnit(node))}` } : null;

@@ -17,6 +17,7 @@ const cases = [
   ["mixed-panel", "用一段中文、一张折线图和一个能联动读数的滑杆，讲解定速运动。先说明距离等于速度乘以时间；用一张云仪内置的声明式面板（不要调用网页工具）展示时间、速度和距离。要求可以拖动速度，并改变面板的距离指标读数和图上的轨迹。最后在面板脚注加一条口径说明，使用秒和米。"],
   ["native-flow", "给第一次用云仪的人讲清楚这套文件保存规则：用户指定目录时优先用它；没指定时如果当前任务有项目目录就保存到项目内；没有项目目录就放到默认输出目录。最后解释这不会改变下一个任务的默认目录。"],
   ["native-trend", "请帮我看这组每月账户结余，2025 年 1 月 20 元、2 月 35 元、3 月 27 元、4 月 51 元、5 月 49 元。先说总体变化，解释两次回落，并在最后标明统计口径是月末余额。"],
+  ["native-funnel", "用一张漏斗图说明这个月的实际转化：1000 人访问，260 人注册，80 人试用，50 人付费。先说哪个阶段流失最多，图后补一句总转化率。"],
   ["pythagoras", "给我用形象的表达讲解一下，证明一下勾股定理。"],
   ["lever", "不用长段文字，直接在对话里用一幅可操作的图解释杠杆为什么能省力：把支点、两边力臂和负载画出来，滑动一个参数能看到力臂和所需的力怎样一起变化。"],
 ];
@@ -113,7 +114,7 @@ async function visualLive(page, { evidence, timeout, report }) {
           id === "mixed-panel" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
         continue;
       }
-      if (id === "native-flow" || id === "native-trend") {
+      if (["native-flow", "native-trend", "native-funnel"].includes(id)) {
         const reply = await finalReply();
         const visualBlock = reply.locator(id === "native-flow" ? "section.panel .panel-diagram" : "section.panel .panel-chart").first();
         await visualBlock.waitFor({timeout: 7000});
@@ -126,10 +127,17 @@ async function visualLive(page, { evidence, timeout, report }) {
           assert.match(await readable.innerText(), /默认.*目录/);
         } else {
           await visualBlock.locator("canvas").waitFor();
-          assert.match(await visualBlock.getByRole("img").getAttribute("aria-label"), /折线图/);
+          const funnel = id === "native-funnel";
+          assert.match(await visualBlock.getByRole("img").getAttribute("aria-label"), funnel ? /漏斗图/ : /折线图/);
           await visualBlock.locator("summary").click();
-          const values = await visualBlock.getByRole("table").innerText();
-          for (const value of ["20", "35", "27", "51", "49"]) assert(values.includes(value));
+          const table = visualBlock.getByRole("table");
+          const rows = await table.getByRole("row").allTextContents();
+          const expected = funnel ? ["1000", "260", "80", "50"] : ["20", "35", "27", "51", "49"];
+          assert.equal(rows.length, expected.length + 1);
+          for (const [index, value] of expected.entries()) {
+            const values = (await table.getByRole("row").nth(index + 1).getByRole("cell").last().innerText()).trim();
+            assert.equal(values.replaceAll(",", ""), value);
+          }
         }
         const order = await reply.locator(".body, section.panel").evaluateAll((items) =>
           items.map((item) => item.matches(".panel") ? "panel" : "text"));
@@ -138,7 +146,7 @@ async function visualLive(page, { evidence, timeout, report }) {
           fs.mkdirSync(evidence, {recursive: true});
           await reply.screenshot({path: path.join(evidence, id + ".png")});
         }
-        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "未提示画图，模型在正文之间主动插入有效内置图");
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, id === "native-funnel" ? "按要求插入漏斗图，明细与输入一致" : "未提示画图，模型在正文之间主动插入有效内置图");
         continue;
       }
       const outcome = await Promise.race([

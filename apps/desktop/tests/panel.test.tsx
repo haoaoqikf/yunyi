@@ -20,6 +20,10 @@ vi.mock("echarts/charts", () => ({
   ScatterChart: {},
   HeatmapChart: {},
   BoxplotChart: {},
+  FunnelChart: {},
+  SankeyChart: {},
+  GraphChart: {},
+  TreemapChart: {},
 }));
 vi.mock("echarts/components", () => ({
   GridComponent: {},
@@ -250,7 +254,7 @@ it("序列边界 AST 随参数扩展数据并在重置时还原", async () => {
     ] }] },
   };
   render(<PanelCard part={sequencePanel} />);
-  const chart = screen.getByRole("img", { name: "逐年读数（折线图）" });
+  const chart = await screen.findByRole("img", { name: "逐年读数（折线图）" }, { timeout: 3000 });
   const figure = chart.closest("figure")!;
   fireEvent.click(within(figure).getByText("数据"));
   await waitFor(() => expect(within(figure).getAllByRole("row")).toHaveLength(21));

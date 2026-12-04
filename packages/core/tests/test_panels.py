@@ -336,3 +336,16 @@ def test_native_panel_retries_when_requested_chart_is_missing(tmp_path, vault):
         assert find(part["layout"], "slider") is not None
         assert any("面板校验后缺少 chart" in json.dumps(request["body"], ensure_ascii=False)
                    for request in provider.requests)
+
+
+def test_native_panel_keeps_readable_text_when_model_cannot_complete_requested_shape(tmp_path, vault):
+    from support import harness
+
+    answer = "时间与速度一起决定距离。"
+    steps = [{"kind": "text", "text": json.dumps({"body": answer}, ensure_ascii=False)}] * 2
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        sent = app.handlers["chat.send"](text="用内置面板展示一张折线图，再加一个滑杆。")
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent["id"])
+        assert len(provider.requests) == 2
+        assert answer in reply["body"] and "未完整生成" in reply["body"]
+        assert not reply["detail"].get("components")

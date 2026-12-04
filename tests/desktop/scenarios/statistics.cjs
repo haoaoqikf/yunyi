@@ -64,7 +64,34 @@ async function statistics(page) {
   await box.getByRole("button", { name: /乙区 · 中位数（分钟） 4/ }).click();
   await figure("两处养护分布").getByText(/已选：乙区 · 中位数 4 分钟/).waitFor();
 
-  console.log("PASS 真实核心统计面板：不等距折线、组合图、直方图精确计数、热力图缺失、饼/环与箱线图；数据和选择带单位");
+  const funnel = await table("订单阶段转化");
+  await funnel.getByRole("button", { name: /支付.*0/ }).click();
+  await figure("订单阶段转化").getByText(/已选：支付 · 0 单/).waitFor();
+
+  const waterfall = await table("利润桥接");
+  assert.deepEqual(await waterfall.getByRole("row").evaluateAll((rows) =>
+    rows.slice(1).map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))), [
+    ["期初", "0.1", "0.1"], ["增收", "0.2", "0.3"], ["冲销", "-1.3", "-1"], ["结转", "2", "1"],
+  ], "累计按十进制样本计算，跨零和小数保持准确");
+  await waterfall.getByRole("button", { name: /冲销 · 累计值（万元） -1/ }).click();
+  await figure("利润桥接").getByText(/已选：冲销 · 累计 -1 万元/).waitFor();
+
+  const sankey = await table("物流流向");
+  await sankey.getByRole("button", { name: /分拨 · 终点.*15/ }).click();
+  await figure("物流流向").getByText(/已选：分拨 → 终点 · 15 吨/).waitFor();
+  assert.equal(await figure("循环的流量图不展示").count(), 0, "循环链接不允许传入桑基渲染器");
+
+  const relation = await table("协作关系");
+  await relation.getByRole("button", { name: /丙队 · 甲队.*7/ }).click();
+  await figure("协作关系").getByText(/已选：丙队 → 甲队 · 7 次/).waitFor();
+
+  const treemap = await table("费用层级");
+  await treemap.getByRole("button", { name: /工程 · 费用（万元） 0.3/ }).click();
+  await figure("费用层级").getByText(/已选：工程 · 0.3 万元/).waitFor();
+  await treemap.getByRole("button", { name: /运营 \/ 材料.*2/ }).click();
+  await figure("费用层级").getByText(/已选：运营 \/ 材料 · 2 万元/).waitFor();
+
+  console.log("PASS 真实核心统计面板：不等距折线、组合图、直方图精确计数、热力图缺失、饼/环、箱线、漏斗、瀑布、桑基、关系和矩形树图；数据和选择带单位");
 }
 
 module.exports = { statistics };

@@ -42,6 +42,10 @@ vi.mock("echarts/charts", () => ({
   ScatterChart: {},
   HeatmapChart: {},
   BoxplotChart: {},
+  FunnelChart: {},
+  SankeyChart: {},
+  GraphChart: {},
+  TreemapChart: {},
 }));
 vi.mock("echarts/components", () => ({
   GridComponent: {},
@@ -193,7 +197,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
     "电容充电实测",
     "阅读安排",
   ]);
-  fireEvent.click(curveCard.getByText("数据"));
+  fireEvent.click(await curveCard.findByText("数据", {}, { timeout: 3000 }));
   fireEvent.click(curveCard.getByRole("button", { name: /1.235/ }));
   expect(curveCard.getAllByText(/已选：/)[0].textContent).toContain("1.235");
   const plotted = plot.setOption.mock.calls.find(
@@ -326,7 +330,7 @@ it("柱状图按分类顺序画柱，并把数值以列表给出", async () => {
   const card = within(
     await screen.findByRole("region", { name: "各方案成本" }),
   );
-  fireEvent.click(card.getByText("数据"));
+  fireEvent.click(await card.findByText("数据", {}, { timeout: 3000 }));
   const cells = card.getAllByRole("row").slice(1);
   expect(cells.map((row) => row.textContent)).toEqual(["方案一120", "方案二90"]);
   expect(card.getByRole("img", { name: /柱状图/ })).toBeTruthy();

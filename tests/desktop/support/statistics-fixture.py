@@ -43,6 +43,24 @@ def panel():
             chart("boxplot", "两处养护分布", "区域", [{"label": "耗时", "boxes": [
                 [1, 2, 3, 5, 8], [2, 2, 4, 7, 10],
             ]}], y={"label": "耗时", "unit": "分钟"}, categories=["甲区", "乙区"]),
+            {"type": "vstack", "children": [
+            chart("funnel", "订单阶段转化", "阶段", [{"label": "订单", "values": [2400, 960, 240, 0]}],
+                  y={"label": "订单量", "unit": "单"}, categories=["浏览", "意向", "提交", "支付"]),
+            chart("waterfall", "利润桥接", "项目", [{"label": "金额", "values": [0.1, 0.2, -1.3, 2]}],
+                  y={"label": "累计利润", "unit": "万元"}, categories=["期初", "增收", "冲销", "结转"]),
+            chart("sankey", "物流流向", "环节", [{"label": "数量", "unit": "吨", "links": [
+                [0, 1, 20], [0, 3, 10], [1, 2, 15], [1, 3, 5],
+            ]}], graphNodes=["仓库", "分拨", "终点", "缓冲"]),
+            chart("relation", "协作关系", "参与方", [{"label": "次数", "unit": "次", "links": [
+                [0, 1, 4], [1, 2, 2], [2, 0, 7],
+            ]}], graphNodes=["甲队", "乙队", "丙队"]),
+            chart("treemap", "费用层级", "分组", [{"label": "费用", "tree": [
+                {"label": "工程", "children": [{"label": "人工", "value": 0.1}, {"label": "材料", "value": 0.2}]},
+                {"label": "运营", "children": [{"label": "服务", "value": 1}, {"label": "材料", "value": 2}]},
+            ]}], y={"label": "费用", "unit": "万元"}),
+            chart("sankey", "循环的流量图不展示", "环节",
+                  [{"label": "数量", "links": [[0, 1, 3], [1, 0, 2]]}], graphNodes=["甲处", "乙处"]),
+            ]},
         ]},
     }
 

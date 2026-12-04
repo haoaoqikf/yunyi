@@ -165,6 +165,27 @@ def _panel_outline(card, limit, terms):
                     pairs.extend(f"{label}｜{value}" for label, value in zip(node.get("categories", []), s["values"]))
                 elif isinstance(s.get("values"), dict):
                     head.append(f'{s["label"]}：按参数由表达式计算')
+                elif "cells" in s:
+                    pairs.extend(f'{node["categories"][column]}｜{node["yCategories"][row]}｜{value}'
+                                 for column, row, value in s["cells"])
+                elif "boxes" in s:
+                    head.append("类别｜下须｜Q1｜中位数｜Q3｜上须")
+                    pairs.extend("｜".join([category, *map(str, box)])
+                                 for category, box in zip(node["categories"], s["boxes"]))
+                elif "links" in s:
+                    labels = node["graphNodes"]
+                    pairs.extend(f"{labels[src]}｜{labels[dest]}｜{weight}" for src, dest, weight in s["links"])
+                elif "tree" in s:
+                    def leaves(entries, prefix=""):
+                        for item in entries:
+                            path = f'{prefix}/{item["label"]}' if prefix else item["label"]
+                            if item.get("children"):
+                                yield from leaves(item["children"], path)
+                            else:
+                                yield f'{path}｜{item["value"]}'
+                    pairs.extend(leaves(s["tree"]))
+                elif "samples" in s:
+                    pairs.extend(str(value) for value in s["samples"])
         elif kind in ("timeline", "disclosure"):
             textual = True
             pairs.extend(item["label"] + ("｜" + item["detail"] if item.get("detail") else "")
@@ -173,7 +194,14 @@ def _panel_outline(card, limit, terms):
             labels = {item["id"]: item["label"] for item in node["nodes"]}
             pairs.extend(f'{labels[edge["from"]]}｜{edge.get("label", "")}｜{labels[edge["to"]]}'
                          for edge in node["edges"])
-            if not pairs:
+            if node["kind"] == "gantt":
+                textual = True
+                pairs.extend(f'{item["label"]}｜{item["start"]}｜{item["end"]}' for item in node["nodes"])
+            if node["kind"] == "er":
+                textual = True
+                pairs.extend(f'{item["label"]}｜' + "、".join(field["name"] for field in item["attributes"])
+                             for item in node["nodes"])
+            if not node["edges"] and node["kind"] not in ("gantt", "er"):
                 pairs.extend(labels.values())
         for child in node.get("children") or []:
             walk(child)

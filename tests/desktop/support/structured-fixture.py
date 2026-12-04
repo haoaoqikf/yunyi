@@ -51,6 +51,17 @@ def fragments():
     details = {"type": "panel", "title": "下一步", "layout": {
         "type": "disclosure", "items": [{"label": "核对选择", "detail": "看本次保存的位置。"}],
     }}
+    engineering = {"type": "panel", "title": "工程资料", "layout": {"type": "vstack", "children": [
+        {"type": "diagram", "kind": "gantt", "title": "样例排期",
+         "nodes": [{"id": "schema", "label": "协议", "start": "2026-12-01", "end": "2026-12-01", "progress": 100},
+                   {"id": "ui", "label": "界面", "start": "2026-12-02", "end": "2026-12-05", "progress": 50}],
+         "edges": [{"from": "schema", "to": "ui", "label": "先冻结协议"}]},
+        {"type": "diagram", "kind": "er", "title": "消息与图块",
+         "nodes": [{"id": "message", "label": "消息", "attributes": [{"name": "id", "key": "primary"}]},
+                   {"id": "visual", "label": "图块", "attributes": [{"name": "message_id", "key": "foreign"}]}],
+         "edges": [{"from": "message", "to": "visual", "label": "包含",
+                    "from_cardinality": "1", "to_cardinality": "0..*"}]},
+    ]}}
     return [
         '动力臂越长，所需的力越小。\n\n',
         '{"component":' + encode(panel)[:-1] + ',"layout":{"type":"vstack","children":[' + encode(fig) + ',',
@@ -59,7 +70,7 @@ def fragments():
         + '{"component":' + encode(bar)[:-2] + ',"series":[{"label":"重量","values":[3,6,',
         '9]}]}}}\n\n再看保存目录的分支。\n\n'
         + encode({"component": diagram}) + '\n\n' + encode({"component": comparison}) + '\n\n'
-        + encode({"component": details}) + '\n\n最后核对选中的目录。',
+        + encode({"component": details}) + '\n\n最后核对选中的目录。\n\n' + encode({"component": engineering}),
     ]
 
 

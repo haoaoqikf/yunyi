@@ -60,11 +60,15 @@ async function progressive(page, { data }) {
   const step = reply.getByText("核对选择", { exact: false });
   await step.click();
   await reply.getByText("看本次保存的位置。", { exact: true }).waitFor();
+  const engineering = reply.getByRole("region", { name: "工程资料" });
+  await engineering.locator("[data-gantt-band]").first().waitFor();
+  await engineering.locator("[data-er-field='message_id']").waitFor();
+  assert.equal(await engineering.locator("[data-er-cardinality=to]").textContent(), "0..*");
   const order = await reply.locator(".body, section.panel").evaluateAll((items) =>
     items.map((item) => item.getAttribute("aria-label") ?? item.textContent.trim()));
   assert.deepEqual(order, [
     "动力臂越长，所需的力越小。", "杠杆实验", "下面比较三组配重。", "三组配重",
-    "再看保存目录的分支。", "目录决策", "核对时间", "下一步", "最后核对选中的目录。",
+    "再看保存目录的分支。", "目录决策", "核对时间", "下一步", "最后核对选中的目录。", "工程资料",
   ]);
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();

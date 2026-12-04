@@ -3,11 +3,11 @@
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
 import { SortableTable } from "../Table";
-import { PanelChartNode } from "./ChartNode";
 import { formatValue } from "./format";
 import { usePanel, usePanelValue } from "./runtime";
 import { useSelection } from "./selection";
 
+const PanelChartNode = lazy(() => import("./ChartNode").then((m) => ({ default: m.PanelChartNode })));
 const DiagramView = lazy(() => import("./DiagramNode").then((m) => ({ default: m.DiagramView })));
 
 function childPath(parent: string, index: number) {
@@ -287,7 +287,7 @@ export function PanelNodeView({ node, path }: { node: PanelNode; path: string })
         />
       );
     case "chart":
-      return <PanelChartNode node={node} path={path} />;
+      return <Suspense fallback={<p className="panel-note">正在加载图表…</p>}><PanelChartNode node={node} path={path} /></Suspense>;
     case "slider":
     case "number":
     case "select":

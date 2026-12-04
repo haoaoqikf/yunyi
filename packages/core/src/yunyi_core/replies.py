@@ -30,7 +30,7 @@ PRESENTATION = (
     "趋势用 line/area（数值横轴用 points 的 [x,y]）；排名用 bar（horizontal=true）；"
     "构成用 pie/ring；关系用 scatter；同单位柱线对照用 mixed（各系列写 kind）；"
     "分布用 histogram（series.samples 原始样本）；矩阵用 heatmap（categories、yCategories、series.cells 的 [x索引,y索引,值]）。"
-    "过程分支或分层架构用 diagram（flow/architecture，写节点、连线、分支标签；architecture 的 groups 按层排序）；事件顺序用 timeline。状态转换用 diagram state；系统调用用 diagram sequence（nodes 为参与方、edges 按发生顺序）。分布的五数概括用 boxplot。"
+    "过程分支或分层架构用 diagram（flow/architecture，写节点、连线、分支标签；architecture 的 groups 按层排序）；事件顺序用 timeline。状态转换用 diagram state；系统调用用 diagram sequence（nodes 为参与方、edges 按发生顺序）。分布的五数概括用 boxplot。转化用 funnel（阶段和非递增人数），拆解增减用 waterfall（按阶段给绝对增减量，程序算累计），流量与连接分别用 sankey/relation（graphNodes 与索引 links），层级占比用 treemap（tree 的叶为实值）。跨日计划用 diagram gantt（节点给 YYYY-MM-DD start 和 end，连线是依赖）；实体关联用 diagram er（attributes 与两端基数 from_cardinality/to_cardinality）。"
     "例如先写结论，再单独一行输出 " + example_json({"component": _SIMPLE}) + " 再换行继续解释。流程图示例："
     + example_json({"component": _FLOW}) + "。" + rule()
 )
