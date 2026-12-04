@@ -68,7 +68,7 @@ async function progressive(page, { data }) {
     items.map((item) => item.getAttribute("aria-label") ?? item.textContent.trim()));
   assert.deepEqual(order, [
     "动力臂越长，所需的力越小。", "杠杆实验", "下面比较三组配重。", "三组配重",
-    "再看保存目录的分支。", "目录决策", "核对时间", "下一步", "最后核对选中的目录。", "工程资料",
+    "再看保存目录的分支。", "目录决策", "核对时间", "下一步", "最后核对选中的目录。", "工程资料", "图后的说明仍按原顺序显示。",
   ]);
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();

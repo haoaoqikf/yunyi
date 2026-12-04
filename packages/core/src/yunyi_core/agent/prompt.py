@@ -8,11 +8,56 @@ _VISUAL_INTENT = re.compile(
 )
 
 
-_NATIVE_CHART = re.compile(
-    r"统计图|折线图|柱状图|条形图|饼图|环形图|散点图|直方图|热力图|箱线图|"
-    r"流程图|分层架构图|状态图|时序图|时间线|趋势图|对比图|甘特图|ER 图|ER图|瀑布图|漏斗图|桑基图|关系图|矩形树图"
-)
+_VISUAL_NAMES = {
+    "折线图": ("chart", "line"), "趋势图": ("chart", "line"),
+    "柱状图": ("chart", "bar"), "条形图": ("chart", "bar"),
+    "面积图": ("chart", "area"), "散点图": ("chart", "scatter"),
+    "饼图": ("chart", "pie"), "环形图": ("chart", "ring"),
+    "柱线组合图": ("chart", "mixed"), "直方图": ("chart", "histogram"),
+    "热力图": ("chart", "heatmap"), "箱线图": ("chart", "boxplot"),
+    "漏斗图": ("chart", "funnel"), "瀑布图": ("chart", "waterfall"),
+    "桑基图": ("chart", "sankey"), "关系图": ("chart", "relation"),
+    "矩形树图": ("chart", "treemap"), "流程图": ("diagram", "flow"),
+    "分层架构图": ("diagram", "architecture"), "架构图": ("diagram", "architecture"),
+    "状态图": ("diagram", "state"), "时序图": ("diagram", "sequence"),
+    "甘特图": ("diagram", "gantt"), "ER 图": ("diagram", "er"), "ER图": ("diagram", "er"),
+    "时间线": ("timeline", None),
+}
+_VISUAL_NAMES_RE = "|".join(map(re.escape, sorted(_VISUAL_NAMES, key=len, reverse=True)))
+_NATIVE_CHART = re.compile(_VISUAL_NAMES_RE + r"|统计图|对比图")
 _EXPLICIT_WEB = re.compile(r"网页|网站|HTML|iframe", re.I)
+_NO_WEB = re.compile(r"(?:不是|不要|不用|无需|不必|别)(?:调用|写|打开|生成|创建|做)?(?:一个|任何)?(?:网页|网站|HTML|iframe)(?:工具)?", re.I)
+_NAMED_VISUAL = re.compile(
+    r"(?<!不)(?<!别)(?<!不要)(?<!不用)(?<!无需)"
+    r"(?:用|画|做|生成|给我)(?:一[张幅个份]|个|张|幅)?(?:内置的?)?\s*("
+    + _VISUAL_NAMES_RE + ")"
+)
+
+_VISUAL_KIND_GUIDANCE = {
+    "funnel": '漏斗图必须写 kind=funnel；layout.x 写阶段名称，categories 写给定阶段，'
+              '只给一个 series，其 values 按相同顺序写原始人数，不能把百分比当人数。用 body 点出最显著结论，用 tail 补充用户要求的口径或解释。',
+    "waterfall": '瀑布图写 kind=waterfall；categories 是贡献项，series 单个 values 写每步带符号增量，不提交累计总量。',
+    "histogram": '直方图写 kind=histogram；用一个 series 的 samples 交原始样本，由程序分箱。',
+    "heatmap": '热力图写 kind=heatmap；categories、yCategories 是两个维度标签，series 单个 cells 使用 [列索引,行索引,值]。',
+    "sankey": '桑基图写 kind=sankey；graphNodes 是节点名，单个 series.links 填 [源索引,目标索引,量]。',
+    "relation": '关系图写 kind=relation；graphNodes 是节点名，单个 series.links 填 [源索引,目标索引,权重]。',
+    "treemap": '树图写 kind=treemap；单个 series.tree 给 label 以及 children 或叶子 value。',
+}
+
+
+def named_native_visual(text):
+    """单种明确点名的原生图形走保形校验；多图回答仍可自由混排。"""
+    if _EXPLICIT_WEB.search(_NO_WEB.sub("", text)):
+        return None
+    names = {_VISUAL_NAMES[m.group()] for m in re.finditer(_VISUAL_NAMES_RE, text)}
+    match = _NAMED_VISUAL.search(text)
+    return _VISUAL_NAMES[match[1]] if match and len(names) == 1 else None
+
+
+def named_visual_guidance(target):
+    node, kind = target
+    shape = f"含 type={node}" + (f"、kind={kind}" if kind else "") + " 的节点。"
+    return "\n用户点名需要" + shape + "不要用其他类型代替。" + _VISUAL_KIND_GUIDANCE.get(kind, "")
 
 
 _WEB_LINK_ONLY = re.compile(
@@ -36,11 +81,12 @@ def web_display_hint(text):
 
 
 def wants_native_panel(text):
-    return bool(re.search(r"(?:云仪|内置|原生|声明式|结构化|组合)的?(?:交互)?面板", text))
+    return named_native_visual(text) is not None or bool(
+        re.search(r"(?:云仪|内置|原生|声明式|结构化|组合)的?(?:交互)?面板", text))
 
 
 def wants_visual(text):
-    if _NATIVE_CHART.search(text) and not _EXPLICIT_WEB.search(text):
+    if _NATIVE_CHART.search(text) and not _EXPLICIT_WEB.search(_NO_WEB.sub("", text)):
         return False
     hint = web_display_hint(text)
     explicit_embed = hint is True and bool(re.search(r"内嵌|嵌进|嵌入|网页|演示", text))
@@ -50,7 +96,7 @@ def wants_visual(text):
 
 PANEL_FOCUS = (
     '\n用户明确要内置面板。不生成网页。只输出一个 JSON 对象，body 是简短结论，'
-    'component 是含 type=panel、title、layout 的一个面板对象。脚注用 note。'
+    'component 是含 type=panel、title、layout 的一个面板对象。需要图后解释时，放在 JSON 最后的 tail 普通文本字段，不能全塞进 body；面板口径脚注用 note。'
     '普通静态表、图或说明不需要 state/computed；只有要求调整参数才声明输入和派生值。'
 )
 

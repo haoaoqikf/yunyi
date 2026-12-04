@@ -40,7 +40,7 @@ class _Envelope:
             _Frame(self.root, (), "key/end" if opening == "{" else "value/end")
         ]
         self.string = None
-        self.reading_body = False
+        self.reading_field = None
         self.escape = ""
         self.high_surrogate = None
         self.atom = []
@@ -82,7 +82,7 @@ class _Envelope:
                 self.high_surrogate = None
             value = self.string.getvalue()
             self.string = None
-            self.reading_body = False
+            self.reading_field = None
             if frame.want in ("key", "key/end"):
                 frame.key, frame.want = value, "colon"
             else:
@@ -135,8 +135,8 @@ class _Envelope:
             frame.want = "key" if isinstance(frame.value, dict) else "value"
         elif ch == '"' and frame.want in ("key", "key/end", "value", "value/end"):
             self.string = StringIO()
-            self.reading_body = (
-                not frame.path and frame.key == "body" and frame.want == "value"
+            self.reading_field = (
+                frame.key if not frame.path and frame.key in ("body", "tail") and frame.want == "value" else None
             )
         elif frame.want in ("value", "value/end"):
             if ch in "[{":
@@ -159,10 +159,12 @@ class _Envelope:
         else:
             raise ValueError
 
+    def text_field(self, field):
+        value = self.string.getvalue() if self.reading_field == field else self.root.get(field, "")
+        return value if isinstance(value, str) else ""
+
     def snapshot(self):
-        body = (
-            self.string.getvalue() if self.reading_body else self.root.get("body", "")
-        )
+        body = self.text_field("body")
         if self.cards_dirty:
             self.cards_dirty = False
             open_frames = {frame.path: frame for frame in self.stack}
@@ -317,6 +319,7 @@ class ReplyPreview:
                         )
                     )
                     self.parts = merged(self.parts, place(cards, self.sections))
+                    self.sections.append(self.wire.text_field("tail").strip())
                     self.prose = StringIO()
                     self.skip_closer = bool(self.fence)
                 else:
@@ -344,8 +347,9 @@ class ReplyPreview:
         if has_object:
             body, current = self.wire.snapshot()
             body = body.strip()
-            if self.wire.reading_body and sections[-1].startswith(body):
+            if self.wire.reading_field == "body" and sections[-1].startswith(body):
                 body = ""
             sections.append(body)
             cards = merged(cards, place(current, sections))
+            sections.append(self.wire.text_field("tail").strip())
         return joined_sections(sections), cards

@@ -349,3 +349,27 @@ def test_native_panel_keeps_readable_text_when_model_cannot_complete_requested_s
         assert len(provider.requests) == 2
         assert answer in reply["body"] and "未完整生成" in reply["body"]
         assert not reply["detail"].get("components")
+
+
+def test_named_chart_uses_native_path_and_retries_other_valid_chart_kind(tmp_path, vault):
+    from support import harness
+
+    def response(kind):
+        return json.dumps({"body": "访客逐级转化。", "component": {
+            "type": "panel", "title": "阶段转化", "layout": {
+                "type": "chart", "kind": kind, "x": {"label": "阶段"},
+                "categories": ["访问", "注册", "付费"],
+                "series": [{"label": "人数", "values": [1000, 260, 50]}],
+            },
+        }, "tail": "总转化率为 5%。"}, ensure_ascii=False)
+
+    steps = [{"kind": "text", "text": response(kind)} for kind in ("bar", "funnel")]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        sent = app.handlers["chat.send"](text="用一张漏斗图展示访客、注册和付费人数。")
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent["id"])
+        assert len(provider.requests) == 2
+        block, = reply["detail"]["components"]
+        assert block["layout"]["kind"] == "funnel"
+        assert block["layout"]["series"][0]["values"] == [1000, 260, 50]
+        assert reply["body"][:block["after"]] == "访客逐级转化。"
+        assert reply["body"][block["after"]:].strip() == "总转化率为 5%。"

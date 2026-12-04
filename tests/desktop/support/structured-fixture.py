@@ -70,7 +70,8 @@ def fragments():
         + '{"component":' + encode(bar)[:-2] + ',"series":[{"label":"重量","values":[3,6,',
         '9]}]}}}\n\n再看保存目录的分支。\n\n'
         + encode({"component": diagram}) + '\n\n' + encode({"component": comparison}) + '\n\n'
-        + encode({"component": details}) + '\n\n最后核对选中的目录。\n\n' + encode({"component": engineering}),
+        + encode({"component": details}) + '\n\n'
+        + encode({"body": "最后核对选中的目录。", "component": engineering, "tail": "图后的说明仍按原顺序显示。"}),
     ]
 
 

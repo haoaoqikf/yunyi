@@ -37,7 +37,7 @@ PRESENTATION = (
 
 
 _decoder = json.JSONDecoder()
-REPLY_FIELDS = {"body", "components", "component", "memory_sources"}
+REPLY_FIELDS = {"body", "tail", "components", "component", "memory_sources"}
 _block_start = re.compile(r"^ {0,3}(?:(?P<fence>`{3,}|~{3,})(?P<lang>[^\n]*)|(?P<document>[{\[]))", re.M)
 LITERAL_REQUEST = re.compile(
     r"(?:输出|生成|给出|给我|展示|写出|返回|原样|原封不动|直接用|用|以).{0,12}(?:JSON|代码块|源码)"
@@ -67,7 +67,7 @@ def _wire_blocks(text):
             value, stop = _decoder.raw_decode(payload)
         except (ValueError, RecursionError):
             # 个别网关交付残缺的组件；完整的 body 仍可独立阅读。
-            prefix = re.match(r'^\{\s*"(body|components?|memory_sources)"\s*:\s*', payload)
+            prefix = re.match(r'^\{\s*"(body|tail|components?|memory_sources)"\s*:\s*', payload)
             partial_key = re.fullmatch(r'\{\s*"([a-z_]+)"?\s*', payload)
             if prefix or (partial_key and any(k.startswith(partial_key[1]) for k in REPLY_FIELDS)):
                 body = None
@@ -174,6 +174,9 @@ def parse_reply(raw, question=""):
         body = body.strip() if isinstance(body, str) else ""
         sections.append(body)
         parts = merged(parts, place(fresh, sections))
+        tail = value.get("tail")
+        if isinstance(tail, str):
+            sections.append(tail.strip())
         ids = value.get("memory_sources")
         if isinstance(ids, list):
             sources.extend(i for i in ids if type(i) is int)
