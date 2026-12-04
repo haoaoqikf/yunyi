@@ -17,6 +17,7 @@ _FILE_TOOLS = frozenset({
     "find_files", "create_directory", "file_info", "list_files", "grep",
     "show_file", "move_to_trash",
 })
+_DELIVERY_TOOLS = frozenset({"download_file", "export_resource"})
 _TERMINAL_TOOLS = frozenset({"run_command", "start_command", "check_command", "stop_command", "shell", "read_computer_specs"})
 
 
@@ -40,7 +41,7 @@ class ToolTrust(AbstractCapability):
 
     async def wrap_tool_execute(self, ctx, *, call, tool_def, args, handler):
         name = call.tool_name
-        if name in _FILE_TOOLS:
+        if name in _FILE_TOOLS or name in _DELIVERY_TOOLS:
             capability = "files"
         elif name in {"write_background_script", "save_background_task", "manage_background_task"}:
             capability = "background"

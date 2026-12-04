@@ -17,7 +17,7 @@ def test_migrates_and_preserves_existing_record(tmp_path):
     with Store(directory).connect() as db:
         assert (
             db.execute("SELECT version_num FROM alembic_version").fetchone()[0]
-            == "0014"
+            == "0015"
         )
         id = message(db, "用户", "已关注")
     with Store(directory).connect() as db:

@@ -1,8 +1,8 @@
 import { FileText } from "lucide-react";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
-/** 文件卡：只展示元数据，不提供打开、定位或执行能力。 */
-export function FileSurface({ surface }: SurfaceBodyProps) {
+/** 文件卡：展示保存信息；只在核心提供时显示打开所在目录。 */
+export function FileSurface({ surface, act, busy }: SurfaceBodyProps) {
   const name = surface.payload.name ?? "文件";
   const size = surface.payload.size ?? 0;
   return (
@@ -16,6 +16,9 @@ export function FileSurface({ surface }: SurfaceBodyProps) {
         {surface.payload.state ?? "就绪"}
         <small>{size} 字节</small>
       </p>
+      {surface.actions.some(({ id }) => id === "reveal") && (
+        <button type="button" disabled={busy} onClick={() => void act("reveal")}>打开所在目录</button>
+      )}
     </section>
   );
 }

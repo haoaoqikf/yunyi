@@ -97,12 +97,14 @@ def test_concurrent_revocation_serializes_dispatch_and_invalidates_revision(tmp_
 
 
 def test_emergency_stop_without_provider_revokes_and_cancels_waiting_delegation(tmp_path, vault):
-    import sys
     from yunyi_core.service import Service
 
     service = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
     try:
-        service.tasks.configure(sys.executable)
+        # 本用例只登记等待授权的任务，不启动适配器；无需本机 Python 恰好叫 .exe。
+        adapter = tmp_path / "fake-adapter.exe"
+        adapter.write_bytes(b"not executed")
+        service.tasks.configure(str(adapter))
         task = service.tasks.prepare("测试委托")["id"]
         service.confirm_delegation(task, str(tmp_path))
         card = next(s for s in service.timeline()["surfaces"] if s["kind"] == "execution_trust")

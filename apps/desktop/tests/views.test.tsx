@@ -172,3 +172,27 @@ it("决策卡将方案选择作为核心动作提交", () => {
   fireEvent.click(screen.getByRole("button", { name: "重构" }));
   expect(act).toHaveBeenCalledWith("choose_1");
 });
+
+it("交付文件卡只转发核心提供的定位动作", () => {
+  const act = vi.fn(async () => {});
+  const card = surface("file", {name: "book.pdf", path: "Downloads/book.pdf", size: 10});
+  card.actions = [{id: "reveal", style: "primary"}];
+  render(<SurfaceHost surface={card} act={act} busy={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "打开所在目录" }));
+  expect(act).toHaveBeenCalledExactlyOnceWith("reveal");
+});
+
+it("高影响确认展示确切内容并只转发选择", () => {
+  const act = vi.fn(async () => {});
+  const card = surface("decision", {
+    title: "发送邮件前确认", target: ["收件人：receiver@example.test", "附件：report.pdf"],
+    preview: "要发送的正文", choices: ["确认发送", "取消"],
+  });
+  card.origin = "high-impact";
+  card.actions = [{id: "choose_0", style: "primary"}, {id: "choose_1", style: "quiet"}];
+  render(<SurfaceHost surface={card} act={act} busy={false} />);
+  expect(screen.getByText("收件人：receiver@example.test")).toBeTruthy();
+  expect(screen.getByText("要发送的正文")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(act).toHaveBeenCalledExactlyOnceWith("choose_1");
+});

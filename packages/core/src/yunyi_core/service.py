@@ -1,6 +1,9 @@
+import hashlib
 import json
 import logging
+import os
 import re
+from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
@@ -14,6 +17,7 @@ from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
 from .errors import UserError
 from .execution_trust import ExecutionTrust
+from .high_impact import HighImpactActions
 from .background import BackgroundTasks
 from .providers import Providers, Vault
 from .storage import Store, message, save_setting, setting
@@ -40,7 +44,7 @@ def explicit_preference(text):
 
 
 class Service:
-    def __init__(self, directory, emit, vault=None, *, defer_polling=False):
+    def __init__(self, directory, emit, vault=None, *, defer_polling=False, high_impact_handlers=None):
         self.store = Store(directory)
         self.resources = Resources(self.store)
         if vault is None:
@@ -55,6 +59,8 @@ class Service:
         self.trust = ExecutionTrust(self.store)
         self.trust_actions = Lock()
         self.decision_actions = Lock()
+        self.high_impact = HighImpactActions(self.store, high_impact_handlers)
+        self.high_impact_actions = Lock()
         self.config = Config(self.store, vault)
         self.surfaces = Surfaces(self.store, self._publish)
         self.surfaces.bind("run", self._run_payload)
@@ -197,6 +203,93 @@ class Service:
     def configure_workspace(self, path=""):
         return {"workspace": self.config.set("local_workspace", path or "")["value"]}
 
+    def prepare_high_impact(self, question, operation_id, kind, args):
+        """受信任的适配器调用；不注册模型工具或 IPC 的直接执行入口。"""
+        with self.high_impact_actions:
+            with self.store.connect() as db:
+                if db.execute("SELECT 1 FROM message WHERE id=? AND role='用户'", (question,)).fetchone() is None:
+                    raise UserError("找不到发起操作的用户消息。")
+            if kind == "mail.send" and isinstance(args, dict) and isinstance(args.get("attachments"), list):
+                self._validate_high_impact_attachments(args["attachments"])
+            action = self.high_impact.prepare(operation_id, kind, args)
+            if action["state"] != "prepared":
+                return action
+            id = "high-impact:" + action["id"]
+            ref = action["id"] + ":" + action["fingerprint"]
+            current = self.surfaces.get(id)
+            if current and current["message"] == question and current["ref"] == ref:
+                return action
+            payload = action["payload"]
+            if kind == "mail.send":
+                title, confirm = "发送邮件前确认", "确认发送"
+                targets = [
+                    "发件账号：" + payload["account"],
+                    "收件人：" + "、".join(payload["to"]),
+                    "抄送：" + ("、".join(payload["cc"]) or "无"),
+                    "密送：" + ("、".join(payload["bcc"]) or "无"),
+                    "主题：" + payload["subject"],
+                    "附件：" + ("、".join(item["name"] for item in payload["attachments"]) or "无"),
+                ]
+                preview = payload["body"]
+            else:
+                title, confirm = "提交支付前确认", "确认支付"
+                currency, amount = payload["currency"], payload["amount_minor"]
+                if currency in {"CNY", "USD", "EUR", "GBP", "HKD"}:
+                    shown = f"{amount // 100}.{amount % 100:02d} {currency}"
+                elif currency in {"JPY", "KRW"}:
+                    shown = f"{amount} {currency}"
+                else:
+                    shown = f"{amount} {currency}（最小货币单位）"
+                targets = ["商家：" + payload["merchant"], "订单：" + payload["order"],
+                           "金额：" + shown, "支付方式：" + payload["payment_method"]]
+                preview = None
+            self.surfaces.open(id, "decision", "high-impact", question,
+                {"title": title, "choices": [confirm, "取消"], "target": targets, "preview": preview},
+                ref=ref, container="modal")
+            return action
+
+    def _validate_high_impact_attachments(self, items, *, verify_bytes=False):
+        for item in items:
+            if not isinstance(item, dict) or not self.resources.allowed(item.get("id"), item.get("version")):
+                raise UserError("附件尚未关联到对话。")
+            id, version = item["id"], item["version"]
+            ref = self.resources.metadata(id, version)
+            if ref["digest"] != item.get("digest") or ref["name"] != item.get("name"):
+                raise UserError("邮件附件已变化，请重新准备。")
+            if verify_bytes and hashlib.sha256(self.resources.read(id, version)).hexdigest() != ref["digest"]:
+                raise UserError("邮件附件内容已变化，请重新准备。")
+
+    def _act_high_impact(self, id, action, revision):
+        with self.high_impact_actions:
+            row = self.surfaces.get(id)
+            actions = [item["id"] for item in self.surfaces.actions(row)]
+            if revision != row["revision"] or action not in actions:
+                return {"applied": False, "surface": self.surfaces.project(row)}
+            operation, fingerprint = row["ref"].rsplit(":", 1)
+            if action == "choose_0":
+                pending = self.high_impact.get(operation)
+                if pending["fingerprint"] == fingerprint and pending["state"] == "prepared" and pending["kind"] == "mail.send":
+                    self._validate_high_impact_attachments(pending["payload"]["attachments"], verify_bytes=True)
+            result = (self.high_impact.confirm if action == "choose_0" else self.high_impact.cancel)(
+                operation, fingerprint,
+            )
+            label = {
+                "succeeded": ("已完成", "服务已确认操作完成。"),
+                "cancelled": ("已取消", "没有执行这项操作。"),
+            }.get(result["state"], ("待核实", "操作状态未知，不会自动重试。"))
+            self.surfaces.finish(id, *label)
+            return {"applied": True, "surface": self.surfaces.project(self.surfaces.get(id))}
+
+    @staticmethod
+    def _reveal_delivery(path):
+        directory = Path(path).parent
+        if not directory.is_dir() or not hasattr(os, "startfile"):
+            raise UserError("当前无法打开所在目录。")
+        try:
+            os.startfile(str(directory))
+        except OSError as exc:
+            raise UserError("无法打开所在目录。") from exc
+
     def act(self, id, action, revision=None, value=None, via=None):
         """交互实例的唯一动作入口：判定、并发与副作用校验都经过这里。
 
@@ -227,6 +320,13 @@ class Service:
                 result["surface"] = self.surfaces.project(self.surfaces.get(id))
             return result
         payload = json.loads(row["payload"] or "{}")
+        if row["kind"] == "file":
+            if revision != row["revision"] or not self.surfaces.actions(row):
+                return {"applied": False, "surface": self.surfaces.project(row)}
+            self._reveal_delivery(payload["path"])
+            return {"applied": True, "surface": self.surfaces.project(row)}
+        if row["kind"] == "decision" and row["origin"] == "high-impact":
+            return self._act_high_impact(id, action, revision)
         if row["kind"] == "decision":
             with self.decision_actions:
                 row = self.surfaces.get(id)

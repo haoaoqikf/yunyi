@@ -44,6 +44,12 @@ npm run desktop
 
 个人数据默认保存在 `%USERPROFILE%\.yunyi`，包含数据库、对话资源、后台任务和启动预览。WebView2 数据保存在 `%LOCALAPPDATA%\app.yunyi.desktop.webview`。开发验收时可将 `YUNYI_DATA_DIR` 指向独立的绝对路径。独立启动核心时，`--data-dir` 优先于环境变量。每个数据库有自己的凭据标识，问答和任务凭据保存于 Windows 凭据管理器。运行核心与界面测试使用 `.venv/Scripts/python -m pytest packages/core/tests` 和 `npm test`。
 
+## 文件落点与授权
+
+- 「做个网页给我看」会直接生成对话产物并从原消息打开预览。单文件和带同目录文本素材的网页都不要求先配工作目录；新版不覆盖旧消息中的版本。
+- 「下载」和「导出」默认写入系统下载目录的「云仪」子目录。结果卡可定位，重名会编号。可以在对话里配置独立的默认下载目录；用户指定的已授权项目目录优先。导出失败时资源仍可在原消息回看。
+- 已授予的全局能力不会因常规文件操作再弹批准卡。现有项目范围、显式撤权、外部执行器自身权限照旧。邮件发送与支付目前只是核心确认机制和假服务验收，未接入真实服务。
+
 ## 资源预览回归验证
 
 安装前端和 Python 核心依赖后，运行 `npm run build` 和 `npm run test:e2e:resources`。可用 `YUNYI_TEST_PYTHON` 指定虚拟环境的 Python，用 `YUNYI_TEST_CHROMIUM` 指定 Chromium；未指定浏览器时可先执行 `npx playwright-core install chromium --only-shell`。

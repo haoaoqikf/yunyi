@@ -1,5 +1,6 @@
 """云仪特有的业务工具。通用文件与命令能力来自 Pydantic AI Harness。"""
 
+import asyncio
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,8 @@ from send2trash import send2trash
 
 from .. import surface_policy
 from ..errors import UserError
+from ..file_delivery import export_file, fetch_download, safe_filename
+from ..resources import MAX_IMPORT_BYTES, infer_kind
 from .capabilities import question_kind
 from .computer_specs import query_computer_specs
 
@@ -229,6 +232,112 @@ def register(agent, ctx, *, history_only=False):
             },
         )
         return "已在对话里展示文件。"
+
+    @agent.tool_plain
+    def create_text_artifact(name: str, content: str) -> str:
+        """将 Markdown、CSV、文本或源代码直接生成在对话中，无需指定磁盘路径。
+        产物只预览，不执行。用于给用户看的新文件，不用于修改现有项目文件。
+        """
+        if ctx.resources is None or ctx.run is None:
+            return "当前无法创建对话产物。"
+        try:
+            name = safe_filename(name)
+            kind = infer_kind(name)
+            if kind != "code" and Path(name).suffix.lower() not in {".txt", ".md", ".markdown", ".csv", ".tsv", ".log"}:
+                return "该格式不是纯文本产物；网页请使用 create_web_artifact。"
+            data = content.encode("utf-8")
+            if len(data) > MAX_IMPORT_BYTES:
+                raise UserError("文本产物超过 20 MB。")
+            ref = ctx.resources.register(data, name, kind=kind, source="assistant")
+            ctx.resources.attach_run(ctx.run, ref["id"], ref["version"])
+        except UserError as exc:
+            return str(exc)
+        return f"已创建对话产物。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})"
+
+    @agent.tool_plain
+    def create_web_artifact(
+        name: str, html: str, previous_id: str | None = None, previous_version: int = 1,
+        assets: dict[str, str] | None = None,
+    ) -> str:
+        """把完整、自包含的 HTML 直接保存为当前回答的右侧预览。不需要工作目录。
+        修改已有的对话网页时，使用原资源链接中的 ID 和版本；原版本保留。
+        name 只传文件名，绝对不能传路径。assets 可选，用文件名映射同目录 CSS 或
+        JavaScript 等文本内容，核心自动打包。返回的 Markdown 链接原样写入回答。
+        """
+        if ctx.resources is None or ctx.run is None:
+            return "当前无法创建网页产物。"
+        try:
+            ref = ctx.resources.register_web_artifact(
+                ctx.run, name, html, previous_id=previous_id, previous_version=previous_version,
+                assets=assets,
+            )
+        except UserError as exc:
+            return str(exc)
+        return f"已生成网页。请原样展示：[{{ref['name']}}](resource:{{ref['id']}}/{{ref['version']}})"
+
+    def delivery_folder(folder):
+        saved = ctx.config.get("download_directory")["value"] if ctx.config else ""
+        if folder is None:
+            return Path(saved) if saved else None
+        roots = [Path(value) for value in (ctx.workdir, saved) if value]
+        if not roots:
+            raise UserError("指定目录须在已授权项目或已设置的下载目录内；也可使用系统默认。")
+        chosen = Path(folder)
+        target = (chosen if chosen.is_absolute() else roots[0] / chosen).resolve(strict=True)
+        if not target.is_dir() or not any(target == root or root in target.parents for root in roots):
+            raise UserError("只能导出到已授权范围内的现有目录。")
+        return target
+
+    def deliver(ref, data, name, directory):
+        link = f"[{ref['name']}](resource:{ref['id']}/{ref['version']})"
+        try:
+            path = export_file(data, name, directory=directory)
+        except UserError as exc:
+            return f"文件已保存在云仪对话中，但没有导出。{exc} 请保留链接：{link}"
+        ctx.surfaces.open(
+            f"delivered:{ctx.question}:{uuid4().hex}", "file", "file-delivery", ctx.question,
+            {"name": path.name, "path": str(path), "size": len(data), "state": "已保存", "reveal": True},
+        )
+        return f"已保存到 {path}。请在回答中保留原样链接：{link}"
+
+    @agent.tool_plain
+    async def download_file(url: str, name: str | None = None, folder: str | None = None) -> str:
+        """用户明确要求下载时，从公开 HTTP(S) 下载文件，不执行内容。
+        默认放进系统下载目录的云仪子目录，不需项目目录。仅当用户明确指定
+        已授权项目中的目录才传 folder。返回可回看的资源链接和实际保存位置。
+        """
+        if ctx.resources is None or ctx.run is None:
+            return "当前无法保存下载。"
+        try:
+            directory = delivery_folder(folder)
+            downloaded = await asyncio.to_thread(fetch_download, url, name=name)
+            ref = ctx.resources.register(
+                downloaded.data, downloaded.name, media_type=downloaded.media_type, source="web",
+            )
+            ctx.resources.attach_run(ctx.run, ref["id"], ref["version"])
+            return deliver(ref, downloaded.data, downloaded.name, directory)
+        except (OSError, UserError) as exc:
+            return str(exc) if isinstance(exc, UserError) else "指定的项目目录无效或不可用。"
+
+    @agent.tool_plain
+    def export_resource(resource_id: str, version: int = 1, name: str | None = None,
+                        folder: str | None = None) -> str:
+        """用户明确要求保存或导出对话产物时，将历史资源的指定版本保存为新文件。
+        默认使用系统下载目录的云仪子目录，避免覆盖。仅为用户指定的授权项目目录传 folder。
+        """
+        if ctx.resources is None or ctx.run is None:
+            return "当前无法导出资源。"
+        try:
+            directory = delivery_folder(folder)
+            if not ctx.resources.allowed(resource_id, version):
+                raise UserError("只能导出已登记在对话中的资源。")
+            ref = ctx.resources.metadata(resource_id, version)
+            filename = safe_filename(name if name is not None else ref["name"])
+            data = ctx.resources.read(resource_id, version)
+            ctx.resources.attach_run(ctx.run, ref["id"], ref["version"])
+            return deliver(ref, data, filename, directory)
+        except (OSError, UserError) as exc:
+            return str(exc) if isinstance(exc, UserError) else "文件或指定的项目目录不可用。"
 
     @agent.tool_plain
     def share_resource(path: str, name: str | None = None) -> str:

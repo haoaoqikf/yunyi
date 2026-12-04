@@ -117,7 +117,7 @@ class ChartCard(BaseModel):
 
 
 class FileCard(BaseModel):
-    """文件卡片只展示元数据，不提供打开或执行能力。"""
+    """文件卡只确认已保存的内容；交付卡可打开所在目录，不执行文件。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -125,6 +125,7 @@ class FileCard(BaseModel):
     path: str
     size: int = 0
     state: str = "就绪"
+    reveal: bool = False
 
 
 class MemoryCandidate(BaseModel):
@@ -141,6 +142,7 @@ class DecisionPanel(BaseModel):
     choices: list[str]
     workdir: str | None = None
     target: str | list[str] | None = None
+    preview: str | None = None
 
 
 class TrustCapability(BaseModel):
@@ -188,6 +190,7 @@ ACTION_IDS = {
     "approval": ("allow", "deny"), "config": ("submit", "cancel"),
     "memory_candidate": ("accept", "edit", "reject"),
     "run": ("stop",),
+    "file": ("reveal",),
 }
 PRIMARY, QUIET = "primary", "quiet"
 
@@ -482,9 +485,15 @@ class Surfaces:
                 return []
         actions = ACTION_IDS.get(row["kind"], ())
         if row["kind"] == "decision":
-            if row["approval_state"] != PENDING or row["run_state"] != "等待授权":
+            if row["origin"] != "high-impact" and (
+                row["approval_state"] != PENDING or row["run_state"] != "等待授权"
+            ):
                 return []
             actions = actions[:len(json.loads(row["payload"])["choices"])]
+        if row["kind"] == "file" and (
+            row["origin"] != "file-delivery" or not json.loads(row["payload"]).get("reveal")
+        ):
+            return []
         if row["kind"] == "approval":
             options = json.loads(row["payload"]).get("executor_options")
             if options is not None:

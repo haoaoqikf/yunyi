@@ -53,6 +53,16 @@ def _workspace(value):
     return str(target.resolve())
 
 
+def _download_directory(value):
+    value = value.strip()
+    if not value:
+        return ""
+    target = Path(value)
+    if not target.is_absolute() or not target.is_dir():
+        raise UserError("请选择已存在的下载目录。")
+    return str(target.resolve())
+
+
 def _adapter(value):
     value = value.strip()
     if not value:
@@ -90,6 +100,11 @@ ITEMS = (
         form="path",
         hint="Claude Code 独立适配器的可执行文件位置。",
         validate=_adapter,
+    ),
+    Item(
+        "download_directory", "默认下载与导出目录", "boundary", "download_directory",
+        form="path", hint="仅用于交付新文件，不改变项目目录或读写权限。留空恢复系统默认。",
+        validate=_download_directory,
     ),
 )
 

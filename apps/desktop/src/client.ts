@@ -295,6 +295,7 @@ export interface Surface {
     mode?: "grant" | "status" | "revoke";
     granted?: Record<string, number>;
     choices?: string[];
+    preview?: string | null;
     executor_options?: { id: string; label: string }[] | null;
     capabilities?: { id: string; label: string; description: string; version: number }[];
     category?: "background" | "preference" | "goal" | "habit";

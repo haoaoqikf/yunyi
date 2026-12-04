@@ -172,6 +172,62 @@ class Resources:
             raise
         return ref
 
+    def register_web_artifact(self, run, name, html, *, previous_id=None, previous_version=1, assets=None):
+        """将自包含网页作为对话产物保存；调用者不能指定磁盘位置。"""
+        if not isinstance(html, str) or not html.strip():
+            raise UserError("请提供要预览的 HTML 内容。")
+        data = html.encode("utf-8")
+        if len(data) > MAX_IMPORT_BYTES:
+            raise UserError("网页产物超过 20 MB。")
+        name = _clean_name(name)
+        if not name.lower().endswith((".html", ".htm")):
+            name = _clean_name(name + ".html")
+        if assets:
+            from .file_delivery import safe_filename
+            from .web_bundle import BundleError, bundle_html
+
+            if not isinstance(assets, dict) or len(assets) > 16:
+                raise UserError("网页最多携带 16 个文本素材。")
+            entry_name = safe_filename(name)
+            files = {entry_name.casefold(): (entry_name, data)}
+            used = len(data)
+            for filename, content in assets.items():
+                filename = safe_filename(filename)
+                if filename.casefold() in files or not isinstance(content, str):
+                    raise UserError("网页素材名称重复或内容不是文本。")
+                blob = content.encode("utf-8")
+                used += len(blob)
+                if used > MAX_IMPORT_BYTES:
+                    raise UserError("网页与素材合计超过 20 MB。")
+                files[filename.casefold()] = (filename, blob)
+            with tempfile.TemporaryDirectory(prefix=".web-artifact-", dir=self.root) as temporary:
+                root = Path(temporary)
+                for filename, blob in files.values():
+                    (root / filename).write_bytes(blob)
+                try:
+                    data = bundle_html(root / entry_name, root)
+                except BundleError as exc:
+                    raise UserError(str(exc)) from exc
+        key = "artifact-web:" + str(uuid4())
+        if previous_id is not None:
+            previous_id = self._identifier(previous_id)
+            previous_version = self._version(previous_version)
+            if not self.allowed(previous_id, previous_version):
+                raise UserError("找不到可更新的网页产物。")
+            with self.store.connect() as db:
+                row = db.execute(
+                    "SELECT source_key FROM resource WHERE id=? AND kind='web' AND source='assistant'",
+                    (previous_id,),
+                ).fetchone()
+            if row is None or not (row["source_key"] or "").startswith("artifact-web:"):
+                raise UserError("只能更新云仪生成的对话网页。")
+            key = row["source_key"]
+        ref = self.register(
+            data, name, kind="web", media_type="text/html", source="assistant", source_key=key,
+        )
+        self.attach_run(run, ref["id"], ref["version"])
+        return ref
+
     def register_path(self, path, *, workdir=None, source="assistant", run=None, name=None):
         """登记工作目录或用户主目录中的文件；越界路径一律拒绝。"""
         root = Path(workdir).resolve() if workdir else Path.home().resolve()
