@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 export type Appearance = "system" | "light" | "dark";
 const key = "yunyi.appearance";
@@ -28,15 +28,15 @@ export function saveAppearance(appearance: Appearance) {
 }
 
 function subscribeAppearance(update: () => void) {
-  const preference = window.matchMedia?.("(prefers-color-scheme: dark)");
+  const queries = ["(prefers-color-scheme: dark)", "(forced-colors: active)"].map((query) => window.matchMedia?.(query));
   const observer = new MutationObserver(update);
   observer.observe(document.documentElement, {
     attributeFilter: ["data-appearance"],
   });
-  preference?.addEventListener?.("change", update);
+  queries.forEach((query) => query?.addEventListener?.("change", update));
   return () => {
     observer.disconnect();
-    preference?.removeEventListener?.("change", update);
+    queries.forEach((query) => query?.removeEventListener?.("change", update));
   };
 }
 
@@ -70,25 +70,37 @@ function isDark() {
   );
 }
 
+function chartTheme() {
+  return [isDark(), !!window.matchMedia?.("(forced-colors: active)").matches].join(":");
+}
+
+function readChartTheme() {
+  // Canvas 不能直接使用 CSS 自定义属性；在当前外观下将颜色解析为实际值。
+  const probe = document.createElement("span");
+  probe.hidden = true;
+  probe.style.forcedColorAdjust = "none";
+  document.body.append(probe);
+  const color = (variable: string) => {
+    probe.style.color = "var(" + variable + ")";
+    return getComputedStyle(probe).color;
+  };
+  try {
+    return {
+      line: color("--data-primary"),
+      selected: color("--warning"),
+      caption: color("--muted"),
+      grid: color("--data-grid"),
+      surface: color("--surface"),
+      ink: color("--ink"),
+      fontFamily: getComputedStyle(probe).fontFamily,
+      series: ["--data-primary", "--data-secondary", "--data-tertiary", "--data-quaternary"].map(color),
+    };
+  } finally {
+    probe.remove();
+  }
+}
+
 export function useChartColors() {
-  const dark = useSyncExternalStore(subscribeAppearance, isDark);
-  return dark
-    ? {
-        line: "#8aafff",
-        selected: "#f3c489",
-        caption: "#b7bac2",
-        grid: "#3b3e43",
-        surface: "#202124",
-        ink: "#f1f1f1",
-        series: ["#8aafff", "#f3c489", "#7fc79b", "#c9a6f2"],
-      }
-    : {
-        line: "#2563eb",
-        selected: "#955b1d",
-        caption: "#60656f",
-        grid: "#e2e4e8",
-        surface: "#ffffff",
-        ink: "#171717",
-        series: ["#2563eb", "#a95c17", "#267a56", "#7946ae"],
-      };
+  const theme = useSyncExternalStore(subscribeAppearance, chartTheme);
+  return useMemo(readChartTheme, [theme]);
 }

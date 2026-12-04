@@ -22,13 +22,13 @@ export function resourceKindLabel(ref: ResourceReference) {
   return labels[ref.kind] ?? "资源";
 }
 
-function KindIcon({ kind }: { kind: ResourceReference["kind"] }) {
-  if (kind === "image") return <ImageIcon size={15} aria-hidden="true" />;
-  if (kind === "video") return <Play size={15} aria-hidden="true" />;
-  if (kind === "code") return <Code size={15} aria-hidden="true" />;
-  if (kind === "web") return <Globe size={15} aria-hidden="true" />;
-  if (kind === "pdf") return <FileText size={15} aria-hidden="true" />;
-  return <File size={15} aria-hidden="true" />;
+export function KindIcon({ kind }: { kind: ResourceReference["kind"] }) {
+  if (kind === "image") return <ImageIcon size={16} aria-hidden="true" />;
+  if (kind === "video") return <Play size={16} aria-hidden="true" />;
+  if (kind === "code") return <Code size={16} aria-hidden="true" />;
+  if (kind === "web") return <Globe size={16} aria-hidden="true" />;
+  if (kind === "pdf") return <FileText size={16} aria-hidden="true" />;
+  return <File size={16} aria-hidden="true" />;
 }
 
 function pauseOtherVideos(current: HTMLVideoElement) {
@@ -213,7 +213,7 @@ export function VisualReply({ resource, onOpen }: {
         <VisualWebView key={attempt} resource={resource} inline onRetry={() => setAttempt(attempt + 1)}
           fallback={<ResourceChip resource={resource} onOpen={onOpen} wide />}
           expand={<button className="visual-expand" type="button" onClick={() => onOpen(resource)}
-            aria-label="在右侧放大" title="在右侧放大"><Maximize2 size={15} aria-hidden="true" /></button>}
+            aria-label="在右侧放大" title="在右侧放大"><Maximize2 size={16} aria-hidden="true" /></button>}
         />
       </Suspense>
     </section>

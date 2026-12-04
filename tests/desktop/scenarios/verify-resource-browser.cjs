@@ -209,6 +209,7 @@ async function main() {
     assert.equal(await splitter.count(), 0);
     assert.equal(await editor.isVisible(), false);
     await pdf.getByText("1 / 2").waitFor();
+    await pdf.getByText("100%", {exact: true}).waitFor();
     await pixels("red");
     assert.equal(await pdf.getByRole("button", { name: "上一页" }).isDisabled(), true);
     const width = await pdf.locator("canvas").evaluate((el) => el.width);
@@ -218,6 +219,7 @@ async function main() {
     assert.equal(await pdf.getByRole("button", { name: "下一页" }).isDisabled(), true);
     await pdf.getByRole("button", { name: "放大", exact: true }).click();
     await page.waitForFunction((w) => document.querySelector("aside canvas")?.width > w, width);
+    await pdf.getByText("125%", {exact: true}).waitFor();
     await pixels("blue");
     for (const name of ["上一页", "缩小", "下一页", "放大"]) {
       await pdf.getByRole("button", { name, exact: true }).dispatchEvent("click");
@@ -231,6 +233,15 @@ async function main() {
     await editor.waitFor();
     assert.equal(await editor.inputValue(), "保留这段验收草稿");
     await page.setViewportSize({ width: 1400, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await chip("two-pages.pdf").click();
+    assert.equal(await mode(), "split");
+    await pdf.getByText("125%", {exact: true}).waitFor();
+    await pixels("blue");
+    assert.equal(await pdf.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(29, 31, 34)");
+    assert.equal(await pdf.locator("canvas").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)");
+    await close(pdf);
+    await page.emulateMedia({ colorScheme: "light" });
     await chip("broken.pdf").click();
     const brokenPdf = panel("broken.pdf");
     await brokenPdf.getByText(/PDF 当前无法解析/).waitFor();

@@ -12,11 +12,12 @@ export default function DailyChart({ chart }: { chart: Chart }) {
   const ref = useRef<HTMLDivElement>(null);
   const [selected, select] = useState<number | null>(null);
   const days = chart.days;
-  const { line, caption, grid } = useChartColors();
+  const { line, caption, grid, fontFamily } = useChartColors();
   useEffect(() => {
     if (!ref.current) return;
     const plot = init(ref.current);
     plot.setOption({
+      textStyle: { fontFamily },
       grid: { left: 32, right: 12, top: 20, bottom: 30 },
       tooltip: { trigger: "axis" },
       xAxis: {
@@ -46,7 +47,7 @@ export default function DailyChart({ chart }: { chart: Chart }) {
       resize.disconnect();
       plot.dispose();
     };
-  }, [days, line, caption, grid]);
+  }, [days, line, caption, grid, fontFamily]);
   const day = selected === null ? null : days[selected];
   return (
     <figure>

@@ -28,6 +28,23 @@ async function openChartData(chart) {
   await chart.getByRole("button", {name: "数据", exact: true}).click();
 }
 
+async function reportRenderedFonts(page, reply) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("DOM.enable");
+    await cdp.send("CSS.enable");
+    const {root} = await cdp.send("DOM.getDocument");
+    const id = await reply.getAttribute("id");
+    const {nodeId} = await cdp.send("DOM.querySelector", {nodeId: root.nodeId, selector: `#${id} .markdown p`});
+    if (nodeId) {
+      const {fonts} = await cdp.send("CSS.getPlatformFontsForNode", {nodeId});
+      console.log("正文实际字体:", fonts.map((font) => font.familyName).join(" / "));
+    }
+  } finally {
+    await cdp.detach();
+  }
+}
+
 async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart").first()) {
   await page.waitForFunction(() => {
     const article = [...document.querySelectorAll('article[data-author=assistant][id^="msg-"]')].at(-1);
@@ -59,6 +76,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
   const failures = [];
   const extended = [...cases,
     ["weather", "根据这些已知预报说明上海未来几天穿衣和出行，不要联网。12 月 5—10 日最高气温依次为 25、26、18、12、12、11℃，最低依次为 18、15、12、11、7、7℃，7—9 日有小雨。先用 Markdown 二级标题和加粗说明降温，再用内置折线图比较两组数据，图后补出行建议。不要生成网页。"],
+    ["compound-reading", "10 万元放 20 年，年化 5% 和 7% 最后差多少？假设固定年化、每年复利且不加本金。先用 Markdown 标题给结论，再用一张云仪内置双折线图比较第 0、5、10、15、20 年的期末余额（万元，保留两位小数），图后用一段话解释差距为什么扩大。不要生成网页。"],
     ["compound", "在对话里用云仪内置的交互面板解释每月定投的复利。先说明假设，再用折线图、可拖动的月投入金额滑杆和最终金额读数；滑杆必须同时改变读数和图。最后补一句这是示意。不要生成网页。"],
     ["workspace-read", null], ["workspace-read", null],
   ];
@@ -108,7 +126,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "从明确路径读取了隔离项目README");
         continue;
       }
-      if (id === "weather") {
+      if (id === "weather" || id === "compound-reading") {
         const reply = await finalReply();
         const chart = reply.locator(".panel-chart").first();
         await chart.locator("canvas").waitFor();
@@ -119,21 +137,29 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           items.map((item) => item.matches(".panel") ? "panel" : "text"));
         assert(order.indexOf("panel") > 0 && order.lastIndexOf("text") > order.indexOf("panel"));
         await checkReadingLane(reply, page);
+        if (id === "compound-reading") {
+          const conclusion = await reply.locator(".body").first().innerText();
+          assert.match(conclusion.replaceAll(",", ""), /12\.1[67]\s*万|1216[0-9]{2}/, "没有给出复利差额");
+        }
+        if (id === "compound-reading") await reportRenderedFonts(page, reply);
         const rendered = await reply.locator(":scope > .markdown").allInnerTexts();
         assert(!rendered.some((part) => part.includes("**")), "可见正文仍包含未渲染的加粗标记");
         if (evidence) {
           fs.mkdirSync(evidence, {recursive: true});
           await page.setViewportSize({width: 1360, height: 1120});
           await chart.scrollIntoViewIfNeeded();
-          await page.screenshot({path: path.join(evidence, "weather-light.png")});
+          await page.screenshot({path: path.join(evidence, id + "-light.png")});
         }
         await openChartData(chart);
         const values = (await chart.getByRole("table").getByRole("row").all()).slice(1);
-        assert.equal(values.length, 6);
+        const expected = id === "weather"
+          ? [[18, 25], [15, 26], [12, 18], [11, 12], [7, 12], [7, 11]]
+          : [0, 5, 10, 15, 20].map((year) => [.05, .07].map((rate) => 10 * (1 + rate) ** year));
+        assert.equal(values.length, expected.length);
         for (const [i, row] of values.entries()) {
           const data = await row.getByRole("cell").allInnerTexts();
-          const num = data.slice(-2).map((v) => Number.parseInt(v, 10)).sort((a, b) => a - b);
-          assert.deepEqual(num, [[18, 25], [15, 26], [12, 18], [11, 12], [7, 12], [7, 11]][i]);
+          const num = data.slice(-2).map((v) => Number(v.replaceAll(",", ""))).sort((a, b) => a - b);
+          assert(num.every((v, j) => Number.isFinite(v) && Math.abs(v - expected[i][j]) <= .00501), "折线数据与计算或输入不一致");
         }
         await openChartData(chart);
         await page.setViewportSize({width: 390, height: 845});
@@ -141,7 +167,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         await checkReadingLane(reply, page);
         if (evidence) {
           await chart.scrollIntoViewIfNeeded();
-          await page.screenshot({path: path.join(evidence, "weather-narrow-dark.png")});
+          await page.screenshot({path: path.join(evidence, id + "-narrow-dark.png")});
         }
         await page.setViewportSize({width: 1360, height: 900});
         await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference"});

@@ -221,14 +221,14 @@ export function DiagramView({ node }: { node: DiagramNode }) {
               <g data-diagram-node={item.id} key={item.id}>
                 <title>{[item.label, caption, item.detail].filter(Boolean).join(" · ")}</title>
                 {terminalState ? (<>
-                  {item.shape === "final" && <circle cx={at.x} cy={at.y} r="10" stroke="var(--blue)" fill="none" />}
-                  <circle cx={at.x} cy={at.y} r={item.shape === "final" ? 6 : 10} fill="var(--blue)" />
+                  {item.shape === "final" && <circle cx={at.x} cy={at.y} r="10" stroke="var(--data-primary)" fill="none" />}
+                  <circle cx={at.x} cy={at.y} r={item.shape === "final" ? 6 : 10} fill="var(--data-primary)" />
                 </>) : item.shape === "decision" ? (
                   <path d={`M ${at.x} ${y} L ${x + boxWidth} ${at.y} L ${at.x} ${y + boxHeight} L ${x} ${at.y} Z`}
-                    fill="var(--surface)" stroke="var(--blue)" />
+                    fill="var(--surface)" stroke="var(--data-primary)" />
                 ) : (
                   <rect x={x} y={y} width={boxWidth} height={boxHeight} rx={item.shape === "terminal" || node.kind === "state" ? 24 : 10}
-                    fill="var(--surface)" stroke={item.shape === "terminal" ? "var(--blue)" : "var(--line)"} />
+                    fill="var(--surface)" stroke={item.shape === "terminal" ? "var(--data-primary)" : "var(--line)"} />
                 )}
                 <text x={at.x + (terminalState ? 15 : 0)} y={at.y + (summary.length > 1 ? -4 : 5) - (caption ? 6 : 0)}
                   textAnchor={terminalState ? "start" : "middle"} fill="var(--ink)" fontSize="12">

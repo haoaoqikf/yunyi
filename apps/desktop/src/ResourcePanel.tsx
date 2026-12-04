@@ -9,7 +9,7 @@ import type { Panel, ResourceReference } from "./client";
 import { openExternal } from "./client";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams } from "./viewState";
-import { resourceKindLabel } from "./Resources";
+import { KindIcon, resourceKindLabel } from "./Resources";
 
 type PreviewControls = { onTogglePreviewFocus?: () => void; previewFocused?: boolean };
 
@@ -43,7 +43,7 @@ export function ResourcePanel({ resource, onClose, onTogglePreviewFocus, preview
     <aside className="resource-panel" aria-label={`${resource.name} 资源面板`}>
       <header>
         <div>
-          <strong>{resource.name}</strong>
+          <div className="resource-title"><KindIcon kind={resource.kind} /><strong>{resource.name}</strong></div>
           <small>{resourceKindLabel(resource)}</small>
         </div>
         <div className="resource-panel-actions">
@@ -270,6 +270,9 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
   }
   return (
     <div className="pdf-view">
+      <div className="pdf-canvas">
+        <canvas ref={canvas} aria-label={resource.name} />
+      </div>
       <div className="pdf-toolbar">
         <button type="button" className="quiet" aria-label="上一页" disabled={page <= 1}
           onClick={() => setPage((value) => Math.max(1, value - 1))}>
@@ -282,18 +285,16 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
         </button>
         <button type="button" className="quiet" aria-label="缩小" disabled={scale <= 0.5}
           onClick={() => setScale((value) => Math.max(0.5, value - 0.25))}>
-          <Minus size={14} aria-hidden="true" />
+          <Minus size={16} aria-hidden="true" />
         </button>
+        <span aria-label="缩放比例">{Math.round(scale * 100)}%</span>
         <button type="button" className="quiet" aria-label="放大" disabled={scale >= 3}
           onClick={() => setScale((value) => Math.min(3, value + 0.25))}>
-          <Plus size={14} aria-hidden="true" />
+          <Plus size={16} aria-hidden="true" />
         </button>
         <a href={url} download={resource.name} aria-label="下载 PDF">
           <Download size={14} aria-hidden="true" />
         </a>
-      </div>
-      <div className="pdf-canvas">
-        <canvas ref={canvas} aria-label={resource.name} />
       </div>
     </div>
   );

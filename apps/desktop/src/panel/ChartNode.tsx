@@ -4,6 +4,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { init, use, type EChartsType } from "echarts/core";
 import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
+import { LabelLayout } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
 import { useChartColors } from "../appearance";
 import { buildChartData, type ChartNode } from "./chartData";
@@ -14,7 +15,7 @@ import { useSelection } from "./selection";
 use([
   LineChart, BarChart, BoxplotChart, ScatterChart, PieChart, HeatmapChart,
   FunnelChart, SankeyChart, GraphChart, TreemapChart,
-  GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, CanvasRenderer,
+  GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout, CanvasRenderer,
 ]);
 
 const labels: Record<ChartNode["kind"], string> = {
@@ -33,7 +34,6 @@ type Point = {
   data?: unknown;
   key?: string;
 };
-const chartFamily = 'system-ui, "Microsoft YaHei UI", sans-serif';
 const boxDimensions = ["下须", "第一四分位", "中位数", "第三四分位", "上须"];
 type Choice = { label: string; series?: string };
 type TableRow = { labels: string[]; values: { value: number | null; point?: Point }[] };
@@ -58,7 +58,7 @@ function valueUnit(node: ChartNode, unit?: string) {
 }
 
 function axisOptions(node: ChartNode, data: Data, colors: Colors) {
-  const type = { fontSize: 13, lineHeight: 20, fontFamily: chartFamily, color: colors.caption };
+  const type = { fontSize: 13, lineHeight: 20, fontFamily: colors.fontFamily, color: colors.caption };
   const axisLabel = { ...type, hideOverlap: true, margin: 8 };
   const title = { nameTextStyle: type, axisTick: { show: false } };
   const xTitle = axisTitle(node.x.label, node.x.unit);
@@ -97,7 +97,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
   const color = (i: number) => palette[i % palette.length];
   const legend = {
     show: node.legend ?? node.series.length > 1,
-    textStyle: { fontSize: 13, lineHeight: 20, fontFamily: chartFamily, color: colors.caption },
+    textStyle: { fontSize: 13, lineHeight: 20, fontFamily: colors.fontFamily, color: colors.caption },
     itemHeight: 7,
     itemWidth: 14,
     itemGap: 16,
@@ -107,17 +107,27 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
     renderMode: "richText", confine: true,
     backgroundColor: colors.surface, borderColor: colors.grid, borderWidth: 1,
     padding: [8, 12],
-    textStyle: { fontSize: 13, lineHeight: 20, fontFamily: chartFamily, color: colors.ink },
+    textStyle: { fontSize: 13, lineHeight: 20, fontFamily: colors.fontFamily, color: colors.ink },
   };
+  const lineChart = node.kind === "line" || node.kind === "area";
+  const endLabels = node.kind === "line" && node.series.length === 2 && !node.stack;
+  const lineMark = (index: number) => ({
+    lineStyle: { color: color(index), width: 2.25, type: (["solid", "dashed", "dotted"] as const)[index % 3] },
+    endLabel: endLabels ? {
+      show: true, formatter: "{a}", color: colors.ink, width: 60, overflow: "truncate" as const,
+      fontFamily: colors.fontFamily, fontSize: 12,
+    } : undefined,
+    labelLayout: endLabels ? { moveOverlap: "shiftY" as const, hideOverlap: true } : undefined,
+  });
   const cartesian = {
     animation: false,
-    legend,
+    legend: lineChart ? { ...legend, top: undefined, bottom: 0, left: 0 } : legend,
     tooltip: { trigger: "axis", ...tooltip },
     grid: {
       left: data.mode === "heatmap" || node.horizontal ? 56 : 38,
-      right: 16,
-      top: legend.show ? 40 : 28,
-      bottom: data.mode === "heatmap" ? 70 : 44,
+      right: endLabels ? 74 : 16,
+      top: legend.show && !lineChart ? 40 : 28,
+      bottom: data.mode === "heatmap" ? 70 : lineChart && legend.show ? 63 : 44,
       containLabel: true,
     },
     ...axisOptions(node, data, colors),
@@ -316,7 +326,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
         data: series.values,
         connectNulls: false,
         symbolSize: scatter ? 8 : 5,
-        lineStyle: { color: color(index), width: 2.25 },
+        ...(!scatter ? lineMark(index) : {}),
         stack: node.stack ? "total" : undefined,
         itemStyle: { color: color(index) },
         areaStyle: node.kind === "area" ? { opacity: .14 } : undefined,
@@ -343,7 +353,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
           color: color(index),
           borderRadius: type === "bar" ? node.horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] : undefined,
         },
-        lineStyle: { color: color(index), width: 2.25 },
+        ...(type === "line" ? lineMark(index) : {}),
         areaStyle: node.kind === "area" ? { opacity: .14 } : undefined,
       };
     }),
@@ -419,7 +429,8 @@ function readChart(node: ChartNode, data: Data) {
       values: data.series.map((series, i) => toCell(series.values[index] ?? null, { dataIndex: index, seriesIndex: i })),
     }));
   }
-  return { columns, rows };
+  const labelColumns = data.mode === "numeric" ? 1 : rows[0]?.labels.length ?? columns.length;
+  return { columns, rows, labelColumns };
 }
 
 function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | null {
@@ -496,7 +507,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const instance = useRef<EChartsType | null>(null);
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
   const colors = useChartColors();
-  const options = useMemo(() => makeOptions(node, data, colors), [node, data, colors.caption, colors.grid, colors.line]);
+  const options = useMemo(() => makeOptions(node, data, colors), [node, data, colors]);
 
   function selectPoint(point: Point) {
     if (!node.select) return;
@@ -541,7 +552,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         <div className="table-scroll">
           <table aria-label="图表数据">
             <thead>
-              <tr>{readout.columns.map((column, index) => <th key={index} scope="col">{column}</th>)}</tr>
+              <tr>{readout.columns.map((column, index) => <th key={index} scope="col" data-numeric={index >= readout.labelColumns}>{column}</th>)}</tr>
             </thead>
             <tbody>
               {readout.rows.map(({ labels, values }, index) => (

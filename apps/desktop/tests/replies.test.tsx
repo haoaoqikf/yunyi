@@ -192,6 +192,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   const curveCard = within(
     await reply.findByRole("region", { name: "电容充电实测" }),
   );
+  await reply.findByRole("heading", { name: "电容充电实测" });
   expect(reply.getAllByRole("heading").map((h) => h.textContent)).toEqual([
     "空档",
     "电容充电实测",

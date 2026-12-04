@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [short-chat, mixed-panel, native-flow, native-trend, native-funnel, pythagoras, lever, web-card, workspace-read, weather, compound]
+        case: [short-chat, mixed-panel, native-flow, native-trend, native-funnel, pythagoras, lever, web-card, workspace-read, weather, compound-reading, compound]
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v6

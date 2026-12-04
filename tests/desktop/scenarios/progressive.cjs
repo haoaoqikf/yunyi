@@ -91,14 +91,25 @@ async function progressive(page, { data }) {
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
   if (evidence) {
     fs.mkdirSync(evidence, {recursive: true});
-    await bar.screenshot({path: path.join(evidence, "figure-light.png")});
+    await bar.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(evidence, "chat-light.png")});
   }
   await page.setViewportSize({width: 390, height: 845});
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
   await checkReadingLane(reply, page, bar.locator(".panel-chart"));
-  if (evidence) await bar.screenshot({path: path.join(evidence, "figure-narrow-dark.png")});
+  assert.equal(await page.locator(".toolbar").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(22, 23, 25)");
+  if (evidence) {
+    await bar.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(evidence, "chat-narrow-dark.png")});
+  }
+  await page.emulateMedia({forcedColors: "active", reducedMotion: "reduce"});
+  await page.keyboard.press("Tab");
+  await slider.focus();
+  assert.equal(await slider.evaluate((el) => getComputedStyle(el).appearance), "auto", "高对比度恢复原生滑杆");
+  assert.equal(await slider.evaluate((el) => getComputedStyle(el).outlineStyle), "solid", "键盘焦点可见");
+  assert.equal(await slider.inputValue(), selected, "外观变化不重置参数");
   await page.setViewportSize({width: 1360, height: 900});
-  await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference"});
+  await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference", forcedColors: "none"});
   const chartMenu = bar.locator("[aria-label=图表选项]");
   await chartMenu.click();
   await bar.getByRole("button", {name: "数据", exact: true}).click();
@@ -108,6 +119,11 @@ async function progressive(page, { data }) {
   await side.waitFor();
   await page.locator('.layout[data-preview-layout="split"]').waitFor();
   await checkReadingLane(reply, page, bar.locator(".panel-chart"));
+  assert.equal(await side.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(245, 245, 247)", "浅灰预览与白色对话分层");
+  if (evidence) await page.screenshot({path: path.join(evidence, "chat-light-split.png")});
+  await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(29, 31, 34)");
+  if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-split.png")});
   await side.getByRole("button", {name: "关闭", exact: true}).click();
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();

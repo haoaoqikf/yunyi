@@ -43,7 +43,7 @@ import { MessageResources } from "./Resources";
 import { PanelSidePane, ResourcePanel } from "./ResourcePanel";
 import { PanelExpandContext } from "./panel/expand";
 import { usePreviewLayout } from "./previewLayout";
-import { ArrowUp, CircleDot, ImagePlus, Settings2, X } from "lucide-react";
+import { ArrowUp, Cloud, ImagePlus, Settings2, X } from "lucide-react";
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -765,8 +765,8 @@ export default function App() {
     >
       <header className="toolbar" ref={toolbar}>
         <div className="brand">
-          <i className="brand-mark" aria-hidden="true" />
-          <span className="sr-only">云仪</span>
+          <span className="brand-mark"><Cloud size={15} aria-hidden="true" /></span>
+          <span>云仪</span>
         </div>
         {panel === "对话" && (
           <button className="quiet" ref={settingsEntry} onClick={openSettings}>
@@ -811,7 +811,7 @@ export default function App() {
               className={anchor === m.id ? "highlight" : ""}
             >
               <div className="meta">
-                {m.role !== "用户" && <CircleDot size={14} aria-hidden="true" />}
+                {m.role !== "用户" && <Cloud size={15} aria-hidden="true" />}
                 {m.role !== "用户" && <b>{m.role}</b>}
                 {m.detail.classroom && <small>课堂演练</small>}
                 {m.item && <span>{m.item}</span>}
@@ -967,6 +967,27 @@ export default function App() {
               )}
             </div>
           )}
+          <input
+            ref={filePicker}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              void addImages(files);
+            }}
+          />
+          <button
+            type="button"
+            className="quiet attach-image"
+            aria-label="添加图片"
+            disabled={!online || busy || drafts.length >= 4}
+            onClick={() => filePicker.current?.click()}
+          >
+            <ImagePlus size={18} aria-hidden="true" />
+          </button>
           <textarea
             ref={editor}
             onPaste={(event) => {
@@ -993,27 +1014,6 @@ export default function App() {
             onChange={(e) => setInput(e.target.value)}
             placeholder="给云仪发消息…"
           />
-          <input
-            ref={filePicker}
-            type="file"
-            accept="image/*"
-            multiple
-            hidden
-            onChange={(event) => {
-              const files = Array.from(event.currentTarget.files ?? []);
-              event.currentTarget.value = "";
-              void addImages(files);
-            }}
-          />
-          <button
-            type="button"
-            className="quiet attach-image"
-            aria-label="添加图片"
-            disabled={!online || busy || drafts.length >= 4}
-            onClick={() => filePicker.current?.click()}
-          >
-            <ImagePlus size={18} aria-hidden="true" />
-          </button>
           <button
             className="primary"
             aria-label="发送"
