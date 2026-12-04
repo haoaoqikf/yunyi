@@ -1,12 +1,13 @@
 /** 声明式统计图：仅由验证后的数据生成 ECharts 配置。 */
 
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { init, use, type EChartsType } from "echarts/core";
+import { useContext, useMemo, useState } from "react";
+import { use } from "echarts/core";
 import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
-import { CanvasRenderer } from "echarts/renderers";
-import { useChartColors } from "../appearance";
+import { ChartView } from "../design-system/charts/ChartView";
+import { chartText, chartTooltip, useChartColors, type ChartColors } from "../design-system/charts/theme";
+import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
 import { FigureActions, FigureTitleContext } from "./figureActions";
 import { usePanel } from "./runtime";
@@ -15,7 +16,7 @@ import { useSelection } from "./selection";
 use([
   LineChart, BarChart, BoxplotChart, ScatterChart, PieChart, HeatmapChart,
   FunnelChart, SankeyChart, GraphChart, TreemapChart,
-  GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout, CanvasRenderer,
+  GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout,
 ]);
 
 const labels: Record<ChartNode["kind"], string> = {
@@ -25,7 +26,6 @@ const labels: Record<ChartNode["kind"], string> = {
 };
 
 type Data = ReturnType<typeof buildChartData>;
-type Colors = ReturnType<typeof useChartColors>;
 type Point = {
   dataIndex?: number;
   seriesIndex?: number;
@@ -57,8 +57,8 @@ function valueUnit(node: ChartNode, unit?: string) {
     || node.series.find((series) => !!series.unit)?.unit;
 }
 
-function axisOptions(node: ChartNode, data: Data, colors: Colors) {
-  const type = { fontSize: 13, lineHeight: 20, fontFamily: colors.fontFamily, color: colors.caption };
+function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
+  const type = chartText(colors);
   const axisLabel = { ...type, hideOverlap: true, margin: 8 };
   const title = { nameTextStyle: type, axisTick: { show: false } };
   const xTitle = axisTitle(node.x.label, node.x.unit);
@@ -92,23 +92,18 @@ function axisOptions(node: ChartNode, data: Data, colors: Colors) {
   return { xAxis: categories, yAxis: value(yTitle, true, !count) };
 }
 
-function makeOptions(node: ChartNode, data: Data, colors: Colors) {
+function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
   const palette = colors.series;
   const color = (i: number) => palette[i % palette.length];
   const legend = {
     show: node.legend ?? node.series.length > 1,
-    textStyle: { fontSize: 13, lineHeight: 20, fontFamily: colors.fontFamily, color: colors.caption },
+    textStyle: chartText(colors),
     itemHeight: 7,
     itemWidth: 14,
     itemGap: 16,
     top: 0,
   };
-  const tooltip = {
-    renderMode: "richText", confine: true,
-    backgroundColor: colors.surface, borderColor: colors.grid, borderWidth: 1,
-    padding: [8, 12],
-    textStyle: { fontSize: 13, lineHeight: 20, fontFamily: colors.fontFamily, color: colors.ink },
-  };
+  const tooltip = chartTooltip(colors);
   const lineChart = node.kind === "line" || node.kind === "area";
   const endLabels = node.kind === "line" && node.series.length === 2 && !node.stack;
   const lineMark = (index: number) => ({
@@ -503,8 +498,6 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const [readoutOpen, setReadoutOpen] = useState(false);
   const outerTitle = useContext(FigureTitleContext);
   const title = node.title ?? outerTitle;
-  const container = useRef<HTMLDivElement>(null);
-  const instance = useRef<EChartsType | null>(null);
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
   const colors = useChartColors();
   const options = useMemo(() => makeOptions(node, data, colors), [node, data, colors]);
@@ -514,27 +507,6 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     const choice = describeChoice(node, data, point);
     if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label });
   }
-  const selectLatestPoint = useRef(selectPoint);
-  selectLatestPoint.current = selectPoint;
-
-  useEffect(() => {
-    if (!container.current) return;
-    const plot = init(container.current);
-    instance.current = plot;
-    plot.on("click", (event) => selectLatestPoint.current(event));
-    const resize = new ResizeObserver(() => plot.resize());
-    resize.observe(container.current);
-    return () => {
-      resize.disconnect();
-      plot.dispose();
-      instance.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    instance.current?.setOption(options, { notMerge: true });
-  }, [options]);
-
   const readout = useMemo(() => readChart(node, data), [data, node]);
 
   return (
@@ -544,8 +516,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         <FigureActions label="图表选项" disclosure="数据" open={readoutOpen}
           toggle={() => setReadoutOpen((open) => !open)} />
       </figcaption>
-      <div ref={container} className="plot" role="img"
-        aria-label={`${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`} />
+      <ChartView options={options} onPointClick={selectPoint}
+        label={`${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`} />
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
       <div className="panel-readout" hidden={!readoutOpen}>
@@ -562,9 +534,9 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
                     const cell = chartNumber(value);
                     return <td key={labels.length + column} data-numeric>
                       {node.select && point
-                        ? <button className="quiet chart-data-point" type="button"
+                        ? <Button variant="quiet" className="chart-data-point"
                           aria-label={`选择 ${labels.join(" · ")} · ${readout.columns[labels.length + column]} ${cell}`}
-                          onClick={() => selectPoint(point)}>{cell}</button>
+                          onClick={() => selectPoint(point)}>{cell}</Button>
                         : cell}
                     </td>;
                   })}

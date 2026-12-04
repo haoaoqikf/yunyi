@@ -1,58 +1,46 @@
-import { useEffect, useRef, useState } from "react";
-import { init, use } from "echarts/core";
+import { useMemo, useState } from "react";
+import { use } from "echarts/core";
 import { BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent } from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
 import type { Chart } from "./client";
-import { useChartColors } from "./appearance";
+import { ChartView } from "./design-system/charts/ChartView";
+import { chartText, chartTooltip, useChartColors } from "./design-system/charts/theme";
 
-use([BarChart, GridComponent, TooltipComponent, CanvasRenderer]);
+use([BarChart, GridComponent, TooltipComponent]);
 
 export default function DailyChart({ chart }: { chart: Chart }) {
-  const ref = useRef<HTMLDivElement>(null);
   const [selected, select] = useState<number | null>(null);
   const days = chart.days;
-  const { line, caption, grid, fontFamily } = useChartColors();
-  useEffect(() => {
-    if (!ref.current) return;
-    const plot = init(ref.current);
-    plot.setOption({
-      textStyle: { fontFamily },
+  const colors = useChartColors();
+  const options = useMemo(() => ({
+      textStyle: chartText(colors),
       grid: { left: 32, right: 12, top: 20, bottom: 30 },
-      tooltip: { trigger: "axis" },
+      tooltip: { trigger: "axis", ...chartTooltip(colors) },
       xAxis: {
         type: "category",
         data: days.map((d) => d.date.slice(5)),
-        axisLabel: { color: caption },
+        axisLabel: { color: colors.caption },
       },
       yAxis: {
         type: "value",
         minInterval: 1,
-        axisLabel: { color: caption },
-        splitLine: { lineStyle: { color: grid } },
+        axisLabel: { color: colors.caption },
+        splitLine: { lineStyle: { color: colors.grid } },
       },
       series: [
         {
           type: "bar",
           data: days.map((d) => d.count),
           barMaxWidth: 38,
-          itemStyle: { color: line, borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: colors.line, borderRadius: [4, 4, 0, 0] },
         },
       ],
-    });
-    plot.on("click", (event) => select(event.dataIndex));
-    const resize = new ResizeObserver(() => plot.resize());
-    resize.observe(ref.current);
-    return () => {
-      resize.disconnect();
-      plot.dispose();
-    };
-  }, [days, line, caption, grid, fontFamily]);
+  }), [days, colors]);
   const day = selected === null ? null : days[selected];
   return (
     <figure>
       <figcaption>每日新增事项</figcaption>
-      <div ref={ref} className="plot" />
+      <ChartView options={options} onPointClick={(event) => select(event.dataIndex)} />
       <div className="days">
         {days.map((d, i) => (
           <button

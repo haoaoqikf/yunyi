@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
+import { Slider } from "../design-system/components/Slider";
 import { SortableTable } from "../Table";
 import { formatValue } from "./format";
 import { usePanel, usePanelValue } from "./runtime";
@@ -124,7 +125,6 @@ function BoundInput({ node }: { node: BoundNode }) {
   }
   const minimum = decl.min ?? 0;
   const maximum = decl.max ?? 100;
-  const filled = Math.min(100, Math.max(0, ((number - minimum) / (maximum - minimum || 1)) * 100));
   return (
     <label className="panel-input">
       <span className="panel-input-label">
@@ -134,12 +134,10 @@ function BoundInput({ node }: { node: BoundNode }) {
           {decl.unit ? ` ${decl.unit}` : ""}
         </strong>
       </span>
-      <input
-        type="range"
+      <Slider
         aria-label={decl.label}
         min={minimum}
         max={maximum}
-        style={{ "--slider-fill": `${filled}%` } as CSSProperties}
         step={decl.step ?? 1}
         value={number}
         aria-valuetext={`${formatValue(number, decl.format)}${decl.unit ? " " + decl.unit : ""}`}

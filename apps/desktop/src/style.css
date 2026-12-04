@@ -1,4 +1,5 @@
-@import "./design-tokens.css";
+@import "./design-system/tokens.css";
+@import "./design-system/components/controls.css";
 
 * {
   box-sizing: border-box;
@@ -295,7 +296,7 @@ summary {
 button {
   min-height: 34px;
   padding: 6px 12px;
-  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+  transition: background-color var(--motion-feedback) ease, border-color var(--motion-feedback) ease, opacity var(--motion-feedback) ease;
 }
 button:hover,
 button[aria-pressed="true"] {
@@ -626,6 +627,8 @@ article[data-author="user"] .body {
   border-radius: 50%;
   color: var(--muted);
 }
+.composer .ds-textarea { grid-area: input; }
+.composer .primary { grid-area: send; }
 .composer:focus-within {
   border-color: var(--blue);
   outline: 2px solid var(--blue);
@@ -645,40 +648,6 @@ article[data-author="user"] .body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.composer textarea {
-  grid-area: input;
-  resize: none;
-  min-height: 35px;
-  max-height: 136px;
-  field-sizing: content;
-  border: 0;
-  padding: 4px 0;
-  background: transparent;
-  outline: 0;
-}
-.composer textarea::placeholder {
-  color: var(--muted);
-}
-.primary {
-  grid-area: send;
-  display: grid;
-  width: 35px;
-  height: 35px;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: var(--on-accent);
-  background: var(--action-fill);
-}
-.primary:hover {
-  background: color-mix(in srgb, var(--action-fill), var(--ink) 10%);
-}
-.primary:disabled {
-  color: var(--muted);
-  background: var(--fill);
-  opacity: 1;
 }
 .chat-notice {
   display: flex;
@@ -1314,36 +1283,6 @@ th button {
   flex-shrink: 0;
   white-space: nowrap;
 }
-.panel-input input[type="range"] {
-  appearance: none;
-  width: 100%;
-  height: 36px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-1);
-  background: none;
-  cursor: pointer;
-  accent-color: var(--accent);
-}
-.panel-input input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: var(--radius-1);
-  background: linear-gradient(to right, var(--accent) 0 var(--slider-fill, 0%), var(--line) var(--slider-fill, 0%) 100%);
-}
-.panel-input input[type="range"]::-webkit-slider-thumb {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
-  border: 2px solid var(--accent);
-  border-radius: 50%;
-  background: var(--surface);
-}
-@media (forced-colors: active) {
-  .panel-input input[type="range"] { appearance: auto; }
-  .panel-input input[type="range"]::-webkit-slider-thumb { appearance: auto; }
-}
 .panel-number {
   display: flex;
   align-items: center;
@@ -1419,50 +1358,6 @@ th button {
   font-weight: 500;
   letter-spacing: 0;
 }
-.figure-actions {
-  position: relative;
-  flex: none;
-  margin-inline-start: auto;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.figure-actions > summary {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  color: var(--muted);
-  list-style: none;
-  border-radius: var(--radius-1);
-  cursor: pointer;
-}
-.figure-actions > summary::-webkit-details-marker { display: none; }
-.figure-actions > summary:hover,
-.figure-actions[open] > summary { color: var(--ink); background: var(--fill); }
-.figure-menu {
-  position: absolute;
-  z-index: 4;
-  inset: calc(100% + var(--space-1)) 0 auto auto;
-  display: grid;
-  width: max-content;
-  min-width: 132px;
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-1);
-  background: var(--surface);
-  box-shadow: 0 4px 16px var(--shadow);
-}
-.figure-menu > button {
-  min-height: 32px;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  text-align: start;
-  background: transparent;
-  font-size: 13px;
-  line-height: 20px;
-}
-.figure-menu > button[aria-pressed="true"] { color: var(--blue); }
-.figure-menu > button:hover { background: var(--fill); }
 .panel-chart .plot {
   width: 100%;
   height: clamp(190px, 34cqi, 244px);
@@ -1535,12 +1430,11 @@ tr.selectable:focus-visible {
 }
 
 @media (forced-colors: active) {
-  .composer, .resource-chip, .figure-menu, .resource-panel > header { border-color: ButtonText; }
+  .composer, .resource-chip, .resource-panel > header { border-color: ButtonText; }
   .preview-separator::before, .preview-separator::after {
     forced-color-adjust: none;
     background: ButtonText;
   }
-  .primary { border: 1px solid ButtonText; }
   :focus-visible, .composer:focus-within { outline-color: Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {

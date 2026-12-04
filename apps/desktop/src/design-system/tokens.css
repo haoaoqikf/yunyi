@@ -34,6 +34,11 @@
   --radius-1: 8px;
   --radius-2: 16px;
   --radius-3: 24px;
+  --motion-feedback: 120ms;
+  --control-stroke: 2px;
+  --slider-hit-size: 36px;
+  --slider-track-size: 4px;
+  --slider-thumb-size: 18px;
   --panel-radius: var(--radius-2);
   --gutter: clamp(var(--space-4), 4vw, var(--space-6));
   --font-ui: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;

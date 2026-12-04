@@ -43,7 +43,10 @@ import { MessageResources } from "./Resources";
 import { PanelSidePane, ResourcePanel } from "./ResourcePanel";
 import { PanelExpandContext } from "./panel/expand";
 import { usePreviewLayout } from "./previewLayout";
-import { ArrowUp, Cloud, ImagePlus, Settings2, X } from "lucide-react";
+import { Button } from "./design-system/components/Button";
+import { IconButton } from "./design-system/components/IconButton";
+import { Textarea } from "./design-system/components/Textarea";
+import { Icon } from "./design-system/icons/Icon";
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -765,14 +768,14 @@ export default function App() {
     >
       <header className="toolbar" ref={toolbar}>
         <div className="brand">
-          <span className="brand-mark"><Cloud size={15} aria-hidden="true" /></span>
+          <span className="brand-mark"><Icon name="cloud" size="brand" /></span>
           <span>云仪</span>
         </div>
         {panel === "对话" && (
-          <button className="quiet" ref={settingsEntry} onClick={openSettings}>
-            <Settings2 size={17} aria-hidden="true" />
+          <Button variant="quiet" ref={settingsEntry} onClick={openSettings}>
+            <Icon name="settings" size="toolbar" />
             设置
-          </button>
+          </Button>
         )}
       </header>
       <main id="chat-pane" className="chat-view" aria-label="对话" hidden={panel !== "对话" || previewLayout.layout === "focus"}>
@@ -811,7 +814,7 @@ export default function App() {
               className={anchor === m.id ? "highlight" : ""}
             >
               <div className="meta">
-                {m.role !== "用户" && <Cloud size={15} aria-hidden="true" />}
+                {m.role !== "用户" && <Icon name="cloud" size="brand" />}
                 {m.role !== "用户" && <b>{m.role}</b>}
                 {m.detail.classroom && <small>课堂演练</small>}
                 {m.item && <span>{m.item}</span>}
@@ -931,15 +934,12 @@ export default function App() {
               {drafts.map((draft, index) => (
                 <div className="attachment-draft" key={`${draft.name}-${index}`}>
                   <img src={draft.preview} alt={draft.name} />
-                  <button
-                    type="button"
-                    aria-label={`移除 ${draft.name}`}
+                  <IconButton compact variant="default" icon="close"
+                    label={`移除 ${draft.name}`}
                     onClick={() =>
                       setDrafts((current) => current.filter((_, i) => i !== index))
                     }
-                  >
-                    <X size={12} aria-hidden="true" />
-                  </button>
+                  />
                 </div>
               ))}
             </div>
@@ -979,16 +979,11 @@ export default function App() {
               void addImages(files);
             }}
           />
-          <button
-            type="button"
-            className="quiet attach-image"
-            aria-label="添加图片"
+          <IconButton className="attach-image" icon="addImage" label="添加图片"
             disabled={!online || busy || drafts.length >= 4}
             onClick={() => filePicker.current?.click()}
-          >
-            <ImagePlus size={18} aria-hidden="true" />
-          </button>
-          <textarea
+          />
+          <Textarea variant="composer"
             ref={editor}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files);
@@ -1014,13 +1009,9 @@ export default function App() {
             onChange={(e) => setInput(e.target.value)}
             placeholder="给云仪发消息…"
           />
-          <button
-            className="primary"
-            aria-label="发送"
+          <IconButton variant="primary" icon="up" label="发送" type="submit"
             disabled={!online || busy || (!input.trim() && !drafts.length)}
-          >
-            <ArrowUp size={18} aria-hidden="true" />
-          </button>
+          />
         </form>
       </main>
       {previewLayout.separator}

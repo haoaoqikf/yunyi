@@ -8,6 +8,8 @@ async function progressive(page, { data }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息" });
   await editor.fill("用内置面板演示杠杆，给我说明、图形、控件和配重比较。");
+  await editor.dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true, bubbles: true, cancelable: true });
+  assert.equal(await page.locator("article[data-author=user]").count(), 0, "输入法确认候选不提交问题");
   await editor.press("Enter");
   const reply = page.locator("article[data-author=assistant]").first();
   const panel = reply.getByRole("region", { name: "杠杆实验" });
@@ -113,8 +115,14 @@ async function progressive(page, { data }) {
   const chartMenu = bar.locator("[aria-label=图表选项]");
   await chartMenu.click();
   await bar.getByRole("button", {name: "数据", exact: true}).click();
-  await chartMenu.click();
-  await bar.getByRole("button", {name: "在右侧打开", exact: true}).click();
+  await chartMenu.focus();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "数据");
+  await page.keyboard.press("Escape");
+  assert(await chartMenu.evaluate((trigger) => trigger === document.activeElement), "Escape 将焦点还给图表入口");
+  await page.keyboard.press("ArrowUp");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "在右侧打开");
+  await page.keyboard.press("Enter");
   const side = page.locator("aside.resource-panel");
   await side.waitFor();
   await page.locator('.layout[data-preview-layout="split"]').waitFor();
@@ -125,6 +133,7 @@ async function progressive(page, { data }) {
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(29, 31, 34)");
   if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-split.png")});
   await side.getByRole("button", {name: "关闭", exact: true}).click();
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "图表选项");
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();
   await restored.getByRole("region", { name: "目录决策" }).locator("svg[role=img]").waitFor();

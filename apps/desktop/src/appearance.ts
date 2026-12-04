@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useMemo, useSyncExternalStore } from "react";
+import { subscribeAppearance } from "./design-system/appearance";
 
 export type Appearance = "system" | "light" | "dark";
 const key = "yunyi.appearance";
@@ -27,19 +27,6 @@ export function saveAppearance(appearance: Appearance) {
   }
 }
 
-function subscribeAppearance(update: () => void) {
-  const queries = ["(prefers-color-scheme: dark)", "(forced-colors: active)"].map((query) => window.matchMedia?.(query));
-  const observer = new MutationObserver(update);
-  observer.observe(document.documentElement, {
-    attributeFilter: ["data-appearance"],
-  });
-  queries.forEach((query) => query?.addEventListener?.("change", update));
-  return () => {
-    observer.disconnect();
-    queries.forEach((query) => query?.removeEventListener?.("change", update));
-  };
-}
-
 function rgb(color: string) {
   const channels = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
   return channels?.slice(1).map(Number);
@@ -59,48 +46,4 @@ export function syncNativeTitlebar(toolbar: HTMLElement) {
   };
   update();
   return subscribeAppearance(update);
-}
-
-function isDark() {
-  const selected = document.documentElement.dataset.appearance;
-  return (
-    selected === "dark" ||
-    (selected !== "light" &&
-      !!window.matchMedia?.("(prefers-color-scheme: dark)").matches)
-  );
-}
-
-function chartTheme() {
-  return [isDark(), !!window.matchMedia?.("(forced-colors: active)").matches].join(":");
-}
-
-function readChartTheme() {
-  // Canvas 不能直接使用 CSS 自定义属性；在当前外观下将颜色解析为实际值。
-  const probe = document.createElement("span");
-  probe.hidden = true;
-  probe.style.forcedColorAdjust = "none";
-  document.body.append(probe);
-  const color = (variable: string) => {
-    probe.style.color = "var(" + variable + ")";
-    return getComputedStyle(probe).color;
-  };
-  try {
-    return {
-      line: color("--data-primary"),
-      selected: color("--warning"),
-      caption: color("--muted"),
-      grid: color("--data-grid"),
-      surface: color("--surface"),
-      ink: color("--ink"),
-      fontFamily: getComputedStyle(probe).fontFamily,
-      series: ["--data-primary", "--data-secondary", "--data-tertiary", "--data-quaternary"].map(color),
-    };
-  } finally {
-    probe.remove();
-  }
-}
-
-export function useChartColors() {
-  const theme = useSyncExternalStore(subscribeAppearance, chartTheme);
-  return useMemo(readChartTheme, [theme]);
 }

@@ -23,18 +23,9 @@
 ## 3. 视觉规范
 
 - [style.css](../apps/desktop/src/style.css) 定义统一阅读列，宽屏最多 720 CSS 像素。助手元信息、正文、图形外框与标题、脚注、输入框使用同一条边线；用户提问用右对齐的中性气泡；只有坐标、刻度等绘图区内容可以在列内留白。窄窗或分栏直接缩列，不让图、表或长标签撑开聊天列；密集工程图在自己的视口内滚动。
-- [design-tokens.css](../apps/desktop/src/design-tokens.css) 按用途管理界面、预览、状态与数据色。默认随系统切换，保留已有外观选择。操作蓝与数据蓝独立，即使当前值相同也不共用语义。Windows 高对比度采用系统焦点、文字、轮廓色和原生滑杆。数据色通过 [appearance.ts](../apps/desktop/src/appearance.ts) 解析给 ECharts；预览文件本身不染色。支持标题栏颜色的 Windows 复用工具栏样式，保留原生窗口控件。
-
-  | 语义 | 浅色 | 深色 |
-  | --- | --- | --- |
-  | 对话与工具栏 | `#FFFFFF` | `#161719` |
-  | 预览框架 | `#F5F5F7` | `#1D1F22` |
-  | 提问气泡与悬停 | `#EFF0F3` | `#25272B` |
-  | 正文 / 次文字 | `#1D1D1F` / `#686C73` | `#F5F5F7` / `#A1A1AA` |
-  | 主动作 / 链接与焦点 | `#0071E3` / `#0066CC` | `#66B2FF` / `#66B2FF` |
-
-- 正文和输入 16/28，主标题 22/30，小标题 18/26，图标题 16/24，次级说明 13/20，菜单 13–14px。Windows 优先 Segoe UI Variable，简体中文回退到 Microsoft YaHei UI；不打包苹果字体。代码和路径使用等宽字体，表格及变化读数用等宽数字。间距 4/8/12/16/24/32px、标准圆角 8/16/24px。图不套卡，阴影留给浮层。
-- 图标统一 Lucide：菜单和附件入口 16px、工具栏约 18px、主动作约 20px，点击区域通常至少 32px。常用动作保持中性，图标按钮有可读名称，少见动作带文字。不要用颜色独自表达状态。
+- 用中性色区分阅读区、预览框架和反馈状态；蓝色用于主操作与链接，数据蓝独立管理。正文、辅助文字、焦点边界各用自己的语义角色。支持浅色、深色与 Windows 高对比度，预览文件本身不染色，保留 Windows 原生窗口控件。具体数值只维护在 [tokens.css](../apps/desktop/src/design-system/tokens.css)。
+- 正文优先易读，标题靠字号和字重区分。操作和注释比正文轻，不使用过细字重；用 Windows 系统字体栈，不打包苹果字体。代码与路径用等宽字体，表格和变化读数用等宽数字。静态图融入正文，阴影留给浮层。
+- 图标采用同一套线端、视觉重量和语义尺寸，在不同字号旁保持对齐。常用动作保持中性，图标按钮有可读名称，陌生动作带文字。不要用颜色独自表达状态。
 - 图表和工程图在标题同排提供轻量「更多」动作，用户可查看数据或文字结构，或主动在右侧打开。菜单支持键盘和 Escape，打开侧栏后返回原触发器。折线优先用真实坐标、清楚的标签和克制的网格；多系列线型不同，双折线在空间允许时有端点标注；缺失值断开，不为动效调整数据。交互面板以细线分组，滑杆保留原生键盘能力和可读的当前值。
 评审借鉴 [Apple Design Skill 的跨平台指南](https://github.com/dickwu/apple-design-skill/blob/main/references/cross-platform.md)，采用 Windows 的系统交互。风格参考包括 Apple Notes 的内容优先、Spotlight 的简洁入口与按需呈现、Keynote 的留白与信息层级，以及 Apple 设置界面一致的组件与交互。
 
@@ -50,6 +41,15 @@
 
 ## 5. 工程规范
 
+| 层 | 唯一职责 |
+| --- | --- |
+| 本文 | 设计原则、使用场景、布局和验收约束；不重复列视觉数值。 |
+| [Design Tokens](../apps/desktop/src/design-system/tokens.css) | 色彩、字体、空间、圆角、线宽与动效的实际值。 |
+| [Design System](../apps/desktop/src/design-system/) | 复用原生按钮、图标、编辑区、滑杆、动作菜单及图表。图表主题映射与 ECharts 容器集中管理。构建检查该层不反向依赖业务。 |
+| 对话、预览和动态界面 | 组合公共组件；持有相应数据、约束、事件和选择状态。模型只选择已登记节点及数据，不可提交任意 CSS 及宿主操作。 |
+
+- 简单控件沿用原生行为，复杂菜单先在单一场景验证焦点、方向键和 Escape；不为复制视觉样式而引入第二套样式框架。
+- 修改视觉变量需同时核对普通对话及动态面板。主题变化更新同一图表容器，不重置用户已操作的值；图表配置中的业务口径仍由调用方负责。
 - [App.tsx](../apps/desktop/src/App.tsx) 负责会话布局和交互编排。声明式界面经 [ReplyCard.tsx](../apps/desktop/src/ReplyCard.tsx) 进入同一运行时，按节点表渲染；与协议和主题变量对齐。设置、图表和面板沿用现有的按需加载入口。
 - [Resources.tsx](../apps/desktop/src/Resources.tsx) 渲染消息内的资源入口与内嵌媒体，[ResourcePanel.tsx](../apps/desktop/src/ResourcePanel.tsx) 按类型分派右侧视图。读取逻辑集中在 [resource.ts](../apps/desktop/src/resource.ts)：按 4 MB 分块获取内容、组装 Blob，并复用同一资源版本的缓存；查看位置由 [viewState.ts](../apps/desktop/src/viewState.ts) 按版本保存。新增资源类型时同步协议枚举、核心登记和两端视图。
 - [SurfaceHost.tsx](../apps/desktop/src/SurfaceHost.tsx) 按类型分派实例视图，[ModalHost.tsx](../apps/desktop/src/ModalHost.tsx) 负责弹窗承载。动作携带实例版本发往核心，桌面按版本合并更新并在刷新时对齐时间线。

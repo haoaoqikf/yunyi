@@ -1,4 +1,5 @@
 import { ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
+import { Button } from "./design-system/components/Button";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
 const STATES: Record<string, string> = {
@@ -55,14 +56,14 @@ export function ApprovalSurface({ surface, act, busy }: SurfaceBodyProps) {
       {surface.actions.length > 0 && (
         <div className="surface-actions">
           {surface.actions.map((action, index) => (
-            <button
+            <Button
               key={action.id}
               className={TONES[action.style]}
               disabled={busy}
               onClick={() => void act(action.id)}
             >
               {surface.payload.executor_options?.[index]?.label ?? LABELS[action.id] ?? action.id}
-            </button>
+            </Button>
           ))}
         </div>
       )}
