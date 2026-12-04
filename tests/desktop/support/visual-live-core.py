@@ -70,6 +70,13 @@ def report_state(data):
         ).fetchone()[0]
         print(f"VISUAL_STATE run={states.get(run[1], 'other')} web_calls={calls} "
               f"web_results={results} saved={saved} inline={inline} linked={linked}")
+        # 只记录落库组件的类别数量，不输出模型的任何正文或参数。
+        panel_count = db.execute(
+            "SELECT count(*) FROM message m, json_each(m.detail,'$.components') c "
+            "WHERE m.reply_to=(SELECT question FROM agent_run WHERE id=?) "
+            "AND json_extract(c.value,'$.type')='panel'", (run[0],),
+        ).fetchone()[0]
+        print(f"VISUAL_COMPONENTS panels={panel_count}")
 
 
 def trace_model():

@@ -15,6 +15,7 @@ from pydantic_ai import (
     DeferredToolRequestsEvent,
     DeferredToolResults,
     RunCancelled,
+    ModelRetry,
     ToolDenied,
 )
 from pydantic_ai.capabilities import WindowsWorkspace
@@ -43,6 +44,7 @@ from .workspaces import audio_only, resolve_workspace
 
 from .. import surface_policy
 from ..errors import UserError
+from ..replies import parse_reply
 from . import models, tools
 from .prompt import (
     COMPACT_TOOLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS, wants_native_panel, wants_visual,
@@ -273,6 +275,16 @@ class Runtime:
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
+        if native_panel and not compact:
+            @agent.output_validator
+            def require_panel(output):
+                # 工具审批仍按原机制暂停；只有最终文本需要可验证的原生面板。
+                if isinstance(output, str) and not any(
+                    part.get("type") == "panel" for part in parse_reply(output)[1]
+                ):
+                    raise ModelRetry("没有得到有效的 panel。请用一个 JSON 对象返回正文和 components；"
+                                     "检查 panel 的 state、computed、layout 和 note。")
+                return output
         return agent
 
     # ---- 执行 ----
@@ -299,7 +311,7 @@ class Runtime:
         visual = not inquiry and wants_visual(body)
         native_panel = not inquiry and wants_native_panel(body)
         try:
-            model, budget = models.selected(self.store, self.vault, visual=visual or native_panel)
+            model, budget = models.selected(self.store, self.vault, visual=visual, native_panel=native_panel)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
@@ -621,7 +633,7 @@ class Runtime:
         visual = wants_visual(body)
         native_panel = wants_native_panel(body)
         try:
-            model, budget = models.selected(self.store, self.vault, visual=visual or native_panel)
+            model, budget = models.selected(self.store, self.vault, visual=visual, native_panel=native_panel)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))

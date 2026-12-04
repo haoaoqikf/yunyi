@@ -157,10 +157,12 @@ async function main() {
             const result = spawnSync(python, [
               "-X", "utf8", path.join(__dirname, "visual-live-core.py"), "--data-dir", data, "--report",
             ], { encoding: "utf8", timeout: 10000 });
-            const line = result.stdout?.trim();
-            if (/^VISUAL_STATE (?:no_run|run=[a-z]+ web_calls=\d+ web_results=\d+ saved=\d+ inline=\d+ linked=\d+)$/.test(line))
-              console.error(line);
-            else console.error("VISUAL_STATE unavailable");
+            const lines = (result.stdout ?? "").trim().split(/\r?\n/);
+            const state = lines.find((line) =>
+              /^VISUAL_STATE (?:no_run|run=[a-z]+ web_calls=\d+ web_results=\d+ saved=\d+ inline=\d+ linked=\d+)$/.test(line));
+            const counts = lines.find((line) => /^VISUAL_COMPONENTS panels=\d+$/.test(line));
+            console.error(state ?? "VISUAL_STATE unavailable");
+            if (counts) console.error(counts);
           },
         });
       } else if (runProgress) {
