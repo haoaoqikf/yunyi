@@ -192,7 +192,7 @@ export function VisualReply({ resource, onOpen }: {
   const [attempt, setAttempt] = useState(0);
   return (
     <section className="visual-reply" aria-label="交互演示">
-      <Suspense fallback={<div className="visual-loading">正在加载交互演示…</div>}>
+      <Suspense fallback={<div className="visual-loading" role="status">正在加载预览…</div>}>
         <VisualWebView key={attempt} resource={resource} inline onRetry={() => setAttempt(attempt + 1)} />
       </Suspense>
       <footer><button type="button" className="quiet" onClick={() => onOpen(resource)}>在右侧放大</button></footer>

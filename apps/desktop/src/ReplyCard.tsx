@@ -64,6 +64,7 @@ export const REPLY_VIEWS: {
   [Kind in ReplyComponent["type"]]: ComponentType<{
     part: Extract<ReplyComponent, { type: Kind }>;
     messageId?: number;
+    streaming?: boolean;
   }>;
 } = {
   steps: StepsCard,
@@ -79,20 +80,23 @@ export const REPLY_VIEWS: {
 export function ReplyCard({
   part,
   messageId,
+  streaming,
 }: {
   part: ReplyComponent;
   messageId?: number;
+  streaming?: boolean;
 }) {
   // 联合类型与登记表的键由上面的类型约束保证一一对应，这里只是按类型取视图。
   const View = REPLY_VIEWS[part.type] as ComponentType<{
     part: ReplyComponent;
     messageId?: number;
+    streaming?: boolean;
   }> | undefined;
   // 旧客户端或未知类型不渲染，避免历史里的新组件让界面白屏。
   if (!View) return null;
   return (
     <Suspense fallback={<p>正在加载图表…</p>}>
-      <View part={part} messageId={messageId} />
+      <View part={part} messageId={messageId} streaming={streaming} />
     </Suspense>
   );
 }

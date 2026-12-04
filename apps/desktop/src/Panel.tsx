@@ -116,7 +116,12 @@ function PanelShell({ part, messageId, expandable = true, publishFocus = true }:
             已选：{selection.label}
           </p>
         )}
-        {part.note && <p className="panel-note">{part.note}</p>}
+        {part.note && (
+          <details className="panel-note">
+            <summary>查看说明</summary>
+            <p>{part.note}</p>
+          </details>
+        )}
       </section>
     </SelectionContext.Provider>
   );

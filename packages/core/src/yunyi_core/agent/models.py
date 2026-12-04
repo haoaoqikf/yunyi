@@ -17,6 +17,7 @@ from pydantic_ai.exceptions import (
     ModelEmptyResponseError,
     ModelHTTPError,
     ModelTimeoutError,
+    ModelRequestTimeout,
     UsageLimitExceeded,
     UnexpectedModelBehavior,
 )
@@ -188,7 +189,7 @@ def translate(exc):
         if exc.status_code in (401, 403):
             return UserError("供应商拒绝认证，请检查密钥及模型权限。")
         return UserError(f"供应商返回 HTTP {exc.status_code}，请检查地址和模型。")
-    if isinstance(exc, ModelTimeoutError):
+    if isinstance(exc, (ModelTimeoutError, ModelRequestTimeout)):
         return UserError("等待模型回答超时，请重试。")
     if isinstance(exc, ModelEmptyResponseError):
         return UserError("供应商未返回文字，请检查模型配置。")

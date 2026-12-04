@@ -58,7 +58,10 @@ class _Envelope:
         path = frame.path
         if not path or (
             path[0] in ("components", "component")
-            and len(path) <= (3 if path[0] == "components" else 2)
+            and (
+                len(path) <= (3 if path[0] == "components" else 2)
+                or path[-2:] == ("layout", "children")
+            )
         ):
             self.cards_dirty = True
 
@@ -176,7 +179,7 @@ class _Envelope:
                 current = open_frames[path].value
                 if isinstance(current, dict):
                     current = dict(current)
-                    for field in ("items", "rows", "points"):
+                    for field in ("items", "rows", "points", "categories", "values"):
                         sequence = open_frames.get((*path, field))
                         if sequence and isinstance(sequence.value, list):
                             current[field] = (
@@ -184,6 +187,22 @@ class _Envelope:
                                 if len(sequence.value) <= ARRAY_LIMITS[field]
                                 else []
                             )
+                    bar = current.get("type") == "bar"
+                    values_open = (*path, "values") in open_frames
+                    categories_open = (*path, "categories") in open_frames
+                    if bar and (values_open or categories_open):
+                        # 只展示已对齐的前缀；最终闭合后仍按两列严格等长校验。
+                        categories, values = current.get("categories"), current.get("values")
+                        if isinstance(categories, list) and isinstance(values, list):
+                            pairs = min(len(categories), len(values))
+                            current["categories"], current["values"] = categories[:pairs], values[:pairs]
+                    if current.get("type") == "panel" and "layout" not in current:
+                        layout = open_frames.get((*path, "layout"))
+                        children = open_frames.get((*path, "layout", "children"))
+                        if layout and children and isinstance(layout.value, dict) and isinstance(children.value, list):
+                            # 状态声明/派生公式必须先闭合；表达式和节点走正常的整体验证。
+                            # 只投影根布局已完成的子节点，不解析半截图、输入或表达式。
+                            current["layout"] = {**layout.value, "children": children.value}
                     candidates.append(current)
             self.cards = accepted(candidates)
         return body if isinstance(body, str) else "", self.cards
@@ -311,7 +330,7 @@ class ReplyPreview:
         cards = self.parts
         if has_object:
             body, current = self.wire.snapshot()
-            cards = [*cards, *current[: MAX_COMPONENTS - len(cards)]]
+            cards = merged(cards, current)
             body = body.strip()
             if self.wire.reading_body and sections[-1].startswith(body):
                 body = ""

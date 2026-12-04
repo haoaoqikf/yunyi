@@ -9,6 +9,8 @@ const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
 const runSuggestions = process.argv[2] === "suggestions";
+const runProgress = process.argv[2] === "progress";
+const runProgressive = process.argv[2] === "progressive";
 const runVisualLive = process.argv[2] === "visual-live";
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
 if (runVisualLive && !liveKey) throw new Error("缺少 OPENCODE_GO_API_KEY，未运行真实模型");
@@ -26,7 +28,8 @@ function start(script, data, onEvent = () => {}) {
   env.NO_PROXY = "127.0.0.1,localhost";
   if (script === "visual-live-core.py") env.OPENCODE_GO_API_KEY = liveKey;
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
-    ...(runSuggestions ? ["--suggestions"] : [])],
+    ...(runSuggestions ? ["--suggestions"] : []),
+    ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : [])],
     { env });
   const pending = new Map();
   const stdout = readline.createInterface({ input: child.stdout });
@@ -107,7 +110,7 @@ async function main() {
   let failed = true;
   try {
     if (!runVisualLive) {
-      provider = start("delivery-fixture.py", data);
+      provider = start(runProgressive ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : "delivery-core.py", data, forward);
@@ -160,6 +163,10 @@ async function main() {
             else console.error("VISUAL_STATE unavailable");
           },
         });
+      } else if (runProgress) {
+        await require("../scenarios/progress.cjs").progress(page);
+      } else if (runProgressive) {
+        await require("../scenarios/progressive.cjs").progressive(page, {data});
       } else if (runSuggestions) {
         await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events });
       } else {

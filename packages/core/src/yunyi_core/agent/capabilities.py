@@ -43,6 +43,7 @@ def describe(config, granted, workdir, compact):
     return {
         "文件读取（默认当前用户主目录）": availability("files", True, ""),
         "本机硬件与系统信息": availability("terminal", True, ""),
+        "默认播放设备的音量与静音": availability("terminal", True, ""),
         "生成对话网页并在右侧预览": "无需配置本地工作目录" if not compact else "紧凑模式，操作工具不可用",
         "下载公开文件": availability("files", True, ""),
         "文件写入与编辑": availability(

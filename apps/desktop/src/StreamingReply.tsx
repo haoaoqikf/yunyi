@@ -5,7 +5,6 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,16 +19,14 @@ import type {
   TimelineData,
 } from "./client";
 import { allowUrl, findResource } from "./resource";
-import { InlineVideo, ResourceImage, ResourceChip, VisualReply } from "./Resources";
+import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply } from "./Resources";
 import { openExternal } from "./client";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
   private listeners = new Set<() => void>();
   private latest: ReplySnapshot | null = null;
-  private recent: number | null = null;
   private settled = new Map<number, string>();
-  private viewing = true;
   seq = -1;
 
   subscribe = (notify: () => void) => {
@@ -44,20 +41,6 @@ export class ReplyStream {
   read(question: number) {
     return this.latest?.question === question ? this.latest : null;
   }
-  justReceived(question: number) {
-    return this.recent === question;
-  }
-  setViewing(viewing: boolean) {
-    this.viewing = viewing;
-    if (!viewing) this.recent = null;
-  }
-  consume(question: number) {
-    if (this.recent === question) this.recent = null;
-    if (this.latest?.question === question) {
-      this.latest = null;
-      this.changed();
-    }
-  }
   receive(snapshot: ReplySnapshot) {
     if (snapshot.seq <= this.seq) return;
     this.seq = snapshot.seq;
@@ -69,7 +52,6 @@ export class ReplyStream {
       this.settled.delete(snapshot.question);
     }
     this.latest = snapshot;
-    if (this.viewing) this.recent = snapshot.question;
     this.changed();
   }
   reconcile(data: TimelineData, seqAtRequest: number) {
@@ -84,25 +66,17 @@ export class ReplyStream {
     if (data.streaming) {
       if (data.streaming.seq === this.seq && !this.latest) {
         this.latest = data.streaming;
-        if (this.viewing) this.recent = data.streaming.question;
         this.changed();
       } else {
         this.receive(data.streaming);
       }
     } else if (this.latest && this.seq <= seqAtRequest) {
-      if (
-        this.viewing &&
-        data.messages.some((m) => m.reply_to === this.latest?.question)
-      )
-        return;
-      // 时间线查询之前的预览已经结束。保留本次消息标识到首次呈现，处理快速完成的请求。
       this.latest = null;
       this.changed();
     }
   }
   reset() {
     this.latest = null;
-    this.recent = null;
     this.settled.clear();
     this.seq = -1;
     this.changed();
@@ -116,7 +90,7 @@ export function withPendingReplies(messages: ChatMessage[]) {
     if (
       m.role !== "用户" ||
       answered.has(m.id) ||
-      !(m.status === "发送中" || (m.status === "失败" && partial))
+      !(m.status === "发送中" || m.status === "已取消" || (m.status === "失败" && partial))
     )
       return [m];
     const reply: ChatMessage = {
@@ -125,8 +99,9 @@ export function withPendingReplies(messages: ChatMessage[]) {
       role: "云仪",
       created: m.created,
       item: m.item,
-      status: m.status === "发送中" ? "生成中" : "回答中断",
+      status: m.status === "发送中" ? "生成中" : (partial ? "回答中断" : "已停止"),
       body: partial?.body ?? "",
+      resources: partial?.resources,
       detail: { components: partial?.components },
     };
     return [m, reply];
@@ -135,36 +110,6 @@ export function withPendingReplies(messages: ChatMessage[]) {
 
 const emptyParts: ReplyComponent[] = [];
 const Card = memo(ReplyCard);
-function contentSize(part: ReplyComponent) {
-  if (part.type === "panel") return 1;
-  if (part.type === "steps") return part.items.length;
-  if (part.type === "curve") return part.points.length;
-  if (part.type === "bar") return part.categories.length;
-  return part.rows.length;
-}
-function revealParts(parts: ReplyComponent[], budget: number) {
-  const visible: ReplyComponent[] = [];
-  for (const part of parts) {
-    const minimum =
-      part.type === "comparison" || part.type === "curve" || part.type === "bar"
-        ? 2
-        : 1;
-    if (budget < minimum) break;
-    const size = contentSize(part);
-    if (budget >= size) visible.push(part);
-    else if (part.type === "steps")
-      visible.push({ ...part, items: part.items.slice(0, budget) });
-    else if (part.type === "comparison")
-      visible.push({ ...part, rows: part.rows.slice(0, budget) });
-    else if (part.type === "curve")
-      visible.push({ ...part, points: part.points.slice(0, budget) });
-    // 面板、柱状图与实验是原子组件：预算不足时整体等待，不越过它显示后面的卡片。
-    else break;
-    budget -= size;
-  }
-  return visible;
-}
-
 function ReplyText({ text, formatted, className = "", resources = [], onOpen }: {
   text: string;
   formatted?: boolean;
@@ -212,16 +157,21 @@ function ReplyText({ text, formatted, className = "", resources = [], onOpen }: 
   );
 }
 
-function Content({ body, parts, formatted, messageId, resources = [], onOpen }: {
+function Content({ body, parts, formatted, messageId, resources = [], onOpen, assistant, pending }: {
   body: string;
   parts: ReplyComponent[];
   formatted?: boolean;
+  assistant: boolean;
+  pending: boolean;
   messageId?: number;
   resources?: ResourceReference[];
   onOpen: (resource: ResourceReference) => void;
 }) {
   const visual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
-  if (visual && formatted) {
+  const others = assistant && (
+    <MessageResources resources={resources} body={formatted ? body : ""} onOpen={onOpen} />
+  );
+  if (visual && assistant) {
     const href = `resource:${visual.id}/${visual.version}`;
     const notes = body.replace(/!?\[[^\]\n]*\]\((resource:[^)\s]+)\)/g, (link, target) =>
       target === href ? "" : link
@@ -232,10 +182,11 @@ function Content({ body, parts, formatted, messageId, resources = [], onOpen }: 
         {(notes || parts.length > 0) && (
           <details className="visual-notes">
             <summary>查看说明</summary>
-            {notes && <ReplyText text={notes} formatted resources={resources} onOpen={onOpen} />}
-            {parts.map((part, i) => <Card key={i + "/" + part.type} part={part} messageId={messageId} />)}
+            {notes && <ReplyText text={notes} formatted={formatted} resources={resources} onOpen={onOpen} />}
+            {parts.map((part, i) => <Card key={i + "/" + part.type} part={part} messageId={messageId} streaming={pending} />)}
           </details>
         )}
+        {others}
       </>
     );
   }
@@ -255,11 +206,13 @@ function Content({ body, parts, formatted, messageId, resources = [], onOpen }: 
           key={i + "/" + part.type + "/" + part.title}
           part={part}
           messageId={messageId}
+          streaming={pending}
         />
       ))}
       {afterChart > 0 && (
         <ReplyText text={body.slice(afterChart)} formatted={formatted} className="reply-notes" resources={resources} onOpen={onOpen} />
       )}
+      {others}
     </>
   );
 }
@@ -271,7 +224,10 @@ type Props = {
   visible: boolean;
   resources?: ResourceReference[];
   onOpen: (resource: ResourceReference) => void;
+  onStop?: (run: number) => Promise<void>;
 };
+
+const noSubscription = () => () => {};
 export const MessageContent = memo(function MessageContent({
   message,
   stream,
@@ -279,123 +235,108 @@ export const MessageContent = memo(function MessageContent({
   visible,
   resources,
   onOpen,
+  onStop,
 }: Props) {
   const pending = message.status === "生成中";
   const question = message.reply_to;
-  const [live, setLive] = useState(
-    () => pending || (question != null && stream.justReceived(question)),
-  );
-  useEffect(() => {
-    if (pending) setLive(true);
-    else if (question != null) stream.consume(question);
-  }, [pending, question, stream]);
-  const parts =
-    message.detail.components ??
-    (message.detail.component ? [message.detail.component] : emptyParts);
-  return live || pending ? (
-    <LiveContent
-      message={message}
-      parts={parts}
-      stream={stream}
-      onGrow={onGrow}
-      visible={visible}
-      resources={resources}
-      onOpen={onOpen}
-    />
-  ) : (
-    <Content
-      body={message.body}
-      parts={parts}
-      formatted={message.role === "云仪"}
-      messageId={message.id > 0 ? message.id : undefined}
-      resources={resources}
-      onOpen={onOpen}
-    />
-  );
-});
-
-const noSubscription = () => () => {};
-function LiveContent({
-  message,
-  parts,
-  stream,
-  onGrow,
-  visible: isVisible,
-  resources,
-  onOpen,
-}: Props & { parts: ReplyComponent[] }) {
-  const pending = message.status === "生成中";
-  const question = message.reply_to!;
   const snapshot = useSyncExternalStore(
     pending ? stream.subscribe : noSubscription,
     useCallback(
-      () => (pending ? stream.read(question) : null),
+      () => (pending && question != null ? stream.read(question) : null),
       [pending, question, stream],
     ),
   );
   const body = snapshot?.body ?? message.body;
-  const cards = snapshot?.components ?? parts;
+  const parts = snapshot?.components ?? message.detail.components ??
+    (message.detail.component ? [message.detail.component] : emptyParts);
   const shownResources = snapshot?.resources ?? resources;
-  const rows = cards.reduce((sum, card) => sum + contentSize(card), 0);
-  const target = useRef({ body, rows });
-  const [cursor, setCursor] = useState({ text: 0, rows: 0 });
-  const immediate =
-    !isVisible ||
-    message.status === "回答中断" ||
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const behind =
-    !immediate && (cursor.text < body.length || cursor.rows < rows);
-  // 固定节拍不随每次网络分片重置。大段积压按比例追上，常规短块逐字揭示。
+  const assistant = message.role === "云仪";
   useLayoutEffect(() => {
-    target.current = { body, rows };
-    if (immediate && (cursor.text !== body.length || cursor.rows !== rows))
-      setCursor({ text: body.length, rows });
-    else if (cursor.text > body.length || cursor.rows > rows)
-      setCursor({
-        text: Math.min(cursor.text, body.length),
-        rows: Math.min(cursor.rows, rows),
-      });
-  }, [body, rows, cursor, immediate]);
-  useEffect(() => {
-    if (!behind) return;
-    const timer = window.setInterval(() => {
-      const next = target.current;
-      setCursor((old) => {
-        let text = Math.min(
-          next.body.length,
-          old.text +
-            Math.max(1, Math.floor((next.body.length - old.text) / 36)),
-        );
-        // 不把 UTF-16 代理对拆成可见的替代字符。
-        if (text < next.body.length && /[\uDC00-\uDFFF]/.test(next.body[text]))
-          text++;
-        return {
-          text,
-          rows: Math.min(
-            next.rows,
-            old.rows + Math.max(1, Math.floor((next.rows - old.rows) / 18)),
-          ),
-        };
-      });
-    }, 18);
-    return () => window.clearInterval(timer);
-  }, [behind]);
-  const budget = immediate ? rows : cursor.rows;
-  const visible = useMemo(
-    () => (budget >= rows ? cards : revealParts(cards, budget)),
-    [cards, rows, budget],
-  );
-  useLayoutEffect(() => {
-    onGrow();
-  }, [cursor, snapshot, onGrow]);
+    if (visible && pending) onGrow();
+  }, [visible, pending, body, parts, shownResources, onGrow]);
   return (
-    <Content
-      body={immediate ? body : body.slice(0, cursor.text)}
-      parts={visible}
-      formatted={!pending && !behind && message.status === "完成"}
-      messageId={message.id > 0 ? message.id : undefined}
-      resources={shownResources}
-      onOpen={onOpen}
-    />
+    <>
+      <Content
+        body={body}
+        parts={parts}
+        assistant={assistant}
+        formatted={assistant && !pending}
+        pending={pending}
+        messageId={message.id > 0 ? message.id : undefined}
+        resources={shownResources}
+        onOpen={onOpen}
+      />
+      {pending && (
+        <ReplyProgress
+          snapshot={snapshot}
+          hasContent={Boolean(body.trim() || parts.length || shownResources?.length)}
+          onStop={onStop}
+        />
+      )}
+    </>
+  );
+});
+
+const progressLabel: Record<NonNullable<ReplySnapshot["stage"]>, string> = {
+  waiting_model: "等待模型响应",
+  thinking: "正在思考",
+  generating_web: "正在生成网页",
+  preview_ready: "预览已保存",
+  responding: "正在回答",
+};
+
+function ReplyProgress({ snapshot, hasContent, onStop }: {
+  snapshot: ReplySnapshot | null;
+  hasContent: boolean;
+  onStop: Props["onStop"];
+}) {
+  const started = useRef(Date.now());
+  const lastUpdate = useRef(started.current);
+  const [now, setNow] = useState(started.current);
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => {
+    lastUpdate.current = Date.now();
+    setNow(lastUpdate.current);
+  }, [snapshot]);
+  useEffect(() => {
+    const initial = window.setTimeout(() => setNow(Date.now()), 700);
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const elapsed = now - started.current;
+  if (elapsed < 700) return null;
+  const silence = now - lastUpdate.current;
+  const stalled = silence >= 15_000;
+  const stage = snapshot?.stage ?? "waiting_model";
+  const showLabel = stalled || !hasContent || stage === "generating_web" || stage === "thinking";
+  const run = snapshot?.run;
+  if (!showLabel && run == null) return null;
+  async function stop(run: number) {
+    setStopping(true);
+    try {
+      await onStop?.(run);
+    } finally {
+      setStopping(false);
+    }
+  }
+  return (
+    <div className="reply-progress">
+      {showLabel && (
+        <span className="reply-progress-label" role="status">
+          {!stalled && <span className="reply-progress-dot" aria-hidden="true" />}
+          {stalled ? "暂未收到新内容" : progressLabel[stage]}
+        </span>
+      )}
+      {stalled && <span>· 已等待 {Math.floor(silence / 1_000)} 秒</span>}
+      {run != null && onStop && (
+        <button className="quiet" type="button" disabled={stopping} onClick={() => void stop(run)}>
+          {stopping ? "正在停止" : "停止回答"}
+        </button>
+      )}
+    </div>
   );
 }

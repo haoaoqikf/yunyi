@@ -496,8 +496,10 @@ class Service:
             if via not in ("form", "secret"):
                 raise UserError("这项配置需要通过界面提交。")
             item = self.config.item(payload.get("item", ""))
-            if row["ref"] == WORKSPACE_CONTINUATION and isinstance(value, str) and not value.strip():
-                raise UserError("请选择已存在的本地工作目录。")
+            if row["ref"] == WORKSPACE_CONTINUATION:
+                self.surfaces.finish(row["id"], "已取消", "旧工作目录表单已停用；可直接在对话里告诉我本次项目。")
+                self.emit("timeline", {})
+                return True
             if item.secret != (via == "secret"):
                 raise UserError(
                     "请通过安全输入框提交这项配置。"
@@ -522,8 +524,6 @@ class Service:
                     # 原问题已有一条回答，回复位只有一个；配置结果另起一条可回看的记录。
                     message(db, "云仪", body, detail={"config": item.name})
         self.emit("timeline", {})
-        if result["configured"] and row["ref"] == WORKSPACE_CONTINUATION:
-            self.chat.continue_workspace_task(row["message"])
         return True
 
     @staticmethod

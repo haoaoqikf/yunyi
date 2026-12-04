@@ -134,7 +134,7 @@ function boot(
   return { data, emit, send, finish, reminder };
 }
 const body = "这两组数据都来自同一个弹簧实验，接下来我们逐项对照并检查。";
-it("正文随流分字出现，表行与步骤在同一消息增量展示，确认后保留控件状态", async () => {
+it("正文就绪即出现，表行与步骤在同一消息增量展示，确认后保留控件状态", async () => {
   const legacy = {
     ...question,
     id: 1,
@@ -143,18 +143,14 @@ it("正文随流分字出现，表行与步骤在同一消息增量展示，确�
     detail: { classroom: { origin: "physics", message: 1 } },
   };
   const { send, finish } = boot([legacy, question]);
-  await screen.findByText("生成中");
+  await screen.findByText("等待模型响应");
   expect(screen.getByText("课堂演练")).toBeTruthy();
   const priorReads = vi
     .mocked(call)
     .mock.calls.filter(([name]) => name === "timeline").length;
+  const pending = screen.getByText("等待模型响应").closest("article")!;
   send(1, body);
-  const pending = screen.getByText("生成中").closest("article")!;
-  const text = pending.querySelector(".body")!;
-  await waitFor(() => expect(text.textContent!.length).toBeGreaterThan(0), {
-    interval: 5,
-  });
-  expect(text.textContent!.length).toBeLessThan(body.length);
+  expect(pending.querySelector(".body")?.textContent).toBe(body);
   send(3, body, [table]);
   const grid = await within(pending).findByRole("table");
   await within(grid).findByText("乙");
@@ -181,7 +177,7 @@ it("正文随流分字出现，表行与步骤在同一消息增量展示，确�
   expect(screen.queryByText("迟到")).toBeNull();
 });
 
-it("快速完成前尚未呈现的流也逐字出现，重新打开已完成记录时直接显示全文", async () => {
+it("快速完成后和重新打开记录时都直接显示全文", async () => {
   const { send, finish, data } = boot([]);
   await screen.findByText("本地核心已连接");
   send(1, body, [table]);
@@ -189,12 +185,7 @@ it("快速完成前尚未呈现的流也逐字出现，重新打开已完成记�
   finish(body, [table]);
   await waitFor(() => expect(document.querySelector("#msg-11")).not.toBeNull());
   const text = document.querySelector("#msg-11 .body")!;
-  await waitFor(() => expect(text.textContent!.length).toBeGreaterThan(0), {
-    interval: 5,
-  });
-  expect(text.textContent!.length).toBeLessThan(body.length);
-  // 保留逐字呈现断言；并行回归时给真实动画留出完成时间。
-  await screen.findByText(body, {}, { timeout: 3000 });
+  expect(text.textContent).toBe(body);
   fireEvent.click(screen.getByRole("button", { name: "设置" }));
   fireEvent.click(await screen.findByRole("button", { name: "返回对话" }));
   expect(screen.getByText(body)).toBeTruthy();
@@ -228,7 +219,7 @@ it("重连恢复半条答复，中断保留已收到部分，同一问题重试�
   data.streaming = { question: 10, seq: 9, body: "", components: [] };
   send(9, "");
   emit("timeline", {});
-  await screen.findByText("生成中");
+  await screen.findByText("等待模型响应");
   expect(screen.queryByText("此前收到三行")).toBeNull();
   send(10, "重新作答");
   await screen.findByText("重新作答");
@@ -244,7 +235,7 @@ it("重连恢复半条答复，中断保留已收到部分，同一问题重试�
 it("减少动态效果时立即显示每份快照，仍在接收下一批正文和组件", async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   const { send, finish } = boot([question]);
-  const pending = (await screen.findByText("生成中")).closest("article")!;
+  const pending = (await screen.findByText("等待模型响应")).closest("article")!;
   send(1, "半条", [steps]);
   expect(await within(pending).findByText("半条")).toBeTruthy();
   expect(within(pending).getByText("检查平衡点")).toBeTruthy();
@@ -257,7 +248,7 @@ it("减少动态效果时立即显示每份快照，仍在接收下一批正文�
 
 it("在其他页面完成的回答打开时直接显示全文，迟到的帧不会重播已完成消息", async () => {
   const { send, finish } = boot([question]);
-  await screen.findByText("生成中");
+  await screen.findByText("等待模型响应");
   fireEvent.click(screen.getByRole("button", { name: "设置" }));
   const back = await screen.findByRole("button", { name: "返回对话" });
   send(1, body, [table]);
@@ -326,7 +317,7 @@ it.each(["展开更早的记录", "定位旧记录"])(
       fireEvent.click(await screen.findByRole("button", { name: "重试" }));
       data.streaming = { question: 10, seq: 1, body: "", components: [] };
       emit("timeline", {});
-      await screen.findByText("生成中");
+      await screen.findByText("等待模型响应");
       send(2, "继续处理", [steps]);
       const partial = (await screen.findByText("继续处理")).closest("article")!;
       expect(partial.previousElementSibling?.id).toBe("msg-10");

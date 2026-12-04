@@ -28,6 +28,8 @@ from pydantic_ai.messages import (
     PartStartEvent,
     TextPart,
     TextPartDelta,
+    ThinkingPart,
+    ThinkingPartDelta,
     ToolReturnPart,
 )
 from pydantic_ai.run import AgentRunResultEvent
@@ -37,6 +39,7 @@ from pydantic_ai_harness import FileSystem, Shell
 from . import capabilities as capability_state
 from .trust import ToolTrust
 from .web import web_capabilities
+from .workspaces import audio_only, resolve_workspace
 
 from .. import surface_policy
 from ..errors import UserError
@@ -240,9 +243,10 @@ class Runtime:
             + json.dumps(state, ensure_ascii=False, separators=(",", ":"))
         )
 
-    def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False):
+    def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
+               audio_task=False):
         shell = None
-        if not inquiry and capability_state.local_tools_available(workdir, compact):
+        if not inquiry and not audio_task and capability_state.local_tools_available(workdir, compact):
             shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
         capabilities = [ToolTrust(self.trust, run, workdir, self._workspace, shell)]
         if not inquiry and not compact:
@@ -271,11 +275,24 @@ class Runtime:
     # ---- 执行 ----
 
     def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=()):
-        workdir = workdir if workdir is not None else self._workspace()
-        run = self._create_run(question, item, workdir)
         with self.store.connect() as db:
             body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
         inquiry = capability_state.question_kind(body) is not None
+        default_workspace = self._workspace()
+        choice = None
+        if workdir is None and not inquiry:
+            choice = resolve_workspace(self.store, body, default=default_workspace, item=item, question=question)
+            workdir = choice.path
+        elif workdir is None:
+            workdir = default_workspace
+        run = self._create_run(question, item, workdir)
+        if choice and choice.clarification:
+            self._set_state(run, "完成")
+            return Outcome(run=run, text=choice.clarification)
+        if choice and choice.prior_request:
+            prompt += "\n用户刚才选定了原任务的项目。请继续这项原任务：" + json.dumps(
+                choice.prior_request, ensure_ascii=False,
+            )
         visual = not inquiry and wants_visual(body)
         try:
             model, budget = models.selected(self.store, self.vault, visual=visual)
@@ -284,7 +301,8 @@ class Runtime:
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         ctx = self._context(item, workdir, question, run)
-        agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry, visual=visual)
+        agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
+                            visual=visual, audio_task=audio_only(body))
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
@@ -323,6 +341,15 @@ class Runtime:
     ):
         pending = None
         result = None
+        current_stage = None
+
+        def stage(value):
+            nonlocal current_stage
+            if current_stage != value:
+                current_stage = value
+                on_activity({"stage": value, "run": run})
+
+        stage("waiting_model")
         try:
             async with agent.run_stream_events(
                 prompt,
@@ -334,18 +361,28 @@ class Runtime:
                     count_tokens_before_request=True,
                     per_request_input_tokens_limit=budget.input + budget.tools,
                 ),
-                model_settings={"max_tokens": budget.output},
+                model_settings={"max_tokens": budget.output, "request_timeout": 240},
                 cancellation_token=token,
             ) as events:
                 async for event in events:
                     if isinstance(event, PartStartEvent):
                         if isinstance(event.part, TextPart) and event.part.content:
+                            stage("responding")
                             on_text(event.part.content)
+                        elif isinstance(event.part, ThinkingPart) and event.part.content:
+                            stage("thinking")
+                        elif isinstance(event.part, ToolCallPart) and event.part.tool_name == "create_web_artifact":
+                            stage("generating_web")
                     elif isinstance(event, PartDeltaEvent):
                         delta = event.delta
                         if isinstance(delta, TextPartDelta) and delta.content_delta:
+                            stage("responding")
                             on_text(delta.content_delta)
+                        elif isinstance(delta, ThinkingPartDelta) and delta.content_delta:
+                            stage("thinking")
                     elif isinstance(event, FunctionToolCallEvent):
+                        if event.part.tool_name == "create_web_artifact":
+                            stage("generating_web")
                         on_reset()
                         self._step(
                             run, question, "tool", event.part.tool_name, "执行中",
@@ -353,6 +390,12 @@ class Runtime:
                             call_id=event.tool_call_id,
                         )
                     elif isinstance(event, FunctionToolResultEvent):
+                        if (getattr(event.part, "tool_name", "") == "create_web_artifact"
+                                and self.resources is not None
+                                and any(ref["kind"] == "web" for ref in self.resources.for_run(run))):
+                            stage("preview_ready")
+                        elif current_stage == "generating_web":
+                            stage("waiting_model")
                         self._step(
                             run, question, "result",
                             getattr(event.part, "tool_name", "工具"),
@@ -555,6 +598,7 @@ class Runtime:
             workdir = row["workdir"]
             item = row["item"]
             question = row["question"]
+            body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
         results = DeferredToolResults()
         response = next((entry for entry in reversed(conversation.messages) if isinstance(entry, ModelResponse)), None)
         call_ids = {part.tool_call_id for part in response.parts if isinstance(part, ToolCallPart)} if response else set()
@@ -570,13 +614,15 @@ class Runtime:
                 if "fingerprint" in decision:
                     results.metadata[call_id]["decision_fingerprint"] = decision["fingerprint"]
         ctx = self._context(item, workdir, question, run)
+        visual = wants_visual(body)
         try:
-            model, budget = models.selected(self.store, self.vault)
+            model, budget = models.selected(self.store, self.vault, visual=visual)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
-        agent = self._agent(model, ctx, workdir, run)
+        agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,
+                            audio_task=audio_only(body))
         token = CancellationToken()
         with self.lock:
             with self.store.connect() as db:

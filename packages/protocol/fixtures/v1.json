@@ -115,6 +115,8 @@
       "data": {
         "question": 31,
         "seq": 4,
+        "stage": "responding",
+        "run": 5,
         "body": "按月复利估算",
         "components": [
           {

@@ -64,10 +64,10 @@ def test_specific_capability_respects_current_window_and_trust(tmp_path, window,
 
 
 @pytest.mark.parametrize("operation", ["write", "command"])
-def test_config_submission_restarts_original_task_once(tmp_path, operation):
+def test_explicit_task_directory_reuses_project_without_saving_a_default(tmp_path, operation):
     if operation == "command" and sys.platform != "win32":
         pytest.skip("验证 Windows PowerShell")
-    text = "把结论写入笔记.md" if operation == "write" else "运行命令生成笔记.md"
+    text = "把项目结论写入笔记.md" if operation == "write" else "运行命令生成笔记.md"
     tool = (
         {"kind": "tool", "name": "write_file", "args": {"path": "笔记.md", "content": "done"}}
         if operation == "write" else
@@ -75,23 +75,14 @@ def test_config_submission_restarts_original_task_once(tmp_path, operation):
          "args": {"command": "Set-Content -LiteralPath '笔记.md' -Value 'done'"}}
     )
     with running(tmp_path, steps=[
-        {"kind": "tool", "name": "request_workspace_for_task", "args": {}},
-        {"kind": "text", "text": "请先配置目录。"},
         tool,
         *([check_started_command(tmp_path / "work")] if operation == "command" else []),
         {"kind": "text", "text": "已完成操作。"},
         {"kind": "text", "text": "授权已就绪"},
         {"kind": "text", "text": "需要确认授权"},
     ]) as h:
-        original = h.chat(text)["id"]
-        config = h.surface("config")
-        assert config["message"] == original
-        with pytest.raises(CoreError):
-            h.act(config, "submit", value="relative-path", via="form")
-        with pytest.raises(CoreError):
-            h.act(config, "submit", value="", via="form")
-        assert h.act(config, "submit", value=str(h.work), via="form")["applied"]
-        assert not h.act(config, "submit", value=str(h.work), via="form")["applied"]
+        original = h.chat(f"在项目 `{h.work}` 中{text}")["id"]
+        assert not h.surfaces("config")
         assert h.message(original)["status"] == "等待授权"
         assert not (h.work / "笔记.md").exists()
         assert h.act(h.surface("execution_trust"), "grant_all")["applied"]
@@ -100,39 +91,28 @@ def test_config_submission_restarts_original_task_once(tmp_path, operation):
             output = h.scalar("SELECT detail FROM agent_step WHERE kind='result' AND title='check_command'")
             assert "[status: finished]" in output
         assert h.reply_to(original)["body"] == "已完成操作。"
+        assert not [item for item in h.core.request("config.list")["items"]
+                    if item["name"] == "local_workspace" and item["configured"]]
         query = "能用终端吗" if operation == "command" else "能编辑文件吗"
         assert "授权已就绪" in h.reply_to(h.chat(query)["id"])["body"]
         h.core.request("trust.emergency_stop")
         assert "需要确认授权" in h.reply_to(h.chat(query)["id"])["body"]
-        assert "授权已就绪" in json.dumps(h.provider.requests[-2]["body"], ensure_ascii=False)
-        assert "需要确认授权" in json.dumps(h.provider.requests[-1]["body"], ensure_ascii=False)
-        assert "当前能力以核心状态为准" in json.dumps(
-            h.provider.requests[0]["body"], ensure_ascii=False
-        )
 
 
-def test_cancelled_directory_configuration_never_restarts(tmp_path):
-    with running(tmp_path, steps=[
-        {"kind": "tool", "name": "request_workspace_for_task", "args": {}},
-        {"kind": "text", "text": "请先配置目录。"},
-    ]) as h:
-        original = h.chat("把结论写入笔记.md")["id"]
-        config = h.surface("config")
-        assert h.act(config, "cancel")["applied"]
-        assert not h.act(config, "submit", value=str(h.work), via="form")["applied"]
-        assert h.scalar("SELECT COUNT(*) FROM agent_run WHERE question=?", original) == 1
+def test_unknown_project_asks_in_conversation_without_a_form(tmp_path):
+    with running(tmp_path) as h:
+        original = h.chat("把项目结论写入笔记.md")["id"]
+        assert "告诉我项目名" in h.reply_to(original)["body"]
+        assert not h.surfaces("config")
+        assert not h.provider.requests
         assert not (h.work / "笔记.md").exists()
 
 
-def test_emergency_stop_invalidates_workspace_task_approval(tmp_path):
+def test_emergency_stop_invalidates_task_directory_approval(tmp_path):
     with running(tmp_path, steps=[
-        {"kind": "tool", "name": "request_workspace_for_task", "args": {}},
-        {"kind": "text", "text": "请先配置目录。"},
-        {"kind": "tool", "name": "request_confirmation", "args": {"question": "要恢复全部授权吗？"}},
         {"kind": "tool", "name": "write_file", "args": {"path": "笔记.md", "content": "done"}},
     ]) as h:
-        sent = h.chat("能写文件吗？请把结论写入笔记.md")
-        assert h.act(h.surface("config"), "submit", value=str(h.work), via="form")["applied"]
+        sent = h.chat(f"在项目 `{h.work}` 中把结论写入笔记.md")
         approval = h.surface("execution_trust")
         assert not h.surfaces("decision")
         h.core.request("trust.emergency_stop")

@@ -26,6 +26,7 @@ def test_each_item_declares_value_scope_and_form(store, vault):
     assert set(views) == {
         "local_workspace",
         "acp_adapter",
+        "download_directory",
     }
     for view in views.values():
         assert view["label"] and view["affects"] in CONFIRM

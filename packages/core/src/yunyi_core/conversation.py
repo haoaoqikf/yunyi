@@ -514,9 +514,13 @@ class Conversation:
         self._resources_cache[mid] = (now, resources)
         return resources
 
-    def _publish(self, mid, body, components):
+    def _publish(self, mid, body, components, *, stage=None, run=None):
         self._sequence += 1
         frame = {"question": mid, "seq": self._sequence, "body": body, "components": components}
+        if stage is not None:
+            frame["stage"] = stage
+        if run is not None:
+            frame["run"] = run
         if self.resources is not None:
             resources = self._stream_resources(mid)
             if resources:
@@ -524,47 +528,68 @@ class Conversation:
         self.streaming = frame
         self.emit("chat.stream", frame)
 
+    @staticmethod
+    def _partial(draft):
+        if not draft or not (draft["body"] or draft["components"] or draft.get("resources")):
+            return None
+        return {key: draft[key] for key in ("body", "components", "resources") if key in draft}
+
     def _agent_answer(self, mid, question, prompt, item, *, resume=None, images=()):
         preview = ReplyPreview(question)
         next_frame = next_save = 0
+        stage, run = "waiting_model", None
 
-        def flush(force=False):
-            nonlocal next_frame, next_save
-            now = monotonic()
-            if not force and now < next_frame:
-                return
-            next_frame = now + 0.04
-            body, parts = preview.snapshot()
-            if body == self.streaming["body"] and parts == self.streaming["components"]:
-                return
-            self._publish(mid, body, parts)
-            # 窗口重连直接读内存；核心被终止时，从用户消息上最近的检查点恢复可读部分。
-            # 只合并 partial：同一行上的焦点等本轮元数据必须保留，重试与回看都依赖它。
-            if now >= next_save:
-                partial = json.dumps({"body": body, "components": parts}, ensure_ascii=False)
+        def save_partial(now, immediate=False):
+            nonlocal next_save
+            partial = self._partial(self.streaming)
+            if partial is not None and (now >= next_save or immediate):
                 with self.store.connect() as db:
                     db.execute(
                         """UPDATE message
                            SET detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?))
                            WHERE id=? AND status='发送中'""",
-                        (partial, mid),
+                        (json.dumps(partial, ensure_ascii=False), mid),
                     )
                 next_save = now + 2
+
+        def flush(force=False):
+            nonlocal next_frame
+            now = monotonic()
+            body, parts = preview.snapshot()
+            same_parts = parts == self.streaming["components"]
+            if same_parts and (body == self.streaming["body"] or (not force and now < next_frame)):
+                return
+            # 结构块一就绪就发布；节流只合并连续正文片段，不能吞掉最后一个图或控件。
+            next_frame = now + 0.04
+            self._publish(mid, body, parts, stage=stage, run=run)
+            save_partial(now)
 
         def on_text(delta):
             preview.feed(delta)
             flush()
 
         def on_reset():
-            # 工具调用前的叙述不作为正文；拿到结果后重新开始投影。
+            # 网页工具启动时仍保留已显示块，待生成结果可用后就地补上。
             nonlocal preview
-            preview = ReplyPreview(question)
-            self._publish(mid, "", [])
+            if stage != "generating_web":
+                preview = ReplyPreview(question)
+                self._publish(mid, "", [], stage=stage, run=run)
 
         def on_activity(data):
+            nonlocal stage, run
+            if "stage" in data:
+                stage, run = data["stage"], data["run"]
+                # 生成结束不能等下一段正文才能显示产物。
+                if stage == "preview_ready":
+                    self._resources_cache.pop(mid, None)
+                body, parts = preview.snapshot()
+                self._publish(mid, body, parts, stage=stage, run=run)
+                if stage == "preview_ready":
+                    save_partial(monotonic(), immediate=True)
+                return
             self.emit("agent.activity", data)
 
-        self._publish(mid, "", [])
+        self._publish(mid, "", [], stage=stage)
         try:
             if resume is None:
                 return self.runtime.answer(
@@ -572,9 +597,9 @@ class Conversation:
                     on_text=on_text, on_reset=on_reset, on_activity=on_activity,
                     images=images,
                 )
-            run, tool_call_id, allow = resume
+            resumed_run, tool_call_id, allow = resume
             return self.runtime.decide(
-                run, tool_call_id, allow,
+                resumed_run, tool_call_id, allow,
                 on_text=on_text, on_reset=on_reset, on_activity=on_activity,
             )
         finally:
@@ -592,8 +617,14 @@ class Conversation:
             self.emit("timeline", {})
             return None
         if outcome.cancelled:
+            partial = self._partial(self.streaming)
             with self.store.connect() as db:
-                db.execute("UPDATE message SET status='已取消' WHERE id=?", (mid,))
+                if partial is None:
+                    db.execute("UPDATE message SET status='已取消' WHERE id=?", (mid,))
+                else:
+                    db.execute("UPDATE message SET status='已取消',"
+                               "detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?)) WHERE id=?",
+                               (json.dumps(partial, ensure_ascii=False), mid))
             self.emit("timeline", {})
             return None
         if outcome.stopped:
@@ -612,26 +643,26 @@ class Conversation:
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
+        # 保存回复和资源引用应是同一笔提交，避免已出现的预览在流结束时闪退。
+        refs = (self.resources.for_run(outcome.run)
+                if self.resources is not None and outcome.run is not None else [])
+        body = self.resources.link_body(answer, mid) if self.resources is not None else answer
         with self.store.connect() as db:
             detail = {"sources": [r["id"] for r in sources]}
             if dependencies:
                 detail["memory_sources"] = dependencies
             if components:
                 detail["components"] = components
-            reply_id = message(db, "云仪", answer, item, reply_to=mid, detail=detail)
+            reply_id = message(db, "云仪", body, item, reply_to=mid, detail=detail)
+            db.executemany(
+                "INSERT INTO message_resource(message,resource,version,position) VALUES (?,?,?,?)",
+                [(reply_id, ref["id"], ref["version"], position) for position, ref in enumerate(refs)],
+            )
             db.execute(
                 "UPDATE message SET status='完成',"
                 "detail=json_remove(COALESCE(detail,'{}'),'$.partial') WHERE id=?",
                 (mid,),
             )
-        if self.resources is not None:
-            if outcome.run is not None:
-                self.resources.attach_run_refs(outcome.run, reply_id)
-            # 模型给出的 resource: 链接必须指向本轮已登记的资源，否则只保留文字。
-            body = self.resources.link_body(answer, mid, reply_id)
-            if body != answer:
-                with self.store.connect() as db:
-                    db.execute("UPDATE message SET body=? WHERE id=?", (body, reply_id))
         self.emit("timeline", {})
         if self.on_completed is not None:
             self.on_completed()
@@ -968,31 +999,12 @@ class Conversation:
                     if isinstance(exc, UserError)
                     else "请求失败，请检查供应商设置后重试。"
                 )
-            draft = self.streaming
-            partial = None
-            if draft and (draft["body"] or draft["components"]):
-                partial = {"body": draft["body"], "components": draft["components"]}
-            _record_failure(self.store, mid, warning, partial)
+            _record_failure(self.store, mid, warning, self._partial(self.streaming))
         finally:
             self.streaming = None
             self._resources_cache.pop(mid, None)
         self.emit("timeline", {})
         return reply_id
-
-    def continue_workspace_task(self, mid):
-        with self.lock:
-            with self.store.connect() as db:
-                updated = db.execute(
-                    "UPDATE message SET status='发送中' WHERE id=? AND status='完成' "
-                    "AND EXISTS (SELECT 1 FROM message WHERE reply_to=?)",
-                    (mid, mid),
-                ).rowcount
-                if not updated:
-                    return
-                # 保留配置阶段的回复，把正式回复位留给执行结果。
-                db.execute("UPDATE message SET reply_to=NULL WHERE reply_to=?", (mid,))
-            self.emit("timeline", {})
-            self._answer(mid)
 
     def resume(self, run, tool_call_id, allow):
         with self.store.connect() as db:
@@ -1010,10 +1022,11 @@ class Conversation:
                     return {"pending": True}
                 reply_id = self._settle(mid, text, item, facts, sources, outcome)
             except UserError as exc:
-                _record_failure(self.store, mid, str(exc))
+                _record_failure(self.store, mid, str(exc), self._partial(self.streaming))
                 raise
             finally:
                 self.streaming = None
+                self._resources_cache.pop(mid, None)
         self.emit("timeline", {})
         return {"reply_id": reply_id} if reply_id else {}
 

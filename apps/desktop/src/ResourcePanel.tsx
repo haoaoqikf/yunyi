@@ -91,14 +91,14 @@ export function PanelSidePane({ panel, messageId, onClose, opener }: {
   );
 }
 
-function Failure({ text, onRetry }: { text: string; onRetry: () => void }) {
+function Failure({ text, onRetry, retryLabel = "重试" }: { text: string; onRetry: () => void; retryLabel?: string }) {
   return (
     <div className="resource-failure" role="status">
       <FileWarning size={22} aria-hidden="true" />
       <p>{text}</p>
       <button type="button" onClick={onRetry}>
         <RotateCw size={14} aria-hidden="true" />
-        重试
+        {retryLabel}
       </button>
     </div>
   );
@@ -313,8 +313,8 @@ export function WebView({ resource, onRetry, inline = false }: { resource: Resou
     if (source) setInitialParams(readViewState(resource).webParams ?? {});
     setSource(!source);
   }
-  if (error) return <Failure text={error} onRetry={onRetry} />;
-  if (text === undefined) return <Loading text="正在加载网页…" />;
+  if (error) return <Failure text={error} onRetry={onRetry} retryLabel="重新加载预览" />;
+  if (text === undefined) return <Loading text="正在加载预览…" />;
   return (
     <div className="web-view">
       {!inline && <div className="web-toolbar">

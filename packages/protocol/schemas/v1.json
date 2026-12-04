@@ -1027,6 +1027,13 @@
         "components": {
           "$ref": "#/definitions/components"
         },
+        "stage": {
+          "enum": ["waiting_model", "thinking", "generating_web", "preview_ready", "responding"]
+        },
+        "run": {
+          "type": "integer",
+          "minimum": 1
+        },
         "resources": {
           "type": "array",
           "maxItems": 32,
@@ -1071,6 +1078,13 @@
                 },
                 "components": {
                   "$ref": "#/definitions/components"
+                },
+                "resources": {
+                  "type": "array",
+                  "maxItems": 32,
+                  "items": {
+                    "$ref": "#/definitions/resourceReference"
+                  }
                 }
               }
             },

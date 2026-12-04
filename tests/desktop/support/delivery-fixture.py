@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sys
 from threading import Thread
+from time import sleep
 
 from yunyi_core.execution_trust import CAPABILITIES
 from yunyi_core.storage import Store, save_setting
@@ -38,6 +39,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", required=True, type=Path)
     p.add_argument("--suggestions", action="store_true")
+    p.add_argument("--progress", action="store_true")
     args = p.parse_args()
     data = args.data_dir.resolve()
     marker = data / "delivery-fixture.json"
@@ -83,6 +85,19 @@ def main():
             }},
             {"kind": "text", "text": "可以拖动滑杆查看电压变化。"},
         ])
+        if args.progress:
+            def short_answer(_request):
+                sleep(1.8)
+                return {"kind": "text", "text": "收到首段正文。", "delay": 1.5}
+
+            steps = [
+                short_answer,
+                {"kind": "tool", "name": "create_web_artifact", "args": {
+                    "name": "voltage.html", "html": VISUAL_HTML, "inline_visual": True,
+                }},
+                # 保存网页后故意暂停增量流，确认用户可以在预览中操作并停止模型。
+                {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
+            ]
         if args.suggestions:
             steps = [
                 {"kind": "tool", "name": "read_computer_specs", "args": {}},

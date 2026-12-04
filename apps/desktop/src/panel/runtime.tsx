@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
@@ -59,10 +60,10 @@ function createStore(defaults: PanelValues): PanelStore {
 
 // 内嵌与右侧共用同一面板版本的状态；只在本进程内保留，避免写入敏感输入。
 const shared = new Map<string, PanelStore>();
-function sharedStore(key: string, defaults: PanelValues) {
+function sharedStore(key: string, initial: PanelStore) {
   let store = shared.get(key);
   if (store === undefined) {
-    store = createStore(defaults);
+    store = initial;
     shared.set(key, store);
   }
   return store;
@@ -88,10 +89,10 @@ export function PanelRuntimeProvider({
       ) as PanelValues,
     [panel],
   );
-  const store = useMemo(
-    () => (storageKey ? sharedStore(storageKey, defaults) : createStore(defaults)),
-    [storageKey, defaults],
-  );
+  const [local] = useState(() => createStore(defaults));
+  // 流式面板先在本地接收操作；最终消息编号到达后，把同一个 store 挂到版本键。
+  // 后续节点或脚注到达不会重置用户已经拖动的参数。
+  const store = storageKey ? sharedStore(storageKey, local) : local;
   const values = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const runtime = useMemo<PanelRuntime>(() => {
     // 核心已按依赖排好顺序，这里顺序求值即可。

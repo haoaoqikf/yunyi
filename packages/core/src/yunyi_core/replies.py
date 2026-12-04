@@ -47,6 +47,8 @@ PRESENTATION = (
     '例如 {"body":"结论","components":' + _COMBINED_EXAMPLE + "}。"
     + _EXAMPLE_LINES
     + "组件先写类型、标题与表头或坐标轴，再按阅读顺序写条目或数据，便于边读边显示；"
+    "柱状图先写 categories 再写 values。面板先写 state 和 computed，再写 layout："
+    "用 vstack 从主图到控件组织节点，补充说明最后放在 note。"
     "只需一种时只返回该组件。"
 )
 
@@ -159,7 +161,7 @@ def parse_reply(raw, question=""):
             accepted(candidates[:MAX_COMPONENTS - len(parts)])
             if isinstance(candidates, list) else []
         )
-        parts.extend(fresh)
+        parts = merged(parts, fresh)
         body = value.get("body")
         body = body.strip() if isinstance(body, str) else ""
         sections.append(body or "、".join(part["title"] for part in fresh))

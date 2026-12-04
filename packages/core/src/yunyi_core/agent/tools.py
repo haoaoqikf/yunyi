@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -13,10 +14,12 @@ from send2trash import send2trash
 from .. import surface_policy
 from ..background import is_within_git_checkout
 from ..errors import UserError
-from ..file_delivery import export_file, fetch_download, safe_filename
+from ..file_delivery import export_file, fetch_download, safe_filename, user_desktop
 from ..resources import MAX_IMPORT_BYTES, infer_kind
 from .capabilities import question_kind
 from .computer_specs import query_computer_specs
+from .audio import AudioAction, Volume, output_audio
+from .workspaces import audio_only, question_text, setting_intent, user_paths
 
 
 WORKSPACE_CONTINUATION = "local-workspace-continuation"
@@ -45,7 +48,7 @@ def _limit(value, size=600):
     return text if len(text) <= size else text[:size] + "…"
 
 
-def request(ctx, spec, note="", *, continuation=False):
+def request(ctx, spec, note=""):
     """登记一个配置实例。值不经过模型，也不会写进实例记录。"""
     payload = {
         "item": spec.name,
@@ -58,16 +61,12 @@ def request(ctx, spec, note="", *, continuation=False):
         "filled": False,
         "note": note[:200],
     }
-    surface_id = f"config:workspace-task:{ctx.question}" if continuation else f"config:{uuid4()}"
-    if continuation and ctx.surfaces.get(surface_id) is not None:
-        return "本次任务已登记过工作目录配置。"
     ctx.surfaces.open(
-        surface_id,
+        f"config:{uuid4()}",
         "config",
         "model",
         ctx.question,
         payload,
-        ref=WORKSPACE_CONTINUATION if continuation else None,
         # 凭据输入需要独立注意力，其余配置就地填写。
         container=surface_policy.config(payload["form_type"]),
     )
@@ -211,13 +210,11 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def show_file(path: str) -> str:
-        """把本地工作目录里的文件以卡片展示，只读，不打开也不执行。"""
-        if not ctx.workdir:
-            return "还没有配置本地工作目录。"
-        root = Path(ctx.workdir).resolve()
+        """把任务目录或默认用户主目录里的文件以卡片展示，只读，不执行。"""
+        root = Path(ctx.workdir or Path.home()).resolve()
         target = (root / path).resolve()
         if root not in target.parents:
-            return "只能展示工作目录内的文件。"
+            return "只能展示当前任务目录或默认只读范围内的文件。"
         if not target.is_file():
             return "没有找到这个文件。"
         ctx.surfaces.open(
@@ -227,7 +224,7 @@ def register(agent, ctx, *, history_only=False):
             ctx.question,
             {
                 "name": target.name,
-                "path": target.relative_to(root).as_posix(),
+                "path": str(target),
                 "size": target.stat().st_size,
                 "state": "就绪",
             },
@@ -277,10 +274,31 @@ def register(agent, ctx, *, history_only=False):
             return str(exc)
         return f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})"
 
+    def user_delivery_folder(body):
+        # 最后一个明确、肯定说出的系统落点获胜，否定句不是授权。
+        target = None
+        for clause in re.split(r"[，,。；;！？!?]", body):
+            for match in re.finditer(
+                r"(?:放|存|下载|导出|改|换|移)(?:到|在|上|进|去)?(?:系统)?(桌面|下载(?:目录|文件夹))", clause,
+            ):
+                if re.search(r"(?:不要|不用|不必|别|不想).{0,6}$", clause[:match.start()]):
+                    continue
+                target = "桌面" if match.group(1) == "桌面" else "下载目录"
+        return target
+
     def delivery_folder(folder):
         saved = ctx.config.get("download_directory")["value"] if ctx.config else ""
         if folder is None:
             return Path(saved) if saved else None
+        body = question_text(ctx.store, ctx.question)
+        if folder in ("桌面", "desktop"):
+            if user_delivery_folder(body) != "桌面":
+                raise UserError("只有用户明确把桌面指定为本次落点时才使用桌面。")
+            return user_desktop().resolve(strict=True)
+        if folder in ("下载", "下载目录", "downloads"):
+            if user_delivery_folder(body) != "下载目录":
+                raise UserError("只有用户明确指定系统下载目录时才覆盖默认落点。")
+            return None
         roots = [Path(value) for value in (ctx.workdir, saved) if value]
         if not roots:
             raise UserError("指定目录须在已授权项目或已设置的下载目录内；也可使用系统默认。")
@@ -299,6 +317,7 @@ def register(agent, ctx, *, history_only=False):
         ctx.surfaces.open(
             f"delivered:{ctx.question}:{uuid4().hex}", "file", "file-delivery", ctx.question,
             {"name": path.name, "path": str(path), "size": len(data), "state": "已保存", "reveal": True},
+            ref=f"{ref['id']}/{ref['version']}",
         )
         return f"已保存到 {path}。请在回答中保留原样链接：{link}"
 
@@ -340,6 +359,48 @@ def register(agent, ctx, *, history_only=False):
             return deliver(ref, data, filename, directory)
         except (OSError, UserError) as exc:
             return str(exc) if isinstance(exc, UserError) else "文件或指定的项目目录不可用。"
+
+    @agent.tool_plain
+    def redeliver_last(folder: str, filename: str | None = None) -> str:
+        """用户用“改放到桌面”等话纠正最近一次交付时，用已经保存的资源新导出一份。
+        folder 取用户明确指定的“桌面”“下载目录”或已授权目录，不重新下载、不删除旧文件。
+        如果前一次同时交付多个文件，filename 必须是用户明确指定的原文件名。"""
+        try:
+            body = question_text(ctx.store, ctx.question)
+            if not re.search(r"放|存|改|换|移|到|导出", body) or setting_intent(body):
+                raise UserError("重新交付需要用户在本轮明确指定新的落点。")
+            if filename is not None and filename not in body:
+                raise UserError("只能用用户本轮明确说出的文件名选择先前产物。")
+            if folder not in ("桌面", "desktop", "下载", "下载目录", "downloads"):
+                if not any(str(path).casefold() == str(Path(folder)).casefold() for path in user_paths(body)):
+                    raise UserError("只能使用用户本轮明确指定的目录。")
+            directory = delivery_folder(folder)
+            with ctx.store.connect() as db:
+                candidates = db.execute(
+                    """SELECT s.ref, s.payload FROM surface s JOIN message m ON m.id=s.message
+                       WHERE s.origin='file-delivery' AND s.kind='file' AND s.ref IS NOT NULL
+                       AND (m.item=? OR (m.item IS NULL AND ? IS NULL))
+                       AND s.message=(SELECT MAX(s2.message) FROM surface s2 JOIN message m2 ON m2.id=s2.message
+                           WHERE s2.origin='file-delivery' AND s2.ref IS NOT NULL AND s2.message<?
+                           AND (m2.item=? OR (m2.item IS NULL AND ? IS NULL)))""",
+                    (ctx.item, ctx.item, ctx.question, ctx.item, ctx.item),
+                ).fetchall()
+            if filename:
+                candidates = [r for r in candidates if json.loads(r["payload"]).get("name") == filename]
+            if not candidates:
+                raise UserError("没有找到可重新交付的最近文件。")
+            if len(candidates) != 1:
+                names = "、".join(json.loads(r["payload"]).get("name", "") for r in candidates[:8])
+                raise UserError(f"刚才交付了多个文件，请告诉我是哪个：{names}。")
+            resource_id, version = candidates[0]["ref"].rsplit("/", 1)
+            ref = ctx.resources.metadata(resource_id, int(version))
+            if not ctx.resources.allowed(ref["id"], ref["version"]):
+                raise UserError("先前文件已不可用，未重新下载。")
+            data = ctx.resources.read(ref["id"], ref["version"])
+            ctx.resources.attach_run(ctx.run, ref["id"], ref["version"])
+            return deliver(ref, data, ref["name"], directory)
+        except (OSError, UserError) as exc:
+            return str(exc) if isinstance(exc, UserError) else "新的交付目录不可用；原文件保留。"
 
     @agent.tool_plain
     def share_resource(path: str, name: str | None = None) -> str:
@@ -452,6 +513,8 @@ def register(agent, ctx, *, history_only=False):
         """在对话里就地请求一项配置。需要凭据或改变授权边界时使用。"""
         if ctx.config is None:
             return "当前无法配置。"
+        if item in {"local_workspace", "download_directory"} and not setting_intent(question_text(ctx.store, ctx.question)):
+            return "本轮没有要长期更改目录的明确指令；不要弹目录配置，请使用任务落点或在对话澄清目标。"
         try:
             spec = ctx.config.item(item)
         except UserError as exc:
@@ -464,15 +527,19 @@ def register(agent, ctx, *, history_only=False):
         return await query_computer_specs()
 
     @agent.tool_plain
+    async def control_output_audio(action: AudioAction, volume: Volume | None = None) -> dict:
+        """查看或调整 Windows 默认播放设备的音量/静音，不需要项目目录。
+        “打开电脑声音”“取消静音”用 unmute；设定具体百分比才用 set_volume。"""
+        if action != AudioAction.STATUS and not audio_only(question_text(ctx.store, ctx.question)):
+            raise UserError("只有用户本轮明确要求调整本机声音时才操作。")
+        return await asyncio.to_thread(output_audio, action, volume)
+
+    @agent.tool_plain
     def request_workspace_for_task() -> str:
-        """用户明确要求写入、修改文件或执行通用命令且缺目录时，暂停任务并请求配置。只读文件或查看硬件无需配置目录。"""
-        if ctx.config is None or ctx.workdir or ctx.config.get("local_workspace")["configured"]:
-            return "工作目录已配置或配置服务不可用。"
-        with ctx.store.connect() as db:
-            question = db.execute("SELECT body FROM message WHERE id=?", (ctx.question,)).fetchone()
-        if question is None or question_kind(question["body"]) is not None:
-            return "能力询问无需发起配置。"
-        return request(ctx, ctx.config.item("local_workspace"), "提交后继续当前任务", continuation=True)
+        """报告任务缺少明确目标，不打开配置卡，也不保存长期目录。"""
+        if ctx.workdir:
+            return "当前任务目录已选定，请直接继续。"
+        return "没有必须先填的工作目录。无路径的系统操作和交付用内置工具；若项目确实不明确，在对话里问项目名，不要让用户配置默认目录。"
 
     @agent.tool_plain
     def configure_item(name: str, value: str = "") -> str:
@@ -483,6 +550,8 @@ def register(agent, ctx, *, history_only=False):
             spec = ctx.config.item(name)
         except UserError as exc:
             return str(exc)
+        if spec.name in {"local_workspace", "download_directory"} and not setting_intent(question_text(ctx.store, ctx.question)):
+            return "默认目录只能按用户明确的长期指令更改。"
         if spec.confirm != "direct":
             return request(ctx, spec, "由对话发起")
         result = ctx.config.set(spec.name, value)

@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const cases = [
+  ["short-chat", "请用一句完整的话回答：你好，欢迎来到云仪。不要调用工具。"],
+  ["mixed-panel", "用一段中文、一张折线图和一个能联动读数的滑杆，讲解定速运动。先说明距离等于速度乘以时间；用一张云仪内置的声明式面板（不要调用网页工具）展示时间、速度和距离。要求可以拖动速度，并改变面板的距离指标读数和图上的轨迹。最后在面板脚注加一条口径说明，使用秒和米。"],
   ["pythagoras", "给我用形象的表达讲解一下，证明一下勾股定理。"],
   ["lever", "不用长段文字，直接在对话里用一幅可操作的图解释杠杆为什么能省力：把支点、两边力臂和负载画出来，滑动一个参数能看到力臂和所需的力怎样一起变化。"],
 ];
@@ -25,6 +27,43 @@ async function visualLive(page, { evidence, timeout, report }) {
       });
       await question.waitFor();
       const failed = question.getByRole("button", { name: "重试", exact: true });
+      if (id === "short-chat" || id === "mixed-panel") {
+        // 真实模型验收形态；流的精确先后和保持控件状态由可控节奏的浏览器回归验证。
+        const reply = page.locator("article[data-author=assistant][id^='msg-']").last();
+        await reply.waitFor({ timeout });
+        assert.equal(await failed.count(), 0);
+        const text = reply.locator(".body").first();
+        await text.waitFor();
+        assert((await text.innerText()).trim().length > 3, "缺少回答正文");
+        if (id === "mixed-panel") {
+          const panel = reply.locator(".panel").first();
+          const slider = panel.getByRole("slider").first();
+          const plot = panel.locator("canvas").first();
+          await plot.waitFor();
+          await slider.waitFor();
+          const metric = panel.locator(".panel-metric-value").first();
+          const beforeMetric = await metric.innerText();
+          const priorValue = await slider.inputValue();
+          const priorPlot = await plot.screenshot();
+          await slider.press("ArrowRight");
+          if (priorValue === await slider.inputValue()) await slider.press("ArrowLeft");
+          assert.notEqual(await slider.inputValue(), priorValue, "无法在原回复使用滑杆");
+          await new Promise((resolve) => setTimeout(resolve, 450));
+          assert(!priorPlot.equals(await plot.screenshot()), "调速没有改变图形");
+          assert.notEqual(await metric.innerText(), beforeMetric, "调速没有改变距离读数");
+          const notes = panel.locator("details.panel-note");
+          await notes.waitFor();
+          assert.equal(await notes.getAttribute("open"), null);
+          assert.equal(await reply.locator(".visual-reply").count(), 0, "应使用内置面板而非网页");
+          if (evidence) {
+            fs.mkdirSync(evidence, {recursive: true});
+            await reply.screenshot({path: path.join(evidence, id + ".png")});
+          }
+        }
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id,
+          id === "mixed-panel" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
+        continue;
+      }
       const outcome = await Promise.race([
         visual.waitFor({ timeout }).then(() => "visual"),
         failed.waitFor({ timeout }).then(() => "failed"),
@@ -63,6 +102,10 @@ async function visualLive(page, { evidence, timeout, report }) {
       if (before === await slider.inputValue()) await slider.press("ArrowLeft");
       assert.notEqual(await slider.inputValue(), before, `${id} 无法操作滑杆`);
       assert(!beforeGraphic.equals(await artwork.screenshot()), `${id} 操作后主图没有变化`);
+      const changed = await slider.inputValue();
+      await page.locator("article[data-author=assistant][id^='msg-']").filter({ has: page.locator(".visual-reply") })
+        .waitFor({ timeout });
+      assert.equal(await slider.inputValue(), changed, "回复完成时重挂了网页控件");
       const reply = visual.locator("xpath=ancestor::article");
       assert.equal(await reply.locator(".visual-notes[open]").count(), 0);
       if (evidence) {

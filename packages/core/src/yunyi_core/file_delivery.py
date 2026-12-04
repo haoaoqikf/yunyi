@@ -168,29 +168,50 @@ def fetch_download(url: str, *, name: str | None = None) -> DownloadedFile:
     raise UserError("下载链接的重定向过多。")
 
 
-def _windows_downloads() -> Path:
+def _windows_known_folder(folder_id, label) -> Path:
     from ctypes import wintypes
 
     class Guid(ctypes.Structure):
         _fields_ = [("data", ctypes.c_ubyte * 16)]
 
-    folder = Guid.from_buffer_copy(UUID("374de290-123f-4565-9164-39c4925e467b").bytes_le)
+    folder = Guid.from_buffer_copy(UUID(folder_id).bytes_le)
     path = ctypes.c_wchar_p()
     get_path = ctypes.windll.shell32.SHGetKnownFolderPath
     get_path.argtypes = (
         ctypes.POINTER(Guid), wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_wchar_p),
     )
     get_path.restype = ctypes.c_long
-    free_path = ctypes.windll.ole32.CoTaskMemFree
+    ole = ctypes.windll.ole32
+    free_path = ole.CoTaskMemFree
     free_path.argtypes = (ctypes.c_void_p,)
     free_path.restype = None
+    ole.CoInitializeEx.argtypes = (ctypes.c_void_p, wintypes.DWORD)
+    ole.CoInitializeEx.restype = ctypes.c_long
+    ole.CoUninitialize.argtypes = ()
+    ole.CoUninitialize.restype = None
+    initialized = ole.CoInitializeEx(None, 0)
+    # RPC_E_CHANGED_MODE 表示当前线程已由宿主用另一种单元模型初始化。
+    changed_mode = 0x80010106
+    unavailable = f"无法读取系统{label}，文件仍保存在云仪中。"
+    if initialized < 0 and initialized & 0xffffffff != changed_mode:
+        raise UserError(unavailable)
     try:
         if get_path(ctypes.byref(folder), 0x00004000, None, ctypes.byref(path)) != 0 or not path.value:
-            raise UserError("无法读取系统下载目录，文件仍保存在云仪中。")
+            raise UserError(unavailable)
         return Path(path.value)
     finally:
         if path:
             free_path(path)
+        if initialized >= 0:
+            ole.CoUninitialize()
+
+
+def _windows_downloads() -> Path:
+    return _windows_known_folder("374de290-123f-4565-9164-39c4925e467b", "下载目录")
+
+
+def user_desktop() -> Path:
+    return _windows_known_folder("b4bfcc3a-db2c-424c-b029-7fe99a87c641", "桌面") if sys.platform == "win32" else Path.home() / "Desktop"
 
 
 def default_download_directory() -> Path:

@@ -156,9 +156,6 @@ export default function App() {
   useLayoutEffect(() => {
     if (toolbar.current) return syncNativeTitlebar(toolbar.current);
   }, []);
-  useLayoutEffect(() => {
-    stream.setViewing(panel === "对话");
-  }, [panel, stream]);
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
   const [input, setInput] = useState("");
@@ -519,6 +516,14 @@ export default function App() {
       setBusy(false);
     }
   }
+  const stopReply = useCallback(async (run: number) => {
+    try {
+      await call("agent.cancel", { run });
+      await refresh();
+    } catch (e) {
+      setNotice(errorText(e));
+    }
+  }, [refresh]);
   async function retry(question: number) {
     const at = pageEnd.current;
     const oldPage = at !== null || question < windowStart.current;
@@ -719,7 +724,7 @@ export default function App() {
   const showSuggestions = loaded && online && !busy && !input && !drafts.length
     && !focus && !panelFocus && !openResource && !openPanel && !modals.length
     && panel === "对话" && anchor === null && !data.newer && !data.streaming
-    && !messages.some((message) => message.id < 0)
+    && !messages.some((message) => message.status === "生成中")
     && !(data.surfaces ?? []).some((surface) => surface.phase === "pending" && surface.actions.length > 0);
   const suggestions = showSuggestions ? contextualSuggestions(data, lastMessage) : [];
 
@@ -795,7 +800,7 @@ export default function App() {
                 {m.detail.classroom && <small>课堂演练</small>}
                 {m.item && <span>{m.item}</span>}
                 <time dateTime={m.created} tabIndex={m.role === "用户" ? 0 : undefined}>{localTime(m.created)}</time>
-                {m.id < 0 && <small>{m.status}</small>}
+                {(m.status === "回答中断" || m.status === "已停止") && <small>{m.status}</small>}
               </div>
               <MessageContent
                 message={m}
@@ -804,12 +809,13 @@ export default function App() {
                 visible={panel === "对话"}
                 resources={m.resources}
                 onOpen={openResourcePane}
+                onStop={stopReply}
               />
-              <MessageResources
+              {m.role !== "云仪" && <MessageResources
                 resources={m.resources}
                 body={m.body}
                 onOpen={openResourcePane}
-              />
+              />}
               {m.detail.chart && (
                 <Suspense fallback={<p>正在加载图表…</p>}>
                   <DailyChart chart={m.detail.chart} />

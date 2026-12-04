@@ -6,8 +6,9 @@ import pytest
 from support import harness
 from yunyi_core.conversation import timeline
 from yunyi_core.errors import UserError
+from yunyi_core.execution_trust import CAPABILITIES
 from yunyi_core.resources import Resources
-from yunyi_core.storage import Store, message
+from yunyi_core.storage import Store, message, save_setting
 
 
 def test_resource_round_trip_and_range(tmp_path):
@@ -134,6 +135,8 @@ def test_share_resource_tool_attaches_to_reply(tmp_path, vault):
         workspace.mkdir()
         (workspace / "chart.png").write_bytes(b"png-bytes")
         app.config.set("local_workspace", str(workspace))
+        with app.store.connect() as db:
+            save_setting(db, "execution_trust", {"revision": 1, "granted": {"files": CAPABILITIES["files"][0]}})
         provider.steps.extend([
             {"kind": "tool", "name": "share_resource", "args": {"path": "chart.png"}},
             {"kind": "text", "text": "已生成图表。"},

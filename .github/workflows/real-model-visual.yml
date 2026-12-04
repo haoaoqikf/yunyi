@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [pythagoras, lever]
+        case: [short-chat, mixed-panel, pythagoras, lever]
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v6
@@ -47,7 +47,7 @@ jobs:
           PYDANTIC_AI_NO_BANNER: "1"
           PYTHONUTF8: "1"
         run: npm run test:e2e:visual:live
-      - name: Upload the two visual replies
+      - name: Upload visual reply evidence
         if: always()
         uses: actions/upload-artifact@v6
         with:

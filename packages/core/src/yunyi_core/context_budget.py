@@ -38,7 +38,7 @@ class ContextBudget:
         数值依据实际请求校准，完整模式包含网页和后台任务工具，并保留余量；
         工具登记变化时由小窗口请求测试暴露偏差。
         """
-        return 900 if self.compact else 14000
+        return 900 if self.compact else 15000
 
 
 def estimate_tokens(text: str) -> int:

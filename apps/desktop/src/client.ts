@@ -223,9 +223,12 @@ export interface ReplyContent {
   body: string;
   components: ReplyComponent[];
 }
+export type ReplyStage = "waiting_model" | "thinking" | "generating_web" | "preview_ready" | "responding";
 export interface ReplySnapshot extends ReplyContent {
   question: number;
   seq: number;
+  stage?: ReplyStage;
+  run?: number;
   resources?: ResourceReference[];
 }
 
@@ -243,7 +246,7 @@ export interface ChatMessage {
     classroom?: { origin: string; message: number };
     background_task?: string;
     observation?: { id: string; subject: string; type: "alert" | "recovered"; time: string };
-    partial?: ReplyContent;
+    partial?: ReplyContent & { resources?: ResourceReference[] };
     error?: string;
     chart?: Chart;
     component?: ReplyComponent;

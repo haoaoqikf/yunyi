@@ -15,10 +15,11 @@ from ..storage import setting
 _FILE_TOOLS = frozenset({
     "read_file", "write_file", "edit_file", "list_directory", "search_files",
     "find_files", "create_directory", "file_info", "list_files", "grep",
-    "show_file", "move_to_trash",
+    "show_file", "share_resource", "move_to_trash",
 })
-_DELIVERY_TOOLS = frozenset({"download_file", "export_resource"})
-_TERMINAL_TOOLS = frozenset({"run_command", "start_command", "check_command", "stop_command", "shell", "read_computer_specs"})
+_DELIVERY_TOOLS = frozenset({"download_file", "export_resource", "redeliver_last"})
+_TERMINAL_TOOLS = frozenset({"run_command", "start_command", "check_command", "stop_command", "shell", "read_computer_specs", "control_output_audio"})
+_WORKSPACE_TOOLS = _FILE_TOOLS | (_TERMINAL_TOOLS - {"read_computer_specs", "control_output_audio"})
 
 
 RULES_SETTING = "required_decisions"
@@ -37,6 +38,7 @@ class ToolTrust(AbstractCapability):
         self.run = run
         self.workdir = workdir
         self.configured_workspace = configured_workspace
+        self.default_workspace = configured_workspace()
         self.shell = shell
 
     async def wrap_tool_execute(self, ctx, *, call, tool_def, args, handler):
@@ -75,7 +77,7 @@ class ToolTrust(AbstractCapability):
         async def invoke(operation, revision):
             if not self.trust.still_permits(capability, revision):
                 raise ModelRetry("全局授权已撤回，当前操作已停止。")
-            if capability in {"files", "terminal"} and self.workdir != self.configured_workspace():
+            if name in _WORKSPACE_TOOLS and self.default_workspace != self.configured_workspace():
                 raise ModelRetry("工作目录已变更，请重新发起任务。")
             output = await handler(args)
             if background:

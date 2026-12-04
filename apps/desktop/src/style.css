@@ -1434,3 +1434,34 @@ tr.selectable:focus-visible {
   color: var(--muted);
   cursor: pointer;
 }
+
+.reply-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.reply-progress-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.reply-progress-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: reply-breathe 1.5s ease-in-out 4 alternate;
+}
+@keyframes reply-breathe {
+  from { opacity: .45; }
+  to { opacity: .9; }
+}
+.reply-progress button {
+  min-height: 28px;
+  padding: 2px 7px;
+  color: inherit;
+}
