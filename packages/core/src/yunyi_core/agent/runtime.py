@@ -330,7 +330,7 @@ class Runtime:
                     count_tokens_before_request=True,
                     per_request_input_tokens_limit=budget.input + budget.tools,
                 ),
-                model_settings={"max_tokens": min(4096, budget.output)},
+                model_settings={"max_tokens": budget.output},
                 cancellation_token=token,
             ) as events:
                 async for event in events:
@@ -371,12 +371,16 @@ class Runtime:
         except RunCancelled:
             return self._cancelled(run)
         except Exception as exc:  # noqa: BLE001
-            logging.exception("本地执行失败")
             mapped = models.translate(exc)
+            if mapped is None:
+                logging.exception("本地执行失败，运行编号 %s", run)
+            else:
+                logging.warning("运行 %s 失败 (%s)", run, type(exc).__name__)
             self._set_state(run, "失败")
-            self._close_surfaces(run, "已中断", "执行失败")
-            self._finish_run_surface(run, "失败", "执行失败")
-            return Outcome(run=run, error=str(mapped or "本地执行失败，请重试。"))
+            error = str(mapped or "本地执行失败，请重试。")
+            self._close_surfaces(run, "已中断", error)
+            self._finish_run_surface(run, "失败", error)
+            return Outcome(run=run, error=error)
 
         if result is None:
             self._set_state(run, "失败")

@@ -3,11 +3,13 @@
 from dataclasses import dataclass
 
 DEFAULT_CONTEXT_WINDOW = 262144
+DEFAULT_MAX_OUTPUT_TOKENS = 16384
 
 
 @dataclass(frozen=True)
 class ContextBudget:
     window: int = DEFAULT_CONTEXT_WINDOW
+    max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
 
     @property
     def compact(self) -> bool:
@@ -15,7 +17,7 @@ class ContextBudget:
 
     @property
     def output(self) -> int:
-        return max(4096, self.window // 5)
+        return min(self.max_output_tokens, max(4096, self.window // 5))
 
     @property
     def tools(self) -> int:
@@ -36,7 +38,7 @@ class ContextBudget:
         数值依据实际请求校准，完整模式包含网页和后台任务工具，并保留余量；
         工具登记变化时由小窗口请求测试暴露偏差。
         """
-        return 900 if self.compact else 10000
+        return 900 if self.compact else 14000
 
 
 def estimate_tokens(text: str) -> int:

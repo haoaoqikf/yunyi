@@ -1673,6 +1673,11 @@
             "minimum": 8192,
             "default": 262144
           },
+          "max_output_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 16384
+          },
           "image_input": {
             "enum": [
               "supported",

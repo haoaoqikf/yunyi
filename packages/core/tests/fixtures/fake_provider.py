@@ -143,7 +143,7 @@ def _openai_stream(step):
                 "object": "chat.completion.chunk",
                 "created": 0,
                 "model": "fake",
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                "choices": [{"index": 0, "delta": {}, "finish_reason": step.get("finish_reason", "stop")}],
             },
         ]
     body = "".join(f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n" for chunk in chunks)

@@ -8,7 +8,10 @@ from urllib.parse import urlsplit
 
 import httpx2
 from pydantic_ai.exceptions import (
+    ContentFilterError,
+    IncompleteToolCall,
     ModelAPIError,
+    OutputTokenLimitExceeded,
     ModelAuthenticationError,
     ModelConnectionError,
     ModelEmptyResponseError,
@@ -16,7 +19,7 @@ from pydantic_ai.exceptions import (
     ModelTimeoutError,
     UsageLimitExceeded,
 )
-from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse, UserPromptPart
 from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.wrapper import WrapperModel
@@ -24,9 +27,17 @@ from pydantic_ai.usage import RequestUsage
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from ..context_budget import ContextBudget, estimate_tokens
+from ..context_budget import ContextBudget, DEFAULT_MAX_OUTPUT_TOKENS, estimate_tokens
 from ..errors import UserError
 from ..storage import setting
+
+
+def message_bytes(messages):
+    return len(ModelMessagesTypeAdapter.dump_json(messages, exclude={"__all__": {"metadata"}}))
+
+
+def initial_message_bytes(instructions, prompt):
+    return message_bytes([ModelRequest(instructions=instructions, parts=[UserPromptPart(prompt)])])
 
 
 class BudgetedModel(WrapperModel):
@@ -51,12 +62,11 @@ class BudgetedModel(WrapperModel):
         except NotImplementedError:
             pass
         # 包含工具定义与序列化开销，适用于没有计数接口的兼容供应商。
-        encoded = ModelMessagesTypeAdapter.dump_json(messages, exclude={"__all__": {"metadata"}})
         tools = model_request_parameters.function_tools + model_request_parameters.output_tools
         tool_bytes = sum(estimate_tokens(json.dumps(tool.parameters_json_schema, ensure_ascii=False))
                          + estimate_tokens(tool.name) + estimate_tokens(tool.description or "") + 32
                          for tool in tools)
-        return RequestUsage(input_tokens=len(encoded) + tool_bytes)
+        return RequestUsage(input_tokens=message_bytes(messages) + tool_bytes)
 
 TIMEOUT = httpx2.Timeout(180, connect=15, write=30, pool=15)
 # 供应商 SDK 会自行读取这些环境变量并附加到请求上。构造客户端时临时移除，
@@ -113,7 +123,7 @@ def http_client(api, key, provider_id, base_url, transport=None):
     )
 
 
-def build(api, base_url, model, key, provider_id="", transport=None):
+def build(api, base_url, model, key, provider_id="", transport=None, *, max_tokens=DEFAULT_MAX_OUTPUT_TOKENS):
     """构造一次请求使用的模型。调用方在每次请求前重新调用。"""
     with isolated_environment():
         client = http_client(api, key, provider_id, base_url, transport)
@@ -122,7 +132,7 @@ def build(api, base_url, model, key, provider_id="", transport=None):
                 api_key=key, base_url=base_url, http_client=client
             )
             return AnthropicModel(
-                model, provider=provider, settings=AnthropicModelSettings(max_tokens=4096)
+                model, provider=provider, settings=AnthropicModelSettings(max_tokens=max_tokens)
             )
         provider = OpenAIProvider(api_key=key, base_url=base_url, http_client=client)
         return OpenAIChatModel(model, provider=provider)
@@ -145,12 +155,20 @@ def selected(store, vault, id=None, model=None):
         key = vault.get(id)
     if not key:
         raise UserError("请在供应商设置中配置 API 密钥。")
-    budget = ContextBudget(configuration["context_window"])
+    budget = ContextBudget(
+        configuration["context_window"], configuration.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS),
+    )
     return BudgetedModel(build(row["api"], row["base_url"], model, key, id), budget), budget
 
 
 def translate(exc):
     """把运行时异常转换成面向用户的提示，不泄露密钥与原始请求。"""
+    if isinstance(exc, IncompleteToolCall):
+        return UserError("模型生成的工具参数被截断。请缩小本次生成范围后重试。")
+    if isinstance(exc, OutputTokenLimitExceeded):
+        return UserError("模型达到单次输出上限。请缩短要求，或按模型支持的额度调整最大输出后重试。")
+    if isinstance(exc, ContentFilterError):
+        return UserError("供应商的内容过滤中断了回复。")
     if isinstance(exc, ModelAuthenticationError):
         return UserError("供应商拒绝认证，请检查密钥及模型权限。")
     if isinstance(exc, ModelHTTPError):

@@ -14,6 +14,7 @@ const newModel = () => ({
   id: "",
   size: "256",
   unit: "K" as Unit,
+  output: "",
   image_input: "unknown" as ImageInput,
 });
 const blank = () => ({
@@ -96,6 +97,7 @@ function ProviderEditor({ provider, close, saved }: {
     name: provider.name, api: provider.api, base_url: provider.base_url,
     models: provider.models.map((m) => ({
       id: m.id, size: String(m.context_window / units.K), unit: "K" as Unit,
+      output: m.max_output_tokens === undefined ? "" : String(m.max_output_tokens),
       image_input: (m.image_input ?? "unknown") as ImageInput,
     })),
   } : blank());
@@ -118,7 +120,10 @@ function ProviderEditor({ provider, close, saved }: {
         if (!Number.isSafeInteger(context_window) || context_window < 8192 ||
             Math.abs(tokens - context_window) > Number.EPSILON * Math.abs(tokens))
           throw new Error("上下文窗口须换算为至少 8192 个完整 Token。");
-        return { id: m.id.trim(), context_window, image_input: m.image_input };
+        const max_output_tokens = m.output.trim() ? Number(m.output) : undefined;
+        if (max_output_tokens !== undefined && (!Number.isSafeInteger(max_output_tokens) || max_output_tokens < 1))
+          throw new Error("最大输出须为正整数 Token。");
+        return { id: m.id.trim(), context_window, max_output_tokens, image_input: m.image_input };
       }) };
       await call(test ? "provider.test" : "provider.save", {
         config, id: provider?.id, key: remove ? "" : key || undefined,
@@ -184,6 +189,8 @@ function ProviderEditor({ provider, close, saved }: {
               const tokens = m.size ? Math.round(Number(m.size) * units[m.unit]) : 262144;
               changeModel(i, { unit, size: String(tokens / units[unit]) });
             }}><option>K</option><option>M</option></select></label>
+            <label>最大输出（Token）<input type="number" min="1" placeholder="16384" value={m.output}
+              onChange={(e) => changeModel(i, { output: e.target.value })} /></label>
             <label>图片输入<select value={m.image_input} onChange={(e) =>
               changeModel(i, { image_input: e.target.value as ImageInput })}>
               <option value="unknown">未确定</option>

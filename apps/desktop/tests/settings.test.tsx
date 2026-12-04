@@ -29,10 +29,11 @@ it("保存预设前，当前问答仅展示已有供应商", async () => {
   fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
   fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "deepseek-flash" } });
   expect(screen.getByLabelText("上下文窗口")).toHaveProperty("value", "256");
+  fireEvent.change(screen.getByLabelText("最大输出（Token）"), { target: { value: "8192" } });
   fireEvent.click(screen.getByText("保存供应商"));
   await waitFor(() => expect(call).toHaveBeenCalledWith("provider.save", expect.objectContaining({
     config: { name: "DeepSeek 官方", api: "openai", base_url: "https://api.deepseek.com",
-      models: [{ id: "deepseek-flash", context_window: 262144, image_input: "unknown" }] },
+      models: [{ id: "deepseek-flash", context_window: 262144, max_output_tokens: 8192, image_input: "unknown" }] },
   })));
   await screen.findByText("已保存供应商");
   expect(call).not.toHaveBeenCalledWith("provider.select", expect.anything());

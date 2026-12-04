@@ -36,6 +36,7 @@ export interface Provider {
   models: {
     id: string;
     context_window: number;
+    max_output_tokens?: number;
     image_input?: "supported" | "unsupported" | "unknown";
   }[];
   has_key: boolean;

@@ -9,7 +9,7 @@ from yunyi_core.agent.runtime import Outcome
 
 
 @contextmanager
-def harness(tmp_path, vault, api="openai", steps=None, *, context_window=262144):
+def harness(tmp_path, vault, api="openai", steps=None, *, context_window=262144, max_output_tokens=None):
     """真实 Service + 本地假供应商，模型调用走完整 HTTP 路径。"""
     from fixtures.fake_provider import FakeProvider
 
@@ -18,13 +18,16 @@ def harness(tmp_path, vault, api="openai", steps=None, *, context_window=262144)
     provider = FakeProvider(api, steps or [])
     provider.__enter__()
     service = Service(tmp_path / "data", lambda *_: None, vault)
+    model = {"id": "fake", "context_window": context_window}
+    if max_output_tokens is not None:
+        model["max_output_tokens"] = max_output_tokens
     try:
         pid = service.providers.save(
             {
                 "name": "假供应商",
                 "api": api,
                 "base_url": provider.base_url,
-                "models": [{"id": "fake", "context_window": context_window}],
+                "models": [model],
             },
             key="fixture-key",
         )["id"]

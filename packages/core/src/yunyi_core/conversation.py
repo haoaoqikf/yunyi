@@ -440,7 +440,7 @@ def history_sources(db, item, mid, question, limit=HISTORY_BUDGET):
     # 额度不足时先保留检索命中及其问答配对，再保留最近两轮与最早记录，
     # 最后才放无关的近期条目。逐条按 Token 计入，绝不整段挤掉命中的旧证据。
     tiers = (
-        sorted(evidence_ids),
+        sorted(evidence_ids, key=lambda id: (rows[id]["role"] == "用户", id)),
         [id for id in latest_ids if id not in evidence_ids],
         sorted(id for id in early_ids if id not in evidence_ids and id not in latest_ids),
         sorted(id for id in recent_ids
@@ -465,11 +465,11 @@ def history_sources(db, item, mid, question, limit=HISTORY_BUDGET):
                     addition = ("\n" + display)[:display_budget]
                     body += addition
                     display_budget -= len(addition)
-            cost = estimate_tokens(body) + overhead
+            cost = estimate_tokens(json.dumps(body, ensure_ascii=False)) + overhead
             if cost > remaining:
                 # 放不下时只保留与问题相关的原句，仍然放不下才跳过这一条。
                 body = _excerpt(row["body"], 200, terms)
-                cost = estimate_tokens(body) + overhead
+                cost = estimate_tokens(json.dumps(body, ensure_ascii=False)) + overhead
                 if cost > remaining:
                     continue
             source = {"id": id, "role": row["role"], "body": body}
@@ -714,6 +714,7 @@ class Conversation:
                 )
             )
         if budget is not None:
+            from .agent.models import initial_message_bytes
             from .agent.prompt import COMPACT_TOOLS, TOOLS
 
             instructions = (
@@ -724,11 +725,8 @@ class Conversation:
 
             def size():
                 # 与请求计数同口径：消息按角色序列化后再估算，并计入工具定义。
-                body = json.dumps([
-                    {"role": "system", "content": instructions},
-                    {"role": "user", "content": prompt + json.dumps(data, ensure_ascii=False)},
-                ], ensure_ascii=False)
-                return int(estimate_tokens(body) * 1.05) + budget.tool_definitions
+                body = prompt + json.dumps(data, ensure_ascii=False)
+                return initial_message_bytes(instructions, body) + budget.tool_definitions
 
             def recall(room):
                 with self.store.connect() as db:
@@ -736,6 +734,9 @@ class Conversation:
 
             # 摘要优先于逐条原文；历史原文只占用扣除摘要与权威状态后的剩余额度，
             # 命中证据与问答配对仍先于无关的近期条目。
+            if not budget.compact and size() > budget.input:
+                # 完整工具集优先保留，呈现格式的详细示例可以省略。
+                prompt = prompt.removeprefix(PRESENTATION)
             checkpoint = None
             if size() > budget.input:
                 with self.store.connect() as db:

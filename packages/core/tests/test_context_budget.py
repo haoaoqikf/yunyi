@@ -12,6 +12,27 @@ def test_small_window_ordinary_chat_reaches_provider(tmp_path, vault):
         assert app.timeline()["messages"][-1]["body"] == "收到。"
 
 
+@pytest.mark.parametrize("api", ["openai", "anthropic"])
+@pytest.mark.parametrize(("maximum", "expected"), [(10000, 6553), (6000, 6000)])
+def test_output_budget_reaches_provider(tmp_path, vault, api, maximum, expected):
+    with harness(tmp_path, vault, api=api, steps=[{"kind": "text", "text": "收到。"}],
+                 context_window=32768, max_output_tokens=maximum) as (app, provider):
+        app.send("你好")
+        assert app.timeline()["messages"][-1]["body"] == "收到。"
+        request = next(entry["body"] for entry in provider.requests if entry["body"].get("stream"))
+        assert request.get("max_completion_tokens", request.get("max_tokens")) == expected
+
+
+def test_output_exhaustion_reports_limit_on_original_question(tmp_path, vault):
+    step = {"kind": "text", "text": "", "finish_reason": "length"}
+    with harness(tmp_path, vault, steps=[step]) as (app, provider):
+        app.send("演示地球自转")
+        question = app.timeline()["messages"][0]
+        assert question["status"] == "失败"
+        assert "模型达到单次输出上限" in str(question["detail"])
+        assert sum(bool(entry["body"].get("stream")) for entry in provider.requests) == 1
+
+
 def test_small_window_recall_keeps_evidence_and_reaches_provider(tmp_path, vault):
     import json
 
@@ -63,8 +84,8 @@ def test_mid_window_full_tools_with_long_history_reaches_provider(tmp_path, vaul
 
 @pytest.mark.parametrize(
     ("window", "expected"),
-    [(8192, (4096, 819, 3277)), (262144, (52428, 26214, 183502)),
-     (1048576, (209715, 104857, 734004))],
+    [(8192, (4096, 819, 3277)), (262144, (16384, 26214, 219546)),
+     (1048576, (16384, 104857, 927335))],
 )
 def test_context_budget(window, expected):
     budget = ContextBudget(window)

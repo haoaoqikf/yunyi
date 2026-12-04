@@ -7,7 +7,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .errors import UserError
-from .context_budget import DEFAULT_CONTEXT_WINDOW
+from .context_budget import ContextBudget, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_OUTPUT_TOKENS
 from .storage import save_setting, setting
 
 
@@ -15,6 +15,7 @@ class ModelConfig(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     id: str = Field(min_length=1, max_length=256)
     context_window: int = Field(default=DEFAULT_CONTEXT_WINDOW, ge=8192, strict=True)
+    max_output_tokens: int = Field(default=DEFAULT_MAX_OUTPUT_TOKENS, ge=1, strict=True)
     image_input: Literal["supported", "unsupported", "unknown"] = "unknown"
 
 
@@ -79,15 +80,13 @@ class Providers:
         self.transport = transport
 
     def context_budget(self, db):
-        from .context_budget import ContextBudget
-
         choice = setting(db, "model")
         if not choice:
             return ContextBudget()
         row = self._selected(db, choice["id"], choice["model"])
         model = next(entry for entry in json.loads(row["models"])
                      if entry["id"] == choice["model"])
-        return ContextBudget(model["context_window"])
+        return ContextBudget(model["context_window"], model.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS))
 
     def image_capability(self):
         """当前模型是否接收图片输入；配置缺失时留给请求阶段报告。"""
@@ -224,8 +223,15 @@ class Providers:
 
         from .agent import models
 
-        built = models.build(row["api"], row["base_url"], model, key, id, self.transport)
-        agent = Agent(built, output_type=str)
+        configurations = row["models"]
+        if isinstance(configurations, str):
+            configurations = json.loads(configurations)
+        configuration = next(entry for entry in configurations if entry["id"] == model)
+        budget = ContextBudget(
+            configuration["context_window"], configuration.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS),
+        )
+        built = models.build(row["api"], row["base_url"], model, key, id, self.transport, max_tokens=budget.output)
+        agent = Agent(built, output_type=str, model_settings={"max_tokens": budget.output})
         try:
             if on_text is None:
                 result = agent.run_sync(prompt)
