@@ -1,6 +1,15 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { setTimeout: delay } = require("node:timers/promises");
+
+async function graphicChanges(plot, before) {
+  for (let attempt = 0; attempt < 12; attempt++) {
+    if (!before.equals(await plot.screenshot())) return true;
+    await delay(150);
+  }
+  return false;
+}
 
 const cases = [
   ["short-chat", "请用一句完整的话回答：你好，欢迎来到云仪。不要调用工具。"],
@@ -48,8 +57,7 @@ async function visualLive(page, { evidence, timeout, report }) {
           await slider.press("ArrowRight");
           if (priorValue === await slider.inputValue()) await slider.press("ArrowLeft");
           assert.notEqual(await slider.inputValue(), priorValue, "无法在原回复使用滑杆");
-          await new Promise((resolve) => setTimeout(resolve, 450));
-          assert(!priorPlot.equals(await plot.screenshot()), "调速没有改变图形");
+          assert(await graphicChanges(plot, priorPlot), "调速没有改变图形");
           assert.notEqual(await metric.innerText(), beforeMetric, "调速没有改变距离读数");
           const notes = panel.locator("details.panel-note");
           await notes.waitFor();
@@ -101,7 +109,7 @@ async function visualLive(page, { evidence, timeout, report }) {
       await slider.press("ArrowRight");
       if (before === await slider.inputValue()) await slider.press("ArrowLeft");
       assert.notEqual(await slider.inputValue(), before, `${id} 无法操作滑杆`);
-      assert(!beforeGraphic.equals(await artwork.screenshot()), `${id} 操作后主图没有变化`);
+      assert(await graphicChanges(artwork, beforeGraphic), `${id} 操作后主图没有变化`);
       const changed = await slider.inputValue();
       await page.locator("article[data-author=assistant][id^='msg-']").filter({ has: page.locator(".visual-reply") })
         .waitFor({ timeout });

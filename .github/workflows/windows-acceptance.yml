@@ -95,7 +95,7 @@ jobs:
           npx playwright-core install chromium --only-shell
       - name: Verify task locations and gradual presentation through the core
         run: |
-          python -m pytest packages/core/tests/integration/test_workspace_business.py
+          python -m pytest --basetemp "$env:RUNNER_TEMP/yunyi-workspace-tests" packages/core/tests/integration/test_workspace_business.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser progress
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
