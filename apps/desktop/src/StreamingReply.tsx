@@ -1,17 +1,19 @@
 import {
-  Fragment,
-  lazy,
+  createContext,
   memo,
-  Suspense,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { ReplyCard } from "./ReplyCard";
-const Markdown = lazy(() => import("react-markdown"));
+import Markdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remend from "remend";
 import type {
   ChatMessage,
   ReplyComponent,
@@ -20,7 +22,7 @@ import type {
   TimelineData,
 } from "./client";
 import { allowUrl, findResource } from "./resource";
-import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, hideAttachedResourceLinks, type OpenResource } from "./Resources";
+import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, type OpenResource } from "./Resources";
 import { openExternal } from "./client";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
@@ -110,90 +112,111 @@ export function withPendingReplies(messages: ChatMessage[]) {
 }
 
 const emptyParts: ReplyComponent[] = [];
+const emptyResources: ResourceReference[] = [];
 const Card = memo(ReplyCard);
-function ReplyText({ text, formatted, className = "", resources = [], onOpen }: {
+const markdownPlugins = [remarkGfm];
+type ReplyMarkdownValue = {
+  source: string;
+  resources: ResourceReference[];
+  onOpen: OpenResource;
+  unfinished: boolean;
+};
+const ReplyMarkdownContext = createContext<ReplyMarkdownValue | null>(null);
+const components: Components = {
+  a: function ReplyLink({ node, href, children, ...link }) {
+    const { resources, onOpen, source, unfinished } = useContext(ReplyMarkdownContext)!;
+    // GFM 会把还未写完的裸地址当链接。等尾部多一个分隔符或整条回复结束。
+    const offset = node?.position?.start.offset;
+    if (unfinished && href && offset != null && node?.position?.end.offset === source.length
+      && !/^[\[<]/.test(source.slice(offset))) return <span>{children}</span>;
+    const resource = findResource(resources, href ?? "");
+    if (resource) return resource.kind === "image"
+      ? <ResourceImage resource={resource} alt={resource.name} onOpen={onOpen} />
+      : <ResourceChip resource={resource} onOpen={onOpen} />;
+    if (!href || href.startsWith("resource:")) {
+      // 未登记的资源不会交给系统浏览器。
+      return <span className="resource-missing">{children}</span>;
+    }
+    return (
+      <a
+        {...link}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(event) => {
+          event.preventDefault();
+          void openExternal(href);
+        }}
+      >{children}</a>
+    );
+  },
+  img: function ReplyImage({ node: _node, src, alt }) {
+    const { resources, onOpen } = useContext(ReplyMarkdownContext)!;
+    const resource = findResource(resources, src ?? "");
+    if (!resource) return <span className="resource-missing">{alt || "外部图片不可显示"}</span>;
+    if (resource.kind === "video") return <InlineVideo resource={resource} onOpen={onOpen} />;
+    if (resource.kind === "image") return <ResourceImage resource={resource} alt={alt || resource.name} onOpen={onOpen} />;
+    return <ResourceChip resource={resource} onOpen={onOpen} />;
+  },
+  table: ({ node: _node, ...table }) => <div className="table-scroll"><table {...table} /></div>,
+};
+
+const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false, resources, onOpen }: {
   text: string;
-  formatted?: boolean;
-  className?: string;
-  resources?: ResourceReference[];
+  formatted: boolean;
+  unfinished?: boolean;
+  resources: ResourceReference[];
   onOpen: OpenResource;
 }) {
+  // 补全只用于当前尾段的显示，不改正文、资源锚点或历史。截断的链接不产生可操作地址。
+  const source = useMemo(() => unfinished
+    ? remend(text, { linkMode: "text-only", katex: false })
+    : text, [text, unfinished]);
+  const context = useMemo(() => ({ source, onOpen, resources, unfinished }), [source, onOpen, resources, unfinished]);
   return (
-    <div className={`body ${formatted ? "markdown" : ""} ${className}`.trim()}>
+    <div className={formatted ? "body markdown" : "body"}>
       {formatted ? (
-        <Suspense fallback={text}>
-          <Markdown skipHtml urlTransform={allowUrl} components={{
-            a: ({ node: _node, href, children, ...link }) => {
-              const resource = findResource(resources, href ?? "");
-              if (resource) return resource.kind === "image"
-                ? <ResourceImage resource={resource} alt={resource.name} onOpen={onOpen} />
-                : <ResourceChip resource={resource} onOpen={onOpen} />;
-              if (href?.startsWith("resource:")) {
-                // 引用尚未就绪或已被核心降级时不把它当成外部网页打开。
-                return <span className="resource-missing">{children}</span>;
-              }
-              return (
-                <a
-                  {...link}
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(event) => {
-                    if (!href) return;
-                    event.preventDefault();
-                    void openExternal(href);
-                  }}
-                >{children}</a>
-              );
-            },
-            img: ({ node: _node, src, alt }) => {
-              const resource = findResource(resources, src ?? "");
-              if (!resource) return <span className="resource-missing">{alt || "外部图片不可显示"}</span>;
-              if (resource.kind === "video") return <InlineVideo resource={resource} onOpen={onOpen} />;
-              if (resource.kind === "image") return <ResourceImage resource={resource} alt={alt || resource.name} onOpen={onOpen} />;
-              return <ResourceChip resource={resource} onOpen={onOpen} />;
-            },
-          }}>{text}</Markdown>
-        </Suspense>
+        <ReplyMarkdownContext.Provider value={context}>
+          <Markdown skipHtml urlTransform={allowUrl} remarkPlugins={markdownPlugins} components={components}>
+            {source}
+          </Markdown>
+        </ReplyMarkdownContext.Provider>
       ) : text}
     </div>
   );
-}
+});
 
-function Content({ body, parts, formatted, messageId, resources = [], onOpen, assistant, pending }: {
+function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished }: {
   body: string;
   parts: ReplyComponent[];
-  formatted?: boolean;
   assistant: boolean;
-  pending: boolean;
+  unfinished: boolean;
   messageId?: number;
   resources?: ResourceReference[];
   onOpen: OpenResource;
 }) {
   const visual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
-  const clean = (text: string) => !assistant ? text : formatted
-    ? uniqueResourceLinks(text, visual)
-    : hideAttachedResourceLinks(text, resources);
+  const clean = (text: string) => assistant ? uniqueResourceLinks(text, visual) : text;
   const content = clean(body);
   const others = assistant && (
-    <MessageResources resources={resources} body={formatted ? content : ""} onOpen={onOpen} featured={visual} assistant />
+    <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} assistant />
   );
-  const renderText = (text: string, key?: string) => text.trim() &&
-    <ReplyText key={key} text={text} formatted={formatted} resources={resources} onOpen={onOpen} />;
+  const renderText = (text: string, index: number, isTail = false) => text.trim() &&
+    <ReplyText key={`text-${index}`} text={text} formatted={assistant}
+      unfinished={assistant && isTail && unfinished} resources={resources} onOpen={onOpen} />;
   let cursor = 0;
   const points = parts.some((part) => part.after !== undefined) ? Array.from(body) : [];
-  const mixed = parts.map((part, index) => {
+  const mixed = parts.flatMap((part, index) => {
     const end = part.after ?? (points.length || Array.from(body).length);
     const text = points.length ? points.slice(cursor, end).join("") : index === 0 ? body : "";
     cursor = Math.max(cursor, end);
-    return (
-      <Fragment key={index}>
-        {renderText(clean(text), "text")}
-        <Card key="visual" part={part} messageId={messageId} block={index} />
-      </Fragment>
-    );
+    return [
+      renderText(clean(text), index),
+      <Card key={`visual-${index}`} part={part} messageId={messageId} block={index} />,
+    ];
   });
   const tail = parts.length === 0 ? content : clean(points.slice(cursor).join(""));
+  if (tail.trim()) mixed.push(renderText(tail, parts.length, true));
 
   if (visual && assistant) {
     const href = `resource:${visual.id}/${visual.version}`;
@@ -204,15 +227,13 @@ function Content({ body, parts, formatted, messageId, resources = [], onOpen, as
           <details className="visual-notes">
             <summary>查看说明</summary>
             {mixed}
-            {renderText(tail)}
           </details>
         )}
         {others}
       </>
     );
   }
-  return <>{mixed}{renderText(tail)}{others}</>;
-
+  return <>{mixed}{others}</>;
 }
 
 type Props = {
@@ -258,8 +279,7 @@ export const MessageContent = memo(function MessageContent({
         body={body}
         parts={parts}
         assistant={assistant}
-        formatted={assistant && !pending}
-        pending={pending}
+        unfinished={pending || message.status === "回答中断" || message.status === "已停止"}
         messageId={message.id > 0 ? message.id : undefined}
         resources={shownResources}
         onOpen={onOpen}

@@ -74,17 +74,21 @@ export function useChartColors() {
   const dark = useSyncExternalStore(subscribeAppearance, isDark);
   return dark
     ? {
-        line: "#a6c7ff",
-        selected: "#f2c487",
-        caption: "#b6b9c5",
-        grid: "#444650",
-        series: ["#a6c7ff", "#f2c487", "#7fc79b", "#c9a6f2"],
+        line: "#8aafff",
+        selected: "#f3c489",
+        caption: "#b7bac2",
+        grid: "#3b3e43",
+        surface: "#202124",
+        ink: "#f1f1f1",
+        series: ["#8aafff", "#f3c489", "#7fc79b", "#c9a6f2"],
       }
     : {
-        line: "#165dce",
+        line: "#2563eb",
         selected: "#955b1d",
-        caption: "#555a66",
-        grid: "#e2e3e9",
-        series: ["#165dce", "#b4681f", "#2f7d4f", "#7b4bb0"],
+        caption: "#60656f",
+        grid: "#e2e4e8",
+        surface: "#ffffff",
+        ink: "#171717",
+        series: ["#2563eb", "#a95c17", "#267a56", "#7946ae"],
       };
 }

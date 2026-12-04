@@ -300,7 +300,8 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
 }
 
 const MAX_INLINE_HEIGHT = 620;
-const MIN_INLINE_WIDTH = 280;
+// 320px 窄窗仍保留安全的单一打开入口；普通正文可用更窄的读取列。
+const MIN_INLINE_WIDTH = 288;
 
 function validDimension(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1_000_000;

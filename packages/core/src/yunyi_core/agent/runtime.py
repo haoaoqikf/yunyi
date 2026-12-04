@@ -249,18 +249,20 @@ class Runtime:
         )
 
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
-               audio_task=False, native_panel=False):
+               audio_task=False, native_panel=False, read_only=False, read_target=""):
         shell = None
-        if not inquiry and not audio_task and capability_state.local_tools_available(workdir, compact):
+        if not inquiry and not audio_task and not read_only and capability_state.local_tools_available(workdir, compact):
             shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
-        capabilities = [ToolTrust(self.trust, run, workdir, self._workspace, shell)]
+        capabilities = [ToolTrust(
+            self.trust, run, workdir, self._workspace, shell, read_only=read_only, read_target=read_target,
+        )]
         if not inquiry and not compact:
             capabilities.extend(web_capabilities())
         if not inquiry and not compact:
             root = workdir or str(Path.home())
             capabilities.extend([
                 WindowsWorkspace(root),
-                FileSystem(root_dir=root, max_read_chars=OUTPUT_CHARS, read_only=not workdir),
+                FileSystem(root_dir=root, max_read_chars=OUTPUT_CHARS, read_only=read_only or not workdir),
             ])
         if shell is not None:
             capabilities.append(shell)
@@ -278,6 +280,10 @@ class Runtime:
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
             instructions=(
                 self.instructions(compact, workdir=workdir)
+                + ("\n本轮目录严格只读。用户已指定目标，从该目录读取真实文件后回答，"
+                   "优先查看 README 和项目清单，不要求用户配置目录或授权写入。"
+                   + (f"只可读取这一文件：{Path(read_target).name}。" if read_target else "")
+                   if read_only else "")
                 + (PANEL_FOCUS + target_guidance + (PANEL_CONTROLS if has_controls else "") if native_panel and not compact
                    else VISUAL_FOCUS if visual and not compact else "")
             ),
@@ -350,6 +356,13 @@ class Runtime:
             workdir = choice.path
         elif workdir is None:
             workdir = default_workspace
+        read_only, read_target = (choice.read_only, choice.read_target) if choice else (False, "")
+        if read_only:
+            with self.store.connect() as db:
+                db.execute(
+                    """UPDATE message SET detail=json_set(COALESCE(detail,'{}'),'$.workspace_read_target',?)
+                       WHERE id=?""", (read_target, question),
+                )
         run = self._create_run(question, item, workdir)
         if choice and choice.clarification:
             self._set_state(run, "完成")
@@ -368,7 +381,8 @@ class Runtime:
             return Outcome(run=run, error=str(exc))
         ctx = self._context(item, workdir, question, run)
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
-                            visual=visual, audio_task=audio_only(body), native_panel=native_panel)
+                            visual=visual, audio_task=audio_only(body), native_panel=native_panel,
+                            read_only=read_only, read_target=read_target)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
@@ -664,7 +678,9 @@ class Runtime:
             workdir = row["workdir"]
             item = row["item"]
             question = row["question"]
-            body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
+            message = db.execute("SELECT body,detail FROM message WHERE id=?", (question,)).fetchone()
+            body = message["body"]
+            read_target = json.loads(message["detail"] or "{}").get("workspace_read_target")
         results = DeferredToolResults()
         response = next((entry for entry in reversed(conversation.messages) if isinstance(entry, ModelResponse)), None)
         call_ids = {part.tool_call_id for part in response.parts if isinstance(part, ToolCallPart)} if response else set()
@@ -689,7 +705,8 @@ class Runtime:
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,
-                            audio_task=audio_only(body), native_panel=native_panel)
+                            audio_task=audio_only(body), native_panel=native_panel,
+                            read_only=read_target is not None, read_target=read_target or "")
         token = CancellationToken()
         with self.lock:
             with self.store.connect() as db:

@@ -18,7 +18,8 @@ async function statistics(page) {
       const pixels = context.getImageData(0, 0, element.width, element.height).data;
       return pixels.some((value, i) => i % 4 === 3 && value !== 0);
     }, handle);
-    await parent.getByText("数据", { exact: true }).click();
+    await parent.locator("[aria-label=图表选项]").click();
+    await parent.getByRole("button", { name: "数据", exact: true }).click();
     return parent.getByRole("table");
   }
   const numeric = await table("不等间隔检测");

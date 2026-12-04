@@ -14,7 +14,7 @@
 
 ## 真实模型视觉验收
 
-`npm run test:e2e:visual:live` 使用真实的 OpenCode Go（`deepseek-v4.1-flash`）、真实核心、生产构建与 Chromium；仅替换桌面宿主传输及测试凭据来源。需要 `OPENCODE_GO_API_KEY`；无密钥直接失败，不回落到假模型。GitHub Actions 只在可信 `main` 运行，并可下载两条合成题目的演示截图。
+`npm run test:e2e:visual:live` 使用真实的 OpenCode Go（`deepseek-v4.1-flash`）、真实核心、生产构建与 Chromium；仅替换桌面宿主传输及测试凭据来源。需要 `OPENCODE_GO_API_KEY`；无密钥直接失败，不回落到假模型。GitHub Actions 只在可信 `main` 运行，并可下载各题目的截图。天气使用固定预报，不访问天气网站；复利检查滑杆同时改变图形和读数；明确路径场景用两种自然问法读取隔离目录中的随机项目名，并通过工具记录确认真正执行了读取。
 
 ## Windows 安装版验收
 

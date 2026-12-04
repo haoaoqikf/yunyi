@@ -1,11 +1,12 @@
 /** 面板外壳：标题、重置、脚注，以及焦点上送。 */
 
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Panel, PanelFocus, PanelNode } from "./client";
 import { evaluate } from "./panel/expr";
 import { PanelExpandContext } from "./panel/expand";
 import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
+import { FigureActionsContext, FigureTitleContext } from "./panel/figureActions";
 import { PanelNodeView } from "./panel/nodes";
 import { PanelRuntimeProvider, usePanel } from "./panel/runtime";
 import { SelectionContext, type PanelSelection } from "./panel/selection";
@@ -58,7 +59,14 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   const dense = part.layout.type === "diagram" && part.layout.nodes.length > 8;
   const [showFull, setShowFull] = useState(false);
   const sideAction = expandable && expand && messageId !== undefined && messageId > 0;
-  const innerLabel = (part.layout.type === "chart" || part.layout.type === "diagram") && part.layout.title === part.title;
+  const figure = part.layout.type === "chart" || part.layout.type === "diagram" ? part.layout : null;
+  const figureVisible = figure !== null && !(dense && expandable && !showFull);
+  const titleFallback = isStatic && figureVisible && !figure.title ? part.title : undefined;
+  const innerLabel = figureVisible && (figure.title === part.title || titleFallback !== undefined);
+  const showPanelExpand = sideAction && !figureVisible;
+  const expandPanel = useCallback(() => {
+    if (expand && messageId !== undefined && messageId > 0) expand(part, messageId);
+  }, [expand, messageId, part]);
 
   const metrics = useMemo(() => {
     const collected: PanelFocus["metrics"] = [];
@@ -94,15 +102,17 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
 
   return (
     <SelectionContext.Provider value={{ selection, select: setSelection }}>
-      <section className={isStatic && expandable ? "panel panel-inline" : "panel"} aria-label={part.title}>
-        <header className="panel-head">
+      <FigureActionsContext.Provider value={sideAction ? expandPanel : null}>
+      <FigureTitleContext.Provider value={titleFallback}>
+      <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}>
+        {(!innerLabel || showPanelExpand || !isStatic) && <header className="panel-head">
           {!innerLabel && <h3>{part.title}</h3>}
           <div className="panel-actions">
-            {sideAction && (
+            {showPanelExpand && (
               <button
                 type="button"
                 className="quiet"
-                onClick={() => expand(part, messageId)}
+                onClick={expandPanel}
               >
                 在右侧打开
               </button>
@@ -118,7 +128,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
               重置参数
             </button>}
           </div>
-        </header>
+        </header>}
         <div className="panel-body">
           {dense && expandable && !showFull ? (
             <button type="button" className="quiet" onClick={() => setShowFull(true)}>在对话中展开图</button>
@@ -137,6 +147,8 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
           </details>
         )}
       </section>
+      </FigureTitleContext.Provider>
+      </FigureActionsContext.Provider>
     </SelectionContext.Provider>
   );
 }

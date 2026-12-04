@@ -1,12 +1,13 @@
 /** 声明式统计图：仅由验证后的数据生成 ECharts 配置。 */
 
-import { useEffect, useMemo, useRef } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { init, use, type EChartsType } from "echarts/core";
 import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import { useChartColors } from "../appearance";
 import { buildChartData, type ChartNode } from "./chartData";
+import { FigureActions, FigureTitleContext } from "./figureActions";
 import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 
@@ -32,6 +33,7 @@ type Point = {
   data?: unknown;
   key?: string;
 };
+const chartFamily = 'system-ui, "Microsoft YaHei UI", sans-serif';
 const boxDimensions = ["下须", "第一四分位", "中位数", "第三四分位", "上须"];
 type Choice = { label: string; series?: string };
 type TableRow = { labels: string[]; values: { value: number | null; point?: Point }[] };
@@ -56,12 +58,13 @@ function valueUnit(node: ChartNode, unit?: string) {
 }
 
 function axisOptions(node: ChartNode, data: Data, colors: Colors) {
-  const axisLabel = { color: colors.caption, hideOverlap: true };
-  const title = { nameTextStyle: { color: colors.caption } };
+  const type = { fontSize: 13, lineHeight: 20, fontFamily: chartFamily, color: colors.caption };
+  const axisLabel = { ...type, hideOverlap: true, margin: 8 };
+  const title = { nameTextStyle: type, axisTick: { show: false } };
   const xTitle = axisTitle(node.x.label, node.x.unit);
   const yTitle = axisTitle(node.y?.label ?? (node.kind === "histogram" ? "频数" : "数值"), node.kind === "heatmap" ? node.y?.unit : node.y?.unit ?? valueUnit(node));
   const category = (labels: string[], name: string) => ({
-    type: "category", data: labels, name, nameLocation: "middle", nameGap: 29,
+    type: "category", data: labels, name, nameLocation: "middle", nameGap: 32,
     axisLabel, axisLine: { lineStyle: { color: colors.grid } }, ...title,
   });
   const value = (name: string, showGrid: boolean, scale: boolean) => ({
@@ -94,18 +97,27 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
   const color = (i: number) => palette[i % palette.length];
   const legend = {
     show: node.legend ?? node.series.length > 1,
-    textStyle: { color: colors.caption },
+    textStyle: { fontSize: 13, lineHeight: 20, fontFamily: chartFamily, color: colors.caption },
+    itemHeight: 7,
+    itemWidth: 14,
+    itemGap: 16,
     top: 0,
+  };
+  const tooltip = {
+    renderMode: "richText", confine: true,
+    backgroundColor: colors.surface, borderColor: colors.grid, borderWidth: 1,
+    padding: [8, 12],
+    textStyle: { fontSize: 13, lineHeight: 20, fontFamily: chartFamily, color: colors.ink },
   };
   const cartesian = {
     animation: false,
     legend,
-    tooltip: { trigger: "axis", renderMode: "richText", confine: true },
+    tooltip: { trigger: "axis", ...tooltip },
     grid: {
-      left: data.mode === "heatmap" || node.horizontal ? 64 : 44,
-      right: 24,
-      top: legend.show ? 42 : 28,
-      bottom: data.mode === "heatmap" ? 77 : 50,
+      left: data.mode === "heatmap" || node.horizontal ? 56 : 38,
+      right: 16,
+      top: legend.show ? 40 : 28,
+      bottom: data.mode === "heatmap" ? 70 : 44,
       containLabel: true,
     },
     ...axisOptions(node, data, colors),
@@ -120,7 +132,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
     }));
     return {
       animation: false,
-      tooltip: { trigger: "item", renderMode: "richText", confine: true },
+      tooltip: { trigger: "item", ...tooltip },
       series: [sankey ? {
         type: "sankey",
         name: node.series[0]?.label,
@@ -157,7 +169,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
   if (data.mode === "tree") {
     return {
       animation: false,
-      tooltip: { trigger: "item", renderMode: "richText", confine: true,
+      tooltip: { trigger: "item", ...tooltip,
         valueFormatter: (value: number) => displayValue(value, valueUnit(node)) },
       series: [{
         type: "treemap",
@@ -179,7 +191,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
   if (data.mode === "funnel") {
     return {
       animation: false,
-      tooltip: { trigger: "item", renderMode: "richText", confine: true,
+      tooltip: { trigger: "item", ...tooltip,
         valueFormatter: (value: number) => displayValue(value, valueUnit(node)) },
       series: [{
         type: "funnel",
@@ -209,7 +221,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
       ...cartesian,
       legend: { show: false },
       tooltip: {
-        trigger: "item", renderMode: "richText", confine: true,
+        trigger: "item", ...tooltip,
         formatter: ({ dataIndex }: { dataIndex: number }) => {
           const step = data.waterfall[dataIndex];
           if (!step) return "";
@@ -228,7 +240,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
       animation: false,
       legend,
       tooltip: {
-        trigger: "item", renderMode: "richText", confine: true,
+        trigger: "item", ...tooltip,
         valueFormatter: (value: number) => displayValue(value, valueUnit(node)),
       },
       series: [{
@@ -248,7 +260,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
     const low = Math.min(...values), high = Math.max(...values);
     return {
       ...cartesian,
-      tooltip: { trigger: "item", renderMode: "richText", confine: true },
+      tooltip: { trigger: "item", ...tooltip },
       visualMap: {
         min: values.length ? low : 0,
         max: values.length ? high : 1,
@@ -272,7 +284,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
   if (data.mode === "boxplot") {
     return {
       ...cartesian,
-      tooltip: { trigger: "item", renderMode: "richText", confine: true },
+      tooltip: { trigger: "item", ...tooltip },
       series: [{
         type: "boxplot",
         name: node.series[0]?.label,
@@ -297,16 +309,17 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
     const scatter = node.kind === "scatter";
     return {
       ...cartesian,
-      tooltip: { trigger: scatter ? "item" : "axis", renderMode: "richText", confine: true },
+      tooltip: { trigger: scatter ? "item" : "axis", ...tooltip },
       series: data.points.map((series, index) => ({
         type: scatter ? "scatter" : "line",
         name: series.label,
         data: series.values,
         connectNulls: false,
-        symbolSize: scatter ? 8 : 4,
+        symbolSize: scatter ? 8 : 5,
+        lineStyle: { color: color(index), width: 2.25 },
         stack: node.stack ? "total" : undefined,
         itemStyle: { color: color(index) },
-        areaStyle: node.kind === "area" ? { opacity: .18 } : undefined,
+        areaStyle: node.kind === "area" ? { opacity: .14 } : undefined,
       })),
     };
   }
@@ -321,7 +334,7 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
         stack: node.stack ? "total" : undefined,
         connectNulls: false,
         symbol: "circle",
-        symbolSize: 4,
+        symbolSize: 5,
         barMaxWidth: 28,
         tooltip: {
           valueFormatter: (value: number) => displayValue(value, valueUnit(node, series.unit)),
@@ -330,8 +343,8 @@ function makeOptions(node: ChartNode, data: Data, colors: Colors) {
           color: color(index),
           borderRadius: type === "bar" ? node.horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] : undefined,
         },
-        lineStyle: { color: color(index) },
-        areaStyle: node.kind === "area" ? { opacity: .18 } : undefined,
+        lineStyle: { color: color(index), width: 2.25 },
+        areaStyle: node.kind === "area" ? { opacity: .14 } : undefined,
       };
     }),
   };
@@ -476,6 +489,9 @@ function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | n
 export function PanelChartNode({ node, path }: { node: ChartNode; path: string }) {
   const { scope } = usePanel();
   const { selection, select } = useSelection();
+  const [readoutOpen, setReadoutOpen] = useState(false);
+  const outerTitle = useContext(FigureTitleContext);
+  const title = node.title ?? outerTitle;
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType | null>(null);
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
@@ -511,14 +527,17 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const readout = useMemo(() => readChart(node, data), [data, node]);
 
   return (
-    <figure className="panel-chart" aria-label={node.title ?? labels[node.kind]}>
-      {node.title && <figcaption>{node.title}</figcaption>}
+    <figure className="panel-chart" aria-label={title ?? labels[node.kind]}>
+      <figcaption className="figure-heading">
+        {title && <h3>{title}</h3>}
+        <FigureActions label="图表选项" disclosure="数据" open={readoutOpen}
+          toggle={() => setReadoutOpen((open) => !open)} />
+      </figcaption>
       <div ref={container} className="plot" role="img"
-        aria-label={`${node.title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`} />
+        aria-label={`${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`} />
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
-      <details className="panel-readout">
-        <summary>数据</summary>
+      <div className="panel-readout" hidden={!readoutOpen}>
         <div className="table-scroll">
           <table aria-label="图表数据">
             <thead>
@@ -543,7 +562,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             </tbody>
           </table>
         </div>
-      </details>
+      </div>
     </figure>
   );
 }

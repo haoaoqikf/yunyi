@@ -63,7 +63,9 @@ def fragments():
                     "from_cardinality": "1", "to_cardinality": "0..*"}]},
     ]}}
     return [
-        '动力臂越长，所需的力越小。\n\n',
+        ('## 杠杆实验原理', '\n\n**动力臂越长，所需的力越小。'),
+        '**\n\n[参考资料](https://example.',
+        'org/reference)\n\n| 参数 | 含义 |\n| --- | --- |\n| 动力臂 | 力臂长度 |\n\n',
         '{"component":' + encode(panel)[:-1] + ',"layout":{"type":"vstack","children":[' + encode(fig) + ',',
         encode(metric) + ',' + encode(slider) + ',',
         '{"type":"text","text":"支点固定。"}]},"note":"忽略摩擦。"}}\n\n下面比较三组配重。\n\n'
@@ -110,7 +112,8 @@ def main():
                             time.sleep(0.025)
                         if not (data / f"advance-{stage}").exists():
                             return
-                    frame({"role": "assistant", "content": part})
+                    for chunk in (part,) if isinstance(part, str) else part:
+                        frame({"role": "assistant", "content": chunk})
                 frame({}, "stop")
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()

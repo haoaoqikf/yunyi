@@ -1,4 +1,5 @@
-import { useId, useMemo } from "react";
+import { useContext, useId, useMemo, useState } from "react";
+import { FigureActions, FigureTitleContext } from "./figureActions";
 import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
 
 export type DiagramAttribute = { name: string; data_type?: string; key?: "primary" | "foreign" | "unique" };
@@ -167,9 +168,11 @@ function lines(text: string, maxUnits: number) {
 }
 
 export function DiagramView({ node }: { node: DiagramNode }) {
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
   const arrow = useId();
   const shape = useMemo(() => ["sequence", "gantt", "er"].includes(node.kind) ? null : layoutDiagram(node), [node]);
-  const label = node.title ?? ({
+  const outerTitle = useContext(FigureTitleContext);
+  const label = node.title ?? outerTitle ?? ({
     flow: "流程图", architecture: "分层架构图", state: "状态转换图",
     sequence: "交互时序图", gantt: "项目进度甘特图", er: "实体关系图",
   }[node.kind]);
@@ -180,7 +183,11 @@ export function DiagramView({ node }: { node: DiagramNode }) {
   const groupLabel = new Map((node.groups ?? []).map((group) => [group.id, group.label]));
   return (
     <figure className="panel-diagram" aria-label={label}>
-      <figcaption>{label}</figcaption>
+      <figcaption className="figure-heading">
+        <h3>{label}</h3>
+        <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
+          toggle={() => setTranscriptOpen((open) => !open)} />
+      </figcaption>
       <div className="diagram-viewport" tabIndex={0} aria-label={`${label}图形；图较大时可滚动查看`}>
         <svg role="img" aria-label={label} viewBox={`0 0 ${shape.width} ${shape.height}`}
           style={{ width: `${shape.width}px`, minWidth: `${Math.min(460, shape.width)}px`, maxWidth: shape.width > 900 ? "none" : "100%" }}>
@@ -241,8 +248,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
           ))}
         </svg>
       </div>
-      <details className="diagram-transcript">
-        <summary>查看文字结构</summary>
+      <div className="diagram-transcript" hidden={!transcriptOpen}>
         <ul>
           {node.nodes.map((item) => <li key={item.id}>{[
             item.label, item.group ? groupLabel.get(item.group) : "", item.detail,
@@ -254,7 +260,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
             {edge.label ? `（${edge.label}）` : ""}
           </li>)}
         </ol>}
-      </details>
+      </div>
     </figure>
   );
 }
@@ -265,9 +271,14 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
   const names = new Map(node.nodes.map((item) => [item.id, item.label]));
   const width = step * node.nodes.length + 22;
   const height = eventTop + eventStep * node.edges.length + 12;
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
   return (
     <figure className="panel-diagram" aria-label={label}>
-      <figcaption>{label}</figcaption>
+      <figcaption className="figure-heading">
+        <h3>{label}</h3>
+        <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
+          toggle={() => setTranscriptOpen((open) => !open)} />
+      </figcaption>
       <div className="diagram-viewport" tabIndex={0} aria-label={`${label}图形；图较大时可滚动查看`}>
         <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`}
           style={{ width: `${width}px`, minWidth: `${Math.min(460, width)}px`, maxWidth: width > 900 ? "none" : "100%" }}>
@@ -304,11 +315,10 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
           })}
         </svg>
       </div>
-      <details className="diagram-transcript">
-        <summary>查看文字结构</summary>
+      <div className="diagram-transcript" hidden={!transcriptOpen}>
         <ol>{node.edges.map((edge, index) => <li key={index}>{names.get(edge.from)} → {names.get(edge.to)}
           {edge.label ? `（${edge.label}）` : ""}</li>)}</ol>
-      </details>
+      </div>
     </figure>
   );
 }

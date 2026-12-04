@@ -16,7 +16,9 @@
     "pdfjs-dist": "^6.5.438",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-markdown": "^10.1.0"
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "4.0.1",
+    "remend": "1.5.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",

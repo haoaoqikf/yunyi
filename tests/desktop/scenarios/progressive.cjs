@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { checkReadingLane } = require("./visual-live.cjs");
 
 async function progressive(page, { data }) {
   const advance = (index) => fs.writeFileSync(path.join(data, `advance-${index}`), "");
@@ -12,15 +13,28 @@ async function progressive(page, { data }) {
   const panel = reply.getByRole("region", { name: "杠杆实验" });
   const slider = panel.getByRole("slider", { name: "动力臂" });
 
-  await reply.getByText("动力臂越长，所需的力越小。", { exact: true }).waitFor();
+  const pending = page.locator("article[id^='reply-in-progress-']");
+  const heading = reply.getByRole("heading", {name: "杠杆实验原理", exact: true});
+  await heading.waitFor();
+  const headingHandle = await heading.elementHandle();
+  await reply.locator("strong").getByText("动力臂越长，所需的力越小。", { exact: true }).waitFor();
+  assert.equal(await pending.count(), 1, "未闭合的加粗在生成中已排版");
   assert.equal(await panel.count(), 0, "正文先就绪");
   advance(1);
+  await reply.getByText("参考资料", {exact: true}).waitFor();
+  assert.equal(await reply.getByRole("link", {name: "参考资料"}).count(), 0, "未完成链接不可点");
+  advance(2);
+  await reply.getByRole("link", {name: "参考资料"}).waitFor();
+  await reply.getByRole("table").getByRole("cell", {name: "力臂长度"}).waitFor();
+  assert.equal(await pending.count(), 1, "Markdown 表格继续在生成中显示");
+  advance(3);
 
   const chart = panel.locator("canvas").first();
   await chart.waitFor();
   assert.equal(await slider.count(), 0, "只有完成的图形节点进入面板");
   const chartHandle = await chart.elementHandle();
-  advance(2);
+  assert(await headingHandle.evaluate((el) => el.isConnected), "置入图表不重挂已读标题");
+  advance(4);
 
   await slider.waitFor();
   const sliderHandle = await slider.elementHandle();
@@ -30,7 +44,7 @@ async function progressive(page, { data }) {
   const selected = await slider.inputValue();
   assert.notEqual(await metric.innerText(), before, "流式面板的滑块和读数已联动");
   assert.equal(await panel.getByText("忽略摩擦。").count(), 0);
-  advance(3);
+  advance(5);
 
   const explanation = panel.locator("details.panel-note");
   await explanation.waitFor();
@@ -39,11 +53,12 @@ async function progressive(page, { data }) {
   await panel.getByText("忽略摩擦。", { exact: true }).waitFor();
   const bar = reply.getByRole("region", { name: "三组配重" });
   const dataTable = bar.locator(".panel-readout");
-  await dataTable.locator("summary").click();
+  await bar.locator("[aria-label=图表选项]").click();
+  await bar.getByRole("button", {name: "数据", exact: true}).click();
   await dataTable.getByRole("cell", { name: "乙", exact: true }).waitFor();
   assert.equal(await dataTable.getByRole("cell", { name: "丙", exact: true }).count(), 0, "未配对的分类不补零");
   assert.equal(await slider.inputValue(), selected, "补充说明到达后不重置已操作参数");
-  advance(4);
+  advance(6);
 
   await dataTable.getByRole("cell", { name: "丙", exact: true }).waitFor();
   await page.locator("article[data-author=assistant][id^=msg-]").first().waitFor();
@@ -52,8 +67,8 @@ async function progressive(page, { data }) {
   assert.equal(await chartHandle.evaluate((el) => el.isConnected), true, "图表实例不重挂");
   assert.equal(await sliderHandle.evaluate((el) => el.isConnected), true, "控件不重挂");
   const diagram = reply.getByRole("region", { name: "目录决策" });
-  await diagram.locator("svg").waitFor();
-  assert.equal(await diagram.locator("svg").getByText("否", { exact: true }).count(), 1, "流程图表达分支");
+  await diagram.locator("svg[role=img]").waitFor();
+  assert.equal(await diagram.locator("svg[role=img]").getByText("否", { exact: true }).count(), 1, "流程图表达分支");
   const comparison = reply.getByRole("table", { name: "核对时间" });
   await comparison.getByRole("button", { name: "耗时" }).click();
   assert.match(await comparison.getByRole("row").nth(1).innerText(), /默认/);
@@ -66,13 +81,36 @@ async function progressive(page, { data }) {
   assert.equal(await engineering.locator("[data-er-cardinality=to]").textContent(), "0..*");
   const order = await reply.locator(".body, section.panel").evaluateAll((items) =>
     items.map((item) => item.getAttribute("aria-label") ?? item.textContent.trim()));
+  assert.match(order[0], /杠杆实验原理[\s\S]*动力臂越长[\s\S]*参考资料[\s\S]*力臂长度/);
   assert.deepEqual(order, [
-    "动力臂越长，所需的力越小。", "杠杆实验", "下面比较三组配重。", "三组配重",
+    order[0], "杠杆实验", "下面比较三组配重。", "三组配重",
     "再看保存目录的分支。", "目录决策", "核对时间", "下一步", "最后核对选中的目录。", "工程资料", "图后的说明仍按原顺序显示。",
   ]);
+  await checkReadingLane(reply, page, bar.locator(".panel-chart"));
+  const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
+  if (evidence) {
+    fs.mkdirSync(evidence, {recursive: true});
+    await bar.screenshot({path: path.join(evidence, "figure-light.png")});
+  }
+  await page.setViewportSize({width: 390, height: 845});
+  await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
+  await checkReadingLane(reply, page, bar.locator(".panel-chart"));
+  if (evidence) await bar.screenshot({path: path.join(evidence, "figure-narrow-dark.png")});
+  await page.setViewportSize({width: 1360, height: 900});
+  await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference"});
+  const chartMenu = bar.locator("[aria-label=图表选项]");
+  await chartMenu.click();
+  await bar.getByRole("button", {name: "数据", exact: true}).click();
+  await chartMenu.click();
+  await bar.getByRole("button", {name: "在右侧打开", exact: true}).click();
+  const side = page.locator("aside.resource-panel");
+  await side.waitFor();
+  await page.locator('.layout[data-preview-layout="split"]').waitFor();
+  await checkReadingLane(reply, page, bar.locator(".panel-chart"));
+  await side.getByRole("button", {name: "关闭", exact: true}).click();
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();
-  await restored.getByRole("region", { name: "目录决策" }).locator("svg").waitFor();
+  await restored.getByRole("region", { name: "目录决策" }).locator("svg[role=img]").waitFor();
   assert.deepEqual(await restored.locator(".body, section.panel").evaluateAll((items) =>
     items.map((item) => item.getAttribute("aria-label") ?? item.textContent.trim())), order);
   console.log("PASS 真实核心流式链路：正文→图→控件→说明；柱图只见已配对数据，参数保留至最终回答");

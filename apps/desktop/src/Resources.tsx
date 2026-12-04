@@ -91,15 +91,6 @@ export function uniqueResourceLinks(body: string, featured?: ResourceReference) 
   });
 }
 
-/** 流中 Markdown 暂不渲染；已经有卡片的资源链接不再以原始语法重复显示。 */
-export function hideAttachedResourceLinks(body: string, resources: ResourceReference[]) {
-  const keys = new Set(resources.map(resourceKey));
-  return body.replace(resourceLink, (whole, href: string) => {
-    const parsed = parseResourceHref(href);
-    return parsed && keys.has(`${parsed.id}/${parsed.version}`) ? "" : whole;
-  });
-}
-
 export function MessageResources({ resources, body, onOpen, featured, assistant = false }: {
   resources?: ResourceReference[];
   body: string;

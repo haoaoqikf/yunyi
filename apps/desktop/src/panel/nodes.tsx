@@ -122,6 +122,9 @@ function BoundInput({ node }: { node: BoundNode }) {
   if (node.type === "number") {
     return <NumberField decl={decl} value={number} change={(next) => set(decl.name, next)} />;
   }
+  const minimum = decl.min ?? 0;
+  const maximum = decl.max ?? 100;
+  const filled = Math.min(100, Math.max(0, ((number - minimum) / (maximum - minimum || 1)) * 100));
   return (
     <label className="panel-input">
       <span className="panel-input-label">
@@ -134,8 +137,9 @@ function BoundInput({ node }: { node: BoundNode }) {
       <input
         type="range"
         aria-label={decl.label}
-        min={decl.min ?? 0}
-        max={decl.max ?? 100}
+        min={minimum}
+        max={maximum}
+        style={{ "--slider-fill": `${filled}%` } as CSSProperties}
         step={decl.step ?? 1}
         value={number}
         aria-valuetext={`${formatValue(number, decl.format)}${decl.unit ? " " + decl.unit : ""}`}
@@ -271,6 +275,7 @@ export function PanelNodeView({ node, path }: { node: PanelNode; path: string })
       );
     case "table":
       return (
+        <div className="panel-table">
         <SortableTable
           label={node.title ?? "面板表格"}
           columns={node.columns}
@@ -285,6 +290,7 @@ export function PanelNodeView({ node, path }: { node: PanelNode; path: string })
               : undefined
           }
         />
+        </div>
       );
     case "chart":
       return <Suspense fallback={<p className="panel-note">正在加载图表…</p>}><PanelChartNode node={node} path={path} /></Suspense>;

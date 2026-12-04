@@ -3,12 +3,37 @@
 import json
 import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-_WINDOWS_PATH = r"""[A-Za-z]:[\\/][^\n，。；！？`"'<>|?*]+"""
-_POSIX_PATH = r"""/[A-Za-z0-9_.\u4e00-\u9fff][^\n，。；！？`"'<>|?*]*"""
-_DIRECT = re.compile(r"`([^\n`]+)`|“([^\n”]+)”|" + (_WINDOWS_PATH if os.name == "nt" else _POSIX_PATH))
+_WINDOWS_PATH = r"""(?:[A-Za-z]:[\\/]|\\\\)[^\n，。；！？`"'<>|?*]*"""
+_POSIX_PATH = r"""(?<![/:\w])/[^\n，。；！？`"'<>|?*]*"""
+_QUOTED = r"""`([^\n`]+)`|“([^\n”]+)”|"([^"\n]+)"|'([^'\n]+)'"""
+_DIRECT = re.compile(_QUOTED + r"|" + (_WINDOWS_PATH if os.name == "nt" else _POSIX_PATH))
+_WINDOWS_ANCHOR = re.compile(r"^(?:[A-Za-z]:[\\/]|[\\/]{2})")
+_WRITE_OR_RUN = re.compile(
+    r"修改|更改|更新|编辑|写入|写到|写个|覆盖|重命名|删除|删掉|移除|移动|创建|新建|提交|推送|拉取|"
+    r"执行|运行|跑(?:一下|测试|命令|脚本|构建)|安装|启动|修复|改(?:一下|这个|其中|仓库|项目|代码|文件)|"
+    r"(?<![a-z])(?:git\s+(?:add|commit|switch|checkout|pull|push|reset|restore|rm)|npm\s+run|pytest|powershell)(?![a-z])",
+    re.I,
+)
+_READ_LEAD = re.compile(
+    r"^[\s，,：:。]*(?:(?:帮我|请|先)\s*)*(?:看看|看一下|查看|检查|读(?:一下|取)?|阅读|分析|介绍|解释|总结|判断|"
+    r"辨认|识别|是什么|这是|这个|怎么样|how\b|what\b|inspect\b|review\b|analyze\b)", re.I,
+)
+_NEXT_ACTION = re.compile(
+    r"(?:然后|接着|随后|并请|再帮我|再请)\s*(?:你|帮我|请)?\s*(?:" + _WRITE_OR_RUN.pattern + r")", re.I,
+)
+
+
+def requests_write_or_command(body):
+    text = _DIRECT.sub(" ", body)
+    if _READ_LEAD.search(text) and not _NEXT_ACTION.search(text):
+        return False
+    return bool(_WRITE_OR_RUN.search(text))
+
+
 _PROJECT = re.compile(
     r"(?:在.{0,80}(?:目录|仓库|项目)(?:里|下)|"
     r"(?:改|写入|写到|编辑|修改|更新|删除|移除|提交|推送|跑|运行|执行|整理|检查|继续|处理|生成|创建).{0,100}"
@@ -35,6 +60,8 @@ class WorkspaceChoice:
     project: bool = False
     clarification: str = ""
     prior_request: str = ""
+    read_only: bool = False
+    read_target: str = ""
 
 
 def question_text(store, question):
@@ -53,19 +80,51 @@ def audio_only(body):
     return bool(_AUDIO_ONLY.search(body))
 
 
-def user_paths(body):
-    """仅解析用户原文；禁止模型或外部数据伪造显式目标。"""
+def _user_path_mentions(body):
+    """识别显式路径，包括应拒绝的根路径/网络路径，避免误回退默认项目。"""
     for hit in _DIRECT.finditer(body):
-        value = next((p for p in hit.groups() if p is not None), hit.group())
-        # 非引用路径后面可能接“下的 README”；优先用反引号保留带空格的完整路径。
-        value = re.split(r"\s*(?:里面|下的|这个项目|里跑|里改|里修改|里执行)\b", value, maxsplit=1)[0].strip()
-        value = value.rstrip(" ,.，。；）)")
+        quoted = next((p for p in hit.groups() if p is not None), None)
+        value = quoted if quoted else hit.group().strip()
+        if not quoted:
+            value = re.split(
+                r"\s+(?=(?:请|帮我|分析|查看|检查|介绍|读取|看看|这是|怎么样|inspect\b|analyze\b|review\b))"
+                r"|\s*(?:里面|下的|这个项目|里跑|里改|里修改|里执行)\b",
+                value, maxsplit=1, flags=re.I,
+            )[0].strip().rstrip(" ,.，。；）)")
+        if _WINDOWS_ANCHOR.match(value) or value.startswith("/"):
+            yield value
+
+
+def user_paths(body):
+    """仅解析用户原文；不把网络路径交给文件系统。"""
+    for value in _user_path_mentions(body):
         try:
             path = Path(value)
             if path.is_absolute() and not value.startswith(("//", "\\\\")):
                 yield path
         except (OSError, ValueError):
             continue
+
+
+def local_path_without_aliases(path, *, allow_missing=False):
+    """只接受普通本地路径，验证每级目录，不跟随链接或 Windows 重解析点。"""
+    try:
+        if (not path.is_absolute() or path.parts[0].startswith(("//", "\\\\"))
+                or ".." in path.parts or (os.name == "nt" and any(":" in part for part in path.parts[1:]))):
+            return None
+        for ancestor in (*reversed(path.parents), path):
+            try:
+                attrs = ancestor.lstat()
+            except FileNotFoundError:
+                if allow_missing and ancestor == path and path.parent.is_dir():
+                    break
+                return None
+            if (stat.S_ISLNK(attrs.st_mode) or
+                    getattr(attrs, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 1024)):
+                return None
+        return path.resolve(strict=not allow_missing)
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def _directory(value):
@@ -98,7 +157,7 @@ def _known(store, default):
 
 def _previous(store, item, question):
     if not question:
-        return None, [], ""
+        return None, [], "", None
     with store.connect() as db:
         row = db.execute(
             """SELECT r.id, u.detail, u.body FROM message r LEFT JOIN message u ON u.id=r.reply_to
@@ -116,8 +175,10 @@ def _previous(store, item, question):
         metadata = json.loads(row["detail"] or "{}")
         raw = metadata.get("workspace_candidates")
         if isinstance(raw, list) and all(isinstance(path, str) for path in raw):
-            return _directory(task[0]) if task else None, [path for path in map(_directory, raw) if path], row["body"] or ""
-    return _directory(task[0]) if task else None, [], ""
+            return (_directory(task[0]) if task else None, [path for path in map(_directory, raw) if path],
+                    row["body"] or "", metadata.get("workspace_read_target"))
+    return (_directory(task[0]) if task else None, [], "",
+            metadata.get("workspace_read_target") if row else None)
 
 
 def _previous_writes(store, question, item):
@@ -184,12 +245,18 @@ def _wait_for_project(store, question, choices):
     return WorkspaceChoice("", True, _clarify(choices))
 
 
+def _invalid_explicit(message):
+    return WorkspaceChoice(
+        clarification=message + " 我不会改用默认目录。请在对话里更正目标路径。",
+    )
+
+
 def resolve_workspace(store, body, *, default="", item=None, question=None):
     configured = _directory(default) if default else None
-    if setting_intent(body) or _DELIVERY.search(body):
+    if setting_intent(body) or (_DELIVERY.search(body) and not _READ_LEAD.search(_DIRECT.sub(" ", body))):
         return WorkspaceChoice(str(configured or ""))
     known = _known(store, default)
-    previous, offered, prior_request = _previous(store, item, question)
+    previous, offered, prior_request, previous_read_target = _previous(store, item, question)
     project = bool(_PROJECT.search(body))
     if not prior_request and _CORRECTION.search(body) and not re.search(
         r"(?:重新|再|继续|也|还要)(?:去|把它)?(?:修改|更新|改|运行|执行|写入)", body,
@@ -200,7 +267,36 @@ def resolve_workspace(store, body, *, default="", item=None, question=None):
                 clarification=f"上一轮已在「{changed_root}」执行：{'、'.join(changed_files)}。"
                               "本轮还没有重跑，也不会自动撤销。你可以说明要保留原改动，还是处理原改动后再对新项目执行。",
             )
-    paths = list(user_paths(body))
+    mentions = list(dict.fromkeys(_user_path_mentions(body)))
+    paths = list(dict.fromkeys(user_paths(body)))
+    if mentions:
+        if len(mentions) != 1 or len(paths) != 1:
+            return _invalid_explicit("这次提供了多个路径，请保留一个要处理的明确目标。"
+                                     if len(mentions) != 1 else "这个路径不是可用的本地项目或文件路径。")
+        request = prior_request if prior_request and not project else body
+        read_only = not requests_write_or_command(request)
+        raw = paths[0]
+        allow_missing_file = not read_only and bool(raw.suffix)
+        target = local_path_without_aliases(raw, allow_missing=allow_missing_file)
+        if target is None or (not target.is_dir() and not target.is_file() and not allow_missing_file):
+            return _invalid_explicit("指定路径不存在、无法访问，或不支持对此路径操作。")
+        if read_only:
+            directory = _directory(target if target.is_dir() else target.parent)
+            if directory is None:
+                return _invalid_explicit("请指定具体的项目目录或文件，不使用整块磁盘。")
+            return WorkspaceChoice(
+                str(directory), project=True, prior_request=prior_request if not project else "",
+                read_only=True, read_target=str(target) if target.is_file() else "",
+            )
+        # 显式写入沿用已知项目的已授权边界；否则只接纳用户指定的新项目。
+        roots = [root for root in known if _inside(target, root)]
+        directory = max(roots, key=lambda p: len(p.parts)) if roots else _directory(
+            target if target.is_dir() else target.parent,
+        )
+        if (not directory or (not roots and (directory == Path.home().resolve() or
+                                            directory.parent == Path.home().resolve().parent))):
+            return _invalid_explicit("请指定具体的项目目录，不能将整个磁盘或用户主目录作为写入目标。")
+        return WorkspaceChoice(str(directory), project=True, prior_request=prior_request if not project else "")
     matching = [p for p in known if p.name.casefold() in body.casefold() or str(p).casefold() in body.casefold()]
     if offered and not project:
         lower = body.casefold()
@@ -218,29 +314,13 @@ def resolve_workspace(store, body, *, default="", item=None, question=None):
         index = "一二三".index(ordinal.group(1)) if ordinal.group(1) in "一二三" else int(ordinal.group(1)) - 1
         if index < len(offered):
             return WorkspaceChoice(str(offered[index]), True, prior_request=prior_request)
-    if not project and not (_TASK_REFERENCE.search(body) and previous) and not (prior_request and (paths or matching)):
+    if not project and not (_TASK_REFERENCE.search(body) and previous) and not (prior_request and matching):
         return WorkspaceChoice(str(configured or ""))
-    for raw in paths:
-        try:
-            target = raw.resolve(strict=True)
-        except (OSError, ValueError):
-            if not raw.suffix or not raw.parent.is_dir():
-                continue
-            try:
-                target = raw.parent.resolve(strict=True) / raw.name
-            except (OSError, ValueError):
-                continue
-        # 已知根内保留根。对用户明确指定、确实存在的新项目，取受限的文件父目录或目录本身。
-        roots = [root for root in known if _inside(target, root)]
-        path = max(roots, key=lambda p: len(p.parts)) if roots else _directory(target if target.is_dir() else target.parent)
-        if not roots and path and (path == Path.home().resolve() or path.parent == Path.home().resolve().parent):
-            path = None  # 不把用户主目录这一宽边界升级为项目写权限。
-        if path:
-            return WorkspaceChoice(str(path), True, prior_request=prior_request if not project else "")
-    if paths:
-        return _wait_for_project(store, question, [])
     if _TASK_REFERENCE.search(body) and previous and (not matching or previous in matching):
-        return WorkspaceChoice(str(previous), True)
+        return WorkspaceChoice(
+            str(previous), True, read_only=previous_read_target is not None and not requests_write_or_command(body),
+            read_target=previous_read_target or "",
+        )
     if len(matching) == 1:
         return WorkspaceChoice(str(matching[0]), True, prior_request=prior_request if not project else "")
     if len(matching) > 1:

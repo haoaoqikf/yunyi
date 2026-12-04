@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import json
@@ -537,6 +538,9 @@ class Conversation:
     def _agent_answer(self, mid, question, prompt, item, *, resume=None, images=()):
         preview = ReplyPreview(question)
         next_frame = next_save = 0
+        frame_timer = None
+        frame_lock = Lock()
+        closed = False
         stage, run = "waiting_model", None
 
         def save_partial(now, immediate=False):
@@ -552,17 +556,38 @@ class Conversation:
                     )
                 next_save = now + 2
 
-        def flush(force=False):
-            nonlocal next_frame
-            now = monotonic()
-            body, parts = preview.snapshot()
-            same_parts = parts == self.streaming["components"]
-            if same_parts and (body == self.streaming["body"] or (not force and now < next_frame)):
-                return
-            # 结构块一就绪就发布；节流只合并连续正文片段，不能吞掉最后一个图或控件。
-            next_frame = now + 0.04
-            self._publish(mid, body, parts, stage=stage, run=run)
-            save_partial(now)
+        def flush(force=False, *, finish=False):
+            nonlocal next_frame, frame_timer, closed
+            with frame_lock:
+                if closed:
+                    return
+                if finish:
+                    closed = True
+                if force and frame_timer is not None:
+                    frame_timer.cancel()
+                    frame_timer = None
+                now = monotonic()
+                body, parts = preview.snapshot()
+                same_parts = parts == self.streaming["components"]
+                if same_parts and body == self.streaming["body"]:
+                    return
+                if same_parts and not force and now < next_frame:
+                    # 节流不能丢掉停顿前的最后一个增量；即使供应商暂时不再发包，也按时显示。
+                    if frame_timer is None:
+                        try:
+                            loop = asyncio.get_running_loop()
+                        except RuntimeError:
+                            pass
+                        else:
+                            frame_timer = loop.call_later(next_frame - now, flush, True)
+                    if frame_timer is not None:
+                        return
+                if frame_timer is not None:
+                    frame_timer.cancel()
+                    frame_timer = None
+                next_frame = now + 0.04
+                self._publish(mid, body, parts, stage=stage, run=run)
+                save_partial(now)
 
         def on_text(delta):
             preview.feed(delta)
@@ -603,7 +628,7 @@ class Conversation:
                 on_text=on_text, on_reset=on_reset, on_activity=on_activity,
             )
         finally:
-            flush(force=True)
+            flush(force=True, finish=True)
 
     def _settle(self, mid, text, item, facts, sources, outcome):
         if outcome.pending is not None:

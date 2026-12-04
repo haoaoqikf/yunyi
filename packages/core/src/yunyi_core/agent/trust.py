@@ -5,12 +5,14 @@ import logging
 import re
 import hashlib
 import json
+from pathlib import Path
 
 from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.exceptions import ApprovalRequired, ModelRetry
 
 from ..errors import UserError
 from ..storage import setting
+from .workspaces import local_path_without_aliases
 
 _FILE_TOOLS = frozenset({
     "read_file", "write_file", "edit_file", "list_directory", "search_files",
@@ -22,6 +24,14 @@ _TERMINAL_TOOLS = frozenset({"run_command", "start_command", "check_command", "s
 _WORKSPACE_TOOLS = _FILE_TOOLS | (_TERMINAL_TOOLS - {"read_computer_specs", "control_output_audio"})
 
 
+_READ_ONLY_BLOCKS = (
+    _TERMINAL_TOOLS - {"read_computer_specs"}
+    | _DELIVERY_TOOLS
+    | {"write_file", "edit_file", "create_directory", "move_to_trash",
+       "write_background_script", "save_background_task", "manage_background_task", "prepare_delegation"}
+)
+_SINGLE_FILE_TOOLS = {"read_file", "file_info", "show_file"}
+
 RULES_SETTING = "required_decisions"
 TRASH_OPERATION = "move_to_trash"
 
@@ -32,7 +42,7 @@ def decision_fingerprint(name, workdir, args):
 
 
 class ToolTrust(AbstractCapability):
-    def __init__(self, trust, run, workdir, configured_workspace, shell=None):
+    def __init__(self, trust, run, workdir, configured_workspace, shell=None, *, read_only=False, read_target=""):
         super().__init__()
         self.trust = trust
         self.run = run
@@ -40,9 +50,22 @@ class ToolTrust(AbstractCapability):
         self.configured_workspace = configured_workspace
         self.default_workspace = configured_workspace()
         self.shell = shell
+        self.read_only = read_only
+        self.read_target = read_target
 
     async def wrap_tool_execute(self, ctx, *, call, tool_def, args, handler):
         name = call.tool_name
+        if self.read_only:
+            if name in _READ_ONLY_BLOCKS:
+                raise ModelRetry("本轮只读分析，请用文件读取工具，不执行命令或修改文件。")
+            if name in _FILE_TOOLS:
+                root = Path(self.workdir)
+                if local_path_without_aliases(root) != root:
+                    raise ModelRetry("指定的项目目录已变更，无法安全读取。")
+                if self.read_target:
+                    candidate = args.get("path") if name in _SINGLE_FILE_TOOLS and isinstance(args, dict) else None
+                    if not isinstance(candidate, str) or local_path_without_aliases(root / candidate) != Path(self.read_target):
+                        raise ModelRetry("本轮只能读取用户明确指定的文件，不读取同目录的其它文件。")
         if name in _FILE_TOOLS or name in _DELIVERY_TOOLS:
             capability = "files"
         elif name in {"write_background_script", "save_background_task", "manage_background_task"}:

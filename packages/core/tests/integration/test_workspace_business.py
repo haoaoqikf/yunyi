@@ -132,3 +132,101 @@ def test_correcting_project_after_write_reports_existing_changes_without_replayi
         assert len(provider.requests) == 2
         assert (original / "README.md").read_text(encoding="utf8") == "只写一次"
         assert not (alternate / "README.md").exists()
+
+
+def test_quoted_project_analysis_reads_selected_repo_without_granting_write_or_shell(tmp_path, vault):
+    root = tmp_path / "云仪 项目"
+    root.mkdir()
+    (root / "README.md").write_text("项目标识：明确选择的云仪", encoding="utf-8")
+    default = tmp_path / "另一默认项目"
+    default.mkdir()
+    (default / "README.md").write_text("无关默认项目", encoding="utf-8")
+
+    def read(body):
+        names = {tool["function"]["name"] for tool in body["tools"]}
+        assert "read_file" in names
+        assert not names & {"start_command", "run_command", "shell", "write_file", "edit_file", "create_directory"}
+        assert "本轮目录严格只读" in json.dumps(body, ensure_ascii=False)
+        return {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}
+
+    def answer(body):
+        assert "明确选择的云仪" in json.dumps(body, ensure_ascii=False)
+        assert "无关默认项目" not in json.dumps(body, ensure_ascii=False)
+        return {"kind": "text", "text": "这是云仪项目。"}
+
+    with harness(tmp_path / "app", vault, steps=[read, answer]) as (app, _):
+        grant(app)
+        app.config.set("local_workspace", str(default))
+        question = app.handlers["chat.send"](text=f'"{root}" 分析一下，这是一个什么项目？')["id"]
+        assert reply(app, question)["body"] == "这是云仪项目。"
+        assert app.config.get("local_workspace")["value"] == str(default)
+        assert not any(s["kind"] in ("config", "execution_trust") for s in app.handlers["timeline"]()["surfaces"])
+
+
+def test_missing_ambiguous_or_aliased_explicit_path_does_not_read_default(tmp_path, vault):
+    default, one, two = [tmp_path / name for name in ("default", "one", "two")]
+    for root in (default, one, two):
+        root.mkdir()
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(one, target_is_directory=True)
+    except OSError:
+        alias = None  # Windows without link creation still covers missing and ambiguous paths.
+    with harness(tmp_path / "app", vault) as (app, provider):
+        grant(app)
+        app.config.set("local_workspace", str(default))
+        prompts = [
+            f'"{tmp_path / "不存在"}" 分析一下，这是一个什么项目？',
+            f'"{one}" 或者 "{two}"，请分析一下。',
+        ]
+        if alias:
+            prompts.append(f'"{alias}" 分析一下，这是一个什么项目？')
+        for prompt in prompts:
+            question = app.handlers["chat.send"](text=prompt)["id"]
+            assert "不会改用默认目录" in reply(app, question)["body"]
+        assert not provider.requests
+        assert not any(s["kind"] == "config" for s in app.handlers["timeline"]()["surfaces"])
+
+
+def test_explicit_file_analysis_does_not_widen_to_siblings(tmp_path, vault):
+    root = tmp_path / "project"
+    root.mkdir()
+    selected = root / "README.md"
+    selected.write_text("指定文件中的内容", encoding="utf-8")
+    (root / "other.md").write_text("未指定文件中的内容", encoding="utf-8")
+
+    def read(body):
+        assert "只可读取这一文件：README.md" in json.dumps(body, ensure_ascii=False)
+        return {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}
+
+    def answer(body):
+        assert "指定文件中的内容" in json.dumps(body, ensure_ascii=False)
+        assert "未指定文件中的内容" not in json.dumps(body, ensure_ascii=False)
+        return {"kind": "text", "text": "读到了指定文件。"}
+
+    with harness(tmp_path / "app", vault, steps=[read, answer]) as (app, _):
+        grant(app)
+        question = app.handlers["chat.send"](text=f'"{selected}" 帮我阅读这份文档')["id"]
+        assert reply(app, question)["body"] == "读到了指定文件。"
+        assert not app.config.get("local_workspace")["configured"]
+
+
+def test_first_file_authority_resumes_same_explicit_read_scope(tmp_path, vault):
+    root = tmp_path / "project"
+    root.mkdir()
+    (root / "README.md").write_text("确认授权后读取同一项目", encoding="utf-8")
+
+    def answer(body):
+        names = {tool["function"]["name"] for tool in body["tools"]}
+        assert "read_file" in names and "write_file" not in names and "start_command" not in names
+        assert "确认授权后读取同一项目" in json.dumps(body, ensure_ascii=False)
+        return {"kind": "text", "text": "已读取项目资料。"}
+
+    steps = [{"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}, answer]
+    with harness(tmp_path / "app", vault, steps=steps) as (app, _):
+        question = app.handlers["chat.send"](text=f'"{root}" 看看这是什么项目')["id"]
+        surface = next(s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "execution_trust")
+        result = app.handlers["surface.act"](id=surface["id"], action="grant_all", revision=surface["revision"])
+        assert result["applied"]
+        assert reply(app, question)["body"] == "已读取项目资料。"
+        assert not app.config.get("local_workspace")["configured"]

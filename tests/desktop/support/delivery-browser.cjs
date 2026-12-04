@@ -153,6 +153,14 @@ async function main() {
       if (runVisualLive) {
         await require("../scenarios/visual-live.cjs").visualLive(page, {
           evidence: process.env.YUNYI_VISUAL_EVIDENCE,
+          workspaceRoot: run,
+          verifyWorkspaceRead(project) {
+            const result = spawnSync(python, [
+              "-X", "utf8", path.join(__dirname, "visual-live-core.py"), "--data-dir", data,
+              "--verify-read", project,
+            ], { encoding: "utf8", timeout: 10000 });
+            assert.equal(result.status, 0, "没有通过真实核心在目标项目完成 README 读取");
+          },
           timeout: visualTimeout,
           report() {
             const result = spawnSync(python, [

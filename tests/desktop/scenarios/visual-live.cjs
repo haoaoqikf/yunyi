@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { randomBytes } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 
 async function graphicChanges(plot, before) {
@@ -22,13 +23,61 @@ const cases = [
   ["lever", "不用长段文字，直接在对话里用一幅可操作的图解释杠杆为什么能省力：把支点、两边力臂和负载画出来，滑动一个参数能看到力臂和所需的力怎样一起变化。"],
 ];
 
-async function visualLive(page, { evidence, timeout, report }) {
+async function openChartData(chart) {
+  await chart.locator("[aria-label=图表选项]").click();
+  await chart.getByRole("button", {name: "数据", exact: true}).click();
+}
+
+async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart").first()) {
+  await page.waitForFunction(() => {
+    const article = [...document.querySelectorAll('article[data-author=assistant][id^="msg-"]')].at(-1);
+    return !!article?.querySelector(".panel-chart");
+  });
+  const chartElement = await chart.elementHandle();
+  const lane = await reply.evaluate((article, figure) => {
+    const before = article.querySelector(":scope > .body");
+    const after = [...article.querySelectorAll(":scope > .body")].at(-1);
+    const caption = figure?.querySelector("figcaption h3, figcaption") || figure?.closest(".panel")?.querySelector(".panel-head h3");
+    const composer = document.querySelector(".composer");
+    const box = (element) => {
+      const {left, right, width} = element.getBoundingClientRect();
+      return {left, right, width};
+    };
+    return {before: box(before), after: box(after), figure: box(figure), title: box(caption), composer: box(composer),
+      viewport: document.documentElement.clientWidth, page: document.documentElement.scrollWidth};
+  }, chartElement);
+  const near = (a, b) => Math.abs(a - b) <= 1.5;
+  assert(near(lane.before.left, lane.figure.left) && near(lane.before.left, lane.title.left)
+    && near(lane.before.left, lane.after.left) && near(lane.before.left, lane.composer.left), "正文、图、图题和输入区没有沿同一条左边线");
+  assert(near(lane.before.right, lane.figure.right) && near(lane.before.right, lane.after.right), "图文没有共享右边线");
+  assert(lane.before.width <= 721 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
+}
+
+async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息" });
   const failures = [];
-  for (const [id, prompt] of cases) {
+  const extended = [...cases,
+    ["weather", "根据这些已知预报说明上海未来几天穿衣和出行，不要联网。12 月 5—10 日最高气温依次为 25、26、18、12、12、11℃，最低依次为 18、15、12、11、7、7℃，7—9 日有小雨。先用 Markdown 二级标题和加粗说明降温，再用内置折线图比较两组数据，图后补出行建议。不要生成网页。"],
+    ["compound", "在对话里用云仪内置的交互面板解释每月定投的复利。先说明假设，再用折线图、可拖动的月投入金额滑杆和最终金额读数；滑杆必须同时改变读数和图。最后补一句这是示意。不要生成网页。"],
+    ["workspace-read", null], ["workspace-read", null],
+  ];
+  let workspaceCase = 0;
+  for (const [id, input] of extended) {
     if (process.env.YUNYI_VISUAL_CASE && process.env.YUNYI_VISUAL_CASE !== id) continue;
     try {
+      let prompt = input;
+      let marker = null;
+      let project;
+      if (id === "workspace-read") {
+        project = path.join(workspaceRoot, "projects", `sample-${++workspaceCase}`, "yunyi");
+        fs.mkdirSync(project, {recursive: true});
+        marker = "YUNYI-" + randomBytes(5).toString("hex").toUpperCase();
+        fs.writeFileSync(path.join(project, "README.md"), `# ${marker}\n\n这是一个离线整理天文观测记录的项目。\n`);
+        prompt = workspaceCase === 1
+          ? `"${project}" 分析一下，这是一个什么项目？`
+          : `这个目录是干嘛的？ "${project}"`;
+      }
       console.log("START", id);
       const previous = page.locator("article[data-author=assistant] .visual-reply");
       const index = await previous.count();
@@ -48,6 +97,49 @@ async function visualLive(page, { evidence, timeout, report }) {
         ]);
         assert.equal(result, "ready", "应用将模型回答标记为失败，可在原问题立即重试");
         return currentReply;
+      }
+      if (id === "workspace-read") {
+        const reply = await finalReply();
+        // 随机项目名称只写进临时 README，不出现在用户问题中。
+        verifyWorkspaceRead(project);
+        assert((await reply.innerText()).includes(marker), "回答未读出本轮目标 README 的真实项目名");
+        assert.equal(await page.getByRole("button", {name: /永久授权全部功能/}).count(), 0);
+        assert.equal(await question.locator("..").getByText("本地工作目录", {exact: true}).count(), 0);
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "从明确路径读取了隔离项目README");
+        continue;
+      }
+      if (id === "weather") {
+        const reply = await finalReply();
+        const chart = reply.locator(".panel-chart").first();
+        await chart.locator("canvas").waitFor();
+        assert.match(await chart.getByRole("img").getAttribute("aria-label"), /折线图/);
+        assert.equal(await reply.locator("iframe").count(), 0);
+        assert.equal(await page.locator("aside.resource-panel").count(), 0);
+        const order = await reply.locator(":scope > .body, :scope > section.panel").evaluateAll((items) =>
+          items.map((item) => item.matches(".panel") ? "panel" : "text"));
+        assert(order.indexOf("panel") > 0 && order.lastIndexOf("text") > order.indexOf("panel"));
+        await checkReadingLane(reply, page);
+        if (evidence) {
+          fs.mkdirSync(evidence, {recursive: true});
+          await reply.screenshot({path: path.join(evidence, "weather-light.png")});
+        }
+        await openChartData(chart);
+        const values = (await chart.getByRole("table").getByRole("row").all()).slice(1);
+        assert.equal(values.length, 6);
+        for (const [i, row] of values.entries()) {
+          const data = await row.getByRole("cell").allInnerTexts();
+          const num = data.slice(-2).map((v) => Number.parseInt(v, 10)).sort((a, b) => a - b);
+          assert.deepEqual(num, [[18, 25], [15, 26], [12, 18], [11, 12], [7, 12], [7, 11]][i]);
+        }
+        await openChartData(chart);
+        await page.setViewportSize({width: 390, height: 845});
+        await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
+        await checkReadingLane(reply, page);
+        if (evidence) await reply.screenshot({path: path.join(evidence, "weather-narrow-dark.png")});
+        await page.setViewportSize({width: 1360, height: 900});
+        await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference"});
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "原始数值、原位图文、窄窗深色及内容列对齐");
+        continue;
       }
       if (id === "web-card") {
         const reply = await finalReply();
@@ -71,14 +163,14 @@ async function visualLive(page, { evidence, timeout, report }) {
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "完整网页只在点击后进入沙箱预览");
         continue;
       }
-      if (id === "short-chat" || id === "mixed-panel") {
+      if (["short-chat", "mixed-panel", "compound"].includes(id)) {
         // 真实模型验收形态；流的精确先后和保持控件状态由可控节奏的浏览器回归验证。
         const reply = await finalReply();
         assert.equal(await failed.count(), 0);
         const text = reply.locator(".body").first();
         await text.waitFor();
         assert((await text.innerText()).trim().length > 3, "缺少回答正文");
-        if (id === "mixed-panel") {
+        if (id !== "short-chat") {
           const panel = reply.locator(".panel").first();
           const slider = panel.getByRole("slider").first();
           const plot = panel.locator("canvas").first();
@@ -100,9 +192,11 @@ async function visualLive(page, { evidence, timeout, report }) {
           assert.notEqual(await slider.inputValue(), priorValue, "无法在原回复使用滑杆");
           assert(await graphicChanges(plot, priorPlot), "调速没有改变图形");
           assert.notEqual(await metric.innerText(), beforeMetric, "调速没有改变距离读数");
-          const notes = panel.locator("details.panel-note");
-          await notes.waitFor();
-          assert.equal(await notes.getAttribute("open"), null);
+          if (id === "mixed-panel") {
+            const notes = panel.locator("details.panel-note");
+            await notes.waitFor();
+            assert.equal(await notes.getAttribute("open"), null);
+          }
           assert.equal(await reply.locator(".visual-reply").count(), 0, "应使用内置面板而非网页");
           if (evidence) {
             fs.mkdirSync(evidence, {recursive: true});
@@ -111,7 +205,7 @@ async function visualLive(page, { evidence, timeout, report }) {
         }
         if (id === "short-chat") assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id,
-          id === "mixed-panel" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
+          id !== "short-chat" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
         continue;
       }
       if (["native-flow", "native-trend", "native-funnel"].includes(id)) {
@@ -120,16 +214,17 @@ async function visualLive(page, { evidence, timeout, report }) {
         await visualBlock.waitFor({timeout: 7000});
         assert.equal(await reply.locator("iframe").count(), 0);
         if (id === "native-flow") {
-          const svg = visualBlock.locator("svg");
+          const svg = visualBlock.locator("svg[role=img]");
           assert(await svg.locator("[data-diagram-edge]").count() >= 4, "目录的分支未完整表达");
-          const readable = visualBlock.locator("details");
-          await readable.locator("summary").click();
+          const readable = visualBlock.locator(".diagram-transcript");
+          await visualBlock.locator("[aria-label=图形选项]").click();
+          await visualBlock.getByRole("button", {name: "查看文字结构"}).click();
           assert.match(await readable.innerText(), /默认.*目录/);
         } else {
           await visualBlock.locator("canvas").waitFor();
           const funnel = id === "native-funnel";
           assert.match(await visualBlock.getByRole("img").getAttribute("aria-label"), funnel ? /漏斗图/ : /折线图/);
-          await visualBlock.locator("summary").click();
+          await openChartData(visualBlock);
           const table = visualBlock.getByRole("table");
           const rows = await table.getByRole("row").allTextContents();
           const expected = funnel ? ["1000", "260", "80", "50"] : ["20", "35", "27", "51", "49"];
@@ -208,4 +303,4 @@ async function visualLive(page, { evidence, timeout, report }) {
   assert.deepEqual(failures, [], "真实视觉验收失败");
 }
 
-module.exports = { visualLive };
+module.exports = { visualLive, checkReadingLane };

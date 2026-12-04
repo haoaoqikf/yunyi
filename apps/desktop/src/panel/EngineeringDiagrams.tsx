@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { FigureActions } from "./figureActions";
 import type { DiagramAttribute, DiagramNode } from "./DiagramNode";
 
 function short(value: string, capacity: number) {
@@ -15,19 +16,21 @@ function DiagramBody({ label, width, height, children, transcript, unit }: {
   label: string; width: number; height: number;
   children: ReactNode; transcript: ReactNode; unit?: string;
 }) {
+  const [transcriptOpen, setTranscriptOpen] = useState(false);
   return (
     <figure className="panel-diagram" aria-label={label}>
-      <figcaption>{label}{unit && <small> · {unit}</small>}</figcaption>
+      <figcaption className="figure-heading">
+        <h3>{label}{unit && <small> · {unit}</small>}</h3>
+        <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
+          toggle={() => setTranscriptOpen((open) => !open)} />
+      </figcaption>
       <div className="diagram-viewport" tabIndex={0} aria-label={`${label}图形；图较大时可滚动查看`}>
         <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`}
           style={{ width: `${width}px`, minWidth: `${Math.min(650, width)}px`, maxWidth: width > 900 ? "none" : "100%" }}>
           {children}
         </svg>
       </div>
-      <details className="diagram-transcript">
-        <summary>查看文字结构</summary>
-        {transcript}
-      </details>
+      <div className="diagram-transcript" hidden={!transcriptOpen}>{transcript}</div>
     </figure>
   );
 }
@@ -71,7 +74,7 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
           <path d="M0,1 L10,5 L0,9 Z" fill="var(--muted)" />
         </marker>
       </defs>
-      <text x="10" y="27" fill="var(--muted)" fontSize="11">任务</text>
+      <text x="10" y="27" fill="var(--muted)" fontSize="13">任务</text>
       {parsed.map((task) => (
         <g key={task.id}>
           {task.row % 2 === 0 && <rect x="1" y={y(task.row) - rowHeight / 2} width={width - 12}
@@ -103,13 +106,13 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
         const group = task.group && groups.get(task.group);
         return <g key={task.id} data-diagram-node={task.id}>
           <title>{[task.label, task.start + " 至 " + task.end, task.detail].filter(Boolean).join(" · ")}</title>
-          <text x="10" y={y(task.row) + (group ? -1 : 4)} fill="var(--ink)" fontSize="12">{short(task.label, 24)}</text>
+          <text x="10" y={y(task.row) + (group ? -1 : 4)} fill="var(--ink)" fontSize="13">{short(task.label, 22)}</text>
           {group && <text x="10" y={y(task.row) + 11} fill="var(--muted)" fontSize="9">{short(group, 28)}</text>}
-          <rect data-gantt-band x={left} y={y(task.row) - 8} width={length} height="16" rx="4"
+          <rect data-gantt-band x={left} y={y(task.row) - 8} width={length} height="16" rx="8"
             fill="var(--blue)" opacity={task.progress !== undefined ? ".25" : ".8"} />
           {task.progress !== undefined && task.progress > 0 && <rect data-gantt-progress
             x={left} y={y(task.row) - 8} width={length * (task.progress / 100)}
-            height="16" rx="4" fill="var(--blue)" />}
+            height="16" rx="8" fill="var(--blue)" />}
         </g>;
       })}
     </DiagramBody>
@@ -179,9 +182,9 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
         <g data-diagram-node={entity.id} key={entity.id}>
           <title>{[entity.label, entity.detail].filter(Boolean).join(" · ")}</title>
           <rect x={entity.left} y={entity.top} width={itemWidth} height={head + fieldHeight * (entity.attributes?.length ?? 0) + 5}
-            rx="10" fill="var(--surface)" stroke="var(--line)" />
-          <rect x={entity.left + 1} y={entity.top + 1} width={itemWidth - 2} height={head - 1} rx="9" fill="var(--fill)" />
-          <text x={entity.left + 12} y={entity.top + 25} fill="var(--ink)" fontSize="13" fontWeight="600">
+            rx="8" fill="var(--surface)" stroke="var(--line)" />
+          <rect x={entity.left + 1} y={entity.top + 1} width={itemWidth - 2} height={head - 1} rx="8" fill="var(--fill)" />
+          <text x={entity.left + 12} y={entity.top + 25} fill="var(--ink)" fontSize="14" fontWeight="650">
             {short(entity.label, 26)}
           </text>
           {entity.attributes?.map((column, index) => {
@@ -190,7 +193,7 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
               <title>{[column.key && KeyNames[column.key], column.name, column.data_type].filter(Boolean).join(" · ")}</title>
               <line x1={entity.left + 1} y1={top} x2={entity.left + itemWidth - 1} y2={top} stroke="var(--line)" />
               {column.key && <text x={entity.left + 9} y={top + 15} fill="var(--blue)" fontSize="9" fontWeight="600">{KeyNames[column.key]}</text>}
-              <text x={entity.left + 37} y={top + 15} fill="var(--ink)" fontSize="11">{short(column.name, 16)}</text>
+              <text x={entity.left + 37} y={top + 15} fill="var(--ink)" fontSize="12">{short(column.name, 16)}</text>
               {column.data_type && <text x={entity.left + itemWidth - 8} y={top + 15} textAnchor="end"
                 fill="var(--muted)" fontSize="10">{short(column.data_type, 10)}</text>}
             </g>;
