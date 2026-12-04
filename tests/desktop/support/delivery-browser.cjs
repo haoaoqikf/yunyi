@@ -1,6 +1,6 @@
 /** Chromium 验证：用跨进程的真实核心，只替代 Tauri 传输与 Windows 系统入口。 */
 const assert = require("node:assert/strict");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const os = require("node:os");
@@ -19,6 +19,8 @@ const python = process.env.YUNYI_TEST_PYTHON || "python";
 const types = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".html": "text/html; charset=utf-8" };
 const { app: { security: { csp } } } = require("../../../apps/desktop/src-tauri/tauri.conf.json");
 
+const visualTimeout = 400000;
+
 function start(script, data, onEvent = () => {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(all|https?|no)_proxy$/i.test(key)));
   env.NO_PROXY = "127.0.0.1,localhost";
@@ -30,7 +32,8 @@ function start(script, data, onEvent = () => {}) {
   const stdout = readline.createInterface({ input: child.stdout });
   if (!runVisualLive) child.stderr.pipe(process.stderr);
   else readline.createInterface({ input: child.stderr }).on("line", (line) => {
-    if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line))
+    if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
+      || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line))
       console.error(line);
   });
   let readyResolve;
@@ -68,7 +71,7 @@ function start(script, data, onEvent = () => {}) {
     ready,
     request(packet) {
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(packet.id); reject(new Error("核心请求超时：" + packet.method)); }, runVisualLive ? 240000 : 24000);
+        const timer = setTimeout(() => { pending.delete(packet.id); reject(new Error("核心请求超时：" + packet.method)); }, runVisualLive ? visualTimeout + 10000 : 24000);
         pending.set(packet.id, { resolve, reject, timer });
         child.stdin.write(JSON.stringify(packet) + "\n");
       });
@@ -144,7 +147,19 @@ async function main() {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
       if (runVisualLive) {
-        await require("../scenarios/visual-live.cjs").visualLive(page, process.env.YUNYI_VISUAL_EVIDENCE);
+        await require("../scenarios/visual-live.cjs").visualLive(page, {
+          evidence: process.env.YUNYI_VISUAL_EVIDENCE,
+          timeout: visualTimeout,
+          report() {
+            const result = spawnSync(python, [
+              "-X", "utf8", path.join(__dirname, "visual-live-core.py"), "--data-dir", data, "--report",
+            ], { encoding: "utf8", timeout: 10000 });
+            const line = result.stdout?.trim();
+            if (/^VISUAL_STATE (?:no_run|run=[a-z]+ web_calls=\d+ web_results=\d+ saved=\d+ inline=\d+ linked=\d+)$/.test(line))
+              console.error(line);
+            else console.error("VISUAL_STATE unavailable");
+          },
+        });
       } else if (runSuggestions) {
         await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events });
       } else {

@@ -4,6 +4,8 @@ import argparse
 import logging
 import re
 import os
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 import sys
 from types import ModuleType
@@ -28,27 +30,85 @@ MODEL = "deepseek-v4.1-flash"
 PROVIDER = str(uuid4())
 
 
+def report_error(error):
+    kind = type(error).__name__
+    if not re.fullmatch(r"[A-Za-z]+", kind):
+        kind = "Unknown"
+    status = getattr(error, "status_code", None)
+    code = status if type(status) is int and 100 <= status <= 599 else "none"
+    name = next((tool for tool in ("create_web_artifact", "create_text_artifact")
+                 if tool in str(error)), "none")
+    print(f"VISUAL_DIAG error={kind} http={code} tool={name}", file=sys.stderr, flush=True)
+
+
 class SafeDiagnostics(logging.Handler):
     def emit(self, record):
-        if not record.exc_info or record.exc_info[1] is None:
+        if record.exc_info and record.exc_info[1] is not None:
+            report_error(record.exc_info[1])
+
+
+def report_state(data):
+    with closing(sqlite3.connect((data / "yunyi.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
+        run = db.execute("SELECT id,state FROM agent_run ORDER BY id DESC LIMIT 1").fetchone()
+        states = {"执行中": "running", "完成": "done", "失败": "failed",
+                  "待确认": "approval", "等待确认": "approval", "已停止": "stopped"}
+        if run is None:
+            print("VISUAL_STATE no_run")
             return
-        error = record.exc_info[1]
-        kind = type(error).__name__
-        if not re.fullmatch(r"[A-Za-z]+", kind):
-            kind = "Unknown"
-        status = getattr(error, "status_code", None)
-        code = status if type(status) is int and 100 <= status <= 599 else "none"
-        name = next((tool for tool in ("create_web_artifact", "create_text_artifact")
-                     if tool in str(error)), "none")
-        print(f"VISUAL_DIAG error={kind} http={code} tool={name}", file=sys.stderr, flush=True)
+        calls, results = db.execute(
+            "SELECT count(*) FILTER(WHERE kind='tool'), count(*) FILTER(WHERE kind='result') "
+            "FROM agent_step WHERE run=? AND title='create_web_artifact'", (run[0],),
+        ).fetchone()
+        saved, inline = db.execute(
+            "SELECT count(*), count(*) FILTER(WHERE v.inline_visual=1) FROM run_resource r "
+            "JOIN resource_version v ON v.id=r.resource AND v.version=r.version WHERE r.run=?",
+            (run[0],),
+        ).fetchone()
+        linked = db.execute(
+            "SELECT count(*) FROM message_resource m JOIN run_resource r "
+            "ON r.resource=m.resource AND r.version=m.version WHERE r.run=?", (run[0],),
+        ).fetchone()[0]
+        print(f"VISUAL_STATE run={states.get(run[1], 'other')} web_calls={calls} "
+              f"web_results={results} saved={saved} inline={inline} linked={linked}")
+
+
+def trace_model():
+    original_translate = runtime.models.translate
+    original_client = runtime.models.http_client
+
+    def translate(error):
+        mapped = original_translate(error)
+        if mapped is not None:
+            report_error(error)
+        return mapped
+
+    async def request_started(_request):
+        print("VISUAL_HTTP request", file=sys.stderr, flush=True)
+
+    async def response_headers(response):
+        print(f"VISUAL_HTTP response={response.status_code}", file=sys.stderr, flush=True)
+
+    def client(*args, **kwargs):
+        result = original_client(*args, **kwargs)
+        result.event_hooks["request"].append(request_started)
+        result.event_hooks["response"].append(response_headers)
+        return result
+
+    runtime.models.translate = translate
+    runtime.models.http_client = client
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, type=Path)
-    data = parser.parse_args().data_dir.resolve()
+    parser.add_argument("--report", action="store_true")
+    args = parser.parse_args()
+    data = args.data_dir.resolve()
     if not data.parent.name.startswith("yunyi-visual-live-"):
         raise SystemExit("必须使用独立验收数据目录")
+    if args.report:
+        report_state(data)
+        raise SystemExit(0)
     key = os.environ.pop("OPENCODE_GO_API_KEY", "")
     if not key:
         raise SystemExit("缺少真实模型密钥，不能进行验收")
@@ -65,6 +125,7 @@ if __name__ == "__main__":
 
     # 固定目标，不接受运行时输入覆盖，防止带凭据访问其它主机。
     service.Vault = LiveVault
+    trace_model()
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace

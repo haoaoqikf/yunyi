@@ -7,7 +7,7 @@ const cases = [
   ["lever", "不用长段文字，直接在对话里用一幅可操作的图解释杠杆为什么能省力：把支点、两边力臂和负载画出来，滑动一个参数能看到力臂和所需的力怎样一起变化。"],
 ];
 
-async function visualLive(page, evidence) {
+async function visualLive(page, { evidence, timeout, report }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息" });
   const failures = [];
@@ -26,15 +26,16 @@ async function visualLive(page, evidence) {
       await question.waitFor();
       const failed = question.getByRole("button", { name: "重试", exact: true });
       const outcome = await Promise.race([
-        visual.waitFor({ timeout: 230000 }).then(() => "visual"),
-        failed.waitFor({ timeout: 230000 }).then(() => "failed"),
+        visual.waitFor({ timeout }).then(() => "visual"),
+        failed.waitFor({ timeout }).then(() => "failed"),
       ]);
       if (outcome === "failed") {
         const error = await failed.locator("..").innerText();
         // 输出应用的预定义错误类别，不记录提供方原始正文。
         const status = /HTTP (\d{3})/.exec(error)?.[1];
         const known = ["供应商拒绝认证", "等待模型回答超时", "无法连接供应商", "模型没有完整生成网页参数",
-          "本地执行失败", "上下文容量不足"].find((entry) => error.includes(entry));
+          "本地执行失败", "上下文容量不足", "工具参数被截断", "达到单次输出上限",
+          "供应商未返回文字", "供应商返回无法处理的响应", "内容过滤中断", "没有返回结果"].find((entry) => error.includes(entry));
         throw new Error(`模型请求失败：${known ?? (status ? "HTTP " + status : "应用未知错误")}`);
       }
       const iframe = visual.locator("iframe");
@@ -65,6 +66,7 @@ async function visualLive(page, evidence) {
       console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "内嵌主图、首屏控件、键盘操作改变图形，说明默认收起");
     } catch (error) {
       failures.push(id);
+      report();
       // 只输出断言摘要，不把模型网页、运行环境或凭据写入日志。
       console.error("FAIL", id, error.name, String(error.message).split("\n")[0].slice(0, 160));
     }
