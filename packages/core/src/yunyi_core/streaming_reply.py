@@ -10,6 +10,7 @@ from .replies import (
     MAX_COMPONENTS,
     REPLY_FIELDS,
     accepted,
+    is_reply_envelope,
     merged,
     joined_sections,
     place,
@@ -310,7 +311,7 @@ class ReplyPreview:
                     self.prose.write(self.wire_text.getvalue())
                 elif self.wire.stack:
                     continue
-                elif isinstance(root, dict) and root and root.keys() <= REPLY_FIELDS:
+                elif is_reply_envelope(root):
                     body, cards = self.wire.snapshot()
                     self.sections.extend(
                         (

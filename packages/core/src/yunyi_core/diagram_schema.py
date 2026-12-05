@@ -33,16 +33,19 @@ DIAGRAM_NODE_FIELDS = {
     "kind": {"enum": ["flow", "architecture", "state", "sequence", "gantt", "er"]},
     "title": _label(80),
     "direction": {"enum": ["down", "right"]},
+    "flowLanes": {"type": "integer", "minimum": 1, "maximum": 5},
     "nodes": _array(_object({
         "id": _ID, "label": _label(54), "detail": _label(100),
         "shape": {"enum": ["process", "decision", "terminal", "initial", "final"]},
         "group": _ID,
+        "rank": {"type": "integer", "minimum": 0, "maximum": 23},
+        "lane": {"type": "integer", "minimum": 0, "maximum": 4},
         "start": _DATE, "end": _DATE, "progress": {"type": "number", "minimum": 0, "maximum": 100},
         "attributes": _array(_object({
             "name": _label(42), "data_type": _label(28),
             "key": {"enum": ["primary", "foreign", "unique"]},
         }, ("name",)), MAX_ER_COLUMNS, 1),
-    }, ("id", "label")), MAX_DIAGRAM_NODES, 1),
+    }, ("id", "label")), MAX_DIAGRAM_NODES),
     "edges": _array(_object({
         "from": _ID, "to": _ID, "label": _label(24),
         "from_cardinality": _CARDINALITY, "to_cardinality": _CARDINALITY,
@@ -66,6 +69,15 @@ def diagram_issue(node):
     if any(item["group"] not in group_ids for item in node["nodes"] if "group" in item):
         return "nodes 中的 group 必须引用已声明的分组"
     kind = node["kind"]
+    lanes = node.get("flowLanes")
+    if lanes is not None:
+        if kind != "flow":
+            return False
+        slots = {(item.get("rank"), item.get("lane")) for item in node["nodes"]}
+        if len(slots) != len(ids) or any(rank is None or lane is None or lane >= lanes for rank, lane in slots):
+            return False
+    elif not ids or any(item.keys() & {"rank", "lane"} for item in node["nodes"]):
+        return False
     initial = [item["id"] for item in node["nodes"] if item.get("shape") == "initial"]
     final = {item["id"] for item in node["nodes"] if item.get("shape") == "final"}
     if kind == "state":

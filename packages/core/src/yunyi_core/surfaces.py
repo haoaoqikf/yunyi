@@ -161,6 +161,7 @@ class TrustPanel(BaseModel):
     capabilities: list[TrustCapability]
     task: int | None = None
     directory: str | None = None
+    standalone: bool | None = None
 
 
 TRUST_ACTIONS = {
@@ -501,7 +502,7 @@ class Surfaces:
         if row["kind"] == "execution_trust":
             payload = json.loads(row["payload"])
             actions = TRUST_ACTIONS[payload["mode"]]
-            if payload["mode"] == "grant" and not payload.get("task") and row["run_state"] != "等待授权":
+            if payload["mode"] == "grant" and not (payload.get("task") or payload.get("standalone")) and row["run_state"] != "等待授权":
                 return []
             if payload["mode"] == "status" and not payload["granted"]:
                 actions = ()

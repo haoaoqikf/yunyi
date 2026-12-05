@@ -113,29 +113,52 @@ def main():
             if not request.get("stream"):
                 self.send_error(400)
                 return
-            text = encode(request.get("messages", []))
+            messages = request.get("messages", [])
+            text = encode(messages)
+            user_text = encode(next((msg["content"] for msg in reversed(messages) if msg["role"] == "user"), ""))
             parts = approved_design(missing="缺失一个中点" in text) if args.approved_design else progressive_parts
-            if args.openui_check and "对照记录" in text:
-                parts = ["## 对照记录的趋势\n\n```yunyi-openui\n"
-                         'root = Visual([trend])\ntrend = TrendChart("每月记录", "项", ["一月", "二月", "三月"], '
-                         '[{label: "合计", values: [1, 4, 6]}])'
-                         "\n```\n", "\n三月记录最多。"]
-            if args.openui_check and "画目录分支" in text:
-                parts = ["## 目录选择\n\n```yunyi-openui\n"
-                         'root = Visual([flow])\nflow = FlowChart("保存目录", [{id: "work", label: "已有工作目录？", shape: "decision"}, '
-                         '{id: "fallback", label: "使用默认目录"}], [{from: "work", to: "fallback", label: "否"}])'
-                         "\n```\n\n没有工作目录时直接用默认目录。"
-                         "\n\n```yunyi-openui\nroot = Visual([invalid, repeated, badShape])\n"
-                         'invalid = FlowChart("悬空连线", [{id: "work", label: "目录"}], [{from: "work", to: "missing"}])\n'
-                         'repeated = FlowChart("重复连线", [{id: "work", label: "目录"}], '
-                         '[{from: "work", to: "work"}, {from: "work", to: "work"}])\n'
-                         'badShape = FlowChart("非法形状", [{id: "work", label: "目录", shape: "start"}], [])'
-                         "\n```\n\n```yunyi-openui\nroot = Visual([duplicate])\n"
-                         'duplicate = FlowChart("重复节点", [{id: "work", label: "目录"}, {id: "work", label: "工作目录"}], [])'
-                         "\n```"
-                         "\n\n```yunyi-openui\nroot = Visual([])\n"
-                         'blocked = @OpenUrl("https://example.com")'
-                         "\n```"]
+            tool = next((item["function"]["name"] for item in request.get("tools", [])
+                         if item["function"]["name"] in {"deliver_flowchart", "deliver_line_chart", "deliver_bar_chart", "deliver_table"}), None)
+            if args.approved_design and tool == "deliver_line_chart":
+                panel, tail = parts[0].split("\n\n", 1)
+                chart = json.loads(panel)["component"]["layout"]
+                parts = [encode({"body": "", "title": chart["title"], "unit": chart["y"]["unit"],
+                                 "categories": chart["categories"], "series": chart["series"], "tail": tail})]
+            if args.openui_check and tool == "deliver_line_chart":
+                parts = ['{"body":"## 对照记录的趋势","title":"每月记录","unit":"项",'
+                         '"categories":["一月","二月","三月"],"series":[{"label":"合计","values":[1,4,6]}]',
+                         ',"tail":"三月记录最多。"}']
+            if args.openui_check and tool == "deliver_table":
+                parts = [encode({"body": "先核对目录。", "title": "保存位置", "columns": ["情况", "去向"],
+                                 "rows": [["指定项目", "项目目录"], ["未指定", "默认目录"]], "tail": "结果可以排序。"})]
+            if args.openui_check and tool == "deliver_flowchart":
+                parts = ['{"body":"## 目录选择","title":"保存目录","lanes":1,"nodes":[',
+                         '{"id":"work","label":"已有工作目录？","rank":0,"lane":0,"shape":"decision"},',
+                         '{"id":"fallback","label":"使用默认',
+                         '目录","rank":1,"lane":0,"shape":"terminal"}],"edges":[',
+                         '{"source":"work","target":"fallback","label":"否"}',
+                         '],"tail":"没有工作目录时直接用默认目录。"}']
+                if "中途停止流程图" in user_text:
+                    parts[0] = parts[0].replace("保存目录", "中途停止示例")
+                if "坏格式流程图" in user_text:
+                    broken = {"body":"流程说明仍可阅读。","title":"格式错误的测试图","lanes":1,
+                                     "nodes":[{"id":"a","label":"起点","rank":0,"lane":0,"shape":"terminal"},
+                                              {"id":"b","label":"终点","rank":1,"lane":0,"shape":"terminal"}],
+                                      "edges":[{"source":"a","target":"b"}], "tail":""}
+                    if "悬空连线" in user_text:
+                        broken["edges"][0]["target"] = "missing"
+                    if "非法形状" in user_text:
+                        broken["nodes"][0]["shape"] = "start"
+                    if "重复节点" in user_text:
+                        broken["nodes"].append({"id":"a","label":"重复起点","rank":2,"lane":0,"shape":"process"})
+                    if "重复连线" in user_text:
+                        broken["edges"].append(broken["edges"][0].copy())
+                    if "额外字段" in user_text:
+                        broken["metadata"] = {"internal":"只用于检查有没有泄漏"}
+                    if "参数截断" in user_text:
+                        parts = [encode(broken)[:encode(broken).index('"edges"') + 7]]
+                    else:
+                        parts = [encode(broken)]
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("connection", "close")
@@ -148,6 +171,9 @@ def main():
                 self.wfile.flush()
 
             try:
+                if tool == "deliver_flowchart" and "坏格式流程图" in user_text:
+                    # 供应商甚至可能把参数误发到正文；专用回合也不能照显。
+                    frame({"role": "assistant", "content": '{"component":"只用于检查有没有泄漏"}'})
                 for stage, part in enumerate(parts):
                     if stage:
                         deadline = time.monotonic() + 35
@@ -156,8 +182,17 @@ def main():
                         if not (data / f"advance-{stage}").exists():
                             return
                     for chunk in (part,) if isinstance(part, str) else part:
-                        frame({"role": "assistant", "content": chunk})
-                frame({}, "stop")
+                        if tool and (args.openui_check or args.approved_design):
+                            call = {"index": 0, "function": {"arguments": chunk}}
+                            if stage == 0:
+                                call.update({"id": "call_visual", "type": "function"})
+                                call["function"]["name"] = tool
+                            frame({"role": "assistant", "tool_calls": [call]})
+                        else:
+                            frame({"role": "assistant", "content": chunk})
+                    if tool and (args.openui_check or args.approved_design):
+                        (data / f"visual-sent-{stage}").touch()
+                frame({}, "tool_calls" if tool and (args.openui_check or args.approved_design) else "stop")
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
             except OSError:
@@ -173,14 +208,9 @@ def main():
             save_setting(db, "vault", "delivery-fixture")
         # 通用浏览器核心入口要求该记录，纯结构化场景不会下载 PDF。
         (data / "delivery-fixture.json").write_text(encode({"pdf": origin + "/delivery.pdf"}), encoding="utf-8")
-        worker = threading.Thread(target=server.serve_forever)
-        worker.start()
-        try:
-            print("ready", flush=True)
-            sys.stdin.read()
-        finally:
-            server.shutdown()
-            worker.join()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        print("ready", flush=True)
+        sys.stdin.read()
 
 
 if __name__ == "__main__":

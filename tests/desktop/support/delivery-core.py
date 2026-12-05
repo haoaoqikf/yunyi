@@ -35,6 +35,7 @@ class FixtureVault:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, type=Path)
+    parser.add_argument("--discovery", action="store_true")
     parser.add_argument("--suggestions", action="store_true")
     args = parser.parse_args()
     data = args.data_dir.resolve(strict=True)
@@ -75,6 +76,43 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
+    if args.discovery:
+        from yunyi_core import discovery
+        official_collector = discovery.collector
+        loopback = f"http://127.0.0.1:{parsed.port}/releases"
+
+        def release_fixture(repo):
+            assert repo == "thesysdev/openui"
+            return official_collector(repo).replace(
+                "https://api.github.com/repos/thesysdev/openui/releases?per_page=12", loopback
+            )
+
+        discovery.collector = release_fixture
+        if sys.platform != "win32":
+            fixture_bin = data / "fixture-bin"
+            fixture_bin.mkdir()
+            shell = fixture_bin / "pwsh"
+            shell.write_text("#!" + sys.executable + "\n" + '''
+import json
+from pathlib import Path
+import sys
+from urllib.request import urlopen
+
+if "-Command" in sys.argv:
+    assert endpoint in sys.stdin.buffer.read().decode("utf-8")
+elif "-File" in sys.argv:
+    script = Path(sys.argv[-1]).read_text(encoding="utf-8-sig")
+    assert endpoint in script
+    with urlopen(endpoint, timeout=5) as response:
+        rows = json.load(response)
+    items = [{"tag": x["tag_name"], "title": x["name"][:140], "body": x["body"][:1250],
+              "published": x["published_at"]} for x in rows if not x["draft"] and not x["prerelease"]]
+    print(json.dumps({"kind": "project-releases", "version": 1, "items": items}, ensure_ascii=False))
+else:
+    raise SystemExit(1)
+'''.replace("import json", f"import json\nendpoint = {loopback!r}", 1), encoding="utf-8")
+            shell.chmod(0o700)
+            os.environ["PATH"] = str(fixture_bin) + os.pathsep + os.environ["PATH"]
     if args.suggestions:
         readings = iter((64, 68))
 

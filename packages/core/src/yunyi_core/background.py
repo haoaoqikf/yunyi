@@ -13,9 +13,10 @@ from threading import RLock, Thread
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from . import observation
+from . import discovery, observation
+from .background_protocol import release_rows
 from .errors import UserError
-from .execution_trust import TRUST_SETTING
+from .execution_trust import CAPABILITIES, TRUST_SETTING
 from .storage import message, setting
 
 log = logging.getLogger(__name__)
@@ -119,7 +120,11 @@ class BackgroundTasks:
         return path
 
     def save(self, id, name, script, schedule, timeout=120, delivery="conversation", revision=None, source=None):
-        if not self.trust.permits("background"):
+        return self._save(id, name, script, schedule, timeout, delivery, revision, source)
+
+    def _save(self, id, name, script, schedule, timeout, delivery, revision, source, *, associate=None):
+        authorization = self.trust.snapshot()
+        if authorization["granted"].get("background") != CAPABILITIES["background"][0]:
             raise UserError("登记后台任务需要全局授权。")
         script_path = self.entry(id, script)
         content = script_path.read_bytes()
@@ -133,6 +138,9 @@ class BackgroundTasks:
         stamp = now()
         due = schedule.get("at") if schedule["kind"] == "once" else next_time(schedule, stamp).isoformat()
         with self.lock, self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if setting(db, TRUST_SETTING, {}).get("revision") != authorization["revision"]:
+                raise UserError("授权已变化，请重新检查。")
             prior = db.execute("SELECT revision,state FROM background_task WHERE id=?", (id,)).fetchone()
             if prior and (revision != prior["revision"] or id in self.running):
                 raise UserError("任务已变化或正在运行，请重新查看任务。")
@@ -146,6 +154,8 @@ class BackgroundTasks:
                      due=excluded.due,revision=background_task.revision+1""",
                 (id, name.strip(), script, digest, json.dumps(schedule), timeout, delivery, source, due),
             )
+            if associate:
+                associate(db)
         self.failures.pop(id, None)
         self.wake.set()
         self.emit("timeline", {})
@@ -321,6 +331,8 @@ class BackgroundTasks:
     def _validate_result(result):
         if not isinstance(result, dict):
             raise ValueError("invalid task result")
+        if result.get("kind") == "project-releases":
+            return release_rows(result)
         if result.get("kind") == "event":
             return observation.validate_event(result)
         if result.get("kind") not in ("silent", "conversation", "notification", "failed"):
@@ -336,7 +348,8 @@ class BackgroundTasks:
         alert = None
         with self.store.connect() as db:
             is_event = result is not None and result["kind"] == "event"
-            if is_event:
+            is_discovery = result is not None and result["kind"] == "project-releases"
+            if is_event or is_discovery:
                 # 与暂停、重新登记及撤权的数据库更新串行；拒绝已失效运行的迟到结果。
                 db.execute("BEGIN IMMEDIATE")
                 current = db.execute(
@@ -350,6 +363,8 @@ class BackgroundTasks:
                        (state, json.dumps(result, ensure_ascii=False) if result is not None else None, run))
             if state == "完成" and result and is_event:
                 alert = observation.record(db, row, run, result)
+            elif state == "完成" and result and is_discovery:
+                alert = discovery.record(db, row, run, result)
             elif state == "完成" and result and result["kind"] in {"conversation", "notification"} and row["delivery"] != "silent":
                 db.execute(
                     "INSERT OR IGNORE INTO background_delivery(task,key) VALUES (?,?)",

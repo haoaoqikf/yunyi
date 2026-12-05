@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 async function openUI(page, { data, core }) {
+  page.setDefaultTimeout(12000);
   const prompt = "解释杠杆实验";
   const editor = page.getByPlaceholder("给云仪发消息…");
   await editor.fill(prompt);
@@ -32,7 +33,7 @@ async function openUI(page, { data, core }) {
   });
   assert.equal((await timeline()).result.messages.filter((m) => m.role === "用户").length, 1);
   await page.getByText("解释杠杆实验", { exact: true }).waitFor();
-  await page.getByPlaceholder("给云仪发消息…").fill("对照记录");
+  await page.getByPlaceholder("给云仪发消息…").fill("画一张折线图对照记录");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await page.getByRole("heading", { name: "对照记录的趋势" }).waitFor();
   await page.locator("[data-yunyi-openui]")
@@ -42,14 +43,91 @@ async function openUI(page, { data, core }) {
   await page.getByText("三月记录最多。", { exact: true }).waitFor();
   await page.reload();
   await page.getByRole("figure", { name: "每月记录" }).waitFor();
-  await page.getByPlaceholder("给云仪发消息…").fill("画目录分支");
+  fs.unlinkSync(path.join(data, "advance-1"));
+  await page.getByPlaceholder("给云仪发消息…").fill("给我画一个流程图吧。");
   await page.getByRole("button", { name: "发送", exact: true }).click();
-  await page.getByRole("figure", { name: "保存目录" }).waitFor();
+  await page.evaluate(() => {
+    window.__flowRawSeen = false;
+    const observe = () => {
+      window.__flowRawSeen ||= /"component"|FlowNode\(|只用于检查有没有泄漏/.test(document.body.innerText);
+    };
+    new MutationObserver(observe).observe(document.body, { childList: true, subtree: true, characterData: true });
+    observe();
+  });
+  const figure = page.locator("[data-yunyi-openui]").getByRole("figure", { name: "保存目录" });
+  const nodes = figure.locator("[data-diagram-node]");
+  const edges = figure.locator("[data-diagram-edge]");
+  const advance = (stage) => fs.writeFileSync(path.join(data, `advance-${stage}`), "");
+  const waitCount = async (locator, count) => {
+    if (count) await locator.nth(count - 1).waitFor({ state: "attached" }).catch(async (error) => { console.error(await page.locator("body").innerText()); throw error; });
+    assert.equal(await locator.count(), count);
+  };
+  await figure.waitFor();
+  await waitCount(nodes, 0); // 标题和画布先于第一个节点
+  advance(1);
+  await waitCount(nodes, 1);
+  await waitCount(edges, 0);
+  const firstX = await nodes.first().locator("text").getAttribute("x");
+  const firstY = await nodes.first().locator("text").getAttribute("y");
+  advance(2);
+  for (let tries = 0; tries < 100 && !fs.existsSync(path.join(data, "visual-sent-2")); tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert(fs.existsSync(path.join(data, "visual-sent-2")), "测试没有送出未写完的节点");
+  assert.doesNotMatch((await timeline()).result.streaming?.body ?? "", /使用默认|"nodes"/);
+  await waitCount(nodes, 1);
+  advance(3);
+  await waitCount(nodes, 2);
+  await waitCount(edges, 0);
+  assert.equal(await nodes.first().locator("text").getAttribute("x"), firstX);
+  assert.equal(await nodes.first().locator("text").getAttribute("y"), firstY);
+  advance(4);
+  await waitCount(edges, 1);
+  assert.equal(await page.getByText("没有工作目录时直接用默认目录。", { exact: true }).count(), 0);
+  advance(5);
   await page.getByText("没有工作目录时直接用默认目录。", { exact: true }).waitFor();
-  await page.getByText("这段图形未能显示。", { exact: true }).waitFor();
-  const invalidFlow = page.getByText("流程图数据未完整生成。", { exact: true });
-  await invalidFlow.nth(3).waitFor();
-  assert.equal(await invalidFlow.count(), 4);
+  await editor.fill("给我做一个表格，比较保存位置");
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  await page.getByRole("table", { name: "保存位置" }).waitFor();
+  await page.getByText("结果可以排序。", { exact: true }).waitFor();
+  for (let stage = 1; stage <= 5; stage++) fs.unlinkSync(path.join(data, `advance-${stage}`));
+  const cancelFlow = "画一个流程图（中途停止流程图）";
+  await editor.fill(cancelFlow);
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  const stoppedFigure = page.getByRole("figure", { name: "中途停止示例" });
+  await stoppedFigure.waitFor();
+  advance(1);
+  await waitCount(stoppedFigure.locator("[data-diagram-node]"), 1);
+  await page.getByRole("button", { name: "停止回答", exact: true }).click();
+  for (let tries = 0; tries < 120; tries++) {
+    rows = (await timeline()).result.messages;
+    if (rows.some((m) => m.body === cancelFlow && m.status === "已取消")) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(rows.find((m) => m.body === cancelFlow)?.status, "已取消");
+  await page.reload();
+  await waitCount(stoppedFigure.locator("[data-diagram-node]"), 1);
+  await waitCount(stoppedFigure.locator("[data-diagram-edge]"), 0);
+  await page.evaluate(() => {
+    const prior = window.__flowRawSeen ?? false;
+    window.__flowRawSeen = prior;
+    new MutationObserver(() => {
+      window.__flowRawSeen ||= /"component"|FlowNode\(|只用于检查有没有泄漏/.test(document.body.innerText);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  for (const defect of ["额外字段", "悬空连线", "非法形状", "重复节点", "重复连线", "参数截断"]) {
+    const input = `画一个流程图吧（坏格式流程图：${defect}）`;
+    await editor.fill(input);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    const turn = page.locator('article[data-author="user"]').filter({hasText: input});
+    await turn.getByRole("button", { name: "重试", exact: true }).waitFor();
+    assert.match(await turn.innerText(), /图形未能生成/);
+  }
+  assert.doesNotMatch(await page.locator("body").innerText(), /"component"|FlowNode\(|只用于检查有没有泄漏/);
+  assert.equal(await page.evaluate(() => window.__flowRawSeen), false, "流式过程中展示了原始图形声明");
+  await page.reload();
+  await waitCount(edges, 1);
+  assert.doesNotMatch(await page.locator("body").innerText(), /"component"|FlowNode\(|只用于检查有没有泄漏/);
   assert.equal(page.context().pages().length, 1, "声明中禁止打开新窗口的动作");
   console.log("PASS 正式桌面 OpenUI：流式 Markdown、停止重开、图先于图后文字出现、折线图与流程图；模型来源为控制夹具。");
 }

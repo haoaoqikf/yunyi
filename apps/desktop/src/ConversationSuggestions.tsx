@@ -7,7 +7,7 @@ interface Suggestion {
 
 export const STARTER_SUGGESTIONS: Suggestion[] = [
   { label: "查看电脑状态", draft: "帮我查看这台电脑的状态，重点看当前内存占用。" },
-  { label: "持续关注一个变化", draft: "我想让你持续关注一个变化，先和我确认观察对象、提醒条件和频率。" },
+  { label: "设个定时任务", draft: "每周五下午 6 点提醒我整理本周工作。" },
   { label: "生成可操作的网页", draft: "帮我生成一个可操作的网页，先和我确认用途和要提供的操作。" },
 ];
 

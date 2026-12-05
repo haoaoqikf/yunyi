@@ -1247,6 +1247,11 @@
                 "right"
               ]
             },
+            "flowLanes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5
+            },
             "nodes": {
               "type": "array",
               "items": {
@@ -1280,6 +1285,16 @@
                   "group": {
                     "type": "string",
                     "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,31}$"
+                  },
+                  "rank": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 23
+                  },
+                  "lane": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4
                   },
                   "start": {
                     "type": "string",
@@ -1334,7 +1349,7 @@
                 ],
                 "additionalProperties": false
               },
-              "minItems": 1,
+              "minItems": 0,
               "maxItems": 24
             },
             "edges": {

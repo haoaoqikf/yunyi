@@ -397,7 +397,7 @@ def test_requested_visual_retries_with_specific_validation_issue(tmp_path, vault
         for panel in (invalid, valid)
     ]
     with harness(tmp_path, vault, steps=steps) as (app, provider):
-        sent = app.handlers["chat.send"](text=question)["id"]
+        sent = app.handlers["chat.send"](text=f"用内置面板{question}")["id"]
         answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
         assert len(provider.requests) == 2
         retry = json.dumps(provider.requests[1]["body"], ensure_ascii=False)
@@ -413,7 +413,7 @@ def test_requested_visual_can_follow_another_panel(tmp_path, vault):
 
     output = json.dumps({"body": "先比较成本，再看流程。", "components": [_SIMPLE, _FLOW]}, ensure_ascii=False)
     with harness(tmp_path, vault, steps=[{"kind": "text", "text": output}]) as (app, provider):
-        sent = app.handlers["chat.send"](text="画一个流程图")["id"]
+        sent = app.handlers["chat.send"](text="用内置面板画一个流程图")["id"]
         answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
         assert len(provider.requests) == 1
         assert [part["layout"]["kind"] for part in answer["detail"]["components"]] == ["bar", "flow"]

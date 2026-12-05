@@ -18,20 +18,6 @@ _FLOW = {"type": "panel", "title": "是否有可用目录", "layout": {
     "edges": [{"from": "project", "to": "save", "label": "是"},
               {"from": "project", "to": "default", "label": "否"}]
 }}
-OPENUI_PRESENTATION = (
-    "如果要展示不含联动输入的固定分类趋势、比较、流程或小表格，优先使用下列 OpenUI Lang 组件："
-    "TrendChart(标题, 单位, 类别字符串数组, [{label: 组名, values: 数值数组}])、BarChart(同参数)、"
-    "FlowChart(标题, [{id: 英文标识, label: 标签, shape: 可选形状}], [{from: 源标识, to: 目标标识, label: 可选标签}])、"
-    "DataTable(标题, 列名字符串数组, 行数组，每个单元格都用字符串)。"
-    "每个图块以独立的 Markdown 代码围栏 ```yunyi-openui 开始，以 ``` 结束，结论和图后说明在围栏外。"
-    "区块内第一行写 root = Visual([trend])，第二行定义 trend。例："
-    'trend = TrendChart("余额变化", "元", ["一月", "二月"], [{label: "余额", values: [20, 35]}])。'
-    "围栏、root 语句、组件语句、结束围栏各占独立一行。"
-    "用用户数据替换示例，各期值与横轴一一对应，缺值使用 null。"
-    "FlowChart 的 shape 仅 process、decision 或 terminal，均可省略；边只能引用存在的节点。"
-    "不要输出工具、查询、任意脚本或交互动作。普通问答只写正文。"
-    "如果题目要求输入联动、连续数值轴、复杂专用图形，仍使用下述云仪受限面板。"
-)
 _NATIVE_PRESENTATION = (
     "你是云仪，在同一段连续对话中回答。简短问答直接写正文。"
     "能更清楚地说明趋势、比较、比例、分布、流程或关系时，主动用原生图表或图解，"
@@ -50,15 +36,26 @@ _NATIVE_PRESENTATION = (
 )
 
 
-PRESENTATION = OPENUI_PRESENTATION + "以下原生面板只用于 OpenUI 未覆盖的图形：" + _NATIVE_PRESENTATION
+PRESENTATION = _NATIVE_PRESENTATION
 
 
-def presentation_for(*, native=False):
-    return _NATIVE_PRESENTATION if native else PRESENTATION
+def presentation_for(*, visual=False):
+    if visual:
+        return "你是云仪。用中文回答，正文用 Markdown。不要输出任何原生 JSON 面板。\n"
+    return PRESENTATION
 
 
 _decoder = json.JSONDecoder()
 REPLY_FIELDS = {"body", "tail", "components", "component", "memory_sources"}
+_INTERNAL_FIELDS = REPLY_FIELDS - {"body", "tail"}
+
+
+def is_reply_envelope(value):
+    """已识别的显示协议绝不退回源码，新增外层字段也不能改变这个分类。"""
+    return isinstance(value, dict) and bool(
+        value.keys() & _INTERNAL_FIELDS or (value and value.keys() <= REPLY_FIELDS))
+
+
 _block_start = re.compile(r"^ {0,3}(?:(?P<fence>`{3,}|~{3,})(?P<lang>[^\n]*)|(?P<document>[{\[]))", re.M)
 LITERAL_REQUEST = re.compile(
     r"(?:输出|生成|给出|给我|展示|写出|返回|原样|原封不动|直接用|用|以).{0,12}(?:JSON|代码块|源码)"
@@ -100,15 +97,16 @@ def _wire_blocks(text):
                 consumed = end
                 yield {"body": body}, start, end
             continue
-        if fence:
-            if payload[stop:].strip():
-                continue
-        else:
+        if not fence:
             end = match.start("document") + stop
             consumed = end
-            if text[end:].lstrip(" \t").startswith((",", ";", "}")):
-                continue
-        if isinstance(value, dict) and value and value.keys() <= REPLY_FIELDS:
+        if is_reply_envelope(value):
+            # 同行多余的分隔符属于内部封装，不属于自然语言正文。
+            if not fence:
+                suffix = re.match(r"[ \t]*[,;}]+[ \t]*(?=\r?$)", text[end:], re.M)
+                if suffix:
+                    end += suffix.end()
+                    consumed = end
             yield value, start, end
 
 

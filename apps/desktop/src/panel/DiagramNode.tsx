@@ -5,6 +5,7 @@ import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
 export type DiagramAttribute = { name: string; data_type?: string; key?: "primary" | "foreign" | "unique" };
 export type DiagramItem = {
   id: string; label: string; detail?: string; shape?: "process" | "decision" | "terminal" | "initial" | "final"; group?: string;
+  rank?: number; lane?: number;
   start?: string; end?: string; progress?: number; attributes?: DiagramAttribute[];
 };
 type Cardinality = "1" | "0..1" | "0..*" | "1..*";
@@ -19,6 +20,7 @@ export type DiagramNode = {
   nodes: DiagramItem[];
   edges: DiagramEdge[];
   groups?: DiagramGroup[];
+  flowLanes?: number;
 };
 
 type Position = { x: number; y: number; primary: number; cross: number; rank: number };
@@ -60,7 +62,8 @@ function flowRanks(node: DiagramNode) {
 function layoutDiagram(node: DiagramNode) {
   const groups = new Map((node.groups ?? []).map((group, index) => [group.id, index]));
   const layered = node.kind === "architecture" && groups.size > 0;
-  const ranks = layered
+  const fixed = node.kind === "flow" && node.flowLanes != null;
+  const ranks = fixed ? new Map(node.nodes.map(({id, rank}) => [id, rank ?? 0])) : layered
     ? new Map(node.nodes.map((item) => [item.id, groups.get(item.group ?? "") ?? groups.size]))
     : flowRanks(node);
   const rows: DiagramItem[][] = [];
@@ -72,11 +75,11 @@ function layoutDiagram(node: DiagramNode) {
   const crossHalf = (horizontal ? boxHeight : boxWidth) / 2;
   const start = 50 + primaryHalf;
   const crossStart = 34 + crossHalf;
-  const maxRow = Math.max(1, ...rows.filter(Boolean).map((items) => items.length));
+  const maxRow = fixed ? node.flowLanes! : Math.max(1, ...rows.filter(Boolean).map((items) => items.length));
   const forwardEnd = crossStart * 2 + crossStep * (maxRow - 1);
   const returnCount = node.edges.filter((edge) => (ranks.get(edge.to) ?? 0) <= (ranks.get(edge.from) ?? 0)).length;
   const primarySize = start * 2 + primaryStep * Math.max(0, rows.length - 1);
-  const crossSize = forwardEnd + (returnCount ? (horizontal ? 58 : 72) : 0);
+  const crossSize = forwardEnd + (fixed || returnCount ? (horizontal ? 58 : 72) : 0);
   const width = horizontal ? primarySize : crossSize;
   const height = horizontal ? crossSize : primarySize;
   const xy = (primary: number, cross: number) => horizontal ? [primary, cross] as const : [cross, primary] as const;
@@ -85,7 +88,7 @@ function layoutDiagram(node: DiagramNode) {
   rows.forEach((items, rank) => {
     items.forEach((item, index) => {
       const primary = start + rank * primaryStep;
-      const cross = crossStart + crossStep * (index + (maxRow - items.length) / 2);
+      const cross = crossStart + crossStep * (fixed ? item.lane ?? 0 : index + (maxRow - items.length) / 2);
       const [x, y] = xy(primary, cross);
       position.set(item.id, { x, y, primary, cross, rank });
     });
