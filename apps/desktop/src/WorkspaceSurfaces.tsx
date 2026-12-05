@@ -1,6 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
-import type { Panel, ResourceReference } from "./client";
+import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
+import type { DiscoveryItem, Panel, ResourceReference } from "./client";
+import { Discovery } from "./Discovery";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { panelKey, type PanelPreview } from "./panel/expand";
@@ -40,14 +41,16 @@ export function restoreReadingAnchor(thread: HTMLElement, anchor: ReadingAnchor)
   return true;
 }
 
-export function useSideSurface({
-  root, thread, editor, restoreScroll, chatVisible,
+export function useWorkspaceSurfaces({
+  root, thread, editor, restoreScroll, chatVisible, discoveryItems, discoveryAllowed,
 }: {
   root: RefObject<HTMLDivElement | null>;
   thread: RefObject<HTMLElement | null>;
   editor: RefObject<HTMLTextAreaElement | null>;
   restoreScroll: RefObject<ReadingAnchor | null>;
   chatVisible: boolean;
+  discoveryItems: DiscoveryItem[];
+  discoveryAllowed: boolean;
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const current = useRef<Session | null>(null);
@@ -151,6 +154,8 @@ export function useSideSurface({
   return {
     layout,
     session,
+    discoveryItems,
+    discoveryVisible: discoveryAllowed && chatVisible && !session && discoveryItems.length > 0,
     panelPreview,
     resourcePreview: session?.view.kind === "resource" ? session.view.key : null,
     openResource,
@@ -159,10 +164,58 @@ export function useSideSurface({
   };
 }
 
-export function SideSurfaceHost({ host, enabled }: { host: ReturnType<typeof useSideSurface>; enabled: boolean }) {
+type WorkspaceLayoutProps = ComponentPropsWithoutRef<"div"> & {
+  root: RefObject<HTMLDivElement | null>;
+  thread: RefObject<HTMLElement | null>;
+  editor: RefObject<HTMLTextAreaElement | null>;
+  showDiscovery: boolean;
+  rightLayout: "closed" | "split" | "focus";
+  dialogOpen: boolean;
+  followTail: RefObject<boolean>;
+};
+
+/** 在网格改变前保留阅读位置，不重建对话。右侧预览的定位由同一宿主的显式打开/关闭路径处理。 */
+export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
+  getSnapshotBeforeUpdate(previous: WorkspaceLayoutProps) {
+    if (previous.showDiscovery === this.props.showDiscovery || previous.rightLayout !== "closed"
+        || this.props.rightLayout !== "closed") return null;
+    const thread = this.props.thread.current;
+    if (!thread || thread.closest("[hidden]")) return null;
+    return {
+      anchor: readAnchor(thread),
+      tail: this.props.followTail.current,
+      discoveryFocused: Boolean(document.activeElement?.closest(".discovery-panel")),
+    };
+  }
+
+  componentDidUpdate(_previous: WorkspaceLayoutProps, _state: unknown,
+    saved: ReturnType<WorkspaceLayout["getSnapshotBeforeUpdate"]>) {
+    if (!saved) return;
+    const { thread, editor, dialogOpen, showDiscovery } = this.props;
+    const scroll = thread.current;
+    if (scroll && !scroll.closest("[hidden]")) {
+      if (saved.tail) scroll.scrollTop = scroll.scrollHeight;
+      else if (saved.anchor) restoreReadingAnchor(scroll, saved.anchor);
+    }
+    if (!showDiscovery && !dialogOpen && saved.discoveryFocused && !editor.current?.closest("[hidden]"))
+      editor.current?.focus({ preventScroll: true });
+  }
+
+  render() {
+    const { root, thread, editor, showDiscovery, rightLayout, dialogOpen, followTail, ...props } = this.props;
+    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-preview-layout={rightLayout} />;
+  }
+}
+
+export function WorkspaceSurfaces({ host, enabled, discovery }: {
+  host: ReturnType<typeof useWorkspaceSurfaces>;
+  enabled: boolean;
+  discovery: Omit<ComponentProps<typeof Discovery>, "items">;
+}) {
   const { session, layout, closeVisible } = host;
 
   return <>
+    {host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}
     {layout.separator}
     {session && closeVisible && (
       <SurfaceFrame key={session.id} view={session.view}

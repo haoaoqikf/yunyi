@@ -102,6 +102,10 @@ if __name__ == "__main__":
                 ("Build plan for public preview", "plan", "The plan is available."),
                 ("Incremental bundling lands in Rivet", "incremental",
                  "Incremental bundling updates modules independently."),
+                ("Incremental bundling compares cache strategies", "incremental-2", "A report examines build caching."),
+                ("Benchmarks of incremental bundling on mobile", "incremental-3", "A report examines mobile builds."),
+                ("Using incremental bundling with remote teams", "incremental-4", "A report examines shared workflows."),
+                ("Browser isolation changes for desktop clients", "browser-isolation", "A browser process is isolated."),
             ]:
                 item = SubElement(channel, "item")
                 SubElement(item, "title").text = title

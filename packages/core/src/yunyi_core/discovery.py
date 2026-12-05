@@ -392,7 +392,7 @@ class Discovery:
                 rows.append({**row, "interest": subject})
         return rows
 
-    def snapshot(self, db, messages, *, historical=False, model_ready=True):
+    def snapshot(self, db, messages, *, historical=False, model_ready=True, all_matches=False):
         if historical:
             return {"items": []}
         now = datetime.now(timezone.utc)
@@ -431,7 +431,7 @@ class Discovery:
                 draft = f"请核实这条关于「{subject}」的消息：具体有什么变化，实际影响是什么？来源：{row['url']}"
             items.append({"id": key, "kind": "change", "title": row["title"], "reason": reason,
                           "draft": draft, "source": {"label": row["feed"], "url": row["url"], "time": row["published"]}})
-            if len(items) == 2:
+            if not all_matches and len(items) == 2:
                 break
         used = {row["id"] for row in db.execute("SELECT id FROM capability_use")}
         # 直接使用旧版真实产物/观察也算用过；不读取历史回答里模型自称做过的事。
@@ -458,20 +458,21 @@ class Discovery:
                                                       "reason": reason, "draft": draft}))
                         break
         ranked.sort(key=lambda row: (row[0], row[1]))
-        items.extend(row[2] for row in ranked[:3 - len(items)])
+        items.extend(row[2] for row in (ranked if all_matches else ranked[:3 - len(items)]))
         return {"items": items}
 
-    def dismiss(self, id):
-        if not isinstance(id, str) or not re.fullmatch(r"(?:change:[a-f0-9]{24}|capability:[a-z-]{1,40})", id):
-            raise UserError("推荐已变化，请重新打开。")
-        if id.startswith("capability:") and id.split(":", 1)[1] not in DISCOVERY_CAPABILITIES:
-            raise UserError("推荐已变化，请重新打开。")
-        cutoff = (datetime.now(timezone.utc) + timedelta(days=14 if id.startswith("change:") else 7)).isoformat()
-        with self.store.connect() as db:
-            db.execute("INSERT INTO discovery_dismissal(id,until) VALUES (?,?) "
-                       "ON CONFLICT(id) DO UPDATE SET until=excluded.until", (id, cutoff))
-        self.background.emit("timeline", {})
-        return {"saved": True}
+    def dismiss(self, db, ids):
+        now = datetime.now(timezone.utc)
+        rows = []
+        for id in dict.fromkeys(ids):
+            if not isinstance(id, str) or not re.fullmatch(r"(?:change:[a-f0-9]{24}|capability:[a-z-]{1,40})", id):
+                raise UserError("这条发现已变化。")
+            if id.startswith("capability:") and id.split(":", 1)[1] not in DISCOVERY_CAPABILITIES:
+                raise UserError("这条发现已变化。")
+            cutoff = (now + timedelta(days=14 if id.startswith("change:") else 7)).isoformat()
+            rows.append((id, cutoff))
+        db.executemany("INSERT INTO discovery_dismissal(id,until) VALUES (?,?) "
+                       "ON CONFLICT(id) DO UPDATE SET until=excluded.until", rows)
 
     def tick(self):
         """同本机任务轮询启动有界的后台读操作，不阻塞任务执行或会话请求。"""

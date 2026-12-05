@@ -25,7 +25,6 @@ import {
   type PanelFocus,
 } from "./client";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
-import { Discovery } from "./Discovery";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
 import { ModalHost } from "./ModalHost";
@@ -41,7 +40,7 @@ import {
 } from "./StreamingReply";
 import { MessageResources, ActiveResourcePreview } from "./Resources";
 import { PanelExpandContext } from "./panel/expand";
-import { SideSurfaceHost, readAnchor, restoreReadingAnchor, useSideSurface, type ReadingAnchor } from "./SideSurfaceHost";
+import { WorkspaceLayout, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
 import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
 import { Textarea } from "./design-system/components/Textarea";
@@ -183,8 +182,13 @@ function DesktopApp() {
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const sideSurface = useSideSurface({
+  const decisionPending = modals.length > 0 || (data.surfaces ?? []).some(
+    surface => surface.phase === "pending" && surface.kind !== "run" && surface.actions.length > 0,
+  );
+  const sideSurface = useWorkspaceSurfaces({
     root: layoutRoot, thread, editor, restoreScroll, chatVisible: panel === "对话",
+    discoveryItems: data.discovery?.items ?? [],
+    discoveryAllowed: loaded && online && !decisionPending && anchor === null && !data.newer,
   });
   const previewLayout = sideSurface.layout;
 
@@ -700,20 +704,17 @@ function DesktopApp() {
     (surface) => surface.kind !== "run" && surface.phase === "pending"
       && surface.actions.length > 0 && !visiblePending.has(surface.id),
   );
-  const discoveryBlocked = Boolean(
-    sideSurface.session || modals.length || anchor !== null || data.newer
-    || (data.surfaces ?? []).some(surface => surface.phase === "pending" && surface.actions.length > 0)
-  );
   const welcome = loaded && online && messages.length === 0 && !data.older && !data.newer
     && !data.streaming && !sendingQuestion && !data.tasks.length && !(data.surfaces?.length);
 
   const nativeCaption = isTauri();
   return (
-    <div
+    <WorkspaceLayout
       className="layout"
-      ref={layoutRoot}
+      root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
+      showDiscovery={sideSurface.discoveryVisible} rightLayout={previewLayout.layout}
+      dialogOpen={decisionPending}
       style={previewLayout.style}
-      data-preview-layout={previewLayout.layout}
       data-preview-dragging={previewLayout.dragging || undefined}
       data-connection={connection}
     >
@@ -721,14 +722,6 @@ function DesktopApp() {
       <header className="toolbar" data-native-caption={nativeCaption || undefined} ref={toolbar}>
         {!nativeCaption && <div className="brand"><BrandMark />云仪</div>}
         {panel === "对话" ? <div className="toolbar-actions">
-          {loaded && <Discovery data={data.discovery}
-            ambient={online && !busy && !input && !drafts.length && !focus && !panelFocus}
-            draftBlocked={Boolean(input || drafts.length || focus || panelFocus)}
-            busy={!online || busy || sendingQuestion || Boolean(data.streaming)}
-            blockedBySurface={discoveryBlocked}
-            onChoose={chooseSuggestion}
-            run={run}
-          />}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
           </Button>
@@ -972,7 +965,12 @@ function DesktopApp() {
         </form>
         </div>
       </main>
-      <SideSurfaceHost host={sideSurface} enabled={panel === "对话" && !modals.length} />
+      <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length} discovery={{
+        draftBlocked: Boolean(input || drafts.length || focus || panelFocus),
+        busy: busy || sendingQuestion || Boolean(data.streaming),
+        onChoose: chooseSuggestion,
+        onDismiss: id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id })),
+      }} />
       {settingsOpened && (
         <Suspense fallback={<div className="preferences-loading" />}>
           <Preferences
@@ -996,6 +994,6 @@ function DesktopApp() {
           error={surfaceError?.id === modals[0].id ? surfaceError.text : undefined}
         />
       )}
-    </div>
+    </WorkspaceLayout>
   );
 }

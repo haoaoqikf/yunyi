@@ -40,7 +40,7 @@ export function usePreviewLayout(
   const drag = useRef<{ id: number; offset: number; last: number } | null>(null);
 
   const narrow = width <= NARROW;
-  const layout = !open ? "closed" : narrow || focused ? "focus" : "split";
+  const layout: "closed" | "focus" | "split" = !open ? "closed" : narrow || focused ? "focus" : "split";
   const usable = Math.max(width - DIVIDER, MIN_CHAT + MIN_PREVIEW);
   const minimum = MIN_CHAT / usable;
   const maximum = 1 - MIN_PREVIEW / usable;

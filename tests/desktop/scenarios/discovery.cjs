@@ -5,16 +5,16 @@ const path = require("node:path");
 
 async function discovery(page, { calls, request, restart, events }) {
   page.setDefaultTimeout(15000);
-  const toggle = page.getByRole("button", { name: "值得看看", exact: true });
   const box = page.getByRole("textbox", { name: "消息" });
-  const panel = page.getByRole("region", { name: "值得看看" });
-  const open = async () => {
-    if (!await panel.isVisible()) await toggle.click();
-    await panel.waitFor();
-  };
-  const close = async () => {
-    if (await panel.isVisible()) await page.keyboard.press("Escape");
-    await panel.waitFor({ state: "hidden" });
+  const panel = page.getByRole("complementary", { name: "发现", exact: true });
+  const layout = page.locator(".layout");
+  const chat = page.getByRole("main", { name: "对话" });
+  const thread = chat.getByRole("region", { name: "连续对话" });
+  const noPanel = async () => {
+    await panel.waitFor({ state: "detached" });
+    assert.equal(await layout.getAttribute("data-discovery-visible"), null, "空态不能保留分栏");
+    const c = await chat.boundingBox(), w = await layout.boundingBox();
+    assert.ok(c && w && Math.abs(c.x - w.x) < 1 && Math.abs(c.width - w.width) < 1);
   };
   const send = async (question, answer) => {
     if (question !== null) await box.fill(question);
@@ -38,11 +38,9 @@ async function discovery(page, { calls, request, restart, events }) {
   const items = async () => (await timeline()).discovery.items;
   const writes = () => calls.filter(x => x.method === "chat.send").length;
   const headline = "CSS compatibility improves in Chromium";
-  await open();
-  assert.equal(await panel.getByText("项目关注", { exact: true }).count(), 0);
-  assert.equal(await panel.getByText("添加关注", { exact: true }).count(), 0);
-  assert.equal(await panel.getByText("设个定时任务", { exact: true }).count(), 0);
-  await close();
+  await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "值得看看", exact: true }).count(), 0, "彻底移除旧入口");
+  await noPanel();
 
   await send("帮我分析浏览器 CSS 兼容性，我在做一个交互网页。", "可以从 CSS 属性、浏览器版本和回退样式三方面检查。");
   const change = await wait(async () => (await items()).find(item => item.kind === "change" && item.title === headline));
@@ -54,16 +52,17 @@ async function discovery(page, { calls, request, restart, events }) {
 
   const before = writes();
   await box.fill("正在编辑的内容");
-  await open();
-  const row = panel.getByRole("button", { name: headline, exact: true });
+  await panel.waitFor();
+  const row = panel.getByRole("button", { name: `填入问题：${headline}`, exact: true });
   await row.waitFor();
   assert.equal(await row.isDisabled(), true);
-  await close();
   assert.equal(await box.inputValue(), "正在编辑的内容");
   assert.equal(writes(), before);
   await box.clear();
-  await open();
+  await panel.waitFor();
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
+  const left = await panel.boundingBox(), firstChat = await chat.boundingBox();
+  assert.ok(left && firstChat && left.x === 0 && Math.abs(firstChat.x - left.width) < 1, "发现是实际左列");
   if (evidence) {
     fs.mkdirSync(evidence, { recursive: true });
     await page.screenshot({ path: path.join(evidence, "discovery-desktop.png") });
@@ -77,18 +76,17 @@ async function discovery(page, { calls, request, restart, events }) {
   assert.ok((await box.inputValue()).includes(change.source.url));
   assert.equal(writes(), before, "选中只写草稿");
   await send(null, "我已收到你选择核查的发布。");
-  await open();
-  const skipped = panel.getByRole("button", { name: `略过：${headline}` });
+  await panel.waitFor();
+  const skipped = panel.getByRole("button", { name: `忽略：${headline}` });
   await skipped.click();
   await wait(async () => !(await items()).some(item => item.id === change.id));
-  await close();
 
   await send("我正在设计一个网页的交互流程，先给我一些建议", "先明确网页的用途与可操作范围。");
   const capability = await wait(async () => (await items()).find(item => item.kind === "capability"
     && /网页/.test(item.title)));
-  await open();
+  await panel.waitFor();
   await panel.getByRole("heading", { name: "可以试试", exact: true }).waitFor();
-  await panel.getByRole("button", { name: capability.title, exact: true }).click();
+  await panel.getByRole("button", { name: `填入问题：${capability.title}`, exact: true }).click();
   assert.ok((await box.inputValue()).length > 0);
   assert.equal(writes(), before + 2);
   assert.ok((await items()).some(item => item.id === capability.id), "点击本身不算用过");
@@ -105,18 +103,59 @@ async function discovery(page, { calls, request, restart, events }) {
   await send("换个话题：first、plan", "这些单词没有说明具体关注对象。");
   assert.equal((await items()).filter(item => item.kind === "change").length, 0,
     "first、非停词 plan 及旧 CSS 话题均不能生成无关新闻");
+  await page.setViewportSize({ width: 1320, height: 860 });
   await send("换个话题，我想研究 incremental bundling 在构建链里怎么用。", "增量打包的关键是识别受影响模块。");
-  const novel = await wait(async () => (await items()).find(item => item.kind === "change"));
+  const novel = await wait(async () => (await items()).find(item => item.title === "Incremental bundling lands in Rivet"));
   assert.equal(novel.title, "Incremental bundling lands in Rivet");
   assert.match(novel.reason, /incremental bundling/);
   assert.match(novel.draft, /核实.*incremental bundling.*实际影响/);
   assert.match(novel.source.url, /^https:\/\/(?:example|other)\.test\/incremental$/);
   const writesBeforeNovelClick = writes();
-  await open();
-  await panel.getByRole("button", { name: novel.title, exact: true }).click();
+  await panel.waitFor();
+  await panel.getByRole("button", { name: `填入问题：${novel.title}`, exact: true }).click();
   assert.equal(await box.inputValue(), novel.draft, "草稿忠实保留主题和可信来源，保持可编辑");
   assert.equal(writes(), writesBeforeNovelClick);
+  const file = page.getByRole("button", { name: /discovery-check\.html/ });
+  assert.equal(await page.locator("aside.resource-panel").count(), 0, "推荐、生成和预览都不自动展开右侧");
+  await file.click();
+  const preview = page.getByRole("complementary", { name: /discovery-check\.html 资源面板/ });
+  await preview.waitFor();
+  await panel.waitFor({ state: "detached" });
+  await preview.getByRole("button", { name: "关闭", exact: true }).click();
+  await panel.waitFor();
+  assert.equal(await box.inputValue(), novel.draft);
+  await thread.evaluate(el => { el.scrollTop = 100; });
+  await page.waitForFunction(el => el.scrollTop >= 98, await thread.elementHandle());
+  const reading = () => thread.evaluate(el => {
+    const top = el.getBoundingClientRect().top;
+    const a = [...el.querySelectorAll("article[id^='msg-']")].find(m => m.getBoundingClientRect().bottom > top);
+    return {id: a?.id, offset: a?.getBoundingClientRect().top - top};
+  });
+  const anchor = await reading();
+  assert.ok(anchor.id, "测试必须先定位一条可见消息");
+  assert.equal((await items()).filter(x => x.kind === "change").length, 2, "四条候选只显示前两条");
+  if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-before-ignore.png") });
+  await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
+  await noPanel();
+  await page.waitForFunction(el => document.activeElement === el, await box.elementHandle());
+  assert.equal(await box.inputValue(), novel.draft);
+  assert.equal((await reading()).id, anchor.id, "整栏消失后仍在原消息");
+  assert.ok(Math.abs((await reading()).offset - anchor.offset) <= 2, "整栏消失后保持阅读偏移");
+  assert.equal((await items()).length, 0, "被限流的候选不会立刻补上");
+  if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-all-ignored.png") });
+  await restart();
+  await noPanel();
+  assert.equal((await items()).length, 0, "被忽略后刷新和重启都不回来");
+  const freshTopic = "换个话题，我想研究 browser isolation 的适用场景。";
+  await box.fill(freshTopic);
+  await page.locator('button[aria-label="发送"]:enabled').waitFor();
+  await box.press("Enter");
+  await page.getByText(freshTopic, { exact: true }).waitFor();
+  const singleton = await wait(async () => (await items()).find(item => item.title.startsWith("Browser isolation")));
+  await panel.getByRole("button", { name: `忽略：${singleton.title}`, exact: true }).click();
+  await noPanel();
+  assert.equal((await items()).length, 0);
   assert.equal(events.filter(x => x.name === "reminder").length, 0);
-  console.log("PASS 非 GitHub 新闻、相关性、合并去重、无长期任务、窄窗、草稿保护、真实能力使用记录、核心重启、通用单词误判和新技术短语");
+  console.log("PASS 自动左栏、逐条与全部忽略、批量隐藏超出显示上限的候选、重启、焦点和阅读锚点、手动右侧预览、草稿及推荐逻辑");
 }
 module.exports = { discovery };

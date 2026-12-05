@@ -115,7 +115,7 @@ class Service:
             "background.save": self.background.save,
             "background.get": self.background.get,
             "background.action": self.background.action,
-            "discovery.dismiss": self.discovery.dismiss,
+            "discovery.dismiss": self.dismiss_discovery,
             "chat.send": self.send,
             "chat.retry": self.chat.retry,
             "memory.save": self.chat.memory,
@@ -591,7 +591,7 @@ class Service:
                 body = f"这项关注要归到哪个项目？可以说「为云仪关注 {name}」。"
             elif action == "关注":
                 self.discovery.follow(project, repo, terms=list(terms), source=question)
-                body = f"已关注「{project}」的 {name} 发布。首次检查只记基线；以后相关更新会出现在「值得看看」。"
+                body = f"已关注「{project}」的 {name} 发布。首次检查只记基线；以后相关更新会出现在左侧「发现」。"
             else:
                 watch = next((w for w in view["watches"] if w["repo"] == repo and w["project"].casefold() == project.casefold()), None)
                 if watch is None:
@@ -642,17 +642,35 @@ class Service:
             return self.chat.remember(text, preference, item)
         return self.chat.send(text, item, reference, focus)
 
+    def _discovery_model_ready(self, db):
+        try:
+            return bool(setting(db, "model")) and not self.providers.context_budget(db).compact
+        except (UserError, KeyError, ValueError):
+            return False
+
+    def dismiss_discovery(self, id=None, all=False):
+        if type(all) is not bool or (all and id is not None) or (not all and not isinstance(id, str)):
+            raise UserError("请选择要忽略的发现。")
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if all:
+                snapshot = self.discovery.snapshot(
+                    db, timeline(db)["messages"], model_ready=self._discovery_model_ready(db), all_matches=True,
+                )
+                ids = [item["id"] for item in snapshot["items"]]
+            else:
+                ids = [id]
+            self.discovery.dismiss(db, ids)
+        self.emit("timeline", {})
+        return {"saved": True}
+
     def timeline(self, at=None):
         with self.config.lock:
             self.surfaces.expire_configs()
         with self.store.connect() as db:
             result = timeline(db, at)
-            try:
-                model_ready = bool(setting(db, "model")) and not self.providers.context_budget(db).compact
-            except (UserError, KeyError, ValueError):
-                model_ready = False
             result["discovery"] = self.discovery.snapshot(
-                db, result["messages"], historical=at is not None, model_ready=model_ready,
+                db, result["messages"], historical=at is not None, model_ready=self._discovery_model_ready(db),
             )
         result["background"] = self.background.get()["items"]
         pending = self.tasks.pending_keys()
