@@ -63,10 +63,55 @@ async function discovery(page, { calls, request, restart, events }) {
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
   const left = await panel.boundingBox(), firstChat = await chat.boundingBox();
   assert.ok(left && firstChat && left.x === 0 && Math.abs(firstChat.x - left.width) < 1, "发现是实际左列");
+  async function checkVisualOrder() {
+    const visual = await panel.evaluate(el => {
+      const style = selector => getComputedStyle(el.querySelector(selector));
+      const rect = selector => el.querySelector(selector).getBoundingClientRect();
+      const toLuminance = color => {
+        const rgb = color.match(/[0-9.]+/g).slice(0, 3).map(v => Number(v) / 255);
+        return rgb.map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+          .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+      };
+      const background = getComputedStyle(el).backgroundColor;
+      const contrast = color => {
+        const sorted = [toLuminance(color), toLuminance(background)].sort((a, b) => b - a);
+        return (sorted[0] + .05) / (sorted[1] + .05);
+      };
+      return {
+        title: parseFloat(style("h4").fontSize), sectionTitle: parseFloat(style("h2").fontSize),
+        meta: parseFloat(style("small").fontSize),
+        inset: rect("h4").left, labelInset: rect("h2").left, actionInset: rect(".discovery-fill").left,
+        crossGroup: rect(".discovery-group + .discovery-group h3").top - rect(".discovery-group .discovery-actions").bottom,
+        withinGroup: rect(".discovery-copy p").top - rect("h4").bottom,
+        actionY: rect(".discovery-fill").top - rect(".discovery-actions .discovery-ignore").top,
+        contrasts: [style("h4").color, style("small").color, style(".discovery-fill").color].map(contrast),
+        tint: background !== getComputedStyle(document.documentElement).backgroundColor,
+        sources: el.querySelectorAll('section[aria-label="可以试试"] small').length,
+      };
+    });
+    assert.ok(visual.sectionTitle > visual.title && visual.title > visual.meta, "左栏三层字号需要清楚区分");
+    assert.ok(visual.tint && visual.withinGroup < visual.crossGroup, "工作台底色与组间留白需要区别于正文");
+    assert.ok(Math.abs(visual.inset - visual.labelInset) < 1 && Math.abs(visual.inset - visual.actionInset) < 1);
+    assert.ok(Math.abs(visual.actionY) < 1 && visual.sources === 0);
+    assert.ok(visual.contrasts.every(value => value >= 4.5), `亮暗色标题、来源及主动作均需可读：${visual.contrasts.join(", ")}`);
+  }
+  const settleVisual = () => panel.evaluate(async el => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await Promise.allSettled(el.getAnimations({ subtree: true })
+      .filter(animation => Number.isFinite(animation.effect?.getTiming().iterations)).map(animation => animation.finished));
+  });
+  await settleVisual();
+  await checkVisualOrder();
   if (evidence) {
     fs.mkdirSync(evidence, { recursive: true });
+    await box.blur();
     await page.screenshot({ path: path.join(evidence, "discovery-desktop.png") });
   }
+  await page.emulateMedia({ colorScheme: "dark" });
+  await settleVisual();
+  await checkVisualOrder();
+  if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 420, height: 760 });
   const bounds = await panel.boundingBox();
   assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 420 && bounds.y >= 0);

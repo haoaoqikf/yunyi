@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Button } from "./design-system/components/Button";
+import { Icon } from "./design-system/icons/Icon";
 import type { DiscoveryItem } from "./client";
 
 const groups = [
@@ -42,12 +43,16 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
           <ul>{group.map(item => {
             const date = dateLabel(item.source?.time);
             return <li className="discovery-row" key={item.id}>
-              <strong>{item.title}</strong>
-              <p>{item.reason}</p>
-              {item.source && <small>{item.source.label}{date && <> · <time dateTime={item.source.time}>{date}</time></>}</small>}
+              <div className="discovery-copy">
+                <h4>{item.title}</h4>
+                <p>{item.reason}</p>
+                {item.source && <small>{item.source.label}{date && <> · <time dateTime={item.source.time}>{date}</time></>}</small>}
+              </div>
               <div className="discovery-actions">
                 <Button variant="quiet" className="discovery-fill" disabled={draftBlocked || busy}
-                  aria-label={`填入问题：${item.title}`} onClick={() => onChoose(item.draft)}>填入问题</Button>
+                  aria-label={`填入问题：${item.title}`} onClick={() => onChoose(item.draft)}>
+                  填入问题 <Icon name="forward" size="small" />
+                </Button>
                 <Button variant="quiet" className="discovery-ignore" disabled={busy}
                   aria-label={`忽略：${item.title}`} onClick={() => dismiss(item.id)}>忽略</Button>
               </div>
