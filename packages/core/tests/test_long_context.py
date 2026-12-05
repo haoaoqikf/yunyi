@@ -32,11 +32,12 @@ def test_repeated_questions_recover_distant_evidence_after_restart(store):
                 rows = [[f"材料{i}", "无关说明" * 70] for i in range(20)]
                 rows[11][1] = "常规说明" * 48 + "砂钟工序须用银色夹具" + "后续说明" * 48
                 detail = {"components": [
-                    {"type": "steps", "title": "检查", "items": [
-                        {"label": "准备", "detail": "按常规检查" * 120}
-                    ]},
-                    {"type": "comparison", "title": "物料参数",
-                     "columns": ["材料名", "工序"], "rows": rows},
+                    {"type": "panel", "title": "检查", "state": [], "computed": [],
+                     "layout": {"type": "disclosure", "items": [
+                         {"label": "准备", "detail": "按常规检查" * 120},
+                     ]}},
+                    {"type": "panel", "title": "物料参数", "state": [], "computed": [],
+                     "layout": {"type": "table", "columns": ["材料名", "工序"], "rows": rows}},
                 ]}
             qid = message(db, "用户", question)
             message(db, "云仪", answer, reply_to=qid, detail=detail)

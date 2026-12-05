@@ -127,9 +127,9 @@ it("连接中断保留草稿，重连后空态有依据且连按只发送一次"
   ).toHaveLength(0);
   fireEvent.submit(composer);
   fireEvent.submit(composer);
-  expect(
+  await waitFor(() => expect(
     vi.mocked(call).mock.calls.filter(([method]) => method === "chat.send"),
-  ).toHaveLength(1);
+  ).toHaveLength(1));
   await act(async () => sent());
 });
 

@@ -609,9 +609,9 @@ def _find(tree, path):
 
 
 def _panel_in(detail, title, index=None):
-    from .components import history_detail
+    from .components import current_detail
 
-    parts = history_detail(detail).get("components", [])
+    parts = current_detail(detail).get("components", [])
     if type(index) is int:
         return parts[index] if 0 <= index < len(parts) and parts[index].get("title") == title else None
     return next((part for part in parts if part.get("title") == title), None)

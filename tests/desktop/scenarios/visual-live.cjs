@@ -18,6 +18,7 @@ const cases = [
   ["mixed-panel", "用一段中文、一张折线图和一个能联动读数的滑杆，讲解定速运动。先说明距离等于速度乘以时间；用一张云仪内置的声明式面板（不要调用网页工具）展示时间、速度和距离。要求可以拖动速度，并改变面板的距离指标读数和图上的轨迹。最后在面板脚注加一条口径说明，使用秒和米。"],
   ["native-flow", "给第一次用云仪的人讲清楚这套文件保存规则：用户指定目录时优先用它；没指定时如果当前任务有项目目录就保存到项目内；没有项目目录就放到默认输出目录。最后解释这不会改变下一个任务的默认目录。"],
   ["native-trend", "请帮我看这组每月账户结余，2025 年 1 月 20 元、2 月 35 元、3 月 27 元、4 月 51 元、5 月 49 元。先说总体变化，解释两次回落，并在最后标明统计口径是月末余额。"],
+  ["openui-trend", "请分析月末余额：一月 20 元、二月 35 元、三月 27 元、四月 51 元、五月 49 元。先给结论，然后按系统指导使用 yunyi-openui 的 Visual 和 TrendChart，在围栏后说明最后一次回落；不要输出网页或 JSON 面板。"],
   ["native-funnel", "用一张漏斗图说明这个月的实际转化：1000 人访问，260 人注册，80 人试用，50 人付费。先说哪个阶段流失最多，图后补一句总转化率。"],
   ["pythagoras", "给我用形象的表达讲解一下，证明一下勾股定理。"],
   ["lever", "不用长段文字，直接在对话里用一幅可操作的图解释杠杆为什么能省力：把支点、两边力臂和负载画出来，滑动一个参数能看到力臂和所需的力怎样一起变化。"],
@@ -241,11 +242,15 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           id !== "short-chat" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
         continue;
       }
-      if (["native-flow", "native-trend", "native-funnel"].includes(id)) {
+      if (["native-flow", "native-trend", "native-funnel", "openui-trend"].includes(id)) {
         const reply = await finalReply();
         const visualBlock = reply.locator(id === "native-flow" ? "section.panel .panel-diagram" : "section.panel .panel-chart").first();
         await visualBlock.waitFor({timeout: 7000});
         assert.equal(await reply.locator("iframe").count(), 0);
+        if (id === "openui-trend") {
+          await reply.locator("[data-yunyi-openui] .panel-chart").waitFor();
+          assert.equal(await reply.locator("code.language-yunyi-openui").count(), 0);
+        }
         if (id === "native-flow") {
           const svg = visualBlock.locator("svg[role=img]");
           assert(await svg.locator("[data-diagram-edge]").count() >= 4, "目录的分支未完整表达");

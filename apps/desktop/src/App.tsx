@@ -47,6 +47,7 @@ import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
 import { Textarea } from "./design-system/components/Textarea";
 import { Icon } from "./design-system/icons/Icon";
+import { DesktopConversation, useDesktopQuestion } from "./openui/DesktopConversation";
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -148,6 +149,11 @@ function readImage(file: File): Promise<ImageDraft> {
   });
 }
 export default function App() {
+  return <DesktopConversation><DesktopApp /></DesktopConversation>;
+}
+
+function DesktopApp() {
+  const { send: sendQuestion, sending: sendingQuestion } = useDesktopQuestion();
   const [data, setData] = useState(empty);
   const [stream] = useState(() => new ReplyStream());
   const [settings, setSettings] = useState<SettingsData | null>(
@@ -575,7 +581,7 @@ export default function App() {
     }
   }
   function submit() {
-    if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
+    if (!online || sendingQuestion || activeAction.current || (!input.trim() && !drafts.length)) return;
     followTail.current = true;
     if (pageEnd.current !== null) keepHistory.current = false;
     pageEnd.current = null;
@@ -587,7 +593,7 @@ export default function App() {
     editor.current?.focus();
     void run(async () => {
       try {
-        await call("chat.send", {
+        await sendQuestion({
           text,
           reference: focus,
           ...(panelFocus ? { focus: panelFocus } : {}),
@@ -1009,7 +1015,7 @@ export default function App() {
             placeholder="给云仪发消息…"
           />
           <IconButton variant="primary" icon="up" label="发送" type="submit"
-            disabled={!online || busy || (!input.trim() && !drafts.length)}
+            disabled={!online || sendingQuestion || busy || (!input.trim() && !drafts.length)}
           />
         </form>
       </main>

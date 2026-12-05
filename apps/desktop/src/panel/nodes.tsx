@@ -1,6 +1,6 @@
 /** 面板节点视图：布局、信息、表格与输入；类型由核心登记表约束。 */
 
-import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
 import { Slider } from "../design-system/components/Slider";
 import { SortableTable } from "../Table";
@@ -10,21 +10,6 @@ import { useSelection } from "./selection";
 
 const PanelChartNode = lazy(() => import("./ChartNode").then((m) => ({ default: m.PanelChartNode })));
 const DiagramView = lazy(() => import("./DiagramNode").then((m) => ({ default: m.DiagramView })));
-
-function childPath(parent: string, index: number) {
-  return parent === "" ? String(index) : `${parent}.${index}`;
-}
-
-function Layout({ node, path }: { node: PanelNode; path: string }) {
-  const children = "children" in node ? node.children : [];
-  return (
-    <>
-      {children.map((child, index) => (
-        <PanelNodeView key={childPath(path, index)} node={child} path={childPath(path, index)} />
-      ))}
-    </>
-  );
-}
 
 type BoundNode = Extract<
   PanelNode,
@@ -175,39 +160,13 @@ function ProgressView({ node }: { node: Extract<PanelNode, { type: "progress" }>
   );
 }
 
-export function PanelNodeView({ node, path }: { node: PanelNode; path: string }) {
+export type PanelLeafNode = Exclude<PanelNode, { children: PanelNode[] }>;
+
+export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string }) {
   const { select, selection } = useSelection();
   switch (node.type) {
-    case "vstack":
-      return (
-        <div className="panel-stack">
-          <Layout node={node} path={path} />
-        </div>
-      );
-    case "row":
-      return (
-        <div className="panel-row">
-          <Layout node={node} path={path} />
-        </div>
-      );
-    case "grid":
-      return (
-        <div
-          className="panel-grid"
-          style={{ "--panel-columns": node.columns ?? 2 } as CSSProperties}
-        >
-          <Layout node={node} path={path} />
-        </div>
-      );
     case "divider":
       return <hr className="panel-divider" />;
-    case "group":
-      return (
-        <section className="panel-group" aria-label={node.title}>
-          <h4>{node.title}</h4>
-          <Layout node={node} path={path} />
-        </section>
-      );
     case "text":
       return (
         <p className="panel-text" data-tone={node.tone ?? "body"}>

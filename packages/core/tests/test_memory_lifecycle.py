@@ -44,18 +44,19 @@ def test_preference_revisions_do_not_erase_independent_answers(store):
                 assert db.execute("SELECT source FROM memory WHERE id=?", (rule,)).fetchone()[0] == before
 
 
-def test_retired_rule_in_legacy_card_disabled_and_reenabled(store):
+def test_retired_rule_in_current_card_disabled_and_reenabled(store):
     model = Capture()
     chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     value = '签字盖章用“银色”'
     mid = chat.memory(value)["id"]
-    legacy = {"component": {"type": "steps", "title": "盖章流程", "items": [
-        {"label": "准备", "detail": value},
-    ]}}
+    details = {"components": [{"type": "panel", "title": "盖章流程", "state": [], "computed": [],
+                               "layout": {"type": "disclosure", "items": [
+                                   {"label": "准备", "detail": value},
+                               ]}}]}
     with store.connect() as db:
         qid = message(db, "用户", "我的偏好是什么")
         message(db, "云仪", "银白印泥", reply_to=qid)
-        old = message(db, "云仪", "详见卡片", detail=legacy)
+        old = message(db, "云仪", "详见卡片", detail=details)
     chat.memory(value, id=mid, enabled=False)
     chat.send("旧的盖章流程是怎样的")
     material = json.dumps(model.data, ensure_ascii=False)

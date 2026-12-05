@@ -217,17 +217,13 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   fireEvent.click(screen.getByRole("button", { name: "发送" }));
   expect(input.value).toBe("");
   fireEvent.change(input, { target: { value: "下一条草稿" } });
+  await waitFor(() => expect(typeof finish).toBe("function"));
   finish();
   await screen.findByText("午休最短");
   expect(input.value).toBe("下一条草稿");
   expect(disclosure.open && disclosure.isConnected).toBe(true);
   expect(curveCard.getAllByText(/已选：/)[0].textContent).toContain("1.235");
   expect(within(table).getAllByRole("row")[1].textContent).toBe("午2");
-});
-
-it("旧消息的单组件继续呈现", async () => {
-  boot({ component: steps });
-  expect((await screen.findByText("午休")).closest("details")).toBeTruthy();
 });
 
 it("定位事项只给下一句话提供线索，随后直接在同一输入框转题", async () => {

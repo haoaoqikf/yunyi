@@ -7,7 +7,7 @@ import { PanelExpandContext } from "./panel/expand";
 import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
 import { FigureActionsContext, FigureTitleContext, FigureChromeTitleContext } from "./panel/figureActions";
-import { PanelNodeView } from "./panel/nodes";
+import { PanelLayout } from "./openui/PanelLayout";
 import { PanelRuntimeProvider, usePanel } from "./panel/runtime";
 import { SelectionContext, type PanelSelection } from "./panel/selection";
 
@@ -134,7 +134,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
         <div className="panel-body">
           {dense && expandable && !showFull ? (
             <button type="button" className="quiet" onClick={() => setShowFull(true)}>在对话中展开图</button>
-          ) : <PanelNodeView node={part.layout} path="" />}
+          ) : <PanelLayout root={part.layout} />}
 
         </div>
         {selection && (

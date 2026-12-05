@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   memo,
   useCallback,
   useContext,
@@ -25,6 +27,7 @@ import type {
 import { allowUrl, findResource } from "./resource";
 import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, type OpenResource } from "./Resources";
 import { openExternal } from "./client";
+import { splitReplyBlocks } from "./openui/splitReplyBlocks";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -115,6 +118,7 @@ export function withPendingReplies(messages: ChatMessage[]) {
 const emptyParts: ReplyComponent[] = [];
 const emptyResources: ResourceReference[] = [];
 const Card = memo(ReplyCard);
+const OpenUIVisualBlock = lazy(() => import("./openui/ReplyBlocks").then((mod) => ({ default: mod.OpenUIVisualBlock })));
 const markdownPlugins = [remarkGfm, remarkCjkFriendly];
 type ReplyMarkdownValue = {
   source: string;
@@ -202,9 +206,21 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   const others = assistant && (
     <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} assistant />
   );
-  const renderText = (text: string, index: number, isTail = false) => text.trim() &&
-    <ReplyText key={`text-${index}`} text={text} formatted={assistant}
-      unfinished={assistant && isTail && unfinished} resources={resources} onOpen={onOpen} />;
+  const renderText = (text: string, index: number, isTail = false) => {
+    if (!assistant) return <ReplyText key={`text-${index}`} text={text} formatted={false}
+      resources={resources} onOpen={onOpen} />;
+    return splitReplyBlocks(text).map((block, partIndex, blocks) => {
+      const key = `text-${index}-${partIndex}`;
+      if (block.kind === "openui") {
+        return <Suspense key={key} fallback={<p role="status">正在加载图形…</p>}>
+          <OpenUIVisualBlock source={block.value}
+            streaming={Boolean(isTail && unfinished && block.partial)} messageId={messageId} />
+        </Suspense>;
+      }
+      return block.value.trim() ? <ReplyText key={key} text={block.value} formatted
+        unfinished={isTail && unfinished && partIndex === blocks.length - 1} resources={resources} onOpen={onOpen} /> : null;
+    });
+  };
   let cursor = 0;
   const points = parts.some((part) => part.after !== undefined) ? Array.from(body) : [];
   const mixed = parts.flatMap((part, index) => {
@@ -267,8 +283,7 @@ export const MessageContent = memo(function MessageContent({
     ),
   );
   const body = snapshot?.body ?? message.body;
-  const parts = snapshot?.components ?? message.detail.components ??
-    (message.detail.component ? [message.detail.component] : emptyParts);
+  const parts = snapshot?.components ?? message.detail.components ?? emptyParts;
   const shownResources = snapshot?.resources ?? resources;
   const assistant = message.role === "云仪";
   useLayoutEffect(() => {

@@ -130,7 +130,11 @@ async function progressive(page, { data }) {
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
   await checkReadingLane(reply, page, bar.locator(".panel-chart"));
   const toolbar = page.locator(".toolbar");
-  assert.equal(await toolbar.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(22, 23, 25)");
+  // Chromium 可能下一帧才把仿真的系统配色应用到 CSS；仍检查最终精确颜色。
+  await page.waitForFunction(() => {
+    const element = document.querySelector(".toolbar");
+    return element && getComputedStyle(element).backgroundColor === "rgb(22, 23, 25)";
+  });
   await checkContrast(toolbar.locator(".brand"), toolbar, "深色应用标题");
   await checkContrast(reply.locator(".body").first(), toolbar, "深色正文");
   await checkContrast(panel.getByText("支点固定。", {exact: true}), toolbar, "深色面板正文");

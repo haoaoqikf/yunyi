@@ -244,7 +244,6 @@ export interface ChatMessage {
     partial?: ReplyContent & { resources?: ResourceReference[] };
     error?: string;
     chart?: Chart;
-    component?: ReplyComponent;
     components?: ReplyComponent[];
     sources?: number[];
     task?: number;

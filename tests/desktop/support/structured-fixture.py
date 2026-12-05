@@ -98,6 +98,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--approved-design", action="store_true")
+    parser.add_argument("--openui-check", action="store_true")
     args = parser.parse_args()
     data = args.data_dir.resolve()
     data.mkdir(parents=True)
@@ -114,6 +115,19 @@ def main():
                 return
             text = encode(request.get("messages", []))
             parts = approved_design(missing="缺失一个中点" in text) if args.approved_design else progressive_parts
+            if args.openui_check and "对照记录" in text:
+                parts = ["## 对照记录的趋势\n\n```yunyi-openui\n"
+                         'root = Visual([trend])\ntrend = TrendChart("每月记录", "项", ["一月", "二月", "三月"], '
+                         '[{label: "合计", values: [1, 4, 6]}])'
+                         "\n```\n", "\n三月记录最多。"]
+            if args.openui_check and "画目录分支" in text:
+                parts = ["## 目录选择\n\n```yunyi-openui\n"
+                         'root = Visual([flow])\nflow = FlowChart("保存目录", [{id: "work", label: "已有工作目录？", shape: "decision"}, '
+                         '{id: "fallback", label: "使用默认目录"}], [{from: "work", to: "fallback", label: "否"}])'
+                         "\n```\n\n没有工作目录时直接用默认目录。"
+                         "\n\n```yunyi-openui\nroot = Visual([])\n"
+                         'blocked = @OpenUrl("https://example.com")'
+                         "\n```"]
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("connection", "close")

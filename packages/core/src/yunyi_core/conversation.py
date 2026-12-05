@@ -15,7 +15,7 @@ from .memory_context import (
     normalize_rule, project_memory,
 )
 from . import panels
-from .components import history_detail
+from .components import current_detail
 from .replies import PRESENTATION, map_text, parse_reply
 from .resources import Resources, infer_kind
 from .storage import message
@@ -31,7 +31,7 @@ def timeline(db, at=None):
         (latest if at is None else at,),
     ):
         data = dict(row)
-        data["detail"] = history_detail(json.loads(data["detail"]), data["body"]) if data["detail"] else {}
+        data["detail"] = current_detail(json.loads(data["detail"])) if data["detail"] else {}
         data["resources"] = []
         messages.append(data)
     page = list(reversed(messages[:100]))
@@ -224,7 +224,7 @@ def _panel_outline(card, limit, terms):
 
 
 def _display_excerpt(detail, limit, terms):
-    cards = history_detail(detail).get("components", [])
+    cards = current_detail(detail).get("components", [])
     chart = detail.get("chart")
     count = len(cards) + bool(chart)
     focus = detail.get("focus")

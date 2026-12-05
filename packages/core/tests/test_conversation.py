@@ -77,13 +77,16 @@ def test_followup_uses_previous_cards_despite_unrelated_pr_notifications(store):
     with store.connect() as db:
         original = db.execute("SELECT MAX(id) FROM message").fetchone()[0]
         steps = {
-            "type": "steps", "title": "阅读安排",
-            "items": [{"label": "准备", "detail": "先读" * 400},
-                      {"label": "复盘", "detail": "使用星轨便签记录"}],
+            "type": "panel", "title": "阅读安排", "state": [], "computed": [],
+            "layout": {"type": "disclosure", "items": [
+                {"label": "准备", "detail": "先读" * 400},
+                {"label": "复盘", "detail": "使用星轨便签记录"},
+            ]},
         }
         table = {
-            "type": "comparison", "title": "三个时间段", "columns": ["时段", "分钟"],
-            "rows": [["晨读", "10"], ["午休", "2"], ["晚上", "30"]],
+            "type": "panel", "title": "三个时间段", "state": [], "computed": [],
+            "layout": {"type": "table", "columns": ["时段", "分钟"],
+                       "rows": [["晨读", "10"], ["午休", "2"], ["晚上", "30"]]},
         }
         db.execute(
             "UPDATE message SET body=?,detail=? WHERE id=?",
@@ -110,15 +113,16 @@ def test_followup_uses_previous_cards_despite_unrelated_pr_notifications(store):
     assert any(s["id"] == original and "使用星轨便签记录" in s["body"] for s in sources)
 
 
-def test_chart_and_legacy_component_can_be_referenced_after_plain_reply(store):
+def test_chart_and_current_component_can_be_referenced_after_plain_reply(store):
     model = FakeModel()
     chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     with store.connect() as db:
         question = message(db, "用户", "之前的统计")
         message(db, "云仪", "已整理", reply_to=question, detail={
-            "component": {"type": "steps", "title": "实施", "items": [
-                {"label": "核实", "detail": "向负责人核实总数"}
-            ]},
+            "components": [{"type": "panel", "title": "实施", "state": [], "computed": [],
+                            "layout": {"type": "disclosure", "items": [
+                                {"label": "核实", "detail": "向负责人核实总数"},
+                            ]}}],
             "chart": {"type": "bar", "days": [
                 {"date": "2026-12-01", "covered": True, "count": 1,
                  "items": [{"id": "demo/r#99", "url": "https://example.com"}]},

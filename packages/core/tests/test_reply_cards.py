@@ -34,7 +34,7 @@ def test_mixed_answer_roundtrip_and_followup(store):
     assert "120" in calls[-1] and "成本 (元)" in calls[-1]
 
 
-def test_old_saved_components_are_projected_without_rewriting_history(store):
+def test_outdated_display_is_ignored_without_rewriting_history(store):
     records = [
         {"type": "steps", "title": "步骤", "items": [{"label": "核对", "detail": "检查目录。"}]},
         {"type": "comparison", "title": "比较", "columns": ["方案", "分钟"],
@@ -50,7 +50,5 @@ def test_old_saved_components_are_projected_without_rewriting_history(store):
         reply = timeline(db)["messages"][-1]
         saved = json.loads(db.execute("SELECT detail FROM message WHERE id=?", (mid,)).fetchone()[0])
     assert saved["components"] == records
-    kept = reply["detail"]["components"]
-    assert [p["layout"]["type"] for p in kept] == ["disclosure", "table", "chart", "chart"]
-    assert kept[2]["layout"]["series"][0]["points"][-1] == [0.5, 1.235]
-    assert kept[3]["layout"]["y"]["unit"] == "元"
+    assert reply["body"] == "历史说明"
+    assert reply["detail"]["components"] == []

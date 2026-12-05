@@ -9,6 +9,7 @@ const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
 const runSuggestions = process.argv[2] === "suggestions";
+const runOpenUI = process.argv[2] === "openui";
 const runProgress = process.argv[2] === "progress";
 const runProgressive = process.argv[2] === "progressive";
 const runApprovedDesign = process.argv[2] === "approved-design";
@@ -31,6 +32,7 @@ function start(script, data, onEvent = () => {}) {
   if (script === "visual-live-core.py") env.OPENCODE_GO_API_KEY = liveKey;
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : []),
+    ...(runOpenUI && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : [])],
     { env });
@@ -114,7 +116,7 @@ async function main() {
   let failed = true;
   try {
     if (!runVisualLive) {
-      provider = start(runStatistics ? "statistics-fixture.py" : (runApprovedDesign || runProgressive) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start(runStatistics ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : "delivery-core.py", data, forward);
@@ -153,7 +155,9 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
-      if (runVisualLive) {
+      if (runOpenUI) {
+        await require("../scenarios/openui.cjs").openUI(page, { data, core });
+      } else if (runVisualLive) {
         await require("../scenarios/visual-live.cjs").visualLive(page, {
           evidence: process.env.YUNYI_VISUAL_EVIDENCE,
           workspaceRoot: run,

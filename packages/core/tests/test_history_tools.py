@@ -51,9 +51,10 @@ def test_history_tools_return_facts_without_credentials_or_approval_parameters(s
             "用户",
             "令牌先放在一边。",
             detail={
-                "components": [{"type": "steps", "title": "步骤", "items": [
-                    {"label": "确认", "detail": "只读访问"},
-                ]}],
+                "components": [{"type": "panel", "title": "步骤", "state": [], "computed": [],
+                                "layout": {"type": "disclosure", "items": [
+                                    {"label": "确认", "detail": "只读访问"},
+                                ]}}],
                 "approval": {"tool": "move_to_trash", "token": "ghp_secret_value"},
                 "credential": "sk-secret-value",
             },
