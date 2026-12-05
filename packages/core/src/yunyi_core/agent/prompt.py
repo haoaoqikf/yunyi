@@ -148,6 +148,19 @@ def typed_visual_kind(text):
     return None
 
 
+def typed_calculation_kind(text):
+    """只接管明确的本地计算请求，保留资料查询、图形组合和通用问答的原入口。"""
+    if _EXPLICIT_WEB.search(_NO_WEB.sub("", text)) or re.search(r"政策|最新|查询|查一下|银行|LPR|提前还|公积金|组合贷|递增|流水|源码|JSON|(?:只|仅).{0,6}(?:文字|公式)|(?:不|别)(?:用|要|做|生成).*(?:面板|图)", text, re.I):
+        return None
+    if ("房贷" in text and re.search(r"试算|算一下|算一算|计算", text)
+            and re.search(r"\d", text) and re.search(r"年|万|%|％", text)):
+        return "mortgage"
+    if (re.search(r"联动读数|数值联动", text) and re.search(r"内置|原生|交互|滑[杆块条]", text)
+            and not re.search(r"图|表|流程|联网|实际", text)):
+        return "numeric_panel"
+    return None
+
+
 def wants_native_panel(text):
     return not typed_visual_kind(text) and (
         bool(requested_native_visuals(text) or _PANEL_REQUEST.search(text)))

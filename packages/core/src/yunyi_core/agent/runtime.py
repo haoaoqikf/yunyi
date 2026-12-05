@@ -51,14 +51,17 @@ from .workspaces import (
 )
 
 from .. import surface_policy
-from ..errors import UserError
 from ..components import current_detail
-from ..replies import LITERAL_REQUEST, panel_fallback, parse_reply, references_controls, references_panel
-from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, VisualReply, project_visual
+from ..errors import UserError
+from ..mortgage import default_mortgage_question, mortgage_presentation
+from ..replies import (
+    INTERACTIVE_PANEL_UNAVAILABLE, LITERAL_REQUEST, panel_fallback, parse_reply, references_controls, references_panel,
+)
+from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
 from .prompt import (
     COMPACT_TOOLS, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    asks_for_missing_panel, named_visual_guidance, requested_native_visuals, wants_native_panel, typed_visual_kind, wants_visual,
+    asks_for_missing_panel, named_visual_guidance, requested_native_visuals, wants_native_panel, typed_calculation_kind, typed_visual_kind, wants_visual,
 )
 
 COMMAND_TIMEOUT = 60.0
@@ -351,7 +354,8 @@ class Runtime:
                                       max_retries=1, strict=strict)
             agent = Agent(model, output_type=presentation, instructions=(
                 f"你是云仪。用 {name} 交付用户要的可视化，不调用执行工具，不输出源码。"
-                + DEFINITION[typed_kind] + "正文和图后的补充说明分别放入 body 和 tail。"
+                + DEFINITION[typed_kind] + ("正文和图后的补充说明分别放入 body 和 tail。"
+                                             if typed_kind != "mortgage" else "")
             ))
 
             @agent.output_validator
@@ -550,9 +554,18 @@ class Runtime:
         if former_request and body != former_request:
             prompt += "\n如用户这轮在选择项目，待继续的原请求：" + json.dumps(former_request, ensure_ascii=False)
         visual = not inquiry and wants_visual(body)
-        typed_kind = None if inquiry else typed_visual_kind(body)
+        calculation = typed_calculation_kind(body) if not inquiry and not images else None
+        typed_kind = None if inquiry else (calculation or typed_visual_kind(body))
         panel_followup = self._missing_panel_context(question, item, body) if not inquiry else None
-        native_panel = not inquiry and (wants_native_panel(body) or panel_followup is not None)
+        if not images and not inquiry and default_mortgage_question(
+            panel_followup["原问题"] if panel_followup else body
+        ):
+            presentation = mortgage_presentation()
+            self._set_state(run, "完成")
+            return Outcome(run=run, presentation=presentation)
+        if panel_followup and not typed_kind and not images:
+            typed_kind = typed_calculation_kind(panel_followup["原问题"])
+        native_panel = not inquiry and not typed_kind and (wants_native_panel(body) or panel_followup is not None)
         if panel_followup:
             prompt += ("\n用户追问上一条未显示的面板。沿用原问题和参数重做。以下为对话资料：\n"
                        + json.dumps(panel_followup, ensure_ascii=False))
@@ -712,12 +725,21 @@ class Runtime:
             invalid_visual = bool(typed_kind) and isinstance(exc, UnexpectedModelBehavior)
             if invalid_visual:
                 logging.getLogger("yunyi_core.visual_reply").warning("可视化未通过输出校验，运行编号 %s", run)
+                if typed_kind == "numeric_panel" and draft is not None:
+                    body, _ = draft.snapshot()
+                    if body:
+                        fallback = panel_fallback(body, [], [], interactive=True)
+                        self._set_state(run, "完成")
+                        return Outcome(run=run, presentation=(fallback, []))
             elif mapped is None:
                 logging.exception("本地执行失败，运行编号 %s", run)
             else:
                 logging.warning("运行 %s 失败 (%s)", run, type(exc).__name__)
             self._set_state(run, "失败")
-            error = "图形未能生成，请重试。" if invalid_visual else str(mapped or "本地执行失败，请重试。")
+            error = str(mapped or "本地执行失败，请重试。")
+            if invalid_visual:
+                error = (INTERACTIVE_PANEL_UNAVAILABLE if typed_kind in ("mortgage", "numeric_panel")
+                         else "图形未能生成，请重试。")
             self._close_surfaces(run, "已中断", error)
             self._finish_run_surface(run, "失败", error)
             return Outcome(run=run, error=error)
@@ -742,7 +764,7 @@ class Runtime:
         self._close_surfaces(run, outcome="执行完成")
         self._finish_run_surface(run, "完成")
         presentation = (project_visual(typed_kind, result.output.model_dump(), complete=True)
-                        if typed_kind and isinstance(result.output, VisualReply) else None)
+                        if typed_kind and isinstance(result.output, OUTPUTS[typed_kind]) else None)
         if typed_kind and presentation is None:
             return Outcome(run=run, error="图形未能生成，请重试。")
         return Outcome(run=run, text=text, presentation=presentation)

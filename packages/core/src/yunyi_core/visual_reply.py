@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from .components import normalized_component
+from .mortgage import mortgage_presentation
 from .streaming_reply import _Envelope
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=54)]
@@ -65,10 +66,55 @@ class TableReply(VisualReply):
     tail: Prose = Field(description="图后的简短说明，可为空，不能包含图形源码")
 
 
-OUTPUTS = {"flow": FlowReply, "line": ChartReply, "bar": ChartReply, "table": TableReply}
+class MortgageReply(Shape):
+    principal: Annotated[float, Field(ge=0.01, le=5000, description="贷款本金，单位万元")]
+    rate: Annotated[float, Field(ge=0, le=20, description="年利率百分数，例如 3% 填 3")]
+    years: Annotated[int, Field(ge=1, le=50, description="贷款期限，单位年")]
+
+
+VariableName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,23}$")]
+Formula = Annotated[str, StringConstraints(min_length=1, max_length=160)]
+
+
+class NumericInput(Shape):
+    name: VariableName
+    label: Label
+    unit: Small | Literal[""]
+    min: float
+    max: float
+    step: Annotated[float, Field(gt=0)]
+    default: float
+
+
+class DerivedValue(Shape):
+    name: VariableName
+    expr: Formula
+
+
+class Reading(Shape):
+    label: Label
+    unit: Small | Literal[""]
+    expr: Formula
+
+
+class NumericPanelReply(VisualReply):
+    inputs: Annotated[list[NumericInput], Field(min_length=1, max_length=3)]
+    computed: Annotated[list[DerivedValue], Field(max_length=8)]
+    readings: Annotated[list[Reading], Field(min_length=1, max_length=6)]
+    tail: Prose
+
+
+OUTPUTS = {"flow": FlowReply, "line": ChartReply, "bar": ChartReply, "table": TableReply,
+           "mortgage": MortgageReply, "numeric_panel": NumericPanelReply}
 OUTPUT_NAMES = {"flow": "deliver_flowchart", "line": "deliver_line_chart", "bar": "deliver_bar_chart",
-                "table": "deliver_table"}
+                "table": "deliver_table", "mortgage": "calculate_mortgage",
+                "numeric_panel": "deliver_numeric_panel"}
 DEFINITION = {
+    "mortgage": "调用已登记的房贷计算。提取用户给定的贷款本金、年利率、整数年限，"
+                "保留原数值和单位换算；缺少参数时分别用示例 100 万、3%、30 年。不要输出公式或界面结构。",
+    "numeric_panel": "提交数值联动读数面板。inputs 是有界滑杆参数，readings 是读数，核心负责布局与绑定。"
+                     "expr 只能引用声明的小写变量，幂用 ^。使用一致单位，可用 if 处理边界。"
+                     "body 写独立可读的简短解释，tail 写口径，不宣称控件已交付。",
     "flow": "提交一张流程图。按阅读顺序提供 body、title、lanes、nodes、edges、tail。"
             "主干按层顺序向下。分支节点可在同一层用不同列，每个节点位置与 id 唯一。"
             "判断分支在连线上标是和否，source 和 target 引用已有节点。串联只用一列。",
@@ -140,10 +186,52 @@ def _layout(kind, values):
              "y": {"label": "数值", "unit": unit}, "categories": categories, "series": series} if series else None)
 
 
+def _numeric_panel(values, *, complete):
+    try:
+        model = NumericPanelReply.model_validate(values)
+    except ValidationError as exc:
+        if complete:
+            raise ValueError("面板输入或读数不符合约定") from exc
+        return _safe_text(values.get("body")), []
+    if any(not entry.min < entry.max or not entry.min <= entry.default <= entry.max
+           for entry in model.inputs):
+        if complete:
+            raise ValueError("输入范围须满足 min < max 且包含 default")
+        return _safe_text(model.body), []
+    state = [{"kind": "number", **entry.model_dump()} for entry in model.inputs]
+    computed = [entry.model_dump() for entry in model.computed]
+    children = [{"type": "slider", "bind": entry.name} for entry in model.inputs]
+    children.extend({"type": "metric", "label": reading.label, "unit": reading.unit,
+                     "value": {"expr": reading.expr}} for reading in model.readings)
+    issues = []
+    panel = normalized_component({
+        "type": "panel", "title": model.title, "state": state, "computed": computed,
+        "layout": {"type": "vstack", "children": children},
+    }, issues=issues)
+    body = _safe_text(model.body)
+    if (panel is None or len(panel["state"]) != len(state) or len(panel["computed"]) != len(computed)
+            or len(panel["layout"]["children"]) != len(children)
+            or any(INTERNAL.search(value) for value in (model.body, model.tail, model.title))):
+        if complete:
+            raise ValueError("面板存在无效或重复的变量、公式或读数" + ("：" + "；".join(issues) if issues else ""))
+        return body, []
+    return "\n\n".join(filter(None, (body, _safe_text(model.tail)))), [{**panel, "after": len(body)}]
+
+
 def project_visual(kind, values, *, complete=False):
     """仅发经过验证的完整元素；坏数组条目不可成为正常完成结果。"""
     if not isinstance(values, dict):
         return "", []
+    if kind == "mortgage":
+        try:
+            params = MortgageReply.model_validate(values)
+        except ValidationError as exc:
+            if complete:
+                raise ValueError("贷款本金、利率或期限超出试算范围") from exc
+            return "", []
+        return mortgage_presentation(**params.model_dump())
+    if kind == "numeric_panel":
+        return _numeric_panel(values, complete=complete)
     body = _safe_text(values.get("body"))
     layout = _layout(kind, values)
     panel = normalized_component({"type": "panel", "title": layout["title"], "layout": layout}) if layout else None

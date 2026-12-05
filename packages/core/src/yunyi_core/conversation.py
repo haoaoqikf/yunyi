@@ -17,7 +17,7 @@ from .memory_context import (
 from . import panels
 from .components import current_detail
 from .replies import map_text, parse_reply, presentation_for
-from .agent.prompt import typed_visual_kind
+from .agent.prompt import typed_calculation_kind, typed_visual_kind
 from .resources import Resources, infer_kind
 from .storage import message
 from .streaming_reply import ReplyPreview
@@ -737,7 +737,7 @@ class Conversation:
             data["基础记忆"] = memory_document
         if focus:
             data["界面焦点"] = focus
-        presentation = presentation_for(visual=bool(typed_visual_kind(text)))
+        presentation = presentation_for(visual=bool(typed_calculation_kind(text) or typed_visual_kind(text)))
         if budget is not None and budget.compact:
             # 小窗口把额度留给证据：只保留回答形式和事实口径的必要说明。
             prompt = (

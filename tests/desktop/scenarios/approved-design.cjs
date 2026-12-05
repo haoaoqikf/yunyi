@@ -130,6 +130,34 @@ async function approvedDesign(page) {
   await adjustable.getByRole("heading",{name:/21 年后，相差/}).waitFor();
   await page.reload();
   await adjustable.getByRole("heading",{name:/20 年后，相差/}).waitFor(); // 历史按已有产品规则重读默认值
+  await editor.fill("帮我讲解一下如何计算房贷。");
+  await editor.press("Enter");
+  const mortgage = reply.getByRole("figure", {name: "等额本息还款进度"});
+  const years = reply.getByRole("slider", {name: "贷款期限", exact: true});
+  const rate = reply.getByRole("slider", {name: "年利率", exact: true});
+  await years.waitFor();
+  await mortgage.locator("summary[aria-label=图表选项]").click();
+  await mortgage.getByRole("button", {name: "数据", exact: true}).click();
+  const rows = mortgage.getByRole("table", {name: "图表数据"}).getByRole("row");
+  const value = (series, year) => rows
+    .filter({has: page.getByRole("cell", {name: series, exact: true})})
+    .filter({has: page.getByRole("cell", {name: String(year), exact: true})})
+    .getByRole("cell").nth(2);
+  const read = async (series, year) => Number((await value(series, year).innerText()).replaceAll(",", ""));
+  await value("剩余本金", 0).waitFor();
+  assert.equal(await read("剩余本金", 0), 1_000_000);
+  assert(Math.abs((await read("剩余本金", 1)) - 979122) < 1);
+  assert.equal(await read("剩余本金", 30), 0);
+  assert(Math.abs((await read("累计已付利息", 30)) - 517774.52) < 0.01);
+  const month = reply.locator(".panel-metric").filter({hasText: "等额本息月供"}).locator("output");
+  const original = await month.innerText();
+  await years.press("ArrowLeft");
+  assert.notEqual(await month.innerText(), original);
+  assert.equal(await read("剩余本金", 29), 0);
+  assert.equal(await value("剩余本金", 30).count(), 0);
+  await rate.press("Home");
+  assert(Math.abs(await read("累计已付利息", 29)) < 0.01);
+  console.log("PASS 房贷试算：首年余额、期末归零、期限与零利率联动");
   console.log("PASS 已验收设计：实跑复利、分段贡献、键盘读数、窄窗深色及历史恢复；实跑滑杆更新、图表点选和表格排序/选择");
 }
 module.exports = { approvedDesign };

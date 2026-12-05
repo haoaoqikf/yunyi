@@ -460,7 +460,7 @@ def test_optional_mortgage_panel_retries_and_keeps_all_sliders(tmp_path, vault, 
         for components in ([invalid, _SIMPLE], [valid])
     ]
     with harness(tmp_path, vault, steps=steps) as (app, provider):
-        sent = app.handlers["chat.send"](text="帮我讲解一下如何计算房贷。")
+        sent = app.handlers["chat.send"](text="解释房贷的两种还款方式。")
         reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent["id"])
         part, = reply["detail"]["components"]
         assert {node["bind"] for node in part["layout"]["children"] if node["type"] == "slider"} == {
@@ -477,10 +477,10 @@ def test_optional_mortgage_panel_retries_and_keeps_all_sliders(tmp_path, vault, 
 def test_mortgage_panel_followup_recovers_after_two_invalid_outputs(tmp_path, vault):
     from support import harness
 
-    question = "帮我讲解一下如何计算房贷。"
+    question = "解释房贷的两种还款方式。"
     valid = mortgage_panel()
     invalid = {**valid, "computed": {entry["name"]: entry["expr"] for entry in valid["computed"]}}
-    model_body = "下面的面板可以拖动贷款金额。以 100 万、3.0%、30 年为例。把「贷款年限」往左拉。"
+    model_body = "下面的面板可以拖动贷款金额。以 100 万、3.0%、30 年为例。下面这张图显示余额。怎么看这张图：把贷款年限往左拖到 20 年。"
     steps = [
         {"kind": "text", "text": json.dumps({"body": model_body, "component": part}, ensure_ascii=False)}
         for part in (invalid, invalid, valid)
@@ -489,7 +489,7 @@ def test_mortgage_panel_followup_recovers_after_two_invalid_outputs(tmp_path, va
         first = app.handlers["chat.send"](text=question)["id"]
         timeline = app.timeline()["messages"]
         reply = next(row for row in timeline if row.get("reply_to") == first)
-        assert "下面的面板" not in reply["body"] and "往左拉" not in reply["body"]
+        assert "下面的面板" not in reply["body"] and "这张图" not in reply["body"]
         assert "交互面板未完整生成" in reply["body"]
         assert "以 100 万、3.0%、30 年为例。" in reply["body"]
         assert not reply["detail"].get("components")
@@ -500,3 +500,49 @@ def test_mortgage_panel_followup_recovers_after_two_invalid_outputs(tmp_path, va
         assert "用户追问上一条未显示的面板" in request and question in request
         assert "滑块用 bind" in request
         assert len(provider.requests) == 3
+
+def test_mortgage_explanation_delivers_registered_panel_without_model(tmp_path, vault):
+    from support import harness
+
+    with harness(tmp_path, vault) as (app, provider):
+        sent = app.handlers["chat.send"](text="帮我讲解一下如何计算房贷。")["id"]
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        panel, = reply["detail"]["components"]
+        assert panel["title"] == "房贷试算"
+        assert [value["default"] for value in panel["state"]] == [100, 3, 30]
+        assert "等额本金" in reply["body"]
+        assert provider.requests == []
+
+
+def test_mortgage_model_only_supplies_inputs(tmp_path, vault):
+    from support import harness
+
+    step = {"kind": "tool", "name": "calculate_mortgage",
+            "args": {"principal": 125, "rate": 0, "years": 25}}
+    with harness(tmp_path, vault, steps=[step]) as (app, provider):
+        sent = app.handlers["chat.send"](text="试算房贷125万元，利率0%，25年。")["id"]
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        panel, = reply["detail"]["components"]
+        assert [value["default"] for value in panel["state"]] == [125, 0, 25]
+        tools = provider.requests[0]["body"]["tools"]
+        assert len(tools) == 1
+        assert set(tools[0]["function"]["parameters"]["properties"]) == {"principal", "rate", "years"}
+
+
+def test_numeric_panel_tool_builds_layout_and_retries_invalid_formula(tmp_path, vault):
+    from support import harness
+
+    args = {"title": "速度和时间", "body": "距离等于速度乘时间。", "tail": "",
+            "inputs": [{"name": "hours", "label": "时间", "unit": "小时", "min": 0,
+                        "max": 12, "step": 1, "default": 1}],
+            "computed": [], "readings": [{"label": "距离", "unit": "公里", "expr": "hours * 60"}]}
+    broken = copy.deepcopy(args)
+    broken["readings"][0]["expr"] = "unknown * 60"
+    steps = [{"kind": "tool", "name": "deliver_numeric_panel", "args": val} for val in (broken, args)]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        sent = app.handlers["chat.send"](text="用交互面板加个滑杆和联动读数，解释匀速运动的距离。")["id"]
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        panel, = reply["detail"]["components"]
+        assert find(panel["layout"], "slider")["bind"] == "hours"
+        assert find(panel["layout"], "metric")["value"]["ast"] == ["*", ["v", "hours"], 60]
+        assert len(provider.requests) == 2
