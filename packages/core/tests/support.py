@@ -45,7 +45,7 @@ class StubRuntime:
     def set_model(self, model):
         self.model = model
 
-    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=()):
+    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=(), on_visual=None):
         model = self.model
         if model is None:
             raise RuntimeError("未设置测试模型")

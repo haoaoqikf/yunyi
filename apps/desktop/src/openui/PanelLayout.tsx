@@ -59,7 +59,7 @@ export function PanelLayout({ root }: { root: PanelNode }) {
   const { response, leaves } = useMemo(() => layoutProgram(root), [root]);
   return <Leaves.Provider value={leaves}>
     <Renderer.Root library={library} response={response} toolProvider={null}>
-      <Renderer.Content className="panel-openui-layout" />
+      <Renderer.Content className="panel-openui-layout" data-yunyi-openui="" />
     </Renderer.Root>
   </Leaves.Provider>;
 }

@@ -33,7 +33,7 @@ async function openUI(page, { data, core }) {
   });
   assert.equal((await timeline()).result.messages.filter((m) => m.role === "用户").length, 1);
   await page.getByText("解释杠杆实验", { exact: true }).waitFor();
-  await page.getByPlaceholder("给云仪发消息…").fill("对照记录");
+  await page.getByPlaceholder("给云仪发消息…").fill("画一张折线图对照记录");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await page.getByRole("heading", { name: "对照记录的趋势" }).waitFor();
   await page.locator("[data-yunyi-openui]")
@@ -70,13 +70,11 @@ async function openUI(page, { data, core }) {
   const firstX = await nodes.first().locator("text").getAttribute("x");
   const firstY = await nodes.first().locator("text").getAttribute("y");
   advance(2);
-  let sawHalfNode = false;
-  for (let tries = 0; tries < 100; tries++) {
-    sawHalfNode = Boolean((await timeline()).result.streaming?.body.includes("使用默认"));
-    if (sawHalfNode) break;
+  for (let tries = 0; tries < 100 && !fs.existsSync(path.join(data, "visual-sent-2")); tries++) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert(sawHalfNode, "测试没有收到未写完的节点");
+  assert(fs.existsSync(path.join(data, "visual-sent-2")), "测试没有送出未写完的节点");
+  assert.doesNotMatch((await timeline()).result.streaming?.body ?? "", /使用默认|"nodes"/);
   await waitCount(nodes, 1);
   advance(3);
   await waitCount(nodes, 2);
@@ -88,10 +86,43 @@ async function openUI(page, { data, core }) {
   assert.equal(await page.getByText("没有工作目录时直接用默认目录。", { exact: true }).count(), 0);
   advance(5);
   await page.getByText("没有工作目录时直接用默认目录。", { exact: true }).waitFor();
-  await page.getByText("这段图形未能显示。", { exact: true }).waitFor();
-  await editor.fill("画一个流程图吧（坏格式流程图）");
+  await editor.fill("给我做一个表格，比较保存位置");
   await page.getByRole("button", { name: "发送", exact: true }).click();
-  await page.getByText("流程图未能生成，请重试。", { exact: true }).waitFor();
+  await page.getByRole("table", { name: "保存位置" }).waitFor();
+  await page.getByText("结果可以排序。", { exact: true }).waitFor();
+  for (let stage = 1; stage <= 5; stage++) fs.unlinkSync(path.join(data, `advance-${stage}`));
+  const cancelFlow = "画一个流程图（中途停止流程图）";
+  await editor.fill(cancelFlow);
+  await page.getByRole("button", { name: "发送", exact: true }).click();
+  const stoppedFigure = page.getByRole("figure", { name: "中途停止示例" });
+  await stoppedFigure.waitFor();
+  advance(1);
+  await waitCount(stoppedFigure.locator("[data-diagram-node]"), 1);
+  await page.getByRole("button", { name: "停止回答", exact: true }).click();
+  for (let tries = 0; tries < 120; tries++) {
+    rows = (await timeline()).result.messages;
+    if (rows.some((m) => m.body === cancelFlow && m.status === "已取消")) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(rows.find((m) => m.body === cancelFlow)?.status, "已取消");
+  await page.reload();
+  await waitCount(stoppedFigure.locator("[data-diagram-node]"), 1);
+  await waitCount(stoppedFigure.locator("[data-diagram-edge]"), 0);
+  await page.evaluate(() => {
+    const prior = window.__flowRawSeen ?? false;
+    window.__flowRawSeen = prior;
+    new MutationObserver(() => {
+      window.__flowRawSeen ||= /"component"|FlowNode\(|只用于检查有没有泄漏/.test(document.body.innerText);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  for (const defect of ["额外字段", "悬空连线", "参数截断"]) {
+    const input = `画一个流程图吧（坏格式流程图：${defect}）`;
+    await editor.fill(input);
+    await page.getByRole("button", { name: "发送", exact: true }).click();
+    const turn = page.locator('article[data-author="user"]').filter({hasText: input});
+    await turn.getByRole("button", { name: "重试", exact: true }).waitFor();
+    assert.match(await turn.innerText(), /图形未能生成/);
+  }
   assert.doesNotMatch(await page.locator("body").innerText(), /"component"|FlowNode\(|只用于检查有没有泄漏/);
   assert.equal(await page.evaluate(() => window.__flowRawSeen), false, "流式过程中展示了原始图形声明");
   await page.reload();

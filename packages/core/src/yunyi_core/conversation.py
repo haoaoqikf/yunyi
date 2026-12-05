@@ -17,7 +17,7 @@ from .memory_context import (
 from . import panels
 from .components import current_detail
 from .replies import map_text, parse_reply, presentation_for
-from .agent.prompt import wants_native_panel, wants_openui_flow
+from .agent.prompt import typed_visual_kind
 from .resources import Resources, infer_kind
 from .storage import message
 from .streaming_reply import ReplyPreview
@@ -538,6 +538,7 @@ class Conversation:
 
     def _agent_answer(self, mid, question, prompt, item, *, resume=None, images=()):
         preview = ReplyPreview(question)
+        visual_preview = None
         next_frame = next_save = 0
         frame_timer = None
         frame_lock = Lock()
@@ -568,7 +569,7 @@ class Conversation:
                     frame_timer.cancel()
                     frame_timer = None
                 now = monotonic()
-                body, parts = preview.snapshot()
+                body, parts = visual_preview if visual_preview is not None else preview.snapshot()
                 same_parts = parts == self.streaming["components"]
                 if same_parts and body == self.streaming["body"]:
                     return
@@ -594,6 +595,11 @@ class Conversation:
             preview.feed(delta)
             flush()
 
+        def on_visual(body, parts):
+            nonlocal visual_preview
+            visual_preview = body, parts
+            flush()
+
         def on_reset():
             # 网页工具启动时仍保留已显示块，待生成结果可用后就地补上。
             nonlocal preview
@@ -608,7 +614,7 @@ class Conversation:
                 # 生成结束不能等下一段正文才能显示产物。
                 if stage == "preview_ready":
                     self._resources_cache.pop(mid, None)
-                body, parts = preview.snapshot()
+                body, parts = visual_preview if visual_preview is not None else preview.snapshot()
                 self._publish(mid, body, parts, stage=stage, run=run)
                 if stage == "preview_ready":
                     save_partial(monotonic(), immediate=True)
@@ -621,7 +627,7 @@ class Conversation:
                 return self.runtime.answer(
                     mid, prompt, item=item, workdir=None,
                     on_text=on_text, on_reset=on_reset, on_activity=on_activity,
-                    images=images,
+                    images=images, on_visual=on_visual,
                 )
             resumed_run, tool_call_id, allow = resume
             return self.runtime.decide(
@@ -665,7 +671,11 @@ class Conversation:
             return reply_id
         if outcome.error:
             raise UserError(outcome.error)
-        answer, components, reported = parse_reply(outcome.text, text)
+        if outcome.presentation is not None:
+            answer, components = outcome.presentation
+            reported = []
+        else:
+            answer, components, reported = parse_reply(outcome.text, text)
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
@@ -727,7 +737,7 @@ class Conversation:
             data["基础记忆"] = memory_document
         if focus:
             data["界面焦点"] = focus
-        presentation = presentation_for(native=wants_native_panel(text), flow=wants_openui_flow(text))
+        presentation = presentation_for(visual=bool(typed_visual_kind(text)))
         if budget is not None and budget.compact:
             # 小窗口把额度留给证据：只保留回答形式和事实口径的必要说明。
             prompt = (

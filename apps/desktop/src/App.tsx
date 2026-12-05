@@ -847,7 +847,7 @@ function DesktopApp() {
               )}
               {m.status === "失败" && (
                 <p>
-                  {m.detail.error}{" "}
+                  <span>{m.detail.error}</span>{" "}
                   <button disabled={busy} onClick={() => void retry(m.id)}>
                     重试
                   </button>

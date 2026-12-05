@@ -1,7 +1,5 @@
 import {
   createContext,
-  lazy,
-  Suspense,
   memo,
   useCallback,
   useContext,
@@ -118,7 +116,6 @@ export function withPendingReplies(messages: ChatMessage[]) {
 const emptyParts: ReplyComponent[] = [];
 const emptyResources: ResourceReference[] = [];
 const Card = memo(ReplyCard);
-const OpenUIVisualBlock = lazy(() => import("./openui/ReplyBlocks").then((mod) => ({ default: mod.OpenUIVisualBlock })));
 const markdownPlugins = [remarkGfm, remarkCjkFriendly];
 type ReplyMarkdownValue = {
   source: string;
@@ -211,12 +208,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       resources={resources} onOpen={onOpen} />;
     return splitReplyBlocks(text).map((block, partIndex, blocks) => {
       const key = `text-${index}-${partIndex}`;
-      if (block.kind === "openui") {
-        return <Suspense key={key} fallback={<p role="status">正在加载图形…</p>}>
-          <OpenUIVisualBlock source={block.value}
-            streaming={Boolean(isTail && unfinished && block.partial)} messageId={messageId} />
-        </Suspense>;
-      }
+      if (block.kind === "openui") return null; // 旧展示块不解析、不显示原始协议。
       return block.value.trim() ? <ReplyText key={key} text={block.value} formatted
         unfinished={isTail && unfinished && partIndex === blocks.length - 1} resources={resources} onOpen={onOpen} /> : null;
     });

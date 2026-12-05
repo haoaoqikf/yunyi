@@ -17,14 +17,16 @@ from pydantic_ai import (
     RunCancelled,
     ModelRetry,
     ToolDenied,
+    ToolOutput,
 )
 from pydantic_ai.capabilities import WindowsWorkspace
-from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.exceptions import UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
     ModelResponse,
     ToolCallPart,
+    ToolCallPartDelta,
     PartDeltaEvent,
     PartStartEvent,
     TextPart,
@@ -44,11 +46,12 @@ from .workspaces import audio_only, question_text, resolve_workspace
 
 from .. import surface_policy
 from ..errors import UserError
-from ..replies import OPENUI_FLOW_GUIDANCE, has_openui_flow, parse_reply
+from ..replies import parse_reply
+from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, VisualReply, project_visual
 from . import models, tools
 from .prompt import (
     COMPACT_TOOLS, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    named_native_visual, named_visual_guidance, wants_native_panel, wants_openui_flow, wants_visual,
+    named_native_visual, named_visual_guidance, wants_native_panel, typed_visual_kind, wants_visual,
 )
 
 COMMAND_TIMEOUT = 60.0
@@ -63,6 +66,7 @@ class Outcome:
     cancelled: bool = False
     stopped: bool = False
     error: str | None = None
+    presentation: tuple | None = None
 
 
 def _usage_dict(usage):
@@ -249,7 +253,32 @@ class Runtime:
         )
 
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
-               audio_task=False, native_panel=False, read_only=False, read_target="", on_retry=None):
+               audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None):
+        if typed_kind:
+            name = OUTPUT_NAMES[typed_kind]
+            # 兼容网关不继承 OpenAI 的严格能力承诺；所有供应商都经本地强校验。
+            base_url = str(getattr(getattr(model, "wrapped", model), "base_url", ""))
+            strict = base_url.startswith("https://api.openai.com/")
+
+            def validated_visual(value):
+                try:
+                    return project_visual(typed_kind, value.model_dump(), complete=True)
+                except ValueError as exc:
+                    raise ModelRetry(str(exc) + "。请只重新提交完整图形参数。") from exc
+
+            presentation = ToolOutput(OUTPUTS[typed_kind], name=name, description=DEFINITION[typed_kind],
+                                      max_retries=1, strict=strict)
+            agent = Agent(model, output_type=presentation, instructions=(
+                f"你是云仪。用 {name} 交付用户要的可视化，不调用执行工具，不输出源码。"
+                + DEFINITION[typed_kind] + "正文和图后的补充说明分别放入 body 和 tail。"
+            ))
+
+            @agent.output_validator
+            def validate_visual(value):
+                validated_visual(value)
+                return value
+
+            return agent
         shell = None
         if not inquiry and not audio_task and not read_only and capability_state.local_tools_available(workdir, compact):
             shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
@@ -267,7 +296,6 @@ class Runtime:
         if shell is not None:
             capabilities.append(shell)
         requested = question_text(self.store, ctx.question) if not inquiry else ""
-        openui_flow = wants_openui_flow(requested)
         def wants(words):
             return any(word in requested and not any(
                 f"{prefix}{word}" in requested for prefix in ("不要", "无需", "不用")
@@ -286,33 +314,11 @@ class Runtime:
                    + (f"只可读取这一文件：{Path(read_target).name}。" if read_target else "")
                    if read_only else "")
                 + (PANEL_FOCUS + target_guidance + (PANEL_CONTROLS if has_controls else "") if native_panel and not compact
-                   else "\n" + OPENUI_FLOW_GUIDANCE if openui_flow
                    else VISUAL_FOCUS if visual and not compact else "")
             ),
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
-        if openui_flow:
-            attempted = False
-
-            @agent.output_validator
-            def require_openui_flow(output):
-                nonlocal attempted
-                if not isinstance(output, str):
-                    return output
-                try:
-                    text, _, _ = parse_reply(output, requested)
-                except UserError:
-                    text = ""
-                if has_openui_flow(text):
-                    return output
-                if not attempted:
-                    attempted = True
-                    if on_retry is not None:
-                        on_retry()
-                    raise ModelRetry("没有生成可展示的流程图。请用一个完整的 yunyi-openui 围栏，按指令定义 FlowChart、FlowNode、FlowEdge。不要用 JSON。")
-                return (text + "\n\n流程图未能生成，请重试。").strip()
-
         if native_panel and not compact:
             kinds = (
                 ("chart", ("折线图", "曲线", "柱状图", "散点图", "瀑布图", "漏斗图", "桑基图", "关系图", "热力图", "箱线图")),
@@ -368,7 +374,7 @@ class Runtime:
 
     # ---- 执行 ----
 
-    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=()):
+    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=(), on_visual=None):
         with self.store.connect() as db:
             body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
         inquiry = capability_state.question_kind(body) is not None
@@ -395,9 +401,10 @@ class Runtime:
                 choice.prior_request, ensure_ascii=False,
             )
         visual = not inquiry and wants_visual(body)
+        typed_kind = None if inquiry else typed_visual_kind(body)
         native_panel = not inquiry and wants_native_panel(body)
         try:
-            model, budget = models.selected(self.store, self.vault, visual=visual, native_panel=native_panel)
+            model, budget = models.selected(self.store, self.vault, visual=visual or bool(typed_kind), native_panel=native_panel)
         except UserError as exc:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
@@ -405,7 +412,7 @@ class Runtime:
         ctx = self._context(item, workdir, question, run)
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
                             visual=visual, audio_task=audio_only(body), native_panel=native_panel,
-                            read_only=read_only, read_target=read_target, on_retry=on_reset)
+                            read_only=read_only, read_target=read_target, typed_kind=typed_kind)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
@@ -413,7 +420,7 @@ class Runtime:
             return self._submit(
                 self._execute(
                     run, question, agent, self._prompt_payload(prompt, images), None, None, None, token,
-                    on_text, on_reset, on_activity, budget,
+                    on_text, on_reset, on_activity, budget, typed_kind=typed_kind, on_visual=on_visual,
                 )
             )
         finally:
@@ -440,11 +447,12 @@ class Runtime:
 
     async def _execute(
         self, run, question, agent, prompt, conversation, results, usage, token,
-        on_text, on_reset, on_activity, budget,
+        on_text, on_reset, on_activity, budget, *, typed_kind=None, on_visual=None,
     ):
         pending = None
         result = None
         current_stage = None
+        draft, visual_index = None, None
 
         def stage(value):
             nonlocal current_stage
@@ -469,7 +477,14 @@ class Runtime:
             ) as events:
                 async for event in events:
                     if isinstance(event, PartStartEvent):
-                        if isinstance(event.part, TextPart) and event.part.content:
+                        if typed_kind and isinstance(event.part, ToolCallPart) and event.part.tool_name == OUTPUT_NAMES[typed_kind]:
+                            visual_index = event.index
+                            draft = VisualDraft(typed_kind)
+                            draft.feed(event.part.args)
+                            stage("responding")
+                            if on_visual:
+                                on_visual(*draft.snapshot())
+                        elif not typed_kind and isinstance(event.part, TextPart) and event.part.content:
                             stage("responding")
                             on_text(event.part.content)
                         elif isinstance(event.part, ThinkingPart) and event.part.content:
@@ -478,7 +493,14 @@ class Runtime:
                             stage("generating_web")
                     elif isinstance(event, PartDeltaEvent):
                         delta = event.delta
-                        if isinstance(delta, TextPartDelta) and delta.content_delta:
+                        if (typed_kind and isinstance(delta, ToolCallPartDelta) and delta.tool_name_delta
+                              and event.index != visual_index and delta.tool_name_delta == OUTPUT_NAMES[typed_kind]):
+                            visual_index, draft = event.index, VisualDraft(typed_kind)
+                        if draft is not None and isinstance(delta, ToolCallPartDelta) and event.index == visual_index:
+                            draft.feed(delta.args_delta)
+                            if on_visual:
+                                on_visual(*draft.snapshot())
+                        elif not typed_kind and isinstance(delta, TextPartDelta) and delta.content_delta:
                             stage("responding")
                             on_text(delta.content_delta)
                         elif isinstance(delta, ThinkingPartDelta) and delta.content_delta:
@@ -522,12 +544,15 @@ class Runtime:
             return self._cancelled(run)
         except Exception as exc:  # noqa: BLE001
             mapped = models.translate(exc)
-            if mapped is None:
+            invalid_visual = bool(typed_kind) and isinstance(exc, UnexpectedModelBehavior)
+            if invalid_visual:
+                logging.getLogger("yunyi_core.visual_reply").warning("可视化未通过输出校验，运行编号 %s", run)
+            elif mapped is None:
                 logging.exception("本地执行失败，运行编号 %s", run)
             else:
                 logging.warning("运行 %s 失败 (%s)", run, type(exc).__name__)
             self._set_state(run, "失败")
-            error = str(mapped or "本地执行失败，请重试。")
+            error = "图形未能生成，请重试。" if invalid_visual else str(mapped or "本地执行失败，请重试。")
             self._close_surfaces(run, "已中断", error)
             self._finish_run_surface(run, "失败", error)
             return Outcome(run=run, error=error)
@@ -551,7 +576,11 @@ class Runtime:
         self._save_run(run, result.conversation, result.usage, "完成")
         self._close_surfaces(run, outcome="执行完成")
         self._finish_run_surface(run, "完成")
-        return Outcome(run=run, text=text)
+        presentation = (project_visual(typed_kind, result.output.model_dump(), complete=True)
+                        if typed_kind and isinstance(result.output, VisualReply) else None)
+        if typed_kind and presentation is None:
+            return Outcome(run=run, error="图形未能生成，请重试。")
+        return Outcome(run=run, text=text, presentation=presentation)
 
     def _cancelled(self, run):
         self._set_state(run, "已取消")
@@ -729,7 +758,7 @@ class Runtime:
             return Outcome(run=run, error=str(exc))
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,
                             audio_task=audio_only(body), native_panel=native_panel,
-                            read_only=read_target is not None, read_target=read_target or "", on_retry=on_reset)
+                            read_only=read_target is not None, read_target=read_target or "")
         token = CancellationToken()
         with self.lock:
             with self.store.connect() as db:

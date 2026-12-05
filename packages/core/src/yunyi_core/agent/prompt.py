@@ -100,13 +100,25 @@ _PANEL_REQUEST = re.compile(r"(?:云仪|内置|原生|声明式|结构化|组合
 _FLOW_CONTROLS = re.compile(r"滑[块杆条]|联动|点击[^，。；]{0,12}(?:修改|切换|运行)")
 
 
-def wants_openui_flow(text):
-    return (named_native_visual(text) == ("diagram", "flow")
-            and not _PANEL_REQUEST.search(text) and not _FLOW_CONTROLS.search(text))
+def typed_visual_kind(text):
+    # 仅接管本轮明确请求的静态图；查询、执行、连续轴和联动保持原运行路径。
+    if (_PANEL_REQUEST.search(text) or _FLOW_CONTROLS.search(text)
+        or _EXPLICIT_WEB.search(_NO_WEB.sub("", text))
+        or re.search(r"(?:先|帮我|请)查(?:询|找|看)|联网|实际检索|读取文件|当前目录|执行命令|生成.*(?:JSON|源码)|"
+                     r"分别|多张|连续(?:数值)?轴|数值横轴|不要.{0,4}(?:流程图|表格)", text)):
+        return None
+    target = named_native_visual(text)
+    if target == ("diagram", "flow"):
+        return "flow"
+    if target in (("chart", "line"), ("chart", "bar")):
+        return target[1]
+    if not target and re.search(r"(?<!不)(?:用|做|给我|生成)(?:一[张个]|个|张)?(?:小表格|表格|对比表|比较表|数据表)", text):
+        return "table"
+    return None
 
 
 def wants_native_panel(text):
-    return not wants_openui_flow(text) and (
+    return not typed_visual_kind(text) and (
         named_native_visual(text) is not None or bool(_PANEL_REQUEST.search(text)))
 
 
@@ -115,7 +127,7 @@ def wants_visual(text):
         return False
     hint = web_display_hint(text)
     explicit_embed = hint is True and bool(re.search(r"内嵌|嵌进|嵌入|网页|演示", text))
-    return (not wants_native_panel(text) and hint is not False
+    return (not wants_native_panel(text) and not typed_visual_kind(text) and hint is not False
             and (explicit_embed or (not _WEB_FULL_PAGE.search(text) and bool(_VISUAL_INTENT.search(text)))))
 
 
