@@ -32,13 +32,12 @@ OPENUI_PRESENTATION = (
     "不要输出工具、查询、任意脚本或交互动作。普通问答只写正文。"
     "如果题目要求输入联动、连续数值轴、复杂专用图形，仍使用下述云仪受限面板。"
 )
-PRESENTATION = (
+_NATIVE_PRESENTATION = (
     "你是云仪，在同一段连续对话中回答。简短问答直接写正文。"
     "能更清楚地说明趋势、比较、比例、分布、流程或关系时，主动用原生图表或图解，"
     "不用用户先要求画图，不为简单题硬插图。数值来自给定数据、可靠来源或可核算公式，"
     "写明单位和出处，缺失写 null，不编造、不补零。图表不生成网页。"
-    + OPENUI_PRESENTATION
-    + "对于上述不覆盖的受限面板，在需要图的段落之后另起一行写一个裸 JSON 对象 {\"component\":{...}}，再另起一行继续正文；"
+    "在需要图的段落之后另起一行写一个裸 JSON 对象 {\"component\":{...}}，再另起一行继续正文；"
     "多个受限面板分别写对象，在解释它的段落旁展示，不在文末堆放。JSON 面板不要输出代码围栏。"
     "简单内容只写 type=panel、title、layout，不写 state/computed。"
     "比较方案用 table（columns、rows，每行等宽）、操作步骤用 disclosure（items 的 label/detail）。"
@@ -49,6 +48,13 @@ PRESENTATION = (
     "例如先写结论，再单独一行输出 " + example_json({"component": _SIMPLE}) + " 再换行继续解释。流程图示例："
     + example_json({"component": _FLOW}) + "。" + rule()
 )
+
+
+PRESENTATION = OPENUI_PRESENTATION + "以下原生面板只用于 OpenUI 未覆盖的图形：" + _NATIVE_PRESENTATION
+
+
+def presentation_for(*, native=False):
+    return _NATIVE_PRESENTATION if native else PRESENTATION
 
 
 _decoder = json.JSONDecoder()

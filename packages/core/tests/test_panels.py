@@ -369,6 +369,8 @@ def test_named_chart_uses_native_path_and_retries_other_valid_chart_kind(tmp_pat
         reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent["id"])
         assert len(provider.requests) == 2
         block, = reply["detail"]["components"]
+        assert all("yunyi-openui" not in json.dumps(request["body"], ensure_ascii=False)
+                   for request in provider.requests)
         assert block["layout"]["kind"] == "funnel"
         assert block["layout"]["series"][0]["values"] == [1000, 260, 50]
         assert reply["body"][:block["after"]] == "访客逐级转化。"

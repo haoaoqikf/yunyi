@@ -46,7 +46,12 @@ _STATIC_LINE_FORMAT = (
 _VISUAL_KIND_GUIDANCE = {
     "line": _STATIC_LINE_FORMAT,
     "funnel": '漏斗图必须写 kind=funnel；layout.x 写阶段名称，categories 写给定阶段，'
-              '只给一个 series，其 values 按相同顺序写原始人数，不能把百分比当人数。用 body 点出最显著结论，用 tail 补充用户要求的口径或解释。',
+              '只给一个 series，其 values 按相同顺序写原始人数，不能把百分比当人数。'
+              '用 body 点出最显著结论，用 tail 补充用户要求的口径或解释。'
+              '完整结构参考：{"body":"先给结论。","component":{"type":"panel","title":"阶段转化",'
+              '"layout":{"type":"chart","kind":"funnel","x":{"label":"阶段"},"y":{"label":"人数","unit":"人"},'
+              '"categories":["到达","领取","完成"],"series":[{"label":"人数","values":[40,20,10]}]}},"tail":"说明口径。"}。'
+              '必须替换示例数据，不可省略 component。',
     "waterfall": '瀑布图写 kind=waterfall；categories 是贡献项，series 单个 values 写每步带符号增量，不提交累计总量。',
     "histogram": '直方图写 kind=histogram；用一个 series 的 samples 交原始样本，由程序分箱。',
     "heatmap": '热力图写 kind=heatmap；categories、yCategories 是两个维度标签，series 单个 cells 使用 [列索引,行索引,值]。',
