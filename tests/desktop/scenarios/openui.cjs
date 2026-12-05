@@ -77,7 +77,7 @@ async function openUI(page, { data, core }) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert(fs.existsSync(path.join(data, "visual-sent-2")), "测试没有送出未写完的节点");
-  assert.doesNotMatch((await timeline()).result.streaming?.body ?? "", /使用默认|"nodes"/);
+  assert.doesNotMatch((await timeline()).result.streams?.[0]?.body ?? "", /使用默认|"nodes"/);
   await waitCount(nodes, 1);
   advance(3);
   await waitCount(nodes, 2);

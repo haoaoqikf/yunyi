@@ -14,7 +14,7 @@ def live_chat(tmp_path, vault):
         if name == "chat.stream":
             # 窗口重连读取与刚刚收到的事件相同的进度，且可同时定位已提交的问题。
             view = service.handlers["timeline"]()
-            assert view["streaming"] == data
+            assert view["streams"] == [data]
             assert view["messages"][-1]["id"] == data["question"]
             assert view["messages"][-1]["status"] == "发送中"
             frames.append(data)
@@ -51,7 +51,7 @@ def test_timeline_streams_body_and_growing_cards_before_single_final_reply(live_
     assert [f["seq"] for f in frames] == sorted({f["seq"] for f in frames})
     assert all(f["question"] == question for f in frames)
     final = service.handlers["timeline"]()
-    assert "streaming" not in final
+    assert final.get("streams", []) == []
     user, reply = final["messages"]
     assert user["status"] == "完成" and user["detail"] == {}
     assert reply["reply_to"] == question and reply["body"] == "读数"
@@ -70,7 +70,7 @@ def test_interrupted_stream_keeps_partial_and_retry_replaces_it_on_same_question
     question = service.handlers["chat.send"](text="回顾上节课")["id"]
     failed = service.timeline()
     user, = failed["messages"]
-    assert user["status"] == "失败" and "streaming" not in failed
+    assert user["status"] == "失败" and failed.get("streams", []) == []
     assert user["detail"] == {"error": "模型连接中断", "partial": {"body": "尚在生成的正文", "components": []}}
     assert service.handlers["chat.retry"](id=question) == {"id": question}
     last_seq = frames[-1]["seq"]
@@ -151,7 +151,7 @@ def test_core_restart_recovers_checkpoint_without_storing_every_fragment(live_ch
     try:
         final = restarted.timeline()
         user, = final["messages"]
-        assert "streaming" not in final
+        assert final.get("streams", []) == []
         assert user["id"] == question and user["status"] == "失败"
         assert "重试" in user["detail"]["error"]
         assert user["detail"]["partial"] == {"body": "首" + "字" * 100 + "已保留", "components": []}

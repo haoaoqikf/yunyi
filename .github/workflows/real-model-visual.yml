@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [short-chat, mixed-panel, native-flow, openui-flow-request, openui-flow-branch, native-trend, openui-trend, native-funnel, pythagoras, lever, web-card, workspace-read, workspace-web, surface-right, weather, compound-reading, compound, matrix-native-data, matrix-native-engineering]
+        case: [short-chat, parallel-live, mixed-panel, native-flow, openui-flow-request, openui-flow-branch, native-trend, openui-trend, native-funnel, pythagoras, lever, web-card, workspace-read, workspace-web, surface-right, weather, compound-reading, compound, matrix-native-data, matrix-native-engineering]
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v6

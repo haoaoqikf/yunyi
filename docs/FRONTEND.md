@@ -78,7 +78,7 @@
 
 - 简单控件沿用原生行为，复杂菜单先在单一场景验证焦点、方向键和 Escape；不为复制视觉样式而引入第二套样式框架。
 - 修改视觉变量需同时核对普通对话及动态面板。主题变化更新同一图表容器，不重置用户已操作的值；图表配置中的业务口径仍由调用方负责。
-- [App.tsx](../apps/desktop/src/App.tsx) 负责会话布局和交互编排。[DesktopConversation](../apps/desktop/src/openui/DesktopConversation.tsx) 用 OpenUI 无头状态层管理本地提交，视图以核心快照组织内容。静态图形和受限面板由 [PanelLayout](../apps/desktop/src/openui/PanelLayout.tsx) 组织布局并复用同一套图表、选项和设计令牌。设置、图表和面板沿用现有的按需加载入口。普通折线、面积、柱、饼/环、散点优先 OpenUI；不等距折线、带多系列精确点选的柱线、组合图和专项统计保留能保留原数据语义的 ECharts 路径。流程图由 React Flow/ELK 布局。
+- [App.tsx](../apps/desktop/src/App.tsx) 负责会话布局和交互编排。将提交直送本地核心，按问题编号渲染核心快照。静态图形和受限面板由 [PanelLayout](../apps/desktop/src/openui/PanelLayout.tsx) 组织布局并复用同一套图表、选项和设计令牌。设置、图表和面板沿用现有的按需加载入口。普通折线、面积、柱、饼/环、散点优先 OpenUI；不等距折线、带多系列精确点选的柱线、组合图和专项统计保留能保留原数据语义的 ECharts 路径。流程图由 React Flow/ELK 布局。
 - [Resources.tsx](../apps/desktop/src/Resources.tsx) 渲染消息内的资源入口与内嵌媒体，[ResourcePanel.tsx](../apps/desktop/src/ResourcePanel.tsx) 按类型分派右侧视图。读取逻辑集中在 [resource.ts](../apps/desktop/src/resource.ts)：按 4 MB 分块获取内容、组装 Blob，并复用同一资源版本的缓存；查看位置由 [viewState.ts](../apps/desktop/src/viewState.ts) 按版本保存。新增资源类型时同步协议枚举、核心登记和两端视图。
 - [WorkspaceSurfaces.tsx](../apps/desktop/src/WorkspaceSurfaces.tsx) 统一左发现与右预览的承载位置、互斥、阅读锚点和焦点归还；按类型交给原有的文件、面板或发现内容。[SurfaceHost.tsx](../apps/desktop/src/SurfaceHost.tsx) 按类型分派核心业务实例视图，[ModalHost.tsx](../apps/desktop/src/ModalHost.tsx) 仍独立负责弹窗承载。动作携带实例版本发往核心，桌面按版本合并更新并在刷新时对齐时间线。
 - [面板运行时](../apps/desktop/src/panel/) 依据核心编译的表达式树在本地计算。参数、读数和选择属于当前查看状态。业务写入及授权由核心处理。
@@ -87,3 +87,7 @@
 ### 全局界面调度试点
 - 普通问答只进入聊天；用户明确要求右侧展示时，可接续核心校验的原面板。右侧只保留一个预览；手动打开或关闭、新一轮提问及可信确认会使在途旧指令失效。
 - 可信确认临时隔离背景交互，保留已挂载预览、草稿和返回焦点。Esc 关闭视图，不代替业务批准或取消。内容与查看状态按资源管理，刷新不重放开栏指令。
+
+### 临时数据工作台
+- 只有可持续调整的分析自动占用空闲右侧区域；宽窗把筛选放左侧，窄窗合并到同一工作台。不会自动替换用户当前预览，关闭只改变位置，历史入口可恢复。图表复用现有 OpenUI 折线，数据未返回前可先使用筛选。
+- 多条回答的正文、进度和停止按钮始终跟随各自问题。重连从核心恢复在途快照，不以全局加载态阻塞用户编辑另一条消息。

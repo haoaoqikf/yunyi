@@ -18,6 +18,8 @@ if (layer === "desktop") {
     clipboard: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "clipboard"]),
     delivery: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs")]),
     resources: () => run(process.execPath, [path.join(__dirname, "scenarios/verify-resource-browser.cjs")]),
+    workbench: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "workbench"]),
+    "parallel-chat": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "parallel-chat"]),
     "global-surface": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "global-surface"]),
     discovery: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "discovery"]),
     suggestions: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "suggestions"]),

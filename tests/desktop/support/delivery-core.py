@@ -37,6 +37,8 @@ if __name__ == "__main__":
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--discovery", action="store_true")
     parser.add_argument("--global-surface", action="store_true")
+    parser.add_argument("--workbench", action="store_true")
+    parser.add_argument("--parallel-chat", action="store_true")
     parser.add_argument("--suggestions", action="store_true")
     args = parser.parse_args()
     data = args.data_dir.resolve(strict=True)
@@ -158,6 +160,21 @@ if __name__ == "__main__":
         # __main__ 持有已导入的服务类，替换测试入口，不改变生产网络边界。
         from importlib import import_module
         import_module("yunyi_core.__main__").Service = DiscoveryFixtureService
+    if args.workbench or args.parallel_chat:
+        from importlib import import_module
+        from runpy import run_path
+        from yunyi_core import data_workbench
+
+        if args.workbench:
+            data_workbench.urlopen = run_path(str(Path(__file__).with_name("workbench-source.py")))["build"](data)
+
+        class ExperimentService(service.Service):
+            def _cognition_pass(self):
+                # 仅关闭这条夹具不测的后台模型压缩，保留真实回答、SQLite 和调度。
+                return None
+
+        service.Service = ExperimentService
+        import_module("yunyi_core.__main__").Service = ExperimentService
     if args.suggestions:
         readings = iter((64, 68))
 

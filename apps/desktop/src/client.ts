@@ -1,3 +1,4 @@
+import type { WorkbenchSnapshot } from "./DataWorkbench";
 import type { DiagramNode } from "./panel/DiagramNode";
 import validate from "virtual:yunyi-protocol";
 import { invoke } from "@tauri-apps/api/core";
@@ -216,6 +217,7 @@ export type ReplyComponent = Panel;
 
 export interface ChatSendResult {
   id: number;
+  workbench?: number;
   presentation?: { kind: "panel"; message: number; block: number; title: string };
 }
 
@@ -252,6 +254,7 @@ export interface ChatMessage {
     components?: ReplyComponent[];
     sources?: number[];
     task?: number;
+    workbench?: number;
     permission?: string;
     resolved?: string;
     target?: string[];
@@ -370,7 +373,8 @@ export interface DiscoverySnapshot {
 }
 export interface TimelineData {
   discovery?: DiscoverySnapshot;
-  streaming?: ReplySnapshot;
+  streams?: ReplySnapshot[];
+  workbenches?: WorkbenchSnapshot[];
   older?: boolean;
   newer?: boolean;
   messages: ChatMessage[];

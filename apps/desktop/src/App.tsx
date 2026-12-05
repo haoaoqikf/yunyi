@@ -15,6 +15,7 @@ import {
   call,
   errorText,
   validEnvelope,
+  type ChatSendResult,
   type TimelineData,
   type SettingsData,
   type Task,
@@ -23,7 +24,6 @@ import {
   type Activity,
   type Surface,
   type PanelFocus,
-  type ChatSendResult,
 } from "./client";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
@@ -41,12 +41,12 @@ import {
 } from "./StreamingReply";
 import { MessageResources, ActiveResourcePreview } from "./Resources";
 import { PanelExpandContext } from "./panel/expand";
+import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceLayout, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
 import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
 import { Textarea } from "./design-system/components/Textarea";
 import { Icon } from "./design-system/icons/Icon";
-import { DesktopConversation, useDesktopQuestion } from "./openui/DesktopConversation";
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -137,11 +137,9 @@ function readImage(file: File): Promise<ImageDraft> {
   });
 }
 export default function App() {
-  return <DesktopConversation><DesktopApp /></DesktopConversation>;
-}
-
-function DesktopApp() {
-  const { send: sendQuestion, sending: sendingQuestion } = useDesktopQuestion();
+  const latestSubmission = useRef(0);
+  const [inFlight, setInFlight] = useState(0);
+  const sendingQuestion = inFlight > 0;
   const [data, setData] = useState(empty);
   const [stream] = useState(() => new ReplyStream());
   const [settings, setSettings] = useState<SettingsData | null>(
@@ -193,7 +191,10 @@ function DesktopApp() {
     discoveryAllowed: loaded && online && !decisionPending && anchor === null && !data.newer,
   });
   const previewLayout = sideSurface.layout;
-  const { invalidatePresentation, presentPanel } = sideSurface;
+  const { invalidatePresentation, presentPanel, openWorkbench, workbenchId } = sideSurface;
+  const [recoveredWorkbench, setRecoveredWorkbench] = useState<WorkbenchSnapshot>();
+  const workbench = data.workbenches?.find(bench => bench.id === workbenchId)
+    ?? (recoveredWorkbench?.id === workbenchId ? recoveredWorkbench : undefined);
 
   const rememberModal = useCallback((surface: Surface) => {
     if (surface.container !== "modal" || surface.kind === "run") return false;
@@ -219,23 +220,25 @@ function DesktopApp() {
   const sequence = useRef(0);
   const pageEnd = useRef<number | null>(null);
   const windowStart = useRef(0);
-  const retrying = useRef<number | null>(null);
+  const retrying = useRef(new Set<number>());
   const keepHistory = useRef(false);
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
-    const seen = stream.seq;
+    const seen = stream.revision;
     const value = await call<TimelineData>("timeline", { at: pageEnd.current });
-    const retryId = retrying.current;
-    let updated: ChatMessage | undefined;
-    if (
-      retryId &&
-      keepHistory.current &&
-      retryId < (value.messages[0]?.id ?? 0)
-    ) {
-      // 已展开的前页仍在屏幕上，当前窗口的更新不包含其中正在重试的问题。
-      const older = await call<TimelineData>("timeline", { at: retryId });
-      updated = older.messages.find((m) => m.id === retryId);
-      if (older.streaming) value.streaming = older.streaming;
+    const updated = new Map<number, ChatMessage>();
+    if (keepHistory.current) {
+      const start = value.messages[0]?.id ?? 0;
+      // 最新页之外仍可有正在重试的原提问；各自读对应页，不能覆盖别的流。
+      const olderPages = await Promise.all(Array.from(retrying.current)
+        .filter(question => question < start)
+        .map(async question => ({ question, page: await call<TimelineData>("timeline", { at: question }) })));
+      for (const { question, page } of olderPages) {
+        const message = page.messages.find(m => m.id === question);
+        if (message) updated.set(question, message);
+        const frame = page.streams?.find(item => item.question === question);
+        if (frame) value.streams = [...(value.streams ?? []), frame];
+      }
     }
     if (id !== sequence.current) return;
     if (preview.current && !followTail.current)
@@ -246,7 +249,7 @@ function DesktopApp() {
     setLoaded(true);
     windowStart.current = value.messages[0]?.id ?? 0;
     stream.reconcile(
-      updated ? { ...value, messages: [updated, ...value.messages] } : value,
+      updated.size ? { ...value, messages: [...updated.values(), ...value.messages] } : value,
       seen,
     );
     setData((current) => {
@@ -270,7 +273,7 @@ function DesktopApp() {
         ),
         older: current.older,
         messages: [
-          ...history.map((m) => (updated && m.id === updated.id ? updated : m)),
+          ...history.map(m => updated.get(m.id) ?? m),
           ...merged.messages,
         ],
       };
@@ -535,39 +538,39 @@ function DesktopApp() {
       setBusy(false);
     }
   }
-  const stopReply = useCallback(async (run: number) => {
-    invalidatePresentation();
+  const stopReply = useCallback(async (question: number) => {
     try {
-      await call("agent.cancel", { run });
+      await call("chat.stop", { question });
       await refresh();
     } catch (e) {
       setNotice(errorText(e));
     }
-  }, [invalidatePresentation, refresh]);
+  }, [refresh]);
   async function retry(question: number) {
+    if (retrying.current.has(question)) return;
     invalidatePresentation();
     const at = pageEnd.current;
+    const submission = latestSubmission.current;
     const oldPage = at !== null || question < windowStart.current;
-    retrying.current = question;
+    retrying.current.add(question);
     try {
-      await run(async () => {
-        const result = await call<{ reply_id?: number }>("chat.retry", {
-          id: question,
-        });
-        if (result.reply_id && oldPage && pageEnd.current === at) {
-          if (at !== null) {
-            keepHistory.current = false;
-            pageEnd.current = result.reply_id;
-          }
-          setAnchor(result.reply_id);
+      const result = await call<{ reply_id?: number }>("chat.retry", { id: question });
+      if (result.reply_id && oldPage && pageEnd.current === at && latestSubmission.current === submission) {
+        if (at !== null) {
+          keepHistory.current = false;
+          pageEnd.current = result.reply_id;
         }
-      });
+        setAnchor(result.reply_id);
+      }
+      await refresh();
+    } catch (e) {
+      setNotice(errorText(e));
     } finally {
-      retrying.current = null;
+      retrying.current.delete(question);
     }
   }
   function submit() {
-    if (!online || sendingQuestion || activeAction.current || (!input.trim() && !drafts.length)) return;
+    if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
     followTail.current = true;
     if (pageEnd.current !== null) keepHistory.current = false;
     pageEnd.current = null;
@@ -575,39 +578,55 @@ function DesktopApp() {
     const text = input.trim() || "请看这张图片。";
     const sending = drafts;
     const ticket = invalidatePresentation();
-    let result: ChatSendResult | undefined;
+    const submission = ++latestSubmission.current;
     setInput("");
     setDrafts([]);
+    setFocus(null);
+    setPanelFocus(null);
+    setInFlight(count => count + 1);
+    setNotice("");
     editor.current?.focus();
-    void run(async () => {
-      try {
-        result = await sendQuestion({
-          text,
-          reference: focus,
-          ...(panelFocus ? { focus: panelFocus } : {}),
-          ...(sending.length
-            ? {
-                attachments: sending.map(({ name, media_type, content_base64 }) => ({
-                  name,
-                  media_type,
-                  content_base64,
-                })),
-              }
-            : {}),
-        });
-      } catch (e) {
-        setInput((draft) => draft || input);
-        setDrafts((current) => (current.length ? current : sending));
-        throw e;
+    void call<ChatSendResult>("chat.send", {
+      text,
+      reference: focus,
+      ...(workbenchId ? { workbench_id: workbenchId } : {}),
+      ...(panelFocus ? { focus: panelFocus } : {}),
+      ...(sending.length ? {
+        attachments: sending.map(({ name, media_type, content_base64 }) => ({ name, media_type, content_base64 })),
+      } : {}),
+    }).catch(error => {
+      // 早发的失败不能把新问题已经清空的编辑器恢复成旧草稿。
+      if (latestSubmission.current === submission) {
+        setInput(draft => draft || input);
+        setDrafts(current => current.length ? current : sending);
       }
-      setFocus((current) => (current === focus ? null : current));
-      setPanelFocus(null);
-    }).then(async snapshot => {
-      if (result?.presentation) presentPanel(ticket, result, snapshot ?? await refresh());
-    }).catch(error => setNotice(errorText(error)));
+      throw error;
+    }).then(async result => {
+      const snapshot = await refresh();
+      if (result.presentation && latestSubmission.current === submission)
+        presentPanel(ticket, result, snapshot ?? await refresh());
+      if (result.workbench && latestSubmission.current === submission)
+        openWorkbench(result.workbench, ticket);
+    }).catch(error => setNotice(errorText(error)))
+      .finally(() => setInFlight(count => count - 1));
+  }
+  async function revealWorkbench(id: number) {
+    openWorkbench(id);
+    if (data.workbenches?.some(bench => bench.id === id)) return;
+    try { setRecoveredWorkbench(await call<WorkbenchSnapshot>("workbench.get", { id })); }
+    catch (error) { setNotice(errorText(error)); }
+  }
+  async function updateWorkbench(patch: WorkbenchPatch) {
+    if (!workbench) return;
+    const result = await call<{ applied: boolean; workbenches: WorkbenchSnapshot[] }>("workbench.update", {
+      id: workbench.id, version: workbench.version, ...patch,
+    });
+    const latest = await refresh();
+    if (!latest?.workbenches?.some(bench => bench.id === workbench.id)) setRecoveredWorkbench(result.workbenches[0]);
+    if (!result.applied) throw new Error("筛选刚刚更新，请重试这个操作。");
   }
   function chooseSuggestion(draft: string) {
-    if (input || drafts.length || focus || panelFocus || !online || sendingQuestion || activeAction.current) return;
+    if (input || drafts.length || focus || panelFocus || !online || activeAction.current) return;
     setInput(draft);
     editor.current?.focus();
   }
@@ -724,7 +743,7 @@ function DesktopApp() {
       && surface.actions.length > 0 && !visiblePending.has(surface.id),
   );
   const welcome = loaded && online && messages.length === 0 && !data.older && !data.newer
-    && !data.streaming && !sendingQuestion && !data.tasks.length && !(data.surfaces?.length);
+    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !(data.surfaces?.length);
 
   const nativeCaption = isTauri();
   return (
@@ -734,6 +753,7 @@ function DesktopApp() {
       showDiscovery={sideSurface.discoveryVisible} rightLayout={previewLayout.layout}
       dialogOpen={online && modals.length > 0}
       style={previewLayout.style}
+      data-workbench-rail={!!previewLayout.railWidth || undefined}
       data-preview-dragging={previewLayout.dragging || undefined}
       data-connection={connection}
     >
@@ -802,6 +822,8 @@ function DesktopApp() {
                 body={m.body}
                 onOpen={sideSurface.openResource}
               />}
+              {m.detail.workbench && <Button variant="quiet" data-preview-trigger={`workbench-${m.detail.workbench}`}
+                onClick={() => void revealWorkbench(m.detail.workbench!)}>打开数据工作台</Button>}
               {m.detail.chart && (
                 <Suspense fallback={<p>正在加载图表…</p>}>
                   <DailyChart chart={m.detail.chart} />
@@ -979,14 +1001,14 @@ function DesktopApp() {
             placeholder="给云仪发消息…"
           />
           <IconButton variant="primary" icon="up" label="发送" type="submit"
-            disabled={!online || sendingQuestion || busy || (!input.trim() && !drafts.length)}
+            disabled={!online || busy || (!input.trim() && !drafts.length)}
           />
         </form>
         </div>
       </main>
-      <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length} discovery={{
+      <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length} workbench={workbench} updateWorkbench={updateWorkbench} discovery={{
         draftBlocked: Boolean(input || drafts.length || focus || panelFocus),
-        busy: busy || sendingQuestion || Boolean(data.streaming),
+        busy,
         onChoose: chooseSuggestion,
         onDismiss: id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id })),
       }} />

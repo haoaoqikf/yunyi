@@ -8,6 +8,8 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
+const runWorkbench = process.argv[2] === "workbench";
+const runParallelChat = process.argv[2] === "parallel-chat";
 const runGlobalSurface = process.argv[2] === "global-surface";
 const runDiscovery = process.argv[2] === "discovery";
 const runSuggestions = process.argv[2] === "suggestions";
@@ -34,13 +36,16 @@ const { app: { security: { csp } } } = require("../../../apps/desktop/src-tauri/
 const visualTimeout = 400000;
 
 function start(script, data, onEvent = () => {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(all|https?|no)_proxy$/i.test(key)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
+    !/^(all|no)_proxy$/i.test(key) && (script === "visual-live-core.py" || !/^https?_proxy$/i.test(key))));
   env.NO_PROXY = "127.0.0.1,localhost";
   if (script === "visual-live-core.py") env.OPENCODE_GO_API_KEY = liveKey;
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : []),
     ...(runDiscovery ? ["--discovery"] : []),
     ...(runGlobalSurface ? ["--global-surface"] : []),
+    ...(runWorkbench ? ["--workbench"] : []),
+    ...(runParallelChat ? ["--parallel-chat"] : []),
     ...((runOpenUI || runFlowDesign) && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
@@ -142,7 +147,7 @@ async function main() {
     let hold = null, connected = true;
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runSuggestions || runDiscovery || runGlobalSurface || matrixGroup) calls.push(request);
+      if (runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runWorkbench || matrixGroup) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -178,8 +183,11 @@ async function main() {
     try {
       if (runClipboard) {
         await require("../scenarios/clipboard.cjs").clipboard(page);
-      } else if (runGlobalSurface) {
-        await require("../scenarios/global-surface.cjs").globalSurface(page, {
+      } else if (runGlobalSurface || runWorkbench || runParallelChat) {
+        const scenario = runWorkbench ? require("../scenarios/workbench.cjs").workbench
+          : runParallelChat ? require("../scenarios/parallel-chat.cjs").parallelChat
+          : require("../scenarios/global-surface.cjs").globalSurface;
+        await scenario(page, {
           calls, data, events,
           request: packet => core.request(packet),
           holdResponse(predicate) {
@@ -274,6 +282,7 @@ async function main() {
       }
       assert.deepEqual(errors, []);
     } catch (error) {
+      if (!runVisualLive && errors.length) console.error("桌面页面错误：", errors);
       await page.screenshot({path: path.join(run, "failed.png")}).catch(() => {});
       throw error;
     }

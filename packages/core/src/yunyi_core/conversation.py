@@ -4,8 +4,10 @@ import binascii
 import json
 import logging
 import re
-from threading import Lock
+from threading import Condition, Lock, RLock
 from time import monotonic, time_ns
+
+from pydantic_ai import CancellationToken
 
 from .errors import UserError
 from .context_budget import estimate_tokens
@@ -490,14 +492,20 @@ def _record_failure(store, mid, warning, partial=None):
         )
 
 
+MAX_ACTIVE_ANSWERS = 3
+
+
 class Conversation:
     def __init__(self, store, providers, emit, runtime, on_completed=None, resources=None):
         self.on_completed = on_completed
         self.store, self.providers, self.emit = store, providers, emit
         self.runtime = runtime
         self.resources = resources
-        self.lock = Lock()
-        self.streaming = None
+        self.lock = RLock()
+        self._changed = Condition(self.lock)
+        self._resume_lock = Lock()
+        self._active = {}
+        self._streams = {}
         self._resources_cache = {}
         self._sequence = time_ns() // 1000
         with store.connect() as db:
@@ -507,19 +515,53 @@ class Conversation:
                 ("上次请求已中断，可重试。",),
             )
 
+    def _claim(self, mid, *, resumed=False):
+        token = CancellationToken()
+        self._active[mid] = (token, resumed)
+        return token
+
+    def _assert_capacity(self):
+        if sum(not resumed for _, resumed in self._active.values()) >= MAX_ACTIVE_ANSWERS:
+            raise UserError(f"有 {MAX_ACTIVE_ANSWERS} 条消息仍在处理，请先等一条完成或停止其中一条。")
+
+    def _release(self, mid):
+        with self._changed:
+            self._active.pop(mid, None)
+            self._streams.pop(mid, None)
+            self._resources_cache.pop(mid, None)
+            self._changed.notify_all()
+
+    def stop(self, question):
+        if type(question) is not int or question < 1:
+            raise UserError("停止请求需要有效的问题编号。")
+        with self.lock:
+            active = self._active.get(question)
+            if active is not None:
+                active[0].cancel()
+        return {"requested": active is not None}
+
+    def snapshots(self, visible):
+        with self.lock:
+            return [self._streams[mid] for mid in sorted(visible) if mid in self._streams]
+
+    def _stream(self, mid):
+        with self.lock:
+            return self._streams.get(mid)
+
     def _stream_resources(self, mid):
         """流式帧不逐帧查库；新登记的资源最多晚半秒出现。"""
         now = monotonic()
-        cached = self._resources_cache.get(mid)
+        with self.lock:
+            cached = self._resources_cache.get(mid)
         if cached is not None and now - cached[0] < 0.5:
             return cached[1]
         resources = self.resources.for_question_run(mid)
-        self._resources_cache[mid] = (now, resources)
+        with self.lock:
+            self._resources_cache[mid] = (now, resources)
         return resources
 
     def _publish(self, mid, body, components, *, stage=None, run=None):
-        self._sequence += 1
-        frame = {"question": mid, "seq": self._sequence, "body": body, "components": components}
+        frame = {"question": mid, "body": body, "components": components}
         if stage is not None:
             frame["stage"] = stage
         if run is not None:
@@ -528,7 +570,10 @@ class Conversation:
             resources = self._stream_resources(mid)
             if resources:
                 frame["resources"] = resources
-        self.streaming = frame
+        with self.lock:
+            self._sequence += 1
+            frame["seq"] = self._sequence
+            self._streams[mid] = frame
         self.emit("chat.stream", frame)
 
     @staticmethod
@@ -537,7 +582,7 @@ class Conversation:
             return None
         return {key: draft[key] for key in ("body", "components", "resources") if key in draft}
 
-    def _agent_answer(self, mid, question, prompt, item, *, resume=None, images=()):
+    def _agent_answer(self, mid, question, prompt, item, token, *, resume=None, images=()):
         preview = ReplyPreview(question)
         visual_preview = None
         next_frame = next_save = 0
@@ -548,7 +593,7 @@ class Conversation:
 
         def save_partial(now, immediate=False):
             nonlocal next_save
-            partial = self._partial(self.streaming)
+            partial = self._partial(self._stream(mid))
             if partial is not None and (now >= next_save or immediate):
                 with self.store.connect() as db:
                     db.execute(
@@ -571,8 +616,11 @@ class Conversation:
                     frame_timer = None
                 now = monotonic()
                 body, parts = visual_preview if visual_preview is not None else preview.snapshot()
-                same_parts = parts == self.streaming["components"]
-                if same_parts and body == self.streaming["body"]:
+                current = self._stream(mid)
+                if current is None and not (body or parts):
+                    return
+                same_parts = current is not None and parts == current["components"]
+                if same_parts and body == current["body"]:
                     return
                 if same_parts and not force and now < next_frame:
                     # 节流不能丢掉停顿前的最后一个增量；即使供应商暂时不再发包，也按时显示。
@@ -614,26 +662,28 @@ class Conversation:
                 stage, run = data["stage"], data["run"]
                 # 生成结束不能等下一段正文才能显示产物。
                 if stage == "preview_ready":
-                    self._resources_cache.pop(mid, None)
+                    with self.lock:
+                        self._resources_cache.pop(mid, None)
                 body, parts = visual_preview if visual_preview is not None else preview.snapshot()
                 self._publish(mid, body, parts, stage=stage, run=run)
                 if stage == "preview_ready":
                     save_partial(monotonic(), immediate=True)
+                if resume is not None and stage == "waiting_model":
+                    self.emit("timeline", {})
                 return
             self.emit("agent.activity", data)
 
-        self._publish(mid, "", [], stage=stage)
         try:
             if resume is None:
                 return self.runtime.answer(
                     mid, prompt, item=item, workdir=None,
                     on_text=on_text, on_reset=on_reset, on_activity=on_activity,
-                    images=images, on_visual=on_visual,
+                    images=images, on_visual=on_visual, cancellation_token=token,
                 )
             resumed_run, tool_call_id, allow = resume
             return self.runtime.decide(
                 resumed_run, tool_call_id, allow,
-                on_text=on_text, on_reset=on_reset, on_activity=on_activity,
+                on_text=on_text, on_reset=on_reset, on_activity=on_activity, cancellation_token=token,
             )
         finally:
             flush(force=True, finish=True)
@@ -650,15 +700,7 @@ class Conversation:
             self.emit("timeline", {})
             return None
         if outcome.cancelled:
-            partial = self._partial(self.streaming)
-            with self.store.connect() as db:
-                if partial is None:
-                    db.execute("UPDATE message SET status='已取消' WHERE id=?", (mid,))
-                else:
-                    db.execute("UPDATE message SET status='已取消',"
-                               "detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?)) WHERE id=?",
-                               (json.dumps(partial, ensure_ascii=False), mid))
-            self.emit("timeline", {})
+            self._save_cancelled(mid)
             return None
         if outcome.stopped:
             with self.store.connect() as db:
@@ -706,6 +748,17 @@ class Conversation:
         if self.on_completed is not None:
             self.on_completed()
         return reply_id
+
+    def _save_cancelled(self, mid):
+        partial = self._partial(self._stream(mid))
+        with self.store.connect() as db:
+            if partial is None:
+                db.execute("UPDATE message SET status='已取消' WHERE id=?", (mid,))
+            else:
+                db.execute("UPDATE message SET status='已取消',"
+                           "detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?)) WHERE id=?",
+                           (json.dumps(partial, ensure_ascii=False), mid))
+        self.emit("timeline", {})
 
     def _prepare(self, mid):
         with self.store.connect() as db:
@@ -964,6 +1017,7 @@ class Conversation:
             raise UserError("请输入 1 至 12000 字的问题。")
         attachments = self._attachments(attachments)
         placement = requested_placement(text)
+        result, token = None, None
         with self.lock:
             with self.store.connect() as db:
                 item, clarification = locate(db, text, item, reference)
@@ -973,99 +1027,111 @@ class Conversation:
                     ack = ("沿用原来的对话面板，不重新生成。" if target else
                            "没找到唯一匹配的对话面板。可以说出面板标题，或告诉我要对比什么。")
                     reply = message(db, "云仪", ack, item, reply_to=mid)
-                    db.commit()
-                    self.emit("timeline", {})
                     result = {"id": mid, "reply_id": reply}
                     if target is not None:
                         result["presentation"] = target
-                    return result
-                detail = None
-                if focus is not None:
-                    # 焦点只在这一轮有效；不成立时静默丢弃，问题照常发送。
-                    clean = panels.validate_focus(db, focus)
-                    if clean is not None:
-                        detail = {"focus": clean}
-                mid = message(
-                    db, "用户", text.strip(), item, status="发送中", detail=detail
-                )
-                if clarification:
-                    message(
-                        db,
-                        "云仪",
-                        clarification,
-                        reply_to=mid,
-                        detail={"clarify": True},
-                    )
-                    db.execute("UPDATE message SET status='完成' WHERE id=?", (mid,))
-            if self.resources is not None:
-                try:
-                    for name, data, media_type in attachments:
-                        self.resources.register_for_message(
-                            mid, data, name, media_type=media_type, source="user"
-                        )
-                except UserError:
-                    # 附件登记失败时不把半轮问题留在“发送中”。
-                    with self.store.connect() as db:
-                        db.execute("UPDATE message SET status='失败' WHERE id=?", (mid,))
-                    self.emit("timeline", {})
-                    raise
+                else:
+                    if not clarification:
+                        self._assert_capacity()
+                    detail = None
+                    if focus is not None:
+                        # 焦点只在这一轮有效；不成立时静默丢弃，问题照常发送。
+                        clean = panels.validate_focus(db, focus)
+                        if clean is not None:
+                            detail = {"focus": clean}
+                    mid = message(db, "用户", text.strip(), item,
+                                  status="完成" if clarification else "发送中", detail=detail)
+                    if clarification:
+                        message(db, "云仪", clarification, reply_to=mid, detail={"clarify": True})
+            if result is None and not clarification:
+                token = self._claim(mid)
+        if result is not None:
             self.emit("timeline", {})
-            reply = self._answer(mid) if not clarification else None
-            result = {"id": mid}
-            if placement is not None and placement.content and reply is not None:
-                with self.store.connect() as db:
-                    target = target_panel(db, item, placement.target, reply=reply)
-                if target is not None:
-                    result["presentation"] = target
             return result
+        try:
+            if self.resources is not None:
+                for name, data, media_type in attachments:
+                    self.resources.register_for_message(mid, data, name, media_type=media_type, source="user")
+        except Exception:
+            # 附件登记失败时不把半轮问题留在“发送中”或继续占用答案槽。
+            try:
+                with self.store.connect() as db:
+                    db.execute("UPDATE message SET status='失败' WHERE id=?", (mid,))
+            finally:
+                self._release(mid)
+            self.emit("timeline", {})
+            raise
+        self.emit("timeline", {})
+        reply = self._answer(mid, token) if token is not None else None
+        result = {"id": mid}
+        if placement is not None and placement.content and reply is not None:
+            with self.store.connect() as db:
+                target = target_panel(db, item, placement.target, reply=reply)
+            if target is not None:
+                result["presentation"] = target
+        return result
 
     def retry(self, id):
-        with self.lock, self.store.connect() as db:
-            # 焦点属于这一轮问题，重试只清除上一次的失败与半截回答。
-            if not db.execute(
-                "UPDATE message SET status='发送中',"
-                "detail=json_remove(detail,'$.error','$.partial') "
-                "WHERE id=? AND role='用户' AND status='失败'",
-                (id,),
-            ).rowcount:
-                raise UserError("仅可重试失败的问题。")
-            db.commit()
-            self.emit("timeline", {})
-            reply_id = self._answer(id)
+        with self.lock:
+            if id in self._active:
+                raise UserError("这条消息仍在收尾，请等它结束后再重试。")
+            self._assert_capacity()
+            with self.store.connect() as db:
+                # 焦点属于这一轮问题；重试只清除同一条问题的上次失败和半截回答。
+                if not db.execute(
+                    "UPDATE message SET status='发送中',"
+                    "detail=json_remove(detail,'$.error','$.partial') "
+                    "WHERE id=? AND role='用户' AND status='失败'",
+                    (id,),
+                ).rowcount:
+                    raise UserError("仅可重试失败的问题。")
+            token = self._claim(id)
+        self.emit("timeline", {})
+        reply_id = self._answer(id, token)
         return {"id": id, "reply_id": reply_id} if reply_id is not None else {"id": id}
 
-    def _answer(self, mid):
+    def _answer(self, mid, token):
         reply_id = None
         images = []
         try:
-            text, item, facts, sources, prompt, images = self._prepare(mid)
-            if images and self.providers.image_capability() == "unsupported":
-                # 当前模型不会收到图片；失败状态与重新选择模型后的重试入口都在原对话。
-                _record_failure(
-                    self.store, mid,
-                    "当前模型不支持图片输入。请在设置中切换到支持图片的模型后重试。",
-                )
+            self._publish(mid, "", [], stage="waiting_model")
+            if token.cancelled:
+                self._save_cancelled(mid)
             else:
-                outcome = self._agent_answer(mid, text, prompt, item, images=images)
-                reply_id = self._settle(mid, text, item, facts, sources, outcome)
+                text, item, facts, sources, prompt, images = self._prepare(mid)
+                if token.cancelled:
+                    self._save_cancelled(mid)
+                elif images and self.providers.image_capability() == "unsupported":
+                    # 当前模型不会收到图片；失败状态与重新选择模型后的重试入口都在原对话。
+                    _record_failure(
+                        self.store, mid,
+                        "当前模型不支持图片输入。请在设置中切换到支持图片的模型后重试。",
+                    )
+                else:
+                    outcome = self._agent_answer(mid, text, prompt, item, token, images=images)
+                    if token.cancelled and outcome.pending is not None:
+                        self.runtime.cancel(outcome.run)
+                        self._save_cancelled(mid)
+                    else:
+                        reply_id = self._settle(mid, text, item, facts, sources, outcome)
         except Exception as exc:
-            # 面向用户的提示保持简短；日志保留异常类型与堆栈，便于定位真实故障。
             logging.getLogger(__name__).exception("对话请求失败 (%s)", type(exc).__name__)
-            if images and (
-                not isinstance(exc, UserError)
-                or re.search(r"HTTP (?:413|415|422)|无法处理", str(exc))
-            ):
-                warning = "当前模型可能不支持图片输入，请切换支持图片的模型后重试。"
+            if token.cancelled:
+                self._save_cancelled(mid)
             else:
-                warning = (
-                    str(exc)
-                    if isinstance(exc, UserError)
-                    else "请求失败，请检查供应商设置后重试。"
-                )
-            _record_failure(self.store, mid, warning, self._partial(self.streaming))
+                if images and (
+                    not isinstance(exc, UserError)
+                    or re.search(r"HTTP (?:413|415|422)|无法处理", str(exc))
+                ):
+                    warning = "当前模型可能不支持图片输入，请切换支持图片的模型后重试。"
+                else:
+                    warning = (
+                        str(exc) if isinstance(exc, UserError)
+                        else "请求失败，请检查供应商设置后重试。"
+                    )
+                _record_failure(self.store, mid, warning, self._partial(self._stream(mid)))
         finally:
-            self.streaming = None
-            self._resources_cache.pop(mid, None)
+            self._release(mid)
         self.emit("timeline", {})
         return reply_id
 
@@ -1075,22 +1141,40 @@ class Conversation:
         if row is None:
             raise UserError("该执行不存在。")
         mid = row["question"]
-        with self.lock:
-            text, item, facts, sources, prompt, _images = self._prepare(mid)
+        # 已经等待用户决定的任务保留一个恢复槽。普通生成不占用此槽；
+        # 同一问题只有在初始调用完成归档后才能恢复，避免覆盖它的流和终态。
+        with self._resume_lock:
+            with self._changed:
+                self._changed.wait_for(lambda: mid not in self._active)
+                token = self._claim(mid, resumed=True)
             try:
-                outcome = self._agent_answer(
-                    mid, text, prompt, item, resume=(run, tool_call_id, allow)
-                )
-                if outcome.pending is not None:
-                    return {"pending": True}
-                reply_id = self._settle(mid, text, item, facts, sources, outcome)
+                text, item, facts, sources, prompt, _images = self._prepare(mid)
+                if token.cancelled:
+                    self.runtime.cancel(run)
+                    outcome = None
+                else:
+                    outcome = self._agent_answer(mid, text, prompt, item, token, resume=(run, tool_call_id, allow))
+                if outcome is None:
+                    reply_id = None
+                elif outcome.pending is not None:
+                    if token.cancelled:
+                        self.runtime.cancel(run)
+                        self._save_cancelled(mid)
+                        reply_id = None
+                    else:
+                        self._settle(mid, text, item, facts, sources, outcome)
+                        return {"pending": True}
+                else:
+                    reply_id = self._settle(mid, text, item, facts, sources, outcome)
             except UserError as exc:
-                _record_failure(self.store, mid, str(exc), self._partial(self.streaming))
+                with self.store.connect() as db:
+                    current = db.execute("SELECT status FROM message WHERE id=?", (mid,)).fetchone()
+                if current and current["status"] == "发送中":
+                    _record_failure(self.store, mid, str(exc), self._partial(self._stream(mid)))
                 raise
             finally:
-                self.streaming = None
-                self._resources_cache.pop(mid, None)
-        self.emit("timeline", {})
+                self._release(mid)
+                self.emit("timeline", {})
         return {"reply_id": reply_id} if reply_id else {}
 
     def memories(self):

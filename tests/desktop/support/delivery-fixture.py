@@ -44,6 +44,8 @@ def main():
     p.add_argument("--suggestions", action="store_true")
     p.add_argument("--progress", action="store_true")
     p.add_argument("--global-surface", action="store_true")
+    p.add_argument("--workbench", action="store_true")
+    p.add_argument("--parallel-chat", action="store_true")
     p.add_argument("--global-surface-native", action="store_true")
     args = p.parse_args()
     args.global_surface = args.global_surface or args.global_surface_native
@@ -179,6 +181,10 @@ def main():
                 steps = [steps[0], first_decision, steps[5]]
         if args.global_surface:
             Config(Store(data), None).set("local_workspace", str(data / "work"))
+        if args.parallel_chat:
+            steps = run_path(str(Path(__file__).with_name("parallel-steps.py")))["steps"](data)
+        if args.workbench:
+            steps = [{"kind": "text", "text": "普通问题留在对话里。"}]
         with FakeProvider("openai", steps) as model:
             with Store(data).connect() as db:
                 db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",

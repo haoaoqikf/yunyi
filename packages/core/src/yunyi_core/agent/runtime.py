@@ -536,7 +536,11 @@ class Runtime:
             "interactive": interactive,
         }
 
-    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=(), on_visual=None):
+    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=(),
+               on_visual=None, cancellation_token=None):
+        token = cancellation_token if cancellation_token is not None else CancellationToken()
+        if token.cancelled:
+            return Outcome(cancelled=True)
         with self.store.connect() as db:
             body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
         inquiry = capability_state.question_kind(body) is not None
@@ -547,6 +551,8 @@ class Runtime:
             body, default_workspace, former_request=former_request,
         ))
         run = self._create_run(question, item, workdir or "")
+        if token.cancelled:
+            return self._cancelled(run)
         correction = "" if former_request else project_correction_notice(self.store, body, item, question)
         if correction:
             self._set_state(run, "完成")
@@ -584,7 +590,6 @@ class Runtime:
                             visual=visual, audio_task=audio_only(body), native_panel=native_panel,
                             read_only=read_policy, typed_kind=typed_kind, workspace_dispatch=dispatch,
                             write_tools=writable, panel_followup=panel_followup)
-        token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
         try:
@@ -744,6 +749,8 @@ class Runtime:
             self._finish_run_surface(run, "失败", error)
             return Outcome(run=run, error=error)
 
+        if token.cancelled:
+            return self._cancelled(run)
         if result is None:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", "没有返回结果")
@@ -854,7 +861,11 @@ class Runtime:
 
     # ---- 恢复与取消 ----
 
-    def decide(self, run, tool_call_id, allow, on_text, on_reset, on_activity):
+    def decide(self, run, tool_call_id, allow, on_text, on_reset, on_activity, cancellation_token=None):
+        token = cancellation_token if cancellation_token is not None else CancellationToken()
+        if token.cancelled:
+            self.cancel(run)
+            return Outcome(run=run, cancelled=True)
         choice = allow if type(allow) is int else None
         outcome = None
         with self.store.connect() as db:
@@ -954,13 +965,14 @@ class Runtime:
                             audio_task=audio_only(body), native_panel=native_panel,
                             read_only=read_policy, read_target=read_target or "", workspace_dispatch=dispatch,
                             write_tools=writable)
-        token = CancellationToken()
         with self.lock:
             with self.store.connect() as db:
                 started = db.execute(
                     """UPDATE agent_run SET state='执行中',updated=CURRENT_TIMESTAMP
                        WHERE id=? AND state='等待授权'""", (run,)
                 ).rowcount
+                if started:
+                    db.execute("UPDATE message SET status='发送中' WHERE id=? AND status='等待授权'", (question,))
             if not started:
                 return Outcome(run=run, cancelled=True)
             self.tokens[run] = token

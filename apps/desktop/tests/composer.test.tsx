@@ -5,6 +5,7 @@ import App from "../src/App";
 import { call, type TimelineData } from "../src/client";
 
 vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@tauri-apps/api/event", () => ({

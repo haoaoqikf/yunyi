@@ -112,6 +112,7 @@ def _apply_headers(api, key, provider_id, host):
         ):
             # 云仪的连续对话在重启和连接测试后仍使用同一条网关会话。
             request.headers["x-opencode-session"] = "ses_" + provider_id.replace("-", "")
+            request.headers["user-agent"] = "yunyi/0.1"
 
     return apply
 

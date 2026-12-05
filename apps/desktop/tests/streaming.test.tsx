@@ -20,6 +20,7 @@ import {
 } from "../src/client";
 
 vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
   invoke: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("@tauri-apps/api/event", () => ({
@@ -71,7 +72,7 @@ function boot(
 ) {
   const data: TimelineData = {
     messages,
-    streaming,
+    streams: streaming ? [streaming] : [],
     tasks: [],
     items: [],
     memories: [],
@@ -111,7 +112,7 @@ function boot(
       sub![1]({ event: "open-reminder", id: 1, payload: { message, item } }),
     );
   }
-  function finish(body: string, components: ReplyComponent[]) {    data.streaming = undefined;
+  function finish(body: string, components: ReplyComponent[]) {    data.streams = [];
     data.messages = data.messages.map((m) =>
       m.id === 10 ? { ...m, status: "完成" } : m,
     );
@@ -193,7 +194,7 @@ it("重连恢复半条答复，中断保留已收到部分，同一问题重试�
     components: [steps],
   });
   await screen.findByText("此前收到三行");
-  data.streaming = undefined;
+  data.streams = [];
   data.messages = [
     {
       ...question,
@@ -209,7 +210,7 @@ it("重连恢复半条答复，中断保留已收到部分，同一问题重试�
   expect(screen.getByText("此前收到三行")).toBeTruthy();
   expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
   data.messages = [question];
-  data.streaming = { question: 10, seq: 9, body: "", components: [] };
+  data.streams = [{ question: 10, seq: 9, body: "", components: [] }];
   send(9, "");
   emit("timeline", {});
   await screen.findByText("等待模型响应");
@@ -288,9 +289,9 @@ it.each(["展开更早的记录", "定位旧记录"])(
               older: range.length > 100,
               newer: end < db.messages.at(-1)!.id,
               items: [{ id: "course#8", state: "跟进", last_message: 10 }],
-              streaming: page.some((m) => m.id === 10 && m.status === "发送中")
-                ? db.streaming
-                : undefined,
+              streams: page.some((m) => m.id === 10 && m.status === "发送中")
+                ? db.streams
+                : [],
             };
           }
           if (method === "chat.retry") {
@@ -308,14 +309,14 @@ it.each(["展开更早的记录", "定位旧记录"])(
         fireEvent.click(screen.getByRole("button", { name: "更早的记录" }));
       }
       fireEvent.click(await screen.findByRole("button", { name: "重试" }));
-      data.streaming = { question: 10, seq: 1, body: "", components: [] };
+      data.streams = [{ question: 10, seq: 1, body: "", components: [] }];
       emit("timeline", {});
       await screen.findByText("等待模型响应");
       send(2, "继续处理", [steps]);
       const partial = (await screen.findByText("继续处理")).closest("article")!;
       expect(partial.previousElementSibling?.id).toBe("msg-10");
       expect(within(partial).getByText("检查平衡点")).toBeTruthy();
-      data.streaming = undefined;
+      data.streams = [];
       data.messages[0] = { ...question, status: "完成" };
       data.messages.push({
         ...question,

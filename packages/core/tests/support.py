@@ -45,7 +45,7 @@ class StubRuntime:
     def set_model(self, model):
         self.model = model
 
-    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=(), on_visual=None):
+    def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=(), on_visual=None, cancellation_token=None):
         model = self.model
         if model is None:
             raise RuntimeError("未设置测试模型")
@@ -57,7 +57,7 @@ class StubRuntime:
                 on_text(text)
         return Outcome(run=1, text=text)
 
-    def decide(self, run, tool_call_id, allow, on_text, on_reset, on_activity):
+    def decide(self, run, tool_call_id, allow, on_text, on_reset, on_activity, cancellation_token=None):
         raise RuntimeError("测试替身不支持恢复")
 
     def cancel(self, run):

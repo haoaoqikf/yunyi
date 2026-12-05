@@ -115,6 +115,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser global-surface
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:e2e -- browser parallel-chat
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:e2e -- browser workbench
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser discovery
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser flow-design

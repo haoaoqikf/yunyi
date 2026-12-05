@@ -13,7 +13,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { call, type ChatMessage } from "../src/client";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
 }));

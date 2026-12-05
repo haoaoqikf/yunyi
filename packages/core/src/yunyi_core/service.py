@@ -15,6 +15,7 @@ from . import checkpoints, memory_learning
 from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
+from .data_workbench import DataWorkbenches
 from .errors import UserError
 from .execution_trust import ExecutionTrust
 from .high_impact import HighImpactActions
@@ -58,6 +59,7 @@ class Service:
                 )
                 vault = Vault("yunyi/" + setting(db, "vault"))
         self.emit = emit
+        self.workbenches = DataWorkbenches(self.store, self.emit)
         self.trust = ExecutionTrust(self.store)
         self.trust_actions = Lock()
         self.decision_actions = Lock()
@@ -118,6 +120,9 @@ class Service:
             "discovery.dismiss": self.dismiss_discovery,
             "chat.send": self.send,
             "chat.retry": self.chat.retry,
+            "chat.stop": self.chat.stop,
+            "workbench.update": self.workbenches.update,
+            "workbench.get": self.workbenches.get,
             "memory.save": self.chat.memory,
             "workspace.configure": self.configure_workspace,
             "config.list": lambda: {"items": self.config.snapshot()},
@@ -608,7 +613,7 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None):
         if attachments:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
             return self.chat.send(text, item, reference, focus, attachments)
@@ -640,6 +645,9 @@ class Service:
                 if clarification:
                     return self.chat.send(text, reference=reference, focus=focus)
             return self.chat.remember(text, preference, item)
+        if workbench_id is not None or (item is None and reference is None and focus is None):
+            if (workbench := self.workbenches.from_chat(text, workbench_id)) is not None:
+                return workbench
         return self.chat.send(text, item, reference, focus)
 
     def _discovery_model_ready(self, db):
@@ -677,9 +685,10 @@ class Service:
         result["surfaces"] = [
             self.surfaces.project(surface, pending) for surface in result["surfaces"]
         ]
-        draft = self.chat.streaming
-        if draft and any(m["id"] == draft["question"] and m["status"] == "发送中" for m in result["messages"]):
-            result["streaming"] = draft
+        result["streams"] = self.chat.snapshots({
+            m["id"] for m in result["messages"] if m["status"] == "发送中" and at is None
+        })
+        result["workbenches"] = self.workbenches.snapshot()
         return result
 
     def resource_get(self, id, version=1, start=0, length=1024 * 1024):
@@ -766,6 +775,7 @@ class Service:
         self.poll_wake.set()
         self.cognition_wake.set()
         self.cognition.join(timeout=1)
+        self.workbenches.close()
         self.discovery.close()
         self.background.close()
         self.runtime.close()
