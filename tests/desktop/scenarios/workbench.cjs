@@ -64,6 +64,32 @@ async function workbench(page, { data, request, restart }) {
   await yearsFit(trend, [(await snapshot()).start, (await snapshot()).end]);
   await work.getByText("已收到 1 / 3 个国家的数据", { exact: true }).waitFor();
   await businessShot(page, "W04", "wide-partial");
+  const progress = page.getByRole("complementary", { name: "任务进度", exact: true });
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await progress.getByText("已取回 1 / 3 个序列", { exact: true }).waitFor();
+  await controls.getByRole("checkbox", { name: "日本" }).press("Escape");
+  await work.getByRole("button", { name: "查看原始数据", exact: true }).click();
+  const table = work.getByRole("table", { name: "原始数据", exact: true });
+  const central = page.getByRole("region", { name: "当前分析趋势", exact: true });
+  await table.waitFor();
+  await central.getByRole("group", { name: "人均国内生产总值趋势" }).waitFor();
+  assert.equal(await central.getAttribute("data-task-version"), String((await snapshot()).version));
+  assert.equal(await progress.getByText("已取回 1 / 3 个序列", { exact: true }).isVisible(), true);
+  assert.equal(await table.getByRole("columnheader", { name: "日本" }).count(), 1);
+  const divider = page.getByRole("separator", { name: "调整对话与预览宽度" });
+  const before = await divider.boundingBox();
+  assert(before);
+  await page.mouse.move(before.x + before.width / 2, before.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(before.x + before.width / 2 + 40, before.y + 30);
+  await page.mouse.up();
+  const after = await divider.boundingBox();
+  assert(after && Math.abs(after.x - before.x - 40) < 3, "三区布局拖动以中央和右栏的共同宽度计算");
+  await businessShot(page, "W04", "three-regions");
+  await work.getByRole("button", { name: "返回趋势", exact: true }).click();
+  await table.waitFor({ state: "detached" });
+  await filter.click();
+
   const range20 = work.getByRole("button", { name: "20 年", exact: true });
   await range20.click();
   const twenty = await wait(async () => {
@@ -115,6 +141,23 @@ async function workbench(page, { data, request, restart }) {
   await card.click();
   await work.getByText("数据已更新", { exact: true }).waitFor({ state: "attached" });
   await businessShot(page, "W06", "reopened-wide");
+  const versionBeforeClose = (await snapshot()).version;
+  await close.click();
+  await work.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "退出当前分析" }).waitFor();
+  await send("把韩国去掉");
+  const afterClosedEdit = await wait(async () => {
+    const current = await snapshot();
+    return current.version > versionBeforeClose && current;
+  });
+  assert.equal(afterClosedEdit.id, first.id);
+  assert.deepEqual(afterClosedEdit.countries, ["CHN"]);
+  assert.equal(await work.count(), 0, "追问继续旧任务，但不抢开用户关闭的侧栏");
+  await card.click();
+  await work.getByText("数据已更新", { exact: true }).waitFor({ state: "attached" });
+  await progress.waitFor({ state: "detached" });
+  console.log("PASS 同一数据版本供左侧进度、对话趋势及右侧原始表；图闭合后追问不丢失分析上下文");
+
   await page.setViewportSize({ width: 700, height: 780 });
   await layout.evaluate(node => node.getAttribute("data-preview-layout"));
   await filter.waitFor();
@@ -135,9 +178,37 @@ async function workbench(page, { data, request, restart }) {
   await page.reload();
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   assert.equal(await work.count(), 0);
+  await page.getByRole("button", { name: "退出当前分析" }).waitFor();
   await card.click();
   await work.getByText("2010–2022 · 2015 年不变美元", { exact: true }).waitFor();
   assert.equal((await snapshot()).id, first.id);
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await send("比较 2020 到 2023 年中国和韩国的人均 GDP");
+  const second = await wait(async () => {
+    const current = await snapshot();
+    return current.id !== first.id && current;
+  });
+  const currentView = work.locator(`[data-workbench-id="${second.id}"]`);
+  await currentView.waitFor();
+  await currentView.getByRole("button", { name: "查看原始数据" }).click();
+  await table.getByRole("columnheader", { name: "韩国" }).waitFor();
+  await send("把韩国去掉");
+  const updatedSecond = await wait(async () => {
+    const current = await snapshot();
+    return current.id === second.id && current.countries.length === 1 && current;
+  });
+  await table.getByRole("columnheader", { name: "韩国" }).waitFor({ state: "detached" });
+  await central.locator("ul").getByText("韩国", { exact: false }).waitFor({ state: "detached" });
+  assert.equal(await central.getAttribute("data-task-version"), String(updatedSecond.version));
+  assert.equal(await currentView.getAttribute("data-workbench-version"), String(updatedSecond.version));
+  await page.locator(`button[data-preview-trigger="workbench-${first.id}"]`).first().click();
+  const previous = work.locator(`[data-workbench-id="${first.id}"]`);
+  await previous.waitFor();
+  await previous.getByRole("button", { name: "查看原始数据" }).click();
+  await table.getByRole("columnheader", { name: "中国" }).waitFor();
+  assert.equal(await table.getByRole("columnheader", { name: "韩国" }).count(), 0);
+  assert.equal(await previous.getAttribute("data-workbench-version"), String(afterClosedEdit.version));
+  console.log("PASS 切换第二个分析后只更新第二份，第一份可从原消息恢复");
   console.log("PASS 自动工作台及宽窄布局、并行取数与部分可用、控件/对话共享状态、拒绝旧结果、关闭和恢复");
 }
 

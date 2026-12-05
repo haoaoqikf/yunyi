@@ -41,6 +41,10 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect 
   assert(fs.existsSync(path.join(data, "parallel-a")) && fs.existsSync(path.join(data, "parallel-b")));
   await pending(first.id).getByText(firstText, { exact: true }).waitFor();
   await pending(second.id).getByText(secondText, { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const rail = page.getByRole("complementary", { name: "任务进度", exact: true });
+  await rail.getByText(firstQuestion, { exact: true }).waitFor();
+  await rail.getByText(secondQuestion, { exact: true }).waitFor();
   await businessShot(page, "T02", "concurrent-replies");
 
   await editor.fill(draft);
@@ -83,6 +87,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect 
   assert.equal(await editor.inputValue(), draft);
   assert.equal((await timeline()).streams.length, 0);
   assert.deepEqual(calls.filter(call => call.method === "chat.stop").map(call => call.params.question), [first.id]);
+  await rail.waitFor({ state: "detached" });
   await businessShot(page, "T02", "one-stopped-one-finished");
   assert.equal(calls.filter(call => call.method === "chat.send").length, 3);
   console.log("PASS 两条独立任务真实并发，断线恢复各自快照，只停止甲、乙完成并回到各自原问题");

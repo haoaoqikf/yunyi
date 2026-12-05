@@ -85,8 +85,63 @@ export function WorkbenchFilters({ snapshot, update }: { snapshot: WorkbenchSnap
   </section>;
 }
 
-export function WorkbenchResults({ snapshot, update }: { snapshot: WorkbenchSnapshot; update: WorkbenchUpdate }) {
+function useWorkbenchSeries(snapshot: WorkbenchSnapshot) {
   const colors = useChartColors();
+  return useMemo(() => snapshot.countries.map(code => {
+    const current = new Map(snapshot.series[code] ?? []);
+    const index = countries.indexOf(code);
+    return { code, name: names[code], color: colors.series[index]!, dash: index === 1,
+      points: Array.from({ length: snapshot.end - snapshot.start + 1 }, (_, n) => {
+        const year = snapshot.start + n;
+        return [year, current.get(year) ?? null] as [number, number | null];
+      }),
+    };
+  }), [snapshot, colors.series]);
+}
+
+export function WorkbenchConversationTrend({ snapshot }: { snapshot: WorkbenchSnapshot }) {
+  const series = useWorkbenchSeries(snapshot);
+  const [year, setYear] = useState<number>();
+  return <section className="bench-conversation-trend" aria-label="当前分析趋势"
+    data-task-key={`analysis-${snapshot.id}`} data-task-version={snapshot.version}>
+    <h3>{snapshot.metric === "gdp" ? "人均 GDP" : metrics[snapshot.metric][0]}</h3>
+    <p className="bench-period">{snapshot.start}–{snapshot.end} · {units}</p>
+    {series.some(item => item.points.some(([, value]) => value !== null))
+      ? <Suspense fallback={<p>正在绘制趋势…</p>}>
+        <AnnualTrendChart first={snapshot.start} last={snapshot.end} series={series}
+          includeZero onYear={setYear} label={`${metrics[snapshot.metric][0]}趋势`} />
+        <ul className="bench-series-key" aria-label="图例">{series.map(item => <li key={item.code}>
+          <span aria-hidden="true" style={{ color: item.color }}>{item.dash ? "╌" : "━"}</span> {item.name}
+        </li>)}</ul>
+        {year !== undefined && year >= snapshot.start && year <= snapshot.end
+          && <p className="bench-period">{year} 年 · {series.map(item => {
+            const value = item.points.find(([point]) => point === year)?.[1];
+            return `${item.name} ${value == null ? "—" : figures.format(value)}`;
+          }).join(" · ")}</p>}
+      </Suspense> : <p>没有可绘制的数据。</p>}
+  </section>;
+}
+
+function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
+  const rows = new Map(snapshot.countries.map(code => [code, new Map(snapshot.series[code] ?? [])]));
+  const years = Array.from({ length: snapshot.end - snapshot.start + 1 }, (_, i) => snapshot.end - i);
+  return <div className="bench-raw-data" tabIndex={0} role="region" aria-label="原始数据滚动区">
+    <table aria-label="原始数据">
+      <caption>{metrics[snapshot.metric][0]} · {units}</caption>
+      <thead><tr><th scope="col">年份</th>{snapshot.countries.map(code => <th scope="col" key={code}>{names[code]}</th>)}</tr></thead>
+      <tbody>{years.map(year => <tr key={year}><th scope="row">{year}</th>
+        {snapshot.countries.map(code => {
+          const value = rows.get(code)?.get(year);
+          return <td key={code}>{value === undefined ? "—" : String(value)}</td>;
+        })}
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+export function WorkbenchResults({ snapshot, update, inspectingRows = false, onInspectRows }: {
+  snapshot: WorkbenchSnapshot; update: WorkbenchUpdate; inspectingRows?: boolean; onInspectRows?: () => void;
+}) {
   const [notice, setNotice] = useState("");
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -102,16 +157,7 @@ export function WorkbenchResults({ snapshot, update }: { snapshot: WorkbenchSnap
   }, [filterOpen]);
   const [waiting, setWaiting] = useState(false);
   const active = snapshot.countries;
-  const series = useMemo(() => active.map(code => {
-    const current = new Map(snapshot.series[code] ?? []);
-    const index = countries.indexOf(code);
-    return { code, name: names[code], color: colors.series[index]!, dash: index === 1,
-      points: Array.from({ length: snapshot.end - snapshot.start + 1 }, (_, n) => {
-        const year = snapshot.start + n;
-        return [year, current.get(year) ?? null] as [number, number | null];
-      }),
-    };
-  }), [active, colors.series, snapshot.start, snapshot.end, snapshot.series]);
+  const series = useWorkbenchSeries(snapshot);
   const title = metrics[snapshot.metric][0];
   const available = Array.from(new Set(series.flatMap(item =>
     item.points.filter(([, value]) => value !== null).map(([year]) => year)))).sort((a, b) => a - b);
@@ -146,6 +192,8 @@ export function WorkbenchResults({ snapshot, update }: { snapshot: WorkbenchSnap
         <h2>{snapshot.metric === "gdp" ? "人均 GDP" : title}</h2>
         <p className="bench-period">{snapshot.start}–{snapshot.end} · {units}</p>
       </div>
+      <div className="bench-heading-actions">
+      {onInspectRows && <Button variant="quiet" onClick={onInspectRows}>{inspectingRows ? "返回趋势" : "查看原始数据"}</Button>}
       <div className="bench-filter-anchor" ref={filterAnchor} onKeyDown={event => {
         if (filterOpen && event.key === "Escape") {
           event.preventDefault(); event.stopPropagation();
@@ -159,8 +207,10 @@ export function WorkbenchResults({ snapshot, update }: { snapshot: WorkbenchSnap
           <WorkbenchFilters snapshot={snapshot} update={update} />
         </div>}
       </div>
+      </div>
     </header>
-    <section className="bench-panel" aria-label="趋势与年度读数">
+    {inspectingRows && <WorkbenchRows snapshot={snapshot} />}
+    {!inspectingRows && <section className="bench-panel" aria-label="趋势与年度读数">
       <div className="bench-segmented" role="group" aria-label="快速选择时间范围">
         {spans.map(({label,first}) => <button key={label} type="button"
           aria-pressed={first === snapshot.start && endOfSource === snapshot.end}
@@ -206,7 +256,7 @@ export function WorkbenchResults({ snapshot, update }: { snapshot: WorkbenchSnap
           : latest !== undefined ? "数据已更新" : "这个年份范围没有可用数据"}
       </div>
       {snapshot.failures.length > 0 && <p className="bench-status">未取得：{snapshot.failures.map(c => names[c]).join("、")}</p>}
-    </section>
+    </section>}
     {notice && <p role="alert">{notice}</p>}
     <footer className="bench-foot">
       <button className="bench-source" type="button" onClick={source}>来源：世界银行</button>

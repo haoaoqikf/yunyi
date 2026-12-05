@@ -131,3 +131,15 @@
   .bench-filter-popover { max-inline-size: calc(100cqi - 38px); }
   .bench-segmented button { font-size: 12px; }
 }
+
+.bench-conversation-trend { margin-block: var(--space-2) var(--space-5); min-width: 0; }
+.bench-conversation-trend > h3 { margin: 0 0 var(--space-1); }
+.bench-series-key, .bench-heading-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.bench-series-key { padding: 0; list-style: none; color: var(--muted); }
+.bench-heading-actions { justify-content: flex-end; }
+.bench-raw-data { overflow: auto; }
+.bench-raw-data table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bench-raw-data :is(th, td) { padding: var(--space-2); text-align: end; white-space: nowrap; }
+.bench-raw-data tr { border-block-end: 1px solid var(--line); }
+.bench-raw-data thead { background: var(--preview-surface); }
+.bench-raw-data caption { text-align: start; padding: var(--space-2); color: var(--muted); }

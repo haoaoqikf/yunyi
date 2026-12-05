@@ -25,6 +25,7 @@ import {
   type Surface,
   type PanelFocus,
 } from "./client";
+import { readWorkspaceTask, saveWorkspaceTask, type WorkspaceProgress, type WorkspaceTask } from "./workspaceTask";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
@@ -41,7 +42,7 @@ import {
 } from "./StreamingReply";
 import { MessageResources, ActiveResourcePreview } from "./Resources";
 import { PanelExpandContext } from "./panel/expand";
-import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
+import { WorkbenchConversationTrend, type WorkbenchPatch, type WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceLayout, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
 import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
@@ -192,9 +193,43 @@ export default function App() {
   });
   const previewLayout = sideSurface.layout;
   const { invalidatePresentation, presentPanel, openWorkbench, workbenchId } = sideSurface;
+  const [workspaceTask, setWorkspaceTask] = useState<WorkspaceTask | null>(readWorkspaceTask);
+  const workspaceTaskRevision = useRef(0);
+  function focusWorkspaceTask(task: WorkspaceTask | null) {
+    workspaceTaskRevision.current++;
+    saveWorkspaceTask(task);
+    setWorkspaceTask(task);
+  }
+  const [inspectRowsFor, setInspectRowsFor] = useState<number>();
   const [recoveredWorkbench, setRecoveredWorkbench] = useState<WorkbenchSnapshot>();
   const workbench = data.workbenches?.find(bench => bench.id === workbenchId)
     ?? (recoveredWorkbench?.id === workbenchId ? recoveredWorkbench : undefined);
+
+  const taskWorkbench = data.workbenches?.find(bench => bench.id === workspaceTask?.id)
+    ?? (recoveredWorkbench?.id === workspaceTask?.id ? recoveredWorkbench : undefined);
+  useEffect(() => {
+    if (!loaded || !online || !workspaceTask || taskWorkbench) return;
+    let active = true;
+    void call<WorkbenchSnapshot>("workbench.get", { id: workspaceTask.id })
+      .then(snapshot => { if (active) setRecoveredWorkbench(snapshot); })
+      .catch(() => { /* a stale selection attaches no task context */ });
+    return () => { active = false; };
+  }, [loaded, online, workspaceTask, taskWorkbench]);
+  const inspectingRows = workbench !== undefined && workbench.id === inspectRowsFor;
+  const workspaceProgress: WorkspaceProgress[] = [
+    ...(taskWorkbench?.phase === "loading" ? [{
+      key: `analysis-${taskWorkbench.id}`, title: "数据分析",
+      detail: `已取回 ${Object.keys(taskWorkbench.series).length} / ${taskWorkbench.countries.length} 个序列`,
+    }] : []),
+    ...(data.streams ?? []).flatMap(stream => {
+      const question = data.messages.find(message => message.id === stream.question);
+      if (stream.run === undefined || !question) return [];
+      const detail = stream.stage === "waiting_model" ? "等待模型" : "执行中";
+      return [{ key: `run-${stream.question}`, title: question.body, detail }];
+    }),
+  ];
+  const showWorkspaceProgress = panel === "对话" && loaded && online && !decisionPending
+    && anchor === null && !data.newer && previewLayout.layout !== "focus" && workspaceProgress.length > 0;
 
   const rememberModal = useCallback((surface: Surface) => {
     if (surface.container !== "modal" || surface.kind === "run") return false;
@@ -579,6 +614,9 @@ export default function App() {
     const sending = drafts;
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
+    const taskRevision = workspaceTaskRevision.current;
+    // An explicit message/component reference wins over ambient analysis context.
+    const selectedTask = !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -589,7 +627,7 @@ export default function App() {
     void call<ChatSendResult>("chat.send", {
       text,
       reference: focus,
-      ...(workbenchId ? { workbench_id: workbenchId } : {}),
+      ...(selectedTask ? { workbench_id: selectedTask } : {}),
       ...(panelFocus ? { focus: panelFocus } : {}),
       ...(sending.length ? {
         attachments: sending.map(({ name, media_type, content_base64 }) => ({ name, media_type, content_base64 })),
@@ -605,12 +643,16 @@ export default function App() {
       const snapshot = await refresh();
       if (result.presentation && latestSubmission.current === submission)
         presentPanel(ticket, result, snapshot ?? await refresh());
-      if (result.workbench && latestSubmission.current === submission)
+      if (result.workbench && latestSubmission.current === submission
+          && workspaceTaskRevision.current === taskRevision && result.workbench !== selectedTask) {
+        focusWorkspaceTask({ kind: "analysis", id: result.workbench });
         openWorkbench(result.workbench, ticket);
+      }
     }).catch(error => setNotice(errorText(error)))
       .finally(() => setInFlight(count => count - 1));
   }
   async function revealWorkbench(id: number) {
+    focusWorkspaceTask({ kind: "analysis", id });
     openWorkbench(id);
     if (data.workbenches?.some(bench => bench.id === id)) return;
     try { setRecoveredWorkbench(await call<WorkbenchSnapshot>("workbench.get", { id })); }
@@ -750,7 +792,8 @@ export default function App() {
     <WorkspaceLayout
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
-      showDiscovery={sideSurface.discoveryVisible} rightLayout={previewLayout.layout}
+      showDiscovery={sideSurface.discoveryVisible && !showWorkspaceProgress} rightLayout={previewLayout.layout}
+      showProgress={showWorkspaceProgress}
       dialogOpen={online && modals.length > 0}
       style={previewLayout.style}
       data-preview-dragging={previewLayout.dragging || undefined}
@@ -862,6 +905,7 @@ export default function App() {
               {messageSurfaces(m.id)}
             </article>
           ))}
+          {inspectingRows && <WorkbenchConversationTrend snapshot={workbench} />}
           {data.tasks.map((t) => (
             <WorkDirectory key={t.id} task={t} run={run} />
           ))}
@@ -934,8 +978,12 @@ export default function App() {
               ))}
             </div>
           )}
-          {(focus || panelFocus) && (
+          {(focus || panelFocus || taskWorkbench) && (
             <div className="references">
+              {taskWorkbench && !focus && !panelFocus && (
+                <button type="button" className="reference" aria-label="退出当前分析"
+                  onClick={() => focusWorkspaceTask(null)}>当前分析 · {taskWorkbench.metric === "gni" ? "人均国民总收入" : "人均 GDP"} ×</button>
+              )}
               {focus && (
                 <button
                   className="reference"
@@ -1005,7 +1053,11 @@ export default function App() {
         </form>
         </div>
       </main>
-      <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length} workbench={workbench} updateWorkbench={updateWorkbench} discovery={{
+      <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length}
+        workbench={workbench} updateWorkbench={updateWorkbench}
+        progress={showWorkspaceProgress ? workspaceProgress : []}
+        inspectingRows={inspectingRows} onInspectRows={() => setInspectRowsFor(inspectingRows ? undefined : workbench?.id)}
+        discovery={{
         draftBlocked: Boolean(input || drafts.length || focus || panelFocus),
         busy,
         onChoose: chooseSuggestion,

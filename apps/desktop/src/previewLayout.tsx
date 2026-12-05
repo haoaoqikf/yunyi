@@ -33,6 +33,7 @@ export function usePreviewLayout(
   beforeChange: () => void,
 ) {
   const [width, setWidth] = useState(() => window.innerWidth);
+  const [railWidth, setRailWidth] = useState(0);
   const [preferred, setPreferred] = useState(preference);
   const [focused, setFocused] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -41,7 +42,7 @@ export function usePreviewLayout(
 
   const narrow = width <= NARROW;
   const layout: "closed" | "focus" | "split" = !open ? "closed" : narrow || focused ? "focus" : "split";
-  const usable = Math.max(width - DIVIDER, MIN_CHAT + MIN_PREVIEW);
+  const usable = Math.max(width - railWidth - DIVIDER, MIN_CHAT + MIN_PREVIEW);
   const minimum = MIN_CHAT / usable;
   const maximum = 1 - MIN_PREVIEW / usable;
   const clamp = (value: number) => Math.max(minimum, Math.min(maximum, value));
@@ -57,6 +58,8 @@ export function usePreviewLayout(
     if (!host) return;
     function measure() {
       const next = host!.getBoundingClientRect().width || window.innerWidth;
+      const rail = host!.querySelector(":scope > .workspace-progress");
+      setRailWidth(rail?.getBoundingClientRect().width ?? 0);
       if (next === measured.current) return;
       if (open && layout === "split") beforeChange();
       measured.current = next;
@@ -65,9 +68,12 @@ export function usePreviewLayout(
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(host);
+    const childObserver = new MutationObserver(measure);
+    childObserver.observe(host, { childList: true });
     window.addEventListener("resize", measure);
     return () => {
       observer?.disconnect();
+      childObserver.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [beforeChange, layout, open, root]);
@@ -120,7 +126,7 @@ export function usePreviewLayout(
     const active = drag.current;
     const host = root.current;
     if (!active || active.id !== event.pointerId || !host) return;
-    const position = event.clientX - host.getBoundingClientRect().left - active.offset - DIVIDER / 2;
+    const position = event.clientX - host.getBoundingClientRect().left - railWidth - active.offset - DIVIDER / 2;
     const next = clamp(position / usable);
     if (next === active.last) return;
     beforeChange();

@@ -1,3 +1,4 @@
+import type { WorkspaceProgress } from "./workspaceTask";
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
 import type { ChatSendResult, DiscoveryItem, Panel, ResourceReference, TimelineData } from "./client";
@@ -173,7 +174,8 @@ export function useWorkspaceSurfaces({
       panel: { part, messageId: entry.message, block: entry.block } }, false, true);
   }, [open, invalidatePresentation]);
   const openWorkbench = useCallback((id: number, ticket?: number) => {
-    if (ticket !== undefined && (ticket !== intent.current || current.current)) return;
+    if (ticket !== undefined && (ticket !== intent.current
+        || (current.current && current.current.view.kind !== "workbench"))) return;
     if (!Number.isSafeInteger(id) || id <= 0) return;
     invalidatePresentation();
     open({ kind: "workbench", key: `workbench-${id}`, id }, false, ticket !== undefined);
@@ -211,6 +213,7 @@ type WorkspaceLayoutProps = ComponentPropsWithoutRef<"div"> & {
   thread: RefObject<HTMLElement | null>;
   editor: RefObject<HTMLTextAreaElement | null>;
   showDiscovery: boolean;
+  showProgress: boolean;
   rightLayout: "closed" | "split" | "focus";
   dialogOpen: boolean;
   followTail: RefObject<boolean>;
@@ -226,20 +229,20 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
       this.beforeDialog = focused instanceof HTMLElement && this.props.root.current?.contains(focused)
         ? focused : null;
     }
-    if (previous.showDiscovery === this.props.showDiscovery || previous.rightLayout !== "closed"
-        || this.props.rightLayout !== "closed") return null;
+    if (previous.showDiscovery === this.props.showDiscovery && previous.showProgress === this.props.showProgress
+        || previous.rightLayout === "focus" || this.props.rightLayout === "focus") return null;
     const thread = this.props.thread.current;
     if (!thread || thread.closest("[hidden]")) return null;
     return {
       anchor: readAnchor(thread),
       tail: this.props.followTail.current,
-      discoveryFocused: Boolean(document.activeElement?.closest(".discovery-panel")),
+      discoveryFocused: Boolean(document.activeElement?.closest(".discovery-panel, .workspace-progress")),
     };
   }
 
   componentDidUpdate(_previous: WorkspaceLayoutProps, _state: unknown,
     saved: ReturnType<WorkspaceLayout["getSnapshotBeforeUpdate"]>) {
-    const { thread, editor, dialogOpen, showDiscovery, rightLayout, root } = this.props;
+    const { thread, editor, dialogOpen, showDiscovery, showProgress, rightLayout, root } = this.props;
     if (_previous.dialogOpen && !dialogOpen) {
       const prior = this.beforeDialog;
       this.beforeDialog = null;
@@ -252,34 +255,45 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
       if (saved.tail) scroll.scrollTop = scroll.scrollHeight;
       else if (saved.anchor) restoreReadingAnchor(scroll, saved.anchor);
     }
-    if (!showDiscovery && !dialogOpen && saved.discoveryFocused && !editor.current?.closest("[hidden]"))
+    if (!showDiscovery && !showProgress && !dialogOpen && saved.discoveryFocused && !editor.current?.closest("[hidden]"))
       editor.current?.focus({ preventScroll: true });
   }
 
   render() {
-    const { root, thread, editor, showDiscovery, rightLayout, dialogOpen, followTail, ...props } = this.props;
-    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-preview-layout={rightLayout} />;
+    const { root, thread, editor, showDiscovery, showProgress, rightLayout, dialogOpen, followTail, ...props } = this.props;
+    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-workspace-progress={showProgress || undefined} data-preview-layout={rightLayout} />;
   }
 }
 
-export function WorkspaceSurfaces({ host, enabled, discovery, workbench, updateWorkbench }: {
+export function WorkspaceSurfaces({ host, enabled, discovery, workbench, updateWorkbench,
+  progress, inspectingRows, onInspectRows }: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
   enabled: boolean;
   discovery: Omit<ComponentProps<typeof Discovery>, "items">;
   workbench?: WorkbenchSnapshot;
   updateWorkbench: WorkbenchUpdate;
+  progress: WorkspaceProgress[];
+  inspectingRows: boolean;
+  onInspectRows: () => void;
 }) {
   const { session, layout, closeVisible } = host;
 
   return <>
-    {host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}
+    {progress.length > 0
+      ? <aside className="workspace-progress" aria-label="任务进度">
+        <h2>任务进度</h2>
+        <ul>{progress.map(item => <li key={item.key} data-task-key={item.key}>
+          <strong>{item.title}</strong><small>{item.detail}</small>
+        </li>)}</ul>
+      </aside>
+      : host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}
     {layout.separator}
     {session && closeVisible && (
       <SurfaceFrame key={session.id} view={session.view}
         enabled={enabled} focused={layout.layout === "focus"} onClose={closeVisible}
         automatic={session.automatic} onToggle={layout.narrow ? undefined : host.toggle}
         workbenchView={workbench ?
-          <WorkbenchResults snapshot={workbench} update={updateWorkbench} /> : undefined}
+          <WorkbenchResults snapshot={workbench} update={updateWorkbench} inspectingRows={inspectingRows} onInspectRows={onInspectRows} /> : undefined}
       />
     )}
     {layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
