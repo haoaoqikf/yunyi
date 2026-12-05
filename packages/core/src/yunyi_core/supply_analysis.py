@@ -22,7 +22,16 @@ from zipfile import BadZipFile, ZipFile
 
 from .components import normalized_component
 from .errors import UserError
+from .protocol import validator as _protocol_validator
 from .storage import message
+
+_PROTOCOL_DEFS = _protocol_validator.schema["definitions"]
+_SNAPSHOT_VALIDATOR = _protocol_validator.evolve(schema={
+    "definitions": _PROTOCOL_DEFS, "$ref": "#/definitions/structuredAnalysis",
+})
+_EVIDENCE_VALIDATOR = _protocol_validator.evolve(schema={
+    "definitions": _PROTOCOL_DEFS, "$ref": "#/definitions/structuredEvidence",
+})
 
 MAX_FILES = 20
 MAX_FILE = 8 * 1024 * 1024
@@ -470,6 +479,8 @@ class SupplyAnalyses:
         self.pool.submit(self._complete, snapshot, sources, reply)
 
     def _complete(self, payload, sources, reply):
+        seed = payload
+        export_data = None
         audit = []
         domain = self.domains.get(payload["selection"].get("_kind"))
         try:
@@ -498,10 +509,22 @@ class SupplyAnalyses:
                                        "未下单，未修改库存。")}
                 if len(audit) > MAX_AUDIT:
                     payload["summary"] += f"现场展示前 {MAX_AUDIT} 条排除依据；完整 {len(audit)} 条见导出。"
+            # Reject malformed producer output before it can invalidate a whole
+            # timeline (including unrelated tasks) or create an unusable export.
+            if domain and (not _SNAPSHOT_VALIDATOR.is_valid(payload)
+                           or not isinstance(audit, list)
+                           or any(not _EVIDENCE_VALIDATOR.is_valid(item) for item in audit[MAX_AUDIT:])):
+                raise UserError("工作台结果格式无效。本版未生成结论或导出。")
+            try:
+                serial = _json({**payload, "audit": audit})
+            except (TypeError, ValueError, RecursionError) as exc:
+                raise UserError("工作台结果格式无效。本版未生成结论或导出。") from exc
+            if payload["status"] in {"complete", "partial"} and payload["rows"]:
+                export_data = serial.encode("utf-8")
         except UserError as error:
-            payload = {**payload, "status": "failed", "summary": str(error)}
+            payload = {**seed, "status": "failed", "summary": str(error)}
         except Exception:
-            payload = {**payload, "status": "failed", "summary": "读取来源失败，未生成业务结论。"}
+            payload = {**seed, "status": "failed", "summary": "读取来源失败，未生成业务结论。"}
         id, version = payload["id"], payload["version"]
         with self.lock:
             if self.closed:
@@ -510,8 +533,7 @@ class SupplyAnalyses:
                 current = db.execute("SELECT version FROM supply_analysis WHERE id=?", (id,)).fetchone()
             if current is None or current["version"] != version:
                 return  # Late computation can neither publish nor attach deliverables.
-            if payload["status"] in {"complete", "partial"} and payload["rows"]:
-                export_data = _json({**payload, "audit": audit}).encode("utf-8")
+            if export_data is not None:
                 try:
                     ref = self.resources.register_for_message(
                         reply, export_data, f"{payload['title']}-{id}-v{version}.json", source="assistant",

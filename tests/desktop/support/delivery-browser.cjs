@@ -8,8 +8,9 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
-const roles = /^(finance|inspection|school|rail|ai-research)-review$/.exec(process.argv[2])?.[1];
+const roles = /^(finance|inspection|school|rail|ai-research|city)-review$/.exec(process.argv[2])?.[1];
 const rolesConfigurations = {
+  city: ["city-fixture.py", "../scenarios/city-review.cjs", "cityReview"],
   "ai-research": ["ai-workbench-fixture.py", "../scenarios/ai-research-review.cjs", "aiResearchReview"],
   rail: ["rail-fixture.py", "../scenarios/rail-review.cjs", "railReview"],
   finance: ["finance-fixture.py", "../scenarios/finance-review.cjs", "financeReview"],
@@ -169,7 +170,7 @@ async function main() {
       provider = start((runStatistics || runComposition || matrixGroup || pairGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
-    core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : []);
+    core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
@@ -180,7 +181,7 @@ async function main() {
     let hold = null, connected = true;
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || matrixGroup || runBusinessShell) calls.push(request);
+      if (roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || matrixGroup || runBusinessShell) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -220,16 +221,24 @@ async function main() {
         const generated = spawnSync(python, ["-X", "utf8", path.join(__dirname, script), input], { encoding: "utf8" });
         assert.equal(generated.status, 0, generated.stderr || String(generated.error));
         const fixture = roles === "inspection" ? JSON.parse(generated.stdout) : undefined;
-        const files = (roles === "finance" || roles === "rail" || roles === "ai-research") ? generated.stdout.trim().split(/\r?\n/)
+        const files = (roles === "finance" || roles === "rail" || roles === "ai-research" || roles === "city") ? generated.stdout.trim().split(/\r?\n/)
           : roles === "school" ? ["课程与资源.xlsx", "教师可用.csv", "教室停用.csv"].map(file => path.join(input, file)) : undefined;
         await require(scenario)[method](page, {
-          fixture, files, faultInjected: roles === "inspection", request: packet => core.request(packet),
+          fixture, files, calls, faultInjected: roles === "inspection", request: packet => core.request(packet),
+          holdResponse(predicate) {
+            assert.equal(hold, null);
+            let arrive, release;
+            const arrived = new Promise(resolve => { arrive = resolve; });
+            const wait = new Promise(resolve => { release = resolve; });
+            hold = { predicate, arrive, release: wait };
+            return { arrived, release };
+          },
           async restart({ crash = false } = {}) {
             const retiring = core;
             const stopped = crash ? retiring.crash() : retiring.close();
             await assert.rejects(retiring.request({ id: "shutdown-probe", method: "status" }), /已关闭/);
             await stopped;
-            core = start("roles-core.py", data, forward);
+            core = start("roles-core.py", data, forward, roles === "city" ? ["--slow-city"] : []);
             await core.ready;
             await page.reload();
           },

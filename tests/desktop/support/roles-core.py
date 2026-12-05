@@ -15,6 +15,7 @@ import inspection_review
 import school_review
 import rail_review
 import ai_workbench_review
+import city_workbench_review
 
 
 def make_service(*args, **kwargs):
@@ -37,7 +38,15 @@ def make_service(*args, **kwargs):
                     f"<pubDate>{stamp}</pubDate></item></channel></rss>").encode("utf-8")
     service = Service(*args, discovery_feeds=feeds, discovery_fetch=fetch,
                       structured_domains={"finance": finance_review, "inspection": inspection_review,
-                                          "school": school_review, "rail": rail_review, "ai_research": ai_workbench_review}, **kwargs)
+                                          "school": school_review, "rail": rail_review, "ai_research": ai_workbench_review, "city": city_workbench_review}, **kwargs)
+    if SLOW_CITY:
+        from threading import Event
+        original_city = city_workbench_review.project
+        def blocked_city(sources, selection, read):
+            if selection["hold"]:
+                Event().wait(60)
+            return original_city(sources, selection, read)
+        city_workbench_review.project = blocked_city
     if SLOW_RESEARCH:
         from time import sleep
         original_research = ai_workbench_review.project
@@ -74,11 +83,14 @@ def make_service(*args, **kwargs):
     return service
 
 
+SLOW_CITY = "--slow-city" in sys.argv
 SLOW_RAIL = "--slow-rail" in sys.argv
 SLOW_RESEARCH = "--slow-research" in sys.argv
 
 
 if __name__ == "__main__":
+    if SLOW_CITY:
+        sys.argv.remove("--slow-city")
     if SLOW_RESEARCH:
         sys.argv.remove("--slow-research")
     if SLOW_RAIL:
