@@ -11,7 +11,7 @@ from .agent.runtime import Runtime
 from .agent.progress import steps_for_run
 from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
-from . import checkpoints, memory_learning
+from . import checkpoints, memory_learning, workspace_history
 from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
@@ -107,6 +107,8 @@ class Service:
         self.handlers = {
             "status": lambda: {"ready": True},
             "timeline": self.timeline,
+            "history.search": self.history_search,
+            "history.inspect": self.history_inspect,
             "resource.get": self.resource_get,
             "browser.open": self.open_external,
             "settings": self.settings,
@@ -675,6 +677,14 @@ class Service:
             self.discovery.dismiss(db, ids)
         self.emit("timeline", {})
         return {"saved": True}
+
+    def history_search(self, query="", before=None):
+        with self.store.connect() as db:
+            return workspace_history.search(db, query, before)
+
+    def history_inspect(self, kind, id, before=None):
+        with self.store.connect() as db:
+            return workspace_history.inspect(db, kind, id, before)
 
     def timeline(self, at=None):
         with self.config.lock:

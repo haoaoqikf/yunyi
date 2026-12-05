@@ -141,6 +141,26 @@ async function workbench(page, { data, request, restart }) {
   const second = await wait(async () => { const b = await snapshot(); return b.id !== first.id && b; });
   await work.locator(`[data-workbench-id="${second.id}"]`).waitFor();
   assert.deepEqual((await benches()).find(b => b.id === first.id).countries, ["CHN"]);
+  const historyDialog = page.getByRole("dialog", { name: "历史记录", exact: true });
+  const search = historyDialog.getByRole("searchbox", { name: "搜索历史", exact: true });
+  await send("打开历史");
+  await historyDialog.waitFor();
+  await search.fill("把日本去掉");
+  const initialEntry = historyDialog.getByRole("button", { name: /比较过去40年/ });
+  await initialEntry.waitFor();
+  assert.equal(await initialEntry.count(), 1);
+  await initialEntry.click();
+  await historyDialog.getByText("换成人均国民收入，把日本去掉", { exact: true }).waitFor();
+  assert.equal((await snapshot()).id, second.id);
+  await historyDialog.getByRole("button", { name: "关闭历史" }).click();
+  await work.locator(`[data-workbench-id="${second.id}"]`).waitFor();
+  await send("找上次的 把日本去掉");
+  await initialEntry.click();
+  await historyDialog.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await work.locator(`[data-workbench-id="${first.id}"]`).waitFor();
+  await work.getByRole("heading", { name: "人均国民总收入", exact: true }).waitFor();
+  assert.deepEqual((await benches()).find(b => b.id === first.id).countries, ["CHN"]);
+  console.log("PASS 历史按分析合并追问；回看旧内容不改任务，继续读取最新版本");
   console.log("PASS 返回对话不取消任务；重启恢复当前分析；窄窗仍可输入；不同分析不串");
 }
 

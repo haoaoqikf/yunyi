@@ -123,6 +123,8 @@
               "maxItems": 4,
               "items": { "$ref": "#/definitions/streamSnapshot" }
             },
+            "history": { "$ref": "#/definitions/historyPage" },
+            "historyDetail": { "$ref": "#/definitions/historyDetailPage" },
             "workbench": { "type": "integer", "minimum": 1 },
             "workbenches": {
               "type": "array",
@@ -1699,6 +1701,47 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256
+    },
+    "historyPage": {
+      "type": "object", "additionalProperties": false, "required": ["items", "before"],
+      "properties": {
+        "before": { "type": ["integer", "null"], "minimum": 1 },
+        "items": {
+          "type": "array", "maxItems": 24,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["kind", "id", "title", "updated", "turns"],
+            "properties": {
+              "kind": { "enum": ["analysis", "turn"] },
+              "id": { "type": "integer", "minimum": 1 },
+              "title": { "type": "string", "maxLength": 280 },
+              "updated": { "type": "string" },
+              "turns": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "historyDetailPage": {
+      "type": "object", "additionalProperties": false, "required": ["items", "before"],
+      "properties": {
+        "before": { "type": ["integer", "null"], "minimum": 1 },
+        "items": {
+          "type": "array", "maxItems": 24,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "question", "answer", "created", "resources"],
+            "properties": {
+              "id": { "type": "integer", "minimum": 1 },
+              "question": { "type": "string", "maxLength": 12000 },
+              "answer": { "type": "string", "maxLength": 20000 },
+              "created": { "type": "string" },
+              "resources": {
+                "type": "array", "maxItems": 24,
+                "items": { "$ref": "#/definitions/resourceReference" }
+              }
+            }
+          }
+        }
+      }
     },
     "dataWorkbench": {
       "type": "object",

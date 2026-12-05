@@ -1,0 +1,35 @@
+.workspace-history {
+  padding: 0; border: 1px solid var(--line); border-radius: var(--radius-3);
+  background: var(--surface); color: var(--ink); box-shadow: var(--field-shadow);
+  width: min(620px, calc(100vw - 48px)); height: auto;
+  min-height: min(250px, calc(100dvh - 72px)); max-height: min(630px, 78dvh);
+  margin: 0 auto; inset: clamp(24px, 12dvh, 120px) 0 auto;
+  max-width: none; overflow: hidden;
+}
+.workspace-history[open] { display: flex; flex-direction: column; }
+.workspace-history::backdrop { background: rgb(10 12 16 / .25); }
+.workspace-history > header {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+}
+.workspace-history h2 { flex: 1; margin: 0; font: var(--text-heading) var(--font-ui); font-weight: 650; }
+.history-search, .history-selection { padding: 0 var(--space-5) var(--space-4); }
+.history-search input { width: 100%; }
+.history-selection h3 { margin: 0; overflow-wrap: anywhere; font: var(--text-main) var(--font-ui); }
+.history-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 var(--space-5) var(--space-4); }
+.history-scroll > p, .history-row small, .history-turns time { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.history-items, .history-turns, .history-turns ul { padding: 0; margin: 0; list-style: none; }
+.history-row {
+  display: grid; width: 100%; gap: var(--space-1); text-align: start; border: 0;
+  color: inherit; background: transparent; border-radius: var(--radius-1);
+  padding: var(--space-3); font: var(--text-ui) var(--font-ui); cursor: pointer;
+}
+.history-row > strong { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-weight: 600; }
+.history-row:hover, .history-row:focus-visible { background: var(--fill); }
+.history-turns > li { padding: var(--space-4) 0; border-block-start: 1px solid var(--line); }
+.history-turns p { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-2) 0; }
+.history-question { font-weight: 600; }
+.history-turns ul { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+@media (max-width: 620px) {
+  .workspace-history { width: 100vw; height: 100dvh; max-height: none; inset: 0; border: 0; border-radius: 0; margin: 0; }
+}
