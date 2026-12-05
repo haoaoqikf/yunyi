@@ -1,0 +1,23 @@
+{
+  "name": "yunyi-openui-comparison",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --strictPort",
+    "build": "vite build",
+    "verify": "node verify.mjs"
+  },
+  "dependencies": {
+    "@openuidev/react-headless": "0.20.3",
+    "@openuidev/react-lang": "1.2.1",
+    "@openuidev/react-ui": "0.20.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7",
+    "zustand": "4.5.7"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1",
+    "vite": "7.3.8"
+  }
+}
