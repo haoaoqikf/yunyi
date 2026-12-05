@@ -221,11 +221,11 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           });
           const metric = panel.locator(".panel-metric-value").first();
           const beforeMetric = await metric.innerText();
-          const priorValue = await slider.inputValue();
+          const priorValue = await slider.getAttribute("aria-valuenow");
           const priorPlot = await plot.screenshot();
           await slider.press("ArrowRight");
-          if (priorValue === await slider.inputValue()) await slider.press("ArrowLeft");
-          assert.notEqual(await slider.inputValue(), priorValue, "无法在原回复使用滑杆");
+          if (priorValue === await slider.getAttribute("aria-valuenow")) await slider.press("ArrowLeft");
+          assert.notEqual(await slider.getAttribute("aria-valuenow"), priorValue, "无法在原回复使用滑杆");
           assert(await graphicChanges(plot, priorPlot), "调速没有改变图形");
           assert.notEqual(await metric.innerText(), beforeMetric, "调速没有改变距离读数");
           if (id === "mixed-panel") {

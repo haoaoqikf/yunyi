@@ -28,12 +28,12 @@ export function comparisonFrom(node: ChartNode, data: Data) {
     const [year, left] = a[i];
     const [otherYear, right] = b[i];
     if (year === null || !Number.isSafeInteger(year) || year !== otherYear ||
-        (i > 0 && year <= samples[i - 1].year) || left == null || right == null ||
+        (i > 0 && year !== i * (a[1][0] ?? 0)) || left == null || right == null ||
         !Number.isFinite(left) || !Number.isFinite(right) || left < 0 || right < 0) return null;
     samples.push({ year, primary: highIndex === 0 ? left : right, secondary: highIndex === 0 ? right : left });
   }
   const half = samples.findIndex(s => s.year === Math.floor(end / 2));
-  if (half < 1 || Math.abs(samples[0].primary - samples[0].secondary) > 1e-8) return null;
+  if ((a[1][0] ?? 0) <= 0 || half < 1 || Math.abs(samples[0].primary - samples[0].secondary) > 1e-8) return null;
   if (Math.max(...samples.map(s => Math.max(s.primary, s.secondary))) > 1e12) return null;
   let prior = 0;
   for (const {primary, secondary} of samples) {

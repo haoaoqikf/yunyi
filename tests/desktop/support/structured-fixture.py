@@ -94,6 +94,30 @@ def approved_design(*, missing=False):
             "\n\n### 为什么差距越拉越大？\n\n每年的收益都会计入下一年的本金。\n\n按固定年化收益率计算，不追加投入，不计税费。"]
 
 
+def interactive_compound():
+    chart = {
+        "type": "chart", "kind": "line", "title": "调整年限后的资产",
+        "x": {"label": "投资年限", "unit": "年"}, "y": {"label": "期末资产", "unit": "万元"},
+        "select": "point",
+        "series": [{"label": f"年化 {rate}%", "values": {
+            "each": "year", "from": 0, "to": {"expr": "years"}, "step": 1,
+            "expr": f"10 * 1.0{rate} ^ year",
+        }} for rate in (5, 7)],
+    }
+    panel = {
+        "type": "panel", "title": "复利年限试算",
+        "state": [{"name": "years", "kind": "number", "label": "投资年限",
+                   "default": 20, "min": 10, "max": 30, "step": 1, "unit": "年"}],
+        "layout": {"type": "vstack", "children": [
+            chart, {"type": "slider", "bind": "years"},
+            {"type": "table", "title": "已知年份明细", "select": "row", "columns": ["年份", "年化 7% 的余额"],
+             "rows": [["0 年", "10"], ["5 年", "14.03"], ["10 年", "19.67"]]},
+        ]},
+    }
+    return ["先看同一笔本金在两个利率下的走势。\n\n" + encode({"component": panel}) +
+            "\n\n拖动年限后，曲线和期末读数会随之更新。"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
@@ -117,6 +141,8 @@ def main():
             text = encode(messages)
             user_text = encode(next((msg["content"] for msg in reversed(messages) if msg["role"] == "user"), ""))
             parts = approved_design(missing="缺失一个中点" in text) if args.approved_design else progressive_parts
+            if args.approved_design and "可调年限的复利试算" in user_text:
+                parts = interactive_compound()
             tool = next((item["function"]["name"] for item in request.get("tools", [])
                          if item["function"]["name"] in {"deliver_flowchart", "deliver_line_chart", "deliver_bar_chart", "deliver_table"}), None)
             if args.approved_design and tool == "deliver_line_chart":

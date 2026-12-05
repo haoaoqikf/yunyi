@@ -112,7 +112,7 @@ function BoundInput({ node }: { node: BoundNode }) {
   const minimum = decl.min ?? 0;
   const maximum = decl.max ?? 100;
   return (
-    <label className="panel-input">
+    <div className="panel-input">
       <span className="panel-input-label">
         {decl.label}
         <strong>
@@ -121,15 +121,15 @@ function BoundInput({ node }: { node: BoundNode }) {
         </strong>
       </span>
       <Slider
-        aria-label={decl.label}
+        label={decl.label}
         min={minimum}
         max={maximum}
         step={decl.step ?? 1}
         value={number}
-        aria-valuetext={`${formatValue(number, decl.format)}${decl.unit ? " " + decl.unit : ""}`}
-        onChange={(event) => set(decl.name, event.currentTarget.valueAsNumber)}
+        valueText={`${formatValue(number, decl.format)}${decl.unit ? " " + decl.unit : ""}`}
+        change={(next) => set(decl.name, next)}
       />
-    </label>
+    </div>
   );
 }
 

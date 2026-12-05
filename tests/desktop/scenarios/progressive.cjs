@@ -72,7 +72,7 @@ async function progressive(page, { data }) {
   const metric = panel.locator(".panel-metric-value");
   const before = await metric.innerText();
   await slider.press("ArrowRight");
-  const selected = await slider.inputValue();
+  const selected = await slider.getAttribute("aria-valuenow");
   assert.notEqual(await metric.innerText(), before, "流式面板的滑块和读数已联动");
   assert.equal(await panel.getByText("忽略摩擦。").count(), 0);
   advance(5);
@@ -88,12 +88,12 @@ async function progressive(page, { data }) {
   await bar.getByRole("button", {name: "数据", exact: true}).click();
   await dataTable.getByRole("cell", { name: "乙", exact: true }).waitFor();
   assert.equal(await dataTable.getByRole("cell", { name: "丙", exact: true }).count(), 0, "未配对的分类不补零");
-  assert.equal(await slider.inputValue(), selected, "补充说明到达后不重置已操作参数");
+  assert.equal(await slider.getAttribute("aria-valuenow"), selected, "补充说明到达后不重置已操作参数");
   advance(6);
 
   await dataTable.getByRole("cell", { name: "丙", exact: true }).waitFor();
   await page.locator("article[data-author=assistant][id^=msg-]").first().waitFor();
-  assert.equal(await slider.inputValue(), selected, "最终回复继续使用已操作的面板");
+  assert.equal(await slider.getAttribute("aria-valuenow"), selected, "最终回复继续使用已操作的面板");
   assert.notEqual(await explanation.getAttribute("open"), null, "说明的展开状态也保留");
   assert.equal(await chartHandle.evaluate((el) => el.isConnected), true, "图表实例不重挂");
   assert.equal(await sliderHandle.evaluate((el) => el.isConnected), true, "控件不重挂");
@@ -148,9 +148,9 @@ async function progressive(page, { data }) {
   await page.emulateMedia({forcedColors: "active", reducedMotion: "reduce"});
   await page.keyboard.press("Tab");
   await slider.focus();
-  assert.equal(await slider.evaluate((el) => getComputedStyle(el).appearance), "auto", "高对比度恢复原生滑杆");
+  assert.equal(await slider.evaluate(el => getComputedStyle(el.closest(".ds-slider").querySelector(".openui-slider-track")).borderTopStyle), "solid", "高对比度滑轨保留轮廓");
   assert.equal(await slider.evaluate((el) => getComputedStyle(el).outlineStyle), "solid", "键盘焦点可见");
-  assert.equal(await slider.inputValue(), selected, "外观变化不重置参数");
+  assert.equal(await slider.getAttribute("aria-valuenow"), selected, "外观变化不重置参数");
   await page.setViewportSize({width: 1360, height: 900});
   await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference", forcedColors: "none"});
   const chartMenu = bar.locator("[aria-label=图表选项]");

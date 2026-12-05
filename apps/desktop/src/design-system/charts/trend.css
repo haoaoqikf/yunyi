@@ -44,27 +44,36 @@
 .trend-values dt i { width: 12px; height: 2px; flex: none; border-radius: 2px; background: var(--data-primary); }
 .trend-values > div + div dt i { background: var(--data-comparison); }
 .trend-values dd { margin: 0; font: var(--text-value) var(--numeric-font); font-weight: 600; font-variant-numeric: tabular-nums; }
-.trend-reader { position: relative; min-width: 0; touch-action: pan-y; }
-.trend-reader svg { display: block; width: 100%; overflow: visible; }
-.trend-reader text { fill: var(--muted); font: var(--text-secondary) var(--font-ui); font-variant-numeric: tabular-nums; }
-.trend-cursor-label { paint-order: stroke; stroke: var(--canvas); stroke-width: 8px; stroke-linejoin: round; }
-.trend-grid { stroke: var(--data-grid); }
-.trend-line-primary, .trend-line-secondary {
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.trend-reader { position: relative; min-width: 0; touch-action: pan-y; border-radius: var(--radius-1); }
+.trend-axis-unit, .trend-axis-year {
+  display: block;
+  color: var(--muted);
+  text-align: end;
+  font: var(--text-secondary) var(--font-ui);
 }
-.trend-line-primary { stroke: var(--data-primary); stroke-width: 2.5; }
-.trend-line-secondary { stroke: var(--data-comparison); stroke-width: 1.75; }
-.trend-guide { stroke: var(--control-line); opacity: .55; }
-.trend-dot-primary, .trend-dot-secondary { fill: var(--surface); stroke-width: 1.5; }
-.trend-dot-primary { stroke: var(--data-primary); }
-.trend-dot-secondary { stroke: var(--data-comparison); }
-.trend-focus { position: absolute; inset: 0; border-radius: var(--radius-1); cursor: crosshair; touch-action: pan-y; }
+.trend-axis-year { position: absolute; inset-inline-end: 0; inset-block-end: 0; }
+.trend-reader .openui-line-chart-container { overflow: visible; }
+.trend-reader .openui-line-chart-container > svg { display: block; }
+.trend-reader .openui-line-chart-container > svg > g:has(> .openui-line-chart-y-axis) {
+  translate: var(--trend-area, 0px) 0;
+}
+.trend-reader .openui-line-chart-container > svg > g:has(> rect, > .openui-line-chart-x-axis) {
+  translate: calc(-1 * var(--trend-gutter, 0px)) 0;
+}
+.trend-reader .openui-line-chart-grid line { stroke: var(--data-grid); stroke-dasharray: none; }
+.trend-reader .openui-line-chart-x-tick, .trend-reader .openui-line-chart-y-tick {
+  fill: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.trend-reader .openui-line-chart-line { stroke-width: 2.5px; stroke-linejoin: round; stroke-linecap: round; }
+.trend-reader .openui-line-chart-lines > g + g .openui-line-chart-line { stroke-width: 1.75px; }
+.trend-reader .openui-line-chart-dot { visibility: hidden; }
+.trend-reader [data-yunyi-hidden-tick] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .trend-traces { animation: reveal-trend var(--motion-chart) var(--ease-ui) both; }
+  .trend-reader .openui-line-chart-lines { animation: trend-reveal var(--motion-chart) var(--ease-ui) both; }
 }
-@keyframes reveal-trend { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes trend-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 .trend-insight {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);

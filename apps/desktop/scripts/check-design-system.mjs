@@ -5,13 +5,15 @@ import ts from "typescript";
 
 const root = realpathSync(fileURLToPath(new URL("../src/design-system/", import.meta.url)));
 const vendor = /^(?:react(?:\/jsx-runtime)?|lucide-react|echarts\/(?:core|charts|components|features|renderers))$/;
+// Pin and audit individual public entries; never import the whole OpenUI library here.
+const openUI = /^@openuidev\/react-ui\/(?:ThemeProvider|Slider|Table|Charts\/LineChart|styles\/(?:charts|slider|table)\.css)$/;
 const files = readdirSync(root, { recursive: true }).map((file) => join(root, file));
 const errors = [];
 function check(file, dependency) {
   if (dependency.startsWith(".")) {
     const fromRoot = relative(root, resolve(dirname(file), dependency));
     if (fromRoot !== ".." && !fromRoot.startsWith(".." + sep) && !isAbsolute(fromRoot)) return;
-  } else if (vendor.test(dependency) && extname(file) !== ".css") {
+  } else if ((vendor.test(dependency) || openUI.test(dependency)) && extname(file) !== ".css") {
     return;
   }
   errors.push(relative(root, file) + " → " + dependency);
