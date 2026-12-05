@@ -214,6 +214,11 @@ export interface PanelFocus {
 
 export type ReplyComponent = Panel;
 
+export interface ChatSendResult {
+  id: number;
+  presentation?: { kind: "panel"; message: number; block: number; title: string };
+}
+
 export interface ReplyContent {
   body: string;
   components: ReplyComponent[];

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useNativeDialog } from "./design-system/components/useNativeDialog";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
@@ -27,7 +27,7 @@ export function ModalHost({
   const dialog = useNativeDialog();
   const close = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     // 队列推进到下一个实例时，焦点仍停在关闭上。
     close.current?.focus();
   }, [surface.id]);

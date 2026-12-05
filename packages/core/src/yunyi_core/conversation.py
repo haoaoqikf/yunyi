@@ -15,6 +15,7 @@ from .memory_context import (
     normalize_rule, project_memory,
 )
 from . import panels
+from .panel_presentation import requested_placement, target_panel
 from .components import current_detail
 from .replies import map_text, parse_reply, presentation_for
 from .agent.prompt import typed_calculation_kind, typed_visual_kind
@@ -710,6 +711,9 @@ class Conversation:
         with self.store.connect() as db:
             row = db.execute("SELECT * FROM message WHERE id=?", (mid,)).fetchone()
             text, item = row["body"], row["item"]
+            placement = requested_placement(text)
+            if placement is not None and placement.content:
+                text = placement.content
             try:
                 detail = json.loads(row["detail"] or "{}")
             except ValueError:
@@ -760,6 +764,8 @@ class Conversation:
                     if focus
                     else ""
                 )
+                + ("请把本轮需要查看的内容做成一个当前协议支持的对话面板。\n"
+                   if placement is not None and placement.content else "")
             )
         if budget is not None:
             from .agent.models import initial_message_bytes
@@ -957,9 +963,22 @@ class Conversation:
         if not isinstance(text, str) or not 0 < len(text.strip()) <= 12000:
             raise UserError("请输入 1 至 12000 字的问题。")
         attachments = self._attachments(attachments)
+        placement = requested_placement(text)
         with self.lock:
             with self.store.connect() as db:
                 item, clarification = locate(db, text, item, reference)
+                if placement is not None and placement.content is None and not attachments and not clarification:
+                    target = target_panel(db, item, placement.target)
+                    mid = message(db, "用户", text.strip(), item)
+                    ack = ("沿用原来的对话面板，不重新生成。" if target else
+                           "没找到唯一匹配的对话面板。可以说出面板标题，或告诉我要对比什么。")
+                    reply = message(db, "云仪", ack, item, reply_to=mid)
+                    db.commit()
+                    self.emit("timeline", {})
+                    result = {"id": mid, "reply_id": reply}
+                    if target is not None:
+                        result["presentation"] = target
+                    return result
                 detail = None
                 if focus is not None:
                     # 焦点只在这一轮有效；不成立时静默丢弃，问题照常发送。
@@ -991,9 +1010,14 @@ class Conversation:
                     self.emit("timeline", {})
                     raise
             self.emit("timeline", {})
-            if not clarification:
-                self._answer(mid)
-            return {"id": mid}
+            reply = self._answer(mid) if not clarification else None
+            result = {"id": mid}
+            if placement is not None and placement.content and reply is not None:
+                with self.store.connect() as db:
+                    target = target_panel(db, item, placement.target, reply=reply)
+                if target is not None:
+                    result["presentation"] = target
+            return result
 
     def retry(self, id):
         with self.lock, self.store.connect() as db:

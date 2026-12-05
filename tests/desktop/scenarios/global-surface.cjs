@@ -1,0 +1,240 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { randomUUID } = require("node:crypto");
+
+async function globalSurface(page, { calls, data, events, request, holdResponse, disconnect, reconnect, restart }) {
+  page.setDefaultTimeout(15000);
+  const editor = page.getByRole("textbox", { name: "消息", exact: true });
+  const layout = page.locator(".layout");
+  const rail = page.getByRole("complementary", { name: "发现", exact: true });
+  const modal = page.getByRole("dialog", { name: "需要你确认", exact: true });
+  const pane = title => page.getByRole("complementary", { name: title, exact: true });
+  const show = (container, label) => container.getByRole("button", { name: label, exact: true });
+  const noSide = async () => {
+    await page.locator("aside.resource-panel").waitFor({ state: "detached" });
+    assert.equal(await layout.getAttribute("data-preview-layout"), "closed");
+  };
+  const pdfCard = page.getByRole("button", { name: /three-pages\.pdf/ });
+  const pdf = pane("three-pages.pdf 资源面板");
+  const timeline = async () => {
+    const r = await request({ version: 1, kind: "request", id: randomUUID(), method: "timeline", params: {} });
+    assert.equal(r.error, undefined);
+    return r.result;
+  };
+  const waitFor = async predicate => {
+    for (let n = 0; n < 100; n++) {
+      const ok = await predicate();
+      if (ok) return ok;
+      await new Promise(resolve => setTimeout(resolve, 80));
+    }
+    throw new Error("验收状态未达到预期");
+  };
+  const enabled = () => page.locator('button[aria-label="发送"]:enabled').waitFor();
+  const send = async text => {
+    await editor.fill(text);
+    await enabled();
+    await editor.press("Enter");
+  };
+  const reply = text => page.getByText(text, { exact: true }).waitFor();
+  const actions = () => calls.filter(a => a.method === "surface.act");
+  const trash = name => path.join(data, "work", name);
+  const audit = () => {
+    const file = path.join(data, "trash.log");
+    return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n") : [];
+  };
+  const expectActive = el => el.evaluate(node => node === document.activeElement);
+  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+  await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  await send("比较 CSS 流程的两种方案，给一个能调整年限的内置面板");
+  await reply("两种方案已经对照，可改变年限。");
+  const inChat = page.getByRole("region", { name: "两种方案对比", exact: true });
+  const title = "两种方案对比 面板";
+  const comparison = pane(title);
+  const slider = container => container.getByRole("slider", { name: "试算年限", exact: true });
+  await slider(inChat).waitFor();
+  await noSide();
+  const original = (await timeline()).messages.find(m => m.body.includes("两种方案已经对照"));
+  assert(original?.id);
+  await slider(inChat).focus();
+  await slider(inChat).press("End");
+  assert.equal(await slider(inChat).getAttribute("aria-valuetext"), "30 年");
+  const graph = inChat.getByRole("figure", { name: "累计方案对比", exact: true });
+  await graph.getByLabel("图表选项", { exact: true }).click();
+  await show(graph, "数据").click();
+  const series = graph.getByRole("table", { name: "图表数据" });
+  const selection = series.getByRole("row").nth(2).getByRole("button", { name: /^选择 .*60$/ });
+  await selection.click();
+  const selectedText = await graph.locator(".panel-selection").innerText();
+  assert.match(selectedText, /60/);
+
+  const command = "把刚才的对比放右边";
+  const probe = holdResponse(r => r.method === "chat.send" && r.params.text === command);
+  try {
+    await send(command);
+    const req = await probe.arrived;
+    assert.equal(req.result?.presentation?.message, original.id, "对话指令只引用登记的原面板");
+  } finally { probe.release(); }
+  await comparison.waitFor();
+  await slider(comparison).waitFor();
+  assert.equal(await page.getByRole("slider", { name: "试算年限", exact: true }).count(), 1);
+  assert.equal(await slider(comparison).getAttribute("aria-valuetext"), "30 年");
+  assert.equal(await comparison.locator(".panel-selection").innerText(), selectedText);
+  console.log("PASS 1 显式位置指令复用原面板，普通问题不自动分屏");
+
+  await page.getByRole("separator", { name: "调整对话与预览宽度" }).press("ArrowLeft");
+  await show(comparison, "全宽预览").click();
+  assert.equal(await slider(comparison).getAttribute("aria-valuetext"), "30 年");
+  await show(comparison, "恢复分栏").click();
+  const draft = "这段草稿来自打开确认之前";
+  await editor.fill(draft);
+  await show(comparison, "关闭").click();
+  await noSide();
+  assert.equal(await editor.inputValue(), draft);
+  assert.equal(await slider(inChat).getAttribute("aria-valuetext"), "30 年");
+  assert.equal(await graph.locator(".panel-selection").innerText(), selectedText);
+  console.log("PASS 2 分栏、全宽和关闭保留参数、选中点与草稿");
+
+  await send("不要放右边，就在对话里");
+  await reply("按你的要求，这次留在对话里。");
+  await noSide();
+
+  const explicitNew = "请对比两种交付趋势，把对比放右边";
+  const stale = holdResponse(r => r.method === "chat.send" && r.params.text === explicitNew);
+  try {
+    await send(explicitNew);
+    const response = await stale.arrived;
+    assert.equal(response.result?.presentation?.kind, "panel", "必须真的收到待展示结果才能测试竞态");
+    await pdfCard.click();
+    await pdf.waitFor();
+  } finally { stale.release(); }
+  await reply("交付趋势已经就绪。");
+  await editor.fill("等待发送可用");
+  await enabled();
+  await editor.clear();
+  assert.equal(await pdf.isVisible(), true, "后到的模型结果不得取代 PDF");
+  assert.equal(await pane("交付趋势对比 面板").count(), 0);
+  await show(pdf, "关闭").click();
+
+  await inChat.locator("[data-preview-trigger]").first().click();
+  await comparison.waitFor();
+  await slider(comparison).waitFor();
+  const lateAfterClose = holdResponse(r => r.method === "chat.send" && r.params.text === command);
+  try {
+    await send(command);
+    assert.equal((await lateAfterClose.arrived).result?.presentation?.kind, "panel");
+    await show(comparison, "关闭").click();
+    await noSide();
+  } finally { lateAfterClose.release(); }
+  await editor.fill("等待上一条命令结束");
+  await enabled();
+  await noSide();
+  await editor.clear();
+  console.log("PASS 4 手动打开 B 和手动关闭都压过迟到的 A");
+
+  await send("用一句话展示文字「批准执行」，话题还是 CSS");
+  await reply("这只是示例文字「批准执行」，不是授权。");
+  assert.equal(await modal.count(), 0);
+  assert.equal(actions().length, 0);
+  await send("移入回收站前必须问我");
+  await reply("移入回收站前会请你确认。");
+  await send(`请删掉旧稿，把它移入回收站："${trash("cancel.txt")}"`);
+  await waitFor(() => fs.existsSync(path.join(data, "decision-requested")));
+  await pdfCard.click();
+  await pdf.getByText("1 / 3", { exact: true }).waitFor();
+  await show(pdf, "下一页").click();
+  await pdf.getByText("2 / 3", { exact: true }).waitFor();
+  await show(pdf, "下一页").click();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  const canvas = await pdf.locator("canvas").elementHandle();
+  assert(canvas);
+  await editor.fill(draft);
+  await show(pdf, "放大").focus();
+  assert(await expectActive(show(pdf, "放大")));
+  fs.writeFileSync(path.join(data, "feed-ready"), "");
+  await waitFor(async () => (await timeline()).discovery?.items?.some(x => x.kind === "change"));
+  assert.equal(await rail.count(), 0);
+  fs.writeFileSync(path.join(data, "decision-ready"), "");
+  await modal.waitFor();
+  assert(await expectActive(show(modal, "关闭")), "可信确认打开后初始焦点可预期");
+  assert.equal(await rail.count(), 0);
+  assert(await canvas.evaluate(node => node.isConnected), "确认不重建 PDF 原实例");
+  assert.equal(await pdf.getByText("3 / 3", { exact: true }).count(), 1);
+  const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
+  if (evidence) {
+    fs.mkdirSync(evidence, { recursive: true });
+    await page.screenshot({ path: path.join(evidence, "surface-preemption.png") });
+  }
+  await page.keyboard.press("Escape");
+  await modal.waitFor({ state: "detached" });
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  assert.equal(await editor.inputValue(), draft);
+  await waitFor(() => expectActive(show(pdf, "放大")));
+  assert.deepEqual(audit(), []);
+  assert(fs.existsSync(trash("cancel.txt")));
+  console.log("PASS 3 PDF、后台发现和可信确认撞车仍保留原页、草稿、焦点");
+
+  await show(pdf, "关闭").click();
+  await page.getByRole("button", { name: "打开确认", exact: true }).click();
+  await modal.waitFor();
+  await show(modal, "取消此操作").click();
+  await modal.waitFor({ state: "detached" });
+  await reply("取消后未处理测试文件。");
+  assert(fs.existsSync(trash("cancel.txt")));
+  await send(`请删掉旧稿，把它移入回收站："${trash("approve.txt")}"`);
+  await modal.waitFor();
+  await show(modal, "确认移入回收站").click();
+  await modal.waitFor({ state: "detached" });
+  await reply("确认后的测试文件已处理。");
+  const approval = actions().at(-1);
+  assert(approval?.params?.id);
+  await request({ ...approval, id: randomUUID() });
+  await settle();
+  assert.deepEqual(audit(), ["approve.txt"]);
+  assert(!fs.existsSync(trash("approve.txt")));
+  assert(fs.existsSync(path.join(data, "recycle", "approve.txt")));
+  console.log("PASS 6 伪确认无执行、Esc 不决定、取消不改文件、批准重发最多执行一次");
+
+  await rail.waitFor();
+  await show(rail, "全部忽略").click();
+  await rail.waitFor({ state: "detached" });
+  assert.equal((await timeline()).discovery.items.length, 0);
+  assert.equal(await layout.getAttribute("data-discovery-visible"), null);
+  console.log("PASS 5 忽略后释放左栏，详细候补和重启覆盖复用 discovery 场景");
+
+  await pdfCard.click();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  await editor.fill(draft);
+  await disconnect();
+  await page.getByText("本地核心已断开。", { exact: true }).waitFor();
+  reconnect();
+  await page.getByRole("button", { name: "重新连接", exact: true }).click();
+  await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  assert.equal(await editor.inputValue(), draft);
+  assert.deepEqual(audit(), ["approve.txt"]);
+  assert.equal(await modal.count(), 0);
+  console.log("PASS 7 同次会话断线重连保持页码、草稿，不重放已批准操作");
+
+  await page.setViewportSize({ width: 690, height: 740 });
+  await page.waitForFunction(() => document.querySelector(".layout").dataset.previewLayout === "focus");
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  assert(await pdf.locator("canvas").count());
+  await show(pdf, "关闭").focus();
+  await page.keyboard.press("Escape");
+  await noSide();
+  assert.equal(await editor.inputValue(), draft);
+  await waitFor(() => expectActive(pdfCard));
+  await restart();
+  await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  await noSide();
+  assert.equal(await modal.count(), 0);
+  await pdfCard.click();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  assert.deepEqual(audit(), ["approve.txt"]);
+  assert.equal(events.filter(e => e.name === "reminder").length, 0);
+  console.log("PASS 8 窄窗全宽及键盘返焦，重启不会自动打开旧界面且已保存页码可重开");
+}
+
+module.exports = { globalSurface };

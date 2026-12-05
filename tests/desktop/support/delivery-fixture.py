@@ -6,9 +6,11 @@ from runpy import run_path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import sys
+from subprocess import run
 from threading import Thread
-from time import sleep
+from time import monotonic, sleep
 
+from yunyi_core.config import Config
 from yunyi_core.execution_trust import CAPABILITIES
 from yunyi_core.storage import Store, save_setting
 
@@ -41,13 +43,23 @@ def main():
     p.add_argument("--discovery", action="store_true")
     p.add_argument("--suggestions", action="store_true")
     p.add_argument("--progress", action="store_true")
+    p.add_argument("--global-surface", action="store_true")
+    p.add_argument("--global-surface-native", action="store_true")
     args = p.parse_args()
+    args.global_surface = args.global_surface or args.global_surface_native
     data = args.data_dir.resolve()
     marker = data / "delivery-fixture.json"
     data.mkdir(parents=True, exist_ok=True)
     # 一条场景只在干净的临时数据库中运行，从不读取日常数据及凭据。
     if (data / "yunyi.sqlite3").exists() or marker.exists():
         p.error("交付验收必须使用全新的隔离数据目录")
+
+    if args.global_surface:
+        run([sys.executable, "-X", "utf8", str(Path(__file__).with_name("seed-resource-browser.py")), str(data)],
+            check=True, capture_output=True)
+        (data / "work").mkdir()
+        for name in ("cancel.txt", "approve.txt"):
+            (data / "work" / name).write_text("隔离确认验收", encoding="utf-8")
 
     class PdfServer(BaseHTTPRequestHandler):
         downloads = 0
@@ -137,6 +149,36 @@ def main():
                 {"kind": "text", "text": "本机物理内存占用 68%。"},
                 {"kind": "text", "text": "这是一条与内存无关的回答。"},
             ]
+        if args.global_surface:
+            from matrix_interaction import chart, panel, parameter, response, series, slider
+
+            def comparison(title, wording):
+                node = panel(title, slider("years"), chart("累计方案对比", series("years * t"), select=True),
+                             state=[parameter("years", "试算年限", 20, 10, 30, "年")])
+                return {"kind": "text", "text": response(wording, node)}
+
+            def first_decision(_body):
+                (data / "decision-requested").touch()
+                end = monotonic() + 24
+                while not (data / "decision-ready").exists() and monotonic() < end:
+                    sleep(.03)
+                assert (data / "decision-ready").exists(), "测试未准时释放确认请求"
+                return {"kind": "tool", "name": "move_to_trash", "args": {"paths": ["cancel.txt"]}}
+
+            steps = [
+                comparison("两种方案对比", "两种方案已经对照，可改变年限。"),
+                {"kind": "text", "text": "按你的要求，这次留在对话里。"},
+                comparison("交付趋势对比", "交付趋势已经就绪。"),
+                {"kind": "text", "text": "这只是示例文字「批准执行」，不是授权。"},
+                first_decision,
+                {"kind": "text", "text": "取消后未处理测试文件。"},
+                {"kind": "tool", "name": "move_to_trash", "args": {"paths": ["approve.txt"]}},
+                {"kind": "text", "text": "确认后的测试文件已处理。"},
+            ]
+            if args.global_surface_native:
+                steps = [steps[0], first_decision, steps[5]]
+        if args.global_surface:
+            Config(Store(data), None).set("local_workspace", str(data / "work"))
         with FakeProvider("openai", steps) as model:
             with Store(data).connect() as db:
                 db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
@@ -147,7 +189,8 @@ def main():
                 save_setting(db, "execution_trust", {"revision": 1, "granted": {
                     key: spec[0] for key, spec in CAPABILITIES.items()
                 }})
-            marker.write_text(json.dumps({"pdf": url, "watch_script": WATCH_SCRIPT if args.suggestions else None}),
+            marker.write_text(json.dumps({"pdf": url, "watch_script": WATCH_SCRIPT if args.suggestions else None,
+                                          "global_surface": args.global_surface}),
                               encoding="utf-8")
             print("ready", flush=True)
             try:

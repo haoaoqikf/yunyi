@@ -1,6 +1,6 @@
 import { ChatProvider, EventType, useThread, type ChatLLM, type ChatStorage, type Thread } from "@openuidev/react-headless";
 import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from "react";
-import { call } from "../client";
+import { call, type ChatSendResult } from "../client";
 
 
 const localThread: Thread = { id: "yunyi-local", title: "连续对话", createdAt: 0 };
@@ -23,7 +23,7 @@ export type LocalQuestion = {
 };
 type Request = {
   question: LocalQuestion;
-  completed?: boolean;
+  result?: ChatSendResult;
   error?: unknown;
 };
 const pendingRequest = createContext<{ current: Request | null } | null>(null);
@@ -38,8 +38,7 @@ export function DesktopConversation({ children }: { children: ReactNode }) {
         return new Response("没有匹配的本地问题。", { status: 409 });
       // SDK 控制提交和在途状态。本地核心的快照另由消息视图投影，不能转成只追加的文本。
       try {
-        await call("chat.send", active.question);
-        active.completed = true;
+        active.result = await call<ChatSendResult>("chat.send", active.question);
       } catch (error) {
         active.error = error;
       }
@@ -70,7 +69,8 @@ export function useDesktopQuestion() {
     try {
       await process({ role: "user", content: question.text });
       if (active.error !== undefined) throw active.error;
-      if (!active.completed) throw new Error("本地问题未能发送。");
+      if (!active.result) throw new Error("本地问题未能发送。");
+      return active.result;
     } finally {
       pending.current = null;
       // 不保存、更不重发 SDK 的乐观消息。SQLite 时间线始终是唯一权威。

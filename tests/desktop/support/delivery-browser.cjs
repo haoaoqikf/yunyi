@@ -8,6 +8,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
+const runGlobalSurface = process.argv[2] === "global-surface";
 const runDiscovery = process.argv[2] === "discovery";
 const runSuggestions = process.argv[2] === "suggestions";
 const runClipboard = process.argv[2] === "clipboard";
@@ -39,6 +40,7 @@ function start(script, data, onEvent = () => {}) {
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : []),
     ...(runDiscovery ? ["--discovery"] : []),
+    ...(runGlobalSurface ? ["--global-surface"] : []),
     ...((runOpenUI || runFlowDesign) && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
@@ -120,7 +122,7 @@ async function main() {
   let provider, core, browser, page;
   const events = [];
   const forward = (packet) => {
-    if (runSuggestions || runDiscovery) events.push(packet);
+    if (runSuggestions || runDiscovery || runGlobalSurface) events.push(packet);
     if (page) void page.evaluate((event) => window.__deliveryDispatch?.(event), packet).catch(() => {});
   };
   let failed = true;
@@ -137,17 +139,26 @@ async function main() {
     const errors = [];
     const calls = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.exposeBinding("__deliveryCoreRequest", ({frame}, request) => {
+    let hold = null, connected = true;
+    await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runSuggestions || runDiscovery || matrixGroup) calls.push(request);
-      return core.request(request);
+      if (runSuggestions || runDiscovery || runGlobalSurface || matrixGroup) calls.push(request);
+      if (!connected) throw Error("测试传输已断开");
+      const latch = hold?.predicate(request) ? hold : null;
+      if (latch) hold = null;
+      const response = await core.request(request);
+      if (latch) {
+        latch.arrive(response);
+        await latch.release;
+      }
+      return response;
     });
     await page.addInitScript(() => {
       if (window !== window.top) return;
       let callback = 0;
       const callbacks = new Map(), listeners = new Map();
-      window.__deliveryDispatch = (payload) => {
-        for (const [id, info] of listeners) if (info.event === "core-event") {
+      window.__deliveryDispatch = (payload, name = "core-event") => {
+        for (const [id, info] of listeners) if (info.event === name) {
           callbacks.get(info.handler)?.({ event: info.event, id, payload });
         }
       };
@@ -167,6 +178,30 @@ async function main() {
     try {
       if (runClipboard) {
         await require("../scenarios/clipboard.cjs").clipboard(page);
+      } else if (runGlobalSurface) {
+        await require("../scenarios/global-surface.cjs").globalSurface(page, {
+          calls, data, events,
+          request: packet => core.request(packet),
+          holdResponse(predicate) {
+            assert.equal(hold, null);
+            let arrive, release;
+            const arrived = new Promise(resolve => { arrive = resolve; });
+            const wait = new Promise(resolve => { release = resolve; });
+            hold = { predicate, arrive, release: wait };
+            return { arrived, release };
+          },
+          async disconnect() {
+            connected = false;
+            await page.evaluate(() => window.__deliveryDispatch({}, "core-offline"));
+          },
+          reconnect() { connected = true; },
+          async restart() {
+            await core.close();
+            core = start("delivery-core.py", data, forward);
+            await core.ready;
+            await page.reload();
+          },
+        });
       } else if (runDiscovery) {
         await require("../scenarios/discovery.cjs").discovery(page, {
           calls, data, events,

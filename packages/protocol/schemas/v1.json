@@ -76,6 +76,17 @@
         "result": {
           "type": "object",
           "properties": {
+            "presentation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "message", "block", "title"],
+              "properties": {
+                "kind": { "const": "panel" },
+                "message": { "type": "integer", "minimum": 1 },
+                "block": { "type": "integer", "minimum": 0, "maximum": 5 },
+                "title": { "type": "string", "minLength": 1, "maxLength": 120 }
+              }
+            },
             "reply_id": {
               "type": "integer",
               "minimum": 1

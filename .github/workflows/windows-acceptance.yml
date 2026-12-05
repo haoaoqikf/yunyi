@@ -44,6 +44,8 @@ jobs:
         run: npm run test:e2e:desktop -- delivery .tools/windows-acceptance
       - name: Verify the approved flow sample in installed WebView2
         run: npm run test:e2e:desktop -- flow-design .tools/windows-acceptance
+      - name: Verify native dialog preemption and focus return
+        run: npm run test:e2e:desktop -- global-surface .tools/windows-acceptance
       - name: Save fixture failure evidence
         if: failure()
         uses: actions/upload-artifact@v6
@@ -110,6 +112,8 @@ jobs:
           npm run test:e2e -- browser statistics
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser resources
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:e2e -- browser global-surface
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:e2e -- browser discovery
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

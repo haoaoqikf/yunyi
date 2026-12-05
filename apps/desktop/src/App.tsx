@@ -23,6 +23,7 @@ import {
   type Activity,
   type Surface,
   type PanelFocus,
+  type ChatSendResult,
 } from "./client";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
@@ -176,6 +177,7 @@ function DesktopApp() {
   // 弹窗队列：只在本次运行中由新出现的实例填充，重开应用不会自动弹窗。
   const [modals, setModals] = useState<Surface[]>([]);
   const dismissed = useRef(new Set<string>());
+  const modalVersions = useRef(new Map<string, Pick<Surface, "revision" | "phase">>());
   const thread = useRef<HTMLElement>(null);
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
@@ -191,6 +193,28 @@ function DesktopApp() {
     discoveryAllowed: loaded && online && !decisionPending && anchor === null && !data.newer,
   });
   const previewLayout = sideSurface.layout;
+  const { invalidatePresentation, presentPanel } = sideSurface;
+
+  const rememberModal = useCallback((surface: Surface) => {
+    if (surface.container !== "modal" || surface.kind === "run") return false;
+    const previous = modalVersions.current.get(surface.id);
+    if (previous && (previous.revision > surface.revision
+        || (previous.revision === surface.revision && previous.phase === "settled" && surface.phase === "pending"))) return false;
+    modalVersions.current.set(surface.id, { revision: surface.revision, phase: surface.phase });
+    return true;
+  }, []);
+  const enqueue = useCallback((surface: Surface) => {
+    if (!rememberModal(surface)) return;
+    const pending = surface.phase === "pending" && surface.actions.length > 0;
+    if (pending && !dismissed.current.has(surface.id)) invalidatePresentation();
+    setModals(current => {
+      if (!pending) return current.some(item => item.id === surface.id)
+        ? current.filter(item => item.id !== surface.id) : current;
+      if (dismissed.current.has(surface.id)) return current;
+      return current.some(item => item.id === surface.id)
+        ? current.map(item => item.id === surface.id ? surface : item) : [...current, surface];
+    });
+  }, [invalidatePresentation, rememberModal]);
 
   const sequence = useRef(0);
   const pageEnd = useRef<number | null>(null);
@@ -251,7 +275,13 @@ function DesktopApp() {
         ],
       };
     });
-  }, [stream]);
+    for (const surface of value.surfaces ?? []) {
+      if (surface.phase === "settled") enqueue(surface);
+      else if (rememberModal(surface)) setModals(current => current.some(item => item.id === surface.id && item.revision < surface.revision)
+        ? current.map(item => item.id === surface.id ? surface : item) : current);
+    }
+    return value;
+  }, [enqueue, rememberModal, stream]);
   const readSettings = useCallback(async () => {
     const value = await call<SettingsData>("settings");
     saveCachedSettings(value);
@@ -334,6 +364,7 @@ function DesktopApp() {
       ),
       listen("core-offline", () => {
         if (active) {
+          invalidatePresentation();
           connectSequence.current++;
           stream.reset();
           setConnection("offline");
@@ -342,6 +373,7 @@ function DesktopApp() {
       }),
       listen<{ message: number; item: string | null }>("open-reminder", (e) => {
         if (active) {
+          invalidatePresentation();
           restoreScroll.current = null;
           setPanel("对话");
           setFocus(e.payload.item);
@@ -367,7 +399,7 @@ function DesktopApp() {
       clearTimeout(redraw);
       subs.forEach((s) => void s.then((unsub) => unsub()).catch(() => {}));
     };
-  }, [connect, refresh, stream]);
+  }, [connect, enqueue, invalidatePresentation, refresh, stream]);
   const anchorVisible =
     anchor !== null && data.messages.some((m) => m.id === anchor);
   useEffect(() => {
@@ -428,6 +460,7 @@ function DesktopApp() {
   }
 
   function locate(id: number) {
+    invalidatePresentation();
     restoreScroll.current = null;
     setPanel("对话");
     setAnchor(id);
@@ -436,6 +469,7 @@ function DesktopApp() {
   async function loadEarlier() {
     const first = data.messages[0];
     if (!first || loadingEarlier) return;
+    invalidatePresentation();
     const at = pageEnd.current;
     keepHistory.current = true;
     followTail.current = false;
@@ -465,6 +499,7 @@ function DesktopApp() {
     }
   }
   function page(at: number | null) {
+    invalidatePresentation();
     restoreScroll.current = null;
     keepHistory.current = false;
     followTail.current = at === null;
@@ -479,7 +514,7 @@ function DesktopApp() {
     setNotice("");
     try {
       await action();
-      await refresh();
+      const snapshot = await refresh();
       if (changedId && keepHistory.current) {
         // 反馈或重试可能作用于最新一页以外的消息。
         const updated = await call<TimelineData>("timeline", { at: changedId });
@@ -492,6 +527,7 @@ function DesktopApp() {
             ),
           }));
       }
+      return snapshot;
     } catch (e) {
       setNotice(errorText(e));
     } finally {
@@ -500,14 +536,16 @@ function DesktopApp() {
     }
   }
   const stopReply = useCallback(async (run: number) => {
+    invalidatePresentation();
     try {
       await call("agent.cancel", { run });
       await refresh();
     } catch (e) {
       setNotice(errorText(e));
     }
-  }, [refresh]);
+  }, [invalidatePresentation, refresh]);
   async function retry(question: number) {
+    invalidatePresentation();
     const at = pageEnd.current;
     const oldPage = at !== null || question < windowStart.current;
     retrying.current = question;
@@ -536,12 +574,14 @@ function DesktopApp() {
     setAnchor(null);
     const text = input.trim() || "请看这张图片。";
     const sending = drafts;
+    const ticket = invalidatePresentation();
+    let result: ChatSendResult | undefined;
     setInput("");
     setDrafts([]);
     editor.current?.focus();
     void run(async () => {
       try {
-        await sendQuestion({
+        result = await sendQuestion({
           text,
           reference: focus,
           ...(panelFocus ? { focus: panelFocus } : {}),
@@ -562,7 +602,9 @@ function DesktopApp() {
       }
       setFocus((current) => (current === focus ? null : current));
       setPanelFocus(null);
-    });
+    }).then(async snapshot => {
+      if (result?.presentation) presentPanel(ticket, result, snapshot ?? await refresh());
+    }).catch(error => setNotice(errorText(error)));
   }
   function chooseSuggestion(draft: string) {
     if (input || drafts.length || focus || panelFocus || !online || sendingQuestion || activeAction.current) return;
@@ -596,14 +638,7 @@ function DesktopApp() {
         ...current,
         surfaces: mergeSurface(current.surfaces ?? [], result.surface),
       }));
-      setModals((current) => {
-        if (!current.some((item) => item.id === result.surface.id)) return current;
-        if (result.surface.phase !== "pending")
-          return current.filter((item) => item.id !== result.surface.id);
-        return current.map((item) =>
-          item.id === result.surface.id ? result.surface : item,
-        );
-      });
+      enqueue(result.surface);
     } catch (e) {
       setSurfaceError({ id: surface.id, text: errorText(e) });
     } finally {
@@ -613,31 +648,15 @@ function DesktopApp() {
       }
     }
   }
-  function enqueue(surface: Surface) {
-    // 只剩仍可操作的弹窗实例；已关闭过的实例不会因为后续变化再次弹出。
-    if (surface.container !== "modal" || surface.phase !== "pending") return;
-    if (dismissed.current.has(surface.id)) return;
-    setModals((current) =>
-      current.some((item) => item.id === surface.id)
-        ? current.map((item) => (item.id === surface.id ? surface : item))
-        : [...current, surface],
-    );
-  }
   function openModal(surface: Surface) {
     dismissed.current.delete(surface.id);
-    setModals((current) =>
-      current.some((item) => item.id === surface.id) ? current : [...current, surface],
-    );
+    enqueue(surface);
   }
   function closeModal() {
-    const [closed, ...remaining] = modals;
+    const [closed] = modals;
     if (!closed) return;
     dismissed.current.add(closed.id);
     setModals((current) => current.filter((item) => item.id !== closed.id));
-    if (!remaining.length) requestAnimationFrame(() => {
-      const trigger = document.getElementById("surface-open-" + closed.id);
-      (trigger ?? editor.current)?.focus();
-    });
   }
   const byMessage = useMemo(() => indexSurfaces(data.surfaces ?? []), [data.surfaces]);
   function messageSurfaces(message: number) {
@@ -713,7 +732,7 @@ function DesktopApp() {
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
       showDiscovery={sideSurface.discoveryVisible} rightLayout={previewLayout.layout}
-      dialogOpen={decisionPending}
+      dialogOpen={online && modals.length > 0}
       style={previewLayout.style}
       data-preview-dragging={previewLayout.dragging || undefined}
       data-connection={connection}

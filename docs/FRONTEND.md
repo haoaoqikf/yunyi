@@ -83,3 +83,7 @@
 - [WorkspaceSurfaces.tsx](../apps/desktop/src/WorkspaceSurfaces.tsx) 统一左发现与右预览的承载位置、互斥、阅读锚点和焦点归还；按类型交给原有的文件、面板或发现内容。[SurfaceHost.tsx](../apps/desktop/src/SurfaceHost.tsx) 按类型分派核心业务实例视图，[ModalHost.tsx](../apps/desktop/src/ModalHost.tsx) 仍独立负责弹窗承载。动作携带实例版本发往核心，桌面按版本合并更新并在刷新时对齐时间线。
 - [面板运行时](../apps/desktop/src/panel/) 依据核心编译的表达式树在本地计算。参数、读数和选择属于当前查看状态。业务写入及授权由核心处理。
 - 跨进程消息通过 [client.ts](../apps/desktop/src/client.ts) 交换，遵循[共享协议](../packages/protocol/schemas/v1.json)。修改组件时核对协议类型、视图登记和对应测试。界面回归使用 `npm test`，桌面链路通过[桌面验证脚本](../tests/desktop/verify-desktop-ui.cjs)按场景检查。
+
+### 全局界面调度试点
+- 普通问答只进入聊天；用户明确要求右侧展示时，可接续核心校验的原面板。右侧只保留一个预览；手动打开或关闭、新一轮提问及可信确认会使在途旧指令失效。
+- 可信确认临时隔离背景交互，保留已挂载预览、草稿和返回焦点。Esc 关闭视图，不代替业务批准或取消。内容与查看状态按资源管理，刷新不重放开栏指令。

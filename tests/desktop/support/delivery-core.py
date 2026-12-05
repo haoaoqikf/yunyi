@@ -36,6 +36,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--discovery", action="store_true")
+    parser.add_argument("--global-surface", action="store_true")
     parser.add_argument("--suggestions", action="store_true")
     args = parser.parse_args()
     data = args.data_dir.resolve(strict=True)
@@ -45,6 +46,7 @@ if __name__ == "__main__":
             os.environ.pop(key, None)
     os.environ["NO_PROXY"] = "127.0.0.1,localhost"
     fixture = json.loads((data / "delivery-fixture.json").read_text(encoding="utf-8"))
+    args.global_surface = args.global_surface or fixture.get("global_surface") is True
     expected = fixture["pdf"]
     from urllib.parse import urlsplit
     parsed = urlsplit(expected)
@@ -76,7 +78,25 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
-    if args.discovery:
+    if args.global_surface:
+        from shutil import move
+
+        def fixture_trash(targets):
+            # 核心必须实际通过可信确认才会到这里，操作仅限隔离夹具文件。
+            if len(targets) != 1:
+                raise OSError("确认只能处理单个测试文件")
+            target = Path(targets[0]).resolve(strict=True)
+            if target.parent != data / "work" or target.name not in {"cancel.txt", "approve.txt"}:
+                raise OSError("确认目标越出验收目录")
+            dest = data / "recycle"
+            dest.mkdir(exist_ok=True)
+            move(target, dest / target.name)
+            with (data / "trash.log").open("a", encoding="utf-8") as out:
+                out.write(target.name + "\n")
+
+        tools.send2trash = fixture_trash
+
+    if args.discovery or args.global_surface:
         from datetime import datetime, timezone
         from email.utils import format_datetime
         from xml.etree.ElementTree import Element, SubElement, tostring
@@ -88,6 +108,14 @@ if __name__ == "__main__":
         )
 
         def feed_fixture(url):
+            if args.global_surface:
+                from time import monotonic, sleep
+                (data / "feed-requested").touch()
+                deadline = monotonic() + 45
+                while not (data / "feed-ready").exists() and monotonic() < deadline:
+                    sleep(.03)
+                if not (data / "feed-ready").exists():
+                    return b"<rss><channel/></rss>"
             feed_index = next(i for i, feed in enumerate(feeds) if url == feed.url)
             host = ("example.test", "other.test")[feed_index]
             root = Element("rss", {"version": "2.0"})
@@ -117,6 +145,12 @@ if __name__ == "__main__":
         real_service = service.Service
 
         class DiscoveryFixtureService(real_service):
+            def _cognition_pass(self):
+                if not args.global_surface:
+                    return super()._cognition_pass()
+                # 这组场景不测试记忆提炼，隔离模型响应序列。
+                return None
+
             def __init__(self, *args, **kwargs):
                 super().__init__(*args, **kwargs, discovery_feeds=feeds, discovery_fetch=feed_fixture)
 

@@ -66,3 +66,7 @@ npm run test:e2e:desktop -- delivery
 - `npm run test:e2e -- browser flow-design`：与同一份中文分支流程对照，检查布局稳定性、文字和走线、窄窗、深色与右侧展开。设 `YUNYI_CHAT_LAYOUT_EVIDENCE` 保存截图。
 - `npm run test:e2e -- browser clipboard`：真实 Chromium 剪贴板复制后粘贴核对，覆盖右键菜单、两种消息及键盘快捷键。
 - Windows 安装版交付验收已把复制并入 `delivery`，另有 `npm run test:e2e:desktop -- flow-design`。需要原生 WebView2；浏览器分组不能替代原生菜单验收。
+
+### 全局界面调度
+- `npm run test:e2e -- browser global-surface` 走生产前端、真实 Python 核心与隔离 SQLite，用受控模型和 RSS 覆盖八类业务场景：显式位置、预览状态、确认与发现冲突、迟到响应、发现去重、批准边界、重连和窄窗键盘。
+- `npm run test:e2e:desktop -- global-surface` 在 Windows 测试安装版复验 PDF、可信确认和窄窗焦点；独立的 `surface-right` 真模型组用两种自然问题检查实际生成与右侧位置。两组必须分别记录实跑结果。

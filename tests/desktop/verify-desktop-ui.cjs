@@ -44,6 +44,12 @@ const scenarios = {
     restart: true,
     deliveryFixture: true,
   },
+  "global-surface": {
+    provider: [path.join(deliverySupport, "delivery-fixture.py"), "--global-surface-native"],
+    script: "global-surface-native.cjs",
+    args: (ctx) => [ctx.data, ctx.out],
+    deliveryFixture: true,
+  },
   "flow-design": {
     provider: [path.join(deliverySupport, "structured-fixture.py"), "--openui-check"],
     script: "flow-native.cjs",

@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
-import type { DiscoveryItem, Panel, ResourceReference } from "./client";
+import type { ChatSendResult, DiscoveryItem, Panel, ResourceReference, TimelineData } from "./client";
 import { Discovery } from "./Discovery";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
@@ -16,7 +16,7 @@ type Surface =
   | { kind: "resource"; key: string; resource: ResourceReference }
   | { kind: "panel"; key: string; panel: PanelPreview };
 
-type Session = { id: number; view: Surface };
+type Session = { id: number; view: Surface; automatic: boolean };
 export type ReadingAnchor = { id: string; offset: number };
 
 export function readAnchor(thread: HTMLElement | null): ReadingAnchor | null {
@@ -57,13 +57,16 @@ export function useWorkspaceSurfaces({
   const origin = useRef<Origin | null>(null);
   const returnTo = useRef<Origin | null>(null);
   const sequence = useRef(0);
+  // Tickets are local UI intent, not persistent business state or model input.
+  const intent = useRef(0);
+  const invalidatePresentation = useCallback(() => ++intent.current, []);
   const captureLayoutAnchor = useCallback(() => {
     restoreScroll.current = readAnchor(thread.current) ?? restoreScroll.current;
   }, [restoreScroll, thread]);
   const layout = usePreviewLayout(root, session !== null, captureLayoutAnchor);
   const { show } = layout;
 
-  const open = useCallback((view: Surface, focus = false) => {
+  const open = useCallback((view: Surface, focus = false, automatic = false) => {
     const visible = current.current;
     if (visible?.view.kind === view.kind && visible.view.key === view.key) {
       if (focus) show(true);
@@ -80,25 +83,29 @@ export function useWorkspaceSurfaces({
     }
     returnTo.current = null;
     show(focus);
-    const next = { id: ++sequence.current, view };
+    const next = { id: ++sequence.current, view, automatic };
     current.current = next;
     setSession(next);
   }, [show, thread]);
 
   const close = useCallback((expected: Session, restoreFocus: boolean) => {
     if (current.current !== expected) return;
+    invalidatePresentation();
     captureLayoutAnchor();
     restoreScroll.current = origin.current?.anchor ?? restoreScroll.current;
     returnTo.current = restoreFocus ? origin.current : null;
     origin.current = null;
     current.current = null;
     setSession(null);
-  }, [captureLayoutAnchor, restoreScroll]);
+  }, [captureLayoutAnchor, restoreScroll, invalidatePresentation]);
 
   const clear = useCallback(() => {
     if (current.current) close(current.current, false);
-    else captureLayoutAnchor();
-  }, [captureLayoutAnchor, close]);
+    else {
+      invalidatePresentation();
+      captureLayoutAnchor();
+    }
+  }, [captureLayoutAnchor, close, invalidatePresentation]);
 
   useLayoutEffect(() => {
     if (session || !chatVisible || !returnTo.current) return;
@@ -139,12 +146,34 @@ export function useWorkspaceSurfaces({
   }, [chatVisible, editor, session, thread]);
 
   const openResource = useCallback((resource: ResourceReference, presentation?: "focus") => {
+    invalidatePresentation();
     open({ kind: "resource", key: resourceKey(resource), resource }, presentation === "focus");
-  }, [open]);
+  }, [open, invalidatePresentation]);
   const openPanel = useCallback((part: Panel, messageId: number, block?: number) => {
     if (messageId <= 0) return;
+    invalidatePresentation();
     open({ kind: "panel", key: panelKey(messageId, part.title, block), panel: { part, messageId, block } });
-  }, [open]);
+  }, [open, invalidatePresentation]);
+  const presentPanel = useCallback((ticket: number, result: ChatSendResult | undefined, timeline: TimelineData | undefined) => {
+    if (ticket !== intent.current || !result || !timeline || timeline.newer) return;
+    const entry = result.presentation;
+    if (!entry || entry.kind !== "panel" || !Number.isSafeInteger(entry.message) || entry.message <= 0
+        || !Number.isSafeInteger(entry.block) || entry.block < 0 || typeof entry.title !== "string") return;
+    const latest = timeline.messages.filter(message => message.role === "用户").at(-1);
+    if (latest?.id !== result.id || (timeline.surfaces ?? []).some(
+      surface => surface.phase === "pending" && surface.kind !== "run" && surface.actions.length > 0
+    )) return;
+    const source = timeline.messages.find(message => message.id === entry.message && message.role === "云仪" && message.status === "完成");
+    const part = source?.detail.components?.[entry.block];
+    if (!part || part.title !== entry.title) return;
+    invalidatePresentation();
+    open({ kind: "panel", key: panelKey(entry.message, part.title, entry.block),
+      panel: { part, messageId: entry.message, block: entry.block } }, false, true);
+  }, [open, invalidatePresentation]);
+  const toggle = useCallback(() => {
+    invalidatePresentation();
+    layout.toggle();
+  }, [invalidatePresentation, layout.toggle]);
   const panelPreview = useMemo(() => ({
     open: session?.view.kind === "panel" ? session.view.panel : null,
     show: openPanel,
@@ -159,6 +188,9 @@ export function useWorkspaceSurfaces({
     panelPreview,
     resourcePreview: session?.view.kind === "resource" ? session.view.key : null,
     openResource,
+    invalidatePresentation,
+    presentPanel,
+    toggle,
     clear,
     closeVisible,
   };
@@ -176,7 +208,14 @@ type WorkspaceLayoutProps = ComponentPropsWithoutRef<"div"> & {
 
 /** 在网格改变前保留阅读位置，不重建对话。右侧预览的定位由同一宿主的显式打开/关闭路径处理。 */
 export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
+  private beforeDialog: HTMLElement | null = null;
+
   getSnapshotBeforeUpdate(previous: WorkspaceLayoutProps) {
+    if (!previous.dialogOpen && this.props.dialogOpen) {
+      const focused = document.activeElement;
+      this.beforeDialog = focused instanceof HTMLElement && this.props.root.current?.contains(focused)
+        ? focused : null;
+    }
     if (previous.showDiscovery === this.props.showDiscovery || previous.rightLayout !== "closed"
         || this.props.rightLayout !== "closed") return null;
     const thread = this.props.thread.current;
@@ -190,8 +229,14 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
 
   componentDidUpdate(_previous: WorkspaceLayoutProps, _state: unknown,
     saved: ReturnType<WorkspaceLayout["getSnapshotBeforeUpdate"]>) {
+    const { thread, editor, dialogOpen, showDiscovery, rightLayout, root } = this.props;
+    if (_previous.dialogOpen && !dialogOpen) {
+      const prior = this.beforeDialog;
+      this.beforeDialog = null;
+      const fallback = rightLayout === "focus" ? root.current?.querySelector<HTMLButtonElement>(".resource-panel button[aria-label='关闭']") : editor.current;
+      (prior?.isConnected && !prior.closest("[hidden]") ? prior : fallback)?.focus({ preventScroll: true });
+    }
     if (!saved) return;
-    const { thread, editor, dialogOpen, showDiscovery } = this.props;
     const scroll = thread.current;
     if (scroll && !scroll.closest("[hidden]")) {
       if (saved.tail) scroll.scrollTop = scroll.scrollHeight;
@@ -220,7 +265,7 @@ export function WorkspaceSurfaces({ host, enabled, discovery }: {
     {session && closeVisible && (
       <SurfaceFrame key={session.id} view={session.view}
         enabled={enabled} focused={layout.layout === "focus"} onClose={closeVisible}
-        onToggle={layout.narrow ? undefined : layout.toggle}
+        automatic={session.automatic} onToggle={layout.narrow ? undefined : host.toggle}
       />
     )}
     {layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
@@ -253,19 +298,30 @@ function describe(view: Surface): {
   };
 }
 
-function SurfaceFrame({ view, enabled, focused, onClose, onToggle }: {
+function SurfaceFrame({ view, enabled, focused, automatic, onClose, onToggle }: {
   view: Surface;
   enabled: boolean;
   focused: boolean;
+  automatic: boolean;
   onClose: () => void;
   onToggle?: () => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => { closeButton.current?.focus({ preventScroll: true }); }, []);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    const initial = !mounted.current;
+    mounted.current = true;
+    if (!enabled) return;
+    const active = document.activeElement;
+    if ((initial && !automatic)
+        || (focused && (initial || active === document.body || active?.closest("[hidden]"))))
+      closeButton.current?.focus({ preventScroll: true });
+  }, [automatic, enabled, focused]);
   useEffect(() => {
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) onClose();
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented
+          && !(event.target instanceof Element && event.target.closest("dialog[open]"))) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

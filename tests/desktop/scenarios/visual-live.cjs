@@ -83,6 +83,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     ["compound", "在对话里用云仪内置的交互面板解释每月定投的复利。先说明假设，再用折线图、可拖动的月投入金额滑杆和最终金额读数；滑杆必须同时改变读数和图。最后补一句这是示意。不要生成网页。"],
     ["matrix-native-data", "请分别画营业额折线图和订单柱状图，用同一行对照，最后放一张可排序的明细表。只用内置组合面板，不生成网页。三周营业额分别为 22、27、25 万元，订单数为 110、135、124 单。说明两图单位不同。"],
     ["matrix-native-engineering", "请先画架构图，再配一张流程图说明查库存时的请求顺序。只有桌面、查询服务、库存表三部分。用户输入库存编号后，服务检查编号；有效则查询并返回库存，无效则提示重新输入。仅在对话中显示，不生成网页。"],
+    ["surface-right", "请对比等额本金和等额本息两种房贷还款方式。第一种示例前三期是 9000、8700、8400 元，第二种每期都是 8650 元。用内置面板做一张对比图，不用联网，把对比放右边"],
+    ["surface-right", "请对比三周的两条交付趋势：甲组 12、18、22 单，乙组 10、17、19 单。用一张内置对照面板并说明差距，不生成网页，把对比放右边"],
     ["workspace-read", null], ["workspace-read", null],
     ["workspace-web", "请核对这个来源刚发布的变化，分析它和我最近聊到的「first」有什么关系。来源：https://blog.github.com/ai-and-ml/github-copilot/more-agents-fewer-blind-spots-inside-github-copilot-code-review/"],
     ["workspace-web", null],
@@ -135,6 +137,22 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         ]);
         assert.equal(result, "ready", "应用将模型回答标记为失败，可在原问题立即重试");
         return currentReply;
+      }
+      if (id === "surface-right") {
+        await finalReply();
+        const view = page.locator("aside.resource-panel[data-figure]");
+        await view.getByRole("figure").first().waitFor({ timeout });
+        assert.equal(await view.count(), 1);
+        assert.equal(await page.locator(".layout").getAttribute("data-preview-layout"), "split");
+        assert.equal(await view.locator("iframe").count(), 0);
+        if (evidence) {
+          fs.mkdirSync(evidence, { recursive: true });
+          await page.screenshot({ path: path.join(evidence, `surface-right-${input.includes("房贷") ? "mortgage" : "delivery"}.png`) });
+        }
+        await view.getByRole("button", { name: "关闭", exact: true }).click();
+        await view.waitFor({ state: "detached" });
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", "实际生成并打开内置右侧图表", input.includes("房贷") ? "房贷" : "交付趋势");
+        continue;
       }
       if (id === "workspace-web") {
         const reply = await finalReply();
