@@ -31,6 +31,14 @@ function collectMetrics(
   }
 }
 
+function selectedNode(root: PanelNode, path: string): PanelNode | undefined {
+  let node: PanelNode | undefined = root;
+  for (const index of path ? path.split(".") : []) {
+    node = node && "children" in node ? node.children[Number(index)] : undefined;
+  }
+  return node;
+}
+
 function buildLabel(
   part: Panel,
   values: Record<string, number | boolean>,
@@ -151,7 +159,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
           ) : <PanelLayout root={part.layout} />}
 
         </div>
-        {selection && (
+        {selection && selectedNode(part.layout, selection.path)?.type !== "chart" && (
           <p className="panel-selection" aria-live="polite">
             已选：{selection.label}
           </p>

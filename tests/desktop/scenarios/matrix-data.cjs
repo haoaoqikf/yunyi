@@ -1,0 +1,104 @@
+const assert = require("node:assert/strict");
+
+const figure = (reply, name) => reply.getByRole("figure", {name, exact:true});
+const panel = (reply, name) => reply.getByRole("region", {name, exact:true});
+const text = (reply, value) => reply.getByText(value, {exact:true});
+
+async function drawn(chart, kind) {
+  await chart.locator(kind === "canvas" ? "canvas" : ".common-chart svg[role=img]").first().waitFor();
+}
+
+async function toggleReadout(chart) {
+  await chart.getByLabel("图表选项", {exact:true}).click();
+  await chart.getByRole("button", {name:"数据", exact:true}).click();
+}
+
+async function readout(chart) {
+  await toggleReadout(chart);
+  const data = chart.getByRole("table", {name:"图表数据"});
+  await data.waitFor();
+  return data;
+}
+
+async function run({ask, verify}) {
+  {
+    const reply = await ask("用内置组合面板展示维修工单 KPI 和月末待处理趋势。", "月末口径只计算仍未关闭的工单。");
+    const frame = panel(reply, "维修工单概况");
+    const metric = frame.locator(".panel-metric").filter({hasText:"剩余工单"});
+    assert.match(await metric.innerText(), /剩余工单\s*24\s*单/);
+    const chart = figure(frame, "月末待处理工单");
+    await drawn(chart, "svg");
+    assert.equal(await frame.locator(".panel-metric").count(), 3);
+    await verify("D01", reply);
+  }
+  {
+    const reply = await ask("用内置组合面板并排对照仓库入库柱状图和出库折线图，说明坐标口径。", "不能用柱子和折线的屏幕高度直接比较绝对数量。");
+    const frame = panel(reply, "仓库作业双图对照");
+    const inbound = figure(frame, "入库箱数");
+    const outbound = figure(frame, "出库箱数");
+    await drawn(inbound, "svg");
+    await drawn(outbound, "svg");
+    const a = await inbound.boundingBox(), b = await outbound.boundingBox();
+    assert(a && b && a.x < b.x && Math.abs(a.y - b.y) < 2, "宽窗同一组需横向对照");
+    await text(frame,"两图共用日期和箱数单位，但纵轴刻度独立。").waitFor();
+    await verify("D02",reply);
+  }
+  {
+    const reply = await ask("用内置组合面板的单张柱线组合图对照每日实际产量与计划。", "同一坐标轴对比当天计划与实际。");
+    const frame = panel(reply,"实际与计划同图");
+    const chart = figure(frame,"每日产量与计划");
+    await drawn(chart,"canvas");
+    assert.equal(await frame.getByRole("figure").count(), 1, "不得拆成两张独立坐标轴的图");
+    const data = await readout(chart);
+    await data.getByRole("columnheader",{name:/实际产量.*吨/}).waitFor();
+    await data.getByRole("columnheader",{name:/计划产量.*吨/}).waitFor();
+    const last = data.getByRole("row",{name:/周三/});
+    await last.getByText("49",{exact:true}).waitFor();
+    await last.getByText("42",{exact:true}).waitFor();
+    await verify("D03", reply);
+  }
+  {
+    const reply = await ask("用内置组合面板把维修支出环形图与详细数据表放在一起。","合计 36 万元，构成图和表格使用同一份金额。");
+    const frame = panel(reply,"维修支出构成");
+    const chart = figure(frame,"维修支出份额");
+    await drawn(chart,"svg");
+    await text(chart,"备件").waitFor();
+    const table = frame.getByRole("table",{name:"分项支出"});
+    const amount = table.getByRole("button",{name:"支出（万元）"});
+    await amount.click();
+    assert.match(await table.getByRole("row").nth(1).innerText(), /运输\s*6/);
+    assert.match(await table.getByRole("row").last().innerText(), /备件\s*18/);
+    await verify("D04",reply);
+  }
+  {
+    const reply = await ask("在内置组合面板放入客服会话时长直方图、班次热力图和异常说明。","缺失值不填成零，抽样不代表全部会话。");
+    const frame = panel(reply,"客服时长异常复盘");
+    await drawn(figure(frame,"会话时长分布"),"canvas");
+    const heat = figure(frame,"各班次平均处理时间");
+    await drawn(heat,"canvas");
+    await text(frame,"周三晚班 51 分钟，优先复盘长会话；周二晚班没有数据。").waitFor();
+    const data = await readout(heat);
+    await data.getByRole("row",{name:/周三.*晚班|晚班.*周三/}).getByText("51",{exact:true}).waitFor();
+    await data.getByRole("row",{name:/周二.*晚班|晚班.*周二/}).getByText("—",{exact:true}).waitFor();
+    await toggleReadout(heat);
+    await data.waitFor({state:"hidden"});
+    await verify("D05",reply);
+  }
+  {
+    const reply = await ask("用内置组合面板将上线延迟曲线与切流和扩容的里程碑时间线放在一起。","时间相邻能帮助定位，不能单凭这张图断定原因。");
+    const frame = panel(reply,"上线阶段与延迟");
+    const chart = figure(frame,"上线期间响应延迟");
+    await drawn(chart,"svg");
+    const timeline = panel(frame,"上线里程碑").getByRole("list");
+    assert.equal(await timeline.getByRole("listitem").count(), 3);
+    assert.match(await timeline.getByRole("listitem").nth(1).innerText(), /周二\s*开始切流\s*峰值 410 毫秒/);
+    const data = await readout(chart);
+    await data.getByRole("columnheader",{name:/延迟.*毫秒/}).waitFor();
+    await data.getByRole("row",{name:/周二/}).getByText("410",{exact:true}).waitFor();
+    await toggleReadout(chart);
+    await data.waitFor({state:"hidden"});
+    await verify("D06",reply);
+  }
+}
+
+module.exports = {run};

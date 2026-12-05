@@ -1484,6 +1484,11 @@ th button {
   font-weight: 500;
   letter-spacing: 0;
 }
+.panel-chart-axis {
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  overflow-wrap: anywhere;
+}
 .panel-chart .plot {
   width: 100%;
   height: clamp(192px, 34cqi, var(--chart-height));

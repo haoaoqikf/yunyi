@@ -1,0 +1,101 @@
+const assert = require("node:assert/strict");
+
+async function run({page, ask, verify, shot, lastRequest}) {
+  const section = (reply, name) => reply.getByRole("region",{name,exact:true});
+  const figure = (reply, name) => reply.getByRole("figure",{name,exact:true});
+  const slider = (reply, name) => reply.getByRole("slider",{name,exact:true});
+  async function readChart(chart) {
+    await chart.getByLabel("图表选项",{exact:true}).click();
+    await chart.getByRole("button",{name:"数据",exact:true}).click();
+    return chart.getByRole("table",{name:"图表数据",exact:true});
+  }
+  async function finalValue(table, value) {
+    await table.getByRole("row").last().getByRole("cell",{name:String(value),exact:true}).waitFor();
+  }
+  async function follow(panel, askText, needle, selection) {
+    const title = await panel.getAttribute("aria-label");
+    await page.getByRole("button",{name:"移除界面焦点"}).filter({hasText:"界面：" + title}).waitFor();
+    await ask(askText, needle);
+    const request = lastRequest("chat.send");
+    assert.equal(request?.params?.focus?.title,title);
+    assert.equal(request?.params?.focus?.selection?.label,selection);
+    assert.equal(typeof request?.params?.focus?.message,"number");
+    assert.equal(typeof request?.params?.focus?.selection?.path,"string");
+  }
+
+  const single = await ask("用内置组合面板做三天产量试算，允许调整日产量。","调整日产量，观察三天累计产出。");
+  const daily = slider(single,"日产量");
+  const production = await readChart(figure(single,"累计产出"));
+  await finalValue(production,15);
+  await daily.press("ArrowRight");
+  assert.equal(await daily.getAttribute("aria-valuetext"),"6 件");
+  await finalValue(production,18);
+  await verify("I01",single);
+
+  const multi = await ask("用内置组合面板试算入库，同时调整每期投入与每期损耗。","投入与损耗都能改变结果。");
+  const gross = await readChart(figure(multi,"累计投入"));
+  const net = await readChart(figure(multi,"累计净入库"));
+  const metric = section(multi,"入库容量试算").locator(".panel-metric-value");
+  await finalValue(gross,18);
+  await finalValue(net,15);
+  assert.equal((await metric.innerText()).trim(),"15");
+  await slider(multi,"每期投入").press("ArrowRight");
+  await finalValue(gross,21);
+  await finalValue(net,18);
+  await slider(multi,"每期损耗").press("ArrowRight");
+  await finalValue(gross,21);
+  await finalValue(net,15);
+  assert.equal((await metric.innerText()).trim(),"15");
+  await verify("I02",multi);
+  await multi.getByRole("button",{name:"重置参数",exact:true}).click();
+  await finalValue(gross,18);
+  await finalValue(net,15);
+  assert.equal((await metric.innerText()).trim(),"15");
+
+  const graph = await ask("用内置组合面板展示到货监测，允许选择一个观测点。","从图形明细选择一个观测点。");
+  const chart = figure(graph,"到货数量");
+  const graphData = await readChart(chart);
+  const point = graphData.getByRole("button",{name:/^选择 第二期 .* 14$/});
+  await point.press("Enter");
+  const selected = chart.locator(".panel-selection");
+  await selected.waitFor();
+  const chartSelection = (await selected.innerText()).replace(/^已选：/,"");
+  assert.match(chartSelection,/第二期.*14/);
+  await verify("I03",graph);
+  await follow(section(graph,"监测数据选点"),"请解释我刚选的到货观测。","在本例中，第二期有 14 件到货。",chartSelection);
+
+  const supply = await ask("用内置组合面板比较供应渠道，能按交付天数排序和选行。","从供应明细中选出交付较快的渠道。");
+  const table = supply.getByRole("table",{name:"渠道交付比较"});
+  await table.getByRole("button",{name:"天数"}).click();
+  const first = table.getByRole("row").nth(1);
+  assert.match(await first.innerText(),/南线/);
+  await first.press("Enter");
+  await supply.getByText("已选：南线 · 3 · 需提前预约",{exact:true}).waitFor();
+  await verify("I04",supply);
+  await follow(section(supply,"供应选择"),"已选渠道要几天？","南线在本例中需要 3 天。","南线 · 3 · 需提前预约");
+
+  const process = await ask("用内置组合面板做一条可以选阶段的上架时间线。","按阶段核对上架流程。");
+  const stage = process.getByRole("button",{name:/抽样检查/});
+  await stage.press("Enter");
+  await process.getByText("已选：10:30 · 抽样检查",{exact:true}).waitFor();
+  assert.equal(await stage.getAttribute("aria-pressed"),"true");
+  assert.equal(await process.getByRole("button",{name:/货品签收/}).getAttribute("aria-pressed"),"false");
+  await verify("I05",process);
+  await follow(section(process,"上架阶段选择"),"我选的阶段安排在几点？","抽样检查安排在 10:30。","10:30 · 抽样检查");
+
+  const narrative = await ask("用内置组合面板分三段呈现：历史消耗统计、补货流程图、可调补货试算。","补货试算不包含运输延误。");
+  await figure(narrative,"历史消耗").locator("svg[role=img], canvas").first().waitFor();
+  await figure(narrative,"补货路径").locator(".diagram-viewport").getByText("读取库存",{exact:true}).waitFor();
+  const blocks = await narrative.locator(".body, section.panel").evaluateAll(nodes =>
+    nodes.map(el => el.getAttribute("aria-label") || el.textContent.trim()));
+  assert.match(blocks.join("|"), /先看三期消耗。\|仓库消耗回顾\|再找到补货路径。\|仓库补货流程\|最后改变一批数量。\|补货数量试算\|补货试算不包含运输延误。/);
+  const estimate = await readChart(figure(narrative,"到货数量估计"));
+  await finalValue(estimate,24);
+  await slider(narrative,"每批数量").press("ArrowRight");
+  await finalValue(estimate,27);
+  await verify("I06",narrative);
+  await shot("I06-process",figure(narrative,"补货路径"));
+  await shot("I06-controls",section(narrative,"补货数量试算"));
+}
+
+module.exports = {run};

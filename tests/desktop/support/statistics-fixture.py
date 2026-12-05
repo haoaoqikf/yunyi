@@ -1,6 +1,7 @@
 """已知数值经真实核心校验与 OpenUI、ECharts 双方呈现的受控 HTTP 夹具。"""
 
 import argparse
+import importlib
 import json
 from pathlib import Path
 import sys
@@ -127,17 +128,23 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--composition", action="store_true")
+    parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
     args = parser.parse_args()
     data = args.data_dir.resolve()
     data.mkdir(parents=True)
-    source = json.dumps({"component": panel()}, ensure_ascii=False)
-    with FakeProvider("openai", [{"kind": "text", "text": composition() if args.composition else "统计图如下。\n\n" + source}]) as provider:
+    responses = importlib.import_module(f"matrix_{args.matrix}").replies() if args.matrix else [
+        composition() if args.composition else "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False)
+    ]
+    with FakeProvider("openai", [{"kind": "text", "text": reply} for reply in responses]) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,
                         json.dumps([{"id": "fake", "context_window": 262144}])))
             save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
             save_setting(db, "vault", "delivery-fixture")
+            if args.matrix:
+                # 第二问也走真实对话；本组不让异步记忆抽取消耗顺序固定的 HTTP 回答。
+                save_setting(db, "memory_learning_cursor", 2**53 - 1)
         # 通用浏览器核心入口要求该记录，统计场景不下载 PDF。
         origin = provider.base_url.removesuffix("/v1")
         (data / "delivery-fixture.json").write_text(json.dumps({"pdf": origin + "/delivery.pdf"}), encoding="utf-8")

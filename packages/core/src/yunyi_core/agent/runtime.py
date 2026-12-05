@@ -51,7 +51,7 @@ from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, Visua
 from . import models, tools
 from .prompt import (
     COMPACT_TOOLS, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    named_native_visual, named_visual_guidance, wants_native_panel, typed_visual_kind, wants_visual,
+    named_visual_guidance, requested_native_visuals, wants_native_panel, typed_visual_kind, wants_visual,
 )
 
 COMMAND_TIMEOUT = 60.0
@@ -301,8 +301,13 @@ class Runtime:
                 f"{prefix}{word}" in requested for prefix in ("不要", "无需", "不用")
             ) for word in words)
         has_controls = wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
-        target = named_native_visual(requested)
-        target_guidance = named_visual_guidance(target) if target else ""
+        targets = requested_native_visuals(requested)
+        target_guidance = (
+            named_visual_guidance(targets[0]) if len(targets) == 1 else
+            "\n同一条回答需保留这些图形类型：" + "、".join(
+                f"{kind}({node})" if kind else node for node, kind in targets
+            ) + "；不要以一种图代替另一种。" if targets else ""
+        )
         agent = Agent(
             model,
             output_type=[str, DeferredToolRequests],
@@ -337,8 +342,8 @@ class Runtime:
             def missing_from(nodes):
                 candidates = set(nodes)
                 missing = required.difference(kind for kind, _ in candidates)
-                if target and target not in candidates:
-                    missing.add("requested_kind")
+                for node, kind in set(targets).difference(candidates):
+                    missing.add(f"requested_kind:{kind or node}")
                 return missing
 
             previous = None
@@ -354,19 +359,19 @@ class Runtime:
                     body, parts, sources = parse_reply(output, requested, issues=issues)
                 except UserError:
                     body, parts, sources = "", [], []
-                missing = min(
-                    (missing_from(visual_nodes(part["layout"])) for part in parts),
-                    key=len,
-                    default={"panel", "requested_kind"} if target else {"panel"},
-                )
+                missing = missing_from(
+                    node for part in parts for node in visual_nodes(part["layout"])
+                ) if parts else {"panel"}
                 if not missing:
                     return output
                 logging.getLogger("yunyi_core.panel_output").warning(
-                    "native_panel missing=%s text=%d", ",".join(sorted(missing)), len(body),
+                    "native_panel missing=%s text=%d", ",".join(sorted({key.split(":")[0] for key in missing})), len(body),
                 )
                 if previous is not None:
                     best = max((previous, (body, parts, sources)), key=lambda candidate: (
-                        bool(candidate[0]), len(candidate[1]), len(candidate[0]),
+                        bool(candidate[1]), -len(missing_from(
+                            node for part in candidate[1] for node in visual_nodes(part["layout"])
+                        )), bool(candidate[0]), len(candidate[0]),
                     ))
                     note = "所需的图形或控件未完整生成。"
                     return json.dumps({

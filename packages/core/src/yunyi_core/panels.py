@@ -335,7 +335,7 @@ def rule():
         "computed（公式）、layout、note（口径与假设）。先让关键读数和结果容易找到，常用参数放在受影响的结果旁，"
         "用 row 并排需要同时对照的内容，按窄窗从上到下的顺序声明节点。输入用 slider/number/select/toggle "
         '并 bind 参数名；指标和图表用 {"expr":"..."} 引用参数或派生值；'
-        "图表 kind 取 line/bar/area/scatter/pie，分类图给 categories 与等长 values，"
+        "联动序列优先 line/bar/area；静态图按问题选已登记类型，不把流程、矩阵或统计分布换成折线。分类图给 categories 与等长 values，"
         '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'
         f"一条回答最多一个带输入状态的面板，节点不超过 {MAX_NODES} 个；只写能由参数算出的值，"
         "不写死结果。"

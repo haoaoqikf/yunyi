@@ -81,6 +81,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     ["weather", "根据这些已知预报说明上海未来几天穿衣和出行，不要联网。12 月 5—10 日最高气温依次为 25、26、18、12、12、11℃，最低依次为 18、15、12、11、7、7℃，7—9 日有小雨。先用 Markdown 二级标题和加粗说明降温，再用内置折线图比较两组数据，图后补出行建议。不要生成网页。"],
     ["compound-reading", "10 万元放 20 年，年化 5% 和 7% 最后差多少？假设固定年化、每年复利且不加本金。先用 Markdown 标题给结论，再用一张内置折线图画两条线，横轴是「第 0 年」「第 5 年」「第 10 年」「第 15 年」「第 20 年」五个分类，纵轴是期末余额（万元，保留两位小数），图后用一段话解释差距为什么扩大。不要生成网页。"],
     ["compound", "在对话里用云仪内置的交互面板解释每月定投的复利。先说明假设，再用折线图、可拖动的月投入金额滑杆和最终金额读数；滑杆必须同时改变读数和图。最后补一句这是示意。不要生成网页。"],
+    ["matrix-native-data", "请分别画营业额折线图和订单柱状图，用同一行对照，最后放一张可排序的明细表。只用内置组合面板，不生成网页。三周营业额分别为 22、27、25 万元，订单数为 110、135、124 单。说明两图单位不同。"],
+    ["matrix-native-engineering", "请先画架构图，再配一张流程图说明查库存时的请求顺序。只有桌面、查询服务、库存表三部分。用户输入库存编号后，服务检查编号；有效则查询并返回库存，无效则提示重新输入。仅在对话中显示，不生成网页。"],
     ["workspace-read", null], ["workspace-read", null],
   ];
   let workspaceCase = 0;
@@ -242,6 +244,29 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         if (id === "short-chat") assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id,
           id !== "short-chat" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
+        continue;
+      }
+      if (id === "matrix-native-data" || id === "matrix-native-engineering") {
+        const reply = await finalReply();
+        if (id === "matrix-native-data") {
+          for (const kind of ["line","bar"]) {
+            await reply.locator(`figure[data-chart-kind="${kind}"]`).first().waitFor();
+          }
+          const table = reply.getByRole("table").first();
+          await table.getByText("135",{exact:true}).waitFor();
+          await table.getByText("27",{exact:true}).waitFor();
+        } else {
+          await reply.locator(".flow-figure [data-diagram-node]").first().waitFor();
+          await reply.locator(".panel-diagram:not(.flow-figure) [data-diagram-node]").first().waitFor();
+          assert(await reply.locator(".panel-diagram").count() >= 2);
+        }
+        assert.doesNotMatch(await reply.innerText(), /"component"|"nodes"|FlowNode\(|所需的图形或控件未完整生成/);
+        assert.equal(await reply.locator("iframe").count(),0);
+        if (evidence) {
+          fs.mkdirSync(evidence,{recursive:true});
+          await page.screenshot({path:path.join(evidence,id+".png")});
+        }
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "实际生成并保留组合类型");
         continue;
       }
       if (id === "openui-flow-request" || id === "openui-flow-branch") {

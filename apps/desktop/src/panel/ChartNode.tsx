@@ -63,12 +63,19 @@ function valueUnit(node: ChartNode, unit?: string) {
     || node.series.find((series) => !!series.unit)?.unit;
 }
 
+function axisNames(node: ChartNode) {
+  return {
+    x: axisTitle(node.x.label, node.x.unit),
+    y: axisTitle(node.y?.label ?? (node.kind === "histogram" ? "频数" : "数值"),
+      node.kind === "heatmap" ? node.y?.unit : node.y?.unit ?? valueUnit(node)),
+  };
+}
+
 function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   const type = chartText(colors);
   const axisLabel = { ...type, hideOverlap: true, margin: 8 };
   const title = { nameTextStyle: type, axisTick: { show: false } };
-  const xTitle = axisTitle(node.x.label, node.x.unit);
-  const yTitle = axisTitle(node.y?.label ?? (node.kind === "histogram" ? "频数" : "数值"), node.kind === "heatmap" ? node.y?.unit : node.y?.unit ?? valueUnit(node));
+  const { x: xTitle, y: yTitle } = axisNames(node);
   const category = (labels: string[], name: string) => ({
     type: "category", data: labels, name, nameLocation: "middle", nameGap: 26,
     axisLabel, axisLine: { lineStyle: { color: colors.grid } }, ...title,
@@ -79,12 +86,12 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   });
   const count = node.kind === "bar" || node.kind === "mixed" || node.kind === "histogram" || node.kind === "waterfall";
   if (data.mode === "numeric") {
-    return { xAxis: { ...value(xTitle, false, true), nameLocation: "middle", nameGap: 25 }, yAxis: value(yTitle, true, true) };
+    return { xAxis: { ...value(xTitle, false, true), nameLocation: "middle", nameGap: 25 }, yAxis: value("", true, true) };
   }
   if (data.mode === "heatmap") {
     return {
       xAxis: category(node.categories ?? [], xTitle),
-      yAxis: { ...category(node.yCategories ?? [], yTitle), nameLocation: "end", nameGap: 8 },
+      yAxis: category(node.yCategories ?? [], ""),
     };
   }
   const names = data.mode === "histogram" ? data.bins.map(({ label }) => label) : data.categories;
@@ -92,10 +99,10 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   if (node.horizontal) {
     return {
       xAxis: { ...value(yTitle, true, !count), nameLocation: "middle", nameGap: 25 },
-      yAxis: { ...categories, nameLocation: "end", nameGap: 8 },
+      yAxis: { ...categories, name: "" },
     };
   }
-  return { xAxis: categories, yAxis: value(yTitle, true, !count) };
+  return { xAxis: categories, yAxis: value("", true, !count) };
 }
 
 function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
@@ -127,7 +134,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
     grid: {
       left: data.mode === "heatmap" || node.horizontal ? 32 : 12,
       right: endLabels ? 74 : 10,
-      top: legend.show && !lineChart ? 40 : 28,
+      top: legend.show && !lineChart ? 40 : 12,
       bottom: data.mode === "heatmap" ? 70 : lineChart && legend.show ? 58 : 36,
       containLabel: true,
     },
@@ -554,7 +561,10 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
           xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
           legend={node.legend ?? (common.kind === "pie" || common.kind === "ring" || node.series.length > 1)}
           select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
-      ) : options && <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />}
+      ) : options && <>
+        {"yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
+        <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
+      </>}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
       {readoutOpen && !(comparison && preview) && dataTable}

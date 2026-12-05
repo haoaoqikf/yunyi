@@ -62,13 +62,25 @@ _VISUAL_KIND_GUIDANCE = {
 }
 
 
-def named_native_visual(text):
-    """单种明确点名的原生图形走保形校验；多图回答仍可自由混排。"""
+_NEGATED_VISUAL = re.compile(
+    r"(?:不是|不要|不用|无需|不必|不需要|别)\s*(?:(?:使用|用|画|做|生成|展示)\s*)?(?:一[张幅个]|[张幅个])?\s*(?:"
+    + _VISUAL_NAMES_RE + ")"
+)
+
+
+def requested_native_visuals(text):
+    """只在明确请求出图时收集显式图形，区分别用的类型与多图并列。"""
     if _EXPLICIT_WEB.search(_NO_WEB.sub("", text)):
-        return None
-    names = {_VISUAL_NAMES[m.group()] for m in re.finditer(_VISUAL_NAMES_RE, text)}
-    match = _NAMED_VISUAL.search(text)
-    return _VISUAL_NAMES[match[1]] if match and len(names) == 1 else None
+        return ()
+    text = _NEGATED_VISUAL.sub("", text)
+    if not _NAMED_VISUAL.search(text):
+        return ()
+    return tuple(dict.fromkeys(_VISUAL_NAMES[m.group()] for m in re.finditer(_VISUAL_NAMES_RE, text)))
+
+
+def named_native_visual(text):
+    targets = requested_native_visuals(text)
+    return targets[0] if len(targets) == 1 else None
 
 
 def named_visual_guidance(target):
@@ -98,6 +110,10 @@ def web_display_hint(text):
 
 
 _PANEL_REQUEST = re.compile(r"(?:云仪|内置|原生|声明式|结构化|组合)的?(?:交互)?面板")
+_MIXED_LAYOUT = re.compile(
+    r"(?:搭配|配合|加上|配上|旁边|结合|放在一起|并列|并排|分别|并给出).{0,12}"
+    r"(?:表格|数据表|明细|指标|步骤|时间线|进度|选择器|图)"
+)
 _FLOW_CONTROLS = re.compile(r"滑[块杆条]|联动|点击[^，。；]{0,12}(?:修改|切换|运行)")
 
 
@@ -108,7 +124,10 @@ def typed_visual_kind(text):
         or re.search(r"(?:先|帮我|请)查(?:询|找|看)|联网|实际检索|读取文件|当前目录|执行命令|生成.*(?:JSON|源码)|"
                      r"分别|多张|连续(?:数值)?轴|数值横轴|不要.{0,4}(?:流程图|表格)", text)):
         return None
-    target = named_native_visual(text)
+    targets = requested_native_visuals(text)
+    if len(targets) > 1 or (targets and _MIXED_LAYOUT.search(text)):
+        return None
+    target = targets[0] if targets else None
     if target == ("diagram", "flow"):
         return "flow"
     if target in (("chart", "line"), ("chart", "bar")):
@@ -120,7 +139,7 @@ def typed_visual_kind(text):
 
 def wants_native_panel(text):
     return not typed_visual_kind(text) and (
-        named_native_visual(text) is not None or bool(_PANEL_REQUEST.search(text)))
+        bool(requested_native_visuals(text) or _PANEL_REQUEST.search(text)))
 
 
 def wants_visual(text):
@@ -134,9 +153,12 @@ def wants_visual(text):
 
 PANEL_FOCUS = (
     '\n用户明确要内置面板。不生成网页。只输出一个 JSON 对象，body 是简短结论，'
-    'component 是含 type=panel、title、layout 的一个面板对象。需要图后解释时，放在 JSON 最后的 tail 普通文本字段，不能全塞进 body；面板口径脚注用 note。'
-    'Markdown（标题、加粗、列表）只放在 body 或 tail 字符串中，换行用 JSON 转义；整个对象之外不要写 Markdown、代码围栏或文字。'
-    '普通静态表、图或说明不需要 state/computed；只有要求调整参数才声明输入和派生值。'
+    'component 是含 type=panel、title、layout 的一个面板对象。不同章节可以按顺序写入 components 数组，但最多一个面板带输入。'
+    '组合内用 vstack 保留阅读顺序、group 标出小节；只有语义可并列的短图或指标才用 row 或 grid。'
+    '两图用相应口径对照；图与表共享分类和单位；流程图配 disclosure 步骤；架构与请求过程分小节；状态图和时序图不互相替代。'
+    '甘特给任务日期和依赖，里程碑用 timeline；ER 图配字段表；流程和统计图用相同阶段名称但各用可验证数据。'
+    '短解释穿插用 text 节点；图后的总结用 tail，口径用 note。Markdown 只放在 body 和 tail，整个 JSON 外不加围栏或文字。'
+    '静态内容不需要 state/computed。共享参数的输入、图表与读数放进同一块面板；可选数据点、表格行或时间线标明 select，不声称选择会改写其它图。'
 )
 
 PANEL_CONTROLS = (
