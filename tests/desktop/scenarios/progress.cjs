@@ -21,6 +21,14 @@ async function progress(page) {
   await slider.waitFor();
   await slider.press("ArrowRight");
   assert.equal(await slider.inputValue(), "3");
+  const dock = await page.evaluate(() => {
+    const root = document.scrollingElement;
+    window.scrollTo(0, root.scrollHeight);
+    return { scrollY, spare: root.scrollHeight - root.clientHeight,
+      gap: innerHeight - document.querySelector(".composer").getBoundingClientRect().bottom };
+  });
+  assert(dock.scrollY === 0 && dock.spare <= 1 && dock.gap >= 0 && dock.gap <= 32,
+    "等待模型和内嵌网页生成时，输入框仍应停在窗口底部：" + JSON.stringify(dock));
   await pending.getByText("暂未收到新内容", { exact: true }).waitFor({ timeout: 20_000 });
   await pending.getByRole("button", { name: "停止回答" }).click();
   await pending.getByText("回答中断", { exact: true }).waitFor();

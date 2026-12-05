@@ -6,6 +6,11 @@
 * {
   box-sizing: border-box;
 }
+/* 窗口只承载固定外壳；时间线、设置和预览分别是滚动区域。 */
+html, body, #root {
+  block-size: 100%;
+  overflow: clip;
+}
 body {
   margin: 0;
   color: var(--ink);
@@ -327,6 +332,7 @@ button:disabled {
 .layout {
   color: var(--ink);
   height: 100dvh;
+  overflow: clip;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
@@ -455,6 +461,7 @@ button:disabled {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior-y: contain;
   scrollbar-gutter: stable both-edges;
   padding-block: var(--space-5) var(--space-4);
 }
@@ -469,6 +476,7 @@ button:disabled {
   color: var(--blue);
 }
 .thread > article {
+  position: relative;
   padding-block: var(--space-3) var(--space-7);
   scroll-margin: var(--space-3);
   overflow-wrap: anywhere;
@@ -568,7 +576,8 @@ article[data-author="user"] .meta time { opacity:0; }
 article[data-author="user"]:hover .meta time,
 article[data-author="user"]:focus-within .meta time { opacity:1; }
 article[data-author="assistant"][data-status="完成"] > .meta:not(:has(span, small)) {
-  position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden;
+  position:absolute; inset-block-start:0; inset-inline-start:0;
+  clip-path:inset(50%); width:1px; height:1px; overflow:hidden;
 }
 .highlight {
   outline: 2px solid var(--blue);

@@ -44,6 +44,31 @@ async function matrix(group, page, calls) {
     await page.screenshot({path:path.join(evidence,id+".png"),animations:"disabled"});
   }
 
+  async function checkWindowDock(reply) {
+    // 历史消息累积后，从后面的图块定位到可见区，并尝试滚到外层底部。
+    const state = await reply.evaluate(el => {
+      const root = document.scrollingElement;
+      const area = document.querySelector(".thread");
+      const dock = document.querySelector(".composer");
+      const toolbar = document.querySelector(".toolbar");
+      const before = dock.getBoundingClientRect().bottom;
+      el.scrollIntoView({block:"start",behavior:"instant"});
+      window.scrollTo(0,root.scrollHeight);
+      return {
+        scrollY: window.scrollY,
+        documentOverflow: root.scrollHeight - root.clientHeight,
+        bodyHeight: area.scrollHeight - area.clientHeight,
+        toolbarTop: toolbar.getBoundingClientRect().top,
+        dockMove: dock.getBoundingClientRect().bottom - before,
+        dockGap: innerHeight - dock.getBoundingClientRect().bottom,
+      };
+    });
+    assert(state.bodyHeight > 0, "长回答必须有可滚动的正文");
+    assert(state.documentOverflow <= 1 && state.scrollY === 0, "外层页面不得出现第二个滚动区：" + JSON.stringify(state));
+    assert(Math.abs(state.toolbarTop) <= 1 && Math.abs(state.dockMove) <= 1 &&
+      state.dockGap >= 0 && state.dockGap <= 32, "滚动正文后工具栏与输入框仍留在原位：" + JSON.stringify(state));
+  }
+
   async function checkLayout(reply) {
     await page.waitForFunction(() =>
       document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, undefined, {timeout:5000});
@@ -71,10 +96,12 @@ async function matrix(group, page, calls) {
     await page.setViewportSize(wide);
     await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
     await checkLayout(reply);
+    if (completed.length >= 1) await checkWindowDock(reply);
     await shot(id+"-wide",reply);
     await page.setViewportSize(narrow);
     await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
     await checkLayout(reply);
+    if (completed.length >= 1) await checkWindowDock(reply);
     await shot(id+"-narrow",reply);
     await page.setViewportSize(wide);
     await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
