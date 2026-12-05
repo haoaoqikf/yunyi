@@ -1,0 +1,107 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { businessShot } = require("../support/business-evidence.cjs");
+
+async function businessShell(page, { data, calls }) {
+  page.setDefaultTimeout(12000);
+  await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  const editor = page.getByRole("textbox", { name: "消息", exact: true });
+  const openOld = page.getByRole("button", { name: "更早的记录", exact: true });
+  const history = page.getByRole("region", { name: "连续对话", exact: true });
+  const old = page.getByText("历史验收第 001 条", { exact: true });
+  const latest = page.getByText("历史验收第 102 条", { exact: true });
+  await latest.waitFor();
+  assert.equal(await old.count(), 0);
+  await openOld.click();
+  await old.waitFor({ state: "attached" });
+  assert.equal(await latest.count(), 1, "向前加载后仍保留原记录");
+  // Reproduce the native notification IPC shape at the test transport boundary.
+  const oldId = JSON.parse(fs.readFileSync(path.join(data, "old-message.json"), "utf8"));
+  await page.evaluate((message) => window.__deliveryDispatch({message, item:null}, "open-reminder"), oldId);
+  const oldArticle = history.locator("#msg-" + oldId);
+  await page.waitForFunction(node => node.classList.contains("highlight"), await oldArticle.elementHandle());
+  // Reload to reset the loaded history, then route to the same old message from outside the current page.
+  await page.reload();
+  await latest.waitFor();
+  assert.equal(await old.count(), 0);
+  await page.evaluate((message) => window.__deliveryDispatch({message, item:null}, "open-reminder"), oldId);
+  await old.waitFor();
+  const recent = page.getByRole("button", { name: "返回最新记录", exact: true });
+  await recent.waitFor();
+  await businessShot(page, "A05", "anchored-old-record");
+  await recent.click();
+  await latest.waitFor();
+  assert.equal(await recent.count(), 0);
+  await businessShot(page, "A05", "returned-to-latest");
+  console.log("PASS A05 真实 SQLite 上翻、定位旧消息、返回最新；原生提醒入口只替代传输");
+
+  const png = fs.readFileSync(path.join(data, "clipboard-sample.png"));
+  const upload = { name: "approval-sample.png", mimeType: "image/png", buffer: png };
+  await page.locator('input[type="file"]').setInputFiles(upload);
+  await page.getByRole("img", { name: "approval-sample.png" }).waitFor();
+  await page.getByRole("button", { name: "移除 approval-sample.png" }).click();
+  assert.equal(await page.getByRole("img", { name: "approval-sample.png" }).count(), 0);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const pasted = Array.from(png);
+  await page.evaluate(async (bytes) => {
+    const blob = new Blob([new Uint8Array(bytes)], { type: "image/png" });
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  }, pasted);
+  await editor.fill("看看这个图片");
+  await editor.press("Control+V");
+  const draft = page.locator(".attachment-drafts img");
+  await draft.waitFor();
+  await businessShot(page, "A03", "pasted-image-draft");
+  await editor.press("Enter");
+  await page.getByText("模型夹具已收到真实图像输入。", { exact: true }).waitFor();
+  const request = calls.findLast(call => call.method === "chat.send");
+  assert.equal(request.params.text, "看看这个图片");
+  assert.equal(request.params.attachments.length, 1);
+  assert.equal(request.params.attachments[0].media_type, "image/png");
+  await businessShot(page, "A03", "image-sent");
+  console.log("PASS A03 实际剪贴板、图片缩略图删除以及发送到受控模型 HTTP");
+
+  await editor.fill("显示当前任务总览");
+  await editor.press("Enter");
+  const tasks = page.getByRole("region", { name: "当前任务", exact: true });
+  await tasks.waitFor();
+  await page.getByText("已展示当前任务。", { exact: true }).waitFor();
+  await businessShot(page, "T03", "task-summary");
+  console.log("PASS T03 从对话通过真实 show_tasks 呈现任务总览");
+  const workspace = path.join(data, "work");
+  await editor.fill("请设置默认本地工作目录");
+  await editor.press("Enter");
+  const form = page.locator(".surface-config").filter({hasText:"本地工作目录"});
+  await form.getByRole("textbox", {name:"本地工作目录"}).fill(workspace);
+  await businessShot(page, "C03", "workspace-config-form");
+  await form.getByRole("button", {name:"保存", exact:true}).click();
+  await page.locator(".surface-config[data-state='已完成']").filter({hasText:"本地工作目录"}).waitFor();
+  assert.equal(await form.getByRole("button", {name:"保存", exact:true}).count(),0);
+  await businessShot(page, "C03", "workspace-config-saved");
+  console.log("PASS C03 从对话发起目录配置，真实核心提交后清除待保存操作");
+
+  await editor.fill("输出一份交付长文，带分层标题和列表");
+  await editor.press("Enter");
+  const document = history.locator("article[data-author=assistant][data-status=完成]").filter({
+    has: page.getByRole("heading", { name: "交付摘要", exact: true }),
+  });
+  await document.getByRole("heading", { name: "实施步骤", level: 2, exact: true }).waitFor();
+  assert.equal(await document.getByRole("heading", {level: 2}).count(), 2);
+  assert.equal(await document.getByRole("heading", {level: 3}).count(), 2);
+  assert.equal(await document.getByRole("listitem").count(), 5);
+  assert.equal(await document.locator("strong").innerText(), "重点检查");
+  assert.doesNotMatch(await document.innerText(), /##|\*\*/);
+  await document.getByRole("heading", {name: "交付摘要", exact: true}).scrollIntoViewIfNeeded();
+  await businessShot(page, "A02", "long-document-headings");
+  for (const width of [1360, 390]) {
+    await page.setViewportSize({width, height: 850});
+    await document.getByText(/^第 18 项：/).scrollIntoViewIfNeeded();
+    assert(await page.locator(".composer").isVisible());
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await businessShot(page, "A02", "long-document-narrow-tail");
+  console.log("PASS A02 长文多级 Markdown 标题、列表、重点与窄窗滚动");
+}
+
+module.exports = { businessShell };

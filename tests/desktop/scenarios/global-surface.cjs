@@ -1,3 +1,4 @@
+const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -131,6 +132,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await enabled();
   await noSide();
   await editor.clear();
+  await businessShot(page, "C06", "closed-before-late-response");
   console.log("PASS 4 手动打开 B 和手动关闭都压过迟到的 A");
 
   await send("用一句话展示文字「批准执行」，话题还是 CSS");
@@ -161,6 +163,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.equal(await rail.count(), 0);
   assert(await canvas.evaluate(node => node.isConnected), "确认不重建 PDF 原实例");
   assert.equal(await pdf.getByText("3 / 3", { exact: true }).count(), 1);
+  await businessShot(page, "C05", "modal-and-pdf");
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
   if (evidence) {
     fs.mkdirSync(evidence, { recursive: true });
@@ -178,6 +181,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await show(pdf, "关闭").click();
   await page.getByRole("button", { name: "打开确认", exact: true }).click();
   await modal.waitFor();
+  await businessShot(page, "C02", "reopened-confirmation");
   await show(modal, "取消此操作").click();
   await modal.waitFor({ state: "detached" });
   await reply("取消后未处理测试文件。");
@@ -192,6 +196,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await request({ ...approval, id: randomUUID() });
   await settle();
   assert.deepEqual(audit(), ["approve.txt"]);
+  await businessShot(page, "C02", "approved-once");
   assert(!fs.existsSync(trash("approve.txt")));
   assert(fs.existsSync(path.join(data, "recycle", "approve.txt")));
   console.log("PASS 6 伪确认无执行、Esc 不决定、取消不改文件、批准重发最多执行一次");
@@ -235,6 +240,44 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.deepEqual(audit(), ["approve.txt"]);
   assert.equal(events.filter(e => e.name === "reminder").length, 0);
   console.log("PASS 8 窄窗全宽及键盘返焦，重启不会自动打开旧界面且已保存页码可重开");
+  await show(pdf, "关闭").click();
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const trust = page.getByRole("region", { name: "当前执行授权", exact: true }).last();
+  await send("查看你的权限");
+  await trust.getByText("已全局授权", { exact: true }).waitFor();
+  await businessShot(page, "C01", "authorization-status");
+  await trust.getByRole("button", { name: "撤回全部授权" }).click();
+  const revoke = page.getByRole("region", { name: "撤回全部授权", exact: true }).last();
+  await revoke.getByRole("button", { name: "确认撤回" }).waitFor();
+  await businessShot(page, "C01", "revoke-confirmation");
+  await revoke.getByRole("button", { name: "确认撤回" }).click();
+  await send("查看你的权限");
+  await trust.getByText("未授权", { exact: true }).waitFor();
+  await send("开启全局执行授权");
+  const grant = page.getByRole("region", { name: "授权云仪使用全部功能", exact: true });
+  await grant.getByRole("button", { name: "永久授权全部功能" }).waitFor();
+  await businessShot(page, "C01", "grant-prompt");
+  await grant.getByRole("button", { name: "永久授权全部功能" }).click();
+  await send("查看你的权限");
+  await trust.getByText("已全局授权", { exact: true }).waitFor();
+  console.log("PASS C01 当前授权、撤回后的未授权、重新授予后状态同步");
+
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const settings = page.getByRole("main", { name: "设置" });
+  const add = settings.getByRole("button", { name: "添加供应商", exact: true });
+  await add.waitFor();
+  assert.equal(await add.isEnabled(), true);
+  await disconnect();
+  await settings.getByText(/本地核心未连接，显示的是上次读取的模型配置/).waitFor();
+  assert.equal(await add.isDisabled(), true);
+  await businessShot(page, "S04", "offline-cached-settings");
+  reconnect();
+  await settings.getByRole("button", { name: "重新连接", exact: true }).click();
+  // The app's connection announcement is in the hidden conversation pane.
+  await settings.getByText(/本地核心未连接，显示的是上次读取的模型配置/).waitFor({ state: "detached" });
+  await page.waitForFunction(node => !node.disabled, await add.elementHandle());
+  console.log("PASS S04 设置离线保留缓存，禁止编辑，重连恢复输入");
+
 }
 
 module.exports = { globalSurface };

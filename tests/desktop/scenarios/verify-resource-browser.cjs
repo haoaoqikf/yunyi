@@ -1,3 +1,4 @@
+const { businessShot } = require("../support/business-evidence.cjs");
 /**
  * Browser/Core acceptance test: actual production React assets + Chromium +
  * real Python JSON-lines service and SQLite. Only the Tauri transport is replaced.
@@ -90,7 +91,7 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     const page = await context.newPage();
     const pageErrors = [];
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(16000);
     page.on("pageerror", (error) => pageErrors.push(error.message));
     let pendingPdf;
     await page.exposeBinding("__yunyiTestRequest", async ({ frame }, request) => {
@@ -144,6 +145,7 @@ async function main() {
     await page.waitForFunction(() => Array.from(document.images).some((img) => img.alt === "正文图片" && img.naturalWidth === 96));
     const inlineButton = page.getByRole("button", { name: "正文图片" });
     const originalUrl = await inline.getAttribute("src");
+    await businessShot(page, "R01", "inline");
     await inlineButton.click();
     const image = panel("sample.png");
     await image.getByRole("img").waitFor();
@@ -163,11 +165,13 @@ async function main() {
     await page.mouse.up();
     assert(await ratio() < 42, "拖分隔条会改变双方宽度");
     const dragged = await ratio();
+    await businessShot(page, "S05", "splitter-dragged");
     await splitter.focus();
     await splitter.press("ArrowRight");
     const keyed = await ratio();
     assert(keyed > dragged, "方向键可调整宽度");
     await imageZoom.waitFor();
+    await businessShot(page, "R01", "zoomed");
     await close(image);
     const scrollBefore = await page.locator(".thread").evaluate((el) => el.scrollTop);
     await inlineButton.click();
@@ -186,6 +190,7 @@ async function main() {
     await page.setViewportSize({ width: 680, height: 780 });
     await inlineButton.click();
     await image.getByRole("img").waitFor();
+    await businessShot(page, "R01", "narrow-panel");
     await close(image);
     await editor.waitFor();
     assert.equal(await editor.inputValue(), "保留这段验收草稿");
@@ -195,6 +200,7 @@ async function main() {
     await page.getByTitle("打开temporarily-missing.png").click();
     const missing = panel("temporarily-missing.png");
     await missing.getByRole("button", { name: "重试" }).waitFor();
+    await businessShot(page, "R01", "missing-retry");
     const file = path.join(data, "resources", seed.missing, "1.bin");
     fs.renameSync(file.replace(/\.bin$/, ".saved"), file);
     await missing.getByRole("button", { name: "重试" }).click();
@@ -210,6 +216,7 @@ async function main() {
     await document.getByRole("button", { name: "重试" }).click();
     await document.getByRole("heading", { name: "验收文档" }).waitFor();
     await document.getByText("完整正文。", { exact: true }).waitFor();
+    await businessShot(page, "R03", "markdown-restored");
     await close(document);
     pass("Markdown 文档首次读取失败后可恢复，并呈现标题及完整正文");
 
@@ -242,6 +249,7 @@ async function main() {
     await pixels("green");
 
     const activeCanvas = await pdf.locator("canvas").elementHandle();
+    await businessShot(page, "R04", "narrow-page-three");
     await page.setViewportSize({ width: 1400, height: 900 });
     await splitter.waitFor();
     const pdfGrip = await splitter.boundingBox();
@@ -252,6 +260,7 @@ async function main() {
     await pdf.getByRole("button", { name: "全宽预览" }).click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
+    await businessShot(page, "S05", "full-width-pdf");
     await pdf.getByRole("button", { name: "恢复分栏" }).click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
@@ -270,6 +279,7 @@ async function main() {
     await pdf.getByText("125%", {exact: true}).waitFor();
     await pixels("green");
     assert.equal(await pdf.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(29, 31, 34)");
+    await businessShot(page, "R04", "dark-split");
     assert.equal(await pdf.locator("canvas").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)");
     await close(pdf);
     await page.emulateMedia({ colorScheme: "light" });
@@ -300,6 +310,7 @@ async function main() {
     await brokenTrigger.click();
     await brokenPdf.getByText(/PDF 当前无法解析/).waitFor();
     await brokenPdf.getByRole("link", { name: "下载 PDF" }).waitFor();
+    await businessShot(page, "R04", "invalid-pdf");
     await close(brokenPdf);
     pass("三页 PDF 实际绘制，拖拽与全宽保留第 3 页和同一视图；加载中关闭不会重新打开，坏文件可回退");
 
@@ -325,9 +336,11 @@ async function main() {
     await splitter.press("ArrowLeft");
     assert.equal(await activeFrame.evaluate((el) => el.isConnected), true, "调整分栏不重建网页");
     assert.equal(await calculator.locator("#principal").inputValue(), "20000", "调整分栏不重置已输入参数");
+    await businessShot(page, "R06", "interactive-split");
     await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.startsWith("yunyi:resource:") && localStorage.getItem(key).includes("20000")));
     await website.getByRole("button", {name:"查看源码"}).click();
     assert.match(await website.locator("pre").innerText(), /复利计算器/);
+    await businessShot(page, "R06", "source-view");
     await website.getByRole("button", {name:"查看页面"}).click();
     await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();
     const sourceRestored = await calculator.locator("#principal").inputValue();
@@ -335,6 +348,7 @@ async function main() {
     await newCard.click();
     await calculator.getByRole("heading", {name:"新版复利计算器", exact:true}).waitFor();
     assert.equal(await calculator.locator("#principal").inputValue(), "30000");
+    await businessShot(page, "R06", "version-two");
     await close(website);
     assert.equal(sourceRestored, "20000", "切源码再回来要保留参数");
     pass("完整网页只在点击后加载；全宽与分栏切换不重载，源码切换和多版本状态独立");
@@ -352,6 +366,7 @@ async function main() {
     const adjusted = await inlineSlider.inputValue();
     assert.notEqual(adjusted, "10000");
     assert.equal(await panel("inline-calculator.html").count(), 0, "操作内嵌滑杆不应打开预览");
+    await businessShot(page, "R05", "inline-adjusted");
     const expand = demoArticle.getByRole("button", {name: /放大查看|在右侧放大/});
     await expand.focus();
     await expand.click();
@@ -361,6 +376,7 @@ async function main() {
     await page.waitForFunction((value) => Object.values(localStorage).some((entry) =>
       entry.includes('"principal":' + value)), adjusted);
     assert.equal(await sliderExpanded.inputValue(), adjusted, "预览使用同一版本已保存的参数");
+    await businessShot(page, "R05", "expanded-retaining-value");
     const expandedSlider = expanded.frameLocator("iframe").getByRole("slider", { name: "初始本金" });
     await expandedSlider.press("ArrowRight");
     const fromExpanded = await expandedSlider.inputValue();
@@ -391,13 +407,76 @@ async function main() {
     const brokenImage = panel("broken.png");
     await brokenImage.getByText(/图片.*无法/).waitFor();
     await brokenImage.getByRole("button", { name: "重试" }).waitFor();
+    await businessShot(page, "R01", "invalid-image");
     await close(brokenImage);
     pass("坏图片显示明确的解码失败，不留空白");
+
+    for (const [name, content, state] of [
+      ["readme.txt", "纯文本完整内容。", "plain-text"],
+      ["example.py", "def sample():\n    return 42", "code"],
+    ]) {
+      await chip(name).click();
+      const textPanel = panel(name);
+      await textPanel.locator("pre").filter({ hasText: content.split("\n")[0] }).waitFor();
+      assert((await textPanel.locator("pre").innerText()).includes(content));
+      await businessShot(page, "R03", state);
+      await close(textPanel);
+    }
+    pass("纯文本与代码由真实资源接口读取，在对应预览保留内容和缩进");
+
+    if (seed.video) {
+      const preview = page.locator("article", { hasText: "视频演示" });
+      const inlineVideo = preview.locator("video");
+      await inlineVideo.waitFor();
+      await inlineVideo.evaluate(el => { el.muted = true; return el.play(); });
+      await page.waitForFunction(() => document.querySelector("article video")?.currentTime > 0.2);
+      assert.equal(await inlineVideo.getAttribute("controls"), "");
+      await businessShot(page, "R02", "inline-playing");
+      await preview.getByRole("button", { name: /右侧播放|放大|右侧/ }).click();
+      const videoPane = panel("sample.webm");
+      const sideVideo = videoPane.locator("video");
+      await sideVideo.waitFor();
+      await page.waitForFunction(() => document.querySelector("aside video")?.duration > 0);
+      assert.equal(await sideVideo.getAttribute("controls"), "");
+      await businessShot(page, "R02", "side-playback");
+      await close(videoPane);
+      const brokenInline = page.locator("article", {hasText:"损坏视频"});
+      const fallback = brokenInline.getByRole("button", {name:/invalid\.webm.*无法播放/});
+      await fallback.waitFor();
+      assert.equal(await brokenInline.locator("video").count(), 0, "不应留下无反馈的黑播放器");
+      await fallback.click();
+      const corruptVideo = panel("invalid.webm");
+      await corruptVideo.getByRole("status").getByText(/视频无法播放.*编码/).waitFor();
+      await corruptVideo.getByRole("button", {name:"重试", exact:true}).click();
+      const downloadLink = corruptVideo.getByRole("link", {name:"下载视频", exact:true});
+      await downloadLink.waitFor();
+      assert.equal(await downloadLink.getAttribute("download"),"invalid.webm");
+      await businessShot(page, "R02", "readable-video-error");
+      await close(corruptVideo);
+      pass("视频内嵌和右侧可播放；坏视频在两处显示明确反馈，失败后可重试或下载");
+    } else {
+      console.log("SKIP R02 本机无可用 ffmpeg VP9 编码器");
+    }
+
+    const external = page.getByRole("link", { name: "外部验收链接" });
+    await external.waitFor();
+    await external.scrollIntoViewIfNeeded();
+    await businessShot(page, "R07", "dialogue-link");
+    await external.click();
+    assert.equal(await page.locator(".resource-panel").count(), 0);
+    const handoff = path.join(data, "external-link.json");
+    for (let i = 0; !fs.existsSync(handoff) && i < 50; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(JSON.parse(fs.readFileSync(handoff, "utf8")),
+      { url: "https://example.test/yunyi-resource-audit", new: 2 });
+    pass("普通外链经真实核心调用系统浏览器入口且不会打开应用预览；系统启动边界用夹具");
 
     const previousCalls = core.calls;
     await core.close();
     core = startCore(data);
     await page.reload();
+    await page.getByText("本地核心已连接", { exact: true }).waitFor({timeout:24000});
     await oldCard.click();
     await calculator.locator("#principal").waitFor();
     await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();

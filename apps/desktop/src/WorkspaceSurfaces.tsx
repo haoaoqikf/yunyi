@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
 import type { ChatSendResult, DiscoveryItem, Panel, ResourceReference, TimelineData } from "./client";
-import { WorkbenchFilters, WorkbenchResults, type WorkbenchSnapshot, type WorkbenchUpdate } from "./DataWorkbench";
+import { WorkbenchResults, type WorkbenchSnapshot, type WorkbenchUpdate } from "./DataWorkbench";
 import { Discovery } from "./Discovery";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
@@ -65,7 +65,7 @@ export function useWorkspaceSurfaces({
   const captureLayoutAnchor = useCallback(() => {
     restoreScroll.current = readAnchor(thread.current) ?? restoreScroll.current;
   }, [restoreScroll, thread]);
-  const layout = usePreviewLayout(root, session !== null, captureLayoutAnchor, session?.view.kind === "workbench");
+  const layout = usePreviewLayout(root, session !== null, captureLayoutAnchor);
   const { show } = layout;
 
   const open = useCallback((view: Surface, focus = false, automatic = false) => {
@@ -273,18 +273,13 @@ export function WorkspaceSurfaces({ host, enabled, discovery, workbench, updateW
 
   return <>
     {host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}
-    {workbench && !!layout.railWidth && <aside className="workbench-rail" aria-label="分析控制台" inert={!enabled}>
-      <WorkbenchFilters snapshot={workbench} update={updateWorkbench} />
-    </aside>}
     {layout.separator}
     {session && closeVisible && (
       <SurfaceFrame key={session.id} view={session.view}
         enabled={enabled} focused={layout.layout === "focus"} onClose={closeVisible}
         automatic={session.automatic} onToggle={layout.narrow ? undefined : host.toggle}
-        workbenchView={workbench ? <div className="bench-inline">
-          {!layout.railWidth && <WorkbenchFilters snapshot={workbench} update={updateWorkbench} />}
-          <WorkbenchResults snapshot={workbench} update={updateWorkbench} />
-        </div> : undefined}
+        workbenchView={workbench ?
+          <WorkbenchResults snapshot={workbench} update={updateWorkbench} /> : undefined}
       />
     )}
     {layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
@@ -354,10 +349,10 @@ function SurfaceFrame({ view, enabled, focused, automatic, onClose, onToggle, wo
   const { name, title, glyph, kind, content } = describe(view);
   const label = focused ? "恢复分栏" : "全宽预览";
   return (
-    <aside className="resource-panel" aria-label={name} data-figure={view.kind === "panel" || undefined} inert={view.kind === "workbench" && !enabled}>
+    <aside className="resource-panel" aria-label={name} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} inert={view.kind === "workbench" && !enabled}>
       <header>
         <div className="resource-title">
-          {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
+          {view.kind !== "workbench" && <>{glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}</>}
         </div>
         <div className="resource-panel-actions">
           {onToggle && <Button variant="quiet" onClick={onToggle} aria-label={label} title={label}>

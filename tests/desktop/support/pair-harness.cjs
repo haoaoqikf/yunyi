@@ -10,6 +10,8 @@ async function pairs(group, page, data) {
   page.setDefaultTimeout(9000);
   const batches = JSON.parse(fs.readFileSync(path.join(data,"pair-manifest.json"),"utf8"));
   const evidence = process.env.YUNYI_PAIR_EVIDENCE;
+  const captureFailures = process.env.YUNYI_PAIR_CAPTURE_FAILURES === "1";
+  const capturePreview = process.env.YUNYI_PAIR_CAPTURE_PREVIEW === "1";
   const results = [];
   await page.emulateMedia({reducedMotion:"reduce",colorScheme:"light"});
   await page.getByText("本地核心已连接",{exact:true}).waitFor();
@@ -29,9 +31,11 @@ async function pairs(group, page, data) {
     fs.mkdirSync(directory,{recursive:true});
     for (const edge of height > (page.viewportSize().height - 170) ? ["start","end"] : ["start"]) {
       await handle.evaluate((el, block) => el.scrollIntoView({block,behavior:"instant"}),edge);
-      await page.screenshot({
-        path:path.join(directory,`${mode}-${edge}.jpg`),type:"jpeg",quality:82,animations:"disabled"
-      });
+      // 截图完整保留视口；旁车坐标供人工联系表截取本组，避免误审相邻场景。
+      const bounds = await handle.boundingBox();
+      const file = path.join(directory,`${mode}-${edge}`);
+      await page.screenshot({path:file+".jpg",type:"jpeg",quality:82,animations:"disabled"});
+      fs.writeFileSync(file+".box.json",JSON.stringify({bounds,viewport:page.viewportSize()}));
     }
   }
   async function handles(panel, item, mode) {
@@ -77,6 +81,20 @@ async function pairs(group, page, data) {
       console.error("FAIL",row.id,mode,row[mode].error);
     }
   }
+  async function measure(panel, row, mode) {
+    const capture = mode !== "preview" || capturePreview;
+    try {
+      const audit = await handles(panel,row,mode);
+      if (mode === "wide") await verifyDetail(panel,row);
+      if (capture) await snapshot(panel,row,mode);
+      return audit;
+    } catch (error) {
+      if (capture && captureFailures && await panel.count()) {
+        await snapshot(panel,row,mode).catch(() => {});
+      }
+      throw error;
+    }
+  }
   // 每次最多五块，保留自然的对话历史，不绕过生产渲染器或共享协议。
   for (const [number,batch] of batches.entries()) {
     await viewport(wide,"light");
@@ -86,18 +104,9 @@ async function pairs(group, page, data) {
     await reply.getByText(batch.headline,{exact:true}).waitFor();
     const rows = batch.pairs.map(item => ({...item}));
     const primary = item => reply.getByRole("region",{name:item.id,exact:true});
-    for (const row of rows) await attempt(row,"wide",async ()=>{
-      const panel = primary(row), audit = await handles(panel,row,"wide");
-      await verifyDetail(panel,row);
-      await snapshot(panel,row,"wide");
-      return audit;
-    });
+    for (const row of rows) await attempt(row,"wide",()=>measure(primary(row),row,"wide"));
     await viewport(narrow,"dark");
-    for (const row of rows) await attempt(row,"narrow",async ()=>{
-      const panel = primary(row), audit = await handles(panel,row,"narrow");
-      await snapshot(panel,row,"narrow");
-      return audit;
-    });
+    for (const row of rows) await attempt(row,"narrow",()=>measure(primary(row),row,"narrow"));
     await viewport(split,"light");
     for (const row of rows) await attempt(row,"preview",async ()=>{
       const panel = primary(row);
@@ -109,8 +118,7 @@ async function pairs(group, page, data) {
       try {
         await aside.waitFor();
         assert.equal(await panel.count(),0,"不重复渲染同一对图");
-        const audit = await handles(aside.getByRole("region",{name:row.id,exact:true}),row,"preview");
-        return audit;
+        return await measure(aside.getByRole("region",{name:row.id,exact:true}),row,"preview");
       } finally {
         if (await close.count()) await close.click();
         await trigger.waitFor();

@@ -15,6 +15,7 @@ if (layer === "desktop") {
   run(process.execPath, [path.join(__dirname, "verify-desktop-ui.cjs"), scenario ?? "delivery", ...options]);
 } else if (layer === "browser") {
   const groups = {
+    "business-shell": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "business-shell"]),
     clipboard: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "clipboard"]),
     delivery: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs")]),
     resources: () => run(process.execPath, [path.join(__dirname, "scenarios/verify-resource-browser.cjs")]),

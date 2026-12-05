@@ -2,8 +2,8 @@
 
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
-import { Input } from "../design-system/components/Input";
-import { ChoiceInput, ToggleInput, Disclosures } from "../design-system/components/PanelControls";
+import { NumberInput, Select } from "../design-system/components/FormControls";
+import { ToggleInput, Disclosures } from "../design-system/components/PanelControls";
 import { Slider } from "../design-system/components/Slider";
 import { SortableTable } from "../Table";
 import { formatValue } from "./format";
@@ -45,9 +45,11 @@ function NumberField({
     <label className="panel-input">
       <span className="panel-input-label">{decl.label}</span>
       <span className="panel-number">
-        <Input
-          type="number"
+        <NumberInput
+          aria-label={decl.label}
           value={draft}
+          min={decl.min}
+          max={decl.max}
           step={decl.step ?? "any"}
           aria-invalid={invalid}
           onChange={(event) => {
@@ -83,7 +85,12 @@ function BoundInput({ node }: { node: BoundNode }) {
   }
   const number = typeof value === "number" ? value : 0;
   if (node.type === "select") {
-    return <ChoiceInput label={decl.label} value={number} options={decl.options ?? []} change={(next) => set(decl.name, next)} />;
+    return <label className="panel-input">
+      <span className="panel-input-label">{decl.label}</span>
+      <Select value={number} onChange={event => set(decl.name, Number(event.currentTarget.value))}>
+        {(decl.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </Select>
+    </label>;
   }
   if (node.type === "number") {
     return <NumberField decl={decl} value={number} change={(next) => set(decl.name, next)} />;

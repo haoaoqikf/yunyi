@@ -63,3 +63,25 @@ it("当前问答可选择已保存供应商", async () => {
   await screen.findByText("已切换默认模型");
   expect(call).toHaveBeenCalledWith("provider.select", { id: "p", model: "m" });
 });
+
+it("保留已有密钥，勾选移除后才在保存时提交清空", async () => {
+  render(<Settings data={{ ...settings, providers: [{
+    id: "p", name: "已有网关", api: "openai", base_url: "https://example.com",
+    models: [{ id: "m", context_window: 262144 }], has_key: true,
+  }] }} refresh={async () => {}} />);
+  const opener = screen.getByRole("button", { name: "编辑" });
+  fireEvent.click(opener);
+  const key = screen.getByLabelText<HTMLInputElement>("API 密钥");
+  const remove = screen.getByRole<HTMLInputElement>("checkbox", { name: "移除密钥" });
+  expect(key.value).toBe("");
+  expect(key.type).toBe("password");
+  expect(remove.checked).toBe(false);
+  fireEvent.click(remove);
+  expect(remove.checked).toBe(true);
+  expect(key.disabled).toBe(true);
+  expect(call).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "保存供应商" }));
+  await screen.findByText("已保存供应商");
+  expect(call).toHaveBeenCalledWith("provider.save", expect.objectContaining({ id: "p", key: "" }));
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+});

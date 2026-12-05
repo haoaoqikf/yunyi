@@ -12,7 +12,7 @@ from time import monotonic, sleep
 
 from yunyi_core.config import Config
 from yunyi_core.execution_trust import CAPABILITIES
-from yunyi_core.storage import Store, save_setting
+from yunyi_core.storage import Store, message, save_setting
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "packages/core/tests"))
@@ -47,6 +47,7 @@ def main():
     p.add_argument("--workbench", action="store_true")
     p.add_argument("--parallel-chat", action="store_true")
     p.add_argument("--global-surface-native", action="store_true")
+    p.add_argument("--business-shell", action="store_true")
     args = p.parse_args()
     args.global_surface = args.global_surface or args.global_surface_native
     data = args.data_dir.resolve()
@@ -185,11 +186,40 @@ def main():
             steps = run_path(str(Path(__file__).with_name("parallel-steps.py")))["steps"](data)
         if args.workbench:
             steps = [{"kind": "text", "text": "普通问题留在对话里。"}]
+        if args.business_shell:
+            (data / "work").mkdir()
+            with Store(data).connect() as db:
+                old = message(db, "用户", "历史验收第 001 条")
+                for index in range(2, 103):
+                    message(db, "用户", f"历史验收第 {index:03d} 条")
+            (data / "old-message.json").write_text(json.dumps(old))
+            (data / "clipboard-sample.png").write_bytes(run_path(str(Path(__file__).with_name("seed-resources.py")))["png_bytes"]())
+
+            def confirm_image(request):
+                serialized = json.dumps(request)
+                assert "image_url" in serialized and "data:image/png;base64," in serialized
+                return {"kind": "text", "text": "模型夹具已收到真实图像输入。"}
+
+            steps = [
+                confirm_image,
+                {"kind": "tool", "name": "show_tasks", "args": {}},
+                {"kind": "text", "text": "已展示当前任务。"},
+                {"kind": "tool", "name": "request_config", "args": {"item": "local_workspace"}},
+                {"kind": "text", "text": "本轮请在配置卡确认目录。"},
+                {"kind": "text", "text": (
+                    "## 交付摘要\n\n先把需要人工确认的结论放在前面。\n\n"
+                    "### 影响范围\n\n- 对话保留原始记录。\n- 图表继续使用已验证口径。\n\n"
+                    "## 实施步骤\n\n1. 核对数据。\n2. 比对结果。\n3. 记录决定。\n\n"
+                    "### 复核说明\n\n**重点检查** 图表与文本是否对齐。\n\n"
+                    + "\n\n".join(f"第 {n} 项：在原始对话中记录校验结论、来源和确认状态。"
+                                      for n in range(1, 19))
+                )},
+            ]
         with FakeProvider("openai", steps) as model:
             with Store(data).connect() as db:
                 db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                            ("delivery-test", "本机假供应商", "openai", model.base_url,
-                            json.dumps([{"id": "fake", "context_window": 262144}])))
+                            json.dumps([{"id": "fake", "context_window": 262144, **({"image_input": "supported"} if args.business_shell else {})}])))
                 save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
                 save_setting(db, "vault", "delivery-fixture")
                 save_setting(db, "execution_trust", {"revision": 1, "granted": {

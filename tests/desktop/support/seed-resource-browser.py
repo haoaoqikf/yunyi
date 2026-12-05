@@ -1,6 +1,8 @@
 """Isolated real-core fixtures for the browser resource acceptance suite."""
 
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -87,4 +89,24 @@ document = resources.register("# 验收文档\n\n完整正文。".encode(), "not
 reply("暂时找不到的 Markdown 文档。", (document,))
 doc_file = resources.root / document["id"] / "1.bin"
 doc_file.rename(doc_file.with_suffix(".saved"))
-print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"], "broken_pdf": broken_pdf["id"], "pdf": pdf["id"]}))
+for name, contents in (("readme.txt", "纯文本完整内容。"), ("example.py", "def sample():\n    return 42\n")):
+    ref = resources.register(contents.encode(), name)
+    reply(f"可查看 {name}。", (ref,))
+
+# Generate an isolated two-second video only when a local encoder is available.
+video_file = data / "sample.webm"
+video_ok = False
+if shutil.which("ffmpeg"):
+    result = subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
+        "color=c=0x3b6e60:s=160x120:d=2", "-c:v", "libvpx-vp9", "-threads", "1", str(video_file),
+    ], capture_output=True)
+    if result.returncode == 0:
+        video = resources.register(video_file.read_bytes(), "sample.webm", kind="video")
+        broken_video = resources.register(b"invalid webm", "invalid.webm", kind="video")
+        reply(f"视频演示 ![播放视频](resource:{video['id']}/1)", (video,))
+        reply(f"损坏视频 ![不可播放](resource:{broken_video['id']}/1)", (broken_video,))
+        video_ok = True
+
+reply("可在系统浏览器查看 [外部验收链接](https://example.test/yunyi-resource-audit)。")
+print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"], "broken_pdf": broken_pdf["id"], "pdf": pdf["id"], "video": video_ok}))

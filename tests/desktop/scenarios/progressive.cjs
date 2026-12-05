@@ -1,3 +1,4 @@
+const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -108,8 +109,7 @@ async function progressive(page, { data }) {
   await toggle.press("Space");
   assert.equal(await toggle.getAttribute("aria-checked"), "true");
   assert.match(await metric.innerText(), /10/);
-  await choice.press("Enter");
-  await page.getByRole("option", { name: "高负载" }).click();
+  await choice.selectOption({label:"高负载"});
   assert.match(await metric.innerText(), /15/);
   assert.equal(await slider.getAttribute("aria-valuenow"), selected);
   const step = reply.getByText("核对选择", { exact: false });
@@ -212,6 +212,7 @@ async function progressive(page, { data }) {
   await appearance.selectOption("light");
   assert.equal(await page.locator("html").getAttribute("data-appearance"), "light");
   await checkContrast(title, preferences, "浅色设置标题");
+  await businessShot(page, "S01", "light-settings");
   if (evidence) await page.screenshot({path: path.join(evidence, "settings-light.png")});
   await appearance.selectOption("dark");
   assert.equal(await page.locator("html").getAttribute("data-appearance"), "dark");
@@ -226,6 +227,7 @@ async function progressive(page, { data }) {
   await dialog.getByRole("textbox", {name:"模型 ID"}).fill("acceptance-test-model");
   await page.setViewportSize({width:390,height:740});
   assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await businessShot(page, "S02", "narrow-provider-editor");
   const saveProvider = dialog.getByRole("button", {name:"保存供应商"});
   await page.waitForFunction((button) => {
     const box = button.getBoundingClientRect();
@@ -245,6 +247,28 @@ async function progressive(page, { data }) {
   await dialog.getByRole("textbox", {name:"显示名称"}).fill("前端验收供应商");
   await dialog.getByRole("textbox", {name:"API 地址"}).fill("https://example.test");
   await dialog.getByRole("textbox", {name:"模型 ID"}).fill("acceptance-test-model");
+  const password = dialog.getByLabel("API 密钥", {exact:true});
+  assert.equal(await password.getAttribute("type"), "password");
+  await dialog.getByRole("button", {name:"测试连接"}).click();
+  await dialog.getByText("请填写 API 密钥。", {exact:true}).waitFor();
+  await businessShot(page, "S02", "connection-validation");
+  const origin = new URL(JSON.parse(fs.readFileSync(path.join(data, "delivery-fixture.json"), "utf8")).pdf).origin;
+  await dialog.getByRole("textbox", {name:"API 地址"}).fill(origin + "/v1");
+  await password.fill("acceptance-fixture-key");
+  await dialog.getByRole("button", {name:"测试连接"}).click();
+  await dialog.getByRole("status").getByText("连接成功", {exact:true}).waitFor();
+  assert(fs.existsSync(path.join(data, "provider-probe-verified")), "UI 成功状态必须来自真实供应商 HTTP 探测");
+  await businessShot(page, "S02", "connection-http-success");
+  // 连接检查走真实 HTTP；浏览器夹具不写宿主系统密钥库。
+  await password.fill("");
+  const context = dialog.getByRole("spinbutton", {name:"上下文窗口"});
+  await context.fill("1");
+  await dialog.getByRole("button", {name:"保存供应商"}).click();
+  await dialog.getByText("上下文窗口须换算为至少 8192 个完整 Token。", {exact:true}).waitFor();
+  await businessShot(page, "S03", "invalid-context-validation");
+  await context.fill("128");
+  await dialog.getByRole("spinbutton", {name:"最大输出（Token）"}).fill("4096");
+  await dialog.getByRole("combobox", {name:"图片输入"}).selectOption("supported");
   await dialog.getByRole("button", {name:"保存供应商"}).click();
   await dialog.waitFor({state:"hidden"});
   await preferences.getByText("已保存供应商", {exact:true}).waitFor();
@@ -252,6 +276,12 @@ async function progressive(page, { data }) {
   await savedProvider.getByRole("button", {name:"编辑"}).click();
   const editing = page.getByRole("dialog", {name:"编辑供应商"});
   assert.equal(await editing.getByRole("textbox", {name:"模型 ID"}).inputValue(), "acceptance-test-model");
+  assert.equal(await editing.getByRole("spinbutton", {name:"上下文窗口"}).inputValue(), "128");
+  assert.equal(await editing.getByRole("spinbutton", {name:"最大输出（Token）"}).inputValue(), "4096");
+  assert.equal(await editing.getByRole("combobox", {name:"图片输入"}).inputValue(), "supported");
+  console.log("PASS S02 密钥字段遮蔽、缺失凭据的真实核心错误反馈");
+  console.log("PASS S03 上下文校验、模型/输出限制/图片能力的实际保存与回读");
+  await businessShot(page, "S03", "saved-model-id");
   await editing.getByRole("button", {name:"取消"}).click();
   console.log("PASS 设置小窗表单无横向溢出，关闭归还焦点，保存并重开核对真实核心配置");
   await appearance.selectOption("system");

@@ -1,3 +1,4 @@
+const { businessShot } = require("../support/business-evidence.cjs");
 /** 共享业务场景，Windows WebView2 与 Chromium 桥接层使用同一组断言。 */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -86,6 +87,7 @@ async function delivery(page, ctx, { restarted = false } = {}) {
     const receipt = path.join(ctx.data, "revealed.json");
     await waitFile(receipt);
     assert.equal(fs.realpathSync(JSON.parse(fs.readFileSync(receipt, "utf8"))), fs.realpathSync(root));
+    await businessShot(page, "R08", "downloaded-files");
     const second = page.locator("article", { hasText: "第二次下载完成。" });
     await second.getByRole("button", { name: /delivery.pdf/ }).click();
     const pdf = page.getByRole("complementary", { name: "delivery.pdf 资源面板" });

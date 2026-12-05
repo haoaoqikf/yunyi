@@ -1,3 +1,4 @@
+const { businessShot } = require("../support/business-evidence.cjs");
 /** 在实际输入框里粘贴并验值，不替换 Clipboard API 或只检查点击。 */
 const assert = require("node:assert/strict");
 
@@ -55,6 +56,7 @@ async function clipboard(page, { alreadyDelivered = false } = {}) {
   const item = menu.getByRole("menuitem", { name: "复制", exact: true });
   await item.waitFor();
   assert.equal(await menu.getByRole("menuitem").count(), 1);
+  await businessShot(page, "S06", "selection-menu");
   await page.waitForFunction(node => node === document.activeElement, await item.elementHandle());
   await item.press("Enter");
   await menu.waitFor({ state: "detached" });
@@ -85,6 +87,7 @@ async function clipboard(page, { alreadyDelivered = false } = {}) {
   const replyCopy = reply.getByRole("button", { name: "复制回答", exact: true });
   await replyCopy.click();
   await reply.getByRole("status").filter({ hasText: "已复制" }).waitFor();
+  await businessShot(page, "A02", "rich-reply-copy-feedback");
   // 仅保留渲染过的正文；不能带 Markdown 星号、资源入口或图形协议。
   await paste("网页已生成，可以预览。\n\n校验代码：\n\nfor i in range(2):\n    print(i)");
   await editor.fill("");

@@ -1,0 +1,55 @@
+.ds-native-field {
+  min-inline-size: 0;
+  min-block-size: 34px;
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  color: var(--ink);
+  background: var(--surface);
+  font: var(--text-ui) var(--font-ui);
+}
+.ds-native-field[data-tone="soft"] { background: var(--fill); }
+.ds-native-field[data-tone="canvas"] { background: var(--canvas); }
+.ds-native-field[data-compact] {
+  min-block-size: 28px;
+  padding-inline: var(--space-1);
+  border-color: transparent;
+  font: inherit;
+}
+select.ds-native-field:not(:disabled) { cursor: pointer; }
+input.ds-native-field[type="number"] { font-variant-numeric: tabular-nums; }
+.ds-native-field:hover:not(:disabled) { border-color: var(--muted); }
+.ds-native-field:disabled {
+  color: var(--muted);
+  background: var(--fill);
+  cursor: default;
+  opacity: 1;
+}
+.ds-check-field {
+  display: flex;
+  align-items: center;
+  min-block-size: 28px;
+  gap: var(--space-2);
+  margin: 0;
+  font: var(--text-ui) var(--font-ui);
+}
+.ds-checkbox[type="checkbox"] {
+  inline-size: 16px;
+  block-size: 16px;
+  padding: 0;
+  margin: 0;
+  flex: none;
+  accent-color: var(--accent);
+}
+.ds-check-field:not(:has(.ds-checkbox:disabled)) { cursor: pointer; }
+.ds-check-field:has(.ds-checkbox:disabled) { color: var(--muted); }
+:is(.ds-native-field, .ds-checkbox):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  :is(.ds-native-field, .ds-checkbox):focus-visible { outline-color: Highlight; }
+  .ds-native-field { border-color: ButtonText; }
+  .ds-native-field:disabled { color: GrayText; border-color: GrayText; }
+}

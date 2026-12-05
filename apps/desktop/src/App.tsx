@@ -753,7 +753,6 @@ export default function App() {
       showDiscovery={sideSurface.discoveryVisible} rightLayout={previewLayout.layout}
       dialogOpen={online && modals.length > 0}
       style={previewLayout.style}
-      data-workbench-rail={!!previewLayout.railWidth || undefined}
       data-preview-dragging={previewLayout.dragging || undefined}
       data-connection={connection}
     >

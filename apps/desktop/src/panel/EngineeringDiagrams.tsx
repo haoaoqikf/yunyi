@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { DiagramViewport } from "./DiagramViewport";
 import { FigureActions } from "./figureActions";
 import type { DiagramAttribute, DiagramNode } from "./DiagramNode";
 
@@ -24,12 +25,12 @@ function DiagramBody({ label, kind, width, height, children, transcript, unit }:
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
           toggle={() => setTranscriptOpen((open) => !open)} />
       </figcaption>
-      <div className="diagram-viewport" tabIndex={0} aria-label={`${label}图形；图较大时可滚动查看`}>
+      <DiagramViewport label={label}>
         <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`}
           style={{ width: `${width}px`, minWidth: `${Math.min(650, width)}px`, maxWidth: width > 900 ? "none" : "100%" }}>
           {children}
         </svg>
-      </div>
+      </DiagramViewport>
       <div className="diagram-transcript" hidden={!transcriptOpen}>{transcript}</div>
     </figure>
   );

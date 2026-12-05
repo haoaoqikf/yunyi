@@ -1,3 +1,4 @@
+const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
@@ -102,6 +103,7 @@ async function discovery(page, { calls, request, restart, events }) {
   });
   await settleVisual();
   await checkVisualOrder();
+  await businessShot(page, "W01", "discovery-column");
   if (evidence) {
     fs.mkdirSync(evidence, { recursive: true });
     await box.blur();
@@ -135,6 +137,7 @@ async function discovery(page, { calls, request, restart, events }) {
   assert.ok((await box.inputValue()).length > 0);
   assert.equal(writes(), before + 2);
   assert.ok((await items()).some(item => item.id === capability.id), "点击本身不算用过");
+  await businessShot(page, "W02", "recommendation-filled-draft");
   await send("试着生成这个网页，看看能不能保存。", "第一次没有保存网页。");
   assert.ok((await items()).some(item => item.id === capability.id), "生成失败不能记录为用过");
   await send("直接帮我生成一个网页，里面有一个操作按钮。", "本轮网页已经生成。");
@@ -180,6 +183,7 @@ async function discovery(page, { calls, request, restart, events }) {
   assert.ok(anchor.id, "测试必须先定位一条可见消息");
   assert.equal((await items()).filter(x => x.kind === "change").length, 2, "四条候选只显示前两条");
   if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-before-ignore.png") });
+  await businessShot(page, "W03", "before-ignore");
   await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
   await noPanel();
   await page.waitForFunction(el => document.activeElement === el, await box.elementHandle());
@@ -188,6 +192,7 @@ async function discovery(page, { calls, request, restart, events }) {
   assert.ok(Math.abs((await reading()).offset - anchor.offset) <= 2, "整栏消失后保持阅读偏移");
   assert.equal((await items()).length, 0, "被限流的候选不会立刻补上");
   if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-all-ignored.png") });
+  await businessShot(page, "W03", "all-ignored");
   await restart();
   await noPanel();
   assert.equal((await items()).length, 0, "被忽略后刷新和重启都不回来");

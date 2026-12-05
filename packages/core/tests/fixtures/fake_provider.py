@@ -303,7 +303,9 @@ class FakeProvider:
                     step = owner.steps.pop(0) if owner.steps else {"kind": "text", "text": "完成"}
                     if callable(step):
                         step = step(body)
-                if self.path.endswith("/messages"):
+                if step["kind"] == "http_error":
+                    self._send_json(step["status"], {"error": {"message": "fixture request failed"}})
+                elif self.path.endswith("/messages"):
                     self._send_anthropic(body, step)
                 else:
                     self._send_openai(body, step)

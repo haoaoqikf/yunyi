@@ -1,3 +1,4 @@
+const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -33,6 +34,7 @@ async function suggestions(page, { calls, data, events }) {
   await task.getByRole("button", { name: "立即运行" }).click();
   await page.getByText(/电脑物理内存观察.*已恢复/).waitFor();
   assert.equal(events.filter(({ name }) => name === "reminder").length, 1);
+  await businessShot(page, "T04", "observation-controls");
   await task.getByRole("button", { name: "暂停", exact: true }).click();
   await task.getByText(/电脑物理内存观察 · 暂停/).waitFor();
   console.log("PASS 对话登记仓库外观察，告警仅投递一次、恢复只写对话，并可从任务卡暂停");

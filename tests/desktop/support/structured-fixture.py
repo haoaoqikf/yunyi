@@ -145,6 +145,19 @@ def main():
 
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if request.get("model") == "acceptance-test-model" and not request.get("stream"):
+                assert self.headers.get("Authorization") == "Bearer acceptance-fixture-key"
+                assert "请回复 OK。" in json.dumps(request, ensure_ascii=False)
+                response = encode({"id":"probe", "object":"chat.completion", "created":0,
+                                   "model":"acceptance-test-model", "choices":[{"index":0,
+                                   "finish_reason":"stop", "message":{"role":"assistant", "content":"OK"}}]}).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+                (data / "provider-probe-verified").touch()
+                return
             if not request.get("stream"):
                 self.send_error(400)
                 return

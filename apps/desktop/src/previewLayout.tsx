@@ -31,7 +31,6 @@ export function usePreviewLayout(
   root: RefObject<HTMLDivElement | null>,
   open: boolean,
   beforeChange: () => void,
-  workbench = false,
 ) {
   const [width, setWidth] = useState(() => window.innerWidth);
   const [preferred, setPreferred] = useState(preference);
@@ -42,8 +41,7 @@ export function usePreviewLayout(
 
   const narrow = width <= NARROW;
   const layout: "closed" | "focus" | "split" = !open ? "closed" : narrow || focused ? "focus" : "split";
-  const railWidth = workbench && layout === "split" && width >= 1180 ? 220 : 0;
-  const usable = Math.max(width - DIVIDER - railWidth, MIN_CHAT + MIN_PREVIEW);
+  const usable = Math.max(width - DIVIDER, MIN_CHAT + MIN_PREVIEW);
   const minimum = MIN_CHAT / usable;
   const maximum = 1 - MIN_PREVIEW / usable;
   const clamp = (value: number) => Math.max(minimum, Math.min(maximum, value));
@@ -52,7 +50,6 @@ export function usePreviewLayout(
     "--chat-pane": `${ratio}fr`,
     "--preview-pane": `${1 - ratio}fr`,
     "--preview-divider": `${DIVIDER}px`,
-    ...(railWidth ? { "--workbench-rail": `${railWidth}px` } : {}),
   } as CSSProperties : undefined;
 
   useLayoutEffect(() => {
@@ -123,7 +120,7 @@ export function usePreviewLayout(
     const active = drag.current;
     const host = root.current;
     if (!active || active.id !== event.pointerId || !host) return;
-    const position = event.clientX - host.getBoundingClientRect().left - railWidth - active.offset - DIVIDER / 2;
+    const position = event.clientX - host.getBoundingClientRect().left - active.offset - DIVIDER / 2;
     const next = clamp(position / usable);
     if (next === active.last) return;
     beforeChange();
@@ -144,7 +141,6 @@ export function usePreviewLayout(
   return {
     layout,
     narrow,
-    railWidth,
     dragging,
     style,
     splitRatio: layout === "split" ? ratio : null,

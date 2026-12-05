@@ -33,6 +33,8 @@ function readChartTheme() {
       ink: color("--ink"),
       fontFamily: getComputedStyle(probe).fontFamily,
       series: ["--data-primary", "--data-secondary", "--data-tertiary", "--data-quaternary"].map(color),
+      stageOutline: color("--data-stage-outline"),
+      stages: ["--data-stage-1", "--data-stage-2", "--data-stage-3", "--data-stage-4"].map(color),
     };
   } finally {
     probe.remove();

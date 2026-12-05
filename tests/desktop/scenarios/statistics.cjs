@@ -107,6 +107,26 @@ async function statistics(page) {
   await treemap.getByRole("button", { name: /运营 \/ 材料.*2/ }).click();
   await figure("费用层级").getByText(/已选：运营 \/ 材料 · 2 万元/).waitFor();
 
+  const annual = figure("四十年年度观测");
+  const tickLabels = annual.locator(".annual-chart-ticks [data-year]");
+  for (const width of [1360, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await annual.locator("canvas").waitFor();
+    assert.equal(await tickLabels.first().textContent(), "1986");
+    assert.equal(await tickLabels.last().textContent(), "2025");
+    assert(await tickLabels.evaluateAll(nodes => {
+      const rect = nodes[0].closest(".annual-chart").getBoundingClientRect();
+      const boxes = nodes.map(e => e.getBoundingClientRect());
+      return boxes.every((box, i) => box.left >= rect.left && box.right <= rect.right
+        && (!i || boxes[i-1].right < box.left));
+    }), "整年折线须减少刻度而不截断首尾年份");
+  }
+  const annualData = await table("四十年年度观测");
+  await annualData.getByRole("row", { name: /1998/ }).getByRole("cell", { name: "—" }).waitFor();
+  await annualData.getByRole("button", { name: /2025.*350/ }).click();
+  await annual.getByText(/已选：年度值.*2025.*350 次/).waitFor();
+  console.log("PASS 聊天内四十年折线：宽窄首尾刻度、真实缺值和原数据明细");
+
   console.log("PASS 真实核心统计面板：不等距折线、组合图、直方图精确计数、热力图缺失、饼/环、箱线、漏斗、瀑布、桑基、关系和矩形树图；数据和选择带单位");
 }
 

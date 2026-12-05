@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNativeDialog } from "./design-system/components/useNativeDialog";
+import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
 import { Button } from "./design-system/components/Button";
 import { call, errorText, type Api, type Provider, type SettingsData } from "./client";
@@ -61,20 +62,20 @@ export function Settings({ data, refresh, disabled = false }: {
       <fieldset disabled={busy || disabled}>
         <legend>当前问答</legend>
         <label>已配置供应商
-          <select value={current?.id ?? ""} onChange={(e) => {
+          <Select tone="soft" value={current?.id ?? ""} onChange={(e) => {
             const provider = data.providers.find((p) => p.id === e.target.value);
             if (provider) select(provider.id, provider.models[0]?.id);
           }}>
             <option value="" disabled>请选择供应商</option>
             {data.providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          </Select>
         </label>
         <label>默认模型
-          <select disabled={!current} value={data.default?.model ?? ""}
+          <Select tone="soft" disabled={!current} value={data.default?.model ?? ""}
             onChange={(e) => current && select(current.id, e.target.value)}>
             {!current && <option value="">请选择模型</option>}
             {current?.models.map((m) => <option key={m.id}>{m.id}</option>)}
-          </select>
+          </Select>
         </label>
       </fieldset>
       <fieldset disabled={busy || disabled}>
@@ -162,7 +163,7 @@ function ProviderEditor({ provider, close, saved }: {
       <div className="settings-fields">
       <fieldset disabled={busy}>
         {!provider && <label>供应商预设
-          <select autoFocus required value={preset} onChange={(e) => {
+          <Select autoFocus required value={preset} onChange={(e) => {
             const name = e.target.value;
             const entry = presets.find(([label]) => label === name);
             setPreset(name);
@@ -172,42 +173,41 @@ function ProviderEditor({ provider, close, saved }: {
             <option value="" disabled>请选择</option>
             {presets.map(([name]) => <option key={name}>{name}</option>)}
             <option>自定义</option>
-          </select>
+          </Select>
         </label>}
         {(provider || preset) && <>
           <label>显示名称<Input autoFocus={!!provider} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
           <label>API 密钥<Input type="password" autoComplete="new-password" disabled={remove}
             placeholder={provider?.has_key ? "已配置，留空保留" : "请输入 API 密钥"}
             value={key} onChange={(e) => setKey(e.target.value)} /></label>
-          {provider?.has_key && <label><input type="checkbox" checked={remove}
-            onChange={(e) => setRemove(e.target.checked)} />移除密钥</label>}
+          {provider?.has_key && <CheckField checked={remove} onChange={(e) => setRemove(e.target.checked)}>移除密钥</CheckField>}
           <details open={preset === "自定义" || !!provider}>
             <summary>高级设置</summary>
-            <label>接口类型<select value={draft.api} onChange={(e) => setDraft({ ...draft, api: e.target.value as Api })}>
+            <label>接口类型<Select value={draft.api} onChange={(e) => setDraft({ ...draft, api: e.target.value as Api })}>
               <option value="openai">OpenAI Chat Completions</option>
               <option value="anthropic">Anthropic Messages</option>
-            </select></label>
+            </Select></label>
             <label>API 地址<Input required type="url" value={draft.base_url}
               onChange={(e) => setDraft({ ...draft, base_url: e.target.value })} /></label>
           </details>
           <h4>模型配置</h4>
           {draft.models.map((m, i) => <div className="settings-model" key={i}>
             <label>模型 ID<Input required value={m.id} onChange={(e) => changeModel(i, { id: e.target.value })} /></label>
-            <label>上下文窗口<Input type="number" step="any" min="0" placeholder="256" value={m.size}
+            <label>上下文窗口<NumberInput step="any" min="0" placeholder="256" value={m.size}
               onChange={(e) => changeModel(i, { size: e.target.value })} /></label>
-            <label>单位<select value={m.unit} onChange={(e) => {
+            <label>单位<Select value={m.unit} onChange={(e) => {
               const unit = e.target.value as Unit;
               const tokens = m.size ? Math.round(Number(m.size) * units[m.unit]) : 262144;
               changeModel(i, { unit, size: String(tokens / units[unit]) });
-            }}><option>K</option><option>M</option></select></label>
-            <label>最大输出（Token）<Input type="number" min="1" placeholder="16384" value={m.output}
+            }}><option>K</option><option>M</option></Select></label>
+            <label>最大输出（Token）<NumberInput min="1" placeholder="16384" value={m.output}
               onChange={(e) => changeModel(i, { output: e.target.value })} /></label>
-            <label>图片输入<select value={m.image_input} onChange={(e) =>
+            <label>图片输入<Select value={m.image_input} onChange={(e) =>
               changeModel(i, { image_input: e.target.value as ImageInput })}>
               <option value="unknown">未确定</option>
               <option value="supported">支持</option>
               <option value="unsupported">不支持</option>
-            </select></label>
+            </Select></label>
             {draft.models.length > 1 && <Button variant="quiet" onClick={() =>
               setDraft({ ...draft, models: draft.models.filter((_, j) => i !== j) })}>移除模型</Button>}
           </div>)}

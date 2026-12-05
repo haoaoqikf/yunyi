@@ -1,24 +1,8 @@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@openuidev/react-ui/Accordion";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@openuidev/react-ui/Select";
 import { SwitchItem } from "@openuidev/react-ui/SwitchItem";
 import "@openuidev/react-ui/styles/accordion.css";
-import "@openuidev/react-ui/styles/select.css";
 import "@openuidev/react-ui/styles/switchItem.css";
 import "./panel-controls.css";
-
-export function ChoiceInput({ label, value, options, change }: {
-  label: string; value: number; options: { label: string; value: number }[]; change: (value: number) => void;
-}) {
-  return <div className="panel-input">
-    <span className="panel-input-label">{label}</span>
-    <Select value={String(value)} onValueChange={(next) => change(Number(next))}>
-      <SelectTrigger className="ds-choice" aria-label={label}><SelectValue /></SelectTrigger>
-      <SelectContent position="popper">
-        {options.map(option => <SelectItem key={option.value} value={String(option.value)}>{option.label}</SelectItem>)}
-      </SelectContent>
-    </Select>
-  </div>;
-}
 
 export function ToggleInput({ label, checked, change }: {
   label: string; checked: boolean; change: (checked: boolean) => void;

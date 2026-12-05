@@ -178,7 +178,9 @@ class Service:
         }
 
     def _tasks_payload(self, id):
-        """任务总览：本地执行的提问与委托目标，只列仍在进行或等待中的。"""
+        """任务总览：只列其他正在执行或等待中的任务。"""
+        question = id.removeprefix("tasks:")
+        current = int(question) if question.isdecimal() else 0
         with self.store.connect() as db:
             items = [
                 {
@@ -194,7 +196,9 @@ class Service:
             for row in db.execute(
                 """SELECT r.id,r.state,m.body FROM agent_run r
                    JOIN message m ON m.id=r.question
-                   WHERE r.state IN ('执行中','等待授权') ORDER BY r.id DESC LIMIT 5"""
+                   WHERE r.state IN ('执行中','等待授权') AND r.question<>?
+                   ORDER BY r.id DESC LIMIT 5""",
+                (current,),
             ):
                 calls = db.execute(
                     "SELECT COUNT(*) FROM agent_step WHERE run=? AND kind='result'",

@@ -1,4 +1,5 @@
 import { useContext, useId, useMemo, useState } from "react";
+import { DiagramViewport } from "./DiagramViewport";
 import { FigureActions, FigureTitleContext } from "./figureActions";
 import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
 
@@ -191,7 +192,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
           toggle={() => setTranscriptOpen((open) => !open)} />
       </figcaption>
-      <div className="diagram-viewport" tabIndex={0} aria-label={`${label}图形；图较大时可滚动查看`}>
+      <DiagramViewport label={label}>
         <svg role="img" aria-label={label} viewBox={`0 0 ${shape.width} ${shape.height}`}
           style={{ width: `${shape.width}px`, minWidth: `${Math.min(460, shape.width)}px`, maxWidth: shape.width > 900 ? "none" : "100%" }}>
           <defs>
@@ -246,7 +247,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
             </text>
           ))}
         </svg>
-      </div>
+      </DiagramViewport>
       <div className="diagram-transcript" hidden={!transcriptOpen}>
         <ul>
           {node.nodes.map((item) => <li key={item.id}>{[
@@ -278,7 +279,7 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
           toggle={() => setTranscriptOpen((open) => !open)} />
       </figcaption>
-      <div className="diagram-viewport" tabIndex={0} aria-label={`${label}图形；图较大时可滚动查看`}>
+      <DiagramViewport label={label}>
         <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`}
           style={{ width: `${width}px`, minWidth: `${Math.min(460, width)}px`, maxWidth: width > 900 ? "none" : "100%" }}>
           <defs>
@@ -313,7 +314,7 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
             </g>;
           })}
         </svg>
-      </div>
+      </DiagramViewport>
       <div className="diagram-transcript" hidden={!transcriptOpen}>
         <ol>{node.edges.map((edge, index) => <li key={index}>{names.get(edge.from)} → {names.get(edge.to)}
           {edge.label ? `（${edge.label}）` : ""}</li>)}</ol>

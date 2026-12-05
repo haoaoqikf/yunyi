@@ -32,6 +32,12 @@
   --data-quaternary: light-dark(#8154a7, #c9a6f2);
   --data-grid: light-dark(#eaeaf0, #35383f);
   --data-comparison: light-dark(#8e8e93, #a4aebe);
+  --data-area-fill-weight: .32;
+  --data-stage-1: light-dark(#e9edf4, #293441);
+  --data-stage-2: light-dark(#c5daf1, #3d5672);
+  --data-stage-3: light-dark(#80b4eb, #5688bc);
+  --data-stage-4: light-dark(#2877c8, #85baf1);
+  --data-stage-outline: light-dark(#78879c, #6e849f);
   --field-shadow: 0 1px 2px rgb(0 0 0 / 3%), 0 4px 16px rgb(0 0 0 / 4%);
 
   --content-width: 704px;
@@ -69,6 +75,7 @@
   --text-title: 1.875rem/1.2;
   --text-main: 1.5rem/1.36;
   --text-value: 1.75rem/1.18;
+  --text-data-hero: clamp(1.875rem, 6cqi, 2.375rem)/1.13;
   --text-ui: .875rem/1.45;
   --text-heading: 1.125rem/1.625rem;
   --text-figure: 1.0625rem/1.45;
@@ -98,6 +105,11 @@
     --data-quaternary: CanvasText;
     --data-grid: GrayText;
     --data-comparison: CanvasText;
+    --data-stage-1: Canvas;
+    --data-stage-2: Canvas;
+    --data-stage-3: Canvas;
+    --data-stage-4: Highlight;
+    --data-stage-outline: CanvasText;
     --ink: CanvasText;
     --muted: CanvasText;
     --surface: Canvas;

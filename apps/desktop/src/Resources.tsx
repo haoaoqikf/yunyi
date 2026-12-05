@@ -163,7 +163,8 @@ export function InlineVideo({ resource, onOpen }: {
 function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: OpenResource}) {
   const { url, error } = useResourceUrl(resource);
   const lastSaved = useRef(0);
-  if (error) {
+  const [failedUrl, setFailedUrl] = useState("");
+  if (error || url && failedUrl === url) {
     return (
       <button type="button" className="resource-chip" onClick={() => onOpen(resource)}>
         <KindIcon kind="video" />
@@ -179,6 +180,7 @@ function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: Op
           controls
           preload="metadata"
           src={url}
+          onError={() => setFailedUrl(url)}
           onLoadedMetadata={(event) => {
             const saved = readViewState(resource).time;
             if (saved && saved < event.currentTarget.duration) {

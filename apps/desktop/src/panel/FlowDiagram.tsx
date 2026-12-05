@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from "react";
+import { DiagramViewport } from "./DiagramViewport";
 import {
   BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow,
   type Edge, type EdgeProps, type Node, type NodeProps,
@@ -85,8 +86,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
       <h3>{label}</h3>
       <FigureActions label="图形选项" disclosure="查看文字结构" open={open} toggle={() => setOpen(value => !value)} />
     </figcaption>
-    <div className="diagram-viewport flow-viewport" tabIndex={0}
-      aria-label={`${label}图形；图较大时可滚动查看`} data-flow-layout={geometry.engine} data-flow-stream={active ? "true" : undefined}>
+    <DiagramViewport label={label} flow={{layout:geometry.engine, streaming:active}}>
       <div className="flow-canvas" style={{width: geometry.width, height: geometry.height}}>
         {nodes.length > 0 && <ReactFlow<PointNode, Link>
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -97,7 +97,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
           autoPanOnNodeFocus={false} edgesFocusable={false}
           ariaLabelConfig={a11y} proOptions={branding} />}
       </div>
-    </div>
+    </DiagramViewport>
     <div className="diagram-transcript" hidden={!open}>
       <ul>{node.nodes.map(item => <li key={item.id}>{[item.label, groups.get(item.group ?? ""), item.detail].filter(Boolean).join(" · ")}</li>)}</ul>
       {node.edges.length > 0 && <ol>{node.edges.map(edge =>

@@ -316,12 +316,28 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       }
       if (id === "openui-flow-request" || id === "openui-flow-branch") {
         const reply = await finalReply();
-        const figure = reply.locator("[data-yunyi-openui] .panel-diagram").first();
-        await figure.waitFor();
+        const openUiFigures = reply.locator("[data-yunyi-openui] .panel-diagram");
+        const figure = openUiFigures.first();
+        await figure.waitFor({timeout: 8000}).catch(async () => {
+          throw new Error(
+            "完成后没有 OpenUI 流程图；内置图 " + await reply.locator(".panel-diagram").count() +
+            "，OpenUI 区块 " + await reply.locator("[data-yunyi-openui]").count(),
+          );
+        });
         const svg = figure.locator(".diagram-viewport");
-        await svg.locator("[data-diagram-edge]").first().waitFor();
+        const minEdges = id.endsWith("branch") ? 3 : 1;
+        // SVG straight connectors can have a zero-height/width geometry box even
+        // when painted. Assert the actual stroked paths, not visibility of a <g>.
+        const edgeSelector = "[data-diagram-edge] path.react-flow__edge-path";
+        await svg.locator(edgeSelector).first().waitFor({state: "attached"});
+        const renderedEdges = await svg.locator(edgeSelector).evaluateAll(paths => paths.filter(path => {
+          const ink = getComputedStyle(path);
+          return path.getTotalLength() > 0 && ink.visibility === "visible" && ink.display !== "none"
+            && Number(ink.opacity) > 0 && Number(ink.strokeOpacity) > 0
+            && ink.stroke !== "none" && Number.parseFloat(ink.strokeWidth) > 0;
+        }).length);
+        assert(renderedEdges >= minEdges, "有效可绘制的流程连线不足：" + renderedEdges);
         assert(await svg.locator("[data-diagram-node]").count() >= (id.endsWith("branch") ? 4 : 2));
-        assert(await svg.locator("[data-diagram-edge]").count() >= (id.endsWith("branch") ? 3 : 1));
         assert.doesNotMatch(await reply.innerText(), /"component"|"nodes"|FlowNode\(|未能.*(?:生成|显示)/);
         assert.equal(await reply.locator("iframe").count(), 0);
         if (id.endsWith("branch")) {
@@ -329,7 +345,10 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           for (const word of ["退款", "7", "人工", "是", "否"]) assert(canvas.includes(word), "分支缺少：" + word);
         }
         await page.reload();
-        await figure.waitFor();
+        await figure.waitFor().catch(async () => {
+          throw new Error("重载后原回答的流程图不可见；回答 " + await reply.count() +
+            "，可见流程图 " + await page.locator("[data-yunyi-openui] .panel-diagram").count());
+        });
         if (evidence) {
           fs.mkdirSync(evidence, {recursive: true});
           await reply.screenshot({path: path.join(evidence, id + ".png")});
@@ -357,7 +376,10 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         } else {
           await visualBlock.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").waitFor();
           const funnel = id === "native-funnel";
-          assert.match(await visualBlock.getByRole("img").getAttribute("aria-label"), funnel ? /漏斗图/ : /折线图/);
+          // The vendor SVG can use English accessibility strings. The production
+          // figure carries the actual typed selected chart independent of renderer.
+          assert.equal(await visualBlock.getAttribute("data-chart-kind"), funnel ? "funnel" : "line");
+          await visualBlock.getByRole("img").first().waitFor();
           await openChartData(visualBlock);
           const table = visualBlock.getByRole("table");
           const rows = await table.getByRole("row").allTextContents();

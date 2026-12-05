@@ -1,3 +1,4 @@
+import { Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
 import { Card } from "./design-system/components/Card";
 import { useState } from "react";
@@ -54,7 +55,7 @@ export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
       {surface.actions.length > 0 && (
         <div className="surface-actions">
           {options.length ? (
-            <select
+            <Select
               aria-label={label}
               value={value}
               disabled={busy}
@@ -66,7 +67,7 @@ export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
                   {option}
                 </option>
               ))}
-            </select>
+            </Select>
           ) : (
             <Input
               aria-label={label}

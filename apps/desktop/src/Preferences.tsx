@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Select } from "./design-system/components/FormControls";
 import { Icon } from "./design-system/icons/Icon";
 import type { Appearance } from "./appearance";
 import type { SettingsData } from "./client";
@@ -48,7 +49,7 @@ export default function Preferences(props: Props) {
         <label className="appearance">
           <span className="setting-glyph"><Icon name="appearance" size="toolbar" /></span>
           <span>外观</span>
-          <select
+          <Select tone="soft"
             value={props.appearance}
             onChange={(event) =>
               props.changeAppearance(event.target.value as Appearance)
@@ -57,7 +58,7 @@ export default function Preferences(props: Props) {
             <option value="system">跟随系统</option>
             <option value="light">浅色</option>
             <option value="dark">深色</option>
-          </select>
+          </Select>
         </label>
         {props.settings ? (
           <Settings

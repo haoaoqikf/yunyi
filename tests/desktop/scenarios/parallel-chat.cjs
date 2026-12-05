@@ -1,3 +1,4 @@
+const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -40,16 +41,35 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect 
   assert(fs.existsSync(path.join(data, "parallel-a")) && fs.existsSync(path.join(data, "parallel-b")));
   await pending(first.id).getByText(firstText, { exact: true }).waitFor();
   await pending(second.id).getByText(secondText, { exact: true }).waitFor();
+  await businessShot(page, "T02", "concurrent-replies");
 
   await editor.fill(draft);
   await disconnect();
   await page.getByText("本地核心已断开。", { exact: true }).waitFor();
+  await businessShot(page, "A06", "disconnected");
   reconnect();
   await page.getByRole("button", { name: "重新连接", exact: true }).click();
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   await pending(first.id).getByText(firstText, { exact: true }).waitFor();
   await pending(second.id).getByText(secondText, { exact: true }).waitFor();
   assert.equal(await editor.inputValue(), draft);
+
+  await send("汇总两条运行中的任务");
+  const activeTasks = page.getByRole("region", {name:"当前任务", exact:true});
+  await activeTasks.getByRole("listitem").filter({hasText:firstQuestion}).waitFor();
+  await activeTasks.getByRole("listitem").filter({hasText:secondQuestion}).waitFor();
+  assert.match(await activeTasks.innerText(), /执行中/);
+  await page.getByText("已展示两条执行中的任务。", {exact:true}).waitFor();
+  assert.equal(await activeTasks.getByRole("listitem").count(), 2, "总览查询不是第三条待办");
+  const pendingLabel = "等待确认的验收委托";
+  const prepared = await request({version:1, kind:"request", id:randomUUID(), method:"task.prepare",
+    params:{goal:pendingLabel, directory:data}});
+  assert.equal(prepared.error, undefined);
+  await activeTasks.getByRole("listitem").filter({hasText:pendingLabel})
+    .getByText("等待确认", {exact:true}).waitFor();
+  await businessShot(page, "T03", "two-concurrent-tasks");
+  console.log("PASS T03 并行任务与新加入的待确认委托实时更新，总览不列自身");
+  await editor.fill(draft);
 
   await pending(first.id).getByRole("button", { name: "停止回答", exact: true }).click();
   await pending(first.id).waitFor({ state: "detached" });
@@ -63,8 +83,28 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect 
   assert.equal(await editor.inputValue(), draft);
   assert.equal((await timeline()).streams.length, 0);
   assert.deepEqual(calls.filter(call => call.method === "chat.stop").map(call => call.params.question), [first.id]);
-  assert.equal(calls.filter(call => call.method === "chat.send").length, 2);
+  await businessShot(page, "T02", "one-stopped-one-finished");
+  assert.equal(calls.filter(call => call.method === "chat.send").length, 3);
   console.log("PASS 两条独立任务真实并发，断线恢复各自快照，只停止甲、乙完成并回到各自原问题");
+
+  const retryPrompt = "验证原问题重试";
+  await send(retryPrompt);
+  const retryQuestion = page.locator("article[data-author='user']").filter({
+    has: page.getByText(retryPrompt, {exact:true}),
+  });
+  const retryButton = retryQuestion.getByRole("button", {name:"重试", exact:true});
+  await retryButton.waitFor();
+  await businessShot(page, "A06", "retryable-model-failure");
+  const originalId = await retryQuestion.getAttribute("id");
+  await retryButton.click();
+  const recovered = inbox.getByText("同一个问题已重新回答。", {exact:true});
+  await recovered.waitFor();
+  assert.equal(await retryQuestion.count(), 1, "重试不得新增第二条原问题");
+  assert.equal(await recovered.evaluate(node => node.closest("article").previousElementSibling.id), originalId);
+  assert.equal(await retryButton.count(), 0);
+  assert.equal(calls.filter(call => call.method === "chat.retry").at(-1).params.id, Number(originalId.slice(4)));
+  await businessShot(page, "A06", "successful-retry-original-question");
+  console.log("PASS A06 HTTP 失败后可重试；回复落回原问题，不生成重复提问");
 }
 
 module.exports = { parallelChat };

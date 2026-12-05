@@ -90,6 +90,7 @@ body {
   color: var(--muted);
   text-align: center;
 }
+.resource-failure a { color: var(--accent); text-underline-offset: 3px; }
 .resource-failure button {
   display: inline-flex;
   align-items: center;
@@ -735,12 +736,13 @@ figcaption {
   font-size: 16px;
   font-weight: 620;
 }
-label {
+.settings label:not(.ds-check-field), .surface-config label:not(.ds-check-field) {
   display: grid;
-  gap: 4px;
-  margin: 10px 0;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
 }
-label:has(input[type="checkbox"]) {
+.settings label:has(input[type="checkbox"]):not(.ds-check-field),
+.surface-config label:has(input[type="checkbox"]):not(.ds-check-field) {
   display: flex;
   align-items: center;
 }
@@ -771,10 +773,7 @@ label.appearance {
   color: var(--blue);
   background: var(--fill);
 }
-.appearance select {
-  background: var(--fill);
-}
-fieldset,
+.settings > fieldset,
 .task,
 .reply-card,
 .panel-view article,
@@ -785,7 +784,7 @@ fieldset,
   background: var(--surface);
   border-radius: var(--radius-2);
 }
-fieldset,
+.settings > fieldset,
 .panel-view article,
 .setting-group {
   margin: 12px 0;
@@ -831,7 +830,6 @@ figure {
   font: var(--text-ui) var(--font-ui);
 }
 .settings > fieldset > label + label { border-block-start: 1px solid var(--line); }
-.settings > fieldset > label select { background: var(--fill); }
 .settings > .notice:empty, .settings-editor .notice:empty { display: none; }
 .settings .provider:last-child { border: 0; margin: 0; }
 .settings .provider strong { margin-inline-end: var(--space-2); }
@@ -882,7 +880,8 @@ fieldset p.setting-hint {
 }
 .settings-editor fieldset { border: 0; background: none; padding: 0; margin: 0; }
 .settings-editor :is(label, summary, button) { font: var(--text-ui) var(--font-ui); }
-.settings-editor label { display: block; margin-block: var(--space-2); }
+.settings-editor label:not(.ds-check-field) { display: block; margin-block: var(--space-2); }
+.settings-editor .ds-check-field { margin-block: var(--space-2); }
 .settings-editor input:not([type="checkbox"]), .settings-editor select { width: 100%; }
 .settings-editor details { border-block: 1px solid var(--line); padding-block: var(--space-2); }
 .settings-model {
@@ -1276,7 +1275,7 @@ th button {
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 .panel-note {
   margin: var(--space-2) 0 0;
@@ -1313,6 +1312,10 @@ th button {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--panel-cell-min),
     calc((100% - (var(--panel-columns, 2) - 1) * var(--panel-gap)) / var(--panel-columns, 2))
   )), 1fr));
+}
+.panel-grid:has(> .panel-metric):not(:has(> :not(.panel-metric))) {
+  /* Three short peer metrics should stay one group; long values still wrap in each cell. */
+  --panel-cell-min: 100px;
 }
 .panel-grid:has(> :is(.panel-chart, .panel-table), > * :is(.panel-chart, .panel-table)) {
   --panel-cell-min: var(--panel-visual-min);
@@ -1379,7 +1382,10 @@ th button {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.panel-metric[data-tone="hero"] .panel-metric-value { font: var(--text-title) var(--font-ui); font-weight: 650; }
+.panel-metric[data-tone="hero"] .panel-metric-value {
+  font: 620 var(--text-data-hero) var(--numeric-font);
+  letter-spacing: -.025em;
+}
 .panel-unit {
   font-size: 12px;
   color: var(--muted);
@@ -1477,6 +1483,7 @@ th button {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
+.panel-chart { container-type: inline-size; }
 .figure-heading {
   display: flex;
   align-items: center;
@@ -1508,7 +1515,7 @@ th button {
 }
 .panel-chart .plot {
   width: 100%;
-  height: clamp(192px, 34cqi, var(--chart-height));
+  height: clamp(208px, 56cqi, var(--chart-height));
 }
 .panel-readout .table-scroll {
   max-height: min(45dvh, 340px);
@@ -1559,7 +1566,7 @@ tr.selectable:focus-visible {
 }
 @media (max-width: 640px) {
   .panel-view { padding: 16px 14px 24px; }
-  fieldset, .task, .reply-card, .panel-view article, .setting-group { padding-inline: 13px; }
+  .settings > fieldset, .task, .reply-card, .panel-view article, .setting-group { padding-inline: 13px; }
   .settings-editor { padding: 16px; }
   .settings-model { align-items: stretch; }
   .settings-actions button { flex: 1 1 auto; }
@@ -1659,6 +1666,13 @@ tr.selectable:focus-visible {
 .diagram-viewport {
   max-width: 100%;
   overflow: auto;
+}
+.diagram-scroll-hint {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: end;
 }
 .diagram-viewport:focus-visible { outline: 2px solid var(--accent); }
 .diagram-viewport > svg { display: block; margin-inline: auto; }

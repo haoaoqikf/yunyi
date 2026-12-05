@@ -13,6 +13,7 @@ const runParallelChat = process.argv[2] === "parallel-chat";
 const runGlobalSurface = process.argv[2] === "global-surface";
 const runDiscovery = process.argv[2] === "discovery";
 const runSuggestions = process.argv[2] === "suggestions";
+const runBusinessShell = process.argv[2] === "business-shell";
 const runClipboard = process.argv[2] === "clipboard";
 const runFlowDesign = process.argv[2] === "flow-design";
 const runOpenUI = process.argv[2] === "openui";
@@ -51,7 +52,8 @@ function start(script, data, onEvent = () => {}) {
     ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
     ...(matrixGroup && script === "statistics-fixture.py" ? ["--matrix", matrixGroup] : []),
     ...(pairGroup && script === "statistics-fixture.py" ? ["--pairs", pairGroup] : []),
-    ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : [])],
+    ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : []),
+    ...(runBusinessShell && script === "delivery-fixture.py" ? ["--business-shell"] : [])],
     { env });
   const pending = new Map();
   const stdout = readline.createInterface({ input: child.stdout });
@@ -147,7 +149,7 @@ async function main() {
     let hold = null, connected = true;
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runWorkbench || matrixGroup) calls.push(request);
+      if (runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runWorkbench || matrixGroup || runBusinessShell) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -181,7 +183,9 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
-      if (runClipboard) {
+      if (runBusinessShell) {
+        await require("../scenarios/business-shell.cjs").businessShell(page, { calls, data });
+      } else if (runClipboard) {
         await require("../scenarios/clipboard.cjs").clipboard(page);
       } else if (runGlobalSurface || runWorkbench || runParallelChat) {
         const scenario = runWorkbench ? require("../scenarios/workbench.cjs").workbench

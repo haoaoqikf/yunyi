@@ -10,6 +10,7 @@ import { LabelLayout } from "echarts/features";
 import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
 import { CommonChart } from "../design-system/charts/CommonChart";
+import AnnualTrendChart from "../design-system/charts/AnnualTrendChart";
 import { commonChartData } from "./commonChartData";
 import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, useChartColors, type ChartColors } from "../design-system/charts/theme";
@@ -214,8 +215,11 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
       series: [{
         type: "funnel",
         name: node.series[0]?.label,
-        data: data.slices,
-        color: palette,
+        // 漏斗是同一流程的顺序，不使用代表不同分类的多色系列。
+        data: data.slices.map((slice, i) => ({...slice, itemStyle: {
+          color: colors.stages[Math.round(3 * i / Math.max(1, data.slices.length - 1))],
+          borderColor: colors.stageOutline, borderWidth: 1,
+        }})),
         top: 8,
         bottom: 8,
         left: "9%",
@@ -223,6 +227,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
         sort: "none",
         gap: 3,
         label: { color: colors.caption, position: "right", width: 65, overflow: "truncate" },
+        labelLine: { lineStyle: { color: colors.stageOutline } },
       }],
     };
   }
@@ -288,7 +293,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
         type: "boxplot",
         name: node.series[0]?.label,
         data: data.boxes,
-        itemStyle: { borderColor: color(0), color: colors.grid },
+        itemStyle: { borderColor: colors.line, borderWidth: 1.65, color: colors.grid },
       }],
     };
   }
@@ -495,8 +500,32 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
   const comparison = useMemo(() => comparisonFrom(node, data), [node, data]);
   const colors = useChartColors();
-  const common = useMemo(() => comparison ? null : commonChartData(node, data), [comparison, node, data]);
-  const options = useMemo(() => comparison || common ? null : makeOptions(node, data, colors), [comparison, common, node, data, colors]);
+  const annual = useMemo(() => {
+    if (comparison || node.kind !== "line") return null;
+    if (data.mode === "numeric" && (/年份|年度|year/i.test(node.x.label) || node.x.unit === "年")) {
+      const years = [...new Set(data.points.flatMap(item => item.values.map(([year]) => year)))].sort((a,b) => a-b);
+      if (years.length < 9 || years.some(year => !Number.isInteger(year) || year < 1800 || year > 2199)) return null;
+      return { years, series: data.points.map((item, index) => ({
+        name: item.label, color: colors.series[index % colors.series.length]!, dash: index % 2 === 1,
+        points: item.values,
+      })) };
+    }
+    if (data.mode !== "categorical" || data.categories.length < 9) return null;
+    const labels = data.categories;
+    if (labels.some(value => !/^(?:18|19|20|21)\d{2}(?:年)?$/.test(value))) return null;
+    const years = labels.map(label => Number(label.replace("年", "")));
+    if (years.some((year, index) => index > 0 && year <= years[index - 1])) return null;
+    if (data.series.some(item => item.values.length !== years.length)) return null;
+    return {
+      years,
+      series: data.series.map((item, index) => ({
+        name: item.label, color: colors.series[index % colors.series.length]!, dash: index % 2 === 1,
+        points: years.map((year, point) => [year, item.values[point] ?? null] as [number, number | null]),
+      })),
+    };
+  }, [comparison, node.kind, node.x.label, node.x.unit, data, colors.series]);
+  const common = useMemo(() => comparison || annual ? null : commonChartData(node, data), [comparison, annual, node, data]);
+  const options = useMemo(() => comparison || annual || common ? null : makeOptions(node, data, colors), [comparison, annual, common, node, data, colors]);
   const plotLabel = `${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`;
 
   function selectPoint(point: Point) {
@@ -556,6 +585,17 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         <TrendComparison {...comparison} title={title ?? "双系列对比"}
           actions={<FigureActions label="图表选项" disclosure="数据" open={readoutOpen} toggle={() => setReadoutOpen(open => !open)} />}
           onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
+      ) : annual ? (
+        <div className="annual-plot">
+          <div className="panel-chart-axis">{axisNames(node).y}</div>
+          <AnnualTrendChart first={annual.years[0]!} last={annual.years[annual.years.length - 1]!}
+            series={annual.series} label={plotLabel} legend={node.legend ?? annual.series.length > 1}
+            onYear={(year, seriesIndex) => {
+              const dataIndex = data.mode === "numeric" ? data.points[seriesIndex]?.values.findIndex(p => p[0] === year)
+                : annual.years.indexOf(year);
+              if (dataIndex !== undefined && dataIndex >= 0) selectPoint({ dataIndex, seriesIndex });
+            }} />
+        </div>
       ) : common ? (
         <CommonChart chart={common} label={plotLabel} colors={colors.series}
           xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}

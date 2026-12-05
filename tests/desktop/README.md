@@ -74,3 +74,9 @@ npm run test:e2e:desktop -- delivery
 ### 并发回答与临时工作台
 - `npm run test:e2e -- browser parallel-chat` 以受控 HTTP 模型验证两个独立任务产生真实流、断线恢复、单条停止与部分结果。
 - `npm run test:e2e -- browser workbench` 用受控来源响应穿过实际数据解析、SQLite、增量发布与前端；验证并行取数、先操作后完整结果、控件/自然语言共用版本、收起和重开。这个入口不代表真实外部 API 延迟、真实模型或 Windows WebView2。
+
+### 业务场景证据
+
+`npm run test:e2e -- browser business-shell` 从真实的历史、输入框、任务工具和配置卡入口验收历史分页与定位、图片粘贴及发送、任务总览和目录配置。模型是隔离 HTTP 夹具，操作写入测试用 SQLite；Windows 通知点击和真实模型能力不在该命令覆盖内。
+
+设置 `YUNYI_BUSINESS_EVIDENCE` 时，分组场景在明确的中间状态截图并写入 `observations.jsonl`，用于按场景编号人工检查。截图、自动断言和设计验收分别记录。资源组的视频测试使用本地 ffmpeg 的 VP9 编码器；缺少时会明确跳过视频项，不视为通过。

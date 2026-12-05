@@ -8,6 +8,8 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+/* OpenUI 默认渐变峰值为 60%；降低填充权重，保留曲线、坐标与交互。 */
+.common-chart .openui-area-chart-area-path { fill-opacity: var(--data-area-fill-weight); }
 .common-chart .openui-line-chart-lines > g:nth-child(2) path { stroke-dasharray: 5 3; }
 @media (prefers-reduced-motion: no-preference) {
   .common-chart .openui-line-chart-lines,
@@ -20,3 +22,6 @@
    不修改端点/点位，也不让数字盖到相邻图或滚动条上。 */
 .common-chart .openui-scatter-chart-x-axis > text:first-of-type { text-anchor: start; }
 .common-chart .openui-scatter-chart-x-axis > text:last-of-type { text-anchor: end; }
+/* 序列与数值优先，刻度和图例服从共享语义色；不改变数据或第三方交互。 */
+.common-chart svg :is([class*="axis"] text, [class*="tick"] text) { fill: var(--muted); }
+.common-chart .openui-chart-legend-item-label { color: var(--muted); }

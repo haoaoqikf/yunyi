@@ -52,6 +52,9 @@ def panel():
                   categories=["一月", "二月", "三月"]),
             chart("scatter", "检测散点", "分钟", [{"label": "读数", "points": [[1, 8], [3, 16], [13, 42]]}]),
             {"type": "vstack", "children": [
+            chart("line", "四十年年度观测", "年份", [
+                {"label": "年度值", "points": [[1986 + i, None if i == 12 else i * 10 - 40] for i in range(40)]},
+            ], y={"label": "观测", "unit": "次"}),
             chart("funnel", "订单阶段转化", "阶段", [{"label": "订单", "values": [2400, 960, 240, 0]}],
                   y={"label": "订单量", "unit": "单"}, categories=["浏览", "意向", "提交", "支付"]),
             chart("waterfall", "利润桥接", "项目", [{"label": "金额", "values": [0.1, 0.2, -1.3, 2]}],

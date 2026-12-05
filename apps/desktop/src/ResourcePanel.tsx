@@ -14,7 +14,7 @@ export function ResourceContent({ resource }: { resource: ResourceReference }) {
   );
 }
 
-function Failure({ text, onRetry, retryLabel = "重试" }: { text: string; onRetry: () => void; retryLabel?: string }) {
+function Failure({ text, onRetry, retryLabel = "重试", alternative }: { text: string; onRetry: () => void; retryLabel?: string; alternative?: ReactNode }) {
   return (
     <div className="resource-failure" role="status">
       <FileWarning size={22} aria-hidden="true" />
@@ -23,6 +23,7 @@ function Failure({ text, onRetry, retryLabel = "重试" }: { text: string; onRet
         <RotateCw size={14} aria-hidden="true" />
         {retryLabel}
       </Button>
+      {alternative}
     </div>
   );
 }
@@ -62,8 +63,12 @@ function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry
 
 function VideoView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
   const { url, error } = useResourceUrl(resource);
+  const [failedUrl, setFailedUrl] = useState("");
   if (error) return <Failure text={error} onRetry={onRetry} />;
   if (!url) return <Loading text="正在加载视频…" />;
+  if (failedUrl === url) return <Failure
+    text="视频无法播放，文件可能损坏或编码不受支持。" onRetry={onRetry}
+    alternative={<a href={url} download={resource.name}>下载视频</a>} />;
   return (
     <video
       className="video-view"
@@ -71,6 +76,7 @@ function VideoView({ resource, onRetry }: { resource: ResourceReference; onRetry
       autoPlay={false}
       preload="metadata"
       src={url}
+      onError={() => setFailedUrl(url)}
       onLoadedMetadata={(event) => {
         const saved = readViewState(resource).time;
         if (saved && saved < event.currentTarget.duration) {

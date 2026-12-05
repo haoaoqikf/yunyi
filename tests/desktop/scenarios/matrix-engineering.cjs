@@ -10,7 +10,7 @@ async function transcript(part, pattern) {
   await part.locator(".diagram-transcript").getByText(pattern).waitFor();
 }
 
-async function run({ask, verify}) {
+async function run({page, ask, verify, shot}) {
   let reply = await ask("做一个报销审核的内置组合面板，把流程图和可展开的操作步骤放在一起。", "缺少附件时先补齐，不要重复提交。");
   let part = figure(reply, "报销审核流程");
   await part.locator(".diagram-viewport").getByText("凭证齐全？", {exact:true}).waitFor();
@@ -58,6 +58,20 @@ async function run({ask, verify}) {
   await table.getByRole("button",{name:"字段",exact:true}).press("Enter");
   assert.match(await table.getByRole("row").nth(1).innerText(), /^amount/);
   await verify("E05", reply);
+  await page.waitForFunction(node => {
+    const viewport = node.querySelector(".diagram-viewport");
+    return Boolean(node.querySelector(".diagram-scroll-hint")) === (viewport.scrollWidth - viewport.clientWidth > 2);
+  }, await er.elementHandle()); // 宽窗内如果两列并排，实体图也可能仍需滚动。
+  await page.setViewportSize({width:390,height:845});
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  await er.getByText("↔ 左右滚动查看", {exact:true}).waitFor();
+  const diagram = er.locator(".diagram-viewport");
+  await diagram.focus();
+  await diagram.press("ArrowRight");
+  await page.waitForFunction(node => node.scrollLeft > 0, await diagram.elementHandle());
+  await shot("E05-narrow-scroll-hint", er);
+  await page.setViewportSize({width:1440,height:1040});
+  await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
 
   reply = await ask("做一个开放日报名的内置组合面板，把报名流程图和阶段转化漏斗图放在一起。", "各阶段取同一批报名者，人数不是累计值。");
   part = figure(reply, "开放日报名流程");
