@@ -2,11 +2,13 @@
 
 import { useContext, useMemo, useState } from "react";
 import { use } from "echarts/core";
-import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
+import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, SankeyChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
+import { CommonChart } from "../design-system/charts/CommonChart";
+import { commonChartData } from "./commonChartData";
 import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
@@ -16,7 +18,7 @@ import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 
 use([
-  LineChart, BarChart, BoxplotChart, ScatterChart, PieChart, HeatmapChart,
+  LineChart, BarChart, BoxplotChart, HeatmapChart,
   FunnelChart, SankeyChart, GraphChart, TreemapChart,
   GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout,
 ]);
@@ -242,25 +244,6 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
       })),
     };
   }
-  if (data.mode === "slices") {
-    return {
-      animation: false,
-      legend,
-      tooltip: {
-        trigger: "item", ...tooltip,
-        valueFormatter: (value: number) => displayValue(value, valueUnit(node)),
-      },
-      series: [{
-        type: "pie",
-        radius: node.kind === "ring" ? ["37%", "68%"] : [0, "68%"],
-        center: ["50%", "55%"],
-        data: data.slices.filter(({ value }) => value !== null),
-        label: { color: colors.caption },
-        itemStyle: { borderWidth: 0 },
-        color: palette,
-      }],
-    };
-  }
   if (data.mode === "heatmap") {
     const cells = data.cells.filter((cell) => cell[2] !== null);
     const values = cells.map((cell) => cell[2] as number);
@@ -313,17 +296,16 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
     };
   }
   if (data.mode === "numeric") {
-    const scatter = node.kind === "scatter";
     return {
       ...cartesian,
-      tooltip: { trigger: scatter ? "item" : "axis", ...tooltip },
+      tooltip: { trigger: "axis", ...tooltip },
       series: data.points.map((series, index) => ({
-        type: scatter ? "scatter" : "line",
+        type: "line",
         name: series.label,
         data: series.values,
         connectNulls: false,
-        symbolSize: scatter ? 8 : 5,
-        ...(!scatter ? lineMark(index) : {}),
+        symbolSize: 5,
+        ...lineMark(index),
         stack: node.stack ? "total" : undefined,
         itemStyle: { color: color(index) },
         areaStyle: node.kind === "area" ? { opacity: .14 } : undefined,
@@ -504,7 +486,9 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
   const comparison = useMemo(() => comparisonFrom(node, data), [node, data]);
   const colors = useChartColors();
-  const options = useMemo(() => makeOptions(node, data, colors), [node, data, colors]);
+  const common = useMemo(() => comparison ? null : commonChartData(node, data), [comparison, node, data]);
+  const options = useMemo(() => comparison || common ? null : makeOptions(node, data, colors), [comparison, common, node, data, colors]);
+  const plotLabel = `${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`;
 
   function selectPoint(point: Point) {
     if (!node.select) return;
@@ -523,10 +507,12 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       {comparison ? (
         <TrendComparison {...comparison} title={title ?? "双系列对比"}
           onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
-      ) : (
-        <ChartView options={options} onPointClick={selectPoint}
-          label={`${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`} />
-      )}
+      ) : common ? (
+        <CommonChart chart={common} label={plotLabel} colors={colors.series}
+          xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
+          legend={node.legend ?? (common.kind === "pie" || common.kind === "ring" || node.series.length > 1)}
+          select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
+      ) : options && <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
       <div className="panel-readout" hidden={!readoutOpen}>

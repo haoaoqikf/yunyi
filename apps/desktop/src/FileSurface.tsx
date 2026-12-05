@@ -1,3 +1,4 @@
+import { Card } from "./design-system/components/Card";
 import { Icon } from "./design-system/icons/Icon";
 import { Button } from "./design-system/components/Button";
 import type { SurfaceBodyProps } from "./SurfaceHost";
@@ -7,7 +8,7 @@ export function FileSurface({ surface, act, busy }: SurfaceBodyProps) {
   const name = surface.payload.name ?? "文件";
   const size = surface.payload.size ?? 0;
   return (
-    <section className="surface-file" aria-label="文件">
+    <Card className="surface-file" aria-label="文件">
       <h4 className="ds-surface-title">
         <Icon name="file" />
         {name}
@@ -20,6 +21,6 @@ export function FileSurface({ surface, act, busy }: SurfaceBodyProps) {
       {surface.actions.some(({ id }) => id === "reveal") && (
         <Button className="surface-link" variant="quiet" disabled={busy} onClick={() => void act("reveal")}>打开所在目录</Button>
       )}
-    </section>
+    </Card>
   );
 }

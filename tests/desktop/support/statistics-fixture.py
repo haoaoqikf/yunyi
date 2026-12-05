@@ -1,4 +1,4 @@
-"""已知数值经真实核心校验和 ECharts 渲染的受控 HTTP 夹具。"""
+"""已知数值经真实核心校验与 OpenUI、ECharts 双方呈现的受控 HTTP 夹具。"""
 
 import argparse
 import json
@@ -43,6 +43,13 @@ def panel():
             chart("boxplot", "两处养护分布", "区域", [{"label": "耗时", "boxes": [
                 [1, 2, 3, 5, 8], [2, 2, 4, 7, 10],
             ]}], y={"label": "耗时", "unit": "分钟"}, categories=["甲区", "乙区"]),
+            chart("line", "连续时间缺值", "日", [{"label": "值", "values": [3, 6, None, 7, 8]}],
+                  categories=["一日", "二日", "三日", "四日", "五日"]),
+            chart("area", "投入面积", "月份", [{"label": "投入", "values": [3, 4, 7]}],
+                  categories=["一月", "二月", "三月"]),
+            chart("bar", "分类柱状", "月份", [{"label": "件数", "values": [4, 7, 1]}],
+                  categories=["一月", "二月", "三月"]),
+            chart("scatter", "检测散点", "分钟", [{"label": "读数", "points": [[1, 8], [3, 16], [13, 42]]}]),
             {"type": "vstack", "children": [
             chart("funnel", "订单阶段转化", "阶段", [{"label": "订单", "values": [2400, 960, 240, 0]}],
                   y={"label": "订单量", "unit": "单"}, categories=["浏览", "意向", "提交", "支付"]),

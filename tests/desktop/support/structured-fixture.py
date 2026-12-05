@@ -20,8 +20,11 @@ def fragments():
         "type": "panel",
         "title": "杠杆实验",
         "state": [{"name": "arm", "kind": "number", "label": "动力臂", "default": 2,
-                   "min": 1, "max": 4, "step": 1, "unit": "米"}],
-        "computed": [{"name": "effort", "expr": "60 / arm"}],
+                   "min": 1, "max": 4, "step": 1, "unit": "米"},
+                  {"name": "assist", "kind": "boolean", "label": "启用助力", "default": False},
+                  {"name": "load", "kind": "select", "label": "负载档位", "default": 60,
+                   "options": [{"value": 60, "label": "标准负载"}, {"value": 90, "label": "高负载"}]}],
+        "computed": [{"name": "effort", "expr": "if(assist, load / arm / 2, load / arm)"}],
     }
     fig = {
         "type": "chart", "kind": "line", "title": "动力臂与所需力",
@@ -67,7 +70,8 @@ def fragments():
         '**2 倍力臂作为示例。\n\n[参考资料](https://example.',
         'org/reference)\n\n| 参数 | 含义 |\n| --- | --- |\n| 动力臂 | 力臂长度 |\n\n',
         '{"component":' + encode(panel)[:-1] + ',"layout":{"type":"vstack","children":[' + encode(fig) + ',',
-        encode(metric) + ',' + encode(slider) + ',',
+        encode(metric) + ',' + encode(slider) + ',' +
+        encode({"type": "toggle", "bind": "assist"}) + ',' + encode({"type": "select", "bind": "load"}) + ',',
         '{"type":"text","text":"支点固定。"}]},"note":"忽略摩擦。"}}\n\n下面比较三组配重。\n\n'
         + '{"component":' + encode(bar)[:-2] + ',"series":[{"label":"重量","values":[3,6,',
         '9]}]}}}\n\n再看保存目录的分支。\n\n'

@@ -7,6 +7,9 @@ const require = createRequire(import.meta.url);
 const schema = require("@yunyi/protocol/schema");
 const moduleId = "virtual:yunyi-protocol";
 export default defineConfig({
+  // OpenUI's ESM entries use extensionless imports. Resolve them in Vite in
+  // jsdom just as the desktop build does, rather than using bare Node ESM.
+  test: { setupFiles: ["./tests/browser-shims.ts"], server: { deps: { inline: [/@openuidev\/react-ui/] } } },
   plugins: [
     {
       name: "yunyi-protocol",

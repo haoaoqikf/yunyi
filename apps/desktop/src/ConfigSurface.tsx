@@ -1,3 +1,5 @@
+import { Input } from "./design-system/components/Input";
+import { Card } from "./design-system/components/Card";
 import { useState } from "react";
 import { KeyRound, Settings2 } from "lucide-react";
 import { Button } from "./design-system/components/Button";
@@ -32,7 +34,7 @@ export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
   }
 
   return (
-    <section
+    <Card
       className="surface-config"
       data-state={surface.state}
       aria-label="配置"
@@ -66,7 +68,7 @@ export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
               ))}
             </select>
           ) : (
-            <input
+            <Input
               aria-label={label}
               type={secret ? "password" : "text"}
               autoComplete={secret ? "new-password" : "off"}
@@ -89,6 +91,6 @@ export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
           ))}
         </div>
       )}
-    </section>
+    </Card>
   );
 }

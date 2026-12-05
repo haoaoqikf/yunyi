@@ -19,8 +19,6 @@ vi.mock("echarts/core", () => ({
 vi.mock("echarts/charts", () => ({
   BarChart: {},
   LineChart: {},
-  PieChart: {},
-  ScatterChart: {},
   HeatmapChart: {},
   BoxplotChart: {},
   FunnelChart: {},
@@ -75,7 +73,7 @@ const panel: Panel = {
         value: { expr: "months", ast: ["v", "months"] },
         format: { style: "currency", digits: 0 },
       },
-      { type: "slider", bind: "monthly" },
+      { type: "number", bind: "monthly" },
     ],
   },
 };

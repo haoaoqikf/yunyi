@@ -949,33 +949,6 @@ fieldset p.setting-hint {
   font-size: 14px;
   font-weight: 620;
 }
-.steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.steps li {
-  border-top: 1px solid var(--line);
-}
-.steps summary {
-  padding: 9px 14px;
-  font-size: 14px;
-}
-.steps summary span {
-  margin: 0 10px 0 4px;
-  font:
-    12px Consolas,
-    monospace;
-  color: var(--muted);
-}
-.steps details[open] {
-  background: var(--fill);
-}
-.steps p {
-  margin: 0;
-  padding: 0 16px 12px 46px;
-  white-space: pre-wrap;
-}
 .table-scroll {
   overflow-x: auto;
 }
@@ -1013,6 +986,13 @@ th button {
   .composer { min-height: 52px; margin-bottom: var(--space-3); padding-inline: var(--space-3); }
 }
 
+/* OpenUI owns the card primitive; surface styles specify its density and state. */
+.ds-card.openui-card {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  gap: var(--space-2);
+}
 .surface-approval,
 .surface-config {
   border: 1px solid var(--line);

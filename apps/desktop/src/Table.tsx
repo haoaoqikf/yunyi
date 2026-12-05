@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@openuidev/react-ui/Table";
 import "@openuidev/react-ui/styles/table.css";
-import { OpenUITheme } from "./design-system/OpenUITheme";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
@@ -38,72 +37,70 @@ export function SortableTable({
     return descending ? -order : order;
   }) : rows;
   return (
-    <div className="table-scroll" data-yunyi-openui-theme>
-      <OpenUITheme>
-        <Table aria-label={label}>
-          <TableHeader>
-            <TableRow>
-              {columns.map((title, index) => {
-                const active = sort?.column === index;
-                const Icon = active
-                  ? sort.descending
-                    ? ArrowDown
-                    : ArrowUp
-                  : ChevronsUpDown;
-                return (
-                  <TableHead
-                    key={index}
-                    scope="col"
-                    align={numeric[index] ? "right" : "left"}
-                    aria-sort={
-                      active
-                        ? sort.descending
-                          ? "descending"
-                          : "ascending"
-                        : "none"
+    <div className="table-scroll">
+      <Table aria-label={label}>
+        <TableHeader>
+          <TableRow>
+            {columns.map((title, index) => {
+              const active = sort?.column === index;
+              const Icon = active
+                ? sort.descending
+                  ? ArrowDown
+                  : ArrowUp
+                : ChevronsUpDown;
+              return (
+                <TableHead
+                  key={index}
+                  scope="col"
+                  align={numeric[index] ? "right" : "left"}
+                  aria-sort={
+                    active
+                      ? sort.descending
+                        ? "descending"
+                        : "ascending"
+                      : "none"
+                  }
+                >
+                  <button
+                    onClick={() =>
+                      setSort({
+                        column: index,
+                        descending: active && !sort.descending,
+                      })
                     }
                   >
-                    <button
-                      onClick={() =>
-                        setSort({
-                          column: index,
-                          descending: active && !sort.descending,
-                        })
-                      }
-                    >
-                      {title}
-                      <Icon size={13} />
-                    </button>
-                  </TableHead>
-                );
-              })}
+                    {title}
+                    <Icon size={13} />
+                  </button>
+                </TableHead>
+              );
+            })}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {ordered.map((row, index) => (
+            <TableRow
+              key={index}
+              className={onSelect ? "selectable" : undefined}
+              tabIndex={onSelect ? 0 : undefined}
+              onClick={onSelect ? () => onSelect(row) : undefined}
+              onKeyDown={
+                onSelect
+                  ? (event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      event.preventDefault();
+                      onSelect(row);
+                    }
+                  : undefined
+              }
+            >
+              {row.map((value, column) => (
+                <TableCell key={column} align={numeric[column] ? "right" : "left"}>{value}</TableCell>
+              ))}
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {ordered.map((row, index) => (
-              <TableRow
-                key={index}
-                className={onSelect ? "selectable" : undefined}
-                tabIndex={onSelect ? 0 : undefined}
-                onClick={onSelect ? () => onSelect(row) : undefined}
-                onKeyDown={
-                  onSelect
-                    ? (event) => {
-                        if (event.key !== "Enter" && event.key !== " ") return;
-                        event.preventDefault();
-                        onSelect(row);
-                      }
-                    : undefined
-                }
-              >
-                {row.map((value, column) => (
-                  <TableCell key={column} align={numeric[column] ? "right" : "left"}>{value}</TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </OpenUITheme>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }

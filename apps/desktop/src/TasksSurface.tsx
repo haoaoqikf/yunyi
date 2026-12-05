@@ -1,3 +1,4 @@
+import { Card } from "./design-system/components/Card";
 import { Icon } from "./design-system/icons/Icon";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
@@ -9,7 +10,7 @@ export function TasksSurface({ surface }: SurfaceBodyProps) {
     calls?: number;
   }[];
   return (
-    <section className="surface-tasks" aria-label="当前任务">
+    <Card className="surface-tasks" aria-label="当前任务">
       <h4 className="ds-surface-title">
         <Icon name="tasks" />
         当前任务
@@ -29,6 +30,6 @@ export function TasksSurface({ surface }: SurfaceBodyProps) {
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }

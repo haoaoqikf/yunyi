@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Input } from "./design-system/components/Input";
 import { Button } from "./design-system/components/Button";
 import { call, errorText, type Api, type Provider, type SettingsData } from "./client";
 
@@ -165,8 +166,8 @@ function ProviderEditor({ provider, close, saved }: {
           </select>
         </label>}
         {(provider || preset) && <>
-          <label>显示名称<input autoFocus={!!provider} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
-          <label>API 密钥<input type="password" autoComplete="new-password" disabled={remove}
+          <label>显示名称<Input autoFocus={!!provider} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
+          <label>API 密钥<Input type="password" autoComplete="new-password" disabled={remove}
             placeholder={provider?.has_key ? "已配置，留空保留" : "请输入 API 密钥"}
             value={key} onChange={(e) => setKey(e.target.value)} /></label>
           {provider?.has_key && <label><input type="checkbox" checked={remove}
@@ -177,20 +178,20 @@ function ProviderEditor({ provider, close, saved }: {
               <option value="openai">OpenAI Chat Completions</option>
               <option value="anthropic">Anthropic Messages</option>
             </select></label>
-            <label>API 地址<input required type="url" value={draft.base_url}
+            <label>API 地址<Input required type="url" value={draft.base_url}
               onChange={(e) => setDraft({ ...draft, base_url: e.target.value })} /></label>
           </details>
           <h4>模型配置</h4>
           {draft.models.map((m, i) => <div className="settings-model" key={i}>
-            <label>模型 ID<input required value={m.id} onChange={(e) => changeModel(i, { id: e.target.value })} /></label>
-            <label>上下文窗口<input type="number" step="any" min="0" placeholder="256" value={m.size}
+            <label>模型 ID<Input required value={m.id} onChange={(e) => changeModel(i, { id: e.target.value })} /></label>
+            <label>上下文窗口<Input type="number" step="any" min="0" placeholder="256" value={m.size}
               onChange={(e) => changeModel(i, { size: e.target.value })} /></label>
             <label>单位<select value={m.unit} onChange={(e) => {
               const unit = e.target.value as Unit;
               const tokens = m.size ? Math.round(Number(m.size) * units[m.unit]) : 262144;
               changeModel(i, { unit, size: String(tokens / units[unit]) });
             }}><option>K</option><option>M</option></select></label>
-            <label>最大输出（Token）<input type="number" min="1" placeholder="16384" value={m.output}
+            <label>最大输出（Token）<Input type="number" min="1" placeholder="16384" value={m.output}
               onChange={(e) => changeModel(i, { output: e.target.value })} /></label>
             <label>图片输入<select value={m.image_input} onChange={(e) =>
               changeModel(i, { image_input: e.target.value as ImageInput })}>

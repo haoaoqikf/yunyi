@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LineChart } from "@openuidev/react-ui/Charts/LineChart";
 import "@openuidev/react-ui/styles/charts.css";
-import { OpenUITheme } from "../OpenUITheme";
 
 export type TrendSample = {year: number; primary: number; secondary: number};
 type Props = {
@@ -78,7 +77,7 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
           <div><dt><i aria-hidden="true" />{secondary}</dt><dd>{show(current.secondary)}<small>{unit}</small></dd></div>
         </dl>
       </div>
-      <div className="trend-reader" data-yunyi-openui-theme ref={plot}
+      <div className="trend-reader" ref={plot}
         onPointerLeave={() => { setReading(null); pickingY.current = null; }}
         onBlur={() => setReading(null)}
         onKeyDown={(e) => {
@@ -109,17 +108,15 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
             }
             setReading(low);
           }}>
-          <OpenUITheme>
-            <LineChart data={rows} categoryKey={category} variant="linear" condensed legend={false}
-              height={h} yTickCount={3} showDots crosshair
-              customPalette={["var(--data-primary)", "var(--data-comparison)"]}
-              onClick={(_, index) => {
-                const high = coordinate(index, 0), low = coordinate(index, 1), y = pickingY.current;
-                setReading(index);
-                const upper = y === null || !high || !low || Math.abs(y - high.y) <= Math.abs(y - low.y);
-                onPick?.(index, upper);
-              }} />
-          </OpenUITheme>
+          <LineChart data={rows} categoryKey={category} variant="linear" condensed legend={false}
+            height={h} yTickCount={3} showDots crosshair
+            customPalette={["var(--data-primary)", "var(--data-comparison)"]}
+            onClick={(_, index) => {
+              const high = coordinate(index, 0), low = coordinate(index, 1), y = pickingY.current;
+              setReading(index);
+              const upper = y === null || !high || !low || Math.abs(y - high.y) <= Math.abs(y - low.y);
+              onPick?.(index, upper);
+            }} />
         </div>
         <span className="trend-axis-year" aria-hidden="true">年</span>
       </div>

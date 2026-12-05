@@ -155,17 +155,15 @@ it("正文就绪即出现，表行与步骤在同一消息增量展示，确认�
   const larger = { ...table, layout: { ...table.layout, rows: [...table.layout.rows, ["丙", "3"]] } };
   send(4, body, [larger, steps]);
   await within(grid).findByText("丙");
-  const detail = (await within(pending).findByText("检查平衡点")).closest(
-    "details",
-  )!;
+  const detail = await within(pending).findByRole("button", { name: "检查平衡点" });
   fireEvent.click(within(pending).getByText("检查平衡点"));
-  expect(detail.open).toBe(true);
+  expect(detail.getAttribute("aria-expanded")).toBe("true");
   expect(
     vi.mocked(call).mock.calls.filter(([name]) => name === "timeline"),
   ).toHaveLength(priorReads);
   finish(body, [larger, steps]);
   await waitFor(() => expect(pending.id).toBe("msg-11"));
-  expect(detail.open && detail.isConnected && grid.isConnected).toBe(true);
+  expect(detail.getAttribute("aria-expanded") === "true" && detail.isConnected && grid.isConnected).toBe(true);
   expect(within(grid).getAllByRole("row")[1].textContent).toBe("乙1");
   send(2, "迟到");
   await within(pending).findByText(body, {}, { timeout: 3000 });

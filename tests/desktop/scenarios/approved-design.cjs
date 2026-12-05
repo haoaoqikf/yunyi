@@ -57,7 +57,7 @@ async function approvedDesign(page) {
   await editor.press("Enter");
   const fallback = reply.getByRole("figure", {name:"资产增长趋势"});
   await page.waitForFunction(() => document.querySelectorAll('article[data-author=assistant][id^=msg-]').length === 2);
-  await fallback.locator("canvas").waitFor();
+  await fallback.locator(".common-chart .openui-line-chart-line").first().waitFor();
   assert.equal(await fallback.getByRole("complementary", {name:"核心洞察"}).count(),0);
   await page.setViewportSize({width:1440,height:1040});
   await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
@@ -84,6 +84,10 @@ async function approvedDesign(page) {
   await selectedRow.press("Enter");
   await reply.getByText(/已选：10 年/).waitFor();
   assert.match(await adjustable.locator(".trend-result").innerText(), /21 年后的差额/);
+  await reply.getByRole("button", {name:"重置参数"}).click();
+  await adjustable.getByText("20 年后的差额").waitFor();
+  await slider.press("ArrowRight");
+  await adjustable.getByText("21 年后的差额").waitFor();
   await page.reload();
   await adjustable.getByText("20 年后的差额").waitFor(); // 历史按已有产品规则重读默认值
   console.log("PASS 已验收设计：实跑复利、分段贡献、键盘读数、窄窗深色及历史恢复；实跑滑杆更新、图表点选和表格排序/选择");

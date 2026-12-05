@@ -1,0 +1,15 @@
+.openui-switch-item-container { align-items: center; overflow: visible; }
+.ds-switch.openui-switch-item-root {
+  height: 22px; width: 36px; min-height: 0; margin: 0; padding: 0; border-radius: 999px;
+}
+.ds-switch .openui-switch-item-thumb { inset-inline-start: 2px; top: 50%; width: 16px; height: 16px; }
+.ds-switch .openui-switch-item-thumb[data-state="checked"] { transform: translate(14px, -50%); }
+.ds-choice { width: 100%; text-align: start; }
+.ds-switch:focus-visible,
+.ds-choice:focus-visible,
+.ds-disclosures button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.ds-disclosures .ds-disclosure-index { font: var(--text-secondary) var(--numeric-font); color: var(--muted); }
+.ds-disclosures p { margin: 0; font: var(--text-ui) var(--font-ui); white-space: pre-wrap; }
+@media (forced-colors: active) {
+  .ds-switch:focus-visible, .ds-choice:focus-visible, .ds-disclosures button:focus-visible { outline-color: Highlight; }
+}

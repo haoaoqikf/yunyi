@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { Slider as OpenUISlider } from "@openuidev/react-ui/Slider";
 import "@openuidev/react-ui/styles/slider.css";
-import { OpenUITheme } from "../OpenUITheme";
 
 type Props = {
   min: number;
@@ -23,10 +22,8 @@ export function Slider({ min, max, value, step, label, valueText, change }: Prop
     control?.setAttribute("aria-label", label);
     control?.setAttribute("aria-valuetext", valueText);
   }, [label, valueText]);
-  return <div className="ds-slider" data-yunyi-openui-theme>
-    <OpenUITheme>
-      <OpenUISlider ref={root} variant="continuous" min={min} max={max} step={step}
-        value={[value]} disabled={min === max} onValueChange={([next]) => change(next)} />
-    </OpenUITheme>
+  return <div className="ds-slider">
+    <OpenUISlider ref={root} variant="continuous" min={min} max={max} step={step}
+      value={[value]} disabled={min === max} onValueChange={([next]) => change(next)} />
   </div>;
 }

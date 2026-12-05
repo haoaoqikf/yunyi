@@ -1,3 +1,4 @@
+import { Card } from "./design-system/components/Card";
 import { useState } from "react";
 import { Button } from "./design-system/components/Button";
 import type { SurfaceBodyProps } from "./SurfaceHost";
@@ -15,7 +16,7 @@ export function MemoryCandidateSurface({ surface, act, busy }: SurfaceBodyProps)
   const canEdit = surface.actions.some(({ id }) => id === "edit");
   const category = String(surface.payload.category ?? "");
   return (
-    <section className="surface-memory" aria-label="记忆候选">
+    <Card className="surface-memory" aria-label="记忆候选">
       <h4 className="ds-surface-title">记忆候选</h4>
       <p>{categories[category] ?? category} · {String(surface.payload.scope ?? "全局")}</p>
       <p>{rule}</p>
@@ -35,6 +36,6 @@ export function MemoryCandidateSurface({ surface, act, busy }: SurfaceBodyProps)
         ))}
       </div>
       {surface.outcome && <p>{surface.outcome}</p>}
-    </section>
+    </Card>
   );
 }

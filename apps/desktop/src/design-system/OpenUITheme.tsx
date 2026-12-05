@@ -20,7 +20,7 @@ function appearance() {
 
 export function OpenUITheme({ children }: { children: ReactNode }) {
   const mode = useSyncExternalStore(subscribeAppearance, appearance);
-  return <ThemeProvider cssSelector="[data-yunyi-openui-theme]" mode={mode} lightTheme={theme} darkTheme={theme}>
+  return <ThemeProvider cssSelector=":root" mode={mode} lightTheme={theme} darkTheme={theme}>
     {children}
   </ThemeProvider>;
 }

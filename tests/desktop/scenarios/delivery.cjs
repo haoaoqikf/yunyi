@@ -78,10 +78,10 @@ async function delivery(page, ctx, { restarted = false } = {}) {
       await send(page, sequence + "下载这份 PDF");
       await page.getByText(sequence + "下载完成。", { exact: true }).waitFor();
       await requireNoPermission(page);
-      const card = page.locator("section.surface-file", { has: page.getByRole("heading", { name: filename, exact: true }) });
+      const card = page.getByRole("region", { name: "文件", exact: true }).filter({ has: page.getByRole("heading", { name: filename, exact: true }) });
       await card.getByText(path.join(root, filename), { exact: true }).waitFor();
     }
-    const folder = page.locator("section.surface-file", { has: page.getByRole("heading", { name: "delivery (1).pdf", exact: true }) });
+    const folder = page.getByRole("region", { name: "文件", exact: true }).filter({ has: page.getByRole("heading", { name: "delivery (1).pdf", exact: true }) });
     await folder.getByRole("button", { name: "打开所在目录" }).click();
     const receipt = path.join(ctx.data, "revealed.json");
     await waitFile(receipt);
@@ -100,7 +100,7 @@ async function delivery(page, ctx, { restarted = false } = {}) {
   } else {
     await showWeb(page, false);
     await showVisual(page);
-    await page.locator("section.surface-file").getByRole("heading", { name: "delivery (1).pdf", exact: true }).waitFor();
+    await page.getByRole("region", { name: "文件", exact: true }).getByRole("heading", { name: "delivery (1).pdf", exact: true }).waitFor();
   }
   assert.equal(await page.evaluate(() => window.__deliveryPromptSeen), false);
   console.log(restarted ? "PASS 重启后可打开原网页、操作内嵌演示并找到下载记录" : "PASS 实际核心保存的网页可预览和内嵌操作，下载不覆盖且不重复授权");

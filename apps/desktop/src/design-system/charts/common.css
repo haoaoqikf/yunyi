@@ -1,0 +1,18 @@
+.common-chart { min-width: 0; }
+.common-chart :is(.openui-line-chart-grid, .openui-area-chart-grid, .openui-bar-chart-grid) line {
+  stroke: var(--data-grid);
+  stroke-dasharray: none;
+}
+.common-chart :is(.openui-line-chart-line, .openui-area-chart-area-line) {
+  stroke-width: 2.25px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.common-chart .openui-line-chart-lines > g:nth-child(2) path { stroke-dasharray: 5 3; }
+@media (prefers-reduced-motion: no-preference) {
+  .common-chart .openui-line-chart-lines,
+  .common-chart .openui-area-chart-areas { animation: common-plot-reveal var(--motion-chart) var(--ease-ui) both; }
+}
+@keyframes common-plot-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.common-chart .chart-axis-label { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.common-chart .chart-axis-x { text-align: center; }

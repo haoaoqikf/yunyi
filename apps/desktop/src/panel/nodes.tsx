@@ -2,6 +2,8 @@
 
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
+import { Input } from "../design-system/components/Input";
+import { ChoiceInput, ToggleInput, Disclosures } from "../design-system/components/PanelControls";
 import { Slider } from "../design-system/components/Slider";
 import { SortableTable } from "../Table";
 import { formatValue } from "./format";
@@ -43,7 +45,7 @@ function NumberField({
     <label className="panel-input">
       <span className="panel-input-label">{decl.label}</span>
       <span className="panel-number">
-        <input
+        <Input
           type="number"
           value={draft}
           step={decl.step ?? "any"}
@@ -77,34 +79,11 @@ function BoundInput({ node }: { node: BoundNode }) {
   if (!decl) return null;
   const value = values[decl.name];
   if (node.type === "toggle") {
-    return (
-      <label className="panel-input panel-toggle">
-        <input
-          type="checkbox"
-          checked={value === true}
-          onChange={(event) => set(decl.name, event.currentTarget.checked)}
-        />
-        <span>{decl.label}</span>
-      </label>
-    );
+    return <ToggleInput label={decl.label} checked={value === true} change={(next) => set(decl.name, next)} />;
   }
   const number = typeof value === "number" ? value : 0;
   if (node.type === "select") {
-    return (
-      <label className="panel-input">
-        <span className="panel-input-label">{decl.label}</span>
-        <select
-          value={String(number)}
-          onChange={(event) => set(decl.name, Number(event.currentTarget.value))}
-        >
-          {(decl.options ?? []).map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </label>
-    );
+    return <ChoiceInput label={decl.label} value={number} options={decl.options ?? []} change={(next) => set(decl.name, next)} />;
   }
   if (node.type === "number") {
     return <NumberField decl={decl} value={number} change={(next) => set(decl.name, next)} />;
@@ -219,18 +198,7 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
     case "diagram":
       return <Suspense fallback={null}>{node.kind === "flow" ? <FlowDiagram node={node} /> : <DiagramView node={node} />}</Suspense>;
     case "disclosure":
-      return (
-        <ol className="steps">
-          {node.items.map((item, index) => (
-            <li key={index}>
-              <details>
-                <summary><span>{String(index + 1).padStart(2, "0")}</span>{item.label}</summary>
-                <p>{item.detail}</p>
-              </details>
-            </li>
-          ))}
-        </ol>
-      );
+      return <Disclosures items={node.items} />;
     case "table":
       return (
         <div className="panel-table">

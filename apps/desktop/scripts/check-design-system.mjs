@@ -6,7 +6,7 @@ import ts from "typescript";
 const root = realpathSync(fileURLToPath(new URL("../src/design-system/", import.meta.url)));
 const vendor = /^(?:react(?:\/jsx-runtime)?|lucide-react|echarts\/(?:core|charts|components|features|renderers))$/;
 // Pin and audit individual public entries; never import the whole OpenUI library here.
-const openUI = /^@openuidev\/react-ui\/(?:ThemeProvider|Slider|Table|Charts\/LineChart|styles\/(?:charts|slider|table)\.css)$/;
+const openUI = /^@openuidev\/react-ui\/(?:ThemeProvider|Slider|Table|Card|Button|Input|Select|SwitchItem|Accordion|Charts\/(?:Line|Area|Bar|Scatter|Pie)Chart|styles\/(?:charts|slider|table|card|button|input|select|switchItem|accordion)\.css)$/;
 const files = readdirSync(root, { recursive: true }).map((file) => join(root, file));
 const errors = [];
 function check(file, dependency) {

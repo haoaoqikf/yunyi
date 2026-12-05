@@ -1,3 +1,4 @@
+import { Card } from "./design-system/components/Card";
 import { ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { Button } from "./design-system/components/Button";
 import type { SurfaceBodyProps } from "./SurfaceHost";
@@ -37,7 +38,7 @@ export function ApprovalSurface({ surface, act, busy }: SurfaceBodyProps) {
         : ShieldX;
 
   return (
-    <section
+    <Card
       className="surface-approval"
       data-state={surface.state}
       aria-label="操作授权"
@@ -67,6 +68,6 @@ export function ApprovalSurface({ surface, act, busy }: SurfaceBodyProps) {
           ))}
         </div>
       )}
-    </section>
+    </Card>
   );
 }

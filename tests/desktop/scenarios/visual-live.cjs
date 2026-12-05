@@ -132,7 +132,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       if (id === "weather" || id === "compound-reading") {
         const reply = await finalReply();
         const chart = reply.locator(".panel-chart").first();
-        await chart.locator("canvas, .trend-reader svg").first().waitFor();
+        await chart.locator("canvas, .trend-reader svg, .common-chart svg[role=img]").first().waitFor();
         assert.match(await chart.getByRole("img").getAttribute("aria-label"), /折线图/);
         assert.equal(await reply.locator("iframe").count(), 0);
         assert.equal(await page.locator("aside.resource-panel").count(), 0);
@@ -209,7 +209,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         if (id !== "short-chat") {
           const panel = reply.locator(".panel").first();
           const slider = panel.getByRole("slider").first();
-          const plot = panel.locator("canvas").first();
+          const plot = panel.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
           await panel.waitFor({timeout: 6000}).catch(() => {
             throw new Error("最终回答缺少结构化面板");
           });
@@ -285,7 +285,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           await visualBlock.getByRole("button", {name: "查看文字结构"}).click();
           assert.match(await readable.innerText(), /默认.*目录/);
         } else {
-          await visualBlock.locator("canvas").waitFor();
+          await visualBlock.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").waitFor();
           const funnel = id === "native-funnel";
           assert.match(await visualBlock.getByRole("img").getAttribute("aria-label"), funnel ? /漏斗图/ : /折线图/);
           await openChartData(visualBlock);

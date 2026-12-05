@@ -10,14 +10,15 @@ async function statistics(page) {
   const figure = (name) => reply.getByRole("figure", { name, exact: true });
   async function table(name) {
     const parent = figure(name);
-    await parent.locator("canvas").first().waitFor();
-    const handle = await parent.locator("canvas").first().elementHandle();
+    const drawing = parent.locator("canvas, .common-chart svg[role=img]").first();
+    await drawing.waitFor();
     await page.waitForFunction((element) => {
+      if (element instanceof SVGElement) return element.querySelectorAll("path, circle, rect").length > 0;
       const context = element.getContext("2d");
       if (!context) return false;
       const pixels = context.getImageData(0, 0, element.width, element.height).data;
       return pixels.some((value, i) => i % 4 === 3 && value !== 0);
-    }, handle);
+    }, await drawing.elementHandle());
     await parent.locator("[aria-label=图表选项]").click();
     await parent.getByRole("button", { name: "数据", exact: true }).click();
     return parent.getByRole("table");
@@ -54,11 +55,25 @@ async function statistics(page) {
     await data.getByRole("button", { name: /材料甲.*3/ }).click();
     await figure(name).getByText(/已选：材料甲 · 3 吨/).waitFor();
   }
-  assert.notEqual(
-    await figure("配比构成").locator("canvas").first().evaluate((canvas) => canvas.toDataURL()),
-    await figure("比例圆环").locator("canvas").first().evaluate((canvas) => canvas.toDataURL()),
-    "饼图与环图的中心几何不同",
-  );
+  const slices = f => f.locator(".common-chart svg path[d]").evaluateAll(paths => paths.map(p => p.getAttribute("d")));
+  assert.notDeepEqual(await slices(figure("配比构成")), await slices(figure("比例圆环")), "饼图与环图的中心几何不同");
+  const gap = figure("连续时间缺值");
+  const path = gap.locator(".openui-line-chart-line");
+  await path.waitFor();
+  assert.equal((await path.getAttribute("d")).match(/M/g).length, 2, "缺一个值就留真实断点");
+  const scatter = figure("检测散点");
+  const point = scatter.locator(".openui-scatter-chart-dot").nth(2);
+  await point.waitFor();
+  await scatter.evaluate(el => el.scrollIntoView({block:"center"}));
+  const offset = await point.boundingBox();
+  const x = offset.x + offset.width / 2 - 2, y = offset.y + offset.height / 2 + 1;
+  await page.mouse.move(x, y);
+  await page.locator(".openui-portal-tooltip").filter({ hasText: /读数/ }).getByText("42", { exact: true }).waitFor();
+  await page.mouse.click(x, y);
+  await scatter.getByText(/已选：读数.*13.*42/).waitFor();
+  for (const [name, selector] of [["投入面积", ".openui-area-chart-container"], ["分类柱状", ".openui-bar-chart-container"]]) {
+    await figure(name).locator(selector).waitFor();
+  }
 
   const box = await table("两处养护分布");
   await box.getByRole("columnheader", { name: "中位数（分钟）" }).waitFor();

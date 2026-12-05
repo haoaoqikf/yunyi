@@ -1,3 +1,4 @@
+import { Button } from "./design-system/components/Button";
 import type { ChatMessage, TimelineData } from "./client";
 
 interface Suggestion {
@@ -74,9 +75,9 @@ export function ConversationSuggestions({
   return (
     <div className="conversation-suggestions" role="group" aria-label={label}>
       {items.map(({ label, draft }) => (
-        <button key={label} className="quiet" type="button" onClick={() => onChoose(draft)}>
+        <Button key={label} variant="quiet" onClick={() => onChoose(draft)}>
           {label}
-        </button>
+        </Button>
       ))}
     </div>
   );

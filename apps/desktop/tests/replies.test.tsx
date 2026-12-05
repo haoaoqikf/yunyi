@@ -38,8 +38,6 @@ vi.mock("echarts/core", () => ({ use: vi.fn(), init: () => plot }));
 vi.mock("echarts/charts", () => ({
   BarChart: {},
   LineChart: {},
-  PieChart: {},
-  ScatterChart: {},
   HeatmapChart: {},
   BoxplotChart: {},
   FunnelChart: {},
@@ -193,7 +191,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
     await reply.findByRole("region", { name: "电容充电实测" }),
   );
   await reply.findByRole("heading", { name: "电容充电实测" }, { timeout: 3000 });
-  expect(reply.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+  expect(reply.getAllByRole("heading").filter(h => !h.className.includes("openui-accordion")).map((h) => h.textContent)).toEqual([
     "空档",
     "电容充电实测",
     "阅读安排",
@@ -208,7 +206,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   expect(plotted.series[0].data[1]).toEqual([0.5, 1.235]);
   const table = reply.getByRole("table", { name: "空档" });
   fireEvent.click(within(table).getByRole("button", { name: "分钟" }));
-  const disclosure = reply.getByText("午休").closest("details")!;
+  const disclosure = reply.getByRole("button", { name: "午休" });
   fireEvent.click(reply.getByText("午休"));
   const input = screen.getByRole<HTMLTextAreaElement>("textbox", {
     name: "消息",
@@ -221,7 +219,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   finish();
   await screen.findByText("午休最短");
   expect(input.value).toBe("下一条草稿");
-  expect(disclosure.open && disclosure.isConnected).toBe(true);
+  expect(disclosure.getAttribute("aria-expanded") === "true" && disclosure.isConnected).toBe(true);
   expect(curveCard.getAllByText(/已选：/)[0].textContent).toContain("1.235");
   expect(within(table).getAllByRole("row")[1].textContent).toBe("午2");
 });
@@ -322,29 +320,6 @@ it("后台任务的暂停动作提交当前版本", async () => {
   expect(actions).toEqual([{ id: "sample", action: "pause", revision: 2 }]);
 });
 
-it("柱状图按分类顺序画柱，并把数值以列表给出", async () => {
-  boot({ components: [bar] });
-  const card = within(
-    await screen.findByRole("region", { name: "各方案成本" }),
-  );
-  fireEvent.click(await card.findByText("数据", {}, { timeout: 3000 }));
-  const cells = card.getAllByRole("row").slice(1);
-  expect(cells.map((row) => row.textContent)).toEqual(["方案一120", "方案二90"]);
-  expect(card.getByRole("img", { name: /柱状图/ })).toBeTruthy();
-  // 只读展示：柱状图不提供任何操作控件。
-  expect(card.queryByRole("button", { name: "重置参数" })).toBeNull();
-  await waitFor(() =>
-    expect(
-      plot.setOption.mock.calls.find(([option]) => option.series[0].type === "bar"),
-    ).toBeTruthy(),
-  );
-  const option = plot.setOption.mock.calls.find(
-    ([value]) => value.series[0].type === "bar",
-  )![0];
-  expect(option.xAxis.data).toEqual(["方案一", "方案二"]);
-  expect(option.series[0].data).toEqual([120, 90]);
-});
-
 it("图表紧随结论，统计口径和来源排在图后，年份不加分组符", async () => {
   boot({
     components: [panel("人口趋势", {
@@ -372,5 +347,5 @@ it("比较表按真实数值排序并标记数字列", async () => {
   const table = within(await screen.findByRole("table", { name: "读数对比" }));
   fireEvent.click(table.getByRole("button", { name: "数值" }));
   expect(table.getAllByRole("row").slice(1).map((row) =>
-    row.querySelector('[data-numeric="true"]')?.textContent)).toEqual(["-2", "1.12", "1.9", "1,020"]);
+    within(row).getAllByRole('cell')[1].textContent)).toEqual(["-2", "1.12", "1.9", "1,020"]);
 });

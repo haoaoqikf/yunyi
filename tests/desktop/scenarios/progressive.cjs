@@ -60,7 +60,7 @@ async function progressive(page, { data }) {
   assert.equal(await pending.count(), 1, "Markdown 表格继续在生成中显示");
   advance(3);
 
-  const chart = panel.locator("canvas").first();
+  const chart = panel.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
   await chart.waitFor();
   assert.equal(await slider.count(), 0, "只有完成的图形节点进入面板");
   const chartHandle = await chart.elementHandle();
@@ -103,6 +103,15 @@ async function progressive(page, { data }) {
   const comparison = reply.getByRole("table", { name: "核对时间" });
   await comparison.getByRole("button", { name: "耗时" }).click();
   assert.match(await comparison.getByRole("row").nth(1).innerText(), /默认/);
+  const toggle = panel.getByRole("switch", { name: "启用助力" });
+  const choice = panel.getByRole("combobox", { name: "负载档位" });
+  await toggle.press("Space");
+  assert.equal(await toggle.getAttribute("aria-checked"), "true");
+  assert.match(await metric.innerText(), /10/);
+  await choice.press("Enter");
+  await page.getByRole("option", { name: "高负载" }).click();
+  assert.match(await metric.innerText(), /15/);
+  assert.equal(await slider.getAttribute("aria-valuenow"), selected);
   const step = reply.getByText("核对选择", { exact: false });
   await step.click();
   await reply.getByText("看本次保存的位置。", { exact: true }).waitFor();
@@ -169,7 +178,7 @@ async function progressive(page, { data }) {
   await page.locator('.layout[data-preview-layout="split"]').waitFor();
   await checkReadingLane(reply, page, bar.locator(".panel-chart"));
   assert.equal(await side.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(245, 245, 247)", "浅灰预览与白色对话分层");
-  const expandedPlot = side.locator("canvas").first();
+  const expandedPlot = side.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
   await expandedPlot.waitFor();
   assert.equal(await side.getByText("正在加载面板…").count(), 0);
   if (evidence) {

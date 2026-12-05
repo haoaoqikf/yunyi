@@ -1,9 +1,11 @@
+import { Button } from "./design-system/components/Button";
+import { Card } from "./design-system/components/Card";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
 export function DecisionSurface({ surface, act, busy }: SurfaceBodyProps) {
   const { title, target, workdir, preview, choices = [] } = surface.payload;
   return (
-    <section className="surface-approval" aria-label="任务决策">
+    <Card className="surface-approval" aria-label="任务决策">
       <h4>{title}</h4>
       {workdir && <p>{workdir}</p>}
       {Array.isArray(target) && surface.origin === "high-impact" ? (
@@ -13,11 +15,11 @@ export function DecisionSurface({ surface, act, busy }: SurfaceBodyProps) {
       {surface.outcome && <p className="surface-state">{surface.outcome}</p>}
       <div className="surface-actions">
         {surface.actions.map(({ id }, index) => (
-          <button key={id} type="button" disabled={busy} onClick={() => void act(id)}>
+          <Button key={id} disabled={busy} onClick={() => void act(id)}>
             {choices[index]}
-          </button>
+          </Button>
         ))}
       </div>
-    </section>
+    </Card>
   );
 }
