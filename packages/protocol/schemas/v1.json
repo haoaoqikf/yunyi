@@ -124,6 +124,13 @@
               "items": { "$ref": "#/definitions/streamSnapshot" }
             },
             "history": { "$ref": "#/definitions/historyPage" },
+            "taskBoard": {
+              "type": "object", "additionalProperties": false, "required": ["active", "recent"],
+              "properties": {
+                "active": { "type": "array", "maxItems": 88, "items": { "$ref": "#/definitions/taskBoardItem" } },
+                "recent": { "type": "array", "maxItems": 30, "items": { "$ref": "#/definitions/taskBoardItem" } }
+              }
+            },
             "historyDetail": { "$ref": "#/definitions/historyDetailPage" },
             "workbench": { "type": "integer", "minimum": 1 },
             "workbenches": {
@@ -1701,6 +1708,23 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256
+    },
+    "taskBoardItem": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "title", "state", "detail"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 70 },
+        "kind": { "enum": ["reply", "analysis", "background"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "state": { "enum": ["waiting", "running", "confirmation", "completed", "stopped", "interrupted", "failed"] },
+        "detail": { "type": "string", "maxLength": 160 },
+        "updated": { "type": "string" },
+        "question": { "type": "integer", "minimum": 1 },
+        "analysis": { "type": "integer", "minimum": 1 },
+        "revision": { "type": "integer", "minimum": 1 },
+        "task": { "type": "string", "maxLength": 64 },
+        "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" }
+      }
     },
     "historyPage": {
       "type": "object", "additionalProperties": false, "required": ["items", "before"],

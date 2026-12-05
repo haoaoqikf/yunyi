@@ -11,7 +11,7 @@ from .agent.runtime import Runtime
 from .agent.progress import steps_for_run
 from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
-from . import checkpoints, memory_learning, workspace_history
+from . import checkpoints, memory_learning, task_board, workspace_history
 from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
@@ -109,6 +109,8 @@ class Service:
             "timeline": self.timeline,
             "history.search": self.history_search,
             "history.inspect": self.history_inspect,
+            "runs.overview": self.runs_overview,
+            "background.stop_run": self.background.stop_run,
             "resource.get": self.resource_get,
             "browser.open": self.open_external,
             "settings": self.settings,
@@ -677,6 +679,12 @@ class Service:
             self.discovery.dismiss(db, ids)
         self.emit("timeline", {})
         return {"saved": True}
+
+    def runs_overview(self):
+        frames = self.chat.active_stages()
+        workbenches = self.workbenches.snapshot()
+        with self.store.connect() as db:
+            return task_board.overview(db, frames, workbenches)
 
     def history_search(self, query="", before=None):
         with self.store.connect() as db:

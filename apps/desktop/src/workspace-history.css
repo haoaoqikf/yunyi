@@ -33,3 +33,20 @@
 @media (max-width: 620px) {
   .workspace-history { width: 100vw; height: 100dvh; max-height: none; inset: 0; border: 0; border-radius: 0; margin: 0; }
 }
+
+.workspace-task-group + .workspace-task-group { margin-block-start: var(--space-6); }
+.workspace-task-group h3 { margin: 0 0 var(--space-2); font: var(--text-figure) var(--font-ui); font-weight: 600; }
+.workspace-task-group ul { padding: 0; margin: 0; list-style: none; }
+.workspace-task-group li {
+  padding: var(--space-3) 0; display: flex; align-items: start; justify-content: space-between;
+  flex-wrap: wrap; gap: var(--space-2); border-block-end: 1px solid var(--line);
+}
+.workspace-task-info { display: grid; gap: var(--space-1); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.workspace-task-info small, .workspace-task-group p { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.workspace-task-info small[data-state="running"] { color: var(--accent); }
+.workspace-task-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+
+.workspace-task-info strong {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; font-weight: 600;
+}

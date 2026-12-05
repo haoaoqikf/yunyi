@@ -19,6 +19,14 @@ async function parallelLive(page, timeout) {
   }
   const first = await send(qs[0][0]);
   const second = await send(qs[1][0]);
+  await page.getByRole("button", { name: "打开任务面板", exact: true }).click();
+  const board = page.getByRole("dialog", { name: "任务面板", exact: true });
+  for (const [prompt] of qs) await board.getByText(prompt, { exact: true }).waitFor({ timeout });
+  if (process.env.YUNYI_BUSINESS_EVIDENCE) {
+    const path = require("node:path");
+    await page.screenshot({ path: path.join(process.env.YUNYI_BUSINESS_EVIDENCE, "yunyi-live-task-board.png"), animations: "disabled", caret: "hide" });
+  }
+  await board.getByRole("button", { name: "关闭任务面板", exact: true }).click();
   const times = await Promise.all([first, second].map(async ({start, question}, index) => {
     const questionId = (await question.getAttribute("id")).replace("msg-", "");
     const activity = page.locator(`#reply-in-progress-${questionId}`);

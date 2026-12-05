@@ -1799,5 +1799,9 @@ tr.selectable:focus-visible {
   .workspace-progress h2 { font: var(--text-main) var(--font-ui); font-weight: 650; margin: 0 0 var(--space-4); }
   .workspace-progress ul { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
   .workspace-progress li { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
+  .workspace-progress strong {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    overflow: hidden; font-weight: 580;
+  }
   .workspace-progress small { color: var(--muted); }
 }

@@ -45,6 +45,7 @@ import { PanelExpandContext } from "./panel/expand";
 import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./WorkspaceRoot";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
+import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { WorkspaceLayout, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
 import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
@@ -183,6 +184,7 @@ export default function App() {
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
   const [historyQuery, setHistoryQuery] = useState<string | null>(null);
+  const [tasksOpen, setTasksOpen] = useState(false);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -637,6 +639,12 @@ export default function App() {
     }
   }
   function submit() {
+    if (!drafts.length && !modals.length && taskBoardIntent(input)) {
+      setInput("");
+      setHistoryQuery(null);
+      setTasksOpen(true);
+      return;
+    }
     const historicalQuery = !drafts.length ? historicalIntent(input) : undefined;
     if (historicalQuery !== undefined && !decisionPending) {
       setInput("");
@@ -850,7 +858,9 @@ export default function App() {
         {rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
         {panel === "对话" ? <div className="toolbar-actions">
           <IconButton className="toolbar-icon" icon="history" label="打开历史" title="历史记录" disabled={decisionPending}
-            onClick={() => setHistoryQuery("")} />
+            onClick={() => { setTasksOpen(false); setHistoryQuery(""); }} />
+          <IconButton className="toolbar-icon" icon="tasks" label="打开任务面板" title="任务面板"
+            onClick={() => { setHistoryQuery(null); setTasksOpen(true); }} />
           {rootWorkspace && <Button variant="quiet" className="workspace-root-exit" onClick={exitAnalysisView}>返回对话</Button>}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
@@ -1100,7 +1110,7 @@ export default function App() {
             placeholder={rootWorkspace ? "继续调整这项分析…" : "给云仪发消息…"}
           />
           <IconButton variant="primary" icon="up" label="发送" type="submit"
-            disabled={busy || (!online && (drafts.length > 0 || decisionPending || historicalIntent(input) === undefined)) || (!input.trim() && !drafts.length)}
+            disabled={busy || (!online && (drafts.length > 0 || (decisionPending || historicalIntent(input) === undefined) && (modals.length > 0 || !taskBoardIntent(input)))) || (!input.trim() && !drafts.length)}
           />
         </form>
         </div>
@@ -1128,6 +1138,10 @@ export default function App() {
           />
         </Suspense>
       )}
+      {tasksOpen && !modals.length && <WorkspaceTasks online={online}
+        onReconnect={() => void connect(true)} onClose={() => setTasksOpen(false)}
+        onReply={question => { setTasksOpen(false); locate(question); }}
+        onAnalysis={id => { setTasksOpen(false); void revealWorkbench(id); }} />}
       {historyQuery !== null && !decisionPending && <WorkspaceHistory
         initial={historyQuery} onClose={() => setHistoryQuery(null)}
         onResume={id => { setHistoryQuery(null); void revealWorkbench(id); }}

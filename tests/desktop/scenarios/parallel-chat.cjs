@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
-async function parallelChat(page, { calls, data, request, disconnect, reconnect }) {
+async function parallelChat(page, { calls, data, request, disconnect, reconnect, restart }) {
   page.setDefaultTimeout(16000);
   const editor = page.getByRole("textbox", { name: "消息", exact: true });
   const sendButton = page.getByRole("button", { name: "发送", exact: true });
@@ -46,13 +46,29 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect 
   await rail.getByText(firstQuestion, { exact: true }).waitFor();
   await rail.getByText(secondQuestion, { exact: true }).waitFor();
   await businessShot(page, "T02", "concurrent-replies");
+  const boardEntry = page.getByRole("button", { name: "打开任务面板", exact: true });
+  const board = page.getByRole("dialog", { name: "任务面板", exact: true });
+  const boardSection = title => board.getByRole("region", { name: title, exact: true });
+  const row = (title, prompt) => boardSection(title).getByRole("listitem").filter({ hasText: prompt });
+  await send("打开任务面板");
+  await row("当前任务", firstQuestion).waitFor();
+  await row("当前任务", secondQuestion).waitFor();
+  await businessShot(page, "T02", "task-board");
+  await board.getByRole("button", { name: "关闭任务面板" }).click();
+  await pending(first.id).getByText(firstText, { exact: true }).waitFor();
+
 
   await editor.fill(draft);
+  await boardEntry.click();
+  await row("当前任务", firstQuestion).waitFor();
   await disconnect();
-  await page.getByText("本地核心已断开。", { exact: true }).waitFor();
+  await board.getByText(/本地核心未连接/).waitFor();
+  assert.equal(await row("当前任务", firstQuestion).getByRole("button", { name: "停止", exact: true }).isDisabled(), true);
   await businessShot(page, "A06", "disconnected");
   reconnect();
-  await page.getByRole("button", { name: "重新连接", exact: true }).click();
+  await board.getByRole("button", { name: "重新连接", exact: true }).click();
+  await row("当前任务", firstQuestion).getByRole("button", { name: "停止", exact: true }).waitFor();
+  await board.getByRole("button", { name: "关闭任务面板" }).click();
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   await pending(first.id).getByText(firstText, { exact: true }).waitFor();
   await pending(second.id).getByText(secondText, { exact: true }).waitFor();
@@ -75,7 +91,11 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect 
   console.log("PASS T03 并行任务与新加入的待确认委托实时更新，总览不列自身");
   await editor.fill(draft);
 
-  await pending(first.id).getByRole("button", { name: "停止回答", exact: true }).click();
+  await boardEntry.click();
+  await row("当前任务", firstQuestion).getByRole("button", { name: "停止", exact: true }).click();
+  await row("近期运行", firstQuestion).getByText("已停止", { exact: true }).waitFor();
+  await row("近期运行", secondQuestion).getByText("已完成", { exact: true }).waitFor();
+  await board.getByRole("button", { name: "关闭任务面板" }).click();
   await pending(first.id).waitFor({ state: "detached" });
   const stopped = page.locator(`#reply-in-progress-${first.id}[data-status='回答中断']`);
   await stopped.getByText(firstText, { exact: true }).waitFor();
@@ -110,6 +130,20 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect 
   assert.equal(calls.filter(call => call.method === "chat.retry").at(-1).params.id, Number(originalId.slice(4)));
   await businessShot(page, "A06", "successful-retry-original-question");
   console.log("PASS A06 HTTP 失败后可重试；回复落回原问题，不生成重复提问");
+  const crashPrompt = "模拟核心意外退出";
+  await send(crashPrompt);
+  await inbox.getByText("中断测试已开始。", { exact: true }).waitFor();
+  await boardEntry.click();
+  await row("当前任务", crashPrompt).waitFor();
+  await restart({ crash: true });
+  await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  await boardEntry.click();
+  await row("近期运行", crashPrompt).getByText("已中断", { exact: true }).waitFor();
+  assert.equal(await row("当前任务", crashPrompt).count(), 0);
+  assert.equal(await row("近期运行", crashPrompt).getByRole("button", { name: "停止", exact: true }).count(), 0);
+  assert.equal(fs.readFileSync(path.join(data, "parallel-crash-probe"), "utf8"), "requested\n");
+  console.log("PASS 任务面板热重连后继续显示实时状态、独立停止；核心强制退出后显示已中断且不重放");
+
 }
 
 module.exports = { parallelChat };

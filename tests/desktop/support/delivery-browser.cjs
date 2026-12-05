@@ -104,6 +104,12 @@ function start(script, data, onEvent = () => {}) {
         child.stdin.write(JSON.stringify(packet) + "\n");
       });
     },
+    async crash() {
+      if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+      const exit = new Promise(resolve => child.once("exit", resolve));
+      child.kill("SIGKILL");
+      await exit;
+    },
     async close() {
       if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
       const exit = new Promise((resolve) => child.once("exit", resolve));
@@ -207,8 +213,9 @@ async function main() {
             await page.evaluate(() => window.__deliveryDispatch({}, "core-offline"));
           },
           reconnect() { connected = true; },
-          async restart() {
-            await core.close();
+          async restart({ crash = false } = {}) {
+            if (crash) await core.crash();
+            else await core.close();
             core = start("delivery-core.py", data, forward);
             await core.ready;
             await page.reload();

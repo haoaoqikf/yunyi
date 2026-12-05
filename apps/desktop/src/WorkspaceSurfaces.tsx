@@ -279,7 +279,7 @@ export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progres
       ? <aside className="workspace-progress" aria-label="任务进度">
         <h2>任务进度</h2>
         <ul>{progress.map(item => <li key={item.key} data-task-key={item.key}>
-          <strong>{item.title}</strong><small>{item.detail}</small>
+          <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
         </li>)}</ul>
       </aside>
       : host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}

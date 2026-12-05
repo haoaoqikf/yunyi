@@ -78,7 +78,7 @@ def test_same_day_and_bounded_interval():
 
 
 @pytest.mark.parametrize(("cancel", "expected"), [
-    ("timeout", "超时"), ("pause", "已停止"), ("revoke", "已停止"),
+    ("timeout", "超时"), ("pause", "已停止"), ("revoke", "已停止"), ("current-run", "已停止"),
 ])
 def test_inflight_task_stops_without_delivery(external_store, vault, cancel, expected):
     store = external_store
@@ -95,7 +95,11 @@ def test_inflight_task_stops_without_delivery(external_store, vault, cancel, exp
     )
     try:
         tasks.action("slow", "run", task["revision"])
-        thread, _ = tasks.running["slow"]
+        thread, _, run = tasks.running["slow"]
+        if cancel == "current-run":
+            assert tasks.stop_run("slow", "previous-run") == {"requested": False}
+            assert tasks.stop_run("slow", run) == {"requested": True}
+            assert tasks.get("slow")["state"] == "启用"
         if cancel == "pause":
             tasks.action("slow", "pause", task["revision"])
         if cancel == "revoke":

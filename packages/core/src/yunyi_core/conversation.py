@@ -540,6 +540,10 @@ class Conversation:
                 active[0].cancel()
         return {"requested": active is not None}
 
+    def active_stages(self):
+        with self.lock:
+            return {mid: self._streams.get(mid, {}).get("stage") for mid in self._active}
+
     def snapshots(self, visible):
         with self.lock:
             return [self._streams[mid] for mid in sorted(visible) if mid in self._streams]

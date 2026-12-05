@@ -208,6 +208,16 @@ class BackgroundTasks:
         self.wake.set()
         return self.get(id)
 
+    def stop_run(self, task, run):
+        if not isinstance(task, str) or not isinstance(run, str):
+            raise UserError("停止后台执行需要有效的任务和运行编号。")
+        with self.lock:
+            active = self.running.get(task)
+            if active is None or active[2] != run:
+                return {"requested": False}
+            active[1]()
+        return {"requested": True}
+
     def tick(self):
         if not self.trust.permits("background"):
             return
@@ -330,7 +340,7 @@ class BackgroundTasks:
                     self.wake.set()
 
         thread = Thread(target=collect, daemon=True, name=f"background-{id}")
-        self.running[id] = (thread, cancel)
+        self.running[id] = (thread, cancel, run)
         thread.start()
 
     @staticmethod
@@ -394,10 +404,10 @@ class BackgroundTasks:
         with self.lock:
             self.closed = True
             running = tuple(self.running.values())
-        for _, cancel in running:
+        for _, cancel, _ in running:
             try:
                 cancel()
             except (OSError, subprocess.SubprocessError):
                 log.warning("后台任务进程未能及时停止")
-        for thread, _ in running:
+        for thread, _, _ in running:
             thread.join(timeout=2)
