@@ -96,9 +96,18 @@ def web_display_hint(text):
     return max(choices)[1] if choices else None
 
 
+_PANEL_REQUEST = re.compile(r"(?:云仪|内置|原生|声明式|结构化|组合)的?(?:交互)?面板")
+_FLOW_CONTROLS = re.compile(r"滑[块杆条]|联动|点击[^，。；]{0,12}(?:修改|切换|运行)")
+
+
+def wants_openui_flow(text):
+    return (named_native_visual(text) == ("diagram", "flow")
+            and not _PANEL_REQUEST.search(text) and not _FLOW_CONTROLS.search(text))
+
+
 def wants_native_panel(text):
-    return named_native_visual(text) is not None or bool(
-        re.search(r"(?:云仪|内置|原生|声明式|结构化|组合)的?(?:交互)?面板", text))
+    return not wants_openui_flow(text) and (
+        named_native_visual(text) is not None or bool(_PANEL_REQUEST.search(text)))
 
 
 def wants_visual(text):

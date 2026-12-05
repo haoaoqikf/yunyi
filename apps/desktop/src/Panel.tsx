@@ -57,7 +57,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   const publish = usePanelFocus();
   const published = useRef(false);
   const isStatic = !part.state.length && !part.computed.length;
-  const dense = part.layout.type === "diagram" && part.layout.nodes.length > 8;
+  const dense = part.layout.type === "diagram" && part.layout.flowLanes == null && part.layout.nodes.length > 8;
   const [showFull, setShowFull] = useState(false);
   const sideAction = expandable && expand && messageId !== undefined && messageId > 0;
   const figure = part.layout.type === "chart" || part.layout.type === "diagram" ? part.layout : null;

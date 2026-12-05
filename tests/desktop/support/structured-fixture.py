@@ -120,14 +120,22 @@ def main():
                          'root = Visual([trend])\ntrend = TrendChart("每月记录", "项", ["一月", "二月", "三月"], '
                          '[{label: "合计", values: [1, 4, 6]}])'
                          "\n```\n", "\n三月记录最多。"]
-            if args.openui_check and "画目录分支" in text:
+            if args.openui_check and "给我画一个流程图吧。" in text and "坏格式流程图" not in text:
                 parts = ["## 目录选择\n\n```yunyi-openui\n"
-                         'root = Visual([flow])\nflow = FlowChart("保存目录", [{id: "work", label: "已有工作目录？", shape: "decision"}, '
-                         '{id: "fallback", label: "使用默认目录"}], [{from: "work", to: "fallback", label: "否"}])'
-                         "\n```\n\n没有工作目录时直接用默认目录。"
+                         'root = Visual([flow])\nflow = FlowChart("保存目录", 1, [work, fallback, no])\n',
+                         'work = FlowNode("work", "已有工作目录？", 0, 0, "decision")\n',
+                         'fallback = FlowNode("fallback", "使用默认',
+                         '目录", 1, 0)\n',
+                         'no = FlowEdge("work", "fallback", "否")\n',
+                         "```\n\n没有工作目录时直接用默认目录。"
                          "\n\n```yunyi-openui\nroot = Visual([])\n"
                          'blocked = @OpenUrl("https://example.com")'
                          "\n```"]
+            if args.openui_check and "坏格式流程图" in text:
+                parts = [encode({
+                    "body": "流程说明仍可阅读。", "component": {"type": "panel", "layout": {"type": "diagram"}},
+                    "metadata": {"internal": "只用于检查有没有泄漏"},
+                })]
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("connection", "close")

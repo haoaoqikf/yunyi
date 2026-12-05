@@ -16,6 +16,8 @@ const cases = [
   ["web-card", "做一个完整网页作为作品集。要有顶部导航、项目展示和自我介绍。请实际生成保存为 HTML，只给我打开链接，不要在对话里内嵌。"],
   ["short-chat", "请用一句完整的话回答：你好，欢迎来到云仪。不要调用工具。"],
   ["mixed-panel", "用一段中文、一张折线图和一个能联动读数的滑杆，讲解定速运动。先说明距离等于速度乘以时间；用一张云仪内置的声明式面板（不要调用网页工具）展示时间、速度和距离。要求可以拖动速度，并改变面板的距离指标读数和图上的轨迹。最后在面板脚注加一条口径说明，使用秒和米。"],
+  ["openui-flow-request", "给我画一个流程图吧。"],
+  ["openui-flow-branch", "画一个流程图：收到退款申请后检查是否超过 7 天。未超过就原路退款，超过则转人工复核。判断节点的出边标记是和否，图后简短说明两条分支。"],
   ["native-flow", "给第一次用云仪的人讲清楚这套文件保存规则：用户指定目录时优先用它；没指定时如果当前任务有项目目录就保存到项目内；没有项目目录就放到默认输出目录。最后解释这不会改变下一个任务的默认目录。"],
   ["native-trend", "请帮我看这组每月账户结余，2025 年 1 月 20 元、2 月 35 元、3 月 27 元、4 月 51 元、5 月 49 元。先说总体变化，解释两次回落，并在最后标明统计口径是月末余额。"],
   ["openui-trend", "请分析月末余额：一月 20 元、二月 35 元、三月 27 元、四月 51 元、五月 49 元。先给结论，然后按系统指导使用 yunyi-openui 的 Visual 和 TrendChart，在围栏后说明最后一次回落；不要输出网页或 JSON 面板。"],
@@ -240,6 +242,28 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         if (id === "short-chat") assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id,
           id !== "short-chat" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
+        continue;
+      }
+      if (id === "openui-flow-request" || id === "openui-flow-branch") {
+        const reply = await finalReply();
+        const figure = reply.locator("[data-yunyi-openui] .panel-diagram").first();
+        await figure.waitFor();
+        const svg = figure.locator("svg[role=img]");
+        assert(await svg.locator("[data-diagram-node]").count() >= (id.endsWith("branch") ? 4 : 2));
+        assert(await svg.locator("[data-diagram-edge]").count() >= (id.endsWith("branch") ? 3 : 1));
+        assert.doesNotMatch(await reply.innerText(), /"component"|"nodes"|FlowNode\(|未能.*(?:生成|显示)/);
+        assert.equal(await reply.locator("iframe").count(), 0);
+        if (id.endsWith("branch")) {
+          const canvas = (await svg.textContent()).replace(/\s+/g, "");
+          for (const word of ["退款", "7", "人工", "是", "否"]) assert(canvas.includes(word), "分支缺少：" + word);
+        }
+        await page.reload();
+        await figure.waitFor();
+        if (evidence) {
+          fs.mkdirSync(evidence, {recursive: true});
+          await reply.screenshot({path: path.join(evidence, id + ".png")});
+        }
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "流程图和连线可见，重开恢复且无协议源码");
         continue;
       }
       if (["native-flow", "native-trend", "native-funnel", "openui-trend"].includes(id)) {

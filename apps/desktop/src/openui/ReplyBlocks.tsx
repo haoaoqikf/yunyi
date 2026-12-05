@@ -5,6 +5,7 @@ import { SortableTable } from "../Table";
 
 const PanelCard = lazy(() => import("../Panel").then((mod) => ({ default: mod.PanelCard })));
 const Origin = createContext<number | undefined>(undefined);
+const Streaming = createContext(false);
 const label = z.string().min(1).max(120);
 const trendProps = z.object({
   title: label,
@@ -61,28 +62,74 @@ const DataTable = defineComponent({
   },
 });
 const nodeId = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/);
-const flowProps = z.object({
-  title: label,
-  nodes: z.array(z.object({
-    id: nodeId, label,
-    shape: z.enum(["process", "decision", "terminal"]).optional(),
-  })).min(1).max(24),
-  edges: z.array(z.object({ from: nodeId, to: nodeId, label: label.optional() })).max(40),
+const flowLabel = z.string().trim().min(1).max(80);
+const flowNodeProps = z.object({
+  id: nodeId, label: flowLabel, rank: z.number().int().min(0).max(23), lane: z.number().int().min(0).max(4),
+  shape: z.enum(["process", "decision", "terminal"]).optional(),
 });
+const flowEdgeProps = z.object({ from: nodeId, to: nodeId, label: flowLabel.optional() });
+const FlowNode = defineComponent({
+  name: "FlowNode", description: "带固定层、列坐标的流程节点；只能作为 FlowChart 的数据。",
+  props: flowNodeProps, component: () => null,
+});
+const FlowEdge = defineComponent({
+  name: "FlowEdge", description: "连接两个流程节点 id；只能作为 FlowChart 的数据。",
+  props: flowEdgeProps, component: () => null,
+});
+const flowProps = z.object({
+  title: flowLabel, lanes: z.number().int().min(1).max(5),
+  items: z.array(z.union([FlowNode.ref, FlowEdge.ref])).max(60),
+});
+// OpenUI 的 ref 用于描述模型的源语法；渲染器传入的已解析引用含 typeName 和 props。
+const resolvedFlowProps = flowProps.extend({
+  items: z.array(z.object({
+    type: z.literal("element"), typeName: z.enum(["FlowNode", "FlowEdge"]), props: z.unknown(),
+  })).max(60),
+});
+const invalidFlow = <p role="status">流程图未能完整显示，请重试。</p>;
 const FlowChart = defineComponent({
   name: "FlowChart",
-  description: "使用云仪原有的流程图。节点 id 唯一，边只能引用已声明的节点。",
+  description: "按声明顺序显示完整节点；边只有在两端节点可用时才可显示。",
   props: flowProps,
   component: ({ props }) => {
     const messageId = useContext(Origin);
-    const { data, success } = flowProps.safeParse(props);
-    if (!success) return null;
-    const ids = new Set(data.nodes.map(({ id }) => id));
-    if (ids.size !== data.nodes.length || data.edges.some(({ from, to }) => !ids.has(from) || !ids.has(to)))
-      return null;
+    const streaming = useContext(Streaming);
+    const { data, success } = resolvedFlowProps.safeParse(props);
+    if (!success) return streaming ? null : invalidFlow;
+    const ids = new Set<string>(), slots = new Set<string>(), links = new Set<string>();
+    const nodes: z.infer<typeof flowNodeProps>[] = [];
+    const edges: z.infer<typeof flowEdgeProps>[] = [];
+    let incomplete = false;
+    for (const item of data.items) {
+      if (item.typeName === "FlowNode") {
+        const parsed = flowNodeProps.safeParse(item.props);
+        if (!parsed.success) { incomplete = true; continue; }
+        const node = parsed.data;
+        const slot = `${node.rank}/${node.lane}`;
+        if (ids.has(node.id) || slots.has(slot) || node.lane >= data.lanes || nodes.length >= 24) {
+          incomplete = true; continue;
+        }
+        ids.add(node.id);
+        slots.add(slot);
+        nodes.push(node);
+      }
+    }
+    for (const item of data.items) {
+      if (item.typeName !== "FlowEdge") continue;
+      const parsed = flowEdgeProps.safeParse(item.props);
+      if (!parsed.success) { incomplete = true; continue; }
+      const edge = parsed.data;
+      const key = `${edge.from}/${edge.to}`;
+      if (!ids.has(edge.from) || !ids.has(edge.to) || links.has(key) || edges.length >= 36) {
+        incomplete = true; continue;
+      }
+      links.add(key);
+      edges.push(edge);
+    }
+    if (!streaming && (incomplete || nodes.length < 2 || !edges.length)) return invalidFlow;
     return <Suspense fallback={<p role="status">正在加载图形…</p>}>
       <PanelCard messageId={messageId} part={{ type: "panel", title: data.title, state: [], computed: [],
-        layout: { type: "diagram", kind: "flow", title: data.title, nodes: data.nodes, edges: data.edges },
+        layout: { type: "diagram", kind: "flow", title: data.title, nodes, edges, flowLanes: data.lanes },
       }} />
     </Suspense>;
   },
@@ -94,10 +141,10 @@ const Visual = defineComponent({
   component: ({ props, renderNode }) => <div className="openui-visual">{renderNode(props.children)}</div>,
 });
 
-const catalog = createLibrary({ root: "Visual", components: [Visual, TrendChart, BarChart, DataTable, FlowChart] });
+const catalog = createLibrary({ root: "Visual", components: [Visual, TrendChart, BarChart, DataTable, FlowChart, FlowNode, FlowEdge] });
 // 目录只接受常量与组件组合，不提供宿主调用、URL 副作用、工具、查询和表单提交。
 const allowed = (source: string) => {
-  if (source.length > 24_000 || source.split("\n").length > 50) return false;
+  if (source.length > 24_000 || source.split("\n").length > 74) return false;
   const lexical = source.replace(/"(?:[^"\\]|\\.)*"/g, '""');
   if (/[@$]|\]\]>openui:|\b(?:Query|Mutation)\s*\(/.test(lexical)) return false;
   let depth = 0;
@@ -114,18 +161,24 @@ const unrenderable = <p role="status">这段图形未能显示。</p>;
 export function OpenUIVisualBlock({ source, streaming, messageId }: {
   source: string; streaming: boolean; messageId?: number;
 }) {
+  const flow = /(?:^|\n)\s*\w+\s*=\s*FlowChart\s*\(/.test(source);
+  // SDK 会给半句话自动补括号。只让完整的行推进流程图，不显示未写完的节点或分支标签。
+  const input = flow && streaming ? source.slice(0, source.lastIndexOf("\n") + 1) : source;
   const show = useMemo(() => {
-    if (!allowed(source)) return false;
+    if (source.length > 24_000 || !allowed(input)) return false;
     if (streaming) return true;
     try {
-      const root = parser.parse(source).root;
-      return root?.typeName === "Visual" && Array.isArray(root.props.children) && root.props.children.length > 0;
+      const { root, meta } = parser.parse(input);
+      return root?.typeName === "Visual" && Array.isArray(root.props.children) && root.props.children.length > 0
+        && (!flow || (!meta.incomplete && !meta.unresolved.length && !meta.errors.length));
     } catch { return false; }
-  }, [source, streaming]);
-  if (!show) return unrenderable;
+  }, [source, input, flow, streaming]);
+  if (!show) return flow ? invalidFlow : unrenderable;
   return <Origin.Provider value={messageId}>
-    <Renderer.Root response={source} library={catalog} isStreaming={streaming} toolProvider={null}>
-      <Renderer.Content data-yunyi-openui="" />
-    </Renderer.Root>
+    <Streaming.Provider value={streaming}>
+      <Renderer.Root response={input} library={catalog} isStreaming={streaming} toolProvider={null}>
+        <Renderer.Content data-yunyi-openui="" />
+      </Renderer.Root>
+    </Streaming.Provider>
   </Origin.Provider>;
 }

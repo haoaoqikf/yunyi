@@ -44,11 +44,11 @@ from .workspaces import audio_only, question_text, resolve_workspace
 
 from .. import surface_policy
 from ..errors import UserError
-from ..replies import parse_reply
+from ..replies import OPENUI_FLOW_GUIDANCE, has_openui_flow, parse_reply
 from . import models, tools
 from .prompt import (
     COMPACT_TOOLS, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    named_native_visual, named_visual_guidance, wants_native_panel, wants_visual,
+    named_native_visual, named_visual_guidance, wants_native_panel, wants_openui_flow, wants_visual,
 )
 
 COMMAND_TIMEOUT = 60.0
@@ -249,7 +249,7 @@ class Runtime:
         )
 
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
-               audio_task=False, native_panel=False, read_only=False, read_target=""):
+               audio_task=False, native_panel=False, read_only=False, read_target="", on_retry=None):
         shell = None
         if not inquiry and not audio_task and not read_only and capability_state.local_tools_available(workdir, compact):
             shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
@@ -266,7 +266,8 @@ class Runtime:
             ])
         if shell is not None:
             capabilities.append(shell)
-        requested = question_text(self.store, ctx.question) if native_panel and not compact else ""
+        requested = question_text(self.store, ctx.question) if not inquiry else ""
+        openui_flow = wants_openui_flow(requested)
         def wants(words):
             return any(word in requested and not any(
                 f"{prefix}{word}" in requested for prefix in ("不要", "无需", "不用")
@@ -285,11 +286,33 @@ class Runtime:
                    + (f"只可读取这一文件：{Path(read_target).name}。" if read_target else "")
                    if read_only else "")
                 + (PANEL_FOCUS + target_guidance + (PANEL_CONTROLS if has_controls else "") if native_panel and not compact
+                   else "\n" + OPENUI_FLOW_GUIDANCE if openui_flow
                    else VISUAL_FOCUS if visual and not compact else "")
             ),
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
+        if openui_flow:
+            attempted = False
+
+            @agent.output_validator
+            def require_openui_flow(output):
+                nonlocal attempted
+                if not isinstance(output, str):
+                    return output
+                try:
+                    text, _, _ = parse_reply(output, requested)
+                except UserError:
+                    text = ""
+                if has_openui_flow(text):
+                    return output
+                if not attempted:
+                    attempted = True
+                    if on_retry is not None:
+                        on_retry()
+                    raise ModelRetry("没有生成可展示的流程图。请用一个完整的 yunyi-openui 围栏，按指令定义 FlowChart、FlowNode、FlowEdge。不要用 JSON。")
+                return (text + "\n\n流程图未能生成，请重试。").strip()
+
         if native_panel and not compact:
             kinds = (
                 ("chart", ("折线图", "曲线", "柱状图", "散点图", "瀑布图", "漏斗图", "桑基图", "关系图", "热力图", "箱线图")),
@@ -382,7 +405,7 @@ class Runtime:
         ctx = self._context(item, workdir, question, run)
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
                             visual=visual, audio_task=audio_only(body), native_panel=native_panel,
-                            read_only=read_only, read_target=read_target)
+                            read_only=read_only, read_target=read_target, on_retry=on_reset)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
@@ -706,7 +729,7 @@ class Runtime:
             return Outcome(run=run, error=str(exc))
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,
                             audio_task=audio_only(body), native_panel=native_panel,
-                            read_only=read_target is not None, read_target=read_target or "")
+                            read_only=read_target is not None, read_target=read_target or "", on_retry=on_reset)
         token = CancellationToken()
         with self.lock:
             with self.store.connect() as db:
