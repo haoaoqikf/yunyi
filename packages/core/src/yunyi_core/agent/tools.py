@@ -16,7 +16,7 @@ from ..background import is_within_git_checkout
 from ..errors import UserError
 from ..file_delivery import export_file, fetch_download, safe_filename, user_desktop
 from ..resources import MAX_IMPORT_BYTES, infer_kind
-from .capabilities import question_kind
+from .capabilities import question_kind, record_capability
 from .computer_specs import query_computer_specs
 from .audio import AudioAction, Volume, output_audio
 from .workspaces import audio_only, question_text, setting_intent, user_paths
@@ -251,6 +251,7 @@ def register(agent, ctx, *, history_only=False):
             ctx.resources.attach_run(ctx.run, ref["id"], ref["version"])
         except UserError as exc:
             return str(exc)
+        record_capability(ctx.store, "text-artifact")
         return f"已创建对话产物。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})"
 
     @agent.tool_plain
@@ -274,6 +275,7 @@ def register(agent, ctx, *, history_only=False):
             )
         except UserError as exc:
             return str(exc)
+        record_capability(ctx.store, "web-artifact")
         return f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})"
 
     def user_delivery_folder(body):
@@ -526,7 +528,9 @@ def register(agent, ctx, *, history_only=False):
     @agent.tool_plain
     async def read_computer_specs() -> str:
         """只读查询本机 CPU、内存容量与当前物理内存占用率、显卡、主板和 Windows 版本，无需配置目录。"""
-        return await query_computer_specs()
+        result = await query_computer_specs()
+        record_capability(ctx.store, "computer-specs")
+        return result
 
     @agent.tool_plain
     async def control_output_audio(action: AudioAction, volume: Volume | None = None) -> dict:

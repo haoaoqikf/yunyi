@@ -1,7 +1,7 @@
-import { ArrowUp, Check, CircleHelp, ChevronLeft, Cloud, Copy, Ellipsis, FileText, ImagePlus, ListChecks, Maximize2, Minimize2, Plus, Settings2, SunMoon, X } from "lucide-react";
+import { ArrowUp, Check, CircleHelp, ChevronLeft, Copy, Ellipsis, FileText, ImagePlus, ListChecks, Maximize2, Minimize2, Plus, Settings2, SunMoon, X } from "lucide-react";
 
-const glyphs = { up: ArrowUp, check: Check, copy: Copy, help: CircleHelp, cloud: Cloud, more: Ellipsis, add: Plus, addImage: ImagePlus, settings: Settings2, close: X, tasks: ListChecks, file: FileText, back: ChevronLeft, appearance: SunMoon, expand: Maximize2, collapse: Minimize2 };
-const sizes = { tiny: 12, small: 15, brand: 20, toolbar: 20, action: 20 } as const;
+const glyphs = { up: ArrowUp, check: Check, copy: Copy, help: CircleHelp, more: Ellipsis, add: Plus, addImage: ImagePlus, settings: Settings2, close: X, tasks: ListChecks, file: FileText, back: ChevronLeft, appearance: SunMoon, expand: Maximize2, collapse: Minimize2 };
+const sizes = { tiny: 12, small: 15, toolbar: 20, action: 20 } as const;
 export type IconName = keyof typeof glyphs;
 
 /** 默认继承前景色；图标按钮将名称挂在按钮上，不让图标重复朗读。 */

@@ -1,148 +1,107 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const {randomUUID} = require("node:crypto");
+const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 
-async function discovery(page, { calls, core, data, events }) {
-  page.setDefaultTimeout(10000);
-  const toggle = page.getByRole("button", {name: "值得看看", exact: true});
-  const box = page.getByRole("textbox", {name: "消息"});
-  const popover = page.getByRole("region", {name: "值得看看"});
-  const send = async (text, reply) => {
-    await box.fill(text);
+async function discovery(page, { calls, request, restart, events }) {
+  page.setDefaultTimeout(15000);
+  const toggle = page.getByRole("button", { name: "值得看看", exact: true });
+  const box = page.getByRole("textbox", { name: "消息" });
+  const panel = page.getByRole("region", { name: "值得看看" });
+  const open = async () => {
+    if (!await panel.isVisible()) await toggle.click();
+    await panel.waitFor();
+  };
+  const close = async () => {
+    if (await panel.isVisible()) await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+  };
+  const send = async (question, answer) => {
+    if (question !== null) await box.fill(question);
+    await page.locator('button[aria-label="发送"]:enabled').waitFor();
     await box.press("Enter");
-    await page.getByText(reply, {exact: true}).waitFor();
+    await page.getByText(answer, { exact: true }).waitFor();
   };
-  const command = async (method, params = {}) => {
-    const response = await core.request({version: 1, kind: "request", id: randomUUID(), method, params});
-    if (response.error) throw Error(response.error);
-    return response.result;
+  const timeline = async () => {
+    const r = await request({ version: 1, kind: "request", id: randomUUID(), method: "timeline", params: {} });
+    assert.equal(r.error, undefined);
+    return r.result;
   };
-  const read = () => command("timeline");
-  const wait = async (reader, until) => {
-    const deadline = Date.now() + 9000;
-    while (Date.now() < deadline) {
-      const result = await reader();
-      if (until(result)) return result;
-      await new Promise(resolve => setTimeout(resolve, 70));
+  const wait = async (test) => {
+    for (let i = 0; i < 100; i++) {
+      const value = await test();
+      if (value) return value;
+      await new Promise(r => setTimeout(r, 120));
     }
-    throw Error("等候业务状态超时");
+    throw Error("等候发现记录超时");
   };
-  const title = "openui 有一项新进展";
-  const nudges = () => events.filter(x => x.name === "reminder");
+  const items = async () => (await timeline()).discovery.items;
   const writes = () => calls.filter(x => x.method === "chat.send").length;
+  const headline = "CSS compatibility improves in Chromium";
+  await open();
+  assert.equal(await panel.getByText("项目关注", { exact: true }).count(), 0);
+  assert.equal(await panel.getByText("添加关注", { exact: true }).count(), 0);
+  assert.equal(await panel.getByText("设个定时任务", { exact: true }).count(), 0);
+  await close();
 
-  await toggle.waitFor();
-  await box.fill("已有草稿");
-  await toggle.click();
-  await popover.getByText("保留当前草稿。清空后可填入示例。").waitFor();
-  await page.keyboard.press("Escape");
-  await popover.waitFor({state: "hidden"});
-  assert.equal(await box.inputValue(), "已有草稿");
-  await box.clear();
-  await toggle.click();
-  await popover.getByRole("button", {name: "设个定时任务"}).click();
-  assert.equal(await box.inputValue(), "每周五下午 6 点提醒我整理本周工作。");
-  assert.equal(writes(), 0);
-  await send("我在给云仪接入 OpenUI，怎么逐步显示流程图？", "云仪可以用 OpenUI 逐步显示流程图。");
-  await page.locator(".discovery-glance").getByText("关注 OpenUI 的新进展", {exact:true}).click();
-  assert.equal((await read()).discovery.watches.length, 0);
-  await popover.getByRole("textbox", {name: /当前版本/}).fill("1.2.1");
-  await popover.getByRole("checkbox", {name: /明确影响/}).check();
-  await popover.getByRole("button", {name: "开始关注"}).click();
-  const watched = await wait(read, r => r.discovery.watches[0]?.baseline === 1);
-  const watcher = watched.discovery.watches[0].task;
-  const state = () => command("background.get", {id: watcher});
-  await popover.getByText("每天检查").waitFor();
-  assert.equal(watched.discovery.update, null);
-  assert.equal(nudges().length, 0);
-  await page.keyboard.press("Escape");
-  await popover.waitFor({state: "hidden"});
+  await send("帮我分析浏览器 CSS 兼容性，我在做一个交互网页。", "可以从 CSS 属性、浏览器版本和回退样式三方面检查。");
+  const change = await wait(async () => (await items()).find(item => item.kind === "change" && item.title === headline));
+  assert.match(change.source.url, /^https:\/\/(?:example|other)\.test\/css-compat$/);
+  assert.ok(change.source.time);
+  assert.equal((await items()).filter(item => item.kind === "change").length, 1, "合并两处报道，滤掉无关新闻");
+  assert.equal((await timeline()).background?.length ?? 0, 0, "推断兴趣不登记长期任务");
+  assert.equal(events.filter(x => x.name === "reminder").length, 0);
 
-  const release = (tag, body, extra = {}) => ({
-    draft: false, prerelease: false, tag_name: tag, name: `OpenUI ${tag}`, body,
-    published_at: new Date().toISOString(), ...extra,
-  });
-  const rows = path.join(data, "releases.json");
-  const run = async (next) => {
-    const task = await state();
-    fs.writeFileSync(rows, JSON.stringify(next));
-    await command("background.action", {id: watcher, action: "run", revision: task.revision});
-    return wait(state, a => a.runs[0]?.id !== task.runs[0]?.id && a.runs[0]?.state === "完成");
-  };
-
-  const irrelevant = release("v1.2.2", "Updated examples for an unrelated package.");
-  const preview = release("v1.2.3-rc.1", "flowchart rendering", {prerelease: true});
-  await run([irrelevant, preview]);
-  assert.equal((await read()).discovery.update, null);
-  assert.equal(nudges().length, 0);
-  const relevant = release("@openuidev/react-lang@1.2.3", "Fixed flowchart streaming. Security note: does not affect 1.2.1.");
-  await run([relevant, irrelevant, preview]);
-  await page.locator(".discovery-glance").getByText(title, {exact:true}).waitFor();
-  assert.equal(nudges().length, 0);
-  assert.equal((await read()).discovery.update.url,
-    "https://github.com/thesysdev/openui/releases/tag/%40openuidev/react-lang%401.2.3");
-  assert.equal((await read()).messages.filter(m => m.detail?.background_task === watcher).length, 0);
-  if (process.env.YUNYI_CHAT_LAYOUT_EVIDENCE) {
-    fs.mkdirSync(process.env.YUNYI_CHAT_LAYOUT_EVIDENCE, {recursive:true});
-    await page.locator(".discovery-glance").getByText(title, {exact:true}).click();
-    await page.screenshot({path: path.join(process.env.YUNYI_CHAT_LAYOUT_EVIDENCE, "discovery-desktop.png")});
-    await page.keyboard.press("Escape");
-  }
-  await page.setViewportSize({width: 420, height: 760});
-  await page.locator(".discovery-glance").getByText(title, {exact:true}).click();
-  const bounds = await popover.boundingBox();
-  if (process.env.YUNYI_CHAT_LAYOUT_EVIDENCE) {
-    fs.mkdirSync(process.env.YUNYI_CHAT_LAYOUT_EVIDENCE, {recursive:true});
-    await page.screenshot({path: path.join(process.env.YUNYI_CHAT_LAYOUT_EVIDENCE, "discovery-narrow.png")});
-  }
-  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 420 && bounds.y >= 0);
   const before = writes();
-  await popover.getByRole("button", {name: "对照本项目"}).click();
-  assert.match(await box.inputValue(), /thesysdev\/openui.*@openuidev\/react-lang@1\.2\.3/);
+  await box.fill("正在编辑的内容");
+  await open();
+  const row = panel.getByRole("button", { name: headline, exact: true });
+  await row.waitFor();
+  assert.equal(await row.isDisabled(), true);
+  await close();
+  assert.equal(await box.inputValue(), "正在编辑的内容");
   assert.equal(writes(), before);
+  await box.clear();
+  await open();
+  const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
+  if (evidence) {
+    fs.mkdirSync(evidence, { recursive: true });
+    await page.screenshot({ path: path.join(evidence, "discovery-desktop.png") });
+  }
+  await page.setViewportSize({ width: 420, height: 760 });
+  const bounds = await panel.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 420 && bounds.y >= 0);
+  if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-narrow.png") });
+  await row.focus();
+  await row.press("Enter");
+  assert.ok((await box.inputValue()).includes(change.source.url));
+  assert.equal(writes(), before, "选中只写草稿");
+  await send(null, "我已收到你选择核查的发布。");
+  await open();
+  const skipped = panel.getByRole("button", { name: `略过：${headline}` });
+  await skipped.click();
+  await wait(async () => !(await items()).some(item => item.id === change.id));
+  await close();
 
-  await send("换个话题，聊聊周末安排", "好的，我们换个话题。");
-  await page.locator(".discovery-glance").getByText(title, {exact:true}).waitFor({state: "hidden"});
-  await send("回到云仪，继续看流程图", "继续讨论云仪的流程图。");
-  await page.locator(".discovery-glance").getByText(title, {exact:true}).waitFor();
-  await page.reload();
-  await page.locator(".discovery-glance").getByText(title, {exact:true}).waitFor();
+  await send("我正在设计一个网页的交互流程，先给我一些建议", "先明确网页的用途与可操作范围。");
+  const capability = await wait(async () => (await items()).find(item => item.kind === "capability"
+    && /网页/.test(item.title)));
+  await open();
+  await panel.getByRole("heading", { name: "可以试试", exact: true }).waitFor();
+  await panel.getByRole("button", { name: capability.title, exact: true }).click();
+  assert.ok((await box.inputValue()).length > 0);
+  assert.equal(writes(), before + 2);
+  assert.ok((await items()).some(item => item.id === capability.id), "点击本身不算用过");
+  await send("试着生成这个网页，看看能不能保存。", "第一次没有保存网页。");
+  assert.ok((await items()).some(item => item.id === capability.id), "生成失败不能记录为用过");
+  await send("直接帮我生成一个网页，里面有一个操作按钮。", "本轮网页已经生成。");
+  await wait(async () => !(await items()).some(item => item.id === capability.id));
 
-  const important = release("v1.2.4", "Breaking change affects 1.2.1: flowchart streaming protocol has changed.");
-  await run([important, relevant, irrelevant]);
-  await page.getByText(/v1\.2\.4 可能影响当前版本/).waitFor();
-  assert.equal(nudges().length, 1);
-  await run([important, relevant]);
-  assert.equal(nudges().length, 1);
-  assert.equal((await read()).messages.filter(m => m.detail?.background_task === watcher).length, 1);
-  await toggle.click();
-  await popover.getByRole("button", {name:"暂停", exact:true}).click();
-  await popover.getByText("暂停", {exact:true}).waitFor();
-  assert.equal((await read()).discovery.update, null);
-  await page.keyboard.press("Escape");
-  await page.locator(".discovery-glance").getByText(title, {exact:true}).waitFor({state: "hidden"});
-  await send("为云仪继续关注 OpenUI", "已继续「云仪」的 OpenUI 关注。");
-  assert.equal((await read()).discovery.watches[0].state, "启用");
-  const configured = await state();
-  await command("discovery.configure", {task: watcher, revision: configured.revision, installed:"1.2.4", urgent:false});
-  await run([release("v1.2.5", "Breaking change affects 1.2.4: flowchart streaming protocol changed."), important]);
-  assert.equal(nudges().length, 1);
-  assert.equal((await read()).discovery.update.tag, "v1.2.5");
-  await send("为云仪不用关注 OpenUI", "已停止「云仪」的 OpenUI 关注。");
-  assert.equal((await read()).discovery.watches[0].state, "已停止");
-  await command("trust.emergency_stop");
-  assert.equal((await read()).discovery.blocked, true);
-  await box.fill("开启全局执行授权");
-  await box.press("Enter");
-  const grant = page.getByRole("button", {name:/永久授权全部功能/});
-  await grant.click();
-  await wait(read, r => !r.discovery.blocked);
-  assert.equal((await read()).discovery.watches[0].state, "已停止");
-  await send("项目「星册」打算用 Tauri，怎么做桌面界面？", "星册可以用 Tauri 构建桌面界面。");
-  await page.locator(".discovery-glance").getByText("关注 Tauri 的新进展", {exact:true}).waitFor();
-  assert.equal((await read()).discovery.candidate.project, "星册");
-  assert.equal((await read()).discovery.watches.length, 1);
-  console.log("PASS 常驻示例、显式项目关注、基线、无关/静默/主动三档、重复抑制、换题、窄窗、刷新和暂停");
+  await restart();
+  await send("接着讨论可操作的网页交互，但先不用做文件。", "可以继续完善网页交互。");
+  assert.ok(!(await items()).some(item => item.kind === "capability" && /网页/.test(item.title)),
+    "真实核心重启后已使用能力仍不做入门推荐");
+  assert.equal(events.filter(x => x.name === "reminder").length, 0);
+  console.log("PASS 非 GitHub 新闻、相关性、合并去重、无长期任务、窄窗、草稿保护、真实能力使用记录和核心重启");
 }
 module.exports = { discovery };

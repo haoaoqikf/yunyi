@@ -14,6 +14,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from . import discovery, observation
+from .agent.capabilities import background_capability, use_capability
 from .background_protocol import release_rows
 from .errors import UserError
 from .execution_trust import CAPABILITIES, TRUST_SETTING
@@ -156,6 +157,11 @@ class BackgroundTasks:
             )
             if associate:
                 associate(db)
+                use_capability(db, "observe")
+            elif source is not None:
+                asked = db.execute("SELECT body FROM message WHERE id=? AND role='用户'", (source,)).fetchone()
+                if asked:
+                    use_capability(db, background_capability(asked["body"]))
         self.failures.pop(id, None)
         self.wake.set()
         self.emit("timeline", {})
@@ -363,6 +369,7 @@ class BackgroundTasks:
                        (state, json.dumps(result, ensure_ascii=False) if result is not None else None, run))
             if state == "完成" and result and is_event:
                 alert = observation.record(db, row, run, result)
+                use_capability(db, "observe")
             elif state == "完成" and result and is_discovery:
                 alert = discovery.record(db, row, run, result)
             elif state == "完成" and result and result["kind"] in {"conversation", "notification"} and row["delivery"] != "silent":

@@ -56,13 +56,6 @@ def main():
             pass
 
         def do_GET(self):
-            if self.path == "/releases" and args.discovery:
-                body = (data / "releases.json").read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(body)
-                return
             if self.path != "/delivery.pdf":
                 self.send_error(404)
                 return
@@ -108,15 +101,19 @@ def main():
             ]
         if args.discovery:
             steps = [
-                {"kind": "text", "text": "云仪可以用 OpenUI 逐步显示流程图。"},
-                {"kind": "text", "text": "好的，我们换个话题。"},
-                {"kind": "text", "text": "继续讨论云仪的流程图。"},
-                {"kind": "text", "text": "星册可以用 Tauri 构建桌面界面。"},
+                {"kind": "text", "text": "可以从 CSS 属性、浏览器版本和回退样式三方面检查。"},
+                {"kind": "text", "text": "我已收到你选择核查的发布。"},
+                {"kind": "text", "text": "先明确网页的用途与可操作范围。"},
+                {"kind": "tool", "name": "create_web_artifact", "args": {
+                    "name": "cannot-save.html", "html": "",
+                }},
+                {"kind": "text", "text": "第一次没有保存网页。"},
+                {"kind": "tool", "name": "create_web_artifact", "args": {
+                    "name": "discovery-check.html", "html": HTML,
+                }},
+                {"kind": "text", "text": "本轮网页已经生成。"},
+                {"kind": "text", "text": "可以继续完善网页交互。"},
             ]
-            (data / "releases.json").write_text(json.dumps([
-                {"draft": False, "prerelease": False, "tag_name": "v0.9.0", "name": "旧版",
-                 "body": "Flowchart streaming", "published_at": "2026-01-01T00:00:00Z"}
-            ]), encoding="utf-8")
         if args.suggestions:
             steps = [
                 {"kind": "tool", "name": "read_computer_specs", "args": {}},

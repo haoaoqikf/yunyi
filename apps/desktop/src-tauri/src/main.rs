@@ -6,6 +6,7 @@ use bridge::Bridge;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
+    image::Image,
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
@@ -122,7 +123,7 @@ fn main() {
             )?;
             let menu = Menu::with_items(app, &[&open, &stop, &quit])?;
             TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(Image::from_bytes(include_bytes!("../icons/tray.ico"))?)
                 .tooltip(app.config().product_name.as_deref().unwrap_or("云仪"))
                 .menu(&menu)
                 .show_menu_on_left_click(false)

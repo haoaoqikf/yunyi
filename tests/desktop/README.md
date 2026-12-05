@@ -10,7 +10,7 @@
 
 ## 浏览器验证
 
-先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。能力建议场景从编辑草稿和查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用模拟内存读数，Linux 以夹具替代 Windows PowerShell。Windows CI 的 `core-observations` 独立验证实际 PowerShell 和核心协议，不依赖 WebView2。
+先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。观察场景从对话查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用受控内存读数，Linux 以夹具替代 Windows PowerShell。Windows CI 的 `core-observations` 独立验证实际 PowerShell 和核心协议，不依赖 WebView2。
 
 三组组合回归 `matrix-data`、`matrix-engineering`、`matrix-interaction` 每组包含六个不同业务场景；具体组合、样例编号与证据见[验收矩阵](../../docs/VISUAL-COMBINATIONS.md)。
 
@@ -54,9 +54,9 @@ npm run test:e2e:desktop -- delivery
 
 `npm run test:e2e -- browser approved-design` 从真实核心加载确定性复利资料，验证双系列项的期末差额、后十年贡献、键盘读数、深色窄窗以及历史恢复。设定 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可输出 1440×1040 界面实跑图。模型供应商与 Windows 安装版分别验收，不能由该场景替代。
 
-### 项目发现
-`node tests/desktop/run.cjs browser discovery` 启动独立数据库和真实核心。Windows 使用实际 PowerShell 请求隔离的 HTTP 发布源；Linux 夹具替代 PowerShell 本身，以覆盖核心调度、去重、消息、通知事件与 Chromium 界面。Linux 不验证操作系统通知。
-安装版手动验收：在隔离实例开启提醒，建立真实来源基线后使受控测试来源公布一条含已知当前版本影响的发布；关闭窗口但保留托盘，等待后台触发。应收到一条系统通知，点击应打开云仪并定位项目消息。随后重开、暂停与完全退出，分别确认不重复通知、无后续送达、退出期间不采样。
+### 动态发现与原生品牌
+- `node tests/desktop/run.cjs browser discovery` 用独立数据库、生产前端、真实核心、受控 RSS 与模型响应，校验非仓库变化、来源去重、无通知、草稿保护、失败不计使用、成功后重启不再推荐。设置 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可保存正常与窄窗截图。
+- 安装版仍要核对 Windows 标题只出现一次，以及最小化、最大化、拖动、贴靠、托盘和任务栏的真实呈现。普通发现只出现在入口；已明确启用的观察，另用原生环境检查通知和返回同一消息。
 
 ### 流程图与复制样板
 - `npm run test:e2e -- browser flow-design`：与同一份中文分支流程对照，检查布局稳定性、文字和走线、窄窗、深色与右侧展开。设 `YUNYI_CHAT_LAYOUT_EVIDENCE` 保存截图。

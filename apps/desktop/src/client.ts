@@ -352,36 +352,16 @@ export interface Activity {
   title: string;
   state: string;
 }
-export interface DiscoveryCandidate {
-  project: string;
-  repo: string;
-  name: string;
-  source: number | null;
+export interface DiscoveryItem {
+  id: string;
+  kind: "change" | "capability";
+  title: string;
+  reason: string;
+  draft: string;
+  source?: { label: string; url?: string; time?: string };
 }
 export interface DiscoverySnapshot {
-  candidate: DiscoveryCandidate | null;
-  update: {
-    task: string;
-    project: string;
-    repo: string;
-    tag: string;
-    title: string;
-    evidence: string;
-    url: string;
-    published: string;
-  } | null;
-  watches: {
-    task: string;
-    project: string;
-    repo: string;
-    state: string;
-    baseline: number;
-    revision: number;
-    last_run: string | null;
-    installed: string;
-    urgent: number;
-  }[];
-  blocked: boolean;
+  items: DiscoveryItem[];
 }
 export interface TimelineData {
   discovery?: DiscoverySnapshot;

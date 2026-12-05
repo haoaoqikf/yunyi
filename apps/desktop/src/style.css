@@ -410,6 +410,12 @@ button:disabled {
   border-bottom: 1px solid var(--toolbar-rule);
 }
 
+.toolbar[data-native-caption] {
+  justify-content: flex-end;
+  min-height: 40px;
+  padding-block: 2px;
+}
+
 .toolbar-actions { display:flex; align-items:center; gap:var(--space-2); }
 .toolbar-icon { min-width:34px; min-height:32px; justify-content:center; }
 .toolbar-back { min-height:32px; color:var(--blue); }
@@ -427,13 +433,18 @@ button:disabled {
   font: var(--text-ui) var(--font-ui);
   font-weight: 650;
 }
-.brand-mark {
-  width: 23px;
-  height: 23px;
-  border-radius: var(--radius-1);
-  color: var(--ink);
-  display: inline-grid;
-  place-items: center;
+.ds-brand-mark {
+  display: inline-block;
+  width: 21px;
+  height: 21px;
+  flex: none;
+  background: currentColor;
+  mask: url("./design-system/icons/yunyi-mark.svg") center / contain no-repeat;
+}
+.welcome-mark .ds-brand-mark { width: 30px; height: 30px; }
+
+@media (forced-colors: active) {
+  .ds-brand-mark { forced-color-adjust: none; background: CanvasText; }
 }
 
 .quiet {
@@ -609,9 +620,6 @@ article[data-author="assistant"][data-status="完成"] > .meta:not(:has(span, sm
 .chat-view[data-welcome] .composer {
   width:min(var(--entry-width), calc(100% - 2 * var(--gutter))); min-height:58px; margin-block:0;
 }
-.starter-suggestions { width:min(var(--entry-width), 100%); min-height:42px; margin:var(--space-2) auto 0; padding-inline:var(--gutter); }
-.starter-suggestions .conversation-suggestions { justify-content:center; margin:0; }
-.starter-suggestions .conversation-suggestions button { border-color:transparent; border-radius:var(--radius-1); }
 .attachment-drafts {
   grid-area: drafts;
   display: flex;
@@ -1574,24 +1582,6 @@ tr.selectable:focus-visible {
   }
 }
 
-.starter-suggestions {
-  width: var(--reading-width);
-  margin-inline: auto;
-}
-.conversation-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  margin-block: 10px 3px;
-}
-.conversation-suggestions button {
-  min-height: 34px;
-  padding-inline: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-2);
-  font: var(--text-secondary) var(--font-ui);
-}
-
 /* 回答以演示为主，正文不抢占首屏。 */
 .thread article[data-author="assistant"] > .body { text-wrap: pretty; }
 .visual-reply {
@@ -1686,60 +1676,47 @@ tr.selectable:focus-visible {
   .markdown :is(p, ul, ol, blockquote) { margin-block-end:var(--space-2); }
 }
 /* Utility actions live in the window bar, not in the writing lane. */
-.discovery-shell { position:relative; min-width:0; }
+.discovery-shell { position: relative; min-width: 0; }
 .discovery-toggle {
-  display: inline-flex; gap: 5px; align-items: center;
-  min-height: 34px; padding-inline: 8px; white-space: nowrap; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 34px; padding-inline: var(--space-2); white-space: nowrap;
   color: var(--muted); font: var(--text-secondary) var(--font-ui);
 }
 .discovery-toggle:hover, .discovery-toggle[aria-expanded="true"] { color: var(--ink); }
-.discovery-glance {
-  position: absolute; inset: calc(100% + 8px) 0 auto auto; z-index: 2;
-  width: max-content; max-width: min(360px, calc(100vw - 88px)); display: flex; align-items: center; gap: 10px;
-  border: 1px solid var(--line); border-radius: 13px; padding: 6px 10px;
-  background: var(--surface); color: var(--muted); text-align: start; box-shadow: var(--field-shadow);
-}
-.discovery-glance span, .discovery-watch span { min-width: 0; display: grid; gap: 2px; }
-.discovery-glance strong, .discovery-watch strong {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink);
-  font: var(--text-secondary) var(--font-ui); font-weight: 600;
-}
-.discovery-glance:has(+ .discovery-toggle[aria-expanded="true"]) { visibility: hidden; }
-.discovery-glance small, .discovery-watch small { font: var(--text-secondary) var(--font-ui); }
+.discovery-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--blue); }
 .discovery-popover {
-  position: absolute; inset: calc(100% + 8px) 0 auto auto; z-index: 6;
-  width: min(380px, calc(100vw - 88px)); max-height: min(530px, 62vh); overflow-y: auto;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
-  padding: 14px 16px; box-shadow: 0 6px 28px #0002; outline: none;
+  position: absolute; inset: calc(100% + var(--space-2)) 0 auto auto; z-index: 6;
+  width: min(360px, calc(100vw - 88px)); max-height: min(500px, 70vh);
+  overflow-y: auto; overscroll-behavior: contain;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-2);
+  padding: var(--space-3); box-shadow: 0 10px 34px var(--shadow);
 }
-.discovery-popover header, .discovery-watch, .discovery-actions {
-  display: flex; align-items: center; gap: 8px;
+.discovery-header { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.discovery-popover :is(h2, h3, p) { margin: 0; overflow-wrap: anywhere; }
+.discovery-popover h2 { font: var(--text-figure) var(--font-ui); font-weight: 650; color: var(--ink); }
+.discovery-close { min-width: 32px; min-height: 32px; justify-content: center; }
+.discovery-popover .discovery-hint { font: var(--text-secondary) var(--font-ui); color: var(--muted); }
+.discovery-group { margin-top: var(--space-3); }
+.discovery-group h3 {
+  padding-inline: var(--space-2); margin-bottom: var(--space-1);
+  font: var(--text-secondary) var(--font-ui); color: var(--muted);
 }
-.discovery-popover header { justify-content: space-between; align-items: start; padding-bottom: 9px; }
-.discovery-popover h2, .discovery-popover h3, .discovery-popover p { margin: 0; overflow-wrap: anywhere; }
-.discovery-popover h2 { font: var(--text-body) var(--font-ui); font-weight: 650; color: var(--ink); }
-.discovery-popover p { font: var(--text-secondary) var(--font-ui); color: var(--muted); }
-.discovery-close { font-size: 20px; min-width: 32px; min-height: 32px; }
-.discovery-kicker { font: var(--text-secondary) var(--font-ui); color: var(--muted); margin-bottom: 4px; }
-.discovery-insight, .discovery-invitation { padding: var(--space-2) 0; }
-.discovery-insight h3 { font: var(--text-body) var(--font-ui); font-weight: 620; margin-bottom: 4px; }
-.discovery-insight .discovery-actions { margin-top: 6px; }
-.discovery-invitation { display: flex; justify-content: space-between; width: 100%; text-align: start; }
-.discovery-group { border-top: 1px solid var(--line); padding-top: var(--space-3); margin-top: var(--space-3); }
-.discovery-group .conversation-suggestions { margin: 5px 0 0; }
-.discovery-watch { min-height: 38px; }
-.discovery-watch span { flex: 1; }
-.discovery-watch button { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
-.discovery-watch button, .discovery-add, .discovery-actions button { min-height: 30px; }
-.discovery-actions { flex-wrap: wrap; }
-.discovery-config { display: grid; gap: 8px; }
-.discovery-config label { display: grid; gap: 3px; font: var(--text-secondary) var(--font-ui); }
-.discovery-config input:not([type="checkbox"]) {
-  min-height: 32px; padding: 4px 8px; width: 100%; min-width: 0; border: 1px solid var(--line);
-  border-radius: 8px; color: var(--ink); background: var(--composer-surface);
+.discovery-group ul { list-style: none; margin: 0; padding: 0; }
+.discovery-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-1); }
+.discovery-row + .discovery-row { border-top: 1px solid var(--line); }
+.discovery-row .discovery-choice {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  min-width: 0; padding: var(--space-2); white-space: normal;
+  text-align: start; border-radius: var(--radius-1); color: var(--muted);
 }
-.discovery-config .discovery-check { display: flex; align-items: center; gap: 6px; }
+.discovery-choice svg { flex: none; }
+.discovery-copy { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.discovery-copy strong { color: var(--ink); font: var(--text-ui) var(--font-ui); font-weight: 630; }
+.discovery-copy :is(span, small) { font: var(--text-secondary) var(--font-ui); }
+.discovery-copy small { margin-top: 2px; }
+.discovery-copy time { white-space: nowrap; }
+.discovery-row .discovery-skip { min-height: 30px; color: var(--muted); font: var(--text-secondary) var(--font-ui); }
 @media (max-width: 450px) {
-  .discovery-toggle { gap: 4px; padding-inline: 5px; }
+  .discovery-toggle { gap: var(--space-1); padding-inline: 5px; }
   .discovery-toggle svg:last-child { display: none; }
 }

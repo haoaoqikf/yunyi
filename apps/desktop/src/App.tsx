@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   call,
   errorText,
@@ -26,9 +26,8 @@ import {
   type Panel,
   type ResourceReference,
 } from "./client";
-import { contextualSuggestions, ConversationSuggestions, STARTER_SUGGESTIONS } from "./ConversationSuggestions";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
-import { ProjectDiscovery } from "./ProjectDiscovery";
+import { Discovery } from "./Discovery";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
 import { ModalHost } from "./ModalHost";
@@ -36,6 +35,7 @@ import { PanelFocusContext } from "./panel/focus";
 import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces } from "./surfaceState";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, syncNativeTitlebar, type Appearance } from "./appearance";
+import { BrandMark } from "./design-system/icons/BrandMark";
 import {
   MessageContent,
   ReplyStream,
@@ -635,7 +635,7 @@ function DesktopApp() {
     });
   }
   function chooseSuggestion(draft: string) {
-    if (input || drafts.length || !online || activeAction.current) return;
+    if (input || drafts.length || focus || panelFocus || !online || sendingQuestion || activeAction.current) return;
     setInput(draft);
     editor.current?.focus();
   }
@@ -774,16 +774,15 @@ function DesktopApp() {
     (surface) => surface.kind !== "run" && surface.phase === "pending"
       && surface.actions.length > 0 && !visiblePending.has(surface.id),
   );
-  const showSuggestions = loaded && online && !busy && !input && !drafts.length
-    && !focus && !panelFocus && !openResource && !openPanel && !modals.length
-    && panel === "对话" && anchor === null && !data.newer && !data.streaming
-    && !messages.some((message) => message.status === "生成中")
-    && !(data.surfaces ?? []).some((surface) => surface.phase === "pending" && surface.actions.length > 0);
-  const suggestions = showSuggestions ? contextualSuggestions(data, lastMessage) : [];
+  const discoveryBlocked = Boolean(
+    openResource || openPanel || modals.length || anchor !== null || data.newer
+    || (data.surfaces ?? []).some(surface => surface.phase === "pending" && surface.actions.length > 0)
+  );
   const welcome = loaded && online && messages.length === 0 && !data.older && !data.newer
     && !data.streaming && !sendingQuestion && !data.tasks.length && !(data.surfaces?.length);
   const panelPreview = useMemo(() => ({open: openPanel, show: openPanelPane}), [openPanel, openPanelPane]);
 
+  const nativeCaption = isTauri();
   return (
     <div
       className="layout"
@@ -794,17 +793,14 @@ function DesktopApp() {
       data-connection={connection}
     >
       <CopyContextMenu />
-      <header className="toolbar" ref={toolbar}>
-        <div className="brand">
-          <span className="brand-mark"><Icon name="cloud" size="brand" /></span>
-          <span>云仪</span>
-        </div>
+      <header className="toolbar" data-native-caption={nativeCaption || undefined} ref={toolbar}>
+        {!nativeCaption && <div className="brand"><BrandMark />云仪</div>}
         {panel === "对话" ? <div className="toolbar-actions">
-            {loaded && <ProjectDiscovery data={data.discovery}
-            ambient={showSuggestions && Boolean(data.messages.length)}
-            draftBlocked={Boolean(input || drafts.length)}
-            busy={!online || busy}
-            blockedBySurface={modals.length > 0 || waiting.length > 0}
+          {loaded && <Discovery data={data.discovery}
+            ambient={online && !busy && !input && !drafts.length && !focus && !panelFocus}
+            draftBlocked={Boolean(input || drafts.length || focus || panelFocus)}
+            busy={!online || busy || sendingQuestion || Boolean(data.streaming)}
+            blockedBySurface={discoveryBlocked}
             onChoose={chooseSuggestion}
             run={run}
           />}
@@ -848,7 +844,7 @@ function DesktopApp() {
               className={anchor === m.id ? "highlight" : ""}
             >
               <div className="meta">
-                {m.role !== "用户" && <Icon name="cloud" size="brand" />}
+                {m.role !== "用户" && <BrandMark />}
                 {m.role !== "用户" && <b>{m.role}</b>}
                 {m.detail.classroom && <small>课堂演练</small>}
                 {m.item && <span>{m.item}</span>}
@@ -883,7 +879,7 @@ function DesktopApp() {
                 </p>
               )}
               {m.detail.source && <p>来源：{m.detail.source}</p>}
-              {(data.background ?? []).filter((task) => task.source === m.id && !data.discovery?.watches.some((watch) => watch.task === task.id)).map((task) => (
+              {(data.background ?? []).filter((task) => task.source === m.id).map((task) => (
                 <div className="feedback" key={task.id}>
                   <p>{task.name} · {task.blocked ? "等待授权" : task.error ?? task.state}
                     {task.due && ` · 下次 ${new Date(task.due).toLocaleString()}`}
@@ -906,9 +902,6 @@ function DesktopApp() {
                 <MessageCopy author={m.role === "用户" ? "user" : "assistant"} />
               )}
               {messageSurfaces(m.id)}
-              {m.id === lastMessage?.id && (
-                <ConversationSuggestions items={suggestions} label="建议的下一步" onChoose={chooseSuggestion} />
-              )}
             </article>
           ))}
           {data.tasks.map((t) => (
@@ -957,7 +950,7 @@ function DesktopApp() {
         )}
         <div className="conversation-entry">
         {welcome && <div className="welcome-copy">
-          <span className="welcome-mark"><Icon name="cloud" size="brand" /></span>
+          <span className="welcome-mark"><BrandMark /></span>
           <h1>今天想做什么？</h1>
           <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
         </div>}
@@ -1052,9 +1045,6 @@ function DesktopApp() {
             disabled={!online || sendingQuestion || busy || (!input.trim() && !drafts.length)}
           />
         </form>
-        {welcome && <div className="starter-suggestions" data-ready={showSuggestions || undefined}>
-          {showSuggestions && <ConversationSuggestions items={STARTER_SUGGESTIONS} label="可以试试" onChoose={chooseSuggestion} />}
-        </div>}
         </div>
       </main>
       {previewLayout.separator}

@@ -168,7 +168,16 @@ async function main() {
       if (runClipboard) {
         await require("../scenarios/clipboard.cjs").clipboard(page);
       } else if (runDiscovery) {
-        await require("../scenarios/discovery.cjs").discovery(page, { calls, core, data, events });
+        await require("../scenarios/discovery.cjs").discovery(page, {
+          calls, data, events,
+          request: (packet) => core.request(packet),
+          async restart() {
+            await core.close();
+            core = start("delivery-core.py", data, forward);
+            await core.ready;
+            await page.reload();
+          },
+        });
       } else if (runFlowDesign) {
         await require("../scenarios/flow-design.cjs").flowDesign(page);
       } else if (runOpenUI) {

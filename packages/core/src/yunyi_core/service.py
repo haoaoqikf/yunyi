@@ -45,7 +45,8 @@ def explicit_preference(text):
 
 
 class Service:
-    def __init__(self, directory, emit, vault=None, *, defer_polling=False, high_impact_handlers=None):
+    def __init__(self, directory, emit, vault=None, *, defer_polling=False, high_impact_handlers=None,
+                 discovery_feeds=None, discovery_fetch=None):
         self.store = Store(directory)
         self.resources = Resources(self.store)
         if vault is None:
@@ -69,7 +70,7 @@ class Service:
         self.providers = Providers(self.store, vault)
         self.poll_wake = Event()
         self.background = BackgroundTasks(self.store, self.trust, vault, emit, self.poll_wake)
-        self.discovery = Discovery(self.background)
+        self.discovery = Discovery(self.background, discovery_feeds, discovery_fetch)
         self.tasks = Delegations(
             self.store, emit, config=self.config, surfaces=self.surfaces, trust=self.trust,
         )
@@ -114,9 +115,7 @@ class Service:
             "background.save": self.background.save,
             "background.get": self.background.get,
             "background.action": self.background.action,
-            "discovery.follow": self.discovery.follow,
             "discovery.dismiss": self.discovery.dismiss,
-            "discovery.configure": self.discovery.configure,
             "chat.send": self.send,
             "chat.retry": self.chat.retry,
             "memory.save": self.chat.memory,
@@ -568,24 +567,30 @@ class Service:
 
     def _discovery_request(self, text, command):
         action = command["action"]
-        name, repo, _ = next(item for item in CATALOG if item[0].casefold() == command["target"].casefold())
+        target = re.sub(r"^https://github\.com/", "", command["target"], flags=re.I)
+        name, repo, terms = next(
+            (entry for entry in CATALOG if entry[0].casefold() == target.casefold()),
+            (target.split("/")[-1], target.lower(), ("*",)),
+        )
         with self.store.connect() as db:
-            view = self.discovery.snapshot(db, timeline(db)["messages"])
+            view = self.discovery.watch_context(db, timeline(db)["messages"])
         project = (command["project"] or view["project"] or "").strip()
         if project.casefold() == "yunyi":
             project = "云仪"
         candidates = [w for w in view["watches"] if w["repo"] == repo and (not project or w["project"].casefold() == project.casefold())]
         if not project and len(candidates) == 1:
             project = candidates[0]["project"]
-        if project and action == "关注" and view["blocked"]:
+        if not project and action == "关注":
+            project = name
+        if action == "关注" and view["blocked"]:
             return self._show_trust(text, "grant")
         with self.store.connect() as db:
             question = message(db, "用户", text)
         try:
             if not project:
-                body = f"这项关注要归到哪个项目？可以说「为云仪关注 {name}」，或点输入框旁的「值得看看」选择。"
+                body = f"这项关注要归到哪个项目？可以说「为云仪关注 {name}」。"
             elif action == "关注":
-                self.discovery.follow(project, repo, source=question)
+                self.discovery.follow(project, repo, terms=list(terms), source=question)
                 body = f"已关注「{project}」的 {name} 发布。首次检查只记基线；以后相关更新会出现在「值得看看」。"
             else:
                 watch = next((w for w in view["watches"] if w["repo"] == repo and w["project"].casefold() == project.casefold()), None)
@@ -642,7 +647,13 @@ class Service:
             self.surfaces.expire_configs()
         with self.store.connect() as db:
             result = timeline(db, at)
-            result["discovery"] = self.discovery.snapshot(db, result["messages"], historical=at is not None)
+            try:
+                model_ready = bool(setting(db, "model")) and not self.providers.context_budget(db).compact
+            except (UserError, KeyError, ValueError):
+                model_ready = False
+            result["discovery"] = self.discovery.snapshot(
+                db, result["messages"], historical=at is not None, model_ready=model_ready,
+            )
         result["background"] = self.background.get()["items"]
         pending = self.tasks.pending_keys()
         result["surfaces"] = [
@@ -698,6 +709,7 @@ class Service:
         while not self.stop.is_set():
             try:
                 self.background.tick()
+                self.discovery.tick()
             except Exception:
                 logging.getLogger(__name__).exception("后台调度失败")
             self.poll_wake.wait(1)
@@ -736,6 +748,7 @@ class Service:
         self.poll_wake.set()
         self.cognition_wake.set()
         self.cognition.join(timeout=1)
+        self.discovery.close()
         self.background.close()
         self.runtime.close()
         self.tasks.close()

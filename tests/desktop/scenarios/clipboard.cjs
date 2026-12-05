@@ -27,8 +27,13 @@ async function clipboard(page, { alreadyDelivered = false } = {}) {
     });
   });
 
-  const brand = page.locator(".brand");
-  await brand.click({ button: "right" });
+  const toolbar = page.locator(".toolbar");
+  assert.equal(await toolbar.getAttribute("data-native-caption"), alreadyDelivered ? "true" : null);
+  assert.equal(await toolbar.locator(".brand").count(), alreadyDelivered ? 0 : 1,
+    "安装版不重复标题，网页验收仍显示应用品牌");
+  const bounds = await toolbar.boundingBox();
+  assert(bounds, "工具区须始终可见");
+  await toolbar.click({ button: "right", position: {x: bounds.width / 2, y: bounds.height / 2} });
   assert.equal(await menu.count(), 0);
   assert.deepEqual(await page.evaluate(() => window.__copyContext), [true]);
   console.log("PASS 无选区右键被应用接管，不显示操作项");

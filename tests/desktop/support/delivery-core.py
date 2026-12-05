@@ -77,42 +77,44 @@ if __name__ == "__main__":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
     if args.discovery:
-        from yunyi_core import discovery
-        official_collector = discovery.collector
-        loopback = f"http://127.0.0.1:{parsed.port}/releases"
+        from datetime import datetime, timezone
+        from email.utils import format_datetime
+        from xml.etree.ElementTree import Element, SubElement, tostring
+        from yunyi_core.discovery_feeds import Feed
 
-        def release_fixture(repo):
-            assert repo == "thesysdev/openui"
-            return official_collector(repo).replace(
-                "https://api.github.com/repos/thesysdev/openui/releases?per_page=12", loopback
-            )
+        feeds = (
+            Feed("示例浏览器官方博客", "https://example.test/feed", ("example.test",)),
+            Feed("另一官方博客", "https://other.test/feed", ("other.test",)),
+        )
 
-        discovery.collector = release_fixture
-        if sys.platform != "win32":
-            fixture_bin = data / "fixture-bin"
-            fixture_bin.mkdir()
-            shell = fixture_bin / "pwsh"
-            shell.write_text("#!" + sys.executable + "\n" + '''
-import json
-from pathlib import Path
-import sys
-from urllib.request import urlopen
+        def feed_fixture(url):
+            feed_index = next(i for i, feed in enumerate(feeds) if url == feed.url)
+            host = ("example.test", "other.test")[feed_index]
+            root = Element("rss", {"version": "2.0"})
+            channel = SubElement(root, "channel")
+            SubElement(channel, "title").text = "测试用发布源"
+            for title, slug, evidence in [
+                ("CSS compatibility improves in Chromium", "css-compat",
+                 "Chromium adds CSS compatibility improvements for nested grids."),
+                ("Battery recall bulletin", "battery", "A battery recall was announced."),
+            ]:
+                item = SubElement(channel, "item")
+                SubElement(item, "title").text = title
+                SubElement(item, "link").text = f"https://{host}/{slug}"
+                SubElement(item, "description").text = evidence
+                SubElement(item, "pubDate").text = format_datetime(datetime.now(timezone.utc))
+            return tostring(root, encoding="utf-8")
 
-if "-Command" in sys.argv:
-    assert endpoint in sys.stdin.buffer.read().decode("utf-8")
-elif "-File" in sys.argv:
-    script = Path(sys.argv[-1]).read_text(encoding="utf-8-sig")
-    assert endpoint in script
-    with urlopen(endpoint, timeout=5) as response:
-        rows = json.load(response)
-    items = [{"tag": x["tag_name"], "title": x["name"][:140], "body": x["body"][:1250],
-              "published": x["published_at"]} for x in rows if not x["draft"] and not x["prerelease"]]
-    print(json.dumps({"kind": "project-releases", "version": 1, "items": items}, ensure_ascii=False))
-else:
-    raise SystemExit(1)
-'''.replace("import json", f"import json\nendpoint = {loopback!r}", 1), encoding="utf-8")
-            shell.chmod(0o700)
-            os.environ["PATH"] = str(fixture_bin) + os.pathsep + os.environ["PATH"]
+        real_service = service.Service
+
+        class DiscoveryFixtureService(real_service):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs, discovery_feeds=feeds, discovery_fetch=feed_fixture)
+
+        service.Service = DiscoveryFixtureService
+        # __main__ 持有已导入的服务类，替换测试入口，不改变生产网络边界。
+        from importlib import import_module
+        import_module("yunyi_core.__main__").Service = DiscoveryFixtureService
     if args.suggestions:
         readings = iter((64, 68))
 

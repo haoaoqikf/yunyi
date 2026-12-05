@@ -104,6 +104,9 @@
                 }
               }
             },
+            "discovery": {
+              "$ref": "#/definitions/discoverySnapshot"
+            },
             "streaming": {
               "$ref": "#/definitions/streamSnapshot"
             },
@@ -236,6 +239,105 @@
     }
   ],
   "definitions": {
+    "discoverySnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/definitions/discoveryItem"
+          }
+        }
+      }
+    },
+    "discoveryItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "reason",
+        "draft"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(?:change:[a-f0-9]{24}|capability:[a-z-]{1,40})$"
+        },
+        "kind": {
+          "enum": [
+            "change",
+            "capability"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "draft": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "label",
+            "url",
+            "time"
+          ],
+          "properties": {
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https://",
+              "maxLength": 1500
+            },
+            "time": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "change"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "source"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "source"
+          ]
+        }
+      }
+    },
     "resourceReference": {
       "type": "object",
       "required": [

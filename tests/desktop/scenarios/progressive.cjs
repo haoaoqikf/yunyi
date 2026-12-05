@@ -153,7 +153,13 @@ async function progressive(page, { data }) {
     const element = document.querySelector(".toolbar");
     return element && getComputedStyle(element).backgroundColor === "rgb(27, 28, 30)";
   });
-  await checkContrast(toolbar.locator(".brand"), toolbar, "深色应用标题");
+  const nativeCaption = await page.evaluate(() => window.isTauri === true);
+  assert.equal(await toolbar.locator(".brand").count(), nativeCaption ? 0 : 1, "原生标题栏与 Web 品牌只出现其一");
+  if (!nativeCaption) {
+    await checkContrast(toolbar.locator(".brand"), toolbar, "网页运行时的深色应用标题");
+    assert.notEqual(await toolbar.locator(".ds-brand-mark").evaluate(el => getComputedStyle(el).maskImage), "none", "网页品牌使用共用云弧标志");
+  }
+  await checkContrast(toolbar.getByRole("button", {name: "设置"}), toolbar, "深色设置操作");
   await checkContrast(reply.locator(".body").first(), toolbar, "深色正文");
   await checkContrast(panel.getByText("支点固定。", {exact: true}), toolbar, "深色面板正文");
   await checkContrast(heading, toolbar, "深色标题");
@@ -251,11 +257,19 @@ async function progressive(page, { data }) {
   await appearance.selectOption("system");
   await page.getByRole("button", {name: "返回对话"}).click();
   await editor.waitFor();
+  if (!nativeCaption) {
+    // 实际 UI 重载，覆盖宿主标记开启时的视图；Windows 验收另查原生窗口本身。
+    await page.addInitScript(() => { window.isTauri = true; });
+  }
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();
   await restored.getByRole("region", { name: "目录决策" }).locator(".diagram-viewport").waitFor();
   assert.deepEqual(await restored.locator(".body, section.panel").evaluateAll((items) =>
     items.map((item) => item.getAttribute("aria-label") ?? item.textContent.trim())), order);
+  assert.equal(await toolbar.getAttribute("data-native-caption"), "true");
+  assert.equal(await toolbar.locator(".brand").count(), 0, "原生标题存在时前端不重复绘制应用名");
+  await toolbar.getByRole("button", {name: "设置"}).waitFor({state:"visible"});
+  console.log("PASS 宿主标记隐藏重复品牌，原生窗口仍有可达的应用设置");
   console.log("PASS 真实核心流式链路：正文→图→控件→说明；柱图只见已配对数据，参数保留至最终回答");
 }
 
