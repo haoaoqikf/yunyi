@@ -119,13 +119,13 @@ def readable_unicode(text):
     return _surrogates.sub("�", text)
 
 
-def accepted(candidates):
+def accepted(candidates, *, issues=None):
     """按登记表校验并按上限收敛；同一条回复只保留一个面板。"""
     parts = []
     for candidate in candidates:
         if len(parts) >= MAX_COMPONENTS:
             break
-        part = normalized_component(candidate)
+        part = normalized_component(candidate, issues=issues)
         if part is None:
             continue
         if part["state"] and sum(
@@ -176,7 +176,7 @@ def map_text(body, parts, transform):
     return "".join(result), cards
 
 
-def parse_reply(raw, question=""):
+def parse_reply(raw, question="", *, issues=None):
     raw = readable_unicode(raw)
     if LITERAL_REQUEST.search(question):
         return raw, [], []
@@ -188,7 +188,7 @@ def parse_reply(raw, question=""):
         end = stop
         candidates = value.get("components", [value.get("component")])
         fresh = (
-            accepted(candidates[:MAX_COMPONENTS - len(parts)])
+            accepted(candidates[:MAX_COMPONENTS - len(parts)], issues=issues)
             if isinstance(candidates, list) else []
         )
         body = value.get("body")

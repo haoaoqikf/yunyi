@@ -61,13 +61,17 @@ const DataTable = defineComponent({
   },
 });
 const nodeId = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/);
+const flowNodeProps = z.object({ id: nodeId, label, shape: z.unknown().optional() });
 const flowProps = z.object({
   title: label,
-  nodes: z.array(z.object({
-    id: nodeId, label,
+  nodes: z.array(flowNodeProps).min(1).max(24),
+  edges: z.array(z.object({ from: nodeId, to: nodeId, label: label.optional() })).max(36),
+});
+const checkedFlowProps = flowProps.extend({
+  // OpenUI 会省略非法的可选枚举值。先保留原值，再决定是否展示整张图。
+  nodes: z.array(flowNodeProps.extend({
     shape: z.enum(["process", "decision", "terminal"]).optional(),
   })).min(1).max(24),
-  edges: z.array(z.object({ from: nodeId, to: nodeId, label: label.optional() })).max(40),
 });
 const FlowChart = defineComponent({
   name: "FlowChart",
@@ -75,11 +79,13 @@ const FlowChart = defineComponent({
   props: flowProps,
   component: ({ props }) => {
     const messageId = useContext(Origin);
-    const { data, success } = flowProps.safeParse(props);
-    if (!success) return null;
+    const { data, success } = checkedFlowProps.safeParse(props);
+    const unavailable = <p role="status">流程图数据未完整生成。</p>;
+    if (!success) return unavailable;
     const ids = new Set(data.nodes.map(({ id }) => id));
-    if (ids.size !== data.nodes.length || data.edges.some(({ from, to }) => !ids.has(from) || !ids.has(to)))
-      return null;
+    const edges = new Set(data.edges.map(({ from, to }) => `${from}:${to}`));
+    if (ids.size !== data.nodes.length || edges.size !== data.edges.length
+      || data.edges.some(({ from, to }) => !ids.has(from) || !ids.has(to))) return unavailable;
     return <Suspense fallback={<p role="status">正在加载图形…</p>}>
       <PanelCard messageId={messageId} part={{ type: "panel", title: data.title, state: [], computed: [],
         layout: { type: "diagram", kind: "flow", title: data.title, nodes: data.nodes, edges: data.edges },

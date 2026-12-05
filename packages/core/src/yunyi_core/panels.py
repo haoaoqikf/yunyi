@@ -19,10 +19,11 @@ import math
 import re
 
 from jsonschema import Draft7Validator
+from jsonschema.exceptions import best_match
 
 from . import expressions
 from .chart_schema import chart_ok, chart_properties
-from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, check_diagram
+from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, diagram_issue
 
 MAX_PANELS = 1
 MAX_NODES = 40
@@ -425,42 +426,75 @@ def _numbers_finite(node):
     return True
 
 
-def _node_ok(node, state):
+def _node_issue(node, state):
     kind = node["type"]
-    if kind == "chart":
-        return chart_ok(node) and _numbers_finite(node)
+    if kind == "chart" and not chart_ok(node):
+        categories = node.get("categories", [])
+        for index, series in enumerate(node["series"]):
+            values = series.get("values")
+            if categories and isinstance(values, list) and len(values) != len(categories):
+                return f"series[{index}].values 的数量必须与 categories 一致"
+        return "series 或坐标数据不符合该图表类型的约束"
     if kind == "diagram":
-        return check_diagram(node)
-    if kind == "table":
-        return all(len(row) == len(node["columns"]) for row in node["rows"])
-    if kind in INPUT_KINDS:
-        return state.get(node["bind"]) == INPUT_KINDS[kind]
-    if kind == "timeline":
-        return _numbers_finite(node)
-    return _numbers_finite(node)
+        return diagram_issue(node)
+    if kind == "table" and any(len(row) != len(node["columns"]) for row in node["rows"]):
+        return "rows 中每行的单元格数量必须与 columns 一致"
+    if kind in INPUT_KINDS and state.get(node["bind"]) != INPUT_KINDS[kind]:
+        return f"bind 必须引用 kind={INPUT_KINDS[kind]} 的已声明状态"
+    if not _numbers_finite(node):
+        return "数值必须有限"
+    return None
 
 
-def _compile_node(node, depth, names, state):
+def _record_issue(issues, path, message):
+    if issues is not None and len(issues) < 4:
+        issues.append(f"{path} {message}")
+
+
+def _compile_node(node, depth, names, state, issues=None, path="layout"):
     if depth > MAX_DEPTH or not isinstance(node, dict):
+        _record_issue(issues, path, "必须是对象且不能超出允许的嵌套深度")
         return None
     kind = node.get("type")
     if not isinstance(kind, str) or kind not in NODES:
+        _record_issue(issues, path, "type 必须使用已登记的节点类型")
         return None
     children = node.get("children")
     if children is not None:
         if not isinstance(children, list):
+            _record_issue(issues, path, "children 必须是数组")
             return None
-        kept = [c for c in (_compile_node(item, depth + 1, names, state)
-                            for item in children) if c]
+        kept = [
+            child for index, item in enumerate(children)
+            if (child := _compile_node(item, depth + 1, names, state, issues, f"{path}.children[{index}]"))
+        ]
         if not kept:
             return None
         node = {**node, "children": kept[:MAX_CHILDREN]}
-    if kind == "table" and isinstance(node.get("rows"), list):
-        node = {**node, "rows": [[str(cell) if type(cell) in (int, float) and _finite(cell)
-                                    else cell for cell in row]
-                                  if isinstance(row, list) else row for row in node["rows"]]}
     node = _compile_values(node, names)
-    if node is None or not SHALLOW[kind].is_valid(node) or not _node_ok(node, state):
+    if node is None:
+        _record_issue(issues, path, "表达式无效或引用了未声明的状态")
+        return None
+    if not SHALLOW[kind].is_valid(node):
+        if issues is not None and len(issues) < 4:
+            error = best_match(SHALLOW[kind].iter_errors(node))
+            field = "".join(f"[{part}]" if isinstance(part, int) else f".{part}" for part in error.absolute_path)
+            if error.validator == "enum":
+                rule = "只能使用 " + "、".join(map(str, error.validator_value))
+            elif error.validator in {"minItems", "maxItems", "minLength", "maxLength"}:
+                limit = "至少" if error.validator.startswith("min") else "至多"
+                unit = "项" if error.validator.endswith("Items") else "个字符"
+                rule = f"必须有{limit} {error.validator_value} {unit}"
+            elif error.validator == "required":
+                missing = [key for key in error.validator_value if key not in error.instance]
+                rule = "缺少必填字段 " + "、".join(missing)
+            else:
+                rule = f"不符合结构约束（{error.validator}）"
+            _record_issue(issues, path + field, rule)
+        return None
+    issue = _node_issue(node, state)
+    if issue:
+        _record_issue(issues, path, issue)
         return None
     return node
 
@@ -529,7 +563,7 @@ def _ordered(computed, state_names):
     return [candidates[name] for name in order]
 
 
-def prepare_panel(part, *, max_chars=MAX_CHARS):
+def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
     """裁剪、编译、排序；返回可被协议校验的形态，失败时返回空对象。"""
     if not isinstance(part, dict) or any(
         key in part and not isinstance(part[key], list) for key in ("state", "computed")
@@ -552,7 +586,7 @@ def prepare_panel(part, *, max_chars=MAX_CHARS):
                         and isinstance(entry.get("name"), str)
                         and isinstance(entry.get("expr"), str)], set(kinds))
     names = set(kinds) | {item["name"] for item in computed}
-    layout = _compile_node(part.get("layout"), 0, names, kinds)
+    layout = _compile_node(part.get("layout"), 0, names, kinds, issues)
     if layout is None or _count(layout) > MAX_NODES:
         return {}
     compiled = {

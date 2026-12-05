@@ -125,6 +125,14 @@ def main():
                          'root = Visual([flow])\nflow = FlowChart("保存目录", [{id: "work", label: "已有工作目录？", shape: "decision"}, '
                          '{id: "fallback", label: "使用默认目录"}], [{from: "work", to: "fallback", label: "否"}])'
                          "\n```\n\n没有工作目录时直接用默认目录。"
+                         "\n\n```yunyi-openui\nroot = Visual([invalid, repeated, badShape])\n"
+                         'invalid = FlowChart("悬空连线", [{id: "work", label: "目录"}], [{from: "work", to: "missing"}])\n'
+                         'repeated = FlowChart("重复连线", [{id: "work", label: "目录"}], '
+                         '[{from: "work", to: "work"}, {from: "work", to: "work"}])\n'
+                         'badShape = FlowChart("非法形状", [{id: "work", label: "目录", shape: "start"}], [])'
+                         "\n```\n\n```yunyi-openui\nroot = Visual([duplicate])\n"
+                         'duplicate = FlowChart("重复节点", [{id: "work", label: "目录"}, {id: "work", label: "工作目录"}], [])'
+                         "\n```"
                          "\n\n```yunyi-openui\nroot = Visual([])\n"
                          'blocked = @OpenUrl("https://example.com")'
                          "\n```"]
@@ -165,9 +173,14 @@ def main():
             save_setting(db, "vault", "delivery-fixture")
         # 通用浏览器核心入口要求该记录，纯结构化场景不会下载 PDF。
         (data / "delivery-fixture.json").write_text(encode({"pdf": origin + "/delivery.pdf"}), encoding="utf-8")
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        print("ready", flush=True)
-        sys.stdin.read()
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            print("ready", flush=True)
+            sys.stdin.read()
+        finally:
+            server.shutdown()
+            worker.join()
 
 
 if __name__ == "__main__":

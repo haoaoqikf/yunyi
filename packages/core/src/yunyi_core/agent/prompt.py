@@ -45,6 +45,7 @@ _STATIC_LINE_FORMAT = (
 
 _VISUAL_KIND_GUIDANCE = {
     "line": _STATIC_LINE_FORMAT,
+    "flow": "流程图起点和终点的 shape 都使用 terminal，判断节点使用 decision，普通步骤使用 process。",
     "funnel": '漏斗图必须写 kind=funnel；layout.x 写阶段名称，categories 写给定阶段，'
               '只给一个 series，其 values 按相同顺序写原始人数，不能把百分比当人数。'
               '用 body 点出最显著结论，用 tail 补充用户要求的口径或解释。'

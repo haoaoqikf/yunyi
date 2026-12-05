@@ -47,6 +47,9 @@ async function openUI(page, { data, core }) {
   await page.getByRole("figure", { name: "保存目录" }).waitFor();
   await page.getByText("没有工作目录时直接用默认目录。", { exact: true }).waitFor();
   await page.getByText("这段图形未能显示。", { exact: true }).waitFor();
+  const invalidFlow = page.getByText("流程图数据未完整生成。", { exact: true });
+  await invalidFlow.nth(3).waitFor();
+  assert.equal(await invalidFlow.count(), 4);
   assert.equal(page.context().pages().length, 1, "声明中禁止打开新窗口的动作");
   console.log("PASS 正式桌面 OpenUI：流式 Markdown、停止重开、图先于图后文字出现、折线图与流程图；模型来源为控制夹具。");
 }

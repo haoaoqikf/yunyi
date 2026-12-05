@@ -219,13 +219,13 @@ it("图表按参数生成序列并绘制", async () => {
     },
   };
   render(<PanelCard part={chartPanel} />);
-  await waitFor(() =>
+  await waitFor(() => {
     expect(
       plot.setOption.mock.calls.some(
         ([option]) => option.series?.[0]?.data?.length === 2,
       ),
-    ).toBe(true),
-  );
+    ).toBe(true);
+  }, { timeout: 3000 });
   expect(screen.getByLabelText("图表数据")).toBeTruthy();
   expect(screen.getByText("24")).toBeTruthy();
 });

@@ -54,53 +54,58 @@ DIAGRAM_NODE_FIELDS = {
 DIAGRAM_NODE_REQUIRED = ("kind", "nodes", "edges")
 
 
-def check_diagram(node):
+def diagram_issue(node):
     """验证节点/分组引用与边身份；回路与自环是流程图的合法结构。"""
     groups = [group["id"] for group in node.get("groups", ())]
     ids = [item["id"] for item in node["nodes"]]
     group_ids, node_ids = set(groups), set(ids)
-    if len(group_ids) != len(groups) or len(node_ids) != len(ids):
-        return False
+    if len(node_ids) != len(ids):
+        return "nodes 中每个 id 必须唯一"
+    if len(group_ids) != len(groups):
+        return "groups 中每个 id 必须唯一"
     if any(item["group"] not in group_ids for item in node["nodes"] if "group" in item):
-        return False
+        return "nodes 中的 group 必须引用已声明的分组"
     kind = node["kind"]
     initial = [item["id"] for item in node["nodes"] if item.get("shape") == "initial"]
     final = {item["id"] for item in node["nodes"] if item.get("shape") == "final"}
     if kind == "state":
         if len(initial) > 1 or groups or any(item.get("shape") == "decision" for item in node["nodes"]):
-            return False
+            return "状态图至多有一个 initial 节点，不能使用分组或 decision 节点"
     elif initial or final:
-        return False
+        return "initial 和 final 只用于状态图；流程图起止节点使用 terminal"
     if kind == "sequence" and (
         groups or not 2 <= len(ids) <= 8 or not 1 <= len(node["edges"]) <= 24
         or node.get("direction") == "right"
     ):
-        return False
+        return "时序图需要 2 至 8 个参与方和 1 至 24 条消息，不能使用分组或 direction=right"
     if any(
         (kind != "gantt" and task.keys() & {"start", "end", "progress"})
         or (kind != "er" and "attributes" in task)
         for task in node["nodes"]
     ):
-        return False
+        return "start、end、progress 只用于甘特图，attributes 只用于 ER 图"
     if kind == "gantt" and not _check_gantt(node):
-        return False
+        return "甘特图须满足任务数量、日期范围、起止顺序及进度约束"
     if kind == "er" and not _check_er(node):
-        return False
+        return "ER 图须为实体声明唯一的属性名，并为每条关系填写两端基数"
     seen = set()
-    for edge in node["edges"]:
+    for index, edge in enumerate(node["edges"]):
         pair = (edge["from"], edge["to"])
         cardinalities = edge.keys() & {"from_cardinality", "to_cardinality"}
         if cardinalities and kind != "er":
-            return False
+            return "from_cardinality、to_cardinality 只用于 ER 图"
         identity = (*pair, edge.get("label")) if kind == "er" else pair
-        if (pair[0] not in node_ids or pair[1] not in node_ids
-            or (kind != "sequence" and identity in seen)
-            or pair[0] in final or pair[1] in initial):
-            return False
+        for field in ("from", "to"):
+            if edge[field] not in node_ids:
+                return f"edges[{index}].{field} 必须引用 nodes 中已声明的 id"
+        if kind != "sequence" and identity in seen:
+            return f"edges[{index}] 与前面的连线重复"
+        if pair[0] in final or pair[1] in initial:
+            return f"edges[{index}] 不能从终态引出或连入初态"
         seen.add(identity)
     if kind == "gantt" and not _acyclic(node["edges"], node_ids):
-        return False
-    return True
+        return "甘特图的任务依赖不能成环"
+    return None
 
 
 def _check_gantt(node):

@@ -29,10 +29,10 @@ def components_definition():
     return {"type": "array", "maxItems": MAX_COMPONENTS, "items": {"$ref": "#/definitions/component"}}
 
 
-def normalized_component(part, *, max_chars=panels.MAX_CHARS):
+def normalized_component(part, *, max_chars=panels.MAX_CHARS, issues=None):
     if not isinstance(part, dict) or part.get("type") != "panel":
         return None
-    compiled = panels.prepare_panel(part, max_chars=max_chars)
+    compiled = panels.prepare_panel(part, max_chars=max_chars, issues=issues)
     return compiled if _VALIDATOR.is_valid(compiled) and panels.check_panel(compiled, max_chars=max_chars) else None
 
 

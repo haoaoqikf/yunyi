@@ -3,6 +3,8 @@
 import copy
 import json
 
+import pytest
+
 from yunyi_core import panels
 from yunyi_core.components import normalized_component
 from yunyi_core.conversation import _panel_outline
@@ -375,3 +377,43 @@ def test_named_chart_uses_native_path_and_retries_other_valid_chart_kind(tmp_pat
         assert block["layout"]["series"][0]["values"] == [1000, 260, 50]
         assert reply["body"][:block["after"]] == "访客逐级转化。"
         assert reply["body"][block["after"]:].strip() == "总转化率为 5%。"
+
+@pytest.mark.parametrize(("question", "example", "damage", "diagnostic"), [
+    ("画一个流程图", "_FLOW", lambda node: node["nodes"][0].update(shape="start"), "layout.nodes[0].shape 只能使用"),
+    ("画一个流程图", "_FLOW", lambda node: node["nodes"].append(node["nodes"][0].copy()), "每个 id 必须唯一"),
+    ("画一个流程图", "_FLOW", lambda node: node["edges"][0].update(to="missing"), "edges[0].to 必须引用"),
+    ("画一个柱状图", "_SIMPLE", lambda node: node["series"][0].update(values=[1]), "series[0].values 必须有至少 2 项"),
+    ("画一个柱状图", "_SIMPLE", lambda node: node["series"][0].update(values=[1, 2, 3]), "series[0].values 的数量必须与 categories 一致"),
+])
+def test_requested_visual_retries_with_specific_validation_issue(tmp_path, vault, question, example, damage, diagnostic):
+    from support import harness
+    from yunyi_core import replies
+
+    valid = getattr(replies, example)
+    invalid = copy.deepcopy(valid)
+    damage(invalid["layout"])
+    steps = [
+        {"kind": "text", "text": json.dumps({"body": "看下图。", "component": panel}, ensure_ascii=False)}
+        for panel in (invalid, valid)
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        sent = app.handlers["chat.send"](text=question)["id"]
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        assert len(provider.requests) == 2
+        retry = json.dumps(provider.requests[1]["body"], ensure_ascii=False)
+        assert diagnostic in retry
+        if ".shape" in diagnostic:
+            assert "terminal" in retry
+        part, = answer["detail"]["components"]
+        assert part["layout"] == valid["layout"]
+
+def test_requested_visual_can_follow_another_panel(tmp_path, vault):
+    from support import harness
+    from yunyi_core.replies import _FLOW, _SIMPLE
+
+    output = json.dumps({"body": "先比较成本，再看流程。", "components": [_SIMPLE, _FLOW]}, ensure_ascii=False)
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": output}]) as (app, provider):
+        sent = app.handlers["chat.send"](text="画一个流程图")["id"]
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        assert len(provider.requests) == 1
+        assert [part["layout"]["kind"] for part in answer["detail"]["components"]] == ["bar", "flow"]

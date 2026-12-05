@@ -305,6 +305,13 @@ class Runtime:
                     yield from visual_nodes(child)
                 yield node["type"], node.get("kind")
 
+            def missing_from(nodes):
+                candidates = set(nodes)
+                missing = required.difference(kind for kind, _ in candidates)
+                if target and target not in candidates:
+                    missing.add("requested_kind")
+                return missing
+
             previous = None
 
             @agent.output_validator
@@ -313,15 +320,16 @@ class Runtime:
                 nonlocal previous
                 if not isinstance(output, str):
                     return output
+                issues = []
                 try:
-                    body, parts, sources = parse_reply(output, requested)
+                    body, parts, sources = parse_reply(output, requested, issues=issues)
                 except UserError:
                     body, parts, sources = "", [], []
-                part = next((item for item in parts if item["state"]), parts[0] if parts else None)
-                nodes = set(visual_nodes(part["layout"])) if part else set()
-                missing = required.difference(kind for kind, variant in nodes) if part else {"panel"}
-                if target and target not in nodes:
-                    missing.add("requested_kind")
+                missing = min(
+                    (missing_from(visual_nodes(part["layout"])) for part in parts),
+                    key=len,
+                    default={"panel", "requested_kind"} if target else {"panel"},
+                )
                 if not missing:
                     return output
                 logging.getLogger("yunyi_core.panel_output").warning(
@@ -338,7 +346,9 @@ class Runtime:
                     }, ensure_ascii=False)
                 previous = body, parts, sources
                 hint = (" 图表用有界 values 序列，slider 用 bind 关联数值 state。" if has_controls else "")
-                if part is None:
+                if issues:
+                    hint += " 上次的字段校验问题：" + "；".join(dict.fromkeys(issues)) + "。"
+                if not parts:
                     raise ModelRetry(PANEL_FOCUS.strip() + "上次没有有效 panel；按字段结构完整替换原回复。" + target_guidance + hint)
                 raise ModelRetry("面板校验后缺少 " + "、".join(sorted(missing)) + "。请重写完整 JSON。" + target_guidance + hint)
         return agent
