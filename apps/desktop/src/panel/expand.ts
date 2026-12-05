@@ -1,7 +1,14 @@
 import { createContext } from "react";
 import type { Panel } from "../client";
 
-/** 把同一面板放到右侧继续操作；内嵌与右侧共享参数状态。 */
-export const PanelExpandContext = createContext<
-  ((panel: Panel, messageId?: number) => void) | null
->(null);
+export type PanelPreview = { part: Panel; messageId: number; block?: number };
+
+/** The message and block anchor survive streaming-to-final replacement. */
+export function panelKey(messageId: number, title: string, block?: number) {
+  return JSON.stringify([messageId, block ?? null, title]);
+}
+
+export const PanelExpandContext = createContext<{
+  open: PanelPreview | null;
+  show: (part: Panel, messageId: number, block?: number) => void;
+} | null>(null);

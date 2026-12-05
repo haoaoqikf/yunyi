@@ -67,9 +67,10 @@ export function ResourcePanel({ resource, onClose, onTogglePreviewFocus, preview
   );
 }
 
-export function PanelSidePane({ panel, messageId, onClose, onTogglePreviewFocus, previewFocused }: {
+export function PanelSidePane({ panel, messageId, block, onClose, onTogglePreviewFocus, previewFocused }: {
   panel: Panel;
   messageId: number;
+  block?: number;
   onClose: () => void;
 } & PreviewControls) {
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -100,7 +101,7 @@ export function PanelSidePane({ panel, messageId, onClose, onTogglePreviewFocus,
       <div className="resource-body">
         <div className="preview-figure">
           <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
-            <PanelCard part={panel} messageId={messageId} side />
+            <PanelCard part={panel} messageId={messageId} block={block} side />
           </Suspense>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { LineChart } from "@openuidev/react-ui/Charts/LineChart";
 import "@openuidev/react-ui/styles/charts.css";
 
@@ -10,13 +10,21 @@ type Props = {
   primary: string;
   secondary: string;
   title: string;
+  preview?: boolean;
+  actions?: ReactNode;
   onPick?: (index: number, upper: boolean) => void;
 };
-const valueFormat = new Intl.NumberFormat("zh-CN", {maximumFractionDigits: 1, minimumFractionDigits: 1});
+const valueFormat = new Intl.NumberFormat("zh-CN", {maximumFractionDigits: 2, minimumFractionDigits: 2});
 const show = (value: number) => valueFormat.format(value);
+const shortViewport = () => window.matchMedia?.("(max-height: 820px)").matches ?? false;
+function subscribeHeight(notify: () => void) {
+  const media = window.matchMedia?.("(max-height: 820px)");
+  media?.addEventListener("change", notify);
+  return () => media?.removeEventListener("change", notify);
+}
 
 /** 展现相同起点的确定性双系列数据，不独立计算收益或调用模型。 */
-export function TrendComparison({samples, half, unit, primary, secondary, title, onPick}: Props) {
+export function TrendComparison({samples, half, unit, primary, secondary, title, preview = false, actions, onPick}: Props) {
   const [width, setWidth] = useState(0);
   const [reading, setReading] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
@@ -57,7 +65,8 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
   const firstGap = samples[half].primary - samples[half].secondary;
   const laterGap = allGap - firstGap;
   const share = Math.round(laterGap / allGap * 100);
-  const h = width >= 700 ? 255 : width >= 475 ? 230 : 205;
+  const short = useSyncExternalStore(subscribeHeight, shortViewport);
+  const h = preview ? (width >= 520 ? 265 : 206) : (short ? 159 : width >= 490 ? 193 : 165);
   function coordinate(index: number, series: number) {
     const dot = plot.current?.querySelectorAll(".openui-line-chart-lines > g")[series]
       ?.querySelectorAll<SVGCircleElement>("circle")[index];
@@ -67,16 +76,20 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
   }
   return (
     <>
-      <div className="trend-summary">
-        <div className="trend-result">
-          <span>{last.year} 年后的差额</span>
-          <strong>{show(allGap)}<small>{unit}</small></strong>
-        </div>
-        <dl className="trend-values" aria-label={reading === null ? "期末数据" : `第 ${current.year} 年数据`}>
-          <div><dt><i aria-hidden="true" />{primary}</dt><dd>{show(current.primary)}<small>{unit}</small></dd></div>
-          <div><dt><i aria-hidden="true" />{secondary}</dt><dd>{show(current.secondary)}<small>{unit}</small></dd></div>
-        </dl>
-      </div>
+      {!preview && <div className="trend-result">
+        <h2>{last.year} 年后，相差 <strong>{show(allGap)}</strong> {unit}</h2>
+        <p>同样起点：{primary} <b>{show(last.primary)} {unit}</b>，{secondary} <b>{show(last.secondary)} {unit}</b>。</p>
+      </div>}
+      <div className={preview ? "trend-chart trend-chart-preview" : "trend-chart"}>
+        <header className="trend-chart-header">
+          <div><h3>{preview ? "资产增长明细" : title}</h3><p>期末资产 · {unit}</p></div>
+          {actions}
+        </header>
+        {preview && <div className="trend-preview-metrics">
+          <div><span>期末差额</span><strong>{show(allGap)} <small>{unit}</small></strong></div>
+          <div><span>{primary}</span><strong>{show(last.primary)} <small>{unit}</small></strong></div>
+          <div><span>{secondary}</span><strong>{show(last.secondary)} <small>{unit}</small></strong></div>
+        </div>}
       <div className="trend-reader" ref={plot}
         onPointerLeave={() => { setReading(null); pickingY.current = null; }}
         onBlur={() => setReading(null)}
@@ -92,7 +105,6 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
         tabIndex={0} role="slider" aria-label="查看年份数据"
         aria-valuemin={0} aria-valuemax={last.year} aria-valuenow={current.year}
         aria-valuetext={`${title}，第 ${current.year} 年，${primary} ${show(current.primary)} ${unit}，${secondary} ${show(current.secondary)} ${unit}`}>
-        <span className="trend-axis-unit" aria-hidden="true">{unit}</span>
         <div aria-hidden="true"
           onPointerDownCapture={(e) => { pickingY.current = e.clientY; }}
           onPointerMove={(e) => {
@@ -120,16 +132,14 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
         </div>
         <span className="trend-axis-year" aria-hidden="true">年</span>
       </div>
+        <dl className="trend-values" aria-label={reading === null ? "期末数据" : `第 ${current.year} 年数据`}>
+          <div><dt><i aria-hidden="true" />{primary}</dt><dd>{show(current.primary)}<small>{unit}</small></dd></div>
+          <div><dt><i aria-hidden="true" />{secondary}</dt><dd>{show(current.secondary)}<small>{unit}</small></dd></div>
+        </dl>
+      </div>
       <aside className="trend-insight" aria-label="核心洞察">
-        <div>
-          <span className="trend-insight-label">核心洞察</span>
-          <strong>{share}%</strong>
-          <span>的最终差额在后 {last.year - samples[half].year} 年累积</span>
-        </div>
-        <div className="trend-contributions">
-          <div className="trend-segments" aria-hidden="true" style={{gridTemplateColumns: `${firstGap}fr ${laterGap}fr`}}><i /><i /></div>
-          <div><span>前 {samples[half].year} 年 <b>{show(firstGap)} {unit}</b></span><span>后 {last.year - samples[half].year} 年 <b>{show(laterGap)} {unit}</b></span></div>
-        </div>
+        <strong>约 {share}% 的差额来自后 {last.year - samples[half].year} 年</strong>
+        <span>前 {samples[half].year} 年增加 {show(firstGap)} {unit}，后 {last.year - samples[half].year} 年增加 {show(laterGap)} {unit}。</span>
       </aside>
     </>
   );

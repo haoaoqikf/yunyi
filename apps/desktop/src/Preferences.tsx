@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import type { Appearance } from "./appearance";
 import type { SettingsData } from "./client";
@@ -18,9 +17,9 @@ interface Props {
 }
 
 export default function Preferences(props: Props) {
-  const back = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (props.open) back.current?.focus();
+    if (props.open) title.current?.focus({ preventScroll: true });
   }, [props.open]);
 
   return (
@@ -34,12 +33,8 @@ export default function Preferences(props: Props) {
       }}
     >
       <div className="preferences-inner">
-        <Button ref={back} variant="quiet" className="back" onClick={props.onClose}>
-          <Icon name="back" size="toolbar" />
-          返回对话
-        </Button>
         <header className="preferences-heading">
-          <h1>设置</h1>
+          <h1 ref={title} tabIndex={-1}>设置</h1>
           <p>调整外观，管理云仪使用的问答模型。</p>
         </header>
         {props.offline && (

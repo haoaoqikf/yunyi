@@ -142,7 +142,7 @@ async function progressive(page, { data }) {
   // Chromium 可能下一帧才把仿真的系统配色应用到 CSS；仍检查最终精确颜色。
   await page.waitForFunction(() => {
     const element = document.querySelector(".toolbar");
-    return element && getComputedStyle(element).backgroundColor === "rgb(22, 23, 25)";
+    return element && getComputedStyle(element).backgroundColor === "rgb(27, 28, 30)";
   });
   await checkContrast(toolbar.locator(".brand"), toolbar, "深色应用标题");
   await checkContrast(reply.locator(".body").first(), toolbar, "深色正文");
@@ -170,19 +170,17 @@ async function progressive(page, { data }) {
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "数据");
   await page.keyboard.press("Escape");
   assert(await chartMenu.evaluate((trigger) => trigger === document.activeElement), "Escape 将焦点还给图表入口");
-  await page.keyboard.press("ArrowUp");
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "在右侧打开");
-  await page.keyboard.press("Enter");
+  await bar.getByRole("button",{name:"查看明细",exact:true}).click();
   const side = page.locator("aside.resource-panel");
   await side.waitFor();
   await page.locator('.layout[data-preview-layout="split"]').waitFor();
-  await checkReadingLane(reply, page, bar.locator(".panel-chart"));
+  await reply.getByText("正在右侧查看",{exact:true}).waitFor();
+  assert.equal(await bar.locator(".panel-chart").count(),0,"分栏只绘制一次");
   assert.equal(await side.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(245, 245, 247)", "浅灰预览与白色对话分层");
   const expandedPlot = side.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
   await expandedPlot.waitFor();
   assert.equal(await side.getByText("正在加载面板…").count(), 0);
   if (evidence) {
-    await bar.evaluate(el => el.scrollIntoView({block: "center"}));
     await page.screenshot({path: path.join(evidence, "chat-light-split.png")});
   }
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
@@ -190,7 +188,7 @@ async function progressive(page, { data }) {
   await checkContrast(side.locator(".resource-title strong"), side, "深色预览标题");
   if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-split.png")});
   await side.getByRole("button", {name: "关闭", exact: true}).click();
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "图表选项");
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "查看明细");
   await page.getByRole("button", {name: "设置", exact: true}).click();
   const preferences = page.getByRole("main", {name: "设置"});
   const title = preferences.getByRole("heading", {name: "设置"});
@@ -205,7 +203,7 @@ async function progressive(page, { data }) {
   await checkContrast(title, preferences, "深色设置标题");
   if (evidence) await page.screenshot({path: path.join(evidence, "settings-dark.png")});
   await appearance.selectOption("system");
-  await preferences.getByRole("button", {name: "返回对话"}).click();
+  await page.getByRole("button", {name: "返回对话"}).click();
   await editor.waitFor();
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();

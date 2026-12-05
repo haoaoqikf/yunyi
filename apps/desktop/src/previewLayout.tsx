@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, RefObject } from "react";
 
-const DEFAULT_SPLIT = .55;
+const DEFAULT_SPLIT = .44;
 const STORAGE_KEY = "yunyi.preview-split";
 const MIN_CHAT = 360;
 const MIN_PREVIEW = 360;

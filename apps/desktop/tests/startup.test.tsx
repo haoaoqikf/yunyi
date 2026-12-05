@@ -70,7 +70,7 @@ it("先允许输入并恢复快照，核心就绪后对齐原消息并延迟读�
   const send = screen.getByRole<HTMLButtonElement>("button", { name: "发送" });
   fireEvent.change(editor, { target: { value: "输入中的草稿" } });
   expect(send.disabled).toBe(true);
-  expect(screen.queryByText("今天想聊些什么？")).toBeNull();
+  expect(screen.queryByText("今天想做什么？")).toBeNull();
   const article = (await screen.findByText("预览文字")).closest("article");
   expect(
     vi.mocked(call).mock.calls.some(([method]) => method === "settings"),
@@ -115,10 +115,10 @@ it("连接中断保留草稿，重连后空态有依据且连按只发送一次"
   });
   fireEvent.change(editor, { target: { value: "待发送草稿" } });
   expect(await screen.findByText("无法连接")).toBeTruthy();
-  expect(screen.queryByText("今天想聊些什么？")).toBeNull();
+  expect(screen.queryByText("今天想做什么？")).toBeNull();
   online = true;
   fireEvent.click(screen.getByRole("button", { name: "重新连接" }));
-  expect(await screen.findByText("今天想聊些什么？")).toBeTruthy();
+  expect(await screen.findByText("今天想做什么？")).toBeTruthy();
   expect(editor.value).toBe("待发送草稿");
   const composer = editor.closest("form")!;
   fireEvent.keyDown(editor, { key: "Enter", isComposing: true });

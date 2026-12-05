@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { Panel, PanelStateDecl, PanelValue } from "../client";
 import { evaluate } from "./expr";
+import type { PanelSelection } from "./selection";
 
 export type PanelValues = Record<string, number | boolean>;
 export type PanelScope = Record<string, number | boolean | null>;
@@ -17,6 +18,8 @@ export type PanelScope = Record<string, number | boolean | null>;
 export interface PanelRuntime {
   panel: Panel;
   values: PanelValues;
+  selection: PanelSelection | null;
+  select: (next: PanelSelection | null) => void;
   derived: Record<string, number | null>;
   scope: PanelScope;
   changed: boolean;
@@ -27,35 +30,32 @@ export interface PanelRuntime {
 
 const Runtime = createContext<PanelRuntime | null>(null);
 
+type Snapshot = { values: PanelValues; selection: PanelSelection | null };
 interface PanelStore {
-  values: PanelValues;
-  listeners: Set<() => void>;
   subscribe: (notify: () => void) => () => void;
-  snapshot: () => PanelValues;
+  snapshot: () => Snapshot;
   set: (name: string, value: number | boolean) => void;
+  select: (next: PanelSelection | null) => void;
   reset: (defaults: PanelValues) => void;
 }
 
 function createStore(defaults: PanelValues): PanelStore {
   const listeners = new Set<() => void>();
-  const store: PanelStore = {
-    values: defaults,
-    listeners,
+  let state: Snapshot = { values: defaults, selection: null };
+  const publish = (next: Snapshot) => {
+    state = next;
+    listeners.forEach(notify => notify());
+  };
+  return {
     subscribe: (notify) => {
       listeners.add(notify);
       return () => listeners.delete(notify);
     },
-    snapshot: () => store.values,
-    set: (name, value) => {
-      store.values = { ...store.values, [name]: value };
-      listeners.forEach((notify) => notify());
-    },
-    reset: (next) => {
-      store.values = next;
-      listeners.forEach((notify) => notify());
-    },
+    snapshot: () => state,
+    set: (name, value) => publish({ ...state, values: { ...state.values, [name]: value } }),
+    select: (next) => { if (state.selection !== next) publish({ ...state, selection: next }); },
+    reset: (values) => publish({ values, selection: null }),
   };
-  return store;
 }
 
 // 内嵌与右侧共用同一面板版本的状态；只在本进程内保留，避免写入敏感输入。
@@ -67,10 +67,6 @@ function sharedStore(key: string, initial: PanelStore) {
     shared.set(key, store);
   }
   return store;
-}
-
-export function resetSharedPanel(key: string) {
-  shared.delete(key);
 }
 
 export function PanelRuntimeProvider({
@@ -93,7 +89,7 @@ export function PanelRuntimeProvider({
   // 流式面板先在本地接收操作；最终消息编号到达后，把同一个 store 挂到版本键。
   // 后续节点或脚注到达不会重置用户已经拖动的参数。
   const store = storageKey ? sharedStore(storageKey, local) : local;
-  const values = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
+  const { values, selection } = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const runtime = useMemo<PanelRuntime>(() => {
     // 核心已按依赖排好顺序，这里顺序求值即可。
     const scope: PanelScope = { ...values };
@@ -107,6 +103,8 @@ export function PanelRuntimeProvider({
     return {
       panel,
       values,
+      selection,
+      select: store.select,
       derived,
       scope,
       changed: panel.state.some(
@@ -116,7 +114,7 @@ export function PanelRuntimeProvider({
       reset: () => store.reset(defaults),
       declaration: (name) => panel.state.find((item) => item.name === name),
     };
-  }, [panel, values, defaults, store]);
+  }, [panel, values, selection, defaults, store]);
   return <Runtime.Provider value={runtime}>{children}</Runtime.Provider>;
 }
 

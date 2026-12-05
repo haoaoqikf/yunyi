@@ -69,10 +69,6 @@ body {
   overflow: auto;
 }
 
-@container (max-width: 460px) {
-  .resource-panel-actions button > span { display: none; }
-  .resource-panel-actions button { min-width: 34px; justify-content: center; }
-}
 .preview-figure {
   width: 100%;
   padding: var(--space-5);
@@ -412,7 +408,10 @@ button:disabled {
   border-bottom: 1px solid var(--toolbar-rule);
 }
 
-.toolbar-icon { min-width: 40px; justify-content: center; }
+.toolbar-actions { display:flex; align-items:center; gap:var(--space-2); }
+.toolbar-icon { min-width:34px; min-height:32px; justify-content:center; }
+.toolbar-back { min-height:32px; color:var(--blue); }
+.layout[data-preview-layout="split"] .chat-view { --content-width: var(--split-reading-width); }
 
 .brand,
 .quiet {
@@ -478,14 +477,8 @@ button:disabled {
   scroll-margin: var(--space-3);
   overflow-wrap: anywhere;
 }
-.thread > article[data-author="user"] { text-align: end; padding-block-end: var(--space-5); }
+.thread > article[data-author="user"] { text-align: end; padding-block: 0 var(--space-5); }
 .thread > article[data-author="assistant"] { padding-block: var(--space-2) var(--space-6); }
-.thread > article[data-author="assistant"]:has(> .panel-inline .has-trend) > .meta {
-  position: absolute; clip-path: inset(50%); inline-size: 1px; block-size: 1px; overflow: hidden;
-}
-.thread > article[data-author="assistant"]:has(> .panel-inline .has-trend) > .panel-inline:first-of-type {
-  margin-block-start: var(--space-4);
-}
 .thread > article[data-author="user"] > .body {
   display: inline-block;
   max-width: min(88%, 560px);
@@ -569,55 +562,51 @@ article[data-author="user"] {
   align-items: flex-end;
   position: relative;
 }
-article[data-author="user"] .meta {
-  order: 1;
+article[data-author="user"] > .meta {
+  position:absolute; inset-inline-end:32px; inset-block-end:0; min-height:24px; align-items:center;
 }
-article[data-author="user"] .meta time {
-  opacity: 0;
+article[data-author="user"] > .message-copy {
+  position:absolute; inset-inline-end:0; inset-block-end:0; min-height:24px;
 }
+article[data-author="user"] .meta time { opacity:0; }
 article[data-author="user"]:hover .meta time,
-article[data-author="user"]:focus-within .meta time {
-  opacity: 1;
+article[data-author="user"]:focus-within .meta time { opacity:1; }
+article[data-author="assistant"][data-status="完成"] > .meta:not(:has(span, small)) {
+  position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden;
 }
 .highlight {
   outline: 2px solid var(--blue);
   outline-offset: 5px;
   border-radius: 9px;
 }
-.empty {
-  display: grid;
-  min-height: 100%;
-  place-items: center;
-  color: var(--muted);
+.conversation-entry { min-width:0; flex:none; }
+.chat-view[data-welcome] { overflow:auto; background:radial-gradient(ellipse 68% 60% at 50% 38%, var(--canvas), var(--welcome-surface)); }
+.chat-view[data-welcome] .conversation-entry {
+  flex:1 0 auto; display:flex; flex-direction:column; justify-content:center; padding-block: var(--space-5) clamp(32px, 10vh, 92px);
 }
-.empty h2 {
-  margin: 0;
-  color: var(--ink);
-  font: var(--text-title) var(--font-ui);
-  font-weight: 640;
+.welcome-copy { width:min(var(--entry-width), calc(100% - 2 * var(--gutter))); margin-inline:auto; text-align:center; }
+.welcome-mark {
+  display:grid; place-items:center; margin-inline:auto; width:48px; height:48px; border-radius:15px;
+  background:color-mix(in srgb, var(--blue) 9%, var(--surface)); color:var(--blue);
 }
-.composer,
-.chat-notice {
-  width: var(--reading-width);
-  margin-inline: auto;
-}
+.welcome-copy h1 { margin:var(--space-4) 0 var(--space-2); font:var(--text-title) var(--font-ui); font-weight:660; }
+.welcome-copy p { margin:0 0 var(--space-4); color:var(--muted); font:var(--text-ui) var(--font-ui); }
+.composer, .chat-notice { width:var(--reading-width); margin-inline:auto; }
 .composer {
-  flex: none;
-  display: grid;
-  grid-template:
-    "drafts drafts drafts" auto
-    "reference reference reference" auto
-    "attach input send" auto / auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-height: var(--composer-height);
-  padding: var(--space-2) var(--space-4);
-  margin-block: var(--space-2) var(--space-5);
-  background: var(--composer-surface);
-  border: 1px solid var(--line);
-  border-radius: var(--composer-radius);
-  box-shadow: var(--field-shadow);
+  display:grid;
+  grid-template:"drafts drafts drafts" auto "reference reference reference" auto "attach input send" auto / auto minmax(0, 1fr) auto;
+  align-items:center; gap:0 var(--space-2);
+  min-height:50px; padding:var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  margin-block:var(--space-2) var(--space-4);
+  background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-2);
+  box-shadow:var(--field-shadow);
 }
+.chat-view[data-welcome] .composer {
+  width:min(var(--entry-width), calc(100% - 2 * var(--gutter))); min-height:58px; margin-block:0;
+}
+.starter-suggestions { width:min(var(--entry-width), 100%); min-height:42px; margin:var(--space-2) auto 0; padding-inline:var(--gutter); }
+.starter-suggestions .conversation-suggestions { justify-content:center; margin:0; }
+.starter-suggestions .conversation-suggestions button { border-color:transparent; border-radius:var(--radius-1); }
 .attachment-drafts {
   grid-area: drafts;
   display: flex;
@@ -670,6 +659,7 @@ article[data-author="user"]:focus-within .meta time {
 }
 .composer .references {
   grid-area: reference;
+  margin-block-end: var(--space-1);
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -722,12 +712,8 @@ article[data-author="user"]:focus-within .meta time {
   max-width: var(--settings-width);
   margin-inline: auto;
 }
-.back {
-  justify-self: start;
-  margin-inline-start: calc(-1 * var(--space-2));
-  color: var(--blue);
-}
 .preferences-heading { margin: var(--space-2) 0 var(--space-5); }
+.preferences-heading h1:focus { outline:0; }
 .preferences-heading h1 { color: var(--ink); margin: 0; font: var(--text-title) var(--font-ui); font-weight: 660; }
 .preferences-heading p { margin: var(--space-2) 0 0; color: var(--muted); font: var(--text-ui) var(--font-ui); }
 h2,
@@ -751,7 +737,8 @@ textarea {
   padding: 6px 9px;
 }
 label.appearance {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 44%);
   align-items: center;
   gap: var(--space-3);
   margin: 0 0 var(--space-3);
@@ -761,7 +748,6 @@ label.appearance {
   background: var(--surface);
   font: var(--text-ui) var(--font-ui);
 }
-.appearance > span:nth-child(2) { flex: 1; }
 .setting-glyph {
   display: grid;
   place-items: center;
@@ -811,7 +797,7 @@ figure {
 }
 .settings > fieldset > label {
   display: grid;
-  grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 1.5fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
   align-items: center;
   gap: var(--space-3);
   margin: 0;
@@ -980,10 +966,9 @@ th button {
   font-weight: 600;
 }
 @media (max-width: 640px) {
-  .toolbar { min-height: 52px; }
   .thread { padding-top: var(--space-3); }
-  .thread > article { padding-bottom: var(--space-5); }
-  .composer { min-height: 52px; margin-bottom: var(--space-3); padding-inline: var(--space-3); }
+  .thread > article[data-author="assistant"] { padding-bottom: var(--space-5); }
+  .composer { margin-bottom: var(--space-3); }
 }
 
 /* OpenUI owns the card primitive; surface styles specify its density and state. */
@@ -1210,6 +1195,26 @@ th button {
   border-block: 1px solid var(--line);
   container-type: inline-size;
 }
+/* Scoped variant of OpenUI Tabs: the pane uses a compact segmented control. */
+.trend-preview-tabs.openui-tabs { gap:var(--space-2); }
+.trend-preview-tabs .openui-tabs-list-container { align-self:flex-end; border-radius:var(--radius-1); background:var(--fill); }
+.trend-preview-tabs .openui-tabs-list-container::after, .trend-preview-tabs .openui-tabs-indicator { display:none; }
+.trend-preview-tabs.openui-tabs-clear .openui-tabs-list { gap:2px; padding:3px; }
+.trend-preview-tabs.openui-tabs-clear .openui-tabs-trigger {
+  min-height:26px; padding:2px 10px; border-radius:6px; font:var(--text-secondary) var(--font-ui);
+}
+.trend-preview-tabs.openui-tabs-clear .openui-tabs-trigger[data-state="active"] { background:var(--canvas); box-shadow:0 1px 2px var(--shadow); }
+.trend-preview-tabs.openui-tabs-clear .openui-tabs-trigger:focus-visible { outline-offset:-2px; }
+.preview-figure:has(.trend-preview-tabs) .trend-insight { margin-block-start:var(--space-2); }
+.figure-tools { display:flex; gap:var(--space-1); align-items:center; margin-inline-start:auto; }
+.figure-preview.quiet { min-height:30px; line-height:1.2; color:var(--blue); font:var(--text-secondary) var(--font-ui); white-space:nowrap; }
+.preview-link {
+  display:flex; align-items:center; width:100%; gap:var(--space-2); padding:var(--space-2) var(--space-3);
+  margin-block:var(--space-3); text-align:start; color:var(--ink); background:var(--workspace-surface);
+  border:1px solid var(--line); border-radius:var(--radius-1); font:var(--text-ui) var(--font-ui);
+}
+.preview-link span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.preview-link small { color:var(--blue); white-space:nowrap; font:var(--text-secondary) var(--font-ui); }
 .panel-head {
   display: flex;
   align-items: baseline;
@@ -1541,9 +1546,6 @@ tr.selectable:focus-visible {
   border-radius: var(--radius-2);
   font: var(--text-secondary) var(--font-ui);
 }
-.starter-suggestions .conversation-suggestions {
-  justify-content: center;
-}
 
 /* 回答以演示为主，正文不抢占首屏。 */
 .thread article[data-author="assistant"] > .body { text-wrap: pretty; }
@@ -1631,21 +1633,24 @@ tr.selectable:focus-visible {
   line-height: 20px;
 }
 
-/* 单会话常驻入口。发现浮在输入区上方，不改变时间线和分栏的宽度。 */
-.composer { position: relative; grid-template-columns: auto auto minmax(0, 1fr) auto; }
-.composer {
-  grid-template-areas: "drafts drafts drafts drafts" "reference reference reference reference" "attach discovery input send";
+@media (max-height: 820px) {
+  .thread { padding-block-start:var(--space-3); }
+  .thread > article[data-author="assistant"] .panel-inline:has(.has-trend) { margin-block:var(--space-2); }
+  .trend-chart { padding-block:var(--space-2); }
+  .thread article[data-author="assistant"] > .panel + .body { margin-block-start:var(--space-2); }
+  .markdown :is(p, ul, ol, blockquote) { margin-block-end:var(--space-2); }
 }
-.discovery-shell { grid-area: discovery; min-width: 0; display: contents; }
+/* Utility actions live in the window bar, not in the writing lane. */
+.discovery-shell { position:relative; min-width:0; }
 .discovery-toggle {
-  grid-area: discovery; display: inline-flex; gap: 5px; align-items: center;
+  display: inline-flex; gap: 5px; align-items: center;
   min-height: 34px; padding-inline: 8px; white-space: nowrap; border-radius: 8px;
   color: var(--muted); font: var(--text-secondary) var(--font-ui);
 }
 .discovery-toggle:hover, .discovery-toggle[aria-expanded="true"] { color: var(--ink); }
 .discovery-glance {
-  position: absolute; inset: auto auto calc(100% + 6px) 0; z-index: 2;
-  max-width: min(360px, 100%); display: flex; align-items: center; gap: 10px;
+  position: absolute; inset: calc(100% + 8px) 0 auto auto; z-index: 2;
+  width: max-content; max-width: min(360px, calc(100vw - 88px)); display: flex; align-items: center; gap: 10px;
   border: 1px solid var(--line); border-radius: 13px; padding: 6px 10px;
   background: var(--surface); color: var(--muted); text-align: start; box-shadow: var(--field-shadow);
 }
@@ -1657,8 +1662,8 @@ tr.selectable:focus-visible {
 .discovery-glance:has(+ .discovery-toggle[aria-expanded="true"]) { visibility: hidden; }
 .discovery-glance small, .discovery-watch small { font: var(--text-caption) var(--font-ui); }
 .discovery-popover {
-  position: absolute; inset: auto auto calc(100% + 8px) 0; z-index: 6;
-  width: min(380px, 100%); max-height: min(530px, 62vh); overflow-y: auto;
+  position: absolute; inset: calc(100% + 8px) 0 auto auto; z-index: 6;
+  width: min(380px, calc(100vw - 88px)); max-height: min(530px, 62vh); overflow-y: auto;
   background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
   padding: 14px 16px; box-shadow: 0 6px 28px #0002; outline: none;
 }

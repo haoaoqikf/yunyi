@@ -1,5 +1,7 @@
 /** 声明式统计图：仅由验证后的数据生成 ECharts 配置。 */
 
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@openuidev/react-ui/Tabs";
+import "@openuidev/react-ui/styles/tabs.css";
 import { useContext, useMemo, useState } from "react";
 import { use } from "echarts/core";
 import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, SankeyChart, TreemapChart } from "echarts/charts";
@@ -497,25 +499,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   }
   const readout = useMemo(() => readChart(node, data), [data, node]);
 
-  return (
-    <figure className={comparison ? "panel-chart has-trend" : "panel-chart"} aria-label={title ?? labels[node.kind]}>
-      <figcaption className="figure-heading">
-        {title && <h3 className={comparison || title === chromeTitle ? "sr-only" : undefined}>{title}</h3>}
-        <FigureActions label="图表选项" disclosure="数据" open={readoutOpen}
-          toggle={() => setReadoutOpen((open) => !open)} />
-      </figcaption>
-      {comparison ? (
-        <TrendComparison {...comparison} title={title ?? "双系列对比"}
-          onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
-      ) : common ? (
-        <CommonChart chart={common} label={plotLabel} colors={colors.series}
-          xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
-          legend={node.legend ?? (common.kind === "pie" || common.kind === "ring" || node.series.length > 1)}
-          select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
-      ) : options && <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />}
-      {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
-      {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
-      <div className="panel-readout" hidden={!readoutOpen}>
+  const dataTable = (
+    <div className="panel-readout">
         <div className="table-scroll">
           <table aria-label="图表数据">
             <thead>
@@ -541,6 +526,38 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
           </table>
         </div>
       </div>
+  );
+  return (
+    <figure className={comparison ? "panel-chart has-trend" : "panel-chart"} aria-label={title ?? labels[node.kind]}>
+      {!comparison && <figcaption className="figure-heading">
+        {title && <h3 className={title === chromeTitle ? "sr-only" : undefined}>{title}</h3>}
+        <FigureActions label="图表选项" disclosure="数据" open={readoutOpen}
+          toggle={() => setReadoutOpen((open) => !open)} />
+      </figcaption>}
+      {comparison && chromeTitle ? (
+        <Tabs className="trend-preview-tabs" defaultValue="trend">
+          <TabsList aria-label="资产增长明细视图">
+            <TabsTrigger value="trend" text="趋势" />
+            <TabsTrigger value="data" text="数据" />
+          </TabsList>
+          <TabsContent value="trend"><TrendComparison {...comparison} title={plotLabel} preview
+            onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
+          </TabsContent>
+          <TabsContent value="data">{dataTable}</TabsContent>
+        </Tabs>
+      ) : comparison ? (
+        <TrendComparison {...comparison} title={title ?? "双系列对比"}
+          actions={<FigureActions label="图表选项" disclosure="数据" open={readoutOpen} toggle={() => setReadoutOpen(open => !open)} />}
+          onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
+      ) : common ? (
+        <CommonChart chart={common} label={plotLabel} colors={colors.series}
+          xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
+          legend={node.legend ?? (common.kind === "pie" || common.kind === "ring" || node.series.length > 1)}
+          select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
+      ) : options && <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />}
+      {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
+      {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
+      {readoutOpen && !(comparison && chromeTitle) && dataTable}
     </figure>
   );
 }

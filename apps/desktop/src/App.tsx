@@ -41,9 +41,10 @@ import {
   ReplyStream,
   withPendingReplies,
 } from "./StreamingReply";
-import { MessageResources } from "./Resources";
+import { MessageResources, ActiveResourcePreview } from "./Resources";
+import { resourceKey } from "./resource";
 import { PanelSidePane, ResourcePanel } from "./ResourcePanel";
-import { PanelExpandContext } from "./panel/expand";
+import { PanelExpandContext, panelKey, type PanelPreview } from "./panel/expand";
 import { usePreviewLayout } from "./previewLayout";
 import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
@@ -172,9 +173,11 @@ function DesktopApp() {
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
   const [input, setInput] = useState("");
   const [openResource, setOpenResource] = useState<ResourceReference | null>(null);
-  const [openPanel, setOpenPanel] = useState<{ part: Panel; messageId: number } | null>(null);
+  const [openPanel, setOpenPanel] = useState<PanelPreview | null>(null);
   const resourceOpener = useRef<HTMLElement | null>(null);
   const returnFromPreview = useRef(false);
+  const previewSource = useRef<string | undefined>(undefined);
+  const beforePreview = useRef<ReturnType<typeof scrollAnchor>>(null);
   const [drafts, setDrafts] = useState<ImageDraft[]>([]);
   const filePicker = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
@@ -424,27 +427,40 @@ function DesktopApp() {
       returnFromPreview.current = false;
       const opener = resourceOpener.current;
       resourceOpener.current = null;
-      (opener?.isConnected ? opener : editor.current)?.focus({ preventScroll: true });
+      const target = previewSource.current;
+      const triggers = thread.current?.querySelectorAll<HTMLElement>("[data-preview-trigger]");
+      const restored = target && triggers && Array.from(triggers).find((item) => item.dataset.previewTrigger === target);
+      previewSource.current = undefined;
+      (opener?.isConnected ? opener : restored || editor.current)?.focus({ preventScroll: true });
     }
   }, [data.messages, lastMessage?.status, followOutput, panel, previewLayout.layout, previewLayout.splitRatio]);
 
-  const openResourcePane = useCallback((resource: ResourceReference, presentation?: "focus") => {
-    previewLayout.show(presentation === "focus");
+  const savePreviewOrigin = useCallback((key: string) => {
+    if (!openPanel && !openResource) beforePreview.current = scrollAnchor(thread.current);
     const active = document.activeElement;
-    resourceOpener.current = active instanceof HTMLElement && active.closest(".chat-view") ? active : null;
+    const fromChat = active instanceof HTMLElement && Boolean(active.closest(".chat-view"));
+    if (fromChat || !openPanel && !openResource) {
+      previewSource.current = key;
+      resourceOpener.current = fromChat ? active : null;
+    }
+  }, [openPanel, openResource]);
+  const openResourcePane = useCallback((resource: ResourceReference, presentation?: "focus") => {
+    savePreviewOrigin(resourceKey(resource));
+    previewLayout.show(presentation === "focus");
     setOpenPanel(null);
     setOpenResource(resource);
-  }, [previewLayout.show]);
-  const openPanelPane = useCallback((part: Panel, messageId?: number) => {
-    if (messageId === undefined || messageId <= 0) return;
+  }, [previewLayout.show, savePreviewOrigin]);
+  const openPanelPane = useCallback((part: Panel, messageId: number, block?: number) => {
+    if (messageId <= 0) return;
+    savePreviewOrigin(panelKey(messageId, part.title, block));
     previewLayout.show();
-    const active = document.activeElement;
-    resourceOpener.current = active instanceof HTMLElement && active.closest(".chat-view") ? active : null;
     setOpenResource(null);
-    setOpenPanel({ part, messageId });
-  }, [previewLayout.show]);
+    setOpenPanel({ part, messageId, block });
+  }, [previewLayout.show, savePreviewOrigin]);
   const closeSidePane = useCallback(() => {
     capturePreviewAnchor();
+    restoreScroll.current = beforePreview.current ?? restoreScroll.current;
+    beforePreview.current = null;
     returnFromPreview.current = true;
     setOpenResource(null);
     setOpenPanel(null);
@@ -764,6 +780,9 @@ function DesktopApp() {
     && !messages.some((message) => message.status === "生成中")
     && !(data.surfaces ?? []).some((surface) => surface.phase === "pending" && surface.actions.length > 0);
   const suggestions = showSuggestions ? contextualSuggestions(data, lastMessage) : [];
+  const welcome = loaded && online && messages.length === 0 && !data.older && !data.newer
+    && !data.streaming && !sendingQuestion && !data.tasks.length && !(data.surfaces?.length);
+  const panelPreview = useMemo(() => ({open: openPanel, show: openPanelPane}), [openPanel, openPanelPane]);
 
   return (
     <div
@@ -780,17 +799,28 @@ function DesktopApp() {
           <span className="brand-mark"><Icon name="cloud" size="brand" /></span>
           <span>云仪</span>
         </div>
-        {panel === "对话" && (
+        {panel === "对话" ? <div className="toolbar-actions">
+            {loaded && <ProjectDiscovery data={data.discovery}
+            ambient={showSuggestions && Boolean(data.messages.length)}
+            draftBlocked={Boolean(input || drafts.length)}
+            busy={!online || busy}
+            blockedBySurface={modals.length > 0 || waiting.length > 0}
+            onChoose={chooseSuggestion}
+            run={run}
+          />}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
           </Button>
-        )}
+        </div> : <Button variant="quiet" className="toolbar-back" onClick={backToChat}>
+          <Icon name="back" size="toolbar" />返回对话
+        </Button>}
       </header>
-      <main id="chat-pane" className="chat-view" aria-label="对话" hidden={panel !== "对话" || previewLayout.layout === "focus"}>
+      <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined} aria-label="对话" hidden={panel !== "对话" || previewLayout.layout === "focus"}>
         <PanelFocusContext.Provider value={setPanelFocus}>
-          <PanelExpandContext.Provider value={openPanelPane}>
+          <PanelExpandContext.Provider value={panelPreview}>
+          <ActiveResourcePreview.Provider value={openResource ? resourceKey(openResource) : null}>
           <section
-            className="thread"
+            className="thread" hidden={welcome}
             aria-label="连续对话"
             ref={thread}
             onScroll={(event) => {
@@ -807,11 +837,6 @@ function DesktopApp() {
           {data.newer && (
             <button onClick={() => page(null)}>返回最新记录</button>
           )}
-          {loaded && !data.messages.length && (
-            <div className="empty">
-              <h2>今天想聊些什么？</h2>
-            </div>
-          )}
           {messages.map((m) => (
             <article
               key={
@@ -819,6 +844,7 @@ function DesktopApp() {
               }
               id={m.id < 0 ? "reply-in-progress-" + m.reply_to : "msg-" + m.id}
               data-author={m.role === "用户" ? "user" : "assistant"}
+              data-status={m.status}
               className={anchor === m.id ? "highlight" : ""}
             >
               <div className="meta">
@@ -894,6 +920,7 @@ function DesktopApp() {
               onOpen={() => openModal(surface)} />
           ))}
           </section>
+          </ActiveResourcePreview.Provider>
           </PanelExpandContext.Provider>
         </PanelFocusContext.Provider>
         {(notice || connection === "offline") && (
@@ -928,11 +955,12 @@ function DesktopApp() {
             </ul>
           </details>
         )}
-        {showSuggestions && !data.messages.length && (
-          <div className="starter-suggestions">
-            <ConversationSuggestions items={STARTER_SUGGESTIONS} label="可以试试" onChoose={chooseSuggestion} />
-          </div>
-        )}
+        <div className="conversation-entry">
+        {welcome && <div className="welcome-copy">
+          <span className="welcome-mark"><Icon name="cloud" size="brand" /></span>
+          <h1>今天想做什么？</h1>
+          <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
+        </div>}
         <form
           className="composer"
           onSubmit={(e) => {
@@ -994,14 +1022,6 @@ function DesktopApp() {
             disabled={!online || busy || drafts.length >= 4}
             onClick={() => filePicker.current?.click()}
           />
-          {loaded && <ProjectDiscovery data={data.discovery}
-            ambient={showSuggestions && Boolean(data.messages.length)}
-            draftBlocked={Boolean(input || drafts.length)}
-            busy={!online || busy}
-            blockedBySurface={modals.length > 0 || waiting.length > 0}
-            onChoose={chooseSuggestion}
-            run={run}
-          />}
           <Textarea variant="composer"
             ref={editor}
             onPaste={(event) => {
@@ -1032,6 +1052,10 @@ function DesktopApp() {
             disabled={!online || sendingQuestion || busy || (!input.trim() && !drafts.length)}
           />
         </form>
+        {welcome && <div className="starter-suggestions" data-ready={showSuggestions || undefined}>
+          {showSuggestions && <ConversationSuggestions items={STARTER_SUGGESTIONS} label="可以试试" onChoose={chooseSuggestion} />}
+        </div>}
+        </div>
       </main>
       {previewLayout.separator}
       {openResource ? (
@@ -1045,6 +1069,7 @@ function DesktopApp() {
         <PanelSidePane
           panel={openPanel.part}
           messageId={openPanel.messageId}
+          block={openPanel.block}
           onClose={closeSidePane}
           previewFocused={previewLayout.layout === "focus"}
           onTogglePreviewFocus={previewLayout.narrow ? undefined : previewLayout.toggle}

@@ -6,14 +6,24 @@ async function approvedDesign(page) {
   await page.setViewportSize({width: 1440, height: 1040});
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息" });
+  const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
+  const shot = async (name) => {
+    if (!evidence) return;
+    fs.mkdirSync(evidence, {recursive:true});
+    await page.screenshot({path:path.join(evidence,name),animations:"disabled"});
+  };
+  const welcome = page.getByRole("heading", {name:"今天想做什么？"});
+  await welcome.waitFor();
+  assert((await editor.boundingBox()).y - (await welcome.boundingBox()).y < 155, "开场标题、说明和输入形成一组");
+  await shot("01-生产空态.png");
   await editor.fill("10 万元放 20 年，年化 5% 和 7% 会差多少？请用内置折线图。");
   await editor.press("Enter");
   const reply = page.locator('article[data-author="assistant"][id^="msg-"]').last();
   const figure = reply.getByRole("figure", { name: "资产增长趋势" });
   const chart = figure.getByRole("slider", { name: "查看年份数据" });
   await chart.waitFor();
-  assert.match(await figure.locator(".trend-result").innerText(), /12\.2\s*万元/);
-  assert.match(await figure.getByRole("complementary", {name:"核心洞察"}).innerText(), /72%[\s\S]*3\.4 万元[\s\S]*8\.8 万元/);
+  assert.match(await figure.locator(".trend-result").innerText(), /12\.16\s*万元/);
+  assert.match(await figure.getByRole("complementary", {name:"核心洞察"}).innerText(), /72%[\s\S]*3\.38 万元[\s\S]*8\.78 万元/);
   assert.equal(await figure.locator(".openui-line-chart-crosshair-line").evaluate(el => getComputedStyle(el.parentElement).opacity), "0");
   await chart.press("ArrowLeft");
   assert.equal(await chart.getAttribute("aria-valuenow"), "19");
@@ -24,7 +34,7 @@ async function approvedDesign(page) {
   const middle = await marks.filter({ hasText: /^10$/ }).boundingBox();
   const graph = await chart.boundingBox();
   await page.mouse.move(middle.x + middle.width / 2, graph.y + graph.height / 2);
-  assert.match(await chart.getAttribute("aria-valuetext"), /第 10 年.*19\.7.*16\.3/);
+  assert.match(await chart.getAttribute("aria-valuetext"), /第 10 年.*19\.67.*16\.29/);
   await page.mouse.move(1, 1);
   await chart.press("Escape");
   assert.equal(await chart.getAttribute("aria-valuenow"), "20");
@@ -36,23 +46,41 @@ async function approvedDesign(page) {
     document.querySelector(".toolbar").getBoundingClientRect().height,
     document.querySelector(".composer").getBoundingClientRect().height,
   ]);
-  assert(lane[0] >= 959 && Math.abs(lane[1]) <= 1 && lane[2] === 64 && lane[3] >= 60, `桌面布局：${lane}`);
+  assert(lane[0] === 704 && Math.abs(lane[1]) <= 1 && lane[2] === 48 && lane[3] >= 48, `桌面布局：${lane}`);
   await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});
   const lastParagraph = await reply.getByText("按固定年化收益率计算，不追加投入，不计税费。",{exact:true}).boundingBox();
   const composer = await page.locator(".composer").boundingBox();
   assert(lastParagraph.y + lastParagraph.height < composer.y, "完整回答应能在 1440×1040 阅读");
-  const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
-  if (evidence) {
-    fs.mkdirSync(evidence, {recursive:true});
-    await page.screenshot({path:path.join(evidence,"approved-design.png"),animations:"disabled"});
-  }
+  await shot("02-生产阅读.png");
+  await page.setViewportSize({width:1024,height:768});
+  await page.waitForFunction(() => document.querySelector(".composer").getBoundingClientRect().bottom < 768);
+  await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});
+  const smallEnd = await reply.getByText("按固定年化收益率计算，不追加投入，不计税费。",{exact:true}).boundingBox();
+  assert(smallEnd.y + smallEnd.height < (await page.locator(".composer").boundingBox()).y, "结论、图及图后解释都应进入小窗首屏");
+  await shot("04-生产小窗.png");
+  await page.setViewportSize({width:1440,height:1040});
+  await figure.getByRole("button",{name:"查看明细"}).click();
+  const preview = page.locator("aside.resource-panel");
+  await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
+  await reply.getByText("正在右侧查看",{exact:true}).waitFor();
+  assert.equal(await figure.count(),0,"左侧不重复绘制同一张图");
+  await reply.getByRole("heading",{name:/20 年后，相差/}).waitFor();
+  await shot("03-生产预览.png");
+  await preview.getByRole("tab",{name:"数据",exact:true}).click();
+  await preview.getByRole("table",{name:"图表数据"}).waitFor();
+  assert.equal(await preview.getByRole("slider",{name:"查看年份数据"}).count(),0);
+  await preview.getByRole("tab",{name:"趋势",exact:true}).click();
+  await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
+  await preview.getByRole("button",{name:"关闭",exact:true}).click();
+  await figure.waitFor();
+  assert.equal(await figure.getByRole("button",{name:"查看明细"}).evaluate(el => el === document.activeElement),true);
   await page.setViewportSize({width:390,height:845});
   await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
-  await figure.getByText("72%", {exact:true}).waitFor();
+  await figure.getByText(/72% 的差额/).waitFor();
   assert(await page.evaluate(() => document.documentElement.clientWidth === document.documentElement.scrollWidth));
   assert.equal(await page.locator("aside.resource-panel").count(),0);
   await page.reload();
-  await figure.getByText("72%", {exact:true}).waitFor();
+  await figure.getByText(/72% 的差额/).waitFor();
   await editor.fill("比较两组复利，但其中缺失一个中点。请用内置折线图。");
   await editor.press("Enter");
   const fallback = reply.getByRole("figure", {name:"资产增长趋势"});
@@ -70,7 +98,7 @@ async function approvedDesign(page) {
   assert.equal(await slider.getAttribute("aria-valuetext"), "20 年");
   await slider.press("ArrowRight");
   assert.equal(await slider.getAttribute("aria-valuetext"), "21 年");
-  assert.match(await adjustable.locator(".trend-result").innerText(), /13\.5\s*万元/);
+  assert.match(await adjustable.locator(".trend-result").innerText(), /13\.55\s*万元/);
   const chartControl = adjustable.getByRole("slider", {name:"查看年份数据"});
   await chartControl.press("Home");
   await chartControl.press("ArrowRight");
@@ -83,13 +111,23 @@ async function approvedDesign(page) {
   assert.match(await selectedRow.innerText(), /10 年/);
   await selectedRow.press("Enter");
   await reply.getByText(/已选：10 年/).waitFor();
-  assert.match(await adjustable.locator(".trend-result").innerText(), /21 年后的差额/);
+  assert.match(await adjustable.locator(".trend-result").innerText(), /21 年后，相差/);
+  await reply.getByRole("button",{name:"在右侧打开"}).click();
+  const sideSlider = preview.getByRole("slider",{name:"投资年限",exact:true});
+  await sideSlider.waitFor();
+  assert.equal(await sideSlider.getAttribute("aria-valuetext"),"21 年");
+  assert.equal(await adjustable.count(),0);
+  await sideSlider.press("ArrowRight");
+  await preview.getByRole("button",{name:"关闭",exact:true}).click();
+  await slider.waitFor();
+  assert.equal(await slider.getAttribute("aria-valuetext"),"22 年");
+  await reply.getByText(/已选：10 年/).waitFor();
   await reply.getByRole("button", {name:"重置参数"}).click();
-  await adjustable.getByText("20 年后的差额").waitFor();
+  await adjustable.getByRole("heading",{name:/20 年后，相差/}).waitFor();
   await slider.press("ArrowRight");
-  await adjustable.getByText("21 年后的差额").waitFor();
+  await adjustable.getByRole("heading",{name:/21 年后，相差/}).waitFor();
   await page.reload();
-  await adjustable.getByText("20 年后的差额").waitFor(); // 历史按已有产品规则重读默认值
+  await adjustable.getByRole("heading",{name:/20 年后，相差/}).waitFor(); // 历史按已有产品规则重读默认值
   console.log("PASS 已验收设计：实跑复利、分段贡献、键盘读数、窄窗深色及历史恢复；实跑滑杆更新、图表点选和表格排序/选择");
 }
 module.exports = { approvedDesign };

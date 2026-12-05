@@ -3,11 +3,13 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Panel, PanelFocus, PanelNode } from "./client";
 import { evaluate } from "./panel/expr";
-import { PanelExpandContext } from "./panel/expand";
+import { PanelExpandContext, panelKey } from "./panel/expand";
 import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
 import { DiagramProgress, FigureActionsContext, FigureTitleContext, FigureChromeTitleContext } from "./panel/figureActions";
 import { PanelLayout } from "./openui/PanelLayout";
+import { buildChartData } from "./panel/chartData";
+import { comparisonFrom } from "./panel/trendComparison";
 import { PanelRuntimeProvider, usePanel } from "./panel/runtime";
 import { SelectionContext, type PanelSelection } from "./panel/selection";
 
@@ -51,23 +53,25 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   publishFocus?: boolean;
   chromeTitle?: string;
 }) {
-  const { values, scope, changed, reset } = usePanel();
-  const [selection, setSelection] = useState<PanelSelection | null>(null);
+  const { values, scope, changed, reset, selection, select } = usePanel();
   const expand = useContext(PanelExpandContext);
   const publish = usePanelFocus();
   const published = useRef(false);
   const isStatic = !part.state.length && !part.computed.length;
   const dense = part.layout.type === "diagram" && part.layout.flowLanes == null && part.layout.nodes.length > 8;
   const [showFull, setShowFull] = useState(false);
-  const sideAction = expandable && expand && messageId !== undefined && messageId > 0;
+  const key = messageId !== undefined && messageId > 0 ? panelKey(messageId, part.title, block) : undefined;
+  const opened = expand?.open;
+  const shownInPreview = expandable && opened && key === panelKey(opened.messageId, opened.part.title, opened.block);
+  const sideAction = expandable && expand && key !== undefined;
   const figure = part.layout.type === "chart" || part.layout.type === "diagram" ? part.layout : null;
   const figureVisible = figure !== null && !(dense && expandable && !showFull);
   const titleFallback = isStatic && figureVisible && !figure.title ? part.title : undefined;
   const innerLabel = figureVisible && (figure.title === part.title || titleFallback !== undefined || (isStatic && figure.type === "chart"));
   const showPanelExpand = sideAction && !figureVisible;
   const expandPanel = useCallback(() => {
-    if (expand && messageId !== undefined && messageId > 0) expand(part, messageId);
-  }, [expand, messageId, part]);
+    if (expand && messageId !== undefined && messageId > 0) expand.show(part, messageId, block);
+  }, [expand, messageId, part, block]);
 
   const metrics = useMemo(() => {
     const collected: PanelFocus["metrics"] = [];
@@ -101,9 +105,22 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
     return () => window.clearTimeout(timer);
   }, [publishFocus, publish, messageId, block, part.title, values, metrics, selection, label, changed]);
 
+  if (shownInPreview) {
+    const brief = figure?.type === "chart" ? comparisonFrom(figure, buildChartData(figure, scope)) : null;
+    const last = brief?.samples.at(-1);
+    return <div className="panel-preview-stub">
+      {brief && last && <div className="trend-result">
+        <h2>{last.year} 年后，相差 <strong>{formatValue(last.primary - last.secondary, { style:"number", digits:2 })}</strong> {brief.unit}</h2>
+        <p>{brief.primary} {formatValue(last.primary, { style:"number", digits:2 })} {brief.unit}，{brief.secondary} {formatValue(last.secondary, { style:"number", digits:2 })} {brief.unit}。</p>
+      </div>}
+      <button className="preview-link" type="button" onClick={expandPanel}>
+        <span>{part.title}</span><small>正在右侧查看</small>
+      </button>
+    </div>;
+  }
   return (
-    <SelectionContext.Provider value={{ selection, select: setSelection }}>
-      <FigureActionsContext.Provider value={sideAction ? expandPanel : null}>
+    <SelectionContext.Provider value={{ selection, select }}>
+      <FigureActionsContext.Provider value={sideAction && key ? { show: expandPanel, key } : null}>
       <FigureTitleContext.Provider value={titleFallback}>
       <FigureChromeTitleContext.Provider value={chromeTitle}>
       <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}>
@@ -113,7 +130,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
             {showPanelExpand && (
               <button
                 type="button"
-                className="quiet"
+                className="quiet" data-preview-trigger={key}
                 onClick={expandPanel}
               >
                 在右侧打开
@@ -122,10 +139,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
             {!isStatic && <button
               type="button"
               className="quiet panel-reset"
-              onClick={() => {
-                reset();
-                setSelection(null);
-              }}
+              onClick={reset}
             >
               重置参数
             </button>}
@@ -171,7 +185,7 @@ export function PanelCard({
 }) {
   const storageKey =
     messageId !== undefined && messageId > 0
-      ? `panel:${messageId}:${part.title}`
+      ? panelKey(messageId, part.title, block)
       : undefined;
   return (
     <DiagramProgress.Provider value={inProgress}>

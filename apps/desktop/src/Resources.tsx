@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useRef, useState } from "react";
 import { Code, File, FileText, Globe, Image as ImageIcon, Maximize2, Play } from "lucide-react";
 import type { ResourceReference } from "./client";
 import { parseResourceHref, resourceKey, useResourceUrl } from "./resource";
@@ -8,6 +8,14 @@ import "./resource-preview.css";
 const VisualWebView = lazy(() => import("./ResourcePanel").then(({ WebView }) => ({ default: WebView })));
 
 export type OpenResource = (resource: ResourceReference, presentation?: "focus") => void;
+export const ActiveResourcePreview = createContext<string | null>(null);
+
+function ResourcePreviewLink({resource, onOpen}: {resource: ResourceReference; onOpen: OpenResource}) {
+  return <button className="preview-link" type="button" onClick={() => onOpen(resource)}>
+    <KindIcon kind={resource.kind} /><span>{resource.name}</span><small>正在右侧查看</small>
+  </button>;
+}
+
 
 const labels: Record<ResourceReference["kind"], string> = {
   image: "图片",
@@ -41,22 +49,15 @@ export function ResourceThumb({ resource, onOpen }: {
   resource: ResourceReference;
   onOpen: OpenResource;
 }) {
+  const active = useContext(ActiveResourcePreview) === resourceKey(resource);
   const { url, error } = useResourceUrl(resource);
   return (
-    <button
-      type="button"
-      className="resource-thumb"
-      onClick={() => onOpen(resource)}
-      title={`打开${resource.name}`}
-    >
-      {url ? (
-        <img src={url} alt={resource.name} />
-      ) : (
-        <span className={error ? "resource-missing" : ""}>
-          <KindIcon kind={resource.kind} />
-          {error ? "无法读取" : "加载中…"}
-        </span>
-      )}
+    <button type="button" className={active ? "preview-link" : "resource-thumb"}
+      data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)} title={`打开${resource.name}`}>
+      {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>正在右侧查看</small></> :
+       url ? <img src={url} alt={resource.name} /> : <span className={error ? "resource-missing" : ""}>
+          <KindIcon kind={resource.kind} />{error ? "无法读取" : "加载中…"}
+       </span>}
     </button>
   );
 }
@@ -67,7 +68,7 @@ export function ResourceChip({ resource, onOpen, wide = false }: {
   wide?: boolean;
 }) {
   return (
-    <button type="button" className="resource-chip" title={`打开${resource.name}`}
+    <button type="button" className="resource-chip" data-preview-trigger={resourceKey(resource)} title={`打开${resource.name}`}
       onClick={() => wide ? onOpen(resource, "focus") : onOpen(resource)}>
       <KindIcon kind={resource.kind} />
       <span>{resource.name}</span>
@@ -140,25 +141,26 @@ export function ResourceImage({ resource, alt, onOpen }: {
   alt: string;
   onOpen: OpenResource;
 }) {
+  const active = useContext(ActiveResourcePreview) === resourceKey(resource);
   const { url, error } = useResourceUrl(resource);
-  if (error) return <ResourceChip resource={resource} onOpen={onOpen} />;
-  if (!url) return <span className="resource-loading">正在加载图片…</span>;
-  return (
-    <button
-      type="button"
-      className="inline-image"
-      onClick={() => onOpen(resource)}
-      title={`打开${resource.name}`}
-    >
-      <img src={url} alt={alt || resource.name} />
-    </button>
-  );
+  return <button type="button" className={active ? "preview-link" : error || !url ? "resource-chip" : "inline-image"}
+    data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)} title={`打开${resource.name}`}>
+    {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>正在右侧查看</small></> :
+      url ? <img src={url} alt={alt || resource.name} /> :
+      <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>{error ? "图片" : "正在加载图片…"}</small></>}
+  </button>;
 }
 
 export function InlineVideo({ resource, onOpen }: {
   resource: ResourceReference;
   onOpen: OpenResource;
 }) {
+  const active = useContext(ActiveResourcePreview) === resourceKey(resource);
+  return active ? <ResourcePreviewLink resource={resource} onOpen={onOpen} /> :
+    <VideoMedia resource={resource} onOpen={onOpen} />;
+}
+
+function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: OpenResource}) {
   const { url, error } = useResourceUrl(resource);
   const lastSaved = useRef(0);
   if (error) {
@@ -196,7 +198,7 @@ export function InlineVideo({ resource, onOpen }: {
         <span className="resource-loading">正在加载视频…</span>
       )}
       <figcaption>
-        <button type="button" onClick={() => onOpen(resource)}>在右侧播放</button>
+        <button type="button" data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)}>在右侧播放</button>
       </figcaption>
     </figure>
   );
@@ -206,13 +208,19 @@ export function VisualReply({ resource, onOpen }: {
   resource: ResourceReference;
   onOpen: OpenResource;
 }) {
+  const active = useContext(ActiveResourcePreview) === resourceKey(resource);
+  return active ? <ResourcePreviewLink resource={resource} onOpen={onOpen} /> :
+    <WebMedia resource={resource} onOpen={onOpen} />;
+}
+
+function WebMedia({resource, onOpen}: {resource: ResourceReference; onOpen: OpenResource}) {
   const [attempt, setAttempt] = useState(0);
   return (
     <section className="visual-reply" aria-label="交互演示">
       <Suspense fallback={<div className="visual-loading" role="status">正在加载预览…</div>}>
         <VisualWebView key={attempt} resource={resource} inline onRetry={() => setAttempt(attempt + 1)}
           fallback={<ResourceChip resource={resource} onOpen={onOpen} wide />}
-          expand={<button className="visual-expand" type="button" onClick={() => onOpen(resource)}
+          expand={<button className="visual-expand" data-preview-trigger={resourceKey(resource)} type="button" onClick={() => onOpen(resource)}
             aria-label="在右侧放大" title="在右侧放大"><Maximize2 size={16} aria-hidden="true" /></button>}
         />
       </Suspense>
