@@ -531,7 +531,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   function selectPoint(point: Point) {
     if (!node.select) return;
     const choice = describeChoice(node, data, point);
-    if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label });
+    if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label, itemIndex: point.dataIndex });
   }
   const readout = useMemo(() => readChart(node, data), [data, node]);
 

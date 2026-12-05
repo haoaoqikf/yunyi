@@ -200,7 +200,7 @@ async function discovery(page, { calls, request, restart, events }) {
   await box.fill(freshTopic);
   await page.locator('button[aria-label="发送"]:enabled').waitFor();
   await box.press("Enter");
-  await page.getByText(freshTopic, { exact: true }).waitFor();
+  await page.getByRole("main", { name: "对话", exact: true }).getByText(freshTopic, { exact: true }).waitFor();
   const singleton = await wait(async () => (await items()).find(item => item.title.startsWith("Browser isolation")));
   await panel.getByRole("button", { name: `忽略：${singleton.title}`, exact: true }).click();
   await noPanel();

@@ -1817,6 +1817,18 @@
         "selection": { "type": "object", "maxProperties": 24 },
         "state": { "type": "object", "maxProperties": 24 },
         "spatial": { "$ref": "#/definitions/spatialEvidence" },
+        "visual": { "$ref": "#/definitions/component" },
+        "visualEvidence": {
+          "type": "array", "maxItems": 80,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["path", "index", "rowKey"],
+            "properties": {
+              "path": { "type": "string", "maxLength": 26 },
+              "index": { "type": "integer", "minimum": 0, "maximum": 1200 },
+              "rowKey": { "type": "string", "maxLength": 160 }
+            }
+          }
+        },
         "controls": { "type": "array", "maxItems": 500, "items": { "$ref": "#/definitions/structuredAction" } },
         "notices": { "type": "array", "maxItems": 50, "items": {
           "type": "object", "additionalProperties": false, "required": ["key", "text"],

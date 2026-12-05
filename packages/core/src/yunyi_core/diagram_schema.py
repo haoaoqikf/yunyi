@@ -106,7 +106,11 @@ def diagram_issue(node):
         cardinalities = edge.keys() & {"from_cardinality", "to_cardinality"}
         if cardinalities and kind != "er":
             return "from_cardinality、to_cardinality 只用于 ER 图"
-        identity = (*pair, edge.get("label")) if kind == "er" else pair
+        if kind == "architecture":
+            # The same organizations can be related in several distinct ways.
+            identity = (*pair, edge.get("label", "").strip())
+        else:
+            identity = (*pair, edge.get("label")) if kind == "er" else pair
         for field in ("from", "to"):
             if edge[field] not in node_ids:
                 return f"edges[{index}].{field} 必须引用 nodes 中已声明的 id"

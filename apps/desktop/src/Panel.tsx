@@ -53,13 +53,14 @@ function buildLabel(
   return `${part.title}${pieces.length ? "：" + pieces.join("、") : ""}${suffix}`.slice(0, 240);
 }
 
-function PanelShell({ part, messageId, block, expandable = true, publishFocus = true, preview = false }: {
+function PanelShell({ part, messageId, block, expandable = true, publishFocus = true, preview = false, onSelect }: {
   part: Panel;
   messageId?: number;
   block?: number;
   expandable?: boolean;
   publishFocus?: boolean;
   preview?: boolean;
+  onSelect?: (point: PanelSelection) => void;
 }) {
   const { values, scope, changed, reset, selection, select, interaction } = usePanel();
   const expand = useContext(PanelExpandContext);
@@ -131,7 +132,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
     </div>;
   }
   return (
-    <SelectionContext.Provider value={{ selection, select }}>
+    <SelectionContext.Provider value={{ selection, select: point => { select(point); onSelect?.(point); } }}>
       <FigureActionsContext.Provider value={sideAction && figureVisible && key ? { show: expandPanel, key } : null}>
       <FigureTitleContext.Provider value={titleFallback}>
       <FigurePreviewContext.Provider value={preview && figure !== null}>
@@ -188,12 +189,14 @@ export function PanelCard({
   block,
   side = false,
   inProgress = false,
+  onSelect,
 }: {
   part: Panel;
   messageId?: number;
   block?: number;
   side?: boolean;
   inProgress?: boolean;
+  onSelect?: (point: PanelSelection) => void;
 }) {
   const storageKey =
     messageId !== undefined && messageId > 0
@@ -202,7 +205,7 @@ export function PanelCard({
   return (
     <DiagramProgress.Provider value={inProgress}>
     <PanelRuntimeProvider panel={part} storageKey={storageKey}>
-      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} preview={side} />
+      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} preview={side} onSelect={onSelect} />
     </PanelRuntimeProvider>
     </DiagramProgress.Provider>
   );

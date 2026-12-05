@@ -130,12 +130,13 @@ class Resources:
                     if row is not None:
                         resource_id = row["id"]
                         latest = db.execute(
-                            "SELECT version,digest,inline_visual FROM resource_version"
+                            "SELECT version,digest,inline_visual,kind FROM resource_version"
                             " WHERE id=? ORDER BY version DESC LIMIT 1",
                             (resource_id,),
                         ).fetchone()
                         if (latest is not None and latest["digest"] == digest
-                                and latest["inline_visual"] == int(inline_visual)):
+                                and latest["inline_visual"] == int(inline_visual)
+                                and latest["kind"] == kind):
                             return self._metadata(db, resource_id, latest["version"])
                         version = (latest["version"] if latest else 0) + 1
                         db.execute(
@@ -154,9 +155,9 @@ class Resources:
                     self._write(target, data)
                     db.execute(
                         "INSERT INTO resource_version"
-                        "(id,version,name,media_type,size,digest,path,inline_visual)"
-                        " VALUES (?,?,?,?,?,?,?,?)",
-                        (resource_id, version, name, media_type, len(data), digest, relative, int(inline_visual)),
+                        "(id,version,name,media_type,size,digest,path,inline_visual,kind)"
+                        " VALUES (?,?,?,?,?,?,?,?,?)",
+                        (resource_id, version, name, media_type, len(data), digest, relative, int(inline_visual), kind),
                     )
                 except Exception:
                     target.unlink(missing_ok=True)
@@ -268,7 +269,7 @@ class Resources:
     @staticmethod
     def _metadata(db, resource_id, version):
         row = db.execute(
-            """SELECT r.id,r.kind,r.source,v.version,v.name,v.media_type,v.size,v.digest,v.path,v.inline_visual
+            """SELECT r.id,v.kind,r.source,v.version,v.name,v.media_type,v.size,v.digest,v.path,v.inline_visual
                FROM resource r JOIN resource_version v ON v.id=r.id
                WHERE r.id=? AND v.version=?""",
             (resource_id, version),
@@ -380,7 +381,7 @@ class Resources:
             return {}
         slots = ",".join("?" for _ in ids)
         rows = db.execute(
-            f"""SELECT mr.message AS owner,r.id,mr.version,r.kind,v.name,v.inline_visual
+            f"""SELECT mr.message AS owner,r.id,mr.version,v.kind,v.name,v.inline_visual
                 FROM message_resource mr
                 JOIN resource r ON r.id=mr.resource
                 JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
@@ -412,14 +413,14 @@ class Resources:
         """同一轮问答可引用的资源：用户附件、回答资源和本轮执行登记。"""
         with self.store.connect() as db:
             rows = db.execute(
-                """SELECT r.id,mr.version,r.kind,v.name,v.inline_visual
+                """SELECT r.id,mr.version,v.kind,v.name,v.inline_visual
                    FROM message_resource mr
                    JOIN resource r ON r.id=mr.resource
                    JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
                    WHERE mr.message=? OR mr.message IN
                      (SELECT id FROM message WHERE reply_to=?)
                    UNION ALL
-                   SELECT r.id,rr.version,r.kind,v.name,v.inline_visual
+                   SELECT r.id,rr.version,v.kind,v.name,v.inline_visual
                    FROM run_resource rr
                    JOIN resource r ON r.id=rr.resource
                    JOIN resource_version v ON v.id=rr.resource AND v.version=rr.version
@@ -462,7 +463,7 @@ class Resources:
     @staticmethod
     def _refs(db, table, column, owner):
         rows = db.execute(
-            f"""SELECT r.id,t.version,r.kind,v.name,v.inline_visual
+            f"""SELECT r.id,t.version,v.kind,v.name,v.inline_visual
                 FROM {table} t
                 JOIN resource r ON r.id=t.resource
                 JOIN resource_version v ON v.id=t.resource AND v.version=t.version

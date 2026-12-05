@@ -24,6 +24,10 @@ export type DiagramNode = {
   flowLanes?: number;
 };
 
+// Architecture edges are typed relationships: one pair may have more than one label.
+const edgeKey = (kind: DiagramNode["kind"], edge: DiagramEdge) =>
+  JSON.stringify(kind === "architecture" ? [edge.from, edge.to, (edge.label ?? "").trim()] : [edge.from, edge.to]);
+
 type Position = { x: number; y: number; primary: number; cross: number; rank: number };
 const boxWidth = 148, boxHeight = 60;
 
@@ -78,7 +82,19 @@ function layoutDiagram(node: DiagramNode) {
   const start = outerPad + primaryHalf;
   const crossStart = 34 + crossHalf;
   const maxRow = Math.max(1, ...rows.filter(Boolean).map((items) => items.length));
-  const forwardEnd = crossStart * 2 + crossStep * (maxRow - 1);
+  const bundles = new Map<string, DiagramEdge[]>();
+  if (node.kind === "architecture") for (const edge of node.edges) {
+    const key = JSON.stringify([edge.from, edge.to]);
+    const peers = bundles.get(key);
+    if (peers) peers.push(edge);
+    else bundles.set(key, [edge]);
+  }
+  const maxParallel = Math.max(1, ...Array.from(bundles.values(), bundle => bundle.length));
+  const parallelCenter = new Map<DiagramEdge, number>();
+  for (const bundle of bundles.values())
+    bundle.forEach((edge, i) => parallelCenter.set(edge, i - (bundle.length - 1) / 2));
+  const forwardInnerEnd = crossStart * 2 + crossStep * (maxRow - 1);
+  const forwardEnd = forwardInnerEnd + (maxParallel - 1) * 16;
   const primarySize = start * 2 + primaryStep * Math.max(0, rows.length - 1);
   const crossSize = forwardEnd + (returnCount ? (horizontal ? 58 : 72) : 0);
   const width = horizontal ? primarySize : crossSize;
@@ -106,9 +122,16 @@ function layoutDiagram(node: DiagramNode) {
     const target = itemsById.get(edge.to);
     const radius = (item: DiagramItem | undefined) => item?.shape === "initial" || item?.shape === "final" ? 10 : primaryHalf;
     const back = to.rank <= from.rank;
+    const parallel = parallelCenter.get(edge) ?? 0;
+    const siblings = bundles.get(JSON.stringify([edge.from, edge.to]))?.length ?? 0;
+    const bundled = siblings > 1;
+    const laneOffset = bundled ? (parallel + (siblings - 1) / 2) * 16 : 0;
     let path: string, label: readonly [number, number];
     if (back) {
-      const lane = forwardEnd - 16 + (returns++ % 5) * 10;
+      // Multiple relationships need distinct return paths, not overlaid labels.
+      const lane = bundled
+        ? forwardInnerEnd - 16 + laneOffset
+        : forwardEnd - 16 + (returns++ % 5) * 10;
       // 从层间空隙绕到图外沿，不穿过同一层的节点；自环同样从另一端进入。
       const originP = from.primary + radius(origin);
       const targetP = to.primary - radius(target);
@@ -117,24 +140,31 @@ function layoutDiagram(node: DiagramNode) {
         xy(targetP - 21, lane), xy(targetP - 21, to.cross), xy(targetP, to.cross),
       ];
       path = coords.map((point, i) => (i ? "L" : "M") + point.join(" ")).join(" ");
-      label = xy((originP + targetP) / 2, lane);
+      label = xy((originP + targetP) / 2 + (!horizontal && bundled ? parallel * 16 : 0), lane);
     } else {
       const point = (item: DiagramItem | undefined) => item?.shape === "decision" || radius(item) !== primaryHalf;
-      const acrossFrom = from.cross + (point(origin) ? 0 : port(node.edges.filter((link) => link.from === edge.from), edge));
-      const acrossTo = to.cross + (point(target) ? 0 : port(node.edges.filter((link) => link.to === edge.to), edge));
+      const portOffset = (others: DiagramEdge[]) => bundled
+        ? Math.max(-crossHalf + 6, Math.min(crossHalf - 6, parallel * 18))
+        : port(others, edge);
+      const acrossFrom = from.cross + (point(origin) ? 0 : portOffset(node.edges.filter((link) => link.from === edge.from)));
+      const acrossTo = to.cross + (point(target) ? 0 : portOffset(node.edges.filter((link) => link.to === edge.to)));
       const startP = from.primary + radius(origin);
       const endP = to.primary - radius(target);
       const leave = startP + 14;
       const arrive = endP - 14;
       const mid = startP + Math.min(30, (endP - startP) / 2);
       // 连接跨层边时沿泳道侧边走，避免穿过中间节点。
-      const lane = (to.rank - from.rank > 1) ? forwardEnd - 13 : undefined;
+      const lane = (to.rank - from.rank > 1)
+        ? (bundled ? forwardInnerEnd + laneOffset : forwardEnd) - 13
+        : undefined;
       const coords = lane === undefined
         ? [xy(startP, acrossFrom), xy(mid, acrossFrom), xy(mid, acrossTo), xy(endP, acrossTo)]
         : [xy(startP, acrossFrom), xy(leave, acrossFrom), xy(leave, lane),
           xy(arrive, lane), xy(arrive, acrossTo), xy(endP, acrossTo)];
       path = coords.map((point, i) => (i ? "L" : "M") + point.join(" ")).join(" ");
-      label = lane === undefined ? xy(mid - 2, (acrossFrom + acrossTo) / 2) : xy((leave + arrive) / 2, lane);
+      const labelPrimary = (lane === undefined ? mid - 2 : (leave + arrive) / 2)
+        + (!horizontal && bundled ? parallel * 16 : 0);
+      label = xy(labelPrimary, lane ?? (acrossFrom + acrossTo) / 2);
     }
     return { path, label, back, edge };
   });
@@ -211,7 +241,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
             </g>
           ))}
           {shape.edges.map(({ edge, path, back }) => (
-            <path key={`${edge.from}/${edge.to}`} data-diagram-edge d={path} fill="none" stroke="var(--muted)"
+            <path key={edgeKey(node.kind, edge)} data-diagram-edge d={path} fill="none" stroke="var(--muted)"
               strokeWidth="1.4" strokeLinejoin="round" strokeDasharray={back ? "5 3" : undefined}
               markerEnd={`url(#${arrow})`} />
           ))}
@@ -241,7 +271,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
             );
           })}
           {shape.edges.map(({ edge, label: at }) => edge.label && (
-            <text key={`${edge.from}/${edge.to}`} x={at[0]} y={at[1] - 5} fontSize="11" textAnchor="middle"
+            <text key={edgeKey(node.kind, edge)} x={at[0]} y={at[1] - 5} fontSize="11" textAnchor="middle"
               paintOrder="stroke" stroke="var(--surface)" strokeWidth="5" fill="var(--ink)">
               {edge.label.length > 16 ? edge.label.slice(0, 15) + "…" : edge.label}
             </text>
@@ -255,7 +285,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
           ].filter(Boolean).join(" · ")}</li>)}
         </ul>
         {node.edges.length > 0 && <ol>
-          {node.edges.map((edge) => <li key={`${edge.from}/${edge.to}`}>
+          {node.edges.map((edge) => <li key={edgeKey(node.kind, edge)}>
             {lookup.get(edge.from)?.label} → {lookup.get(edge.to)?.label}
             {edge.label ? `（${edge.label}）` : ""}
           </li>)}

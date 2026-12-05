@@ -1,9 +1,11 @@
-import { useId } from "react";
-import type { ResourceReference } from "./client";
+import { lazy, Suspense, useId } from "react";
+import type { Panel, ResourceReference } from "./client";
 import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEvidence";
 import { Button } from "./design-system/components/Button";
 import { useResourceUrl } from "./resource";
 import "./structured-workspace.css";
+
+const ReadOnlyPanel = lazy(() => import("./Panel").then(module => ({ default: module.PanelCard })));
 
 export type EvidenceLocation = {
   label: string;
@@ -28,6 +30,8 @@ export type StructuredSnapshot = {
   selection?: { deadline: string; includeSubstitutes: boolean; inboundOverrides: Record<string, string> };
   summary?: string;
   export?: ResourceReference;
+  visual?: Panel;
+  visualEvidence?: { path: string; index: number; rowKey: string }[];
   spatial?: SpatialEvidenceProjection & { selectAction?: string; selectRegionAction?: string; retryAction?: string };
   notices?: { key: string; text: string; note?: string; action?: WorkspaceControl }[];
   controls?: WorkspaceControl[];
@@ -104,6 +108,12 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
     </aside>}
     {snapshot.controls?.filter(entry => !entry.rowKey).map((entry, i) =>
       <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
+    {snapshot.visual && <Suspense fallback={<p role="status">正在载入图表…</p>}>
+      <ReadOnlyPanel part={snapshot.visual} side onSelect={({path, itemIndex}) => {
+        const match = snapshot.visualEvidence?.find(entry => entry.path === path && entry.index === itemIndex);
+        if (match) inspect(match.rowKey);
+      }} />
+    </Suspense>}
     {snapshot.rows.length > 0 && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
       <table aria-label="分析结果">
         <thead><tr>{snapshot.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>原始依据</th></tr></thead>

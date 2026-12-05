@@ -14,12 +14,22 @@ import finance_review
 import inspection_review
 import school_review
 import rail_review
+import ai_workbench_review
 
 
 def make_service(*args, **kwargs):
     service = Service(*args, discovery_feeds=(),
                       structured_domains={"finance": finance_review, "inspection": inspection_review,
-                                          "school": school_review, "rail": rail_review}, **kwargs)
+                                          "school": school_review, "rail": rail_review, "ai_research": ai_workbench_review}, **kwargs)
+    if SLOW_RESEARCH:
+        from time import sleep
+        original_research = ai_workbench_review.project
+
+        def controlled_research(sources, selection, read):
+            if selection["hold"]:
+                sleep(3)
+            return original_research(sources, selection, read)
+        ai_workbench_review.project = controlled_research
     if SLOW_RAIL:
         from threading import Event
         original = rail_review.project
@@ -48,9 +58,12 @@ def make_service(*args, **kwargs):
 
 
 SLOW_RAIL = "--slow-rail" in sys.argv
+SLOW_RESEARCH = "--slow-research" in sys.argv
 
 
 if __name__ == "__main__":
+    if SLOW_RESEARCH:
+        sys.argv.remove("--slow-research")
     if SLOW_RAIL:
         sys.argv.remove("--slow-rail")
     if "--fail-first-plan" in sys.argv:

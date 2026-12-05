@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import RLock
 from zipfile import BadZipFile, ZipFile
 
+from .components import normalized_component
 from .errors import UserError
 from .storage import message
 
@@ -373,6 +374,35 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
 
+def _visual_evidence(layout, rows, bindings):
+    """Resolve static categorical points to declared evidence rows, never external URLs."""
+    if not isinstance(bindings, list) or len(bindings) > 80:
+        return []
+    has_evidence = {r["key"] for r in rows if r.get("evidence")}
+    accepted = {}
+    for entry in bindings:
+        if not isinstance(entry, dict) or set(entry) != {"path", "index", "rowKey"}:
+            continue
+        path, index, key = entry["path"], entry["index"], entry["rowKey"]
+        if (not isinstance(path, str) or not re.fullmatch(r"(?:[0-9]{1,2}(?:\.[0-9]{1,2}){0,8})?", path)
+                or type(index) is not int or index < 0 or not isinstance(key, str) or key not in has_evidence):
+            continue
+        node = layout
+        for digit in path.split(".") if path else ():
+            children = node.get("children", [])
+            pos = int(digit)
+            if str(pos) != digit or pos >= len(children):
+                node = {}
+                break
+            node = children[pos]
+        if (node.get("type") == "chart" and node.get("select") == "point"
+                and node.get("kind") in {"line", "bar", "area", "waterfall"}
+                and len(node.get("series", [])) == 1 and index < len(node.get("categories", []))):
+            accepted.setdefault((path, index), set()).add(key)
+    return [{"path": path, "index": index, "rowKey": next(iter(keys))}
+            for (path, index), keys in accepted.items() if len(keys) == 1]
+
+
 class SupplyAnalyses:
     """Versioned structured results with one registered calculation per workspace."""
 
@@ -449,6 +479,17 @@ class SupplyAnalyses:
                 fields = ("columns", "rows", "summary", "spatial", "drafts", "notices", "controls", "status", "state")
                 payload = {**payload, "status": "complete", **{k: result[k] for k in fields if k in result},
                            "audit": audit[:MAX_AUDIT]}
+                if "visual" in result:
+                    issues = []
+                    visual = normalized_component(result["visual"], issues=issues)
+                    if visual is not None and not issues and not (visual["state"] or visual["computed"]):
+                        payload["visual"] = visual
+                        bindings = _visual_evidence(visual["layout"], payload["rows"], result.get("visualEvidence"))
+                        if bindings:
+                            payload["visualEvidence"] = bindings
+                    else:
+                        payload["status"] = "partial"
+                        payload["summary"] += " 可视化未通过校验，原始数据仍可核对。"
             else:
                 rows, audit = _calculate(sources, payload["selection"], self._read)
                 payload = {**payload, "status": "complete", "rows": rows, "audit": audit[:MAX_AUDIT],
