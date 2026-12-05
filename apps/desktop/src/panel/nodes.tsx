@@ -172,10 +172,11 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
                 <button
                   type="button"
                   className="panel-timeline-item"
-                  aria-pressed={selection?.path === path}
+                  aria-pressed={selection?.path === path && selection.itemIndex === index}
                   onClick={() =>
                     select({
                       path,
+                      itemIndex: index,
                       label: `${item.time ? item.time + " · " : ""}${item.label}`,
                     })
                   }

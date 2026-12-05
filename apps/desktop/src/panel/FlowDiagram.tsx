@@ -7,7 +7,7 @@ import { Icon } from "../design-system/icons/Icon";
 import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import type { DiagramNode } from "./DiagramNode";
-import { DiagramProgress, FigureActions, FigureChromeTitleContext, FigureTitleContext } from "./figureActions";
+import { DiagramProgress, FigureActions, FigureTitleContext } from "./figureActions";
 import { edgeId, layoutFlow, staging, type FlowRoute, type Geometry } from "./flowLayout";
 
 type PointNode = Node<{ label: string; detail?: string; shape: string; horizontal: boolean }, "flow-card">;
@@ -43,7 +43,6 @@ const branding = {hideAttribution: true};
 export default function FlowDiagram({node}: {node: DiagramNode}) {
   const active = useContext(DiagramProgress);
   const outer = useContext(FigureTitleContext);
-  const chrome = useContext(FigureChromeTitleContext);
   const label = node.title ?? outer ?? "流程图";
   const [open, setOpen] = useState(false);
   const key = JSON.stringify(node);
@@ -83,7 +82,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
   });
   return <figure className="panel-diagram flow-figure" aria-label={label}>
     <figcaption className="figure-heading">
-      <h3 className={label === chrome ? "sr-only" : undefined}>{label}</h3>
+      <h3>{label}</h3>
       <FigureActions label="图形选项" disclosure="查看文字结构" open={open} toggle={() => setOpen(value => !value)} />
     </figcaption>
     <div className="diagram-viewport flow-viewport" tabIndex={0}

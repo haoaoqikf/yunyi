@@ -1,5 +1,6 @@
 import { Card } from "./design-system/components/Card";
 import { useState } from "react";
+import { Textarea } from "./design-system/components/Textarea";
 import { Button } from "./design-system/components/Button";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
@@ -24,7 +25,7 @@ export function MemoryCandidateSurface({ surface, act, busy }: SurfaceBodyProps)
       {canEdit && (
         <label>
           修改候选内容
-          <textarea maxLength={500} value={draft} onChange={(event) => setDraft(event.target.value)} />
+          <Textarea maxLength={500} value={draft} onChange={(event) => setDraft(event.target.value)} />
         </label>
       )}
       <div className="surface-actions">

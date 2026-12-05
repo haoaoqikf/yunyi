@@ -1,3 +1,4 @@
+import { Button } from "./design-system/components/Button";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { call, errorText, type Surface } from "./client";
@@ -80,8 +81,8 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
   return (
     <section className="surface-run" data-completed={state === "完成" && !expanded} aria-label="任务执行">
       <div className="run-heading">
-        <button
-          className="run-toggle quiet"
+        <Button
+          variant="quiet" className="run-toggle"
           type="button"
           aria-expanded={expanded}
           aria-controls={historyId}
@@ -90,11 +91,10 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
           <Chevron size={16} aria-hidden="true" />
           <strong>{STATES[state] ?? state}</strong>
           <small>{expanded ? "收起过程" : "查看过程"}</small>
-        </button>
+        </Button>
         {canStop && (
-          <button
-            type="button"
-            className="quiet"
+          <Button
+            variant="quiet"
             disabled={stopping}
             onClick={() => {
               setStopping(true);
@@ -102,7 +102,7 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
             }}
           >
             {stopping ? "正在停止…" : "停止"}
-          </button>
+          </Button>
         )}
       </div>
       {state === "执行中" && step && <p className="run-detail">最近一步 · {toolLabel(step)}</p>}
@@ -111,7 +111,7 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
         {expanded && (
           failure ? (
             <p className="run-detail" role="alert">
-              {failure} <button type="button" onClick={() => setRetry(retry + 1)}>重试</button>
+              {failure} <Button variant="quiet" onClick={() => setRetry(retry + 1)}>重试</Button>
             </p>
           ) : steps?.length ? (
             <ul className="run-steps">

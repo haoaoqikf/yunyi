@@ -6,7 +6,7 @@ import { evaluate } from "./panel/expr";
 import { PanelExpandContext, panelKey } from "./panel/expand";
 import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
-import { DiagramProgress, FigureActionsContext, FigureTitleContext, FigureChromeTitleContext } from "./panel/figureActions";
+import { DiagramProgress, FigureActionsContext, FigureTitleContext, FigurePreviewContext } from "./panel/figureActions";
 import { PanelLayout } from "./openui/PanelLayout";
 import { buildChartData } from "./panel/chartData";
 import { comparisonFrom } from "./panel/trendComparison";
@@ -45,13 +45,13 @@ function buildLabel(
   return `${part.title}${pieces.length ? "：" + pieces.join("、") : ""}${suffix}`.slice(0, 240);
 }
 
-function PanelShell({ part, messageId, block, expandable = true, publishFocus = true, chromeTitle }: {
+function PanelShell({ part, messageId, block, expandable = true, publishFocus = true, preview = false }: {
   part: Panel;
   messageId?: number;
   block?: number;
   expandable?: boolean;
   publishFocus?: boolean;
-  chromeTitle?: string;
+  preview?: boolean;
 }) {
   const { values, scope, changed, reset, selection, select } = usePanel();
   const expand = useContext(PanelExpandContext);
@@ -66,7 +66,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   const sideAction = expandable && expand && key !== undefined;
   const figure = part.layout.type === "chart" || part.layout.type === "diagram" ? part.layout : null;
   const figureVisible = figure !== null && !(dense && expandable && !showFull);
-  const titleFallback = isStatic && figureVisible && !figure.title ? part.title : undefined;
+  const titleFallback = (isStatic || preview) && figureVisible && !figure.title ? part.title : undefined;
   const innerLabel = figureVisible && (figure.title === part.title || titleFallback !== undefined || (isStatic && figure.type === "chart"));
   const showPanelExpand = sideAction && !figureVisible;
   const expandPanel = useCallback(() => {
@@ -98,7 +98,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
         title: part.title,
         state: values,
         metrics,
-        selection: selection ?? undefined,
+        selection: selection ? {path: selection.path, label: selection.label} : undefined,
         label,
       });
     }, 120);
@@ -122,10 +122,10 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
     <SelectionContext.Provider value={{ selection, select }}>
       <FigureActionsContext.Provider value={sideAction && key ? { show: expandPanel, key } : null}>
       <FigureTitleContext.Provider value={titleFallback}>
-      <FigureChromeTitleContext.Provider value={chromeTitle}>
+      <FigurePreviewContext.Provider value={preview}>
       <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}>
-        {((!innerLabel && !chromeTitle) || showPanelExpand || !isStatic) && <header className="panel-head">
-          {!innerLabel && !chromeTitle && <h3>{part.title}</h3>}
+        {(!innerLabel || showPanelExpand || !isStatic) && <header className="panel-head">
+          {!innerLabel && <h3>{part.title}</h3>}
           <div className="panel-actions">
             {showPanelExpand && (
               <button
@@ -163,7 +163,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
           </details>
         )}
       </section>
-      </FigureChromeTitleContext.Provider>
+      </FigurePreviewContext.Provider>
       </FigureTitleContext.Provider>
       </FigureActionsContext.Provider>
     </SelectionContext.Provider>
@@ -190,7 +190,7 @@ export function PanelCard({
   return (
     <DiagramProgress.Provider value={inProgress}>
     <PanelRuntimeProvider panel={part} storageKey={storageKey}>
-      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} chromeTitle={side ? part.title : undefined} />
+      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} preview={side} />
     </PanelRuntimeProvider>
     </DiagramProgress.Provider>
   );

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useNativeDialog } from "./design-system/components/useNativeDialog";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { SurfaceHost, type Act } from "./SurfaceHost";
@@ -23,21 +24,8 @@ export function ModalHost({
   onClose: () => void;
   error?: string;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useNativeDialog();
   const close = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    // 已经打开的对话框再次 showModal 会抛错，先看状态。
-    if (!element.open) {
-      if (typeof element.showModal === "function") element.showModal();
-      else element.setAttribute("open", "");
-    }
-    return () => {
-      if (typeof element.close === "function" && element.open) element.close();
-    };
-  }, []);
 
   useEffect(() => {
     // 队列推进到下一个实例时，焦点仍停在关闭上。

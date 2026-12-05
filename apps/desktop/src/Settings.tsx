@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useNativeDialog } from "./design-system/components/useNativeDialog";
 import { Input } from "./design-system/components/Input";
 import { Button } from "./design-system/components/Button";
 import { call, errorText, type Api, type Provider, type SettingsData } from "./client";
@@ -27,6 +28,13 @@ export function Settings({ data, refresh, disabled = false }: {
   data: SettingsData; refresh: () => Promise<void>; disabled?: boolean;
 }) {
   const [editor, setEditor] = useState<{ provider?: Provider }>();
+  const opener = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!editor && opener.current) {
+      opener.current.focus({ preventScroll: true });
+      opener.current = null;
+    }
+  }, [editor]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const current = data.providers.find((p) => p.id === data.default?.id);
@@ -50,7 +58,7 @@ export function Settings({ data, refresh, disabled = false }: {
   return (
     <section className="settings">
       <p role="status" className="notice">{status}</p>
-      <fieldset disabled={busy || disabled || !!editor}>
+      <fieldset disabled={busy || disabled}>
         <legend>当前问答</legend>
         <label>已配置供应商
           <select value={current?.id ?? ""} onChange={(e) => {
@@ -69,16 +77,17 @@ export function Settings({ data, refresh, disabled = false }: {
           </select>
         </label>
       </fieldset>
-      <fieldset disabled={busy || disabled || !!editor}>
+      <fieldset disabled={busy || disabled}>
         <legend>供应商管理</legend>
         <div className="settings-actions">
-          <Button data-purpose="commit" onClick={() => setEditor({})}>添加供应商</Button>
+          <Button data-purpose="commit" onClick={(e) => { opener.current = e.currentTarget; setEditor({}); }}>添加供应商</Button>
         </div>
+        {!data.providers.length && <p className="setting-hint">还没有供应商。添加后即可选择默认模型。</p>}
         {data.providers.map((p) => (
           <div className="provider" key={p.id}>
             <strong>{p.name}</strong>
             <small>{p.id === current?.id ? "当前使用" : p.has_key ? "已配置密钥" : "待配置密钥"}</small>
-            <Button variant="quiet" onClick={() => setEditor({ provider: p })}>编辑</Button>
+            <Button variant="quiet" onClick={(e) => { opener.current = e.currentTarget; setEditor({ provider: p }); }}>编辑</Button>
             <Button variant="quiet" onClick={() => {
               if (window.confirm("删除此供应商及其密钥？"))
                 void run(() => call("provider.delete", { id: p.id }), "已删除供应商");
@@ -108,6 +117,8 @@ function ProviderEditor({ provider, close, saved }: {
   const [remove, setRemove] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+
+  const dialog = useNativeDialog();
 
   function changeModel(index: number, change: Partial<ReturnType<typeof newModel>>) {
     setDraft({ ...draft, models: draft.models.map((m, i) => i === index ? { ...m, ...change } : m) });
@@ -139,18 +150,16 @@ function ProviderEditor({ provider, close, saved }: {
     }
   }
 
-  return <div className="settings-overlay" onKeyDown={(e) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      if (!busy) close();
-    }
-  }}>
-    <form className="settings-editor" role="dialog" aria-modal="true" aria-labelledby="provider-editor-title"
+  return <dialog ref={dialog} className="settings-editor" aria-labelledby="provider-editor-title"
+    onCancel={(e) => { e.preventDefault(); if (!busy) close(); }}
+    onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}>
+    <form
       onSubmit={(e) => {
         e.preventDefault();
         void submit((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "test");
       }}>
       <h3 id="provider-editor-title">{provider ? "编辑供应商" : "添加供应商"}</h3>
+      <div className="settings-fields">
       <fieldset disabled={busy}>
         {!provider && <label>供应商预设
           <select autoFocus required value={preset} onChange={(e) => {
@@ -199,18 +208,19 @@ function ProviderEditor({ provider, close, saved }: {
               <option value="supported">支持</option>
               <option value="unsupported">不支持</option>
             </select></label>
-            {draft.models.length > 1 && <button type="button" onClick={() =>
-              setDraft({ ...draft, models: draft.models.filter((_, j) => i !== j) })}>移除模型</button>}
+            {draft.models.length > 1 && <Button variant="quiet" onClick={() =>
+              setDraft({ ...draft, models: draft.models.filter((_, j) => i !== j) })}>移除模型</Button>}
           </div>)}
-          <button type="button" onClick={() => setDraft({ ...draft, models: [...draft.models, newModel()] })}>添加模型</button>
+          <Button variant="quiet" onClick={() => setDraft({ ...draft, models: [...draft.models, newModel()] })}>添加模型</Button>
         </>}
       </fieldset>
+      </div>
       <p role="status" className="notice">{status}</p>
       <div className="settings-actions">
-        <button type="button" disabled={busy} onClick={close}>取消</button>
-        <button value="test" disabled={busy || !(provider || preset)}>测试连接</button>
+        <Button variant="quiet" disabled={busy} onClick={close}>取消</Button>
+        <Button type="submit" value="test" disabled={busy || !(provider || preset)}>测试连接</Button>
         <Button type="submit" data-purpose="commit" value="save" disabled={busy || !(provider || preset)}>保存供应商</Button>
       </div>
     </form>
-  </div>;
+  </dialog>;
 }

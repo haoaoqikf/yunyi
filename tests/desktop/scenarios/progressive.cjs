@@ -99,7 +99,7 @@ async function progressive(page, { data }) {
   assert.equal(await sliderHandle.evaluate((el) => el.isConnected), true, "控件不重挂");
   const diagram = reply.getByRole("region", { name: "目录决策" });
   await diagram.locator(".diagram-viewport").waitFor();
-  assert.equal(await diagram.locator(".diagram-viewport").getByText("否", { exact: true }).count(), 1, "流程图表达分支");
+  await diagram.locator(".diagram-viewport").getByText("否", { exact: true }).waitFor(); // 等待异步布局提交分支标签
   const comparison = reply.getByRole("table", { name: "核对时间" });
   await comparison.getByRole("button", { name: "耗时" }).click();
   assert.match(await comparison.getByRole("row").nth(1).innerText(), /默认/);
@@ -115,6 +115,15 @@ async function progressive(page, { data }) {
   const step = reply.getByText("核对选择", { exact: false });
   await step.click();
   await reply.getByText("看本次保存的位置。", { exact: true }).waitFor();
+  const timeline = reply.getByRole("region", {name:"操作时间线"});
+  const first = timeline.getByRole("button", {name:/开始检查/});
+  const last = timeline.getByRole("button", {name:/完成检查/});
+  await first.press("Enter");
+  assert.equal(await first.getAttribute("aria-pressed"), "true");
+  assert.equal(await last.getAttribute("aria-pressed"), "false");
+  await last.press("Space");
+  assert.equal(await first.getAttribute("aria-pressed"), "false");
+  assert.equal(await last.getAttribute("aria-pressed"), "true");
   const engineering = reply.getByRole("region", { name: "工程资料" });
   await engineering.locator("[data-gantt-band]").first().waitFor();
   await engineering.locator("[data-er-field='message_id']").waitFor();
@@ -176,7 +185,7 @@ async function progressive(page, { data }) {
   await page.locator('.layout[data-preview-layout="split"]').waitFor();
   await reply.getByText("正在右侧查看",{exact:true}).waitFor();
   assert.equal(await bar.locator(".panel-chart").count(),0,"分栏只绘制一次");
-  assert.equal(await side.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(245, 245, 247)", "浅灰预览与白色对话分层");
+  assert.equal(await side.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)", "图的内容区不再套白卡");
   const expandedPlot = side.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
   await expandedPlot.waitFor();
   assert.equal(await side.getByText("正在加载面板…").count(), 0);
@@ -184,7 +193,7 @@ async function progressive(page, { data }) {
     await page.screenshot({path: path.join(evidence, "chat-light-split.png")});
   }
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
-  await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(29, 31, 34)");
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(22, 23, 25)");
   await checkContrast(side.locator(".resource-title strong"), side, "深色预览标题");
   if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-split.png")});
   await side.getByRole("button", {name: "关闭", exact: true}).click();
@@ -202,6 +211,43 @@ async function progressive(page, { data }) {
   assert.equal(await page.locator("html").getAttribute("data-appearance"), "dark");
   await checkContrast(title, preferences, "深色设置标题");
   if (evidence) await page.screenshot({path: path.join(evidence, "settings-dark.png")});
+  const add = preferences.getByRole("button", {name:"添加供应商", exact:true});
+  await add.click();
+  const dialog = page.getByRole("dialog", {name:"添加供应商"});
+  await dialog.getByRole("combobox", {name:"供应商预设"}).selectOption("自定义");
+  await dialog.getByRole("textbox", {name:"显示名称"}).fill("前端验收供应商");
+  await dialog.getByRole("textbox", {name:"API 地址"}).fill("https://example.test");
+  await dialog.getByRole("textbox", {name:"模型 ID"}).fill("acceptance-test-model");
+  await page.setViewportSize({width:390,height:740});
+  assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const saveProvider = dialog.getByRole("button", {name:"保存供应商"});
+  await page.waitForFunction((button) => {
+    const box = button.getBoundingClientRect();
+    return box.height > 0 && box.bottom <= window.innerHeight &&
+      document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest("button") === button;
+  }, await saveProvider.elementHandle(), {timeout:3000}); // 长表单在小窗仍能直接触达保存
+  await saveProvider.focus();
+  await page.keyboard.press("Tab");
+  assert(await dialog.evaluate(el => document.activeElement === document.body || el.contains(document.activeElement)));
+  if (evidence) await page.screenshot({path: path.join(evidence, "settings-editor-narrow.png")});
+  await dialog.getByRole("textbox", {name:"显示名称"}).focus();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({state:"hidden"});
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "添加供应商");
+  await add.click();
+  await dialog.getByRole("combobox", {name:"供应商预设"}).selectOption("自定义");
+  await dialog.getByRole("textbox", {name:"显示名称"}).fill("前端验收供应商");
+  await dialog.getByRole("textbox", {name:"API 地址"}).fill("https://example.test");
+  await dialog.getByRole("textbox", {name:"模型 ID"}).fill("acceptance-test-model");
+  await dialog.getByRole("button", {name:"保存供应商"}).click();
+  await dialog.waitFor({state:"hidden"});
+  await preferences.getByText("已保存供应商", {exact:true}).waitFor();
+  const savedProvider = preferences.locator(".provider").filter({hasText:"前端验收供应商"});
+  await savedProvider.getByRole("button", {name:"编辑"}).click();
+  const editing = page.getByRole("dialog", {name:"编辑供应商"});
+  assert.equal(await editing.getByRole("textbox", {name:"模型 ID"}).inputValue(), "acceptance-test-model");
+  await editing.getByRole("button", {name:"取消"}).click();
+  console.log("PASS 设置小窗表单无横向溢出，关闭归还焦点，保存并重开核对真实核心配置");
   await appearance.selectOption("system");
   await page.getByRole("button", {name: "返回对话"}).click();
   await editor.waitFor();

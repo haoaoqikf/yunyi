@@ -1,3 +1,18 @@
+.ds-input.openui-input {
+  min-height: 34px;
+  border-radius: var(--radius-1);
+  font: var(--text-ui) var(--font-ui);
+  letter-spacing: normal;
+}
+.ds-input.openui-input:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  .ds-input.openui-input:focus-visible { outline-color: Highlight; }
+}
+
 .ds-textarea[data-variant="composer"] {
   resize: none;
   min-height: 35px;

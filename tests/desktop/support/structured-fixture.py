@@ -65,6 +65,13 @@ def fragments():
          "edges": [{"from": "message", "to": "visual", "label": "包含",
                     "from_cardinality": "1", "to_cardinality": "0..*"}]},
     ]}}
+    engineering["layout"]["children"].append({
+        "type": "group", "title": "操作时间线", "children": [
+            {"type": "timeline", "select": "item", "items": [
+                {"time": "09:00", "label": "开始检查"}, {"time": "10:00", "label": "完成检查"},
+            ]},
+        ],
+    })
     return [
         ('## 杠杆实验原理', '\n\n**动力臂越长，所需的力越小。'),
         '**2 倍力臂作为示例。\n\n[参考资料](https://example.',

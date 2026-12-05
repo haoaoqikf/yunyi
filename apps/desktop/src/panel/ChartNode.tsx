@@ -15,7 +15,7 @@ import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
-import { FigureActions, FigureTitleContext, FigureChromeTitleContext } from "./figureActions";
+import { FigureActions, FigureTitleContext, FigurePreviewContext } from "./figureActions";
 import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 
@@ -484,7 +484,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const [readoutOpen, setReadoutOpen] = useState(false);
   const outerTitle = useContext(FigureTitleContext);
   const title = node.title ?? outerTitle;
-  const chromeTitle = useContext(FigureChromeTitleContext);
+  const preview = useContext(FigurePreviewContext);
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
   const comparison = useMemo(() => comparisonFrom(node, data), [node, data]);
   const colors = useChartColors();
@@ -530,11 +530,11 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   return (
     <figure className={comparison ? "panel-chart has-trend" : "panel-chart"} aria-label={title ?? labels[node.kind]}>
       {!comparison && <figcaption className="figure-heading">
-        {title && <h3 className={title === chromeTitle ? "sr-only" : undefined}>{title}</h3>}
+        {title && <h3>{title}</h3>}
         <FigureActions label="图表选项" disclosure="数据" open={readoutOpen}
           toggle={() => setReadoutOpen((open) => !open)} />
       </figcaption>}
-      {comparison && chromeTitle ? (
+      {comparison && preview ? (
         <Tabs className="trend-preview-tabs" defaultValue="trend">
           <TabsList aria-label="资产增长明细视图">
             <TabsTrigger value="trend" text="趋势" />
@@ -557,7 +557,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       ) : options && <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
-      {readoutOpen && !(comparison && chromeTitle) && dataTable}
+      {readoutOpen && !(comparison && preview) && dataTable}
     </figure>
   );
 }

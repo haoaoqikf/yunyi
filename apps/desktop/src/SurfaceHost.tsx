@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
+import { Button } from "./design-system/components/Button";
 import { ApprovalSurface } from "./ApprovalSurface";
 import { ConfigSurface } from "./ConfigSurface";
 import { RunSurface } from "./RunSurface";
@@ -72,9 +73,9 @@ export function SurfaceSlot({
   const content = surface.container === "modal" && surface.phase === "pending" ? (
     <section className="surface-placeholder" aria-label="待确认">
       <p>{PENDING[surface.kind] ?? "这项操作需要单独确认。"}</p>
-      <button id={"surface-open-" + surface.id} type="button" onClick={onOpen}>
+      <Button id={"surface-open-" + surface.id} variant="quiet" onClick={onOpen}>
         打开确认
-      </button>
+      </Button>
     </section>
   ) : (
     <>

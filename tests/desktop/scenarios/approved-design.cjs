@@ -63,6 +63,8 @@ async function approvedDesign(page) {
   const preview = page.locator("aside.resource-panel");
   await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
   await reply.getByText("正在右侧查看",{exact:true}).waitFor();
+  assert.equal(await preview.locator(":scope > header strong").innerText(),"预览");
+  assert.equal(await preview.getByRole("heading",{name:"资产增长明细",exact:true}).count(),1);
   assert.equal(await figure.count(),0,"左侧不重复绘制同一张图");
   await reply.getByRole("heading",{name:/20 年后，相差/}).waitFor();
   await shot("03-生产预览.png");

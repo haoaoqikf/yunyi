@@ -30,40 +30,14 @@ export function ResourcePanel({ resource, onClose, onTogglePreviewFocus, preview
   resource: ResourceReference;
   onClose: () => void;
 } & PreviewControls) {
-  const closeButton = useRef<HTMLButtonElement>(null);
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    closeButton.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [onClose]);
   return (
-    <aside className="resource-panel" aria-label={`${resource.name} 资源面板`}>
-      <header>
-        <div>
-          <div className="resource-title"><KindIcon kind={resource.kind} /><strong>{resource.name}</strong></div>
-          <small>{resourceKindLabel(resource)}</small>
-        </div>
-        <div className="resource-panel-actions">
-          <PreviewFocusButton onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused} />
-          <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="关闭" title="关闭">
-            <Icon name="close" size="toolbar" /><span>关闭</span>
-          </Button>
-        </div>
-      </header>
-      <div className="resource-body">
-        <ResourceView
-          key={`${attempt}:${resource.id}:${resource.version}`}
-          resource={resource}
-          onRetry={() => setAttempt((value) => value + 1)}
-        />
-      </div>
-    </aside>
+    <PreviewFrame name={`${resource.name} 资源面板`} title={resource.name}
+      glyph={<KindIcon kind={resource.kind} />} kind={resourceKindLabel(resource)}
+      onClose={onClose} onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused}>
+      <ResourceView key={`${attempt}:${resource.id}:${resource.version}`}
+        resource={resource} onRetry={() => setAttempt((value) => value + 1)} />
+    </PreviewFrame>
   );
 }
 
@@ -73,38 +47,50 @@ export function PanelSidePane({ panel, messageId, block, onClose, onTogglePrevie
   block?: number;
   onClose: () => void;
 } & PreviewControls) {
+  return (
+    <PreviewFrame name={`${panel.title} 面板`} title="预览" figure
+      onClose={onClose} onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused}>
+      <div className="preview-figure">
+        <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
+          <PanelCard part={panel} messageId={messageId} block={block} side />
+        </Suspense>
+      </div>
+    </PreviewFrame>
+  );
+}
+
+function PreviewFrame({ name, title, glyph, kind, figure, children, onClose, ...controls }: {
+  name: string;
+  title: string;
+  glyph?: ReactNode;
+  kind?: string;
+  figure?: boolean;
+  children: ReactNode;
+  onClose: () => void;
+} & PreviewControls) {
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeButton.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !event.defaultPrevented) onClose();
     };
     document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <aside className="resource-panel" aria-label={`${panel.title} 面板`}>
+    <aside className="resource-panel" aria-label={name} data-figure={figure || undefined}>
       <header>
-        <div>
-          <div className="resource-title"><strong>{panel.title}</strong></div>
-          <small>交互面板</small>
+        <div className="resource-title">
+          {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
         </div>
         <div className="resource-panel-actions">
-          <PreviewFocusButton onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused} />
+          <PreviewFocusButton {...controls} />
           <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="关闭" title="关闭">
             <Icon name="close" size="toolbar" /><span>关闭</span>
           </Button>
         </div>
       </header>
-      <div className="resource-body">
-        <div className="preview-figure">
-          <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
-            <PanelCard part={panel} messageId={messageId} block={block} side />
-          </Suspense>
-        </div>
-      </div>
+      <div className="resource-body">{children}</div>
     </aside>
   );
 }
@@ -114,10 +100,10 @@ function Failure({ text, onRetry, retryLabel = "重试" }: { text: string; onRet
     <div className="resource-failure" role="status">
       <FileWarning size={22} aria-hidden="true" />
       <p>{text}</p>
-      <button type="button" onClick={onRetry}>
+      <Button onClick={onRetry}>
         <RotateCw size={14} aria-hidden="true" />
         {retryLabel}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -270,7 +256,7 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
         <a href={url} download={resource.name}>
           <Download size={14} aria-hidden="true" /> 下载 PDF
         </a>
-        <button type="button" onClick={onRetry}>重试</button>
+        <Button onClick={onRetry}>重试</Button>
       </div>
     );
   }
@@ -427,9 +413,9 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand }:
       {checking && <span className="web-fit-status" role="status">正在加载预览…</span>}
       {inline && <div className="visual-tools">{!checking && expand}</div>}
       {!inline && <div className="web-toolbar">
-        <button type="button" className="quiet" onClick={switchView}>
+        <Button variant="quiet" onClick={switchView}>
           {source ? "查看页面" : "查看源码"}
-        </button>
+        </Button>
       </div>}
       {source ? (
         <pre className="code-view">{text}</pre>

@@ -5,6 +5,7 @@ import { createContext, useContext } from "react";
 export interface PanelSelection {
   path: string;
   label: string;
+  itemIndex?: number;
 }
 
 export const SelectionContext = createContext<{
