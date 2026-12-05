@@ -8,6 +8,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
+const runDiscovery = process.argv[2] === "discovery";
 const runSuggestions = process.argv[2] === "suggestions";
 const runOpenUI = process.argv[2] === "openui";
 const runProgress = process.argv[2] === "progress";
@@ -32,6 +33,7 @@ function start(script, data, onEvent = () => {}) {
   if (script === "visual-live-core.py") env.OPENCODE_GO_API_KEY = liveKey;
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : []),
+    ...(runDiscovery ? ["--discovery"] : []),
     ...(runOpenUI && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : [])],
@@ -110,7 +112,7 @@ async function main() {
   let provider, core, browser, page;
   const events = [];
   const forward = (packet) => {
-    if (runSuggestions) events.push(packet);
+    if (runSuggestions || runDiscovery) events.push(packet);
     if (page) void page.evaluate((event) => window.__deliveryDispatch?.(event), packet).catch(() => {});
   };
   let failed = true;
@@ -129,7 +131,7 @@ async function main() {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.exposeBinding("__deliveryCoreRequest", ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runSuggestions) calls.push(request);
+      if (runSuggestions || runDiscovery) calls.push(request);
       return core.request(request);
     });
     await page.addInitScript(() => {
@@ -155,7 +157,9 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
-      if (runOpenUI) {
+      if (runDiscovery) {
+        await require("../scenarios/discovery.cjs").discovery(page, { calls, core, data, events });
+      } else if (runOpenUI) {
         await require("../scenarios/openui.cjs").openUI(page, { data, core });
       } else if (runVisualLive) {
         await require("../scenarios/visual-live.cjs").visualLive(page, {

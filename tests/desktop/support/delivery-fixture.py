@@ -38,6 +38,7 @@ VISUAL_HTML = """<!doctype html><html lang="zh"><meta charset="utf-8">
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", required=True, type=Path)
+    p.add_argument("--discovery", action="store_true")
     p.add_argument("--suggestions", action="store_true")
     p.add_argument("--progress", action="store_true")
     args = p.parse_args()
@@ -55,6 +56,13 @@ def main():
             pass
 
         def do_GET(self):
+            if self.path == "/releases" and args.discovery:
+                body = (data / "releases.json").read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path != "/delivery.pdf":
                 self.send_error(404)
                 return
@@ -98,6 +106,17 @@ def main():
                 # 保存网页后故意暂停增量流，确认用户可以在预览中操作并停止模型。
                 {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
             ]
+        if args.discovery:
+            steps = [
+                {"kind": "text", "text": "云仪可以用 OpenUI 逐步显示流程图。"},
+                {"kind": "text", "text": "好的，我们换个话题。"},
+                {"kind": "text", "text": "继续讨论云仪的流程图。"},
+                {"kind": "text", "text": "星册可以用 Tauri 构建桌面界面。"},
+            ]
+            (data / "releases.json").write_text(json.dumps([
+                {"draft": False, "prerelease": False, "tag_name": "v0.9.0", "name": "旧版",
+                 "body": "Flowchart streaming", "published_at": "2026-01-01T00:00:00Z"}
+            ]), encoding="utf-8")
         if args.suggestions:
             steps = [
                 {"kind": "tool", "name": "read_computer_specs", "args": {}},

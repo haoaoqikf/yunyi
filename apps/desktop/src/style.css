@@ -1650,3 +1650,67 @@ tr.selectable:focus-visible {
   font-size: 13px;
   line-height: 20px;
 }
+
+/* 单会话常驻入口。发现浮在输入区上方，不改变时间线和分栏的宽度。 */
+.composer { position: relative; grid-template-columns: auto auto minmax(0, 1fr) auto; }
+.composer {
+  grid-template-areas: "drafts drafts drafts drafts" "reference reference reference reference" "attach discovery input send";
+}
+.discovery-shell { grid-area: discovery; min-width: 0; display: contents; }
+.discovery-toggle {
+  grid-area: discovery; display: inline-flex; gap: 5px; align-items: center;
+  min-height: 34px; padding-inline: 8px; white-space: nowrap; border-radius: 8px;
+  color: var(--muted); font: var(--text-secondary) var(--font-ui);
+}
+.discovery-toggle:hover, .discovery-toggle[aria-expanded="true"] { color: var(--ink); }
+.discovery-glance {
+  position: absolute; inset: auto auto calc(100% + 6px) 0; z-index: 2;
+  max-width: min(360px, 100%); display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--line); border-radius: 13px; padding: 6px 10px;
+  background: var(--surface); color: var(--muted); text-align: start; box-shadow: var(--field-shadow);
+}
+.discovery-glance span, .discovery-watch span { min-width: 0; display: grid; gap: 2px; }
+.discovery-glance strong, .discovery-watch strong {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink);
+  font: var(--text-secondary) var(--font-ui); font-weight: 600;
+}
+.discovery-glance:has(+ .discovery-toggle[aria-expanded="true"]) { visibility: hidden; }
+.discovery-glance small, .discovery-watch small { font: var(--text-caption) var(--font-ui); }
+.discovery-popover {
+  position: absolute; inset: auto auto calc(100% + 8px) 0; z-index: 6;
+  width: min(380px, 100%); max-height: min(530px, 62vh); overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  padding: 14px 16px; box-shadow: 0 6px 28px #0002; outline: none;
+}
+.discovery-popover header, .discovery-watch, .discovery-actions {
+  display: flex; align-items: center; gap: 8px;
+}
+.discovery-popover header { justify-content: space-between; align-items: start; padding-bottom: 9px; }
+.discovery-popover h2, .discovery-popover h3, .discovery-popover p { margin: 0; overflow-wrap: anywhere; }
+.discovery-popover h2 { font: var(--text-body) var(--font-ui); font-weight: 650; color: var(--ink); }
+.discovery-popover p { font: var(--text-secondary) var(--font-ui); color: var(--muted); }
+.discovery-close { font-size: 20px; min-width: 32px; min-height: 32px; }
+.discovery-kicker { font: var(--text-caption) var(--font-ui); color: var(--muted); margin-bottom: 4px; }
+.discovery-insight, .discovery-invitation { border: 1px solid var(--line); border-radius: 11px; padding: 9px 10px; }
+.discovery-insight h3 { font: var(--text-body) var(--font-ui); font-weight: 620; margin-bottom: 4px; }
+.discovery-insight .discovery-actions { margin-top: 6px; }
+.discovery-invitation { display: flex; justify-content: space-between; width: 100%; text-align: start; }
+.discovery-group { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+.discovery-group .conversation-suggestions { margin: 5px 0 0; }
+.discovery-watch { min-height: 38px; }
+.discovery-watch span { flex: 1; }
+.discovery-watch button { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.discovery-watch button, .discovery-add, .discovery-actions button { min-height: 30px; }
+.discovery-actions { flex-wrap: wrap; }
+.discovery-config { display: grid; gap: 8px; }
+.discovery-config label { display: grid; gap: 3px; font: var(--text-secondary) var(--font-ui); }
+.discovery-config input:not([type="checkbox"]) {
+  min-height: 32px; padding: 4px 8px; width: 100%; min-width: 0; border: 1px solid var(--line);
+  border-radius: 8px; color: var(--ink); background: var(--composer-surface);
+}
+.discovery-config .discovery-check { display: flex; align-items: center; gap: 6px; }
+.discovery-confirm { color: var(--blue); }
+@media (max-width: 450px) {
+  .discovery-toggle { gap: 4px; padding-inline: 5px; }
+  .discovery-toggle svg:last-child { display: none; }
+}

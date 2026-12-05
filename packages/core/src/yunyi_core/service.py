@@ -19,6 +19,7 @@ from .errors import UserError
 from .execution_trust import ExecutionTrust
 from .high_impact import HighImpactActions
 from .background import BackgroundTasks
+from .discovery import CATALOG, REQUEST as DISCOVERY_REQUEST, Discovery
 from .providers import Providers, Vault
 from .storage import Store, message, save_setting, setting
 from .surfaces import ACTION_IDS, PENDING, Surfaces
@@ -68,6 +69,7 @@ class Service:
         self.providers = Providers(self.store, vault)
         self.poll_wake = Event()
         self.background = BackgroundTasks(self.store, self.trust, vault, emit, self.poll_wake)
+        self.discovery = Discovery(self.background)
         self.tasks = Delegations(
             self.store, emit, config=self.config, surfaces=self.surfaces, trust=self.trust,
         )
@@ -112,6 +114,9 @@ class Service:
             "background.save": self.background.save,
             "background.get": self.background.get,
             "background.action": self.background.action,
+            "discovery.follow": self.discovery.follow,
+            "discovery.dismiss": self.discovery.dismiss,
+            "discovery.configure": self.discovery.configure,
             "chat.send": self.send,
             "chat.retry": self.chat.retry,
             "memory.save": self.chat.memory,
@@ -430,6 +435,9 @@ class Service:
                 self.surfaces.finish(id, "已取消", "委托已取消。")
                 self.surfaces.refresh_all("tasks")
                 self.emit("timeline", {})
+            elif payload.get("standalone"):
+                self.surfaces.finish(id, "已取消", "已取消开启授权。")
+                self.emit("timeline", {})
             else:
                 self.cancel(row["run"])
             applied = True
@@ -464,9 +472,11 @@ class Service:
         current = self.trust.snapshot()
         with self.store.connect() as db:
             question = message(db, "用户", text)
-            reply = message(db, "云仪", "当前执行授权" if mode == "status" else "请确认是否撤回全部授权。", reply_to=question)
+            body = {"status": "当前执行授权", "revoke": "请确认是否撤回全部授权。",
+                    "grant": "后台任务需要全局执行授权。请确认是否开启。"}[mode]
+            reply = message(db, "云仪", body, reply_to=question)
         self.surfaces.open(f"trust:{question}", "execution_trust", "execution_trust",
-                           question, {"mode": mode, **current})
+                           question, {"mode": mode, **current, **({"standalone": True} if mode == "grant" else {})})
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
@@ -556,6 +566,43 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
+    def _discovery_request(self, text, command):
+        action = command["action"]
+        name, repo, _ = next(item for item in CATALOG if item[0].casefold() == command["target"].casefold())
+        with self.store.connect() as db:
+            view = self.discovery.snapshot(db, timeline(db)["messages"])
+        project = (command["project"] or view["project"] or "").strip()
+        if project.casefold() == "yunyi":
+            project = "云仪"
+        candidates = [w for w in view["watches"] if w["repo"] == repo and (not project or w["project"].casefold() == project.casefold())]
+        if not project and len(candidates) == 1:
+            project = candidates[0]["project"]
+        if project and action == "关注" and view["blocked"]:
+            return self._show_trust(text, "grant")
+        with self.store.connect() as db:
+            question = message(db, "用户", text)
+        try:
+            if not project:
+                body = f"这项关注要归到哪个项目？可以说「为云仪关注 {name}」，或点输入框旁的「值得看看」选择。"
+            elif action == "关注":
+                self.discovery.follow(project, repo, source=question)
+                body = f"已关注「{project}」的 {name} 发布。首次检查只记基线；以后相关更新会出现在「值得看看」。"
+            else:
+                watch = next((w for w in view["watches"] if w["repo"] == repo and w["project"].casefold() == project.casefold()), None)
+                if watch is None:
+                    raise UserError(f"没有找到「{project}」的 {name} 关注。")
+                mode, label = {"暂停关注": ("pause", "暂停"), "继续关注": ("resume", "继续"),
+                               "停止关注": ("stop", "停止"), "不用关注": ("stop", "停止")}[action]
+                self.background.action(watch["task"], mode, watch["revision"])
+                self.emit("timeline", {})
+                body = f"已{label}「{project}」的 {name} 关注。"
+        except (UserError, OSError) as error:
+            body = str(error) if isinstance(error, UserError) else "没能更新关注，请检查本机后台任务。"
+        with self.store.connect() as db:
+            reply = message(db, "云仪", body, reply_to=question)
+        self.emit("timeline", {})
+        return {"id": question, "reply_id": reply}
+
     def send(self, text, item=None, reference=None, focus=None, attachments=None):
         if attachments:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
@@ -563,6 +610,10 @@ class Service:
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference, focus)
         intent = text.strip().rstrip("。！？?!")
+        if intent == "开启全局执行授权" and not self.trust.permits("background"):
+            return self._show_trust(text, "grant")
+        if not re.search(r"[?？]", text) and (command := DISCOVERY_REQUEST.fullmatch(intent)):
+            return self._discovery_request(text, command)
         if intent in {"查看你的权限", "查看你现在拥有哪些权限", "你现在有哪些权限", "查看当前授权"}:
             return self._show_trust(text, "status")
         if intent in {"撤回你的全部授权", "撤回全部授权", "撤回云仪的全部授权"}:
@@ -591,6 +642,7 @@ class Service:
             self.surfaces.expire_configs()
         with self.store.connect() as db:
             result = timeline(db, at)
+            result["discovery"] = self.discovery.snapshot(db, result["messages"], historical=at is not None)
         result["background"] = self.background.get()["items"]
         pending = self.tasks.pending_keys()
         result["surfaces"] = [

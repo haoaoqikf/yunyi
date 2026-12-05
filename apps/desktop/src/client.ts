@@ -352,7 +352,39 @@ export interface Activity {
   title: string;
   state: string;
 }
+export interface DiscoveryCandidate {
+  project: string;
+  repo: string;
+  name: string;
+  source: number | null;
+}
+export interface DiscoverySnapshot {
+  candidate: DiscoveryCandidate | null;
+  update: {
+    task: string;
+    project: string;
+    repo: string;
+    tag: string;
+    title: string;
+    evidence: string;
+    url: string;
+    published: string;
+  } | null;
+  watches: {
+    task: string;
+    project: string;
+    repo: string;
+    state: string;
+    baseline: number;
+    revision: number;
+    last_run: string | null;
+    installed: string;
+    urgent: number;
+  }[];
+  blocked: boolean;
+}
 export interface TimelineData {
+  discovery?: DiscoverySnapshot;
   streaming?: ReplySnapshot;
   older?: boolean;
   newer?: boolean;

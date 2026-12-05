@@ -57,6 +57,9 @@
 - 本地生产构建、8 组 Chromium 业务端到端、132 项前端回归和 33 项核心回归通过。[`b9e7345` 的真实 DeepSeek](https://github.com/haoaoqikf/yunyi/actions/runs/47477348509) 13 项通过，联动面板补跑后通过。
 - [同一提交的 Windows 验收](https://github.com/haoaoqikf/yunyi/actions/runs/47477348436) 中，Chromium 交互、后台观察和安装包构建通过；安装版界面测试因 WebView2 调试连接超时，未验证原生 UI。
 
+### 项目发现与主动投递
+- 「值得看看」复用真实后台任务。官方发布的初始基线、过滤、静默推荐、主动消息、暂停与对话管理走 Chromium 业务验收。Windows 安装版的系统弹窗与跳转仍需交互验收；公开 GitHub 发布以外的采集器后续按需求接入。
+
 ## 验证与评估
 
 ### 测试架构

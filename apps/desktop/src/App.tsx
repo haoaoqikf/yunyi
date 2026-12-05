@@ -27,6 +27,7 @@ import {
   type ResourceReference,
 } from "./client";
 import { contextualSuggestions, ConversationSuggestions, STARTER_SUGGESTIONS } from "./ConversationSuggestions";
+import { ProjectDiscovery } from "./ProjectDiscovery";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
 import { ModalHost } from "./ModalHost";
@@ -854,7 +855,7 @@ function DesktopApp() {
                 </p>
               )}
               {m.detail.source && <p>来源：{m.detail.source}</p>}
-              {(data.background ?? []).filter((task) => task.source === m.id).map((task) => (
+              {(data.background ?? []).filter((task) => task.source === m.id && !data.discovery?.watches.some((watch) => watch.task === task.id)).map((task) => (
                 <div className="feedback" key={task.id}>
                   <p>{task.name} · {task.blocked ? "等待授权" : task.error ?? task.state}
                     {task.due && ` · 下次 ${new Date(task.due).toLocaleString()}`}
@@ -988,6 +989,14 @@ function DesktopApp() {
             disabled={!online || busy || drafts.length >= 4}
             onClick={() => filePicker.current?.click()}
           />
+          {loaded && <ProjectDiscovery data={data.discovery}
+            ambient={showSuggestions && Boolean(data.messages.length)}
+            draftBlocked={Boolean(input || drafts.length)}
+            busy={!online || busy}
+            blockedBySurface={modals.length > 0 || waiting.length > 0}
+            onChoose={chooseSuggestion}
+            run={run}
+          />}
           <Textarea variant="composer"
             ref={editor}
             onPaste={(event) => {

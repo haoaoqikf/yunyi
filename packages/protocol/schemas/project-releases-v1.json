@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "云仪外部项目发布采集 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "version", "items"],
+  "properties": {
+    "kind": { "const": "project-releases" },
+    "version": { "const": 1 },
+    "items": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tag", "title", "body", "published"],
+        "properties": {
+          "tag": { "type": "string", "maxLength": 120 },
+          "title": { "type": "string", "maxLength": 140 },
+          "body": { "type": "string", "maxLength": 3500 },
+          "published": { "type": "string", "format": "date-time", "maxLength": 40 }
+        }
+      }
+    }
+  }
+}
