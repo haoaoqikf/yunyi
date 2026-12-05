@@ -6,7 +6,7 @@ import { Input } from "./design-system/components/Input";
 import { useNativeDialog } from "./design-system/components/useNativeDialog";
 import "./workspace-history.css";
 
-type Entry = { kind: "analysis" | "turn"; id: number; title: string; updated: string; turns: number };
+type Entry = { kind: "analysis" | "structured" | "turn"; id: number; title: string; updated: string; turns: number };
 type Turn = { id: number; question: string; answer: string; created: string; resources: ResourceReference[] };
 type Page<T> = { items: T[]; before: number | null };
 const empty = { items: [], before: null };
@@ -22,7 +22,7 @@ export function historicalIntent(text: string): string | undefined {
 export function WorkspaceHistory({ initial, onClose, onResume, onResource }: {
   initial: string;
   onClose: () => void;
-  onResume: (id: number) => void;
+  onResume: (id: number, kind: Entry["kind"]) => void;
   onResource: (ref: ResourceReference) => void;
 }) {
   const dialog = useNativeDialog();
@@ -101,7 +101,7 @@ export function WorkspaceHistory({ initial, onClose, onResume, onResource }: {
     </header>
     {selected ? <div className="history-selection">
       <h3>{selected.title}</h3>
-      {selected.kind === "analysis" && <Button variant="quiet" onClick={() => onResume(selected.id)}>继续此分析</Button>}
+      {selected.kind !== "turn" && <Button variant="quiet" onClick={() => onResume(selected.id, selected.kind)}>继续此分析</Button>}
     </div> : <div className="history-search">
       <Input ref={search} type="search" aria-label="搜索历史" placeholder="搜索问题、回答或文件名"
         maxLength={120} value={query} onChange={event => {
@@ -123,7 +123,7 @@ export function WorkspaceHistory({ initial, onClose, onResume, onResource }: {
           request.current++; lastEntry.current = event.currentTarget; setDetail(empty); setLoading(true); setSelected(row);
         }}>
           <strong>{row.title}</strong>
-          <small>{row.kind === "analysis" ? `数据分析 · ${row.turns} 轮` : "对话"} · {timeLabel(row.updated)}</small>
+          <small>{row.kind !== "turn" ? `数据分析 · ${row.turns} 轮` : "对话"} · {timeLabel(row.updated)}</small>
         </button>
       </li>)}</ul>}
       {loading && <p role="status">正在读取本地历史…</p>}

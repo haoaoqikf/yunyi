@@ -8,7 +8,9 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
+const runSupplyReview = process.argv[2] === "supply-review";
 const runWorkbench = process.argv[2] === "workbench";
+const runReleaseReview = process.argv[2] === "release-review";
 const runParallelChat = process.argv[2] === "parallel-chat";
 const runGlobalSurface = process.argv[2] === "global-surface";
 const runDiscovery = process.argv[2] === "discovery";
@@ -47,6 +49,7 @@ function start(script, data, onEvent = () => {}) {
     ...(runGlobalSurface ? ["--global-surface"] : []),
     ...(runWorkbench ? ["--workbench"] : []),
     ...(runParallelChat ? ["--parallel-chat"] : []),
+    ...(runReleaseReview && script === "delivery-fixture.py" ? ["--release-review"] : []),
     ...((runOpenUI || runFlowDesign) && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
@@ -140,11 +143,19 @@ async function main() {
   };
   let failed = true;
   try {
-    if (!runVisualLive) {
+    let supplyFiles = [];
+    if (runSupplyReview) {
+      const generated = spawnSync(python, ["-X", "utf8", path.join(__dirname, "supply-fixture.py"), path.join(run, "input")],
+        { encoding: "utf8" });
+      assert.equal(generated.status, 0, generated.stderr || String(generated.error));
+      supplyFiles = generated.stdout.trim().split(/\r?\n/);
+      assert.equal(supplyFiles.length, 6);
+    }
+    if (!runVisualLive && !runSupplyReview) {
       provider = start((runStatistics || runComposition || matrixGroup || pairGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
-    core = start(runVisualLive ? "visual-live-core.py" : "delivery-core.py", data, forward);
+    core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : "delivery-core.py", data, forward);
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
@@ -155,7 +166,7 @@ async function main() {
     let hold = null, connected = true;
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runWorkbench || matrixGroup || runBusinessShell) calls.push(request);
+      if (runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || matrixGroup || runBusinessShell) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -189,12 +200,15 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
-      if (runBusinessShell) {
+      if (runSupplyReview) {
+        await require("./supply-browser.cjs").supplyReview(page, { files: supplyFiles, request: packet => core.request(packet) });
+      } else if (runBusinessShell) {
         await require("../scenarios/business-shell.cjs").businessShell(page, { calls, data });
       } else if (runClipboard) {
         await require("../scenarios/clipboard.cjs").clipboard(page);
-      } else if (runGlobalSurface || runWorkbench || runParallelChat) {
+      } else if (runGlobalSurface || runWorkbench || runParallelChat || runReleaseReview) {
         const scenario = runWorkbench ? require("../scenarios/workbench.cjs").workbench
+          : runReleaseReview ? require("../scenarios/release-review.cjs").releaseReview
           : runParallelChat ? require("../scenarios/parallel-chat.cjs").parallelChat
           : require("../scenarios/global-surface.cjs").globalSurface;
         await scenario(page, {

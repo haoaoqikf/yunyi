@@ -1,0 +1,88 @@
+import { useId } from "react";
+import type { ResourceReference } from "./client";
+import { Button } from "./design-system/components/Button";
+import { useResourceUrl } from "./resource";
+import "./structured-workspace.css";
+
+export type EvidenceLocation = {
+  label: string;
+  locator: string;
+  excerpt?: string;
+  resource?: ResourceReference;
+  page?: number;
+  sha256?: string;
+};
+
+export type StructuredSnapshot = {
+  id: number;
+  version: number;
+  title: string;
+  objective: string;
+  status: "loading" | "complete" | "partial" | "failed";
+  columns: { key: string; label: string }[];
+  rows: { key: string; values: Record<string, string | number>; evidence: EvidenceLocation[] }[];
+  evidence?: EvidenceLocation[];
+  audit?: EvidenceLocation[];
+  selection?: { deadline: string; includeSubstitutes: boolean; inboundOverrides: Record<string, string> };
+  summary?: string;
+  export?: ResourceReference;
+};
+
+type OpenEvidence = (entry: EvidenceLocation) => void;
+
+export function EvidenceDetails({ snapshot, rowKey, onOpen }: {
+  snapshot: StructuredSnapshot; rowKey?: string; onOpen: OpenEvidence;
+}) {
+  const occurrences = rowKey
+    ? snapshot.rows.find(row => row.key === rowKey)?.evidence ?? []
+    : [...(snapshot.evidence ?? []), ...snapshot.rows.flatMap(row => row.evidence), ...(snapshot.audit ?? [])];
+  const items = Array.from(new Map(occurrences.map(entry => [
+    JSON.stringify([entry.label, entry.locator, entry.page, entry.resource?.id, entry.resource?.version, entry.excerpt]), entry,
+  ])).values());
+  return <section className="structured-evidence" aria-label="当前分析依据" data-task-version={snapshot.version}>
+    <p>当前分析 · 第 {snapshot.version} 版</p>
+    {items.length === 0 && <p>尚无可查看的依据。</p>}
+    {items.map((entry, index) => <details key={index}>
+      <summary><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></summary>
+      {entry.excerpt && <p>{entry.excerpt}</p>}
+      {entry.resource && <Button variant="quiet" onClick={() => onOpen(entry)}>打开对应原件</Button>}
+    </details>)}
+  </section>;
+}
+
+function DownloadResult({ resource }: { resource: ResourceReference }) {
+  const { url, error } = useResourceUrl(resource);
+  return error ? <small role="status">暂时无法读取导出文件。</small> : url
+    ? <a className="structured-export" href={url} download={resource.name}>下载分析与建议</a>
+    : <small role="status">正在准备下载…</small>;
+}
+
+export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenceRow, onOpen }: {
+  snapshot: StructuredSnapshot; inspect: (key?: string) => void;
+  inlineEvidence: boolean; evidenceRow?: string; onOpen: OpenEvidence;
+}) {
+  const heading = useId();
+  return <section className="structured-workspace" aria-labelledby={heading}>
+    <header>
+      <div><h2 id={heading}>{snapshot.title}</h2><p>第 {snapshot.version} 版</p></div>
+      <Button variant="quiet" onClick={() => inspect()}>查看原始依据</Button>
+    </header>
+    {snapshot.summary && <p className="structured-summary">{snapshot.summary}</p>}
+    {snapshot.status !== "complete" && <p role="status" className="structured-status">
+      {snapshot.status === "loading" ? "正在核对材料…" : snapshot.status === "partial" ? "部分材料暂不可用。" : "本次分析未完成。"}
+    </p>}
+    {snapshot.rows.length > 0 && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
+      <table aria-label="分析结果">
+        <thead><tr>{snapshot.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>原始依据</th></tr></thead>
+        <tbody>{snapshot.rows.map(row => <tr key={row.key}>
+          {snapshot.columns.map((column, i) => i === 0
+            ? <th key={column.key} scope="row">{row.values[column.key] ?? "—"}</th>
+            : <td key={column.key}>{row.values[column.key] ?? "—"}</td>)}
+          <td><Button variant="quiet" disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button></td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+    {snapshot.export && snapshot.status === "complete" && <DownloadResult resource={snapshot.export} />}
+    {inlineEvidence && <EvidenceDetails snapshot={snapshot} rowKey={evidenceRow} onOpen={onOpen} />}
+  </section>;
+}

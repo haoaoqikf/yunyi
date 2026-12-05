@@ -23,6 +23,7 @@ export interface PanelRuntime {
   derived: Record<string, number | null>;
   scope: PanelScope;
   changed: boolean;
+  interaction: number;
   set: (name: string, value: number | boolean) => void;
   reset: () => void;
   declaration: (name: string) => PanelStateDecl | undefined;
@@ -89,6 +90,8 @@ export function PanelRuntimeProvider({
   // 流式面板先在本地接收操作；最终消息编号到达后，把同一个 store 挂到版本键。
   // 后续节点或脚注到达不会重置用户已经拖动的参数。
   const store = storageKey ? sharedStore(storageKey, local) : local;
+  // 共享状态可能由预览或旧消息恢复，只有本实例的显式操作才改变这个编号。
+  const [interaction, setInteraction] = useState(0);
   const { values, selection } = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const runtime = useMemo<PanelRuntime>(() => {
     // 核心已按依赖排好顺序，这里顺序求值即可。
@@ -104,17 +107,27 @@ export function PanelRuntimeProvider({
       panel,
       values,
       selection,
-      select: store.select,
+      select: (next) => {
+        store.select(next);
+        setInteraction((count) => count + 1);
+      },
       derived,
       scope,
       changed: panel.state.some(
         (item) => values[item.name] !== item.default,
       ),
-      set: store.set,
-      reset: () => store.reset(defaults),
+      interaction,
+      set: (name, value) => {
+        store.set(name, value);
+        setInteraction((count) => count + 1);
+      },
+      reset: () => {
+        store.reset(defaults);
+        setInteraction((count) => count + 1);
+      },
       declaration: (name) => panel.state.find((item) => item.name === name),
     };
-  }, [panel, values, selection, defaults, store]);
+  }, [panel, values, selection, defaults, store, interaction]);
   return <Runtime.Provider value={runtime}>{children}</Runtime.Provider>;
 }
 

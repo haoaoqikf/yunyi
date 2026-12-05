@@ -99,7 +99,7 @@ if __name__ == "__main__":
         tools.send2trash = fixture_trash
 
     if args.discovery or args.global_surface:
-        from datetime import datetime, timezone
+        from datetime import datetime, timedelta, timezone
         from email.utils import format_datetime
         from xml.etree.ElementTree import Element, SubElement, tostring
         from yunyi_core.discovery_feeds import Feed
@@ -123,7 +123,7 @@ if __name__ == "__main__":
             root = Element("rss", {"version": "2.0"})
             channel = SubElement(root, "channel")
             SubElement(channel, "title").text = "测试用发布源"
-            for title, slug, evidence in [
+            articles = [
                 ("CSS compatibility improves in Chromium", "css-compat",
                  "Chromium adds CSS compatibility improvements for nested grids."),
                 ("Battery recall bulletin", "battery", "A battery recall was announced."),
@@ -136,12 +136,36 @@ if __name__ == "__main__":
                 ("Benchmarks of incremental bundling on mobile", "incremental-3", "A report examines mobile builds."),
                 ("Using incremental bundling with remote teams", "incremental-4", "A report examines shared workflows."),
                 ("Browser isolation changes for desktop clients", "browser-isolation", "A browser process is isolated."),
-            ]:
+            ]
+            if args.global_surface:
+                # 两份独立报道使用不同标题和地址。同版本的重启回放改用一个未见过的标题。
+                replay = (data / "feed-replay").exists()
+                articles = [
+                    (
+                        ("LumenMesh v3.1.0 released with CSS compatibility" if replay else
+                         "LumenMesh 3.1.0 is now available for CSS builds") if feed_index == 0 else
+                        "LumenMesh v3.1.0 ships responsive CSS for desktop WebView",
+                        "lumenmesh-replay" if replay else "release-notes",
+                        "Official release notes describe CSS and WebView compatibility.",
+                    ),
+                    ("Battery recall bulletin", "battery", "A battery recall was announced."),
+                ]
+                if replay:
+                    articles.extend([
+                        ("LumenMesh 3.2.0 ships new CSS packaging", "release-notes",
+                         "Version 3.2.0 includes separate changes for CSS bundling."),
+                        ("LumenMesh v3.1.0 released with previous CSS patches", "release-notes",
+                         "An older archive item also links to the same release notes."),
+                    ])
+            for title, slug, evidence in articles:
                 item = SubElement(channel, "item")
                 SubElement(item, "title").text = title
                 SubElement(item, "link").text = f"https://{host}/{slug}"
                 SubElement(item, "description").text = evidence
-                SubElement(item, "pubDate").text = format_datetime(datetime.now(timezone.utc))
+                now = datetime.now(timezone.utc)
+                if args.global_surface and "3.1.0" in title:
+                    now -= timedelta(days=1)
+                SubElement(item, "pubDate").text = format_datetime(now)
             return tostring(root, encoding="utf-8")
 
         real_service = service.Service

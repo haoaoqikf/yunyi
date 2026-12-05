@@ -6,7 +6,7 @@ import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import { openExternal } from "./client";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
-import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams } from "./viewState";
+import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage } from "./viewState";
 export function ResourceContent({ resource }: { resource: ResourceReference }) {
   const [attempt, setAttempt] = useState(0);
   return (
@@ -39,8 +39,19 @@ function ResourceView({ resource, onRetry }: {
   if (resource.kind === "image") return <ImageView resource={resource} onRetry={onRetry} />;
   if (resource.kind === "video") return <VideoView resource={resource} onRetry={onRetry} />;
   if (resource.kind === "pdf") return <PdfView resource={resource} onRetry={onRetry} />;
+  if (resource.kind === "document" && /\.xlsx$/i.test(resource.name)) return <WorkbookDownload resource={resource} onRetry={onRetry} />;
   if (resource.kind === "web") return <WebView resource={resource} onRetry={onRetry} />;
   return <TextView resource={resource} onRetry={onRetry} markdown={resource.kind === "document" && /\.(md|markdown)$/i.test(resource.name)} />;
+}
+
+function WorkbookDownload({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
+  const { url, error } = useResourceUrl(resource);
+  if (error) return <Failure text={error} onRetry={onRetry} />;
+  if (!url) return <Loading text="正在读取工作簿…" />;
+  return <section className="resource-failure" aria-label="原始工作簿">
+    <p>工作簿不在此处展开。分析依据中保留了工作表、行号和对应摘录。</p>
+    <a href={url} download={resource.name}>下载原始工作簿</a>
+  </section>;
 }
 
 function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
@@ -98,6 +109,9 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
   const canvas = useRef<HTMLCanvasElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => readViewState(resource).page ?? 1);
+  useEffect(() => subscribePdfPage(resource, target => {
+    setPage(document ? Math.min(target, document.numPages) : target);
+  }), [resource, document]);
   const [scale, setScale] = useState(() => readViewState(resource).zoom ?? 1);
   const [failure, setFailure] = useState("");
 
@@ -365,7 +379,24 @@ function TextView({ resource, onRetry, markdown }: {
   onRetry: () => void;
   markdown: boolean;
 }) {
-  const { text, error } = useResourceText(resource);
+  // Display and download from the same registered version, without reencoding its bytes.
+  const { url, error: urlError } = useResourceUrl(resource);
+  const [view, setView] = useState<{ source: string; text?: string; error?: string }>();
+  useEffect(() => {
+    if (!url) return;
+    const controller = new AbortController();
+    void fetch(url, { signal: controller.signal }).then(response => {
+      if (!response.ok) throw new Error("资源当前不可读取。");
+      return response.text();
+    }).then(text => {
+      if (!controller.signal.aborted) setView({ source: url, text });
+    }).catch(() => {
+      if (!controller.signal.aborted) setView({ source: url, error: "资源当前不可读取。" });
+    });
+    return () => controller.abort();
+  }, [url]);
+  const text = view?.source === url ? view?.text : undefined;
+  const error = urlError ?? (view?.source === url ? view?.error : undefined);
   const scroller = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (text === undefined || !scroller.current) return;
@@ -374,34 +405,41 @@ function TextView({ resource, onRetry, markdown }: {
   if (error) return <Failure text={error} onRetry={onRetry} />;
   if (text === undefined) return <Loading text="正在加载内容…" />;
   return (
-    <div
-      className="text-view"
-      ref={scroller}
-      onScroll={(event) => saveViewState(resource, { scroll: event.currentTarget.scrollTop })}
-    >
-      {markdown ? (
-        <div className="body markdown">
-          <Suspense fallback={<pre>{text}</pre>}>
-            <Markdown skipHtml urlTransform={allowUrl} components={{
-              a: ({ node: _node, href, children, ...link }) => (
-                <a
-                  {...link}
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(event) => {
-                    if (!href) return;
-                    event.preventDefault();
-                    void openExternal(href);
-                  }}
-                >{children}</a>
-              ),
-            }}>{text}</Markdown>
-          </Suspense>
-        </div>
-      ) : (
-        <pre className="code-view">{text}</pre>
-      )}
-    </div>
+    <>
+      <div
+        className="text-view"
+        ref={scroller}
+        onScroll={(event) => saveViewState(resource, { scroll: event.currentTarget.scrollTop })}
+      >
+        {markdown ? (
+          <div className="body markdown">
+            <Suspense fallback={<pre>{text}</pre>}>
+              <Markdown skipHtml urlTransform={allowUrl} components={{
+                a: ({ node: _node, href, children, ...link }) => (
+                  <a
+                    {...link}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => {
+                      if (!href) return;
+                      event.preventDefault();
+                      void openExternal(href);
+                    }}
+                  >{children}</a>
+                ),
+              }}>{text}</Markdown>
+            </Suspense>
+          </div>
+        ) : (
+          <pre className="code-view">{text}</pre>
+        )}
+      </div>
+      <div className="text-download">
+        <a href={url} download={resource.name}>
+          <Download size={14} aria-hidden="true" /> 下载文件
+        </a>
+      </div>
+    </>
   );
 }

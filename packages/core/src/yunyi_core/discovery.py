@@ -5,7 +5,7 @@ import json
 import os
 import re
 from datetime import datetime, timedelta, timezone
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from time import monotonic
 from urllib.parse import quote
 from xml.etree.ElementTree import ParseError
@@ -261,6 +261,21 @@ def _fingerprint(title):
     return re.sub(r"[\W_]+", "", title.casefold())
 
 
+_RELEASE_TITLE = re.compile(
+    r"^(?P<product>[a-z][a-z0-9+#.-]*(?: [a-z][a-z0-9+#.-]*){0,2}?) "
+    r"(?:version )?v?(?P<version>\d+(?:\.\d+){1,3}(?:[-+][a-z0-9]+(?:[.-][a-z0-9]+)*)?)"
+    r"(?:\s*[:—–-]\s*|\s+)(?:release(?:d)?|ships?|launch(?:es|ed)?|arrives|"
+    r"(?:is )?(?:now )?available|is out)\b",
+    re.I | re.ASCII,
+)
+
+
+def _release_identity(title):
+    # 只对标题明确宣告的产品版本做跨来源识别。包含版本号的教程、比较和评论仍各自独立。
+    match = _RELEASE_TITLE.match(" ".join(title.split()))
+    return (match["product"].casefold(), match["version"].casefold()) if match else None
+
+
 def _near_title(first, second):
     if _fingerprint(first) == _fingerprint(second):
         return True
@@ -273,8 +288,9 @@ def _near_title(first, second):
             and len(left & right) / len(left | right) >= 0.8)
 
 
-def _key(title):
-    return "change:" + hashlib.sha256(_fingerprint(title).encode()).hexdigest()[:24]
+def _key(title, release=None):
+    identity = "\0".join(("release", *release)) if release else _fingerprint(title)
+    return "change:" + hashlib.sha256(identity.encode()).hexdigest()[:24]
 
 
 class Discovery:
@@ -284,6 +300,7 @@ class Discovery:
         self.feeds = FEEDS if feeds is None else feeds
         self.fetch = fetch_feed if fetch is None else fetch
         self.stopping = Event()
+        self.worker_lock = Lock()
         self.feed_worker = None
         self.next_scan = 0
 
@@ -405,23 +422,33 @@ class Discovery:
         )}
         items = []
         groups = []
+        title_groups = []
+        releases = {}
         for row in candidates:
             if not _fingerprint(row["title"]):
                 continue
-            cluster = next((group for group in groups if any(
+            if release := _release_identity(row["title"]):
+                if release not in releases:
+                    releases[release] = []
+                    groups.append(releases[release])
+                releases[release].append(row)
+                continue
+            cluster = next((group for group in title_groups if any(
                 other["url"] == row["url"] or _near_title(other["title"], row["title"])
                 for other in group
             )), None)
             if cluster is None:
-                groups.append([row])
+                cluster = [row]
+                groups.append(cluster)
+                title_groups.append(cluster)
             else:
                 cluster.append(row)
         for group in groups:
             # 同一发现多处报道时只露出一条，忽略其中任何一条则不换来源重推。
-            if any(_key(other["title"]) in hidden for other in group):
-                continue
             row = group[0]
-            key = _key(row["title"])
+            key = _key(row["title"], _release_identity(row["title"]))
+            if key in hidden or any(_key(other["title"]) in hidden for other in group):
+                continue
             if "project" in row:
                 reason = f"你在跟进「{row['project']}」的项目更新。"
                 draft = f"核对这次 {row['feed']} 更新对「{row['project']}」的实际影响。来源：{row['url']}"
@@ -491,8 +518,11 @@ class Discovery:
             return
         self.next_scan = stamp + 60 * 60
         revision = self.background.trust.snapshot()["revision"]
-        self.feed_worker = Thread(target=self._scan, args=(revision,), daemon=True, name="discovery-feeds")
-        self.feed_worker.start()
+        with self.worker_lock:
+            if self.stopping.is_set():
+                return
+            self.feed_worker = Thread(target=self._scan, args=(revision,), daemon=True, name="discovery-feeds")
+            self.feed_worker.start()
 
     def _scan(self, revision):
         now = datetime.now(timezone.utc)
@@ -510,11 +540,21 @@ class Discovery:
                 db.execute("BEGIN IMMEDIATE")
                 if setting(db, TRUST_SETTING, {}).get("revision") != revision or self.stopping.is_set():
                     return
-                db.executemany(
-                    """INSERT INTO discovery_signal(url,feed,title,summary,published) VALUES (?,?,?,?,?)
-                       ON CONFLICT(url) DO UPDATE SET title=excluded.title,summary=excluded.summary""",
-                    rows,
-                )
+                for url, label, title, summary, published in rows:
+                    refresh_date = False
+                    if release := _release_identity(title):
+                        old = db.execute("SELECT title,published FROM discovery_signal WHERE url=?", (url,)).fetchone()
+                        if old and (previous := _release_identity(old["title"])) and previous != release:
+                            # 常驻发布说明可能用同一地址发布新版本；只在新公告日期更晚时替换。
+                            if published <= old["published"]:
+                                continue
+                            refresh_date = True
+                    db.execute(
+                        """INSERT INTO discovery_signal(url,feed,title,summary,published) VALUES (?,?,?,?,?)
+                           ON CONFLICT(url) DO UPDATE SET title=excluded.title,summary=excluded.summary,
+                           published=CASE WHEN ? THEN excluded.published ELSE discovery_signal.published END""",
+                        (url, label, title, summary, published, refresh_date),
+                    )
                 db.execute("DELETE FROM discovery_signal WHERE published<?", ((now - FRESH).isoformat(),))
                 db.execute("DELETE FROM discovery_dismissal WHERE until<=?", (now.isoformat(),))
             has_rows = has_rows or bool(rows)
@@ -523,5 +563,7 @@ class Discovery:
 
     def close(self):
         self.stopping.set()
-        if self.feed_worker:
-            self.feed_worker.join(timeout=1)
+        with self.worker_lock:
+            worker = self.feed_worker
+        if worker:
+            worker.join(timeout=1)

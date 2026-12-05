@@ -44,6 +44,8 @@ import { MessageResources, ActiveResourcePreview } from "./Resources";
 import { PanelExpandContext } from "./panel/expand";
 import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./WorkspaceRoot";
+import type { EvidenceLocation, StructuredSnapshot } from "./StructuredWorkspace";
+import { jumpToPdfPage } from "./viewState";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { WorkspaceLayout, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
@@ -110,7 +112,9 @@ const empty: TimelineData = {
   tasks: [],
 };
 
-interface ImageDraft {
+interface ComposerDraft {
+  kind: "image" | "analysis";
+  size: number;
   name: string;
   media_type: string;
   content_base64: string;
@@ -119,22 +123,24 @@ interface ImageDraft {
 
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
 
-function readImage(file: File): Promise<ImageDraft> {
+function readDraft(file: File, kind: ComposerDraft["kind"]): Promise<ComposerDraft> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error("读取图片失败。"));
+    reader.onerror = () => reject(new Error("读取附件失败。"));
     reader.onload = () => {
       const value = String(reader.result ?? "");
       const comma = value.indexOf(",");
       if (comma < 0) {
-        reject(new Error("读取图片失败。"));
+        reject(new Error("读取附件失败。"));
         return;
       }
       resolve({
+        kind,
+        size: file.size,
         name: file.name || "截图.png",
         media_type: file.type || "image/png",
         content_base64: value.slice(comma + 1),
-        preview: value,
+        preview: kind === "image" ? value : "",
       });
     };
     reader.readAsDataURL(file);
@@ -158,8 +164,18 @@ export default function App() {
   }, []);
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
-  const [input, setInput] = useState("");
-  const [drafts, setDrafts] = useState<ImageDraft[]>([]);
+  const [input, setInput] = useState(() => {
+    try { return (sessionStorage.getItem("yunyi:composer-draft") ?? "").slice(0, 12000); }
+    catch { return ""; }
+  });
+  useEffect(() => {
+    try {
+      if (input) sessionStorage.setItem("yunyi:composer-draft", input.slice(0, 12000));
+      else sessionStorage.removeItem("yunyi:composer-draft");
+    } catch { /* draft persistence must not interrupt composing */ }
+  }, [input]);
+  const [drafts, setDrafts] = useState<ComposerDraft[]>([]);
+  const composerRevision = useRef(0);
   const filePicker = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
   const [surfaceError, setSurfaceError] = useState<{ id: string; text: string } | null>(null);
@@ -212,44 +228,82 @@ export default function App() {
   }
   const [inlineRowsFor, setInlineRowsFor] = useState<number>();
   const [recoveredWorkbench, setRecoveredWorkbench] = useState<WorkbenchSnapshot>();
+  const [recoveredStructured, setRecoveredStructured] = useState<StructuredSnapshot>();
+  const [evidenceRow, setEvidenceRow] = useState<string>();
+  const [inlineEvidence, setInlineEvidence] = useState(false);
   const workbench = data.workbenches?.find(bench => bench.id === workbenchId)
     ?? (recoveredWorkbench?.id === workbenchId ? recoveredWorkbench : undefined);
 
-  const taskWorkbench = data.workbenches?.find(bench => bench.id === workspaceTask?.id)
-    ?? (recoveredWorkbench?.id === workspaceTask?.id ? recoveredWorkbench : undefined);
+  const taskWorkbench = workspaceTask?.kind === "analysis" ? (
+    data.workbenches?.find(bench => bench.id === workspaceTask.id)
+    ?? (recoveredWorkbench?.id === workspaceTask.id ? recoveredWorkbench : undefined)) : undefined;
+  const taskStructured = workspaceTask?.kind === "structured" ? (
+    data.structuredAnalyses?.find(item => item.id === workspaceTask.id)
+    ?? (recoveredStructured?.id === workspaceTask.id ? recoveredStructured : undefined)) : undefined;
   useEffect(() => {
-    if (!loaded || !online || !workspaceTask || taskWorkbench) return;
+    if (!loaded || !online || workspaceTask?.kind !== "analysis" || taskWorkbench) return;
     let active = true;
     void call<WorkbenchSnapshot>("workbench.get", { id: workspaceTask.id })
       .then(snapshot => { if (active) setRecoveredWorkbench(snapshot); })
       .catch(() => { /* a stale selection attaches no task context */ });
     return () => { active = false; };
   }, [loaded, online, workspaceTask, taskWorkbench]);
-  const rootWorkspace: RootWorkspace | null = analysisView && taskWorkbench
-    ? { kind: "analysis", snapshot: taskWorkbench } : null;
-  const inlineRows = Boolean(rootWorkspace && inlineRowsFor === rootWorkspace.snapshot.id);
-  const rawVisible = inlineRows || Boolean(rootWorkspace && workbenchId === rootWorkspace.snapshot.id);
   useEffect(() => {
-    if (!rootWorkspace || !previewLayout.narrow || workbenchId !== rootWorkspace.snapshot.id) return;
-    setInlineRowsFor(rootWorkspace.snapshot.id);
-    sideSurface.closeVisible?.();
-  }, [rootWorkspace?.snapshot.id, previewLayout.narrow, workbenchId, sideSurface.closeVisible]);
+    if (!loaded || !online || workspaceTask?.kind !== "structured" || taskStructured) return;
+    let active = true;
+    void call<{ structuredAnalyses: StructuredSnapshot[] }>("structured.get", { id: workspaceTask.id })
+      .then(result => { if (active) setRecoveredStructured(result.structuredAnalyses[0]); })
+      .catch(() => { /* stale selection */ });
+    return () => { active = false; };
+  }, [loaded, online, workspaceTask, taskStructured]);
+  const rootWorkspace: RootWorkspace | null = !analysisView ? null
+    : taskWorkbench ? { kind: "analysis", snapshot: taskWorkbench }
+    : taskStructured ? { kind: "structured", snapshot: taskStructured } : null;
+  const inlineRows = rootWorkspace?.kind === "structured" ? inlineEvidence
+    : Boolean(rootWorkspace && inlineRowsFor === rootWorkspace.snapshot.id);
+  const rawVisible = inlineRows || Boolean(rootWorkspace?.kind === "analysis" && workbenchId === rootWorkspace.snapshot.id);
+  useEffect(() => {
+    if (!rootWorkspace || !previewLayout.narrow) return;
+    if (rootWorkspace.kind === "analysis" && workbenchId === rootWorkspace.snapshot.id) {
+      setInlineRowsFor(rootWorkspace.snapshot.id);
+      sideSurface.closeVisible?.();
+    } else if (rootWorkspace.kind === "structured" && sideSurface.evidenceId === rootWorkspace.snapshot.id) {
+      setInlineEvidence(true);
+      sideSurface.closeVisible?.();
+    }
+  }, [rootWorkspace?.snapshot.id, rootWorkspace?.kind, previewLayout.narrow, workbenchId,
+    sideSurface.evidenceId, sideSurface.closeVisible]);
 
   function exitAnalysisView() {
     workspaceTaskRevision.current++;
     setAnalysisView(false);
     setInlineRowsFor(undefined);
-    if (workbenchId) sideSurface.closeVisible?.();
+    setInlineEvidence(false);
+    if (workbenchId || sideSurface.evidenceId) sideSurface.closeVisible?.();
     requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
   }
   function inspectRaw() {
-    if (!rootWorkspace) return;
+    if (rootWorkspace?.kind !== "analysis") return;
     if (inlineRows) setInlineRowsFor(undefined);
     else if (workbenchId === rootWorkspace.snapshot.id) sideSurface.closeVisible?.();
     else if (previewLayout.narrow) setInlineRowsFor(rootWorkspace.snapshot.id);
     else openWorkbench(rootWorkspace.snapshot.id);
   }
+  function inspectEvidence(key?: string) {
+    if (rootWorkspace?.kind !== "structured") return;
+    setEvidenceRow(key);
+    if (previewLayout.narrow) setInlineEvidence(value => key ? true : !value);
+    else sideSurface.openEvidence(rootWorkspace.snapshot.id);
+  }
+  function openEvidenceResource(entry: EvidenceLocation) {
+    if (!entry.resource) return;
+    if (entry.page != null) jumpToPdfPage(entry.resource, entry.page);
+    sideSurface.openResource(entry.resource);
+  }
   const workspaceProgress: WorkspaceProgress[] = [
+    ...(taskStructured?.status === "loading" ? [{
+      key: `structured-${taskStructured.id}`, title: taskStructured.title, detail: "正在核对材料",
+    }] : []),
     ...(taskWorkbench?.phase === "loading" ? [{
       key: `analysis-${taskWorkbench.id}`, title: "数据分析",
       detail: `已取回 ${Object.keys(taskWorkbench.series).length} / ${taskWorkbench.countries.length} 个序列`,
@@ -289,6 +343,7 @@ export default function App() {
   const pageEnd = useRef<number | null>(null);
   const windowStart = useRef(0);
   const retrying = useRef(new Set<number>());
+  const [flowRetries, setFlowRetries] = useState<ReadonlySet<number>>(new Set());
   const keepHistory = useRef(false);
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
@@ -500,18 +555,40 @@ export default function App() {
     if (!saved || !restoreReadingAnchor(thread.current, saved)) followOutput();
   }, [data.messages, lastMessage?.status, followOutput, panel, previewLayout.layout, previewLayout.splitRatio]);
 
-  async function addImages(files: File[]) {
-    const images = files.filter((file) => file.type.startsWith("image/"));
-    if (!images.length) return;
-    if (drafts.length + images.length > 4) {
-      setNotice("一次最多发送 4 张图片。");
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    const analysis = files.filter(file => /\.(?:xlsx|csv|pdf)$/i.test(file.name) && !file.type.startsWith("image/"));
+    const images = files.filter(file => file.type.startsWith("image/"));
+    if (analysis.length && (images.length || drafts.some(draft => draft.kind === "image"))
+        || images.length && drafts.some(draft => draft.kind === "analysis")) {
+      setNotice("图片和分析材料请分开提交。");
       return;
     }
-    const accepted = images.filter((file) => file.size <= MAX_IMAGE_BYTES);
-    if (accepted.length < images.length) setNotice("单张图片须小于 12 MB。");
+    const kind = analysis.length ? "analysis" : "image";
+    const selected = analysis.length ? analysis : images;
+    const limit = analysis.length ? 12 : 4;
+    if (selected.length !== files.length || !selected.length || drafts.length + selected.length > limit) {
+      setNotice(analysis.length ? "一次最多添加 12 份 XLSX、CSV 或 PDF 分析材料。" : "请选择图片，或使用 XLSX、CSV、PDF 分析材料。");
+      return;
+    }
+    if (analysis.length && (analysis.some(file => file.size <= 0 || file.size > 5 * 1024 * 1024)
+        || [...drafts, ...analysis].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)) {
+      setNotice("分析材料单份最多 5 MB，合计最多 12 MB，不能为空。");
+      return;
+    }
+    if (!analysis.length && images.some(file => file.size > MAX_IMAGE_BYTES)) {
+      setNotice("单张图片须小于 12 MB。");
+      return;
+    }
     try {
-      const next = await Promise.all(accepted.map(readImage));
-      setDrafts((current) => [...current, ...next].slice(0, 4));
+      const next = await Promise.all(selected.map(file => readDraft(file, kind)));
+      composerRevision.current++;
+      setDrafts(current => {
+        if (current.some(file => file.kind !== kind) || current.length + next.length > limit) return current;
+        if (kind === "analysis" && [...current, ...next].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)
+          return current;
+        return [...current, ...next];
+      });
     } catch (error) {
       setNotice(errorText(error));
     }
@@ -638,8 +715,56 @@ export default function App() {
       retrying.current.delete(question);
     }
   }
+  async function retryFlowchart(id: number) {
+    if (!online || flowRetries.has(id)) return;
+    setFlowRetries(current => new Set(current).add(id));
+    setNotice("");
+    try {
+      await call("chat.retry_flowchart", { id });
+      await refresh();
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setFlowRetries(current => new Set([...current].filter(active => active !== id)));
+    }
+  }
+  function submitParallel(text: string) {
+    const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!/^并行处理[：:]$/.test(lines[0] ?? "")) return false;
+    const jobs = lines.slice(1).map(line => /^[-•]\s+(.+)$/.exec(line)?.[1]?.trim());
+    if (jobs.length < 2 || jobs.length > 3 || jobs.some(job => !job) || new Set(jobs).size !== jobs.length) {
+      setNotice("在「并行处理：」下一行起，用短横线逐条列出 2 到 3 个不同任务。");
+      return true;
+    }
+    if (drafts.length || focus || panelFocus) {
+      setNotice("并行任务请分别注明材料；先清除当前附件或引用再发送。");
+      return true;
+    }
+    followTail.current = true;
+    pageEnd.current = null;
+    keepHistory.current = false;
+    setAnchor(null);
+    invalidatePresentation();
+    latestSubmission.current++;
+    workspaceTaskRevision.current++;
+    if (analysisView) setAnalysisView(false);
+    setInput("");
+    setNotice("");
+    setInFlight(count => count + jobs.length);
+    void Promise.allSettled(jobs.map(job => call<ChatSendResult>("chat.send", { text: job })))
+      .then(async outcomes => {
+        const failures = outcomes.flatMap(outcome => outcome.status === "rejected"
+          ? [errorText(outcome.reason)] : []);
+        if (failures.length)
+          setNotice(`${failures.length} 项未收到正常回执：${failures[0]}。先查看任务面板；系统不会重新提交任何一项。`);
+        await refresh();
+      }).catch(error => setNotice(errorText(error)))
+      .finally(() => setInFlight(count => count - jobs.length));
+    return true;
+  }
   function submit() {
     if (!drafts.length && !modals.length && taskBoardIntent(input)) {
+      composerRevision.current++;
       setInput("");
       setHistoryQuery(null);
       setTasksOpen(true);
@@ -647,11 +772,17 @@ export default function App() {
     }
     const historicalQuery = !drafts.length ? historicalIntent(input) : undefined;
     if (historicalQuery !== undefined && !decisionPending) {
+      composerRevision.current++;
       setInput("");
       setHistoryQuery(historicalQuery);
       return;
     }
     if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
+    if (submitParallel(input.trim())) return;
+    if (drafts.some(draft => draft.kind === "analysis") && !input.trim()) {
+      setNotice("请说明这些材料要分析什么，并注明截止日期。");
+      return;
+    }
     followTail.current = true;
     if (pageEnd.current !== null) keepHistory.current = false;
     pageEnd.current = null;
@@ -660,9 +791,11 @@ export default function App() {
     const sending = drafts;
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
+    const composerAtSubmit = composerRevision.current;
     const taskRevision = workspaceTaskRevision.current;
     // An explicit message/component reference wins over ambient analysis context.
     const selectedTask = !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
+    const selectedStructured = !focus && !panelFocus && !sending.length ? taskStructured?.id : undefined;
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -674,13 +807,16 @@ export default function App() {
       text,
       reference: focus,
       ...(selectedTask ? { workbench_id: selectedTask } : {}),
+      ...(selectedStructured ? { structured_id: selectedStructured } : {}),
       ...(panelFocus ? { focus: panelFocus } : {}),
-      ...(sending.length ? {
+      ...(sending[0]?.kind === "analysis" ? {
+        structured_files: sending.map(({ name, content_base64 }) => ({ name, content_base64 })),
+      } : sending.length ? {
         attachments: sending.map(({ name, media_type, content_base64 }) => ({ name, media_type, content_base64 })),
       } : {}),
     }).catch(error => {
       // 早发的失败不能把新问题已经清空的编辑器恢复成旧草稿。
-      if (latestSubmission.current === submission) {
+      if (latestSubmission.current === submission && composerRevision.current === composerAtSubmit) {
         setInput(draft => draft || input);
         setDrafts(current => current.length ? current : sending);
       }
@@ -690,12 +826,18 @@ export default function App() {
       if (result.presentation && latestSubmission.current === submission)
         presentPanel(ticket, result, snapshot ?? await refresh());
       if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision) return;
-      if (result.workbench && result.workbench !== selectedTask) {
-        if (workbenchId && workbenchId !== result.workbench) sideSurface.closeVisible?.();
+      if (result.structured && result.structured !== selectedStructured) {
+        if (workbenchId || (sideSurface.evidenceId && sideSurface.evidenceId !== result.structured)) sideSurface.closeVisible?.();
+        focusWorkspaceTask({ kind: "structured", id: result.structured });
+        setInlineEvidence(false);
+        setEvidenceRow(undefined);
+        setAnalysisView(true);
+      } else if (result.workbench && result.workbench !== selectedTask) {
+        if ((workbenchId && workbenchId !== result.workbench) || sideSurface.evidenceId) sideSurface.closeVisible?.();
         focusWorkspaceTask({ kind: "analysis", id: result.workbench });
         setInlineRowsFor(undefined);
         setAnalysisView(true);
-      } else if (!result.workbench && analysisView) {
+      } else if (!result.workbench && !result.structured && analysisView) {
         // An ordinary answer must stay visible without discarding the saved analysis.
         exitAnalysisView();
       }
@@ -711,6 +853,13 @@ export default function App() {
     try { setRecoveredWorkbench(await call<WorkbenchSnapshot>("workbench.get", { id })); }
     catch (error) { setNotice(errorText(error)); }
   }
+  function revealStructured(id: number) {
+    if (workbenchId || (sideSurface.evidenceId && sideSurface.evidenceId !== id)) sideSurface.closeVisible?.();
+    setEvidenceRow(undefined);
+    setInlineEvidence(false);
+    focusWorkspaceTask({ kind: "structured", id });
+    setAnalysisView(true);
+  }
   async function updateWorkbench(patch: WorkbenchPatch) {
     if (!taskWorkbench) return;
     const result = await call<{ applied: boolean; workbenches: WorkbenchSnapshot[] }>("workbench.update", {
@@ -722,6 +871,7 @@ export default function App() {
   }
   function chooseSuggestion(draft: string) {
     if (input || drafts.length || focus || panelFocus || !online || activeAction.current) return;
+    composerRevision.current++;
     setInput(draft);
     editor.current?.focus();
   }
@@ -873,7 +1023,8 @@ export default function App() {
         data-workspace-layout={rootWorkspace?.kind}
         aria-label={rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话" || previewLayout.layout === "focus"}>
         {rootWorkspace && <WorkspaceRoot workspace={rootWorkspace} update={updateWorkbench}
-          rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={inspectRaw} />}
+          rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={inspectRaw}
+          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} />}
         <PanelFocusContext.Provider value={setPanelFocus}>
           <PanelExpandContext.Provider value={sideSurface.panelPreview}>
           <ActiveResourcePreview.Provider value={sideSurface.resourcePreview}>
@@ -927,6 +1078,9 @@ export default function App() {
                 body={m.body}
                 onOpen={sideSurface.openResource}
               />}
+              {m.detail.retry_flowchart && <Button variant="quiet" disabled={!online || flowRetries.has(m.id)}
+                onClick={() => void retryFlowchart(m.id)}>{flowRetries.has(m.id) ? "正在重试流程图…" : "重试流程图"}</Button>}
+              {m.detail.structured && <Button variant="quiet" onClick={() => revealStructured(m.detail.structured!)}>打开结构化分析</Button>}
               {m.detail.workbench && <Button variant="quiet" data-preview-trigger={`workbench-${m.detail.workbench}`}
                 onClick={() => void revealWorkbench(m.detail.workbench!)}>打开数据工作台</Button>}
               {m.detail.chart && (
@@ -1026,22 +1180,28 @@ export default function App() {
           }}
         >
           {drafts.length > 0 && (
-            <div className="attachment-drafts" aria-label="待发送的图片">
+            <div className="attachment-drafts" aria-label={drafts[0]?.kind === "analysis" ? "待分析的材料" : "待发送的图片"}>
               {drafts.map((draft, index) => (
                 <div className="attachment-draft" key={`${draft.name}-${index}`}>
-                  <img src={draft.preview} alt={draft.name} />
+                  {draft.kind === "image" ? <img src={draft.preview} alt={draft.name} />
+                    : <span className="analysis-file-draft" title={draft.name}><Icon name="file" size="small" />{draft.name}</span>}
                   <IconButton compact variant="default" icon="close"
                     label={`移除 ${draft.name}`}
-                    onClick={() =>
-                      setDrafts((current) => current.filter((_, i) => i !== index))
-                    }
+                    onClick={() => {
+                      composerRevision.current++;
+                      setDrafts((current) => current.filter((_, i) => i !== index));
+                    }}
                   />
                 </div>
               ))}
             </div>
           )}
-          {(focus || panelFocus || (taskWorkbench && !rootWorkspace)) && (
+          {(focus || panelFocus || ((taskWorkbench || taskStructured) && !rootWorkspace)) && (
             <div className="references">
+              {taskStructured && !rootWorkspace && !focus && !panelFocus && (
+                <button type="button" className="reference" aria-label="退出当前分析"
+                  onClick={() => { exitAnalysisView(); focusWorkspaceTask(null); }}>当前分析 · {taskStructured.title} ×</button>
+              )}
               {taskWorkbench && !rootWorkspace && !focus && !panelFocus && (
                 <button type="button" className="reference" aria-label="退出当前分析"
                   onClick={() => { exitAnalysisView(); focusWorkspaceTask(null); }}>当前分析 · {taskWorkbench.metric === "gni" ? "人均国民总收入" : "人均 GDP"} ×</button>
@@ -1070,26 +1230,26 @@ export default function App() {
           <input
             ref={filePicker}
             type="file"
-            accept="image/*"
+            accept="image/*,.xlsx,.csv,.pdf"
             multiple
             hidden
             onChange={(event) => {
               const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = "";
-              void addImages(files);
+              void addFiles(files);
             }}
           />
-          <IconButton className="attach-image" icon="add" label="添加图片"
-            disabled={!online || busy || drafts.length >= 4}
+          <IconButton className="attach-image" icon="add" label="添加图片或分析文件"
+            disabled={!online || busy || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
             onClick={() => filePicker.current?.click()}
           />
           <Textarea variant="composer"
             ref={editor}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files);
-              if (files.some((file) => file.type.startsWith("image/"))) {
+              if (files.some(file => file.type.startsWith("image/") || /\.(?:xlsx|csv|pdf)$/i.test(file.name))) {
                 event.preventDefault();
-                void addImages(files);
+                void addFiles(files);
               }
             }}
             onKeyDown={(event) => {
@@ -1106,7 +1266,7 @@ export default function App() {
             aria-label="消息"
             maxLength={12000}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => { composerRevision.current++; setInput(e.target.value); }}
             placeholder={rootWorkspace ? "继续调整这项分析…" : "给云仪发消息…"}
           />
           <IconButton variant="primary" icon="up" label="发送" type="submit"
@@ -1117,6 +1277,8 @@ export default function App() {
       </main>
       <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length}
         workbench={workbench}
+        structured={sideSurface.evidenceId === taskStructured?.id ? taskStructured : undefined}
+        evidenceRow={evidenceRow} onOpenEvidence={openEvidenceResource}
         progress={showWorkspaceProgress ? workspaceProgress : []}
         discovery={{
         draftBlocked: Boolean(input || drafts.length || focus || panelFocus),
@@ -1144,7 +1306,11 @@ export default function App() {
         onAnalysis={id => { setTasksOpen(false); void revealWorkbench(id); }} />}
       {historyQuery !== null && !decisionPending && <WorkspaceHistory
         initial={historyQuery} onClose={() => setHistoryQuery(null)}
-        onResume={id => { setHistoryQuery(null); void revealWorkbench(id); }}
+        onResume={(id, kind) => {
+          setHistoryQuery(null);
+          if (kind === "structured") revealStructured(id);
+          else void revealWorkbench(id);
+        }}
         onResource={resource => { setHistoryQuery(null); sideSurface.openResource(resource); }} />}
       {online && modals.length > 0 && (
         <ModalHost

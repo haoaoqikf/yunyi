@@ -18,13 +18,28 @@ from .memory_context import (
 )
 from . import panels
 from .panel_presentation import requested_placement, target_panel
-from .components import current_detail
-from .replies import map_text, parse_reply, presentation_for
-from .agent.prompt import typed_calculation_kind, typed_visual_kind
+from .components import MAX_COMPONENTS, current_detail
+from .replies import map_text, parse_reply, presentation_for, references_controls
+from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind
 from .resources import Resources, infer_kind
 from .storage import message
 from .streaming_reply import ReplyPreview
 from .surfaces import page as surface_page
+
+
+def _missing_static_flow(question, answer, components):
+    if (("diagram", "flow") not in requested_native_visuals(question)
+            or len(components) >= MAX_COMPONENTS
+            or references_controls(answer)
+            or re.search(r"滑[块杆条]|联动|多张.{0,8}流程图", question)):
+        return False
+    pending = [part["layout"] for part in components]
+    while pending:
+        node = pending.pop()
+        if node["type"] == "diagram" and node.get("kind") == "flow":
+            return False
+        pending.extend(node.get("children", ()))
+    return True
 
 
 def timeline(db, at=None):
@@ -506,6 +521,7 @@ class Conversation:
         self._resume_lock = Lock()
         self._active = {}
         self._streams = {}
+        self._flow_repairs = set()
         self._resources_cache = {}
         self._sequence = time_ns() // 1000
         with store.connect() as db:
@@ -738,6 +754,8 @@ class Conversation:
                 detail["memory_sources"] = dependencies
             if components:
                 detail["components"] = components
+            if body and outcome.presentation is None and _missing_static_flow(text, body, components):
+                detail["retry_flowchart"] = True
             reply_id = message(db, "云仪", body, item, reply_to=mid, detail=detail)
             db.executemany(
                 "INSERT INTO message_resource(message,resource,version,position) VALUES (?,?,?,?)",
@@ -1093,6 +1111,47 @@ class Conversation:
         self.emit("timeline", {})
         reply_id = self._answer(id, token)
         return {"id": id, "reply_id": reply_id} if reply_id is not None else {"id": id}
+
+    def retry_flowchart(self, id):
+        if type(id) is not int or id < 1:
+            raise UserError("重试流程图需要有效的回答编号。")
+        with self.lock:
+            if id in self._flow_repairs:
+                raise UserError("正在重试这张流程图。")
+            if len(self._flow_repairs) >= MAX_ACTIVE_ANSWERS:
+                raise UserError("正在修复多张流程图，请稍后重试。")
+            with self.store.connect() as db:
+                row = db.execute(
+                    """SELECT a.body, a.detail, q.body AS question
+                       FROM message a JOIN message q ON q.id=a.reply_to
+                       WHERE a.id=? AND a.role='云仪' AND a.status='完成'
+                         AND q.role='用户' AND q.status='完成'""", (id,),
+                ).fetchone()
+            detail = current_detail(json.loads(row["detail"] or "{}")) if row else {}
+            parts = detail.get("components", [])
+            if not row or detail.get("retry_flowchart") is not True or not _missing_static_flow(
+                    row["question"], row["body"], parts):
+                raise UserError("这条回答没有可重试的缺失流程图。")
+            self._flow_repairs.add(id)
+        try:
+            part = self.runtime.repair_flowchart(row["question"], row["body"])
+            parts.append({**part, "after": len(row["body"])})
+            # Atomic compare-and-swap protects against deleting or concurrently
+            # modifying this reply while inference was in flight. Never touch refs.
+            with self.store.connect() as db:
+                changed = db.execute(
+                    """UPDATE message SET detail=json_remove(
+                           json_set(detail,'$.components',json(?)), '$.retry_flowchart')
+                       WHERE id=? AND detail=? AND body=?""",
+                    (json.dumps(parts, ensure_ascii=False), id, row["detail"], row["body"]),
+                ).rowcount
+            if not changed:
+                raise UserError("这条回答已变化，请重新打开后再试。")
+            self.emit("timeline", {})
+            return {"reply_id": id}
+        finally:
+            with self.lock:
+                self._flow_repairs.discard(id)
 
     def _answer(self, mid, token):
         reply_id = None

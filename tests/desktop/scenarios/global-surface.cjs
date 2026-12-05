@@ -46,6 +46,8 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   };
   const expectActive = el => el.evaluate(node => node === document.activeElement);
   const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const discoveryChanges = async () => (await timeline()).discovery.items.filter(x => x.kind === "change");
+  const sends = () => calls.filter(call => call.method === "chat.send").length;
 
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   await send("比较 CSS 流程的两种方案，给一个能调整年限的内置面板");
@@ -69,6 +71,12 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await selection.click();
   const selectedText = await graph.locator(".panel-selection").innerText();
   assert.match(selectedText, /60/);
+  const previousFocus = page.getByRole("button", { name: "移除界面焦点", exact: true });
+  await previousFocus.waitFor();
+  await previousFocus.click();
+  await previousFocus.waitFor({ state: "detached" });
+  await selection.click();
+  await previousFocus.waitFor(); // 主动再选同一点仍然是一次新的上下文选择。
 
   const command = "把刚才的对比放右边";
   const probe = holdResponse(r => r.method === "chat.send" && r.params.text === command);
@@ -186,6 +194,47 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await modal.waitFor({ state: "detached" });
   await reply("取消后未处理测试文件。");
   assert(fs.existsSync(trash("cancel.txt")));
+  assert.deepEqual(audit(), [], "取消绝不调用回收站系统入口");
+  const changes = await discoveryChanges();
+  assert.equal(changes.length, 1, "不同标题及不同 URL 的同版本只能显示一次，无关新闻不能混入");
+  const [release] = changes;
+  assert.match(release.title, /LumenMesh v?3\.1\.0/);
+  assert.match(release.source.url, /^https:\/\/(?:example|other)\.test\/release-notes$/);
+  const fillDiscovery = show(rail, `填入问题：${release.title}`);
+  assert.equal(await editor.inputValue(), draft);
+  assert.equal(await fillDiscovery.isDisabled(), true, "发现不能覆盖打开 PDF 前写的草稿");
+  // 用户明确清空原草稿，再选一条发现。原内容不会被推荐覆盖。
+  await enabled(); // 取消后的回答可能已出现，但核心动作的响应仍在收尾。
+  await editor.press("Control+A");
+  await editor.press("Backspace");
+  assert.equal(await editor.inputValue(), "");
+  assert.equal(await previousFocus.count(), 0, "未再次操作的旧图表不能把已清除的焦点重新挂进输入框");
+  const sentBeforeDiscovery = sends();
+  await fillDiscovery.click();
+  assert.equal(await editor.inputValue(), release.draft);
+  const scoped = `${release.draft}\n只分析与 Windows 打包有关的变化`;
+  await editor.fill(scoped);
+  assert.equal(sends(), sentBeforeDiscovery, "选择发现、编辑范围都不自动发送");
+  await show(rail, "全部忽略").click();
+  await rail.waitFor({ state: "detached" });
+  assert.equal(await editor.inputValue(), scoped, "忽略发现不能覆盖编辑中的草稿");
+  assert.equal((await discoveryChanges()).length, 0);
+  assert.equal(await layout.getAttribute("data-discovery-visible"), null);
+  await businessShot(page, "C09", "follow-up-ignored-editable-draft");
+  fs.writeFileSync(path.join(data, "feed-replay"), "");
+  await restart();
+  await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  await waitFor(async () => (await discoveryChanges()).find(x => x.title.includes("3.2.0")));
+  const replayed = await discoveryChanges();
+  assert.deepEqual(replayed.map(x => x.title), ["LumenMesh 3.2.0 ships new CSS packaging"],
+    "持久忽略按发布版本跨标题生效，不误伤真正的新版本");
+  assert.ok(Date.parse(replayed[0].source.time) - Date.parse(release.source.time) > 23 * 3600e3,
+    "常驻发布说明地址上的新版本必须使用自己的发布时间");
+  await show(rail, `填入问题：${replayed[0].title}`).waitFor();
+  await businessShot(page, "C09", "follow-up-replay-new-version-only");
+  await show(rail, "全部忽略").click();
+  await rail.waitFor({ state: "detached" });
+  console.log("PASS C09 跨来源合并、取消不改文件、草稿只编辑不代发、重启重投旧新闻保持忽略且新版本可见");
   await send(`请删掉旧稿，把它移入回收站："${trash("approve.txt")}"`);
   await modal.waitFor();
   await show(modal, "确认移入回收站").click();
@@ -200,13 +249,6 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert(!fs.existsSync(trash("approve.txt")));
   assert(fs.existsSync(path.join(data, "recycle", "approve.txt")));
   console.log("PASS 6 伪确认无执行、Esc 不决定、取消不改文件、批准重发最多执行一次");
-
-  await rail.waitFor();
-  await show(rail, "全部忽略").click();
-  await rail.waitFor({ state: "detached" });
-  assert.equal((await timeline()).discovery.items.length, 0);
-  assert.equal(await layout.getAttribute("data-discovery-visible"), null);
-  console.log("PASS 5 忽略后释放左栏，详细候补和重启覆盖复用 discovery 场景");
 
   await pdfCard.click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();

@@ -45,6 +45,7 @@ def main():
     p.add_argument("--progress", action="store_true")
     p.add_argument("--global-surface", action="store_true")
     p.add_argument("--workbench", action="store_true")
+    p.add_argument("--release-review", action="store_true")
     p.add_argument("--parallel-chat", action="store_true")
     p.add_argument("--global-surface-native", action="store_true")
     p.add_argument("--business-shell", action="store_true")
@@ -182,6 +183,8 @@ def main():
                 steps = [steps[0], first_decision, steps[5]]
         if args.global_surface:
             Config(Store(data), None).set("local_workspace", str(data / "work"))
+        if args.release_review:
+            steps = run_path(str(Path(__file__).parent.parent / "scenarios" / "release-steps.py"))["steps"](data)
         if args.parallel_chat:
             steps = run_path(str(Path(__file__).with_name("parallel-steps.py")))["steps"](data)
         if args.workbench:
@@ -215,7 +218,7 @@ def main():
                                       for n in range(1, 19))
                 )},
             ]
-        with FakeProvider("openai", steps) as model:
+        with FakeProvider("openai", steps, concurrent_steps=args.release_review) as model:
             with Store(data).connect() as db:
                 db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                            ("delivery-test", "本机假供应商", "openai", model.base_url,

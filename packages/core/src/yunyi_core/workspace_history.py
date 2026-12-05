@@ -12,14 +12,17 @@ WITH latest_replies AS (
 ), turns AS (
   SELECT q.id AS question, q.body AS title, q.created, a.id AS reply,
          COALESCE(a.body, '') AS answer,
-         CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.workbench') END AS analysis
+         CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.workbench') END AS analysis,
+         CASE WHEN json_valid(a.detail) THEN json_extract(a.detail, '$.structured') END AS structured
   FROM message q
   LEFT JOIN latest_replies last ON last.reply_to=q.id
   LEFT JOIN message a ON a.id=last.id
   WHERE q.role='用户'
 ), grouped_turns AS (
-  SELECT *, CASE WHEN typeof(analysis)='integer' AND analysis>0 THEN 'analysis' ELSE 'turn' END AS kind,
-         CASE WHEN typeof(analysis)='integer' AND analysis>0 THEN analysis ELSE question END AS identity
+  SELECT *, CASE WHEN typeof(analysis)='integer' AND analysis>0 THEN 'analysis'
+                 WHEN typeof(structured)='integer' AND structured>0 THEN 'structured' ELSE 'turn' END AS kind,
+         CASE WHEN typeof(analysis)='integer' AND analysis>0 THEN analysis
+              WHEN typeof(structured)='integer' AND structured>0 THEN structured ELSE question END AS identity
   FROM turns
 )
 """
@@ -58,7 +61,7 @@ def search(db, query="", before=None):
 
 
 def inspect(db, kind, id, before=None):
-    if kind not in ("analysis", "turn") or type(id) is not int or id <= 0:
+    if kind not in ("analysis", "structured", "turn") or type(id) is not int or id <= 0:
         raise UserError("历史条目无效。")
     if before is not None and (type(before) is not int or before <= 0):
         raise UserError("历史分页位置无效。")

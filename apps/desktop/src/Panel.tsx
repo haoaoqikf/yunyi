@@ -61,10 +61,11 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   publishFocus?: boolean;
   preview?: boolean;
 }) {
-  const { values, scope, changed, reset, selection, select } = usePanel();
+  const { values, scope, changed, reset, selection, select, interaction } = usePanel();
   const expand = useContext(PanelExpandContext);
   const publish = usePanelFocus();
   const published = useRef(false);
+  const handledInteraction = useRef(0);
   const isStatic = !part.state.length && !part.computed.length;
   const dense = part.layout.type === "diagram" && part.layout.flowLanes == null && part.layout.nodes.length > 8;
   const [showFull, setShowFull] = useState(false);
@@ -92,13 +93,16 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   );
   useEffect(() => {
     if (!publishFocus || publish === null || messageId === undefined || messageId <= 0) return;
+    if (handledInteraction.current === interaction) return;
     if (!changed && selection === null) {
       // 参数还在默认值且没有选中项时，不应把焦点挂在输入框上。
+      handledInteraction.current = interaction;
       if (published.current) publish(null);
       published.current = false;
       return;
     }
     const timer = window.setTimeout(() => {
+      handledInteraction.current = interaction;
       published.current = true;
       publish({
         message: messageId,
@@ -111,7 +115,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
       });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [publishFocus, publish, messageId, block, part.title, values, metrics, selection, label, changed]);
+  }, [publishFocus, publish, messageId, block, part.title, values, metrics, selection, label, changed, interaction]);
 
   if (shownInPreview) {
     const brief = figure?.type === "chart" ? comparisonFrom(figure, buildChartData(figure, scope)) : null;

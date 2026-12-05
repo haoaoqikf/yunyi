@@ -16,6 +16,7 @@ from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
 from .data_workbench import DataWorkbenches
+from .supply_analysis import SupplyAnalyses
 from .errors import UserError
 from .execution_trust import ExecutionTrust
 from .high_impact import HighImpactActions
@@ -61,6 +62,7 @@ class Service:
         self.emit = emit
         self.workbenches = DataWorkbenches(self.store, self.emit)
         self.trust = ExecutionTrust(self.store)
+        self.supply_analyses = SupplyAnalyses(self.store, self.resources, self.trust, self.emit)
         self.trust_actions = Lock()
         self.decision_actions = Lock()
         self.high_impact = HighImpactActions(self.store, high_impact_handlers)
@@ -124,9 +126,11 @@ class Service:
             "discovery.dismiss": self.dismiss_discovery,
             "chat.send": self.send,
             "chat.retry": self.chat.retry,
+            "chat.retry_flowchart": self.chat.retry_flowchart,
             "chat.stop": self.chat.stop,
             "workbench.update": self.workbenches.update,
             "workbench.get": self.workbenches.get,
+            "structured.get": self.supply_analyses.get,
             "memory.save": self.chat.memory,
             "workspace.configure": self.configure_workspace,
             "config.list": lambda: {"items": self.config.snapshot()},
@@ -621,7 +625,11 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None):
+        if structured_files is not None:
+            if attachments or not isinstance(text, str) or len(text.strip()) > 12000:
+                raise UserError("本地分析来源不能和其他附件混用，且需要有效的分析问题。")
+            return self.supply_analyses.from_chat(text, files=structured_files)
         if attachments:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
             return self.chat.send(text, item, reference, focus, attachments)
@@ -653,6 +661,9 @@ class Service:
                 if clarification:
                     return self.chat.send(text, reference=reference, focus=focus)
             return self.chat.remember(text, preference, item)
+        if structured_id is not None or (item is None and reference is None and focus is None):
+            if (analysis := self.supply_analyses.from_chat(text, structured_id)) is not None:
+                return analysis
         if workbench_id is not None or (item is None and reference is None and focus is None):
             if (workbench := self.workbenches.from_chat(text, workbench_id)) is not None:
                 return workbench
@@ -711,6 +722,7 @@ class Service:
             m["id"] for m in result["messages"] if m["status"] == "发送中" and at is None
         })
         result["workbenches"] = self.workbenches.snapshot()
+        result["structuredAnalyses"] = self.supply_analyses.snapshot(at)
         return result
 
     def resource_get(self, id, version=1, start=0, length=1024 * 1024):
@@ -798,6 +810,7 @@ class Service:
         self.cognition_wake.set()
         self.cognition.join(timeout=1)
         self.workbenches.close()
+        self.supply_analyses.close()
         self.discovery.close()
         self.background.close()
         self.runtime.close()

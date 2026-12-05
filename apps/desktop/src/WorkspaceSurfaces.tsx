@@ -1,3 +1,4 @@
+import { EvidenceDetails, type StructuredSnapshot, type EvidenceLocation } from "./StructuredWorkspace";
 import type { WorkspaceProgress } from "./workspaceTask";
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
@@ -17,7 +18,8 @@ const PanelCard = lazy(() => import("./Panel").then(module => ({ default: module
 type Surface =
   | { kind: "resource"; key: string; resource: ResourceReference }
   | { kind: "panel"; key: string; panel: PanelPreview }
-  | { kind: "workbench"; key: string; id: number };
+  | { kind: "workbench"; key: string; id: number }
+  | { kind: "evidence"; key: string; id: number };
 
 type Session = { id: number; view: Surface; automatic: boolean };
 export type ReadingAnchor = { id: string; offset: number };
@@ -180,6 +182,11 @@ export function useWorkspaceSurfaces({
     invalidatePresentation();
     open({ kind: "workbench", key: `workbench-${id}`, id }, false, ticket !== undefined);
   }, [open, invalidatePresentation]);
+  const openEvidence = useCallback((id: number) => {
+    if (!Number.isSafeInteger(id) || id < 1) return;
+    invalidatePresentation();
+    open({ kind: "evidence", key: `evidence-${id}`, id });
+  }, [open, invalidatePresentation]);
   const toggle = useCallback(() => {
     invalidatePresentation();
     layout.toggle();
@@ -199,6 +206,8 @@ export function useWorkspaceSurfaces({
     resourcePreview: session?.view.kind === "resource" ? session.view.key : null,
     openResource,
     openWorkbench,
+    openEvidence,
+    evidenceId: session?.view.kind === "evidence" ? session.view.id : undefined,
     workbenchId: session?.view.kind === "workbench" ? session.view.id : undefined,
     invalidatePresentation,
     presentPanel,
@@ -265,11 +274,14 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
   }
 }
 
-export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progress }: {
+export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progress, structured, evidenceRow, onOpenEvidence }: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
   enabled: boolean;
   discovery: Omit<ComponentProps<typeof Discovery>, "items">;
   workbench?: WorkbenchSnapshot;
+  structured?: StructuredSnapshot;
+  evidenceRow?: string;
+  onOpenEvidence: (entry: EvidenceLocation) => void;
   progress: WorkspaceProgress[];
 }) {
   const { session, layout, closeVisible } = host;
@@ -287,9 +299,10 @@ export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progres
     {session && closeVisible && (
       <SurfaceFrame key={session.id} view={session.view}
         enabled={enabled} focused={layout.layout === "focus"} onClose={closeVisible}
-        automatic={session.automatic} onToggle={layout.narrow || session.view.kind === "workbench" ? undefined : host.toggle}
-        workbenchView={workbench ?
-          <WorkbenchRows snapshot={workbench} /> : undefined}
+        automatic={session.automatic} onToggle={layout.narrow || session.view.kind === "workbench" || session.view.kind === "evidence" ? undefined : host.toggle}
+        workbenchView={session.view.kind === "evidence" && structured
+          ? <EvidenceDetails snapshot={structured} rowKey={evidenceRow} onOpen={onOpenEvidence} />
+          : workbench ? <WorkbenchRows snapshot={workbench} /> : undefined}
       />
     )}
     {layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
@@ -311,6 +324,10 @@ function describe(view: Surface): {
       content: <ResourceContent resource={resource} />,
     };
   }
+  if (view.kind === "evidence") return {
+    name: "分析依据", title: "原始依据",
+    content: <p className="resource-loading" role="status">正在恢复依据…</p>,
+  };
   if (view.kind === "workbench") return {
     name: "数据原始记录", title: "原始数据",
     content: <p className="resource-loading" role="status">正在恢复分析…</p>,
@@ -373,7 +390,7 @@ function SurfaceFrame({ view, enabled, focused, automatic, onClose, onToggle, wo
           </Button>
         </div>
       </header>
-      <div className="resource-body">{view.kind === "workbench" ? workbenchView ?? content : content}</div>
+      <div className="resource-body">{view.kind === "workbench" || view.kind === "evidence" ? workbenchView ?? content : content}</div>
     </aside>
   );
 }

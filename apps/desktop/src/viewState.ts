@@ -77,3 +77,23 @@ export function publishWebParams(ref: ResourceReference, value: unknown, origin:
   saveViewState(ref, { webParams: next });
   for (const receive of webListeners.get(id) ?? []) receive(next, origin);
 }
+
+type PdfPageListener = (page: number) => void;
+const pdfPageListeners = new Map<string, Set<PdfPageListener>>();
+
+export function subscribePdfPage(ref: ResourceReference, receive: PdfPageListener) {
+  const id = resourceKey(ref);
+  const listeners = pdfPageListeners.get(id) ?? new Set<PdfPageListener>();
+  listeners.add(receive);
+  pdfPageListeners.set(id, listeners);
+  return () => {
+    listeners.delete(receive);
+    if (!listeners.size) pdfPageListeners.delete(id);
+  };
+}
+
+export function jumpToPdfPage(ref: ResourceReference, page: number) {
+  if (ref.kind !== "pdf" || !Number.isSafeInteger(page) || page < 1 || page > 10000) return;
+  saveViewState(ref, { page });
+  for (const receive of pdfPageListeners.get(resourceKey(ref)) ?? []) receive(page);
+}

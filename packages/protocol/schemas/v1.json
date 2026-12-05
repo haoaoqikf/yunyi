@@ -132,6 +132,10 @@
               }
             },
             "historyDetail": { "$ref": "#/definitions/historyDetailPage" },
+            "structured": { "type": "integer", "minimum": 1 },
+            "structuredAnalyses": {
+              "type": "array", "maxItems": 24, "items": { "$ref": "#/definitions/structuredAnalysis" }
+            },
             "workbench": { "type": "integer", "minimum": 1 },
             "workbenches": {
               "type": "array",
@@ -844,6 +848,7 @@
             "rows"
           ],
           "properties": {
+            "retry_flowchart": { "const": true },
             "type": {
               "const": "table"
             },
@@ -1726,6 +1731,59 @@
         "runKey": { "type": "string", "pattern": "^[a-f0-9]{32}$" }
       }
     },
+    "structuredEvidence": {
+      "type": "object", "additionalProperties": false, "required": ["label", "locator"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 300 },
+        "locator": { "type": "string", "maxLength": 300 },
+        "excerpt": { "type": "string", "maxLength": 2500 },
+        "resource": { "$ref": "#/definitions/resourceReference" },
+        "page": { "type": "integer", "minimum": 1, "maximum": 10000 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+      }
+    },
+    "structuredAnalysis": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "version", "title", "objective", "status", "columns", "rows"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "version": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "maxLength": 160 },
+        "objective": { "type": "string", "maxLength": 12000 },
+        "status": { "enum": ["loading", "complete", "partial", "failed"] },
+        "columns": {
+          "type": "array", "maxItems": 20,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["key", "label"],
+            "properties": { "key": { "type": "string", "maxLength": 64 }, "label": { "type": "string", "maxLength": 100 } }
+          }
+        },
+        "rows": {
+          "type": "array", "maxItems": 500,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["key", "values", "evidence"],
+            "properties": {
+              "key": { "type": "string", "maxLength": 160 },
+              "values": { "type": "object", "maxProperties": 20, "additionalProperties": { "type": ["string", "number"] } },
+              "evidence": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/structuredEvidence" } }
+            }
+          }
+        },
+        "evidence": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/structuredEvidence" } },
+        "audit": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/structuredEvidence" } },
+        "selection": {
+          "type": "object", "additionalProperties": false,
+          "required": ["deadline", "includeSubstitutes", "inboundOverrides"],
+          "properties": {
+            "deadline": { "type": "string", "maxLength": 10 },
+            "includeSubstitutes": { "type": "boolean" },
+            "inboundOverrides": { "type": "object", "maxProperties": 120, "additionalProperties": { "type": "string", "maxLength": 10 } }
+          }
+        },
+        "summary": { "type": "string", "maxLength": 12000 },
+        "export": { "$ref": "#/definitions/resourceReference" }
+      }
+    },
     "historyPage": {
       "type": "object", "additionalProperties": false, "required": ["items", "before"],
       "properties": {
@@ -1735,7 +1793,7 @@
           "items": {
             "type": "object", "additionalProperties": false, "required": ["kind", "id", "title", "updated", "turns"],
             "properties": {
-              "kind": { "enum": ["analysis", "turn"] },
+              "kind": { "enum": ["analysis", "structured", "turn"] },
               "id": { "type": "integer", "minimum": 1 },
               "title": { "type": "string", "maxLength": 280 },
               "updated": { "type": "string" },

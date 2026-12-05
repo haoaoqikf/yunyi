@@ -75,6 +75,7 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
 
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  if (process.env.YUNYI_VISUAL_CASE === "release-live") return require("./release-live.cjs").releaseLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "parallel-live") return require("./parallel-live.cjs").parallelLive(page, timeout);
   const editor = page.getByRole("textbox", { name: "消息" });
   const failures = [];

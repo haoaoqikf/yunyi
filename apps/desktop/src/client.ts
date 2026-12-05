@@ -1,3 +1,4 @@
+import type { StructuredSnapshot } from "./StructuredWorkspace";
 import type { WorkbenchSnapshot } from "./DataWorkbench";
 import type { DiagramNode } from "./panel/DiagramNode";
 import validate from "virtual:yunyi-protocol";
@@ -218,6 +219,7 @@ export type ReplyComponent = Panel;
 export interface ChatSendResult {
   id: number;
   workbench?: number;
+  structured?: number;
   presentation?: { kind: "panel"; message: number; block: number; title: string };
 }
 
@@ -255,6 +257,8 @@ export interface ChatMessage {
     sources?: number[];
     task?: number;
     workbench?: number;
+    structured?: number;
+    retry_flowchart?: true;
     permission?: string;
     resolved?: string;
     target?: string[];
@@ -375,6 +379,7 @@ export interface TimelineData {
   discovery?: DiscoverySnapshot;
   streams?: ReplySnapshot[];
   workbenches?: WorkbenchSnapshot[];
+  structuredAnalyses?: StructuredSnapshot[];
   older?: boolean;
   newer?: boolean;
   messages: ChatMessage[];

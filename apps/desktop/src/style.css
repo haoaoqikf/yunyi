@@ -182,6 +182,18 @@ body {
   min-height: 0;
   overflow: auto;
 }
+.text-download {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-2);
+  font-size: 12px;
+}
+.text-download a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .code-view {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
