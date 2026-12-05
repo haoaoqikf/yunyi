@@ -32,7 +32,7 @@ _NATIVE_PRESENTATION = (
     "分布用 histogram（series.samples 原始样本）；矩阵用 heatmap（categories、yCategories、series.cells 的 [x索引,y索引,值]）。"
     "过程分支或分层架构用 diagram（flow/architecture，写节点、连线、分支标签；architecture 的 groups 按层排序）；事件顺序用 timeline。状态转换用 diagram state；系统调用用 diagram sequence（nodes 为参与方、edges 按发生顺序）。分布的五数概括用 boxplot。转化用 funnel（阶段和非递增人数），拆解增减用 waterfall（按阶段给绝对增减量，程序算累计），流量与连接分别用 sankey/relation（graphNodes 与索引 links），层级占比用 treemap（tree 的叶为实值）。跨日计划用 diagram gantt（节点给 YYYY-MM-DD start 和 end，连线是依赖）；实体关联用 diagram er（attributes 与两端基数 from_cardinality/to_cardinality）。"
     "例如先写结论，再单独一行输出 " + example_json({"component": _SIMPLE}) + " 再换行继续解释。流程图示例："
-    + example_json({"component": _FLOW}) + "。" + rule()
+    + example_json({"component": _FLOW}) + "。没有提交对应组件时，不声称回复里有图形、面板或可操作控件。" + rule()
 )
 
 
@@ -63,7 +63,7 @@ LITERAL_REQUEST = re.compile(
 )
 
 
-def _wire_blocks(text):
+def _wire_blocks(text, *, issues=None):
     """只识别独立的展示对象；跳过普通文档的内部对象及带语言标记的源代码块。"""
     consumed = 0
     for match in _block_start.finditer(text):
@@ -94,6 +94,8 @@ def _wire_blocks(text):
                         body, _ = _decoder.raw_decode(payload, prefix.end())
                     except (ValueError, RecursionError):
                         body = None
+                if issues is not None and prefix and prefix[1] in ("component", "components"):
+                    issues.append("面板 JSON 不完整")
                 consumed = end
                 yield {"body": body}, start, end
             continue
@@ -174,17 +176,20 @@ def map_text(body, parts, transform):
     return "".join(result), cards
 
 
-def parse_reply(raw, question="", *, issues=None):
+def parse_reply(raw, question="", *, issues=None, offered=None):
     raw = readable_unicode(raw)
     if LITERAL_REQUEST.search(question):
         return raw, [], []
     text = raw.strip("\r\n\t \ufeff")
     sections, parts, sources = [], [], []
     end = 0
-    for value, start, stop in _wire_blocks(text):
+    for value, start, stop in _wire_blocks(text, issues=issues):
         sections.append(text[end:start].strip())
         end = stop
         candidates = value.get("components", [value.get("component")])
+        if offered is not None and isinstance(candidates, list):
+            offered.extend(candidate for candidate in candidates[:MAX_COMPONENTS]
+                           if isinstance(candidate, dict) and candidate.get("type") == "panel")
         fresh = (
             accepted(candidates[:MAX_COMPONENTS - len(parts)], issues=issues)
             if isinstance(candidates, list) else []
@@ -213,6 +218,55 @@ def parse_reply(raw, question="", *, issues=None):
         if _surrogates.search(encoded):
             parts = json.loads(readable_unicode(encoded))
     return body, parts, list(dict.fromkeys(sources))
+
+
+PANEL_UNAVAILABLE = "所需的图形或控件未完整生成。"
+INTERACTIVE_PANEL_UNAVAILABLE = "交互面板未完整生成。"
+_PANEL_REFERENCE = re.compile(
+    r"(?:下面|下方|上面|上方|这[条个]|本条|此条).{0,12}(?:面板|滑[杆块条]|控件|图表|折线图|柱状图|流程图)|"
+    r"(?:面板|滑[杆块条]|控件).{0,12}(?:在这|可以|可直接|见下|如下|拖动|拖拽)|"
+    r"(?:可以|可直接|请|试着|先|再|把|通过|拖动时).{0,16}(?:拖动|拖拽|滑[杆块条])|"
+    r"(?:把|将)[「『].{1,16}[」』].{0,8}(?:往[左右]拉|拉到|调到)|看下图"
+)
+
+
+def panel_fallback(body, parts, sources, *, interactive):
+    """去掉失效的操作说明，保留可独立阅读的正文。"""
+    def clean(text):
+        paragraphs = []
+        for paragraph in text.split("\n\n"):
+            sentences = re.split(r"(?<=[。！？；])|(?<=\n)", paragraph)
+            readable = "".join(sentence for sentence in sentences if not _PANEL_REFERENCE.search(sentence)).strip()
+            if readable:
+                paragraphs.append(readable)
+        return joined_sections(paragraphs)
+
+    note = INTERACTIVE_PANEL_UNAVAILABLE if interactive else PANEL_UNAVAILABLE
+    # 用原协议重组已验证的图块，保留它们在正文中的相对顺序。
+    blocks = [note]
+    start = 0
+    for part in parts:
+        end = part["after"]
+        component = {key: value for key, value in part.items() if key != "after"}
+        blocks.append(clean(body[start:end]))
+        blocks.append(example_json({"component": component}))
+        start = end
+    blocks.append(clean(body[start:]))
+    if sources:
+        blocks.append(example_json({"memory_sources": sources}))
+    return "\n\n".join(filter(None, blocks))
+
+
+def references_panel(body):
+    return any(note in body for note in (PANEL_UNAVAILABLE, INTERACTIVE_PANEL_UNAVAILABLE)) or bool(
+        _PANEL_REFERENCE.search(body)
+    )
+
+
+def references_controls(body):
+    return INTERACTIVE_PANEL_UNAVAILABLE in body or bool(
+        _PANEL_REFERENCE.search(body) and re.search(r"拖动|拖拽|滑[杆块条]", body)
+    )
 
 
 def unpack_reply(raw):

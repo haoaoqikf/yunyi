@@ -110,6 +110,17 @@ def web_display_hint(text):
 
 
 _PANEL_REQUEST = re.compile(r"(?:云仪|内置|原生|声明式|结构化|组合)的?(?:交互)?面板")
+_PANEL_FOLLOWUP = re.compile(
+    r"(?:面板|滑[杆块条]|控件).{0,12}(?:呢|哪[里儿]|没(?:有)?(?:看见|看到|显示)|不见)|"
+    r"(?:没(?:有)?(?:看见|看到|显示)|找不到).{0,12}(?:面板|滑[杆块条]|控件)|"
+    r"^\s*(?:我)?没(?:有)?(?:看见|看到)[。！!?？\s]*$"
+)
+
+
+def asks_for_missing_panel(text):
+    return bool(_PANEL_FOLLOWUP.search(text))
+
+
 _MIXED_LAYOUT = re.compile(
     r"(?:搭配|配合|加上|配上|旁边|结合|放在一起|并列|并排|分别|并给出).{0,12}"
     r"(?:表格|数据表|明细|指标|步骤|时间线|进度|选择器|图)"

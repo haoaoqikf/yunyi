@@ -417,3 +417,86 @@ def test_requested_visual_can_follow_another_panel(tmp_path, vault):
         answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
         assert len(provider.requests) == 1
         assert [part["layout"]["kind"] for part in answer["detail"]["components"]] == ["bar", "flow"]
+
+
+def mortgage_panel():
+    state = [
+        {"name": name, "kind": "number", "label": label, "min": low, "max": high, "step": step, "default": default}
+        for name, label, low, high, step, default in (
+            ("principal", "贷款金额", 100000, 3000000, 10000, 1000000),
+            ("rate", "年利率", 1, 8, 0.1, 3),
+            ("years", "贷款期限", 5, 30, 1, 30),
+        )
+    ]
+    computed = [
+        {"name": "i", "expr": "rate / 1200"}, {"name": "n", "expr": "years * 12"},
+        {"name": "factor", "expr": "(1 + i) ^ n"},
+        {"name": "monthly", "expr": "principal * i * factor / (factor - 1)"},
+        {"name": "interest", "expr": "monthly * n - principal"},
+    ]
+    children = [{"type": "slider", "bind": entry["name"]} for entry in state]
+    children += [
+        {"type": "metric", "label": label, "value": {"expr": name}, "unit": "元"}
+        for label, name in (("等额本息月供", "monthly"), ("总利息", "interest"))
+    ]
+    return {"type": "panel", "title": "房贷试算", "state": state, "computed": computed,
+            "layout": {"type": "vstack", "children": children}}
+
+
+@pytest.mark.parametrize("invalid_field", ["state", "expression"])
+def test_optional_mortgage_panel_retries_and_keeps_all_sliders(tmp_path, vault, invalid_field):
+    from support import harness
+    from yunyi_core.replies import _SIMPLE
+
+    valid = mortgage_panel()
+    invalid = copy.deepcopy(valid)
+    if invalid_field == "state":
+        invalid["state"] = {entry["name"]: entry for entry in invalid["state"]}
+    else:
+        invalid["computed"][2]["expr"] = "pow(1 + i, n)"
+    steps = [
+        {"kind": "text", "text": json.dumps({"body": "用本金和月利率计算。", "components": components},
+                                          ensure_ascii=False)}
+        for components in ([invalid, _SIMPLE], [valid])
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        sent = app.handlers["chat.send"](text="帮我讲解一下如何计算房贷。")
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent["id"])
+        part, = reply["detail"]["components"]
+        assert {node["bind"] for node in part["layout"]["children"] if node["type"] == "slider"} == {
+            "principal", "rate", "years"
+        }
+        assert find(part["layout"], "metric")["value"]["ast"] == ["v", "monthly"]
+        retry = json.dumps(provider.requests[1]["body"], ensure_ascii=False)
+        assert "至少保留 3 个" in retry
+        expected_error = "state 必须是数组" if invalid_field == "state" else "面板校验后缺少 metric"
+        assert expected_error in retry
+        assert len(provider.requests) == 2
+
+
+def test_mortgage_panel_followup_recovers_after_two_invalid_outputs(tmp_path, vault):
+    from support import harness
+
+    question = "帮我讲解一下如何计算房贷。"
+    valid = mortgage_panel()
+    invalid = {**valid, "computed": {entry["name"]: entry["expr"] for entry in valid["computed"]}}
+    model_body = "下面的面板可以拖动贷款金额。以 100 万、3.0%、30 年为例。把「贷款年限」往左拉。"
+    steps = [
+        {"kind": "text", "text": json.dumps({"body": model_body, "component": part}, ensure_ascii=False)}
+        for part in (invalid, invalid, valid)
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        first = app.handlers["chat.send"](text=question)["id"]
+        timeline = app.timeline()["messages"]
+        reply = next(row for row in timeline if row.get("reply_to") == first)
+        assert "下面的面板" not in reply["body"] and "往左拉" not in reply["body"]
+        assert "交互面板未完整生成" in reply["body"]
+        assert "以 100 万、3.0%、30 年为例。" in reply["body"]
+        assert not reply["detail"].get("components")
+        followup = app.handlers["chat.send"](text="面板呢？我没看见。")["id"]
+        recovered = next(row for row in app.timeline()["messages"] if row.get("reply_to") == followup)
+        assert recovered["detail"]["components"][0]["title"] == "房贷试算"
+        request = json.dumps(provider.requests[2]["body"], ensure_ascii=False)
+        assert "用户追问上一条未显示的面板" in request and question in request
+        assert "滑块用 bind" in request
+        assert len(provider.requests) == 3

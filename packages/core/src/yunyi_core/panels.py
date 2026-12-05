@@ -332,7 +332,10 @@ EXAMPLE = {
 def rule():
     return (
         "需要用户调参数看结果、比较方案或做模拟时用 panel：title、state（1-3 个有界参数）、"
-        "computed（公式）、layout、note（口径与假设）。先让关键读数和结果容易找到，常用参数放在受影响的结果旁，"
+        'computed（公式）、layout、note（口径与假设）。state 和 computed 都是数组。数值状态示例：'
+        '{"name":"years","kind":"number","label":"年限","min":1,"max":30,"step":1,"default":20}。'
+        '派生值写 {"name":"months","expr":"years * 12"}。幂用 ^，变量名用小写字母开头。'
+        "先让关键读数和结果容易找到，常用参数放在受影响的结果旁，"
         "用 row 并排需要同时对照的内容，按窄窗从上到下的顺序声明节点。输入用 slider/number/select/toggle "
         '并 bind 参数名；指标和图表用 {"expr":"..."} 引用参数或派生值；'
         "联动序列优先 line/bar/area；静态图按问题选已登记类型，不把流程、矩阵或统计分布换成折线。分类图给 categories 与等长 values，"
@@ -565,16 +568,21 @@ def _ordered(computed, state_names):
 
 def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
     """裁剪、编译、排序；返回可被协议校验的形态，失败时返回空对象。"""
-    if not isinstance(part, dict) or any(
-        key in part and not isinstance(part[key], list) for key in ("state", "computed")
-    ):
+    if not isinstance(part, dict):
         return {}
+    for key in ("state", "computed"):
+        if key in part and not isinstance(part[key], list):
+            if issues is not None:
+                issues.append(f"{key} 必须是数组")
+            return {}
     source = json.dumps(part, ensure_ascii=False)
     if len(source) > max_chars:
         return {}
     state, kinds = [], {}
     for declaration in part.get("state") or []:
         if not isinstance(declaration, dict) or not _STATE_VALIDATOR.is_valid(declaration) or not _state_ok(declaration):
+            if issues is not None:
+                issues.append("state 条目须声明 name、kind 和合法的 default，滑杆通过 bind 引用状态")
             continue
         name = declaration["name"]
         if name in kinds:

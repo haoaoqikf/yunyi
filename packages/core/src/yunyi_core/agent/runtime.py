@@ -52,12 +52,13 @@ from .workspaces import (
 
 from .. import surface_policy
 from ..errors import UserError
-from ..replies import parse_reply
+from ..components import current_detail
+from ..replies import LITERAL_REQUEST, panel_fallback, parse_reply, references_controls, references_panel
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, VisualReply, project_visual
 from . import models, tools
 from .prompt import (
     COMPACT_TOOLS, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    named_visual_guidance, requested_native_visuals, wants_native_panel, typed_visual_kind, wants_visual,
+    asks_for_missing_panel, named_visual_guidance, requested_native_visuals, wants_native_panel, typed_visual_kind, wants_visual,
 )
 
 COMMAND_TIMEOUT = 60.0
@@ -333,7 +334,7 @@ class Runtime:
 
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
                audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None,
-               workspace_dispatch=None, write_tools=None):
+               workspace_dispatch=None, write_tools=None, panel_followup=None):
         if typed_kind:
             name = OUTPUT_NAMES[typed_kind]
             # 兼容网关不继承 OpenAI 的严格能力承诺；所有供应商都经本地强校验。
@@ -386,6 +387,7 @@ class Runtime:
                 f"{prefix}{word}" in requested for prefix in ("不要", "无需", "不用")
             ) for word in words)
         has_controls = wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
+        has_controls = has_controls or bool(panel_followup and panel_followup["interactive"])
         targets = requested_native_visuals(requested)
         target_guidance = (
             named_visual_guidance(targets[0]) if len(targets) == 1 else
@@ -404,26 +406,39 @@ class Runtime:
                    "不要求用户配置目录或授权写入。"
                    + (f"只可读取这一文件：{Path(read_target).name}。" if read_target else "")
                    if read_only else "")
-                + (PANEL_FOCUS + target_guidance + (PANEL_CONTROLS if has_controls else "") if native_panel and not compact
+                + (PANEL_FOCUS + target_guidance + (PANEL_CONTROLS if has_controls else "") if native_panel
                    else VISUAL_FOCUS if visual and not compact else "")
             ),
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
-        if native_panel and not compact:
+        if not inquiry and not visual and not LITERAL_REQUEST.search(requested):
             kinds = (
                 ("chart", ("折线图", "曲线", "柱状图", "散点图", "瀑布图", "漏斗图", "桑基图", "关系图", "热力图", "箱线图")),
                 ("slider", ("滑杆", "滑块", "滑条")),
                 ("diagram", ("流程图", "时序图", "状态图", "架构图", "甘特图", "ER 图", "ER图")),
             )
-            required = {kind for kind, words in kinds if wants(words)}
-            if "diagram" not in required and wants(("图表",)):
+            required = {kind for kind, words in kinds if native_panel and wants(words)}
+            if panel_followup and panel_followup["interactive"]:
+                required.add("slider")
+            if native_panel and "diagram" not in required and wants(("图表",)):
                 required.add("chart")
 
+            def walk_layout(node):
+                pending = [node]
+                while pending:
+                    node = pending.pop()
+                    yield node
+                    children = node.get("children")
+                    if isinstance(children, list):
+                        pending.extend(child for child in children if isinstance(child, dict))
+
             def visual_nodes(node):
-                for child in node.get("children", []):
-                    yield from visual_nodes(child)
-                yield node["type"], node.get("kind")
+                return ((child.get("type"), child.get("kind")) for child in walk_layout(node))
+
+            def linked_metrics(layout):
+                return sum(node.get("type") == "metric" and isinstance(node.get("value"), dict)
+                           and "expr" in node["value"] for node in walk_layout(layout))
 
             def missing_from(nodes):
                 candidates = set(nodes)
@@ -433,21 +448,39 @@ class Runtime:
                 return missing
 
             previous = None
+            expected_sliders = expected_metrics = 0
 
             @agent.output_validator
             def require_panel(output):
                 # 只让模型补一次缺失结构。第二次仍不完整，就保留有效文字，不吞整条回复。
-                nonlocal previous
+                nonlocal previous, expected_sliders, expected_metrics
                 if not isinstance(output, str):
                     return output
-                issues = []
+                issues, offered = [], []
                 try:
-                    body, parts, sources = parse_reply(output, requested, issues=issues)
+                    body, parts, sources = parse_reply(output, requested, issues=issues, offered=offered)
                 except UserError:
                     body, parts, sources = "", [], []
-                missing = missing_from(
-                    node for part in parts for node in visual_nodes(part["layout"])
-                ) if parts else {"panel"}
+                if not (native_panel or offered or issues or previous is not None or references_panel(body)):
+                    return output
+                # 静态图不能代替模型已承诺的动态面板。重试也须保留原定滑杆。
+                expected_sliders = max(expected_sliders, int(references_controls(body)))
+                for part in offered:
+                    layout = part.get("layout")
+                    if isinstance(layout, dict):
+                        expected_sliders = max(expected_sliders, sum(
+                            kind == "slider" for kind, _ in visual_nodes(layout)
+                        ))
+                        if part.get("state"):
+                            expected_metrics = max(expected_metrics, linked_metrics(layout))
+                nodes = [node for part in parts for node in visual_nodes(part["layout"])]
+                missing = missing_from(nodes) if parts else {"panel"}
+                bound_sliders = {node["bind"] for part in parts for node in walk_layout(part["layout"])
+                                 if node["type"] == "slider"}
+                if len(bound_sliders) < expected_sliders:
+                    missing.add("slider")
+                if sum(linked_metrics(part["layout"]) for part in parts if part["state"]) < expected_metrics:
+                    missing.add("metric")
                 if not missing:
                     return output
                 logging.getLogger("yunyi_core.panel_output").warning(
@@ -459,13 +492,14 @@ class Runtime:
                             node for part in candidate[1] for node in visual_nodes(part["layout"])
                         )), bool(candidate[0]), len(candidate[0]),
                     ))
-                    note = "所需的图形或控件未完整生成。"
-                    return json.dumps({
-                        "body": (best[0] + "\n\n" + note).strip(), "components": best[1],
-                        "memory_sources": best[2],
-                    }, ensure_ascii=False)
+                    return panel_fallback(*best, interactive=bool(expected_sliders or has_controls))
                 previous = body, parts, sources
-                hint = (" 图表用有界 values 序列，slider 用 bind 关联数值 state。" if has_controls else "")
+                hint = PANEL_CONTROLS if has_controls or expected_sliders else ""
+                hint += " 如无法生成，请保留可独立阅读的正文，不要声称有可操作的面板。"
+                if expected_sliders:
+                    hint += f" 至少保留 {expected_sliders} 个分别绑定不同状态的滑杆。"
+                if expected_metrics:
+                    hint += f" 保留至少 {expected_metrics} 个使用表达式的联动读数。幂运算写 a ^ b，函数只用白名单。"
                 if issues:
                     hint += " 上次的字段校验问题：" + "；".join(dict.fromkeys(issues)) + "。"
                 if not parts:
@@ -474,6 +508,29 @@ class Runtime:
         return agent
 
     # ---- 执行 ----
+
+    def _missing_panel_context(self, question, item, body):
+        if not asks_for_missing_panel(body):
+            return None
+        with self.store.connect() as db:
+            previous = db.execute(
+                """SELECT q.body AS question, a.body, a.detail FROM message a
+                   JOIN message q ON q.id=a.reply_to AND q.role='用户'
+                   WHERE a.item IS ? AND a.role='云仪' AND q.id<? AND a.id<?
+                   ORDER BY q.id DESC, a.id DESC LIMIT 1""",
+                (item, question, question),
+            ).fetchone()
+        if previous is None or not references_panel(previous["body"]):
+            return None
+        parts = current_detail(json.loads(previous["detail"] or "{}")).get("components", [])
+        interactive = references_controls(previous["body"])
+        if parts and (not interactive or any(part["state"] for part in parts)):
+            return None
+        return {
+            "原问题": previous["question"],
+            "上一条回答": previous["body"][:2000],
+            "interactive": interactive,
+        }
 
     def answer(self, question, prompt, *, item, workdir, on_text, on_reset, on_activity, images=(), on_visual=None):
         with self.store.connect() as db:
@@ -494,7 +551,11 @@ class Runtime:
             prompt += "\n如用户这轮在选择项目，待继续的原请求：" + json.dumps(former_request, ensure_ascii=False)
         visual = not inquiry and wants_visual(body)
         typed_kind = None if inquiry else typed_visual_kind(body)
-        native_panel = not inquiry and wants_native_panel(body)
+        panel_followup = self._missing_panel_context(question, item, body) if not inquiry else None
+        native_panel = not inquiry and (wants_native_panel(body) or panel_followup is not None)
+        if panel_followup:
+            prompt += ("\n用户追问上一条未显示的面板。沿用原问题和参数重做。以下为对话资料：\n"
+                       + json.dumps(panel_followup, ensure_ascii=False))
         try:
             model, budget = models.selected(self.store, self.vault, visual=visual or bool(typed_kind), native_panel=native_panel)
         except UserError as exc:
@@ -509,7 +570,7 @@ class Runtime:
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
                             visual=visual, audio_task=audio_only(body), native_panel=native_panel,
                             read_only=read_policy, typed_kind=typed_kind, workspace_dispatch=dispatch,
-                            write_tools=writable)
+                            write_tools=writable, panel_followup=panel_followup)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
