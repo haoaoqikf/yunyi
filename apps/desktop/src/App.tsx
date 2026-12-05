@@ -300,6 +300,17 @@ export default function App() {
     if (entry.page != null) jumpToPdfPage(entry.resource, entry.page);
     sideSurface.openResource(entry.resource);
   }
+  async function structuredAction(action: string, payload: Record<string, string>) {
+    if (!online || rootWorkspace?.kind !== "structured") return;
+    const { id, version } = rootWorkspace.snapshot;
+    try {
+      await call("structured.action", { id, version, action, payload });
+      await refresh();
+    } catch (error) {
+      setNotice(errorText(error));
+      void refresh();
+    }
+  }
   const workspaceProgress: WorkspaceProgress[] = [
     ...(taskStructured?.status === "loading" ? [{
       key: `structured-${taskStructured.id}`, title: taskStructured.title, detail: "正在核对材料",
@@ -557,8 +568,13 @@ export default function App() {
 
   async function addFiles(files: File[]) {
     if (!files.length) return;
-    const analysis = files.filter(file => /\.(?:xlsx|csv|pdf)$/i.test(file.name) && !file.type.startsWith("image/"));
-    const images = files.filter(file => file.type.startsWith("image/"));
+    const analysisMedia = /\.(?:xlsx|csv|pdf|json)$/i;
+    const imageInWorkspace = taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input);
+    const photoBatch = files.some(file => /\.json$/i.test(file.name))
+      || drafts.some(file => /\.json$/i.test(file.name)) || imageInWorkspace;
+    const analysis = files.filter(file => analysisMedia.test(file.name)
+      || (photoBatch && /\.(?:png|jpe?g)$/i.test(file.name)));
+    const images = files.filter(file => file.type.startsWith("image/") && !analysis.includes(file));
     if (analysis.length && (images.length || drafts.some(draft => draft.kind === "image"))
         || images.length && drafts.some(draft => draft.kind === "analysis")) {
       setNotice("图片和分析材料请分开提交。");
@@ -568,7 +584,7 @@ export default function App() {
     const selected = analysis.length ? analysis : images;
     const limit = analysis.length ? 12 : 4;
     if (selected.length !== files.length || !selected.length || drafts.length + selected.length > limit) {
-      setNotice(analysis.length ? "一次最多添加 12 份 XLSX、CSV 或 PDF 分析材料。" : "请选择图片，或使用 XLSX、CSV、PDF 分析材料。");
+      setNotice(analysis.length ? "一次最多添加 12 份分析材料。" : "请选择图片，或使用 XLSX、CSV、PDF、JSON 分析材料。");
       return;
     }
     if (analysis.length && (analysis.some(file => file.size <= 0 || file.size > 5 * 1024 * 1024)
@@ -780,7 +796,7 @@ export default function App() {
     if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
     if (submitParallel(input.trim())) return;
     if (drafts.some(draft => draft.kind === "analysis") && !input.trim()) {
-      setNotice("请说明这些材料要分析什么，并注明截止日期。");
+      setNotice("请说明这些材料要用于什么分析。");
       return;
     }
     followTail.current = true;
@@ -795,7 +811,9 @@ export default function App() {
     const taskRevision = workspaceTaskRevision.current;
     // An explicit message/component reference wins over ambient analysis context.
     const selectedTask = !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
-    const selectedStructured = !focus && !panelFocus && !sending.length ? taskStructured?.id : undefined;
+    const appendToWorkspace = taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(text);
+    const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
+    const selectedStructured = !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -809,7 +827,7 @@ export default function App() {
       ...(selectedTask ? { workbench_id: selectedTask } : {}),
       ...(selectedStructured ? { structured_id: selectedStructured } : {}),
       ...(panelFocus ? { focus: panelFocus } : {}),
-      ...(sending[0]?.kind === "analysis" ? {
+      ...(structuredSubmission ? {
         structured_files: sending.map(({ name, content_base64 }) => ({ name, content_base64 })),
       } : sending.length ? {
         attachments: sending.map(({ name, media_type, content_base64 }) => ({ name, media_type, content_base64 })),
@@ -1024,7 +1042,7 @@ export default function App() {
         aria-label={rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话" || previewLayout.layout === "focus"}>
         {rootWorkspace && <WorkspaceRoot workspace={rootWorkspace} update={updateWorkbench}
           rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={inspectRaw}
-          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} />}
+          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction} />}
         <PanelFocusContext.Provider value={setPanelFocus}>
           <PanelExpandContext.Provider value={sideSurface.panelPreview}>
           <ActiveResourcePreview.Provider value={sideSurface.resourcePreview}>
@@ -1230,7 +1248,7 @@ export default function App() {
           <input
             ref={filePicker}
             type="file"
-            accept="image/*,.xlsx,.csv,.pdf"
+            accept="image/*,.xlsx,.csv,.pdf,.json"
             multiple
             hidden
             onChange={(event) => {
@@ -1247,7 +1265,7 @@ export default function App() {
             ref={editor}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files);
-              if (files.some(file => file.type.startsWith("image/") || /\.(?:xlsx|csv|pdf)$/i.test(file.name))) {
+              if (files.some(file => file.type.startsWith("image/") || /\.(?:xlsx|csv|pdf|json)$/i.test(file.name))) {
                 event.preventDefault();
                 void addFiles(files);
               }

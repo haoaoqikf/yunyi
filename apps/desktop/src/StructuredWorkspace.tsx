@@ -1,5 +1,6 @@
 import { useId } from "react";
 import type { ResourceReference } from "./client";
+import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEvidence";
 import { Button } from "./design-system/components/Button";
 import { useResourceUrl } from "./resource";
 import "./structured-workspace.css";
@@ -18,15 +19,23 @@ export type StructuredSnapshot = {
   version: number;
   title: string;
   objective: string;
+  acceptsAppend?: boolean;
   status: "loading" | "complete" | "partial" | "failed";
   columns: { key: string; label: string }[];
-  rows: { key: string; values: Record<string, string | number>; evidence: EvidenceLocation[] }[];
+  rows: { key: string; values: Record<string, string | number>; evidence: EvidenceLocation[]; regionKey?: string | null }[];
   evidence?: EvidenceLocation[];
   audit?: EvidenceLocation[];
   selection?: { deadline: string; includeSubstitutes: boolean; inboundOverrides: Record<string, string> };
   summary?: string;
   export?: ResourceReference;
+  spatial?: SpatialEvidenceProjection & { selectAction?: string; selectRegionAction?: string; retryAction?: string };
+  notices?: { key: string; text: string; note?: string; action?: WorkspaceControl }[];
+  controls?: WorkspaceControl[];
+  drafts?: { title: string; items: { key: string; text: string }[] };
 };
+
+type WorkspaceControl = { id: string; label: string; payload: Record<string, string>; rowKey?: string };
+export type StructuredAction = (action: string, payload: Record<string, string>) => void;
 
 type OpenEvidence = (entry: EvidenceLocation) => void;
 
@@ -57,9 +66,9 @@ function DownloadResult({ resource }: { resource: ResourceReference }) {
     : <small role="status">正在准备下载…</small>;
 }
 
-export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenceRow, onOpen }: {
+export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenceRow, onOpen, action }: {
   snapshot: StructuredSnapshot; inspect: (key?: string) => void;
-  inlineEvidence: boolean; evidenceRow?: string; onOpen: OpenEvidence;
+  inlineEvidence: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
 }) {
   const heading = useId();
   return <section className="structured-workspace" aria-labelledby={heading}>
@@ -71,6 +80,30 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
     {snapshot.status !== "complete" && <p role="status" className="structured-status">
       {snapshot.status === "loading" ? "正在核对材料…" : snapshot.status === "partial" ? "部分材料暂不可用。" : "本次分析未完成。"}
     </p>}
+    {snapshot.spatial && <SpatialEvidence spatial={snapshot.spatial} rows={snapshot.rows}
+      onSelect={key => {
+        inspect(key);
+        if (snapshot.spatial?.selectAction) action(snapshot.spatial.selectAction, { key });
+      }}
+      onSelectRegion={snapshot.spatial.selectRegionAction ? key => {
+        if (snapshot.spatial?.selectRegionAction) action(snapshot.spatial.selectRegionAction, { key });
+      } : undefined}
+      onRetryPlan={snapshot.spatial.retryAction ? () => {
+        if (snapshot.spatial?.retryAction) action(snapshot.spatial.retryAction, {});
+      } : undefined}
+      onOpenPlan={() => {
+        const plan = snapshot.spatial?.plan;
+        if (plan) onOpen({ label: plan.name, locator: "图纸原件", resource: plan, page: 1 });
+      }} />}
+    {snapshot.notices && snapshot.notices.length > 0 && <aside className="structured-intervention" aria-label="待处理的变更">
+      <h3>待处理的变更</h3>
+      <ul>{snapshot.notices.map(({key, text, note, action: entry}) => <li key={key}>
+        <span><span>{text}</span>{note && <small> · {note}</small>}</span>
+        {entry && <Button variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>}
+      </li>)}</ul>
+    </aside>}
+    {snapshot.controls?.filter(entry => !entry.rowKey).map((entry, i) =>
+      <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
     {snapshot.rows.length > 0 && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
       <table aria-label="分析结果">
         <thead><tr>{snapshot.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>原始依据</th></tr></thead>
@@ -78,11 +111,18 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
           {snapshot.columns.map((column, i) => i === 0
             ? <th key={column.key} scope="row">{row.values[column.key] ?? "—"}</th>
             : <td key={column.key}>{row.values[column.key] ?? "—"}</td>)}
-          <td><Button variant="quiet" disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button></td>
+          <td><Button variant="quiet" disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
+              {snapshot.controls?.filter(entry => entry.rowKey === row.key).map((entry, i) =>
+                <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
+            </td>
         </tr>)}</tbody>
       </table>
     </div>}
-    {snapshot.export && snapshot.status === "complete" && <DownloadResult resource={snapshot.export} />}
+    {snapshot.drafts && snapshot.drafts.items.length > 0 && <details className="structured-intervention">
+      <summary>{snapshot.drafts.title}</summary>
+      <ul>{snapshot.drafts.items.map(draft => <li key={draft.key}>{draft.text}</li>)}</ul>
+    </details>}
+    {snapshot.export && (snapshot.status === "complete" || snapshot.status === "partial") && <DownloadResult resource={snapshot.export} />}
     {inlineEvidence && <EvidenceDetails snapshot={snapshot} rowKey={evidenceRow} onOpen={onOpen} />}
   </section>;
 }

@@ -8,6 +8,12 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
+const roles = /^(finance|inspection|school)-review$/.exec(process.argv[2])?.[1];
+const rolesConfigurations = {
+  finance: ["finance-fixture.py", "../scenarios/finance-review.cjs", "financeReview"],
+  inspection: ["inspection-fixture.py", "./inspection-browser.cjs", "inspectionReview"],
+  school: ["../scenarios/school-fixtures.py", "../scenarios/school-review.cjs", "schoolReview"],
+};
 const runSupplyReview = process.argv[2] === "supply-review";
 const runWorkbench = process.argv[2] === "workbench";
 const runReleaseReview = process.argv[2] === "release-review";
@@ -38,7 +44,7 @@ const { app: { security: { csp } } } = require("../../../apps/desktop/src-tauri/
 
 const visualTimeout = 400000;
 
-function start(script, data, onEvent = () => {}) {
+function start(script, data, onEvent = () => {}, extra = []) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(all|no)_proxy$/i.test(key) && (script === "visual-live-core.py" || !/^https?_proxy$/i.test(key))));
   env.NO_PROXY = "127.0.0.1,localhost";
@@ -56,7 +62,7 @@ function start(script, data, onEvent = () => {}) {
     ...(matrixGroup && script === "statistics-fixture.py" ? ["--matrix", matrixGroup] : []),
     ...(pairGroup && script === "statistics-fixture.py" ? ["--pairs", pairGroup] : []),
     ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : []),
-    ...(runBusinessShell && script === "delivery-fixture.py" ? ["--business-shell"] : [])],
+    ...(runBusinessShell && script === "delivery-fixture.py" ? ["--business-shell"] : []), ...extra],
     { env });
   const pending = new Map();
   const stdout = readline.createInterface({ input: child.stdout });
@@ -151,11 +157,11 @@ async function main() {
       supplyFiles = generated.stdout.trim().split(/\r?\n/);
       assert.equal(supplyFiles.length, 6);
     }
-    if (!runVisualLive && !runSupplyReview) {
+    if (!runVisualLive && !runSupplyReview && !roles) {
       provider = start((runStatistics || runComposition || matrixGroup || pairGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
-    core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : "delivery-core.py", data, forward);
+    core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : []);
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
@@ -200,7 +206,25 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
-      if (runSupplyReview) {
+      if (roles) {
+        const [script, scenario, method] = rolesConfigurations[roles];
+        const input = path.join(run, "input");
+        const generated = spawnSync(python, ["-X", "utf8", path.join(__dirname, script), input], { encoding: "utf8" });
+        assert.equal(generated.status, 0, generated.stderr || String(generated.error));
+        const fixture = roles === "inspection" ? JSON.parse(generated.stdout) : undefined;
+        const files = roles === "finance" ? generated.stdout.trim().split(/\r?\n/)
+          : roles === "school" ? ["课程与资源.xlsx", "教师可用.csv", "教室停用.csv"].map(file => path.join(input, file)) : undefined;
+        await require(scenario)[method](page, {
+          fixture, files, faultInjected: roles === "inspection", request: packet => core.request(packet),
+          async restart({ crash = false } = {}) {
+            if (crash) await core.crash();
+            else await core.close();
+            core = start("roles-core.py", data, forward);
+            await core.ready;
+            await page.reload();
+          },
+        });
+      } else if (runSupplyReview) {
         await require("./supply-browser.cjs").supplyReview(page, { files: supplyFiles, request: packet => core.request(packet) });
       } else if (runBusinessShell) {
         await require("../scenarios/business-shell.cjs").businessShell(page, { calls, data });

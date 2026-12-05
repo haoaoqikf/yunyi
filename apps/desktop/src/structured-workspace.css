@@ -25,3 +25,13 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;
 }
 .analysis-file-draft svg { vertical-align: middle; margin-inline-end: var(--space-1); }
+
+.structured-intervention {
+  margin-block: var(--space-6);
+  padding-block: var(--space-4);
+  border-block-start: 1px solid var(--line);
+}
+.structured-intervention h3 { margin: 0 0 var(--space-3); }
+.structured-intervention ul { padding-inline-start: var(--space-5); }
+.structured-intervention li + li { margin-block-start: var(--space-2); }
+.structured-intervention small { color: var(--muted); }

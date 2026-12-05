@@ -1,5 +1,5 @@
 import { WorkbenchResults, type WorkbenchSnapshot, type WorkbenchUpdate } from "./DataWorkbench";
-import { StructuredWorkspace, type StructuredSnapshot, type EvidenceLocation } from "./StructuredWorkspace";
+import { StructuredWorkspace, type StructuredSnapshot, type EvidenceLocation, type StructuredAction } from "./StructuredWorkspace";
 import "./workspace-root.css";
 
 export type RootWorkspace = { kind: "analysis"; snapshot: WorkbenchSnapshot } | { kind: "structured"; snapshot: StructuredSnapshot };
@@ -10,7 +10,7 @@ export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) 
     <div className="workspace-objective-detail">
       <strong>原问题</strong><p>{workspace.snapshot.objective}</p>
       <strong>当前版本</strong><p>第 {workspace.snapshot.version} 版</p>
-      {workspace.snapshot.selection && <>
+      {workspace.snapshot.selection?.deadline && workspace.snapshot.selection && <>
         <strong>当前条件</strong>
         <p>截止 {workspace.snapshot.selection.deadline} · {workspace.snapshot.selection.includeSubstitutes ? "计入已签批的替代料" : "不计替代料"}</p>
         {Object.entries(workspace.snapshot.selection.inboundOverrides).map(([id, date]) => <p key={id}>{id}：按 {date} 到货</p>)}
@@ -31,7 +31,7 @@ export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) 
   </details>;
 }
 
-export function WorkspaceRoot({ workspace, update, rawVisible, inlineRows, onInspectRows, inspectEvidence, evidenceRow, openEvidence }: {
+export function WorkspaceRoot({ workspace, update, rawVisible, inlineRows, onInspectRows, inspectEvidence, evidenceRow, openEvidence, structuredAction }: {
   workspace: RootWorkspace;
   update: WorkbenchUpdate;
   rawVisible: boolean;
@@ -40,6 +40,7 @@ export function WorkspaceRoot({ workspace, update, rawVisible, inlineRows, onIns
   inspectEvidence: (key?: string) => void;
   evidenceRow?: string;
   openEvidence: (entry: EvidenceLocation) => void;
+  structuredAction: StructuredAction;
 }) {
   return <section className="workspace-root-view" aria-label="数据分析工作空间"
     data-workspace-kind={workspace.kind} data-task-key={`${workspace.kind}-${workspace.snapshot.id}`}
@@ -47,6 +48,6 @@ export function WorkspaceRoot({ workspace, update, rawVisible, inlineRows, onIns
     {workspace.kind === "analysis" ? <WorkbenchResults key={workspace.snapshot.id} snapshot={workspace.snapshot} update={update}
       rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={onInspectRows} />
       : <StructuredWorkspace key={workspace.snapshot.id} snapshot={workspace.snapshot}
-        inspect={inspectEvidence} inlineEvidence={inlineRows} evidenceRow={evidenceRow} onOpen={openEvidence} />}
+        inspect={inspectEvidence} inlineEvidence={inlineRows} evidenceRow={evidenceRow} onOpen={openEvidence} action={structuredAction} />}
   </section>;
 }

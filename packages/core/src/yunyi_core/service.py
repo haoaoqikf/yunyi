@@ -48,7 +48,7 @@ def explicit_preference(text):
 
 class Service:
     def __init__(self, directory, emit, vault=None, *, defer_polling=False, high_impact_handlers=None,
-                 discovery_feeds=None, discovery_fetch=None):
+                 discovery_feeds=None, discovery_fetch=None, structured_domains=None):
         self.store = Store(directory)
         self.resources = Resources(self.store)
         if vault is None:
@@ -62,7 +62,7 @@ class Service:
         self.emit = emit
         self.workbenches = DataWorkbenches(self.store, self.emit)
         self.trust = ExecutionTrust(self.store)
-        self.supply_analyses = SupplyAnalyses(self.store, self.resources, self.trust, self.emit)
+        self.supply_analyses = SupplyAnalyses(self.store, self.resources, self.trust, self.emit, domains=structured_domains)
         self.trust_actions = Lock()
         self.decision_actions = Lock()
         self.high_impact = HighImpactActions(self.store, high_impact_handlers)
@@ -131,6 +131,7 @@ class Service:
             "workbench.update": self.workbenches.update,
             "workbench.get": self.workbenches.get,
             "structured.get": self.supply_analyses.get,
+            "structured.action": self.supply_analyses.action,
             "memory.save": self.chat.memory,
             "workspace.configure": self.configure_workspace,
             "config.list": lambda: {"items": self.config.snapshot()},
@@ -629,7 +630,7 @@ class Service:
         if structured_files is not None:
             if attachments or not isinstance(text, str) or len(text.strip()) > 12000:
                 raise UserError("本地分析来源不能和其他附件混用，且需要有效的分析问题。")
-            return self.supply_analyses.from_chat(text, files=structured_files)
+            return self.supply_analyses.from_chat(text, id=structured_id, files=structured_files)
         if attachments:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
             return self.chat.send(text, item, reference, focus, attachments)

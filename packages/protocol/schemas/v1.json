@@ -133,6 +133,7 @@
             },
             "historyDetail": { "$ref": "#/definitions/historyDetailPage" },
             "structured": { "type": "integer", "minimum": 1 },
+            "unchanged": { "type": "boolean" },
             "structuredAnalyses": {
               "type": "array", "maxItems": 24, "items": { "$ref": "#/definitions/structuredAnalysis" }
             },
@@ -1742,6 +1743,44 @@
         "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
       }
     },
+    "structuredAction": {
+      "type": "object", "additionalProperties": false, "required": ["id", "label", "payload"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+        "label": { "type": "string", "maxLength": 80 },
+        "rowKey": { "type": "string", "maxLength": 160 },
+        "payload": { "type": "object", "maxProperties": 12, "additionalProperties": { "type": "string", "maxLength": 320 } }
+      }
+    },
+    "spatialEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["plan", "planVersion", "planSha", "regions", "labelField"],
+      "properties": {
+        "plan": { "$ref": "#/definitions/resourceReference" },
+        "planVersion": { "type": "string", "maxLength": 120 },
+        "planSha": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "planError": { "type": "string", "maxLength": 320 },
+        "labelField": { "type": "string", "maxLength": 64 },
+        "statusField": { "type": "string", "maxLength": 64 },
+        "selectedKey": { "anyOf": [{ "type": "string", "maxLength": 160 }, { "type": "null" }] },
+        "selectedRegion": { "anyOf": [{ "type": "string", "maxLength": 160 }, { "type": "null" }] },
+        "selectAction": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+        "selectRegionAction": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+        "retryAction": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+        "regions": {
+          "type": "array", "maxItems": 100,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "label", "x", "y", "width", "height"],
+            "properties": {
+              "id": { "type": "string", "maxLength": 160 }, "label": { "type": "string", "maxLength": 120 },
+              "x": { "type": "number", "minimum": 0, "maximum": 100 }, "y": { "type": "number", "minimum": 0, "maximum": 100 },
+              "width": { "type": "number", "minimum": 0, "maximum": 100 }, "height": { "type": "number", "minimum": 0, "maximum": 100 }
+            }
+          }
+        }
+      }
+    },
     "structuredAnalysis": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "version", "title", "objective", "status", "columns", "rows"],
@@ -1750,6 +1789,8 @@
         "version": { "type": "integer", "minimum": 1 },
         "title": { "type": "string", "maxLength": 160 },
         "objective": { "type": "string", "maxLength": 12000 },
+        "domain": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+        "acceptsAppend": { "type": "boolean" },
         "status": { "enum": ["loading", "complete", "partial", "failed"] },
         "columns": {
           "type": "array", "maxItems": 20,
@@ -1764,22 +1805,33 @@
             "type": "object", "additionalProperties": false, "required": ["key", "values", "evidence"],
             "properties": {
               "key": { "type": "string", "maxLength": 160 },
-              "values": { "type": "object", "maxProperties": 20, "additionalProperties": { "type": ["string", "number"] } },
+              "values": { "type": "object", "maxProperties": 20,
+                "additionalProperties": { "anyOf": [{ "type": "string", "maxLength": 12000 }, { "type": "number" }] } },
+              "regionKey": { "anyOf": [{ "type": "string", "maxLength": 160 }, { "type": "null" }] },
               "evidence": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/structuredEvidence" } }
             }
           }
         },
         "evidence": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/structuredEvidence" } },
         "audit": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/structuredEvidence" } },
-        "selection": {
-          "type": "object", "additionalProperties": false,
-          "required": ["deadline", "includeSubstitutes", "inboundOverrides"],
+        "selection": { "type": "object", "maxProperties": 24 },
+        "state": { "type": "object", "maxProperties": 24 },
+        "spatial": { "$ref": "#/definitions/spatialEvidence" },
+        "controls": { "type": "array", "maxItems": 500, "items": { "$ref": "#/definitions/structuredAction" } },
+        "notices": { "type": "array", "maxItems": 50, "items": {
+          "type": "object", "additionalProperties": false, "required": ["key", "text"],
           "properties": {
-            "deadline": { "type": "string", "maxLength": 10 },
-            "includeSubstitutes": { "type": "boolean" },
-            "inboundOverrides": { "type": "object", "maxProperties": 120, "additionalProperties": { "type": "string", "maxLength": 10 } }
+            "key": { "type": "string", "maxLength": 160 }, "text": { "type": "string", "maxLength": 320 },
+            "note": { "type": "string", "maxLength": 320 }, "action": { "$ref": "#/definitions/structuredAction" }
           }
-        },
+        } },
+        "drafts": { "type": "object", "additionalProperties": false, "required": ["title", "items"], "properties": {
+          "title": { "type": "string", "maxLength": 160 },
+          "items": { "type": "array", "maxItems": 500, "items": {
+            "type": "object", "additionalProperties": false, "required": ["key", "text"],
+            "properties": { "key": { "type": "string", "maxLength": 160 }, "text": { "type": "string", "maxLength": 2500 } }
+          } }
+        } },
         "summary": { "type": "string", "maxLength": 12000 },
         "export": { "$ref": "#/definitions/resourceReference" }
       }

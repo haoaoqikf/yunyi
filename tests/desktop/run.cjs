@@ -34,6 +34,9 @@ if (layer === "desktop") {
     composition: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "composition"]),
     statistics: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "statistics"]),
   };
+  for (const name of ["finance-review", "inspection-review", "school-review"]) {
+    groups[name] = () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), name]);
+  }
   for (const name of ["matrix-data", "matrix-engineering", "matrix-interaction"]) {
     groups[name] = () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), name]);
   }

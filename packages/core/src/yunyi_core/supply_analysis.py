@@ -297,7 +297,7 @@ def _paths(text):
         r'(?:[A-Za-z]:[\\/]|(?<!\w)/)[^\s,，。；;`"”」]+', text)]
 
 
-def _files(text):
+def _files(text, supported=SUPPORTED):
     paths = _paths(text)
     if not paths:
         raise UserError("请在问题中给出订单、BOM、库存、在途和审批文件的绝对路径，或它们所在的目录。")
@@ -314,14 +314,14 @@ def _files(text):
                 for i, item in enumerate(path.iterdir()):
                     if i >= 256:
                         raise UserError("目录条目过多，请直接指定来源文件。")
-                    if item.suffix.lower() in SUPPORTED and not item.name.startswith(("~$", ".")):
+                    if item.suffix.lower() in supported and not item.name.startswith(("~$", ".")):
                         files.append(item)
             else:
                 files.append(path)
         unique = {}
         for path in files:
-            if path.suffix.lower() not in SUPPORTED or path.is_symlink():
-                raise UserError("请指定实际的 XLSX、CSV 或 PDF 来源。")
+            if path.suffix.lower() not in supported or path.is_symlink():
+                raise UserError("请选择此项分析支持的实际来源文件。")
             if not stat.S_ISREG(path.stat().st_mode):
                 raise UserError("只支持读取普通文件。")
             unique[path.resolve(strict=True)] = path
@@ -341,7 +341,7 @@ def _files(text):
         raise UserError("无法读取指定的来源。请确认路径存在且在运行云仪的电脑上可读。") from exc
 
 
-def _uploaded_files(items):
+def _uploaded_files(items, supported=SUPPORTED):
     if not isinstance(items, list) or not 1 <= len(items) <= 12:
         raise UserError("每次可添加 1 至 12 个分析来源。")
     snapshots = []
@@ -354,8 +354,8 @@ def _uploaded_files(items):
                 or any(ch in name for ch in "/\\:") or any(ord(ch) < 32 for ch in name)):
             raise UserError("上传来源名称无效。")
         kind = Path(name).suffix.lower()
-        if kind not in SUPPORTED:
-            raise UserError("分析来源仅支持 XLSX、CSV 或 PDF。")
+        if kind not in supported:
+            raise UserError("此项分析不支持该文件格式。")
         if not isinstance(body, str) or not 1 <= len(body) <= 4 * ((UPLOAD_FILE + 2) // 3):
             raise UserError("单个上传来源须非空且不超过 5 MB。")
         try:
@@ -374,8 +374,11 @@ def _json(value):
 
 
 class SupplyAnalyses:
-    def __init__(self, store, resources, trust, emit):
+    """Versioned structured results with one registered calculation per workspace."""
+
+    def __init__(self, store, resources, trust, emit, domains=None):
         self.store, self.resources, self.trust, self.emit = store, resources, trust, emit
+        self.domains = dict(domains or {})
         self.lock = RLock()
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="yunyi-supply")
         self.closed = False
@@ -418,14 +421,18 @@ class SupplyAnalyses:
     def _read(self, resource):
         return self.resources.read(resource["id"], resource["version"], 0, MAX_FILE)
 
-    @staticmethod
-    def _seed(id, version, objective, selection, sources):
+    def _seed(self, id, version, objective, selection, sources):
+        kind = selection.get("_kind", "supply")
+        domain = self.domains.get(kind)
+        title = domain.TITLE if domain else "缺料分析"
+        columns = getattr(domain, "COLS", ()) if domain else COLS
         return {
-            "id": id, "version": version, "title": "缺料分析", "objective": objective,
-            "status": "loading", "columns": [{"key": key, "label": label} for key, label in COLS],
+            "id": id, "version": version, "title": title, "objective": objective, "domain": kind,
+            "acceptsAppend": bool(getattr(domain, "ACCEPTS_APPEND", False)),
+            "status": "loading", "columns": [{"key": key, "label": label} for key, label in columns],
             "rows": [], "selection": selection,
             "evidence": [_evidence(source, f"原始来源 · SHA-256 {source['sha256'][:12]}") for source in sources],
-            "summary": "正在核对订单、BOM、库存、在途和审批。此分析不会下单或修改库存。",
+            "summary": "正在读取本版来源。" if domain else "正在核对订单、BOM、库存、在途和审批。此分析不会下单或修改库存。",
         }
 
     def _queue(self, snapshot, sources, reply):
@@ -433,18 +440,27 @@ class SupplyAnalyses:
         self.pool.submit(self._complete, snapshot, sources, reply)
 
     def _complete(self, payload, sources, reply):
+        audit = []
+        domain = self.domains.get(payload["selection"].get("_kind"))
         try:
-            rows, audit = _calculate(sources, payload["selection"], self._read)
-            payload = {**payload, "status": "complete", "rows": rows, "audit": audit[:MAX_AUDIT],
-                       "summary": (f"截止 {payload['selection']['deadline']}，核对 {len(rows)} 项订单物料；"
-                                   f"其中 {sum(x['values']['shortage'] > 0 for x in rows)} 项有缺口。"
-                                   "未下单，未修改库存。")}
-            if len(audit) > MAX_AUDIT:
-                payload["summary"] += f"现场展示前 {MAX_AUDIT} 条排除依据；完整 {len(audit)} 条见导出。"
+            if domain:
+                result = domain.project(sources, payload["selection"], self._read)
+                audit = result.get("audit", [])
+                fields = ("columns", "rows", "summary", "spatial", "drafts", "notices", "controls", "status", "state")
+                payload = {**payload, "status": "complete", **{k: result[k] for k in fields if k in result},
+                           "audit": audit[:MAX_AUDIT]}
+            else:
+                rows, audit = _calculate(sources, payload["selection"], self._read)
+                payload = {**payload, "status": "complete", "rows": rows, "audit": audit[:MAX_AUDIT],
+                           "summary": (f"截止 {payload['selection']['deadline']}，核对 {len(rows)} 项订单物料；"
+                                       f"其中 {sum(x['values']['shortage'] > 0 for x in rows)} 项有缺口。"
+                                       "未下单，未修改库存。")}
+                if len(audit) > MAX_AUDIT:
+                    payload["summary"] += f"现场展示前 {MAX_AUDIT} 条排除依据；完整 {len(audit)} 条见导出。"
         except UserError as error:
             payload = {**payload, "status": "failed", "summary": str(error)}
         except Exception:
-            payload = {**payload, "status": "failed", "summary": "读取来源失败，未生成缺料结论。"}
+            payload = {**payload, "status": "failed", "summary": "读取来源失败，未生成业务结论。"}
         id, version = payload["id"], payload["version"]
         with self.lock:
             if self.closed:
@@ -453,11 +469,11 @@ class SupplyAnalyses:
                 current = db.execute("SELECT version FROM supply_analysis WHERE id=?", (id,)).fetchone()
             if current is None or current["version"] != version:
                 return  # Late computation can neither publish nor attach deliverables.
-            if payload["status"] == "complete":
+            if payload["status"] in {"complete", "partial"} and payload["rows"]:
                 export_data = _json({**payload, "audit": audit}).encode("utf-8")
                 try:
                     ref = self.resources.register_for_message(
-                        reply, export_data, f"缺料分析-{id}-v{version}.json", source="assistant",
+                        reply, export_data, f"{payload['title']}-{id}-v{version}.json", source="assistant",
                     )
                     payload["export"] = _ref(ref)
                 except (OSError, ValueError, UserError):
@@ -466,7 +482,7 @@ class SupplyAnalyses:
                 db.execute("UPDATE supply_analysis_version SET payload=? WHERE id=? AND version=?",
                            (_json(payload), id, version))
                 details = ""
-                if payload["status"] == "complete":
+                if payload["status"] == "complete" and domain is None:
                     # Compact historical reading view; export retains all rows/evidence.
                     details = "\n" + "；".join(
                         f"{v['orderId']} / {v['sku']}：需求 {v['required']}，可分配 {v['allocated']}，缺口 {v['shortage']}"
@@ -475,14 +491,29 @@ class SupplyAnalyses:
                     if len(payload["rows"]) > 20:
                         details += "；其余详见本版导出。"
                 db.execute("UPDATE message SET body=? WHERE id=?",
-                           (f"缺料分析 · 第 {version} 版。{payload['summary']}{details}", reply))
+                           (f"{payload['title']} · 第 {version} 版。{payload['summary']}{details}", reply))
         self.emit("timeline", {})
 
     def from_chat(self, text, id=None, files=None):
         is_supply = bool(re.search(r"缺料|物料短缺|shortage", text, re.I))
         path_supplied = bool(_paths(text))
+        matched = [kind for kind, domain in self.domains.items() if domain.matches(text)] if files is not None or path_supplied else []
+        if len(matched) > 1:
+            raise UserError("一次只创建一个工作台，请分别提交不同类型的材料。")
+        kind = matched[0] if matched else None
+        if type(id) is int and files is not None:
+            if (result := self._revise_domain(id, text, new_uploads=files)) is not None:
+                return result
+        if kind:
+            domain = self.domains.get(kind)
+            if files is None and not self.trust.permits("files"):
+                raise UserError("读取已有本地路径需要全局执行授权，也可以直接点击添加文件。")
+            supported = getattr(domain, "SUPPORTED", SUPPORTED)
+            batch = _uploaded_files(files, supported) if files is not None else _files(text, supported)
+            selection = {**domain.initial_selection(text), "_kind": kind}
+            return self._start(text, selection, batch)
         if files is not None and not is_supply:
-            raise UserError("已选来源的分析请在问题中说明要分析缺料，并注明截止日期。")
+            raise UserError("请说明这些材料用于什么分析。当前版本只会按已支持的工作台格式处理材料。")
         if is_supply and (path_supplied or files is not None):
             if files is None and not self.trust.permits("files"):
                 raise UserError("读取本地分析来源需要全局执行授权。请输入「开启全局执行授权」并确认。")
@@ -495,6 +526,11 @@ class SupplyAnalyses:
                          "includeSubstitutes": not self._no_substitutes(text), "inboundOverrides": {}}
             return self._start(text, selection, _uploaded_files(files) if files is not None else _files(text))
         if type(id) is int:
+            with self.store.connect() as db:
+                row = db.execute("SELECT v.selection FROM supply_analysis a JOIN supply_analysis_version v "
+                                 "ON v.id=a.id AND v.version=a.version WHERE a.id=?", (id,)).fetchone()
+            if row and json.loads(row["selection"]).get("_kind") in self.domains:
+                return self._revise_domain(id, text)
             return self._followup(id, text)
         return None
 
@@ -502,16 +538,20 @@ class SupplyAnalyses:
     def _no_substitutes(text):
         return bool(re.search(r"(?:不(?:再)?(?:考虑|使用|允许|计入|纳入)|去掉|取消|禁用|排除|不用)[^。；，,\n]{0,12}替代", text))
 
-    def _start(self, text, selection, files):
-        # Parsing and calculation read the frozen bytes managed by Resources,
-        # never the source paths again. Same display names are kept distinct.
+    def _freeze(self, files):
         sources = []
         for name, suffix, raw in files:
             ref = _ref(self.resources.register(raw, name))
-            sources.append({"resource": ref, "suffix": suffix, "sha256": hashlib.sha256(raw).hexdigest()})
+            sources.append({"resource": ref, "suffix": suffix, "sha256": hashlib.sha256(raw).hexdigest(), "sourceBytes": len(raw)})
+        return sources
+
+    def _start(self, text, selection, files):
+        # Freeze bytes so recalculation never reads mutable source paths again.
+        sources = self._freeze(files)
+        domain = self.domains.get(selection.get("_kind"))
         with self.lock, self.store.connect() as db:
             mid = message(db, "用户", text.strip())
-            reply = message(db, "云仪", "正在按指定来源做只读缺料分析。", reply_to=mid)
+            reply = message(db, "云仪", f"正在按指定来源做只读{domain.TITLE if domain else '缺料分析'}。", reply_to=mid)
             db.execute("UPDATE message SET detail=? WHERE id=?", (_json({"structured": reply}), reply))
             db.execute("INSERT INTO supply_analysis VALUES(?,?,?,?)", (reply, 1, text.strip(), _json(sources)))
             payload = self._seed(reply, 1, text.strip(), selection, sources)
@@ -522,6 +562,100 @@ class SupplyAnalyses:
             self.resources.attach(reply, ref["id"], ref["version"])
         self._queue(payload, sources, reply)
         return {"id": mid, "reply_id": reply, "structured": reply}
+
+    def action(self, id, version, action, payload):
+        if (type(id) is not int or type(version) is not int or not isinstance(action, str)
+                or not re.fullmatch(r"[a-z][a-z0-9_]{0,47}", action) or not isinstance(payload, dict)
+                or not all(isinstance(k, str) and isinstance(v, str) for k, v in payload.items())
+                or len(_json(payload)) > 4096):
+            raise UserError("工作台操作格式无效。")
+        result = self._revise_domain(id, "", action=action, args=payload, expected=version)
+        if result is None:
+            raise UserError("当前工作台不支持此操作。")
+        return result
+
+    def _revise_domain(self, id, text, *, action=None, args=None, expected=None, new_uploads=None):
+        new_sources = []
+        with self.lock:
+            with self.store.connect() as db:
+                row = db.execute("""
+                    SELECT a.*,v.request,v.selection,v.payload FROM supply_analysis a JOIN supply_analysis_version v
+                    ON a.id=v.id AND a.version=v.version WHERE a.id=?
+                """, (id,)).fetchone()
+            if row is None:
+                return None
+            previous = json.loads(row["selection"])
+            kind = previous.get("_kind")
+            domain = self.domains.get(kind)
+            if domain is None:
+                return None
+            if expected is not None and row["version"] != expected:
+                raise UserError("工作台已更新，请查看最新版本后重试。")
+            old = json.loads(row["payload"])
+            sources = json.loads(row["sources"])
+            if new_uploads is not None:
+                append_matches = getattr(domain, "append_matches", lambda _text: False)
+                if not getattr(domain, "ACCEPTS_APPEND", False) or not append_matches(text):
+                    return None
+                batch = _uploaded_files(new_uploads, getattr(domain, "SUPPORTED", SUPPORTED))
+                known = {source["sha256"] for source in sources}
+                additions = []
+                for file in batch:
+                    digest = hashlib.sha256(file[2]).hexdigest()
+                    if digest not in known:
+                        additions.append(file)
+                        known.add(digest)
+                if len(sources) + len(additions) > MAX_FILES or sum(source.get("sourceBytes", 0) for source in sources) + sum(len(f[2]) for f in additions) > MAX_TOTAL:
+                    raise UserError("工作台累计最多 20 份材料、24 MB。")
+                if not additions:
+                    return {"structured": id, "unchanged": True}
+                new_sources = self._freeze(additions)
+                sources.extend(new_sources)
+                selection = {**previous}
+            elif action:
+                apply = getattr(domain, "apply", None)
+                text = getattr(domain, "ACTION_LABELS", {}).get(action)
+                if apply is None or not text:
+                    return None
+                selection = apply(action, args, previous, {**old.get("state", {}), **old})
+                if selection is None:
+                    return {"structured": id, "unchanged": True}
+            elif re.fullmatch(r"\s*(?:请)?重新计算[。！!]?\s*", text):
+                selection = {**previous}
+            else:
+                selection = domain.followup(text, previous, {**old.get("state", {}), **old})
+                if selection is None:
+                    return None
+            selection = {**selection, "_kind": kind}
+            version = row["version"] + 1
+            payload = self._seed(id, version, row["objective"], selection, sources)
+            with self.store.connect() as db:
+                mid = message(db, "用户", text.strip())
+                reply = message(db, "云仪", "正在更新工作台，原版本保留。", reply_to=mid,
+                                detail={"structured": id})
+                db.execute("UPDATE supply_analysis SET version=?,sources=? WHERE id=?",
+                           (version, _json(sources), id))
+                db.execute("INSERT INTO supply_analysis_version VALUES(?,?,?,?,?)",
+                           (id, version, mid, _json(selection), _json(payload)))
+                self._supersede(db, row, old)
+            for source in new_sources:
+                ref = source["resource"]
+                self.resources.attach(reply, ref["id"], ref["version"])
+            self._queue(payload, sources, reply)
+            return {"id": mid, "reply_id": reply, "structured": id}
+
+    @staticmethod
+    def _supersede(db, row, old):
+        if old["status"] != "loading":
+            return
+        old.update(status="failed", summary="此计算已被更新的选择替代，未发布旧结果。")
+        db.execute("UPDATE supply_analysis_version SET payload=? WHERE id=? AND version=?",
+                   (_json(old), row["id"], row["version"]))
+        # An interrupted reply must not show “still calculating” in history.
+        db.execute("""UPDATE message SET body=? WHERE reply_to=? AND role='云仪'
+                   AND json_extract(detail,'$.structured')=?""",
+                   (f"{old['title']} · 第 {row['version']} 版。{old['summary']}",
+                    row["request"], row["id"]))
 
     def _followup(self, id, text):
         disable = self._no_substitutes(text)
@@ -534,7 +668,7 @@ class SupplyAnalyses:
             return None
         with self.lock, self.store.connect() as db:
             row = db.execute("""
-                SELECT a.*,v.selection,v.payload FROM supply_analysis a JOIN supply_analysis_version v
+                SELECT a.*,v.request,v.selection,v.payload FROM supply_analysis a JOIN supply_analysis_version v
                 ON a.id=v.id AND a.version=v.version WHERE a.id=?
             """, (id,)).fetchone()
             if row is None:
@@ -566,9 +700,6 @@ class SupplyAnalyses:
             db.execute("UPDATE supply_analysis SET version=? WHERE id=?", (version, id))
             db.execute("INSERT INTO supply_analysis_version VALUES(?,?,?,?,?)",
                        (id, version, mid, _json(selection), _json(payload)))
-            if old["status"] == "loading":
-                old.update(status="failed", summary="此计算已被更新的选择替代，未发布旧结果。")
-                db.execute("UPDATE supply_analysis_version SET payload=? WHERE id=? AND version=?",
-                           (_json(old), id, row["version"]))
+            self._supersede(db, row, old)
         self._queue(payload, sources, reply)
         return {"id": mid, "reply_id": reply, "structured": id}
