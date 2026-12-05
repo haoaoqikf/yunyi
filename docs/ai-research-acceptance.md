@@ -1,6 +1,6 @@
 # AI 产业研究台：120 项验收记录
 
-**浏览器直接通过 9、部分覆盖 102、未验 9、失败 0。**
+**浏览器直接通过 17、部分覆盖 103、未验 0、失败 0。**
 
 每个编号单独记录预期和实测结果。在测试适配器中计算正确、生产协议接受或相关组件回归通过，都不等于相应的产品操作已通过。只有该编号在产品桌面构建、实际 Chromium 和真实 Python 核心上满足原检查范围才标直接通过。
 
@@ -11,6 +11,7 @@
 1. 原件的预览类型随资源版本保存。新版从 PDF 换成文本时，旧版仍使用 PDF 预览；升级对能推断的历史类型进行补齐。
 2. 工作台能够通过现有面板协议承载只读图表、关系图和时间线。错误可视化不阻塞同版数据与证据。已登记的分类数据点可定位同版证据。测试适配器里的投资逻辑不进入正式产品。
 3. 架构关系图允许同一方向的不同标签；同标签重复仍拒绝。边与标签使用稳定身份，不需要把投资、合作和供货混成一条边。
+4. 结构化工作台原先隐藏了核心已匹配的相关发现。现在保留既有上下文与面板互斥条件，只解除该工作台的隐藏限制。实际左栏点击只填空草稿、不覆盖已有草稿、不发送、不改变工作台版本。
 
 ## 复跑
 
@@ -22,7 +23,7 @@ npm run test:e2e:browser -- ai-research-review > ai-browser.log
 python tests/desktop/support/ai-evidence-check.py ai-evidence.jsonl
 python tests/desktop/support/ai-economics-check.py --out ai-economics.jsonl
 python tests/desktop/support/ai-scenarios-check.py > ai-scenarios.jsonl
-python tests/desktop/support/ai-acceptance-ledger.py ai-evidence.jsonl ai-economics.jsonl ai-scenarios.jsonl --browser ai-browser.log --out docs/ai-research-acceptance.md
+python tests/desktop/support/ai-acceptance-ledger.py ai-evidence.jsonl ai-economics.jsonl ai-scenarios.jsonl --browser ai-browser.log --reviewer tests/desktop/support/ai-blind-review.json --out docs/ai-research-acceptance.md
 ```
 
 ## 逐项结果
@@ -30,15 +31,15 @@ python tests/desktop/support/ai-acceptance-ledger.py ai-evidence.jsonl ai-econom
 | # | 预期（样本化） | 实测和范围 | 状态 |
 | --- | --- | --- | --- |
 | 001 | 新工作台支持按截止日回看 | 截止日排除 7 月修订，6 条原始记录可用〔test_fixture〕；页面：截止日改为 2026-06-30 后只显示 alpha，第 1 版仍保留 alpha、beta | 直接通过 |
-| 002 | 保存并组织三个研究问题 | 尚未通过实际工作台提交三问并检查长期组织。〔product_gap〕 | 未验 |
+| 002 | 保存并组织三个研究问题 | 尚未通过实际工作台提交三问并检查长期组织。〔product_gap〕；页面：三问在实际工作台出现，核心快照保留代入的三条文本 | 直接通过 |
 | 003 | 切换未来 12 月、3 年、5 年的范围 | 日期基准换算得到 2027/2029/2031；未验证实际界面筛选〔test_fixture〕 | 部分覆盖 |
-| 004 | 保存可证伪的投资判断 | 尚未执行实际工作台持久存储。〔product_gap〕 | 未验 |
-| 005 | 每条判断有独立的反证规则 | 尚未执行实际规则界面。〔product_gap〕 | 未验 |
+| 004 | 保存可证伪的投资判断 | 尚未执行实际工作台持久存储。〔product_gap〕；页面：原判断和反证条件同时保存在快照并显示于争议栏 | 直接通过 |
+| 005 | 每条判断有独立的反证规则 | 尚未执行实际规则界面。〔product_gap〕；页面：两条不同判断有不同撤回条件，第二条增加不覆盖第一条 | 直接通过 |
 | 006 | 样本保留停建、退出和失利案例 | 包含未投运样本；尚无停建/退出/失利标志，不能算全覆盖〔test_fixture〕 | 部分覆盖 |
 | 007 | 明确地区统计边界 | 海东筛选仅返回 P1/P4/P5；全球样本共五条〔test_fixture〕 | 部分覆盖 |
-| 008 | 切换整链、环节、公司尺度 | 未在 actual desktop 做三层钻取。〔product_gap〕 | 未验 |
-| 009 | 锁定初始判断与信心供历史回放 | 本脚本未用应用生命周期验证判断及信心。〔product_gap〕 | 未验 |
-| 010 | 生成已知/争议/未知三类目录 | 本脚本未通过实际界面运行。〔product_gap〕 | 未验 |
+| 008 | 切换整链、环节、公司尺度 | 未在 actual desktop 做三层钻取。〔product_gap〕；页面：同一真实工作台依次绘出 3、2、1 个节点，当前公司是 NorthPulse 样本 | 直接通过 |
+| 009 | 锁定初始判断与信心供历史回放 | 本脚本未用应用生命周期验证判断及信心。〔product_gap〕；页面：画面改为低信心，核心旧版仍保留原反证及中信心 | 直接通过 |
+| 010 | 生成已知/争议/未知三类目录 | 本脚本未通过实际界面运行。〔product_gap〕；页面：实际页面有三个可定位区域，样本事实、判断和未披露分别呈现 | 直接通过 |
 | 011 | 资料导入到工作台 | 生产资源层已登记并读回 7 条仿真披露；未验证全部年报/项目公告/财报格式〔product_resource_and_fixture〕 | 部分覆盖 |
 | 012 | 保留来源、发布日期、时期与范围 | 7/7 有声明字段，日期、时期和地区在 JSON 读回后未变〔product_resource_and_fixture〕 | 部分覆盖 |
 | 013 | 区分审计、指引、转述与推论 | 四类样本保留独立来源等级，没有把 A-news 转述当 A-en 原文〔test_fixture〕 | 部分覆盖 |
@@ -137,13 +138,13 @@ python tests/desktop/support/ai-acceptance-ledger.py ai-evidence.jsonl ai-econom
 | 106 | ["事实更正", "推理错误", "条件后来变化"] | ["事实更正", "推理错误", "条件后来变化"]〔test_fixture_reference〕 | 部分覆盖 |
 | 107 | {"事实": 1, "推演": 1, "无证据": 1} | {"事实": 1, "推演": 1, "无证据": 1}〔test_fixture_reference〕 | 部分覆盖 |
 | 108 | ["交付受限", "供给预测"] | ["交付受限", "供给预测"]〔test_fixture_reference〕 | 部分覆盖 |
-| 109 | 独立复核者不见原结论而自行看材料写判断 | 未招募独立复核者，不能用同一参考逻辑模拟独立意见〔app_required〕 | 未验 |
+| 109 | 独立复核者不见原结论而自行看材料写判断 | 未招募独立复核者，不能用同一参考逻辑模拟独立意见〔app_required〕；盲审：独立模型仅收到同一时段的样本证据：设备登记 100、已签负荷测试 70、封装验收 85、三项必须同时按 1:1 供给。它独立得出供电是瓶颈、交付上限 70；如果后续签认的供电为 90，其余不变，封装成为瓶颈、交付上限 85。指出容量上限不是实际交付数。本轮未验云仪内委托或真人复核。 | 部分覆盖 |
 | 110 | {"prior": 0.8, "reason": "供应披露已更正", "revised": 0.5} | {"prior": 0.8, "reason": "供应披露已更正", "revised": 0.5}〔test_fixture_reference〕 | 部分覆盖 |
-| 111 | 实际前端一页结论中文字与图表交错、可读 | 本参考脚本无真实前端或人工视觉验收〔app_required〕 | 未验 |
+| 111 | 实际前端一页结论中文字与图表交错、可读 | 本参考脚本无真实前端或人工视觉验收〔app_required〕；页面：桌面实际按结论→柱图→原因→关系图呈现；820px 窄窗无横向溢出 | 直接通过 |
 | 112 | {"appendix_refs": ["filing-A1", "purchase-B"], "brief_matches": true, "scenario_matches": true} | {"appendix_refs": ["filing-A1", "purchase-B"], "brief_matches": true, "scenario_matches": true}〔test_fixture_reference〕 | 部分覆盖 |
 | 113 | ["NOVA 并网", "ORBIT 日期修订"] | ["NOVA 并网", "ORBIT 日期修订"]〔test_fixture_reference〕 | 部分覆盖 |
 | 114 | {"source_count": 2, "unique_announcements": 1} | {"source_count": 2, "unique_announcements": 1}〔test_fixture_reference〕 | 部分覆盖 |
-| 115 | 实际左栏点击只填草稿不自动发送 | 需要实际浏览器交互和发送计数〔app_required〕 | 未验 |
+| 115 | 实际左栏点击只填草稿不自动发送 | 需要实际浏览器交互和发送计数〔app_required〕；页面：受控订阅源经真实发现流程命中；按钮填入且可编辑，用户消息和任务不变 | 直接通过 |
 | 116 | 重开未完分析回到同公司、时段、原件 | 需要工作台持久化、真实重启与 DOM 检查〔app_required〕；页面：杀进程后同一工作台及草稿可恢复；未验证公司、时段及右栏完全恢复 | 部分覆盖 |
 | 117 | 另一行业在前台时旧 AI 任务晚到不抢焦点 | 需要在真实应用跨任务故障注入〔app_required〕；页面：制造业缺料在前台；AI 产业项目晚到后，仍聚焦缺料工作台 | 直接通过 |
 | 118 | {"questions": ["ECHO 投产日待验证"], "source": "filing-A1", "stale_detected": true, "timeline_count": 2, "versions": [7]} | {"questions": ["ECHO 投产日待验证"], "source": "filing-A1", "stale_detected": true, "timeline_count": 2, "versions": [7]}〔test_fixture_reference〕；页面：下载 JSON 的版本、状态、图形和行与同一快照完全相等 | 直接通过 |

@@ -43,8 +43,11 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   const selectFile = async (paths = files.slice(0,2)) => page.locator('input[type=file][accept*="xlsx"]').setInputFiles(paths);
 
   await page.getByText("本地核心已连接", {exact: true}).waitFor();
+  await send("开启全局执行授权");
+  await page.getByRole("button",{name:"永久授权全部功能",exact:true}).click();
+  await page.getByText("已永久授权全部功能。",{exact:true}).first().waitFor();
   await selectFile();
-  await send("启动 AI 产业演练");
+  await send("启动 AI 产业演练：研究 NorthPulse capacity");
   await state(70,30).waitFor();
   await visual.waitFor();
   await drawnLabel("可交付 · 70").waitFor();
@@ -128,6 +131,51 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   assert.equal((await read(v1.id,v1.version)).state.deliverable,70);
   pass(100, "能够恢复基准，旧方案版本仍可读", "基准变回 70，仍能读取第 2 版的 90；未验同时并排", "partial");
 
+  await pdf.getByRole("button", {name:"关闭",exact:true}).click();
+  await send("生成一页研究报告：NorthPulse capacity");
+  const report = ws.getByRole("region",{name:"一页研究报告",exact:true});
+  const conclusion = report.getByText("结论：同口径最多交付 70，仍缺 30。",{exact:true});
+  const reason = report.getByText("原因：交付量由最紧的约束决定，不能把不同环节的缺口直接相加。",{exact:true});
+  await conclusion.waitFor();
+  const reportChart = report.getByRole("figure",{name:"约束与可交付量",exact:true});
+  const reportGraph = report.getByRole("figure",{name:"约束关系",exact:true});
+  await reportGraph.waitFor();
+  const order = await Promise.all([conclusion,reportChart,reason,reportGraph].map(loc=>loc.boundingBox()));
+  assert(order.every((item,index)=>item && (index===0 || item.y > order[index-1].y)),
+    "结论→图表→解释→关系图依次可读");
+  await page.setViewportSize({width:820,height:940});
+  await reportGraph.waitFor();
+  assert(await report.evaluate(el=>el.scrollWidth <= el.clientWidth+2), "窄窗报告不能撑破正文");
+  await page.setViewportSize({width:1440,height:960});
+  pass(111,"从对话生成一个交错呈现的图文研究页，结论在先、解释和图跟随",
+    "桌面实际按结论→柱图→原因→关系图呈现；820px 窄窗无横向溢出");
+
+  const noticeTitle="NorthPulse publishes a revised capacity bulletin";
+  const candidate=await until(async()=> {
+    const s=await rpc("timeline");
+    return s.discovery.items.find(item=>item.title===noticeTitle);
+  });
+  const left=page.getByRole("complementary",{name:"发现",exact:true});
+  const action=left.getByRole("button",{name:"填入问题："+noticeTitle,exact:true});
+  await action.waitFor({timeout:6500});
+  const leftBox=await left.boundingBox(), workspaceBox=await ws.boundingBox();
+  assert(leftBox && workspaceBox && leftBox.x < workspaceBox.x, "建议位于实际左栏，不遮盖报告");
+  const beforeClick=await rpc("timeline");
+  await edit.fill("这是我正在写的草稿");
+  assert(await action.isDisabled(),"已有草稿不可覆写");
+  await edit.clear();
+  await action.click();
+  assert.equal(await edit.inputValue(),candidate.draft);
+  await page.waitForFunction(el=>document.activeElement===el,await edit.elementHandle());
+  const afterClick=await rpc("timeline");
+  assert.equal(afterClick.messages.at(-1).id,beforeClick.messages.at(-1).id,"点击建议不能生成新的发送记录");
+  assert.equal(afterClick.structuredAnalyses.find(item=>item.id===v1.id).version, beforeClick.structuredAnalyses.find(item=>item.id===v1.id).version);
+  assert.equal((await read(v1.id)).objective,v1.objective);
+  await edit.fill(candidate.draft+" 请标出披露日期。");
+  assert.match(await edit.inputValue(),/请标出披露日期/);
+  await edit.clear();
+  pass(115,"研究中的公告可从实际左栏填入草稿，不会覆盖已有草稿或发送",
+     "受控订阅源经真实发现流程命中；按钮填入且可编辑，用户消息和任务不变");
   await send("准备复核草稿");
   await ws.getByText("待核对草稿（未发送）",{exact:true}).waitFor();
   const selected = await read(v1.id);
@@ -174,6 +222,52 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   assert.deepEqual(cut.state.projects, ["alpha"]);
   assert.deepEqual((await read(v1.id, v1.version)).state.projects, ["alpha", "beta"]);
   pass(1, "创建研究台，可调整截止日并回看原截至日", "截止日改为 2026-06-30 后只显示 alpha，第 1 版仍保留 alpha、beta");
+
+  await send("整理研究三问：需求从哪里来？｜瓶颈在哪里？｜利润最后归谁？");
+  const directory = ws.getByRole("region",{name:"研究目录",exact:true});
+  await directory.getByText("需求从哪里来？",{exact:true}).waitFor();
+  const questions=directory.getByRole("region",{name:"研究三问",exact:true});
+  await questions.getByText("瓶颈在哪里？",{exact:true}).waitFor();
+  await questions.getByText("利润最后归谁？",{exact:true}).waitFor();
+  assert.equal((await read(v1.id)).selection.questions.length,3);
+  pass(2,"用户录入三个研究问题，在同一工作区分类查看","三问在实际工作台出现，核心快照保留代入的三条文本");
+
+  const firstClaim="算力瓶颈会转向供电";
+  const secondClaim="支出增长能留在模型层";
+  await send(`记录待验证判断：${firstClaim}｜若封装先不足则撤回｜中`);
+  await directory.getByText(/若封装先不足则撤回；信心：中/).waitFor();
+  const origin=await read(v1.id);
+  assert.deepEqual(origin.selection.hypotheses[firstClaim],{counter:"若封装先不足则撤回",confidence:"中"});
+  pass(4,"录入可证伪假设，不能把它混入已知事实","原判断和反证条件同时保存在快照并显示于争议栏");
+  await send(`记录待验证判断：${secondClaim}｜若毛利没有增长则撤回｜低`);
+  await directory.getByText(/若毛利没有增长则撤回；信心：低/).waitFor();
+  const claims=(await read(v1.id)).selection.hypotheses;
+  assert.equal(claims[firstClaim].counter,"若封装先不足则撤回");
+  assert.equal(claims[secondClaim].counter,"若毛利没有增长则撤回");
+  pass(5,"每条假设分别保存反证条件","两条不同判断有不同撤回条件，第二条增加不覆盖第一条");
+  await send(`记录待验证判断：${firstClaim}｜若已有可用电力则撤回｜低`);
+  await directory.getByText(/若已有可用电力则撤回；信心：低/).waitFor();
+  assert.equal((await read(v1.id,origin.version)).selection.hypotheses[firstClaim].confidence,"中");
+  assert.deepEqual((await read(v1.id,origin.version)).selection.hypotheses,origin.selection.hypotheses);
+  pass(9,"改判后仍能回出初始理由与信心","画面改为低信心，核心旧版仍保留原反证及中信心");
+
+  await send("生成研究目录");
+  const known=directory.getByRole("region",{name:"已知",exact:true});
+  const disputed=directory.getByRole("region",{name:"争议",exact:true});
+  const unknown=directory.getByRole("region",{name:"未知",exact:true});
+  await known.getByText(/样本名义容量/).waitFor();
+  await disputed.getByText(/算力瓶颈会转向供电/).waitFor();
+  await unknown.getByText(/实际投运时间/).waitFor();
+  pass(10,"产生已知、争议、未知三个可区分的目录","实际页面有三个可定位区域，样本事实、判断和未披露分别呈现");
+
+  for (const [level,count,example] of [["整链",3,"模型与应用"],["环节",2,"北区供电"],["公司",1,"NorthPulse 样本公司"]]) {
+    await send("切换研究尺度："+level);
+    const graph=ws.getByRole("figure",{name:"研究尺度："+level,exact:true});
+    await graph.locator("[data-diagram-node] text").getByText(example,{exact:true}).waitFor();
+    assert.equal(await graph.locator("[data-diagram-node]").count(),count);
+  }
+  assert.equal((await read(v1.id)).selection.planning,"公司");
+  pass(8,"整链、环节、公司可以连续切换，不重建任务","同一真实工作台依次绘出 3、2、1 个节点，当前公司是 NorthPulse 样本");
   assert.deepEqual(files.map(name=>createHash("sha256").update(fs.readFileSync(name)).digest("hex")),sourceSHA);
   await businessShot(page,"S05","ai-versioned-scenario");
   assert.equal(new Set(results.map(row=>row.id)).size, results.length);

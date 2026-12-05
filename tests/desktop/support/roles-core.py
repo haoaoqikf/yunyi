@@ -18,7 +18,24 @@ import ai_workbench_review
 
 
 def make_service(*args, **kwargs):
-    service = Service(*args, discovery_feeds=(),
+    feeds = ()
+    fetch = None
+    if SLOW_RESEARCH:
+        from datetime import datetime, timezone
+        from email.utils import format_datetime
+        from yunyi_core.discovery_feeds import Feed
+
+        feeds = (Feed("NorthPulse 演练公告", "https://research.example.test/feed", ("research.example.test",)),)
+
+        def fetch(_url):
+            # Transport is synthetic; matching, ranking and draft behavior are production.
+            stamp = format_datetime(datetime.now(timezone.utc))
+            return (f"<rss version='2.0'><channel><title>演练公告</title><item>"
+                    f"<title>NorthPulse publishes a revised capacity bulletin</title>"
+                    f"<link>https://research.example.test/power-revision</link>"
+                    f"<description>NorthPulse capacity evidence changed for its North Region project.</description>"
+                    f"<pubDate>{stamp}</pubDate></item></channel></rss>").encode("utf-8")
+    service = Service(*args, discovery_feeds=feeds, discovery_fetch=fetch,
                       structured_domains={"finance": finance_review, "inspection": inspection_review,
                                           "school": school_review, "rail": rail_review, "ai_research": ai_workbench_review}, **kwargs)
     if SLOW_RESEARCH:

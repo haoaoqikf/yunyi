@@ -212,14 +212,15 @@ export default function App() {
     saveAnalysisView(visible);
     setAnalysisViewState(visible);
   }
+  const [workspaceTask, setWorkspaceTask] = useState<WorkspaceTask | null>(readWorkspaceTask);
   const sideSurface = useWorkspaceSurfaces({
     root: layoutRoot, thread, editor, restoreScroll, chatVisible: panel === "对话",
     discoveryItems: data.discovery?.items ?? [],
-    discoveryAllowed: !analysisView && loaded && online && !decisionPending && anchor === null && !data.newer,
+    discoveryAllowed: (!analysisView || workspaceTask?.kind === "structured")
+      && loaded && online && !decisionPending && anchor === null && !data.newer,
   });
   const previewLayout = sideSurface.layout;
   const { invalidatePresentation, presentPanel, openWorkbench, workbenchId } = sideSurface;
-  const [workspaceTask, setWorkspaceTask] = useState<WorkspaceTask | null>(readWorkspaceTask);
   const workspaceTaskRevision = useRef(0);
   function focusWorkspaceTask(task: WorkspaceTask | null) {
     workspaceTaskRevision.current++;
