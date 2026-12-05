@@ -129,12 +129,18 @@ def main():
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--composition", action="store_true")
     parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
+    parser.add_argument("--pairs", choices=("statistical", "mixed", "engineering"))
     args = parser.parse_args()
     data = args.data_dir.resolve()
     data.mkdir(parents=True)
-    responses = importlib.import_module(f"matrix_{args.matrix}").replies() if args.matrix else [
-        composition() if args.composition else "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False)
-    ]
+    if args.pairs:
+        from pair_fixtures import build
+        responses, manifest = build(args.pairs)
+        (data / "pair-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    else:
+        responses = importlib.import_module(f"matrix_{args.matrix}").replies() if args.matrix else [
+            composition() if args.composition else "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False)
+        ]
     with FakeProvider("openai", [{"kind": "text", "text": reply} for reply in responses]) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
@@ -142,7 +148,7 @@ def main():
                         json.dumps([{"id": "fake", "context_window": 262144}])))
             save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
             save_setting(db, "vault", "delivery-fixture")
-            if args.matrix:
+            if args.matrix or args.pairs:
                 # 第二问也走真实对话；本组不让异步记忆抽取消耗顺序固定的 HTTP 回答。
                 save_setting(db, "memory_learning_cursor", 2**53 - 1)
         # 通用浏览器核心入口要求该记录，统计场景不下载 PDF。

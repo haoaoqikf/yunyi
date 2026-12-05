@@ -1,0 +1,128 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {auditPair} = require("./pair-audit.cjs");
+
+const wide = {width:1440,height:1040};
+const narrow = {width:390,height:845};
+const split = {width:1100,height:900};
+async function pairs(group, page, data) {
+  page.setDefaultTimeout(9000);
+  const batches = JSON.parse(fs.readFileSync(path.join(data,"pair-manifest.json"),"utf8"));
+  const evidence = process.env.YUNYI_PAIR_EVIDENCE;
+  const results = [];
+  await page.emulateMedia({reducedMotion:"reduce",colorScheme:"light"});
+  await page.getByText("本地核心已连接",{exact:true}).waitFor();
+  const editor = page.getByRole("textbox",{name:"消息",exact:true});
+  const answers = page.locator("article[data-author=assistant][id^='msg-']");
+  async function viewport(size, mode) {
+    await page.setViewportSize(size);
+    await page.emulateMedia({reducedMotion:"reduce",colorScheme:mode});
+    await page.waitForFunction(() => document.documentElement.clientWidth + 1 >= document.documentElement.scrollWidth);
+  }
+  async function snapshot(panel, item, mode) {
+    if (!evidence) return;
+    // 证据为实际视口；长图在开头与末尾另保存一张，保留应用滚动而非强行修改布局。
+    const handle = await panel.elementHandle();
+    const height = await handle.evaluate(el => el.getBoundingClientRect().height);
+    const directory = path.join(evidence,group,item.id);
+    fs.mkdirSync(directory,{recursive:true});
+    for (const edge of height > (page.viewportSize().height - 170) ? ["start","end"] : ["start"]) {
+      await handle.evaluate((el, block) => el.scrollIntoView({block,behavior:"instant"}),edge);
+      await page.screenshot({
+        path:path.join(directory,`${mode}-${edge}.jpg`),type:"jpeg",quality:82,animations:"disabled"
+      });
+    }
+  }
+  async function handles(panel, item, mode) {
+    const figures = panel.getByRole("figure");
+    await figures.nth(1).waitFor();
+    assert.equal(await figures.count(),2);
+    assert.deepEqual(await figures.evaluateAll(nodes =>
+      nodes.map(el => el.dataset.chartKind || el.dataset.diagramKind)),item.kinds);
+    assert.deepEqual(await figures.evaluateAll(nodes => nodes.map(el => el.getAttribute("aria-label"))),item.titles);
+    return auditPair(panel,{narrow:mode!=="wide",compact:item.compact,
+      expectedWidth:mode==="wide"?704:mode==="narrow"?390:620});
+  }
+  async function verifyDetail(panel, item) {
+    const figures = panel.getByRole("figure");
+    for (const kind of item.kinds.entries()) {
+      const [i,name] = kind;
+      const figure = figures.nth(i);
+      const isDiagram = await figure.getAttribute("data-diagram-kind") !== null;
+      const menu = figure.locator(".ds-action-disclosure > summary");
+      await menu.evaluate(el => {
+        el.focus({preventScroll:true});
+        el.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
+      });
+      const action = figure.getByRole("button",{name:isDiagram?"查看文字结构":"数据",exact:true});
+      assert(await action.isVisible(), `${name}：键盘无法展开图形操作`);
+      // 使用可见按钮的真实事件而不滚动整条聊天，避免离屏图过早卸载。
+      await action.evaluate(el => el.click());
+      const detail = isDiagram ? figure.locator(".diagram-transcript") : figure.getByRole("table",{name:"图表数据"});
+      await detail.waitFor();
+      assert((await detail.innerText()).trim().length>6,`${name}：没有可读明细`);
+      await menu.evaluate(el => {
+        el.focus({preventScroll:true});
+        el.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
+      });
+      await action.evaluate(el => el.click());
+      await detail.waitFor({state:"hidden"});
+    }
+  }
+  async function attempt(row, mode, fn) {
+    try { row[mode] = {status:"pass", measurement:await fn()}; }
+    catch (error) {
+      row[mode] = {status:"fail", error:String(error.message).slice(0,550)};
+      console.error("FAIL",row.id,mode,row[mode].error);
+    }
+  }
+  // 每次最多五块，保留自然的对话历史，不绕过生产渲染器或共享协议。
+  for (const [number,batch] of batches.entries()) {
+    await viewport(wide,"light");
+    await editor.fill(`给出第 ${number + 1} 批图形对照，全部放在内置组合面板里。`);
+    await editor.press("Enter");
+    const reply = answers.filter({has:page.getByText(batch.headline,{exact:true})}).last();
+    await reply.getByText(batch.headline,{exact:true}).waitFor();
+    const rows = batch.pairs.map(item => ({...item}));
+    const primary = item => reply.getByRole("region",{name:item.id,exact:true});
+    for (const row of rows) await attempt(row,"wide",async ()=>{
+      const panel = primary(row), audit = await handles(panel,row,"wide");
+      await verifyDetail(panel,row);
+      await snapshot(panel,row,"wide");
+      return audit;
+    });
+    await viewport(narrow,"dark");
+    for (const row of rows) await attempt(row,"narrow",async ()=>{
+      const panel = primary(row), audit = await handles(panel,row,"narrow");
+      await snapshot(panel,row,"narrow");
+      return audit;
+    });
+    await viewport(split,"light");
+    for (const row of rows) await attempt(row,"preview",async ()=>{
+      const panel = primary(row);
+      const trigger = panel.getByRole("button",{name:"在右侧打开",exact:true});
+      assert.equal(await trigger.count(),1,"整组必须只有一个展开入口");
+      await trigger.click();
+      const aside = page.getByRole("complementary",{name:`${row.id} 面板`,exact:true});
+      const close = aside.getByRole("button",{name:"关闭",exact:true});
+      try {
+        await aside.waitFor();
+        assert.equal(await panel.count(),0,"不重复渲染同一对图");
+        const audit = await handles(aside.getByRole("region",{name:row.id,exact:true}),row,"preview");
+        return audit;
+      } finally {
+        if (await close.count()) await close.click();
+        await trigger.waitFor();
+        assert(await trigger.evaluate(el => el === document.activeElement),"关闭预览后未归还焦点");
+      }
+    });
+    for (const row of rows) console.log(`${["wide","narrow","preview"].every(k => row[k]?.status==="pass")?"PASS":"REVIEW"} ${row.id} ${row.kinds.join("+")}`);
+    results.push(...rows);
+    if (evidence) fs.writeFileSync(path.join(evidence,group+".json"),JSON.stringify(results,null,2));
+  }
+  const failures = results.filter(row => ["wide","narrow","preview"].some(k=>row[k]?.status!=="pass"));
+  assert.equal(failures.length,0,`${group}：${failures.length}/${results.length} 对有问题`);
+}
+
+module.exports = {pairs};

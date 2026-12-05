@@ -34,3 +34,18 @@ npm run test:e2e:browser -- matrix-interaction
 ```
 
 设定 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可导出每个编号的 1440×1040 浅色和 390×845 深色真实界面截图。自动断言检查阅读列、实际图表、键盘操作等，审美仍以截图与实际操作判断。浏览器走真实构建与核心、使用隔离数据与受控 HTTP 模型；真实供应商及 Windows 安装版按独立入口验收。选择反馈不等于自动交叉筛选，只有共享参数存在时才同步重算依赖它的图形与指标。
+
+
+## 231 对双图配对
+
+对 21 个已登记图形按允许重复、忽略重复排列的规则生成固定编号 P001–P231。统计＋统计 120 对，统计＋工程 90 对，工程＋工程 21 对。每对使用不同实例名和已知口径，不等于验证全部数据、用户输入和排列。
+
+```sh
+npm run test:e2e:browser -- pairs-statistical
+npm run test:e2e:browser -- pairs-mixed
+npm run test:e2e:browser -- pairs-engineering
+```
+
+逐对校验宽窗浅色、窄窗深色及主动分栏。检查实绘图、标题和轴/图例可测标签的边界、并列或纵向重排、窄窗局部滚动、各自的数据或结构入口、分栏只挂载一次和关闭后归还焦点。用 `YUNYI_PAIR_EVIDENCE` 收集逐对审计 JSON 与实拍；`YUNYI_PAIR_OFFSET`、`YUNYI_PAIR_LIMIT` 可分段复验。分片结果可用 `node tests/desktop/support/pair-report.cjs <证据目录> <CSV文件>` 汇总，检查是否缺项或重复。纯 Canvas 内文字无法由 DOM 量测，须配合画面检查。两图输入为受控样例，仍走真实核心校验和实际对话界面。
+
+配对扫描发现散点图最末横轴刻度跨出图框，可能侵入相邻图的留白。用首尾文字锚点对齐内侧，保留原点位和坐标值；使用原样例复验宽窗、窄窗和预览。

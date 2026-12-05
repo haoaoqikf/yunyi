@@ -18,6 +18,7 @@ const runProgressive = process.argv[2] === "progressive";
 const runApprovedDesign = process.argv[2] === "approved-design";
 const runComposition = process.argv[2] === "composition";
 const matrixGroup = /^matrix-(data|engineering|interaction)$/.exec(process.argv[2])?.[1];
+const pairGroup = /^pairs-(statistical|mixed|engineering)$/.exec(process.argv[2])?.[1];
 const runStatistics = process.argv[2] === "statistics";
 const runVisualLive = process.argv[2] === "visual-live";
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
@@ -42,6 +43,7 @@ function start(script, data, onEvent = () => {}) {
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
     ...(matrixGroup && script === "statistics-fixture.py" ? ["--matrix", matrixGroup] : []),
+    ...(pairGroup && script === "statistics-fixture.py" ? ["--pairs", pairGroup] : []),
     ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : [])],
     { env });
   const pending = new Map();
@@ -124,7 +126,7 @@ async function main() {
   let failed = true;
   try {
     if (!runVisualLive) {
-      provider = start((runStatistics || runComposition || matrixGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start((runStatistics || runComposition || matrixGroup || pairGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : "delivery-core.py", data, forward);
@@ -197,6 +199,8 @@ async function main() {
         });
       } else if (runProgress) {
         await require("../scenarios/progress.cjs").progress(page);
+      } else if (pairGroup) {
+        await require("./pair-harness.cjs").pairs(pairGroup, page, data);
       } else if (matrixGroup) {
         await require("./matrix-harness.cjs").matrix(matrixGroup, page, calls);
       } else if (runComposition) {

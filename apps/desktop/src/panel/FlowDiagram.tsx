@@ -80,7 +80,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
       markerEnd: {type: MarkerType.ArrowClosed, width: 13, height: 13, color: "var(--flow-wire)"},
       selectable: false, focusable: false, data: {route, returning}}];
   });
-  return <figure className="panel-diagram flow-figure" aria-label={label}>
+  return <figure className="panel-diagram flow-figure" data-diagram-kind="flow" aria-label={label}>
     <figcaption className="figure-heading">
       <h3>{label}</h3>
       <FigureActions label="图形选项" disclosure="查看文字结构" open={open} toggle={() => setOpen(value => !value)} />

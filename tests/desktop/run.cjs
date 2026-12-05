@@ -31,7 +31,10 @@ if (layer === "desktop") {
   for (const name of ["matrix-data", "matrix-engineering", "matrix-interaction"]) {
     groups[name] = () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), name]);
   }
-  if (scenario && !Object.hasOwn(groups, scenario)) throw Error("可选浏览器场景：" + Object.keys(groups).join("、"));
+  if (/^pairs-(statistical|mixed|engineering)$/.test(scenario ?? "")) {
+    groups[scenario] = () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), scenario]);
+  }
+  if (scenario && !Object.hasOwn(groups, scenario)) throw Error("可选浏览器场景：" + Object.keys(groups).join("、") + "、pairs-statistical、pairs-mixed、pairs-engineering");
   if (scenario) groups[scenario](); else for (const group of Object.values(groups)) group();
 } else if (layer === "core") {
   if (process.platform !== "win32") throw Error("真实核心子进程套件需要 Windows；Chromium 桥接验证可在 Linux 运行。");

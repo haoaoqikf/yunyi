@@ -1,0 +1,191 @@
+/** Audit the rendered pair, rather than just the schema or the existence of title text. */
+async function auditPair(panel, {narrow = false, compact = false, expectedWidth} = {}) {
+  const result = await panel.evaluate(async (root, options) => {
+    const read = () => {
+      const EPSILON = 3; // Font metrics and fractional CSS pixels can overhang slightly.
+      const boundary = root.getBoundingClientRect();
+      const figures = [...root.querySelectorAll("figure")];
+      const failures = [];
+      const details = [];
+      const visible = el => {
+        const bounds = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        return bounds.width > 0 && bounds.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+      };
+      const insideX = (a, b) => a.left >= b.left - EPSILON && a.right <= b.right + EPSILON;
+      const insideY = (a, b) => a.top >= b.top - EPSILON && a.bottom <= b.bottom + EPSILON;
+      const round = n => Math.round(n * 10) / 10;
+      const clip = style => /^(?:hidden|clip|scroll|auto)$/u.test(style);
+      function canvasHasInk(canvas) {
+        // Downsample only pixels, not chart internals: tolerate a transparent or uniform background
+        // while requiring actual nonuniform raster output from at least one renderer layer.
+        const sample = document.createElement("canvas");
+        sample.width = sample.height = 20;
+        const context = sample.getContext("2d", {willReadFrequently:true});
+        if (!context) return true;
+        context.drawImage(canvas, 0, 0, 20, 20);
+        const rgba = context.getImageData(0, 0, 20, 20).data;
+        for (let i = 4; i < rgba.length; i += 4) {
+          if (rgba[i] !== rgba[0] || rgba[i+1] !== rgba[1] || rgba[i+2] !== rgba[2] || rgba[i+3] !== rgba[3]) return true;
+        }
+        return false;
+      }
+      const fail = (context, why) => failures.push(context + ": " + why);
+      const label = el => (el.textContent || "").trim().slice(0, 80);
+
+      if (figures.length !== 2) fail("pair", "expected two drawn figures, found " + figures.length);
+      if (boundary.width < 1 || (options.expectedWidth && boundary.width > options.expectedWidth + EPSILON)) {
+        fail("pair", "width " + round(boundary.width) + " outside expected reading width " + options.expectedWidth);
+      }
+      const documentWidth = document.documentElement.clientWidth;
+      if (document.documentElement.scrollWidth > documentWidth + 1) {
+        fail("pair", "page has horizontal overflow (" + document.documentElement.scrollWidth + "/" + documentWidth + ")");
+      }
+
+      for (const [index, fig] of figures.entries()) {
+        const kind = fig.dataset.chartKind || fig.dataset.diagramKind;
+        const name = fig.getAttribute("aria-label");
+        const context = [index + 1, kind || "unknown", name || "(untitled)"].join(" ");
+        if (!kind) fail(context, "missing chart/diagram kind");
+        if (!name?.trim()) fail(context, "missing accessible figure name");
+        const rect = fig.getBoundingClientRect();
+        if (!visible(fig) || !insideX(rect, boundary)) fail(context, "figure exceeds reading lane");
+        const viewport = fig.querySelector(".diagram-viewport");
+        const plot = fig.querySelector(".plot");
+        const svg = fig.querySelector("svg[role=img]");
+        const surface = viewport || plot || svg;
+        if (!surface || !visible(surface)) {
+          fail(context, "plot or engineering viewport not painted");
+        } else if (!insideX(surface.getBoundingClientRect(), rect)) {
+          fail(context, "plot surface exceeds figure");
+        }
+
+        if (plot && ![...plot.querySelectorAll("canvas")].some(canvas => visible(canvas) && canvas.width > 0 && canvas.height > 0 && canvasHasInk(canvas))) {
+          fail(context, "canvas renderer is empty");
+        }
+        if (svg && ![...svg.querySelectorAll("path[d], rect, line, circle, polygon, polyline")].some(shape => !shape.closest("defs,clipPath,mask"))) {
+          fail(context, "SVG has no drawing primitives");
+        }
+        if (viewport?.classList.contains("flow-viewport") && !viewport.querySelector("[data-diagram-node]")) {
+          fail(context, "flow viewport has no visible nodes yet");
+        }
+        if (viewport && viewport.scrollWidth > viewport.clientWidth + EPSILON) {
+          const style = getComputedStyle(viewport);
+          const focusable = viewport.tabIndex >= 0;
+          if (!/^(?:auto|scroll)$/u.test(style.overflowX) || !focusable) {
+            fail(context, "wide diagram has no independent keyboard-scrollable viewport");
+          }
+          const content = viewport.querySelector("svg[role=img], .flow-canvas");
+          const start = viewport.getBoundingClientRect().left - viewport.scrollLeft;
+          if (content && content.getBoundingClientRect().left < start - EPSILON) {
+            fail(context, "diagram starts before its reachable horizontal scroll range");
+          }
+        }
+
+        const heading = fig.querySelector("figcaption h3, figcaption h4, h3, h4");
+        if (heading && visible(heading)) {
+          const headingRect = heading.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(heading);
+          const tools = fig.querySelector("figcaption .figure-tools, figcaption button");
+          const toolRect = tools && visible(tools) ? tools.getBoundingClientRect() : null;
+          for (const line of text.getClientRects()) {
+            if (!insideX(line, headingRect) || !insideX(line, rect) || !insideY(line, headingRect)) {
+              fail(context, "heading text clipped: " + label(heading));
+              break;
+            }
+            if (toolRect && Math.min(line.bottom,toolRect.bottom) > Math.max(line.top,toolRect.top)
+              && Math.min(line.right,toolRect.right) - Math.max(line.left,toolRect.left) > EPSILON) {
+              fail(context, "heading overlaps figure controls: " + label(heading));
+              break;
+            }
+          }
+        }
+
+        // Read actual SVG/DOM text geometry when available. Canned canvas labels cannot be
+        // path-inspected. Diagram content may intentionally extend within its local scrollbar.
+        let auditedLabels = 0;
+        for (const el of fig.querySelectorAll(
+          "svg[role=img] text, .openui-chart-legend-item-label, .openui-chart-legend-item-percentage, " +
+          ".chart-axis-label, .panel-chart-axis, [class*='cartesian-y-axis-label'], [class*='cartesian-x-axis-label'], .flow-node > span")) {
+          if (!visible(el) || !label(el)) continue;
+          auditedLabels++;
+          const scrollDiagram = viewport?.contains(el);
+          const svgAncestor = el.closest("svg[role=img]");
+          const flowCard = el.closest(".flow-node");
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const readingRects = svgAncestor ? [el.getBoundingClientRect()] : [...range.getClientRects()];
+          for (const readingRect of readingRects) {
+            let cause = !scrollDiagram && !insideX(readingRect, rect) ? ["figure", rect] : null;
+            if (!cause && svgAncestor) {
+              const surfaceRect = svgAncestor.getBoundingClientRect();
+              const style = getComputedStyle(svgAncestor);
+              if ((clip(style.overflowX) && !insideX(readingRect, surfaceRect))
+                || (clip(style.overflowY) && !insideY(readingRect, surfaceRect))) cause = ["svg", surfaceRect];
+            } else if (!cause && flowCard) {
+              const flowBounds = flowCard.getBoundingClientRect();
+              if (!insideX(readingRect, flowBounds) || !insideY(readingRect, flowBounds)) cause = ["flow-node", flowBounds];
+            }
+            let ancestor = el;
+            while (!cause && ancestor && ancestor !== fig && ancestor !== viewport) {
+              if (ancestor instanceof HTMLElement && ancestor.clientWidth > 0 && ancestor.clientHeight > 0) {
+                const style = getComputedStyle(ancestor);
+                const r = ancestor.getBoundingClientRect();
+                if ((clip(style.overflowX) && !insideX(readingRect,r)) || (clip(style.overflowY) && !insideY(readingRect,r))) {
+                  cause = [ancestor.getAttribute("class") || ancestor.tagName, r];
+                }
+              }
+              ancestor = ancestor.parentElement;
+            }
+            if (cause) {
+              const [owner, edge] = cause;
+              const offsets = [readingRect.left-edge.left, edge.right-readingRect.right,
+                readingRect.top-edge.top, edge.bottom-readingRect.bottom].map(round);
+              const klass = el.getAttribute("class") || el.tagName;
+              fail(context, "label clipped: " + JSON.stringify(label(el)) + " (" + klass + " vs " + owner +
+                "; insets L/R/T/B " + offsets.join("/") + ")");
+              break;
+            }
+          }
+        }
+        details.push({kind, name, width:round(rect.width), height:round(rect.height), auditedLabels,
+          renderer:viewport ? "diagram" : plot ? "canvas" : svg ? "svg" : "unknown",
+          localScroll:Boolean(viewport && viewport.scrollWidth > viewport.clientWidth + EPSILON)});
+      }
+
+      let layout = "unavailable";
+      if (figures.length === 2) {
+        const [first, second] = figures.map(el => el.getBoundingClientRect());
+        const across = second.left >= first.right + EPSILON && Math.abs(second.top - first.top) <= EPSILON;
+        const stacked = second.top >= first.bottom + EPSILON && Math.abs(second.left - first.left) <= EPSILON;
+        layout = across ? "side-by-side" : stacked ? "stacked" : "overlapping";
+        if (!across && !stacked) fail("pair", "figures overlap or lose reading order");
+        if ((options.narrow || options.compact) && !stacked) fail("pair", "dense or narrow figures must reflow as separate rows");
+        const styles = getComputedStyle(root);
+        const visualWidth = Number.parseFloat(styles.getPropertyValue("--panel-visual-min")) || 304;
+        const gap = Number.parseFloat(getComputedStyle(figures[0].parentElement).columnGap) || 16;
+        if (!options.narrow && !options.compact && boundary.width >= (visualWidth * 2 + gap + 1)) {
+          if (!across) fail("pair", "two ordinary figures should fit side-by-side");
+          if (across && Math.abs(first.width - second.width) > EPSILON) fail("pair", "comparison cells should have equal width");
+        }
+      }
+      return {width:round(boundary.width), layout, figures:details, failures};
+    };
+
+    // Lazy chart mount and ResizeObserver settle independently after viewport changes.
+    let attempt;
+    for (let frame = 0; frame < 12; frame++) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      attempt = read();
+      if (!attempt.failures.length) return attempt;
+    }
+    return attempt;
+  }, {narrow, compact, expectedWidth});
+  if (result.failures.length) {
+    throw new Error(`图形配对布局验收失败 [${narrow ? "窄窗" : "宽窗"}] ${result.failures.join("; ")}. ${JSON.stringify({width:result.width, layout:result.layout, figures:result.figures})}`);
+  }
+  return result;
+}
+
+module.exports = {auditPair};

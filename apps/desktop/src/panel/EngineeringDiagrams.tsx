@@ -12,13 +12,13 @@ function short(value: string, capacity: number) {
   return result;
 }
 
-function DiagramBody({ label, width, height, children, transcript, unit }: {
-  label: string; width: number; height: number;
+function DiagramBody({ label, kind, width, height, children, transcript, unit }: {
+  label: string; kind: "gantt" | "er"; width: number; height: number;
   children: ReactNode; transcript: ReactNode; unit?: string;
 }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   return (
-    <figure className="panel-diagram" aria-label={label}>
+    <figure className="panel-diagram" aria-label={label} data-diagram-kind={kind}>
       <figcaption className="figure-heading">
         <h3>{label}{unit && <small> · {unit}</small>}</h3>
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
@@ -58,7 +58,7 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
   const y = (row: number) => header + rowHeight * row + rowHeight / 2;
   const tasks = new Map(parsed.map((task) => [task.id, task]));
   return (
-    <DiagramBody label={label} width={width} height={height} unit="按日，含结束日"
+    <DiagramBody kind="gantt" label={label} width={width} height={height} unit="按日，含结束日"
       transcript={<>
         <ul>{parsed.map((task) => <li key={task.id}>
           {[task.label, task.group && groups.get(task.group), `${task.start} 至 ${task.end}`,
@@ -138,7 +138,7 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
     return [entity.id, { ...entity, left, top }] as const;
   }));
   return (
-    <DiagramBody label={label} width={width} height={height}
+    <DiagramBody kind="er" label={label} width={width} height={height}
       transcript={<>
         <dl>{node.nodes.map((entity) => (
           <div key={entity.id}>

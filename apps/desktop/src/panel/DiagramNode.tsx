@@ -185,7 +185,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
   const lookup = new Map(node.nodes.map((item) => [item.id, item]));
   const groupLabel = new Map((node.groups ?? []).map((group) => [group.id, group.label]));
   return (
-    <figure className="panel-diagram" aria-label={label}>
+    <figure className="panel-diagram" data-diagram-kind={node.kind} aria-label={label}>
       <figcaption className="figure-heading">
         <h3>{label}</h3>
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
@@ -272,7 +272,7 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
   const height = eventTop + eventStep * node.edges.length + 12;
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   return (
-    <figure className="panel-diagram" aria-label={label}>
+    <figure className="panel-diagram" data-diagram-kind={node.kind} aria-label={label}>
       <figcaption className="figure-heading">
         <h3>{label}</h3>
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
