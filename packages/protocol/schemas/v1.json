@@ -1703,11 +1703,12 @@
     "dataWorkbench": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "version", "phase", "metric", "countries", "start", "end", "series", "failures"],
+      "required": ["id", "version", "phase", "metric", "countries", "start", "end", "series", "failures", "objective"],
       "properties": {
         "id": { "type": "integer", "minimum": 1 },
         "version": { "type": "integer", "minimum": 1 },
         "phase": { "enum": ["loading", "complete", "partial", "failed", "stopped"] },
+        "objective": { "type": "string", "maxLength": 280 },
         "metric": { "enum": ["gdp", "gni"] },
         "countries": {
           "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": true,

@@ -19,3 +19,15 @@ export function saveWorkspaceTask(task: WorkspaceTask | null) {
     else localStorage.removeItem(key);
   } catch { /* storage unavailable */ }
 }
+
+const viewKey = "yunyi.analysis-root-visible";
+
+export function readAnalysisView() {
+  try { return readWorkspaceTask() !== null && localStorage.getItem(viewKey) !== "false"; }
+  catch { return false; }
+}
+
+export function saveAnalysisView(visible: boolean) {
+  try { localStorage.setItem(viewKey, String(visible)); }
+  catch { /* storage unavailable */ }
+}

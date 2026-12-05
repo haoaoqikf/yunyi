@@ -71,17 +71,23 @@ class DataWorkbenches:
     def _project(row):
         return {"id": row["id"], "version": row["version"], "phase": row["phase"],
                 **json.loads(row["selection"]), "series": json.loads(row["series"]),
-                "failures": json.loads(row["failures"])}
+                "failures": json.loads(row["failures"]),
+                "objective": row["objective"] or ""}
+
+    _WITH_OBJECTIVE = """SELECT bench.*, request.body AS objective
+        FROM data_workbench AS bench
+        LEFT JOIN message AS answer ON answer.id=bench.id
+        LEFT JOIN message AS request ON request.id=answer.reply_to"""
 
     def snapshot(self):
         with self.store.connect() as db:
             return [self._project(row) for row in db.execute(
-                "SELECT * FROM data_workbench ORDER BY id DESC LIMIT 24"
+                self._WITH_OBJECTIVE + " ORDER BY bench.id DESC LIMIT 24"
             )]
 
     def get(self, id):
         with self.store.connect() as db:
-            row = db.execute("SELECT * FROM data_workbench WHERE id=?", (id,)).fetchone()
+            row = db.execute(self._WITH_OBJECTIVE + " WHERE bench.id=?", (id,)).fetchone()
             if row is None:
                 raise UserError("没有找到这项分析。")
             return self._project(row)
@@ -170,7 +176,7 @@ class DataWorkbenches:
             raise UserError("工作台操作无效。")
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM data_workbench WHERE id=?", (id,)).fetchone()
+            row = db.execute(self._WITH_OBJECTIVE + " WHERE bench.id=?", (id,)).fetchone()
             if row is None:
                 raise UserError("没有找到这项分析。")
             if row["version"] != version:
@@ -196,7 +202,7 @@ class DataWorkbenches:
                 mid = message(db, "用户", text.strip())
                 reply = message(db, "云仪", "已更新原来的数据分析。", reply_to=mid,
                                 detail={"workbench": id})
-            result = self._project(db.execute("SELECT * FROM data_workbench WHERE id=?", (id,)).fetchone())
+            result = self._project(db.execute(self._WITH_OBJECTIVE + " WHERE bench.id=?", (id,)).fetchone())
         self.emit("timeline", {})
         self._schedule(id, result["version"], pending)
         return {"applied": True, "workbenches": [result], **(

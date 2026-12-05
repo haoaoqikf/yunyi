@@ -1,0 +1,36 @@
+.chat-view[data-workspace-layout="analysis"] { --content-width: 880px; }
+.workspace-root-view {
+  flex: 1; min-block-size: 0; overflow: auto; overscroll-behavior: contain;
+  padding: clamp(var(--space-4), 4cqi, var(--space-7)) var(--gutter) var(--space-4);
+}
+.workspace-objective {
+  position: relative; flex: 1 1 auto; min-width: 0; margin-inline: var(--space-3);
+  font: var(--text-ui) var(--font-ui); color: var(--muted);
+}
+.workspace-objective summary {
+  display: flex; align-items: center; gap: var(--space-2); width: fit-content; max-width: 100%; cursor: pointer;
+  padding: var(--space-2); border-radius: var(--radius-1);
+}
+.workspace-objective summary > span { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.workspace-objective summary > i {
+  width: 5px; height: 5px; flex: none; margin-block-start: -3px; margin-inline-end: 2px;
+  border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg);
+}
+.workspace-objective[open] summary > i { transform: rotate(225deg); margin-block-start: 3px; }
+.workspace-objective summary::-webkit-details-marker { display: none; }
+.workspace-objective summary:hover { background: var(--fill); color: var(--ink); }
+.workspace-objective-detail {
+  position: absolute; z-index: 12; top: calc(100% + var(--space-1));
+  inset-inline-start: 0; width: min(390px, calc(100vw - 3 * var(--gutter)));
+  padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-2);
+  background: var(--surface); box-shadow: var(--field-shadow); color: var(--ink);
+}
+.workspace-objective-detail p { margin: var(--space-1) 0 var(--space-3); overflow-wrap: anywhere; }
+.workspace-objective-detail p:last-child { margin-bottom: 0; }
+.workspace-root-view .bench-heading { flex-wrap: wrap; }
+.workspace-root-view .bench-heading-actions { margin-inline-start: auto; }
+.workspace-root-exit { white-space: nowrap; }
+@media (max-width: 590px) {
+  .toolbar:has(.workspace-objective) > .brand { display: none; }
+  .workspace-objective { margin-inline: 0; }
+}

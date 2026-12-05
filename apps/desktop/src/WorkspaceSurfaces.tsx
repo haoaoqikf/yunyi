@@ -2,7 +2,7 @@ import type { WorkspaceProgress } from "./workspaceTask";
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
 import type { ChatSendResult, DiscoveryItem, Panel, ResourceReference, TimelineData } from "./client";
-import { WorkbenchResults, type WorkbenchSnapshot, type WorkbenchUpdate } from "./DataWorkbench";
+import { WorkbenchRows, type WorkbenchSnapshot } from "./DataWorkbench";
 import { Discovery } from "./Discovery";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
@@ -265,16 +265,12 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
   }
 }
 
-export function WorkspaceSurfaces({ host, enabled, discovery, workbench, updateWorkbench,
-  progress, inspectingRows, onInspectRows }: {
+export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progress }: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
   enabled: boolean;
   discovery: Omit<ComponentProps<typeof Discovery>, "items">;
   workbench?: WorkbenchSnapshot;
-  updateWorkbench: WorkbenchUpdate;
   progress: WorkspaceProgress[];
-  inspectingRows: boolean;
-  onInspectRows: () => void;
 }) {
   const { session, layout, closeVisible } = host;
 
@@ -291,9 +287,9 @@ export function WorkspaceSurfaces({ host, enabled, discovery, workbench, updateW
     {session && closeVisible && (
       <SurfaceFrame key={session.id} view={session.view}
         enabled={enabled} focused={layout.layout === "focus"} onClose={closeVisible}
-        automatic={session.automatic} onToggle={layout.narrow ? undefined : host.toggle}
+        automatic={session.automatic} onToggle={layout.narrow || session.view.kind === "workbench" ? undefined : host.toggle}
         workbenchView={workbench ?
-          <WorkbenchResults snapshot={workbench} update={updateWorkbench} inspectingRows={inspectingRows} onInspectRows={onInspectRows} /> : undefined}
+          <WorkbenchRows snapshot={workbench} /> : undefined}
       />
     )}
     {layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
@@ -316,7 +312,7 @@ function describe(view: Surface): {
     };
   }
   if (view.kind === "workbench") return {
-    name: "数据分析工作台", title: "数据分析",
+    name: "数据原始记录", title: "原始数据",
     content: <p className="resource-loading" role="status">正在恢复分析…</p>,
   };
   const { part, messageId, block } = view.panel;
@@ -366,7 +362,7 @@ function SurfaceFrame({ view, enabled, focused, automatic, onClose, onToggle, wo
     <aside className="resource-panel" aria-label={name} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} inert={view.kind === "workbench" && !enabled}>
       <header>
         <div className="resource-title">
-          {view.kind !== "workbench" && <>{glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}</>}
+          {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
         </div>
         <div className="resource-panel-actions">
           {onToggle && <Button variant="quiet" onClick={onToggle} aria-label={label} title={label}>

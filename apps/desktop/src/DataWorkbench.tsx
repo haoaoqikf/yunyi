@@ -11,6 +11,7 @@ type Metric = "gdp" | "gni";
 export interface WorkbenchSnapshot {
   id: number;
   version: number;
+  objective: string;
   metric: Metric;
   countries: Country[];
   start: number;
@@ -99,33 +100,11 @@ function useWorkbenchSeries(snapshot: WorkbenchSnapshot) {
   }), [snapshot, colors.series]);
 }
 
-export function WorkbenchConversationTrend({ snapshot }: { snapshot: WorkbenchSnapshot }) {
-  const series = useWorkbenchSeries(snapshot);
-  const [year, setYear] = useState<number>();
-  return <section className="bench-conversation-trend" aria-label="当前分析趋势"
-    data-task-key={`analysis-${snapshot.id}`} data-task-version={snapshot.version}>
-    <h3>{snapshot.metric === "gdp" ? "人均 GDP" : metrics[snapshot.metric][0]}</h3>
-    <p className="bench-period">{snapshot.start}–{snapshot.end} · {units}</p>
-    {series.some(item => item.points.some(([, value]) => value !== null))
-      ? <Suspense fallback={<p>正在绘制趋势…</p>}>
-        <AnnualTrendChart first={snapshot.start} last={snapshot.end} series={series}
-          includeZero onYear={setYear} label={`${metrics[snapshot.metric][0]}趋势`} />
-        <ul className="bench-series-key" aria-label="图例">{series.map(item => <li key={item.code}>
-          <span aria-hidden="true" style={{ color: item.color }}>{item.dash ? "╌" : "━"}</span> {item.name}
-        </li>)}</ul>
-        {year !== undefined && year >= snapshot.start && year <= snapshot.end
-          && <p className="bench-period">{year} 年 · {series.map(item => {
-            const value = item.points.find(([point]) => point === year)?.[1];
-            return `${item.name} ${value == null ? "—" : figures.format(value)}`;
-          }).join(" · ")}</p>}
-      </Suspense> : <p>没有可绘制的数据。</p>}
-  </section>;
-}
-
-function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
+export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
   const rows = new Map(snapshot.countries.map(code => [code, new Map(snapshot.series[code] ?? [])]));
   const years = Array.from({ length: snapshot.end - snapshot.start + 1 }, (_, i) => snapshot.end - i);
-  return <div className="bench-raw-data" tabIndex={0} role="region" aria-label="原始数据滚动区">
+  return <div className="bench-raw-data" tabIndex={0} role="region" aria-label="原始数据滚动区"
+    data-task-key={`analysis-${snapshot.id}`} data-task-version={snapshot.version}>
     <table aria-label="原始数据">
       <caption>{metrics[snapshot.metric][0]} · {units}</caption>
       <thead><tr><th scope="col">年份</th>{snapshot.countries.map(code => <th scope="col" key={code}>{names[code]}</th>)}</tr></thead>
@@ -139,8 +118,9 @@ function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
   </div>;
 }
 
-export function WorkbenchResults({ snapshot, update, inspectingRows = false, onInspectRows }: {
-  snapshot: WorkbenchSnapshot; update: WorkbenchUpdate; inspectingRows?: boolean; onInspectRows?: () => void;
+export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onInspectRows }: {
+  snapshot: WorkbenchSnapshot; update: WorkbenchUpdate;
+  rawVisible: boolean; inlineRows: boolean; onInspectRows: () => void;
 }) {
   const [notice, setNotice] = useState("");
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
@@ -193,7 +173,7 @@ export function WorkbenchResults({ snapshot, update, inspectingRows = false, onI
         <p className="bench-period">{snapshot.start}–{snapshot.end} · {units}</p>
       </div>
       <div className="bench-heading-actions">
-      {onInspectRows && <Button variant="quiet" onClick={onInspectRows}>{inspectingRows ? "返回趋势" : "查看原始数据"}</Button>}
+      <Button variant="quiet" aria-pressed={rawVisible} onClick={onInspectRows}>{rawVisible ? "收起原始数据" : "查看原始数据"}</Button>
       <div className="bench-filter-anchor" ref={filterAnchor} onKeyDown={event => {
         if (filterOpen && event.key === "Escape") {
           event.preventDefault(); event.stopPropagation();
@@ -209,8 +189,8 @@ export function WorkbenchResults({ snapshot, update, inspectingRows = false, onI
       </div>
       </div>
     </header>
-    {inspectingRows && <WorkbenchRows snapshot={snapshot} />}
-    {!inspectingRows && <section className="bench-panel" aria-label="趋势与年度读数">
+    {inlineRows && <WorkbenchRows snapshot={snapshot} />}
+    {!inlineRows && <section className="bench-panel" aria-label="趋势与年度读数">
       <div className="bench-segmented" role="group" aria-label="快速选择时间范围">
         {spans.map(({label,first}) => <button key={label} type="button"
           aria-pressed={first === snapshot.start && endOfSource === snapshot.end}
