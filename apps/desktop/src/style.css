@@ -1216,7 +1216,7 @@ th button {
 .trend-preview-tabs.openui-tabs-clear .openui-tabs-trigger[data-state="active"] { background:var(--canvas); box-shadow:0 1px 2px var(--shadow); }
 .trend-preview-tabs.openui-tabs-clear .openui-tabs-trigger:focus-visible { outline-offset:-2px; }
 .preview-figure:has(.trend-preview-tabs) .trend-insight { margin-block-start:var(--space-2); }
-.figure-tools { display:flex; gap:var(--space-1); align-items:center; margin-inline-start:auto; }
+.figure-tools { display:flex; flex:none; gap:var(--space-1); align-items:center; margin-inline-start:auto; }
 .figure-preview.quiet { min-height:30px; line-height:1.2; color:var(--blue); font:var(--text-secondary) var(--font-ui); white-space:nowrap; }
 .preview-link {
   display:flex; align-items:center; width:100%; gap:var(--space-2); padding:var(--space-2) var(--space-3);
@@ -1273,22 +1273,38 @@ th button {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
+.panel-row, .panel-grid {
+  gap: var(--space-4);
+  align-items: start;
+}
 .panel-row {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4);
 }
 .panel-row > * {
-  flex: 1 1 140px;
+  flex: 1 1 min(100%, var(--panel-control-min));
   min-width: 0;
 }
-.panel-row > .panel-chart {
-  flex: 2 1 260px;
+.panel-row > :is(.panel-chart, .panel-table),
+.panel-row > :has(.panel-chart, .panel-table) {
+  flex: 2 1 min(100%, var(--panel-visual-min));
 }
 .panel-grid {
+  --panel-cell-min: var(--panel-control-min);
+  --panel-gap: var(--space-4);
   display: grid;
-  grid-template-columns: repeat(var(--panel-columns, 2), minmax(0, 1fr));
-  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--panel-cell-min),
+    calc((100% - (var(--panel-columns, 2) - 1) * var(--panel-gap)) / var(--panel-columns, 2))
+  )), 1fr));
+}
+.panel-grid:has(> :is(.panel-chart, .panel-table), > * :is(.panel-chart, .panel-table)) {
+  --panel-cell-min: var(--panel-visual-min);
+}
+/* 工程图和依靠宽画布的统计图不为了并排而牺牲文字或走线。 */
+:is(.panel-row, .panel-grid) > :is(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"]),
+:is(.panel-row, .panel-grid) > :has(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"]) {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
 }
 .panel-divider {
   border: 0;
@@ -1297,14 +1313,27 @@ th button {
 }
 .panel-group {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
 }
-.panel-group h4 {
+.panel-group > h4, .panel-table-title {
   margin: 0;
-  font-size: 18px;
-  line-height: 26px;
+  font: var(--text-figure) var(--font-ui);
   font-weight: 620;
   color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.panel-table {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.panel-table-title {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
 }
 .panel-text {
   color: var(--ink);
@@ -1446,6 +1475,7 @@ th button {
   margin: 0;
   font: inherit;
   letter-spacing: inherit;
+  overflow-wrap: anywhere;
 }
 .figure-heading small {
   font-size: 13px;
@@ -1505,15 +1535,6 @@ tr.selectable:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
-@container (max-width: 480px) {
-  .panel-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .panel-row {
-    flex-direction: column;
-  }
-}
-
 @media (max-width: 640px) {
   .panel-view { padding: 16px 14px 24px; }
   fieldset, .task, .reply-card, .panel-view article, .setting-group { padding-inline: 13px; }

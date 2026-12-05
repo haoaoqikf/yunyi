@@ -120,9 +120,9 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   }
   return (
     <SelectionContext.Provider value={{ selection, select }}>
-      <FigureActionsContext.Provider value={sideAction && key ? { show: expandPanel, key } : null}>
+      <FigureActionsContext.Provider value={sideAction && figureVisible && key ? { show: expandPanel, key } : null}>
       <FigureTitleContext.Provider value={titleFallback}>
-      <FigurePreviewContext.Provider value={preview}>
+      <FigurePreviewContext.Provider value={preview && figure !== null}>
       <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}>
         {(!innerLabel || showPanelExpand || !isStatic) && <header className="panel-head">
           {!innerLabel && <h3>{part.title}</h3>}

@@ -16,6 +16,7 @@ const runOpenUI = process.argv[2] === "openui";
 const runProgress = process.argv[2] === "progress";
 const runProgressive = process.argv[2] === "progressive";
 const runApprovedDesign = process.argv[2] === "approved-design";
+const runComposition = process.argv[2] === "composition";
 const runStatistics = process.argv[2] === "statistics";
 const runVisualLive = process.argv[2] === "visual-live";
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
@@ -38,6 +39,7 @@ function start(script, data, onEvent = () => {}) {
     ...(runDiscovery ? ["--discovery"] : []),
     ...((runOpenUI || runFlowDesign) && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
+    ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
     ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : [])],
     { env });
   const pending = new Map();
@@ -120,7 +122,7 @@ async function main() {
   let failed = true;
   try {
     if (!runVisualLive) {
-      provider = start(runStatistics ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start((runStatistics || runComposition) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : "delivery-core.py", data, forward);
@@ -193,6 +195,8 @@ async function main() {
         });
       } else if (runProgress) {
         await require("../scenarios/progress.cjs").progress(page);
+      } else if (runComposition) {
+        await require("../scenarios/composition.cjs").composition(page);
       } else if (runStatistics) {
         await require("../scenarios/statistics.cjs").statistics(page);
       } else if (runApprovedDesign) {

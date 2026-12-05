@@ -29,7 +29,7 @@ export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, sele
       {!legend && <div className="chart-axis-label chart-axis-x">{xLabel}</div>}
     </>
     : chart.kind === "pie" || chart.kind === "ring" ? <PieChart data={chart.rows} dataKey="value" categoryKey="label"
-      height={240} maxChartSize={218} legend={legend} variant={chart.kind === "ring" ? "donut" : "pie"} format="number"
+      height={240} maxChartSize={188} legend={legend} legendVariant="default" variant={chart.kind === "ring" ? "donut" : "pie"} format="number"
       customPalette={palette} onClick={rowClick} />
     : "key" in chart && (chart.kind === "bar"
       ? <BarChart {...axes} data={chart.rows} categoryKey={chart.key} condensed barRadius={4} maxBarWidth={40}

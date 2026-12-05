@@ -72,13 +72,66 @@ def panel():
     }
 
 
+def composition():
+    months = ["一月", "二月", "三月", "四月"]
+    revenue = chart("line", "营业额走势", "月份", [
+        {"label": "营业额", "values": [82, 97, 94, 115]},
+    ], categories=months, y={"label": "营业额", "unit": "万元"})
+    orders = chart("bar", "订单数量", "月份", [
+        {"label": "订单", "values": [160, 175, 152, 201]},
+    ], categories=months, y={"label": "订单", "unit": "单"})
+    table = {"type": "table", "title": "渠道明细", "select": "row", "columns": ["渠道", "金额（万元）"],
+             "rows": [["自营", "62"], ["合作", "34"], ["其他", "19"]]}
+    mix = chart("ring", "四月渠道构成", "渠道", [
+        {"label": "金额", "values": [62, 34, 19]},
+    ], categories=["自营", "合作", "其他"], y={"label": "金额", "unit": "万元"})
+    sensitivity = chart("line", "接下来六个月的新增收入", "月", [
+        {"label": "新增收入", "values": {"each": "month", "from": 1, "to": 6, "step": 1,
+                                     "expr": "month * growth"}},
+    ], y={"label": "新增收入", "unit": "万元"})
+    flow = {"type": "diagram", "kind": "flow", "title": "复盘流程",
+            "nodes": [{"id": "read", "label": "核对口径"}, {"id": "compare", "label": "对照渠道"}],
+            "edges": [{"from": "read", "to": "compare"}]}
+    return (
+        "四月营业额达 **115 万元**。先看营业额和订单有没有同向变化。\n\n"
+        + json.dumps({"component": {"type": "panel", "title": "门店经营复盘", "layout": {
+            "type": "vstack", "children": [
+                {"type": "grid", "columns": 3, "children": [
+                    {"type": "metric", "label": "四月营业额", "value": 115, "unit": "万元"},
+                    {"type": "metric", "label": "四月订单", "value": 201, "unit": "单"},
+                    {"type": "metric", "label": "较一月增长", "value": .402, "format": {"style": "percent", "digits": 1}},
+                ]},
+                {"type": "group", "title": "规模和需求", "children": [
+                    {"type": "row", "children": [revenue, orders]},
+                    {"type": "text", "tone": "muted", "text": "两张图的月份一致，单位分别为万元和单。"},
+                ]},
+                {"type": "group", "title": "四月收入来源", "children": [
+                    {"type": "grid", "columns": 3, "children": [mix, table]},
+                ]},
+                flow,
+            ],
+        }}}, ensure_ascii=False)
+        + "\n\n接下来只改变每月净增，看看半年后的差异。\n\n"
+        + json.dumps({"component": {"type": "panel", "title": "收入敏感性试算", "state": [
+            {"name": "growth", "kind": "number", "label": "每月净增", "default": 5,
+             "min": 2, "max": 10, "step": 1, "unit": "万元"},
+        ], "layout": {"type": "row", "children": [
+            {"type": "group", "title": "试算参数", "children": [{"type": "slider", "bind": "growth"}]},
+            sensitivity,
+        ]}}}, ensure_ascii=False)
+        + "\n\n这里只演示净增变化，不作为预测。"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
-    data = parser.parse_args().data_dir.resolve()
+    parser.add_argument("--composition", action="store_true")
+    args = parser.parse_args()
+    data = args.data_dir.resolve()
     data.mkdir(parents=True)
     source = json.dumps({"component": panel()}, ensure_ascii=False)
-    with FakeProvider("openai", [{"kind": "text", "text": "统计图如下。\n\n" + source}]) as provider:
+    with FakeProvider("openai", [{"kind": "text", "text": composition() if args.composition else "统计图如下。\n\n" + source}]) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,

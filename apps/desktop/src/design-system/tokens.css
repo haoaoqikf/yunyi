@@ -40,6 +40,8 @@
   --split-reading-width: 524px;
   --toolbar-height: 48px;
   --chart-height: 320px;
+  --panel-visual-min: 304px;
+  --panel-control-min: 152px;
   --bubble-radius: 20px;
   --space-1: 4px;
   --space-2: 8px;

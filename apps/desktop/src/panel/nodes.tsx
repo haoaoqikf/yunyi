@@ -203,6 +203,7 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
     case "table":
       return (
         <div className="panel-table">
+        {path && node.title && <h4 className="panel-table-title">{node.title}</h4>}
         <SortableTable
           label={node.title ?? "面板表格"}
           columns={node.columns}
