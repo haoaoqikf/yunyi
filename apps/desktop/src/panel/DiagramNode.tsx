@@ -9,7 +9,7 @@ export type DiagramItem = {
   start?: string; end?: string; progress?: number; attributes?: DiagramAttribute[];
 };
 type Cardinality = "1" | "0..1" | "0..*" | "1..*";
-type DiagramEdge = { from: string; to: string; label?: string; from_cardinality?: Cardinality; to_cardinality?: Cardinality };
+export type DiagramEdge = { from: string; to: string; label?: string; from_cardinality?: Cardinality; to_cardinality?: Cardinality };
 type DiagramGroup = { id: string; label: string };
 
 export type DiagramNode = {
@@ -62,8 +62,7 @@ function flowRanks(node: DiagramNode) {
 function layoutDiagram(node: DiagramNode) {
   const groups = new Map((node.groups ?? []).map((group, index) => [group.id, index]));
   const layered = node.kind === "architecture" && groups.size > 0;
-  const fixed = node.kind === "flow" && node.flowLanes != null;
-  const ranks = fixed ? new Map(node.nodes.map(({id, rank}) => [id, rank ?? 0])) : layered
+  const ranks = layered
     ? new Map(node.nodes.map((item) => [item.id, groups.get(item.group ?? "") ?? groups.size]))
     : flowRanks(node);
   const rows: DiagramItem[][] = [];
@@ -75,11 +74,11 @@ function layoutDiagram(node: DiagramNode) {
   const crossHalf = (horizontal ? boxHeight : boxWidth) / 2;
   const start = 50 + primaryHalf;
   const crossStart = 34 + crossHalf;
-  const maxRow = fixed ? node.flowLanes! : Math.max(1, ...rows.filter(Boolean).map((items) => items.length));
+  const maxRow = Math.max(1, ...rows.filter(Boolean).map((items) => items.length));
   const forwardEnd = crossStart * 2 + crossStep * (maxRow - 1);
   const returnCount = node.edges.filter((edge) => (ranks.get(edge.to) ?? 0) <= (ranks.get(edge.from) ?? 0)).length;
   const primarySize = start * 2 + primaryStep * Math.max(0, rows.length - 1);
-  const crossSize = forwardEnd + (fixed || returnCount ? (horizontal ? 58 : 72) : 0);
+  const crossSize = forwardEnd + (returnCount ? (horizontal ? 58 : 72) : 0);
   const width = horizontal ? primarySize : crossSize;
   const height = horizontal ? crossSize : primarySize;
   const xy = (primary: number, cross: number) => horizontal ? [primary, cross] as const : [cross, primary] as const;
@@ -88,7 +87,7 @@ function layoutDiagram(node: DiagramNode) {
   rows.forEach((items, rank) => {
     items.forEach((item, index) => {
       const primary = start + rank * primaryStep;
-      const cross = crossStart + crossStep * (fixed ? item.lane ?? 0 : index + (maxRow - items.length) / 2);
+      const cross = crossStart + crossStep * (index + (maxRow - items.length) / 2);
       const [x, y] = xy(primary, cross);
       position.set(item.id, { x, y, primary, cross, rank });
     });
@@ -217,13 +216,12 @@ export function DiagramView({ node }: { node: DiagramNode }) {
           ))}
           {node.nodes.map((item) => {
             const at = shape.position.get(item.id)!;
-            const caption = node.kind === "flow" && item.group ? groupLabel.get(item.group) : undefined;
             const summary = lines(item.label, item.shape === "decision" ? 14 : 18);
             const x = at.x - boxWidth / 2, y = at.y - boxHeight / 2;
             const terminalState = item.shape === "initial" || item.shape === "final";
             return (
               <g data-diagram-node={item.id} key={item.id}>
-                <title>{[item.label, caption, item.detail].filter(Boolean).join(" · ")}</title>
+                <title>{[item.label, item.detail].filter(Boolean).join(" · ")}</title>
                 {terminalState ? (<>
                   {item.shape === "final" && <circle cx={at.x} cy={at.y} r="10" stroke="var(--data-primary)" fill="none" />}
                   <circle cx={at.x} cy={at.y} r={item.shape === "final" ? 6 : 10} fill="var(--data-primary)" />
@@ -234,13 +232,10 @@ export function DiagramView({ node }: { node: DiagramNode }) {
                   <rect x={x} y={y} width={boxWidth} height={boxHeight} rx={item.shape === "terminal" || node.kind === "state" ? 24 : 10}
                     fill="var(--surface)" stroke={item.shape === "terminal" ? "var(--data-primary)" : "var(--line)"} />
                 )}
-                <text x={at.x + (terminalState ? 15 : 0)} y={at.y + (summary.length > 1 ? -4 : 5) - (caption ? 6 : 0)}
+                <text x={at.x + (terminalState ? 15 : 0)} y={at.y + (summary.length > 1 ? -4 : 5)}
                   textAnchor={terminalState ? "start" : "middle"} fill="var(--ink)" fontSize="12">
                   {summary.map((part, index) => <tspan key={index} x={at.x + (terminalState ? 15 : 0)} dy={index ? 15 : 0}>{part}</tspan>)}
                 </text>
-                {caption && <text x={at.x} y={at.y + 19} textAnchor="middle" fill="var(--muted)" fontSize="9">
-                  {lines(caption, 18)[0]}
-                </text>}
               </g>
             );
           })}

@@ -1,0 +1,88 @@
+/* 流程图与答案同列，独立视口只滚动，不缩小阅读字号。 */
+.flow-figure {
+  --flow-wire: var(--muted);
+  --flow-fill: color-mix(in srgb, var(--surface), var(--fill) 58%);
+}
+.flow-viewport {
+  position: relative;
+  max-block-size: min(68vh, 660px);
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
+}
+.resource-panel .flow-viewport { max-block-size: none; }
+.flow-canvas { margin: 0 auto; text-align: start; }
+.flow-viewport[data-flow-stream="true"] .flow-canvas { margin-inline-start: 0; }
+.flow-canvas .react-flow { font-family: var(--font-ui); background: none; }
+.flow-canvas .react-flow__node { cursor: default; }
+.flow-canvas .react-flow__node:focus-visible > .flow-node {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.flow-canvas .flow-hidden-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+.flow-node {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 12px 14px;
+  color: var(--ink);
+  background: var(--flow-fill);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  font: 500 14px/21px var(--font-ui);
+  text-align: center;
+}
+.flow-node > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.flow-node > svg { flex: none; color: var(--muted); }
+.flow-node[data-kind=decision] {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  grid-template-columns: 1fr;
+  gap: 3px;
+  padding-block: 7px;
+  background: var(--surface);
+  border-color: var(--control-line);
+  border-radius: var(--radius-2);
+  font-weight: 610;
+}
+.flow-node[data-kind=terminal] {
+  border-radius: var(--radius-3);
+  background: var(--surface);
+  font-weight: 610;
+}
+.flow-link .react-flow__edge-path {
+  fill: none;
+  stroke: var(--flow-wire);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.flow-link-return .react-flow__edge-path {
+  stroke-dasharray: 4 4;
+  opacity: .76;
+}
+.flow-branch {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 1px 6px;
+  white-space: nowrap;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font: 550 13px/19px var(--font-ui);
+}
+@media (forced-colors: active) {
+  .flow-node, .flow-branch { border-color: CanvasText; }
+}

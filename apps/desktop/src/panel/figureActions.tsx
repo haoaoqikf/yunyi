@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import { ActionDisclosure } from "../design-system/components/ActionDisclosure";
 
+export const DiagramProgress = createContext(false);
+
 export const FigureActionsContext = createContext<(() => void) | null>(null);
 export const FigureTitleContext = createContext<string | undefined>(undefined);
 

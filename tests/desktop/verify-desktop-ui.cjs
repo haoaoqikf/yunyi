@@ -44,6 +44,12 @@ const scenarios = {
     restart: true,
     deliveryFixture: true,
   },
+  "flow-design": {
+    provider: [path.join(deliverySupport, "structured-fixture.py"), "--openui-check"],
+    script: "flow-native.cjs",
+    args: (ctx) => [ctx.out],
+    deliveryFixture: true,
+  },
   views: {
     provider: ["serve-fake-provider.py", "--tool", "views"],
     script: "verify-views.cjs",

@@ -138,6 +138,31 @@ def main():
                          '目录","rank":1,"lane":0,"shape":"terminal"}],"edges":[',
                          '{"source":"work","target":"fallback","label":"否"}',
                          '],"tail":"没有工作目录时直接用默认目录。"}']
+                if "从需求到成图" in user_text:
+                    parts = [encode({
+                        "body": "先判断是否需要用图，再决定呈现形式。",
+                        "title": "从需求到成图的流程", "lanes": 3,
+                        "nodes": [
+                            {"id": key, "label": label, "rank": rank, "lane": lane, "shape": shape}
+                            for key, label, rank, lane, shape in (
+                                ("request", "收到需求", 0, 1, "terminal"),
+                                ("needs", "需要用图说明趋势、比较、构成或流程吗？", 1, 1, "decision"),
+                                ("data", "数据与事实齐备，且有出处吗？", 2, 1, "decision"),
+                                ("text", "直接用文字回答", 2, 2, "terminal"),
+                                ("fill", "补充数据或标记缺失", 3, 0, "process"),
+                                ("type", "选择图形类型", 3, 1, "process"),
+                                ("deliver", "在对话中交付", 4, 1, "terminal"),
+                            )
+                        ],
+                        "edges": [
+                            {"source": a, "target": b, "label": label}
+                            for a, b, label in (("request", "needs", None), ("needs", "data", "是"),
+                                                ("needs", "text", "否"), ("data", "type", "是"),
+                                                ("data", "fill", "否"), ("fill", "data", "补齐后复核"),
+                                                ("type", "deliver", None))
+                        ],
+                        "tail": "有足够信息再用图；不需要时就直接回答。",
+                    })]
                 if "中途停止流程图" in user_text:
                     parts[0] = parts[0].replace("保存目录", "中途停止示例")
                 if "坏格式流程图" in user_text:

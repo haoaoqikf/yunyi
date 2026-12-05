@@ -176,7 +176,7 @@ const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false,
     : text, [text, unfinished]);
   const context = useMemo(() => ({ source, onOpen, resources, unfinished }), [source, onOpen, resources, unfinished]);
   return (
-    <div className={formatted ? "body markdown" : "body"}>
+    <div className={formatted ? "body markdown" : "body"} data-message-copy-body>
       {formatted ? (
         <ReplyMarkdownContext.Provider value={context}>
           <Markdown skipHtml urlTransform={allowUrl} remarkPlugins={markdownPlugins} components={components}>
@@ -221,7 +221,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     cursor = Math.max(cursor, end);
     return [
       renderText(clean(text), index),
-      <Card key={`visual-${index}`} part={part} messageId={messageId} block={index} />,
+      <Card key={`visual-${index}`} part={part} messageId={messageId} block={index} inProgress={unfinished} />,
     ];
   });
   const tail = parts.length === 0 ? content : clean(points.slice(cursor).join(""));

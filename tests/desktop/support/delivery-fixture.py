@@ -80,7 +80,7 @@ def main():
         url = f"http://127.0.0.1:{pdf.server_port}/delivery.pdf"
         steps = [
             {"kind": "tool", "name": "create_web_artifact", "args": {"name": "delivery.html", "html": HTML}},
-            {"kind": "text", "text": "网页已生成，可以预览。"},
+            {"kind": "text", "text": "网页已生成，可以预览。\n\n**校验代码：**\n\n```python\nfor i in range(2):\n    print(i)\n```"},
         ]
         for sequence in ("第一次", "第二次"):
             steps.extend([

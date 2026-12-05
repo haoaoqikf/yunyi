@@ -67,8 +67,11 @@ async function openUI(page, { data, core }) {
   advance(1);
   await waitCount(nodes, 1);
   await waitCount(edges, 0);
-  const firstX = await nodes.first().locator("text").getAttribute("x");
-  const firstY = await nodes.first().locator("text").getAttribute("y");
+  const positionOf = node => {
+    const box = node.getBoundingClientRect(), view = node.closest(".flow-viewport").getBoundingClientRect();
+    return [Math.round(box.left - view.left), Math.round(box.top - view.top)];
+  };
+  const firstPosition = await nodes.first().evaluate(positionOf);
   advance(2);
   for (let tries = 0; tries < 100 && !fs.existsSync(path.join(data, "visual-sent-2")); tries++) {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -79,8 +82,7 @@ async function openUI(page, { data, core }) {
   advance(3);
   await waitCount(nodes, 2);
   await waitCount(edges, 0);
-  assert.equal(await nodes.first().locator("text").getAttribute("x"), firstX);
-  assert.equal(await nodes.first().locator("text").getAttribute("y"), firstY);
+  assert.deepEqual(await nodes.first().evaluate(positionOf), firstPosition);
   advance(4);
   await waitCount(edges, 1);
   assert.equal(await page.getByText("没有工作目录时直接用默认目录。", { exact: true }).count(), 0);

@@ -6,7 +6,7 @@ import { evaluate } from "./panel/expr";
 import { PanelExpandContext } from "./panel/expand";
 import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
-import { FigureActionsContext, FigureTitleContext, FigureChromeTitleContext } from "./panel/figureActions";
+import { DiagramProgress, FigureActionsContext, FigureTitleContext, FigureChromeTitleContext } from "./panel/figureActions";
 import { PanelLayout } from "./openui/PanelLayout";
 import { PanelRuntimeProvider, usePanel } from "./panel/runtime";
 import { SelectionContext, type PanelSelection } from "./panel/selection";
@@ -161,19 +161,23 @@ export function PanelCard({
   messageId,
   block,
   side = false,
+  inProgress = false,
 }: {
   part: Panel;
   messageId?: number;
   block?: number;
   side?: boolean;
+  inProgress?: boolean;
 }) {
   const storageKey =
     messageId !== undefined && messageId > 0
       ? `panel:${messageId}:${part.title}`
       : undefined;
   return (
+    <DiagramProgress.Provider value={inProgress}>
     <PanelRuntimeProvider panel={part} storageKey={storageKey}>
       <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} chromeTitle={side ? part.title : undefined} />
     </PanelRuntimeProvider>
+    </DiagramProgress.Provider>
   );
 }

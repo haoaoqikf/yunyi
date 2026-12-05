@@ -10,6 +10,8 @@ const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
 const runDiscovery = process.argv[2] === "discovery";
 const runSuggestions = process.argv[2] === "suggestions";
+const runClipboard = process.argv[2] === "clipboard";
+const runFlowDesign = process.argv[2] === "flow-design";
 const runOpenUI = process.argv[2] === "openui";
 const runProgress = process.argv[2] === "progress";
 const runProgressive = process.argv[2] === "progressive";
@@ -20,7 +22,7 @@ const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
 if (runVisualLive && !liveKey) throw new Error("缺少 OPENCODE_GO_API_KEY，未运行真实模型");
 delete process.env.OPENCODE_GO_API_KEY;
 const repo = path.resolve(__dirname, "../../..");
-const dist = path.join(repo, "apps/desktop/dist");
+const dist = path.resolve(process.env.YUNYI_E2E_DIST || path.join(repo, "apps/desktop/dist"));
 const python = process.env.YUNYI_TEST_PYTHON || "python";
 const types = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".html": "text/html; charset=utf-8" };
 const { app: { security: { csp } } } = require("../../../apps/desktop/src-tauri/tauri.conf.json");
@@ -34,7 +36,7 @@ function start(script, data, onEvent = () => {}) {
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : []),
     ...(runDiscovery ? ["--discovery"] : []),
-    ...(runOpenUI && script === "structured-fixture.py" ? ["--openui-check"] : []),
+    ...((runOpenUI || runFlowDesign) && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : [])],
     { env });
@@ -118,7 +120,7 @@ async function main() {
   let failed = true;
   try {
     if (!runVisualLive) {
-      provider = start(runStatistics ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start(runStatistics ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : "delivery-core.py", data, forward);
@@ -157,8 +159,12 @@ async function main() {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
-      if (runDiscovery) {
+      if (runClipboard) {
+        await require("../scenarios/clipboard.cjs").clipboard(page);
+      } else if (runDiscovery) {
         await require("../scenarios/discovery.cjs").discovery(page, { calls, core, data, events });
+      } else if (runFlowDesign) {
+        await require("../scenarios/flow-design.cjs").flowDesign(page);
       } else if (runOpenUI) {
         await require("../scenarios/openui.cjs").openUI(page, { data, core });
       } else if (runVisualLive) {

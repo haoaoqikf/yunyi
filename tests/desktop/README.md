@@ -55,3 +55,8 @@ npm run test:e2e:desktop -- delivery
 ### 项目发现
 `node tests/desktop/run.cjs browser discovery` 启动独立数据库和真实核心。Windows 使用实际 PowerShell 请求隔离的 HTTP 发布源；Linux 夹具替代 PowerShell 本身，以覆盖核心调度、去重、消息、通知事件与 Chromium 界面。Linux 不验证操作系统通知。
 安装版手动验收：在隔离实例开启提醒，建立真实来源基线后使受控测试来源公布一条含已知当前版本影响的发布；关闭窗口但保留托盘，等待后台触发。应收到一条系统通知，点击应打开云仪并定位项目消息。随后重开、暂停与完全退出，分别确认不重复通知、无后续送达、退出期间不采样。
+
+### 流程图与复制样板
+- `npm run test:e2e -- browser flow-design`：与同一份中文分支流程对照，检查布局稳定性、文字和走线、窄窗、深色与右侧展开。设 `YUNYI_CHAT_LAYOUT_EVIDENCE` 保存截图。
+- `npm run test:e2e -- browser clipboard`：真实 Chromium 剪贴板复制后粘贴核对，覆盖右键菜单、两种消息及键盘快捷键。
+- Windows 安装版交付验收已把复制并入 `delivery`，另有 `npm run test:e2e:desktop -- flow-design`。需要原生 WebView2；浏览器分组不能替代原生菜单验收。

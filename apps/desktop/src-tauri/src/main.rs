@@ -93,9 +93,23 @@ fn main() {
                 .path()
                 .local_data_dir()?
                 .join(format!("{}.webview", app.config().identifier));
-            WebviewWindowBuilder::from_config(app, window)?
+            let webview = WebviewWindowBuilder::from_config(app, window)?
                 .data_directory(webview_dir)
                 .build()?;
+
+            // 宿主关闭浏览器默认菜单，也覆盖无法被应用 DOM 事件捕获的隔离预览 iframe。
+            // WebView2 中已经嵌入的页面不会被读取或注入代码。
+            #[cfg(windows)]
+            webview.with_webview(|view| unsafe {
+                let result = view
+                    .controller()
+                    .CoreWebView2()
+                    .and_then(|core| core.Settings())
+                    .and_then(|settings| settings.SetAreDefaultContextMenusEnabled(false));
+                if let Err(error) = result {
+                    eprintln!("无法关闭 WebView2 默认右键菜单：{error}");
+                }
+            })?;
 
             let open = MenuItem::with_id(app, "open", "打开云仪", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;

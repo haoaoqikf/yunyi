@@ -1,5 +1,6 @@
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
+const { clipboard } = require("../scenarios/clipboard.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -12,6 +13,7 @@ async function main() {
   try {
     await page.locator(".composer textarea").waitFor({timeout: 60000});
     await delivery(page, {data}, { restarted: phase === "restart" });
+    if (phase !== "restart") await clipboard(page, { alreadyDelivered: true });
   } catch (error) {
     await page.screenshot({path: path.join(out, "delivery-" + (phase || "initial") + "-failure.png")}).catch(() => {});
     throw error;

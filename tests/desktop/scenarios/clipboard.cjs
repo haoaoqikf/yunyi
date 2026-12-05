@@ -1,0 +1,88 @@
+/** 在实际输入框里粘贴并验值，不替换 Clipboard API 或只检查点击。 */
+const assert = require("node:assert/strict");
+
+async function clipboard(page, { alreadyDelivered = false } = {}) {
+  const question = "做个网页给我看";
+  const editor = page.getByRole("textbox", { name: "消息", exact: true });
+  await editor.waitFor();
+  if (!alreadyDelivered) {
+    await editor.fill(question);
+    await editor.press("Enter");
+  }
+  const user = page.locator('article[data-author="user"]', { hasText: question }).first();
+  const reply = page.locator('article[data-author="assistant"]', { hasText: "网页已生成，可以预览。" }).first();
+  const source = reply.getByText("网页已生成，可以预览。", { exact: true });
+  const menu = page.getByRole("menu", { name: "所选文字" });
+  await source.waitFor();
+  async function paste(expected) {
+    await editor.fill("");
+    await editor.focus();
+    await editor.press("Control+V");
+    assert.equal(await editor.inputValue(), expected);
+  }
+  await page.evaluate(() => {
+    window.__copyContext = [];
+    document.addEventListener("contextmenu", (event) => {
+      window.__copyContext.push(event.defaultPrevented);
+    });
+  });
+
+  const brand = page.locator(".brand");
+  await brand.click({ button: "right" });
+  assert.equal(await menu.count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.__copyContext), [true]);
+  console.log("PASS 无选区右键被应用接管，不显示操作项");
+
+  const expected = "网页已生成";
+  await source.scrollIntoViewIfNeeded();
+  const point = await source.evaluate((node, length) => {
+    const range = document.createRange();
+    range.setStart(node.firstChild, 0);
+    range.setEnd(node.firstChild, length);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const {left, right, top, bottom} = range.getBoundingClientRect();
+    return [(left + right) / 2, (top + bottom) / 2];
+  }, expected.length);
+  // 原生 Windows 测试也走实际右键动作，不通过 dispatchEvent 模拟。
+  await page.mouse.click(point[0], point[1], { button: "right" });
+  const item = menu.getByRole("menuitem", { name: "复制", exact: true });
+  await item.waitFor();
+  assert.equal(await menu.getByRole("menuitem").count(), 1);
+  await page.waitForFunction(node => node === document.activeElement, await item.elementHandle());
+  await item.press("Enter");
+  await menu.waitFor({ state: "detached" });
+  await paste(expected);
+
+  await source.scrollIntoViewIfNeeded();
+  await source.evaluate(node => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    const range = document.createRange();
+    range.setStart(node.firstChild, 0);
+    range.setEnd(node.firstChild, 2);
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.keyboard.press("Control+C");
+  await paste("网页");
+  console.log("PASS 选区右键只有复制，实际粘贴文本正确；Ctrl+C / Ctrl+V 保持正常");
+
+  const userCopy = user.getByRole("button", { name: "复制提问", exact: true });
+  await userCopy.focus();
+  assert.equal(await userCopy.evaluate(node => getComputedStyle(node.parentElement).opacity), "1");
+  await userCopy.press("Enter");
+  await user.getByRole("status").filter({ hasText: "已复制" }).waitFor();
+  await paste(question);
+
+  await reply.hover();
+  const replyCopy = reply.getByRole("button", { name: "复制回答", exact: true });
+  await replyCopy.click();
+  await reply.getByRole("status").filter({ hasText: "已复制" }).waitFor();
+  // 仅保留渲染过的正文；不能带 Markdown 星号、资源入口或图形协议。
+  await paste("网页已生成，可以预览。\n\n校验代码：\n\nfor i in range(2):\n    print(i)");
+  await editor.fill("");
+  console.log("PASS 提问/回答均可一键复制，保留段落、代码缩进与换行");
+}
+module.exports = { clipboard };

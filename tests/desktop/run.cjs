@@ -15,6 +15,7 @@ if (layer === "desktop") {
   run(process.execPath, [path.join(__dirname, "verify-desktop-ui.cjs"), scenario ?? "delivery", ...options]);
 } else if (layer === "browser") {
   const groups = {
+    clipboard: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "clipboard"]),
     delivery: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs")]),
     resources: () => run(process.execPath, [path.join(__dirname, "scenarios/verify-resource-browser.cjs")]),
     discovery: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "discovery"]),
@@ -22,10 +23,11 @@ if (layer === "desktop") {
     progress: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "progress"]),
     progressive: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "progressive"]),
     "approved-design": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "approved-design"]),
+    "flow-design": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "flow-design"]),
     openui: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "openui"]),
     statistics: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "statistics"]),
   };
-  if (scenario && !Object.hasOwn(groups, scenario)) throw Error("可选浏览器场景：delivery、resources、suggestions、discovery、progress、progressive、approved-design、openui、statistics");
+  if (scenario && !Object.hasOwn(groups, scenario)) throw Error("可选浏览器场景：clipboard、delivery、resources、suggestions、discovery、progress、progressive、approved-design、flow-design、openui、statistics");
   if (scenario) groups[scenario](); else for (const group of Object.values(groups)) group();
 } else if (layer === "core") {
   if (process.platform !== "win32") throw Error("真实核心子进程套件需要 Windows；Chromium 桥接验证可在 Linux 运行。");

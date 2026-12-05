@@ -1,0 +1,12 @@
+Third-party notices for flow diagrams
+
+React Flow (@xyflow/react) 12.12.1
+MIT license. See react-flow-MIT.txt.
+Source: https://github.com/xyflow/xyflow
+Exact package: https://registry.npmjs.org/@xyflow/react/-/react-12.12.1.tgz
+
+elkjs 0.11.1
+Eclipse Public License 2.0. See elkjs-EPL-2.0.txt.
+Source: https://github.com/kieler/elkjs
+Layout kernel source: https://github.com/eclipse-elk/elk
+Exact package: https://registry.npmjs.org/elkjs/-/elkjs-0.11.1.tgz

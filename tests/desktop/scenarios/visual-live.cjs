@@ -248,7 +248,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         const reply = await finalReply();
         const figure = reply.locator("[data-yunyi-openui] .panel-diagram").first();
         await figure.waitFor();
-        const svg = figure.locator("svg[role=img]");
+        const svg = figure.locator(".diagram-viewport");
+        await svg.locator("[data-diagram-edge]").first().waitFor();
         assert(await svg.locator("[data-diagram-node]").count() >= (id.endsWith("branch") ? 4 : 2));
         assert(await svg.locator("[data-diagram-edge]").count() >= (id.endsWith("branch") ? 3 : 1));
         assert.doesNotMatch(await reply.innerText(), /"component"|"nodes"|FlowNode\(|未能.*(?:生成|显示)/);
@@ -276,7 +277,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           assert.equal(await reply.locator("code.language-yunyi-openui").count(), 0);
         }
         if (id === "native-flow") {
-          const svg = visualBlock.locator("svg[role=img]");
+          const svg = visualBlock.locator(".diagram-viewport");
+          await svg.locator("[data-diagram-edge]").first().waitFor();
           assert(await svg.locator("[data-diagram-edge]").count() >= 4, "目录的分支未完整表达");
           const readable = visualBlock.locator(".diagram-transcript");
           await visualBlock.locator("[aria-label=图形选项]").click();

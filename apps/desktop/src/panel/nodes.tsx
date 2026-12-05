@@ -9,6 +9,7 @@ import { usePanel, usePanelValue } from "./runtime";
 import { useSelection } from "./selection";
 
 const PanelChartNode = lazy(() => import("./ChartNode").then((m) => ({ default: m.PanelChartNode })));
+const FlowDiagram = lazy(() => import("./FlowDiagram"));
 const DiagramView = lazy(() => import("./DiagramNode").then((m) => ({ default: m.DiagramView })));
 
 type BoundNode = Extract<
@@ -216,7 +217,7 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
         </ol>
       );
     case "diagram":
-      return <Suspense fallback={null}><DiagramView node={node} /></Suspense>;
+      return <Suspense fallback={null}>{node.kind === "flow" ? <FlowDiagram node={node} /> : <DiagramView node={node} />}</Suspense>;
     case "disclosure":
       return (
         <ol className="steps">

@@ -98,8 +98,8 @@ async function progressive(page, { data }) {
   assert.equal(await chartHandle.evaluate((el) => el.isConnected), true, "图表实例不重挂");
   assert.equal(await sliderHandle.evaluate((el) => el.isConnected), true, "控件不重挂");
   const diagram = reply.getByRole("region", { name: "目录决策" });
-  await diagram.locator("svg[role=img]").waitFor();
-  assert.equal(await diagram.locator("svg[role=img]").getByText("否", { exact: true }).count(), 1, "流程图表达分支");
+  await diagram.locator(".diagram-viewport").waitFor();
+  assert.equal(await diagram.locator(".diagram-viewport").getByText("否", { exact: true }).count(), 1, "流程图表达分支");
   const comparison = reply.getByRole("table", { name: "核对时间" });
   await comparison.getByRole("button", { name: "耗时" }).click();
   assert.match(await comparison.getByRole("row").nth(1).innerText(), /默认/);
@@ -200,7 +200,7 @@ async function progressive(page, { data }) {
   await editor.waitFor();
   await page.reload();
   const restored = page.locator("article[data-author=assistant][id^=msg-]").first();
-  await restored.getByRole("region", { name: "目录决策" }).locator("svg[role=img]").waitFor();
+  await restored.getByRole("region", { name: "目录决策" }).locator(".diagram-viewport").waitFor();
   assert.deepEqual(await restored.locator(".body, section.panel").evaluateAll((items) =>
     items.map((item) => item.getAttribute("aria-label") ?? item.textContent.trim())), order);
   console.log("PASS 真实核心流式链路：正文→图→控件→说明；柱图只见已配对数据，参数保留至最终回答");

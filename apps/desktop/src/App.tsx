@@ -27,6 +27,7 @@ import {
   type ResourceReference,
 } from "./client";
 import { contextualSuggestions, ConversationSuggestions, STARTER_SUGGESTIONS } from "./ConversationSuggestions";
+import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { ProjectDiscovery } from "./ProjectDiscovery";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
@@ -773,6 +774,7 @@ function DesktopApp() {
       data-preview-dragging={previewLayout.dragging || undefined}
       data-connection={connection}
     >
+      <CopyContextMenu />
       <header className="toolbar" ref={toolbar}>
         <div className="brand">
           <span className="brand-mark"><Icon name="cloud" size="brand" /></span>
@@ -874,6 +876,9 @@ function DesktopApp() {
                   ))}
                 </div>
               ))}
+              {((m.role === "用户" || m.role === "云仪") && m.status !== "生成中" && m.body.trim()) && (
+                <MessageCopy author={m.role === "用户" ? "user" : "assistant"} />
+              )}
               {messageSurfaces(m.id)}
               {m.id === lastMessage?.id && (
                 <ConversationSuggestions items={suggestions} label="建议的下一步" onChoose={chooseSuggestion} />
