@@ -13,12 +13,23 @@ from yunyi_core.service import Service
 import finance_review
 import inspection_review
 import school_review
+import rail_review
 
 
 def make_service(*args, **kwargs):
     service = Service(*args, discovery_feeds=(),
                       structured_domains={"finance": finance_review, "inspection": inspection_review,
-                                          "school": school_review}, **kwargs)
+                                          "school": school_review, "rail": rail_review}, **kwargs)
+    if SLOW_RAIL:
+        from threading import Event
+        original = rail_review.project
+
+        def controlled_project(sources, selection, read):
+            if selection["hold"]:
+                # Just the fixture can park this work; the browser kills/restarts the process.
+                Event().wait(60)
+            return original(sources, selection, read)
+        rail_review.project = controlled_project
     if "--fail-first-plan" in sys.argv:
         read = service.supply_analyses._read
         lock = Lock()
@@ -36,7 +47,12 @@ def make_service(*args, **kwargs):
     return service
 
 
+SLOW_RAIL = "--slow-rail" in sys.argv
+
+
 if __name__ == "__main__":
+    if SLOW_RAIL:
+        sys.argv.remove("--slow-rail")
     if "--fail-first-plan" in sys.argv:
         # Keep the test-only option out of the production CLI parser.
         make = make_service

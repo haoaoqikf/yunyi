@@ -8,8 +8,9 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 const { delivery } = require("../scenarios/delivery.cjs");
-const roles = /^(finance|inspection|school)-review$/.exec(process.argv[2])?.[1];
+const roles = /^(finance|inspection|school|rail)-review$/.exec(process.argv[2])?.[1];
 const rolesConfigurations = {
+  rail: ["rail-fixture.py", "../scenarios/rail-review.cjs", "railReview"],
   finance: ["finance-fixture.py", "../scenarios/finance-review.cjs", "financeReview"],
   inspection: ["inspection-fixture.py", "./inspection-browser.cjs", "inspectionReview"],
   school: ["../scenarios/school-fixtures.py", "../scenarios/school-review.cjs", "schoolReview"],
@@ -77,11 +78,13 @@ function start(script, data, onEvent = () => {}, extra = []) {
   let readyReject;
   let readyTimer;
   let diagnostics = "";
+  let accepting = true;
   const ready = new Promise((resolve, reject) => {
     readyResolve = resolve; readyReject = reject;
     readyTimer = setTimeout(() => reject(new Error("测试进程启动超时：" + script)), 20000);
   });
   const settled = (error) => {
+    accepting = false;
     clearTimeout(readyTimer);
     readyReject(error);
     for (const p of pending.values()) {
@@ -90,6 +93,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     pending.clear();
   };
   child.on("error", settled);
+  child.stdin.on("error", settled);
   child.on("exit", (code) => settled(new Error(`测试进程退出：${script} (${code}) ${diagnostics}`)));
   child.stderr.on("data", (chunk) => { if (!runVisualLive) diagnostics = (diagnostics + chunk).slice(-2000); });
   stdout.on("line", (line) => {
@@ -107,6 +111,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
   return {
     ready,
     request(packet) {
+      if (!accepting || !child.stdin.writable) return Promise.reject(new Error("测试核心传输已关闭"));
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => { pending.delete(packet.id); reject(new Error("核心请求超时：" + packet.method)); }, runVisualLive ? visualTimeout + 10000 : 24000);
         pending.set(packet.id, { resolve, reject, timer });
@@ -114,12 +119,14 @@ function start(script, data, onEvent = () => {}, extra = []) {
       });
     },
     async crash() {
+      accepting = false;
       if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
       const exit = new Promise(resolve => child.once("exit", resolve));
       child.kill("SIGKILL");
       await exit;
     },
     async close() {
+      accepting = false;
       if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
       const exit = new Promise((resolve) => child.once("exit", resolve));
       child.stdin.end();
@@ -161,7 +168,7 @@ async function main() {
       provider = start((runStatistics || runComposition || matrixGroup || pairGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
-    core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : []);
+    core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : []);
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
@@ -212,13 +219,15 @@ async function main() {
         const generated = spawnSync(python, ["-X", "utf8", path.join(__dirname, script), input], { encoding: "utf8" });
         assert.equal(generated.status, 0, generated.stderr || String(generated.error));
         const fixture = roles === "inspection" ? JSON.parse(generated.stdout) : undefined;
-        const files = roles === "finance" ? generated.stdout.trim().split(/\r?\n/)
+        const files = (roles === "finance" || roles === "rail") ? generated.stdout.trim().split(/\r?\n/)
           : roles === "school" ? ["课程与资源.xlsx", "教师可用.csv", "教室停用.csv"].map(file => path.join(input, file)) : undefined;
         await require(scenario)[method](page, {
           fixture, files, faultInjected: roles === "inspection", request: packet => core.request(packet),
           async restart({ crash = false } = {}) {
-            if (crash) await core.crash();
-            else await core.close();
+            const retiring = core;
+            const stopped = crash ? retiring.crash() : retiring.close();
+            await assert.rejects(retiring.request({ id: "shutdown-probe", method: "status" }), /已关闭/);
+            await stopped;
             core = start("roles-core.py", data, forward);
             await core.ready;
             await page.reload();

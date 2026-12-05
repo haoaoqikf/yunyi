@@ -383,12 +383,12 @@ class SupplyAnalyses:
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="yunyi-supply")
         self.closed = False
         with self.store.connect() as db:
-            for row in db.execute("SELECT id,version,payload FROM supply_analysis_version").fetchall():
-                payload = json.loads(row["payload"])
-                if payload["status"] == "loading":
-                    payload.update(status="failed", summary="上次计算未完成。输入「重新计算」可用同一批来源重试。")
-                    db.execute("UPDATE supply_analysis_version SET payload=? WHERE id=? AND version=?",
-                               (_json(payload), row["id"], row["version"]))
+            for row in db.execute("""
+                    SELECT id, version, request, payload FROM supply_analysis_version
+                    WHERE json_extract(payload, '$.status')='loading'
+                """).fetchall():
+                self._mark_inactive(db, row, json.loads(row["payload"]),
+                                    "上次计算未完成。输入「重新计算」可用同一批来源重试。")
 
     def close(self):
         with self.lock:
@@ -626,6 +626,8 @@ class SupplyAnalyses:
                 selection = domain.followup(text, previous, {**old.get("state", {}), **old})
                 if selection is None:
                     return None
+                if selection == previous:
+                    return {"structured": id, "unchanged": True}
             selection = {**selection, "_kind": kind}
             version = row["version"] + 1
             payload = self._seed(id, version, row["objective"], selection, sources)
@@ -645,10 +647,8 @@ class SupplyAnalyses:
             return {"id": mid, "reply_id": reply, "structured": id}
 
     @staticmethod
-    def _supersede(db, row, old):
-        if old["status"] != "loading":
-            return
-        old.update(status="failed", summary="此计算已被更新的选择替代，未发布旧结果。")
+    def _mark_inactive(db, row, old, summary):
+        old.update(status="failed", summary=summary)
         db.execute("UPDATE supply_analysis_version SET payload=? WHERE id=? AND version=?",
                    (_json(old), row["id"], row["version"]))
         # An interrupted reply must not show “still calculating” in history.
@@ -656,6 +656,10 @@ class SupplyAnalyses:
                    AND json_extract(detail,'$.structured')=?""",
                    (f"{old['title']} · 第 {row['version']} 版。{old['summary']}",
                     row["request"], row["id"]))
+
+    def _supersede(self, db, row, old):
+        if old["status"] == "loading":
+            self._mark_inactive(db, row, old, "此计算已被更新的选择替代，未发布旧结果。")
 
     def _followup(self, id, text):
         disable = self._no_substitutes(text)
