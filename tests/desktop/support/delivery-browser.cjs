@@ -186,6 +186,13 @@ async function main() {
         await require("../scenarios/visual-live.cjs").visualLive(page, {
           evidence: process.env.YUNYI_VISUAL_EVIDENCE,
           workspaceRoot: run,
+          verifyWebRead(url, webOnly) {
+            const result = spawnSync(python, [
+              "-X", "utf8", path.join(__dirname, "visual-live-core.py"), "--data-dir", data,
+              "--verify-web", url, ...(webOnly ? ["--no-workspace"] : []),
+            ], { encoding: "utf8", timeout: 10000 });
+            assert.equal(result.status, 0, "没有通过真实核心完成指定网页读取");
+          },
           verifyWorkspaceRead(project) {
             const result = spawnSync(python, [
               "-X", "utf8", path.join(__dirname, "visual-live-core.py"), "--data-dir", data,

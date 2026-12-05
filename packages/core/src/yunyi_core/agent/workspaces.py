@@ -10,7 +10,12 @@ from pathlib import Path
 _WINDOWS_PATH = r"""(?:[A-Za-z]:[\\/]|\\\\)[^\n，。；！？`"'<>|?*]*"""
 _POSIX_PATH = r"""(?<![/:\w])/[^\n，。；！？`"'<>|?*]*"""
 _QUOTED = r"""`([^\n`]+)`|“([^\n”]+)”|"([^"\n]+)"|'([^'\n]+)'"""
-_DIRECT = re.compile(_QUOTED + r"|" + (_WINDOWS_PATH if os.name == "nt" else _POSIX_PATH))
+_DIRECT_WINDOWS = re.compile(_QUOTED + r"|" + _WINDOWS_PATH)
+_DIRECT_POSIX = re.compile(_QUOTED + r"|" + _POSIX_PATH)
+_DIRECT = _DIRECT_WINDOWS if os.name == "nt" else _DIRECT_POSIX
+# Remove URL spans before matching Windows drive syntax ('s://…' is not drive S:).
+_WEB_URL = re.compile(r"""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]+://[^\s，。；！？`"'<>]+""")
+_LOCAL_SELECTION = re.compile(r"(?:用|选|改用|就)\s*(?:第?\s*)?[一二三123]\s*(?:个|项)")
 _WINDOWS_ANCHOR = re.compile(r"^(?:[A-Za-z]:[\\/]|[\\/]{2})")
 _WRITE_OR_RUN = re.compile(
     r"修改|更改|更新|编辑|写入|写到|写个|覆盖|重命名|删除|删掉|移除|移动|创建|新建|提交|推送|拉取|"
@@ -28,7 +33,7 @@ _NEXT_ACTION = re.compile(
 
 
 def requests_write_or_command(body):
-    text = _DIRECT.sub(" ", body)
+    text = _DIRECT.sub(" ", _WEB_URL.sub(" ", body))
     if _READ_LEAD.search(text) and not _NEXT_ACTION.search(text):
         return False
     return bool(_WRITE_OR_RUN.search(text))
@@ -80,9 +85,10 @@ def audio_only(body):
     return bool(_AUDIO_ONLY.search(body))
 
 
-def _user_path_mentions(body):
-    """识别显式路径，包括应拒绝的根路径/网络路径，避免误回退默认项目。"""
-    for hit in _DIRECT.finditer(body):
+def user_path_mentions(body, *, windows=None):
+    """仅解析用户原文中的本地路径；可独立验证 Windows 的语法。"""
+    pattern = _DIRECT if windows is None else _DIRECT_WINDOWS if windows else _DIRECT_POSIX
+    for hit in pattern.finditer(_WEB_URL.sub(" ", body)):
         quoted = next((p for p in hit.groups() if p is not None), None)
         value = quoted if quoted else hit.group().strip()
         if not quoted:
@@ -97,7 +103,7 @@ def _user_path_mentions(body):
 
 def user_paths(body):
     """仅解析用户原文；不把网络路径交给文件系统。"""
-    for value in _user_path_mentions(body):
+    for value in user_path_mentions(body):
         try:
             path = Path(value)
             if path.is_absolute() and not value.startswith(("//", "\\\\")):
@@ -251,23 +257,60 @@ def _invalid_explicit(message):
     )
 
 
+def explicit_project_read(body):
+    """执行工具曝光的只读提示，不查询目录，也不能代替工具边界检查。"""
+    return (not setting_intent(body) and bool(next(user_path_mentions(body), None))
+            and not requests_write_or_command(body))
+
+
+def project_correction_notice(store, body, item, question):
+    if ("项目" not in body and "仓库" not in body) or not _CORRECTION.search(body) or re.search(
+        r"(?:重新|再|继续|也|还要)(?:去|把它)?(?:修改|更新|改|运行|执行|写入)", body,
+    ):
+        return ""
+    changed_root, changed_files = _previous_writes(store, question, item)
+    if not changed_files:
+        return ""
+    return (f"上一轮已在「{changed_root}」执行：{'、'.join(changed_files)}。"
+            "本轮还没有重跑，也不会自动撤销。你可以说明要保留原改动，还是处理原改动后再对新项目执行。")
+
+
+def workspace_followup_request(store, item, question, body):
+    """给模型补回待明确项目的一轮任务，不检查磁盘或选择目录。"""
+    selecting = bool(next(user_path_mentions(body), None) or _ORDINAL.search(body) or
+                     re.match(r"^\s*(?:请)?(?:用|选|改用|就)[^。！？]{1,40}[。！!]?\s*$", body))
+    if not question or not selecting:
+        return ""
+    with store.connect() as db:
+        row = db.execute(
+            """SELECT u.body, u.detail FROM message r JOIN message u ON u.id=r.reply_to
+               WHERE r.role='云仪' AND r.id<? AND (r.item=? OR (r.item IS NULL AND ? IS NULL))
+               ORDER BY r.id DESC LIMIT 1""", (question, item, item),
+        ).fetchone()
+    return row["body"] if row and "workspace_candidates" in json.loads(row["detail"] or "{}") else ""
+
+
+def exposes_project_write_tools(body, default, *, former_request=""):
+    """只决定可呈现的工具说明。项目查找与权限检查均不在这一步进行。"""
+    if former_request:
+        return requests_write_or_command(former_request) or requests_write_or_command(body)
+    if _READ_LEAD.search(_DIRECT.sub(" ", _WEB_URL.sub(" ", body))) and not requests_write_or_command(body):
+        return False
+    return bool(default or _PROJECT.search(body) or requests_write_or_command(body) or _LOCAL_SELECTION.search(body))
+
+
 def resolve_workspace(store, body, *, default="", item=None, question=None):
     configured = _directory(default) if default else None
-    if setting_intent(body) or (_DELIVERY.search(body) and not _READ_LEAD.search(_DIRECT.sub(" ", body))):
+    if setting_intent(body) or (_DELIVERY.search(body) and not requests_write_or_command(body)
+                                and not _READ_LEAD.search(_DIRECT.sub(" ", body))):
         return WorkspaceChoice(str(configured or ""))
     known = _known(store, default)
     previous, offered, prior_request, previous_read_target = _previous(store, item, question)
     project = bool(_PROJECT.search(body))
-    if not prior_request and _CORRECTION.search(body) and not re.search(
-        r"(?:重新|再|继续|也|还要)(?:去|把它)?(?:修改|更新|改|运行|执行|写入)", body,
-    ):
-        changed_root, changed_files = _previous_writes(store, question, item)
-        if changed_files:
-            return WorkspaceChoice(
-                clarification=f"上一轮已在「{changed_root}」执行：{'、'.join(changed_files)}。"
-                              "本轮还没有重跑，也不会自动撤销。你可以说明要保留原改动，还是处理原改动后再对新项目执行。",
-            )
-    mentions = list(dict.fromkeys(_user_path_mentions(body)))
+    correction = "" if prior_request else project_correction_notice(store, body, item, question)
+    if correction:
+        return WorkspaceChoice(clarification=correction)
+    mentions = list(dict.fromkeys(user_path_mentions(body)))
     paths = list(dict.fromkeys(user_paths(body)))
     if mentions:
         if len(mentions) != 1 or len(paths) != 1:

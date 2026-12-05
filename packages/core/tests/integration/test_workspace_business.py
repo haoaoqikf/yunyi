@@ -98,14 +98,15 @@ def test_duplicate_project_waits_for_conversational_selection_then_writes_only_t
 
     read = {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}
     done = {"kind": "text", "text": "完成。"}
-    with harness(tmp_path / "app", vault, steps=[read, done, read, done, check_prior, done]) as (app, provider):
+    try_write = {"kind": "tool", "name": "write_file", "args": {"path": "README.md", "content": "不应写入"}}
+    with harness(tmp_path / "app", vault, steps=[read, done, read, done, try_write, done, check_prior, done]) as (app, provider):
         grant(app)
         for root in (dev, backup):
             app.handlers["chat.send"](text=f"检查项目 `{root}` 的 README.md")
         candidate = app.handlers["chat.send"](text="更新 yunyi 项目的 README.md")["id"]
         choice = reply(app, candidate)["body"]
         assert "多个可能的项目" in choice and str(dev) in choice and str(backup) in choice
-        assert len(provider.requests) == 4
+        assert len(provider.requests) == 6
         assert all((root / "README.md").read_text(encoding="utf8") == root.parent.name for root in (dev, backup))
         changed = app.handlers["chat.send"](text="用第二个")["id"]
         assert reply(app, changed)["body"] == "完成。"
@@ -172,7 +173,9 @@ def test_missing_ambiguous_or_aliased_explicit_path_does_not_read_default(tmp_pa
         alias.symlink_to(one, target_is_directory=True)
     except OSError:
         alias = None  # Windows without link creation still covers missing and ambiguous paths.
-    with harness(tmp_path / "app", vault) as (app, provider):
+    read = {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}
+    done = {"kind": "text", "text": "没有读取文件。"}
+    with harness(tmp_path / "app", vault, steps=[read, done] * 3) as (app, provider):
         grant(app)
         app.config.set("local_workspace", str(default))
         prompts = [
@@ -184,7 +187,9 @@ def test_missing_ambiguous_or_aliased_explicit_path_does_not_read_default(tmp_pa
         for prompt in prompts:
             question = app.handlers["chat.send"](text=prompt)["id"]
             assert "不会改用默认目录" in reply(app, question)["body"]
-        assert not provider.requests
+        assert len(provider.requests) == len(prompts) * 2
+        with app.store.connect() as db:
+            assert not db.execute("SELECT 1 FROM agent_run WHERE workdir <> ''").fetchone()
         assert not any(s["kind"] == "config" for s in app.handlers["timeline"]()["surfaces"])
 
 
@@ -196,7 +201,7 @@ def test_explicit_file_analysis_does_not_widen_to_siblings(tmp_path, vault):
     (root / "other.md").write_text("未指定文件中的内容", encoding="utf-8")
 
     def read(body):
-        assert "只可读取这一文件：README.md" in json.dumps(body, ensure_ascii=False)
+        assert "本轮目录严格只读" in json.dumps(body, ensure_ascii=False)
         return {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}
 
     def answer(body):
@@ -230,3 +235,122 @@ def test_first_file_authority_resumes_same_explicit_read_scope(tmp_path, vault):
         assert result["applied"]
         assert reply(app, question)["body"] == "已读取项目资料。"
         assert not app.config.get("local_workspace")["configured"]
+
+
+RECOMMENDATION_URL = (
+    "https://blog.github.com/ai-and-ml/github-copilot/"
+    "more-agents-fewer-blind-spots-inside-github-copilot-code-review/"
+)
+
+
+def test_recommendation_url_reaches_web_tool_without_resolving_workspace(tmp_path, vault, monkeypatch):
+    from yunyi_core.agent import runtime, web, workspaces
+
+    calls = []
+
+    def no_workspace(*args, **kwargs):
+        raise AssertionError("网页核对不应解析工作目录")
+
+    async def web_fetch(url: str) -> str:
+        calls.append(url)
+        return "GitHub Copilot 代码审查测试页面内容"
+
+    monkeypatch.setattr(runtime, "resolve_workspace", no_workspace)
+    monkeypatch.setattr(workspaces, "_DIRECT", workspaces._DIRECT_WINDOWS)
+    monkeypatch.setattr(web, "web_fetch", web_fetch)
+    prompt = f"请核对这个来源刚发布的变化，分析它和我最近聊到的「first」有什么关系。来源：{RECOMMENDATION_URL}"
+    assert list(workspaces.user_path_mentions(prompt, windows=True)) == []
+    from pathlib import PureWindowsPath
+    real_path = r"C:\D_Merged_From_D\project\first-party\yunyi"
+    assert [PureWindowsPath(path) for path in workspaces.user_path_mentions(
+        f'"{real_path}" 分析一下，这是一个什么项目？来源：{RECOMMENDATION_URL}', windows=True,
+    )] == [PureWindowsPath(real_path)]
+    steps = [
+        {"kind": "tool", "name": "web_fetch", "args": {"url": RECOMMENDATION_URL}},
+        {"kind": "text", "text": "已核对 GitHub Copilot 页面。"},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _):
+        question = app.handlers["chat.send"](text=prompt)["id"]
+        assert reply(app, question)["body"] == "已核对 GitHub Copilot 页面。"
+        assert calls == [RECOMMENDATION_URL]
+        with app.store.connect() as db:
+            assert db.execute("SELECT workdir FROM agent_run WHERE question=?", (question,)).fetchone()[0] == ""
+            assert db.execute("SELECT 1 FROM agent_step WHERE title='web_fetch'").fetchone()
+        assert not any(s["kind"] in ("config", "execution_trust") for s in app.handlers["timeline"]()["surfaces"])
+
+
+def test_url_and_explicit_project_use_independent_tool_scopes(tmp_path, vault, monkeypatch):
+    from yunyi_core.agent import runtime, web, workspaces
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "README.md").write_text("本地项目标识 local-only-marker", encoding="utf-8")
+    calls = []
+
+    def resolve(*args, **kwargs):
+        calls.append("resolve")
+        return workspaces.resolve_workspace(*args, **kwargs)
+
+    async def web_fetch(url: str) -> str:
+        assert url == RECOMMENDATION_URL
+        calls.append("web")
+        return "公开网页标识 web-only-marker"
+
+    def answer(body):
+        text = json.dumps(body, ensure_ascii=False)
+        assert "local-only-marker" in text and "web-only-marker" in text
+        return {"kind": "text", "text": "网页和本地项目均已核对。"}
+
+    monkeypatch.setattr(runtime, "resolve_workspace", resolve)
+    monkeypatch.setattr(web, "web_fetch", web_fetch)
+    steps = [
+        {"kind": "tool", "name": "web_fetch", "args": {"url": RECOMMENDATION_URL}},
+        {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}},
+        answer,
+    ]
+    with harness(tmp_path / "app", vault, steps=steps) as (app, _):
+        grant(app)
+        question = app.handlers["chat.send"](text=f'比较 "{root}" 的项目和公开网页：{RECOMMENDATION_URL}')["id"]
+        assert reply(app, question)["body"] == "网页和本地项目均已核对。"
+        assert calls == ["web", "resolve"]
+        assert not app.config.get("local_workspace")["configured"]
+
+
+def test_explicit_read_rejects_delivery_before_first_local_access(tmp_path, vault, monkeypatch):
+    root = tmp_path / "workspace"
+    root.mkdir()
+
+    def not_called(*args, **kwargs):
+        raise AssertionError("只读检查不能下载文件")
+
+    def answer(body):
+        assert "本轮只读分析" in json.dumps(body, ensure_ascii=False)
+        return {"kind": "text", "text": "未执行下载。"}
+
+    monkeypatch.setattr(tools, "fetch_download", not_called)
+    with harness(tmp_path / "app", vault, steps=[
+        {"kind": "tool", "name": "download_file", "args": {"url": RECOMMENDATION_URL}}, answer,
+    ]) as (app, _):
+        grant(app)
+        question = app.handlers["chat.send"](text=f'"{root}" 分析项目')["id"]
+        assert reply(app, question)["body"] == "未执行下载。"
+        with app.store.connect() as db:
+            assert db.execute("SELECT workdir FROM agent_run WHERE question=?", (question,)).fetchone()[0] == ""
+
+
+def test_invalid_explicit_write_never_falls_back_to_configured_project(tmp_path, vault):
+    default = tmp_path / "default"
+    default.mkdir()
+    page = default / "README.md"
+    page.write_text("保留原文", encoding="utf-8")
+    missing = tmp_path / "missing-project"
+    with harness(tmp_path / "app", vault, steps=[
+        {"kind": "tool", "name": "write_file", "args": {"path": "README.md", "content": "不能写入"}},
+        {"kind": "text", "text": "项目目录不可用。"},
+    ]) as (app, _):
+        grant(app)
+        app.config.set("local_workspace", str(default))
+        question = app.handlers["chat.send"](text=f'"{missing}" 修改 README.md')["id"]
+        assert "不会改用默认目录" in reply(app, question)["body"]
+        assert page.read_text(encoding="utf-8") == "保留原文"
+        assert not missing.exists()

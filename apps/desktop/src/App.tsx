@@ -23,8 +23,6 @@ import {
   type Activity,
   type Surface,
   type PanelFocus,
-  type Panel,
-  type ResourceReference,
 } from "./client";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { Discovery } from "./Discovery";
@@ -42,10 +40,8 @@ import {
   withPendingReplies,
 } from "./StreamingReply";
 import { MessageResources, ActiveResourcePreview } from "./Resources";
-import { resourceKey } from "./resource";
-import { PanelSidePane, ResourcePanel } from "./ResourcePanel";
-import { PanelExpandContext, panelKey, type PanelPreview } from "./panel/expand";
-import { usePreviewLayout } from "./previewLayout";
+import { PanelExpandContext } from "./panel/expand";
+import { SideSurfaceHost, readAnchor, restoreReadingAnchor, useSideSurface, type ReadingAnchor } from "./SideSurfaceHost";
 import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
 import { Textarea } from "./design-system/components/Textarea";
@@ -64,17 +60,6 @@ function localTime(utc: string) {
 }
 const DailyChart = lazy(() => import("./Chart"));
 const Preferences = lazy(() => import("./Preferences"));
-
-function scrollAnchor(thread: HTMLElement | null) {
-  if (!thread) return null;
-  const top = thread.getBoundingClientRect().top;
-  const node = [
-    ...thread.querySelectorAll<HTMLElement>('article[id^="msg-"]'),
-  ].find((message) => message.getBoundingClientRect().bottom > top);
-  return node
-    ? { id: node.id, offset: node.getBoundingClientRect().top - top }
-    : null;
-}
 
 function WorkDirectory({
   task,
@@ -172,12 +157,6 @@ function DesktopApp() {
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
   const [input, setInput] = useState("");
-  const [openResource, setOpenResource] = useState<ResourceReference | null>(null);
-  const [openPanel, setOpenPanel] = useState<PanelPreview | null>(null);
-  const resourceOpener = useRef<HTMLElement | null>(null);
-  const returnFromPreview = useRef(false);
-  const previewSource = useRef<string | undefined>(undefined);
-  const beforePreview = useRef<ReturnType<typeof scrollAnchor>>(null);
   const [drafts, setDrafts] = useState<ImageDraft[]>([]);
   const filePicker = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
@@ -201,17 +180,14 @@ function DesktopApp() {
   const thread = useRef<HTMLElement>(null);
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
-  const restoreScroll = useRef<ReturnType<typeof scrollAnchor>>(null);
+  const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
-  const capturePreviewAnchor = useCallback(() => {
-    // 独占预览期间对话已隐藏，保留进入前的锚点，不写入不可测量的位置。
-    if (thread.current && !thread.current.closest("[hidden]")) {
-      restoreScroll.current = scrollAnchor(thread.current) ?? restoreScroll.current;
-    }
-  }, []);
-  const previewLayout = usePreviewLayout(layoutRoot, Boolean(openResource || openPanel), capturePreviewAnchor);
-
   const editor = useRef<HTMLTextAreaElement>(null);
+  const sideSurface = useSideSurface({
+    root: layoutRoot, thread, editor, restoreScroll, chatVisible: panel === "对话",
+  });
+  const previewLayout = sideSurface.layout;
+
   const sequence = useRef(0);
   const pageEnd = useRef<number | null>(null);
   const windowStart = useRef(0);
@@ -236,7 +212,7 @@ function DesktopApp() {
     if (id !== sequence.current) return;
     if (preview.current && !followTail.current)
       restoreScroll.current =
-        scrollAnchor(thread.current) ?? restoreScroll.current;
+        readAnchor(thread.current) ?? restoreScroll.current;
     preview.current = false;
     authority.current = true;
     setLoaded(true);
@@ -414,57 +390,9 @@ function DesktopApp() {
     if (panel !== "对话" || previewLayout.layout === "focus" || !thread.current) return;
     const saved = restoreScroll.current;
     restoreScroll.current = null;
-    const node = saved && document.getElementById(saved.id);
-    if (node) {
-      thread.current.scrollTop +=
-        node.getBoundingClientRect().top -
-        thread.current.getBoundingClientRect().top -
-        saved.offset;
-    } else {
-      followOutput();
-    }
-    if (previewLayout.layout === "closed" && returnFromPreview.current) {
-      returnFromPreview.current = false;
-      const opener = resourceOpener.current;
-      resourceOpener.current = null;
-      const target = previewSource.current;
-      const triggers = thread.current?.querySelectorAll<HTMLElement>("[data-preview-trigger]");
-      const restored = target && triggers && Array.from(triggers).find((item) => item.dataset.previewTrigger === target);
-      previewSource.current = undefined;
-      (opener?.isConnected ? opener : restored || editor.current)?.focus({ preventScroll: true });
-    }
+    if (!saved || !restoreReadingAnchor(thread.current, saved)) followOutput();
   }, [data.messages, lastMessage?.status, followOutput, panel, previewLayout.layout, previewLayout.splitRatio]);
 
-  const savePreviewOrigin = useCallback((key: string) => {
-    if (!openPanel && !openResource) beforePreview.current = scrollAnchor(thread.current);
-    const active = document.activeElement;
-    const fromChat = active instanceof HTMLElement && Boolean(active.closest(".chat-view"));
-    if (fromChat || !openPanel && !openResource) {
-      previewSource.current = key;
-      resourceOpener.current = fromChat ? active : null;
-    }
-  }, [openPanel, openResource]);
-  const openResourcePane = useCallback((resource: ResourceReference, presentation?: "focus") => {
-    savePreviewOrigin(resourceKey(resource));
-    previewLayout.show(presentation === "focus");
-    setOpenPanel(null);
-    setOpenResource(resource);
-  }, [previewLayout.show, savePreviewOrigin]);
-  const openPanelPane = useCallback((part: Panel, messageId: number, block?: number) => {
-    if (messageId <= 0) return;
-    savePreviewOrigin(panelKey(messageId, part.title, block));
-    previewLayout.show();
-    setOpenResource(null);
-    setOpenPanel({ part, messageId, block });
-  }, [previewLayout.show, savePreviewOrigin]);
-  const closeSidePane = useCallback(() => {
-    capturePreviewAnchor();
-    restoreScroll.current = beforePreview.current ?? restoreScroll.current;
-    beforePreview.current = null;
-    returnFromPreview.current = true;
-    setOpenResource(null);
-    setOpenPanel(null);
-  }, [capturePreviewAnchor]);
   async function addImages(files: File[]) {
     const images = files.filter((file) => file.type.startsWith("image/"));
     if (!images.length) return;
@@ -482,9 +410,7 @@ function DesktopApp() {
     }
   }
   function openSettings() {
-    setOpenResource(null);
-    setOpenPanel(null);
-    capturePreviewAnchor();
+    sideSurface.clear();
     setSettingsOpened(true);
     setPanel("设置");
   }
@@ -514,7 +440,7 @@ function DesktopApp() {
     try {
       const older = await call<TimelineData>("timeline", { at: first.id - 1 });
       if (pageEnd.current !== at || !keepHistory.current) return;
-      restoreScroll.current = scrollAnchor(thread.current);
+      restoreScroll.current = readAnchor(thread.current);
       setData((current) =>
         current.messages[0]?.id === first.id
           ? {
@@ -775,12 +701,11 @@ function DesktopApp() {
       && surface.actions.length > 0 && !visiblePending.has(surface.id),
   );
   const discoveryBlocked = Boolean(
-    openResource || openPanel || modals.length || anchor !== null || data.newer
+    sideSurface.session || modals.length || anchor !== null || data.newer
     || (data.surfaces ?? []).some(surface => surface.phase === "pending" && surface.actions.length > 0)
   );
   const welcome = loaded && online && messages.length === 0 && !data.older && !data.newer
     && !data.streaming && !sendingQuestion && !data.tasks.length && !(data.surfaces?.length);
-  const panelPreview = useMemo(() => ({open: openPanel, show: openPanelPane}), [openPanel, openPanelPane]);
 
   const nativeCaption = isTauri();
   return (
@@ -813,8 +738,8 @@ function DesktopApp() {
       </header>
       <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined} aria-label="对话" hidden={panel !== "对话" || previewLayout.layout === "focus"}>
         <PanelFocusContext.Provider value={setPanelFocus}>
-          <PanelExpandContext.Provider value={panelPreview}>
-          <ActiveResourcePreview.Provider value={openResource ? resourceKey(openResource) : null}>
+          <PanelExpandContext.Provider value={sideSurface.panelPreview}>
+          <ActiveResourcePreview.Provider value={sideSurface.resourcePreview}>
           <section
             className="thread" hidden={welcome}
             aria-label="连续对话"
@@ -857,13 +782,13 @@ function DesktopApp() {
                 onGrow={followOutput}
                 visible={panel === "对话"}
                 resources={m.resources}
-                onOpen={openResourcePane}
+                onOpen={sideSurface.openResource}
                 onStop={stopReply}
               />
               {m.role !== "云仪" && <MessageResources
                 resources={m.resources}
                 body={m.body}
-                onOpen={openResourcePane}
+                onOpen={sideSurface.openResource}
               />}
               {m.detail.chart && (
                 <Suspense fallback={<p>正在加载图表…</p>}>
@@ -1047,25 +972,7 @@ function DesktopApp() {
         </form>
         </div>
       </main>
-      {previewLayout.separator}
-      {openResource ? (
-        <ResourcePanel
-          resource={openResource}
-          onClose={closeSidePane}
-          previewFocused={previewLayout.layout === "focus"}
-          onTogglePreviewFocus={previewLayout.narrow ? undefined : previewLayout.toggle}
-        />
-      ) : openPanel ? (
-        <PanelSidePane
-          panel={openPanel.part}
-          messageId={openPanel.messageId}
-          block={openPanel.block}
-          onClose={closeSidePane}
-          previewFocused={previewLayout.layout === "focus"}
-          onTogglePreviewFocus={previewLayout.narrow ? undefined : previewLayout.toggle}
-        />
-      ) : null}
-      {previewLayout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
+      <SideSurfaceHost host={sideSurface} enabled={panel === "对话" && !modals.length} />
       {settingsOpened && (
         <Suspense fallback={<div className="preferences-loading" />}>
           <Preferences

@@ -97,6 +97,11 @@ if __name__ == "__main__":
                 ("CSS compatibility improves in Chromium", "css-compat",
                  "Chromium adds CSS compatibility improvements for nested grids."),
                 ("Battery recall bulletin", "battery", "A battery recall was announced."),
+                ("First look at a new code review workflow", "first-look",
+                 "The first release introduces a new code review workflow."),
+                ("Build plan for public preview", "plan", "The plan is available."),
+                ("Incremental bundling lands in Rivet", "incremental",
+                 "Incremental bundling updates modules independently."),
             ]:
                 item = SubElement(channel, "item")
                 SubElement(item, "title").text = title

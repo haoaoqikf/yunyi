@@ -42,7 +42,8 @@ def decision_fingerprint(name, workdir, args):
 
 
 class ToolTrust(AbstractCapability):
-    def __init__(self, trust, run, workdir, configured_workspace, shell=None, *, read_only=False, read_target=""):
+    def __init__(self, trust, run, workdir, configured_workspace, shell=None, *, read_only=False,
+                 read_target="", workspace_dispatch=None):
         super().__init__()
         self.trust = trust
         self.run = run
@@ -51,16 +52,26 @@ class ToolTrust(AbstractCapability):
         self.default_workspace = configured_workspace()
         self.shell = shell
         self.read_only = read_only
+        self.initial_read_only = read_only
         self.read_target = read_target
+        self.workspace_dispatch = workspace_dispatch
 
     async def wrap_tool_execute(self, ctx, *, call, tool_def, args, handler):
         name = call.tool_name
+        if name in _WORKSPACE_TOOLS and self.workspace_dispatch is not None:
+            location = args.get("path") if isinstance(args, dict) else None
+            if isinstance(location, str) and re.match(r"(?i)^(?:https?|ftp)://", location.strip()):
+                raise ModelRetry("这是网页链接，不是本地文件，请用网页读取工具。")
+            scope = self.workspace_dispatch.bind(ctx)
+            self.workdir = scope.path
+            self.read_only = self.initial_read_only or scope.read_only
+            self.read_target = scope.read_target
         if self.read_only:
             if name in _READ_ONLY_BLOCKS:
                 raise ModelRetry("本轮只读分析，请用文件读取工具，不执行命令或修改文件。")
             if name in _FILE_TOOLS:
-                root = Path(self.workdir)
-                if local_path_without_aliases(root) != root:
+                root = Path(self.workdir or Path.home()).resolve()
+                if self.workdir and local_path_without_aliases(root) != root:
                     raise ModelRetry("指定的项目目录已变更，无法安全读取。")
                 if self.read_target:
                     candidate = args.get("path") if name in _SINGLE_FILE_TOOLS and isinstance(args, dict) else None
@@ -102,6 +113,10 @@ class ToolTrust(AbstractCapability):
                 raise ModelRetry("全局授权已撤回，当前操作已停止。")
             if name in _WORKSPACE_TOOLS and self.default_workspace != self.configured_workspace():
                 raise ModelRetry("工作目录已变更，请重新发起任务。")
+            if name in _WORKSPACE_TOOLS and self.workdir:
+                root = Path(self.workdir)
+                if local_path_without_aliases(root) != root:
+                    raise ModelRetry("指定的项目目录已变更，无法继续访问。")
             output = await handler(args)
             if background:
                 match = re.search(r"\nID: ([\w-]+)$", output) if isinstance(output, str) else None
@@ -144,7 +159,7 @@ class ToolTrust(AbstractCapability):
             self.trust.finish(operation, "待核实")
 
     async def _watch_command(self, ctx, operation, command_id, stopped):
-        toolset = self.shell.get_toolset()
+        toolset = self.shell.raw_toolset() if self.workspace_dispatch else self.shell.get_toolset()
         result = "待核实"
         try:
             while not stopped.is_set():

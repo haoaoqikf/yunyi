@@ -2,96 +2,15 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Reac
 import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
 const Markdown = lazy(() => import("react-markdown"));
-const PanelCard = lazy(() =>
-  import("./Panel").then((module) => ({ default: module.PanelCard })),
-);
-import type { Panel, ResourceReference } from "./client";
+import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
-import { Icon } from "./design-system/icons/Icon";
 import { openExternal } from "./client";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams } from "./viewState";
-import { KindIcon, resourceKindLabel } from "./Resources";
-
-type PreviewControls = { onTogglePreviewFocus?: () => void; previewFocused?: boolean };
-
-function PreviewFocusButton({ onTogglePreviewFocus, previewFocused }: PreviewControls) {
-  if (!onTogglePreviewFocus) return null;
-  const label = previewFocused ? "恢复分栏" : "全宽预览";
-  return (
-    <Button variant="quiet" onClick={onTogglePreviewFocus} aria-label={label} title={label}>
-      <Icon name={previewFocused ? "collapse" : "expand"} size="toolbar" />
-      <span>{label}</span>
-    </Button>
-  );
-}
-
-export function ResourcePanel({ resource, onClose, onTogglePreviewFocus, previewFocused }: {
-  resource: ResourceReference;
-  onClose: () => void;
-} & PreviewControls) {
+export function ResourceContent({ resource }: { resource: ResourceReference }) {
   const [attempt, setAttempt] = useState(0);
   return (
-    <PreviewFrame name={`${resource.name} 资源面板`} title={resource.name}
-      glyph={<KindIcon kind={resource.kind} />} kind={resourceKindLabel(resource)}
-      onClose={onClose} onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused}>
-      <ResourceView key={`${attempt}:${resource.id}:${resource.version}`}
-        resource={resource} onRetry={() => setAttempt((value) => value + 1)} />
-    </PreviewFrame>
-  );
-}
-
-export function PanelSidePane({ panel, messageId, block, onClose, onTogglePreviewFocus, previewFocused }: {
-  panel: Panel;
-  messageId: number;
-  block?: number;
-  onClose: () => void;
-} & PreviewControls) {
-  return (
-    <PreviewFrame name={`${panel.title} 面板`} title="预览" figure
-      onClose={onClose} onTogglePreviewFocus={onTogglePreviewFocus} previewFocused={previewFocused}>
-      <div className="preview-figure">
-        <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
-          <PanelCard part={panel} messageId={messageId} block={block} side />
-        </Suspense>
-      </div>
-    </PreviewFrame>
-  );
-}
-
-function PreviewFrame({ name, title, glyph, kind, figure, children, onClose, ...controls }: {
-  name: string;
-  title: string;
-  glyph?: ReactNode;
-  kind?: string;
-  figure?: boolean;
-  children: ReactNode;
-  onClose: () => void;
-} & PreviewControls) {
-  const closeButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    closeButton.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <aside className="resource-panel" aria-label={name} data-figure={figure || undefined}>
-      <header>
-        <div className="resource-title">
-          {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
-        </div>
-        <div className="resource-panel-actions">
-          <PreviewFocusButton {...controls} />
-          <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="关闭" title="关闭">
-            <Icon name="close" size="toolbar" /><span>关闭</span>
-          </Button>
-        </div>
-      </header>
-      <div className="resource-body">{children}</div>
-    </aside>
+    <ResourceView key={attempt} resource={resource} onRetry={() => setAttempt(value => value + 1)} />
   );
 }
 

@@ -101,7 +101,22 @@ async function discovery(page, { calls, request, restart, events }) {
   await send("接着讨论可操作的网页交互，但先不用做文件。", "可以继续完善网页交互。");
   assert.ok(!(await items()).some(item => item.kind === "capability" && /网页/.test(item.title)),
     "真实核心重启后已使用能力仍不做入门推荐");
+  // 缓存已有真实 RSS 解析的条目；单词误配不能靠“不采集”碰巧通过。
+  await send("换个话题：first、plan", "这些单词没有说明具体关注对象。");
+  assert.equal((await items()).filter(item => item.kind === "change").length, 0,
+    "first、非停词 plan 及旧 CSS 话题均不能生成无关新闻");
+  await send("换个话题，我想研究 incremental bundling 在构建链里怎么用。", "增量打包的关键是识别受影响模块。");
+  const novel = await wait(async () => (await items()).find(item => item.kind === "change"));
+  assert.equal(novel.title, "Incremental bundling lands in Rivet");
+  assert.match(novel.reason, /incremental bundling/);
+  assert.match(novel.draft, /核实.*incremental bundling.*实际影响/);
+  assert.match(novel.source.url, /^https:\/\/(?:example|other)\.test\/incremental$/);
+  const writesBeforeNovelClick = writes();
+  await open();
+  await panel.getByRole("button", { name: novel.title, exact: true }).click();
+  assert.equal(await box.inputValue(), novel.draft, "草稿忠实保留主题和可信来源，保持可编辑");
+  assert.equal(writes(), writesBeforeNovelClick);
   assert.equal(events.filter(x => x.name === "reminder").length, 0);
-  console.log("PASS 非 GitHub 新闻、相关性、合并去重、无长期任务、窄窗、草稿保护、真实能力使用记录和核心重启");
+  console.log("PASS 非 GitHub 新闻、相关性、合并去重、无长期任务、窄窗、草稿保护、真实能力使用记录、核心重启、通用单词误判和新技术短语");
 }
 module.exports = { discovery };

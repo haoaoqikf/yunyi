@@ -12,16 +12,16 @@ from yunyi_core.resources import Resources
 from yunyi_core.storage import Store, message
 
 
-def pdf_two_pages():
+def pdf_three_pages():
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
     ]
-    for stream in (5, 6):
+    for stream in (6, 7, 8):
         objects.append(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents {stream} 0 R >>".encode()
         )
-    for color in (b"1 0 0", b"0 0 1"):
+    for color in (b"1 0 0", b"0 0 1", b"0 1 0"):
         stream = color + b" rg 10 10 280 180 re f"
         objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
     result = bytearray(b"%PDF-1.4\n")
@@ -54,7 +54,7 @@ reply(f"同一张图 ![正文图片](resource:{image['id']}/1)", (image,))
 reply("图片卡片如下。", (image,))
 broken_image = resources.register(b"not a PNG", "broken.png", kind="image")
 reply("损坏图片如下。", (broken_image,))
-pdf = resources.register(pdf_two_pages(), "two-pages.pdf", kind="pdf")
+pdf = resources.register(pdf_three_pages(), "three-pages.pdf", kind="pdf")
 broken_pdf = resources.register(b"not a PDF", "broken.pdf", kind="pdf")
 reply("PDF 卡片如下。", (pdf, broken_pdf))
 web = resources.register(
@@ -87,4 +87,4 @@ document = resources.register("# 验收文档\n\n完整正文。".encode(), "not
 reply("暂时找不到的 Markdown 文档。", (document,))
 doc_file = resources.root / document["id"] / "1.bin"
 doc_file.rename(doc_file.with_suffix(".saved"))
-print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"]}))
+print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"], "broken_pdf": broken_pdf["id"], "pdf": pdf["id"]}))

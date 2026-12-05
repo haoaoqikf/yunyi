@@ -14,7 +14,7 @@ const readline = require("node:readline");
 const { chromium } = require("playwright-core");
 
 const root = path.resolve(__dirname, "../../..");
-const dist = path.join(root, "apps", "desktop", "dist");
+const dist = path.resolve(process.env.YUNYI_E2E_DIST || path.join(root, "apps", "desktop", "dist"));
 const python = process.env.YUNYI_TEST_PYTHON || "python";
 const types = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",
   ".html": "text/html; charset=utf-8", ".woff2": "font/woff2" };
@@ -92,9 +92,17 @@ async function main() {
     const pageErrors = [];
     page.setDefaultTimeout(8000);
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    await page.exposeBinding("__yunyiTestRequest", ({ frame }, request) => {
+    let pendingPdf;
+    await page.exposeBinding("__yunyiTestRequest", async ({ frame }, request) => {
       if (frame !== page.mainFrame()) throw new Error("only the application may use the bridge");
-      return core.request(request);
+      const result = await core.request(request);
+      if (pendingPdf && request.method === "resource.get" && request.params.id === seed.broken_pdf) {
+        const gate = pendingPdf;
+        pendingPdf = null;
+        gate.read();
+        await gate.release;
+      }
+      return result;
     });
     await page.addInitScript(() => {
       if (window !== window.top) return;
@@ -127,8 +135,9 @@ async function main() {
       const canvas = document.querySelector(`canvas[aria-label="${name}"]`);
       if (!canvas) return false;
       const [r,g,b,a] = canvas.getContext("2d").getImageData(canvas.width/2, canvas.height/2, 1, 1).data;
-      return a === 255 && (color === "red" ? r > 240 && b < 10 && g < 10 : b > 240 && r < 10 && g < 10);
-    }, { name: "two-pages.pdf", color });
+      const expected = {red:[255,0,0], blue:[0,0,255], green:[0,255,0]}[color];
+      return a === 255 && [r,g,b].every((channel, index) => Math.abs(channel - expected[index]) < 10);
+    }, { name: "three-pages.pdf", color });
 
     const inline = page.getByRole("img", { name: "正文图片" });
     await inline.waitFor();
@@ -205,51 +214,94 @@ async function main() {
     pass("Markdown 文档首次读取失败后可恢复，并呈现标题及完整正文");
 
     await page.setViewportSize({ width: 680, height: 780 });
-    await chip("two-pages.pdf").click();
-    const pdf = panel("two-pages.pdf");
+    await chip("three-pages.pdf").click();
+    const pdf = panel("three-pages.pdf");
     assert.equal(await mode(), "focus");
     assert.equal(await splitter.count(), 0);
     assert.equal(await editor.isVisible(), false);
-    await pdf.getByText("1 / 2").waitFor();
+    await pdf.getByText("1 / 3").waitFor();
     await pdf.getByText("100%", {exact: true}).waitFor();
     await pixels("red");
     assert.equal(await pdf.getByRole("button", { name: "上一页" }).isDisabled(), true);
     const width = await pdf.locator("canvas").evaluate((el) => el.width);
     await pdf.getByRole("button", { name: "下一页" }).click();
-    await pdf.getByText("2 / 2").waitFor();
+    await pdf.getByText("2 / 3").waitFor();
     await pixels("blue");
+    await pdf.getByRole("button", { name: "下一页" }).click();
+    await pdf.getByText("3 / 3").waitFor();
+    await pixels("green");
     assert.equal(await pdf.getByRole("button", { name: "下一页" }).isDisabled(), true);
     await pdf.getByRole("button", { name: "放大", exact: true }).click();
     await page.waitForFunction((w) => document.querySelector("aside canvas")?.width > w, width);
     await pdf.getByText("125%", {exact: true}).waitFor();
-    await pixels("blue");
+    await pixels("green");
     for (const name of ["上一页", "缩小", "下一页", "放大"]) {
       await pdf.getByRole("button", { name, exact: true }).dispatchEvent("click");
     }
-    await pdf.getByText("2 / 2").waitFor();
-    await pixels("blue");
+    await pdf.getByText("3 / 3").waitFor();
+    await pixels("green");
+
+    const activeCanvas = await pdf.locator("canvas").elementHandle();
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await splitter.waitFor();
+    const pdfGrip = await splitter.boundingBox();
+    await page.mouse.move(pdfGrip.x + pdfGrip.width / 2, pdfGrip.y + 30);
+    await page.mouse.down();
+    await page.mouse.move(pdfGrip.x + 65, pdfGrip.y + 30, { steps: 6 });
+    await page.mouse.up();
+    await pdf.getByRole("button", { name: "全宽预览" }).click();
+    await pdf.getByText("3 / 3").waitFor();
+    await pixels("green");
+    await pdf.getByRole("button", { name: "恢复分栏" }).click();
+    await pdf.getByText("3 / 3").waitFor();
+    await pixels("green");
+    assert.equal(await activeCanvas.evaluate(node => node.isConnected), true, "布局变化不得换掉原 PDF 视图");
+    assert.equal(core.calls.filter(call => call.method === "resource.get" && call.params.id === seed.pdf).length, 1);
     const download = page.waitForEvent("download");
     await pdf.getByRole("link", { name: "下载 PDF" }).click();
-    assert.equal((await download).suggestedFilename(), "two-pages.pdf");
+    assert.equal((await download).suggestedFilename(), "three-pages.pdf");
     await close(pdf);
     await editor.waitFor();
     assert.equal(await editor.inputValue(), "保留这段验收草稿");
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
-    await chip("two-pages.pdf").click();
+    await chip("three-pages.pdf").click();
     assert.equal(await mode(), "split");
     await pdf.getByText("125%", {exact: true}).waitFor();
-    await pixels("blue");
+    await pixels("green");
     assert.equal(await pdf.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(29, 31, 34)");
     assert.equal(await pdf.locator("canvas").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)");
     await close(pdf);
     await page.emulateMedia({ colorScheme: "light" });
-    await chip("broken.pdf").click();
+    let startRead, releaseRead;
+    const reading = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("未启动延迟 PDF 读取")), 8000);
+      timer.unref();
+      startRead = () => { clearTimeout(timer); resolve(); };
+    });
+    reading.catch(() => {}); // 若先失败在界面等待处，不额外产生未处理的 Promise。
+    pendingPdf = { read: startRead, release: new Promise(resolve => { releaseRead = resolve; }) };
+    const brokenTrigger = chip("broken.pdf");
+    await brokenTrigger.click();
     const brokenPdf = panel("broken.pdf");
+    await brokenPdf.getByText("正在加载 PDF…").waitFor();
+    await reading;
+    await close(brokenPdf);
+    releaseRead();
+    assert.equal(await mode(), "closed");
+    assert.equal(await page.locator(".resource-panel").count(), 0);
+    assert.equal(await brokenTrigger.evaluate(el => document.activeElement === el), true);
+    // 打开另一个已登记资源，确认上一条晚到响应没有占掉这一个位置。
+    await chip("three-pages.pdf").click();
+    await pdf.getByText("3 / 3").waitFor();
+    assert.equal(await page.locator(".resource-panel").count(), 1);
+    assert.equal(await brokenPdf.count(), 0);
+    await close(pdf);
+    await brokenTrigger.click();
     await brokenPdf.getByText(/PDF 当前无法解析/).waitFor();
     await brokenPdf.getByRole("link", { name: "下载 PDF" }).waitFor();
     await close(brokenPdf);
-    pass("两页 PDF 实际绘制、翻页边界、缩放、下载、坏文件回退");
+    pass("三页 PDF 实际绘制，拖拽与全宽保留第 3 页和同一视图；加载中关闭不会重新打开，坏文件可回退");
 
     const oldCard = page.locator("article", { hasText: "旧版网页：" }).getByRole("button", { name: /calculator.html/ });
     const newCard = page.locator("article", { hasText: "新版网页卡片如下。" }).getByRole("button", { name: /calculator.html/ });
@@ -350,9 +402,9 @@ async function main() {
     await calculator.locator("#principal").waitFor();
     await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();
     await close(website);
-    await chip("two-pages.pdf").click();
-    await pdf.getByText("2 / 2").waitFor();
-    await pixels("blue");
+    await chip("three-pages.pdf").click();
+    await pdf.getByText("3 / 3").waitFor();
+    await pixels("green");
     assert.ok(await pdf.locator("canvas").evaluate((el) => el.width) > width);
     assert.equal([...previousCalls, ...core.calls].some((call) => call.method.startsWith("chat.")), false);
     assert.deepEqual(pageErrors, []);

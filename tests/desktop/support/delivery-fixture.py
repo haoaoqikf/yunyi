@@ -113,6 +113,8 @@ def main():
                 }},
                 {"kind": "text", "text": "本轮网页已经生成。"},
                 {"kind": "text", "text": "可以继续完善网页交互。"},
+                {"kind": "text", "text": "这些单词没有说明具体关注对象。"},
+                {"kind": "text", "text": "增量打包的关键是识别受影响模块。"},
             ]
         if args.suggestions:
             steps = [

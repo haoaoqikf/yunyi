@@ -54,8 +54,12 @@ npm run test:e2e:desktop -- delivery
 
 `npm run test:e2e -- browser approved-design` 从真实核心加载确定性复利资料，验证双系列项的期末差额、后十年贡献、键盘读数、深色窄窗以及历史恢复。设定 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可输出 1440×1040 界面实跑图。模型供应商与 Windows 安装版分别验收，不能由该场景替代。
 
+### 网页和本地目标分流
+- 真实模型工作流的 `workspace-web` 先走截图原句，再处理「官方网页 + 独立本地测试文件」；同时核对 SQLite 中成功的工具记录和临时文件随机标题，不能以模型自述替代。
+- 资源预览验收同时检查图表选中项、PDF 页码、分栏与全宽切换、关闭后焦点与草稿。原生 Windows 运行单独记录。
+
 ### 动态发现与原生品牌
-- `node tests/desktop/run.cjs browser discovery` 用独立数据库、生产前端、真实核心、受控 RSS 与模型响应，校验非仓库变化、来源去重、无通知、草稿保护、失败不计使用、成功后重启不再推荐。设置 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可保存正常与窄窗截图。
+- `node tests/desktop/run.cjs browser discovery` 用独立数据库、生产前端、真实核心、受控 RSS 与模型响应，校验非仓库变化、泛词不误触发、主题切换、来源去重、无通知、草稿保护、失败不计使用、成功后重启不再推荐。设置 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可保存正常与窄窗截图。
 - 安装版仍要核对 Windows 标题只出现一次，以及最小化、最大化、拖动、贴靠、托盘和任务栏的真实呈现。普通发现只出现在入口；已明确启用的观察，另用原生环境检查通知和返回同一消息。
 
 ### 流程图与复制样板

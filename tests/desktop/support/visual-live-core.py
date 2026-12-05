@@ -115,10 +115,23 @@ if __name__ == "__main__":
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--verify-read", type=Path)
+    parser.add_argument("--verify-web")
+    parser.add_argument("--no-workspace", action="store_true")
     args = parser.parse_args()
     data = args.data_dir.resolve()
     if not data.parent.name.startswith("yunyi-visual-live-"):
         raise SystemExit("必须使用独立验收数据目录")
+    if args.verify_web:
+        with closing(sqlite3.connect((data / "yunyi.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
+            run = db.execute("SELECT id,workdir FROM agent_run ORDER BY id DESC LIMIT 1").fetchone()
+            fetched = run and db.execute(
+                """SELECT 1 FROM agent_step s JOIN agent_step r ON r.run=s.run AND r.call_id=s.call_id
+                   WHERE s.run=? AND s.kind='tool' AND r.kind='result' AND r.state='完成'
+                   AND s.title='web_fetch' AND instr(s.detail,?)>0""", (run[0], args.verify_web),
+            ).fetchone()
+            if not fetched or (args.no_workspace and run[1]):
+                raise SystemExit("未成功读取指定网页，或者普通网页读取绑定了本地目录")
+        raise SystemExit(0)
     if args.verify_read is not None:
         expected = args.verify_read.resolve()
         if not expected.is_relative_to(data.parent / "projects"):
@@ -166,7 +179,7 @@ if __name__ == "__main__":
              json.dumps([{"id": MODEL, "context_window": 262144}])),
         )
         save_setting(db, "model", {"id": PROVIDER, "model": MODEL})
-        if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read"):
+        if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read", "workspace-web"):
             # 仅对一次性测试数据库预置全局能力，覆盖用户实际遇到的已授权情形。
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},

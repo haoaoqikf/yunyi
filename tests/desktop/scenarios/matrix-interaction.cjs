@@ -61,6 +61,17 @@ async function run({page, ask, verify, shot, lastRequest}) {
   await selected.waitFor();
   const chartSelection = (await selected.innerText()).replace(/^已选：/,"");
   assert.match(chartSelection,/第二期.*14/);
+  const details = graph.locator("[data-preview-trigger]").first();
+  await details.click();
+  const side = page.getByRole("complementary",{name:"监测数据选点 面板"});
+  const selectedInSide = side.locator(".panel-selection");
+  assert.equal(await selectedInSide.innerText(),"已选：" + chartSelection);
+  await side.getByRole("button",{name:"全宽预览"}).click();
+  assert.equal(await selectedInSide.innerText(),"已选：" + chartSelection);
+  await side.getByRole("button",{name:"恢复分栏"}).click();
+  await side.getByRole("button",{name:"关闭",exact:true}).click();
+  assert.equal(await selected.innerText(),"已选：" + chartSelection);
+  assert(await details.evaluate(el => el === document.activeElement));
   await verify("I03",graph);
   await follow(section(graph,"监测数据选点"),"请解释我刚选的到货观测。","在本例中，第二期有 14 件到货。",chartSelection);
 

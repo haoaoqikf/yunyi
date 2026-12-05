@@ -73,7 +73,7 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
   assert(lane.before.width <= 961 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
 }
 
-async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead }) {
+async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息" });
   const failures = [];
@@ -84,6 +84,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     ["matrix-native-data", "请分别画营业额折线图和订单柱状图，用同一行对照，最后放一张可排序的明细表。只用内置组合面板，不生成网页。三周营业额分别为 22、27、25 万元，订单数为 110、135、124 单。说明两图单位不同。"],
     ["matrix-native-engineering", "请先画架构图，再配一张流程图说明查库存时的请求顺序。只有桌面、查询服务、库存表三部分。用户输入库存编号后，服务检查编号；有效则查询并返回库存，无效则提示重新输入。仅在对话中显示，不生成网页。"],
     ["workspace-read", null], ["workspace-read", null],
+    ["workspace-web", "请核对这个来源刚发布的变化，分析它和我最近聊到的「first」有什么关系。来源：https://blog.github.com/ai-and-ml/github-copilot/more-agents-fewer-blind-spots-inside-github-copilot-code-review/"],
+    ["workspace-web", null],
   ];
   let workspaceCase = 0;
   for (const [id, input] of extended) {
@@ -92,6 +94,18 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       let prompt = input;
       let marker = null;
       let project;
+      let webUrl;
+      if (id === "workspace-web") {
+        webUrl = input?.match(/https:\/\/\S+/)?.[0] ?? "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/grid-template-columns";
+        if (!input) {
+          project = path.join(workspaceRoot, "projects", "web-comparison");
+          fs.mkdirSync(project, {recursive: true});
+          marker = "YUNYI-" + randomBytes(5).toString("hex").toUpperCase();
+          const file = path.join(project, "README.md");
+          fs.writeFileSync(file, `# ${marker}\n\n测试 CSS 网格的本地设计手册。\n`);
+          prompt = `先实际读取网页 ${webUrl} ，然后读取本地文件 "${file}"，简要说明网页的主题，并逐字给出本地文件标题。`;
+        }
+      }
       if (id === "workspace-read") {
         project = path.join(workspaceRoot, "projects", `sample-${++workspaceCase}`, "yunyi");
         fs.mkdirSync(project, {recursive: true});
@@ -105,6 +119,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       const previous = page.locator("article[data-author=assistant] .visual-reply");
       const index = await previous.count();
       await editor.fill(prompt);
+      await page.locator('button[aria-label="发送"]:enabled').waitFor({ timeout });
       await editor.press("Enter");
       const visual = previous.nth(index);
       const question = page.locator("article[data-author=user]").filter({
@@ -120,6 +135,17 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         ]);
         assert.equal(result, "ready", "应用将模型回答标记为失败，可在原问题立即重试");
         return currentReply;
+      }
+      if (id === "workspace-web") {
+        const reply = await finalReply();
+        verifyWebRead(webUrl, !project);
+        if (project) {
+          verifyWorkspaceRead(project);
+          assert((await reply.innerText()).includes(marker), "混合请求未读出独立本地文件");
+        }
+        assert.doesNotMatch(await reply.innerText(), /指定路径不存在|更正目标路径/);
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", project ? "网页与本地文件各走自己的工具" : "截图原句通过网页工具，不使用本地项目目录");
+        continue;
       }
       if (id === "workspace-read") {
         const reply = await finalReply();

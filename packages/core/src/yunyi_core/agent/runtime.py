@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Lock, Thread
 
@@ -36,13 +36,19 @@ from pydantic_ai.messages import (
     ToolReturnPart,
 )
 from pydantic_ai.run import AgentRunResultEvent
+from pydantic_ai.toolsets import WrapperToolset
+from pydantic_ai.workspaces import Workspace
 from pydantic_ai.usage import UsageLimits
 from pydantic_ai_harness import FileSystem, Shell
 
 from . import capabilities as capability_state
 from .trust import ToolTrust
 from .web import web_capabilities
-from .workspaces import audio_only, question_text, resolve_workspace
+from .workspaces import (
+    WorkspaceChoice, audio_only, explicit_project_read, exposes_project_write_tools,
+    project_correction_notice, question_text, resolve_workspace,
+    workspace_followup_request,
+)
 
 from .. import surface_policy
 from ..errors import UserError
@@ -79,6 +85,79 @@ def _usage_dict(usage):
         "output_tokens": usage.output_tokens,
         "cost": str(usage.cost) if usage.cost is not None else None,
     }
+
+
+@dataclass
+class WorkspaceToolset(WrapperToolset):
+    dispatch: object
+
+    async def call_tool(self, name, tool_args, ctx, tool):
+        # SDK capability hooks run in a context copy; pass the bound backend into
+        # the actual SDK executor explicitly, rather than mutating that copy.
+        backend = self.dispatch.backend
+        if backend is None:
+            raise ModelRetry("未能确认本地工具范围。")
+        return await super().call_tool(name, tool_args, replace(ctx, workspace=backend), tool)
+
+
+class WorkspaceDispatch:
+    """Bind selected local scope at the local tool boundary, never in online/chat startup."""
+
+    def __init__(self, context, body, default, *, selected=None, write_tools=False):
+        self.context = context
+        self.body = body
+        self.default = default
+        self.selected = selected
+        self.write_tools = write_tools
+        self.backend = None
+        self.blocked = ""
+
+    def bind(self, ctx):
+        context = self.context
+        if self.selected is None:
+            self.selected = resolve_workspace(
+                context.store, self.body, default=self.default, item=context.item, question=context.question,
+            )
+            if self.selected.clarification:
+                self.blocked = self.selected.clarification
+            else:
+                context.workdir = self.selected.path
+                with context.store.connect() as db:
+                    db.execute("UPDATE agent_run SET workdir=? WHERE id=?", (self.selected.path, context.run))
+                    if self.selected.read_only:
+                        db.execute(
+                            """UPDATE message SET detail=json_set(COALESCE(detail,'{}'),'$.workspace_read_target',?)
+                               WHERE id=?""", (self.selected.read_target, context.question),
+                        )
+        if self.blocked:
+            raise ModelRetry(self.blocked)
+        if self.backend is None:
+            root = self.selected.path or str(Path.home())
+            backend = WindowsWorkspace(root, read_only=self.selected.read_only or not self.selected.path or not self.write_tools)
+            self.backend = Workspace(backend.get_workspace(ctx, ref=None))
+        ctx.workspace = self.backend
+        return self.selected
+
+
+@dataclass
+class ScopedFileSystem(FileSystem):
+    dispatch: WorkspaceDispatch | None = None
+
+    def get_toolset(self):
+        toolset = super().get_toolset()
+        return WorkspaceToolset(toolset, self.dispatch) if self.dispatch else toolset
+
+
+@dataclass
+class ScopedShell(Shell):
+    dispatch: WorkspaceDispatch | None = None
+
+    def get_toolset(self):
+        toolset = self.raw_toolset()
+        return WorkspaceToolset(toolset, self.dispatch) if self.dispatch else toolset
+
+    def raw_toolset(self):
+        return super().get_toolset()
 
 
 class Runtime:
@@ -253,7 +332,8 @@ class Runtime:
         )
 
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
-               audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None):
+               audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None,
+               workspace_dispatch=None, write_tools=None):
         if typed_kind:
             name = OUTPUT_NAMES[typed_kind]
             # 兼容网关不继承 OpenAI 的严格能力承诺；所有供应商都经本地强校验。
@@ -280,18 +360,23 @@ class Runtime:
 
             return agent
         shell = None
-        if not inquiry and not audio_task and not read_only and capability_state.local_tools_available(workdir, compact):
-            shell = Shell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS)
+        if write_tools is None:
+            write_tools = capability_state.local_tools_available(workdir, compact)
+        if not inquiry and not compact and not audio_task and not read_only and write_tools:
+            shell = ScopedShell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS,
+                                dispatch=workspace_dispatch)
         capabilities = [ToolTrust(
             self.trust, run, workdir, self._workspace, shell, read_only=read_only, read_target=read_target,
+            workspace_dispatch=workspace_dispatch,
         )]
         if not inquiry and not compact:
             capabilities.extend(web_capabilities())
         if not inquiry and not compact:
-            root = workdir or str(Path.home())
+            root = str(Path.home()) if workspace_dispatch else workdir or str(Path.home())
             capabilities.extend([
                 WindowsWorkspace(root),
-                FileSystem(root_dir=root, max_read_chars=OUTPUT_CHARS, read_only=read_only or not workdir),
+                ScopedFileSystem(max_read_chars=OUTPUT_CHARS, read_only=read_only or not write_tools,
+                                 dispatch=workspace_dispatch),
             ])
         if shell is not None:
             capabilities.append(shell)
@@ -315,7 +400,8 @@ class Runtime:
             instructions=(
                 self.instructions(compact, workdir=workdir)
                 + ("\n本轮目录严格只读。用户已指定目标，从该目录读取真实文件后回答，"
-                   "优先查看 README 和项目清单，不要求用户配置目录或授权写入。"
+                   "目录分析优先查看 README 和项目清单；如果用户指定文件，先读该文件。"
+                   "不要求用户配置目录或授权写入。"
                    + (f"只可读取这一文件：{Path(read_target).name}。" if read_target else "")
                    if read_only else "")
                 + (PANEL_FOCUS + target_guidance + (PANEL_CONTROLS if has_controls else "") if native_panel and not compact
@@ -394,27 +480,18 @@ class Runtime:
             body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
         inquiry = capability_state.question_kind(body) is not None
         default_workspace = self._workspace()
-        choice = None
-        if workdir is None and not inquiry:
-            choice = resolve_workspace(self.store, body, default=default_workspace, item=item, question=question)
-            workdir = choice.path
-        elif workdir is None:
-            workdir = default_workspace
-        read_only, read_target = (choice.read_only, choice.read_target) if choice else (False, "")
-        if read_only:
-            with self.store.connect() as db:
-                db.execute(
-                    """UPDATE message SET detail=json_set(COALESCE(detail,'{}'),'$.workspace_read_target',?)
-                       WHERE id=?""", (read_target, question),
-                )
-        run = self._create_run(question, item, workdir)
-        if choice and choice.clarification:
+        former_request = workspace_followup_request(self.store, item, question, body)
+        read_policy = explicit_project_read(body)
+        writable = not read_policy and (bool(workdir) if workdir is not None else exposes_project_write_tools(
+            body, default_workspace, former_request=former_request,
+        ))
+        run = self._create_run(question, item, workdir or "")
+        correction = "" if former_request else project_correction_notice(self.store, body, item, question)
+        if correction:
             self._set_state(run, "完成")
-            return Outcome(run=run, text=choice.clarification)
-        if choice and choice.prior_request:
-            prompt += "\n用户刚才选定了原任务的项目。请继续这项原任务：" + json.dumps(
-                choice.prior_request, ensure_ascii=False,
-            )
+            return Outcome(run=run, text=correction)
+        if former_request and body != former_request:
+            prompt += "\n如用户这轮在选择项目，待继续的原请求：" + json.dumps(former_request, ensure_ascii=False)
         visual = not inquiry and wants_visual(body)
         typed_kind = None if inquiry else typed_visual_kind(body)
         native_panel = not inquiry and wants_native_panel(body)
@@ -424,20 +501,32 @@ class Runtime:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
-        ctx = self._context(item, workdir, question, run)
+        ctx = self._context(item, workdir or "", question, run)
+        dispatch = WorkspaceDispatch(
+            ctx, body, default_workspace,
+            selected=WorkspaceChoice(workdir, True) if workdir else None, write_tools=writable,
+        )
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
                             visual=visual, audio_task=audio_only(body), native_panel=native_panel,
-                            read_only=read_only, read_target=read_target, typed_kind=typed_kind)
+                            read_only=read_policy, typed_kind=typed_kind, workspace_dispatch=dispatch,
+                            write_tools=writable)
         token = CancellationToken()
         with self.lock:
             self.tokens[run] = token
         try:
-            return self._submit(
+            outcome = self._submit(
                 self._execute(
                     run, question, agent, self._prompt_payload(prompt, images), None, None, None, token,
                     on_text, on_reset, on_activity, budget, typed_kind=typed_kind, on_visual=on_visual,
                 )
             )
+            if dispatch.blocked and not outcome.pending and not outcome.cancelled and dispatch.blocked not in outcome.text:
+                if not outcome.error:
+                    outcome.text = (outcome.text + "\n\n" + dispatch.blocked).strip()
+                else:
+                    self._set_state(run, "完成")
+                    outcome = Outcome(run=run, text=dispatch.blocked)
+            return outcome
         finally:
             with self.lock:
                 self.tokens.pop(run, None)
@@ -763,6 +852,13 @@ class Runtime:
                 if "fingerprint" in decision:
                     results.metadata[call_id]["decision_fingerprint"] = decision["fingerprint"]
         ctx = self._context(item, workdir, question, run)
+        read_policy = read_target is not None or explicit_project_read(body)
+        writable = not read_policy and exposes_project_write_tools(body, self._workspace())
+        finished_scope = WorkspaceChoice(workdir, read_only=read_target is not None, read_target=read_target or "")
+        dispatch = WorkspaceDispatch(
+            ctx, body, self._workspace(), selected=finished_scope if workdir or read_target is not None else None,
+            write_tools=writable,
+        )
         visual = wants_visual(body)
         native_panel = wants_native_panel(body)
         try:
@@ -773,7 +869,8 @@ class Runtime:
             return Outcome(run=run, error=str(exc))
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,
                             audio_task=audio_only(body), native_panel=native_panel,
-                            read_only=read_target is not None, read_target=read_target or "")
+                            read_only=read_policy, read_target=read_target or "", workspace_dispatch=dispatch,
+                            write_tools=writable)
         token = CancellationToken()
         with self.lock:
             with self.store.connect() as db:

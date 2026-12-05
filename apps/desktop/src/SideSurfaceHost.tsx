@@ -1,0 +1,241 @@
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
+import type { Panel, ResourceReference } from "./client";
+import { Button } from "./design-system/components/Button";
+import { Icon } from "./design-system/icons/Icon";
+import { panelKey, type PanelPreview } from "./panel/expand";
+import { usePreviewLayout } from "./previewLayout";
+import { ResourceContent } from "./ResourcePanel";
+import { KindIcon, resourceKindLabel } from "./Resources";
+import { resourceKey } from "./resource";
+
+const PanelCard = lazy(() => import("./Panel").then(module => ({ default: module.PanelCard })));
+
+type Surface =
+  | { kind: "resource"; key: string; resource: ResourceReference }
+  | { kind: "panel"; key: string; panel: PanelPreview };
+
+type Session = { id: number; view: Surface };
+export type ReadingAnchor = { id: string; offset: number };
+
+export function readAnchor(thread: HTMLElement | null): ReadingAnchor | null {
+  if (!thread || thread.closest("[hidden]")) return null;
+  const top = thread.getBoundingClientRect().top;
+  const node = Array.from(thread.querySelectorAll<HTMLElement>('article[id^="msg-"]'))
+    .find(message => message.getBoundingClientRect().bottom > top);
+  return node ? { id: node.id, offset: node.getBoundingClientRect().top - top } : null;
+}
+
+interface Origin {
+  anchor: ReadingAnchor | null;
+  trigger: HTMLElement | null;
+  messageId: string | null;
+  key: string;
+}
+
+export function restoreReadingAnchor(thread: HTMLElement, anchor: ReadingAnchor) {
+  const node = document.getElementById(anchor.id);
+  if (!node || !thread.contains(node)) return false;
+  thread.scrollTop += node.getBoundingClientRect().top - thread.getBoundingClientRect().top - anchor.offset;
+  return true;
+}
+
+export function useSideSurface({
+  root, thread, editor, restoreScroll, chatVisible,
+}: {
+  root: RefObject<HTMLDivElement | null>;
+  thread: RefObject<HTMLElement | null>;
+  editor: RefObject<HTMLTextAreaElement | null>;
+  restoreScroll: RefObject<ReadingAnchor | null>;
+  chatVisible: boolean;
+}) {
+  const [session, setSession] = useState<Session | null>(null);
+  const current = useRef<Session | null>(null);
+  const origin = useRef<Origin | null>(null);
+  const returnTo = useRef<Origin | null>(null);
+  const sequence = useRef(0);
+  const captureLayoutAnchor = useCallback(() => {
+    restoreScroll.current = readAnchor(thread.current) ?? restoreScroll.current;
+  }, [restoreScroll, thread]);
+  const layout = usePreviewLayout(root, session !== null, captureLayoutAnchor);
+  const { show } = layout;
+
+  const open = useCallback((view: Surface, focus = false) => {
+    const visible = current.current;
+    if (visible?.view.kind === view.kind && visible.view.key === view.key) {
+      if (focus) show(true);
+      return;
+    }
+    const active = document.activeElement;
+    const trigger = active instanceof HTMLElement && Boolean(active.closest(".chat-view")) ? active : null;
+    const messageId = trigger?.closest('article[id^="msg-"]')?.id ?? null;
+    if (!visible) {
+      origin.current = { anchor: readAnchor(thread.current), trigger, messageId, key: view.key };
+    } else if (trigger && origin.current) {
+      // Replacements share the entry's reading anchor but can have a different trigger.
+      origin.current = { ...origin.current, trigger, messageId, key: view.key };
+    }
+    returnTo.current = null;
+    show(focus);
+    const next = { id: ++sequence.current, view };
+    current.current = next;
+    setSession(next);
+  }, [show, thread]);
+
+  const close = useCallback((expected: Session, restoreFocus: boolean) => {
+    if (current.current !== expected) return;
+    captureLayoutAnchor();
+    restoreScroll.current = origin.current?.anchor ?? restoreScroll.current;
+    returnTo.current = restoreFocus ? origin.current : null;
+    origin.current = null;
+    current.current = null;
+    setSession(null);
+  }, [captureLayoutAnchor, restoreScroll]);
+
+  const clear = useCallback(() => {
+    if (current.current) close(current.current, false);
+    else captureLayoutAnchor();
+  }, [captureLayoutAnchor, close]);
+
+  useLayoutEffect(() => {
+    if (session || !chatVisible || !returnTo.current) return;
+    const { anchor, trigger, key, messageId } = returnTo.current;
+    returnTo.current = null;
+    const message = messageId ? document.getElementById(messageId) : thread.current;
+    const restored = Array.from(message?.querySelectorAll<HTMLElement>("[data-preview-trigger]") ?? [])
+      .find(item => item.dataset.previewTrigger === key);
+    (trigger?.isConnected ? trigger : restored ?? editor.current)?.focus({ preventScroll: true });
+    const scroll = thread.current;
+    if (!anchor || !scroll) return;
+    // Inline content replaces its preview stub here. Do not let the browser's
+    // automatic anchor fight the one captured immediately before opening.
+    const previous = scroll.style.overflowAnchor;
+    scroll.style.overflowAnchor = "none";
+    const restore = () => {
+      if (!current.current && !scroll.closest("[hidden]")) restoreReadingAnchor(scroll, anchor);
+    };
+    // 图表或 PDF 的延迟模块卸载后，内嵌内容可能再布局一次。
+    // 只在收尾窗口跟随尺寸变化；用户开始操作即停，不接管正常滚动。
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(restore);
+    for (const child of scroll.children) observer?.observe(child);
+    const frame = requestAnimationFrame(restore);
+    const cleanup = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      observer?.disconnect();
+      scroll.style.overflowAnchor = previous;
+      scroll.removeEventListener("wheel", cleanup);
+      scroll.removeEventListener("pointerdown", cleanup);
+      document.removeEventListener("keydown", cleanup);
+    };
+    const timer = setTimeout(cleanup, 350);
+    scroll.addEventListener("wheel", cleanup, { passive: true });
+    scroll.addEventListener("pointerdown", cleanup);
+    document.addEventListener("keydown", cleanup);
+    return cleanup;
+  }, [chatVisible, editor, session, thread]);
+
+  const openResource = useCallback((resource: ResourceReference, presentation?: "focus") => {
+    open({ kind: "resource", key: resourceKey(resource), resource }, presentation === "focus");
+  }, [open]);
+  const openPanel = useCallback((part: Panel, messageId: number, block?: number) => {
+    if (messageId <= 0) return;
+    open({ kind: "panel", key: panelKey(messageId, part.title, block), panel: { part, messageId, block } });
+  }, [open]);
+  const panelPreview = useMemo(() => ({
+    open: session?.view.kind === "panel" ? session.view.panel : null,
+    show: openPanel,
+  }), [session, openPanel]);
+  const closeVisible = useMemo(() => session ? () => close(session, true) : undefined, [close, session]);
+
+  return {
+    layout,
+    session,
+    panelPreview,
+    resourcePreview: session?.view.kind === "resource" ? session.view.key : null,
+    openResource,
+    clear,
+    closeVisible,
+  };
+}
+
+export function SideSurfaceHost({ host, enabled }: { host: ReturnType<typeof useSideSurface>; enabled: boolean }) {
+  const { session, layout, closeVisible } = host;
+
+  return <>
+    {layout.separator}
+    {session && closeVisible && (
+      <SurfaceFrame key={session.id} view={session.view}
+        enabled={enabled} focused={layout.layout === "focus"} onClose={closeVisible}
+        onToggle={layout.narrow ? undefined : layout.toggle}
+      />
+    )}
+    {layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
+  </>;
+}
+
+function describe(view: Surface): {
+  name: string;
+  title: string;
+  glyph?: ReactNode;
+  kind?: string;
+  content: ReactNode;
+} {
+  if (view.kind === "resource") {
+    const { resource } = view;
+    return {
+      name: `${resource.name} 资源面板`, title: resource.name,
+      glyph: <KindIcon kind={resource.kind} />, kind: resourceKindLabel(resource),
+      content: <ResourceContent resource={resource} />,
+    };
+  }
+  const { part, messageId, block } = view.panel;
+  return {
+    name: `${part.title} 面板`, title: "预览",
+    content: <div className="preview-figure">
+      <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
+        <PanelCard part={part} messageId={messageId} block={block} side />
+      </Suspense>
+    </div>,
+  };
+}
+
+function SurfaceFrame({ view, enabled, focused, onClose, onToggle }: {
+  view: Surface;
+  enabled: boolean;
+  focused: boolean;
+  onClose: () => void;
+  onToggle?: () => void;
+}) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => { closeButton.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [enabled, onClose]);
+
+  const { name, title, glyph, kind, content } = describe(view);
+  const label = focused ? "恢复分栏" : "全宽预览";
+  return (
+    <aside className="resource-panel" aria-label={name} data-figure={view.kind === "panel" || undefined}>
+      <header>
+        <div className="resource-title">
+          {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
+        </div>
+        <div className="resource-panel-actions">
+          {onToggle && <Button variant="quiet" onClick={onToggle} aria-label={label} title={label}>
+            <Icon name={focused ? "collapse" : "expand"} size="toolbar" /><span>{label}</span>
+          </Button>}
+          <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="关闭" title="关闭">
+            <Icon name="close" size="toolbar" /><span>关闭</span>
+          </Button>
+        </div>
+      </header>
+      <div className="resource-body">{content}</div>
+    </aside>
+  );
+}

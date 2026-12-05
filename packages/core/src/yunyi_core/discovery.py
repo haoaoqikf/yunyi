@@ -122,21 +122,121 @@ def clean(value):
     return re.sub(r"\s+", " ", re.sub(r"[\x00-\x1f\x7f]", " ", value)).strip()[:180]
 
 
-# 英文字词和中文短语在本地做有限匹配；并不把用户原文或提取词传给来源。
-_WORD = re.compile(r"[a-z][a-z0-9+#.]{1,30}", re.I | re.ASCII)
+# 只在本机提取证据。普通孤立词（包括 first）不能成为兴趣主体。
+_WORD = re.compile(r"(?<![a-z0-9])(?:[a-z][a-z0-9+#]*(?:[./_-][a-z0-9][a-z0-9+#]*)*)(?![a-z0-9])", re.I | re.ASCII)
 _HAN = re.compile(r"[\u3400-\u9fff]+")
-_COMMON = {"ai", "the", "and", "with", "for", "new", "can", "from", "this", "how", "what",
-           "www", "http", "https", "com", "cn", "org", "example", "blog", "news", "update", "release"}
-_SPLIT_CN = re.compile(r"最近|请帮我|帮我|我想|想要|一下|分析|研究|这些|什么|一下|可以|如何|怎么|有没有|有哪些|这次|和|与|的|了|在|呢")
+_COMMON = set("""
+ai the and with for can from this that how what who which where when why then than
+are was were not all some your our their into over about very more less many
+first second third last next one two new recently today current latest
+start finish complete continue check help review please this updated update updates
+version release releases change changes source links official blog news info example
+test tests testing other project projects process file files using use used
+www http https com cn org local localhost
+""".split())
+_SPLIT_CN = re.compile(
+    r"最近|请帮我|帮我|我想|想要|一下|分析|研究|这些|什么|可以|如何|怎么|有没有|有哪些|"
+    r"这次|变化|相关|更新|进展|关注|讨论|搜索|查询|发布|新话题|不聊|和|与|的|了|在|呢"
+)
+_COMMON_CN = {"详细说明", "需要注意", "项目版本", "改了什么", "完整代码", "当前目录", "最近进展", "操作步骤", "实际影响", "情况怎么样"}
 _BOUNDARY = re.compile(r"换.{0,3}(?:话题|主题)|聊点别的")
+_EXPLICIT_SUBJECT = re.compile(r"(?:关注|研究|接入|使用|分析|项目|框架|工具|库)[\s：:]*[「《“\"]([^」》”\"]{2,36})[」》”\"]")
+_FOCUS_BEFORE = re.compile(r"(?:分析|研究|查看|看看|了解|关注|接入|使用|比较|正在做)\s*$")
+_IGNORE = re.compile(r"```.*?```|https?://[^\s<>]+|(?<!\w)[a-zA-Z]:[\\/][^\s<>]+|\r", re.S)
 
 
-def _terms(text, *, lookup=False):
-    latin = {w.strip(".").casefold() for w in _WORD.findall(text) if w.strip(".").casefold() not in _COMMON}
-    words = [fragment for run in _HAN.findall(text) for fragment in _SPLIT_CN.split(run) if len(fragment) >= 2]
-    if not lookup:
-        return latin | set(words)
-    return latin | {word[i:i+size] for word in words for size in range(2, 9) for i in range(len(word)-size+1)}
+def _word_matches(text):
+    return [m for m in _WORD.finditer(text) if len(m[0]) <= 36]
+
+
+def _specific_identifier(word):
+    return (
+        bool(re.search(r"[a-z][A-Z]|[a-z][0-9]|[a-z][+#]|[a-z][./_][a-z]", word))
+        or word.isalpha() and word.isascii() and word.isupper() and 3 <= len(word) <= 12
+    )
+
+
+def _key_phrase(value):
+    return " ".join(value.casefold().split())
+
+
+def _topic_candidates(text):
+    # 不把 URL、路径、代码内容或引文中的格式字符当作用户主题。
+    text = _IGNORE.sub(" ", text[:3000])
+    topics = {}
+    for m in _EXPLICIT_SUBJECT.finditer(text):
+        label = m[1].strip()
+        key = _key_phrase(label)
+        if (key and key not in _COMMON and key not in _COMMON_CN and
+                (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9+#./ _-]{2,35}", label) or _HAN.fullmatch(label))):
+            topics[key] = (label, 4)
+    words = _word_matches(text)
+    for i, m in enumerate(words):
+        word = m[0]
+        key = word.casefold()
+        if key in _COMMON:
+            continue
+        if _specific_identifier(word) or (
+            len(word) >= 4 and word.istitle() and _FOCUS_BEFORE.search(text[max(0, m.start() - 14):m.start()])
+        ):
+            topics.setdefault(key, (word, 3))
+        if i + 1 < len(words):
+            following = words[i + 1]
+            next_word = following[0]
+            if (next_word.casefold() not in _COMMON and len(word) + len(next_word) >= 8
+                    and re.fullmatch(r"[ \t-]+", text[m.end():following.start()])):
+                label = text[m.start():following.end()]
+                topics[_key_phrase(label)] = (label, 4)
+    for run in _HAN.findall(text):
+        for label in _SPLIT_CN.split(run):
+            if 4 <= len(label) <= 18 and label not in _COMMON_CN:
+                topics.setdefault(label, (label, 3))
+    # 限制每轮主题数，长文本也不会占用实时消息投影。
+    return dict(sorted(topics.items(), key=lambda entry: -entry[1][1])[:16])
+
+
+def _interests(users):
+    # 每条用户消息单独留证，不从多轮闲聊拼凑一个不存在的兴趣。
+    return [topics for user in users if (topics := _topic_candidates(user["body"]))]
+
+
+def _article_topics(text, interests):
+    tokens = {m[0] for m in _word_matches(text)}
+    folded_tokens = {word.casefold() for word in tokens}
+    text = _key_phrase(text)
+    result = set()
+    for topic, spellings in interests.items():
+        if _HAN.fullmatch(topic):
+            found = topic in text
+        elif " " in topic:
+            found = bool(re.search(r"(?<![a-z0-9])" + re.escape(topic) + r"(?![a-z0-9])", text))
+        else:
+            # 例如 PLAN 和标题里的普通 Plan 不是同一项技术。
+            found = topic in folded_tokens if any(not word.isalpha() or not word.isupper() for word in spellings) else bool(tokens & spellings)
+        if found:
+            result.add(topic)
+    return result
+
+
+def _matching_subject(title, summary, turns):
+    keys = {}
+    for turn in turns:
+        for key, (label, _) in turn.items():
+            keys.setdefault(key, set()).add(label)
+    in_title = _article_topics(title, keys)
+    in_summary = None
+    for turn in turns:
+        exact = in_title & turn.keys()
+        if exact:
+            return max((turn[key] for key in exact), key=lambda item: (item[1], len(item[0]), item[0]))[0]
+        # 简介可能只是顺带提及。没有标题证据时，至少两个同轮、互不包含的主体才足够。
+        if in_summary is None:
+            in_summary = _article_topics(summary, keys)
+        matched = in_summary & turn.keys()
+        independent = [key for key in matched if not any(key in other for other in matched if key != other)]
+        if len(independent) >= 2:
+            return max((turn[key] for key in independent), key=lambda item: (item[1], len(item[0]), item[0]))[0]
+    return None
 
 
 def _recent(messages, now):
@@ -155,15 +255,6 @@ def _recent(messages, now):
         if _BOUNDARY.search(row["body"]):
             break
     return users
-
-
-def _interests(users):
-    weights = {}
-    for i, user in enumerate(users):
-        for term in _terms(re.sub(r"https?://\S+", "", user["body"][:3000])):
-            if 2 <= len(term) <= 28:
-                weights[term] = weights.get(term, 0) + max(1, 7 - i)
-    return sorted(weights.items(), key=lambda pair: (-pair[1], -len(pair[0]), pair[0]))[:35]
 
 
 def _fingerprint(title):
@@ -296,11 +387,9 @@ class Discovery:
             """SELECT * FROM discovery_signal WHERE published>=? ORDER BY published DESC,url ASC LIMIT 175""",
             ((now - FRESH).isoformat(),),
         ):
-            searchable = _terms(row["title"] + " " + row["summary"], lookup=True)
-            matches = [term for term, _ in by_interest if term in searchable]
-            if not matches:
-                continue
-            rows.append({**row, "interest": matches[0]})
+            subject = _matching_subject(row["title"], row["summary"], by_interest)
+            if subject:
+                rows.append({**row, "interest": subject})
         return rows
 
     def snapshot(self, db, messages, *, historical=False, model_ready=True):
@@ -337,9 +426,9 @@ class Discovery:
                 reason = f"你在跟进「{row['project']}」的项目更新。"
                 draft = f"核对这次 {row['feed']} 更新对「{row['project']}」的实际影响。来源：{row['url']}"
             else:
-                term = row["interest"]
-                reason = f"与你最近聊到的「{term}」有关。"
-                draft = f"请核对这个来源刚发布的变化，分析它和我最近聊到的「{term}」有什么关系。来源：{row['url']}"
+                subject = row["interest"]
+                reason = f"你最近聊过「{subject}」，这条消息也涉及它。"
+                draft = f"请核实这条关于「{subject}」的消息：具体有什么变化，实际影响是什么？来源：{row['url']}"
             items.append({"id": key, "kind": "change", "title": row["title"], "reason": reason,
                           "draft": draft, "source": {"label": row["feed"], "url": row["url"], "time": row["published"]}})
             if len(items) == 2:

@@ -40,12 +40,18 @@ async function composition(page) {
     items.map(el => el.getAttribute("aria-label") || el.textContent.trim()));
   assert.match(blocks.join("|"), /四月营业额达.*\|门店经营复盘\|接下来只改变每月净增.*\|收入敏感性试算\|这里只演示净增变化/);
   const box = locator => locator.boundingBox().then(rect => (assert(rect), rect));
+  const rectPair = (a, b) => a.evaluate((first, second) =>
+    [first, second].map(node => {
+      const { x, y, width, height } = node.getBoundingClientRect();
+      return { x, y, width, height };
+    }), b);
   async function sideBySide(a,b,min=288) {
-    const l=await box(a), r=await box(b);
+    // 把两边放在同一个渲染帧里测量，避免另一块图刚加载时聊天跟随滚动。
+    const [l,r] = await rectPair(a, await b.elementHandle());
     assert(l.width>=min && r.width>=min && l.x+l.width < r.x && Math.abs(r.y-l.y)<=1, JSON.stringify({l,r}));
   }
   async function stacked(a,b) {
-    const top=await box(a), bottom=await box(b);
+    const [top,bottom] = await rectPair(a, await b.elementHandle());
     assert(Math.abs(top.x-bottom.x)<=1 && bottom.y>top.y+top.height, JSON.stringify({top,bottom}));
   }
   await sideBySide(revenue,orders);
@@ -83,16 +89,45 @@ async function composition(page) {
 
   await page.setViewportSize({width:1060,height:850});
   const trigger = experiment.getByRole("button",{name:"在右侧打开"});
-  await trigger.click();
+  const editor = page.getByRole("textbox",{name:"消息",exact:true});
+  const anchor = () => page.locator(".thread").evaluate(thread => {
+    const top = thread.getBoundingClientRect().top;
+    const first = Array.from(thread.querySelectorAll("article[id^=msg-]")).find(el => el.getBoundingClientRect().bottom > top);
+    return [first?.id, first ? Math.round(first.getBoundingClientRect().top - top) : null];
+  });
+  await editor.fill("试算后要继续问的草稿");
+  await trigger.scrollIntoViewIfNeeded();
+  await trigger.evaluate(button => button.focus({preventScroll:true}));
+  const before = await anchor();
+  await page.keyboard.press("Enter");
   const pane = page.getByRole("complementary",{name:"收入敏感性试算 面板"});
   const sideSlider = pane.getByRole("slider",{name:"每月净增"});
   await sideSlider.waitFor();
   assert.equal(await sideSlider.getAttribute("aria-valuetext"),"6 万元");
   assert.equal(await predicted.count(),0,"同一组内容不能两边一起画");
   await sideSlider.press("ArrowRight");
+  const sideSliderNode = await sideSlider.elementHandle();
+  const divider = page.getByRole("separator",{name:"调整对话与预览宽度"});
+  await divider.press("ArrowRight");
+  await pane.getByRole("button",{name:"全宽预览"}).click();
+  await shot(page.locator(".resource-panel"),"05-右侧试算全宽");
+  assert.equal(await sideSlider.getAttribute("aria-valuetext"),"7 万元");
+  assert.equal(await editor.isVisible(),false);
+  assert.equal(await sideSliderNode.evaluate(el => el.isConnected),true,"全宽没有重新挂载面板");
+  await pane.getByRole("button",{name:"恢复分栏"}).click();
+  assert.equal(await editor.inputValue(),"试算后要继续问的草稿");
   await pane.getByRole("button",{name:"关闭",exact:true}).click();
   await slider.waitFor();
+  await predicted.locator(".common-chart svg[role=img]").waitFor();
   assert.equal(await slider.getAttribute("aria-valuetext"),"7 万元");
+  assert.equal(await editor.inputValue(),"试算后要继续问的草稿");
+  await page.waitForFunction(([id, offset]) => {
+    const thread = document.querySelector(".thread");
+    const top = thread.getBoundingClientRect().top;
+    const first = Array.from(thread.querySelectorAll("article[id^=msg-]")).find(el => el.getBoundingClientRect().bottom > top);
+    return first?.id === id && Math.abs(first.getBoundingClientRect().top - top - offset) <= 1;
+  }, before);
+  assert.equal((await anchor())[0],before[0],"关闭后恢复原消息与线程内偏移");
   assert(await trigger.evaluate(el => el === document.activeElement));
   console.log("PASS 组合图表：正文顺序、指标、双图、图表+表格、流程图、参数联动、分栏/窄窗及焦点");
 }

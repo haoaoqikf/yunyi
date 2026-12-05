@@ -303,7 +303,8 @@ def register(agent, ctx, *, history_only=False):
             if user_delivery_folder(body) != "下载目录":
                 raise UserError("只有用户明确指定系统下载目录时才覆盖默认落点。")
             return None
-        roots = [Path(value) for value in (ctx.workdir, saved) if value]
+        default_project = ctx.config.get("local_workspace")["value"] if ctx.config else ""
+        roots = [Path(value) for value in (ctx.workdir or default_project, saved) if value]
         if not roots:
             raise UserError("指定目录须在已授权项目或已设置的下载目录内；也可使用系统默认。")
         chosen = Path(folder)

@@ -100,11 +100,14 @@ def test_explicit_task_directory_reuses_project_without_saving_a_default(tmp_pat
 
 
 def test_unknown_project_asks_in_conversation_without_a_form(tmp_path):
-    with running(tmp_path) as h:
+    with running(tmp_path, steps=[
+        {"kind": "tool", "name": "write_file", "args": {"path": "笔记.md", "content": "不得写入"}},
+        {"kind": "text", "text": "没有选择项目。"},
+    ]) as h:
         original = h.chat("把项目结论写入笔记.md")["id"]
         assert "告诉我项目名" in h.reply_to(original)["body"]
         assert not h.surfaces("config")
-        assert not h.provider.requests
+        assert len(h.provider.requests) == 2
         assert not (h.work / "笔记.md").exists()
 
 
