@@ -628,7 +628,11 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None):
+        if panel_change is not None:
+            if attachments or structured_files is not None or reference is not None:
+                raise UserError("一次只能调整一张面板的一个参数。")
+            return self.chat.change_panel(text, panel_change)
         if structured_files is not None:
             if attachments or not isinstance(text, str) or len(text.strip()) > 12000:
                 raise UserError("本地分析来源不能和其他附件混用，且需要有效的分析问题。")

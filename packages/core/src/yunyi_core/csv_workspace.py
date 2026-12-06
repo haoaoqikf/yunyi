@@ -126,6 +126,36 @@ def _trim(value, limit=180):
     return value if len(value) <= limit else value[:limit - 1] + "…"
 
 
+_LATITUDE = {"lat", "latitude", "纬度", "北纬"}
+_LONGITUDE = {"lon", "lng", "long", "longitude", "经度", "东经"}
+_LOCATION_LABEL = {"name", "label", "site", "名称", "站点", "站点名称", "项目", "项目名称"}
+
+
+def _geo_rows(headers, visible):
+    """WGS84 decimal-degree columns; never infer coordinates from place names."""
+    def choose(aliases):
+        matches = [i for i, name in enumerate(headers) if name.casefold() in aliases]
+        return matches[0] if len(matches) == 1 else None
+
+    lat, lon = choose(_LATITUDE), choose(_LONGITUDE)
+    if lat is None or lon is None:
+        return None
+    name = choose(_LOCATION_LABEL)
+    points, unlocated = [], []
+    for line, cells in visible:
+        key = f"line_{line}"
+        label = _trim((cells[name].strip() if name is not None else "") or f"第 {line} 行", 100)
+        x, y = cells[lon].strip(), cells[lat].strip()
+        if not x or not y:
+            unlocated.append({"rowKey": key, "label": label, "reason": "missing"})
+            continue
+        if not _DECIMAL.fullmatch(x) or not _DECIMAL.fullmatch(y) or abs(Decimal(x)) > 180 or abs(Decimal(y)) > 90:
+            unlocated.append({"rowKey": key, "label": label, "reason": "invalid"})
+            continue
+        points.append({"rowKey": key, "label": label, "longitude": float(x), "latitude": float(y)})
+    return {"points": points, "unlocated": unlocated}
+
+
 def project(sources, selection, read):
     source = sources[-1]
     resource = source["resource"]
@@ -152,7 +182,9 @@ def project(sources, selection, read):
         result = base_summary + ("\n没有匹配的记录。" if not filtered else "\n原始视图，尚未汇总。")
         if len(filtered) > len(rows):
             result += f" 界面显示前 {len(rows)} 行，完整内容见原始 CSV。"
-        return {"columns": cols, "rows": rows, "summary": result, "state": fields}
+        geo = _geo_rows(headers, filtered[:VISIBLE_ROWS]) if not measure and rows else None
+        return {"columns": cols, "rows": rows, "summary": result, "state": fields,
+                **({"geography": geo} if geo is not None else {})}
 
     buckets = defaultdict(lambda: {"amount": Decimal(0), "plan": Decimal(0), "count": 0, "plans": 0, "rows": []})
     try:

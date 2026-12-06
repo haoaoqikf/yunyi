@@ -22,6 +22,7 @@ from jsonschema import Draft7Validator
 from jsonschema.exceptions import best_match
 
 from . import expressions
+from .errors import UserError
 from .chart_schema import chart_ok, chart_properties
 from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, diagram_issue
 
@@ -657,6 +658,59 @@ def _panel_in(detail, title, index=None):
     if type(index) is int:
         return parts[index] if 0 <= index < len(parts) and parts[index].get("title") == title else None
     return next((part for part in parts if part.get("title") == title), None)
+
+
+# Only a single explicit parameter assignment. Questions, quoted examples and multi-actions
+# cannot dispatch UI updates. This operation is not available as a model tool.
+CONTROL_CHANGE = re.compile(
+    r"(?:请?把|请)?\s*(?:(?P<surface>当前[^的，。\n]{0,12}面板|「[^」\n]{1,120}」)的\s*)?"
+    r"(?:「([^」\n]{1,80})」|([^\s，。！？?「」]{1,80}?))\s*"
+    r"(?:调整为|调到|调成|改到|改成|改为|设为)\s*"
+    r"([+-]?(?:[0-9]{1,12}(?:\.[0-9]{1,8})?|\.[0-9]{1,8}))\s*"
+    r"([%％\u4e00-\u9fff]{0,8})[。！!]?"
+)
+
+
+def control_change(db, text, target):
+    match = CONTROL_CHANGE.fullmatch(text.strip())
+    if not match or not isinstance(target, dict) or set(target) != {"message", "block", "title", "name", "revision"}:
+        raise UserError("请明确指定要调整的面板参数和值。")
+    mid, index, title, name, revision = (target[k] for k in ("message", "block", "title", "name", "revision"))
+    if (type(mid) is not int or mid < 1 or type(index) is not int or index < 0
+            or type(revision) is not int or not 0 <= revision < 2 ** 53):
+        raise UserError("面板版本无效，请回到原面板重试。")
+    row = db.execute("SELECT detail FROM message WHERE id=? AND role='云仪'", (mid,)).fetchone()
+    panel = _panel_in(json.loads(row["detail"] or "{}"), title, index) if row is not None else None
+    declaration = next((item for item in panel.get("state", []) if item["name"] == name), None) if panel else None
+    requested_surface = match["surface"] or ""
+    if requested_surface.startswith("「") and requested_surface[1:-1] != title:
+        raise UserError("要调整的面板标题不匹配，请核对后重试。")
+    label, raw, unit = (match[2] or match[3], match[4], match[5].replace("％", "%"))
+    aliases = [field for field in panel.get("state", []) if field["kind"] == "number"
+               and label in {field["label"], re.sub(r"(?:数量|数值|参数)$", "", field["label"])}] if panel else []
+    if not declaration or len(aliases) != 1 or aliases[0] != declaration:
+        raise UserError("没找到这张面板上的数值参数，请核对参数名称。")
+    label = declaration["label"]
+    pending = [panel["layout"]]
+    while pending:
+        node = pending.pop()
+        if node["type"] in ("slider", "number") and node.get("bind") == name:
+            break
+        pending.extend(node.get("children", []))
+    else:
+        raise UserError("这个参数没有可操作的控件。")
+    if unit and unit != declaration.get("unit", ""):
+        raise UserError("参数单位不一致，请使用面板上显示的单位。")
+    value = float(raw)
+    low, high, step = (declaration.get(key) for key in ("min", "max", "step"))
+    if (low is not None and value < low) or (high is not None and value > high):
+        raise UserError(f"「{label}」超出面板范围，原值未改变。")
+    if step is not None:
+        from fractions import Fraction
+        if (Fraction(raw) - Fraction(str(low if low is not None else 0))) % Fraction(str(step)):
+            raise UserError(f"「{label}」不符合面板步长 {step}，原值未改变。")
+    return {"value": value, "revision": revision, "label": label,
+            "display": raw + (f" {declaration['unit']}" if declaration.get("unit") else "")}
 
 
 def validate_focus(db, focus):

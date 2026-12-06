@@ -183,6 +183,14 @@ async function main() {
     const calls = [];
     page.on("pageerror", (error) => errors.push(error.message));
     let hold = null, connected = true;
+    function holdResponse(predicate) {
+      assert.equal(hold, null);
+      let arrive, release;
+      const arrived = new Promise(resolve => { arrive = resolve; });
+      const wait = new Promise(resolve => { release = resolve; });
+      hold = { predicate, arrive, release: wait };
+      return { arrived, release };
+    }
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
       if (roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runBusinessShell) calls.push(request);
@@ -229,14 +237,7 @@ async function main() {
           : roles === "school" ? ["课程与资源.xlsx", "教师可用.csv", "教室停用.csv"].map(file => path.join(input, file)) : undefined;
         await require(scenario)[method](page, {
           fixture, files, calls, faultInjected: roles === "inspection", request: packet => core.request(packet),
-          holdResponse(predicate) {
-            assert.equal(hold, null);
-            let arrive, release;
-            const arrived = new Promise(resolve => { arrive = resolve; });
-            const wait = new Promise(resolve => { release = resolve; });
-            hold = { predicate, arrive, release: wait };
-            return { arrived, release };
-          },
+          holdResponse,
           async restart({ crash = false } = {}) {
             const retiring = core;
             const stopped = crash ? retiring.crash() : retiring.close();
@@ -251,7 +252,7 @@ async function main() {
         await require("./supply-browser.cjs").supplyReview(page, { files: supplyFiles, request: packet => core.request(packet) });
       } else if (runCeoReview) {
         await require("../scenarios/ceo-review.cjs").ceoReview(page, {
-          calls, data, events, request: packet => core.request(packet),
+          calls, data, events, holdResponse, request: packet => core.request(packet),
           async disconnect() {
             connected = false;
             await page.evaluate(() => window.__deliveryDispatch({}, "core-offline"));
@@ -309,14 +310,7 @@ async function main() {
         await scenario(page, {
           calls, data, events,
           request: packet => core.request(packet),
-          holdResponse(predicate) {
-            assert.equal(hold, null);
-            let arrive, release;
-            const arrived = new Promise(resolve => { arrive = resolve; });
-            const wait = new Promise(resolve => { release = resolve; });
-            hold = { predicate, arrive, release: wait };
-            return { arrived, release };
-          },
+          holdResponse,
           async disconnect() {
             connected = false;
             await page.evaluate(() => window.__deliveryDispatch({}, "core-offline"));

@@ -31,6 +31,7 @@ import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
 import { ModalHost } from "./ModalHost";
+import { panelCommand } from "./panel/command";
 import { PanelFocusContext } from "./panel/focus";
 import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces } from "./surfaceState";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
@@ -242,7 +243,8 @@ export default function App() {
   const [recoveredWorkbench, setRecoveredWorkbench] = useState<WorkbenchSnapshot>();
   const [recoveredStructured, setRecoveredStructured] = useState<StructuredSnapshot>();
   const [missingWorkspace, setMissingWorkspace] = useState<WorkspaceTask>();
-  const [evidenceRow, setEvidenceRow] = useState<string>();
+  const [pickedEvidenceRow, setEvidenceRow] = useState<string>();
+  const csvEvidenceScope = useRef<string | undefined>(undefined);
   const [inlineEvidence, setInlineEvidence] = useState(false);
   const [pausedScene, setPausedScene] = useState<"work" | "preview" | null>(null);
   const findWorkbench = (id: number) => data.workbenches?.find(bench => bench.id === id)
@@ -251,6 +253,8 @@ export default function App() {
     ?? (recoveredStructured?.id === id ? recoveredStructured : undefined);
   const taskWorkbench = workspaceTask?.kind === "analysis" ? findWorkbench(workspaceTask.id) : undefined;
   const taskStructured = workspaceTask?.kind === "structured" ? findStructured(workspaceTask.id) : undefined;
+  const csvScope = taskStructured?.domain === "csv" ? `${taskStructured.id}:${taskStructured.version}` : undefined;
+  const evidenceRow = csvScope !== csvEvidenceScope.current ? undefined : pickedEvidenceRow;
   useEffect(() => {
     if (!loaded || !online || workspaceTask?.kind !== "analysis" || taskWorkbench) return;
     let active = true;
@@ -359,6 +363,7 @@ export default function App() {
   }
   function inspectEvidence(key?: string) {
     if (rootWorkspace?.kind !== "structured") return;
+    csvEvidenceScope.current = csvScope;
     setEvidenceRow(key);
     if (previewLayout.narrow) setInlineEvidence(value => key ? true : !value);
     else sideSurface.openEvidence(rootWorkspace.snapshot.id);
@@ -996,17 +1001,22 @@ export default function App() {
     const explicitChat = !drafts.length && /^(?:先)?(?:闲聊一下|聊聊)[：:\s、，]*/.test(text);
     if (((explicitChat && rootWorkspace) || focusedPreview) && !decisionPending) exitAnalysisView();
     const sending = drafts;
+    const change = !sending.length && !focus && !decisionPending ? panelCommand(text, data.messages, panelFocus) : null;
+    if (change?.error) {
+      setNotice(change.error);
+      return;
+    }
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
     const composerAtSubmit = composerRevision.current;
     const taskRevision = workspaceTaskRevision.current;
     // An explicit message/component reference wins over ambient analysis context.
-    const selectedTask = !explicitChat && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
+    const selectedTask = !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
     const appendToWorkspace = taskStructured?.acceptsAppend && (taskStructured.domain === "csv"
       ? /^(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?$/i.test(text)
       : /新增|补充|追加|补拍/.test(text));
     const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
-    const selectedStructured = !explicitChat && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
+    const selectedStructured = !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -1019,7 +1029,7 @@ export default function App() {
       reference: focus,
       ...(selectedTask ? { workbench_id: selectedTask } : {}),
       ...(selectedStructured ? { structured_id: selectedStructured } : {}),
-      ...(panelFocus ? { focus: panelFocus } : {}),
+      ...(change?.target ? { panel_change: change.target } : panelFocus ? { focus: panelFocus } : {}),
       ...(structuredSubmission ? {
         structured_files: sending.map(({ name, content_base64 }) => ({ name, content_base64 })),
       } : sending.length ? {
@@ -1033,6 +1043,14 @@ export default function App() {
       }
       throw error;
     }).then(async result => {
+      if (change?.target) {
+        const update = result.panel_change;
+        const applied = update && update.revision === change.target.revision &&
+          Number.isFinite(update.value) && change.apply(update.value);
+        setNotice(applied ? `已把「${update.label}」调整为 ${update.display}。` : "面板已有新操作，保留了较新的值。");
+        await refresh();
+        return;
+      }
       const snapshot = await refresh();
       if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision
           || !isPresentationCurrent(ticket) || explicitChat) return;

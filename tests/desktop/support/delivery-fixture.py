@@ -258,7 +258,6 @@ def main():
                         ]}},
                     "tail": "来源：今日交付.csv 修订结果；情景为假设，不会写回交付数据。",
                 }, ensure_ascii=False)},
-                {"kind": "text", "text": "补回 30 台是新的情景要求；已确认交付仍是 920 台。"},
                 {"kind": "text", "text": "交接清点已开始，本段已经记下。", "delay": 40},
                 {"kind": "text", "text": "今天辛苦了。", "delay": 2},
                 {"kind": "text", "text": "早上好，准备就绪。"},

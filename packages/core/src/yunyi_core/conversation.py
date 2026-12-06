@@ -1034,6 +1034,17 @@ class Conversation:
             clean.append((name, data, item.get("media_type")))
         return clean
 
+    def change_panel(self, text, target):
+        if not isinstance(text, str) or not 0 < len(text.strip()) <= 300:
+            raise UserError("调整面板需要一句明确的参数指令。")
+        with self.store.connect() as db:
+            update = panels.control_change(db, text, target)
+            question = message(db, "用户", text.strip())
+            message(db, "云仪", f"请求将「{update['label']}」调整为 {update['display']}，请在原面板查看实际值。",
+                    reply_to=question, detail={"sources": [target["message"]]})
+        self.emit("timeline", {})
+        return {"id": question, "panel_change": update}
+
     def send(self, text, item=None, reference=None, focus=None, attachments=None):
         if not isinstance(text, str) or not 0 < len(text.strip()) <= 12000:
             raise UserError("请输入 1 至 12000 字的问题。")

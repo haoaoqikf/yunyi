@@ -31,20 +31,21 @@ export interface PanelRuntime {
 
 const Runtime = createContext<PanelRuntime | null>(null);
 
-type Snapshot = { values: PanelValues; selection: PanelSelection | null };
+type Snapshot = { values: PanelValues; selection: PanelSelection | null; revision: number };
 interface PanelStore {
   subscribe: (notify: () => void) => () => void;
   snapshot: () => Snapshot;
   set: (name: string, value: number | boolean) => void;
   select: (next: PanelSelection | null) => void;
   reset: (defaults: PanelValues) => void;
+  compareSet: (revision: number, name: string, value: number) => boolean;
 }
 
 function createStore(defaults: PanelValues): PanelStore {
   const listeners = new Set<() => void>();
-  let state: Snapshot = { values: defaults, selection: null };
-  const publish = (next: Snapshot) => {
-    state = next;
+  let state: Snapshot = { values: defaults, selection: null, revision: 0 };
+  const publish = (next: Omit<Snapshot, "revision">) => {
+    state = { ...next, revision: state.revision + 1 };
     listeners.forEach(notify => notify());
   };
   return {
@@ -53,6 +54,11 @@ function createStore(defaults: PanelValues): PanelStore {
       return () => listeners.delete(notify);
     },
     snapshot: () => state,
+    compareSet: (revision, name, value) => {
+      if (state.revision !== revision || typeof state.values[name] !== "number") return false;
+      if (state.values[name] !== value) publish({ ...state, values: { ...state.values, [name]: value } });
+      return true;
+    },
     set: (name, value) => publish({ ...state, values: { ...state.values, [name]: value } }),
     select: (next) => { if (state.selection !== next) publish({ ...state, selection: next }); },
     reset: (values) => publish({ values, selection: null }),
@@ -61,6 +67,13 @@ function createStore(defaults: PanelValues): PanelStore {
 
 // 内嵌与右侧共用同一面板版本的状态；只在本进程内保留，避免写入敏感输入。
 const shared = new Map<string, PanelStore>();
+export function preparePanelChange(key: string, name: string) {
+  const store = shared.get(key);
+  if (!store || typeof store.snapshot().values[name] !== "number") return undefined;
+  const revision = store.snapshot().revision;
+  return { revision, apply: (value: number) => store.compareSet(revision, name, value) };
+}
+
 function sharedStore(key: string, initial: PanelStore) {
   let store = shared.get(key);
   if (store === undefined) {

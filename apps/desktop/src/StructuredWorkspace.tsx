@@ -4,6 +4,7 @@ import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEviden
 import { Button } from "./design-system/components/Button";
 import { Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
+import { CsvLocationMap, type CsvGeography } from "./CsvLocationMap";
 import { useResourceUrl } from "./resource";
 import "./structured-workspace.css";
 
@@ -35,6 +36,7 @@ export type StructuredSnapshot = {
   summary?: string;
   export?: ResourceReference;
   visual?: Panel;
+  geography?: CsvGeography;
   visualEvidence?: { path: string; index: number; rowKey: string }[];
   spatial?: SpatialEvidenceProjection & { selectAction?: string; selectRegionAction?: string; retryAction?: string };
   notices?: { key: string; text: string; note?: string; action?: WorkspaceControl }[];
@@ -177,6 +179,8 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
     {snapshot.controls?.filter(entry => !entry.rowKey).map((entry, i) =>
       <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
     {snapshot.domain === "csv" && <CsvControls key={snapshot.id} snapshot={snapshot} action={action} />}
+    {snapshot.geography && <CsvLocationMap key={`${snapshot.id}:${snapshot.version}`} value={snapshot.geography}
+      selected={evidenceRow} onSelect={inspect} />}
     {snapshot.visual && <Suspense fallback={<p role="status">正在载入图表…</p>}>
       <ReadOnlyPanel part={snapshot.visual} side onSelect={({path, itemIndex}) => {
         const match = snapshot.visualEvidence?.find(entry => entry.path === path && entry.index === itemIndex);
@@ -188,22 +192,22 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
       {snapshot.domain === "csv" && <div className="structured-csv-records" role="region" aria-label="分析结果">
         {snapshot.rows.map(row => {
           const [first, ...rest] = snapshot.columns;
-          return <details key={row.key}><summary>{row.evidence[0]?.locator} · {first.label}：{row.values[first.key]}</summary>
+          return <details key={row.key} data-selected={evidenceRow === row.key || undefined}><summary>{row.evidence[0]?.locator} · {first.label}：{row.values[first.key]}</summary>
             <dl>{rest.map(column => <div key={column.key}>
               <dt>{column.label}</dt><dd>{row.values[column.key] ?? "—"}</dd>
             </div>)}</dl>
-            <Button variant="quiet" onClick={() => inspect(row.key)}>核对</Button>
+            <Button variant="quiet" aria-pressed={evidenceRow === row.key} onClick={() => inspect(row.key)}>核对</Button>
           </details>;
         })}
       </div>}
       {!(snapshot.domain === "csv" && snapshot.columns.length > 5) && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
       <table aria-label="分析结果">
         <thead><tr>{snapshot.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>原始依据</th></tr></thead>
-        <tbody>{snapshot.rows.map(row => <tr key={row.key}>
+        <tbody>{snapshot.rows.map(row => <tr key={row.key} data-selected={snapshot.geography && evidenceRow === row.key || undefined}>
           {snapshot.columns.map((column, i) => i === 0
             ? <th key={column.key} scope="row">{row.values[column.key] ?? "—"}</th>
             : <td key={column.key}>{row.values[column.key] ?? "—"}</td>)}
-          <td><Button variant="quiet" disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
+          <td><Button variant="quiet" aria-pressed={snapshot.geography ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
               {snapshot.controls?.filter(entry => entry.rowKey === row.key).map((entry, i) =>
                 <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
             </td>

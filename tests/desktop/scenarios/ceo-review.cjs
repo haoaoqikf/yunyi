@@ -8,7 +8,7 @@ const { reviewDocuments } = require("./ceo-documents.cjs");
 const { reviewParallel } = require("./ceo-parallel.cjs");
 const { reviewSuppliers } = require("./ceo-suppliers.cjs");
 
-exports.ceoReview = async function ceoReview(page, { calls, data, events, request, restart, stageDocuments, ageTimeline, waitForCheckpoint, disconnect, reconnect }) {
+exports.ceoReview = async function ceoReview(page, { calls, data, events, request, restart, stageDocuments, ageTimeline, waitForCheckpoint, disconnect, reconnect, holdResponse }) {
   const record = (id, expected, observed, status = "pass") =>
     console.log("CEO_BROWSER " + JSON.stringify({ id, expected, observed, status }));
   page.setDefaultTimeout(10000);
@@ -509,12 +509,36 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await summary.getByText(/原始视图/).waitFor();
   const storage = (await rpc("timeline")).structuredAnalyses[0];
   assert.notEqual(storage.id, id);
-  if (!storage.spatial) {
-    assert.equal(await tasks.locator("[data-spatial-map]").count(), 0);
-    record(32, "有坐标的站点呈现地图，无坐标者单列", "正式入口收到带经纬度的一份表，只生成普通工作台，未绑定地图", "gap");
-    record(33, "储能地图与列表联动", "当前这个真实储能 CSV 工作台没有空间投影，无法形成地图与列表同步", "gap");
-  }
+  assert.deepEqual(storage.geography.points.map(p => p.rowKey), ["line_2"]);
+  assert.deepEqual(storage.geography.unlocated.map(p => [p.rowKey, p.reason]), [["line_4", "missing"]]);
+  const mapRegion = tasks.getByRole("region", { name: "位置地图" });
+  const mapPin = mapRegion.getByRole("button", { name: "第 2 行，纬度 31.2，经度 121.48" });
+  await mapPin.waitFor();
+  await mapRegion.getByText("未定位 · 1 条").click();
+  const missingPin = mapRegion.getByRole("button", { name: "第 4 行 · 缺少经纬度", exact: true });
+  await missingPin.waitFor();
+  assert.equal(await mapRegion.getByRole("group", { name: "按经纬度查看记录" }).getByRole("button").count(), 1);
+  record(32, "有坐标的站点呈现地图，无坐标者单列", "已上传 CSV 的点使用原始经纬度，缺坐标的第 4 行不绘制并独立呈现");
 
+  await missingPin.focus();
+  await missingPin.press("Enter");
+  assert.equal(await missingPin.getAttribute("aria-pressed"), "true");
+  assert.equal(await mapPin.getAttribute("aria-pressed"), "false");
+  await mapPin.focus();
+  await mapPin.press("Enter");
+  const mapRows = tasks.getByRole("region", { name: "分析结果", exact: true });
+  const mapRow = mapRows.locator("details").filter({ hasText: /东,区/ });
+  await mapRow.locator("summary").waitFor();
+  assert.equal(await mapRow.getAttribute("data-selected"), "true");
+  await mapRegion.getByRole("status").filter({ hasText: "已选：第 2 行" }).waitFor();
+  await missingPin.click();
+  await mapRow.locator("summary").click();
+  await mapRow.getByRole("button", { name: "核对", exact: true }).click();
+  assert.equal(await mapPin.getAttribute("aria-pressed"), "true");
+  assert.equal(await missingPin.getAttribute("aria-pressed"), "false");
+  await page.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
+  await mapRow.locator("summary").click();
+  record(33, "储能地图与列表联动", "实测键盘点地图选中同一行，列表核对反向高亮同一点；未定位行不冒充零坐标");
   await page.setViewportSize({ width: 420, height: 800 });
   const storageRecords = tasks.getByRole("region", { name: "分析结果", exact: true });
   await storageRecords.getByText(/东,区/).click();
@@ -539,6 +563,22 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal(await page.locator(".resource-panel:visible").count(), 0);
   assert(await editor.isEnabled());
   record(40, "退出储能不保留空白侧栏", "回到普通对话，右侧预览不存在，输入可用");
+  await upload("野外观测.csv", "Name,lat,lon,类别\n东点,0,179.9,有效\n西点,0,-179.9,有效\n无效点,91,120,待核\n",
+    "打开野外观测的 CSV 工作台");
+  const surveyMap = tasks.getByRole("region", { name: "位置地图" });
+  await surveyMap.getByRole("button", { name: "东点，纬度 0，经度 179.9" }).waitFor();
+  await surveyMap.getByRole("button", { name: "西点，纬度 0，经度 -179.9" }).waitFor();
+  await surveyMap.getByText("未定位 · 1 条").click();
+  await surveyMap.getByRole("button", { name: "无效点 · 经纬度无效" }).waitFor();
+  await surveyMap.getByRole("button", { name: "东点，纬度 0，经度 179.9" }).click();
+  await ask("筛选 Name=西点");
+  await summary.getByText(/Name = 西点/).waitFor();
+  await surveyMap.getByRole("button", { name: "西点，纬度 0，经度 -179.9" }).waitFor();
+  assert.equal(await surveyMap.locator("button[aria-pressed=true]").count(), 0);
+  assert.equal(await surveyMap.getByRole("button", { name: /东点/ }).count(), 0);
+  await ask("返回对话");
+  await tasks.waitFor({ state: "hidden" });
+  record("geo-reuse", "英语列、合法零纬度、越界和版本变化", "换为野外观测 CSV；经度 ±179.9 可读，越界单列，筛选换版后清除旧选点");
   await ask("看储能并网的计划和实际时间线。");
   const plan = page.getByRole("region", { name: "储能并网里程碑", exact: true });
   await plan.locator(".panel-timeline").waitFor();
@@ -623,13 +663,34 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await scenarioSlider.press("ArrowLeft");
   await forecast.getByText(/920/).waitFor();
   assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "0");
-  record(86, "低于 0 的输入不污染估算", "滑块下界拦住键盘越界，读数保持有效值；尚未验非法文本的就地提示", "partial");
   await page.getByText(/来源：今日交付\.csv 修订结果/).waitFor();
   record(87, "推演显示可操作参数和来源说明", "实际滑块旁可见根数据来源，未绑定可跳转的来源版本", "partial");
-  await ask("把当前情景面板的补回数量调到 30 台。");
-  await page.getByText(/补回 30 台是新的情景要求/).waitFor();
-  if (await scenarioSlider.getAttribute("aria-valuenow") !== "30")
-    record(85, "自然语言调整当前控件到 +30", "受控回答已回来，原滑块仍为 0，当前没有自然语言回写该组件的通道", "gap");
+  await ask("补回改成 30");
+  await page.getByRole("status").filter({ hasText: "已把「补回数量」调整为 30 台" }).waitFor();
+  assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "30");
+  await forecast.getByText(/950/).waitFor();
+  assert.equal((await snapshot()).version, old);
+  assert.match((await snapshot()).summary, correctedSummary);
+  record(85, "自然语言调整当前控件到 +30", "实际对话调整同一个滑块至 30，预测重算 950，原始交付仍为 920 且核心版本未变");
+
+  await ask("把「交付情景推演」的「补回数量」设为 -1 台。");
+  await page.getByRole("status").filter({ hasText: "超出面板范围" }).waitFor();
+  assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "30");
+  record(86, "低于 0 的输入不污染估算", "键盘下界拦住越界；明确要求 -1 台时实际提示超出范围，原值仍 30");
+  const delayedChange = holdResponse(packet => packet.method === "chat.send" && Boolean(packet.params?.panel_change));
+  try {
+    await ask("把「交付情景推演」的「补回数量」设为 40 台。");
+    await delayedChange.arrived;
+    await scenarioSlider.focus();
+    await scenarioSlider.press("ArrowRight");
+    assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "31");
+  } finally {
+    delayedChange.release();
+  }
+  await page.getByRole("status").filter({ hasText: "保留了较新的值" }).waitFor();
+  assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "31");
+  await forecast.getByText(/951/).waitFor();
+  record("panel-cas", "越界与延迟回执不能覆盖原控件", "核心拒绝 -1；延迟 40 时再次手调到 31，旧回包不覆盖 31，预测为 951");
   const longRows = Array.from({ length: 45 }, (_, i) => `第${i + 1}批,${i + 1},原始记录`);
   await upload("长批次复核.csv", ["批次,复核量,来源", ...longRows].join("\n"), "打开宽窗的批次长表");
   await summary.getByText(/45 \/ 45 行/).waitFor();

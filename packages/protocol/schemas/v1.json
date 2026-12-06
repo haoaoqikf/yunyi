@@ -1821,6 +1821,28 @@
         "selection": { "type": "object", "maxProperties": 24 },
         "state": { "type": "object", "maxProperties": 24 },
         "spatial": { "$ref": "#/definitions/spatialEvidence" },
+        "geography": {
+          "type": "object", "additionalProperties": false, "required": ["points", "unlocated"],
+          "properties": {
+            "points": {"type": "array", "maxItems": 80, "items": {
+              "type": "object", "additionalProperties": false, "required": ["rowKey", "label", "latitude", "longitude"],
+              "properties": {
+                "rowKey": {"type": "string", "pattern": "^line_[1-9][0-9]*$"},
+                "label": {"type": "string", "minLength": 1, "maxLength": 100},
+                "latitude": {"type": "number", "minimum": -90, "maximum": 90},
+                "longitude": {"type": "number", "minimum": -180, "maximum": 180}
+              }
+            }},
+            "unlocated": {"type": "array", "maxItems": 80, "items": {
+              "type": "object", "additionalProperties": false, "required": ["rowKey", "label", "reason"],
+              "properties": {
+                "rowKey": {"type": "string", "pattern": "^line_[1-9][0-9]*$"},
+                "label": {"type": "string", "minLength": 1, "maxLength": 100},
+                "reason": {"enum": ["missing", "invalid"]}
+              }
+            }}
+          }
+        },
         "visual": { "$ref": "#/definitions/component" },
         "visualEvidence": {
           "type": "array", "maxItems": 80,
