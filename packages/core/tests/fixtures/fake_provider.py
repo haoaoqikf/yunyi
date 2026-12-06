@@ -321,8 +321,8 @@ class FakeProvider:
                 self.wfile.write(data)
 
             def _send_openai(self, body, step):
-                if body.get("stream") and step["kind"] == "gated_tool":
-                    self._send_gated_tool(step)
+                if body.get("stream") and step["kind"] in ("gated_tool", "gated_text"):
+                    self._send_gated(step)
                 elif body.get("stream") and step["kind"] == "cutoff":
                     payload = _openai_stream(step)
                     first = (payload.split("\n\n", 1)[0] + "\n\n").encode()
@@ -343,7 +343,7 @@ class FakeProvider:
                     payload = _openai_tool(step["name"], step["args"]) if step["kind"] == "tool" else _openai_text(step["text"])
                     self._send_json(200, payload)
 
-            def _send_gated_tool(self, step):
+            def _send_gated(self, step):
                 self.send_response(200)
                 self.send_header("content-type", "text/event-stream")
                 self.send_header("connection", "close")
@@ -356,9 +356,13 @@ class FakeProvider:
                     self.wfile.write(("data: " + json.dumps(payload, ensure_ascii=False) + "\n\n").encode())
                     self.wfile.flush()
 
+                is_tool = step["kind"] == "gated_tool"
                 for index, fragment in enumerate(step["fragments"]):
                     if index and not step["await_advance"](index):
                         return
+                    if not is_tool:
+                        frame({"role": "assistant", "content": fragment})
+                        continue
                     call = {"index": 0, "function": {"arguments": fragment}}
                     if index == 0:
                         call.update(id="call_gated", type="function")
@@ -366,7 +370,7 @@ class FakeProvider:
                     frame({"role": "assistant", "tool_calls": [call]})
                 if not step["await_advance"](len(step["fragments"])):
                     return
-                frame({}, "tool_calls")
+                frame({}, "tool_calls" if is_tool else "stop")
                 self.wfile.write(b"data: [DONE]\n\n")
                 self.wfile.flush()
 

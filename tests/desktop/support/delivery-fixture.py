@@ -199,18 +199,35 @@ def main():
         if args.parallel_chat:
             steps = run_path(str(Path(__file__).with_name("parallel-steps.py")))["steps"](data)
         if args.ceo_review:
-            def delayed_first_token(_request):
-                sleep(1.8)
-                return {"kind": "text", "text": "晨报首要事项：今日交付计划 1000 台。\n\n" +
-                        "\n\n".join(f"晨报第 {i} 项：交付计划和异常批次需要分别核对。" for i in range(1, 17)),
-                        "delay": 1}
-
             def await_marker(name):
                 deadline = monotonic() + 25
                 marker = data / name
                 while not marker.exists() and monotonic() < deadline:
                     sleep(0.025)
                 return marker.exists()
+
+            def morning_packet(title, layout):
+                return json.dumps({"component": {"type": "panel", "title": title, "layout": layout}},
+                                  ensure_ascii=False) + "\n\n"
+
+            def staged_morning(_request):
+                await_marker("ceo-morning-0")
+                delivery = morning_packet("交付指标", {
+                    "type": "metric", "label": "计划发货", "value": 1000, "unit": "台",
+                })
+                schedule = morning_packet("晨间排程", {
+                    "type": "timeline", "select": "item", "items": [
+                        {"time": "09:00", "label": "核对生产排程", "detail": "先核对 A 厂交付清单。"},
+                        {"time": "10:00", "label": "跟进异常批次"},
+                    ],
+                })
+                split = schedule.index("跟进异常批次") + 2
+                return {"kind": "gated_text", "await_advance": lambda index: await_marker(f"ceo-morning-{index}"),
+                        "fragments": [
+                    "晨报首要事项：今日交付计划 1000 台。\n\n",
+                    delivery, schedule[:split], schedule[split:],
+                    "\n\n".join(f"晨报第 {i} 项：交付计划和异常批次需要分别核对。" for i in range(1, 17)),
+                ]}
 
             storage_flow = {"kind": "gated_tool", "name": "deliver_flowchart", "await_advance": lambda index: await_marker(f"ceo-flow-advance-{index}"),
                             "fragments": [
@@ -224,7 +241,7 @@ def main():
 
             steps = [
                 {"kind": "text", "text": "九点例会尚未开始。"},
-                delayed_first_token,
+                staged_morning,
                 {"kind": "tool", "name": "search_history", "args": {"query": "晨报首要事项"}},
                 {"kind": "tool", "name": "create_web_artifact", "args": {
                     "name": "never-saved-brief.html", "html": "",
