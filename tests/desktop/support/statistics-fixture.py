@@ -29,9 +29,14 @@ def panel():
                 {"label": "实测", "kind": "bar", "values": [5, 0, 6]},
                 {"label": "预估", "kind": "line", "values": [4, None, 8]},
             ], y={"label": "产量", "unit": "吨"}, categories=["甲日", "乙日", "丙日"]),
-            chart("histogram", "处理时长分布", "耗时区间",
-                  [{"label": "样本", "samples": [0, 1, 1, 2, 3, 4, 4]}],
-                  y={"label": "频数"}, binCount=4),
+            {"type": "vstack", "children": [
+                chart("histogram", "处理时长分布", "耗时区间",
+                      [{"label": "样本", "samples": [0, 1, 1, 2, 3, 4, 4]}],
+                      y={"label": "频数"}, binCount=4),
+                chart("histogram", "签收耗时分布", "签收耗时",
+                      [{"label": "样本", "samples": [1.1, 1.5, 1.9, 2.5, 2.8, 3.1, 3.6, 4.9, 5.4]}],
+                      y={"label": "频数"}, binCount=4),
+            ]},
             chart("heatmap", "区域满意度", "时段", [{"label": "评分", "unit": "分", "cells": [
                 [0, 0, 0], [1, 0, 3], [0, 1, None], [1, 1, 9],
             ]}], y={"label": "区域"}, categories=["上午", "晚上"], yCategories=["甲区", "乙区"]),

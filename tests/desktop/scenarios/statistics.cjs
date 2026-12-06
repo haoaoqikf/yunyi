@@ -45,6 +45,14 @@ async function statistics(page) {
     ["[0, 1)", "1"], ["[1, 2)", "2"], ["[2, 3)", "1"], ["[3, 4]", "3"],
   ], "样本只计数一次、仅末箱包含上界");
 
+  const decimalHist = await table("签收耗时分布");
+  assert.deepEqual(await decimalHist.getByRole("row").evaluateAll((rows) =>
+    rows.slice(1).map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))), [
+    ["[1.1, 2.175)", "3"], ["[2.175, 3.25)", "3"], ["[3.25, 4.325)", "1"], ["[4.325, 5.4]", "2"],
+  ]);
+  await decimalHist.getByRole("button", { name: /4.325.*5.4.*2/ }).click();
+  await figure("签收耗时分布").getByText(/已选：.*4.325.*5.4.*2/).waitFor();
+
   const heat = await table("区域满意度");
   await heat.getByRole("columnheader", { name: "评分（分）" }).waitFor();
   await heat.getByRole("button", { name: /晚上 · 乙区.*9/ }).click();
@@ -114,6 +122,8 @@ async function statistics(page) {
     const proto = CanvasRenderingContext2D.prototype;
     const fill = proto.fillText;
     const values = [];
+    const boundaryPaints = [];
+    const boundaries = new Set(["1.1", "2.175", "3.25", "4.325", "5.4"]);
     const targets = new Set(["工程", "运营", "人工", "材料", "服务", "起点", "分拨", "终点"]);
     const relLum = (r, g, b) => [r,g,b].reduce((sum, channel, i) => {
       const f = channel / 255;
@@ -121,6 +131,10 @@ async function statistics(page) {
     }, 0);
     proto.fillText = function(text, x, y, ...extra) {
       const kind = this.canvas.closest("[data-chart-kind]")?.dataset.chartKind;
+      if (kind === "histogram" && boundaries.has(text) && this.canvas.closest("figure").ariaLabel === "签收耗时分布") {
+        const at = this.getTransform().transformPoint({x,y});
+        boundaryPaints.push({text, x: at.x, y: at.y, canvasWidth: this.canvas.width});
+      }
       if ((kind === "treemap" || kind === "sankey") && targets.has(text)) {
         const at = this.getTransform().transformPoint({x,y});
         const pixel = this.getImageData(Math.floor(at.x), Math.floor(at.y), 1, 1).data;
@@ -133,17 +147,25 @@ async function statistics(page) {
       }
       return fill.call(this, text, x, y, ...extra);
     };
-    return { values, restore: () => { proto.fillText = fill; } };
+    return { values, boundaryPaints, restore: () => { proto.fillText = fill; } };
   });
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
   for (const [width, colorScheme] of [[390, "dark"], [1360, "light"]]) {
-    await contrast.evaluate(probe => { probe.values.length = 0; });
+    await contrast.evaluate(probe => { probe.values.length = 0; probe.boundaryPaints.length = 0; });
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({colorScheme});
     const canvasReady = await page.waitForFunction(probe =>
       probe.values.some(({kind, text}) => kind === "sankey" && text === "分拨")
-      && probe.values.some(({kind, text}) => kind === "treemap" && text === "服务"), contrast);
+      && probe.values.some(({kind, text}) => kind === "treemap" && text === "服务")
+      && probe.boundaryPaints.some(({text}) => text === "1.1")
+      && probe.boundaryPaints.some(({text}) => text === "5.4"), contrast);
+    const edges = await contrast.evaluate(probe => probe.boundaryPaints);
+    const ticks = ["1.1", "2.175", "3.25", "4.325", "5.4"].map(word => edges.findLast(({text}) => word === text));
+    assert(ticks.every(tick => tick), `${colorScheme} 五个分箱边界都实画：${JSON.stringify(edges)}`);
+    assert(ticks[0].x > 14 && ticks.at(-1).x < ticks.at(-1).canvasWidth - 8, "边界标签在画布内");
+    assert(ticks.every((tick,i) => tick.y === ticks[0].y && (i === 0 || tick.x > ticks[i - 1].x)), "同轴从左至右");
+
     await canvasReady.dispose();
     const paints = await contrast.evaluate(probe => probe.values);
     for (const [kind, words] of [["treemap", ["服务", "材料"]], ["sankey", ["分拨", "终点"]]]) {
@@ -153,7 +175,7 @@ async function statistics(page) {
       }
     }
     if (evidence) {
-      for (const name of ["费用层级", "物流流向"]) {
+      for (const name of ["费用层级", "物流流向", "签收耗时分布"]) {
         await figure(name).locator(".plot").screenshot({path:join(evidence,`${name}-${colorScheme}.png`)});
       }
     }

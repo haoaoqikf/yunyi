@@ -17,6 +17,8 @@ interface DataSeries {
 
 interface Bin {
   label: string;
+  left?: string;
+  right?: string;
   count: number;
 }
 
@@ -102,7 +104,7 @@ function histogram(samples: number[], binCount?: number): Bin[] {
     const equal = first === last;
     const left = equal ? boundaryLabel(uniqueEdges[i], true) : first;
     const right = equal ? boundaryLabel(uniqueEdges[i + 1], true) : last;
-    return { label: `[${left}, ${right}${i === counts.length - 1 ? "]" : ")"}`, count };
+    return { label: `[${left}, ${right}${i === counts.length - 1 ? "]" : ")"}`, left, right, count };
   });
 }
 

@@ -363,8 +363,27 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
     };
   }
   if (data.mode === "histogram") {
+    const first = data.bins[0]?.left;
+    const boundaries = first === undefined ? [] : [first, ...data.bins.map(({ right }) => right!)];
+    // Bars still use their full interval labels for tooltips and selection. Show each shared
+    // boundary once, at the edge of its bars, rather than repeating it in two adjacent labels.
+    const edges = boundaries.length > 1 && !node.horizontal ? {
+      grid: { ...cartesian.grid,
+        left: Math.max(cartesian.grid.left, Math.ceil(
+          format.getTextRect(first!, `12px ${colors.fontFamily}`).width / 2) + 4),
+        right: Math.max(cartesian.grid.right, Math.ceil(
+          format.getTextRect(boundaries.at(-1)!, `12px ${colors.fontFamily}`).width / 2) + 4) },
+      xAxis: [{
+        ...cartesian.xAxis, name: "", axisLabel: { show: false }, axisLine: { show: false },
+      }, {
+        ...cartesian.xAxis, position: "bottom", data: boundaries, boundaryGap: false,
+        axisPointer: { show: false }, axisTick: { show: true, length: 4, lineStyle: { color: colors.grid } },
+        axisLabel: { ...chartText(colors), margin: 8, hideOverlap: true, showMinLabel: true, showMaxLabel: true },
+      }],
+    } : {};
     return {
       ...cartesian,
+      ...edges,
       series: [{
         type: "bar",
         name: node.y?.label ?? "频数",
