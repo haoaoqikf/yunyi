@@ -131,6 +131,7 @@ class Service:
             "workbench.update": self.workbenches.update,
             "workbench.get": self.workbenches.get,
             "structured.get": self.supply_analyses.get,
+            "structured.compare": self.supply_analyses.compare,
             "structured.action": self.supply_analyses.action,
             "memory.save": self.chat.memory,
             "workspace.configure": self.configure_workspace,

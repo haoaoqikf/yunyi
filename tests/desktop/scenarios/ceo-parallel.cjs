@@ -56,8 +56,8 @@ exports.reviewParallel = async function reviewParallel(page, {
   assert(replacement > secondQuestion);
   await stream(firstQuestion).getByText(slowText, { exact: true }).waitFor();
   assert.equal(await stream(firstQuestion).getByRole("button", { name: "停止回答", exact: true }).count(), 0);
-  record(47, "新查询有独立记录和采样频率", "重新问得到独立编号，注明每 5 分钟；未验真实采样时间字段", "partial");
-  record(41, "可查看算力走势的采样口径", "答复保留三点数据及 5 分钟口径，尚未验趋势图或图表口径控件", "partial");
+  record("compute-text-time", "新查询有独立记录和采样频率", "重新问得到独立编号，注明每 5 分钟；未验真实采样时间字段", "partial");
+  record("compute-text-trend", "可查看算力走势的采样口径", "答复保留三点数据及 5 分钟口径，尚未验趋势图或图表口径控件", "partial");
   const failedQuestion = "再查供应侧的独立队列。";
   await ask(failedQuestion);
   const failed = page.locator('article[data-author="user"]').filter({ hasText: failedQuestion });
@@ -95,7 +95,7 @@ exports.reviewParallel = async function reviewParallel(page, {
   await ask("继续当前分析");
   await summary.getByText(morning).waitFor();
   assert.equal((await snapshot()).id, id);
-  record(80, "算力查询不串改交付", "回到原 CSV 仍是 960，算力是独立会话轮次；未验独立算力工作台", "partial");
+  record("compute-text-isolation", "算力查询不串改交付", "回到原 CSV 仍是 960，算力是独立会话轮次；未验独立算力工作台", "partial");
 
   return { questionIn, stream };
 };

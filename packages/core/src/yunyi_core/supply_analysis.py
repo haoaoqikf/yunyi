@@ -16,6 +16,7 @@ import stat
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
 from threading import RLock
 from zipfile import BadZipFile, ZipFile
@@ -457,6 +458,53 @@ class SupplyAnalyses:
         if row is None:
             raise UserError("没有找到这项分析或版本。")
         return {"structuredAnalyses": [json.loads(row[0])]}
+
+    def compare(self, id, version):
+        """A read-only data delta, never a guess across a changed definition."""
+        target = self.get(id, version)["structuredAnalyses"][0]
+        if (target["domain"] != "csv" or target["status"] != "complete"
+                or not target["selection"].get("group") or not target["selection"].get("value")
+                or not target.get("export") or len(target["rows"]) >= csv_workspace.VISIBLE_ROWS):
+            return {"comparison": None}
+        digest = target["evidence"][0]["sha256"]
+        with self.store.connect() as db:
+            candidates = db.execute("""
+                SELECT payload FROM supply_analysis_version
+                WHERE id=? AND version<? AND json_extract(payload,'$.status')='complete'
+                ORDER BY version DESC LIMIT 128
+            """, (id, version)).fetchall()
+        previous = None
+        for item in candidates:
+            known = json.loads(item["payload"])
+            if (known.get("export") and known["selection"] == target["selection"]
+                    and known["columns"] == target["columns"]
+                    and known["evidence"][0]["sha256"] != digest
+                    and len(known["rows"]) < csv_workspace.VISIBLE_ROWS):
+                previous = known
+                break
+        if previous is None:
+            return {"comparison": None}
+
+        old, new = ({row["key"]: row["values"] for row in snap["rows"]} for snap in (previous, target))
+        changes = []
+        unchanged = 0
+        for key in dict.fromkeys([*old, *new]):
+            left, right = old.get(key), new.get(key)
+            before = left["value"] if left else None
+            after = right["value"] if right else None
+            if before == after:
+                unchanged += 1
+                continue
+            delta = None
+            if before not in (None, "—") and after not in (None, "—"):
+                difference = Decimal(after) - Decimal(before)
+                delta = ("+" if difference > 0 else "") + csv_workspace._format(difference)
+            changes.append({"key": key, "label": (right or left)["group"], "before": before,
+                            "after": after, "delta": delta})
+        return {"comparison": {"previous": previous["version"], "current": target["version"],
+                               "metric": next(col["label"] for col in target["columns"] if col["key"] == "value"),
+                               "oldExport": previous["export"], "newExport": target["export"],
+                               "changes": changes, "unchanged": unchanged}}
 
     def handoff_draft(self, text, id):
         """Use one completed immutable result, without model or send tools."""

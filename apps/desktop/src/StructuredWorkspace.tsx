@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
-import type { Panel, ResourceReference } from "./client";
+import { call, type Panel, type ResourceReference } from "./client";
 import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEvidence";
 import { Button } from "./design-system/components/Button";
 import { Select } from "./design-system/components/FormControls";
@@ -143,6 +143,47 @@ function DownloadResult({ resource }: { resource: ResourceReference }) {
     : <small role="status">正在准备下载…</small>;
 }
 
+type Comparison = {
+  previous: number; current: number; metric: string;
+  oldExport: ResourceReference; newExport: ResourceReference;
+  changes: { key: string; label: string; before: string | null; after: string | null; delta: string | null }[];
+  unchanged: number;
+};
+
+function CsvRevisionComparison({ snapshot, onOpen }: { snapshot: StructuredSnapshot; onOpen: OpenEvidence }) {
+  const [result, setResult] = useState<Comparison | null | undefined>();
+  const [failure, setFailure] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const hint = (value: string | null) => value === null ? "不在该版" : value;
+  function load() {
+    setFailure(false);
+    setLoading(true);
+    void call<{ comparison: Comparison | null }>("structured.compare", { id: snapshot.id, version: snapshot.version })
+      .then(data => setResult(data.comparison)).catch(() => setFailure(true)).finally(() => setLoading(false));
+  }
+  return <details className="structured-intervention" onToggle={event => {
+    if (event.currentTarget.open && result === undefined && !loading && !failure) load();
+  }}>
+    <summary>查看版本差异</summary>
+    {loading && <p role="status">正在比较同口径结果…</p>}
+    {failure && <p role="status">暂时无法比较。 <Button variant="quiet" onClick={load}>重试</Button></p>}
+    {result === null && <p role="status">暂没有可直接比较的同口径来源版本。</p>}
+    {result && <section aria-label="版本差异">
+      <p>第 {result.previous} 版 → 第 {result.current} 版 · {result.metric}</p>
+      <p>{result.changes.length} 组变动 · {result.unchanged} 组不变</p>
+      {result.changes.length > 0 && <ul>{result.changes.map(row => <li key={row.key}>
+        {row.label}：{hint(row.before)} → {hint(row.after)}{row.delta != null && `（${row.delta}）`}
+      </li>)}</ul>}
+      {[[result.previous, result.oldExport], [result.current, result.newExport]].map(entry => {
+        const [version, resource] = entry as [number, ResourceReference];
+        return <Button key={version} variant="quiet" onClick={() => onOpen({ label: resource.name, locator: `第 ${version} 版`, resource })}>
+          打开第 {version} 版依据
+        </Button>;
+      })}
+    </section>}
+  </details>;
+}
+
 export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenceRow, onOpen, action }: {
   snapshot: StructuredSnapshot; inspect: (key?: string) => void;
   inlineEvidence: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
@@ -198,6 +239,8 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
     {snapshot.controls?.filter(entry => !entry.rowKey).map((entry, i) =>
       <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
     {snapshot.domain === "csv" && <CsvControls key={snapshot.id} snapshot={snapshot} action={action} />}
+    {snapshot.domain === "csv" && snapshot.version > 1 && snapshot.status === "complete" && snapshot.selection?.group &&
+      <CsvRevisionComparison key={`${snapshot.id}:${snapshot.version}`} snapshot={snapshot} onOpen={onOpen} />}
     {snapshot.geography && <CsvLocationMap key={`${snapshot.id}:${snapshot.version}`} value={snapshot.geography}
       selected={evidenceRow} onSelect={inspect} />}
     {locationMaterial && <Button variant="quiet" onClick={() => onOpen(locationMaterial)}>

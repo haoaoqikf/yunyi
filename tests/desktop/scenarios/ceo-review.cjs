@@ -442,10 +442,33 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   const afterTerms = exported.rows.map(row => row.values.value);
   assert.deepEqual(beforeTerms, ["540", "420"]);
   assert.deepEqual(afterTerms, ["500", "420"]);
-  record(79, "两版影响范围可从源记录验证", "实际打开两版并核对仅 A 厂减少 40，尚无自动差异说明界面", "partial");
+
   await auditHistory.getByRole("button", { name: "继续此分析", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   record(93, "历史继续恢复最新 920", "原任务和新版汇总在中央工作台显示");
+  await tasks.getByText("查看版本差异", {exact:true}).click();
+  const diffView = tasks.getByRole("region", {name:"版本差异", exact:true});
+  await diffView.getByText("1 组变动 · 1 组不变", {exact:true}).waitFor();
+  await diffView.getByText("A：540 → 500（-40）", {exact:true}).waitFor();
+  assert.equal(await diffView.getByText(/B：/).count(), 0);
+  // In this journey the user restored the original scope after filtering;
+  // the last matching result predates the source update but is not the first morning run.
+  assert(oldRevision > morningVersion);
+  const beforeRevision = await snapshot(oldRevision);
+  assert.match(beforeRevision.summary, morning);
+  assert.equal(beforeRevision.evidence[0].sha256, createHash("sha256").update(original).digest("hex"));
+  for (const [expected, evidenceBytes] of [[beforeRevision, original], [revised, corrected]]) {
+    await diffView.getByRole("button", {name:`打开第 ${expected.version} 版依据`, exact:true}).click();
+    const deltaEvidence = page.getByRole("complementary", {name: expected.export.name + " 资源面板", exact:true});
+    await deltaEvidence.locator("pre").waitFor();
+    const proof = JSON.parse(await deltaEvidence.locator("pre").textContent());
+    assert.equal(proof.version, expected.version);
+    assert.equal(proof.evidence[0].sha256, createHash("sha256").update(evidenceBytes).digest("hex"));
+    await deltaEvidence.getByRole("button", {name:"关闭", exact:true}).click();
+    assert.equal((await snapshot()).version, revised.version);
+  }
+  record(79, "同口径差异说明可核对两版", "界面只列 A 厂 540→500（−40），另有 1 组不变；双向核对版本和文件哈希，不回滚当前 920");
+
   if (!await controls.locator("summary").evaluate(el => el.parentElement.open)) await controls.locator("summary").click();
   await controls.getByLabel("筛选列").selectOption("hold");
   await controls.getByLabel("等于", { exact: true }).fill("40");
@@ -823,7 +846,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal(await page.getByText(/not_a_valid_panel_node/).count(), 0);
   if (detailPreserved) record(103, "无效组件不泄漏结构，并保留说明", "实际核心拒绝无效节点，仍保留文字说明");
   else record(103, "无效组件应保留可用说明", "界面未泄漏结构，但只给失败重试；原说明缺失", "gap");
-  await reviewTimeWindows(page, { upload, tasks, summary, record, rpc });
+  await reviewTimeWindows(page, { upload, tasks, summary, record, rpc, ask, deliveryId: id });
   await reviewCurrencyUnits(page, { upload, tasks, summary, record, rpc });
   await reviewMapMaterials(page, { ask, docs: documents, calls, rpc, tasks, summary, record });
 };
