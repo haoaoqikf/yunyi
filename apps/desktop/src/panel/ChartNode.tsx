@@ -5,8 +5,9 @@ import "@openuidev/react-ui/styles/tabs.css";
 import { useContext, useMemo, useState } from "react";
 import { format, use } from "echarts/core";
 import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
-import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
+import { GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
+import { barOptions } from "../design-system/charts/barOptions";
 import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
 import { CommonChart } from "../design-system/charts/CommonChart";
@@ -24,7 +25,7 @@ import { useSelection } from "./selection";
 use([
   LineChart, BarChart, BoxplotChart, HeatmapChart, PieChart,
   SankeyChart, ScatterChart, GraphChart, TreemapChart,
-  GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout,
+  GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, VisualMapComponent, LabelLayout,
 ]);
 
 const labels: Record<ChartNode["kind"], string> = {
@@ -77,7 +78,7 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   const type = chartText(colors);
   const axisLabel = { ...type, hideOverlap: true, margin: 8 };
   const title = { nameTextStyle: type, axisTick: { show: false } };
-  const { x: xTitle, y: yTitle } = axisNames(node);
+  const { x: xTitle } = axisNames(node);
   const category = (labels: string[], name: string) => ({
     type: "category", data: labels, name, nameLocation: "middle", nameGap: 26,
     axisLabel, axisLine: { lineStyle: { color: colors.grid } }, ...title,
@@ -86,7 +87,7 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
     type: "value", name, scale, splitNumber: 4, axisLine: { show: false }, axisLabel: { ...axisLabel, formatter: chartNumber }, ...title,
     splitLine: { show: showGrid, lineStyle: { color: colors.grid } },
   });
-  const count = node.kind === "bar" || node.kind === "mixed" || node.kind === "histogram" || node.kind === "waterfall";
+  const count = node.kind === "mixed" || node.kind === "histogram" || node.kind === "waterfall";
   if (data.mode === "numeric") {
     return { xAxis: { ...value(xTitle, false, true), nameLocation: "middle", nameGap: 25 }, yAxis: value("", true, true) };
   }
@@ -98,12 +99,6 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   }
   const names = data.mode === "histogram" ? data.bins.map(({ label }) => label) : data.categories;
   const categories = category(names, xTitle);
-  if (node.horizontal) {
-    return {
-      xAxis: { ...value(yTitle, true, !count), nameLocation: "middle", nameGap: 25 },
-      yAxis: { ...categories, name: "" },
-    };
-  }
   const verticalValue = value("", true, !count);
   // 柱线共用轴，图例和横轴会占掉短画布的一部分：优先保留真实量程，减少中间刻度。
   const yAxis = node.kind === "mixed" ? {
@@ -480,7 +475,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   return {
     ...cartesian,
     series: data.series.map((series, index) => {
-      const type = series.kind ?? (node.kind === "bar" ? "bar" : "line");
+      const type = series.kind ?? "line";
       const mixedBar = node.kind === "mixed" && type === "bar";
       return {
         type,
@@ -498,7 +493,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         itemStyle: {
           color: color(index),
           ...(mixedBar ? { color: colors.mixedBar[index % palette.length], borderColor: color(index), borderWidth: 1 } : {}),
-          borderRadius: type === "bar" ? node.horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] : undefined,
+          borderRadius: type === "bar" ? [4, 4, 0, 0] : undefined,
         },
         ...(type === "line" ? lineMark(index) : {}),
         areaStyle: node.kind === "area" ? { opacity: .14 } : undefined,
@@ -681,8 +676,20 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   }, [comparison, node.kind, node.x.label, node.x.unit, data, colors.series]);
   const common = useMemo(() => comparison || annual ? null : commonChartData(node, data), [comparison, annual, node, data]);
   const pie = node.kind === "pie" && data.mode === "slices";
-  const options = useMemo(() => comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices),
-    [comparison, annual, common, pie, node, data, colors, hiddenSlices]);
+  const activeSelection = selection?.path === path ? selection : null;
+  const bar = node.kind === "bar";
+  const focusIndex = activeSelection?.itemIndex ?? node.highlight;
+  const focusSeries = activeSelection?.seriesIndex ?? 0;
+  const focusValue = focusIndex !== undefined ? data.series[focusSeries]?.values[focusIndex] : undefined;
+  const barHasValues = bar && data.series.some(item => item.values.some(value => value != null));
+  const options = useMemo(() => {
+    if (bar) return barHasValues ? barOptions({
+      categories: data.categories, series: data.series, horizontal: node.horizontal, stacked: node.stack,
+      palette: node.palette, legend: node.legend ?? data.series.length > 1,
+      unit: valueUnit(node), selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
+    }, colors) : null;
+    return comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices);
+  }, [bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices]);
   const entries = (pie || node.kind === "ring") && data.mode === "slices"
     ? data.slices.filter(({ value }) => value !== null) : [];
   const names = distinctLabels(entries.map(({ name }) => name));
@@ -703,7 +710,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   function selectPoint(point: Point) {
     if (!node.select) return;
     const choice = describeChoice(node, data, point);
-    if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label, itemIndex: point.dataIndex });
+    if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label, itemIndex: point.dataIndex, ...(bar ? { seriesIndex: point.seriesIndex ?? 0 } : {}) });
   }
   const readout = useMemo(() => readChart(node, data), [data, node]);
 
@@ -716,13 +723,14 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             </thead>
             <tbody>
               {readout.rows.map(({ labels, values }, index) => (
-                <tr key={index}>
+                <tr key={index} data-selected={bar && activeSelection?.itemIndex === index ? true : undefined}>
                   {labels.map((label, column) => <td key={column} data-numeric={data.mode === "numeric" && column === 1}>{label}</td>)}
                   {values.map(({ value, point }, column) => {
                     const cell = chartNumber(value);
                     return <td key={labels.length + column} data-numeric>
                       {node.select && point
                         ? <Button variant="quiet" className="chart-data-point"
+                          aria-pressed={bar ? activeSelection?.itemIndex === index && (activeSelection.seriesIndex ?? 0) === point.seriesIndex : undefined}
                           aria-label={`选择 ${labels.join(" · ")} · ${readout.columns[labels.length + column]} ${cell}`}
                           onClick={() => selectPoint(point)}>{cell}</Button>
                         : cell}
@@ -779,14 +787,25 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
           xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
           legend={node.legend ?? (node.series.length > 1)}
           select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
-      ) : options && <>
+      ) : bar ? <>
+        {focusIndex !== undefined && focusValue != null
+          ? <output className="bar-readout" aria-label={activeSelection ? `已选：${activeSelection.label}` : undefined}>
+              <span>{data.series.length > 1 ? `${data.series[focusSeries]?.label} · ` : ""}{data.categories[focusIndex]}</span>
+              <strong>{chartNumber(focusValue)}{valueUnit(node) && <small>{valueUnit(node)}</small>}</strong>
+            </output>
+          : <div className="panel-chart-axis">{axisNames(node).y}</div>}
+        {options ? <ChartView options={options} onPointClick={selectPoint} label={plotLabel} renderer="svg" />
+          : <p role="status" className="panel-note bar-empty">暂无可绘制的数据</p>}
+        {barHasValues && data.series.some(item => item.values.some(value => value === null)) &&
+          <p className="panel-note">— 表示缺失数据，不是 0。</p>}
+      </> : options && <>
         {"yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
         <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
         {circularLegend}
         {data.mode === "heatmap" && <HeatScale node={node} data={data} />}
       </>}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
-      {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}
+      {!bar && activeSelection && <output className="panel-selection">已选：{activeSelection.label}</output>}
       {readoutOpen && !(comparison && preview) && dataTable}
     </figure>
   );

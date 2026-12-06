@@ -53,7 +53,7 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
         if (!visible(fig) || !insideX(rect, boundary)) fail(context, "figure exceeds reading lane");
         const viewport = fig.querySelector(".diagram-viewport");
         const plot = fig.querySelector(".plot");
-        const svg = fig.querySelector("svg[role=img]");
+        const svg = fig.querySelector("svg[role=img], .plot svg");
         const surface = viewport || plot || svg;
         if (!surface || !visible(surface)) {
           fail(context, "plot or engineering viewport not painted");
@@ -61,7 +61,7 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
           fail(context, "plot surface exceeds figure");
         }
 
-        if (plot && ![...plot.querySelectorAll("canvas")].some(canvas => visible(canvas) && canvas.width > 0 && canvas.height > 0 && canvasHasInk(canvas))) {
+        if (plot && !svg && ![...plot.querySelectorAll("canvas")].some(canvas => visible(canvas) && canvas.width > 0 && canvas.height > 0 && canvasHasInk(canvas))) {
           fail(context, "canvas renderer is empty");
         }
         if (svg && ![...svg.querySelectorAll("path[d], rect, line, circle, polygon, polyline")].some(shape => !shape.closest("defs,clipPath,mask"))) {
@@ -148,12 +148,12 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
         // path-inspected. Diagram content may intentionally extend within its local scrollbar.
         let auditedLabels = 0;
         for (const el of fig.querySelectorAll(
-          "svg[role=img] text, .circular-legend button span, .openui-chart-legend-item-label, .openui-chart-legend-item-percentage, " +
+          "svg[role=img] text, .plot svg text, .circular-legend button span, .openui-chart-legend-item-label, .openui-chart-legend-item-percentage, " +
           ".chart-axis-label, .panel-chart-axis, [class*='cartesian-y-axis-label'], [class*='cartesian-x-axis-label'], .flow-node > span")) {
           if (!visible(el) || !label(el)) continue;
           auditedLabels++;
           const scrollDiagram = viewport?.contains(el);
-          const svgAncestor = el.closest("svg[role=img]");
+          const svgAncestor = el.closest("svg");
           const flowCard = el.closest(".flow-node");
           const range = document.createRange();
           range.selectNodeContents(el);
@@ -192,7 +192,7 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
           }
         }
         details.push({kind, name, width:round(rect.width), height:round(rect.height), auditedLabels,
-          renderer:viewport ? "diagram" : plot ? "canvas" : svg ? "svg" : "unknown",
+          renderer:viewport ? "diagram" : svg ? "svg" : plot ? "canvas" : "unknown",
           localScroll:Boolean(viewport && viewport.scrollWidth > viewport.clientWidth + EPSILON)});
       }
 

@@ -6,6 +6,7 @@ export interface PanelSelection {
   path: string;
   label: string;
   itemIndex?: number;
+  seriesIndex?: number;
 }
 
 export const SelectionContext = createContext<{

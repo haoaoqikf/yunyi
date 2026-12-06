@@ -184,6 +184,8 @@ export type PanelNode =
       binCount?: number;
       legend?: boolean;      stack?: boolean;
       horizontal?: boolean;
+      palette?: "blue" | "orange" | "teal" | "purple";
+      highlight?: number;
       categories?: string[];
       series: PanelSeries[];
       select?: "point" | "series";

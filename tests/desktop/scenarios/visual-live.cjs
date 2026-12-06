@@ -21,6 +21,7 @@ const cases = [
   ["native-flow", "给第一次用云仪的人讲清楚这套文件保存规则：用户指定目录时优先用它；没指定时如果当前任务有项目目录就保存到项目内；没有项目目录就放到默认输出目录。最后解释这不会改变下一个任务的默认目录。"],
   ["native-trend", "请帮我看这组每月账户结余，2025 年 1 月 20 元、2 月 35 元、3 月 27 元、4 月 51 元、5 月 49 元。先说总体变化，解释两次回落，并在最后标明统计口径是月末余额。"],
   ["openui-trend", "请分析月末余额：一月 20 元、二月 35 元、三月 27 元、四月 51 元、五月 49 元。先给结论，然后画一张折线图，图后说明最后一次回落；不要输出网页或 JSON 面板。"],
+  ["native-bar", "请画一张内置柱状图看本月预算变化，单位万元：第一周增加 4，第二周减少 2，第三周确实是 0，第四周未填报。保留四周的原始顺序，优先强调第二周，使用橙色系，让我可以点选核对数值。用一句话说明第四周不是零。不要生成网页。"],
   ["native-funnel", "用一张漏斗图说明这个月的实际转化：1000 人访问，260 人注册，80 人试用，50 人付费。先说哪个阶段流失最多，图后补一句总转化率。"],
   ["pythagoras", "给我用形象的表达讲解一下，证明一下勾股定理。"],
   ["lever", "不用长段文字，直接在对话里用一幅可操作的图解释杠杆为什么能省力：把支点、两边力臂和负载画出来，滑动一个参数能看到力臂和所需的力怎样一起变化。"],
@@ -257,7 +258,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         if (id !== "short-chat") {
           const panel = reply.locator(".panel").first();
           const slider = panel.getByRole("slider").first();
-          const plot = panel.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
+          const plot = panel.locator("canvas, .common-chart svg[role=img], .plot svg, .trend-reader svg[role=img]").first();
           await panel.waitFor({timeout: 6000}).catch(() => {
             throw new Error("最终回答缺少结构化面板");
           });
@@ -408,6 +409,28 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           await reply.screenshot({path: path.join(evidence, id + ".png")});
         }
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "流程图和连线可见，重开恢复且无协议源码");
+        continue;
+      }
+      if (id === "native-bar") {
+        const reply = await finalReply();
+        const chart = reply.locator('figure[data-chart-kind="bar"]');
+        await chart.locator(".plot svg").waitFor();
+        assert.equal(await reply.locator("iframe").count(), 0);
+        await chart.getByText("— 表示缺失数据，不是 0。",{exact:true}).waitFor();
+        await chart.getByRole("status").getByText("第二周",{exact:true}).waitFor();
+        await openChartData(chart);
+        const table = chart.getByRole("table",{name:"图表数据"});
+        assert.equal(await table.getByRole("row").count(),5);
+        for (const [i, value] of ["4", "-2", "0", "—"].entries()) {
+          assert.equal((await table.getByRole("row").nth(i+1).getByRole("cell").last().innerText()).trim(),value);
+        }
+        await table.getByRole("button",{name:/选择 第一周/}).press("Enter");
+        await chart.getByRole("status",{name:/已选：.*第一周.*4 万元/}).waitFor();
+        if (evidence) {
+          fs.mkdirSync(evidence, {recursive:true});
+          await chart.screenshot({path:path.join(evidence, "native-bar.png")});
+        }
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "带符号值、零与缺失、数据重点、键盘点选");
         continue;
       }
       if (["native-flow", "native-trend", "native-funnel", "openui-trend"].includes(id)) {

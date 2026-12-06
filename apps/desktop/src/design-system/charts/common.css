@@ -1,5 +1,5 @@
 .common-chart { min-width: 0; }
-.common-chart :is(.openui-line-chart-grid, .openui-area-chart-grid, .openui-bar-chart-grid) line {
+.common-chart :is(.openui-line-chart-grid, .openui-area-chart-grid) line {
   stroke: var(--data-grid);
   stroke-dasharray: none;
 }

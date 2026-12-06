@@ -5,7 +5,7 @@ const panel = (reply, name) => reply.getByRole("region", {name, exact:true});
 const text = (reply, value) => reply.getByText(value, {exact:true});
 
 async function drawn(chart, kind) {
-  await chart.locator(kind === "canvas" ? "canvas" : ".common-chart svg[role=img]").first().waitFor();
+  await chart.locator(kind === "canvas" ? "canvas" : ".common-chart svg[role=img], .plot svg").first().waitFor();
 }
 
 async function toggleReadout(chart) {

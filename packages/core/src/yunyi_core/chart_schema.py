@@ -79,6 +79,8 @@ def chart_properties(sequence, text, short):
         "legend": {"type": "boolean"},
         "stack": {"type": "boolean"},
         "horizontal": {"type": "boolean"},
+        "palette": {"enum": ["blue", "orange", "teal", "purple"]},
+        "highlight": {"type": "integer", "minimum": 0, "maximum": 23},
         "categories": _list(text(40), 2, 24),
         "yCategories": _list(text(40), 2, 24),
         "graphNodes": _list(text(32), 2, 32),
@@ -116,7 +118,7 @@ def chart_ok(node):
         return False
     if node.get("stack") and kind not in {"bar", "area"}:
         return False
-    if node.get("horizontal") and kind != "bar":
+    if (node.get("horizontal") or "palette" in node or "highlight" in node) and kind != "bar":
         return False
     if "binCount" in node and kind != "histogram":
         return False
@@ -188,6 +190,11 @@ def chart_ok(node):
     values = [item["values"] for item in series]
     if kind == "mixed" and {item.get("kind") for item in series} != {"bar", "line"}:
         return False
+    if "highlight" in node and (
+        len(values) != 1 or not isinstance(values[0], list)
+        or node["highlight"] >= len(values[0]) or values[0][node["highlight"]] is None
+    ):
+        return False
     if all(isinstance(value, list) for value in values):
         if not x or any(len(value) != len(x) for value in values):
             return False
@@ -195,7 +202,7 @@ def chart_ok(node):
             return (len(series) == 1
                     and all(value is None or value >= 0 for value in values[0])
                     and any(value is not None and value > 0 for value in values[0]))
-        return any(value is not None for group in values for value in group)
+        return kind == "bar" or any(value is not None for group in values for value in group)
     if kind in {"pie", "ring", "mixed"} or x or not all(isinstance(value, dict) for value in values):
         return False
     bounds = {(item["each"], item["from"], item["step"], json.dumps(item["to"], sort_keys=True))

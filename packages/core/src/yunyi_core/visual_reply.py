@@ -60,6 +60,14 @@ class ChartReply(VisualReply):
     tail: Prose = Field(description="图后的简短说明，可为空，不能包含图形源码")
 
 
+class BarReply(ChartReply):
+    palette: Literal["blue", "orange", "teal", "purple"] | None = None
+    highlight: Annotated[int, Field(ge=0, le=23)] | None = None
+    horizontal: bool = False
+    stack: bool = False
+    select: Literal["point"] | None = None
+
+
 class TableReply(VisualReply):
     columns: Annotated[list[Small], Field(min_length=1, max_length=8)]
     rows: Annotated[list[list[Annotated[str, StringConstraints(max_length=160)]]], Field(min_length=1, max_length=30)]
@@ -104,7 +112,7 @@ class NumericPanelReply(VisualReply):
     tail: Prose
 
 
-OUTPUTS = {"flow": FlowReply, "line": ChartReply, "bar": ChartReply, "table": TableReply,
+OUTPUTS = {"flow": FlowReply, "line": ChartReply, "bar": BarReply, "table": TableReply,
            "mortgage": MortgageReply, "numeric_panel": NumericPanelReply}
 OUTPUT_NAMES = {"flow": "deliver_flowchart", "line": "deliver_line_chart", "bar": "deliver_bar_chart",
                 "table": "deliver_table", "mortgage": "calculate_mortgage",
@@ -119,7 +127,9 @@ DEFINITION = {
             "主干按层顺序向下。分支节点可在同一层用不同列，每个节点位置与 id 唯一。"
             "判断分支在连线上标是和否，source 和 target 引用已有节点。串联只用一列。",
     "line": "提交一张分类折线图。依次填写 body、title、unit、categories、series、tail；缺值用 null。",
-    "bar": "提交一张分类柱状图。依次填写 body、title、unit、categories、series、tail；缺值用 null。",
+    "bar": "提交一张分类柱状图。依次填写 body、title、unit、categories、series、tail；缺值用 null，零值用 0。"
+           "可选 palette 仅限 blue、orange、teal、purple。长分类名可用 horizontal=true，"
+           "只有同单位的累加分量才用 stack=true，需要点选时用 select=point。单系列可用 highlight 指定需强调的真实分类索引（从 0 开始）。不要声明不存在的周期控件。",
     "table": "提交一个小表格。依次填写 body、title、columns、rows、tail；所有行和列数一致。",
 }
 
@@ -182,8 +192,11 @@ def _layout(kind, values):
     if any(not isinstance(c, str) or not c or len(c) > 54 or INTERNAL.search(c) for c in categories) or INTERNAL.search(unit):
         return None
     series = [row for row in _items(Series, values.get("series"), 4) if len(row["values"]) == len(categories)]
+    presentation = {key: values[key] for key in ("palette", "highlight", "horizontal", "stack", "select")
+                    if kind == "bar" and values.get(key) is not None}
     return ({"type": "chart", "kind": kind, "title": title, "x": {"label": "类别"},
-             "y": {"label": "数值", "unit": unit}, "categories": categories, "series": series} if series else None)
+             "y": {"label": "数值", "unit": unit}, "categories": categories, "series": series,
+             **presentation} if series else None)
 
 
 def _numeric_panel(values, *, complete):

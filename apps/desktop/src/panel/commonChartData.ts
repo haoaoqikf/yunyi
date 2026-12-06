@@ -25,7 +25,7 @@ export function commonChartData(node: ChartNode, data: Data): CommonData | null 
       name: names[i], data: values.map(([x, y]) => ({ x, y })),
     })) };
   }
-  if (node.kind !== "line" && node.kind !== "area" && node.kind !== "bar") return null;
+  if (node.kind !== "line" && node.kind !== "area") return null;
   if (node.kind === "line" && node.stack) return null;
   if (data.mode !== "numeric" && data.mode !== "categorical") return null;
   const series = data.mode === "numeric" ? data.points : data.series;
@@ -37,7 +37,6 @@ export function commonChartData(node: ChartNode, data: Data): CommonData | null 
   while (series.some(s => s.label === categoryKey)) categoryKey += "_";
   let categories = data.categories, values: (number | null)[][];
   if (data.mode === "numeric") {
-    if (node.kind === "bar") return null;
     const xs = data.points[0].values.map(([x]) => x);
     const delta = xs[1] - xs[0];
     if (xs.length > 1 && (!(delta > 0) || xs.some((x, i) => Math.abs((x - xs[0]) - i * delta) > Math.abs(delta) * 1e-8))) return null;
@@ -49,7 +48,7 @@ export function commonChartData(node: ChartNode, data: Data): CommonData | null 
   }
   if (!categories.length || new Set(categories).size !== categories.length ||
       !values.some(series => series.some(y => y != null))) return null;
-  return { kind: node.kind, key: categoryKey, stacked: !!node.stack, horizontal: !!node.horizontal,
+  return { kind: node.kind, key: categoryKey, stacked: !!node.stack,
     rows: categories.map((label, index) => Object.fromEntries([
       [categoryKey, label], ...series.map(({ label }, column) => [label, values[column][index] ?? null]),
     ])) };

@@ -134,16 +134,41 @@ def composition():
     )
 
 
+def bars():
+    cases = [
+        ("专注时间", ["周一", "周二", "周三", "周四", "周五"], [("专注", [2, 4, 3, 5, 6])], {"palette": "orange", "unit": "小时", "highlight": 4}),
+        ("项目投入", ["产品研究与需求优先级梳理", "界面设计与跨设备检查", "测试验证"], [("投入", [6, 4, 2])], {"horizontal": True, "unit": "小时"}),
+        ("交付对比", ["甲", "乙", "丙"], [("计划", [6, 4, 6]), ("实绩", [4, 2, 6])], {"unit": "台"}),
+        ("任务构成", ["甲", "乙", "丙"], [("完成", [4, 2, 4]), ("待处理", [2, 2, 4])], {"stack": True, "unit": "项"}),
+        ("预算增减", ["一月", "二月", "三月", "四月"], [("预算变化", [4, -2, 2, -4])], {"unit": "万元"}),
+        ("月度到访", [f"{month}月" for month in range(1, 13)], [("次数", [2, 4, 3, 5, 6, 4, 3, 5, 7, 6, 4, 5])], {"palette": "teal", "unit": "次"}),
+        ("采样完成数", ["一", "二", "三", "四"], [("已完成", [4, 0, None, 6])], {"palette": "orange", "unit": "项"}),
+        ("专注记录", ["周一", "周二", "周三"], [("专注", [2, 6, 4])], {"palette": "orange", "unit": "小时", "select": "point"}),
+        ("暂无观测", ["周一", "周二"], [("次数", [None, None])], {}),
+    ]
+    return [
+        {"kind": "tool", "name": "deliver_bar_chart", "args": {
+            "body": "柱状图验收。", "title": title, "tail": "",
+            "unit": fields.get("unit", ""), "categories": categories,
+            "series": [{"label": key, "values": values} for key, values in series], **fields,
+        }}
+        for title, categories, series, fields in cases
+    ]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--composition", action="store_true")
+    parser.add_argument("--bars", action="store_true")
     parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
     parser.add_argument("--pairs", choices=("statistical", "mixed", "engineering"))
     args = parser.parse_args()
     data = args.data_dir.resolve()
     data.mkdir(parents=True)
-    if args.pairs:
+    if args.bars:
+        responses = bars()
+    elif args.pairs:
         from pair_fixtures import build
         responses, manifest = build(args.pairs)
         (data / "pair-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
@@ -151,14 +176,14 @@ def main():
         responses = importlib.import_module(f"matrix_{args.matrix}").replies() if args.matrix else [
             composition() if args.composition else "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False)
         ]
-    with FakeProvider("openai", [{"kind": "text", "text": reply} for reply in responses]) as provider:
+    with FakeProvider("openai", responses if args.bars else [{"kind": "text", "text": reply} for reply in responses]) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,
                         json.dumps([{"id": "fake", "context_window": 262144}])))
             save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
             save_setting(db, "vault", "delivery-fixture")
-            if args.matrix or args.pairs:
+            if args.matrix or args.pairs or args.bars:
                 # 第二问也走真实对话；本组不让异步记忆抽取消耗顺序固定的 HTTP 回答。
                 save_setting(db, "memory_learning_cursor", 2**53 - 1)
         # 通用浏览器核心入口要求该记录，统计场景不下载 PDF。

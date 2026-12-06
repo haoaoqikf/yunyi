@@ -12,6 +12,8 @@
 
 先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。观察场景从对话查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用受控内存读数，Linux 以夹具替代 Windows PowerShell。Windows CI 的 `core-observations` 独立验证实际 PowerShell 和核心协议，不依赖 WebView2。
 
+柱状图设计验证：`npm run test:e2e -- browser bars` 检查八种场景，单独检查全缺失空态。真实对话管道与核心处理受控工具输出，Chromium 读取实际绘制后的标记、图表明细和键盘反馈。设置 `YUNYI_BAR_EVIDENCE` 可逐场景保存截图。可信主分支的 `native-bar` 真模型用例独立检验，截图不替代 Windows WebView2 验收。
+
 三组组合回归 `matrix-data`、`matrix-engineering`、`matrix-interaction` 每组包含六个不同业务场景；具体组合、样例编号与证据见[验收矩阵](../../docs/VISUAL-COMBINATIONS.md)。
 
 ## 真实模型视觉验收

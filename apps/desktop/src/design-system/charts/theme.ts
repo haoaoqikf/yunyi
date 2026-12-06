@@ -31,6 +31,10 @@ function readChartTheme() {
   const series = ["--data-primary", "--data-secondary", "--data-tertiary", "--data-quaternary"];
   try {
     return {
+      bars: Object.fromEntries((["blue", "orange", "teal", "purple"] as const).map(name => [name, {
+        strong: color(`--data-bar-${name}`),
+        quiet: resolve(`color-mix(in srgb, var(--data-bar-${name}) var(--data-bar-quiet-weight), var(--figure-surface))`),
+      }])) as Record<"blue" | "orange" | "teal" | "purple", { strong: string; quiet: string }>,
       line: color("--data-primary"),
       caption: color("--muted"),
       grid: color("--data-grid"),

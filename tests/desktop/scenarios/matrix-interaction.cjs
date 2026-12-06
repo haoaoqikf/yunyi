@@ -57,20 +57,20 @@ async function run({page, ask, verify, shot, lastRequest}) {
   const graphData = await readChart(chart);
   const point = graphData.getByRole("button",{name:/^选择 第二期 .* 14$/});
   await point.press("Enter");
-  const selected = chart.locator(".panel-selection");
+  const selected = chart.getByRole("status",{name:/^已选：/});
   await selected.waitFor();
-  const chartSelection = (await selected.innerText()).replace(/^已选：/,"");
+  const chartSelection = (await selected.getAttribute("aria-label")).replace(/^已选：/,"");
   assert.match(chartSelection,/第二期.*14/);
   const details = graph.locator("[data-preview-trigger]").first();
   await details.click();
   const side = page.getByRole("complementary",{name:"监测数据选点 面板"});
-  const selectedInSide = side.locator(".panel-selection");
-  assert.equal(await selectedInSide.innerText(),"已选：" + chartSelection);
+  const selectedInSide = side.getByRole("status",{name:/^已选：/});
+  assert.equal(await selectedInSide.getAttribute("aria-label"),"已选：" + chartSelection);
   await side.getByRole("button",{name:"全宽预览"}).click();
-  assert.equal(await selectedInSide.innerText(),"已选：" + chartSelection);
+  assert.equal(await selectedInSide.getAttribute("aria-label"),"已选：" + chartSelection);
   await side.getByRole("button",{name:"恢复分栏"}).click();
   await side.getByRole("button",{name:"关闭",exact:true}).click();
-  assert.equal(await selected.innerText(),"已选：" + chartSelection);
+  assert.equal(await selected.getAttribute("aria-label"),"已选：" + chartSelection);
   assert(await details.evaluate(el => el === document.activeElement));
   await verify("I03",graph);
   await follow(section(graph,"监测数据选点"),"请解释我刚选的到货观测。","在本例中，第二期有 14 件到货。",chartSelection);
@@ -95,7 +95,7 @@ async function run({page, ask, verify, shot, lastRequest}) {
   await follow(section(process,"上架阶段选择"),"我选的阶段安排在几点？","抽样检查安排在 10:30。","10:30 · 抽样检查");
 
   const narrative = await ask("用内置组合面板分三段呈现：历史消耗统计、补货流程图、可调补货试算。","补货试算不包含运输延误。");
-  await figure(narrative,"历史消耗").locator("svg[role=img], canvas").first().waitFor();
+  await figure(narrative,"历史消耗").locator("svg[role=img], .plot svg, canvas").first().waitFor();
   await figure(narrative,"补货路径").locator(".diagram-viewport").getByText("读取库存",{exact:true}).waitFor();
   const blocks = await narrative.locator(".body, section.panel").evaluateAll(nodes =>
     nodes.map(el => el.getAttribute("aria-label") || el.textContent.trim()));

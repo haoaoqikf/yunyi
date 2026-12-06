@@ -61,7 +61,7 @@ async function progressive(page, { data }) {
   assert.equal(await pending.count(), 1, "Markdown 表格继续在生成中显示");
   advance(3);
 
-  const chart = panel.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
+  const chart = panel.locator("canvas, .plot svg, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
   await chart.waitFor();
   assert.equal(await slider.count(), 0, "只有完成的图形节点进入面板");
   const chartHandle = await chart.elementHandle();
@@ -192,7 +192,7 @@ async function progressive(page, { data }) {
   await reply.getByText("正在右侧查看",{exact:true}).waitFor();
   assert.equal(await bar.locator(".panel-chart").count(),0,"分栏只绘制一次");
   assert.equal(await side.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)", "图的内容区不再套白卡");
-  const expandedPlot = side.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
+  const expandedPlot = side.locator("canvas, .plot svg, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
   await expandedPlot.waitFor();
   assert.equal(await side.getByText("正在加载面板…").count(), 0);
   if (evidence) {

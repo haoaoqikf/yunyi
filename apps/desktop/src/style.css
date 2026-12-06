@@ -1682,6 +1682,33 @@ article[data-author="assistant"][data-status="完成"]:has(> .surface-run) > .me
   width: 100%;
   height: clamp(208px, 56cqi, var(--chart-height));
 }
+.panel-chart[data-chart-kind="bar"] .bar-readout {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+}
+.bar-readout strong {
+  color: var(--ink);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+}
+.bar-readout small {
+  margin-inline-start: var(--space-1);
+  font-size: .875rem;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.panel-chart[data-chart-kind="bar"] .bar-empty { padding-block: var(--space-5); }
+.panel-chart[data-chart-kind="bar"] .panel-readout tr[data-selected] td {
+  background: var(--figure-surface);
+}
+.panel-chart[data-chart-kind="bar"] .panel-readout [aria-pressed="true"] { font-weight: 650; }
+.panel-chart[data-chart-kind="bar"] .panel-readout table { table-layout: fixed; }
+.panel-chart[data-chart-kind="bar"] .panel-readout :is(th, td) { overflow-wrap: anywhere; }
 /* 饼、环共用绘图区和独立图例，图例换行也不挪动圆心。 */
 .panel-chart .circular-plot,
 .panel-chart[data-chart-kind="ring"] .plot {

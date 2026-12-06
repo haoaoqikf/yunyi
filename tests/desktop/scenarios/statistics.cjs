@@ -162,7 +162,7 @@ async function statistics(page) {
   await page.locator(".openui-portal-tooltip").filter({ hasText: /读数/ }).getByText("42", { exact: true }).waitFor();
   await page.mouse.click(x, y);
   await scatter.getByText(/已选：读数.*13.*42/).waitFor();
-  for (const [name, selector] of [["投入面积", ".openui-area-chart-container"], ["分类柱状", ".openui-bar-chart-container"]]) {
+  for (const [name, selector] of [["投入面积", ".openui-area-chart-container"], ["分类柱状", ".plot svg"]]) {
     await figure(name).locator(selector).waitFor();
   }
 

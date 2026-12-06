@@ -1,18 +1,19 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { init, use, type ECElementEvent, type EChartsCoreOption, type EChartsType } from "echarts/core";
-import { CanvasRenderer } from "echarts/renderers";
+import { CanvasRenderer, SVGRenderer } from "echarts/renderers";
 
-use([CanvasRenderer]);
+use([CanvasRenderer, SVGRenderer]);
 
 
 type Props = {
   options: EChartsCoreOption;
   onPointClick?: (event: ECElementEvent) => void;
   label?: string;
+  renderer?: "canvas" | "svg";
 };
 
 /** 一个容器只创建一次实例；主题、增量和数据更新不更换画布。 */
-export function ChartView({ options, label, onPointClick }: Props) {
+export function ChartView({ options, label, onPointClick, renderer = "canvas" }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType | null>(null);
   const onClick = useRef(onPointClick);
@@ -20,7 +21,7 @@ export function ChartView({ options, label, onPointClick }: Props) {
 
   useEffect(() => {
     if (!container.current) return;
-    const plot = init(container.current);
+    const plot = init(container.current, undefined, { renderer });
     instance.current = plot;
     plot.on("click", (event) => onClick.current?.(event));
     const resize = new ResizeObserver(() => plot.resize());
@@ -30,7 +31,7 @@ export function ChartView({ options, label, onPointClick }: Props) {
       plot.dispose();
       instance.current = null;
     };
-  }, []);
+  }, [renderer]);
 
   useEffect(() => {
     instance.current?.setOption(options, { notMerge: true });

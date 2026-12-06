@@ -34,6 +34,7 @@ if (layer === "desktop") {
     "flow-design": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "flow-design"]),
     openui: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "openui"]),
     composition: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "composition"]),
+    bars: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "bars"]),
     statistics: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "statistics"]),
   };
   for (const name of ["finance-review", "inspection-review", "school-review", "rail-review", "ai-research-review", "city-review"]) {

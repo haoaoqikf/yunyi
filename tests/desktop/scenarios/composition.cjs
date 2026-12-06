@@ -21,7 +21,7 @@ async function composition(page) {
   const diagram = overview.getByRole("figure",{name:"复盘流程"});
   const slider = experiment.getByRole("slider",{name:"每月净增"});
   await revenue.locator(".common-chart svg[role=img]").waitFor();
-  await orders.locator(".common-chart svg[role=img]").waitFor();
+  await orders.locator(".plot svg").waitFor();
   await mix.locator(".plot canvas").waitFor();
   await slider.waitFor();
   await table.waitFor();

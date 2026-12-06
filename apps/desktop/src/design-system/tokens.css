@@ -31,6 +31,11 @@
   --data-secondary: light-dark(#687486, #a4aebe);
   --data-tertiary: light-dark(#26725b, #7bc9ad);
   --data-quaternary: light-dark(#8154a7, #c9a6f2);
+  --data-bar-blue: var(--data-primary);
+  --data-bar-orange: light-dark(#d86615, #ff9c53);
+  --data-bar-teal: light-dark(#197a75, #6ec9bd);
+  --data-bar-purple: light-dark(#7857bb, #bda0f5);
+  --data-bar-quiet-weight: 60%;
   --data-grid: light-dark(#eaeaf0, #35383f);
   --data-comparison: light-dark(#8e8e93, #a4aebe);
   --data-area-fill-weight: .32;
@@ -107,6 +112,10 @@
     --data-secondary: CanvasText;
     --data-tertiary: LinkText;
     --data-quaternary: CanvasText;
+    --data-bar-orange: CanvasText;
+    --data-bar-teal: CanvasText;
+    --data-bar-purple: CanvasText;
+    --data-bar-quiet-weight: 100%;
     --data-grid: GrayText;
     --data-comparison: CanvasText;
     --data-stage-1: Canvas;
