@@ -68,6 +68,7 @@ export function useWorkspaceSurfaces({
   // Tickets are local UI intent, not persistent business state or model input.
   const intent = useRef(0);
   const invalidatePresentation = useCallback(() => ++intent.current, []);
+  const isPresentationCurrent = useCallback((ticket: number) => ticket === intent.current, []);
   const captureLayoutAnchor = useCallback(() => {
     restoreScroll.current = readAnchor(thread.current) ?? restoreScroll.current;
   }, [restoreScroll, thread]);
@@ -243,7 +244,7 @@ export function useWorkspaceSurfaces({
     openEvidence,
     evidenceId: session?.view.kind === "evidence" ? session.view.id : undefined,
     workbenchId: session?.view.kind === "workbench" ? session.view.id : undefined,
-    invalidatePresentation,
+    invalidatePresentation, isPresentationCurrent,
     presentPanel,
     toggle,
     clear,

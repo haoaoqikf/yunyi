@@ -16,7 +16,7 @@ export interface WorkbenchSnapshot {
   countries: Country[];
   start: number;
   end: number;
-  phase: "loading" | "complete" | "partial" | "failed" | "stopped";
+  phase: "loading" | "complete" | "partial" | "failed" | "stopped" | "interrupted";
   series: Partial<Record<Country, [number, number][]>>;
   failures: Country[];
 }
@@ -231,6 +231,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
       <div className="bench-status" role="status" data-ready={snapshot.phase === "complete" && latest !== undefined || undefined}>
         {started ? `已收到 ${Object.keys(snapshot.series).length} / ${active.length} 个国家的数据`
           : snapshot.phase === "stopped" ? "已停止加载"
+          : snapshot.phase === "interrupted" ? "上次加载已中断，可手动重新加载"
           : snapshot.phase === "failed" ? "未能取得数据，请重试"
           : snapshot.phase === "partial" ? "已显示可用数据，部分国家未取得数据"
           : latest !== undefined ? "数据已更新" : "这个年份范围没有可用数据"}

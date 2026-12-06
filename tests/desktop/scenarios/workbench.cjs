@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
-async function workbench(page, { data, request, restart }) {
+async function workbench(page, { data, request, restart, holdResponse }) {
   page.setDefaultTimeout(12000);
   await page.setViewportSize({ width: 1440, height: 940 });
   const editor = page.getByRole("textbox", { name: "消息", exact: true });
@@ -84,6 +84,10 @@ async function workbench(page, { data, request, restart }) {
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await history.waitFor();
   await raw.waitFor({state:"hidden"});
+  release(gdp, "JPN");
+  await wait(async () => Object.hasOwn((await snapshot()).series, "JPN"));
+  assert(await history.isVisible(), "后台数据更新不抢回分析");
+  assert(!(await raw.isVisible()));
   assert.equal(await editor.inputValue(), "暂存草稿");
   await page.getByRole("button", { name: "继续工作", exact: true }).click();
   await work.waitFor();
@@ -225,6 +229,30 @@ async function workbench(page, { data, request, restart }) {
   await work.locator(`[data-workbench-id="${first.id}"]`).waitFor();
   console.log("PASS 历史按分析合并追问；回看旧内容不改任务，继续读取最新版本");
   console.log("PASS 返回对话不取消任务；重启恢复当前分析；窄窗仍可输入；不同分析不串");
+  const thirdPrompt = "比较 2020 到 2023 年中国和日本的人均国民总收入";
+  const held = holdResponse(req => req.method === "chat.send" && req.params?.text === thirdPrompt);
+  await send(thirdPrompt);
+  await held.arrived;
+  await send("打开任务面板");
+  await quietBoard.getByText(thirdPrompt, {exact:true}).waitFor();
+  held.release();
+  const interrupted = await wait(async () => { const b = await snapshot(); return b.id !== second.id && b.phase === "loading" && b; });
+  await quietBoard.getByText(thirdPrompt, {exact:true}).waitFor();
+  assert(!await work.isVisible(), "迟到的分析不能抢占任务页");
+  await quietBoard.getByRole("listitem").filter({hasText:thirdPrompt}).getByRole("button", {name:"打开分析"}).click();
+  await work.locator(`[data-workbench-id="${interrupted.id}"]`).waitFor();
+  await wait(() => fs.existsSync(marker(gni, "JPN", "requested")));
+  fs.unlinkSync(marker(gni, "JPN", "requested"));
+  await restart({crash:true});
+  await work.getByText("上次加载已中断，可手动重新加载", {exact:true}).waitFor();
+  const stopped = await snapshot();
+  assert.equal(stopped.id, interrupted.id);
+  assert.equal(stopped.phase, "interrupted");
+  assert.equal(stopped.version, interrupted.version + 1);
+  await send("打开任务面板");
+  await quietBoard.getByRole("region", {name:"未完成任务"}).getByText(/已中断/).first().waitFor();
+  assert(!fs.existsSync(marker(gni, "JPN", "requested")), "核心重启不重发取数");
+  console.log("PASS 核心强制退出后分析明确显示中断；任务页可查，不重发旧请求");
 }
 
 module.exports = { workbench };

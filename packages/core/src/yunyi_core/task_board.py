@@ -10,7 +10,7 @@ _STAGE = {
     "responding": "正在回答",
 }
 _WORKBENCH = {"loading": "running", "complete": "completed", "partial": "failed",
-              "failed": "failed", "stopped": "stopped"}
+              "failed": "failed", "stopped": "stopped", "interrupted": "interrupted"}
 _BACKGROUND = {"运行中": "running", "完成": "completed", "失败": "failed", "超时": "failed",
                "已停止": "stopped", "中断": "interrupted"}
 

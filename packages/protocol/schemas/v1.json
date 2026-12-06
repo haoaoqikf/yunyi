@@ -1904,7 +1904,7 @@
       "properties": {
         "id": { "type": "integer", "minimum": 1 },
         "version": { "type": "integer", "minimum": 1 },
-        "phase": { "enum": ["loading", "complete", "partial", "failed", "stopped"] },
+        "phase": { "enum": ["loading", "complete", "partial", "failed", "stopped", "interrupted"] },
         "objective": { "type": "string", "maxLength": 280 },
         "metric": { "enum": ["gdp", "gni"] },
         "countries": {

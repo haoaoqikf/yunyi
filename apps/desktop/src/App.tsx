@@ -222,7 +222,7 @@ export default function App() {
       && loaded && online && !decisionPending && anchor === null && !data.newer,
   });
   const previewLayout = sideSurface.layout;
-  const { invalidatePresentation, presentPanel, openWorkbench, workbenchId } = sideSurface;
+  const { invalidatePresentation, isPresentationCurrent, presentPanel, openWorkbench, workbenchId } = sideSurface;
   const workspaceTaskRevision = useRef(0);
   function focusWorkspaceTask(task: WorkspaceTask | null) {
     workspaceTaskRevision.current++;
@@ -638,11 +638,17 @@ export default function App() {
       setNotice(errorText(error));
     }
   }
+  function invalidateNavigation() {
+    workspaceTaskRevision.current++;
+    invalidatePresentation();
+  }
+
   function openUtility(view: NonNullable<typeof utility>) {
+    invalidateNavigation();
     if (!utility) utilityPosition.current = { anchor: readAnchor(thread.current), top: thread.current?.scrollTop ?? 0 };
     setUtility(view);
   }
-  function closeUtility() { setUtility(null); }
+  function closeUtility() { invalidateNavigation(); setUtility(null); }
   function leaveUtilityForResult() { utilityPosition.current = null; setUtility(null); }
   function jumpFromUtility(id: number) {
     leaveUtilityForResult();
@@ -665,13 +671,14 @@ export default function App() {
     if (!utility || modals.length || panel !== "对话") return;
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
-        event.preventDefault(); setUtility(null);
+        event.preventDefault(); closeUtility();
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [utility, modals.length, panel]);
   function openSettings() {
+    invalidateNavigation();
     sideSurface.clear();
     setSettingsOpened(true);
     setPanel("设置");
@@ -906,9 +913,12 @@ export default function App() {
       throw error;
     }).then(async result => {
       const snapshot = await refresh();
-      if (result.presentation && latestSubmission.current === submission)
+      if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision
+          || !isPresentationCurrent(ticket)) return;
+      if (result.presentation) {
         presentPanel(ticket, result, snapshot ?? await refresh());
-      if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision) return;
+        return;
+      }
       if (result.structured && result.structured !== selectedStructured) {
         resetPausedScene();
         if (workbenchId || (sideSurface.evidenceId && sideSurface.evidenceId !== result.structured)) sideSurface.closeVisible?.();
@@ -938,9 +948,6 @@ export default function App() {
     if (workbenchId && workbenchId !== id) sideSurface.closeVisible?.();
     setInlineRowsFor(undefined);
     setAnalysisView(true);
-    if (data.workbenches?.some(bench => bench.id === id)) return;
-    try { setRecoveredWorkbench(await call<WorkbenchSnapshot>("workbench.get", { id })); }
-    catch (error) { setNotice(errorText(error)); }
   }
   function revealStructured(id: number) {
     if (pausedScene === "work" && workspaceTask?.kind === "structured" && workspaceTask.id === id) {

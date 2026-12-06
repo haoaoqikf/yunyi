@@ -60,7 +60,7 @@ class DataWorkbenches:
         self.jobs = {}
         self.closed = False
         with store.connect() as db:
-            db.execute("UPDATE data_workbench SET version=version+1,phase='stopped' WHERE phase='loading'")
+            db.execute("UPDATE data_workbench SET version=version+1,phase='stopped',interrupted=1 WHERE phase='loading'")
 
     def close(self):
         with self.lock:
@@ -69,7 +69,7 @@ class DataWorkbenches:
 
     @staticmethod
     def _project(row):
-        return {"id": row["id"], "version": row["version"], "phase": row["phase"],
+        return {"id": row["id"], "version": row["version"], "phase": "interrupted" if row["interrupted"] else row["phase"],
                 **json.loads(row["selection"]), "series": json.loads(row["series"]),
                 "failures": json.loads(row["failures"]),
                 "objective": row["objective"] or ""}
@@ -102,7 +102,7 @@ class DataWorkbenches:
         existing = {row["country"]: json.loads(row["points"]) for row in rows
                     if row["country"] in selection["countries"]}
         pending = [country for country in selection["countries"] if country not in existing]
-        db.execute("UPDATE data_workbench SET series=?,failures='[]',phase=? WHERE id=?",
+        db.execute("UPDATE data_workbench SET series=?,failures='[]',phase=?,interrupted=0 WHERE id=?",
                    (json.dumps(existing), "loading" if pending else "complete", id))
         return [(metric, country, year) for country in pending]
 
@@ -185,7 +185,7 @@ class DataWorkbenches:
             if action == "stop":
                 if row["phase"] != "loading":
                     return {"applied": False, "workbenches": [self._project(row)]}
-                db.execute("UPDATE data_workbench SET phase='stopped',version=version+1 WHERE id=?", (id,))
+                db.execute("UPDATE data_workbench SET phase='stopped',interrupted=0,version=version+1 WHERE id=?", (id,))
                 pending = []
             else:
                 patch = self._selection(metric if metric is not None else selection["metric"],
