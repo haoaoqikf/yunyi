@@ -1736,6 +1736,7 @@ th button {
 .circular-legend .ds-button.quiet:hover { background: var(--fill); }
 .circular-legend i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
 .circular-legend button[aria-pressed="false"] i { opacity: .3; }
+.circular-share { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .circular-legend button[aria-pressed="false"] span { text-decoration: line-through; }
 .panel-readout .table-scroll {
   max-height: min(45dvh, 340px);
@@ -1806,6 +1807,14 @@ tr.selectable:focus-visible {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+  /* Renderer and vendor marks must not replay entrances or hover motion in this mode. */
+  :is(.panel-chart, .panel-diagram),
+  :is(.panel-chart, .panel-diagram) *,
+  :is(.panel-chart, .panel-diagram) *::before,
+  :is(.panel-chart, .panel-diagram) *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 

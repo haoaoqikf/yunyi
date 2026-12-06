@@ -290,7 +290,7 @@ async function statistics(page) {
       const {width, height} = el;
       const pixels = ctx.getImageData(0, 0, width, height).data;
       const probe = document.createElement("span");
-      probe.style.color = "var(--data-secondary)";
+      probe.style.color = "var(--ink)";
       el.parentNode.append(probe);
       const ink = getComputedStyle(probe).color.match(/\d+/g).map(Number);
       probe.remove();

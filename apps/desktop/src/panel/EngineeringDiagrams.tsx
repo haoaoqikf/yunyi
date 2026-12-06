@@ -56,12 +56,15 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
   const firstYear = isoDay(first).slice(0, 4);
   const simpleLabels = parsed.every(task => short(task.label, 12) === task.label &&
     (!task.group || short(groups.get(task.group) ?? "", 16) === groups.get(task.group)));
-  const compact = available >= 330 && available < 650 && span <= 7 && parsed.length <= 5 &&
+  const compact = available >= 330 && available < 650 && span <= 14 && parsed.length <= 5 &&
     firstYear === isoDay(last - 1).slice(0, 4) && simpleLabels;
   const labelWidth = compact ? 96 : 166;
   const plotWidth = compact ? available - labelWidth - 23 : 650;
   const width = labelWidth + plotWidth + 23;
-  const interval = [1, 2, 3, 7, 14, 21, 30, 45, 60, 90, 180, 365].find((value) => span / value <= 7) ?? 365;
+  // Keep real day coordinates; thin the labels instead of squeezing them.
+  const tickBudget = compact ? Math.max(3, Math.floor(plotWidth / 41)) : 7;
+  const interval = [1, 2, 3, 7, 14, 21, 30, 45, 60, 90, 180, 365]
+    .find(value => Math.ceil(span / value) <= tickBudget) ?? 365;
   const ticks = Array.from({ length: Math.ceil(span / interval) }, (_, n) => first + interval * n);
   const x = (day: number) => labelWidth + ((day - first) / span) * plotWidth;
   const y = (row: number) => header + rowHeight * row + rowHeight / 2;

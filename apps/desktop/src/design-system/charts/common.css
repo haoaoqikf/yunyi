@@ -25,3 +25,14 @@
 /* 序列与数值优先，刻度和图例服从共享语义色；不改变数据或第三方交互。 */
 .common-chart svg :is([class*="axis"] text, [class*="tick"] text) { fill: var(--muted); }
 .common-chart .openui-chart-legend-item-label { color: var(--muted); }
+
+/* Few real observations deserve a readable mark; dense lines keep their continuous reading. */
+.common-chart .openui-line-chart-dot {
+  fill: var(--figure-surface);
+  stroke: var(--data-primary);
+  stroke-width: 1.55px;
+}
+.common-chart :is(.openui-scatter-chart-grid, .openui-scatter-chart-grid-vertical) line {
+  stroke: var(--data-grid);
+  stroke-dasharray: none;
+}

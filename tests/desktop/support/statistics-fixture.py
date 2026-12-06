@@ -181,11 +181,16 @@ def main():
     parser.add_argument("--bars", action="store_true")
     parser.add_argument("--reading-polish", action="store_true")
     parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
+    parser.add_argument("--solo-charts", choices=("cartesian", "distribution", "engineering"))
     parser.add_argument("--pairs", choices=("statistical", "mixed", "engineering"))
     args = parser.parse_args()
     data = args.data_dir.resolve()
     data.mkdir(parents=True)
-    if args.reading_polish:
+    if args.solo_charts:
+        from solo_chart_fixtures import build
+        responses, manifest = build(args.solo_charts)
+        (data / "solo-chart-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    elif args.reading_polish:
         responses = reading_polish()
     elif args.bars:
         responses = bars()
@@ -204,7 +209,7 @@ def main():
                         json.dumps([{"id": "fake", "context_window": 262144}])))
             save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
             save_setting(db, "vault", "delivery-fixture")
-            if args.matrix or args.pairs or args.bars or args.reading_polish:
+            if args.matrix or args.pairs or args.bars or args.reading_polish or args.solo_charts:
                 # 第二问也走真实对话；本组不让异步记忆抽取消耗顺序固定的 HTTP 回答。
                 save_setting(db, "memory_learning_cursor", 2**53 - 1)
         # 通用浏览器核心入口要求该记录，统计场景不下载 PDF。

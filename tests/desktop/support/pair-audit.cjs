@@ -1,5 +1,5 @@
 /** Audit the rendered pair, rather than just the schema or the existence of title text. */
-async function auditPair(panel, {narrow = false, compact = false, expectedWidth} = {}) {
+async function auditPair(panel, {narrow = false, compact = false, expectedWidth, figureCount = 2} = {}) {
   const result = await panel.evaluate(async (root, options) => {
     const read = () => {
       const EPSILON = 3; // Font metrics and fractional CSS pixels can overhang slightly.
@@ -34,7 +34,7 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
       const fail = (context, why) => failures.push(context + ": " + why);
       const label = el => (el.textContent || "").trim().slice(0, 80);
 
-      if (figures.length !== 2) fail("pair", "expected two drawn figures, found " + figures.length);
+      if (figures.length !== options.figureCount) fail("figure count", `expected ${options.figureCount} drawn figures, found ${figures.length}`);
       if (boundary.width < 1 || (options.expectedWidth && boundary.width > options.expectedWidth + EPSILON)) {
         fail("pair", "width " + round(boundary.width) + " outside expected reading width " + options.expectedWidth);
       }
@@ -231,7 +231,7 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
       if (!attempt.failures.length) return attempt;
     }
     return attempt;
-  }, {narrow, compact, expectedWidth});
+  }, {narrow, compact, expectedWidth, figureCount});
   if (result.failures.length) {
     throw new Error(`图形配对布局验收失败 [${narrow ? "窄窗" : "宽窗"}] ${result.failures.join("; ")}. ${JSON.stringify({width:result.width, layout:result.layout, figures:result.figures})}`);
   }

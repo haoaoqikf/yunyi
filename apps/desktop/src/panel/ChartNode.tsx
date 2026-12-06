@@ -94,7 +94,7 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   if (data.mode === "heatmap") {
     return {
       xAxis: category(node.categories ?? [], xTitle),
-      yAxis: category(node.yCategories ?? [], ""),
+      yAxis: { ...category(node.yCategories ?? [], ""), inverse: true },
     };
   }
   const names = data.mode === "histogram" ? data.bins.map(({ label }) => label) : data.categories;
@@ -150,8 +150,9 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   // Keep comparable plots on the same top baseline whether or not a legend is present.
   const legendBelow = lineChart || node.kind === "mixed";
   const endLabels = node.kind === "line" && node.series.length === 2 && !node.stack;
+  const lineColor = (index: number) => node.kind === "mixed" && node.series.length === 2 ? colors.ink : color(index);
   const lineMark = (index: number) => ({
-    lineStyle: { color: color(index), width: 2.25, type: (["solid", "dashed", "dotted"] as const)[index % 3] },
+    lineStyle: { color: lineColor(index), width: 2.25, type: (["solid", "dashed", "dotted"] as const)[index % 3] },
     endLabel: endLabels ? {
       show: true, formatter: "{a}", color: colors.ink, width: 60, overflow: "truncate" as const,
       fontFamily: colors.fontFamily, fontSize: 12,
@@ -233,7 +234,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         nodeGap: 11,
         nodeWidth: 14,
         label: pathLabel,
-        lineStyle: { color: "gradient", opacity: .38 },
+        lineStyle: { color: "gradient", opacity: .31 },
         emphasis: { focus: "adjacency" },
       } : {
         type: "graph",
@@ -245,22 +246,24 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         right: 38,
         top: 30,
         bottom: 30,
-        symbolSize: 21,
+        symbolSize: 18,
         label: { ...chartText(colors, colors.ink), show: true, position: "bottom", distance: 6,
           fontSize: 12, width: 70, overflow: "truncate",
           textBorderColor: colors.surface, textBorderWidth: 3 },
         edgeSymbol: ["none", "arrow"],
         edgeSymbolSize: 10,
-        lineStyle: { color: colors.caption, opacity: .48, curveness: .18 },
+        lineStyle: { color: colors.caption, opacity: .57, curveness: .18 },
         emphasis: { focus: "adjacency" },
       }],
     };
   }
   if (data.mode === "tree") {
-    function colorTree(nodes: Data["tree"]): unknown[] {
+    function colorTree(nodes: Data["tree"], family?: number): unknown[] {
       return nodes.map((node, index) => {
-        if (node.children?.length) return { ...node, children: colorTree(node.children) };
-        const fill = color(index);
+        const branch = family ?? index;
+        const hues = colors.treeSwatches[branch % colors.treeSwatches.length]!;
+        if (node.children?.length) return { ...node, children: colorTree(node.children, branch) };
+        const fill = hues[(family === undefined ? 0 : index) % hues.length]!;
         return { ...node, itemStyle: { color: fill }, label: { color: inkOnChartFill(fill) } };
       });
     }
@@ -355,6 +358,12 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         type: "bar", stack: "waterfall", stackStrategy: "samesign", silent: i < 2,
         tooltip: { show: i >= 2 }, barMaxWidth: 32,
         data: split.map((item) => ({ value: item[part], itemStyle: { color: i < 2 ? "transparent" : item.color } })),
+        markLine: i === 2 ? { silent: true, symbol: "none", animation: false, tooltip: {show:false},
+          label: {show:false}, lineStyle: {color:colors.caption, opacity:.58, type:"dashed", width:1},
+          data: data.waterfall.slice(0,-1).map((step,index) => [
+            {coord:[index,step.total]}, {coord:[index+1,step.total]},
+          ]),
+        } : undefined,
       })), {
         // 每个阶段只标一次，包括跨零的两段柱和没有柱宽的零变化；首柱是起点。
         type: "scatter", name: "变化量", silent: true, tooltip: { show: false },
@@ -420,7 +429,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         type: "boxplot",
         name: node.series[0]?.label,
         data: data.boxes,
-        itemStyle: { borderColor: colors.line, borderWidth: 1.65, color: colors.grid },
+        itemStyle: { borderColor: colors.line, borderWidth: 1.65, color: colors.mixedBar[0] },
       }],
     };
   }
@@ -451,7 +460,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         name: node.y?.label ?? "频数",
         data: data.bins.map(({ count }) => count),
         barWidth: "100%",
-        itemStyle: { color: color(0), borderColor: colors.grid, borderWidth: 1 },
+        itemStyle: { color: colors.mixedBar[0], borderColor: color(0), borderWidth: 1 },
       }],
     };
   }
@@ -491,7 +500,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
           valueFormatter: (value: number) => displayValue(value, valueUnit(node, series.unit)),
         },
         itemStyle: {
-          color: color(index),
+          color: type === "line" ? lineColor(index) : color(index),
           ...(mixedBar ? { color: colors.mixedBar[index % palette.length], borderColor: color(index), borderWidth: 1 } : {}),
           borderRadius: type === "bar" ? [4, 4, 0, 0] : undefined,
         },
@@ -784,7 +793,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         {circularLegend}
       </> : common ? (
         <CommonChart chart={common} label={plotLabel} colors={colors.series}
-          xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
+          xLabel={node.x.label === "类别" && !node.x.unit ? "" : axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
           legend={node.legend ?? (node.series.length > 1)}
           select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
       ) : bar ? <>

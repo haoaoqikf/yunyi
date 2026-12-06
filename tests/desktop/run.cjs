@@ -44,6 +44,9 @@ if (layer === "desktop") {
   for (const name of ["matrix-data", "matrix-engineering", "matrix-interaction"]) {
     groups[name] = () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), name]);
   }
+  if (/^solo-charts-(cartesian|distribution|engineering)$/.test(scenario ?? "")) {
+    groups[scenario] = () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), scenario]);
+  }
   if (/^pairs-(statistical|mixed|engineering)$/.test(scenario ?? "")) {
     groups[scenario] = () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), scenario]);
   }

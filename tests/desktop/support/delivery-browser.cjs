@@ -35,6 +35,7 @@ const runProgressive = process.argv[2] === "progressive";
 const runApprovedDesign = process.argv[2] === "approved-design";
 const runComposition = process.argv[2] === "composition";
 const matrixGroup = /^matrix-(data|engineering|interaction)$/.exec(process.argv[2])?.[1];
+const soloGroup = /^solo-charts-(cartesian|distribution|engineering)$/.exec(process.argv[2])?.[1];
 const pairGroup = /^pairs-(statistical|mixed|engineering)$/.exec(process.argv[2])?.[1];
 const runReadingPolish = process.argv[2] === "reading-polish";
 const runBars = process.argv[2] === "bars";
@@ -71,6 +72,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     ...(runReadingPolish && script === "statistics-fixture.py" ? ["--reading-polish"] : []),
     ...(runBars && script === "statistics-fixture.py" ? ["--bars"] : []),
     ...(matrixGroup && script === "statistics-fixture.py" ? ["--matrix", matrixGroup] : []),
+    ...(soloGroup && script === "statistics-fixture.py" ? ["--solo-charts", soloGroup] : []),
     ...(pairGroup && script === "statistics-fixture.py" ? ["--pairs", pairGroup] : []),
     ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : []),
     ...(runBusinessShell && script === "delivery-fixture.py" ? ["--business-shell"] : []), ...extra],
@@ -175,7 +177,7 @@ async function main() {
       assert.equal(supplyFiles.length, 6);
     }
     if (!runVisualLive && !runSupplyReview && !roles) {
-      provider = start((runReadingPolish || runBars || runStatistics || runComposition || matrixGroup || pairGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start((runReadingPolish || runBars || runStatistics || runComposition || matrixGroup || pairGroup || soloGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
@@ -376,6 +378,8 @@ async function main() {
         });
       } else if (runProgress) {
         await require("../scenarios/progress.cjs").progress(page);
+      } else if (soloGroup) {
+        await require("../scenarios/solo-charts.cjs").runSoloCharts(page, data, soloGroup);
       } else if (pairGroup) {
         await require("./pair-harness.cjs").pairs(pairGroup, page, data);
       } else if (matrixGroup) {

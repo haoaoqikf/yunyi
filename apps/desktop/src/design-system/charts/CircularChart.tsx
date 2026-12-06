@@ -8,14 +8,22 @@ export const circularDiameter = .82;
 type Slice = { label: string; value: number; color: string; index: number };
 type Slices = { slices: Slice[]; hidden: ReadonlySet<string>; label: string };
 
+const portion = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
+
 export function CircularLegend({ slices, hidden, label, onToggle }: Slices & { onToggle: (name: string) => void }) {
+  const scale = Math.max(0, ...slices.filter(slice => !hidden.has(slice.label)).map(slice => slice.value));
+  const visibleTotal = scale ? slices.reduce((total, slice) => hidden.has(slice.label) ? total : total + slice.value / scale, 0) : 0;
   return <div className="circular-legend" role="group" aria-label={label}>
-    {slices.map(({ label: name, color }) => (
-      <Button key={name} variant="quiet" aria-pressed={!hidden.has(name)} onClick={() => onToggle(name)}>
+    {slices.map(({ label: name, color, value }) => {
+      const shown = !hidden.has(name);
+      const share = shown && visibleTotal > 0 ? portion.format(value / scale / visibleTotal) : undefined;
+      return <Button key={name} variant="quiet" aria-pressed={shown} aria-label={name}
+        aria-description={share ? `占当前显示数据 ${share}` : undefined} onClick={() => onToggle(name)}>
         <i aria-hidden="true" style={{ backgroundColor: color }} />
         <span>{name}</span>
-      </Button>
-    ))}
+        {share && <span className="circular-share" aria-hidden="true">{share}</span>}
+      </Button>;
+    })}
   </div>;
 }
 

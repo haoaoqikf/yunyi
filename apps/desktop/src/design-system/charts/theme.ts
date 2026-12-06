@@ -45,6 +45,10 @@ function readChartTheme() {
       series: series.map(color),
       mixedBar: series.map(variable => resolve(
         `color-mix(in srgb, var(${variable}) var(--data-mixed-fill-weight), var(--figure-surface))`)),
+      // Keep siblings in their parent hue; lighter fills remain legible in each appearance.
+      treeSwatches: [series[0],series[2],series[1],series[3]].map(variable =>
+        [84,68,54].map(strength => resolve(
+          `color-mix(in srgb, var(${variable}) ${strength}%, var(--surface))`))),
       stageOutline: color("--data-stage-outline"),
       stages: ["--data-stage-1", "--data-stage-2", "--data-stage-3", "--data-stage-4"].map(color),
     };
