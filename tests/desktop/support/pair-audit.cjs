@@ -7,6 +7,7 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
       const figures = [...root.querySelectorAll("figure")];
       const failures = [];
       const details = [];
+      const polar = [];
       const visible = el => {
         const bounds = el.getBoundingClientRect();
         const style = getComputedStyle(el);
@@ -66,6 +67,38 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
         if (svg && ![...svg.querySelectorAll("path[d], rect, line, circle, polygon, polyline")].some(shape => !shape.closest("defs,clipPath,mask"))) {
           fail(context, "SVG has no drawing primitives");
         }
+        if (kind === "pie" || kind === "ring") {
+          const legend = fig.querySelector(".circular-legend button");
+          const canvas = plot?.querySelector("canvas");
+          const stage = fig.querySelector(".circular-plot") || plot;
+          if (surface && stage && legend) {
+            const frame = stage.getBoundingClientRect();
+            let top, bottom;
+            if (canvas) {
+              const {width, height} = canvas;
+              const ctx = canvas.getContext("2d");
+              const rgba = ctx?.getImageData(0, 0, width, height).data;
+              const bounds = canvas.getBoundingClientRect();
+              const xs = [.50, .49, .51].map(f => Math.floor(width*f));
+              for (let y = 0; rgba && y < height; y++) {
+                if (!xs.some(x => rgba[(y*width + x)*4 + 3] > 180)) continue;
+                top ??= bounds.top + y/height*bounds.height;
+                bottom = bounds.top + (y+1)/height*bounds.height;
+              }
+            } else {
+              const wedges = [...svg.querySelectorAll('path[fill]:not([fill="transparent"])')].map(el => el.getBoundingClientRect());
+              top = Math.min(...wedges.map(r => r.top));
+              bottom = Math.max(...wedges.map(r => r.bottom));
+            }
+            if (!(bottom > top)) fail(context, "circular drawing missing");
+            else polar.push({
+              center: (top+bottom)/2, diameter:bottom-top,
+              legend:legend.getBoundingClientRect().top,
+              relativeCenter:(top+bottom)/2-frame.top,
+              legendInset:legend.getBoundingClientRect().top-frame.bottom,
+            });
+          }
+        }
         if (viewport?.classList.contains("flow-viewport") && !viewport.querySelector("[data-diagram-node]")) {
           fail(context, "flow viewport has no visible nodes yet");
         }
@@ -115,7 +148,7 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
         // path-inspected. Diagram content may intentionally extend within its local scrollbar.
         let auditedLabels = 0;
         for (const el of fig.querySelectorAll(
-          "svg[role=img] text, .openui-chart-legend-item-label, .openui-chart-legend-item-percentage, " +
+          "svg[role=img] text, .circular-legend button span, .openui-chart-legend-item-label, .openui-chart-legend-item-percentage, " +
           ".chart-axis-label, .panel-chart-axis, [class*='cartesian-y-axis-label'], [class*='cartesian-x-axis-label'], .flow-node > span")) {
           if (!visible(el) || !label(el)) continue;
           auditedLabels++;
@@ -169,6 +202,14 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
         const across = second.left >= first.right + EPSILON && Math.abs(second.top - first.top) <= EPSILON;
         const stacked = second.top >= first.bottom + EPSILON && Math.abs(second.left - first.left) <= EPSILON;
         layout = across ? "side-by-side" : stacked ? "stacked" : "overlapping";
+        if (polar.length === 2) {
+          const [a,b] = polar;
+          // For a stacked pair compare its internal spacing, not absolute screen coordinates.
+          const keys = across ? ["center", "diameter", "legend"] : ["relativeCenter", "diameter", "legendInset"];
+          for (const key of keys) if (Math.abs(a[key]-b[key]) > 4) {
+            fail("pair", `circular ${key} differs by ${round(Math.abs(a[key]-b[key]))}px`);
+          }
+        }
         if (!across && !stacked) fail("pair", "figures overlap or lose reading order");
         if ((options.narrow || options.compact) && !stacked) fail("pair", "dense or narrow figures must reflow as separate rows");
         const styles = getComputedStyle(root);
@@ -179,7 +220,7 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
           if (across && Math.abs(first.width - second.width) > EPSILON) fail("pair", "comparison cells should have equal width");
         }
       }
-      return {width:round(boundary.width), layout, figures:details, failures};
+      return {width:round(boundary.width), layout, figures:details, polar, failures};
     };
 
     // Lazy chart mount and ResizeObserver settle independently after viewport changes.

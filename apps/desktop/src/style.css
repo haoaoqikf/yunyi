@@ -1636,13 +1636,19 @@ th button {
   width: 100%;
   height: clamp(208px, 56cqi, var(--chart-height));
 }
-.panel-ring-legend {
+/* 饼、环共用绘图区和独立图例，图例换行也不挪动圆心。 */
+.panel-chart .circular-plot,
+.panel-chart[data-chart-kind="ring"] .plot {
+  height: min(100cqi, clamp(152px, 50cqi, 192px));
+}
+.panel-chart .circular-plot { display: grid; place-items: center; min-width: 0; }
+.circular-legend {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-1) var(--space-2);
 }
-.panel-ring-legend .ds-button.quiet {
+.circular-legend .ds-button.quiet {
   background: transparent;
   gap: var(--space-1);
   padding-inline: var(--space-2);
@@ -1650,11 +1656,14 @@ th button {
   font-size: 12px;
   white-space: normal;
   overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+  text-align: start;
 }
-.panel-ring-legend .ds-button.quiet:hover { background: var(--fill); }
-.panel-ring-legend i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
-.panel-ring-legend button[aria-pressed="false"] i { opacity: .3; }
-.panel-ring-legend button[aria-pressed="false"] span { text-decoration: line-through; }
+.circular-legend .ds-button.quiet:hover { background: var(--fill); }
+.circular-legend i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.circular-legend button[aria-pressed="false"] i { opacity: .3; }
+.circular-legend button[aria-pressed="false"] span { text-decoration: line-through; }
 .panel-readout .table-scroll {
   max-height: min(45dvh, 340px);
   overflow: auto;

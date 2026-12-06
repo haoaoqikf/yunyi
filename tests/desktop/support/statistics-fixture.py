@@ -40,8 +40,8 @@ def panel():
             chart("heatmap", "区域满意度", "时段", [{"label": "评分", "unit": "分", "cells": [
                 [0, 0, 0], [1, 0, 3], [0, 1, None], [1, 1, 9],
             ]}], y={"label": "区域"}, categories=["上午", "晚上"], yCategories=["甲区", "乙区"]),
-            chart("pie", "配比构成", "分类", [{"label": "吨数", "values": [3, 1, None]}],
-                  y={"label": "重量", "unit": "吨"}, categories=["材料甲", "材料乙", "材料丙"]),
+            chart("pie", "配比构成", "分类", [{"label": "吨数", "values": [1, None, 3]}],
+                  y={"label": "重量", "unit": "吨"}, categories=["材料乙", "材料丙", "材料甲"]),
             chart("ring", "比例圆环", "分类", [{"label": "吨数", "values": [3, 1, None]}],
                   y={"label": "重量", "unit": "吨"}, categories=["材料甲", "材料乙", "材料丙"]),
             chart("heatmap", "非法单元不展示", "日期", [{"label": "评分", "cells": [[4, 0, 8]]}],

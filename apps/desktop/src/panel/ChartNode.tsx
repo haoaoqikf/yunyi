@@ -11,6 +11,7 @@ import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
 import { CommonChart } from "../design-system/charts/CommonChart";
 import AnnualTrendChart from "../design-system/charts/AnnualTrendChart";
+import { CircularLegend, circularDiameter, PiePlot } from "../design-system/charts/CircularChart";
 import { commonChartData, distinctLabels } from "./commonChartData";
 import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
@@ -138,7 +139,7 @@ function HeatScale({ node, data }: { node: ChartNode; data: Data }) {
   );
 }
 
-function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenRing: ReadonlySet<string>) {
+function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSlices: ReadonlySet<string>) {
   const palette = colors.series;
   const color = (i: number) => palette[i % palette.length];
   const legend = {
@@ -186,13 +187,13 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenRin
           return entry ? `${format.encodeHTML(entry.name)} · ${format.encodeHTML(displayValue(entry.value, unit))}` : "";
         } },
       series: [{
-        type: "pie", radius: ["47%", "74%"],
+        type: "pie", radius: ["52%", `${circularDiameter * 100}%`],
         stillShowZeroSum: false, showEmptyCircle: false, label: { show: false },
         itemStyle: { borderColor: colors.canvas, borderWidth: 1 },
         emphasis: { scale: false },
         data: entries.map(({ value }, index) => ({
           name: names[index],
-          value: hiddenRing.has(names[index]) ? 0 : value,
+          value: hiddenSlices.has(names[index]) ? 0 : value,
           itemStyle: { color: color(index) },
         })),
       }],
@@ -645,7 +646,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const { scope } = usePanel();
   const { selection, select } = useSelection();
   const [readoutOpen, setReadoutOpen] = useState(false);
-  const [hiddenRing, setHiddenRing] = useState<ReadonlySet<string>>(() => new Set());
+  const [hiddenSlices, setHiddenSlices] = useState<ReadonlySet<string>>(() => new Set());
   const outerTitle = useContext(FigureTitleContext);
   const title = node.title ?? outerTitle;
   const preview = useContext(FigurePreviewContext);
@@ -677,9 +678,24 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     };
   }, [comparison, node.kind, node.x.label, node.x.unit, data, colors.series]);
   const common = useMemo(() => comparison || annual ? null : commonChartData(node, data), [comparison, annual, node, data]);
-  const options = useMemo(() => comparison || annual || common ? null : makeOptions(node, data, colors, hiddenRing), [comparison, annual, common, node, data, colors, hiddenRing]);
-  const ringNames = node.kind === "ring" && (node.legend ?? true)
-    ? distinctLabels(data.slices.filter(({ value }) => value !== null).map(({ name }) => name)) : [];
+  const pie = node.kind === "pie" && data.mode === "slices";
+  const options = useMemo(() => comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices),
+    [comparison, annual, common, pie, node, data, colors, hiddenSlices]);
+  const entries = (pie || node.kind === "ring") && data.mode === "slices"
+    ? data.slices.filter(({ value }) => value !== null) : [];
+  const names = distinctLabels(entries.map(({ name }) => name));
+  const slices = entries.map(({ value }, index) => ({
+    label: names[index], value: value!, color: colors.series[index % colors.series.length]!, index,
+  }));
+  const circularLegend = (node.legend ?? true) && slices.length > 0 && (
+    <CircularLegend label={`${labels[node.kind]}图例`} slices={slices} hidden={hiddenSlices}
+      onToggle={(name) => setHiddenSlices(previous => {
+        const next = new Set(previous);
+        if (next.delete(name)) return next;
+        if (!pie || slices.some(slice => slice.label !== name && !next.has(slice.label) && slice.value > 0)) next.add(name);
+        return next;
+      })} />
+  );
   const plotLabel = `${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`;
 
   function selectPoint(point: Point) {
@@ -752,26 +768,19 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
               if (dataIndex !== undefined && dataIndex >= 0) selectPoint({ dataIndex, seriesIndex });
             }} />
         </div>
-      ) : common ? (
+      ) : pie ? <>
+        <PiePlot slices={slices} hidden={hiddenSlices} label={plotLabel}
+          onPick={(dataIndex) => selectPoint({ dataIndex })} />
+        {circularLegend}
+      </> : common ? (
         <CommonChart chart={common} label={plotLabel} colors={colors.series}
           xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
-          legend={node.legend ?? (common.kind === "pie" || node.series.length > 1)}
+          legend={node.legend ?? (node.series.length > 1)}
           select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
       ) : options && <>
         {"yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
         <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
-        {ringNames.length > 0 && <div className="panel-ring-legend" role="group" aria-label="环形图图例">
-          {ringNames.map((name, index) => <Button key={name} variant="quiet" aria-pressed={!hiddenRing.has(name)}
-            onClick={() => setHiddenRing(previous => {
-              const changed = new Set(previous);
-              if (changed.has(name)) changed.delete(name);
-              else changed.add(name);
-              return changed;
-            })}>
-            <i aria-hidden="true" style={{ backgroundColor: colors.series[index % colors.series.length] }} />
-            <span>{name}</span>
-          </Button>)}
-        </div>}
+        {circularLegend}
         {data.mode === "heatmap" && <HeatScale node={node} data={data} />}
       </>}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
