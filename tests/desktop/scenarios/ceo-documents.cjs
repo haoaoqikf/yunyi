@@ -1,8 +1,10 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 // Same staged dialogue, registry, core and browser session as ceo-review.
 exports.reviewDocuments = async function reviewDocuments(page, {
-  calls, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments,
+  calls, data, rpc, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments,
 }) {
   // Admit fixture originals through the existing resource registry, not as fabricated UI responses.
   const documents = stageDocuments();
@@ -37,7 +39,10 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   assert(opened.includes(documents.quality_a) && opened.includes(documents.quality_b));
   assert.notEqual(documents.quality_a, documents.quality_b);
   record(23, "同名报告不串页或原件", "两个真实资源 ID；A 第 3 页为绿色、B 第 1 页为蓝色");
-  await pdfClose.click();
+  await pdfClose.press("Escape");
+  await pdf.waitFor({ state: "hidden" });
+  await page.waitForFunction(el => document.activeElement === el, await docB.elementHandle());
+  record(69, "键盘退出预览回到触发按钮", "Esc 关闭同名复核件，焦点回到打开它的原按钮");
   await docA.click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   await pixels([0, 255, 0]);
@@ -95,11 +100,24 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   await docA.click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   await pdf.getByRole("button", { name: "全宽预览", exact: true }).click();
+  fs.writeFileSync(path.join(data, "ceo-feed-next"), "");
   await restart();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   await pixels([0, 255, 0]);
   await pdf.getByRole("button", { name: "恢复分栏", exact: true }).waitFor();
   record(105, "全宽 PDF 重启恢复同文件第 3 页", "真实核心重启及页面重载后，同一资源和画布页面自动恢复");
+  const pendingHeadline = "NOVAFLEET 复核组发布手续更新";
+  let newItem = false;
+  for (let i = 0; i < 160; i++) {
+    newItem = (await rpc("timeline")).discovery.items.some(item => item.title === pendingHeadline);
+    if (newItem) break;
+    await new Promise(resolve => setTimeout(resolve, 60));
+  }
+  assert(newItem, "new feed item must be present in authoritative snapshot");
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(await page.getByRole("complementary", { name: "发现", exact: true }).count(), 0);
+  record(116, "新事件入库不抢全宽证据", "合成 RSS 产生独立新事件，PDF 保持第 3 页，无弹窗和左栏抢位");
   await page.evaluate(() => localStorage.setItem("yunyi.primary-document", JSON.stringify({
     id: "00000000-0000-0000-0000-000000000000", version: 1,
   })));

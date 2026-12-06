@@ -252,6 +252,25 @@ async function main() {
       } else if (runCeoReview) {
         await require("../scenarios/ceo-review.cjs").ceoReview(page, {
           calls, data, events, request: packet => core.request(packet),
+          async disconnect() {
+            connected = false;
+            await page.evaluate(() => window.__deliveryDispatch({}, "core-offline"));
+          },
+          reconnect() { connected = true; },
+          waitForCheckpoint(question, text) {
+            const probe = spawnSync(python, ["-c", [
+              "import pathlib, sqlite3, sys, time",
+              "d = pathlib.Path(sys.argv[1]).resolve(strict=True)",
+              "assert d.parent.name.startswith('yunyi-delivery-')",
+              "with sqlite3.connect(d / 'yunyi.sqlite3', timeout=8) as db:",
+              "    for _ in range(180):",
+              "        row = db.execute(\"SELECT json_extract(detail,'$.partial.body') FROM message WHERE id=?\", (int(sys.argv[2]),)).fetchone()",
+              "        if row and row[0] and sys.argv[3] in row[0]: sys.exit(0)",
+              "        time.sleep(.05)",
+              "raise AssertionError('Partial reply was never checkpointed')",
+            ].join("\n"), data, String(question), text], { encoding: "utf8", timeout: 14000 });
+            assert.equal(probe.status, 0, probe.stderr || String(probe.error));
+          },
           ageTimeline() {
             const seed = spawnSync(python, ["-c", [
               "import pathlib, sqlite3, sys",

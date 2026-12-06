@@ -223,6 +223,22 @@ def main():
                 {"kind": "http_error", "status": 400},
                 {"kind": "text", "text": "补齐故障来源：供应侧队列为 2 项。"},
                 {"kind": "text", "text": json.dumps({
+                    "body": "储能项目计划日和实际记录分开。",
+                    "component": {"type": "panel", "title": "储能并网里程碑", "layout": {"type": "timeline", "items": [
+                        {"time": "12-15", "label": "计划并网", "detail": "北区项目计划日期"},
+                        {"time": "12-16", "label": "实际并网", "detail": "北区项目实绩日期"},
+                        {"time": "12-17", "label": "计划验收", "detail": "尚无实际验收日期"},
+                    ]}},
+                }, ensure_ascii=False)},
+                {"kind": "text", "delay": 2.5, "text": json.dumps({
+                    "body": "审批延误可能影响设备联调。",
+                    "component": {"type": "panel", "title": "储能并网依赖", "layout": {"type": "diagram", "kind": "flow",
+                        "nodes": [{"id": "install", "label": "设备安装"}, {"id": "approval", "label": "审批延误"},
+                                  {"id": "joint", "label": "影响：设备联调"}],
+                        "edges": [{"from": "install", "to": "approval"}, {"from": "approval", "to": "joint"}]}},
+                    "tail": "延误影响只用于场景演练。",
+                }, ensure_ascii=False)},
+                {"kind": "text", "text": json.dumps({
                     "body": "供应预算以两份报价原件为事实；调整幅度为演练假设。",
                     "component": {"type": "panel", "title": "预算调整桥接", "layout": {
                         "type": "chart", "kind": "waterfall", "x": {"label": "变动项"},
@@ -242,9 +258,15 @@ def main():
                         ]}},
                     "tail": "来源：今日交付.csv 修订结果；情景为假设，不会写回交付数据。",
                 }, ensure_ascii=False)},
+                {"kind": "text", "text": "补回 30 台是新的情景要求；已确认交付仍是 920 台。"},
                 {"kind": "text", "text": "交接清点已开始，本段已经记下。", "delay": 40},
-                {"kind": "text", "text": "今天辛苦了。"},
+                {"kind": "text", "text": "今天辛苦了。", "delay": 2},
                 {"kind": "text", "text": "早上好，准备就绪。"},
+                {"kind": "text", "text": json.dumps({
+                    "body": "报表说明：供应侧有缺失字段，不能拿缺值计算。",
+                    "component": {"type": "panel", "title": "损坏的预算交付图",
+                                  "layout": {"type": "not_a_valid_panel_node"}},
+                }, ensure_ascii=False)},
             ]
         if args.startup_scene:
             with Store(data).connect() as db:

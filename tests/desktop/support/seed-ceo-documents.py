@@ -26,7 +26,7 @@ def register(key, question, text, filename, body, kind):
     out[key] = ref["id"]
 
 
-register("quality_a", "打开北区现场质检记录", "北区现场质检记录已登记。",
+register("quality_a", "打开 NOVAFLEET 北区现场质检记录", "北区现场质检记录已登记。暂缓批次的报告保留原件。",
          "批次质检.pdf", pdf(), "pdf")
 register("quality_b", "打开北区复核质检记录", "北区复核质检记录已登记。",
          "批次质检.pdf", pdf((b"0 0 1", b"0 1 0", b"1 0 0")), "pdf")

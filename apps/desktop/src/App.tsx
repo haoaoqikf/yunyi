@@ -203,6 +203,7 @@ export default function App() {
   const [modals, setModals] = useState<Surface[]>([]);
   const dismissed = useRef(new Set<string>());
   const modalVersions = useRef(new Map<string, Pick<Surface, "revision" | "phase">>());
+  const startupModalVersions = useRef(new Map<string, number>());
   const thread = useRef<HTMLElement>(null);
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
@@ -449,6 +450,12 @@ export default function App() {
       restoreScroll.current =
         readAnchor(thread.current) ?? restoreScroll.current;
     preview.current = false;
+    if (!authority.current) {
+      for (const surface of value.surfaces ?? []) {
+        if (surface.container === "modal" && surface.phase === "pending")
+          startupModalVersions.current.set(surface.id, Math.max(surface.revision, startupModalVersions.current.get(surface.id) ?? -1));
+      }
+    }
     authority.current = true;
     setLoaded(true);
     windowStart.current = value.messages[0]?.id ?? 0;
@@ -554,7 +561,17 @@ export default function App() {
               ...current,
               surfaces: mergeSurface(current.surfaces ?? [], next),
             }));
-            enqueue(next);
+            const seenAtStartup = startupModalVersions.current.get(next.id) ?? -1;
+            if (next.container === "modal" && next.phase === "pending"
+                && (!authority.current || next.revision <= seenAtStartup)) {
+              // Persisted confirmations on cold start are reminders. Live requests still open normally.
+              startupModalVersions.current.set(next.id, Math.max(next.revision, seenAtStartup));
+              rememberModal(next);
+              if (!authority.current && redraw === undefined) redraw = setTimeout(() => {
+                redraw = undefined;
+                void refresh().catch(e => setNotice(errorText(e)));
+              }, 80);
+            } else enqueue(next);
           } else if (e.payload.name === "notice" && "text" in e.payload.data)
             setNotice(e.payload.data.text || "");
           else if (
@@ -606,7 +623,7 @@ export default function App() {
       clearTimeout(redraw);
       subs.forEach((s) => void s.then((unsub) => unsub()).catch(() => {}));
     };
-  }, [connect, enqueue, invalidatePresentation, refresh, stream]);
+  }, [connect, enqueue, invalidatePresentation, refresh, rememberModal, stream]);
   const anchorVisible =
     anchor !== null && data.messages.some((m) => m.id === anchor);
   useEffect(() => {

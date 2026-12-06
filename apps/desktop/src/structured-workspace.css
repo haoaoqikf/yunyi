@@ -73,3 +73,15 @@
 }
 .structured-previous h3 { margin: 0; font: var(--text-ui) var(--font-ui); font-weight: 600; }
 .structured-previous p { margin-block: var(--space-1) 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* CSV has a single vertical workspace scroller; no nested overflow ancestor may trap the header. */
+.structured-csv-results > .structured-table-scroll {
+  overflow: clip;
+}
+.structured-csv-results .structured-table-scroll thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--preview-surface);
+  box-shadow: inset 0 -1px var(--line);
+}

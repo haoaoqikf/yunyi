@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useState } from "react";
 import { DiagramViewport } from "./DiagramViewport";
 import {
   BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow,
@@ -11,15 +11,22 @@ import type { DiagramNode } from "./DiagramNode";
 import { DiagramProgress, FigureActions, FigureTitleContext } from "./figureActions";
 import { edgeId, layoutFlow, staging, type FlowRoute, type Geometry } from "./flowLayout";
 
-type PointNode = Node<{ label: string; detail?: string; shape: string; horizontal: boolean }, "flow-card">;
+type PointNode = Node<{
+  label: string; detail?: string; shape: string; horizontal: boolean;
+  inspect?: () => void; active: boolean; detailsId: string;
+}, "flow-card">;
 type Link = Edge<{ route: FlowRoute; returning: boolean }, "flow-link">;
 
 function Step({id, data}: NodeProps<PointNode>) {
   const isDecision = data.shape === "decision";
-  return <div className="flow-node" data-kind={data.shape} data-diagram-node={id}>
-    <Handle className="flow-hidden-handle" type="target" position={data.horizontal ? Position.Left : Position.Top} isConnectable={false} />
+  const words = <>
     {isDecision && <Icon name="help" size="small" />}
     <span title={[data.label, data.detail].filter(Boolean).join(" · ")}>{data.label}</span>
+  </>;
+  return <div className="flow-node" data-kind={data.shape} data-diagram-node={id} data-inspected={data.active || undefined}>
+    <Handle className="flow-hidden-handle" type="target" position={data.horizontal ? Position.Left : Position.Top} isConnectable={false} />
+    {data.inspect ? <button type="button" className="flow-node-action nodrag nopan"
+      onClick={data.inspect} aria-pressed={data.active} aria-controls={data.detailsId}>{words}</button> : words}
     <Handle className="flow-hidden-handle" type="source" position={data.horizontal ? Position.Right : Position.Bottom} isConnectable={false} />
   </div>;
 }
@@ -35,7 +42,7 @@ function Connection({ id, markerEnd, label, data }: EdgeProps<Link>) {
 const nodeTypes = {"flow-card": Step};
 const edgeTypes = {"flow-link": Connection};
 const a11y = {
-  "node.a11yDescription.default": "只读流程节点。按 Tab 前往下一个节点。",
+  "node.a11yDescription.default": "按 Tab 选择流程步骤，按 Enter 查看后续影响。",
   "edge.a11yDescription.default": "流程连线。",
 };
 const viewport = {x: 0, y: 0, zoom: 1};
@@ -46,6 +53,8 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
   const outer = useContext(FigureTitleContext);
   const label = node.title ?? outer ?? "流程图";
   const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const detailsId = useId();
   const key = JSON.stringify(node);
   const [done, setDone] = useState<{key: string; data: Geometry} | null>(null);
   const preset = useMemo(() => staging(node), [node]);
@@ -65,11 +74,32 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
   const horizontal = node.direction === "right";
   const lookup = new Map(node.nodes.map(item => [item.id, item]));
   const groups = new Map(node.groups?.map(group => [group.id, group.label]));
+  const selectedNode = active || !selected ? undefined : lookup.get(selected);
+  const affected: typeof node.nodes = [];
+  if (selectedNode) {
+    const seen = new Set([selectedNode.id]);
+    const visited = [selectedNode.id];
+    for (let i = 0; i < visited.length; i++) {
+      for (const edge of node.edges) {
+        if (edge.from !== visited[i] || seen.has(edge.to)) continue;
+        const next = lookup.get(edge.to);
+        if (!next) continue;
+        seen.add(edge.to);
+        visited.push(edge.to);
+        affected.push(next);
+      }
+    }
+  }
+
   const nodes: PointNode[] = node.nodes.flatMap(item => {
     const box = geometry.boxes.get(item.id);
     return box ? [{id: item.id, type: "flow-card", width: box.width, height: box.height,
-      position: {x: box.x, y: box.y}, data: {label: item.label, detail: item.detail, shape: item.shape ?? "process", horizontal},
-      ariaLabel: item.label, draggable: false, selectable: false, connectable: false}] : [];
+      position: {x: box.x, y: box.y}, data: {
+        label: item.label, detail: item.detail, shape: item.shape ?? "process", horizontal, detailsId,
+        active: selectedNode?.id === item.id,
+        inspect: active ? undefined : () => setSelected(current => current === item.id ? undefined : item.id),
+      },
+      draggable: false, selectable: false, connectable: false, focusable: false}] : [];
   });
   const edges: Link[] = node.edges.flatMap(edge => {
     const id = edgeId(edge);
@@ -98,6 +128,15 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
           ariaLabelConfig={a11y} proOptions={branding} />}
       </div>
     </DiagramViewport>
+    <section id={detailsId} className="flow-impact" aria-label="后续影响" hidden={!selectedNode} aria-live="polite">
+      {selectedNode && <>
+        <h4>{selectedNode.label} · 后续影响</h4>
+        {selectedNode.detail && <p>{selectedNode.detail}</p>}
+        {affected.length ? <ul>{affected.map(item => <li key={item.id}>
+          {item.label}{item.detail ? ` · ${item.detail}` : ""}
+        </li>)}</ul> : <p>图中没有后续步骤。</p>}
+      </>}
+    </section>
     <div className="diagram-transcript" hidden={!open}>
       <ul>{node.nodes.map(item => <li key={item.id}>{[item.label, groups.get(item.group ?? ""), item.detail].filter(Boolean).join(" · ")}</li>)}</ul>
       {node.edges.length > 0 && <ol>{node.edges.map(edge =>

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 
 exports.reviewParallel = async function reviewParallel(page, {
-  calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id,
+  calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id, disconnect, reconnect,
 }) {
   await ask("返回对话");
   const utilization = "查算力采样，先核对利用率。";
@@ -64,6 +64,15 @@ exports.reviewParallel = async function reviewParallel(page, {
   const retry = failed.getByRole("button", { name: "重试", exact: true });
   await retry.waitFor();
   assert(await completed(queueText).isVisible() && await completed(sampling).isVisible());
+  const sends = calls.filter(call => call.method === "chat.send").length;
+  await disconnect();
+  await page.getByText("本地核心已断开。", { exact: true }).waitFor();
+  assert(await completed(queueText).isVisible());
+  reconnect();
+  await page.getByRole("button", { name: "重新连接", exact: true }).click();
+  await retry.waitFor();
+  assert.equal(calls.filter(call => call.method === "chat.send").length, sends);
+  record(101, "断开本地通信有明确提示，已到达结果仍在", "断开消息桥时保留排队答复；没有模拟真实网络或同时中断服务商流", "partial");
   record(49, "独立数据请求失败不清掉已完成结果", "受控 HTTP 400 只使供应侧问题可重试，其他答复仍在");
   const failedTurn = await failed.getAttribute("id");
   await retry.click();
@@ -72,6 +81,17 @@ exports.reviewParallel = async function reviewParallel(page, {
   assert.equal(await recovered.evaluate(el => el.closest("article").previousElementSibling?.id), failedTurn);
   assert.equal(await failed.count(), 1);
   record(50, "只重试失败的数据源", "实际重试回到原 question ID；成功问题未重投");
+  assert.equal(calls.filter(call => call.method === "chat.send").length, sends);
+  record(102, "重连不会重投，主动重试只执行失败问题", "桥接重连后发送数不增，真实重试归还到失败的问题编号");
+
+  await ask("看看还有哪些任务在跑");
+  const taskBoard = page.getByRole("region", { name: "任务", exact: true });
+  await taskBoard.waitFor();
+  const activeTasks = taskBoard.getByRole("region", { name: "当前任务", exact: true });
+  assert.equal(await activeTasks.getByText(queue, { exact: true }).count(), 0);
+  assert.equal(await activeTasks.getByText(failedQuestion, { exact: true }).count(), 0);
+  assert.equal((await rpc("timeline")).streams.length, 0);
+  record(100, "已结束的调度查询不再占用当前任务", "实际当前任务面板没有已完成排队或重试条目，核心无剩余流");
   await ask("继续当前分析");
   await summary.getByText(morning).waitFor();
   assert.equal((await snapshot()).id, id);

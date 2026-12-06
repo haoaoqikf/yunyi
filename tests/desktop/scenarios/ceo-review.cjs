@@ -8,7 +8,7 @@ const { reviewDocuments } = require("./ceo-documents.cjs");
 const { reviewParallel } = require("./ceo-parallel.cjs");
 const { reviewSuppliers } = require("./ceo-suppliers.cjs");
 
-exports.ceoReview = async function ceoReview(page, { calls, data, events, request, restart, stageDocuments, ageTimeline }) {
+exports.ceoReview = async function ceoReview(page, { calls, data, events, request, restart, stageDocuments, ageTimeline, waitForCheckpoint, disconnect, reconnect }) {
   const record = (id, expected, observed, status = "pass") =>
     console.log("CEO_BROWSER " + JSON.stringify({ id, expected, observed, status }));
   page.setDefaultTimeout(10000);
@@ -121,8 +121,15 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(68, "系统减少动效时仍可用键盘操作执行过程", "真实媒体偏好下展开图标无动画，Enter/Escape 生效；其余动效待逐项审核", "partial");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   record(9, "折叠不跳到另一段消息", "长晨报后同一折叠触发位置偏移不超过 4px");
+  const layout = page.locator(".layout");
+  assert.equal(await layout.getAttribute("data-discovery-visible"), "true");
   await discovery.getByRole("button", { name: "全部忽略", exact: true }).click();
   await discovery.waitFor({ state: "hidden" });
+  assert.equal(await layout.getAttribute("data-discovery-visible"), null);
+  const pane = page.locator("#chat-pane");
+  const paneBounds = await pane.boundingBox(), layoutBounds = await layout.boundingBox();
+  assert(paneBounds && layoutBounds && Math.abs(paneBounds.x - layoutBounds.x) <= 1);
+  record(117, "清空后不会留出空白侧栏", "点击全部忽略，实际布局复位并取消发现栏状态");
   await page.reload();
   await first.waitFor();
   assert.equal(await discovery.count(), 0, "重载不能重新显示已忽略发现");
@@ -242,11 +249,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(65, "继续回到同一任务及选中证据、草稿", "A 行证据、960 汇总和任务 ID 保持，草稿未丢");
 
   const { docB, pdf, pdfClose, preview } = await reviewDocuments(page, {
-    calls, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments,
+    calls, data, rpc, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments,
   });
 
   const { questionIn, stream } = await reviewParallel(page, {
-    calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id,
+    calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id, disconnect, reconnect,
   });
 
   const corrected = original.replace("540,0,560", "540,40,560");
@@ -267,10 +274,31 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     await historical.getByText(`上次结果 · 第 ${oldRevision} 版`, { exact: true }).waitFor();
     await historical.getByText(morning).waitFor();
     record(73, "处理新版时旧数字仍可辨别为旧版", "加载中显示上一版 960、独立标旧版号；不冒充新结果");
+    const boxes = await Promise.all([rail.boundingBox(), tasks.boundingBox(), evidence.boundingBox()]);
+    assert(boxes.every(box => box && box.width > 180 && box.width < 1000));
+    assert(boxes[0].x + boxes[0].width <= boxes[1].x && boxes[1].x + boxes[1].width <= boxes[2].x);
+    assert(await fit());
+    record(111, "宽窗三栏有独立空间，中央结果不被覆盖", "检查三栏边界、宽度、无横溢；完整设计审查另记", "partial");
+    await turnToolbar.getByRole("button", { name: "返回对话", exact: true }).click();
+    await tasks.waitFor({ state: "hidden" });
   } finally {
     fs.rmSync(hold, { force: true });
   }
   const correctedSummary = /合计：920 · plan合计：1000 · 比值：92%/;
+  let settled = false;
+  for (let poll = 0; poll < 80; poll++) {
+    const active = await snapshot();
+    if (active.status === "complete" && correctedSummary.test(active.summary)) {
+      settled = true;
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 55));
+  }
+  assert(settled, "calculation must finish while reading conversation");
+  await ordinary.waitFor();
+  assert(!(await tasks.isVisible()));
+  record(64, "后台完成不打断已切走的阅读现场", "修订后台算出 920，当前仍在普通对话，未被强行打开工作台");
+  await turnToolbar.getByRole("button", { name: "继续工作", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   await evidence.locator("details").filter({ hasText: "CSV 第 2 行" }).locator("summary").click();
   await evidence.getByText(/hold：40/).waitFor();
@@ -326,6 +354,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.match(older.summary, morning);
   assert.equal(older.evidence[0].sha256, createHash("sha256").update(original).digest("hex"));
   record(74, "同一任务更新来源后得到 A500、B420、920/1000、92%", "前端及真实核心一致，旧版 960 和原文件哈希保留");
+  record(71, "已注入暂缓和版本化修订", "后台曾捕获 NOVAFLEET 异常；实际更新载入 hold=40，未验二者自动关联", "partial");
   await upload("不兼容.csv", "x,y\n1,2\n", "更新 CSV");
   await page.getByText(/当前 CSV 没有所选列/).waitFor();
   assert.equal((await snapshot()).version, revised.version, "无效修订不能覆盖有效版本");
@@ -388,27 +417,60 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await auditHistory.getByText(morning).first().waitFor();
   assert.equal((await snapshot()).version, revised.version);
   record(92, "历史查看旧 960 不回滚当前 920", "实际界面回看旧版摘要，当前核心版本未变");
-  const exportedName = revised.export.name;
-  await auditHistory.getByRole("button", { name: exportedName, exact: true }).click();
-  const reopened = page.getByRole("complementary", { name: exportedName + " 资源面板", exact: true });
-  await reopened.locator("pre").waitFor();
-  assert.deepEqual(JSON.parse(await reopened.locator("pre").textContent()), exported);
-  record(98, "应用内重开导出报告内容一致", "从真实历史打开已下载版本的 JSON；逐项比对与下载文件一致");
-  await reopened.getByRole("button", { name: "关闭", exact: true }).click();
-  if (!await auditHistory.isVisible()) {
-    await ask("打开历史");
-    await historySearch.fill("今日交付.csv");
-    await auditHistory.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
+  async function openHistoryExport(name) {
+    await auditHistory.getByRole("button", { name, exact: true }).click();
+    const reopened = page.getByRole("complementary", { name: name + " 资源面板", exact: true });
+    await reopened.locator("pre").waitFor();
+    const value = JSON.parse(await reopened.locator("pre").textContent());
+    await reopened.getByRole("button", { name: "关闭", exact: true }).click();
+    if (!await auditHistory.isVisible()) {
+      await ask("打开历史");
+      await historySearch.fill("今日交付.csv");
+      await auditHistory.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
+    }
+    return value;
   }
+  const oldExport = await openHistoryExport(older.export.name);
+  assert.equal(oldExport.version, morningVersion);
+  assert.match(oldExport.summary, morning);
+  assert.equal((await snapshot()).version, revised.version);
+  record(72, "修订后仍能从源记录打开早报原版", "通过真实历史打开已归档版本 JSON，早报仍是 960，当前未回滚");
+  assert.deepEqual(await openHistoryExport(revised.export.name), exported);
+  record(98, "应用内重开导出报告内容一致", "从真实历史打开已下载版本的 JSON；逐项比对与下载文件一致");
+  const beforeTerms = oldExport.rows.map(row => row.values.value);
+  const afterTerms = exported.rows.map(row => row.values.value);
+  assert.deepEqual(beforeTerms, ["540", "420"]);
+  assert.deepEqual(afterTerms, ["500", "420"]);
+  record(79, "两版影响范围可从源记录验证", "实际打开两版并核对仅 A 厂减少 40，尚无自动差异说明界面", "partial");
   await auditHistory.getByRole("button", { name: "继续此分析", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   record(93, "历史继续恢复最新 920", "原任务和新版汇总在中央工作台显示");
+  if (!await controls.locator("summary").evaluate(el => el.parentElement.open)) await controls.locator("summary").click();
+  await controls.getByLabel("筛选列").selectOption("hold");
+  await controls.getByLabel("等于", { exact: true }).fill("40");
+  await controls.getByLabel("汇总数值列").selectOption("hold");
+  await controls.getByLabel("逐行减去").selectOption("");
+  await controls.getByLabel("对照列").selectOption("");
+  await controls.getByRole("button", { name: "应用", exact: true }).click();
+  await summary.getByText(/hold合计：40/).waitFor();
+  assert.equal(await table.getByRole("rowheader", { name: "A", exact: true }).count(), 1);
+  assert.equal(await table.getByRole("rowheader", { name: "B", exact: true }).count(), 0);
+  record(76, "按暂缓量筛选，仅显示 40 台且不当成交付", "真实表单筛 hold=40 并量化 hold，B 行不在结果中");
+  await ask("清除筛选");
+  await summary.getByText(/hold合计：40/).waitFor();
+  await ask("按 factory 分组，汇总 reported，减去 hold，对照 plan");
+  await summary.getByText(correctedSummary).waitFor();
+
   await ask("返回对话");
   await ordinary.waitFor();
 
   await ask("打开历史");
   const history = page.getByRole("region", { name: "历史记录", exact: true });
   const search = history.getByRole("searchbox", { name: "搜索历史", exact: true });
+  await search.fill("暂缓");
+  await history.getByRole("button", { name: /查看详情：/ }).first().waitFor();
+  await history.getByText(/暂缓批次的报告保留原件/).first().waitFor();
+  record(94, "在历史搜索暂缓能命中相关证据", "暂缓搜索显示实际原件记录，源正文仍可读");
   await editor.fill("这是一条未发送的交接草稿");
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await ordinary.waitFor();
@@ -442,11 +504,17 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
 
   await preview.getByRole("button", { name: "关闭", exact: true }).click();
   await preview.waitFor({ state: "hidden" });
-  await upload("储能站点.csv", '\uFEFF地区,交付,扣除,目标,备注,编号,负荷（兆瓦）\n"东,区",0,0,10,"第一行\n第二行",001,-1.25\n北区,,0,10,缺数据,002,0\n',
-    "打开储能站点台账");
+  await upload("储能站点.csv", '\uFEFF地区,交付,扣除,目标,备注,编号,负荷（兆瓦）,纬度,经度\n"东,区",0,0,10,"第一行\n第二行",001,-1.25,31.20,121.48\n北区,,0,10,缺数据,002,0,,\n',
+    "打开储能站点台账，在地图上对照列表，没有坐标的项目单列。");
   await summary.getByText(/原始视图/).waitFor();
   const storage = (await rpc("timeline")).structuredAnalyses[0];
   assert.notEqual(storage.id, id);
+  if (!storage.spatial) {
+    assert.equal(await tasks.locator("[data-spatial-map]").count(), 0);
+    record(32, "有坐标的站点呈现地图，无坐标者单列", "正式入口收到带经纬度的一份表，只生成普通工作台，未绑定地图", "gap");
+    record(33, "储能地图与列表联动", "当前这个真实储能 CSV 工作台没有空间投影，无法形成地图与列表同步", "gap");
+  }
+
   await page.setViewportSize({ width: 420, height: 800 });
   const storageRecords = tasks.getByRole("region", { name: "分析结果", exact: true });
   await storageRecords.getByText(/东,区/).click();
@@ -457,7 +525,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal(await storageRecords.locator('details[open]').count(), 2);
   assert(await storageRecords.getByText("0", { exact: true }).count() >= 2);
   assert(await fit());
-  record(38, "储能七列宽表在 420px 可读", "展开两条记录，查看第七列、负荷和编号，不需要页面横移");
+  record(38, "储能多列宽表在 420px 可读", "展开两条记录，查看负荷与编号，不需要页面横移");
   record(39, "同一窄窗保留负号、零和单位", "真实 -1.25、0、兆瓦均可从展开行读取");
   await page.setViewportSize({ width: 1360, height: 900 });
   await ask("按 地区 分组，汇总 交付，减去 扣除，对照 目标");
@@ -471,6 +539,30 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal(await page.locator(".resource-panel:visible").count(), 0);
   assert(await editor.isEnabled());
   record(40, "退出储能不保留空白侧栏", "回到普通对话，右侧预览不存在，输入可用");
+  await ask("看储能并网的计划和实际时间线。");
+  const plan = page.getByRole("region", { name: "储能并网里程碑", exact: true });
+  await plan.locator(".panel-timeline").waitFor();
+  await plan.getByText("计划并网", { exact: true }).waitFor();
+  await plan.getByText("实际并网", { exact: true }).waitFor();
+  await plan.getByText("尚无实际验收日期", { exact: true }).waitFor();
+  record(35, "储能时间线区分计划、实际与未发生", "同一界面分列计划和实绩标签，未发生事项没有假实际日期");
+  await ask("画出储能并网依赖并标出审批延误的影响。");
+  const flow = page.getByRole("figure", { name: "储能并网依赖", exact: true });
+  await flow.getByText("审批延误", { exact: true }).first().waitFor();
+  await flow.getByText("影响：设备联调", { exact: true }).first().waitFor();
+  const flowAnswer = page.locator('article[data-author="assistant"]').filter({ has: flow });
+  assert(!(await flowAnswer.innerText()).includes('"edges"'));
+  record(36, "结构化流程按安全组件显示", "审批、影响节点在真实流程组件渲染，界面不露原始 JSON；未分别验证每个节点的流式时刻", "partial");
+  await page.locator('article[data-author="assistant"][data-status="完成"]')
+    .getByText("延误影响只用于场景演练。", { exact: true }).waitFor();
+  const activeDelay = flow.getByRole("button", { name: "审批延误", exact: true });
+  await activeDelay.press("Enter");
+  const downstream = flow.getByRole("region", { name: "后续影响", exact: true });
+  await downstream.getByText("影响：设备联调", { exact: true }).waitFor();
+  assert.equal(await downstream.getByText("设备安装", { exact: true }).count(), 0);
+  await activeDelay.click();
+  await downstream.waitFor({ state: "hidden" });
+  record(37, "键盘和点击可打开或收起延误下游", "从图上选审批延误，只列设备联调而不列其上游安装；再次选择可收起");
   await ask("打开历史");
   await search.fill("今日交付.csv");
   await history.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
@@ -480,11 +572,41 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(31, "独立的储能现场不妨碍恢复交付", "储能有另一任务 ID，经历史继续后恢复原交付 920");
 
   await reviewSuppliers(page, { ask, upload, record, tasks, summary, calls });
+  const mailQuestion = await questionIn("只写邮件草稿，请勿发送。");
+  assert(mailQuestion);
+  fs.writeFileSync(path.join(data, "ceo-pending-mail"), String(mailQuestion));
+  await restart();
+  const mail = page.getByRole("dialog");
+  const attention = page.getByRole("button", { name: "查看待确认", exact: true });
+  await attention.waitFor();
+  const repeated = events.findLast(packet => packet.name === "surface.updated"
+    && packet.data?.surface?.id === "high-impact:ceo-mail");
+  assert(repeated, "startup confirmation replay must use a real transport payload");
+  await page.evaluate(async packet => {
+    window.__deliveryDispatch(packet);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, repeated);
+  assert.equal(await mail.count(), 0, "启动时的重复事件不能自动打开确认弹窗");
+  assert(!fs.existsSync(path.join(data, "unexpected-mail-send")));
+  record(108, "待授权的操作在重启时只提示", "真实启动恢复有待确认提醒，尚未打开弹窗或执行");
+  await attention.click();
+  await mail.getByText("发送邮件前确认", { exact: true }).waitFor();
+  await mail.getByText(/procurement@example.test/).waitFor();
+  await mail.getByRole("button", { name: "取消", exact: true }).click();
+  await mail.waitFor({ state: "hidden" });
+  assert(!fs.existsSync(path.join(data, "unexpected-mail-send")), "取消不能调用注册的模拟邮件适配器");
+  const observed = (await rpc("timeline")).surfaces.find(surface => surface.id === "high-impact:ceo-mail");
+  assert(observed && observed.phase === "settled" && observed.actions.length === 0);
+  record(60, "取消后没有发送邮件", "真实取消操作后，隔离邮件发送适配器零调用；未接入真实邮箱");
+  record(90, "取消授权后操作进入终态", "高影响实例已结束且无后续动作，确认未执行");
   await ask("用今天 920 的已确认交付，展示缺口和补回数量的情景推演。");
   const forecast = page.getByRole("region", { name: "交付情景推演", exact: true });
   const deficit = page.getByRole("heading", { name: "今日缺口 80 台", exact: true });
   await deficit.waitFor();
   await forecast.waitFor();
+  await page.getByText(/已确认 920 台，不是明日预测/).waitFor();
+  await forecast.getByText("情景预计", { exact: true }).waitFor();
+  record(83, "实际与预测有独立标签", "确认 920 在正文，推演预测在单独控件区");
   assert((await deficit.boundingBox()).y < (await forecast.boundingBox()).y);
   record(81, "决策摘要先提示缺口 80", "真实渲染中，缺口标题位于交互面板之前");
   await page.getByText(/先差 40 台；从早报到修订又减少 40 台/).waitFor();
@@ -502,12 +624,35 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await forecast.getByText(/920/).waitFor();
   assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "0");
   record(86, "低于 0 的输入不污染估算", "滑块下界拦住键盘越界，读数保持有效值；尚未验非法文本的就地提示", "partial");
+  await page.getByText(/来源：今日交付\.csv 修订结果/).waitFor();
+  record(87, "推演显示可操作参数和来源说明", "实际滑块旁可见根数据来源，未绑定可跳转的来源版本", "partial");
+  await ask("把当前情景面板的补回数量调到 30 台。");
+  await page.getByText(/补回 30 台是新的情景要求/).waitFor();
+  if (await scenarioSlider.getAttribute("aria-valuenow") !== "30")
+    record(85, "自然语言调整当前控件到 +30", "受控回答已回来，原滑块仍为 0，当前没有自然语言回写该组件的通道", "gap");
+  const longRows = Array.from({ length: 45 }, (_, i) => `第${i + 1}批,${i + 1},原始记录`);
+  await upload("长批次复核.csv", ["批次,复核量,来源", ...longRows].join("\n"), "打开宽窗的批次长表");
+  await summary.getByText(/45 \/ 45 行/).waitFor();
+  const longTable = tasks.getByRole("table", { name: "分析结果", exact: true });
+  await longTable.getByRole("columnheader", { name: "复核量", exact: true }).waitFor();
+  const longRow = longTable.getByRole("rowheader", { name: "第35批", exact: true });
+  await longRow.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  const sticky = longTable.getByRole("columnheader", { name: "复核量", exact: true });
+  const inView = await sticky.evaluate(el => {
+    const bounds = el.getBoundingClientRect();
+    const pane = document.querySelector(".workspace-root-view").getBoundingClientRect();
+    return bounds.top >= pane.top - 1 && bounds.bottom <= pane.bottom;
+  });
+  if (!inView) record(56, "滑动长表中段时列头仍可辨认", "宽窗真实滚到第 35 批，表头被上方裁掉，需修复", "gap");
+  else record(56, "滑动长表中段时列头仍可辨认", "实际滚到第 35 批，单位/列名仍在工作区可见");
+  await ask("返回对话");
   const crashPrompt = "交接前清点仍在运行的独立任务";
   const crashText = "交接清点已开始，本段已经记下。";
   await ask(crashPrompt);
   await page.getByText(crashText, { exact: true }).waitFor();
   const crashId = await questionIn(crashPrompt);
   assert(crashId);
+  waitForCheckpoint(crashId, crashText); // Kill only after the real partial text is durable.
   const sentCount = sent();
   await restart({ crash: true });
   const stale = stream(crashId);
@@ -517,6 +662,9 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal((await rpc("timeline")).streams.filter(frame => frame.question === crashId).length, 0);
   record(107, "核心意外退出后不重跑中断任务", "SIGKILL 后恢复同一问题的部分内容并标回答中断，无新提交或运行流");
   await ask("道一声晚安");
+  await page.locator('article[data-author="assistant"][data-status="生成中"]')
+    .getByText("今天辛苦了。", { exact: true }).waitFor();
+  record(63, "普通闲聊在回复结束前可读", "普通文本首先出现在生成中气泡，之后才归档");
   await page.getByText("今天辛苦了。", { exact: true }).waitFor();
   record(109, "核心故障后新问答仍能处理", "真实重启后从输入发送普通问题并收到独立答复");
   assert.equal(await tasks.count(), 0);
@@ -541,4 +689,15 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal(await tasks.count(), 0);
   assert.equal(await page.locator(".resource-panel:visible").count(), 0);
   record(120, "待命普通问答不自动启动工作台", "待命直接提问收到自然回复，没有附加工作台或预览");
+  await ask("核对供应侧记录的缺字段问题，只说明结论。");
+  const explanatoryText = "报表说明：供应侧有缺失字段，不能拿缺值计算。";
+  const invalidQuery = page.locator('article[data-author="user"]').filter({ hasText: "核对供应侧记录的缺字段问题" });
+  const badResult = page.getByText(explanatoryText, { exact: true });
+  const failedHint = invalidQuery.getByRole("button", { name: "重试", exact: true });
+  const detailPreserved = await Promise.race([
+    badResult.waitFor().then(() => true), failedHint.waitFor().then(() => false),
+  ]);
+  assert.equal(await page.getByText(/not_a_valid_panel_node/).count(), 0);
+  if (detailPreserved) record(103, "无效组件不泄漏结构，并保留说明", "实际核心拒绝无效节点，仍保留文字说明");
+  else record(103, "无效组件应保留可用说明", "界面未泄漏结构，但只给失败重试；原说明缺失", "gap");
 };
