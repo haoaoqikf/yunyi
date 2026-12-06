@@ -62,4 +62,6 @@ with store.connect() as db:
 resources.attach(linked, contract_new["id"], contract_new["version"])
 out["contract"] = contract_new["id"]
 out["grid_upload_base64"] = base64.b64encode(pdf((b"0 1 0", b"0 0 1", b"1 0 0"))).decode()
+out["quality_upload_base64"] = base64.b64encode(pdf(captions=(b"", b"", b"Batch A-960 - Quality inspection"))).decode()
+out["supplier_upload_base64"] = base64.b64encode(pdf(captions=(b"", b"Q-2026-B Clause 8 - Delivery terms", b""))).decode()
 print(json.dumps(out))

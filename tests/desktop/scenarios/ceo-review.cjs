@@ -509,8 +509,17 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await ordinary.waitFor();
   assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
-  record(70, "在历史界面编辑的草稿，返回后不丢失",
-    "返回后草稿逐字相同；从别的入口带草稿进入历史未测", "partial");
+  const beforeHistoryShortcut = sent();
+  await editor.press("Control+Shift+H");
+  await history.waitFor();
+  assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
+  assert.equal(sent(), beforeHistoryShortcut);
+  await search.press("Escape");
+  await ordinary.waitFor();
+  await page.waitForFunction(el => document.activeElement === el, await editor.elementHandle());
+  assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
+  record(70, "从有草稿的对话进出历史不覆盖草稿",
+    "Ctrl+Shift+H 可从正在编辑的对话打开历史，Esc 返回原输入框，草稿逐字保留且未提交");
   await ask("打开历史");
   await search.fill("不存在的验收记录 73XY");
   await history.getByText("没有找到历史记录。", { exact: true }).waitFor();
@@ -674,7 +683,13 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert(observed && observed.phase === "settled" && observed.actions.length === 0);
   record(60, "取消后没有发送邮件", "真实取消操作后，隔离邮件发送适配器零调用；未接入真实邮箱");
   record(90, "取消授权后操作进入终态", "高影响实例已结束且无后续动作，确认未执行");
-  await ask("用今天 920 的已确认交付，展示缺口和补回数量的情景推演。");
+  await ask("打开历史");
+  await search.fill("今日交付.csv");
+  await history.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
+  await history.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await summary.getByText(correctedSummary).waitFor();
+  const forecastSource = await snapshot();
+  await ask("根据当前分析，以今天 920 的已确认交付展示缺口和补回数量的情景推演。");
   const forecast = page.getByRole("region", { name: "交付情景推演", exact: true });
   const deficit = page.getByRole("heading", { name: "今日缺口 80 台", exact: true });
   await deficit.waitFor();
@@ -699,7 +714,19 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await forecast.getByText(/920/).waitFor();
   assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "0");
   await page.getByText(/来源：今日交付\.csv 修订结果/).waitFor();
-  record(87, "推演显示可操作参数和来源说明", "实际滑块旁可见根数据来源，未绑定可跳转的来源版本", "partial");
+  const ownTurn = page.locator('article[data-author="assistant"]').filter({ has: forecast });
+  await ownTurn.getByText(new RegExp("已选分析依据：第 " + forecastSource.version + " 版")).waitFor();
+  const forecastExport = forecastSource.export;
+  await ownTurn.getByRole("button", {name: new RegExp(forecastExport.name.replace(/[.]/g, "[.]"))}).click();
+  const inspected = page.getByRole("complementary", {name: forecastExport.name + " 资源面板", exact: true});
+  await inspected.locator("pre").waitFor();
+  const readback = JSON.parse(await inspected.locator("pre").textContent());
+  assert.equal(readback.version, forecastSource.version);
+  assert.equal(readback.id, id);
+  assert.match(readback.summary, correctedSummary);
+  assert.doesNotMatch(readback.summary, /合计：960/);
+  await inspected.getByRole("button", {name: "关闭", exact: true}).click();
+  record(87, "推演的来源依据固定到用户选定版本", "实际推演控件旁有可点击的版本依据，打开后 ID、版本、920 台结果均准确，预测不覆盖原始结果");
   await ask("补回改成 30");
   await page.getByRole("status").filter({ hasText: "已把「补回数量」调整为 30 台" }).waitFor();
   assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "30");

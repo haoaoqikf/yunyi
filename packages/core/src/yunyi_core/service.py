@@ -628,7 +628,7 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None):
         if panel_change is not None:
             if attachments or structured_files is not None or reference is not None:
                 raise UserError("一次只能调整一张面板的一个参数。")
@@ -676,7 +676,14 @@ class Service:
         if workbench_id is not None or (item is None and reference is None and focus is None):
             if (workbench := self.workbenches.from_chat(text, workbench_id)) is not None:
                 return workbench
-        return self.chat.send(text, item, reference, focus)
+        basis = None
+        if structured_id is not None and re.match(r"^(?:请)?(?:根据|按|基于|以|用)(?:这份|当前)(?:分析|结果|工作台)", intent):
+            snapshot = self.supply_analyses.get(structured_id, structured_version)["structuredAnalyses"][0]
+            if snapshot["status"] != "complete" or not snapshot.get("export"):
+                raise UserError("这版分析没有已完成的结果，暂不能用作推演依据。")
+            basis = {"id": snapshot["id"], "version": snapshot["version"], "title": snapshot["title"],
+                     "summary": snapshot["summary"][:1200], "resource": snapshot["export"]}
+        return self.chat.send(text, item, reference, focus, analysis_basis=basis)
 
     def _discovery_model_ready(self, db):
         try:

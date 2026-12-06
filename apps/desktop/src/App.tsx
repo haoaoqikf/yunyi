@@ -732,15 +732,20 @@ export default function App() {
     if (utility?.kind === "history" && decisionPending) setUtility(null);
   }, [utility, decisionPending]);
   useEffect(() => {
-    if (!utility || modals.length || panel !== "对话") return;
+    if (modals.length || panel !== "对话") return;
     const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
+      if (event.isComposing || event.defaultPrevented) return;
+      if (event.key === "Escape" && utility) {
         event.preventDefault(); closeUtility();
+      } else if (online && !decisionPending && !event.repeat && event.code === "KeyH" &&
+                 (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        if (utility?.kind !== "history") openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [utility, modals.length, panel]);
+  }, [utility, modals.length, panel, online, decisionPending]);
   function openSettings() {
     invalidateNavigation();
     setSettingsOpened(true);
@@ -1028,7 +1033,7 @@ export default function App() {
       text,
       reference: focus,
       ...(selectedTask ? { workbench_id: selectedTask } : {}),
-      ...(selectedStructured ? { structured_id: selectedStructured } : {}),
+      ...(selectedStructured ? { structured_id: selectedStructured, structured_version: taskStructured?.version } : {}),
       ...(change?.target ? { panel_change: change.target } : panelFocus ? { focus: panelFocus } : {}),
       ...(structuredSubmission ? {
         structured_files: sending.map(({ name, content_base64 }) => ({ name, content_base64 })),

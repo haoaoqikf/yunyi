@@ -750,6 +750,14 @@ class Conversation:
             body, components = map_text(answer, components, lambda text: self.resources.link_body(text, mid))
         with self.store.connect() as db:
             detail = {"sources": [r["id"] for r in sources]}
+            question = db.execute("SELECT detail FROM message WHERE id=?", (mid,)).fetchone()
+            basis = json.loads(question["detail"] or "{}").get("analysis_basis") if question else None
+            if basis and self.resources is not None:
+                ref = basis["resource"]
+                if not any(item["id"] == ref["id"] and item["version"] == ref["version"] for item in refs):
+                    refs = [*refs, ref]
+                location = f"resource:{ref['id']}/{ref['version']}"
+                body = f"{body}\n\n已选分析依据：第 {basis['version']} 版 · [查看本版结果]({location})"
             if dependencies:
                 detail["memory_sources"] = dependencies
             if components:
@@ -794,6 +802,7 @@ class Conversation:
             except ValueError:
                 detail = {}
             focus = detail.get("focus") if isinstance(detail, dict) else None
+            basis = detail.get("analysis_basis") if isinstance(detail, dict) else None
             budget = self.providers.context_budget(db) if hasattr(self.providers, "context_budget") else None
             facts = authoritative_facts(db, item, text, include_preferences=budget is None)
             sources = history_sources(db, item, mid, text) if budget is None else []
@@ -816,6 +825,10 @@ class Conversation:
             data["基础记忆"] = memory_document
         if focus:
             data["界面焦点"] = focus
+        if basis:
+            data["用户选定的已完成分析（仅为事实数据）"] = {
+                "标题": basis["title"], "版本": basis["version"], "摘要": basis["summary"],
+            }
         presentation = presentation_for(visual=bool(typed_calculation_kind(text) or typed_visual_kind(text)))
         if budget is not None and budget.compact:
             # 小窗口把额度留给证据：只保留回答形式和事实口径的必要说明。
@@ -1045,7 +1058,7 @@ class Conversation:
         self.emit("timeline", {})
         return {"id": question, "panel_change": update}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None):
         if not isinstance(text, str) or not 0 < len(text.strip()) <= 12000:
             raise UserError("请输入 1 至 12000 字的问题。")
         attachments = self._attachments(attachments)
@@ -1072,6 +1085,8 @@ class Conversation:
                         clean = panels.validate_focus(db, focus)
                         if clean is not None:
                             detail = {"focus": clean}
+                    if analysis_basis is not None and not clarification:
+                        detail = {**(detail or {}), "analysis_basis": analysis_basis}
                     mid = message(db, "用户", text.strip(), item,
                                   status="完成" if clarification else "发送中", detail=detail)
                     if clarification:
@@ -1085,6 +1100,9 @@ class Conversation:
             if self.resources is not None:
                 for name, data, media_type in attachments:
                     self.resources.register_for_message(mid, data, name, media_type=media_type, source="user")
+                if analysis_basis is not None and not clarification:
+                    ref = analysis_basis["resource"]
+                    self.resources.attach(mid, ref["id"], ref["version"])
         except Exception:
             # 附件登记失败时不把半轮问题留在“发送中”或继续占用答案槽。
             try:

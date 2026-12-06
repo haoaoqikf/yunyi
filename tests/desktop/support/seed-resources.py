@@ -54,18 +54,22 @@ def pdf_bytes():
     return bytes(out)
 
 
-def pdf_three_pages(colors=(b"1 0 0", b"0 0 1", b"0 1 0")):
+def pdf_three_pages(colors=(b"1 0 0", b"0 0 1", b"0 1 0"), captions=(b"", b"", b"")):
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
     ]
     for stream in (6, 7, 8):
         objects.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents {stream} 0 R >>".encode()
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] "
+            f"/Contents {stream} 0 R /Resources << /Font << /F1 9 0 R >> >> >>".encode()
         )
-    for color in colors:
+    for color, caption in zip(colors, captions, strict=True):
         stream = color + b" rg 10 10 280 180 re f"
+        if caption:
+            stream += b"\n1 1 1 rg BT /F1 12 Tf 22 166 Td (" + caption + b") Tj ET"
         objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     result = bytearray(b"%PDF-1.4\n")
     offsets = []
     for idx, obj in enumerate(objects, 1):

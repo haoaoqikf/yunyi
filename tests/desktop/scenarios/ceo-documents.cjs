@@ -30,7 +30,7 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   await nextPage.click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   await pixels([0, 255, 0]);
-  record(22, "质检 PDF 第 3 页可读", "点击附件后实际翻页并核对第 3 页画布颜色；未验 CSV 到报告页的自动定位", "partial");
+  record("manual-quality-page", "质检 PDF 第 3 页可读", "点击附件后实际翻页并核对第 3 页画布颜色；未验 CSV 到报告页的自动定位", "partial");
   await pdfClose.click();
   await docB.click();
   await pdf.getByText("1 / 3", { exact: true }).waitFor();
@@ -246,4 +246,47 @@ exports.reviewMapMaterials = async function reviewMapMaterials(page, { ask, docs
   const historical = (await rpc("structured.get", {id: old.id, version: old.version})).structuredAnalyses[0];
   assert.equal(historical.rows[0].evidence.find(item => item.resource.kind === "pdf").resource.id, localRef.id);
   record(34, "站点直达本版关联材料", "地图键盘打开同批 PDF 的准确 ID 和首屏，忽略历史中同名材料；换版未重新附文件时不继承关联，旧版仍可查");
+  await reviewPdfEvidence(page, { ask, docs, calls, rpc, tasks, summary, record, chooser });
+
 };
+
+async function reviewPdfEvidence(page, { ask, docs, calls, rpc, tasks, summary, record, chooser }) {
+  const cases = [
+    { step: 22, title: "质检", body: "批次,关联材料,材料页码\nA-960,批次质检.pdf,3\n",
+      doc: "批次质检.pdf", bytes: docs.quality_upload_base64, target: 3, rgb: [0,255,0], caption: "Batch A-960 - Quality inspection", expected: "CSV 批次直达质检 PDF 第 3 页" },
+    { step: 53, title: "正式报价", body: "报价项,条款编号,material_file,material_page\n滨浦,Q-2026-B 条款 8,正式报价.pdf,2\n",
+      doc: "正式报价.pdf", bytes: docs.supplier_upload_base64, target: 2, rgb: [0,0,255], caption: "Q-2026-B Clause 8 - Delivery terms", expected: "报价差异行直达正式文件条款页" }
+  ];
+  for (const entry of cases) {
+    const filename = `${entry.title}依据.csv`;
+    await chooser.setInputFiles([{name: entry.doc, mimeType: "application/pdf", buffer: Buffer.from(entry.bytes,"base64")},
+      {name: filename, mimeType: "text/csv", buffer: Buffer.from(entry.body)}]);
+    await page.getByRole("button", {name: "移除 " + entry.doc, exact: true}).waitFor();
+    await ask(`打开 CSV 并核对同批附带的${entry.title}材料。`);
+    await summary.getByText(new RegExp(filename.replace(/[.]/g, "[.]"))).waitFor();
+    const source = (await rpc("timeline")).structuredAnalyses[0];
+    const pointer = source.rows[0].evidence.find(item => item.resource.kind === "pdf");
+    assert.equal(pointer.page, entry.target);
+    await tasks.getByRole("table", {name: "分析结果", exact: true}).getByRole("button", {name: "核对", exact: true}).click();
+    const side = page.getByRole("complementary", {name: "分析依据", exact: true});
+    const link = side.locator("details").filter({hasText: `同批上传的关联材料 · 第 ${entry.target} 页`});
+    await link.locator("summary").click();
+    const started = calls.length;
+    await link.getByRole("button", {name: "打开对应原件", exact: true}).click();
+    const opened = page.getByRole("complementary", {name: entry.doc + " 资源面板", exact: true});
+    await opened.getByText(`${entry.target} / 3`, {exact: true}).waitFor();
+    await page.waitForFunction(({doc,rgb}) => {
+      const panel = [...document.querySelectorAll('aside[aria-label]')].find(el => el.getAttribute("aria-label") === doc + " 资源面板");
+      const c = panel?.querySelector("canvas");
+      if (!c?.width || !c?.height) return false;
+      const pixel = c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data;
+      return rgb.every((v,i) => Math.abs(v-pixel[i]) < 12);
+    }, {doc:entry.doc,rgb:entry.rgb});
+    assert(calls.slice(started).some(call => call.method === "resource.get" && call.params.id === pointer.resource.id));
+    const original = await rpc("resource.get", {id:pointer.resource.id, version:pointer.resource.version});
+    assert(Buffer.from(original.content_base64, "base64").includes(Buffer.from("(" + entry.caption + ") Tj")));
+
+    await opened.getByRole("button", {name:"关闭",exact:true}).click();
+    record(entry.step, entry.expected, `从实际 CSV 行打开本批文件并自动定位第 ${entry.target} 页，核对资源 ID 和实际页画布；不以手工翻页代替`);
+  }
+}

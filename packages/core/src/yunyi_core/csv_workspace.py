@@ -277,6 +277,8 @@ def project(sources, selection, read):
 
     binding_names = [name for name in headers if name.casefold() in {"关联材料", "material_file"}]
     material_column = indices[binding_names[0]] if len(binding_names) == 1 else None
+    page_names = [name for name in headers if name.casefold() in {"材料页码", "material_page"}]
+    material_page = indices[page_names[0]] if len(page_names) == 1 else None
 
     def raw_evidence(line, cells):
         result = [evidence(line, cells)]
@@ -284,8 +286,13 @@ def project(sources, selection, read):
             attachment = pdf_by_name.get(cells[material_column].strip())
             if attachment:
                 ref = attachment["resource"]
-                result.append({"label": ref["name"], "locator": "同批上传的关联材料",
-                               "resource": ref, "sha256": attachment["sha256"]})
+                link = {"label": ref["name"], "locator": "同批上传的关联材料",
+                        "resource": ref, "sha256": attachment["sha256"]}
+                if material_page is not None:
+                    page = cells[material_page].strip()
+                    if re.fullmatch(r"(?:[1-9][0-9]{0,3}|10000)", page):
+                        link.update(page=int(page), locator=f"同批上传的关联材料 · 第 {page} 页")
+                result.append(link)
         return result
 
     base_summary = f"{resource['name']} · {len(filtered)} / {len(input_rows)} 行"
