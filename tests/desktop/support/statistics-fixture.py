@@ -156,17 +156,38 @@ def bars():
     ]
 
 
+def reading_polish():
+    bar = chart("bar", "专注时间", "日期",
+                [{"label": "专注时间", "values": [2, 4, 3, 5, 6]}],
+                categories=["周一", "周二", "周三", "周四", "周五"],
+                palette="orange", highlight=4, y={"label": "时长", "unit": "小时"})
+    table = {"type": "table", "title": "项目报价对照", "select": "row",
+             "columns": ["供应商", "报价（万元）", "交付范围"],
+             "rows": [["东湾设备", "18", "逐批验收"],
+                      ["滨浦工程", "18", "厂门交货，不含安装服务且保留完整验收条款"],
+                      ["西湖运维", "22", "现场联调与项目结束后的维护"]]}
+    def reply(body, panel_title, layout):
+        return json.dumps({"body":body, "component":{"type":"panel", "title":panel_title, "layout":layout}},
+                          ensure_ascii=False)
+    return [reply("## 周五专注时间最长\n\n周五达到 **6 小时**，是本周最高。","本周专注",bar),
+            reply("这几家的报价需按交付范围一起看。","报价对照",table),
+            "已核对选中的报价。"]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--composition", action="store_true")
     parser.add_argument("--bars", action="store_true")
+    parser.add_argument("--reading-polish", action="store_true")
     parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
     parser.add_argument("--pairs", choices=("statistical", "mixed", "engineering"))
     args = parser.parse_args()
     data = args.data_dir.resolve()
     data.mkdir(parents=True)
-    if args.bars:
+    if args.reading_polish:
+        responses = reading_polish()
+    elif args.bars:
         responses = bars()
     elif args.pairs:
         from pair_fixtures import build
@@ -183,7 +204,7 @@ def main():
                         json.dumps([{"id": "fake", "context_window": 262144}])))
             save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
             save_setting(db, "vault", "delivery-fixture")
-            if args.matrix or args.pairs or args.bars:
+            if args.matrix or args.pairs or args.bars or args.reading_polish:
                 # 第二问也走真实对话；本组不让异步记忆抽取消耗顺序固定的 HTTP 回答。
                 save_setting(db, "memory_learning_cursor", 2**53 - 1)
         # 通用浏览器核心入口要求该记录，统计场景不下载 PDF。

@@ -9,3 +9,53 @@
   display: inline-block;
   max-inline-size: 100%;
 }
+
+/* 宽表和窄记录使用同一份数据、同一个排序；不把选择或排序变成不同功能。 */
+.table-scroll[data-record-layout] { container-type: inline-size; }
+.compact-table-records { display: none; }
+@container (max-width: 420px) {
+  .table-scroll[data-record-layout] > :not(.compact-table-records) { display: none; }
+  .table-scroll[data-record-layout] > .compact-table-records { display: block; }
+  .compact-table-records ol { padding: 0; margin: var(--space-1) 0 0; list-style: none; }
+  .compact-table-records li { border-block-end: 1px solid var(--group-divider); }
+  .compact-table-records details > summary {
+    cursor: pointer;
+    list-style: none;
+    border-radius: var(--radius-1);
+  }
+  .compact-table-records details > summary::-webkit-details-marker { display: none; }
+  .compact-table-record > summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    align-content: center;
+    gap: var(--space-2);
+    min-block-size: 44px;
+    padding: var(--space-2) var(--space-2);
+  }
+  .compact-table-record > summary svg { grid-column: 3; align-self: center; color: var(--muted); }
+  .compact-table-record > summary strong { font: 600 var(--text-ui) var(--font-ui); overflow-wrap: anywhere; }
+  .compact-table-record > summary span { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .compact-table-record[open] > summary { background: var(--selected-surface); }
+  .compact-table-record[open] > summary svg { rotate: 90deg; }
+  .compact-table-record dl {
+    margin: 0;
+    padding: var(--space-3) var(--space-2);
+    display: grid;
+    gap: var(--space-2);
+    font: var(--text-ui) var(--font-ui);
+  }
+  .compact-table-record dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
+  .compact-table-record dt { color: var(--muted); }
+  .compact-table-records :is(dt,dd) { margin: 0; overflow-wrap: anywhere; }
+  .compact-table-sort { margin-block-end: var(--space-1); color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+  .compact-table-sort > summary { min-block-size: 32px; align-content: center; width: fit-content; padding-inline: var(--space-2); }
+  .compact-table-sort > div { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .compact-table-records button {
+    color: var(--blue); background: var(--field-surface); border: 1px solid var(--line);
+    border-radius: var(--radius-1); padding: var(--space-1) var(--space-2);
+    min-block-size: 32px; font: var(--text-secondary) var(--font-ui); cursor: pointer;
+  }
+  .compact-table-records button[aria-pressed="true"] { background: var(--selected-surface); }
+  .compact-table-select { margin: 0 var(--space-2) var(--space-3); }
+}

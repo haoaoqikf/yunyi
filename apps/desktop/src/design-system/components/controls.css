@@ -1,6 +1,7 @@
 .ds-input.openui-input {
   min-height: 34px;
   border-radius: var(--radius-1);
+  background: var(--field-surface);
   font: var(--text-ui) var(--font-ui);
   letter-spacing: normal;
 }

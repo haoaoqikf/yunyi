@@ -1,13 +1,18 @@
 /* CSS 与 Canvas 共用语义色。每种颜色按用途定义，而不是按页面命名。 */
 :root {
   color-scheme: light dark;
-  --canvas: light-dark(#fff, #161719);
-  --toolbar: light-dark(#fafafb, #1b1c1e);
-  --welcome-surface: light-dark(#f6f7f9, #1b1c1f);
-  --toolbar-rule: color-mix(in srgb, var(--line), transparent 38%);
+  --canvas: light-dark(#fbfbfc, #161719);
+  --toolbar: light-dark(#f8f8fa, #1b1c1e);
+  --welcome-surface: light-dark(#f4f4f7, #1b1c1f);
+  --toolbar-rule: color-mix(in srgb, var(--line), transparent 20%);
   --workspace-surface: light-dark(#f5f5f7, #1d1f22);
   --table-heading: light-dark(#f5f5f7, #25272b);
-  --composer-surface: light-dark(#f2f2f5, #25272b);
+  --composer-surface: light-dark(#ececf0, #25272b);
+  --field-surface: light-dark(#fff, #202226);
+  --group-divider: light-dark(#e8e8ed, #35383f);
+  --selected-surface: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  --reading-top: clamp(var(--space-5), 4.5vh, var(--space-8));
+  --reading-group-gap: clamp(var(--space-5), 3.6vh, var(--space-7));
   --figure-surface: light-dark(#f5f6f8, #202226);
   --overlay: light-dark(rgb(24 27 34 / 25%), rgb(0 0 0 / 57%));
   --preview-surface: light-dark(#f5f5f7, #1d1f22);
@@ -45,7 +50,7 @@
   --data-stage-3: light-dark(#80b4eb, #5688bc);
   --data-stage-4: light-dark(#2877c8, #85baf1);
   --data-stage-outline: light-dark(#78879c, #6e849f);
-  --field-shadow: 0 2px 4px rgb(23 33 54 / 5%);
+  --field-shadow: 0 1px 2px light-dark(rgb(23 33 54 / 5%), rgb(0 0 0 / 14%));
 
   --content-width: 736px;
   --settings-width: 640px;
@@ -81,7 +86,7 @@
   --font-code: "Cascadia Mono", Consolas, ui-monospace, monospace;
   --text-title: 1.875rem/1.2;
   --text-main: 1.5rem/1.36;
-  --text-reading-title: clamp(1.5rem, 4.6cqi, 2rem)/1.38;
+  --text-reading-title: clamp(1.5rem, 4cqi, 2rem)/1.27;
   --text-value: 1.75rem/1.18;
   --text-data-hero: clamp(2rem, 8cqi, 3.75rem)/1.04;
   --text-ui: .875rem/1.45;
@@ -91,6 +96,7 @@
   --text-value-label: 1.25rem/1.3;
   --numeric-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "Lato", sans-serif;
   --text-secondary: .8125rem/1.25rem;
+  --text-meta: .8125rem/1.375rem;
 
   color: var(--ink);
   background: var(--canvas);
@@ -126,5 +132,8 @@
     --ink: CanvasText;
     --muted: CanvasText;
     --surface: Canvas;
+    --field-surface: Canvas;
+    --selected-surface: Canvas;
+    --group-divider: GrayText;
   }
 }

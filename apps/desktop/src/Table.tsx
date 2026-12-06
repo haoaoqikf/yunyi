@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@openuidev/react-ui/Table";
 import "@openuidev/react-ui/styles/table.css";
 import "./sortable-table.css";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from "lucide-react";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
 const parenthesizedUnit = /^(.*?)([（(][^（）()]{1,8}[）)])$/u;
@@ -34,6 +34,12 @@ export function SortableTable({
   const prose = useMemo(() => columns.map((_, column) =>
     rows.some(row => (row[column]?.trim().length ?? 0) >= 36)), [columns, rows]);
   const hasProse = prose.some(Boolean);
+  const compact = columns.length > 3 || (columns.length === 3 &&
+    rows.some(row => row.slice(1).some(value => (value?.trim().length ?? 0) >= 9)));
+  const leadingMetric = numeric.findIndex((value, index) => index > 0 && value);
+  function toggleSort(index: number) {
+    setSort(current => ({column:index, descending:current?.column === index && !current.descending}));
+  }
   // 说明列优先；数值列比普通短文本多保留一些空间给字段名、单位和排序图标。
   const weights = prose.map((isProse, column) => isProse ? 2.7 : numeric[column] ? 1.35 : 1);
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
@@ -45,7 +51,7 @@ export function SortableTable({
     return descending ? -order : order;
   }) : rows;
   return (
-    <div className="table-scroll" data-prose={hasProse || undefined}>
+    <div className="table-scroll" data-prose={hasProse || undefined} data-record-layout={compact || undefined}>
       <Table aria-label={label}>
         {hasProse && <colgroup>
           {weights.map((weight, index) => <col key={index} style={{width: `${weight / totalWeight * 100}%`}} />)}
@@ -75,12 +81,7 @@ export function SortableTable({
                 >
                   <button
                     aria-label={title}
-                    onClick={() =>
-                      setSort({
-                        column: index,
-                        descending: active && !sort.descending,
-                      })
-                    }
+                    onClick={() => toggleSort(index)}
                   >
                     <span className="sortable-heading-caption">
                       {withUnit ? <>{withUnit[1]}<wbr /><span className="sortable-heading-unit">{withUnit[2]}</span></> : title}
@@ -116,6 +117,32 @@ export function SortableTable({
           ))}
         </TableBody>
       </Table>
+      {compact && <section className="compact-table-records" aria-label={label}>
+        <details className="compact-table-sort">
+          <summary>排序{sort ? `：${columns[sort.column]}（${sort.descending ? "降序" : "升序"}）` : ""}</summary>
+          <div aria-label="排序字段">
+            {columns.map((title, index) => <button type="button" key={index}
+              aria-pressed={sort?.column === index} onClick={() => toggleSort(index)}>{title}</button>)}
+          </div>
+        </details>
+        <ol>
+          {ordered.map(row => <li key={rows.indexOf(row)}>
+            <details className="compact-table-record">
+              <summary>
+                <strong>{row[0] || "—"}</strong>
+                {leadingMetric > 0 && <span title={columns[leadingMetric]}>{row[leadingMetric]}</span>}
+                <ChevronRight size={14} aria-hidden="true" />
+              </summary>
+              <dl>{columns.slice(1).map((title, index) => <div key={index}>
+                <dt>{title}</dt><dd>{row[index + 1] || "—"}</dd>
+              </div>)}</dl>
+              {onSelect && <button type="button" className="compact-table-select" onClick={() => onSelect(row)}>
+                选择这条记录
+              </button>}
+            </details>
+          </li>)}
+        </ol>
+      </section>}
     </div>
   );
 }

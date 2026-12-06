@@ -197,7 +197,7 @@ def main():
                             for key, label, rank, lane, shape in (
                                 ("request", "收到需求", 0, 1, "terminal"),
                                 ("needs", "需要用图说明趋势、比较、构成或流程吗？", 1, 1, "decision"),
-                                ("data", "数据与事实齐备，且有出处吗？", 2, 1, "decision"),
+                                ("data", "数据齐备吗？", 2, 1, "decision"),
                                 ("text", "直接用文字回答", 2, 2, "terminal"),
                                 ("fill", "补充数据或标记缺失", 3, 0, "process"),
                                 ("type", "选择图形类型", 3, 1, "process"),

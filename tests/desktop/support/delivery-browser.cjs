@@ -36,6 +36,7 @@ const runApprovedDesign = process.argv[2] === "approved-design";
 const runComposition = process.argv[2] === "composition";
 const matrixGroup = /^matrix-(data|engineering|interaction)$/.exec(process.argv[2])?.[1];
 const pairGroup = /^pairs-(statistical|mixed|engineering)$/.exec(process.argv[2])?.[1];
+const runReadingPolish = process.argv[2] === "reading-polish";
 const runBars = process.argv[2] === "bars";
 const runStatistics = process.argv[2] === "statistics";
 const runVisualLive = process.argv[2] === "visual-live";
@@ -67,6 +68,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     ...((runOpenUI || runFlowDesign) && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
+    ...(runReadingPolish && script === "statistics-fixture.py" ? ["--reading-polish"] : []),
     ...(runBars && script === "statistics-fixture.py" ? ["--bars"] : []),
     ...(matrixGroup && script === "statistics-fixture.py" ? ["--matrix", matrixGroup] : []),
     ...(pairGroup && script === "statistics-fixture.py" ? ["--pairs", pairGroup] : []),
@@ -173,7 +175,7 @@ async function main() {
       assert.equal(supplyFiles.length, 6);
     }
     if (!runVisualLive && !runSupplyReview && !roles) {
-      provider = start((runBars || runStatistics || runComposition || matrixGroup || pairGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start((runReadingPolish || runBars || runStatistics || runComposition || matrixGroup || pairGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
@@ -195,7 +197,7 @@ async function main() {
     }
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runBusinessShell) calls.push(request);
+      if (roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -380,6 +382,8 @@ async function main() {
         await require("./matrix-harness.cjs").matrix(matrixGroup, page, calls);
       } else if (runComposition) {
         await require("../scenarios/composition.cjs").composition(page);
+      } else if (runReadingPolish) {
+        await require("../scenarios/reading-polish.cjs").readingPolish(page, calls);
       } else if (runBars) {
         await require("../scenarios/bars.cjs").bars(page);
       } else if (runStatistics) {

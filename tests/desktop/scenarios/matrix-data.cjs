@@ -151,28 +151,47 @@ async function run({page, ask, verify, shot}) {
         `宽度 ${width} 的金额单位不拆字，数字右对齐：${JSON.stringify(fit)}`);
     }
     try {
-      for (const width of [viewport.width, 960, 390]) {
+      for (const width of [viewport.width, 960]) {
         await page.setViewportSize({...viewport, width});
-        await page.emulateMedia({colorScheme:width === 390 ? "dark" : "light",reducedMotion:"reduce"});
+        await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
         await readable(table, width);
       }
-      await amount.focus();
-      await amount.press("Enter");
-      assert.equal(await table.getByRole("columnheader",{name:"支出（万元）"}).getAttribute("aria-sort"),"descending");
-      assert.match(await table.getByRole("row").nth(1).innerText(), /备件\s*18/);
-      await amount.press("Enter");
+      await page.setViewportSize({...viewport,width:390});
+      await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+      const recordList = frame.getByRole("region",{name:"分项支出",exact:true});
+      await recordList.waitFor();
+      const longRecord = recordList.locator("li").filter({hasText:"备件"});
+      await longRecord.locator("summary").press("Enter");
+      await longRecord.getByText(/完整标记END/).waitFor();
+      assert(await longRecord.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      await longRecord.getByText("支出（万元）",{exact:true}).waitFor();
+      await recordList.locator(".compact-table-sort > summary").press("Enter");
+      const narrowAmount = recordList.getByRole("button",{name:"支出（万元）",exact:true});
+      await narrowAmount.press("Enter");
+      assert.match(await recordList.locator("li").first().locator("summary").innerText(),/备件\s*18/);
+      await narrowAmount.press("Enter");
       await page.setViewportSize({width:1100,height:900});
       const trigger = frame.getByRole("button",{name:"在右侧打开",exact:true});
       await trigger.click();
       const preview = page.getByRole("complementary",{name:"维修支出构成 面板",exact:true});
       const sideTable = preview.getByRole("table",{name:"分项支出"});
-      await sideTable.waitFor();
-      await readable(sideTable,"分栏");
-      const sort = sideTable.getByRole("button",{name:"支出（万元）"});
-      await sort.press("Enter");
-      assert.match(await sideTable.getByRole("row").nth(1).innerText(), /运输\s*6/);
-      await sideTable.getByRole("cell",{name:/完整标记END/}).waitFor();
-      await shot("D04-split-table",sideTable);
+      const sideRecords = preview.getByRole("region",{name:"分项支出",exact:true});
+      await sideTable.or(sideRecords).waitFor();
+      if (await sideTable.isVisible()) {
+        await readable(sideTable,"分栏");
+        await sideTable.getByRole("button",{name:"支出（万元）"}).press("Enter");
+        assert.match(await sideTable.getByRole("row").nth(1).innerText(), /运输\s*6/);
+        await sideTable.getByRole("cell",{name:/完整标记END/}).waitFor();
+      } else {
+        await sideRecords.locator(".compact-table-sort > summary").press("Enter");
+        await sideRecords.getByRole("button",{name:"支出（万元）",exact:true}).press("Enter");
+        assert.match(await sideRecords.locator("li").first().locator("summary").innerText(),/运输\s*6/);
+        const record = sideRecords.locator("li").filter({hasText:"备件"});
+        await record.locator("summary").press("Enter");
+        await record.getByText(/完整标记END/).waitFor();
+        assert(await record.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      }
+      await shot("D04-split-table",sideTable.or(sideRecords));
       await preview.getByRole("button",{name:"关闭",exact:true}).click();
       await trigger.waitFor();
       assert(await trigger.evaluate(el => document.activeElement === el),"分栏关闭后回到原入口");

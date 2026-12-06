@@ -23,7 +23,7 @@
   gap: var(--space-3);
   padding: var(--space-2) 0 var(--space-5);
 }
-.bench-heading h2 { font-size: clamp(27px, 6cqi, 40px); line-height: 1.15; font-weight: 650; letter-spacing: -.024em; }
+.bench-heading h2 { font: 620 var(--text-reading-title) var(--font-ui); text-wrap: balance; }
 .bench-period {
   margin-top: var(--space-1) !important;
   color: var(--muted);

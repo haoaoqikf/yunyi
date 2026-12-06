@@ -19,7 +19,14 @@ function width(text: string, weight = 500): number {
   canvas.font = `${weight} ${LABEL_PX}px ${family}`;
   return canvas.measureText(text).width;
 }
+export function isCompactDecision(shape: string, label: string) {
+  return shape === "decision" && !label.includes("\n") && width(label, 610) <= 124;
+}
 function size(item: DiagramItem) {
+  if (isCompactDecision(item.shape ?? "", item.label)) return {
+    width: Math.min(WIDTH_MAX, Math.max(182, Math.ceil(width(item.label, 610) * 1.64 + 20))),
+    height: 76,
+  };
   const emphasis = item.shape === "decision" || item.shape === "terminal" ? 610 : 500;
   const available = WIDTH_MAX - 34;
   let used = 0, lines = 1;
@@ -76,6 +83,21 @@ export function staging(node: DiagramNode): Geometry {
   return { width: Math.max(270, farX + PAD), height: Math.max(104, farY + PAD), boxes, routes, engine: "staged" };
 }
 
+/** ELK uses rectangular bounds. Extend an offset port to the visible decision
+ * outline so a multi-edge diamond never appears disconnected. */
+function decisionAnchor(item: DiagramItem | undefined, box: Box | undefined, port: XY): XY {
+  if (!item || !box || !isCompactDecision(item.shape ?? "", item.label)) return port;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const rx = box.width / 2, ry = box.height / 2;
+  const nx = Math.abs(port.x - cx) / rx;
+  const ny = Math.abs(port.y - cy) / ry;
+  if (ny >= nx) {
+    return {x:port.x, y:cy + Math.sign(port.y - cy) * ry * Math.max(0, 1 - nx) * .98};
+  }
+  return {x:cx + Math.sign(port.x - cx) * rx * Math.max(0, 1 - ny) * .98, y:port.y};
+}
+
 let elkPromise: Promise<import("elkjs/lib/elk-api").ELK> | undefined;
 const recent = new Map<string, Promise<Geometry>>();
 async function arranged(node: DiagramNode): Promise<Geometry> {
@@ -112,15 +134,22 @@ async function arranged(node: DiagramNode): Promise<Geometry> {
     x: child.x ?? 0, y: child.y ?? 0, width: child.width!, height: child.height!,
   }]));
   const routes = new Map<string, FlowRoute>();
+  const byId = new Map(node.nodes.map(item => [item.id, item]));
   for (const edge of done.edges ?? []) {
     const segments = edge.sections ?? [];
     const start = segments[0], end = segments.at(-1);
     if (!start || !end) continue;
     const label = edge.labels?.[0];
+    const from = edge.sources[0]!, to = edge.targets[0]!;
+    const source = decisionAnchor(byId.get(from), boxes.get(from), start.startPoint);
+    const target = decisionAnchor(byId.get(to), boxes.get(to), end.endPoint);
     routes.set(edge.id!, {
-      path: segments.map(section => [section.startPoint, ...(section.bendPoints ?? []), section.endPoint]
-        .map((point, i) => (i ? "L " : "M ") + fmt(point)).join(" ")).join(" "),
-      source: start.startPoint, target: end.endPoint,
+      path: segments.map((section, index) => [
+        ...(index === 0 && source !== start.startPoint ? [source] : []),
+        section.startPoint, ...(section.bendPoints ?? []), section.endPoint,
+        ...(index === segments.length - 1 && target !== end.endPoint ? [target] : []),
+      ].map((point, i) => (i ? "L " : "M ") + fmt(point)).join(" ")).join(" "),
+      source, target,
       label: label && { x: (label.x ?? 0) + label.width! / 2, y: (label.y ?? 0) + label.height! / 2 },
     });
   }

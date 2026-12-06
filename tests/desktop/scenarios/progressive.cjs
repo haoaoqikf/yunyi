@@ -191,7 +191,13 @@ async function progressive(page, { data }) {
   await page.locator('.layout[data-preview-layout="split"]').waitFor();
   await reply.getByText("正在右侧查看",{exact:true}).waitFor();
   assert.equal(await bar.locator(".panel-chart").count(),0,"分栏只绘制一次");
-  assert.equal(await side.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)", "图的内容区不再套白卡");
+  assert(await side.evaluate((el) => {
+    const lane = document.createElement("span");
+    lane.style.background = "var(--canvas)";
+    el.append(lane);
+    try { return getComputedStyle(el).backgroundColor === getComputedStyle(lane).backgroundColor; }
+    finally { lane.remove(); }
+  }), "图的内容区跟随应用阅读底色，不套独立白卡");
   const expandedPlot = side.locator("canvas, .plot svg, .common-chart svg[role=img], .trend-reader svg[role=img]").first();
   await expandedPlot.waitFor();
   assert.equal(await side.getByText("正在加载面板…").count(), 0);

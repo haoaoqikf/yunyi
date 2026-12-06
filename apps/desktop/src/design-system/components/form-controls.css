@@ -6,7 +6,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-1);
   color: var(--ink);
-  background: var(--surface);
+  background: var(--field-surface);
   font: var(--text-ui) var(--font-ui);
 }
 .ds-native-field[data-tone="soft"] { background: var(--fill); }
@@ -19,7 +19,7 @@
 }
 select.ds-native-field:not(:disabled) { cursor: pointer; }
 input.ds-native-field[type="number"] { font-variant-numeric: tabular-nums; }
-.ds-native-field:hover:not(:disabled) { border-color: var(--muted); }
+.ds-native-field:hover:not(:disabled) { border-color: var(--control-line); }
 .ds-native-field:disabled {
   color: var(--muted);
   background: var(--fill);

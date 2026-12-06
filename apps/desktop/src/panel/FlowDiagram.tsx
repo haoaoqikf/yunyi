@@ -9,7 +9,7 @@ import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import type { DiagramNode } from "./DiagramNode";
 import { DiagramProgress, FigureActions, FigureTitleContext } from "./figureActions";
-import { edgeId, layoutFlow, staging, type FlowRoute, type Geometry } from "./flowLayout";
+import { edgeId, isCompactDecision, layoutFlow, staging, type FlowRoute, type Geometry } from "./flowLayout";
 
 type PointNode = Node<{
   label: string; detail?: string; shape: string; horizontal: boolean;
@@ -19,12 +19,16 @@ type Link = Edge<{ route: FlowRoute; returning: boolean }, "flow-link">;
 
 function Step({id, data}: NodeProps<PointNode>) {
   const isDecision = data.shape === "decision";
+  const diamond = isCompactDecision(data.shape,data.label);
   const words = <>
-    {isDecision && <Icon name="help" size="small" />}
+    {isDecision && !diamond && <Icon name="help" size="small" />}
     <span title={[data.label, data.detail].filter(Boolean).join(" · ")}>{data.label}</span>
   </>;
-  return <div className="flow-node" data-kind={data.shape} data-diagram-node={id} data-inspected={data.active || undefined}>
+  return <div className="flow-node" data-kind={data.shape} data-diamond={diamond || undefined} data-diagram-node={id} data-inspected={data.active || undefined}>
     <Handle className="flow-hidden-handle" type="target" position={data.horizontal ? Position.Left : Position.Top} isConnectable={false} />
+    {diamond && <svg className="flow-decision-shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" />
+    </svg>}
     {data.inspect ? <button type="button" className="flow-node-action nodrag nopan"
       onClick={data.inspect} aria-pressed={data.active} aria-controls={data.detailsId}>{words}</button> : words}
     <Handle className="flow-hidden-handle" type="source" position={data.horizontal ? Position.Right : Position.Bottom} isConnectable={false} />

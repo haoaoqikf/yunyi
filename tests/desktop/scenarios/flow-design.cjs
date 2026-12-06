@@ -20,6 +20,25 @@ async function flowDesign(page, { evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDE
   await capture(before ? "flow-before" : "flow-after");
   if (before) return;
   assert.equal(await figure.locator("[data-diagram-edge]").count(), 7);
+  const decisions = figure.locator(".flow-node[data-kind=decision]");
+  assert(await decisions.count() > 0);
+  const diamond = figure.locator(".flow-node[data-diamond] .flow-decision-shape polygon").first();
+  await diamond.waitFor();
+  assert(await diamond.evaluate(node => getComputedStyle(node).fill !== "none" &&
+    getComputedStyle(node).stroke !== "none"));
+  const gaps = await figure.evaluate(root => {
+    const diamond = root.querySelector(".flow-node[data-diamond]");
+    const box = diamond.getBoundingClientRect();
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    return [...root.querySelectorAll("[data-diagram-edge]")].flatMap(edge => {
+      const [from,to] = edge.dataset.diagramEdge.split("/");
+      if (from !== diamond.dataset.diagramNode && to !== diamond.dataset.diagramNode) return [];
+      const path = edge.querySelector("path");
+      const end = path.getPointAtLength(from === diamond.dataset.diagramNode ? 0 : path.getTotalLength()).matrixTransform(path.getScreenCTM());
+      return [Math.abs(Math.abs(end.x-x)/(box.width/2) + Math.abs(end.y-y)/(box.height/2) - 1)];
+    });
+  });
+  assert(gaps.length >= 3 && gaps.every(delta => delta < .09),"菱形判断的连线必须贴到轮廓，多出口不能悬空");
   assert.equal(await figure.locator("[data-diagram-edge].flow-link-return").getAttribute("data-diagram-edge"), "fill/data");
   assert.ok((await figure.locator('[data-diagram-node="deliver"]').boundingBox()).y >
             (await figure.locator('[data-diagram-node="needs"]').boundingBox()).y);
@@ -52,7 +71,7 @@ async function flowDesign(page, { evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDE
   await figure.getByText("需要用图说明趋势、比较、构成或流程吗？", {exact:true}).first().waitFor();
   await figure.locator("[aria-label=图形选项]").click();
   await figure.getByRole("button", {name:"查看文字结构"}).click();
-  assert.match(await figure.locator(".diagram-transcript").innerText(), /补充数据或标记缺失 → 数据与事实齐备/);
+  assert.match(await figure.locator(".diagram-transcript").innerText(), /补充数据或标记缺失 → 数据齐备吗/);
   await figure.locator("[aria-label=图形选项]").click();
   await figure.getByRole("button", {name:"查看明细"}).click();
   await page.locator(".resource-panel").locator('[data-flow-layout="elk"]').waitFor();

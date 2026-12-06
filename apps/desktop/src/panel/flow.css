@@ -1,6 +1,7 @@
 /* 流程图与答案同列，独立视口只滚动，不缩小阅读字号。 */
 .flow-figure {
-  --flow-wire: var(--muted);
+  --flow-wire: color-mix(in srgb, var(--ink) 58%, var(--canvas));
+  --flow-decision: color-mix(in srgb, var(--accent) 10%, var(--surface));
   --flow-fill: color-mix(in srgb, var(--surface), var(--fill) 58%);
 }
 .flow-viewport {
@@ -63,13 +64,35 @@
   grid-template-columns: 1fr;
   gap: 3px;
   padding-block: 7px;
-  background: var(--surface);
+  background: var(--flow-decision);
   border-color: var(--control-line);
   border-radius: var(--radius-2);
   font-weight: 610;
 }
+.flow-node[data-diamond] {
+  position: relative;
+  isolation: isolate;
+  padding-inline: 19%;
+  background: none;
+  border-color: transparent;
+}
+.flow-node[data-diamond] > .flow-decision-shape {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  fill: var(--flow-decision);
+  stroke: var(--control-line);
+  stroke-width: 1.25px;
+  pointer-events: none;
+}
+.flow-node[data-diamond][data-inspected] > .flow-decision-shape { stroke: var(--accent); stroke-width: 2px; }
+.flow-node[data-diamond] > span { white-space: normal; }
+.flow-node[data-diamond]:has(.flow-node-action) { padding: 0; }
+.flow-node[data-diamond] .flow-node-action { padding-inline: 18%; }
 .flow-node[data-kind=terminal] {
-  border-radius: var(--radius-3);
+  border-radius: 999px;
   background: var(--surface);
   font-weight: 610;
 }
@@ -89,12 +112,14 @@
   transform: translate(-50%, -50%);
   padding: 1px 6px;
   white-space: nowrap;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  background: var(--canvas);
+  border-radius: var(--radius-1);
   color: var(--ink);
-  font: 550 13px/19px var(--font-ui);
+  font: 550 var(--text-secondary) var(--font-ui);
 }
 @media (forced-colors: active) {
-  .flow-node, .flow-branch { border-color: CanvasText; }
+  .flow-node { border-color: CanvasText; }
+  .flow-node[data-diamond] { border-color: transparent; }
+  .flow-node[data-diamond] > .flow-decision-shape { fill: Canvas; stroke: CanvasText; }
+  .flow-link .react-flow__edge-path { stroke: CanvasText; }
 }
