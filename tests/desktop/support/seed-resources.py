@@ -54,6 +54,30 @@ def pdf_bytes():
     return bytes(out)
 
 
+def pdf_three_pages(colors=(b"1 0 0", b"0 0 1", b"0 1 0")):
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
+    ]
+    for stream in (6, 7, 8):
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents {stream} 0 R >>".encode()
+        )
+    for color in colors:
+        stream = color + b" rg 10 10 280 180 re f"
+        objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
+    result = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for idx, obj in enumerate(objects, 1):
+        offsets.append(len(result))
+        result += b"%d 0 obj\n%s\nendobj\n" % (idx, obj)
+    xref = len(result)
+    result += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    result += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    result += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(result)
+
+
 HTML = """<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><title>复利计算器</title>
 <style>body{font-family:system-ui;padding:24px;color:#243} input{width:120px}</style>

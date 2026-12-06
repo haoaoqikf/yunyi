@@ -9,33 +9,11 @@ from pathlib import Path
 from runpy import run_path
 
 fixtures = run_path(str(Path(__file__).with_name("seed-resources.py")))
-HTML, png_bytes = fixtures["HTML"], fixtures["png_bytes"]
+HTML, png_bytes, pdf_three_pages = fixtures["HTML"], fixtures["png_bytes"], fixtures["pdf_three_pages"]
 from yunyi_core.resources import Resources
 from yunyi_core.storage import Store, message
 
 
-def pdf_three_pages():
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>",
-    ]
-    for stream in (6, 7, 8):
-        objects.append(
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents {stream} 0 R >>".encode()
-        )
-    for color in (b"1 0 0", b"0 0 1", b"0 1 0"):
-        stream = color + b" rg 10 10 280 180 re f"
-        objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
-    result = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for idx, obj in enumerate(objects, 1):
-        offsets.append(len(result))
-        result += b"%d 0 obj\n%s\nendobj\n" % (idx, obj)
-    xref = len(result)
-    result += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-    result += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
-    result += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
-    return bytes(result)
 
 
 data = Path(sys.argv[1])

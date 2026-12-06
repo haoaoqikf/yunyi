@@ -1,0 +1,116 @@
+const assert = require("node:assert/strict");
+
+// Same staged dialogue, registry, core and browser session as ceo-review.
+exports.reviewDocuments = async function reviewDocuments(page, {
+  calls, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments,
+}) {
+  // Admit fixture originals through the existing resource registry, not as fabricated UI responses.
+  const documents = stageDocuments();
+  await page.reload();
+  await summary.getByText(morning).waitFor();
+  await ask("返回对话");
+  const namedReply = text => page.locator('article[data-author="assistant"]').filter({ hasText: text });
+  const docA = namedReply("北区现场质检记录已登记。").getByRole("button", { name: /批次质检\.pdf/ });
+  const docB = namedReply("北区复核质检记录已登记。").getByRole("button", { name: /批次质检\.pdf/ });
+  const pdf = page.getByRole("complementary", { name: "批次质检.pdf 资源面板", exact: true });
+  const pdfClose = pdf.getByRole("button", { name: "关闭", exact: true });
+  const pixels = (rgb) => page.waitForFunction(expected => {
+    const canvas = document.querySelector('aside[aria-label="批次质检.pdf 资源面板"] canvas');
+    if (!canvas || !canvas.width || !canvas.height) return false;
+    const data = canvas.getContext("2d").getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+    return data[3] === 255 && expected.every((val, i) => Math.abs(data[i] - val) < 10);
+  }, rgb);
+  await docA.click();
+  await pdf.getByText("1 / 3", { exact: true }).waitFor();
+  await pixels([255, 0, 0]);
+  const nextPage = pdf.getByRole("button", { name: "下一页", exact: true });
+  await nextPage.click();
+  await nextPage.click();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  await pixels([0, 255, 0]);
+  record(22, "质检 PDF 第 3 页可读", "点击附件后实际翻页并核对第 3 页画布颜色；未验 CSV 到报告页的自动定位", "partial");
+  await pdfClose.click();
+  await docB.click();
+  await pdf.getByText("1 / 3", { exact: true }).waitFor();
+  await pixels([0, 0, 255]);
+  const opened = calls.filter(call => call.method === "resource.get").map(call => call.params.id);
+  assert(opened.includes(documents.quality_a) && opened.includes(documents.quality_b));
+  assert.notEqual(documents.quality_a, documents.quality_b);
+  record(23, "同名报告不串页或原件", "两个真实资源 ID；A 第 3 页为绿色、B 第 1 页为蓝色");
+  await pdfClose.click();
+  await docA.click();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  await pixels([0, 255, 0]);
+  record(24, "回到原文件保留第 3 页", "先打开同名复核件再回原件，原件实际显示第 3 页");
+  await pdf.getByRole("button", { name: "全宽预览", exact: true }).click();
+  assert(await editor.isVisible());
+  await editor.fill("全宽阅读时也能写草稿");
+  assert.equal(await editor.inputValue(), "全宽阅读时也能写草稿");
+  record(25, "全宽预览仍能输入", "PDF 第 3 页全宽时可编辑，未发消息");
+  await pdf.getByRole("button", { name: "恢复分栏", exact: true }).click();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  assert.equal(await editor.inputValue(), "全宽阅读时也能写草稿");
+  record(26, "恢复分栏保留阅读位置", "页码和草稿保留，未同时核对分析选中行", "partial");
+  await editor.clear();
+  await pdfClose.click();
+
+  const photo = page.getByRole("complementary", { name: "北区批次.png 资源面板", exact: true });
+  await namedReply("北区批次照片已登记。").getByRole("img").click();
+  await photo.getByRole("img").waitFor();
+  const zoom = photo.getByRole("button", { name: "放大图片", exact: true });
+  await zoom.click();
+  await photo.getByRole("button", { name: "还原图片大小", exact: true }).waitFor();
+  record(27, "批次照片可缩放", "打开真实登记的 PNG 后应用缩放，按钮状态随之变为还原");
+  await photo.getByRole("button", { name: "关闭", exact: true }).click();
+
+  await brief.click();
+  const preview = page.getByRole("complementary", { name: "delivery-brief.html 资源面板" });
+  await preview.frameLocator("iframe").getByRole("heading", { name: "今日交付摘要", exact: true }).waitFor();
+  const flags = await preview.locator("iframe").getAttribute("sandbox");
+  assert.match(flags, /allow-scripts/);
+  assert.doesNotMatch(flags, /allow-same-origin|allow-top-navigation|allow-popups/);
+  const originalUrl = page.url();
+  let externalHits = 0;
+  const block = route => { externalHits++; return route.abort(); };
+  await page.context().route("https://never-navigate.test/**", block);
+  try {
+    await preview.frameLocator("iframe").getByRole("link", { name: "外部报告", exact: true }).click();
+    await preview.frameLocator("iframe").getByRole("heading", { name: "今日交付摘要", exact: true }).waitFor();
+    assert.equal(page.url(), originalUrl);
+    assert.equal(page.context().pages().length, 1);
+    assert.equal(externalHits, 0);
+    record(28, "HTML 受限预览，外链不接管主界面", "实际点击受限 iframe 的外链，不生成请求或新窗口，应用 URL 不变");
+  } finally {
+    await page.context().unroute("https://never-navigate.test/**", block);
+  }
+  await preview.getByRole("button", { name: "关闭", exact: true }).click();
+  await namedReply("北区归档文件（损坏输入）。").getByRole("button", { name: /北区损坏档案\.pdf/ }).click();
+  const bad = page.getByRole("complementary", { name: "北区损坏档案.pdf 资源面板", exact: true });
+  await bad.getByText(/PDF 当前无法解析/).waitFor();
+  assert(await bad.getByRole("button", { name: "重试", exact: true }).isEnabled());
+  await bad.getByRole("button", { name: "关闭", exact: true }).click();
+  assert(await editor.isEnabled());
+  record(29, "损坏附件有明确错误、重试和退出", "实际损坏文件进入 PDF 工作者；应用未卡住且输入仍可编辑");
+
+  await docA.click();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  await pdf.getByRole("button", { name: "全宽预览", exact: true }).click();
+  await restart();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  await pixels([0, 255, 0]);
+  await pdf.getByRole("button", { name: "恢复分栏", exact: true }).waitFor();
+  record(105, "全宽 PDF 重启恢复同文件第 3 页", "真实核心重启及页面重载后，同一资源和画布页面自动恢复");
+  await page.evaluate(() => localStorage.setItem("yunyi.primary-document", JSON.stringify({
+    id: "00000000-0000-0000-0000-000000000000", version: 1,
+  })));
+  await page.reload();
+  await editor.waitFor();
+  await pdf.waitFor({ state: "hidden" });
+  assert(await editor.isEnabled());
+  assert(!calls.some(call => call.method === "resource.get" && call.params.id === "00000000-0000-0000-0000-000000000000"));
+  record(106, "失效原件引用不锁定界面", "伪造失效本地现场后重开，核心未读取无效 ID，输入可用");
+  if (!await tasks.isVisible()) await ask("继续当前分析");
+  await summary.getByText(morning).waitFor();
+  return { docB, pdf, pdfClose, preview };
+
+};

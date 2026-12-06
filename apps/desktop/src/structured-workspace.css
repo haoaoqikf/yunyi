@@ -63,3 +63,13 @@
   .structured-csv-results:not([data-many-columns]) > .structured-csv-records { display: block; }
   .structured-csv-results > .structured-table-scroll { display: none; }
 }
+
+
+.structured-previous {
+  border-inline-start: 1px solid var(--line);
+  margin-block: var(--space-4) var(--space-6);
+  padding-inline-start: var(--space-3);
+  color: var(--muted);
+}
+.structured-previous h3 { margin: 0; font: var(--text-ui) var(--font-ui); font-weight: 600; }
+.structured-previous p { margin-block: var(--space-1) 0; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -201,7 +201,9 @@ def main():
         if args.ceo_review:
             def delayed_first_token(_request):
                 sleep(1.8)
-                return {"kind": "text", "text": "晨报首要事项：今日交付计划 1000 台。", "delay": 1}
+                return {"kind": "text", "text": "晨报首要事项：今日交付计划 1000 台。\n\n" +
+                        "\n\n".join(f"晨报第 {i} 项：交付计划和异常批次需要分别核对。" for i in range(1, 17)),
+                        "delay": 1}
 
             steps = [
                 {"kind": "text", "text": "九点例会尚未开始。"},
@@ -209,10 +211,40 @@ def main():
                 {"kind": "tool", "name": "create_web_artifact", "args": {
                     "name": "delivery-brief.html",
                     "html": '<!doctype html><html lang="zh"><meta charset="utf-8"><title>交付摘要</title>'
-                            '<h1>今日交付摘要</h1><p>模拟早报：960 台</p></html>',
+                            '<h1>今日交付摘要</h1><p>模拟早报：960 台</p>'
+                            '<a href="https://never-navigate.test/dispatch" target="_top">外部报告</a></html>',
                 }},
                 {"kind": "text", "text": "交付摘要已生成，是模拟资料。"},
+                {"kind": "text", "text": "以下是补充核对。\n\n" + "\n\n".join(
+                    f"附录第 {i} 条：各批次证据应单独留存，不能用晚间估计替代日内早报。" for i in range(1, 13))},
+                {"kind": "text", "text": "算力样本已经收到，正在等待下一批。", "delay": 12},
+                {"kind": "text", "text": "排队数据已收到：当前有 3 项。", "delay": 2.5},
+                {"kind": "text", "text": "采样口径：每 5 分钟记录一次，连续三点 60%、75%、80%。", "delay": 1.5},
+                {"kind": "http_error", "status": 400},
+                {"kind": "text", "text": "补齐故障来源：供应侧队列为 2 项。"},
+                {"kind": "text", "text": json.dumps({
+                    "body": "供应预算以两份报价原件为事实；调整幅度为演练假设。",
+                    "component": {"type": "panel", "title": "预算调整桥接", "layout": {
+                        "type": "chart", "kind": "waterfall", "x": {"label": "变动项"},
+                        "y": {"label": "预算", "unit": "万元"}, "categories": ["基准", "质检增加", "配送扣减", "不变项"],
+                        "series": [{"label": "变动", "values": [18, 2, -1, 0]}],
+                    }},
+                }, ensure_ascii=False)},
+                {"kind": "text", "text": "### 未发送的邮件草稿\n\n请分别确认验收报告和配送范围，报价金额暂不调整。"},
+                {"kind": "text", "text": json.dumps({
+                    "body": "### 今日缺口 80 台\n\n已确认 920 台，不是明日预测。早报 960 台低于计划 1000 台，先差 40 台；从早报到修订又减少 40 台。",
+                    "component": {"type": "panel", "title": "交付情景推演",
+                        "state": [{"name": "addition", "kind": "number", "label": "补回数量", "default": 0,
+                                   "min": 0, "max": 80, "step": 1, "unit": "台"}],
+                        "layout": {"type": "vstack", "children": [
+                            {"type": "slider", "bind": "addition"},
+                            {"type": "metric", "label": "情景预计", "value": {"expr": "920 + addition"}, "unit": "台"},
+                        ]}},
+                    "tail": "来源：今日交付.csv 修订结果；情景为假设，不会写回交付数据。",
+                }, ensure_ascii=False)},
+                {"kind": "text", "text": "交接清点已开始，本段已经记下。", "delay": 40},
                 {"kind": "text", "text": "今天辛苦了。"},
+                {"kind": "text", "text": "早上好，准备就绪。"},
             ]
         if args.startup_scene:
             with Store(data).connect() as db:
@@ -252,7 +284,7 @@ def main():
                                       for n in range(1, 19))
                 )},
             ]
-        with FakeProvider("openai", steps, concurrent_steps=args.release_review) as model:
+        with FakeProvider("openai", steps, concurrent_steps=args.release_review or args.ceo_review) as model:
             with Store(data).connect() as db:
                 db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                            ("delivery-test", "本机假供应商", "openai", model.base_url,

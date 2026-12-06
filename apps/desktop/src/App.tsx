@@ -388,7 +388,7 @@ export default function App() {
   });
   const workspaceProgress: WorkspaceProgress[] = [
     ...(taskStructured?.status === "loading" ? [{
-      key: `structured-${taskStructured.id}`, title: taskStructured.title, detail: "正在核对材料",
+      key: `structured-${taskStructured.id}`, title: taskStructured.title, detail: `第 ${taskStructured.version} 版 · 正在核对材料`,
     }] : []),
     ...(taskWorkbench?.phase === "loading" ? [{
       key: `analysis-${taskWorkbench.id}`, title: "数据分析",

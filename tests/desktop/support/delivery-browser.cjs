@@ -157,7 +157,7 @@ async function main() {
   let provider, core, browser, page;
   const events = [];
   const forward = (packet) => {
-    if (runSuggestions || runDiscovery || runGlobalSurface) events.push(packet);
+    if (runSuggestions || runDiscovery || runGlobalSurface || runCeoReview) events.push(packet);
     if (page) void page.evaluate((event) => window.__deliveryDispatch?.(event), packet).catch(() => {});
   };
   let failed = true;
@@ -251,9 +251,26 @@ async function main() {
         await require("./supply-browser.cjs").supplyReview(page, { files: supplyFiles, request: packet => core.request(packet) });
       } else if (runCeoReview) {
         await require("../scenarios/ceo-review.cjs").ceoReview(page, {
-          calls, request: packet => core.request(packet),
-          async restart() {
-            await core.close();
+          calls, data, events, request: packet => core.request(packet),
+          ageTimeline() {
+            const seed = spawnSync(python, ["-c", [
+              "import pathlib, sqlite3, sys",
+              "d = pathlib.Path(sys.argv[1]).resolve(strict=True)",
+              "assert d.parent.name.startswith('yunyi-delivery-')",
+              "with sqlite3.connect(d / 'yunyi.sqlite3', timeout=8) as db:",
+              "    db.execute(\"UPDATE message SET created=datetime('now','-7 days')\")",
+            ].join("\n"), data], { encoding: "utf8" });
+            assert.equal(seed.status, 0, seed.stderr || String(seed.error));
+          },
+          stageDocuments() {
+            const seed = spawnSync(python, ["-X", "utf8", path.join(__dirname, "seed-ceo-documents.py"), data],
+              { encoding: "utf8" });
+            assert.equal(seed.status, 0, seed.stderr || String(seed.error));
+            return JSON.parse(seed.stdout);
+          },
+          async restart({ crash = false } = {}) {
+            if (crash) await core.crash();
+            else await core.close();
             core = start("delivery-core.py", data, forward);
             await core.ready;
             await page.reload();

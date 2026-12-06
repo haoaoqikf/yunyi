@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Panel, ResourceReference } from "./client";
 import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEvidence";
 import { Button } from "./design-system/components/Button";
@@ -130,6 +130,15 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
   inlineEvidence: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
 }) {
   const heading = useId();
+  const lastComplete = useRef<{ id: number; version: number; summary: string } | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (snapshot.status === "complete" && snapshot.summary
+        && (lastComplete.current?.id !== snapshot.id || lastComplete.current.version <= snapshot.version)) {
+      lastComplete.current = { id: snapshot.id, version: snapshot.version, summary: snapshot.summary };
+    }
+  }, [snapshot.id, snapshot.version, snapshot.status, snapshot.summary]);
+  const previous = snapshot.status === "loading" && lastComplete.current?.id === snapshot.id
+    && lastComplete.current.version < snapshot.version ? lastComplete.current : undefined;
   return <section className="structured-workspace" aria-labelledby={heading}>
     <header>
       <div><h2 id={heading}>{snapshot.title}</h2><p>第 {snapshot.version} 版</p></div>
@@ -139,6 +148,10 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
     {snapshot.status !== "complete" && <p role="status" className="structured-status">
       {snapshot.status === "loading" ? "正在核对材料…" : snapshot.status === "partial" ? "部分材料暂不可用。" : "本次分析未完成。"}
     </p>}
+    {previous && <section className="structured-previous" aria-label="上一次完成的结果">
+      <h3>上次结果 · 第 {previous.version} 版</h3>
+      <p>{previous.summary}</p>
+    </section>}
     {snapshot.spatial && <SpatialEvidence spatial={snapshot.spatial} rows={snapshot.rows}
       onSelect={key => {
         inspect(key);

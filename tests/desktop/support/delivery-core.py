@@ -99,7 +99,7 @@ if __name__ == "__main__":
 
         tools.send2trash = fixture_trash
 
-    if args.discovery or args.global_surface:
+    if args.discovery or args.global_surface or args.ceo_review:
         from datetime import datetime, timedelta, timezone
         from email.utils import format_datetime
         from xml.etree.ElementTree import Element, SubElement, tostring
@@ -111,7 +111,7 @@ if __name__ == "__main__":
         )
 
         def feed_fixture(url):
-            if args.global_surface:
+            if args.global_surface or args.ceo_review:
                 from time import monotonic, sleep
                 (data / "feed-requested").touch()
                 deadline = monotonic() + 45
@@ -158,6 +158,10 @@ if __name__ == "__main__":
                         ("LumenMesh v3.1.0 released with previous CSS patches", "release-notes",
                          "An older archive item also links to the same release notes."),
                     ])
+            if args.ceo_review:
+                articles = [("NOVAFLEET 交付异常：北区 A 批次暂缓", "dispatch-delay",
+                             "供货测试材料：北区批次暂缓，需核对交付。")]
+                (data / f"ceo-feed-{feed_index + 1}-read").touch()
             for title, slug, evidence in articles:
                 item = SubElement(channel, "item")
                 SubElement(item, "title").text = title
@@ -200,6 +204,30 @@ if __name__ == "__main__":
 
         service.Service = ExperimentService
         import_module("yunyi_core.__main__").Service = ExperimentService
+    if args.ceo_review:
+        # Hold only the correction's CSV projection. Upload, hashing, versioning and computation remain production code.
+        from time import monotonic, sleep
+        from yunyi_core import csv_workspace
+        csv_project = csv_workspace.project
+
+        def project_csv_with_source_latency(sources, selection, read):
+            if (data / "ceo-hold-csv").is_file() and sources[-1]["resource"]["name"] == "今日交付.csv":
+                (data / "ceo-csv-started").touch()
+                deadline = monotonic() + 20
+                while (data / "ceo-hold-csv").is_file() and monotonic() < deadline:
+                    sleep(.02)
+            if ((data / "ceo-hold-old-csv").is_file()
+                    and sources[-1]["resource"]["name"] == "旧版重算.csv"):
+                (data / "ceo-old-csv-started").touch()
+                deadline = monotonic() + 20
+                while (data / "ceo-hold-old-csv").is_file() and monotonic() < deadline:
+                    sleep(.02)
+                result = csv_project(sources, selection, read)
+                (data / "ceo-old-csv-finished").touch()
+                return result
+            return csv_project(sources, selection, read)
+
+        csv_workspace.project = project_csv_with_source_latency
     if args.suggestions:
         readings = iter((64, 68))
 
