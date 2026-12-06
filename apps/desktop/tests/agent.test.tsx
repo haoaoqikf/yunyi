@@ -27,7 +27,7 @@ it("按需读取过程，停止动作可在生成期间使用，完成后自动�
   const act = vi.fn(async () => {});
   const { rerender } = render(<RunSurface surface={running} act={act} busy />);
   expect(call).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: /查看过程/ }));
+  fireEvent.click(screen.getByRole("button", { name: "执行过程" }));
   expect((await screen.findByRole("listitem")).textContent).toContain("搜索网页");
   expect(call).toHaveBeenCalledWith("agent.steps", { run: 3 });
   fireEvent.click(screen.getByRole("button", { name: "停止" }));
@@ -40,6 +40,6 @@ it("按需读取过程，停止动作可在生成期间使用，完成后自动�
   />);
   expect(screen.queryByRole("listitem")).toBeNull();
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /已完成 查看过程/ }));
+  fireEvent.click(screen.getByRole("button", { name: "执行过程" }));
   expect(await screen.findByRole("listitem")).toBeTruthy();
 });

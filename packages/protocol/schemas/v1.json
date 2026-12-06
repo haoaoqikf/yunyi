@@ -111,6 +111,10 @@
                   },
                   "state": {
                     "type": "string"
+                  },
+                  "summary": {
+                    "type": "string",
+                    "maxLength": 160
                   }
                 }
               }

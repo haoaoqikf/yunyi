@@ -8,8 +8,9 @@
         "steps": [
           {
             "seq": 1,
-            "title": "search_web",
-            "state": "完成"
+            "title": "search_history",
+            "state": "完成",
+            "summary": "返回 1 条历史记录。"
           }
         ]
       }
@@ -100,12 +101,14 @@
             }
           }
         ],
-        "streaming": {
-          "question": 21,
-          "seq": 3,
-          "body": "可恢复的实验",
-          "components": []
-        }
+        "streams": [
+          {
+            "question": 21,
+            "seq": 3,
+            "body": "可恢复的实验",
+            "components": []
+          }
+        ]
       }
     },
     {
@@ -428,12 +431,14 @@
       "id": "resume",
       "result": {
         "messages": [],
-        "streaming": {
-          "question": 9,
-          "seq": 3,
-          "body": "从右端释放",
-          "components": []
-        }
+        "streams": [
+          {
+            "question": 9,
+            "seq": 3,
+            "body": "从右端释放",
+            "components": []
+          }
+        ]
       }
     },
     {
@@ -849,16 +854,18 @@
       "kind": "response",
       "id": "resume",
       "result": {
-        "streaming": {
-          "question": 9,
-          "seq": 3,
-          "body": "读图",
-          "components": [
-            {
-              "type": "html"
-            }
-          ]
-        }
+        "streams": [
+          {
+            "question": 9,
+            "seq": 3,
+            "body": "读图",
+            "components": [
+              {
+                "type": "html"
+              }
+            ]
+          }
+        ]
       }
     },
     {

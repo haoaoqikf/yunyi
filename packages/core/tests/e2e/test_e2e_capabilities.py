@@ -130,7 +130,9 @@ def test_task_continues_past_previous_request_and_tool_limits(tmp_path):
         sent = h.chat("整理我关注的事项")
         assert h.reply_to(sent["id"])["body"] == "事项整理完毕。"
         run = h.surface("run", pending=False)
-        assert run["payload"]["calls"] == 13
+        assert run["payload"]["calls"] == run["payload"]["step_count"] == 13
+        steps = h.core.request("agent.steps", {"run": run["run"]})["steps"]
+        assert [step["summary"] for step in steps] == ["没有已登记的关注事项。"] * 13
         assert len(h.provider.requests) >= 14
         assert not run["actions"]
         assert not h.surfaces("delegation")

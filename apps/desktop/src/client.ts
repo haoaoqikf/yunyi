@@ -329,6 +329,7 @@ export interface Surface {
     note?: string;
     state?: string;
     calls?: number;
+    step_count?: number;
     step?: string;
     workdir?: string;
     items?: {

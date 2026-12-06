@@ -109,6 +109,14 @@ def main():
 
             steps = [
                 short_answer,
+                {"kind": "tool", "name": "search_history", "args": {"query": "收到首段正文"}},
+                {"kind": "tool", "name": "list_background_tasks", "args": {}},
+                {"kind": "tool", "name": "list_items", "args": {}},
+                {"kind": "tool", "name": "create_web_artifact", "args": {
+                    "name": "work-summary.html", "html": HTML,
+                }},
+                {"kind": "text", "text": "已核对历史、后台任务和关注事项，并生成了汇总网页。"},
+
                 {"kind": "tool", "name": "create_web_artifact", "args": {
                     "name": "voltage.html", "html": VISUAL_HTML, "inline_visual": True,
                 }},

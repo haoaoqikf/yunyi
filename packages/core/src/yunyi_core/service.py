@@ -175,6 +175,7 @@ class Service:
             calls = db.execute(
                 "SELECT COUNT(*) FROM agent_step WHERE run=? AND kind='result'", (run,)
             ).fetchone()[0]
+            step_count = len(steps_for_run(db, run, summaries=False))
             step = db.execute(
                 "SELECT title FROM agent_step WHERE run=? AND kind='tool' ORDER BY seq DESC LIMIT 1",
                 (run,),
@@ -182,6 +183,7 @@ class Service:
         return {
             "state": row["state"],
             "calls": calls,
+            "step_count": step_count,
             "step": step["title"] if step else "",
             "workdir": row["workdir"] or "",
         }

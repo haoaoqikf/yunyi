@@ -1,6 +1,6 @@
 import { Button } from "./design-system/components/Button";
-import { ChevronDown, ChevronRight } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
 import { call, errorText, type Surface } from "./client";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
@@ -31,27 +31,32 @@ const TOOL_LABELS: Record<string, string> = {
   manage_background_task: "调整后台任务",
   write_background_script: "编写后台脚本",
   show_tasks: "查看当前任务",
+  list_background_tasks: "查看后台任务",
+  create_web_artifact: "生成网页",
+  download_file: "下载文件",
+  export_resource: "保存文件",
   show_file: "显示文件",
   request_confirmation: "请求确认",
   move_to_trash: "移入回收站",
   request_workspace_for_task: "请求配置工作目录",
 };
 
-type Step = { seq: number; title: string; state: string };
+type Step = { seq: number; title: string; state: string; summary?: string };
 
 export function runNumber(surface: Surface) {
   return surface.run ?? Number(surface.id.replace(/^run:/, ""));
 }
 
 function toolLabel(name: string) {
-  return TOOL_LABELS[name] ?? "执行工具";
+  return TOOL_LABELS[name] ?? "处理请求";
 }
 
 export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
-  const { state = "", step } = surface.payload;
+  const { state = "", step, step_count } = surface.payload;
   const [expandedPhase, setExpandedPhase] = useState<Surface["phase"]>();
   const expanded = expandedPhase === surface.phase;
   const historyId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
   const [steps, setSteps] = useState<Step[]>();
   const [failure, setFailure] = useState("");
   const [retry, setRetry] = useState(0);
@@ -75,55 +80,68 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
     return () => { active = false; };
   }, [expanded, run, surface.revision, retry]);
 
-  const Chevron = expanded ? ChevronDown : ChevronRight;
+  const completed = state === "完成" && surface.phase === "settled";
   const canStop = surface.actions.some((action) => action.id === "stop");
+  const currentStep = state === "执行中" && step ? TOOL_LABELS[step] : undefined;
+  const count = step_count ?? steps?.length;
 
   return (
-    <section className="surface-run" data-completed={state === "完成" && !expanded} aria-label="任务执行">
+    <section className="surface-run" data-completed={completed}
+      data-error={state === "失败" || undefined} aria-label="任务执行"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !expanded || event.defaultPrevented) return;
+        if (!(event.target instanceof HTMLElement) || !event.target.closest(".run-heading, .run-history")) return;
+        event.stopPropagation();
+        setExpandedPhase(undefined);
+        trigger.current?.focus({ preventScroll: true });
+      }}>
       <div className="run-heading">
-        <Button
-          variant="quiet" className="run-toggle"
-          type="button"
+        <Button ref={trigger} variant="quiet" className="run-toggle" aria-label="执行过程"
           aria-expanded={expanded}
           aria-controls={historyId}
           onClick={() => setExpandedPhase(expanded ? undefined : surface.phase)}
         >
-          <Chevron size={16} aria-hidden="true" />
-          <strong>{STATES[state] ?? state}</strong>
-          <small>{expanded ? "收起过程" : "查看过程"}</small>
+          执行过程
+          {!!count && <span className="run-count">{count} 步</span>}
+          <ChevronRight size={13} aria-hidden="true" />
         </Button>
+        {!completed && state && <span role="status" className="run-status">
+          {STATES[state] ?? state}{currentStep && <span className="run-current"> · {currentStep}</span>}
+        </span>}
         {canStop && (
-          <Button
-            variant="quiet"
-            disabled={stopping}
+          <Button variant="quiet" disabled={stopping}
             onClick={() => {
               setStopping(true);
               void act("stop").finally(() => setStopping(false));
-            }}
-          >
+            }}>
             {stopping ? "正在停止…" : "停止"}
           </Button>
         )}
       </div>
-      {state === "执行中" && step && <p className="run-detail">最近一步 · {toolLabel(step)}</p>}
       {children}
-      <div id={historyId} hidden={!expanded}>
+      <div id={historyId} className="run-history" hidden={!expanded}>
         {expanded && (
           failure ? (
             <p className="run-detail" role="alert">
               {failure} <Button variant="quiet" onClick={() => setRetry(retry + 1)}>重试</Button>
             </p>
           ) : steps?.length ? (
-            <ul className="run-steps">
-              {steps.map((item) => (
+            <ol className="run-steps" role="list">
+              {steps.map((item, index) => (
                 <li key={item.seq}>
-                  <span>{toolLabel(item.title)}</span>
-                  <small>{STATES[item.state] ?? item.state}</small>
+                  <span className="run-step-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                  <div>
+                    <div className="run-step-title">
+                      <span>{toolLabel(item.title)}</span>
+                      {item.state !== "完成" && <small>{STATES[item.state] ?? item.state}</small>}
+                    </div>
+                    {item.summary && <p className="run-step-summary">{item.summary}</p>}
+                  </div>
                 </li>
               ))}
-            </ul>
+            </ol>
           ) : (
-            <p className="run-detail">{steps ? "暂无工具步骤" : "正在加载过程…"}</p>
+            <p className="run-detail" role="status">{steps ? "暂无工具步骤" : "正在加载过程…"}</p>
           )
         )}
       </div>

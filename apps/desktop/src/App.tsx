@@ -945,25 +945,31 @@ export default function App() {
     setModals((current) => current.filter((item) => item.id !== closed.id));
   }
   const byMessage = useMemo(() => indexSurfaces(data.surfaces ?? []), [data.surfaces]);
+  const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
+  const answerByQuestion = useMemo(() => new Map(messages.flatMap((m) =>
+    m.role === "云仪" && m.reply_to != null ? [[m.reply_to, m.id] as const] : [])), [messages]);
+  function movesToAnswer(surface: Surface, attached: Surface[]) {
+    return surface.kind === "run" && surface.message !== null && answerByQuestion.has(surface.message)
+      && !attached.some((item) => item.kind !== "run" && item.phase === "pending" && item.run === runNumber(surface));
+  }
+  function slot(surface: Surface, children?: ReactNode) {
+    return <SurfaceSlot key={surface.id} surface={surface} busy={busy}
+      act={(action, extra) => act(surface, action, extra)} onOpen={() => openModal(surface)}
+      error={surfaceError?.id === surface.id ? surfaceError.text : undefined}>
+      {children}
+    </SurfaceSlot>;
+  }
+  function answerRuns(m: ChatMessage) {
+    if (m.role !== "云仪" || m.reply_to == null || answerByQuestion.get(m.reply_to) !== m.id) return [];
+    const attached = byMessage.get(m.reply_to) ?? [];
+    return attached.filter((surface) => movesToAnswer(surface, attached));
+  }
   function messageSurfaces(message: number) {
     const attached = byMessage.get(message) ?? [];
     const runs = new Set(attached.filter((surface) => surface.kind === "run").map(runNumber));
-    function slot(surface: Surface, children?: ReactNode) {
-      return (
-        <SurfaceSlot
-          key={surface.id}
-          surface={surface}
-          busy={busy}
-          act={(action, extra) => act(surface, action, extra)}
-          onOpen={() => openModal(surface)}
-          error={surfaceError?.id === surface.id ? surfaceError.text : undefined}
-        >
-          {children}
-        </SurfaceSlot>
-      );
-    }
     return attached.map((surface) => {
       if (surface.kind === "run") {
+        if (movesToAnswer(surface, attached)) return null;
         const run = runNumber(surface);
         return slot(surface, attached.filter(
           (item) => item.kind !== "run" && item.run === run && item.phase === "pending",
@@ -973,7 +979,6 @@ export default function App() {
       return slot(surface);
     });
   }
-  const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
   const [visiblePending, setVisiblePending] = useState<ReadonlySet<string>>(new Set());
   const [pendingDestination, setPendingDestination] = useState<string | null>(null);
   useEffect(() => {
@@ -1086,6 +1091,7 @@ export default function App() {
                 <time dateTime={m.created} tabIndex={m.role === "用户" ? 0 : undefined}>{localTime(m.created)}</time>
                 {(m.status === "回答中断" || m.status === "已停止") && <small>{m.status}</small>}
               </div>
+              {answerRuns(m).map((surface) => slot(surface))}
               <MessageContent
                 message={m}
                 stream={stream}

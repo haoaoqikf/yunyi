@@ -93,11 +93,12 @@ async function main() {
   await shot("trust-before");
 
   await trust.getByRole("button", { name: "永久授权全部功能" }).click();
-  const completed = run.getByRole("button", { name: /已完成.*查看过程/ });
+  const result = article.locator('xpath=following-sibling::article[1][@data-author="assistant"]');
+  const completed = result.getByRole("button", { name: "执行过程", exact: true });
   await completed.waitFor({ timeout: 45000 });
   check(fs.readFileSync(target, "utf8") === "界面验收写入。", "授权后写入生效");
   await completed.click();
-  await run.locator(".run-steps").getByText("写入文件", { exact: true }).waitFor();
+  await result.locator(".run-steps").getByText("写入文件", { exact: true }).waitFor();
   check(true, "展开后可查看已执行的写入步骤");
   check(
     (await trust.innerText()).includes("已永久授权全部功能"),
