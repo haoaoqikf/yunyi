@@ -4,7 +4,7 @@ const { randomUUID, createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { businessShot } = require("../support/business-evidence.cjs");
-const { reviewDocuments } = require("./ceo-documents.cjs");
+const { reviewDocuments, reviewStorageOriginal } = require("./ceo-documents.cjs");
 const { reviewParallel } = require("./ceo-parallel.cjs");
 const { reviewSuppliers } = require("./ceo-suppliers.cjs");
 
@@ -248,7 +248,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await editor.clear();
   record(65, "继续回到同一任务及选中证据、草稿", "A 行证据、960 汇总和任务 ID 保持，草稿未丢");
 
-  const { docB, pdf, pdfClose, preview } = await reviewDocuments(page, {
+  const { docB, pdf, pdfClose, preview, documents } = await reviewDocuments(page, {
     calls, data, rpc, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments,
   });
 
@@ -461,9 +461,24 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await ask("按 factory 分组，汇总 reported，减去 hold，对照 plan");
   await summary.getByText(correctedSummary).waitFor();
 
-  await ask("返回对话");
+  const beforeDraft = await snapshot();
+  const draftBase = `交接草稿：今日交付第 ${beforeDraft.version} 版，实绩 920 台。`;
+  await editor.fill(draftBase);
+  const sendsBeforeDraft = sent();
+  await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await ordinary.waitFor();
-
+  assert.equal(await editor.inputValue(), draftBase);
+  await editor.press("End");
+  await editor.press("Space");
+  await page.keyboard.insertText("请复核暂缓项。");
+  assert.equal(await editor.inputValue(), draftBase + " 请复核暂缓项。");
+  assert.equal(sent(), sendsBeforeDraft);
+  const afterDraft = await snapshot();
+  assert.equal(afterDraft.version, beforeDraft.version);
+  assert.match(afterDraft.summary, correctedSummary);
+  assert.match((await snapshot(morningVersion)).summary, morning);
+  record(89, "返回对话修改交接草稿不回滚任务", "从实际交付工作台退出后草稿仍可编辑；未发送，当前 920 版本和历史 960 同时保留");
+  await editor.clear();
   await ask("打开历史");
   const history = page.getByRole("region", { name: "历史记录", exact: true });
   const search = history.getByRole("searchbox", { name: "搜索历史", exact: true });
@@ -579,6 +594,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await ask("返回对话");
   await tasks.waitFor({ state: "hidden" });
   record("geo-reuse", "英语列、合法零纬度、越界和版本变化", "换为野外观测 CSV；经度 ±179.9 可读，越界单列，筛选换版后清除旧选点");
+  await reviewStorageOriginal(page, { ask, docs: documents, calls, record });
   await ask("看储能并网的计划和实际时间线。");
   const plan = page.getByRole("region", { name: "储能并网里程碑", exact: true });
   await plan.locator(".panel-timeline").waitFor();

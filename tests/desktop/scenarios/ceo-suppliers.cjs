@@ -9,6 +9,7 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
   const right = table.getByRole("row", { name: /滨浦/ });
   await left.getByRole("cell", { name: "180000", exact: true }).waitFor();
   await right.getByRole("cell", { name: "180000", exact: true }).waitFor();
+  const sourceYuan = Number(await left.getByRole("cell", { name: "180000", exact: true }).textContent());
   record(51, "商用航天供应商和金额可同时查看", "真实独立 CSV 工作台保留报价和履约列，预算页与供应商联动未验", "partial");
   await left.getByRole("cell", { name: "含逐批验收报告", exact: true }).waitFor();
   await right.getByRole("cell", { name: "仅厂门交货", exact: true }).waitFor();
@@ -26,6 +27,9 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
   await plot.locator('summary[aria-label="图表选项"]').click();
   await plot.getByRole("button", { name: "数据", exact: true }).click();
   const values = plot.getByRole("table", { name: "图表数据", exact: true });
+  await values.getByRole("columnheader", { name: /累计值.*万元/ }).waitFor();
+  assert.equal(await values.getByRole("row", { name: /基准/ }).getByRole("cell").last().innerText(), String(sourceYuan / 10000));
+  record(54, "原报价以元呈现、预算图按万元核对", "独立复算 180000 / 10000 = 18，实际预算图读数显示 18 万元；未验自动换算或切换单位", "partial");
   await values.getByRole("row", { name: /配送扣减.*[−-]1/ }).waitFor();
   await values.getByRole("row", { name: /不变项.*0/ }).waitFor();
   record(55, "瀑布图不用只靠颜色理解扣减", "读数表明示扣减 −1 和真实零；图表单位为万元");

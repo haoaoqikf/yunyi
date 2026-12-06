@@ -129,6 +129,30 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   record(106, "失效原件引用不锁定界面", "伪造失效本地现场后重开，核心未读取无效 ID，输入可用");
   if (!await tasks.isVisible()) await ask("继续当前分析");
   await summary.getByText(morning).waitFor();
-  return { docB, pdf, pdfClose, preview };
+  return { docB, pdf, pdfClose, preview, documents };
 
+};
+
+
+exports.reviewStorageOriginal = async function reviewStorageOriginal(page, { ask, docs, calls, record }) {
+  const count = calls.length;
+  await ask("找一下历史里东湾储能的并网核准材料");
+  const history = page.getByRole("region", { name: "历史记录", exact: true });
+  const result = history.getByRole("region", { name: "匹配结果", exact: true });
+  await result.getByRole("button", { name: /查看详情：登记东湾储能/ }).click();
+  await history.getByText(/GRID-E-12/).waitFor();
+  await history.getByRole("button", { name: "并网核准.pdf", exact: true }).click();
+  const opened = page.getByRole("complementary", { name: "并网核准.pdf 资源面板", exact: true });
+  await opened.getByText("1 / 3", { exact: true }).waitFor();
+  await page.waitForFunction(() => {
+    const c = document.querySelector('aside[aria-label="并网核准.pdf 资源面板"] canvas');
+    if (!c?.width || !c?.height) return false;
+    const [r, g, b] = c.getContext("2d").getImageData(c.width / 2, c.height / 2, 1, 1).data;
+    return r < 12 && g > 244 && b < 12;
+  });
+  assert(calls.slice(count).some(call => call.method === "resource.get" && call.params.id === docs.storage_grid));
+  assert(!calls.slice(count).some(call => call.method === "resource.get" && call.params.id === docs.storage_decoy));
+  await opened.getByRole("button", { name: "关闭", exact: true }).click();
+  if (await history.isVisible()) await ask("返回对话");
+  record(34, "从项目关键词找到正确的并网原件", "两个文件同名、先用项目名查历史，实际资源 ID 和 PDF 首屏均为东湾；未验证从地图直接打开并网文件", "partial");
 };

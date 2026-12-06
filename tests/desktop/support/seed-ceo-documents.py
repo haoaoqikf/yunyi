@@ -34,4 +34,8 @@ register("photo", "打开北区质检照片", "北区批次照片已登记。",
          "北区批次.png", png(128, 64), "image")
 register("bad", "打开归档损坏的文件", "北区归档文件（损坏输入）。",
          "北区损坏档案.pdf", b"invalid PDF data", "pdf")
+register("storage_grid", "登记东湾储能的并网核准材料", "东湾储能的正式并网核准。辨识码 GRID-E-12。",
+         "并网核准.pdf", pdf((b"0 1 0", b"0 0 1", b"1 0 0")), "pdf")
+register("storage_decoy", "登记西湾储能的并网核准材料", "西湾储能的正式并网核准。辨识码 GRID-W-20。",
+         "并网核准.pdf", pdf((b"1 0 0", b"0 1 0", b"0 0 1")), "pdf")
 print(json.dumps(out))
