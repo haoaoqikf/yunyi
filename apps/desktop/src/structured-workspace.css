@@ -35,3 +35,31 @@
 .structured-intervention ul { padding-inline-start: var(--space-5); }
 .structured-intervention li + li { margin-block-start: var(--space-2); }
 .structured-intervention small { color: var(--muted); }
+
+.structured-csv-controls { margin-block: var(--space-4) var(--space-6); }
+.structured-csv-controls > summary { color: var(--accent); cursor: pointer; width: fit-content; }
+.structured-csv-controls > form { margin-block-start: var(--space-3); }
+.structured-csv-controls fieldset {
+  border: 0; margin: 0 0 var(--space-3); padding: 0; min-inline-size: 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: var(--space-3);
+}
+.structured-csv-controls label { display: grid; gap: var(--space-1); min-inline-size: 0; }
+.structured-csv-controls label > span { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.structured-csv-controls label :is(input, select) { width: 100%; min-inline-size: 0; }
+.structured-csv-controls form > div { display: flex; align-items: center; gap: var(--space-2); }
+.structured-csv-records details { border-block-end: 1px solid var(--line); padding: var(--space-3) 0; }
+.structured-csv-records :is(summary, dd) { overflow-wrap: anywhere; }
+.structured-csv-records summary { cursor: pointer; }
+.structured-csv-records dl { margin: var(--space-3) 0; }
+.structured-csv-records dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-2); }
+.structured-csv-records dt { color: var(--muted); overflow-wrap: anywhere; }
+.structured-csv-records dd { margin: 0; }
+
+
+.structured-csv-results { container: csv-results / inline-size; }
+.structured-csv-results:not([data-many-columns]) > .structured-csv-records { display: none; }
+@container csv-results (width < 440px) {
+  .structured-csv-results:not([data-many-columns]) > .structured-csv-records { display: block; }
+  .structured-csv-results > .structured-table-scroll { display: none; }
+}

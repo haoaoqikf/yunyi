@@ -250,7 +250,15 @@ async function main() {
       } else if (runSupplyReview) {
         await require("./supply-browser.cjs").supplyReview(page, { files: supplyFiles, request: packet => core.request(packet) });
       } else if (runCeoReview) {
-        await require("../scenarios/ceo-review.cjs").ceoReview(page, { calls });
+        await require("../scenarios/ceo-review.cjs").ceoReview(page, {
+          calls, request: packet => core.request(packet),
+          async restart() {
+            await core.close();
+            core = start("delivery-core.py", data, forward);
+            await core.ready;
+            await page.reload();
+          },
+        });
       } else if (runStartupScene) {
         await require("../scenarios/startup-scene.cjs").startupScene(page, { calls });
       } else if (runBusinessShell) {

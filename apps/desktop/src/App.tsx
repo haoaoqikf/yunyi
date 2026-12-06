@@ -985,7 +985,9 @@ export default function App() {
     const taskRevision = workspaceTaskRevision.current;
     // An explicit message/component reference wins over ambient analysis context.
     const selectedTask = !explicitChat && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
-    const appendToWorkspace = taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(text);
+    const appendToWorkspace = taskStructured?.acceptsAppend && (taskStructured.domain === "csv"
+      ? /^(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?$/i.test(text)
+      : /新增|补充|追加|补拍/.test(text));
     const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
     const selectedStructured = !explicitChat && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
     setInput("");

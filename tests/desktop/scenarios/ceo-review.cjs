@@ -1,8 +1,10 @@
 /** 首段真实入口验收。受控 HTTP 只提供模型回复，不注册 CEO 专用领域或绕过业务判断。 */
 const assert = require("node:assert/strict");
+const { randomUUID, createHash } = require("node:crypto");
+const fs = require("node:fs");
 const { businessShot } = require("../support/business-evidence.cjs");
 
-exports.ceoReview = async function ceoReview(page, { calls }) {
+exports.ceoReview = async function ceoReview(page, { calls, request, restart }) {
   const record = (id, expected, observed, status = "pass") =>
     console.log("CEO_BROWSER " + JSON.stringify({ id, expected, observed, status }));
   page.setDefaultTimeout(10000);
@@ -50,31 +52,145 @@ exports.ceoReview = async function ceoReview(page, { calls }) {
   record(8, "执行过程展开、没有原始工具协议", "实际生成网页工具有用户可读步骤；未覆盖失败与多工具", "partial");
   await process.click();
   await steps.first().waitFor({ state: "hidden" });
-  // Use the public composer with an ordinary local CSV, not a fake structured domain.
-  // Two source rows independently provide the exact business oracle from the acceptance plan.
+  const rpc = async (method, params = {}) => {
+    const result = await request({ version: 1, kind: "request", id: randomUUID(), method, params });
+    assert.equal(result.error, undefined, JSON.stringify(result.error));
+    return result.result;
+  };
   const files = page.locator('input[type=file][accept*="csv"]');
-  await files.setInputFiles({
-    name: "今日交付.csv", mimeType: "text/csv",
-    buffer: Buffer.from("factory,reported,hold,plan\nA,540,40,560\nB,420,0,440\n"),
-  });
-  const draft = page.getByText("今日交付.csv", { exact: true });
-  await draft.waitFor();
-  await ask("打开今日交付，读取这份 CSV，显示按工厂的计划与实绩。");
-  const knownGap = page.getByText(/当前版本只会按已支持的工作台格式处理材料/);
-  const opened = await Promise.race([
-    tasks.waitFor({ timeout: 10000 }).then(() => true),
-    knownGap.waitFor({ timeout: 10000 }).then(() => false),
-  ]);
-  if (opened) {
-    assert(await editor.isVisible());
-    record(11, "通用 CSV 进入交付工作台", "已打开工作空间；数字另验");
-  } else {
-    assert.equal(await tasks.count(), 0);
-    const req = calls.findLast(call => call.method === "chat.send");
-    assert.equal(req.params.structured_files[0].name, "今日交付.csv");
-    record(11, "通用 CSV 进入交付工作台", "正式核心拒绝非已支持工作台格式；未注册测试领域", "gap");
-    await page.getByRole("button", { name: "移除 今日交付.csv", exact: true }).click();
+  async function upload(name, text, prompt) {
+    await files.setInputFiles({ name, mimeType: "text/csv", buffer: Buffer.from(text) });
+    await page.getByRole("button", { name: "移除 " + name, exact: true }).waitFor();
+    await ask(prompt);
   }
+  const original = "factory,reported,hold,plan\nA,540,0,560\nB,420,0,440\n";
+  await upload("今日交付.csv", original, "打开今日交付，读取这份 CSV，显示按工厂的计划与实绩。");
+  const summary = tasks.locator(".structured-summary");
+  await summary.getByText(/原始视图，尚未汇总/).waitFor();
+  assert(await editor.isVisible());
+  const req = calls.findLast(call => call.method === "chat.send");
+  assert.equal(req.params.structured_files[0].name, "今日交付.csv");
+  const snapshot = async (version) => (await rpc("structured.get", { id, ...(version ? { version } : {}) })).structuredAnalyses[0];
+  const id = (await rpc("timeline")).structuredAnalyses[0].id;
+  const table = tasks.getByRole("table", { name: "分析结果" });
+  assert.equal((await snapshot()).domain, "csv");
+  await table.getByRole("cell", { name: "540", exact: true }).waitFor();
+  record(11, "通用 CSV 进入交付工作台", "上传 UI 到真实核心，直接显示可核对原始数据，输入不消失");
+
+  const objective = page.locator(".workspace-objective");
+  await objective.locator("summary").click();
+  await objective.getByText(/打开今日交付，读取这份 CSV/).waitFor();
+  await objective.getByText("第 1 版", { exact: true }).waitFor();
+  await objective.locator("summary").click();
+  record(12, "当前版和原问题可展开查看", "原话与第 1 版可见；日期不带结构化口径", "partial");
+  const controls = tasks.locator(".structured-csv-controls");
+  await controls.locator("summary").click();
+  await controls.getByLabel("汇总数值列").selectOption("reported");
+  await controls.getByLabel("按列分组").selectOption("factory");
+  await controls.getByLabel("逐行减去").selectOption("hold");
+  await controls.getByLabel("对照列").selectOption("plan");
+  await controls.getByRole("button", { name: "应用", exact: true }).click();
+  const morning = /合计：960 · plan合计：1000 · 比值：96%/;
+  await summary.getByText(morning).waitFor();
+  const morningVersion = (await snapshot()).version;
+  await table.getByRole("row", { name: /A.*540/ }).waitFor();
+  await table.getByRole("row", { name: /B.*420/ }).waitFor();
+  await tasks.getByRole("figure", { name: "分组汇总", exact: true }).locator(".common-chart svg, .plot canvas, .plot svg").first().waitFor();
+  record(13, "从原始数据得到 960 / 1000 和 96%", "核心汇总和对照值呈现在工作台");
+  record(14, "A 厂 540、B 厂 420，与早报合计一致", "二维柱图正常绘出，按厂表格分别 540、420");
+  const evidence = page.getByRole("complementary", { name: "分析依据", exact: true });
+  await table.getByRole("row", { name: /A.*540/ }).getByRole("button", { name: "核对", exact: true }).click();
+  await evidence.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
+  assert(await tasks.isVisible());
+  record(15, "按行打开右侧来源而不盖住中央图表", "右侧定位原始文件第 2 行，中央仍显示原任务");
+  // Same selection pipeline for explicit controls and natural-language filters.
+  await controls.getByLabel("筛选列").selectOption("factory");
+  await controls.getByLabel("等于", { exact: true }).fill("A");
+  await controls.getByRole("button", { name: "应用", exact: true }).click();
+  await summary.getByText(/合计：540/).waitFor();
+  assert.equal(await table.getByRole("rowheader", { name: "B", exact: true }).count(), 0);
+  await evidence.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
+  record(17, "按控件筛 A 厂，来源与 540 同步", "同任务仍挂右侧；B 厂从表格消失");
+  await ask("筛选 factory=B");
+  await summary.getByText(/合计：420/).waitFor();
+  assert.equal(await controls.getByLabel("等于", { exact: true }).inputValue(), "B");
+  await evidence.getByText("CSV 第 3 行", { exact: false }).first().waitFor();
+  assert.equal(await evidence.getByText("CSV 第 2 行", { exact: false }).count(), 0);
+  record(18, "对话换 B 厂，同步到控件、数值与依据", "控件值 B、合计 420，核对定位第 3 行");
+  await ask("清除筛选");
+  await summary.getByText(morning).waitFor();
+  await table.getByRole("rowheader", { name: "A", exact: true }).waitFor();
+  record(19, "清除筛选回到 960 并保留汇总口径", "两厂再次出现，未重建任务");
+  await ask("筛选 factory=不存在");
+  await summary.getByText(/没有匹配的记录/).waitFor();
+  assert.equal(await table.count(), 0);
+  record(20, "无匹配不得显示为真实零", "界面明确显示无匹配，无零值汇总");
+  await ask("清除筛选");
+  await summary.getByText(morning).waitFor();
+
+  const corrected = original.replace("540,0,560", "540,40,560");
+  await upload("今日交付.csv", corrected, "更新 CSV");
+  const correctedSummary = /合计：920 · plan合计：1000 · 比值：92%/;
+  await summary.getByText(correctedSummary).waitFor();
+  const revised = await snapshot();
+  assert.equal(revised.id, id);
+  assert.equal(revised.rows[0].values.value, "500");
+  assert.equal(revised.rows[1].values.value, "420");
+  assert.equal(revised.evidence[0].sha256, createHash("sha256").update(corrected).digest("hex"));
+  const older = await snapshot(morningVersion);
+  assert.match(older.summary, morning);
+  assert.equal(older.evidence[0].sha256, createHash("sha256").update(original).digest("hex"));
+  record(74, "同一任务更新来源后得到 A500、B420、920/1000、92%", "前端及真实核心一致，旧版 960 和原文件哈希保留");
+  await upload("不兼容.csv", "x,y\n1,2\n", "更新 CSV");
+  await page.getByText(/当前 CSV 没有所选列/).waitFor();
+  assert.equal((await snapshot()).version, revised.version, "无效修订不能覆盖有效版本");
+  await page.getByRole("button", { name: "移除 不兼容.csv", exact: true }).click();
+  await editor.clear();
+  const link = tasks.getByRole("link", { name: "下载分析与建议", exact: true });
+  const [saved] = await Promise.all([page.waitForEvent("download"), link.click()]);
+  const exported = JSON.parse(fs.readFileSync(await saved.path(), "utf-8"));
+  assert.equal(exported.version, revised.version);
+  assert.deepEqual(exported.rows, revised.rows);
+  assert.deepEqual(exported.evidence, revised.evidence);
+  assert.match(exported.summary, correctedSummary);
+  record(96, "导出与当前版本、结果、证据一致", "实际下载并解析 JSON，再逐项比对");
+  await page.getByRole("button", { name: "关闭提示", exact: true }).click();
+  await controls.locator("summary").click();
+  await tasks.getByRole("heading", { name: "CSV 工作台", exact: true }).scrollIntoViewIfNeeded();
+  await businessShot(page, "W04", "ceo-csv-dual-column");
+  await page.setViewportSize({ width: 420, height: 800 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  assert(await fit());
+  assert(await editor.isVisible());
+  const compact = tasks.getByRole("region", { name: "分析结果", exact: true });
+  await compact.locator("summary").filter({ hasText: "factory：A" }).click();
+  await compact.getByText("500", { exact: true }).waitFor();
+  await compact.getByRole("button", { name: "核对", exact: true }).click();
+  await tasks.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
+  assert(await fit(), "row and evidence disclosures must not create a horizontal page scrollbar");
+  record(113, "窄窗可查看交付全部关键字段和证据且不横拖",
+    "420px 深色使用可展开记录：A=500、原始第 2 行、输入可达，无页面横向溢出");
+  await businessShot(page, "W05", "ceo-csv-narrow-dark");
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await restart();
+  await summary.getByText(correctedSummary).waitFor();
+  assert.equal((await snapshot()).version, revised.version);
+  assert.match((await snapshot(morningVersion)).summary, morning);
+  record(110, "重启后恢复 920 且仍可只读 960 旧版", "重启实际核心后恢复同一任务；旧版与新版独立");
+  await ask("打开历史");
+  const auditHistory = page.getByRole("region", { name: "历史记录", exact: true });
+  const historySearch = auditHistory.getByRole("searchbox", { name: "搜索历史" });
+  await historySearch.fill("今日交付.csv");
+  await auditHistory.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
+  await auditHistory.getByText(morning).first().waitFor();
+  assert.equal((await snapshot()).version, revised.version);
+  record(92, "历史查看旧 960 不回滚当前 920", "实际界面回看旧版摘要，当前核心版本未变");
+  await auditHistory.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await summary.getByText(correctedSummary).waitFor();
+  record(93, "历史继续恢复最新 920", "原任务和新版汇总在中央工作台显示");
+  await ask("返回对话");
+  await ordinary.waitFor();
 
   // Open the actual registered HTML resource; using scripted provider content does not bypass rendering.
   await brief.click();
@@ -121,9 +237,22 @@ exports.ceoReview = async function ceoReview(page, { calls }) {
   assert(await editor.isVisible());
   assert(await fit());
   await businessShot(page, "W03", "ceo-html-narrow-dark");
-  record(113, "窄窗能读证据并继续输入、无整页横向溢出", "420px 深色、HTML 布局保持可用；未覆盖完整交付三栏降级", "partial");
+
   await preview.getByRole("button", { name: "关闭", exact: true }).click();
   await preview.waitFor({ state: "hidden" });
+  await upload("报名名单.csv", '\uFEFF地区,报名,扣除,目标,备注,编号\n"东,区",0,0,10,"第一行\n第二行",001\n北区,,0,10,缺数据,002\n',
+    "打开报名汇总");
+  await summary.getByText(/原始视图/).waitFor();
+  await tasks.getByText(/东,区/).waitFor();
+  await tasks.getByText(/东,区/).click();
+  await tasks.getByText("001", { exact: true }).waitFor();
+  await ask("按 地区 分组，汇总 报名，减去 扣除，对照 目标");
+  await summary.getByText(/缺失值不计入/).waitFor();
+  assert.match(await summary.innerText(), /报名 − 扣除合计：0/);
+  assert.doesNotMatch(await summary.innerText(), /比值：/);
+  record("reuse", "换一套列名与数据仍生效，不能把缺失算成 0",
+    "实际 UTF-8 BOM、引号内逗号、跨行字段与 001 前导 0；0 正常计入，缺值抑制比值");
+  await ask("返回对话");
   await ask("道一声晚安");
   await page.getByText("今天辛苦了。", { exact: true }).waitFor();
   assert.equal(await tasks.count(), 0);

@@ -1,7 +1,9 @@
-import { lazy, Suspense, useId } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 import type { Panel, ResourceReference } from "./client";
 import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEvidence";
 import { Button } from "./design-system/components/Button";
+import { Select } from "./design-system/components/FormControls";
+import { Input } from "./design-system/components/Input";
 import { useResourceUrl } from "./resource";
 import "./structured-workspace.css";
 
@@ -22,12 +24,14 @@ export type StructuredSnapshot = {
   title: string;
   objective: string;
   acceptsAppend?: boolean;
+  domain?: string;
   status: "loading" | "complete" | "partial" | "failed";
   columns: { key: string; label: string }[];
   rows: { key: string; values: Record<string, string | number>; evidence: EvidenceLocation[]; regionKey?: string | null }[];
   evidence?: EvidenceLocation[];
   audit?: EvidenceLocation[];
-  selection?: { deadline: string; includeSubstitutes: boolean; inboundOverrides: Record<string, string> };
+  selection?: { deadline?: string; includeSubstitutes?: boolean; inboundOverrides?: Record<string, string> } & Partial<CsvSelection>;
+  state?: { csv?: { columns: string[] } };
   summary?: string;
   export?: ResourceReference;
   visual?: Panel;
@@ -38,6 +42,56 @@ export type StructuredSnapshot = {
   drafts?: { title: string; items: { key: string; text: string }[] };
 };
 
+const csvFields = ["group", "value", "subtract", "target", "filter", "equals"] as const;
+type CsvSelection = Record<typeof csvFields[number], string>;
+const csvLabels = {
+  filter: "筛选列", equals: "等于", group: "按列分组", value: "汇总数值列", subtract: "逐行减去", target: "对照列",
+} as const;
+
+function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; action: StructuredAction }) {
+  const columns = snapshot.state?.csv?.columns ?? [];
+  const settings = Object.fromEntries(csvFields.map(key => [key, snapshot.selection?.[key] ?? ""])) as CsvSelection;
+  const [edit, setEdit] = useState<{ version: number; fields: CsvSelection }>();
+  const fields = edit?.version === snapshot.version ? edit.fields : settings;
+  const busy = snapshot.status === "loading";
+  function change(key: keyof CsvSelection, value: string) {
+    const next = { ...fields, [key]: value };
+    if (key === "value" && !value) Object.assign(next, { group: "", subtract: "", target: "" });
+    if (key === "filter" && !value) next.equals = "";
+    setEdit({ version: snapshot.version, fields: next });
+  }
+  function select(key: Exclude<keyof CsvSelection, "equals">, hint: string, disabled = false) {
+    return <label><span>{csvLabels[key]}</span>
+      <Select value={fields[key]} onChange={e => change(key, e.target.value)} disabled={disabled}>
+        <option value="">{hint}</option>
+        {columns.map(name => <option key={name} value={name}>{name}</option>)}
+      </Select>
+    </label>;
+  }
+  return <details className="structured-csv-controls">
+    <summary>筛选与汇总</summary>
+    <form onSubmit={event => {
+      event.preventDefault();
+      action("csv_view", fields);
+    }}>
+      <fieldset disabled={busy || columns.length === 0}>
+        <legend className="sr-only">筛选与汇总设置</legend>
+        {select("filter", "全部记录")}
+        <label><span>{csvLabels.equals}</span><Input value={fields.equals} maxLength={180}
+          placeholder="留空匹配空白" disabled={!fields.filter} onChange={e => change("equals", e.target.value)} /></label>
+        {select("value", "查看原始行")}
+        {select("group", "不分组", !fields.value)}
+        {select("subtract", "不减", !fields.value)}
+        {select("target", "不对照", !fields.value)}
+      </fieldset>
+      <div><Button type="submit" disabled={busy || columns.length === 0
+        || csvFields.every(key => fields[key] === settings[key])}>应用</Button>
+        {busy && <small role="status">正在计算…</small>}
+      </div>
+    </form>
+  </details>;
+}
+
 type WorkspaceControl = { id: string; label: string; payload: Record<string, string>; rowKey?: string };
 export type StructuredAction = (action: string, payload: Record<string, string>) => void;
 
@@ -46,8 +100,9 @@ type OpenEvidence = (entry: EvidenceLocation) => void;
 export function EvidenceDetails({ snapshot, rowKey, onOpen }: {
   snapshot: StructuredSnapshot; rowKey?: string; onOpen: OpenEvidence;
 }) {
-  const occurrences = rowKey
-    ? snapshot.rows.find(row => row.key === rowKey)?.evidence ?? []
+  const selected = rowKey ? snapshot.rows.find(row => row.key === rowKey) : undefined;
+  const occurrences = selected ? selected.evidence
+    : rowKey && snapshot.domain !== "csv" ? []
     : [...(snapshot.evidence ?? []), ...snapshot.rows.flatMap(row => row.evidence), ...(snapshot.audit ?? [])];
   const items = Array.from(new Map(occurrences.map(entry => [
     JSON.stringify([entry.label, entry.locator, entry.page, entry.resource?.id, entry.resource?.version, entry.excerpt]), entry,
@@ -108,13 +163,27 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
     </aside>}
     {snapshot.controls?.filter(entry => !entry.rowKey).map((entry, i) =>
       <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
+    {snapshot.domain === "csv" && <CsvControls key={snapshot.id} snapshot={snapshot} action={action} />}
     {snapshot.visual && <Suspense fallback={<p role="status">正在载入图表…</p>}>
       <ReadOnlyPanel part={snapshot.visual} side onSelect={({path, itemIndex}) => {
         const match = snapshot.visualEvidence?.find(entry => entry.path === path && entry.index === itemIndex);
         if (match) inspect(match.rowKey);
       }} />
     </Suspense>}
-    {snapshot.rows.length > 0 && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
+    {snapshot.rows.length > 0 && <div className={snapshot.domain === "csv" ? "structured-csv-results" : undefined}
+      data-many-columns={snapshot.domain === "csv" && snapshot.columns.length > 5 || undefined}>
+      {snapshot.domain === "csv" && <div className="structured-csv-records" role="region" aria-label="分析结果">
+        {snapshot.rows.map(row => {
+          const [first, ...rest] = snapshot.columns;
+          return <details key={row.key}><summary>{row.evidence[0]?.locator} · {first.label}：{row.values[first.key]}</summary>
+            <dl>{rest.map(column => <div key={column.key}>
+              <dt>{column.label}</dt><dd>{row.values[column.key] ?? "—"}</dd>
+            </div>)}</dl>
+            <Button variant="quiet" onClick={() => inspect(row.key)}>核对</Button>
+          </details>;
+        })}
+      </div>}
+      {!(snapshot.domain === "csv" && snapshot.columns.length > 5) && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
       <table aria-label="分析结果">
         <thead><tr>{snapshot.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>原始依据</th></tr></thead>
         <tbody>{snapshot.rows.map(row => <tr key={row.key}>
@@ -127,6 +196,7 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
             </td>
         </tr>)}</tbody>
       </table>
+      </div>}
     </div>}
     {snapshot.drafts && snapshot.drafts.items.length > 0 && <details className="structured-intervention">
       <summary>{snapshot.drafts.title}</summary>

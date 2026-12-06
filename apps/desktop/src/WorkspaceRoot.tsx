@@ -13,7 +13,7 @@ export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) 
       {workspace.snapshot.selection?.deadline && workspace.snapshot.selection && <>
         <strong>当前条件</strong>
         <p>截止 {workspace.snapshot.selection.deadline} · {workspace.snapshot.selection.includeSubstitutes ? "计入已签批的替代料" : "不计替代料"}</p>
-        {Object.entries(workspace.snapshot.selection.inboundOverrides).map(([id, date]) => <p key={id}>{id}：按 {date} 到货</p>)}
+        {Object.entries(workspace.snapshot.selection.inboundOverrides ?? {}).map(([id, date]) => <p key={id}>{id}：按 {date} 到货</p>)}
       </>}
     </div>
   </details>;

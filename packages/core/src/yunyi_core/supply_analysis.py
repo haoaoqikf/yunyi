@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import RLock
 from zipfile import BadZipFile, ZipFile
 
+from . import csv_workspace
 from .components import normalized_component
 from .errors import UserError
 from .protocol import validator as _protocol_validator
@@ -417,7 +418,7 @@ class SupplyAnalyses:
 
     def __init__(self, store, resources, trust, emit, domains=None):
         self.store, self.resources, self.trust, self.emit = store, resources, trust, emit
-        self.domains = dict(domains or {})
+        self.domains = {"csv": csv_workspace, **(domains or {})}
         self.lock = RLock()
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="yunyi-supply")
         self.closed = False
@@ -465,12 +466,13 @@ class SupplyAnalyses:
         domain = self.domains.get(kind)
         title = domain.TITLE if domain else "缺料分析"
         columns = getattr(domain, "COLS", ()) if domain else COLS
+        visible_sources = sources[-1:] if kind == "csv" else sources
         return {
             "id": id, "version": version, "title": title, "objective": objective, "domain": kind,
             "acceptsAppend": bool(getattr(domain, "ACCEPTS_APPEND", False)),
             "status": "loading", "columns": [{"key": key, "label": label} for key, label in columns],
             "rows": [], "selection": selection,
-            "evidence": [_evidence(source, f"原始来源 · SHA-256 {source['sha256'][:12]}") for source in sources],
+            "evidence": [_evidence(source, f"原始来源 · SHA-256 {source['sha256'][:12]}") for source in visible_sources],
             "summary": "正在读取本版来源。" if domain else "正在核对订单、BOM、库存、在途和审批。此分析不会下单或修改库存。",
         }
 
@@ -560,7 +562,7 @@ class SupplyAnalyses:
     def from_chat(self, text, id=None, files=None):
         is_supply = bool(re.search(r"缺料|物料短缺|shortage", text, re.I))
         path_supplied = bool(_paths(text))
-        matched = [kind for kind, domain in self.domains.items() if domain.matches(text)] if files is not None or path_supplied else []
+        matched = [kind for kind, domain in self.domains.items() if kind != "csv" and domain.matches(text)] if files is not None or path_supplied else []
         if len(matched) > 1:
             raise UserError("一次只创建一个工作台，请分别提交不同类型的材料。")
         kind = matched[0] if matched else None
@@ -575,6 +577,12 @@ class SupplyAnalyses:
             batch = _uploaded_files(files, supported) if files is not None else _files(text, supported)
             selection = {**domain.initial_selection(text), "_kind": kind}
             return self._start(text, selection, batch)
+        if (not is_supply and isinstance(files, list) and files
+                and all(isinstance(item, dict) and isinstance(item.get("name"), str)
+                        and Path(item["name"]).suffix.lower() == ".csv" for item in files)):
+            batch = _uploaded_files(files, csv_workspace.SUPPORTED)
+            csv_workspace.validate_upload(batch)
+            return self._start(text, {**csv_workspace.initial_selection(text), "_kind": "csv"}, batch)
         if files is not None and not is_supply:
             raise UserError("请说明这些材料用于什么分析。当前版本只会按已支持的工作台格式处理材料。")
         if is_supply and (path_supplied or files is not None):
@@ -661,7 +669,9 @@ class SupplyAnalyses:
                 if not getattr(domain, "ACCEPTS_APPEND", False) or not append_matches(text):
                     return None
                 batch = _uploaded_files(new_uploads, getattr(domain, "SUPPORTED", SUPPORTED))
-                known = {source["sha256"] for source in sources}
+                if kind == "csv":
+                    csv_workspace.validate_upload(batch, previous)
+                known = {source["sha256"] for source in (sources[-1:] if kind == "csv" else sources)}
                 additions = []
                 for file in batch:
                     digest = hashlib.sha256(file[2]).hexdigest()
