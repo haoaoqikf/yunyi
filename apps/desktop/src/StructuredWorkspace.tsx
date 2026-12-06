@@ -157,6 +157,9 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
   }, [snapshot.id, snapshot.version, snapshot.status, snapshot.summary]);
   const previous = snapshot.status === "loading" && lastComplete.current?.id === snapshot.id
     && lastComplete.current.version < snapshot.version ? lastComplete.current : undefined;
+  const locationMaterial = snapshot.geography?.points.some(point => point.rowKey === evidenceRow)
+    ? snapshot.rows.find(row => row.key === evidenceRow)?.evidence.find(item => item.resource?.kind === "pdf")
+    : undefined;
   return <section className="structured-workspace" aria-labelledby={heading}>
     <header>
       <div><h2 id={heading}>{snapshot.title}</h2><p>第 {snapshot.version} 版</p></div>
@@ -197,6 +200,9 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
     {snapshot.domain === "csv" && <CsvControls key={snapshot.id} snapshot={snapshot} action={action} />}
     {snapshot.geography && <CsvLocationMap key={`${snapshot.id}:${snapshot.version}`} value={snapshot.geography}
       selected={evidenceRow} onSelect={inspect} />}
+    {locationMaterial && <Button variant="quiet" onClick={() => onOpen(locationMaterial)}>
+      打开关联材料：{locationMaterial.label}
+    </Button>}
     {snapshot.visual && <Suspense fallback={<p role="status">正在载入图表…</p>}>
       <ReadOnlyPanel part={snapshot.visual} side onSelect={({path, itemIndex}) => {
         const match = snapshot.visualEvidence?.find(entry => entry.path === path && entry.index === itemIndex);

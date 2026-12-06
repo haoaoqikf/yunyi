@@ -55,7 +55,7 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   await pdf.getByRole("button", { name: "恢复分栏", exact: true }).click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   assert.equal(await editor.inputValue(), "全宽阅读时也能写草稿");
-  record(26, "恢复分栏保留阅读位置", "页码和草稿保留，未同时核对分析选中行", "partial");
+  record("pdf-split-draft", "恢复分栏保留阅读位置", "页码和草稿保留，未同时核对分析选中行", "partial");
   await editor.clear();
   await pdfClose.click();
 
@@ -179,5 +179,71 @@ exports.reviewStorageOriginal = async function reviewStorageOriginal(page, { ask
   assert(!calls.slice(count).some(call => call.method === "resource.get" && call.params.id === docs.storage_decoy));
   await opened.getByRole("button", { name: "关闭", exact: true }).click();
   if (await history.isVisible()) await ask("返回对话");
-  record(34, "从项目关键词找到正确的并网原件", "两个文件同名、先用项目名查历史，实际资源 ID 和 PDF 首屏均为东湾；未验证从地图直接打开并网文件", "partial");
+  record("grid-history", "从项目关键词找到正确的并网原件", "两个文件同名、先用项目名查历史，实际资源 ID 和 PDF 首屏均为东湾；未验证从地图直接打开并网文件", "partial");
+};
+
+exports.reviewMapMaterials = async function reviewMapMaterials(page, { ask, docs, calls, rpc, tasks, summary, record }) {
+  const data = "站点,纬度,经度,关联材料\n东湾,31.20,121.48,并网核准.pdf\n西湾,22.55,114.10,未随表提交.pdf\n";
+  const csv = {name: "站点材料.csv", mimeType: "text/csv", buffer: Buffer.from(data)};
+  const chooser = page.locator('input[type=file][accept*="csv"]');
+  await chooser.setInputFiles([{name: "并网核准.pdf", mimeType: "application/pdf",
+    buffer: Buffer.from(docs.grid_upload_base64, "base64")}, csv]);
+  await page.getByRole("button", {name: "移除 并网核准.pdf", exact: true}).waitFor();
+  await page.getByRole("button", {name: "移除 站点材料.csv", exact: true}).waitFor();
+  await ask("把这个站点 CSV 和同批材料放进工作台。");
+  await summary.getByText(/站点材料\.csv · 2 \/ 2 行/).waitFor();
+  const old = (await rpc("timeline")).structuredAnalyses[0];
+  const localRef = old.rows[0].evidence.find(item => item.resource.kind === "pdf").resource;
+  assert.notEqual(localRef.id, docs.storage_grid);
+  assert.notEqual(localRef.id, docs.storage_decoy);
+  const map = tasks.getByRole("region", {name: "位置地图", exact: true});
+  const east = map.getByRole("button", {name: /^东湾，纬度/});
+  const west = map.getByRole("button", {name: /^西湾，纬度/});
+  const linked = tasks.getByRole("button", {name: "打开关联材料：并网核准.pdf", exact: true});
+  const from = calls.length;
+  await east.focus();
+  await east.press("Enter");
+  await linked.focus();
+  await linked.press("Enter");
+  const opened = page.getByRole("complementary", {name: "并网核准.pdf 资源面板", exact: true});
+  await opened.getByText("1 / 3", {exact: true}).waitFor();
+  await page.waitForFunction(() => {
+    const c = document.querySelector('aside[aria-label="并网核准.pdf 资源面板"] canvas');
+    if (!c?.width || !c?.height) return false;
+    const [r, g, b] = c.getContext("2d").getImageData(c.width / 2, c.height / 2, 1, 1).data;
+    return r < 12 && g > 244 && b < 12;
+  });
+  const reads = calls.slice(from).filter(call => call.method === "resource.get");
+  assert(reads.some(call => call.params.id === localRef.id && call.params.version === localRef.version));
+  assert(!reads.some(call => [docs.storage_grid, docs.storage_decoy].includes(call.params.id)));
+  await opened.getByRole("button", {name: "下一页", exact: true}).click();
+  await opened.getByText("2 / 3", {exact: true}).waitFor();
+  await opened.getByRole("button", {name: "全宽预览", exact: true}).click();
+  const editor = page.getByRole("textbox", {name: "消息", exact: true});
+  const originalDraft = "东湾并网材料待复核，暂不发送";
+  await editor.fill(originalDraft);
+  await opened.getByRole("button", {name: "恢复分栏", exact: true}).click();
+  await opened.getByText("2 / 3", {exact: true}).waitFor();
+  await east.waitFor();
+  assert.equal(await east.getAttribute("aria-pressed"), "true");
+  assert.equal(await editor.inputValue(), originalDraft);
+  await editor.clear();
+  record(26, "恢复分栏保留证据行、页码及草稿", "PDF 全宽展开后再恢复分栏，仍在第 2 页，地图的东湾行保持选中，未发送草稿保持不变");
+  await opened.getByRole("button", {name: "关闭", exact: true}).click();
+  await west.click();
+  assert.equal(await linked.count(), 0);
+
+  await chooser.setInputFiles(csv);
+  await page.getByRole("button", {name: "移除 站点材料.csv", exact: true}).waitFor();
+  await ask("更新CSV");
+  await summary.getByText(/站点材料\.csv · 2 \/ 2 行/).waitFor();
+  await page.waitForFunction(oldVersion => {
+    const heading = document.querySelector(".structured-workspace > header p");
+    return heading?.textContent === "第 " + (oldVersion + 1) + " 版";
+  }, old.version);
+  await east.click();
+  assert.equal(await linked.count(), 0);
+  const historical = (await rpc("structured.get", {id: old.id, version: old.version})).structuredAnalyses[0];
+  assert.equal(historical.rows[0].evidence.find(item => item.resource.kind === "pdf").resource.id, localRef.id);
+  record(34, "站点直达本版关联材料", "地图键盘打开同批 PDF 的准确 ID 和首屏，忽略历史中同名材料；换版未重新附文件时不继承关联，旧版仍可查");
 };

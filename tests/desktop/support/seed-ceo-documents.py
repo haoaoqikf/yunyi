@@ -1,4 +1,5 @@
 """Register independent, synthetic document inputs; production owns display and persistence."""
+import base64
 import json
 from pathlib import Path
 from runpy import run_path
@@ -60,4 +61,5 @@ with store.connect() as db:
     linked = message(db, "云仪", body, reply_to=question)
 resources.attach(linked, contract_new["id"], contract_new["version"])
 out["contract"] = contract_new["id"]
+out["grid_upload_base64"] = base64.b64encode(pdf((b"0 1 0", b"0 0 1", b"1 0 0"))).decode()
 print(json.dumps(out))

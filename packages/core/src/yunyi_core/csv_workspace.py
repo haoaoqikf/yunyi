@@ -10,7 +10,7 @@ import re
 from .errors import UserError
 
 TITLE = "CSV 工作台"
-SUPPORTED = {".csv"}
+SUPPORTED = {".csv", ".pdf"}
 ACCEPTS_APPEND = True
 ACTION_LABELS = {"csv_view": "应用 CSV 筛选和汇总"}
 MAX_ROWS = 5000
@@ -66,11 +66,22 @@ def _read(raw):
 
 
 def validate_upload(batch, selection=None):
-    if len(batch) != 1:
-        raise UserError("CSV 工作台一次只读一份文件；其他表请分开上传。")
-    header, _rows = _read(batch[0][2])
+    tables = [item for item in batch if item[1] == ".csv"]
+    companions = [item for item in batch if item[1] == ".pdf"]
+    if len(tables) != 1 or len(tables) + len(companions) != len(batch):
+        raise UserError("CSV 工作台一次需要一份 CSV，可同批附上相关 PDF。")
+    if len({item[0].casefold() for item in companions}) != len(companions):
+        raise UserError("本批有同名 PDF。请仅附上该项目要关联的文件，或先把文件名区分开。")
+    header, _rows = _read(tables[0][2])
     if selection:
         _options(selection, header)
+    return tables + companions
+
+
+def active_sources(sources):
+    """The most recent table starts a version's explicit source batch."""
+    start = next(i for i in range(len(sources) - 1, -1, -1) if sources[i]["suffix"] == ".csv")
+    return sources[start:]
 
 
 def _options(args, header):
@@ -248,8 +259,9 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
 
 
 def project(sources, selection, read):
-    source = sources[-1]
+    source, *companions = active_sources(sources)
     resource = source["resource"]
+    pdf_by_name = {item["resource"]["name"]: item for item in companions}
     headers, input_rows = _read(read(resource))
     fields = {"csv": {"columns": headers}}
     options = _options(selection, headers)
@@ -263,13 +275,26 @@ def project(sources, selection, read):
         return {"label": resource["name"], "locator": f"CSV 第 {line} 行",
                 "resource": resource, "sha256": source["sha256"], "excerpt": _trim(" · ".join(bits), 520)}
 
+    binding_names = [name for name in headers if name.casefold() in {"关联材料", "material_file"}]
+    material_column = indices[binding_names[0]] if len(binding_names) == 1 else None
+
+    def raw_evidence(line, cells):
+        result = [evidence(line, cells)]
+        if material_column is not None:
+            attachment = pdf_by_name.get(cells[material_column].strip())
+            if attachment:
+                ref = attachment["resource"]
+                result.append({"label": ref["name"], "locator": "同批上传的关联材料",
+                               "resource": ref, "sha256": attachment["sha256"]})
+        return result
+
     base_summary = f"{resource['name']} · {len(filtered)} / {len(input_rows)} 行"
     if filter_col:
         base_summary += f" · {filter_col} = {equal or '（空白）'}"
     if not measure or not filtered:
         cols = [{"key": f"c{i}", "label": label} for i, label in enumerate(headers)]
         rows = [{"key": f"line_{line}", "values": {f"c{i}": _trim(value) or "—" for i, value in enumerate(values)},
-                 "evidence": [evidence(line, values)]} for line, values in filtered[:VISIBLE_ROWS]]
+                 "evidence": raw_evidence(line, values)} for line, values in filtered[:VISIBLE_ROWS]]
         result = base_summary + ("\n没有匹配的记录。" if not filtered else "\n原始视图，尚未汇总。")
         if len(filtered) > len(rows):
             result += f" 界面显示前 {len(rows)} 行，完整内容见原始 CSV。"

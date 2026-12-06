@@ -490,7 +490,7 @@ class SupplyAnalyses:
         domain = self.domains.get(kind)
         title = domain.TITLE if domain else "缺料分析"
         columns = getattr(domain, "COLS", ()) if domain else COLS
-        visible_sources = sources[-1:] if kind == "csv" else sources
+        visible_sources = csv_workspace.active_sources(sources)[:1] if kind == "csv" else sources
         return {
             "id": id, "version": version, "title": title, "objective": objective, "domain": kind,
             "acceptsAppend": bool(getattr(domain, "ACCEPTS_APPEND", False)),
@@ -603,9 +603,9 @@ class SupplyAnalyses:
             return self._start(text, selection, batch)
         if (not is_supply and isinstance(files, list) and files
                 and all(isinstance(item, dict) and isinstance(item.get("name"), str)
-                        and Path(item["name"]).suffix.lower() == ".csv" for item in files)):
-            batch = _uploaded_files(files, csv_workspace.SUPPORTED)
-            csv_workspace.validate_upload(batch)
+                        and Path(item["name"]).suffix.lower() in csv_workspace.SUPPORTED for item in files)
+                and any(Path(item["name"]).suffix.lower() == ".csv" for item in files)):
+            batch = csv_workspace.validate_upload(_uploaded_files(files, csv_workspace.SUPPORTED))
             return self._start(text, {**csv_workspace.initial_selection(text), "_kind": "csv"}, batch)
         if files is not None and not is_supply:
             raise UserError("请说明这些材料用于什么分析。当前版本只会按已支持的工作台格式处理材料。")
@@ -694,14 +694,18 @@ class SupplyAnalyses:
                     return None
                 batch = _uploaded_files(new_uploads, getattr(domain, "SUPPORTED", SUPPORTED))
                 if kind == "csv":
-                    csv_workspace.validate_upload(batch, previous)
-                known = {source["sha256"] for source in (sources[-1:] if kind == "csv" else sources)}
-                additions = []
-                for file in batch:
-                    digest = hashlib.sha256(file[2]).hexdigest()
-                    if digest not in known:
-                        additions.append(file)
-                        known.add(digest)
+                    batch = csv_workspace.validate_upload(batch, previous)
+                    current = {(item["resource"]["name"], item["sha256"]) for item in csv_workspace.active_sources(sources)}
+                    updated = {(name, hashlib.sha256(raw).hexdigest()) for name, _suffix, raw in batch}
+                    additions = batch if current != updated else []
+                else:
+                    known = {source["sha256"] for source in sources}
+                    additions = []
+                    for file in batch:
+                        digest = hashlib.sha256(file[2]).hexdigest()
+                        if digest not in known:
+                            additions.append(file)
+                            known.add(digest)
                 if len(sources) + len(additions) > MAX_FILES or sum(source.get("sourceBytes", 0) for source in sources) + sum(len(f[2]) for f in additions) > MAX_TOTAL:
                     raise UserError("工作台累计最多 20 份材料、24 MB。")
                 if not additions:

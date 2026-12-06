@@ -4,7 +4,7 @@ const { randomUUID, createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { businessShot } = require("../support/business-evidence.cjs");
-const { reviewDocuments, reviewStorageOriginal } = require("./ceo-documents.cjs");
+const { reviewDocuments, reviewStorageOriginal, reviewMapMaterials } = require("./ceo-documents.cjs");
 const { reviewParallel } = require("./ceo-parallel.cjs");
 const { reviewTimeWindows, reviewCurrencyUnits } = require("./ceo-time-windows.cjs");
 const { reviewSuppliers } = require("./ceo-suppliers.cjs");
@@ -798,4 +798,5 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   else record(103, "无效组件应保留可用说明", "界面未泄漏结构，但只给失败重试；原说明缺失", "gap");
   await reviewTimeWindows(page, { upload, tasks, summary, record, rpc });
   await reviewCurrencyUnits(page, { upload, tasks, summary, record, rpc });
+  await reviewMapMaterials(page, { ask, docs: documents, calls, rpc, tasks, summary, record });
 };
