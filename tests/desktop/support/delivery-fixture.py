@@ -205,6 +205,23 @@ def main():
                         "\n\n".join(f"晨报第 {i} 项：交付计划和异常批次需要分别核对。" for i in range(1, 17)),
                         "delay": 1}
 
+            def await_flow_advance(index):
+                deadline = monotonic() + 25
+                marker = data / f"ceo-flow-advance-{index}"
+                while not marker.exists() and monotonic() < deadline:
+                    sleep(0.025)
+                return marker.exists()
+
+            storage_flow = {"kind": "gated_tool", "name": "deliver_flowchart", "await_advance": await_flow_advance,
+                            "fragments": [
+                '{"body":"审批延误可能影响设备联调。","title":"储能并网依赖","lanes":1,"nodes":[',
+                '{"id":"install","label":"设备安装","rank":0,"lane":0,"shape":"process"},',
+                '{"id":"approval","label":"审批延误","rank":1,"lane":0,"shape":"process"},',
+                '{"id":"joint","label":"影响：设备联调","rank":2,"lane":0,"shape":"process"}],"edges":[',
+                '{"source":"install","target":"approval"},',
+                '{"source":"approval","target":"joint"}],"tail":"延误影响只用于场景演练。"}',
+            ]}
+
             steps = [
                 {"kind": "text", "text": "九点例会尚未开始。"},
                 delayed_first_token,
@@ -230,14 +247,7 @@ def main():
                         {"time": "12-17", "label": "计划验收", "detail": "尚无实际验收日期"},
                     ]}},
                 }, ensure_ascii=False)},
-                {"kind": "text", "delay": 2.5, "text": json.dumps({
-                    "body": "审批延误可能影响设备联调。",
-                    "component": {"type": "panel", "title": "储能并网依赖", "layout": {"type": "diagram", "kind": "flow",
-                        "nodes": [{"id": "install", "label": "设备安装"}, {"id": "approval", "label": "审批延误"},
-                                  {"id": "joint", "label": "影响：设备联调"}],
-                        "edges": [{"from": "install", "to": "approval"}, {"from": "approval", "to": "joint"}]}},
-                    "tail": "延误影响只用于场景演练。",
-                }, ensure_ascii=False)},
+                storage_flow,
                 {"kind": "text", "text": json.dumps({
                     "body": "供应预算以两份报价原件为事实；调整幅度为演练假设。",
                     "component": {"type": "panel", "title": "预算调整桥接", "layout": {

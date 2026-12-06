@@ -653,15 +653,46 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await plan.getByText("实际并网", { exact: true }).waitFor();
   await plan.getByText("尚无实际验收日期", { exact: true }).waitFor();
   record(35, "储能时间线区分计划、实际与未发生", "同一界面分列计划和实绩标签，未发生事项没有假实际日期");
-  await ask("画出储能并网依赖并标出审批延误的影响。");
+  const stopWatchingFlow = await page.evaluateHandle(() => {
+    const monitor = { exposed: false };
+    const inspect = () => {
+      const answers = document.querySelectorAll('article[data-author="assistant"]');
+      const text = answers[answers.length - 1]?.innerText ?? "";
+      monitor.exposed ||= /"nodes"|"edges"|"rank"|deliver_flowchart/.test(text);
+    };
+    const observer = new MutationObserver(inspect);
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return () => { inspect(); observer.disconnect(); return monitor.exposed; };
+  });
+  await ask("画一张储能并网依赖流程图，标出审批延误的影响。");
   const flow = page.getByRole("figure", { name: "储能并网依赖", exact: true });
-  await flow.getByText("审批延误", { exact: true }).first().waitFor();
-  await flow.getByText("影响：设备联调", { exact: true }).first().waitFor();
+  const nodes = flow.locator("[data-diagram-node]");
+  const edges = flow.locator("[data-diagram-edge]");
+  const advance = index => fs.writeFileSync(path.join(data, `ceo-flow-advance-${index}`), "");
+  await flow.waitFor();
+  assert.equal(await nodes.count(), 0, "标题先于节点");
+  for (const [index, label] of ["设备安装", "审批延误", "影响：设备联调"].entries()) {
+    advance(index + 1);
+    await nodes.nth(index).getByText(label, { exact: true }).waitFor();
+    assert.equal(await nodes.count(), index + 1, "节点只能逐个出现");
+    assert.equal(await edges.count(), 0, "收到连线前不预画依赖");
+  }
+  const tail = "延误影响只用于场景演练。";
+  advance(4);
+  await edges.first().waitFor({ state: "attached" });
+  assert.equal(await edges.count(), 1);
+  assert.equal(await page.getByText(tail, { exact: true }).count(), 0);
+  advance(5);
+  await edges.nth(1).waitFor({ state: "attached" });
+  assert.equal(await edges.count(), 2);
   const flowAnswer = page.locator('article[data-author="assistant"]').filter({ has: flow });
-  assert(!(await flowAnswer.innerText()).includes('"edges"'));
-  record(36, "结构化流程按安全组件显示", "审批、影响节点在真实流程组件渲染，界面不露原始 JSON；未分别验证每个节点的流式时刻", "partial");
-  await page.locator('article[data-author="assistant"][data-status="完成"]')
-    .getByText("延误影响只用于场景演练。", { exact: true }).waitFor();
+  assert.notEqual(await flowAnswer.getAttribute("data-status"), "完成", "连线在传输结束前已显示");
+  advance(6);
+  await flowAnswer.and(page.locator('[data-status="完成"]')).getByText(tail, { exact: true }).waitFor();
+  assert.equal(await stopWatchingFlow.evaluate(stop => stop()), false, "流式期间不展示模型协议");
+  await stopWatchingFlow.dispose();
+  record(36, "流程不等回答结束，逐节点与依赖出现，不露源码",
+    "本地 HTTP 分帧并逐步解锁；实测 0→1→2→3 个节点、0→1→2 条边，末尾说明在完成后可见，过程中未见原始参数");
   const activeDelay = flow.getByRole("button", { name: "审批延误", exact: true });
   await activeDelay.press("Enter");
   const downstream = flow.getByRole("region", { name: "后续影响", exact: true });

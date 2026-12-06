@@ -321,12 +321,41 @@ class FakeProvider:
                 self.wfile.write(data)
 
             def _send_openai(self, body, step):
-                if body.get("stream"):
+                if body.get("stream") and step["kind"] == "gated_tool":
+                    self._send_gated_tool(step)
+                elif body.get("stream"):
                     payload = _openai_stream(step)
                     self._send_stream(payload, step.get("delay"))
                 else:
                     payload = _openai_tool(step["name"], step["args"]) if step["kind"] == "tool" else _openai_text(step["text"])
                     self._send_json(200, payload)
+
+            def _send_gated_tool(self, step):
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.send_header("connection", "close")
+                self.end_headers()
+                self.close_connection = True
+
+                def frame(delta, finish=None):
+                    payload = {"id": "chatcmpl-gated", "object": "chat.completion.chunk", "created": 0,
+                               "model": "fake", "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+                    self.wfile.write(("data: " + json.dumps(payload, ensure_ascii=False) + "\n\n").encode())
+                    self.wfile.flush()
+
+                for index, fragment in enumerate(step["fragments"]):
+                    if index and not step["await_advance"](index):
+                        return
+                    call = {"index": 0, "function": {"arguments": fragment}}
+                    if index == 0:
+                        call.update(id="call_gated", type="function")
+                        call["function"]["name"] = step["name"]
+                    frame({"role": "assistant", "tool_calls": [call]})
+                if not step["await_advance"](len(step["fragments"])):
+                    return
+                frame({}, "tool_calls")
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
 
             def _send_anthropic(self, body, step):
                 if body.get("stream"):
