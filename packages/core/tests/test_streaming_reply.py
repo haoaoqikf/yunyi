@@ -111,6 +111,27 @@ def test_fences_arrays_and_inline_markdown_remain_readable():
     assert inline.snapshot() == ("`F", [])
 
 
+def test_malformed_inline_component_preserves_following_prose_and_components():
+    heading = "## 七、年度目标"
+    broken_table = wire({"component": {
+        "type": "panel", "title": "年度目标",
+        "layout": {"type": "table", "columns": ["指标"], "rows": [["增长率"]]},
+    }})[:-1]
+    explanation = "上半年的数据与年度目标仍有差距。"
+    conclusion = "## 八、结论\n\n数据见统计公报。"
+    raw = "\n\n".join((
+        heading, broken_table, explanation, wire({"component": _SIMPLE}), conclusion,
+    ))
+    issues = []
+
+    body, parts, _ = parse_reply(raw, issues=issues)
+
+    before_chart = "\n\n".join((heading, "所需的图形或控件未完整生成。", explanation))
+    assert body == before_chart + "\n\n" + conclusion
+    assert [(part["title"], part["after"]) for part in parts] == [(_SIMPLE["title"], len(before_chart))]
+    assert issues == ["面板 JSON 不完整"]
+
+
 def test_repeated_model_envelopes_project_each_text_block_without_exposing_metadata():
     step = _SIMPLE
     first = wire({"body": "甲", "components": [step] * 3, "memory_sources": [1]})

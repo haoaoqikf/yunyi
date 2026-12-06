@@ -57,6 +57,9 @@ def is_reply_envelope(value):
 
 
 _block_start = re.compile(r"^ {0,3}(?:(?P<fence>`{3,}|~{3,})(?P<lang>[^\n]*)|(?P<document>[{\[]))", re.M)
+_paragraph_after_component = re.compile(
+    r"\r?\n[ \t]*\r?\n(?= {0,3}(?:[^\W\d_]|#{1,6}[ \t]|[-*+>][ \t]|\d+[.)][ \t]|\{\s*\"components?\"\s*:))"
+)
 LITERAL_REQUEST = re.compile(
     r"(?:输出|生成|给出|给我|展示|写出|返回|原样|原封不动|直接用|用|以).{0,12}(?:JSON|代码块|源码)"
     r"|(?:JSON|代码块).{0,8}(?:示例|样例|文档|格式输出|格式返回)", re.I
@@ -83,7 +86,7 @@ def _wire_blocks(text, *, issues=None):
             payload = text[match.start("document"):]
         try:
             value, stop = _decoder.raw_decode(payload)
-        except (ValueError, RecursionError):
+        except (ValueError, RecursionError) as error:
             # 个别网关交付残缺的组件；完整的 body 仍可独立阅读。
             prefix = re.match(r'^\{\s*"(body|tail|components?|memory_sources)"\s*:\s*', payload)
             partial_key = re.fullmatch(r'\{\s*"([a-z_]+)"?\s*', payload)
@@ -94,8 +97,20 @@ def _wire_blocks(text, *, issues=None):
                         body, _ = _decoder.raw_decode(payload, prefix.end())
                     except (ValueError, RecursionError):
                         body = None
-                if issues is not None and prefix and prefix[1] in ("component", "components"):
-                    issues.append("面板 JSON 不完整")
+                if prefix and prefix[1] in ("component", "components"):
+                    if issues is not None:
+                        issues.append("面板 JSON 不完整")
+                    # 裸组件与下一段正文以空行分隔。只在 JSON 解码失败后恢复，
+                    # 围栏内的内容仍以关闭围栏为边界。
+                    error_line = payload.rfind("\n", 0, getattr(error, "pos", len(payload))) + 1
+                    boundary = None if fence else next(
+                        (separator for separator in _paragraph_after_component.finditer(payload)
+                         if separator.end() >= error_line),
+                        None,
+                    )
+                    if boundary:
+                        end = match.start("document") + boundary.end()
+                        body = PANEL_UNAVAILABLE
                 consumed = end
                 yield {"body": body}, start, end
             continue
