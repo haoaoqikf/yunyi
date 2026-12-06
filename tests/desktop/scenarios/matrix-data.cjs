@@ -125,19 +125,57 @@ async function run({page, ask, verify, shot}) {
     const graphBox = await chart.boundingBox(), tableBox = await table.boundingBox();
     assert(tableBox && graphBox && tableBox.y >= graphBox.y + graphBox.height - 1,
       "含长说明的表格应在图下方占完整一行，不挤成窄缝");
-    const page = reply.page(), viewport = page.viewportSize();
+    const viewport = page.viewportSize();
+    async function readable(target, width) {
+      const fit = await target.evaluate(el => {
+        const box = el.closest(".table-scroll");
+        const long = el.querySelector("td:last-child");
+        const note = [...el.querySelectorAll("td:last-child")].find(cell => cell.textContent.includes("完整标记END"));
+        const unit = el.querySelector(".sortable-heading-unit");
+        const range = document.createRange();
+        range.selectNodeContents(unit);
+        const textLines = Array.from(range.getClientRects());
+        const unitBounds = unit.getBoundingClientRect();
+        const heading = unit.closest("th").getBoundingClientRect();
+        range.selectNodeContents(el.querySelector("th:first-child .sortable-heading-caption"));
+        const itemLines = range.getClientRects().length;
+        return {width:box.clientWidth, scroll:box.scrollWidth,
+          height:note.offsetHeight, noteWidth:long.clientWidth, whiteSpace:getComputedStyle(note).whiteSpace,
+          unit:unit.textContent, lines:textLines.length, itemLines, unitFits:unitBounds.left >= heading.left && unitBounds.right <= heading.right + 1,
+          numericAlignment:[...el.querySelectorAll("td:nth-child(2)")].map(cell => getComputedStyle(cell).textAlign)};
+      });
+      assert(fit.scroll <= fit.width + 1 && fit.height > 32 && fit.noteWidth >= fit.width * .5 && fit.whiteSpace === "normal",
+        `宽度 ${width} 的长中文表格必须完整换行且无需横向拖动：${JSON.stringify(fit)}`);
+      assert(fit.unit === "（万元）" && fit.lines === 1 && fit.itemLines === 1 && fit.unitFits &&
+        fit.numericAlignment.every(value => value === "right" || value === "end"),
+        `宽度 ${width} 的金额单位不拆字，数字右对齐：${JSON.stringify(fit)}`);
+    }
     try {
       for (const width of [viewport.width, 960, 390]) {
         await page.setViewportSize({...viewport, width});
-        const fit = await table.evaluate(el => {
-          const box = el.closest(".table-scroll");
-          const long = el.querySelector("tbody tr:last-child td:last-child");
-          return {width: box.clientWidth, scroll: box.scrollWidth,
-            height: long.offsetHeight, noteWidth: long.clientWidth, whiteSpace: getComputedStyle(long).whiteSpace};
-        });
-        assert(fit.scroll <= fit.width + 1 && fit.height > 32 && fit.noteWidth >= fit.width * .5 && fit.whiteSpace === "normal",
-          `宽度 ${width} 的长中文表格必须完整换行且无需横向拖动：${JSON.stringify(fit)}`);
+        await page.emulateMedia({colorScheme:width === 390 ? "dark" : "light",reducedMotion:"reduce"});
+        await readable(table, width);
       }
+      await amount.focus();
+      await amount.press("Enter");
+      assert.equal(await table.getByRole("columnheader",{name:"支出（万元）"}).getAttribute("aria-sort"),"descending");
+      assert.match(await table.getByRole("row").nth(1).innerText(), /备件\s*18/);
+      await amount.press("Enter");
+      await page.setViewportSize({width:1100,height:900});
+      const trigger = frame.getByRole("button",{name:"在右侧打开",exact:true});
+      await trigger.click();
+      const preview = page.getByRole("complementary",{name:"维修支出构成 面板",exact:true});
+      const sideTable = preview.getByRole("table",{name:"分项支出"});
+      await sideTable.waitFor();
+      await readable(sideTable,"分栏");
+      const sort = sideTable.getByRole("button",{name:"支出（万元）"});
+      await sort.press("Enter");
+      assert.match(await sideTable.getByRole("row").nth(1).innerText(), /运输\s*6/);
+      await sideTable.getByRole("cell",{name:/完整标记END/}).waitFor();
+      await shot("D04-split-table",sideTable);
+      await preview.getByRole("button",{name:"关闭",exact:true}).click();
+      await trigger.waitFor();
+      assert(await trigger.evaluate(el => document.activeElement === el),"分栏关闭后回到原入口");
     } finally {
       await page.setViewportSize(viewport);
     }

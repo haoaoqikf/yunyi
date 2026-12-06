@@ -1,0 +1,11 @@
+.table-scroll .openui-table th button {
+  gap: var(--space-1);
+}
+.sortable-heading-caption {
+  min-inline-size: 0;
+}
+.sortable-heading-unit {
+  /* 先把单位作为一组换行；极窄列仍允许内部换行，不把表格撑宽。 */
+  display: inline-block;
+  max-inline-size: 100%;
+}

@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@openuidev/react-ui/Table";
 import "@openuidev/react-ui/styles/table.css";
+import "./sortable-table.css";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
+const parenthesizedUnit = /^(.*?)([（(][^（）()]{1,8}[）)])$/u;
 const writtenNumber = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
 
 function numberValue(value: string) {
@@ -29,11 +31,11 @@ export function SortableTable({
   const numeric = useMemo(() => columns.map((_, column) =>
     rows.length > 0 && rows.every((row) => writtenNumber.test(row[column]?.trim() ?? ""))),
   [columns, rows]);
-  const weights = useMemo(() => columns.map((_, column) => {
-    const longest = rows.reduce((max, row) => Math.max(max, row[column]?.trim().length ?? 0), 0);
-    return longest >= 36 ? 2.5 : 1;
-  }), [columns, rows]);
-  const hasProse = weights.some(weight => weight > 1);
+  const prose = useMemo(() => columns.map((_, column) =>
+    rows.some(row => (row[column]?.trim().length ?? 0) >= 36)), [columns, rows]);
+  const hasProse = prose.some(Boolean);
+  // 说明列优先；数值列比普通短文本多保留一些空间给字段名、单位和排序图标。
+  const weights = prose.map((isProse, column) => isProse ? 2.7 : numeric[column] ? 1.35 : 1);
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
   const ordered = sort ? [...rows].sort((a, b) => {
     const { column, descending } = sort;
@@ -52,6 +54,7 @@ export function SortableTable({
           <TableRow>
             {columns.map((title, index) => {
               const active = sort?.column === index;
+              const withUnit = numeric[index] ? parenthesizedUnit.exec(title) : null;
               const Icon = active
                 ? sort.descending
                   ? ArrowDown
@@ -71,6 +74,7 @@ export function SortableTable({
                   }
                 >
                   <button
+                    aria-label={title}
                     onClick={() =>
                       setSort({
                         column: index,
@@ -78,8 +82,10 @@ export function SortableTable({
                       })
                     }
                   >
-                    {title}
-                    <Icon size={13} />
+                    <span className="sortable-heading-caption">
+                      {withUnit ? <>{withUnit[1]}<wbr /><span className="sortable-heading-unit">{withUnit[2]}</span></> : title}
+                    </span>
+                    <Icon size={13} aria-hidden="true" />
                   </button>
                 </TableHead>
               );
