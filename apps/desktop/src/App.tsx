@@ -48,6 +48,7 @@ import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./Workspa
 import type { EvidenceLocation, StructuredSnapshot } from "./StructuredWorkspace";
 import { jumpToPdfPage } from "./viewState";
 import { workspaceIntent } from "./workspaceIntent";
+import { initialWorkspace, readPrimaryDocument, rememberPrimaryDocument } from "./workspaceStartup";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { WorkspaceLayout, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
@@ -186,6 +187,10 @@ export default function App() {
   >("starting");
   const online = connection === "ready";
   const [loaded, setLoaded] = useState(false);
+  const [startupResolved, setStartupResolved] = useState(false);
+  const [standby, setStandby] = useState(false);
+  const [startupAttention, setStartupAttention] = useState<string>();
+  const initialDocument = useRef(readPrimaryDocument());
   const authority = useRef(false);
   const preview = useRef(false);
   const connectSequence = useRef(0);
@@ -224,6 +229,7 @@ export default function App() {
       && loaded && online && !decisionPending && anchor === null && !data.newer,
   });
   const previewLayout = sideSurface.layout;
+  const focusedPreview = !utility && previewLayout.layout === "focus";
   const { invalidatePresentation, isPresentationCurrent, presentPanel, openWorkbench, workbenchId } = sideSurface;
   const workspaceTaskRevision = useRef(0);
   function focusWorkspaceTask(task: WorkspaceTask | null) {
@@ -234,6 +240,7 @@ export default function App() {
   const [inlineRowsFor, setInlineRowsFor] = useState<number>();
   const [recoveredWorkbench, setRecoveredWorkbench] = useState<WorkbenchSnapshot>();
   const [recoveredStructured, setRecoveredStructured] = useState<StructuredSnapshot>();
+  const [missingWorkspace, setMissingWorkspace] = useState<WorkspaceTask>();
   const [evidenceRow, setEvidenceRow] = useState<string>();
   const [inlineEvidence, setInlineEvidence] = useState(false);
   const [pausedScene, setPausedScene] = useState<"work" | "preview" | null>(null);
@@ -248,15 +255,18 @@ export default function App() {
     let active = true;
     void call<WorkbenchSnapshot>("workbench.get", { id: workspaceTask.id })
       .then(snapshot => { if (active) setRecoveredWorkbench(snapshot); })
-      .catch(() => { /* a stale selection attaches no task context */ });
+      .catch(() => { if (active) setMissingWorkspace(workspaceTask); });
     return () => { active = false; };
   }, [loaded, online, workspaceTask, taskWorkbench]);
   useEffect(() => {
     if (!loaded || !online || workspaceTask?.kind !== "structured" || taskStructured) return;
     let active = true;
     void call<{ structuredAnalyses: StructuredSnapshot[] }>("structured.get", { id: workspaceTask.id })
-      .then(result => { if (active) setRecoveredStructured(result.structuredAnalyses[0]); })
-      .catch(() => { /* stale selection */ });
+      .then(result => {
+        if (active && result.structuredAnalyses[0]) setRecoveredStructured(result.structuredAnalyses[0]);
+        else if (active) setMissingWorkspace(workspaceTask);
+      })
+      .catch(() => { if (active) setMissingWorkspace(workspaceTask); });
     return () => { active = false; };
   }, [loaded, online, workspaceTask, taskStructured]);
   const selectedWorkspace: RootWorkspace | null = taskWorkbench ? { kind: "analysis", snapshot: taskWorkbench }
@@ -279,6 +289,32 @@ export default function App() {
   }, [rootWorkspace?.snapshot.id, rootWorkspace?.kind, previewLayout.narrow, workbenchId,
     sideSurface.evidenceId, sideSurface.closeVisible]);
 
+  useEffect(() => {
+    if (startupResolved || !loaded || !online) return;
+    const canResumeWork = analysisView && Boolean(selectedWorkspace);
+    const missing = missingWorkspace?.id === workspaceTask?.id && missingWorkspace?.kind === workspaceTask?.kind;
+    if (analysisView && workspaceTask && !canResumeWork && !missing) return;
+    if (analysisView && !canResumeWork) setAnalysisView(false);
+    const initial = initialWorkspace(data, initialDocument.current, Boolean(input));
+    setStartupResolved(true);
+    setStartupAttention(initial.pending?.id);
+    // A cold launch can restore a full-width reading scene, never an ordinary
+    // side preview or an executable web surface, and only from authoritative refs.
+    if (!canResumeWork && !initial.pending && initial.document && !sideSurface.session && !utility
+        && panel === "对话" && workspaceTaskRevision.current === 0) {
+      sideSurface.openResource(initial.document, "focus");
+    } else if (!canResumeWork && !initial.pending && !initial.activeConversation && !sideSurface.session && !utility
+        && panel === "对话" && workspaceTaskRevision.current === 0) {
+      setStandby(true);
+    }
+  }, [startupResolved, loaded, online, data, input, analysisView, selectedWorkspace, missingWorkspace, workspaceTask, panel, sideSurface, utility]);
+  useEffect(() => {
+    if (!startupResolved || utility || panel !== "对话") return;
+    const document = sideSurface.session?.view;
+    rememberPrimaryDocument(!analysisView && previewLayout.layout === "focus" && !previewLayout.narrow &&
+      document?.kind === "resource" ? document.resource : undefined);
+  }, [startupResolved, utility, panel, sideSurface.session, analysisView, previewLayout.layout, previewLayout.narrow]);
+
   function resetPausedScene() {
     sideSurface.discardParked();
     setPausedScene(null);
@@ -286,7 +322,10 @@ export default function App() {
   function exitAnalysisView() {
     workspaceTaskRevision.current++;
     invalidatePresentation();
-    if (rootWorkspace || sideSurface.session) {
+    if (!rootWorkspace && pausedScene && sideSurface.session) {
+      // Reading a second file during the chat detour must not replace the parked work scene.
+      sideSurface.closeVisible?.();
+    } else if (rootWorkspace || sideSurface.session) {
       if (sideSurface.session) sideSurface.pausePreview();
       else sideSurface.discardParked();
       setPausedScene(rootWorkspace ? "work" : "preview");
@@ -641,6 +680,7 @@ export default function App() {
     }
   }
   function invalidateNavigation() {
+    setStartupAttention(undefined);
     workspaceTaskRevision.current++;
     invalidatePresentation();
   }
@@ -695,6 +735,8 @@ export default function App() {
   }
 
   function locate(id: number) {
+    setStandby(false);
+    setStartupAttention(undefined);
     if (analysisView) dismissWorkspaceForNavigation();
     invalidatePresentation();
     restoreScroll.current = null;
@@ -854,8 +896,10 @@ export default function App() {
     setInput("");
     setNotice("");
     if (intent.kind === "conversation") {
+      setStandby(false);
+      setStartupAttention(undefined);
       if (utility) closeUtility();
-      else if (rootWorkspace || (sideSurface.session && !pausedScene)) exitAnalysisView();
+      else if (rootWorkspace || sideSurface.session) exitAnalysisView();
       else editor.current?.focus({ preventScroll: true });
       return;
     }
@@ -916,6 +960,8 @@ export default function App() {
       return;
     }
     if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
+    setStandby(false);
+    setStartupAttention(undefined);
     if (utility) leaveUtilityForResult();
     if (submitParallel(input.trim())) return;
     if (drafts.some(draft => draft.kind === "analysis") && !input.trim()) {
@@ -928,7 +974,7 @@ export default function App() {
     setAnchor(null);
     const text = input.trim() || "请看这张图片。";
     const explicitChat = !drafts.length && /^(?:先)?(?:闲聊一下|聊聊)[：:\s、，]*/.test(text);
-    if (explicitChat && rootWorkspace && !decisionPending) exitAnalysisView();
+    if (((explicitChat && rootWorkspace) || focusedPreview) && !decisionPending) exitAnalysisView();
     const sending = drafts;
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
@@ -1145,8 +1191,12 @@ export default function App() {
     (surface) => surface.kind !== "run" && surface.phase === "pending"
       && surface.actions.length > 0 && !visiblePending.has(surface.id),
   );
-  const welcome = !utility && loaded && online && messages.length === 0 && !data.older && !data.newer
-    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !(data.surfaces?.length);
+  const startupDecision = online && !utility && !modals.length && startupAttention
+    ? data.surfaces?.find(surface => surface.id === startupAttention && surface.phase === "pending" && surface.actions.length)
+    : undefined;
+  const welcome = !focusedPreview && !utility && !rootWorkspace && !startupDecision && loaded && online
+    && (standby || (messages.length === 0 && !data.older && !data.newer))
+    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending;
 
   const nativeCaption = isTauri();
   return (
@@ -1181,17 +1231,17 @@ export default function App() {
           <Icon name="back" size="toolbar" />返回对话
         </Button>}
       </header>
-      <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined}
+      <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined} data-focus-composer={focusedPreview || undefined}
         data-workspace-layout={utility ? undefined : rootWorkspace?.kind}
-        aria-label={utility || rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话" || (!utility && previewLayout.layout === "focus")}>
-        {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <div className="utility-analysis-preserver" hidden={Boolean(utility) || !rootWorkspace}><WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
+        aria-label={focusedPreview ? "消息输入" : utility || rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话"}>
+        {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <div className="utility-analysis-preserver" hidden={focusedPreview || Boolean(utility) || !rootWorkspace}><WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
           rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={inspectRaw}
           inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction} /></div>}
         <PanelFocusContext.Provider value={setPanelFocus}>
           <PanelExpandContext.Provider value={sideSurface.panelPreview}>
           <ActiveResourcePreview.Provider value={sideSurface.resourcePreview}>
           <section
-            className="thread" hidden={welcome || Boolean(rootWorkspace) || Boolean(utility)}
+            className="thread" hidden={focusedPreview || welcome || Boolean(rootWorkspace) || Boolean(utility)}
             aria-label="连续对话"
             ref={thread}
             onScroll={(event) => {
@@ -1330,6 +1380,16 @@ export default function App() {
           </div>
         )}
         {online && <span className="sr-only">本地核心已连接</span>}
+        {startupDecision && <section className="startup-attention" aria-label="待确认事项">
+          <div><strong>有一项操作等你确认</strong><p>打开后可以核对内容，再决定是否继续。</p></div>
+          <Button variant="quiet" onClick={() => {
+            setStartupAttention(undefined);
+            if (startupDecision.container === "modal") openModal(startupDecision);
+            else if (startupDecision.message !== null) {
+              locate(startupDecision.message); setPendingDestination(startupDecision.id);
+            }
+          }}>查看待确认</Button>
+        </section>}
         {waiting.length > 0 && (
           <details className="surface-notice">
             <summary>{waiting.length} 项等待你的确认</summary>

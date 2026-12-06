@@ -254,6 +254,15 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   console.log("PASS C09 跨来源合并、取消不改文件、草稿只编辑不代发、重启重投旧新闻保持忽略且新版本可见");
   await send(`请删掉旧稿，把它移入回收站："${trash("approve.txt")}"`);
   await modal.waitFor();
+  await page.reload();
+  const startupConfirmation = page.getByRole("region", {name:"待确认事项", exact:true});
+  await startupConfirmation.waitFor();
+  assert.equal(await modal.count(), 0, "启动提示不自动弹窗");
+  assert(fs.existsSync(trash("approve.txt")));
+  await startupConfirmation.getByRole("button", {name:"查看待确认",exact:true}).click();
+  await modal.waitFor();
+  assert(fs.existsSync(trash("approve.txt")), "查看只是打开待确认界面");
+  console.log("PASS 智能启动：可信待确认优先可见，但不自动打开弹窗或执行");
   await show(modal, "确认移入回收站").click();
   await modal.waitFor({ state: "detached" });
   await reply("确认后的测试文件已处理。");
@@ -325,6 +334,16 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.deepEqual(audit(), ["approve.txt"]);
   assert.equal(await modal.count(), 0);
   console.log("PASS 7 同次会话断线重连保持页码、草稿，不重放已批准操作");
+  await show(pdf,"全宽预览").click();
+  await page.waitForFunction(() => localStorage.getItem("yunyi.primary-document") !== null);
+  await page.reload();
+  await pdf.getByText("3 / 3", {exact:true}).waitFor();
+  assert.equal(await layout.getAttribute("data-preview-layout"), "focus");
+  assert(await editor.isVisible());
+  assert.equal(await editor.inputValue(), draft);
+  await businessShot(page,"W07","startup-restored-document");
+  console.log("PASS 智能启动：完整阅读现场恢复同一版 PDF 的第三页");
+
 
   await page.setViewportSize({ width: 690, height: 740 });
   await page.waitForFunction(() => document.querySelector(".layout").dataset.previewLayout === "focus");

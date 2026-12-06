@@ -22,7 +22,7 @@ async function composition(page) {
   const slider = experiment.getByRole("slider",{name:"每月净增"});
   await revenue.locator(".common-chart svg[role=img]").waitFor();
   await orders.locator(".common-chart svg[role=img]").waitFor();
-  await mix.locator(".common-chart svg[role=img]").waitFor();
+  await mix.locator(".plot canvas").waitFor();
   await slider.waitFor();
   await table.waitFor();
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
@@ -112,7 +112,7 @@ async function composition(page) {
   await pane.getByRole("button",{name:"全宽预览"}).click();
   await shot(page.locator(".resource-panel"),"05-右侧试算全宽");
   assert.equal(await sideSlider.getAttribute("aria-valuetext"),"7 万元");
-  assert.equal(await editor.isVisible(),false);
+  assert(await editor.isVisible(), "全宽预览仍保留意图输入");
   assert.equal(await sideSliderNode.evaluate(el => el.isConnected),true,"全宽没有重新挂载面板");
   await pane.getByRole("button",{name:"恢复分栏"}).click();
   assert.equal(await editor.inputValue(),"试算后要继续问的草稿");

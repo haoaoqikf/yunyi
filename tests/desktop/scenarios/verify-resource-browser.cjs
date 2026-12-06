@@ -225,7 +225,7 @@ async function main() {
     const pdf = panel("three-pages.pdf");
     assert.equal(await mode(), "focus");
     assert.equal(await splitter.count(), 0);
-    assert.equal(await editor.isVisible(), false);
+    assert(await editor.isVisible(), "窄窗文档预览仍保留意图输入");
     await pdf.getByText("1 / 3").waitFor();
     await pdf.getByText("100%", {exact: true}).waitFor();
     await pixels("red");

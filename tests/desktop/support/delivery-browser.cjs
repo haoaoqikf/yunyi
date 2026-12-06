@@ -19,6 +19,7 @@ const rolesConfigurations = {
 };
 const runSupplyReview = process.argv[2] === "supply-review";
 const runWorkbench = process.argv[2] === "workbench";
+const runStartupScene = process.argv[2] === "startup-scene";
 const runReleaseReview = process.argv[2] === "release-review";
 const runParallelChat = process.argv[2] === "parallel-chat";
 const runGlobalSurface = process.argv[2] === "global-surface";
@@ -57,6 +58,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     ...(runDiscovery ? ["--discovery"] : []),
     ...(runGlobalSurface ? ["--global-surface"] : []),
     ...(runWorkbench ? ["--workbench"] : []),
+    ...(runStartupScene && script === "delivery-fixture.py" ? ["--startup-scene"] : []),
     ...(runParallelChat ? ["--parallel-chat"] : []),
     ...(runReleaseReview && script === "delivery-fixture.py" ? ["--release-review"] : []),
     ...((runOpenUI || runFlowDesign) && script === "structured-fixture.py" ? ["--openui-check"] : []),
@@ -181,7 +183,7 @@ async function main() {
     let hold = null, connected = true;
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || matrixGroup || runBusinessShell) calls.push(request);
+      if (roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || matrixGroup || runBusinessShell) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -245,6 +247,8 @@ async function main() {
         });
       } else if (runSupplyReview) {
         await require("./supply-browser.cjs").supplyReview(page, { files: supplyFiles, request: packet => core.request(packet) });
+      } else if (runStartupScene) {
+        await require("../scenarios/startup-scene.cjs").startupScene(page, { calls });
       } else if (runBusinessShell) {
         await require("../scenarios/business-shell.cjs").businessShell(page, { calls, data });
       } else if (runClipboard) {

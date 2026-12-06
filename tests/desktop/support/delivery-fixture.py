@@ -49,6 +49,7 @@ def main():
     p.add_argument("--parallel-chat", action="store_true")
     p.add_argument("--global-surface-native", action="store_true")
     p.add_argument("--business-shell", action="store_true")
+    p.add_argument("--startup-scene", action="store_true")
     args = p.parse_args()
     args.global_surface = args.global_surface or args.global_surface_native
     data = args.data_dir.resolve()
@@ -58,9 +59,10 @@ def main():
     if (data / "yunyi.sqlite3").exists() or marker.exists():
         p.error("交付验收必须使用全新的隔离数据目录")
 
-    if args.global_surface:
+    if args.global_surface or args.workbench:
         run([sys.executable, "-X", "utf8", str(Path(__file__).with_name("seed-resource-browser.py")), str(data)],
             check=True, capture_output=True)
+    if args.global_surface:
         (data / "work").mkdir()
         for name in ("cancel.txt", "approve.txt"):
             (data / "work" / name).write_text("隔离确认验收", encoding="utf-8")
@@ -195,6 +197,12 @@ def main():
             steps = run_path(str(Path(__file__).parent.parent / "scenarios" / "release-steps.py"))["steps"](data)
         if args.parallel_chat:
             steps = run_path(str(Path(__file__).with_name("parallel-steps.py")))["steps"](data)
+        if args.startup_scene:
+            with Store(data).connect() as db:
+                old = message(db, "用户", "一周前的历史")
+                message(db, "云仪", "旧对话的答复。", reply_to=old)
+                db.execute("UPDATE message SET created=datetime('now','-7 days')")
+            steps = [{"kind": "text", "text": "新的对话仍会保留。"}]
         if args.workbench:
             steps = [{"kind": "text", "text": "普通问题留在对话里。"},
                      {"kind": "text", "text": "闲聊不改变所在分析。"}]

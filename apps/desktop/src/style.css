@@ -350,6 +350,12 @@ button:disabled {
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }
+.layout[data-preview-layout="focus"] { grid-template-rows: auto minmax(0, 1fr) auto; }
+.layout[data-preview-layout="focus"] .chat-view[data-focus-composer] {
+  grid-area: 3 / 1 / 4 / -1;
+  border-block-start: 1px solid var(--line);
+  background: var(--canvas);
+}
 .layout[data-preview-layout="split"] {
   grid-template-columns:
     minmax(0, var(--chat-pane, 55fr))
@@ -628,6 +634,17 @@ article[data-author="assistant"][data-status="完成"] > .meta:not(:has(span, sm
 .chat-view[data-welcome] .conversation-entry {
   flex:1 0 auto; display:flex; flex-direction:column; justify-content:center; padding-block: var(--space-5) clamp(32px, 10vh, 92px);
 }
+.startup-attention {
+  align-self: center;
+  width: min(calc(100% - 2 * var(--gutter)), var(--content-width));
+  margin-block: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: var(--space-2);
+  background: var(--figure-surface); border-radius: var(--radius-2);
+  font: var(--text-ui) var(--font-ui);
+}
+.startup-attention p { margin: var(--space-1) 0 0; color: var(--muted); }
 .welcome-copy { width:min(var(--entry-width), calc(100% - 2 * var(--gutter))); margin-inline:auto; text-align:center; }
 .welcome-mark {
   display:grid; place-items:center; margin-inline:auto; width:48px; height:48px; border-radius:15px;

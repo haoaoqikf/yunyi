@@ -297,7 +297,7 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
     return {};
   });
   render(<App />);
-  expect(await screen.findByText("查看过程")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "执行过程" })).toBeTruthy();
 
   const handler = vi
     .mocked(listen)
@@ -320,7 +320,7 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
       },
     }),
   );
-  expect(await screen.findByText("最近一步 · 查看关注事项")).toBeTruthy();
+  expect(await screen.findByText(/查看关注事项/)).toBeTruthy();
 
   // 未知实例直接丢弃：翻走的历史实例不该被事件吸回屏幕。
   await act(async () =>

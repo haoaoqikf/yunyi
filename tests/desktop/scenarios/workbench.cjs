@@ -57,6 +57,29 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   const trend = work.getByRole("group", { name: "人均国内生产总值趋势" });
   await trend.locator("canvas").waitFor();
   await progress.getByText("已取回 1 / 3 个序列", { exact: true }).waitFor();
+  // One continuous user flow: keep an actual registered PDF and the pending analysis, switch
+  // to chat, and get back to that document without recreating either the file or the task.
+  await page.getByRole("button",{name:"返回对话",exact:true}).click();
+  const pdf = page.getByRole("complementary",{name:"three-pages.pdf 资源面板",exact:true});
+  await page.getByRole("button",{name:/three-pages\.pdf/}).click();
+  await pdf.getByText("1 / 3",{exact:true}).waitFor();
+  const nextPage = pdf.getByRole("button",{name:"下一页",exact:true});
+  await nextPage.click();
+  await nextPage.click();
+  await pdf.getByText("3 / 3",{exact:true}).waitFor();
+  await send("继续当前分析");
+  await work.waitFor();
+  await editor.fill("跨现场暂存草稿");
+  await page.getByRole("button",{name:"返回对话",exact:true}).click();
+  await pdf.waitFor({state:"hidden"});
+  assert.equal(await editor.inputValue(),"跨现场暂存草稿");
+  await send("聊聊周末安排");
+  await history.getByText("闲聊不改变所在分析。",{exact:true}).waitFor();
+  await send("继续当前分析");
+  await pdf.getByText("3 / 3",{exact:true}).waitFor();
+  assert.equal((await snapshot()).id,first.id);
+  await businessShot(page,"W04","analysis-and-source-document");
+  await pdf.getByRole("button",{name:"关闭",exact:true}).click();
   await rawButton.click();
   await raw.waitFor();
   await table.getByRole("columnheader", { name: "日本" }).waitFor();
@@ -96,13 +119,6 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   assert.equal(await editor.inputValue(), "暂存草稿");
   assert.equal((await snapshot()).version, first.version);
   console.log("PASS 工作现场切换：回到同一分析版本、原始数据分栏和草稿");
-  await send("聊聊周末安排");
-  await history.getByText("闲聊不改变所在分析。", {exact:true}).waitFor();
-  await raw.waitFor({state:"hidden"});
-  await send("继续当前分析");
-  await raw.waitFor();
-  assert.equal((await snapshot()).version, first.version);
-  console.log("PASS 意图切换：闲聊不发送分析条件，继续分析恢复原始数据分栏");
   await raw.getByRole("button", { name: "关闭", exact: true }).click();
   await raw.waitFor({ state: "detached" });
   assert(await work.isVisible());
