@@ -1,4 +1,20 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+/** 依据实际图宽响应侧栏和窗口变化，不用全局断点猜图宽。 */
+export function useDiagramWidth() {
+  const figureRef = useRef<HTMLElement>(null);
+  const [available, setAvailable] = useState(0);
+  useLayoutEffect(() => {
+    const figure = figureRef.current;
+    if (!figure) return;
+    const measure = () => setAvailable(figure.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(figure);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  return {figureRef, available};
+}
 
 /** 保留图的字阶与键盘滚动，只在实际溢出时提示还有内容。 */
 export function DiagramViewport({label, children, flow}: {

@@ -1,5 +1,5 @@
 import { useContext, useId, useMemo, useState } from "react";
-import { DiagramViewport } from "./DiagramViewport";
+import { DiagramViewport, useDiagramWidth } from "./DiagramViewport";
 import { FigureActions, FigureTitleContext } from "./figureActions";
 import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
 
@@ -296,14 +296,22 @@ export function DiagramView({ node }: { node: DiagramNode }) {
 }
 
 function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: string; arrow: string }) {
-  const step = 154, start = 76, eventTop = 88, eventStep = 56;
+  const {figureRef, available} = useDiagramWidth();
+  const count = node.nodes.length;
+  const fullWidth = 154 * count + 22;
+  const compact = count >= 2 && count <= 3 && available >= 96 * count + 22 &&
+    available < fullWidth && node.edges.every(edge => edge.from !== edge.to);
+  const width = compact ? available : fullWidth;
+  const step = compact ? (width - 22) / count : 154;
+  const start = compact ? 11 + step / 2 : 76;
+  const cardWidth = compact ? step - 14 : 128;
+  const eventTop = 82, eventStep = compact ? 48 : 56;
   const columns = new Map(node.nodes.map((item, index) => [item.id, start + step * index]));
   const names = new Map(node.nodes.map((item) => [item.id, item.label]));
-  const width = step * node.nodes.length + 22;
   const height = eventTop + eventStep * node.edges.length + 12;
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   return (
-    <figure className="panel-diagram" data-diagram-kind={node.kind} aria-label={label}>
+    <figure ref={figureRef} className="panel-diagram" data-diagram-kind={node.kind} aria-label={label}>
       <figcaption className="figure-heading">
         <h3>{label}</h3>
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
@@ -320,12 +328,13 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
           </defs>
           {node.nodes.map((item) => {
             const x = columns.get(item.id)!;
+            const titleLines = lines(item.label, Math.min(17, Math.floor((cardWidth - 18) / 6)));
             return <g key={item.id} data-diagram-node={item.id}>
               <title>{[item.label, item.detail].filter(Boolean).join(" · ")}</title>
               <line x1={x} y1="54" x2={x} y2={height - 8} stroke="var(--line)" strokeDasharray="5 4" />
-              <rect x={x - 64} y="12" width="128" height="42" rx="10" fill="var(--surface)" stroke="var(--line)" />
-              <text x={x} y="30" textAnchor="middle" fontSize="12" fill="var(--ink)">
-                {lines(item.label, 17).map((part, i) => <tspan key={i} x={x} dy={i ? 14 : 0}>{part}</tspan>)}
+              <rect x={x - cardWidth / 2} y="12" width={cardWidth} height="42" rx="10" fill="var(--surface)" stroke="var(--line)" />
+              <text x={x} y={titleLines.length === 1 ? 37 : 30} textAnchor="middle" fontSize="12" fill="var(--ink)">
+                {titleLines.map((part, i) => <tspan key={i} x={x} dy={i ? 14 : 0}>{part}</tspan>)}
               </text>
             </g>;
           })}
@@ -339,7 +348,7 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
                 fill="none" stroke="var(--muted)" strokeWidth="1.4" markerEnd={`url(#${arrow})`} />
               {edge.label && <text x={(x1 + x2) / 2 + (self ? 23 : 0)} y={y - 6} textAnchor="middle"
                 paintOrder="stroke" stroke="var(--surface)" strokeWidth="5" fill="var(--ink)" fontSize="11">
-                {lines(edge.label, 22)[0]}
+                {lines(edge.label, compact ? Math.floor((Math.abs(x2 - x1) - 12) / 6) : 22)[0]}
               </text>}
             </g>;
           })}

@@ -110,4 +110,14 @@ def replies():
              "y": {"label": "人数", "unit": "人"}, "categories": ["报名", "确认", "到场"],
              "series": [{"label": "人数", "values": [120, 72, 63]}]},
         ),
+        _reply(
+            "多方交付", "一个短消息回路配一个跨年的交付计划。", "长排程以实际日期为准。",
+            _diagram("sequence", "四方交付时序", [
+                _node("desk", "桌面"), _node("queue", "调度"), _node("worker", "执行器"), _node("disk", "文件"),
+            ], [_edge("desk", "queue", "派单"), _edge("queue", "worker", "开始"), _edge("worker", "disk", "保存")]),
+            _diagram("gantt", "跨年交付计划", [
+                _node("build", "开发", start="2026-12-28", end="2027-01-18"),
+                _node("ship", "交付", start="2027-01-19", end="2027-01-25"),
+            ], [_edge("build", "ship", "验收之后")]),
+        ),
     ]

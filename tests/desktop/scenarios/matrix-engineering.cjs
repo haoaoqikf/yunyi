@@ -10,6 +10,19 @@ async function transcript(part, pattern) {
   await part.locator(".diagram-transcript").getByText(pattern).waitFor();
 }
 
+async function fitsDiagram(page, part) {
+  const viewport = part.locator(".diagram-viewport");
+  await page.waitForFunction(node => {
+    const width = node.clientWidth;
+    const bounds = node.getBoundingClientRect();
+    return width > 0 && node.scrollWidth <= width + 2 &&
+      [...node.querySelectorAll('[data-diagram-node], [data-gantt-tick]')].every(item => {
+        const rect = item.getBoundingClientRect();
+        return rect.left >= bounds.left - 2 && rect.right <= bounds.right + 2;
+      });
+  }, await viewport.elementHandle());
+}
+
 async function run({page, ask, verify, shot}) {
   let reply = await ask("做一个报销审核的内置组合面板，把流程图和可展开的操作步骤放在一起。", "缺少附件时先补齐，不要重复提交。");
   let part = figure(reply, "报销审核流程");
@@ -38,6 +51,14 @@ async function run({page, ask, verify, shot}) {
   assert.equal(await diagramEdges(sequence).count(), 4);
   await transcript(sequence, /执行器 → 桌面.*发送完成回执/);
   await verify("E03", reply);
+  await page.setViewportSize({width:390,height:845});
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  await fitsDiagram(page, sequence);
+  assert.equal(await diagramNodes(sequence).count(), 3);
+  assert.equal(await diagramEdges(sequence).count(), 4);
+  await shot("E03-sequence-compact", sequence);
+  await page.setViewportSize({width:1440,height:1040});
+  await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
 
   reply = await ask("做一个交付排期的内置组合面板，配上甘特图和关键里程碑时间线。", "日期为样例；同日开始和结束计为一天。");
   const gantt = figure(reply, "交付排程");
@@ -48,6 +69,16 @@ async function run({page, ask, verify, shot}) {
   assert(Math.abs(three / day - 3) < 0.01, "含结束日，三天任务条应为单日里程碑的三倍");
   await reply.getByRole("region",{name:"关键里程碑"}).getByText("验收交付",{exact:true}).waitFor();
   await verify("E04", reply);
+  await page.setViewportSize({width:390,height:845});
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  await fitsDiagram(page, gantt);
+  assert.equal(await gantt.locator("[data-gantt-tick='2026-12-10']").count(), 1);
+  assert.equal(await bands.count(), 3);
+  const [narrowDay, narrowThree] = await bands.evaluateAll(elements => elements.slice(0,2).map(el => +el.getAttribute("width")));
+  assert(Math.abs(narrowThree / narrowDay - 3) < 0.01, "窄窗不改变任务时长比例");
+  await shot("E04-gantt-compact", gantt);
+  await page.setViewportSize({width:1440,height:1040});
+  await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
 
   reply = await ask("做一个客户订单的内置组合面板，展示 ER 图和订单字段表。", "字段表保留关系图之外的字段约束。");
   const er = figure(reply, "客户订单实体关系");
@@ -84,6 +115,21 @@ async function run({page, ask, verify, shot}) {
   await readout.getByRole("row",{name:/确认.*72/}).waitFor();
   await readout.getByRole("row",{name:/到场.*63/}).waitFor();
   await verify("E06", reply);
+
+  reply = await ask("做一张四方交付时序和一张跨年的长项目甘特图。", "长排程以实际日期为准。");
+  await page.setViewportSize({width:390,height:845});
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  for (const name of ["四方交付时序","跨年交付计划"]) {
+    const wide = figure(reply,name);
+    const viewport = wide.locator(".diagram-viewport");
+    await wide.getByText("↔ 左右滚动查看", {exact:true}).waitFor();
+    await viewport.scrollIntoViewIfNeeded();
+    await viewport.focus();
+    await viewport.press("ArrowRight");
+    await page.waitForFunction(node => node.scrollLeft > 0, await viewport.elementHandle());
+  }
+  await transcript(figure(reply,"跨年交付计划"), /2026-12-28 至 2027-01-18/);
+  console.log("PASS dense presets keep keyboard scrolling");
 }
 
 module.exports = { run };

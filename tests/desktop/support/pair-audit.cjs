@@ -75,6 +75,10 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
               fig.querySelector('svg[viewBox]')?.viewBox.baseVal.width >= 250 && viewport.clientWidth >= 250) {
             fail(context, "two related entities should fit without sideways scrolling");
           }
+          // 双图固定样本是三方无自环时序和一周以内的短甘特，不应靠横向卷动。
+          if (viewport.clientWidth >= 330 && ["gantt","sequence"].includes(kind)) {
+            fail(context, "small engineering sample should fit the available lane");
+          }
           const style = getComputedStyle(viewport);
           const focusable = viewport.tabIndex >= 0;
           if (!/^(?:auto|scroll)$/u.test(style.overflowX) || !focusable) {

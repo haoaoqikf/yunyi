@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { DiagramViewport } from "./DiagramViewport";
+import { useState, type ReactNode, type Ref } from "react";
+import { DiagramViewport, useDiagramWidth } from "./DiagramViewport";
 import { FigureActions } from "./figureActions";
 import type { DiagramAttribute, DiagramNode } from "./DiagramNode";
 
@@ -41,8 +41,8 @@ const isoDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10
 
 /** 横轴用 UTC 的日序数，结束日计入；位置与宽度由日期计算，不接受模型给的像素。 */
 export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label: string; arrow: string }) {
-  const labelWidth = 166, plotWidth = 650, header = 47, rowHeight = 36;
-  const width = labelWidth + plotWidth + 23;
+  const {figureRef, available} = useDiagramWidth();
+  const header = 43, rowHeight = 36;
   const height = header + rowHeight * node.nodes.length + 22;
   const groups = new Map((node.groups ?? []).map((group) => [group.id, group.label]));
   const parsed = node.nodes.map((task, row) => ({
@@ -53,13 +53,22 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
   const first = Math.min(...parsed.map((task) => task.startDay));
   const last = Math.max(...parsed.map((task) => task.endDay));
   const span = last - first;
+  const firstYear = isoDay(first).slice(0, 4);
+  const simpleLabels = parsed.every(task => short(task.label, 12) === task.label &&
+    (!task.group || short(groups.get(task.group) ?? "", 16) === groups.get(task.group)));
+  const compact = available >= 330 && available < 650 && span <= 7 && parsed.length <= 5 &&
+    firstYear === isoDay(last - 1).slice(0, 4) && simpleLabels;
+  const labelWidth = compact ? 96 : 166;
+  const plotWidth = compact ? available - labelWidth - 23 : 650;
+  const width = labelWidth + plotWidth + 23;
   const interval = [1, 2, 3, 7, 14, 21, 30, 45, 60, 90, 180, 365].find((value) => span / value <= 7) ?? 365;
   const ticks = Array.from({ length: Math.ceil(span / interval) }, (_, n) => first + interval * n);
   const x = (day: number) => labelWidth + ((day - first) / span) * plotWidth;
   const y = (row: number) => header + rowHeight * row + rowHeight / 2;
   const tasks = new Map(parsed.map((task) => [task.id, task]));
   return (
-    <DiagramBody kind="gantt" label={label} width={width} height={height} unit="按日，含结束日"
+    <DiagramBody kind="gantt" label={label} width={width} height={height} figureRef={figureRef}
+      unit={compact ? firstYear + " 年，含结束日" : "按日，含结束日"}
       transcript={<>
         <ul>{parsed.map((task) => <li key={task.id}>
           {[task.label, task.group && groups.get(task.group), `${task.start} 至 ${task.end}`,
@@ -87,7 +96,7 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
         <g key={day} data-gantt-tick={isoDay(day)}>
           <line x1={x(day)} y1={35} x2={x(day)} y2={height - 18} stroke="var(--line)" />
           <text x={x(day) + 3} y="27" fill="var(--muted)" fontSize="10">
-            {isoDay(day)}
+            <title>{isoDay(day)}</title>{compact ? isoDay(day).slice(5) : isoDay(day)}
           </text>
         </g>
       ))}
@@ -126,18 +135,7 @@ const KeyNames: Record<NonNullable<DiagramAttribute["key"]>, string> = {
 
 /** 表格按输入顺序排版，关系通过列间空隙与行间空隙连接，不穿过实体正文。 */
 export function EntityDiagram({ node, label }: { node: DiagramNode; label: string }) {
-  const figureRef = useRef<HTMLElement>(null);
-  const [available, setAvailable] = useState(0);
-  // 按图所在列宽重排，而不是按窗口宽度；侧栏拖动也应触发同样的适配。
-  useLayoutEffect(() => {
-    const figure = figureRef.current;
-    if (!figure) return;
-    const measure = () => setAvailable(figure.clientWidth);
-    const observer = new ResizeObserver(measure);
-    observer.observe(figure);
-    measure();
-    return () => observer.disconnect();
-  }, []);
+  const {figureRef, available} = useDiagramWidth();
   const relationship = node.nodes.length === 2 && node.edges.length === 1 && node.edges[0].from !== node.edges[0].to
     ? node.edges[0] : undefined;
   const fieldHeight = 23, head = 38, itemWidth = 218, gutter = 77, rowGap = 58;
