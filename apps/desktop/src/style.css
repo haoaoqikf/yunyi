@@ -1099,14 +1099,34 @@ th button {
 }
 .surface-actions:empty { display: none; }
 .surface-actions button { font: var(--text-ui) var(--font-ui); }
-.execution-trust ul {
-  margin: var(--space-1) 0;
-  padding-inline-start: var(--space-5);
-  color: var(--muted);
+.execution-trust {
+  text-align: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.execution-trust p.execution-trust-state {
+  color: var(--ink);
+  font: var(--text-ui) var(--font-ui);
+  font-weight: 600;
+}
+.execution-trust p.execution-trust-state[data-authorized="true"] { color: var(--success); }
+.execution-trust-scope {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
   font: var(--text-ui) var(--font-ui);
 }
-.execution-trust li + li { margin-block-start: var(--space-2); }
-.execution-trust li strong { color: var(--ink); }
+.execution-trust-scope li { display: grid; gap: var(--space-1); min-width: 0; }
+.execution-trust-capability {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.execution-trust-capability strong { color: var(--ink); font-weight: 600; }
+.execution-trust-capability small { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
 .daily-chart > .figure-heading { margin-block-end: var(--space-2); }
 .daily-chart > .days { margin-block: var(--space-2); }
 .surface-notice {

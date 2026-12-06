@@ -354,9 +354,27 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await send("查看你的权限");
   await trust.getByText("已全局授权", { exact: true }).waitFor();
   await businessShot(page, "C01", "authorization-status");
-  await trust.getByRole("button", { name: "撤回全部授权" }).click();
+  await page.setViewportSize({ width: 420, height: 780 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  const scope = trust.getByRole("list", { name: "授权范围" });
+  assert.equal(await scope.getByRole("listitem").count(), 4);
+  const capability = scope.getByRole("listitem").first();
+  const [label, description] = await Promise.all([
+    capability.locator("strong").boundingBox(), capability.locator("p").boundingBox(),
+  ]);
+  assert(label && description && Math.abs(label.x - description.x) <= 1 && description.y > label.y,
+    "授权名称和说明共用左边线，窄窗说明独立换行");
+  assert(await trust.evaluate(node => node.scrollWidth <= node.clientWidth));
+  await businessShot(page, "C01", "authorization-status-narrow");
+  const revokeEntry = trust.getByRole("button", { name: "撤回全部授权" });
+  await revokeEntry.focus();
+  await expectActive(revokeEntry);
+  await page.keyboard.press("Enter");
   const revoke = page.getByRole("region", { name: "撤回全部授权", exact: true }).last();
   await revoke.getByRole("button", { name: "确认撤回" }).waitFor();
+  await businessShot(page, "C01", "revoke-confirmation-narrow");
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await businessShot(page, "C01", "revoke-confirmation");
   await revoke.getByRole("button", { name: "确认撤回" }).click();
   await send("查看你的权限");
