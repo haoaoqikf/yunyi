@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from pydantic_ai import RunContext
+from pydantic_ai import RunContext, ToolReturn
 from pydantic_ai.exceptions import ApprovalRequired
 from send2trash import send2trash
 
@@ -259,14 +259,14 @@ def register(agent, ctx, *, history_only=False):
         name: str, html: str, previous_id: str | None = None, previous_version: int = 1,
         assets: dict[str, str] | None = None,
         inline_visual: bool = False,
-    ) -> str:
+    ) -> ToolReturn[str]:
         """将自包含 HTML 交付到当前回答，无需目录。默认只提供打开入口；紧凑演示才建议 inline_visual=true。
         修改已有的对话网页时，使用原资源链接中的 ID 和版本；原版本保留。
         name 只传文件名，绝对不能传路径。assets 可选，用文件名映射同目录 CSS 或
         JavaScript 等文本内容，核心自动打包。返回的 Markdown 链接原样写入回答。
         """
         if ctx.resources is None or ctx.run is None:
-            return "当前无法创建网页产物。"
+            return ToolReturn("当前无法创建网页产物。", metadata={"yunyi_tool_failed": True})
         try:
             preference = web_display_hint(question_text(ctx.store, ctx.question))
             ref = ctx.resources.register_web_artifact(
@@ -274,9 +274,9 @@ def register(agent, ctx, *, history_only=False):
                 assets=assets, inline_visual=inline_visual if preference is None else preference,
             )
         except UserError as exc:
-            return str(exc)
+            return ToolReturn(str(exc), metadata={"yunyi_tool_failed": True})
         record_capability(ctx.store, "web-artifact")
-        return f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})"
+        return ToolReturn(f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})")
 
     def user_delivery_folder(body):
         # 最后一个明确、肯定说出的系统落点获胜，否定句不是授权。

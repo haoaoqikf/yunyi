@@ -76,6 +76,8 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await ask("把已有早报整理成可查看的本地网页");
   const brief = page.getByRole("button", { name: /delivery-brief\.html/ });
   await brief.waitFor();
+  const briefReply = page.locator('article[data-author="assistant"][data-status="完成"]').filter({ has: brief });
+  await briefReply.getByText("交付摘要已生成，是模拟资料。", { exact: true }).waitFor();
   const process = page.getByRole("button", { name: "执行过程", exact: true }).last();
   await process.click();
   const steps = page.locator(".run-steps li");
@@ -91,9 +93,16 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal(await steps.count(), visibleSteps);
   assert.equal(await page.getByRole("button", { name: "执行过程", exact: true }).count(), 1);
   record(104, "相同执行状态重投不重复渲染", "实际核心的同一进度事件重放两次，单个运行卡和步骤数不膨胀");
-  assert(await steps.first().innerText());
-  assert(!/create_web_artifact|\{"/.test(await steps.first().innerText()));
-  record(8, "执行过程展开、没有原始工具协议", "实际生成网页工具有用户可读步骤；未覆盖失败与多工具", "partial");
+  assert.deepEqual(await steps.locator(".run-step-title span").allTextContents(),
+    ["搜索对话历史", "生成网页", "生成网页"]);
+  assert.deepEqual(await steps.locator(".run-step-title small").allTextContents(), ["执行失败"]);
+  assert.equal(await steps.nth(1).locator(".run-step-title small").innerText(), "执行失败");
+  assert.equal(await steps.nth(2).locator(".run-step-summary").innerText(), "网页已保存，可在回答中打开。");
+  assert.equal(await briefReply.getByRole("button", { name: /never-saved-brief/ }).count(), 0);
+  assert.doesNotMatch(await steps.allInnerTexts().then(rows => rows.join("\n")),
+    /search_history|create_web_artifact|never-saved-brief|resource:|\{"/);
+  record(8, "执行过程如实展示多工具、失败与恢复，不露原始协议",
+    "同一回答先查历史，再生成空网页失败，随后成功保存；步骤按实际顺序显示，失败不生成入口、参数不外露");
   await process.click();
   await steps.first().waitFor({ state: "hidden" });
   // Test an interior reading anchor, not the tail clamp when there is no content below the trigger.

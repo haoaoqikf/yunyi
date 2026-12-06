@@ -225,6 +225,10 @@ def main():
             steps = [
                 {"kind": "text", "text": "九点例会尚未开始。"},
                 delayed_first_token,
+                {"kind": "tool", "name": "search_history", "args": {"query": "晨报首要事项"}},
+                {"kind": "tool", "name": "create_web_artifact", "args": {
+                    "name": "never-saved-brief.html", "html": "",
+                }},
                 {"kind": "tool", "name": "create_web_artifact", "args": {
                     "name": "delivery-brief.html",
                     "html": '<!doctype html><html lang="zh"><meta charset="utf-8"><title>交付摘要</title>'

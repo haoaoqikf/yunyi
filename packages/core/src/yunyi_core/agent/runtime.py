@@ -810,18 +810,20 @@ class Runtime:
                             call_id=event.tool_call_id,
                         )
                     elif isinstance(event, FunctionToolResultEvent):
-                        if (getattr(event.part, "tool_name", "") == "create_web_artifact"
-                                and self.resources is not None
+                        part = event.part
+                        name = getattr(part, "tool_name", "工具")
+                        metadata = part.metadata if isinstance(part, ToolReturnPart) else None
+                        rejected = isinstance(metadata, dict) and metadata.get("yunyi_tool_failed") is True
+                        succeeded = isinstance(part, ToolReturnPart) and part.outcome == "success" and not rejected
+                        if (name == "create_web_artifact" and succeeded and self.resources is not None
                                 and any(ref["kind"] == "web" for ref in self.resources.for_run(run))):
                             stage("preview_ready")
                         elif current_stage == "generating_web":
                             stage("waiting_model")
                         self._step(
-                            run, question, "result",
-                            getattr(event.part, "tool_name", "工具"),
-                            "完成" if isinstance(event.part, ToolReturnPart) and event.part.outcome == "success"
-                            else "待核实",
-                            str(getattr(event.part, "content", ""))[:1000], on_activity,
+                            run, question, "result", name,
+                            "失败" if rejected else "完成" if succeeded else "待核实",
+                            str(getattr(part, "content", ""))[:1000], on_activity,
                             call_id=event.tool_call_id,
                         )
                     elif isinstance(event, DeferredToolRequestsEvent):
