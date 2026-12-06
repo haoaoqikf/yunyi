@@ -331,22 +331,38 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenRin
         down: Math.min(low, 0) - Math.min(high, 0),
         color: change >= 0 ? color(0) : color(1) };
     });
+    const unit = valueUnit(node);
+    const signed = (value: number) => `${value > 0 ? "+" : ""}${chartNumber(value)}`;
     return {
       ...cartesian,
+      grid: { ...cartesian.grid, top: 30 },
       legend: { show: false },
       tooltip: {
         trigger: "item", ...tooltip,
         formatter: ({ dataIndex }: { dataIndex: number }) => {
           const step = data.waterfall[dataIndex];
           if (!step) return "";
-          return `变化：${displayValue(step.change, valueUnit(node))}    累计：${displayValue(step.total, valueUnit(node))}`;
+          const value = dataIndex === 0 ? displayValue(step.total, unit)
+            : `${signed(step.change)}${unit ? " " + unit : ""}`;
+          return `${dataIndex === 0 ? "起点" : "变化"}：${value}    累计：${displayValue(step.total, unit)}`;
         },
       },
-      series: (["pos", "neg", "up", "down"] as const).map((part, i) => ({
+      series: [...(["pos", "neg", "up", "down"] as const).map((part, i) => ({
         type: "bar", stack: "waterfall", stackStrategy: "samesign", silent: i < 2,
         tooltip: { show: i >= 2 }, barMaxWidth: 32,
         data: split.map((item) => ({ value: item[part], itemStyle: { color: i < 2 ? "transparent" : item.color } })),
-      })),
+      })), {
+        // 每个阶段只标一次，包括跨零的两段柱和没有柱宽的零变化；首柱是起点。
+        type: "scatter", name: "变化量", silent: true, tooltip: { show: false },
+        symbolSize: 0, emphasis: { disabled: true },
+        data: data.waterfall.map(({ from, total }, index) => [index, Math.max(from, total)]),
+        label: { ...chartText(colors, colors.ink), show: true, position: "top", distance: 4,
+          formatter: ({ dataIndex }: { dataIndex: number }) => {
+            const step = data.waterfall[dataIndex];
+            return !step ? "" : dataIndex === 0 ? chartNumber(step.total) : signed(step.change);
+          } },
+        labelLayout: { hideOverlap: true },
+      }],
     };
   }
   if (data.mode === "heatmap") {

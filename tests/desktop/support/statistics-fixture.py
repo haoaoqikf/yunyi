@@ -64,8 +64,8 @@ def panel():
                   y={"label": "订单量", "unit": "单"}, categories=["浏览", "意向", "提交", "支付"]),
             chart("funnel", "签收阶段转化", "阶段", [{"label": "订单", "values": [120, 108, 96, 90]}],
                   y={"label": "订单量", "unit": "单"}, categories=["下单", "完成备货", "已发运", "已签收"]),
-            chart("waterfall", "利润桥接", "项目", [{"label": "金额", "values": [0.1, 0.2, -1.3, 2]}],
-                  y={"label": "累计利润", "unit": "万元"}, categories=["期初", "增收", "冲销", "结转"]),
+            chart("waterfall", "利润桥接", "项目", [{"label": "金额", "values": [0.1, 0.2, -1.3, 0, 2]}],
+                  y={"label": "累计利润", "unit": "万元"}, categories=["期初", "增收", "冲销", "持平", "结转"]),
             chart("sankey", "物流流向", "环节", [{"label": "数量", "unit": "吨", "links": [
                 [0, 1, 20], [0, 3, 10], [1, 2, 15], [1, 3, 5],
             ]}], graphNodes=["仓库", "分拨", "终点", "缓冲"]),

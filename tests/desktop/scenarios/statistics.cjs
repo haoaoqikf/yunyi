@@ -153,7 +153,7 @@ async function statistics(page) {
   const waterfall = await table("利润桥接");
   assert.deepEqual(await waterfall.getByRole("row").evaluateAll((rows) =>
     rows.slice(1).map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))), [
-    ["期初", "0.1", "0.1"], ["增收", "0.2", "0.3"], ["冲销", "-1.3", "-1"], ["结转", "2", "1"],
+    ["期初", "0.1", "0.1"], ["增收", "0.2", "0.3"], ["冲销", "-1.3", "-1"], ["持平", "0", "-1"], ["结转", "2", "1"],
   ], "累计按十进制样本计算，跨零和小数保持准确");
   await waterfall.getByRole("button", { name: /冲销 · 累计值（万元） -1/ }).click();
   await figure("利润桥接").getByText(/已选：冲销 · 累计 -1 万元/).waitFor();
@@ -179,6 +179,7 @@ async function statistics(page) {
     const fill = proto.fillText;
     const values = [];
     const boundaryPaints = [];
+    const waterfallPaints = [];
     const boundaries = new Set(["1.1", "2.175", "3.25", "4.325", "5.4"]);
     const targets = new Set(["工程", "运营", "人工", "材料", "服务", "起点", "分拨", "终点"]);
     const relLum = (r, g, b) => [r,g,b].reduce((sum, channel, i) => {
@@ -190,6 +191,10 @@ async function statistics(page) {
       if (kind === "histogram" && boundaries.has(text) && this.canvas.closest("figure").ariaLabel === "签收耗时分布") {
         const at = this.getTransform().transformPoint({x,y});
         boundaryPaints.push({text, x: at.x, y: at.y, canvasWidth: this.canvas.width});
+      }
+      if (kind === "waterfall" && /^[+-]/.test(text)) {
+        const at = this.getTransform().transformPoint({x,y});
+        waterfallPaints.push({text, x: at.x, y: at.y, width: this.canvas.width});
       }
       if ((kind === "treemap" || kind === "sankey") && targets.has(text)) {
         const at = this.getTransform().transformPoint({x,y});
@@ -203,19 +208,27 @@ async function statistics(page) {
       }
       return fill.call(this, text, x, y, ...extra);
     };
-    return { values, boundaryPaints, restore: () => { proto.fillText = fill; } };
+    return { values, boundaryPaints, waterfallPaints, restore: () => { proto.fillText = fill; } };
   });
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
   for (const [width, colorScheme] of [[390, "dark"], [1360, "light"]]) {
-    await contrast.evaluate(probe => { probe.values.length = 0; probe.boundaryPaints.length = 0; });
+    await contrast.evaluate(probe => { probe.values.length = 0; probe.boundaryPaints.length = 0; probe.waterfallPaints.length = 0; });
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({colorScheme});
     const canvasReady = await page.waitForFunction(probe =>
       probe.values.some(({kind, text}) => kind === "sankey" && text === "分拨")
       && probe.values.some(({kind, text}) => kind === "treemap" && text === "服务")
       && probe.boundaryPaints.some(({text}) => text === "1.1")
-      && probe.boundaryPaints.some(({text}) => text === "5.4"), contrast);
+      && probe.boundaryPaints.some(({text}) => text === "5.4")
+      && probe.waterfallPaints.some(({text}) => text === "+0.2")
+      && probe.waterfallPaints.some(({text}) => text === "-1.3")
+      && probe.waterfallPaints.some(({text}) => text === "+2"), contrast);
+    const bridge = await contrast.evaluate(probe => probe.waterfallPaints);
+    const changes = ["+0.2", "-1.3", "+2"].map(word => bridge.findLast(({text}) => word === text));
+    assert(changes.every(({x,y,width}, i) => x > 12 && x < width - 12 && y > 10
+      && (i === 0 || x > changes[i-1].x)), `有符号原值在各阶段上方且未出画布：${JSON.stringify(changes)}`);
+    assert(!bridge.some(({text}) => text === "+0.1" || text === "+0"), "首柱无增号，持平不标为增加");
     const edges = await contrast.evaluate(probe => probe.boundaryPaints);
     const ticks = ["1.1", "2.175", "3.25", "4.325", "5.4"].map(word => edges.findLast(({text}) => word === text));
     assert(ticks.every(tick => tick), `${colorScheme} 五个分箱边界都实画：${JSON.stringify(edges)}`);
@@ -231,7 +244,7 @@ async function statistics(page) {
       }
     }
     if (evidence) {
-      for (const name of ["费用层级", "物流流向", "签收耗时分布"]) {
+      for (const name of ["费用层级", "物流流向", "签收耗时分布", "利润桥接"]) {
         await figure(name).locator(".plot").screenshot({path:join(evidence,`${name}-${colorScheme}.png`)});
       }
     }
