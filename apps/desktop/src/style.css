@@ -1804,15 +1804,6 @@ tr.selectable:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-  /* Renderer and vendor marks must not replay entrances or hover motion in this mode. */
-  :is(.panel-chart, .panel-diagram),
-  :is(.panel-chart, .panel-diagram) *,
-  :is(.panel-chart, .panel-diagram) *::before,
-  :is(.panel-chart, .panel-diagram) *::after {
     animation: none !important;
     transition: none !important;
   }
@@ -1870,7 +1861,9 @@ tr.selectable:focus-visible {
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  animation: reply-breathe 1.5s ease-in-out 4 alternate;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reply-progress-dot { animation: reply-breathe 1.5s ease-in-out 4 alternate; }
 }
 @keyframes reply-breathe {
   from { opacity: .45; }

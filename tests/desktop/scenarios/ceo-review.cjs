@@ -18,6 +18,14 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   const ask = async (text) => { await editor.fill(text); await editor.press("Enter"); };
   const sent = () => calls.filter(call => call.method === "chat.send").length;
   const fit = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  const assertReduced = async (scope) => {
+    const motion = await scope.evaluate(el => ({
+      reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      active: el.getAnimations({ subtree: true }).filter(animation =>
+        Number(animation.effect?.getComputedTiming().endTime ?? 0) > 1).length,
+    }));
+    assert.deepEqual(motion, { reduced: true, active: 0 });
+  };
   const tasks = page.getByRole("region", { name: "数据分析工作空间" });
 
   const rpc = async (method, params = {}) => {
@@ -65,8 +73,16 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(5, "点击只填入可编辑草稿", "输入框出现核实问题和来源，未发起对话请求");
   await editor.clear();
   await businessShot(page, "W01", "ceo-delivery-discovery");
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await ask("先给我看今天最重要的三件事");
-  await page.getByText("等待模型响应", { exact: true }).waitFor();
+  const waiting = page.locator(".reply-progress-label").filter({ hasText: "等待模型响应" });
+  await waiting.waitFor();
+  const dot = waiting.locator(".reply-progress-dot");
+  assert(await dot.isVisible(), "静止状态仍有可见等待标识");
+  assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), "none");
+  await assertReduced(waiting);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), "reply-breathe");
   assert(await editor.isEnabled());
   record(6, "提交立即反馈，输入仍可用", "模型正文返回前看到等待状态，输入框可编辑");
   const releaseMorning = index => fs.writeFileSync(path.join(data, `ceo-morning-${index}`), "");
@@ -162,9 +178,10 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert(Number.parseFloat(duration) <= 0.001, "reduced motion transition must be effectively disabled");
   await process.press("Enter");
   await steps.first().waitFor();
+  await assertReduced(process);
   await process.press("Escape");
+  assert(await process.evaluate(el => el === document.activeElement));
   await steps.first().waitFor({ state: "hidden" });
-  record(68, "系统减少动效时仍可用键盘操作执行过程", "真实媒体偏好下展开图标无动画，Enter/Escape 生效；其余动效待逐项审核", "partial");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   record(9, "折叠不跳到另一段消息", "长晨报后同一折叠触发位置偏移不超过 4px");
   const layout = page.locator(".layout");
@@ -605,16 +622,23 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await editor.press("Control+V");
   assert.equal(await editor.inputValue(), "交付摘要已生成，是模拟资料。");
   record(99, "复制回答后可粘贴干净正文", "真实剪贴板粘贴仅含答复，不含执行日志、HTML 协议或文件按钮");
-  await brief.click();
   await page.setViewportSize({ width: 420, height: 800 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await brief.press("Enter");
   await preview.waitFor();
+  await preview.frameLocator("iframe").getByRole("heading", { name: "今日交付摘要", exact: true }).waitFor();
+  const closeCompactPreview = preview.getByRole("button", { name: "关闭", exact: true });
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭"
+    && Boolean(document.activeElement.closest(".resource-panel")));
+  await assertReduced(preview);
   assert(await editor.isVisible());
   assert(await fit());
   await businessShot(page, "W03", "ceo-html-narrow-dark");
 
-  await preview.getByRole("button", { name: "关闭", exact: true }).click();
+  await closeCompactPreview.press("Escape");
   await preview.waitFor({ state: "hidden" });
+  await answer.getByText("交付摘要已生成，是模拟资料。", { exact: true }).waitFor();
+  await page.waitForFunction(() => Boolean(document.activeElement?.closest("#chat-pane")));
   await upload("储能站点.csv", '\uFEFF地区,交付,扣除,目标,备注,编号,负荷（兆瓦）,纬度,经度\n"东,区",0,0,10,"第一行\n第二行",001,-1.25,31.20,121.48\n北区,,0,10,缺数据,002,0,,\n',
     "打开储能站点台账，在地图上对照列表，没有坐标的项目单列。");
   await summary.getByText(/原始视图/).waitFor();
@@ -743,8 +767,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   const downstream = flow.getByRole("region", { name: "后续影响", exact: true });
   await downstream.getByText("影响：设备联调", { exact: true }).waitFor();
   assert.equal(await downstream.getByText("设备安装", { exact: true }).count(), 0);
+  await assertReduced(flow);
   await activeDelay.click();
   await downstream.waitFor({ state: "hidden" });
+  record(68, "减少动效时反馈仍可读，交互与焦点不断",
+    "Chromium reduce 下等待指示静止且可见；执行过程可键盘展开关闭并保留焦点，窄窗预览可键盘开关并回到对话，仍可逐步看到流程节点并操作下游");
   record(37, "键盘和点击可打开或收起延误下游", "从图上选审批延误，只列设备联调而不列其上游安装；再次选择可收起");
   await ask("打开历史");
   await search.fill("今日交付.csv");
