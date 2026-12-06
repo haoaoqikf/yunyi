@@ -44,10 +44,10 @@ export type StructuredSnapshot = {
   drafts?: { title: string; items: { key: string; text: string }[] };
 };
 
-const csvFields = ["group", "value", "subtract", "target", "filter", "equals"] as const;
+const csvFields = ["group", "value", "subtract", "target", "filter", "equals", "bucket"] as const;
 type CsvSelection = Record<typeof csvFields[number], string>;
 const csvLabels = {
-  filter: "筛选列", equals: "等于", group: "按列分组", value: "汇总数值列", subtract: "逐行减去", target: "对照列",
+  filter: "筛选列", equals: "等于", group: "按列分组", value: "汇总数值列", subtract: "逐行减去", target: "对照列", bucket: "时间窗口",
 } as const;
 
 function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; action: StructuredAction }) {
@@ -58,11 +58,13 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
   const busy = snapshot.status === "loading";
   function change(key: keyof CsvSelection, value: string) {
     const next = { ...fields, [key]: value };
-    if (key === "value" && !value) Object.assign(next, { group: "", subtract: "", target: "" });
+    if (key === "value" && !value) Object.assign(next, { group: "", subtract: "", target: "", bucket: "" });
     if (key === "filter" && !value) next.equals = "";
+    if (key === "group" && !value) next.bucket = "";
+    if (key === "bucket" && value) Object.assign(next, { subtract: "", target: "" });
     setEdit({ version: snapshot.version, fields: next });
   }
-  function select(key: Exclude<keyof CsvSelection, "equals">, hint: string, disabled = false) {
+  function select(key: Exclude<keyof CsvSelection, "equals" | "bucket">, hint: string, disabled = false) {
     return <label><span>{csvLabels[key]}</span>
       <Select value={fields[key]} onChange={e => change(key, e.target.value)} disabled={disabled}>
         <option value="">{hint}</option>
@@ -83,8 +85,13 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
           placeholder="留空匹配空白" disabled={!fields.filter} onChange={e => change("equals", e.target.value)} /></label>
         {select("value", "查看原始行")}
         {select("group", "不分组", !fields.value)}
-        {select("subtract", "不减", !fields.value)}
-        {select("target", "不对照", !fields.value)}
+        <label><span>{csvLabels.bucket}</span><Select aria-label={csvLabels.bucket} value={fields.bucket} disabled={!fields.group || !fields.value}
+          onChange={event => change("bucket", event.target.value)}>
+          <option value="">按列值分组</option>
+          {[5, 10, 15, 30, 60].map(minutes => <option key={minutes} value={minutes}>{minutes} 分钟 · UTC 均值</option>)}
+        </Select></label>
+        {select("subtract", "不减", !fields.value || !!fields.bucket)}
+        {select("target", "不对照", !fields.value || !!fields.bucket)}
       </fieldset>
       <div><Button type="submit" disabled={busy || columns.length === 0
         || csvFields.every(key => fields[key] === settings[key])}>应用</Button>

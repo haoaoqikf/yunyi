@@ -1,6 +1,7 @@
 """Read-only CSV projections over immutable local source revisions."""
 import csv
 from collections import defaultdict
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import io
@@ -15,7 +16,11 @@ ACTION_LABELS = {"csv_view": "应用 CSV 筛选和汇总"}
 MAX_ROWS = 5000
 VISIBLE_ROWS = 80
 EVIDENCE_PER_ROW = 20
-_FIELDS = ("group", "value", "subtract", "target", "filter", "equals")
+_FIELDS = ("group", "value", "subtract", "target", "filter", "equals", "bucket")
+_COLUMN_FIELDS = _FIELDS[:5]
+_INTERVALS = {"5", "10", "15", "30", "60"}
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})", re.ASCII)
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]{1,14}(?:\.[0-9]{1,6})?|\.[0-9]{1,6})", re.ASCII)
 _REVISION = re.compile(r"(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?", re.I)
 
@@ -70,12 +75,15 @@ def _options(args, header):
     if set(args) - {*_FIELDS, "_kind"} or any(not isinstance(value, str) for value in args.values()):
         raise UserError("CSV 筛选或汇总参数无效。")
     result = {key: args.get(key, "") for key in _FIELDS}
-    if any(result[k] and result[k] not in header for k in _FIELDS[:-1]):
+    if any(result[k] and result[k] not in header for k in _COLUMN_FIELDS):
         raise UserError("当前 CSV 没有所选列。保留原工作台，请核对新表头或先清除该列的设置。")
     if len(result["equals"]) > 180 or (not result["filter"] and result["equals"]):
         raise UserError("请先选筛选列，筛选值最多 180 字，可留空以匹配空白单元格。")
     if not result["value"] and (result["group"] or result["subtract"] or result["target"]):
         raise UserError("请先选择要汇总的数值列。")
+    if result["bucket"] and (result["bucket"] not in _INTERVALS or not result["group"] or not result["value"]
+                             or result["subtract"] or result["target"]):
+        raise UserError("定时分组需选择时间列和数值列，不与逐行扣减或目标对照混用。")
     return result
 
 
@@ -101,6 +109,7 @@ def followup(text, previous, state):
                            r"(?:[，,；;\s]*减去\s*" + _FIELD + r")?(?:[，,；;\s]*对照\s*" + _FIELD + r")?", text):
         cols = ["".join(v or "" for v in m.groups()[i:i + 4]).strip() for i in range(0, 16, 4)]
         next_selection.update(zip(("group", "value", "subtract", "target"), cols))
+        next_selection["bucket"] = ""
     else:
         return None
     return _options(next_selection, state.get("csv", {}).get("columns", []))
@@ -156,6 +165,59 @@ def _geo_rows(headers, visible):
     return {"points": points, "unlocated": unlocated}
 
 
+def _time_buckets(filtered, indices, options, fields, summary, evidence):
+    minutes = int(options["bucket"])
+    time_col, measure = options["group"], options["value"]
+    windows = defaultdict(lambda: {"sum": Decimal(0), "count": 0, "sources": []})
+    width = timedelta(minutes=minutes)
+    try:
+        for line, cells in filtered:
+            raw = cells[indices[time_col]].strip()
+            try:
+                if not _TIMESTAMP.fullmatch(raw):
+                    raise ValueError
+                time = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                start = ((time - _EPOCH) // width) * width + _EPOCH
+            except (ValueError, OverflowError) as exc:
+                raise UserError(f"第 {line} 行「{time_col}」需要带时区的 ISO 8601 时间，例如 2026-01-01T08:00:00+08:00。") from exc
+            entry = windows[start]
+            value = _number(cells[indices[measure]], measure, line)
+            if value is not None:
+                entry["sum"] += value
+                entry["count"] += 1
+            entry["sources"].append((line, cells))
+    except UserError as exc:
+        return {"status": "failed", "columns": [], "rows": [], "state": fields, "summary": str(exc)}
+
+    rows, labels, averages = [], [], []
+    for start, entry in sorted(windows.items())[:VISIBLE_ROWS]:
+        label = start.isoformat(timespec="minutes").replace("T", " ").replace("+00:00", "Z")
+        value = (entry["sum"] / entry["count"]).quantize(Decimal("0.000001")) if entry["count"] else None
+        labels.append(label)
+        averages.append(float(value) if value is not None else None)
+        rows.append({"key": hashlib.sha256(label.encode()).hexdigest(),
+                     "values": {"group": label, "value": _format(value) if value is not None else "—",
+                                "count": str(entry["count"])},
+                     "evidence": [evidence(line, cells) for line, cells in entry["sources"][:EVIDENCE_PER_ROW]]})
+    summary += f"\n每 {minutes} 分钟 · {len(windows)} 个窗口 · 按 UTC 窗口起点分组，计算「{measure}」平均值。"
+    summary += "\n无样本的窗口不填补；空数值不作为零。"
+    if len(windows) > len(rows):
+        summary += f" 仅显示前 {len(rows)} 个窗口。"
+    if any(len(entry["sources"]) > EVIDENCE_PER_ROW for entry in windows.values()):
+        summary += f" 每组展示前 {EVIDENCE_PER_ROW} 条依据；完整内容见原始 CSV。"
+    result = {"state": fields, "rows": rows, "summary": summary,
+              "columns": [{"key": k, "label": v} for k, v in
+                          [("group", "窗口起点（UTC）"), ("value", f"{measure}平均值"), ("count", "样本数")]]}
+    if 2 <= len(rows) <= 24 and any(value is not None for value in averages):
+        # Bars do not imply a continuous value across intervals with no observations.
+        result["visual"] = {"type": "panel", "title": "分时均值", "layout": {
+            "type": "chart", "kind": "bar", "title": "分时均值", "x": {"label": "窗口起点（UTC）"},
+            "y": {"label": _trim(measure, 24)}, "categories": labels,
+            "series": [{"label": "平均值", "values": averages}], "select": "point"}}
+        result["visualEvidence"] = [{"path": "", "index": i, "rowKey": row["key"]} for i, row in enumerate(rows)]
+    return result
+
+
 def project(sources, selection, read):
     source = sources[-1]
     resource = source["resource"]
@@ -163,7 +225,7 @@ def project(sources, selection, read):
     fields = {"csv": {"columns": headers}}
     options = _options(selection, headers)
     indices = {name: i for i, name in enumerate(headers)}
-    group, measure, subtract, target, filter_col, equal = (options[k] for k in _FIELDS)
+    group, measure, subtract, target, filter_col, equal = (options[k] for k in _FIELDS[:6])
     filtered = [(line, values) for line, values in input_rows
                 if not filter_col or values[indices[filter_col]] == equal]
 
@@ -185,6 +247,9 @@ def project(sources, selection, read):
         geo = _geo_rows(headers, filtered[:VISIBLE_ROWS]) if not measure and rows else None
         return {"columns": cols, "rows": rows, "summary": result, "state": fields,
                 **({"geography": geo} if geo is not None else {})}
+
+    if options["bucket"]:
+        return _time_buckets(filtered, indices, options, fields, base_summary, evidence)
 
     buckets = defaultdict(lambda: {"amount": Decimal(0), "plan": Decimal(0), "count": 0, "plans": 0, "rows": []})
     try:

@@ -59,6 +59,17 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   await editor.clear();
   await pdfClose.click();
 
+  const contractRef = namedReply("现行条款 8：验收前提交带章报告。");
+  const beforeContract = calls.length;
+  await contractRef.getByRole("button", { name: /供应合同条款\.txt/ }).click();
+  const contractPane = page.getByRole("complementary", { name: "供应合同条款.txt 资源面板", exact: true });
+  await contractPane.getByText(/验收前提交带章报告/).waitFor();
+  assert.equal(await contractPane.getByText(/并网后补交验收文本/).count(), 0);
+  const contractReads = calls.slice(beforeContract).filter(call => call.method === "resource.get" && call.params.id === documents.contract);
+  assert(contractReads.length > 0 && contractReads.every(call => call.params.version === 2));
+  await contractPane.getByRole("button", { name: "关闭", exact: true }).click();
+  record(58, "点击条款引用打开准确的资源版本", "同一资源两个版本，点击实际引用只读第 2 版及相符条款；仍未支持自动滚到特定段落或自主识别引文", "partial");
+
   const photo = page.getByRole("complementary", { name: "北区批次.png 资源面板", exact: true });
   await namedReply("北区批次照片已登记。").getByRole("img").click();
   await photo.getByRole("img").waitFor();

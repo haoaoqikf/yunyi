@@ -6,6 +6,7 @@ const path = require("node:path");
 const { businessShot } = require("../support/business-evidence.cjs");
 const { reviewDocuments, reviewStorageOriginal } = require("./ceo-documents.cjs");
 const { reviewParallel } = require("./ceo-parallel.cjs");
+const { reviewTimeWindows } = require("./ceo-time-windows.cjs");
 const { reviewSuppliers } = require("./ceo-suppliers.cjs");
 
 exports.ceoReview = async function ceoReview(page, { calls, data, events, request, restart, stageDocuments, ageTimeline, waitForCheckpoint, disconnect, reconnect, holdResponse }) {
@@ -479,6 +480,24 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.match((await snapshot(morningVersion)).summary, morning);
   record(89, "返回对话修改交接草稿不回滚任务", "从实际交付工作台退出后草稿仍可编辑；未发送，当前 920 版本和历史 960 同时保留");
   await editor.clear();
+  await ask("根据当前分析写交接草稿");
+  const handoff = page.locator('article[data-author="assistant"]').filter({
+    has: page.getByRole("heading", { name: "交接草稿（未发送）", exact: true }),
+  });
+  await handoff.getByText(`依据：CSV 工作台 · 第 ${afterDraft.version} 版。`, { exact: true }).waitFor();
+  await handoff.getByText(/交付.*合计|reported.*合计/).waitFor();
+  assert.match(await handoff.innerText(), /920/);
+  assert.doesNotMatch(await handoff.innerText(), /960/);
+  const trace = afterDraft.export;
+  await handoff.getByRole("button", { name: new RegExp(trace.name.replace(/[.]/g, "[.]")) }).click();
+  const precise = page.getByRole("complementary", { name: trace.name + " 资源面板", exact: true });
+  await precise.locator("pre").waitFor();
+  const basis = JSON.parse(await precise.locator("pre").textContent());
+  assert.equal(basis.version, afterDraft.version);
+  assert.equal(basis.id, id);
+  assert.match(basis.summary, correctedSummary);
+  await precise.getByRole("button", { name: "关闭", exact: true }).click();
+  record(88, "交接草稿固定到准确结果版本", "从实际工作台发起未发送草稿，链接打开同 ID 同版本的 920 台结果；草稿不引用历史 960");
   await ask("打开历史");
   const history = page.getByRole("region", { name: "历史记录", exact: true });
   const search = history.getByRole("searchbox", { name: "搜索历史", exact: true });
@@ -777,4 +796,5 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal(await page.getByText(/not_a_valid_panel_node/).count(), 0);
   if (detailPreserved) record(103, "无效组件不泄漏结构，并保留说明", "实际核心拒绝无效节点，仍保留文字说明");
   else record(103, "无效组件应保留可用说明", "界面未泄漏结构，但只给失败重试；原说明缺失", "gap");
+  await reviewTimeWindows(page, { upload, tasks, summary, record, rpc });
 };

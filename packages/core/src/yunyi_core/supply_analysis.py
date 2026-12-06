@@ -458,6 +458,30 @@ class SupplyAnalyses:
             raise UserError("没有找到这项分析或版本。")
         return {"structuredAnalyses": [json.loads(row[0])]}
 
+    def handoff_draft(self, text, id):
+        """Use one completed immutable result, without model or send tools."""
+        if type(id) is not int or id < 1:
+            raise UserError("请先打开要交接的工作台。")
+        with self.lock:
+            snapshot = self.get(id)["structuredAnalyses"][0]
+            export = snapshot.get("export")
+            if snapshot["status"] != "complete" or not export:
+                raise UserError("这版分析还没有完成，请等待结果后再生成交接草稿。")
+            title, version = snapshot["title"], snapshot["version"]
+            uri = f"resource:{export['id']}/{export['version']}"
+            body = (
+                f"### 交接草稿（未发送）\n\n"
+                f"依据：{title} · 第 {version} 版。\n\n"
+                f"{snapshot['summary']}\n\n"
+                f"[打开本版依据]({uri})"
+            )
+            with self.store.connect() as db:
+                q = message(db, "用户", text.strip())
+                reply = message(db, "云仪", body, reply_to=q, detail={"structured": id})
+            self.resources.attach(reply, export["id"], export["version"])
+        self.emit("timeline", {})
+        return {"id": q, "reply_id": reply}
+
     def _read(self, resource):
         return self.resources.read(resource["id"], resource["version"], 0, MAX_FILE)
 
