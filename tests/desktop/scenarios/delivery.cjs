@@ -87,6 +87,13 @@ async function delivery(page, ctx, { restarted = false } = {}) {
     const receipt = path.join(ctx.data, "revealed.json");
     await waitFile(receipt);
     assert.equal(fs.realpathSync(JSON.parse(fs.readFileSync(receipt, "utf8"))), fs.realpathSync(root));
+    assert.equal(await folder.evaluate(card => {
+      const heading = card.querySelector("h4");
+      const path = card.querySelector("p:not(.surface-detail)");
+      const range = document.createRange();
+      range.selectNodeContents(path);
+      return Math.abs(range.getBoundingClientRect().left - heading.getBoundingClientRect().left) <= 1;
+    }), true, "路径与文件名共用阅读起点");
     await businessShot(page, "R08", "downloaded-files");
     const second = page.locator("article", { hasText: "第二次下载完成。" });
     await second.getByRole("button", { name: /delivery.pdf/ }).click();

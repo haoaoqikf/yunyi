@@ -88,6 +88,17 @@ async function businessShell(page, { data, calls }) {
   await editor.press("Enter");
   const form = page.locator(".surface-config").filter({hasText:"本地工作目录"});
   await form.getByRole("textbox", {name:"本地工作目录"}).fill(workspace);
+  assert.deepEqual(await form.evaluate(card => {
+    const description = card.querySelector("p:not(.surface-state)");
+    const heading = card.querySelector("h4");
+    const range = document.createRange();
+    range.selectNodeContents(description);
+    const article = card.closest("article");
+    return {
+      descriptionAligned: Math.abs(range.getBoundingClientRect().left - heading.getBoundingClientRect().left) <= 1,
+      questionStillRight: Math.abs(article.querySelector(".body").getBoundingClientRect().right - article.getBoundingClientRect().right) <= 1,
+    };
+  }), { descriptionAligned: true, questionStillRight: true });
   await businessShot(page, "C03", "workspace-config-form");
   await form.getByRole("button", {name:"保存", exact:true}).click();
   await page.locator(".surface-config[data-state='已完成']").filter({hasText:"本地工作目录"}).waitFor();

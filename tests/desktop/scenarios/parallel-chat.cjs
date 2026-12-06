@@ -87,6 +87,12 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   assert.equal(prepared.error, undefined);
   await activeTasks.getByRole("listitem").filter({hasText:pendingLabel})
     .getByText("等待确认", {exact:true}).waitFor();
+  assert.equal(await activeTasks.evaluate(section => Array.from(section.querySelectorAll("li")).every(row => {
+    const label = row.querySelector("span").getBoundingClientRect();
+    const meta = row.querySelector("small").getBoundingClientRect();
+    return (Math.abs(meta.top - label.top) < 8 && meta.left - label.right <= 24)
+      || (meta.top > label.top && Math.abs(meta.left - label.left) <= 1);
+  })), true, "每个任务的状态贴近名称或在窄窗换到下一行");
   await businessShot(page, "T03", "two-concurrent-tasks");
   console.log("PASS T03 并行任务与新加入的待确认委托实时更新，总览不列自身");
   await editor.fill(draft);

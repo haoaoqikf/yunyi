@@ -505,7 +505,7 @@ button:disabled {
   scroll-margin: var(--space-3);
   overflow-wrap: anywhere;
 }
-.thread > article[data-author="user"] { text-align: end; padding-block: 0 var(--space-6); }
+.thread > article[data-author="user"] { padding-block: 0 var(--space-6); }
 .thread > article[data-author="assistant"] { padding-block: var(--space-2) var(--space-6); }
 .thread > article[data-author="user"] > .body {
   display: inline-block;
@@ -1260,6 +1260,11 @@ th button {
 }
 .surface-file .surface-detail { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font: var(--text-secondary) var(--font-ui); }
 .surface-file .surface-detail small { font: inherit; }
+/* A tool result can be anchored below a user bubble without inheriting its position. */
+.thread > article[data-author="user"] > :is(.surface-config, .surface-file, .surface-tasks) {
+  align-self: stretch;
+}
+.surface-tasks .ds-row-list > li { justify-content: start; }
 .surface-tasks li > span { min-width: 0; overflow-wrap: anywhere; }
 .surface-link { justify-self: start; padding-inline-start: 0; color: var(--blue); }
 .surface-memory p { margin: 0; overflow-wrap: anywhere; }
