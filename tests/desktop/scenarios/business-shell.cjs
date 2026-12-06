@@ -29,7 +29,21 @@ async function businessShell(page, { data, calls }) {
   await old.waitFor();
   const recent = page.getByRole("button", { name: "返回最新记录", exact: true });
   await recent.waitFor();
+  const cue = oldArticle.locator(":scope > .body");
+  assert(await cue.evaluate(el => {
+    const row = el.closest("article");
+    return row.classList.contains("highlight")
+      && getComputedStyle(row).outlineStyle === "none"
+      && getComputedStyle(el).outlineStyle === "solid"
+      && el.offsetWidth < row.offsetWidth / 2;
+  }), "跳转标记落在目标气泡上，不包围整行");
   await businessShot(page, "A05", "anchored-old-record");
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await businessShot(page, "A05", "anchored-narrow-dark");
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize(viewport);
   await recent.click();
   await latest.waitFor();
   assert.equal(await recent.count(), 0);

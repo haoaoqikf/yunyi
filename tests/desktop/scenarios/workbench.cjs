@@ -69,6 +69,16 @@ async function workbench(page, { data, request, restart }) {
   await page.mouse.up();
   const after = await separator.boundingBox();
   assert(after && Math.abs(after.x - before.x - 35) < 3, "任务进度栏不应导致分隔线跳动");
+  assert(await table.evaluate(element => {
+    const year = element.querySelector("tbody th[scope=row]");
+    const missing = element.querySelector("td[data-missing]");
+    const value = element.querySelector("td:not([data-missing])");
+    return year && missing && value
+      && getComputedStyle(year).backgroundColor === "rgba(0, 0, 0, 0)"
+      && getComputedStyle(year).fontWeight === "500"
+      && getComputedStyle(missing).color !== getComputedStyle(value).color
+      && missing.textContent === "—" && value.textContent === "12300";
+  }), "年份退回行标签的权重；缺数不吞掉；原始值不改");
   await businessShot(page, "W04", "workspace-three-regions");
   await raw.getByRole("button", { name: "关闭", exact: true }).click();
   await raw.waitFor({ state: "detached" });
@@ -98,6 +108,7 @@ async function workbench(page, { data, request, restart }) {
   await progress.waitFor({ state: "detached" });
   await goal.getByText("中国、韩国 · 人均国民总收入", { exact: true }).waitFor();
   assert.equal(await table.getByRole("columnheader", { name: "日本" }).count(), 0);
+  await businessShot(page, "W04", "workspace-ready-with-original-data");
   await work.getByRole("button", { name: "收起原始数据" }).click();
   await work.getByText("数据已更新", { exact: true }).waitFor();
   await businessShot(page, "W06", "workspace-settled");
@@ -136,6 +147,31 @@ async function workbench(page, { data, request, restart }) {
   assert(await editor.isVisible());
   assert.equal(await page.locator(".layout").getAttribute("data-preview-layout"), "closed");
   await businessShot(page, "W05", "workspace-narrow-data");
+  await work.getByRole("button", { name: "收起原始数据" }).click();
+  await table.waitFor({ state: "detached" });
+  await tickLabels.first().waitFor();
+  const narrowTrend = work.getByRole("group", { name: "人均国民总收入趋势" }).locator("canvas");
+  await narrowTrend.waitFor();
+  await wait(() => narrowTrend.evaluate(canvas => {
+    // 这一版隔离数据只有 2010、2015、2020、2022 四个不相邻年度。
+    const { width, height } = canvas;
+    const pixels = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+    let groups = 0;
+    let previous = false;
+    for (let x = 0; x < width; x++) {
+      let ink = false;
+      for (let y = 0; y < height; y++) {
+        const i = (y * width + x) * 4;
+        const [r, g, b, a] = pixels.subarray(i, i + 4);
+        if (a > 180 && g > r + 35 && b > r + 80) { ink = true; break; }
+      }
+      if (ink && !previous) groups++;
+      previous = ink;
+    }
+    return groups === 4;
+  }));
+  await businessShot(page, "W05", "workspace-narrow-trend");
+
   await page.setViewportSize({ width: 1440, height: 940 });
   await send("比较 2020 到 2023 年中国和韩国的人均 GDP");
   const second = await wait(async () => { const b = await snapshot(); return b.id !== first.id && b; });

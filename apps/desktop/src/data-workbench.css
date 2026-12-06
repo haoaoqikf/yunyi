@@ -139,4 +139,11 @@
 .bench-raw-data :is(th, td) { padding: var(--space-2); text-align: end; white-space: nowrap; }
 .bench-raw-data tr { border-block-end: 1px solid var(--line); }
 .bench-raw-data thead { background: var(--preview-surface); }
+.bench-raw-data th { background: transparent; }
+.bench-raw-data th:first-child { text-align: start; }
+.bench-raw-data tbody th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.bench-raw-data td[data-missing] { color: var(--muted); }
 .bench-raw-data caption { text-align: start; padding: var(--space-2); color: var(--muted); }

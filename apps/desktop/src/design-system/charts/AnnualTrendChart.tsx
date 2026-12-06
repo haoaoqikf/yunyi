@@ -68,7 +68,13 @@ export default function AnnualTrendChart({ first, last, series, label, onYear, i
     },
     series: series.map(item => ({
       name: item.name, type: "line", data: item.points, connectNulls: false,
-      showSymbol: item.points.filter(point => point[1] !== null).length <= 1, symbolSize: 6,
+      // 线段仍在缺值处分开；孤立观测需要自己的点，否则画布上会消失。
+      showSymbol: true,
+      symbol: (_value: unknown, { dataIndex }: { dataIndex: number }) =>
+        item.points[dataIndex]?.[1] != null
+        && item.points[dataIndex - 1]?.[1] == null && item.points[dataIndex + 1]?.[1] == null
+          ? "circle" : "none",
+      symbolSize: 6,
       lineStyle: { width: 2.25, cap: "round", join: "round", type: item.dash ? "dashed" : "solid" },
       emphasis: { focus: "none" },
     })),

@@ -111,7 +111,7 @@ export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
       <tbody>{years.map(year => <tr key={year}><th scope="row">{year}</th>
         {snapshot.countries.map(code => {
           const value = rows.get(code)?.get(year);
-          return <td key={code}>{value === undefined ? "—" : String(value)}</td>;
+          return <td key={code} data-missing={value === undefined || undefined}>{value === undefined ? "—" : String(value)}</td>;
         })}
       </tr>)}</tbody>
     </table>
