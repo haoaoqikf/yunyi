@@ -80,6 +80,18 @@ async function workbench(page, { data, request, restart }) {
       && missing.textContent === "—" && value.textContent === "12300";
   }), "年份退回行标签的权重；缺数不吞掉；原始值不改");
   await businessShot(page, "W04", "workspace-three-regions");
+  await editor.fill("暂存草稿");
+  await page.getByRole("button", { name: "返回对话", exact: true }).click();
+  await history.waitFor();
+  await raw.waitFor({state:"hidden"});
+  assert.equal(await editor.inputValue(), "暂存草稿");
+  await page.getByRole("button", { name: "继续工作", exact: true }).click();
+  await work.waitFor();
+  await raw.waitFor();
+  await table.getByRole("columnheader",{name:"日本"}).waitFor();
+  assert.equal(await editor.inputValue(), "暂存草稿");
+  assert.equal((await snapshot()).version, first.version);
+  console.log("PASS 工作现场切换：回到同一分析版本、原始数据分栏和草稿");
   await raw.getByRole("button", { name: "关闭", exact: true }).click();
   await raw.waitFor({ state: "detached" });
   assert(await work.isVisible());

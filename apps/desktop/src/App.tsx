@@ -234,15 +234,13 @@ export default function App() {
   const [recoveredStructured, setRecoveredStructured] = useState<StructuredSnapshot>();
   const [evidenceRow, setEvidenceRow] = useState<string>();
   const [inlineEvidence, setInlineEvidence] = useState(false);
-  const workbench = data.workbenches?.find(bench => bench.id === workbenchId)
-    ?? (recoveredWorkbench?.id === workbenchId ? recoveredWorkbench : undefined);
-
-  const taskWorkbench = workspaceTask?.kind === "analysis" ? (
-    data.workbenches?.find(bench => bench.id === workspaceTask.id)
-    ?? (recoveredWorkbench?.id === workspaceTask.id ? recoveredWorkbench : undefined)) : undefined;
-  const taskStructured = workspaceTask?.kind === "structured" ? (
-    data.structuredAnalyses?.find(item => item.id === workspaceTask.id)
-    ?? (recoveredStructured?.id === workspaceTask.id ? recoveredStructured : undefined)) : undefined;
+  const [pausedScene, setPausedScene] = useState<"work" | "preview" | null>(null);
+  const findWorkbench = (id: number) => data.workbenches?.find(bench => bench.id === id)
+    ?? (recoveredWorkbench?.id === id ? recoveredWorkbench : undefined);
+  const findStructured = (id: number) => data.structuredAnalyses?.find(item => item.id === id)
+    ?? (recoveredStructured?.id === id ? recoveredStructured : undefined);
+  const taskWorkbench = workspaceTask?.kind === "analysis" ? findWorkbench(workspaceTask.id) : undefined;
+  const taskStructured = workspaceTask?.kind === "structured" ? findStructured(workspaceTask.id) : undefined;
   useEffect(() => {
     if (!loaded || !online || workspaceTask?.kind !== "analysis" || taskWorkbench) return;
     let active = true;
@@ -259,12 +257,14 @@ export default function App() {
       .catch(() => { /* stale selection */ });
     return () => { active = false; };
   }, [loaded, online, workspaceTask, taskStructured]);
-  const rootWorkspace: RootWorkspace | null = !analysisView ? null
-    : taskWorkbench ? { kind: "analysis", snapshot: taskWorkbench }
+  const selectedWorkspace: RootWorkspace | null = taskWorkbench ? { kind: "analysis", snapshot: taskWorkbench }
     : taskStructured ? { kind: "structured", snapshot: taskStructured } : null;
-  const inlineRows = rootWorkspace?.kind === "structured" ? inlineEvidence
-    : Boolean(rootWorkspace && inlineRowsFor === rootWorkspace.snapshot.id);
-  const rawVisible = inlineRows || Boolean(rootWorkspace?.kind === "analysis" && workbenchId === rootWorkspace.snapshot.id);
+  const rootWorkspace = analysisView ? selectedWorkspace : null;
+  const inlineRows = selectedWorkspace?.kind === "structured" ? inlineEvidence
+    : Boolean(selectedWorkspace && inlineRowsFor === selectedWorkspace.snapshot.id);
+  const rawVisible = inlineRows || Boolean(selectedWorkspace?.kind === "analysis" &&
+    (workbenchId === selectedWorkspace.snapshot.id ||
+      (sideSurface.parked?.view.kind === "workbench" && sideSurface.parked.view.id === selectedWorkspace.snapshot.id)));
   useEffect(() => {
     if (!rootWorkspace || !previewLayout.narrow) return;
     if (rootWorkspace.kind === "analysis" && workbenchId === rootWorkspace.snapshot.id) {
@@ -277,13 +277,36 @@ export default function App() {
   }, [rootWorkspace?.snapshot.id, rootWorkspace?.kind, previewLayout.narrow, workbenchId,
     sideSurface.evidenceId, sideSurface.closeVisible]);
 
+  function resetPausedScene() {
+    sideSurface.discardParked();
+    setPausedScene(null);
+  }
   function exitAnalysisView() {
+    workspaceTaskRevision.current++;
+    invalidatePresentation();
+    if (rootWorkspace || sideSurface.session) {
+      if (sideSurface.session) sideSurface.pausePreview();
+      else sideSurface.discardParked();
+      setPausedScene(rootWorkspace ? "work" : "preview");
+    }
+    setAnalysisView(false);
+    requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
+  }
+  function resumeScene() {
+    workspaceTaskRevision.current++;
+    invalidatePresentation();
+    if (pausedScene === "work" && selectedWorkspace) setAnalysisView(true);
+    sideSurface.resumePreview();
+    setPausedScene(null);
+    if (previewLayout.narrow && sideSurface.parked?.view.kind === "resource") return;
+    requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
+  }
+  function dismissWorkspaceForNavigation() {
     workspaceTaskRevision.current++;
     setAnalysisView(false);
     setInlineRowsFor(undefined);
     setInlineEvidence(false);
     if (workbenchId || sideSurface.evidenceId) sideSurface.closeVisible?.();
-    requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
   }
   function inspectRaw() {
     if (rootWorkspace?.kind !== "analysis") return;
@@ -663,7 +686,7 @@ export default function App() {
   }
 
   function locate(id: number) {
-    if (analysisView) exitAnalysisView();
+    if (analysisView) dismissWorkspaceForNavigation();
     invalidatePresentation();
     restoreScroll.current = null;
     setPanel("对话");
@@ -887,12 +910,14 @@ export default function App() {
         presentPanel(ticket, result, snapshot ?? await refresh());
       if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision) return;
       if (result.structured && result.structured !== selectedStructured) {
+        resetPausedScene();
         if (workbenchId || (sideSurface.evidenceId && sideSurface.evidenceId !== result.structured)) sideSurface.closeVisible?.();
         focusWorkspaceTask({ kind: "structured", id: result.structured });
         setInlineEvidence(false);
         setEvidenceRow(undefined);
         setAnalysisView(true);
       } else if (result.workbench && result.workbench !== selectedTask) {
+        resetPausedScene();
         if ((workbenchId && workbenchId !== result.workbench) || sideSurface.evidenceId) sideSurface.closeVisible?.();
         focusWorkspaceTask({ kind: "analysis", id: result.workbench });
         setInlineRowsFor(undefined);
@@ -905,6 +930,10 @@ export default function App() {
       .finally(() => setInFlight(count => count - 1));
   }
   async function revealWorkbench(id: number) {
+    if (pausedScene === "work" && workspaceTask?.kind === "analysis" && workspaceTask.id === id) {
+      resumeScene(); return;
+    }
+    resetPausedScene();
     focusWorkspaceTask({ kind: "analysis", id });
     if (workbenchId && workbenchId !== id) sideSurface.closeVisible?.();
     setInlineRowsFor(undefined);
@@ -914,6 +943,10 @@ export default function App() {
     catch (error) { setNotice(errorText(error)); }
   }
   function revealStructured(id: number) {
+    if (pausedScene === "work" && workspaceTask?.kind === "structured" && workspaceTask.id === id) {
+      resumeScene(); return;
+    }
+    resetPausedScene();
     if (workbenchId || (sideSurface.evidenceId && sideSurface.evidenceId !== id)) sideSurface.closeVisible?.();
     setEvidenceRow(undefined);
     setInlineEvidence(false);
@@ -1076,7 +1109,11 @@ export default function App() {
         {panel === "对话" ? <div className="toolbar-actions">
           {utility ? <Button variant="quiet" className="workspace-root-exit" onClick={closeUtility}>
             <Icon name="back" size="toolbar" />返回对话
-          </Button> : rootWorkspace && <Button variant="quiet" className="workspace-root-exit" onClick={exitAnalysisView}>返回对话</Button>}
+          </Button> : rootWorkspace || (sideSurface.session && !pausedScene)
+            ? <Button variant="quiet" className="workspace-root-exit" onClick={exitAnalysisView}>返回对话</Button>
+            : pausedScene && !decisionPending && <Button variant="quiet" className="workspace-root-exit" onClick={resumeScene}>
+              {pausedScene === "work" ? "继续工作" : "继续查看"}
+            </Button>}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
           </Button>
@@ -1087,7 +1124,7 @@ export default function App() {
       <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined}
         data-workspace-layout={utility ? undefined : rootWorkspace?.kind}
         aria-label={utility || rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话" || (!utility && previewLayout.layout === "focus")}>
-        {rootWorkspace && <div className="utility-analysis-preserver" hidden={Boolean(utility)}><WorkspaceRoot workspace={rootWorkspace} update={updateWorkbench}
+        {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <div className="utility-analysis-preserver" hidden={Boolean(utility) || !rootWorkspace}><WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
           rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={inspectRaw}
           inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction} /></div>}
         <PanelFocusContext.Provider value={setPanelFocus}>
@@ -1204,7 +1241,7 @@ export default function App() {
           onReconnect={() => void connect(true)}
           onDelegation={id => {
             leaveUtilityForResult();
-            if (analysisView) exitAnalysisView();
+            if (analysisView) dismissWorkspaceForNavigation();
             requestAnimationFrame(() => {
               const row = document.getElementById(`delegation-${id}`);
               row?.scrollIntoView({ block: "center" }); row?.focus({ preventScroll: true });
@@ -1363,8 +1400,8 @@ export default function App() {
         </div>
       </main>
       <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length && !utility}
-        workbench={workbench}
-        structured={sideSurface.evidenceId === taskStructured?.id ? taskStructured : undefined}
+        workbench={findWorkbench}
+        structured={findStructured}
         evidenceRow={evidenceRow} onOpenEvidence={openEvidenceResource}
         progress={!utility && showWorkspaceProgress ? workspaceProgress : []}
         discovery={{

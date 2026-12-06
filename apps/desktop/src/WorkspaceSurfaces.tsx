@@ -22,6 +22,7 @@ type Surface =
   | { kind: "evidence"; key: string; id: number };
 
 type Session = { id: number; view: Surface; automatic: boolean };
+type Parked = { session: Session; origin: Origin | null; focused: boolean };
 export type ReadingAnchor = { id: string; offset: number };
 
 export function readAnchor(thread: HTMLElement | null): ReadingAnchor | null {
@@ -59,6 +60,8 @@ export function useWorkspaceSurfaces({
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const current = useRef<Session | null>(null);
+  const parkedRef = useRef<Parked | null>(null);
+  const [parked, setParked] = useState<Session | null>(null);
   const origin = useRef<Origin | null>(null);
   const returnTo = useRef<Origin | null>(null);
   const sequence = useRef(0);
@@ -103,6 +106,37 @@ export function useWorkspaceSurfaces({
     current.current = null;
     setSession(null);
   }, [captureLayoutAnchor, restoreScroll, invalidatePresentation]);
+
+  function pausePreview() {
+    if (!current.current) return;
+    invalidatePresentation();
+    captureLayoutAnchor();
+    parkedRef.current = { session: current.current, origin: origin.current,
+      focused: layout.layout === "focus" && !layout.narrow };
+    setParked(current.current);
+    origin.current = null;
+    returnTo.current = null;
+    current.current = null;
+    setSession(null);
+  }
+
+  function discardParked() {
+    parkedRef.current = null;
+    setParked(null);
+  }
+
+  function resumePreview() {
+    const pending = parkedRef.current;
+    if (!pending) return;
+    invalidatePresentation();
+    show(pending.focused);
+    origin.current = pending.origin;
+    returnTo.current = null;
+    current.current = pending.session;
+    // Keep the original key so even embedded document controls are not remounted.
+    setSession(pending.session);
+    discardParked();
+  }
 
   const clear = useCallback(() => {
     if (current.current) close(current.current, false);
@@ -199,7 +233,7 @@ export function useWorkspaceSurfaces({
 
   return {
     layout,
-    session,
+    session, parked, pausePreview, resumePreview, discardParked,
     discoveryItems,
     discoveryVisible: discoveryAllowed && chatVisible && !session && discoveryItems.length > 0,
     panelPreview,
@@ -278,13 +312,13 @@ export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progres
   host: ReturnType<typeof useWorkspaceSurfaces>;
   enabled: boolean;
   discovery: Omit<ComponentProps<typeof Discovery>, "items">;
-  workbench?: WorkbenchSnapshot;
-  structured?: StructuredSnapshot;
+  workbench: (id: number) => WorkbenchSnapshot | undefined;
+  structured: (id: number) => StructuredSnapshot | undefined;
   evidenceRow?: string;
   onOpenEvidence: (entry: EvidenceLocation) => void;
   progress: WorkspaceProgress[];
 }) {
-  const { session, layout, closeVisible } = host;
+  const { session, parked, layout, closeVisible } = host;
 
   return <>
     {progress.length > 0
@@ -296,15 +330,20 @@ export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progres
       </aside>
       : host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}
     {layout.separator}
-    {session && closeVisible && (
-      <SurfaceFrame key={session.id} view={session.view}
-        enabled={enabled} focused={layout.layout === "focus"} onClose={closeVisible}
-        automatic={session.automatic} onToggle={layout.narrow || session.view.kind === "workbench" || session.view.kind === "evidence" ? undefined : host.toggle}
-        workbenchView={session.view.kind === "evidence" && structured
-          ? <EvidenceDetails snapshot={structured} rowKey={evidenceRow} onOpen={onOpenEvidence} />
-          : workbench ? <WorkbenchRows snapshot={workbench} /> : undefined}
-      />
-    )}
+    {[parked, session].flatMap(frame => {
+      if (!frame) return [];
+      const active = frame === session;
+      const rows = frame.view.kind === "workbench" ? workbench(frame.view.id) : undefined;
+      const evidence = frame.view.kind === "evidence" ? structured(frame.view.id) : undefined;
+      return <SurfaceFrame key={frame.id} view={frame.view} hidden={!active}
+        enabled={active && enabled} focused={active && layout.layout === "focus"}
+        onClose={() => { if (active) closeVisible?.(); }}
+        automatic={frame.automatic} onToggle={active && !layout.narrow && frame.view.kind !== "workbench" && frame.view.kind !== "evidence" ? host.toggle : undefined}
+        workbenchView={evidence
+          ? <EvidenceDetails snapshot={evidence} rowKey={evidenceRow} onOpen={onOpenEvidence} />
+          : rows ? <WorkbenchRows snapshot={rows} /> : undefined}
+      />;
+    })}
     {layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
   </>;
 }
@@ -343,9 +382,10 @@ function describe(view: Surface): {
   };
 }
 
-function SurfaceFrame({ view, enabled, focused, automatic, onClose, onToggle, workbenchView }: {
+function SurfaceFrame({ view, enabled, hidden, focused, automatic, onClose, onToggle, workbenchView }: {
   view: Surface;
   enabled: boolean;
+  hidden: boolean;
   focused: boolean;
   automatic: boolean;
   onClose: () => void;
@@ -376,7 +416,7 @@ function SurfaceFrame({ view, enabled, focused, automatic, onClose, onToggle, wo
   const { name, title, glyph, kind, content } = describe(view);
   const label = focused ? "恢复分栏" : "全宽预览";
   return (
-    <aside className="resource-panel" aria-label={name} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} inert={view.kind === "workbench" && !enabled}>
+    <aside className="resource-panel" hidden={hidden} aria-label={name} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} inert={view.kind === "workbench" && !enabled}>
       <header>
         <div className="resource-title">
           {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}

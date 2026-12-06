@@ -281,6 +281,16 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const beforeHistory = calls.filter(call => call.method === "chat.send").length;
   const pdfCanvas = await pdf.locator("canvas").elementHandle();
   assert(pdfCanvas);
+  await editor.fill(draft);
+  await returnChat.click();
+  await pdf.waitFor({ state: "hidden" });
+  assert.equal(await editor.inputValue(), draft);
+  await page.getByRole("button", { name: "继续查看", exact: true }).click();
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  assert(await pdfCanvas.evaluate(node => node.isConnected), "返回对话时保留同一 PDF 渲染节点");
+  assert.equal(await editor.inputValue(), draft);
+  assert.equal(calls.filter(call => call.method === "chat.send").length, beforeHistory);
+  console.log("PASS 工作现场切换：文档页码、草稿及同一个渲染节点均保留");
   await send("找上次的 three-pages.pdf");
   await history.waitFor();
   assert.equal(await page.getByRole("dialog").count(), 0, "历史不是模态");
