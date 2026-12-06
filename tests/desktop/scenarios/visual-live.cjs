@@ -311,6 +311,24 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
               throw new Error(`未显示${label}；${JSON.stringify(layout)}`, {cause:error});
             });
           }));
+          const rows = await reply.getByRole("table").first().locator("tbody tr").evaluateAll(items =>
+            items.map(row => [...row.querySelectorAll("td")].map(cell => cell.innerText.trim())));
+          assert.equal(rows.length, 3);
+          for (const [index, [revenue, orders]] of [[22, 110], [27, 135], [25, 124]].entries()) {
+            const [, ...cells] = rows[index];
+            const numbers = cells.map(cell => Number(cell.replace(/[,，]/g, "")));
+            assert(numbers.includes(revenue) && numbers.includes(orders),
+              `第 ${index + 1} 周的两个数值应使用原始输入（预期 ${revenue} 和 ${orders}）`);
+          }
+          for (const [kind, expected] of [["line", [22, 27, 25]], ["bar", [110, 135, 124]]]) {
+            const chart = reply.locator(`figure[data-chart-kind="${kind}"]`).first();
+            await openChartData(chart);
+            const readout = chart.getByRole("table", {name:"图表数据"});
+            const values = await readout.locator("tbody tr td:last-child").allTextContents();
+            assert.deepEqual(values.map(value => Number(value.trim().replace(/[,，]/g, ""))), expected,
+              `${kind} 数据明细必须与用户输入的三周一致`);
+            await openChartData(chart);
+          }
         } else {
           await reply.locator(".flow-figure [data-diagram-node]").first().waitFor();
           await reply.locator(".panel-diagram:not(.flow-figure) [data-diagram-node]").first().waitFor();

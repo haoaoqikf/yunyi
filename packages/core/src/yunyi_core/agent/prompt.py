@@ -26,7 +26,7 @@ _VISUAL_NAMES = {
 _VISUAL_NAMES_RE = "|".join(map(re.escape, sorted(_VISUAL_NAMES, key=len, reverse=True)))
 _NATIVE_CHART = re.compile(_VISUAL_NAMES_RE + r"|统计图|对比图")
 _EXPLICIT_WEB = re.compile(r"网页|网站|HTML|iframe", re.I)
-_NO_WEB = re.compile(r"(?:不是|不要|不用|无需|不必|别)(?:调用|写|打开|生成|创建|做)?(?:一个|任何)?(?:网页|网站|HTML|iframe)(?:工具)?", re.I)
+_NO_WEB = re.compile(r"(?:不是|不要|不用|无需|不必|别|不(?=调用|写|打开|生成|创建|做))(?:调用|写|打开|生成|创建|做)?(?:一个|任何)?(?:网页|网站|HTML|iframe)(?:工具)?", re.I)
 _NAMED_VISUAL = re.compile(
     r"(?<!不)(?<!别)(?<!不要)(?<!不用)(?<!无需)(?:"
     r"(?:用|画|做|生成|给我)(?:一[张幅个份]|个|张|幅)?(?:内置的?)?\s*(?:"
@@ -75,9 +75,18 @@ def requested_native_visuals(text):
     if _EXPLICIT_WEB.search(_NO_WEB.sub("", text)):
         return ()
     text = _NEGATED_VISUAL.sub("", text)
-    if not _NAMED_VISUAL.search(text):
+    # 显式要求内置组合时，允许动作和图形之间出现业务名，例如“画营业额折线图”。
+    compound = _PANEL_REQUEST.search(text) and re.search(
+        r"(?:分别|并排|并列|对照|放在一起)", text
+    ) and re.search(r"画|生成|展示|给出|配合|放一", text)
+    if not (_NAMED_VISUAL.search(text) or compound):
         return ()
-    return tuple(dict.fromkeys(_VISUAL_NAMES[m.group()] for m in re.finditer(_VISUAL_NAMES_RE, text)))
+    targets = list(dict.fromkeys(_VISUAL_NAMES[m.group()] for m in re.finditer(_VISUAL_NAMES_RE, text)))
+    if compound and targets:
+        table_request = re.sub(r"不(?:要|用|必|需要)?(?:加|放|给|生成|做|列|展示)?[^，。；]{0,9}(?:明细表|数据表|表格)", "", text)
+        if re.search(r"(?:放|加|给|附|做|生成|列出|展示)[^，。；]{0,12}(?:明细表|数据表|表格)", table_request):
+            targets.append(("table", None))
+    return tuple(targets)
 
 
 def named_native_visual(text):
@@ -186,6 +195,19 @@ PANEL_FOCUS = (
     '短解释穿插用 text 节点；图后的总结用 tail，口径用 note。Markdown 只放在 body 和 tail，整个 JSON 外不加围栏或文字。'
     '静态内容不需要 state/computed。共享参数的输入、图表与读数放进同一块面板；可选数据点、表格行或时间线标明 select，不声称选择会改写其它图。'
 )
+
+PANEL_COMPARISON = (
+    '\n多图加明细采用这个完整字段结构，只替换成用户给出的分类、单位和数值：'
+    '{"body":"先说对照结论。","component":{"type":"panel","title":"比较","layout":{"type":"vstack","children":['
+    '{"type":"row","children":[{"type":"chart","kind":"line","title":"金额","x":{"label":"日期"},'
+    '"y":{"label":"金额","unit":"元"},"categories":["周一","周二"],"series":[{"label":"金额","values":[12,14]}]},'
+    '{"type":"chart","kind":"bar","title":"数量","x":{"label":"日期"},"y":{"label":"数量","unit":"个"},'
+    '"categories":["周一","周二"],"series":[{"label":"数量","values":[3,4]}]}]},'
+    '{"type":"table","title":"明细","columns":["日期","金额（元）","数量（个）"],'
+    '"rows":[["周一","12","3"],["周二","14","4"]]}]}},"tail":"两图分别用各自单位。"}。'
+    '表格的 rows 每个格子都是字符串，日期必须与图的 categories 对应。'
+)
+
 
 PANEL_CONTROLS = (
     '有联动时复制下面的字段结构，只替换标题、标签、单位和公式来解本题。'

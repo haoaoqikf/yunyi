@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Lock, Thread
@@ -60,7 +61,7 @@ from ..replies import (
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
 from .prompt import (
-    COMPACT_TOOLS, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
+    COMPACT_TOOLS, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
     asks_for_missing_panel, named_visual_guidance, requested_native_visuals, wants_native_panel, typed_calculation_kind, typed_visual_kind, wants_visual,
 )
 
@@ -399,6 +400,9 @@ class Runtime:
                 f"{kind}({node})" if kind else node for node, kind in targets
             ) + "；不要以一种图代替另一种。" if targets else ""
         )
+        validates_comparison = {("chart", "bar"), ("chart", "line"), ("table", None)} <= set(targets)
+        if validates_comparison:
+            target_guidance += PANEL_COMPARISON
         agent = Agent(
             model,
             output_type=[str, DeferredToolRequests],
@@ -451,6 +455,66 @@ class Runtime:
                     missing.add(f"requested_kind:{kind or node}")
                 return missing
 
+            def discard_conflicting_tables(parts):
+                """只核对分类和系列名能一一对应的图表与明细，不猜测汇总口径。"""
+                def split_label(value):
+                    match = re.search(r"\s*[（(]([^）)]+)[）)]\s*$", value)
+                    return (value[:match.start()].strip(), match[1].strip()) if match else (value.strip(), "")
+                numeric = re.compile(r"-?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?")
+                reference = {}
+                for part in parts:
+                    for chart in walk_layout(part["layout"]):
+                        if chart["type"] != "chart" or chart.get("kind") not in ("line", "bar"):
+                            continue
+                        categories = chart.get("categories")
+                        if not categories or len(set(categories)) != len(categories):
+                            continue
+                        for series in chart.get("series", []):
+                            values = series.get("values")
+                            if not values or len(values) != len(categories) or any(type(v) not in (int, float) for v in values):
+                                continue
+                            key, unit_in_label = split_label(series["label"])
+                            unit = series.get("unit") or (chart.get("y") or {}).get("unit") or unit_in_label
+                            reference[key] = (dict(zip(categories, values)), unit) if key not in reference else None
+
+                def mismatch(table):
+                    columns = table["columns"]
+                    rows = table["rows"]
+                    keys = [row[0] for row in rows]
+                    if len(set(keys)) != len(keys):
+                        return False
+                    for index, title in enumerate(columns[1:], 1):
+                        label, unit = split_label(title)
+                        entry = reference.get(label)
+                        if not entry:
+                            continue
+                        series, series_unit = entry
+                        if set(keys) != set(series) or (unit and series_unit and unit != series_unit):
+                            continue
+                        values = [row[index].strip() for row in rows]
+                        if all(numeric.fullmatch(value) for value in values) and any(
+                            float(value.replace(",", "")) != series[key] for key, value in zip(keys, values)
+                        ):
+                            return True
+                    return False
+
+                removed = False
+                def clean(node):
+                    nonlocal removed
+                    if node["type"] == "table" and mismatch(node):
+                        removed = True
+                        return None
+                    if "children" in node:
+                        children = [value for child in node["children"] if (value := clean(child)) is not None]
+                        return {**node, "children": children} if children else None
+                    return node
+                clean_parts = []
+                for part in parts:
+                    layout = clean(part["layout"])
+                    if layout:
+                        clean_parts.append({**part, "layout": layout})
+                return clean_parts, removed
+
             previous = None
             expected_sliders = expected_metrics = 0
 
@@ -477,8 +541,14 @@ class Runtime:
                         ))
                         if part.get("state"):
                             expected_metrics = max(expected_metrics, linked_metrics(layout))
+                if validates_comparison:
+                    parts, inconsistent = discard_conflicting_tables(parts)
+                    if inconsistent:
+                        issues.append("明细表同一分类、同一系列的数值与图不一致；按用户原始数据逐行核对")
                 nodes = [node for part in parts for node in visual_nodes(part["layout"])]
                 missing = missing_from(nodes) if parts else {"panel"}
+                if validates_comparison and inconsistent:
+                    missing.add("requested_kind:table")
                 bound_sliders = {node["bind"] for part in parts for node in walk_layout(part["layout"])
                                  if node["type"] == "slider"}
                 if len(bound_sliders) < expected_sliders:

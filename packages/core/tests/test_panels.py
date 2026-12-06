@@ -340,6 +340,38 @@ def test_native_panel_retries_when_requested_chart_is_missing(tmp_path, vault):
                    for request in provider.requests)
 
 
+
+@pytest.mark.parametrize("wrong_table", [False, True])
+def test_explicit_comparison_recovers_missing_or_inconsistent_table(tmp_path, vault, wrong_table):
+    from support import harness
+    fields = {"type": "chart", "x": {"label": "日期"}, "categories": ["周一", "周二"]}
+    bar = {**fields, "kind": "bar", "series": [{"label": "订单", "values": [110, 135]}]}
+    line = {**fields, "kind": "line", "series": [{"label": "营业额", "values": [22, 27]}]}
+    charts = {"type": "row", "children": [line, bar]}
+    table = {"type": "table", "title": "明细", "columns": ["日期", "订单（单）", "营业额"],
+             "rows": [["周一", "110", "22"], ["周二", "135", "27"]]}
+    bad = {**table, "rows": [["周一", "110", "22"], ["周二", "135", "135"]]}
+    def response(children):
+        return {"kind": "text", "text": json.dumps({
+            "body": "订单增加。", "component": {"type": "panel", "title": "周报",
+            "layout": {"type": "vstack", "children": children}},
+        }, ensure_ascii=False)}
+
+    first_layout = [charts, bad] if wrong_table else [charts]
+    with harness(tmp_path, vault, steps=[response(first_layout), response([charts, table])]) as (app, provider):
+        request = "分别画营业额折线图和订单柱状图，用同一行并排对照，最后放一张可排序的明细表。只用内置组合面板，不生成网页。"
+        sent = app.handlers["chat.send"](text=request)
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent["id"])
+        block, = reply["detail"]["components"]
+        pair, detail = block["layout"]["children"]
+        assert [chart["kind"] for chart in pair["children"]] == ["line", "bar"]
+        assert detail["rows"] == table["rows"]
+        assert len(provider.requests) == 2
+        first, second = (json.dumps(item["body"], ensure_ascii=False) for item in provider.requests)
+        assert "line(chart)" in first and "bar(chart)" in first
+        assert "requested_kind:table" in second
+
+
 def test_native_panel_keeps_readable_text_when_model_cannot_complete_requested_shape(tmp_path, vault):
     from support import harness
 
