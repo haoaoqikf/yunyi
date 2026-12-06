@@ -205,14 +205,14 @@ def main():
                         "\n\n".join(f"晨报第 {i} 项：交付计划和异常批次需要分别核对。" for i in range(1, 17)),
                         "delay": 1}
 
-            def await_flow_advance(index):
+            def await_marker(name):
                 deadline = monotonic() + 25
-                marker = data / f"ceo-flow-advance-{index}"
+                marker = data / name
                 while not marker.exists() and monotonic() < deadline:
                     sleep(0.025)
                 return marker.exists()
 
-            storage_flow = {"kind": "gated_tool", "name": "deliver_flowchart", "await_advance": await_flow_advance,
+            storage_flow = {"kind": "gated_tool", "name": "deliver_flowchart", "await_advance": lambda index: await_marker(f"ceo-flow-advance-{index}"),
                             "fragments": [
                 '{"body":"审批延误可能影响设备联调。","title":"储能并网依赖","lanes":1,"nodes":[',
                 '{"id":"install","label":"设备安装","rank":0,"lane":0,"shape":"process"},',
@@ -243,6 +243,10 @@ def main():
                 {"kind": "text", "text": "采样口径：每 5 分钟记录一次，连续三点 60%、75%、80%。", "delay": 1.5},
                 {"kind": "http_error", "status": 400},
                 {"kind": "text", "text": "补齐故障来源：供应侧队列为 2 项。"},
+                {"kind": "cutoff", "text": "备用来源已返回首批读数：4 项。",
+                 "await_cutoff": lambda: await_marker("ceo-provider-cutoff")},
+                {"kind": "text", "text": "独立调度任务返回：有 6 项。", "delay": 4},
+                {"kind": "text", "text": "新发起的排班核对已完成。"},
                 {"kind": "text", "text": json.dumps({
                     "body": "储能项目计划日和实际记录分开。",
                     "component": {"type": "panel", "title": "储能并网里程碑", "layout": {"type": "timeline", "items": [

@@ -323,6 +323,19 @@ class FakeProvider:
             def _send_openai(self, body, step):
                 if body.get("stream") and step["kind"] == "gated_tool":
                     self._send_gated_tool(step)
+                elif body.get("stream") and step["kind"] == "cutoff":
+                    payload = _openai_stream(step)
+                    first = (payload.split("\n\n", 1)[0] + "\n\n").encode()
+                    self.send_response(200)
+                    self.send_header("content-type", "text/event-stream")
+                    self.send_header("content-length", str(len(payload.encode())))
+                    self.send_header("connection", "close")
+                    self.end_headers()
+                    self.close_connection = True
+                    self.wfile.write(first)
+                    self.wfile.flush()
+                    # Stop without finish_reason or [DONE], and before the declared byte count.
+                    step["await_cutoff"]()
                 elif body.get("stream"):
                     payload = _openai_stream(step)
                     self._send_stream(payload, step.get("delay"))

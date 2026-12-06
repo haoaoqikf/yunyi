@@ -1,7 +1,9 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 exports.reviewParallel = async function reviewParallel(page, {
-  calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id, disconnect, reconnect,
+  data, calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id, disconnect, reconnect,
 }) {
   await ask("返回对话");
   const utilization = "查算力采样，先核对利用率。";
@@ -72,7 +74,6 @@ exports.reviewParallel = async function reviewParallel(page, {
   await page.getByRole("button", { name: "重新连接", exact: true }).click();
   await retry.waitFor();
   assert.equal(calls.filter(call => call.method === "chat.send").length, sends);
-  record(101, "断开本地通信有明确提示，已到达结果仍在", "断开消息桥时保留排队答复；没有模拟真实网络或同时中断服务商流", "partial");
   record(49, "独立数据请求失败不清掉已完成结果", "受控 HTTP 400 只使供应侧问题可重试，其他答复仍在");
   const failedTurn = await failed.getAttribute("id");
   await retry.click();
@@ -83,6 +84,42 @@ exports.reviewParallel = async function reviewParallel(page, {
   record(50, "只重试失败的数据源", "实际重试回到原 question ID；成功问题未重投");
   assert.equal(calls.filter(call => call.method === "chat.send").length, sends);
   record(102, "重连不会重投，主动重试只执行失败问题", "桥接重连后发送数不增，真实重试归还到失败的问题编号");
+
+  const cutoffQuestion = "逐步核对备用来源的读数。";
+  const cutoffText = "备用来源已返回首批读数：4 项。";
+  await ask(cutoffQuestion);
+  const cutoffId = await questionIn(cutoffQuestion);
+  assert(cutoffId);
+  await stream(cutoffId).getByText(cutoffText, { exact: true }).waitFor();
+  const independentQuestion = "另外核对本次独立调度任务。";
+  const independentText = "独立调度任务返回：有 6 项。";
+  await ask(independentQuestion);
+  const independentId = await questionIn(independentQuestion);
+  assert(independentId > cutoffId);
+  await stream(independentId).getByText(independentText, { exact: true }).waitFor();
+  assert((await rpc("timeline")).streams.some(frame => frame.question === cutoffId));
+  fs.writeFileSync(path.join(data, "ceo-provider-cutoff"), "");
+  const cutoffTurn = page.locator("#msg-" + cutoffId);
+  await cutoffTurn.getByRole("button", { name: "重试", exact: true }).waitFor();
+  await stream(cutoffId).getByText("回答中断", { exact: true }).waitFor();
+  await stream(cutoffId).getByText(cutoffText, { exact: true }).waitFor();
+  assert.equal(await stream(cutoffId).getByRole("button", { name: "停止回答", exact: true }).count(), 0);
+  assert.equal(await completed(cutoffText).count(), 0);
+  assert.equal(await page.getByText("本地核心已断开。", { exact: true }).count(), 0);
+  await completed(independentText).waitFor();
+  assert(await completed(queueText).isVisible());
+  assert.equal((await rpc("timeline")).streams.length, 0);
+  assert.equal(calls.filter(call => call.method === "chat.send").length, sends + 2);
+  await page.reload();
+  await stream(cutoffId).getByText(cutoffText, { exact: true }).waitFor();
+  await stream(cutoffId).getByText("回答中断", { exact: true }).waitFor();
+  await completed(independentText).waitFor();
+  assert.equal(calls.filter(call => call.method === "chat.send").length, sends + 2);
+  await ask("现在重新发起单独的排班核对。");
+  await completed("新发起的排班核对已完成。").waitFor();
+  assert.equal((await rpc("timeline")).messages.filter(message => message.body === cutoffQuestion).length, 1);
+  record(101, "模型连接中途断开，保留已显示内容并标中断",
+    "真实本地 HTTP 在正文后截断；应用保留片段且不冒充完成，另一并行回复不受影响，重载不重投且可正常发送新问题");
 
   await ask("看看还有哪些任务在跑");
   const taskBoard = page.getByRole("region", { name: "任务", exact: true });

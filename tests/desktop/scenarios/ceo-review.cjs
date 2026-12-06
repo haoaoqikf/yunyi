@@ -263,7 +263,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   });
 
   const { questionIn, stream } = await reviewParallel(page, {
-    calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id, disconnect, reconnect,
+    data, calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id, disconnect, reconnect,
   });
 
   const corrected = original.replace("540,0,560", "540,40,560");
