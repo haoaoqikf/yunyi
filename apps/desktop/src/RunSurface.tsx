@@ -1,6 +1,6 @@
 import { Button } from "./design-system/components/Button";
 import { ChevronRight } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { call, errorText, type Surface } from "./client";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
@@ -57,11 +57,43 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
   const expanded = expandedPhase === surface.phase;
   const historyId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const readingAnchor = useRef<{ owner: HTMLElement; top: number; previous: string } | undefined>(undefined);
   const [steps, setSteps] = useState<Step[]>();
   const [failure, setFailure] = useState("");
   const [retry, setRetry] = useState(0);
   const [stopping, setStopping] = useState(false);
   const run = runNumber(surface);
+
+  function rememberTrigger() {
+    const button = trigger.current;
+    const owner = button?.closest(".thread");
+    if (!button || !(owner instanceof HTMLElement) || readingAnchor.current) return;
+    const top = button.getBoundingClientRect().top;
+    const view = owner.getBoundingClientRect();
+    if (top < view.top || top >= view.bottom) return;
+    readingAnchor.current = { owner, top, previous: owner.style.overflowAnchor };
+    owner.style.overflowAnchor = "none";
+  }
+
+  useLayoutEffect(() => {
+    const saved = readingAnchor.current;
+    if (!saved) return;
+    const keepPosition = () => {
+      const button = trigger.current;
+      if (button?.isConnected && saved.owner.contains(button))
+        saved.owner.scrollTop += button.getBoundingClientRect().top - saved.top;
+    };
+    const release = () => {
+      saved.owner.style.overflowAnchor = saved.previous;
+      if (readingAnchor.current === saved) readingAnchor.current = undefined;
+    };
+    keepPosition();
+    const frame = requestAnimationFrame(() => {
+      keepPosition();
+      release();
+    });
+    return () => { cancelAnimationFrame(frame); release(); };
+  }, [expanded]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -92,6 +124,7 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
         if (event.key !== "Escape" || !expanded || event.defaultPrevented) return;
         if (!(event.target instanceof HTMLElement) || !event.target.closest(".run-heading, .run-history")) return;
         event.stopPropagation();
+        rememberTrigger();
         setExpandedPhase(undefined);
         trigger.current?.focus({ preventScroll: true });
       }}>
@@ -99,7 +132,10 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
         <Button ref={trigger} variant="quiet" className="run-toggle" aria-label="执行过程"
           aria-expanded={expanded}
           aria-controls={historyId}
-          onClick={() => setExpandedPhase(expanded ? undefined : surface.phase)}
+          onClick={() => {
+            rememberTrigger();
+            setExpandedPhase(expanded ? undefined : surface.phase);
+          }}
         >
           执行过程
           {!!count && <span className="run-count">{count} 步</span>}
