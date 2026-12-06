@@ -43,9 +43,9 @@ store = Store(data)
 resources = Resources(store)
 
 
-def reply(body, refs=()):
+def reply(body, refs=(), goal="验收预览"):
     with store.connect() as db:
-        question = message(db, "用户", "验收预览")
+        question = message(db, "用户", goal)
         answer = message(db, "云仪", body, reply_to=question, detail={"components": []})
     for ref in refs:
         resources.attach(answer, ref["id"], ref["version"])
@@ -63,7 +63,7 @@ resources.attach(upload, broken_upload["id"], broken_upload["version"])
 
 pdf = resources.register(pdf_three_pages(), "three-pages.pdf", kind="pdf")
 broken_pdf = resources.register(b"not a PDF", "broken.pdf", kind="pdf")
-reply("PDF 卡片如下。", (pdf, broken_pdf))
+reply("PDF 卡片如下。", (pdf, broken_pdf), goal="三页报告预览")
 web = resources.register(
     HTML.encode(), "calculator.html", kind="web", source_key="browser/resource-calculator"
 )

@@ -101,7 +101,7 @@ exports.inspectionReview = async function inspectionReview(page, { fixture, requ
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   if (!await plan.isVisible()) {
     await send("查看历史记录");
-    const history = page.getByRole("dialog", { name: "历史记录", exact: true });
+    const history = page.getByRole("region", { name: "历史记录", exact: true });
     await history.getByRole("button").filter({ hasText: /竣工验收图纸/ }).first().click();
     await history.getByRole("button", { name: "继续此分析", exact: true }).click();
   }

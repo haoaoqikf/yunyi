@@ -76,7 +76,7 @@ exports.financeReview = async function financeReview(page, { files, request, res
   const back = page.getByRole("button", { name: "返回对话", exact: true }).first();
   if (await back.isVisible()) await back.click();
   await send("查看历史记录");
-  const history = page.getByRole("dialog", { name: "历史记录", exact: true });
+  const history = page.getByRole("region", { name: "历史记录", exact: true });
   await history.getByRole("button").filter({ hasText: "财务对账" }).first().click();
   await history.getByText(/财务对账 · 第 1 版。/).waitFor();
   await history.getByText(/财务对账 · 第 2 版。/).waitFor();

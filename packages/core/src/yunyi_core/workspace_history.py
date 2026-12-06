@@ -1,5 +1,6 @@
 """Read-only history over existing messages and registered resource references."""
 import json
+import re
 
 from .errors import UserError
 from .resources import Resources
@@ -34,29 +35,61 @@ def search(db, query="", before=None):
     if before is not None and (type(before) is not int or before <= 0):
         raise UserError("历史分页位置无效。")
     terms = json.dumps(query.casefold().split()[:12], ensure_ascii=False)
+    normalized = query.strip().casefold()
     rows = db.execute(_TURNS + """
-      , matching AS (
-        SELECT DISTINCT t.kind,t.identity FROM grouped_turns t
+      , candidates AS (
+        SELECT t.*,
+          (SELECT v.name FROM message_resource mr JOIN resource_version v
+           ON v.id=mr.resource AND v.version=mr.version
+           WHERE mr.message IN (t.question,t.reply) AND ? <> '' AND (instr(lower(v.name),?)>0 OR instr(?,lower(v.name))>0)
+           ORDER BY v.name LIMIT 1) AS filename
+        FROM grouped_turns t
         WHERE NOT EXISTS (
           SELECT 1 FROM json_each(?) word
-          WHERE instr(lower(t.title),word.value)=0 AND instr(lower(t.answer),word.value)=0
+          WHERE instr(replace(lower(t.title),' ',''),word.value)=0
+            AND instr(replace(lower(t.answer),' ',''),word.value)=0
             AND NOT EXISTS (
               SELECT 1 FROM message_resource mr
               JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
               WHERE mr.message IN (t.question,t.reply) AND instr(lower(v.name),word.value)>0
             )
         )
+      ), ranked AS (
+        SELECT *, CASE WHEN filename IS NOT NULL THEN 3
+                       WHEN ?<>'' AND instr(lower(title),?)>0 THEN 2
+                       ELSE 1 END AS score
+        FROM candidates
+      ), hits AS (
+        SELECT *, row_number() OVER (PARTITION BY kind,identity ORDER BY score DESC,question DESC) AS pick
+        FROM ranked
       ), groups AS (
-        SELECT t.kind,t.identity,MIN(t.question) AS first,MAX(t.question) AS latest,COUNT(*) AS turns
-        FROM grouped_turns t JOIN matching f ON f.kind=t.kind AND f.identity=t.identity
-        GROUP BY t.kind,t.identity
+        SELECT h.kind,h.identity,MIN(t.question) AS first,MAX(t.question) AS latest,COUNT(*) AS turns
+        FROM hits h JOIN grouped_turns t ON t.kind=h.kind AND t.identity=h.identity
+        WHERE h.pick=1 GROUP BY h.kind,h.identity
+      ), results AS (
+        SELECT g.kind,g.identity,g.latest,g.turns,q.body AS title,q2.created,
+               h.reply,h.answer,h.filename,h.score,h.title AS matched_title
+        FROM groups g JOIN message q ON q.id=g.first JOIN message q2 ON q2.id=g.latest
+        JOIN hits h ON h.kind=g.kind AND h.identity=g.identity AND h.pick=1
       )
-      SELECT g.kind,g.identity,g.latest,g.turns,q.body AS title,q2.created
-      FROM groups g JOIN message q ON q.id=g.first JOIN message q2 ON q2.id=g.latest
-      WHERE (? IS NULL OR g.latest<?) ORDER BY g.latest DESC LIMIT 25
-    """, (terms, before, before)).fetchall()
-    items = [{"kind": r["kind"], "id": r["identity"], "title": r["title"][:280],
-              "updated": r["created"], "turns": r["turns"]} for r in rows[:24]]
+      SELECT * FROM results
+      WHERE ? IS NULL OR (score, latest) < (COALESCE((SELECT score FROM results WHERE latest=?),1),?)
+      ORDER BY score DESC, latest DESC LIMIT 25
+    """, (normalized, normalized, normalized, terms, normalized, normalized, before, before, before)).fetchall()
+    items = []
+    for row in rows[:24]:
+        source = (row["filename"] or
+                  (row["matched_title"] if row["score"] == 2 else row["answer"]))
+        # Excerpts are plain text, never a second rendered copy of the answer or an internal URI.
+        source = " ".join(re.sub(r"resource:[^\s)]+", "", source).split())
+        start = next((pos for word in query.casefold().split() if
+                      (pos := source.casefold().find(word)) >= 0), 0)
+        start = max(0, start - 30)
+        excerpt = ("…" if start else "") + source[start:start+139] + ("…" if len(source) > start+139 else "")
+        items.append({"kind": row["kind"], "id": row["identity"], "title": row["title"][:280],
+                      "updated": row["created"], "turns": row["turns"],
+                      "match": ("file" if row["filename"] else "question" if row["score"] == 2 else "answer"),
+                      "excerpt": excerpt, "filename": row["filename"], "reply": row["reply"]})
     return {"history": {"items": items, "before": rows[23]["latest"] if len(rows) > 24 else None}}
 
 

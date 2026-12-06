@@ -1,31 +1,37 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, errorText, type ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
-import { IconButton } from "./design-system/components/IconButton";
+import { Icon } from "./design-system/icons/Icon";
 import { Input } from "./design-system/components/Input";
-import { useNativeDialog } from "./design-system/components/useNativeDialog";
 import "./workspace-history.css";
 
-type Entry = { kind: "analysis" | "structured" | "turn"; id: number; title: string; updated: string; turns: number };
+type Entry = { kind: "analysis" | "structured" | "turn"; id: number; title: string; updated: string; turns: number;
+  match: "question" | "answer" | "file"; excerpt: string; filename: string | null; reply: number | null };
 type Turn = { id: number; question: string; answer: string; created: string; resources: ResourceReference[] };
 type Page<T> = { items: T[]; before: number | null };
 const empty = { items: [], before: null };
 
-export function historicalIntent(text: string): string | undefined {
+export function historicalIntent(text: string): { query: string; direct: boolean } | undefined {
   const words = text.trim().replace(/[。！!]+$/, "");
-  if (/^(?:请(?:帮我)?|帮我)?\s*(?:打开|显示|查看|看一下|看看)\s*(?:(?:我的|任务|对话)\s*)?历史(?:记录)?$/.test(words)) return "";
-  const authoring = /^(?:请(?:帮我)?|帮我)?\s*(?:找(?:一下|一找)?|搜索|查找)\s*(?:我)?\s*(?:(?:历史(?:记录)?[里中]|上次(?:的|做的)?|以前(?:的|做的)?|之前(?:的|做的)?)\s*)[：:]?\s*(.{1,120})$/;
+  if (/^(?:请(?:帮我)?|帮我)?\s*(?:打开|显示|查看|看一下|看看)\s*(?:(?:我的|任务|对话)\s*)?历史(?:记录)?$/.test(words)) return { query: "", direct: false };
   if (/[?？]/.test(words)) return undefined;
-  return authoring.exec(words)?.[1]?.trim();
+  const direct = /^(?:请|帮我)?\s*(?:回到|回看|接着看)\s*(?:上次|之前|刚才)(?:聊的|说的|的)?(?:那条)?\s*(.{1,100}?)\s*(?:的记录|的回答|原回答)?$/.exec(words);
+  if (direct) return { query: direct[1].trim(), direct: true };
+  const find = /^(?:请(?:帮我)?|帮我)?\s*(?:找(?:一下|一找|找)?|搜索|查找)\s*(?:我)?\s*(?:(?:历史(?:记录)?[里中]|上次(?:的|做的|聊的|聊)?|以前(?:的|做的)?|之前(?:的|做的|聊的|聊)?)\s*)[：:]?\s*(.{1,120}?)\s*(?:的记录)?$/.exec(words);
+  return find?.[1]?.trim() ? { query: find[1].trim(), direct: false } : undefined;
 }
 
-export function WorkspaceHistory({ initial, onClose, onResume, onResource }: {
+export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource }: {
   initial: string;
-  onClose: () => void;
+  direct: boolean;
+  onJump: (id: number) => void;
   onResume: (id: number, kind: Entry["kind"]) => void;
   onResource: (ref: ResourceReference) => void;
 }) {
-  const dialog = useNativeDialog();
+  const title = useRef<HTMLHeadingElement>(null);
+  const directPending = useRef(direct);
+  const jump = useRef(onJump);
+  useLayoutEffect(() => { jump.current = onJump; });
   const search = useRef<HTMLInputElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const lastEntry = useRef<HTMLButtonElement | null>(null);
@@ -38,7 +44,7 @@ export function WorkspaceHistory({ initial, onClose, onResume, onResource }: {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const focusBack = useRef(false);
-  useLayoutEffect(() => { search.current?.focus(); }, []);
+  useLayoutEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {
     if (selected) back.current?.focus();
     else if (focusBack.current) {
@@ -67,6 +73,13 @@ export function WorkspaceHistory({ initial, onClose, onResume, onResource }: {
           query: query.trim(), ...(before !== null ? { before } : {}),
         });
         if (request.current === ticket) {
+          const followMatch = directPending.current && before === null;
+          directPending.current = false;
+          if (followMatch && history.before === null && history.items.length === 1 &&
+              history.items[0].reply && history.items[0].match !== "file") {
+            jump.current(history.items[0].reply);
+            return;
+          }
           listQuery.current = query;
           setResults(current => ({
             items: before === null ? history.items : [...current.items, ...history.items],
@@ -89,49 +102,74 @@ export function WorkspaceHistory({ initial, onClose, onResume, onResource }: {
   }, [query, selected]);
 
   const before = selected ? detail.before : results.before;
-  return <dialog ref={dialog} className="workspace-history" aria-labelledby="workspace-history-title" onCancel={event => {
-    event.preventDefault(); onClose();
-  }}>
-    <header>
-      {selected && <Button variant="quiet" ref={back} onClick={() => {
-        request.current++; focusBack.current = true; setSelected(null);
-      }}>返回列表</Button>}
-      <h2 id="workspace-history-title">历史记录</h2>
-      <IconButton variant="quiet" label="关闭历史" icon="close" onClick={onClose} />
-    </header>
-    {selected ? <div className="history-selection">
-      <h3>{selected.title}</h3>
-      {selected.kind !== "turn" && <Button variant="quiet" onClick={() => onResume(selected.id, selected.kind)}>继续此分析</Button>}
-    </div> : <div className="history-search">
-      <Input ref={search} type="search" aria-label="搜索历史" placeholder="搜索问题、回答或文件名"
-        maxLength={120} value={query} onChange={event => {
-          request.current++; listQuery.current = null; setResults(empty); setLoading(true); setQuery(event.target.value);
-        }} />
-    </div>}
-    <div className="history-scroll" aria-busy={loading}>
-      {selected ? <ol className="history-turns">{detail.items.map(item => <li key={item.id}>
-        <time>{timeLabel(item.created)}</time>
-        <p className="history-question">{item.question}</p>
-        {item.answer && <p className="history-answer">{item.answer}</p>}
-        {item.resources.length > 0 && <ul aria-label="本轮关联文件">{item.resources.map(ref => (
-          <li key={ref.id + "/" + ref.version}>
-            <Button variant="quiet" onClick={() => onResource(ref)}>{ref.name}</Button>
-          </li>
-        ))}</ul>}
-      </li>)}</ol> : <ul className="history-items">{results.items.map(row => <li key={row.kind + row.id}>
-        <button type="button" className="history-row" onClick={event => {
-          request.current++; lastEntry.current = event.currentTarget; setDetail(empty); setLoading(true); setSelected(row);
-        }}>
-          <strong>{row.title}</strong>
-          <small>{row.kind !== "turn" ? `数据分析 · ${row.turns} 轮` : "对话"} · {timeLabel(row.updated)}</small>
-        </button>
-      </li>)}</ul>}
-      {loading && <p role="status">正在读取本地历史…</p>}
-      {notice && <p role="alert">{notice} <Button variant="quiet" onClick={() => void load(null, ++request.current)}>重试</Button></p>}
-      {!loading && !notice && !(selected ? detail.items : results.items).length && <p>没有找到历史记录。</p>}
-      {before !== null && !loading && !notice && <Button variant="quiet" onClick={() => void load(before, ++request.current)}>加载更早的记录</Button>}
+  const [best, ...others] = results.items;
+  const featured = query.trim() && best;
+  function choose(row: Entry, trigger: HTMLButtonElement) {
+    request.current++; lastEntry.current = trigger; setDetail(empty); setLoading(true); setSelected(row);
+  }
+  function rows(items: Entry[]) {
+    return <ul className="history-items">{items.map(row => <li key={row.kind + row.id}>
+      <button type="button" className="history-row" onClick={event => choose(row, event.currentTarget)}>
+        <Icon name={row.filename ? "file" : "history"} size="toolbar" />
+        <span><strong>{row.filename || row.title}</strong>
+          <small>{timeLabel(row.updated)}{row.filename ? " · 文件名匹配" : row.kind === "turn" ? " · 对话" : ` · 数据分析 ${row.turns} 轮`}</small>
+          {query.trim() && row.excerpt && row.excerpt !== row.title && !row.filename && <small className="history-excerpt">{row.excerpt}</small>}
+        </span><span aria-hidden="true">›</span>
+      </button>
+    </li>)}</ul>;
+  }
+  return <section className="workspace-utility workspace-history" aria-label="历史记录">
+    <div className="utility-reading">
+      <h2 ref={title} tabIndex={-1} className="history-title">历史记录</h2>
+      {selected ? <header className="history-selection">
+        <Button variant="quiet" ref={back} onClick={() => {
+          request.current++; focusBack.current = true; setSelected(null);
+        }}>返回列表</Button>
+        <h3>{selected.filename || selected.title}</h3>
+        <div className="utility-actions">
+          {selected.reply && <Button variant="quiet" onClick={() => onJump(selected.reply!)}>回到原回答</Button>}
+          {selected.kind !== "turn" && <Button variant="quiet" onClick={() => onResume(selected.id, selected.kind)}>继续此分析</Button>}
+        </div>
+      </header> : <div className="history-search">
+        <Input ref={search} type="search" aria-label="搜索历史" placeholder="搜索问题、回答或文件名"
+          maxLength={120} value={query} onChange={event => {
+            directPending.current = false;
+            request.current++; listQuery.current = null; setResults(empty); setLoading(true); setQuery(event.target.value);
+          }} />
+      </div>}
+      <div className="history-content" aria-busy={loading}>
+        {selected ? <ol className="history-turns">{detail.items.map(item => <li key={item.id}>
+          <time>{timeLabel(item.created)}</time>
+          <p className="history-question">{item.question}</p>
+          {item.answer && <p className="history-answer">{item.answer}</p>}
+          {item.resources.length > 0 && <ul aria-label="本轮关联文件">{item.resources.map(ref => (
+            <li key={ref.id + "/" + ref.version}>
+              <Button variant="quiet" onClick={() => onResource(ref)}>{ref.name}</Button>
+            </li>
+          ))}</ul>}
+        </li>)}</ol> : featured ? <>
+          <p className="history-result-count">{results.items.length}{results.before !== null && "+"} 条相关记录</p>
+          <section className="history-best" aria-label={results.items.length === 1 ? "匹配结果" : "最相关结果"}>
+            <p className="utility-kicker">{results.items.length === 1 ? "匹配结果" : "最相关"} · {timeLabel(best.updated)}</p>
+            <h3>{best.filename || best.title}</h3>
+            {best.excerpt && best.excerpt !== best.title && !best.filename && <p className="history-excerpt">{best.excerpt}</p>}
+            <div className="utility-actions">
+              {best.reply && <Button variant="quiet" className="utility-link" onClick={() => onJump(best.reply!)}>回到原回答</Button>}
+              <Button variant="quiet" aria-label={`查看详情：${best.filename || best.title}`}
+                onClick={event => choose(best, event.currentTarget)}>{best.filename ? "查看关联文件" : "查看详情"}</Button>
+            </div>
+          </section>
+          {others.length > 0 && <section className="history-other" aria-label="其他结果">
+            <h3>其他结果</h3>{rows(others)}
+          </section>}
+        </> : rows(results.items)}
+        {loading && <p role="status">正在读取本地历史…</p>}
+        {notice && <p role="alert">{notice} <Button variant="quiet" onClick={() => void load(null, ++request.current)}>重试</Button></p>}
+        {!loading && !notice && !(selected ? detail.items : results.items).length && <p>没有找到历史记录。</p>}
+        {before !== null && !loading && !notice && <Button variant="quiet" onClick={() => void load(before, ++request.current)}>加载更早的记录</Button>}
+      </div>
     </div>
-  </dialog>;
+  </section>;
 }
 
 function timeLabel(value: string) {

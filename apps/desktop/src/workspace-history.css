@@ -1,52 +1,107 @@
-.workspace-history {
-  padding: 0; border: 1px solid var(--line); border-radius: var(--radius-3);
-  background: var(--surface); color: var(--ink); box-shadow: var(--field-shadow);
-  width: min(620px, calc(100vw - 48px)); height: auto;
-  min-height: min(250px, calc(100dvh - 72px)); max-height: min(630px, 78dvh);
-  margin: 0 auto; inset: clamp(24px, 12dvh, 120px) 0 auto;
-  max-width: none; overflow: hidden;
+/* 按需工作区替换主阅读面。预览保持挂载，退出后继续同一资源。 */
+.utility-analysis-preserver:not([hidden]) { display: contents; }
+.layout[data-utility-workspace] :is(.resource-panel, .preview-separator, .discovery-panel, .preview-drag-shield) {
+  display: none;
 }
-.workspace-history[open] { display: flex; flex-direction: column; }
-.workspace-history::backdrop { background: rgb(10 12 16 / .25); }
-.workspace-history > header {
-  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
-  padding: var(--space-4) var(--space-5);
+.workspace-utility {
+  color: var(--ink);
+  background: var(--canvas);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+  padding-block: clamp(var(--space-5), 4cqi, var(--space-7)) var(--space-5);
 }
-.workspace-history h2 { flex: 1; margin: 0; font: var(--text-heading) var(--font-ui); font-weight: 650; }
-.history-search, .history-selection { padding: 0 var(--space-5) var(--space-4); }
+.utility-reading {
+  width: min(712px, calc(100% - 2 * var(--gutter)));
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.utility-reading :is(h2,h3,p) { margin: 0; }
+.utility-reading h2:focus:not(:focus-visible) { outline: none; }
+.utility-reading h2[tabindex="-1"]:focus-visible { outline-offset: var(--space-1); }
+.utility-kicker, .history-result-count, .history-content > p,
+.history-row small, .history-turns time, .workspace-task-info small,
+.workspace-task-archive small, .workspace-task-archive p {
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.history-title { font: var(--text-main) var(--font-ui); font-weight: 650; }
+.history-search { margin-block: var(--space-5) var(--space-3); }
 .history-search input { width: 100%; }
-.history-selection h3 { margin: 0; overflow-wrap: anywhere; font: var(--text-main) var(--font-ui); }
-.history-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 var(--space-5) var(--space-4); }
-.history-scroll > p, .history-row small, .history-turns time { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
-.history-items, .history-turns, .history-turns ul { padding: 0; margin: 0; list-style: none; }
-.history-row {
-  display: grid; width: 100%; gap: var(--space-1); text-align: start; border: 0;
-  color: inherit; background: transparent; border-radius: var(--radius-1);
-  padding: var(--space-3); font: var(--text-ui) var(--font-ui); cursor: pointer;
+.history-selection { display: grid; justify-items: start; gap: var(--space-2); margin-block: var(--space-4); }
+.history-selection h3 { font: var(--text-main) var(--font-ui); font-weight: 620; text-wrap: balance; }
+.history-best {
+  margin-block: var(--space-2) var(--space-5);
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) clamp(var(--space-4), 3cqi, var(--space-5));
+  background: var(--figure-surface);
+  border-radius: var(--radius-2);
 }
-.history-row > strong { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-weight: 600; }
+.history-best h3 { font: var(--text-reading-title) var(--font-ui); font-weight: 640; text-wrap: pretty; }
+.history-excerpt { color: var(--muted); font: var(--text-ui) var(--font-ui); }
+.utility-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.utility-actions .utility-link { color: var(--blue); }
+.history-other h3 { font: var(--text-figure) var(--font-ui); font-weight: 620; margin-bottom: var(--space-1); }
+.history-items, .history-turns, .history-turns ul, .workspace-tasks ul { padding: 0; margin: 0; list-style: none; }
+.history-items > li + li { border-top: 1px solid var(--line); }
+.history-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0,1fr) 14px;
+  align-items: start;
+  width: 100%;
+  gap: var(--space-2);
+  text-align: start;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  border-radius: var(--radius-1);
+  padding: var(--space-3) var(--space-1);
+  font: var(--text-ui) var(--font-ui);
+}
+.history-row svg, .history-row > span:last-child { color: var(--muted); }
+.history-row > span:nth-child(2) { display: grid; gap: var(--space-1); }
+.history-row strong { font-weight: 600; }
 .history-row:hover, .history-row:focus-visible { background: var(--fill); }
 .history-turns > li { padding: var(--space-4) 0; border-block-start: 1px solid var(--line); }
 .history-turns p { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--space-2) 0; }
 .history-question { font-weight: 600; }
 .history-turns ul { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-@media (max-width: 620px) {
-  .workspace-history { width: 100vw; height: 100dvh; max-height: none; inset: 0; border: 0; border-radius: 0; margin: 0; }
-}
 
-.workspace-task-group + .workspace-task-group { margin-block-start: var(--space-6); }
-.workspace-task-group h3 { margin: 0 0 var(--space-2); font: var(--text-figure) var(--font-ui); font-weight: 600; }
-.workspace-task-group ul { padding: 0; margin: 0; list-style: none; }
-.workspace-task-group li {
-  padding: var(--space-3) 0; display: flex; align-items: start; justify-content: space-between;
-  flex-wrap: wrap; gap: var(--space-2); border-block-end: 1px solid var(--line);
+.task-page-heading { display: grid; gap: var(--space-2); margin-bottom: var(--space-5); }
+.task-page-heading h2 { font: var(--text-reading-title) var(--font-ui); font-weight: 650; text-wrap: balance; }
+.task-quiet-mark { width: fit-content; color: var(--success); }
+.workspace-task-group:has(> :first-child) { margin-block-end: var(--space-5); }
+.workspace-task-group h3 { font: var(--text-figure) var(--font-ui); font-weight: 620; }
+.workspace-task-attention { border-inline-start: 2px solid var(--warning); padding-inline-start: var(--space-4); }
+.workspace-task-attention h3 { color: var(--warning); font: var(--text-secondary) var(--font-ui); }
+.workspace-task-attention li { flex-direction: column; }
+.workspace-task-attention .workspace-task-info { flex-basis: auto; }
+.workspace-task-running { margin-top: var(--space-5); }
+.workspace-task-group li, .workspace-task-archive li {
+  padding: var(--space-2) 0;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
-.workspace-task-info { display: grid; gap: var(--space-1); flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
-.workspace-task-info small, .workspace-task-group p { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
-.workspace-task-info small[data-state="running"] { color: var(--accent); }
+.workspace-task-info { display: grid; gap: var(--space-1); flex: 1 1 160px; min-width: 0; }
+.workspace-task-info strong { font-weight: 600; }
+.workspace-task-info small:is([data-state="failed"],[data-state="interrupted"],[data-state="confirmation"]) { color: var(--warning); }
 .workspace-task-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-
-.workspace-task-info strong {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  overflow: hidden; font-weight: 600;
+.workspace-task-archive details { border-top: 1px solid var(--line); }
+.workspace-task-archive summary {
+  display: flex; align-items: center; gap: var(--space-2); cursor: pointer;
+  min-height: 42px; color: var(--muted); font: var(--text-ui) var(--font-ui);
+}
+.workspace-task-archive summary::-webkit-details-marker { display: none; }
+.workspace-task-archive details[open] summary span { rotate: 90deg; }
+.workspace-task-archive :is(ul,p) { padding-inline-start: var(--space-3); }
+@media (max-width: 620px) {
+  .utility-reading { width: calc(100% - var(--space-4)); }
+  .workspace-task-actions { justify-content: start; }
 }

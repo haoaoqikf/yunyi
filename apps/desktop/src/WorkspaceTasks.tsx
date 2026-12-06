@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { call, errorText } from "./client";
+import { call, errorText, type Task as Delegation, type TimelineData } from "./client";
 import { Button } from "./design-system/components/Button";
-import { IconButton } from "./design-system/components/IconButton";
-import { useNativeDialog } from "./design-system/components/useNativeDialog";
+import { Icon } from "./design-system/icons/Icon";
 import "./workspace-history.css";
 
 const labels = {
@@ -13,21 +12,26 @@ type Shared = { id: string; title: string; state: keyof typeof labels; detail: s
 type Task = Shared & (
   { kind: "reply"; question: number } |
   { kind: "analysis"; analysis: number; revision: number } |
-  { kind: "background"; task: string; runKey: string }
+  { kind: "background"; task: string; runKey: string } |
+  { kind: "delegation"; delegation: number }
 );
 type Board = { active: Task[]; recent: Task[] };
 const empty: Board = { active: [], recent: [] };
 
 export function taskBoardIntent(text: string) {
-  return /^(?:请(?:帮我)?|帮我)?\s*(?:打开\s*(?:任务面板|任务进度|后台任务)|查看\s*后台任务)[。！!]*$/.test(text.trim());
+  const words = text.trim().replace(/[。！!？?]+$/, "");
+  return /^(?:请(?:帮我)?|帮我|给我)?\s*(?:(?:打开|显示|查看|看看|看一下)\s*(?:我的|当前的|当前)?\s*(?:任务面板|任务进度|后台任务|任务列表|持续观察|任务)|(?:看看|看一下|查看)?\s*(?:我)?(?:现在)?(?:还有|有)哪些任务(?:还)?在跑|(?:看(?:看|一下)?|查(?:看)?)(?:是否有|有没有)(?:任务|事项)需要(?:我)?处理|(?:我|现在)?在盯什么)$/.test(words);
 }
 
-export function WorkspaceTasks({ online, onReconnect, onClose, onReply, onAnalysis }: {
-  online: boolean; onReconnect: () => void; onClose: () => void;
-  onReply: (question: number) => void; onAnalysis: (id: number) => void;
+export function WorkspaceTasks({ online, observations, delegations, showObservations, onReconnect, onReply, onAnalysis, onDelegation }: {
+  online: boolean; onReconnect: () => void; showObservations: boolean;
+  observations: NonNullable<TimelineData["background"]>;
+  delegations: Delegation[];
+  onReply: (question: number) => void;
+  onAnalysis: (id: number) => void;
+  onDelegation: (id: number) => void;
 }) {
-  const dialog = useNativeDialog();
-  const close = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(false);
   const [board, setBoard] = useState<Board>(empty);
   const [fresh, setFresh] = useState(false);
@@ -38,7 +42,7 @@ export function WorkspaceTasks({ online, onReconnect, onClose, onReply, onAnalys
   const [stopping, setStopping] = useState<Set<string>>(() => new Set());
   useLayoutEffect(() => {
     mounted.current = true;
-    close.current?.focus();
+    title.current?.focus({ preventScroll: true });
     return () => { mounted.current = false; };
   }, []);
   useEffect(() => {
@@ -65,7 +69,7 @@ export function WorkspaceTasks({ online, onReconnect, onClose, onReply, onAnalys
   }, [online, refresh]);
 
   async function stop(task: Task) {
-    if (!online || !fresh || stopping.has(task.id)) return;
+    if (!online || !fresh || stopping.has(task.id) || task.kind === "delegation") return;
     setStopNotice("");
     setStopping(current => new Set(current).add(task.id));
     let accepted = false;
@@ -92,37 +96,77 @@ export function WorkspaceTasks({ online, onReconnect, onClose, onReply, onAnalys
     }
   }
 
-  function group(title: string, items: Task[], emptyText: string) {
-    return <section className="workspace-task-group" aria-label={title}>
-      <h3>{title}</h3>
-      {items.length ? <ul>{items.map(task => <li key={task.id} data-task-id={task.id}>
-        <div className="workspace-task-info">
-          <strong title={task.title}>{task.title}</strong>
-          <small data-state={task.state}>{labels[task.state]}{task.detail && ` · ${task.detail}`}</small>
-        </div>
-        <div className="workspace-task-actions">
-          {(task.state === "running" || task.state === "waiting") && <Button variant="quiet"
-            disabled={!online || !fresh || stopping.has(task.id)} onClick={() => void stop(task)}>
-            {stopping.has(task.id) ? "正在停止…" : "停止"}
-          </Button>}
-          {task.kind === "reply" && <Button variant="quiet" onClick={() => onReply(task.question)}>查看原问题</Button>}
-          {task.kind === "analysis" && <Button variant="quiet" onClick={() => onAnalysis(task.analysis)}>打开分析</Button>}
-        </div>
-      </li>)}</ul> : loaded && <p>{emptyText}</p>}
-    </section>;
+  const delegated = delegations.flatMap((task): Task[] =>
+    task.state === "等待确认" || task.state === "执行中" ? [{
+      id: `delegation-${task.id}`, kind: "delegation", delegation: task.id, title: task.goal,
+      state: task.state === "等待确认" ? "confirmation" : "running", detail: "委托任务",
+    }] : []);
+  const active = [...board.active, ...delegated];
+  const confirmations = active.filter(task => task.state === "confirmation");
+  const running = active.filter(task => task.state !== "confirmation");
+  const problems = board.recent.filter(task => task.state === "failed" || task.state === "interrupted");
+  const scheduled = observations.filter(task => task.state !== "已停止");
+  const ready = online && fresh && loaded;
+  function row(task: Task) {
+    const action = task.kind === "reply" ? () => onReply(task.question)
+      : task.kind === "analysis" ? () => onAnalysis(task.analysis)
+      : task.kind === "delegation" ? () => onDelegation(task.delegation) : null;
+    return <li key={task.id} data-task-id={task.id}>
+      <div className="workspace-task-info">
+        <strong>{task.title}</strong>
+        <small data-state={task.state}>{task.state === "confirmation" ? task.detail || labels[task.state] : labels[task.state] + (task.detail ? ` · ${task.detail}` : "")}</small>
+      </div>
+      <div className="workspace-task-actions">
+        {task.kind !== "delegation" && (task.state === "running" || task.state === "waiting") && <Button variant="quiet"
+          disabled={!ready || stopping.has(task.id)} onClick={() => void stop(task)}>
+          {stopping.has(task.id) ? "正在停止…" : "停止"}
+        </Button>}
+        {action && <Button variant={task.state === "confirmation" ? "default" : "quiet"}
+          data-purpose={task.state === "confirmation" ? "commit" : undefined} onClick={action}>
+          {task.state === "confirmation" ? "查看待确认事项" : task.kind === "analysis" ? "打开分析" : "查看原问题"}
+        </Button>}
+      </div>
+    </li>;
   }
 
-  return <dialog ref={dialog} className="workspace-history workspace-tasks" aria-label="任务面板" onCancel={event => {
-    event.preventDefault(); onClose();
-  }}>
-    <header><h2>任务面板</h2><IconButton ref={close} icon="close" label="关闭任务面板" onClick={onClose} /></header>
-    <div className="history-scroll">
+  return <section className="workspace-utility workspace-tasks" aria-label="任务">
+    <div className="utility-reading">
+      <header className="task-page-heading">
+        <p className="utility-kicker">任务</p>
+        {ready && !active.length && !problems.length && <span className="task-quiet-mark"><Icon name="check" size="toolbar" /></span>}
+        <h2 ref={title} tabIndex={-1}>
+          {!ready ? "任务状态" : confirmations.length ? `有 ${confirmations.length} 件事等你确认`
+            : problems.length ? "有任务未完成" : running.length ? `${running.length} 件正在处理` : "没有需要你处理的事"}
+        </h2>
+        {ready && !active.length && !problems.length && <p className="utility-kicker">没有待确认或运行中的任务。</p>}
+      </header>
       {!online ? <p role="status">本地核心未连接，无法读取实时状态。 <Button variant="quiet" onClick={onReconnect}>重新连接</Button></p>
         : notice ? <p role="status">暂时无法读取实时状态：{notice}</p>
         : !loaded ? <p role="status">正在读取任务状态…</p> : null}
       {stopNotice && <p role="status">{stopNotice}</p>}
-      {group("当前任务", board.active, "当前没有运行中或待确认的任务。")}
-      {group("近期运行", board.recent, "还没有运行记录。")}
+      <section className="workspace-task-group" aria-label="当前任务">
+        {confirmations.length > 0 && <div className="workspace-task-attention"><h3>待确认</h3><ul>{confirmations.map(row)}</ul></div>}
+        {running.length > 0 && <div className="workspace-task-running"><h3>正在运行</h3><ul>{running.map(row)}</ul></div>}
+      </section>
+      {problems.length > 0 && <section className="workspace-task-group workspace-task-problems" aria-label="未完成任务">
+        <h3>未完成</h3><ul>{problems.slice(0, 3).map(row)}</ul>
+      </section>}
+      {(loaded || scheduled.length > 0) && <div className="workspace-task-archive">
+        <details open={showObservations || undefined}>
+          <summary><span aria-hidden="true">›</span>持续观察 <small>{scheduled.length} 项</small></summary>
+          {scheduled.length ? <ul>{scheduled.map(task => <li key={task.id}>
+            <div className="workspace-task-info"><strong>{task.name}</strong><small>
+              {task.blocked ? "等待授权" : task.state}
+              {task.due && ` · 下次 ${new Date(task.due).toLocaleString("zh-CN")}`}
+            </small></div>
+            {task.source !== null && <Button variant="quiet" onClick={() => onReply(task.source!)}>查看规则</Button>}
+          </li>)}</ul> : <p>没有持续观察。</p>}
+        </details>
+        <details>
+          <summary><span aria-hidden="true">›</span>近期记录 <small>{board.recent.length} 项</small></summary>
+          <section aria-label="近期运行">{board.recent.length ? <ul>{board.recent.map(row)}</ul> : <p>还没有运行记录。</p>}</section>
+        </details>
+      </div>}
     </div>
-  </dialog>;
+  </section>;
 }

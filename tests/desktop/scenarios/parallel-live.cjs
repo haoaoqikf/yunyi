@@ -19,14 +19,23 @@ async function parallelLive(page, timeout) {
   }
   const first = await send(qs[0][0]);
   const second = await send(qs[1][0]);
-  await page.getByRole("button", { name: "打开任务面板", exact: true }).click();
-  const board = page.getByRole("dialog", { name: "任务面板", exact: true });
-  for (const [prompt] of qs) await board.getByText(prompt, { exact: true }).waitFor({ timeout });
+  await editor.fill("打开任务面板");
+  await editor.press("Enter");
+  const board = page.getByRole("region", { name: "任务", exact: true });
+  await board.waitFor({ timeout });
+  // Fast replies may have completed before the board mounts and need no task row.
+  await Promise.all([first, second].map(({question}, index) => {
+    const final = question.locator("xpath=following-sibling::article[1][@data-author='assistant' and starts-with(@id,'msg-')]");
+    return Promise.any([
+      board.getByText(qs[index][0], { exact: true }).waitFor({ timeout }),
+      final.waitFor({ state: "attached", timeout }),
+    ]);
+  }));
   if (process.env.YUNYI_BUSINESS_EVIDENCE) {
     const path = require("node:path");
     await page.screenshot({ path: path.join(process.env.YUNYI_BUSINESS_EVIDENCE, "yunyi-live-task-board.png"), animations: "disabled", caret: "hide" });
   }
-  await board.getByRole("button", { name: "关闭任务面板", exact: true }).click();
+  await page.getByRole("button", { name: "返回对话", exact: true }).click();
   const times = await Promise.all([first, second].map(async ({start, question}, index) => {
     const questionId = (await question.getAttribute("id")).replace("msg-", "");
     const activity = page.locator(`#reply-in-progress-${questionId}`);

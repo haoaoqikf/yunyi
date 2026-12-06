@@ -151,7 +151,7 @@ exports.railReview = async function railReview(page, { files, request, restart }
   verified(104,108,110);
   if (!(await workspace.isVisible())) {
     await send("查看历史记录");
-    const historyPanel = page.getByRole("dialog", {name: "历史记录"});
+    const historyPanel = page.getByRole("region", { name: "历史记录"});
     await historyPanel.getByRole("button").filter({hasText: "开展云岭铁路演练"}).first().click();
     await historyPanel.getByRole("button", {name: "继续此分析", exact: true}).click();
   }

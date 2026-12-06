@@ -1865,7 +1865,11 @@
               "id": { "type": "integer", "minimum": 1 },
               "title": { "type": "string", "maxLength": 280 },
               "updated": { "type": "string" },
-              "turns": { "type": "integer", "minimum": 1 }
+              "turns": { "type": "integer", "minimum": 1 },
+              "match": { "enum": ["file", "question", "answer"] },
+              "excerpt": { "type": "string", "maxLength": 141 },
+              "filename": { "type": ["string", "null"] },
+              "reply": { "type": ["integer", "null"], "minimum": 1 }
             }
           }
         }

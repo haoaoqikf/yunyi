@@ -77,7 +77,7 @@ function WorkDirectory({
   const [dir, setDir] = useState(task.directory);
   if (task.state === "完成") return null;
   return (
-    <div className="task">
+    <div className="task" id={`delegation-${task.id}`} tabIndex={-1}>
       <strong>{task.goal}</strong> · {task.state}
       {task.state === "执行中" ? (
         <button onClick={() => run(() => call("task.cancel", { id: task.id }))}>
@@ -199,8 +199,10 @@ export default function App() {
   const thread = useRef<HTMLElement>(null);
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
-  const [historyQuery, setHistoryQuery] = useState<string | null>(null);
-  const [tasksOpen, setTasksOpen] = useState(false);
+  const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; visit: number }
+    | { kind: "tasks"; observations: boolean } | null>(null);
+  const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number } | null>(null);
+  const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -613,6 +615,39 @@ export default function App() {
       setNotice(errorText(error));
     }
   }
+  function openUtility(view: NonNullable<typeof utility>) {
+    if (!utility) utilityPosition.current = { anchor: readAnchor(thread.current), top: thread.current?.scrollTop ?? 0 };
+    setUtility(view);
+  }
+  function closeUtility() { setUtility(null); }
+  function leaveUtilityForResult() { utilityPosition.current = null; setUtility(null); }
+  function jumpFromUtility(id: number) {
+    leaveUtilityForResult();
+    // An explicit jump must reveal the answer, even while a narrow PDF preview owns the viewport.
+    sideSurface.closeVisible?.();
+    locate(id);
+  }
+  useLayoutEffect(() => {
+    if (utility || !utilityPosition.current) return;
+    const { anchor: previous, top } = utilityPosition.current;
+    utilityPosition.current = null;
+    const view = thread.current;
+    if (view && (!previous || !restoreReadingAnchor(view, previous))) view.scrollTop = top;
+    editor.current?.focus({ preventScroll: true });
+  }, [utility]);
+  useEffect(() => {
+    if (utility?.kind === "history" && decisionPending) setUtility(null);
+  }, [utility, decisionPending]);
+  useEffect(() => {
+    if (!utility || modals.length || panel !== "对话") return;
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
+        event.preventDefault(); setUtility(null);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [utility, modals.length, panel]);
   function openSettings() {
     sideSurface.clear();
     setSettingsOpened(true);
@@ -786,18 +821,21 @@ export default function App() {
     if (!drafts.length && !modals.length && taskBoardIntent(input)) {
       composerRevision.current++;
       setInput("");
-      setHistoryQuery(null);
-      setTasksOpen(true);
+      openUtility({ kind: "tasks", observations: /在盯什么|持续观察/.test(input) });
       return;
     }
+    if (utility && !drafts.length && /^(?:返回|回到)对话[。！!]*$/.test(input.trim())) {
+      setInput(""); closeUtility(); return;
+    }
     const historicalQuery = !drafts.length ? historicalIntent(input) : undefined;
-    if (historicalQuery !== undefined && !decisionPending) {
+    if (historicalQuery && !decisionPending) {
       composerRevision.current++;
       setInput("");
-      setHistoryQuery(historicalQuery);
+      openUtility({ kind: "history", ...historicalQuery, visit: ++utilityVisit.current });
       return;
     }
     if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
+    if (utility) leaveUtilityForResult();
     if (submitParallel(input.trim())) return;
     if (drafts.some(draft => draft.kind === "analysis") && !input.trim()) {
       setNotice("请说明这些材料要用于什么分析。");
@@ -1014,7 +1052,7 @@ export default function App() {
     (surface) => surface.kind !== "run" && surface.phase === "pending"
       && surface.actions.length > 0 && !visiblePending.has(surface.id),
   );
-  const welcome = loaded && online && messages.length === 0 && !data.older && !data.newer
+  const welcome = !utility && loaded && online && messages.length === 0 && !data.older && !data.newer
     && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !(data.surfaces?.length);
 
   const nativeCaption = isTauri();
@@ -1022,8 +1060,10 @@ export default function App() {
     <WorkspaceLayout
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
-      showDiscovery={sideSurface.discoveryVisible && !showWorkspaceProgress} rightLayout={previewLayout.layout}
-      showProgress={showWorkspaceProgress}
+      showDiscovery={!utility && sideSurface.discoveryVisible && !showWorkspaceProgress}
+      rightLayout={utility ? "closed" : previewLayout.layout}
+      showProgress={!utility && showWorkspaceProgress}
+      data-utility-workspace={utility?.kind}
       dialogOpen={online && modals.length > 0}
       style={previewLayout.style}
       data-preview-dragging={previewLayout.dragging || undefined}
@@ -1032,13 +1072,11 @@ export default function App() {
       <CopyContextMenu />
       <header className="toolbar" data-native-caption={nativeCaption || undefined} ref={toolbar}>
         {!nativeCaption && <div className="brand"><BrandMark />云仪</div>}
-        {rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
+        {!utility && rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
         {panel === "对话" ? <div className="toolbar-actions">
-          <IconButton className="toolbar-icon" icon="history" label="打开历史" title="历史记录" disabled={decisionPending}
-            onClick={() => { setTasksOpen(false); setHistoryQuery(""); }} />
-          <IconButton className="toolbar-icon" icon="tasks" label="打开任务面板" title="任务面板"
-            onClick={() => { setHistoryQuery(null); setTasksOpen(true); }} />
-          {rootWorkspace && <Button variant="quiet" className="workspace-root-exit" onClick={exitAnalysisView}>返回对话</Button>}
+          {utility ? <Button variant="quiet" className="workspace-root-exit" onClick={closeUtility}>
+            <Icon name="back" size="toolbar" />返回对话
+          </Button> : rootWorkspace && <Button variant="quiet" className="workspace-root-exit" onClick={exitAnalysisView}>返回对话</Button>}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
           </Button>
@@ -1047,16 +1085,16 @@ export default function App() {
         </Button>}
       </header>
       <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined}
-        data-workspace-layout={rootWorkspace?.kind}
-        aria-label={rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话" || previewLayout.layout === "focus"}>
-        {rootWorkspace && <WorkspaceRoot workspace={rootWorkspace} update={updateWorkbench}
+        data-workspace-layout={utility ? undefined : rootWorkspace?.kind}
+        aria-label={utility || rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话" || (!utility && previewLayout.layout === "focus")}>
+        {rootWorkspace && <div className="utility-analysis-preserver" hidden={Boolean(utility)}><WorkspaceRoot workspace={rootWorkspace} update={updateWorkbench}
           rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={inspectRaw}
-          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction} />}
+          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction} /></div>}
         <PanelFocusContext.Provider value={setPanelFocus}>
           <PanelExpandContext.Provider value={sideSurface.panelPreview}>
           <ActiveResourcePreview.Provider value={sideSurface.resourcePreview}>
           <section
-            className="thread" hidden={welcome || Boolean(rootWorkspace)}
+            className="thread" hidden={welcome || Boolean(rootWorkspace) || Boolean(utility)}
             aria-label="连续对话"
             ref={thread}
             onScroll={(event) => {
@@ -1162,6 +1200,27 @@ export default function App() {
           </ActiveResourcePreview.Provider>
           </PanelExpandContext.Provider>
         </PanelFocusContext.Provider>
+        {utility?.kind === "tasks" && <WorkspaceTasks showObservations={utility.observations} online={online} observations={data.background ?? []} delegations={data.tasks}
+          onReconnect={() => void connect(true)}
+          onDelegation={id => {
+            leaveUtilityForResult();
+            if (analysisView) exitAnalysisView();
+            requestAnimationFrame(() => {
+              const row = document.getElementById(`delegation-${id}`);
+              row?.scrollIntoView({ block: "center" }); row?.focus({ preventScroll: true });
+            });
+          }}
+          onReply={jumpFromUtility}
+          onAnalysis={id => { leaveUtilityForResult(); void revealWorkbench(id); }} />}
+        {utility?.kind === "history" && <WorkspaceHistory key={utility.visit}
+          initial={utility.query} direct={utility.direct}
+          onJump={jumpFromUtility}
+          onResume={(id, kind) => {
+            leaveUtilityForResult();
+            if (kind === "structured") revealStructured(id);
+            else void revealWorkbench(id);
+          }}
+          onResource={resource => { leaveUtilityForResult(); sideSurface.openResource(resource); }} />}
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
             <span>{notice || "暂时无法连接云仪。"}</span>
@@ -1295,7 +1354,7 @@ export default function App() {
             maxLength={12000}
             value={input}
             onChange={(e) => { composerRevision.current++; setInput(e.target.value); }}
-            placeholder={rootWorkspace ? "继续调整这项分析…" : "给云仪发消息…"}
+            placeholder={!utility && rootWorkspace ? "继续调整这项分析…" : "给云仪发消息…"}
           />
           <IconButton variant="primary" icon="up" label="发送" type="submit"
             disabled={busy || (!online && (drafts.length > 0 || (decisionPending || historicalIntent(input) === undefined) && (modals.length > 0 || !taskBoardIntent(input)))) || (!input.trim() && !drafts.length)}
@@ -1303,11 +1362,11 @@ export default function App() {
         </form>
         </div>
       </main>
-      <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length}
+      <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length && !utility}
         workbench={workbench}
         structured={sideSurface.evidenceId === taskStructured?.id ? taskStructured : undefined}
         evidenceRow={evidenceRow} onOpenEvidence={openEvidenceResource}
-        progress={showWorkspaceProgress ? workspaceProgress : []}
+        progress={!utility && showWorkspaceProgress ? workspaceProgress : []}
         discovery={{
         draftBlocked: Boolean(input || drafts.length || focus || panelFocus),
         busy,
@@ -1328,18 +1387,6 @@ export default function App() {
           />
         </Suspense>
       )}
-      {tasksOpen && !modals.length && <WorkspaceTasks online={online}
-        onReconnect={() => void connect(true)} onClose={() => setTasksOpen(false)}
-        onReply={question => { setTasksOpen(false); locate(question); }}
-        onAnalysis={id => { setTasksOpen(false); void revealWorkbench(id); }} />}
-      {historyQuery !== null && !decisionPending && <WorkspaceHistory
-        initial={historyQuery} onClose={() => setHistoryQuery(null)}
-        onResume={(id, kind) => {
-          setHistoryQuery(null);
-          if (kind === "structured") revealStructured(id);
-          else void revealWorkbench(id);
-        }}
-        onResource={resource => { setHistoryQuery(null); sideSurface.openResource(resource); }} />}
       {online && modals.length > 0 && (
         <ModalHost
           surface={modals[0]}

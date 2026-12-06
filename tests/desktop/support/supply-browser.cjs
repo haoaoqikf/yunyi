@@ -71,7 +71,7 @@ exports.supplyReview = async function supplyReview(page, { files, request }) {
   await page.getByRole("button", { name: "返回对话", exact: true }).first().click();
   await table.waitFor({ state: "hidden" });
   await send("查看历史记录");
-  const history = page.getByRole("dialog", { name: "历史记录", exact: true });
+  const history = page.getByRole("region", { name: "历史记录", exact: true });
   await history.getByRole("button").filter({ hasText: "分析缺料" }).first().click();
   await history.getByText(/缺料分析 · 第 1 版。/).waitFor();
   await history.getByText(/缺料分析 · 第 2 版。/).waitFor();

@@ -51,6 +51,8 @@ def overview(db, frames, workbenches):
         detail = _STAGE.get(frames.get(row["question"]), "") if state == "running" else ""
         if state in ("running", "waiting") and row["calls"]:
             detail = " · ".join(filter(None, (detail, f"{row['calls']} 次工具调用")))
+        if state == "completed" and not row["calls"]:
+            continue
         items.append({"id": f"reply-{row['question']}", "kind": "reply", "title": row["title"][:160],
                       "state": state, "detail": detail if state in ("running", "waiting") else "",
                       "updated": row["updated"], "question": row["question"]})

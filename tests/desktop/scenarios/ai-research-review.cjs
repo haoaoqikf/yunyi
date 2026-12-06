@@ -207,7 +207,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   await restart({crash:true});
   await page.getByText("本地核心已连接",{exact:true}).waitFor();
   await send("查看历史记录");
-  const history=page.getByRole("dialog",{name:"历史记录"});
+  const history=page.getByRole("region", { name: "历史记录"});
   await history.getByRole("button").filter({hasText:"启动 AI 产业演练"}).first().click();
   await history.getByRole("button",{name:"继续此分析",exact:true}).click();
   await ws.getByText("待核对草稿（未发送）",{exact:true}).waitFor();

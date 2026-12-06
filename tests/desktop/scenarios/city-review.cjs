@@ -262,7 +262,7 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
 
   if (!(await heading.isVisible())) {
     await go("查看历史记录");
-    const history=page.getByRole("dialog",{name:"历史记录"});
+    const history=page.getByRole("region", { name: "历史记录"});
     await history.getByRole("button").filter({hasText:"打开海岚市演练"}).first().click();
     await history.getByRole("button",{name:"继续此分析",exact:true}).click();
     await heading.waitFor();

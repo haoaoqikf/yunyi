@@ -62,10 +62,10 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   assert(before.streams.some(s => s.question === flowId));
   assert(before.streams.some(s => s.question === reportId));
   await article("assistant", "已归类：2 项接口回归失败、1 项环境波动。禁止部署。").waitFor();
+  const board = page.getByRole("region", { name: "任务", exact: true });
+  const back = page.getByRole("button", {name:"返回对话",exact:true});
+  await send("打开任务面板");
   await editor.fill(draft);
-  const board = page.getByRole("dialog", { name: "任务面板", exact: true });
-  const boardEntry = page.getByRole("button", { name: "打开任务面板", exact: true });
-  await boardEntry.click();
   const activeFlow = board.getByRole("region", { name: "当前任务", exact: true }).getByRole("listitem").filter({ hasText: flow });
   await activeFlow.waitFor();
   await disconnect();
@@ -74,9 +74,10 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   reconnect();
   await board.getByRole("button", { name: "重新连接", exact: true }).click();
   await activeFlow.getByRole("button", { name: "停止", exact: true }).click();
+  await board.getByText("近期记录",{exact:false}).first().click();
   await board.getByRole("region", { name: "近期运行", exact: true }).getByRole("listitem").filter({ hasText: flow })
     .getByText("已停止", { exact: true }).waitFor();
-  await open(board, "关闭任务面板").click();
+  await back.click();
   assert.deepEqual(calls.filter(c => c.method === "chat.stop").map(c => c.params.question), [flowId]);
 
   await resourceButton(rollback).click();
@@ -89,11 +90,12 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   assert.equal(await panel(rollback).isVisible(), true, "晚到的报告不能抢走用户当前打开的回滚手册");
   assert.equal(await editor.inputValue(), draft);
 
-  const history = page.getByRole("dialog", { name: "历史记录", exact: true });
+  const history = page.getByRole("region", { name: "历史记录", exact: true });
   const search = history.getByRole("searchbox", { name: "搜索历史", exact: true });
-  await page.getByRole("button", { name: "打开历史", exact: true }).click();
+  await send("打开历史");
+  await editor.fill(draft);
   await search.fill("发布资料：" + handbook);
-  await history.getByRole("button", { name: new RegExp("发布资料.*" + handbook) }).click();
+  await history.getByRole("button", { name: "查看详情：" + handbook, exact: true }).click();
   await history.getByRole("button", { name: handbook, exact: true }).click();
   await pdf.getByText("8 / 8", { exact: true }).waitFor();
   await pdf.getByText("125%", { exact: true }).waitFor();
@@ -141,10 +143,11 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   await editor.fill(draft);
   await restart({ crash: true });
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
-  await boardEntry.click();
-  await board.getByRole("region", { name: "近期运行", exact: true }).getByRole("listitem").filter({ hasText: crash })
+  await send("打开任务面板");
+  await editor.fill(draft);
+  await board.getByRole("region", { name: "未完成任务", exact: true }).getByRole("listitem").filter({ hasText: crash })
     .getByText("已中断", { exact: true }).waitFor();
-  await open(board, "关闭任务面板").click();
+  await back.click();
   assert.equal(await editor.inputValue(), draft);
   assert.equal(log().filter(x => x === "interrupted").length, 1);
   const card = reportReply.getByRole("button", { name: /release-review\.md/ });
