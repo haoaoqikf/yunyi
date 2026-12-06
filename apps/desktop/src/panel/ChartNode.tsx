@@ -3,7 +3,7 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@openuidev/react-ui/Tabs";
 import "@openuidev/react-ui/styles/tabs.css";
 import { useContext, useMemo, useState } from "react";
-import { use } from "echarts/core";
+import { format, use } from "echarts/core";
 import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
@@ -13,7 +13,7 @@ import { CommonChart } from "../design-system/charts/CommonChart";
 import AnnualTrendChart from "../design-system/charts/AnnualTrendChart";
 import { commonChartData } from "./commonChartData";
 import { comparisonFrom } from "./trendComparison";
-import { chartText, chartTooltip, useChartColors, type ChartColors } from "../design-system/charts/theme";
+import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
 import { FigureActions, FigureTitleContext, FigurePreviewContext } from "./figureActions";
@@ -170,7 +170,21 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
   if (data.mode === "flow") {
     const maximum = Math.max(1, ...data.flow.map(({ value }) => value));
     const sankey = node.kind === "sankey";
-    const vertices = (node.graphNodes ?? []).map((name, i) => ({ name, itemStyle: { color: color(i) } }));
+    const vertices = (node.graphNodes ?? []).map((name, i) => ({
+      name, itemStyle: { color: color(i) },
+      // 保留长标签省略的上限，不给短名称也画一条很宽的底板。
+      label: sankey ? { width: Math.min(70, 10 + Math.ceil(
+        format.getTextRect(name, `12px ${colors.fontFamily}`).width)) } : undefined,
+    }));
+    const pathLabel = {
+      ...chartText(colors, colors.ink),
+      fontSize: 12,
+      backgroundColor: colors.surface,
+      padding: [2, 4],
+      borderRadius: 3,
+      width: 70,
+      overflow: "truncate" as const,
+    };
     const links = data.flow.map((item) => ({
       ...item,
       lineStyle: sankey ? undefined : { width: 1 + 3 * item.value / maximum },
@@ -189,7 +203,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
         bottom: 14,
         nodeGap: 11,
         nodeWidth: 14,
-        label: { color: colors.caption, width: 78, overflow: "truncate" },
+        label: pathLabel,
         lineStyle: { color: "gradient", opacity: .38 },
         emphasis: { focus: "adjacency" },
       } : {
@@ -203,7 +217,9 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
         top: 30,
         bottom: 30,
         symbolSize: 21,
-        label: { show: true, position: "bottom", color: colors.caption, width: 76, overflow: "truncate" },
+        label: { ...chartText(colors, colors.ink), show: true, position: "bottom", distance: 6,
+          fontSize: 12, width: 70, overflow: "truncate",
+          textBorderColor: colors.surface, textBorderWidth: 3 },
         edgeSymbol: ["none", "arrow"],
         edgeSymbolSize: 10,
         lineStyle: { color: colors.caption, opacity: .48, curveness: .18 },
@@ -212,13 +228,20 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
     };
   }
   if (data.mode === "tree") {
+    function colorTree(nodes: Data["tree"]): unknown[] {
+      return nodes.map((node, index) => {
+        if (node.children?.length) return { ...node, children: colorTree(node.children) };
+        const fill = color(index);
+        return { ...node, itemStyle: { color: fill }, label: { color: inkOnChartFill(fill) } };
+      });
+    }
     return {
       animation: false,
       tooltip: { trigger: "item", ...tooltip,
         valueFormatter: (value: number) => displayValue(value, valueUnit(node)) },
       series: [{
         type: "treemap",
-        data: data.tree,
+        data: colorTree(data.tree),
         color: palette,
         left: 0,
         right: 0,
@@ -227,8 +250,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
         roam: false,
         nodeClick: false,
         breadcrumb: { show: false },
-        upperLabel: { show: true, height: 20, color: colors.caption },
-        label: { color: "#fff", overflow: "truncate" },
+        upperLabel: { ...chartText(colors, inkOnChartFill(colors.grid)), show: true, height: 20, fontSize: 12 },
+        label: { ...chartText(colors), fontSize: 12, overflow: "truncate" },
         itemStyle: { borderColor: colors.grid, borderWidth: 2, gapWidth: 2 },
       }],
     };

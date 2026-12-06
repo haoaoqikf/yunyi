@@ -63,3 +63,15 @@ export function chartTooltip(colors: ChartColors) {
     textStyle: chartText(colors, colors.ink),
   };
 }
+
+/** Choose opaque ink against the resolved RGB fill, not against the page theme. */
+export function inkOnChartFill(fill: string) {
+  const channels = fill.match(/[\d.]+/g)?.slice(0, 3).map(Number);
+  if (!channels || channels.length !== 3) return "#000";
+  const linear = channels.map(channel => {
+    const srgb = channel / 255;
+    return srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4;
+  });
+  const luminance = .2126 * linear[0]! + .7152 * linear[1]! + .0722 * linear[2]!;
+  return (luminance + .05) / .05 >= 1.05 / (luminance + .05) ? "#000" : "#fff";
+}

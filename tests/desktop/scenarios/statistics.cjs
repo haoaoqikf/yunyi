@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { join } = require("node:path");
 
 async function statistics(page) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
@@ -106,6 +108,60 @@ async function statistics(page) {
   await figure("费用层级").getByText(/已选：工程 · 0.3 万元/).waitFor();
   await treemap.getByRole("button", { name: /运营 \/ 材料.*2/ }).click();
   await figure("费用层级").getByText(/已选：运营 \/ 材料 · 2 万元/).waitFor();
+
+  const contrast = await page.evaluateHandle(() => {
+    // Capture ECharts' actual glyph fill and the pixels behind it, after composition.
+    const proto = CanvasRenderingContext2D.prototype;
+    const fill = proto.fillText;
+    const values = [];
+    const targets = new Set(["工程", "运营", "人工", "材料", "服务", "起点", "分拨", "终点"]);
+    const relLum = (r, g, b) => [r,g,b].reduce((sum, channel, i) => {
+      const f = channel / 255;
+      return sum + [0.2126,0.7152,0.0722][i] * (f <= 0.04045 ? f / 12.92 : ((f + 0.055) / 1.055) ** 2.4);
+    }, 0);
+    proto.fillText = function(text, x, y, ...extra) {
+      const kind = this.canvas.closest("[data-chart-kind]")?.dataset.chartKind;
+      if ((kind === "treemap" || kind === "sankey") && targets.has(text)) {
+        const at = this.getTransform().transformPoint({x,y});
+        const pixel = this.getImageData(Math.floor(at.x), Math.floor(at.y), 1, 1).data;
+        const hex = typeof this.fillStyle === "string" ? /^#([0-9a-f]{6})$/i.exec(this.fillStyle) : null;
+        if (pixel[3] === 255 && hex) {
+          const ink = relLum(...hex[1].match(/../g).map(ch => parseInt(ch,16)));
+          const ground = relLum(...pixel);
+          values.push({text, kind, contrast:(Math.max(ink,ground)+.05)/(Math.min(ink,ground)+.05)});
+        }
+      }
+      return fill.call(this, text, x, y, ...extra);
+    };
+    return { values, restore: () => { proto.fillText = fill; } };
+  });
+  const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
+  if (evidence) fs.mkdirSync(evidence, { recursive: true });
+  for (const [width, colorScheme] of [[390, "dark"], [1360, "light"]]) {
+    await contrast.evaluate(probe => { probe.values.length = 0; });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({colorScheme});
+    const canvasReady = await page.waitForFunction(probe =>
+      probe.values.some(({kind, text}) => kind === "sankey" && text === "分拨")
+      && probe.values.some(({kind, text}) => kind === "treemap" && text === "服务"), contrast);
+    await canvasReady.dispose();
+    const paints = await contrast.evaluate(probe => probe.values);
+    for (const [kind, words] of [["treemap", ["服务", "材料"]], ["sankey", ["分拨", "终点"]]]) {
+      for (const word of words) {
+        const latest = paints.filter(p => p.kind === kind && p.text === word).at(-1);
+        assert(latest?.contrast >= 4.5, `${colorScheme} ${kind} ${word} 字色对实际填充：${JSON.stringify(latest ?? paints)}`);
+      }
+    }
+    if (evidence) {
+      for (const name of ["费用层级", "物流流向"]) {
+        await figure(name).locator(".plot").screenshot({path:join(evidence,`${name}-${colorScheme}.png`)});
+      }
+    }
+  }
+  await contrast.evaluate(probe => probe.restore());
+  await contrast.dispose();
+  await page.emulateMedia({colorScheme:null});
+  console.log("PASS 浅色和深色：树图与桑基实际画布字色对底色至少 4.5:1");
 
   const annual = figure("四十年年度观测");
   const tickLabels = annual.locator(".annual-chart-ticks [data-year]");

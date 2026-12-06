@@ -33,6 +33,11 @@ def build(group):
              "compact": bool(diagram_count or left in DENSE or right in DENSE)}
         ))
     assert len(pairs) == {"statistical": 120, "mixed": 90, "engineering": 21}[group]
+    # Shared-renderer fixes can rerun exactly the combinations that contain a changed kind.
+    selected = set(filter(None, os.environ.get("YUNYI_PAIR_KINDS", "").split(",")))
+    if selected:
+        assert selected <= items.keys(), "unknown pair filter"
+        pairs = [pair for pair in pairs if selected.intersection(pair[1]["kinds"])]
     start = int(os.environ.get("YUNYI_PAIR_OFFSET", 0))
     stop = start + int(os.environ.get("YUNYI_PAIR_LIMIT", len(pairs)))
     assert 0 <= start < len(pairs) and stop > start
