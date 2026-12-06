@@ -61,7 +61,7 @@ from ..replies import (
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
 from .prompt import (
-    COMPACT_TOOLS, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
+    COMPACT_TOOLS, PANEL_ARCHITECTURE_FLOW, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
     asks_for_missing_panel, named_visual_guidance, requested_native_visuals, wants_native_panel, typed_calculation_kind, typed_visual_kind, wants_visual,
 )
 
@@ -403,6 +403,8 @@ class Runtime:
         validates_comparison = {("chart", "bar"), ("chart", "line"), ("table", None)} <= set(targets)
         if validates_comparison:
             target_guidance += PANEL_COMPARISON
+        if {("diagram", "architecture"), ("diagram", "flow")} <= set(targets):
+            target_guidance += PANEL_ARCHITECTURE_FLOW
         agent = Agent(
             model,
             output_type=[str, DeferredToolRequests],

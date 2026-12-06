@@ -372,6 +372,34 @@ def test_explicit_comparison_recovers_missing_or_inconsistent_table(tmp_path, va
         assert "requested_kind:table" in second
 
 
+def test_native_architecture_and_flow_recover_missing_branch_diagram(tmp_path, vault):
+    from support import harness
+    from yunyi_core.replies import _FLOW
+
+    structure = {
+        "type": "diagram", "kind": "architecture", "title": "服务组成", "direction": "right",
+        "nodes": [{"id": "entry", "label": "入口"}, {"id": "service", "label": "服务"}],
+        "edges": [{"from": "entry", "to": "service", "label": "发送查询"}],
+    }
+
+    def response(children):
+        return {"kind": "text", "text": json.dumps({
+            "body": "先理解结构，再看请求过程。", "component": {"type": "panel", "title": "结构和过程",
+            "layout": {"type": "vstack", "children": children}},
+        }, ensure_ascii=False)}
+
+    steps = [response([structure]), response([structure, _FLOW["layout"]])]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        sent = app.handlers["chat.send"](text="请先画架构图，再配一张流程图说明提交请求的顺序。仅在对话中显示，不生成网页。")
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent["id"])
+        panel, = reply["detail"]["components"]
+        assert [node["kind"] for node in panel["layout"]["children"]] == ["architecture", "flow"]
+        assert len(provider.requests) == 2
+        first, second = (json.dumps(item["body"], ensure_ascii=False) for item in provider.requests)
+        assert "architecture(diagram)" in first and "flow(diagram)" in first
+        assert "requested_kind:flow" in second
+
+
 def test_native_panel_keeps_readable_text_when_model_cannot_complete_requested_shape(tmp_path, vault):
     from support import harness
 

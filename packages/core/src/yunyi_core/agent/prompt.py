@@ -209,6 +209,21 @@ PANEL_COMPARISON = (
 )
 
 
+PANEL_ARCHITECTURE_FLOW = (
+    '\n两图同条回答的结构见下，不照搬示例内容。architecture 仅画系统组成和依赖；flow 画请求顺序、分支及循环。'
+    '每张图的边只引用自己的节点 id，禁止在正文写 Mermaid 或把图当网页。'
+    '{"body":"先区分结构和过程。","component":{"type":"panel","title":"结构与过程","layout":{"type":"vstack","children":['
+    '{"type":"diagram","kind":"architecture","title":"系统组成","direction":"right",'
+    '"nodes":[{"id":"ui","label":"入口"},{"id":"svc","label":"服务"}],'
+    '"edges":[{"from":"ui","to":"svc","label":"发送请求"}]},'
+    '{"type":"diagram","kind":"flow","title":"请求过程","direction":"down",'
+    '"nodes":[{"id":"begin","label":"发起","shape":"terminal"},{"id":"check","label":"检查通过？","shape":"decision"},'
+    '{"id":"end","label":"完成","shape":"terminal"}],"edges":[{"from":"begin","to":"check"},'
+    '{"from":"check","to":"end","label":"是"},{"from":"check","to":"begin","label":"否"}]}]}}}。'
+    '保留两张图并按本题补全节点、连接和分支，所有 id 在本图内唯一。'
+)
+
+
 PANEL_CONTROLS = (
     '有联动时复制下面的字段结构，只替换标题、标签、单位和公式来解本题。'
     '输入的 kind 必须是 number，滑块用 bind 引用该状态。'

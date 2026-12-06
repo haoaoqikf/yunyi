@@ -330,9 +330,34 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
             await openChartData(chart);
           }
         } else {
-          await reply.locator(".flow-figure [data-diagram-node]").first().waitFor();
-          await reply.locator(".panel-diagram:not(.flow-figure) [data-diagram-node]").first().waitFor();
-          assert(await reply.locator(".panel-diagram").count() >= 2);
+          const flow = reply.locator(".flow-figure").first();
+          const architecture = reply.locator('[data-diagram-kind="architecture"]').first();
+          for (const [name, figure] of [["流程图", flow], ["架构图", architecture]]) {
+            await figure.locator("[data-diagram-node]").first().waitFor({timeout:7000}).catch(async error => {
+              const found = await reply.locator("figure[data-diagram-kind]").evaluateAll(items =>
+                items.map(figure => figure.getAttribute("data-diagram-kind")));
+              throw new Error(`缺少${name}；实际工程图：${JSON.stringify(found)}`, {cause:error});
+            });
+          }
+          const labels = await architecture.locator("[data-diagram-node] > title").allTextContents();
+          assert.equal(labels.length,3,"架构只应包含用户提供的三部分");
+          for (const label of [/桌面/, /查询服务/, /库存.*表/]) {
+            assert(labels.some(value => label.test(value)), `架构节点遗漏 ${label}；实得 ${labels.join("、")}`);
+          }
+          const flowLabels = (await flow.locator("[data-diagram-node]").allTextContents()).join("、");
+          assert.match(flowLabels, /重(?:新|复)?输入|重输|再次输入/, "无效编号须可重新输入");
+          assert.match(flowLabels, /返回.*库存|库存.*结果|显示.*库存|返回.*结果/, "有效编号须返回库存");
+          const decision = flow.locator('[data-kind="decision"]').first();
+          await flow.locator('[data-flow-layout="elk"]').waitFor();
+          const decisionId = await decision.getAttribute("data-diagram-node");
+          const paths = await flow.locator("[data-diagram-edge]").evaluateAll(edges =>
+            edges.map(edge => edge.getAttribute("data-diagram-edge")));
+          assert(paths.filter(path => path.startsWith(decisionId + "/")).length >= 2, "判断节点要连出两条分支");
+          if (evidence) {
+            fs.mkdirSync(evidence,{recursive:true});
+            await architecture.screenshot({path:path.join(evidence,id+"-architecture.png")});
+            await flow.screenshot({path:path.join(evidence,id+"-flow.png")});
+          }
         }
         assert.doesNotMatch(await reply.innerText(), /"component"|"nodes"|FlowNode\(|所需的图形或控件未完整生成/);
         assert.equal(await reply.locator("iframe").count(),0);
