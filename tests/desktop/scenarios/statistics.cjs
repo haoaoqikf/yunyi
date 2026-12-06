@@ -185,6 +185,48 @@ async function statistics(page) {
   await page.emulateMedia({colorScheme:null});
   console.log("PASS 浅色和深色：树图与桑基实际画布字色对底色至少 4.5:1");
 
+  for (const [width, colorScheme] of [[390, "dark"], [1360, "light"]]) {
+    await page.setViewportSize({width,height:900});
+    await page.emulateMedia({colorScheme});
+    for (const [title, ratios] of [["签收阶段转化", [1,.9,.8,.75]], ["订单阶段转化", [1,.4,.1,0]]]) {
+      const plot = figure(title).locator(".plot");
+      const canvas = plot.locator("canvas");
+      await canvas.waitFor();
+      await page.waitForFunction(el => el.getContext("2d").getImageData(
+        Math.floor(el.width * .52), Math.floor(el.height / 8 + 6), 1, 1).data[3] > 240, await canvas.elementHandle());
+      const bands = await canvas.evaluate(el => {
+        const gutter = Math.round(8 * el.width / el.clientWidth);
+        const ctx = el.getContext("2d");
+        return Array.from({length:4}, (_, i) => {
+          const y = Math.round(gutter + (el.height - 2 * gutter) * (i + .5) / 4);
+          let width = Infinity;
+          for (const dy of [-7, 0, 7]) {
+            const pixels = ctx.getImageData(Math.floor(el.width * .29), y + dy, Math.ceil(el.width * .46), 1).data;
+            const filled = pixels.filter((value, j) => j % 4 === 3 && value > 240).length;
+            width = Math.min(width, filled);
+          }
+          return width;
+        });
+      });
+      assert(bands[0] > 100, JSON.stringify(bands));
+      for (let i=0; i<4; i++) {
+        assert(Math.abs(bands[i] / bands[0] - ratios[i]) < .025, `${title} ${colorScheme}第${i+1}阶段 ${JSON.stringify(bands)}`);
+      }
+      if (title === "签收阶段转化") {
+        const rect = await canvas.boundingBox();
+        const hit = { x: Math.floor(rect.width * .52), y: Math.floor(8 + (rect.height - 16) * .875) };
+        await canvas.hover({position:hit});
+        await plot.getByText("已签收 · 90 单", {exact:true}).waitFor();
+        await canvas.click({position:hit});
+        await figure(title).getByText("已选：已签收 · 90 单", {exact:true}).waitFor();
+      }
+      if (evidence) await plot.screenshot({path:join(evidence,`${title}-${colorScheme}.png`)});
+    }
+  }
+  await page.setViewportSize({width:1360,height:900});
+  await page.emulateMedia({colorScheme:null});
+  console.log("PASS 漏斗浅色与深色：正数宽度同比例、实际零值空带、工具提示及选中原数");
+
   const annual = figure("四十年年度观测");
   const tickLabels = annual.locator(".annual-chart-ticks [data-year]");
   for (const width of [1360, 390]) {

@@ -4,7 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@openuidev/react-ui/Ta
 import "@openuidev/react-ui/styles/tabs.css";
 import { useContext, useMemo, useState } from "react";
 import { format, use } from "echarts/core";
-import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
+import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { ChartView } from "../design-system/charts/ChartView";
@@ -22,7 +22,7 @@ import { useSelection } from "./selection";
 
 use([
   LineChart, BarChart, BoxplotChart, HeatmapChart,
-  FunnelChart, SankeyChart, ScatterChart, GraphChart, TreemapChart,
+  SankeyChart, ScatterChart, GraphChart, TreemapChart,
   GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout,
 ]);
 
@@ -257,26 +257,43 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
     };
   }
   if (data.mode === "funnel") {
+    const stages = data.slices;
+    const maximum = Math.max(0, ...stages.map(({ value }) => value ?? 0));
+    const widths = stages.map(({ value }) => maximum > 0 ? (value ?? 0) / maximum : 0);
+    const ids = stages.map((_, index) => String(index));
+    const unit = valueUnit(node);
+    const labels = {
+      type: "category", data: ids, inverse: true,
+      axisLine: { show: false }, axisTick: { show: false }, axisPointer: { show: false },
+    };
     return {
       animation: false,
-      tooltip: { trigger: "item", ...tooltip,
-        valueFormatter: (value: number) => displayValue(value, valueUnit(node)) },
+      grid: { left: "29%", right: "25%", top: 8, bottom: 8 },
+      xAxis: { type: "value", min: 0, max: 1, show: false },
+      yAxis: [{
+        ...labels, position: "left",
+        axisLabel: { ...chartText(colors), interval: 0, width: 70, overflow: "truncate",
+          formatter: (id: string) => stages[Number(id)]?.name ?? "" },
+      }, {
+        ...labels, position: "right",
+        axisLabel: { ...chartText(colors, colors.ink), interval: 0, width: 65, overflow: "truncate",
+          formatter: (id: string) => displayValue(stages[Number(id)]?.value, unit) },
+      }],
+      tooltip: { trigger: "item", ...tooltip, renderMode: "html", formatter: ({ dataIndex }: { dataIndex: number }) => {
+        const stage = stages[dataIndex];
+        return stage ? `${format.encodeHTML(stage.name)} · ${format.encodeHTML(displayValue(stage.value, unit))}` : "";
+      } },
       series: [{
-        type: "funnel",
-        name: node.series[0]?.label,
-        // 漏斗是同一流程的顺序，不使用代表不同分类的多色系列。
-        data: data.slices.map((slice, i) => ({...slice, itemStyle: {
-          color: colors.stages[Math.round(3 * i / Math.max(1, data.slices.length - 1))],
-          borderColor: colors.stageOutline, borderWidth: 1,
-        }})),
-        top: 8,
-        bottom: 8,
-        left: "9%",
-        width: "64%",
-        sort: "none",
-        gap: 3,
-        label: { color: colors.caption, position: "right", width: 65, overflow: "truncate" },
-        labelLine: { lineStyle: { color: colors.stageOutline } },
+        // An invisible offset centers each independent band on the same zero-based scale.
+        type: "bar", stack: "stage", silent: true, tooltip: { show: false },
+        data: widths.map((value) => (1 - value) / 2),
+        itemStyle: { color: "transparent" }, emphasis: { disabled: true },
+      }, {
+        type: "bar", stack: "stage", barMaxWidth: 32,
+        data: widths.map((value) => ({
+          value,
+          itemStyle: { color: colors.stages[2], borderColor: colors.stageOutline, borderWidth: value > 0 ? 1 : 0, borderRadius: 3 },
+        })),
       }],
     };
   }
