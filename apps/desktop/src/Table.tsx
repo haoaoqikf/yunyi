@@ -29,6 +29,12 @@ export function SortableTable({
   const numeric = useMemo(() => columns.map((_, column) =>
     rows.length > 0 && rows.every((row) => writtenNumber.test(row[column]?.trim() ?? ""))),
   [columns, rows]);
+  const weights = useMemo(() => columns.map((_, column) => {
+    const longest = rows.reduce((max, row) => Math.max(max, row[column]?.trim().length ?? 0), 0);
+    return longest >= 36 ? 2.5 : 1;
+  }), [columns, rows]);
+  const hasProse = weights.some(weight => weight > 1);
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
   const ordered = sort ? [...rows].sort((a, b) => {
     const { column, descending } = sort;
     const order = numeric[column]
@@ -37,8 +43,11 @@ export function SortableTable({
     return descending ? -order : order;
   }) : rows;
   return (
-    <div className="table-scroll">
+    <div className="table-scroll" data-prose={hasProse || undefined}>
       <Table aria-label={label}>
+        {hasProse && <colgroup>
+          {weights.map((weight, index) => <col key={index} style={{width: `${weight / totalWeight * 100}%`}} />)}
+        </colgroup>}
         <TableHeader>
           <TableRow>
             {columns.map((title, index) => {

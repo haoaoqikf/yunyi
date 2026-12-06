@@ -46,7 +46,7 @@ async function pairs(group, page, data) {
       nodes.map(el => el.dataset.chartKind || el.dataset.diagramKind)),item.kinds);
     assert.deepEqual(await figures.evaluateAll(nodes => nodes.map(el => el.getAttribute("aria-label"))),item.titles);
     return auditPair(panel,{narrow:mode!=="wide",compact:item.compact,
-      expectedWidth:mode==="wide"?704:mode==="narrow"?390:620});
+      expectedWidth:mode==="wide"?736:mode==="narrow"?390:620});
   }
   async function verifyDetail(panel, item) {
     const figures = panel.getByRole("figure");

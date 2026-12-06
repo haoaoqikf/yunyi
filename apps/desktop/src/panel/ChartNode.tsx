@@ -564,7 +564,9 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       </div>
   );
   return (
-    <figure className={comparison ? "panel-chart has-trend" : "panel-chart"} data-chart-kind={node.kind} aria-label={title ?? labels[node.kind]}>
+    <figure className={comparison ? "panel-chart has-trend" : "panel-chart"} data-chart-kind={node.kind}
+      data-reading-figure={!comparison && node.series.length === 1 && (node.kind === "line" || node.kind === "area") || undefined}
+      aria-label={title ?? labels[node.kind]}>
       {!comparison && <figcaption className="figure-heading">
         {title && <h3>{title}</h3>}
         <FigureActions label="图表选项" disclosure="数据" open={readoutOpen}

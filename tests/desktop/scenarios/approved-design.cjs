@@ -46,7 +46,7 @@ async function approvedDesign(page) {
     document.querySelector(".toolbar").getBoundingClientRect().height,
     document.querySelector(".composer").getBoundingClientRect().height,
   ]);
-  assert(lane[0] === 704 && Math.abs(lane[1]) <= 1 && lane[2] === 48 && lane[3] >= 48, `桌面布局：${lane}`);
+  assert(lane[0] === 736 && Math.abs(lane[1]) <= 1 && lane[2] === 48 && lane[3] >= 48, `桌面布局：${lane}`);
   await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});
   const lastParagraph = await reply.getByText("按固定年化收益率计算，不追加投入，不计税费。",{exact:true}).boundingBox();
   const composer = await page.locator(".composer").boundingBox();

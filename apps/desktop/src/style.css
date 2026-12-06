@@ -487,7 +487,7 @@ button:disabled {
   overflow: auto;
   overscroll-behavior-y: contain;
   scrollbar-gutter: stable both-edges;
-  padding-block: var(--space-5) var(--space-4);
+  padding-block: var(--space-6) var(--space-4);
 }
 .thread > :where(article, .task) {
   width: var(--reading-width);
@@ -505,15 +505,16 @@ button:disabled {
   scroll-margin: var(--space-3);
   overflow-wrap: anywhere;
 }
-.thread > article[data-author="user"] { text-align: end; padding-block: 0 var(--space-5); }
+.thread > article[data-author="user"] { text-align: end; padding-block: 0 var(--space-6); }
 .thread > article[data-author="assistant"] { padding-block: var(--space-2) var(--space-6); }
 .thread > article[data-author="user"] > .body {
   display: inline-block;
   max-width: min(88%, 560px);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-4);
   background: var(--composer-surface);
   border-radius: var(--bubble-radius);
   text-align: start;
+  font: var(--text-ui) var(--font-ui);
 }
 .thread > article[data-author="user"] > :is(.meta, .message-resources) { justify-content: flex-end; }
 .meta {
@@ -544,6 +545,9 @@ button:disabled {
   text-wrap: balance;
 }
 .markdown :is(h1, h2) { font: var(--text-main) var(--font-ui); font-weight: 650; }
+.thread > article[data-author="assistant"] .body.markdown > :is(h1, h2):first-child {
+  font: var(--text-reading-title) var(--font-ui); font-weight: 650;
+}
 .markdown :is(h3, h4, h5, h6) { font: var(--text-heading) var(--font-ui); font-weight: 630; }
 .markdown :is(p, ul, ol, blockquote) { margin-block: 0 var(--space-4); }
 .markdown strong { font-weight: 625; }
@@ -625,7 +629,7 @@ article[data-author="assistant"][data-status="完成"] > .meta:not(:has(span, sm
   display:grid;
   grid-template:"drafts drafts drafts" auto "reference reference reference" auto "attach input send" auto / auto minmax(0, 1fr) auto;
   align-items:center; gap:0 var(--space-2);
-  min-height:50px; padding:var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  min-height:54px; padding:var(--space-2);
   margin-block:var(--space-2) var(--space-4);
   background:var(--surface); border:1px solid var(--line); border-radius:var(--radius-2);
   box-shadow:var(--field-shadow);
@@ -980,9 +984,23 @@ fieldset p.setting-hint {
   font-size: 14px;
   font-weight: 620;
 }
-.table-scroll {
-  overflow-x: auto;
+.table-scroll { min-inline-size: 0; max-inline-size: 100%; overflow: auto; }
+.table-scroll table, .body.markdown table { table-layout: fixed; }
+.table-scroll .openui-table :is(th, td),
+.table-scroll :is(th, td), .body.markdown :is(th, td) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  vertical-align: top;
 }
+.table-scroll .openui-table-container { border: 0; border-radius: 0; }
+.table-scroll .openui-table .openui-table-row { background: transparent; }
+.table-scroll .openui-table-head, .body.markdown th { background: var(--table-heading); }
+.table-scroll th button { text-align: start; min-width: 0; max-width: 100%; }
+.table-scroll th button svg { flex: none; }
+.chart-data-point { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+
 table {
   color: var(--ink);
   border-collapse: collapse;
@@ -1338,6 +1356,11 @@ th button {
   flex-basis: 100%;
   grid-column: 1 / -1;
 }
+/* 说明列需要正常段落宽度；小数值表照旧能和图并排。 */
+:is(.panel-row, .panel-grid):has(> .panel-table .table-scroll[data-prose]) > * {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+}
 .panel-divider {
   border: 0;
   border-top: 1px solid var(--line);
@@ -1396,7 +1419,7 @@ th button {
 }
 .panel-metric[data-tone="hero"] .panel-metric-value {
   font: 620 var(--text-data-hero) var(--numeric-font);
-  letter-spacing: -.025em;
+  letter-spacing: -.04em;
 }
 .panel-unit {
   font-size: 12px;
@@ -1496,6 +1519,27 @@ th button {
   gap: var(--space-2);
 }
 .panel-chart { container-type: inline-size; }
+.panel-chart[data-reading-figure] {
+  background: var(--figure-surface);
+  border-radius: var(--radius-2);
+  padding: var(--space-4) clamp(var(--space-3), 2.8cqi, var(--space-5));
+}
+/* 一个明确的主指标和一张趋势图，可作为同一阅读单元；多指标各保留层级。 */
+.panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child) {
+  gap: var(--space-3);
+  padding: var(--space-4) clamp(var(--space-3), 2.8cqi, var(--space-5));
+  background: var(--figure-surface); border-radius: var(--radius-2);
+}
+.panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child)
+  > .panel-chart[data-reading-figure] { padding: 0; background: none; }
+.panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child)
+  > .panel-metric { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--space-1) var(--space-2); }
+.panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child)
+  > .panel-metric > .panel-metric-label { grid-column: 1 / -1; }
+.panel-chart[data-reading-figure] .figure-heading { margin-block-end: var(--space-2); }
+@media (forced-colors: active) {
+  .panel-chart[data-reading-figure] { outline: 1px solid GrayText; }
+}
 .figure-heading {
   display: flex;
   align-items: center;
@@ -1703,7 +1747,7 @@ tr.selectable:focus-visible {
 }
 /* The shared workspace host only gives discovery a column while it is present. */
 .layout[data-discovery-visible] {
-  grid-template-columns: clamp(208px, 22vw, 320px) minmax(0, 1fr);
+  grid-template-columns: clamp(208px, 19vw, 256px) minmax(0, 1fr);
 }
 .layout[data-discovery-visible] .chat-view { grid-area: 2 / 2 / 3 / -1; }
 .discovery-panel {
@@ -1808,7 +1852,7 @@ tr.selectable:focus-visible {
     padding: var(--space-6) var(--space-4); border-inline-end: 1px solid var(--line);
     background: var(--workspace-surface);
   }
-  .workspace-progress h2 { font: var(--text-main) var(--font-ui); font-weight: 650; margin: 0 0 var(--space-4); }
+  .workspace-progress h2 { font: var(--text-heading) var(--font-ui); font-weight: 650; margin: 0 0 var(--space-4); }
   .workspace-progress ul { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
   .workspace-progress li { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
   .workspace-progress strong {

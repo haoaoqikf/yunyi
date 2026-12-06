@@ -29,6 +29,17 @@ async function run({ask, verify}) {
     const chart = figure(frame, "月末待处理工单");
     await drawn(chart, "svg");
     assert.equal(await frame.locator(".panel-metric").count(), 3);
+    const style = await chart.evaluate(el => ({
+      marker: el.getAttribute("data-reading-figure"),
+      parent: el.parentElement.className,
+      parentTags: [...el.parentElement.children].map(child => [child.className, child.getAttribute("data-tone")]),
+      inset: getComputedStyle(el.parentElement).paddingLeft,
+      group: getComputedStyle(el.parentElement).backgroundColor,
+      figure: getComputedStyle(el).backgroundColor,
+      token: getComputedStyle(el).getPropertyValue("--figure-surface"),
+    }));
+    assert(style.marker !== null && style.group !== "rgba(0, 0, 0, 0)" && parseFloat(style.inset) >= 12,
+      "主要指标和相邻折线应处于同一浅底阅读单元：" + JSON.stringify(style));
     await verify("D01", reply);
   }
   {
@@ -68,6 +79,26 @@ async function run({ask, verify}) {
     await amount.click();
     assert.match(await table.getByRole("row").nth(1).innerText(), /运输\s*6/);
     assert.match(await table.getByRole("row").last().innerText(), /备件\s*18/);
+    await table.getByRole("cell", {name: /完整标记END/}).waitFor();
+    const graphBox = await chart.boundingBox(), tableBox = await table.boundingBox();
+    assert(tableBox && graphBox && tableBox.y >= graphBox.y + graphBox.height - 1,
+      "含长说明的表格应在图下方占完整一行，不挤成窄缝");
+    const page = reply.page(), viewport = page.viewportSize();
+    try {
+      for (const width of [viewport.width, 960, 390]) {
+        await page.setViewportSize({...viewport, width});
+        const fit = await table.evaluate(el => {
+          const box = el.closest(".table-scroll");
+          const long = el.querySelector("tbody tr:last-child td:last-child");
+          return {width: box.clientWidth, scroll: box.scrollWidth,
+            height: long.offsetHeight, noteWidth: long.clientWidth, whiteSpace: getComputedStyle(long).whiteSpace};
+        });
+        assert(fit.scroll <= fit.width + 1 && fit.height > 32 && fit.noteWidth >= fit.width * .5 && fit.whiteSpace === "normal",
+          `宽度 ${width} 的长中文表格必须完整换行且无需横向拖动：${JSON.stringify(fit)}`);
+      }
+    } finally {
+      await page.setViewportSize(viewport);
+    }
     await verify("D04",reply);
   }
   {

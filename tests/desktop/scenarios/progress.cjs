@@ -17,11 +17,18 @@ async function progress(page) {
   await pending.getByText("收到首段正文。", { exact: true }).waitFor();
   await page.locator("article[id^='msg-'][data-author=assistant]").getByText("收到首段正文。", { exact: true }).waitFor();
   const submit = page.getByRole("button", { name: "发送", exact: true });
+  const readColumn = () => page.locator(".composer").evaluate(el => {
+    const { x, width } = el.getBoundingClientRect();
+    return [x, width];
+  });
+  const before = await readColumn();
   await input.fill("在原对话用可操作的图解释电压变化");
   await submit.click();
   const preview = pending.getByRole("region", { name: "交互演示" });
   const slider = preview.frameLocator("iframe").getByRole("slider", { name: "电压" });
   await slider.waitFor();
+  assert.deepEqual(await readColumn(), before, "同一轮工具执行不应推移或缩窄普通对话");
+  assert.equal(await page.locator(".workspace-progress:visible").count(), 0);
   await slider.press("ArrowRight");
   assert.equal(await slider.inputValue(), "3");
   const dock = await page.evaluate(() => {

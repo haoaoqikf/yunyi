@@ -320,12 +320,7 @@ export default function App() {
       key: `analysis-${taskWorkbench.id}`, title: "数据分析",
       detail: `已取回 ${Object.keys(taskWorkbench.series).length} / ${taskWorkbench.countries.length} 个序列`,
     }] : []),
-    ...(data.streams ?? []).flatMap(stream => {
-      const question = data.messages.find(message => message.id === stream.question);
-      if (stream.run === undefined || !question) return [];
-      const detail = stream.stage === "waiting_model" ? "等待模型" : "执行中";
-      return [{ key: `run-${stream.question}`, title: question.body, detail }];
-    }),
+    // 普通回复与工具执行在原问题下更新，不改变阅读列的宽度及位置。
   ];
   const showWorkspaceProgress = panel === "对话" && loaded && online && !decisionPending
     && anchor === null && !data.newer && previewLayout.layout !== "focus" && workspaceProgress.length > 0;

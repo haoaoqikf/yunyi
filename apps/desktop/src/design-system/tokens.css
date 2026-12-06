@@ -7,7 +7,8 @@
   --toolbar-rule: color-mix(in srgb, var(--line), transparent 38%);
   --workspace-surface: light-dark(#f5f5f7, #1d1f22);
   --table-heading: light-dark(#f5f5f7, #25272b);
-  --composer-surface: light-dark(#f5f5f7, #25272b);
+  --composer-surface: light-dark(#f2f2f5, #25272b);
+  --figure-surface: light-dark(#f5f6f8, #202226);
   --overlay: light-dark(rgb(24 27 34 / 25%), rgb(0 0 0 / 57%));
   --preview-surface: light-dark(#f5f5f7, #1d1f22);
   --surface: light-dark(#fff, #25272b);
@@ -26,7 +27,7 @@
   --warning: light-dark(#8a4f0b, #f2c387);
   --shadow: light-dark(#17213616, #0006);
 
-  --data-primary: light-dark(#007aff, #73b6fa);
+  --data-primary: light-dark(#0874d8, #73b6fa);
   --data-secondary: light-dark(#687486, #a4aebe);
   --data-tertiary: light-dark(#26725b, #7bc9ad);
   --data-quaternary: light-dark(#8154a7, #c9a6f2);
@@ -38,17 +39,17 @@
   --data-stage-3: light-dark(#80b4eb, #5688bc);
   --data-stage-4: light-dark(#2877c8, #85baf1);
   --data-stage-outline: light-dark(#78879c, #6e849f);
-  --field-shadow: 0 1px 2px rgb(0 0 0 / 3%), 0 4px 16px rgb(0 0 0 / 4%);
+  --field-shadow: 0 2px 4px rgb(23 33 54 / 5%);
 
-  --content-width: 704px;
+  --content-width: 736px;
   --settings-width: 640px;
   --entry-width: 650px;
-  --split-reading-width: 524px;
+  --split-reading-width: 560px;
   --toolbar-height: 48px;
   --chart-height: 320px;
   --panel-visual-min: 304px;
   --panel-control-min: 152px;
-  --bubble-radius: 20px;
+  --bubble-radius: 17px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -74,8 +75,9 @@
   --font-code: "Cascadia Mono", Consolas, ui-monospace, monospace;
   --text-title: 1.875rem/1.2;
   --text-main: 1.5rem/1.36;
+  --text-reading-title: clamp(1.5rem, 4.6cqi, 2rem)/1.38;
   --text-value: 1.75rem/1.18;
-  --text-data-hero: clamp(1.875rem, 6cqi, 2.375rem)/1.13;
+  --text-data-hero: clamp(2rem, 8cqi, 3.75rem)/1.04;
   --text-ui: .875rem/1.45;
   --text-heading: 1.125rem/1.625rem;
   --text-figure: 1.0625rem/1.45;
@@ -99,6 +101,7 @@
 
 @media (forced-colors: active) {
   :root, :root[data-appearance] {
+    --figure-surface: Canvas;
     --data-primary: Highlight;
     --data-secondary: CanvasText;
     --data-tertiary: LinkText;
