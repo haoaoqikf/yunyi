@@ -51,6 +51,11 @@ async function run({ask, verify}) {
     await drawn(outbound, "svg");
     const a = await inbound.boundingBox(), b = await outbound.boundingBox();
     assert(a && b && a.x < b.x && Math.abs(a.y - b.y) < 2, "宽窗同一组需横向对照");
+    const figureSurface = locator => locator.evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.backgroundColor, css.paddingLeft];
+    });
+    assert.deepEqual(await figureSurface(inbound), await figureSurface(outbound), "并排对照的两张图应采用相同的背景和内边距");
     await text(frame,"两图共用日期和箱数单位，但纵轴刻度独立。").waitFor();
     await verify("D02",reply);
   }

@@ -312,6 +312,14 @@ export default function App() {
       void refresh();
     }
   }
+  // 单条普通请求由原消息负责。并行的后台执行才需要额外的扫视入口。
+  const parallelRuns = (data.streams ?? []).flatMap((stream): WorkspaceProgress[] => {
+    if (stream.run === undefined) return [];
+    const question = data.messages.find(message => message.id === stream.question);
+    if (!question) return [];
+    return [{ key: `run-${stream.question}`, title: question.body,
+      detail: stream.stage === "waiting_model" ? "等待模型" : "执行中" }];
+  });
   const workspaceProgress: WorkspaceProgress[] = [
     ...(taskStructured?.status === "loading" ? [{
       key: `structured-${taskStructured.id}`, title: taskStructured.title, detail: "正在核对材料",
@@ -320,7 +328,7 @@ export default function App() {
       key: `analysis-${taskWorkbench.id}`, title: "数据分析",
       detail: `已取回 ${Object.keys(taskWorkbench.series).length} / ${taskWorkbench.countries.length} 个序列`,
     }] : []),
-    // 普通回复与工具执行在原问题下更新，不改变阅读列的宽度及位置。
+    ...(parallelRuns.length >= 2 ? parallelRuns : []),
   ];
   const showWorkspaceProgress = panel === "对话" && loaded && online && !decisionPending
     && anchor === null && !data.newer && previewLayout.layout !== "focus" && workspaceProgress.length > 0;

@@ -295,12 +295,22 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       if (id === "matrix-native-data" || id === "matrix-native-engineering") {
         const reply = await finalReply();
         if (id === "matrix-native-data") {
-          for (const kind of ["line","bar"]) {
-            await reply.locator(`figure[data-chart-kind="${kind}"]`).first().waitFor();
-          }
-          const table = reply.getByRole("table").first();
-          await table.getByText("135",{exact:true}).waitFor();
-          await table.getByText("27",{exact:true}).waitFor();
+          const checks = [
+            ["折线图", reply.locator('figure[data-chart-kind="line"]').first()],
+            ["柱状图", reply.locator('figure[data-chart-kind="bar"]').first()],
+            ["订单数 135", reply.getByRole("table").first().getByText("135",{exact:true})],
+            ["营业额 27", reply.getByRole("table").first().getByText("27",{exact:true})],
+          ];
+          await Promise.all(checks.map(async ([label, target]) => {
+            await target.waitFor().catch(async (error) => {
+              const layout = await reply.evaluate(node => ({
+                figures: [...node.querySelectorAll("figure[data-chart-kind]")].map(el => el.dataset.chartKind),
+                tables: node.querySelectorAll("table").length,
+                unavailable: node.innerText.includes("所需的图形或控件未完整生成"),
+              }));
+              throw new Error(`未显示${label}；${JSON.stringify(layout)}`, {cause:error});
+            });
+          }));
         } else {
           await reply.locator(".flow-figure [data-diagram-node]").first().waitFor();
           await reply.locator(".panel-diagram:not(.flow-figure) [data-diagram-node]").first().waitFor();

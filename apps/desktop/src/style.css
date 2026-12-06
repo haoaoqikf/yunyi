@@ -1537,6 +1537,11 @@ th button {
 .panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child)
   > .panel-metric > .panel-metric-label { grid-column: 1 / -1; }
 .panel-chart[data-reading-figure] .figure-heading { margin-block-end: var(--space-2); }
+/* 同一比较组内的图权重一致，不因图形类型给某一张图加底色。 */
+:is(.panel-row, .panel-grid) > .panel-chart[data-reading-figure] {
+  padding: 0; background: none;
+}
+:is(.panel-row, .panel-grid) > .panel-chart[data-reading-figure] .figure-heading { margin-block-end: 0; }
 @media (forced-colors: active) {
   .panel-chart[data-reading-figure] { outline: 1px solid GrayText; }
 }
@@ -1769,7 +1774,7 @@ tr.selectable:focus-visible {
   margin-block-end: var(--space-6);
 }
 .discovery-panel :is(h2, h3, h4, p) { margin: 0; overflow-wrap: anywhere; }
-.discovery-panel h2 { font: var(--text-main) var(--font-ui); font-weight: 650; color: var(--ink); }
+.discovery-panel h2 { font: var(--text-value-label) var(--font-ui); font-weight: 620; color: var(--ink); }
 .discovery-panel .discovery-hint {
   margin-block: calc(-1 * var(--space-3)) var(--space-4);
   font: var(--text-secondary) var(--font-ui);
