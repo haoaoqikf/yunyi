@@ -39,6 +39,13 @@ export function KindIcon({ kind }: { kind: ResourceReference["kind"] }) {
   return <File size={16} aria-hidden="true" />;
 }
 
+function useInlineImage(resource: ResourceReference) {
+  const { url, error } = useResourceUrl(resource);
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const status = error ? "无法读取图片" : url && failedUrl === url ? "图片无法解码" : undefined;
+  return { url, status, onError: () => setFailedUrl(url) };
+}
+
 function pauseOtherVideos(current: HTMLVideoElement) {
   document.querySelectorAll("video").forEach((video) => {
     if (video !== current) video.pause();
@@ -50,13 +57,14 @@ export function ResourceThumb({ resource, onOpen }: {
   onOpen: OpenResource;
 }) {
   const active = useContext(ActiveResourcePreview) === resourceKey(resource);
-  const { url, error } = useResourceUrl(resource);
+  const { url, status, onError } = useInlineImage(resource);
   return (
-    <button type="button" className={active ? "preview-link" : "resource-thumb"}
+    <button type="button" className={active ? "preview-link" : status ? "resource-chip" : "resource-thumb"}
       data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)} title={`打开${resource.name}`}>
       {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>正在右侧查看</small></> :
-       url ? <img src={url} alt={resource.name} /> : <span className={error ? "resource-missing" : ""}>
-          <KindIcon kind={resource.kind} />{error ? "无法读取" : "加载中…"}
+       status ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>{status}</small></> :
+       url ? <img src={url} alt={resource.name} onError={onError} /> : <span>
+          <KindIcon kind={resource.kind} />加载中…
        </span>}
     </button>
   );
@@ -142,12 +150,12 @@ export function ResourceImage({ resource, alt, onOpen }: {
   onOpen: OpenResource;
 }) {
   const active = useContext(ActiveResourcePreview) === resourceKey(resource);
-  const { url, error } = useResourceUrl(resource);
-  return <button type="button" className={active ? "preview-link" : error || !url ? "resource-chip" : "inline-image"}
+  const { url, status, onError } = useInlineImage(resource);
+  return <button type="button" className={active ? "preview-link" : status || !url ? "resource-chip" : "inline-image"}
     data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)} title={`打开${resource.name}`}>
     {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>正在右侧查看</small></> :
-      url ? <img src={url} alt={alt || resource.name} /> :
-      <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>{error ? "图片" : "正在加载图片…"}</small></>}
+      url && !status ? <img src={url} alt={alt || resource.name} onError={onError} /> :
+      <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>{status ?? "正在加载图片…"}</small></>}
   </button>;
 }
 

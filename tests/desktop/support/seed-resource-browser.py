@@ -56,6 +56,11 @@ reply(f"同一张图 ![正文图片](resource:{image['id']}/1)", (image,))
 reply("图片卡片如下。", (image,))
 broken_image = resources.register(b"not a PNG", "broken.png", kind="image")
 reply("损坏图片如下。", (broken_image,))
+broken_upload = resources.register(b"invalid uploaded PNG", "broken-upload.png", kind="image")
+with store.connect() as db:
+    upload = message(db, "用户", "发一张损坏的附件。")
+resources.attach(upload, broken_upload["id"], broken_upload["version"])
+
 pdf = resources.register(pdf_three_pages(), "three-pages.pdf", kind="pdf")
 broken_pdf = resources.register(b"not a PDF", "broken.pdf", kind="pdf")
 reply("PDF 卡片如下。", (pdf, broken_pdf))

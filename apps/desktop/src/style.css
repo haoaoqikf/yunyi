@@ -1181,8 +1181,10 @@ th button {
   position: relative;
   border: 1px solid var(--line);
   border-radius: var(--radius-3);
-  padding: 1.1rem 1.2rem 1rem;
-  width: min(32rem, 90vw);
+  padding: var(--space-5);
+  width: min(29rem, calc(100% - var(--space-6)));
+  max-height: calc(100% - var(--space-6));
+  overflow: auto;
   background: var(--surface, #fff);
   color: inherit;
   box-shadow: 0 24px 72px var(--shadow);
@@ -1194,9 +1196,12 @@ th button {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
+  z-index: 1;
 }
 .surface-modal .surface-approval,
-.surface-modal .surface-config {
+.surface-modal .surface-config,
+.surface-modal .surface-approval:has(button:not(:disabled)),
+.surface-modal .surface-config:has(button:not(:disabled)) {
   border: none;
   border-radius: 0;
   padding: 0;
@@ -1204,6 +1209,18 @@ th button {
   background: none;
 }
 .surface-modal :is(.surface-approval, .surface-config) h4 { padding-inline-end: var(--space-6); }
+.surface-modal .surface-decision h4 {
+  font: var(--text-value-label) var(--font-ui);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.surface-decision { text-align: start; }
+.surface-decision p.decision-target { color: var(--ink); font-weight: 560; }
+.surface-decision .decision-workdir { font: var(--text-secondary) var(--font-ui); }
+.surface-modal .surface-decision .surface-actions {
+  justify-content: flex-end;
+  margin-block-start: var(--space-3);
+}
 
 .surface-tasks, .surface-table, .surface-file, .surface-chart {
   min-width: 0;

@@ -4,18 +4,19 @@ import type { SurfaceBodyProps } from "./SurfaceHost";
 
 export function DecisionSurface({ surface, act, busy }: SurfaceBodyProps) {
   const { title, target, workdir, preview, choices = [] } = surface.payload;
+  const modal = surface.container === "modal" && surface.phase === "pending";
   return (
-    <Card className="surface-approval" aria-label="任务决策">
+    <Card className="surface-approval surface-decision" aria-label="任务决策">
       <h4>{title}</h4>
-      {workdir && <p>{workdir}</p>}
       {Array.isArray(target) && surface.origin === "high-impact" ? (
         <ul>{target.map((line, index) => <li key={index}>{line}</li>)}</ul>
-      ) : target && <p>{Array.isArray(target) ? target.join("，") : target}</p>}
+      ) : target && <p className="decision-target">{Array.isArray(target) ? target.join("，") : target}</p>}
+      {workdir && <p className="decision-workdir">{workdir}</p>}
       {preview !== undefined && preview !== null && <pre className="code-view">{preview}</pre>}
       {surface.outcome && <p className="surface-state">{surface.outcome}</p>}
       <div className="surface-actions">
-        {surface.actions.map(({ id }, index) => (
-          <Button key={id} disabled={busy} onClick={() => void act(id)}>
+        {surface.actions.map(({ id, style }, index) => (
+          <Button key={id} variant={modal && style === "quiet" ? "quiet" : "default"} disabled={busy} onClick={() => void act(id)}>
             {choices[index]}
           </Button>
         ))}

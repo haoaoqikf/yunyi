@@ -403,12 +403,23 @@ async function main() {
     await close(wide);
     pass("小演示就地操作且放大保留参数；超宽演示安全降级为手动入口");
 
-    await page.getByTitle("打开broken.png").click();
+    const brokenThumb = page.getByTitle("打开broken-upload.png");
+    await brokenThumb.getByText("图片无法解码").waitFor();
+    await brokenThumb.getByText("broken-upload.png", { exact: true }).waitFor();
+    assert.equal(await brokenThumb.locator("img").count(), 0, "用户的坏附件也保留命名入口");
+    const brokenCard = page.getByTitle("打开broken.png");
+    await brokenCard.getByText("图片无法解码").waitFor();
+    assert.equal(await brokenCard.locator("img").count(), 0, "对话不保留浏览器破图占位");
+    assert.equal(await panel("broken.png").count(), 0, "失败时不自动打开右侧");
+    await brokenCard.scrollIntoViewIfNeeded();
+    await businessShot(page, "R01", "inline-invalid-image");
+    await brokenCard.click();
     const brokenImage = panel("broken.png");
     await brokenImage.getByText(/图片.*无法/).waitFor();
     await brokenImage.getByRole("button", { name: "重试" }).waitFor();
     await businessShot(page, "R01", "invalid-image");
     await close(brokenImage);
+    await brokenCard.getByText("图片无法解码").waitFor();
     pass("坏图片显示明确的解码失败，不留空白");
 
     for (const [name, content, state] of [
@@ -431,6 +442,7 @@ async function main() {
       await inlineVideo.evaluate(el => { el.muted = true; return el.play(); });
       await page.waitForFunction(() => document.querySelector("article video")?.currentTime > 0.2);
       assert.equal(await inlineVideo.getAttribute("controls"), "");
+      await inlineVideo.scrollIntoViewIfNeeded();
       await businessShot(page, "R02", "inline-playing");
       await preview.getByRole("button", { name: /右侧播放|放大|右侧/ }).click();
       const videoPane = panel("sample.webm");
