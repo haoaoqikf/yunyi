@@ -88,12 +88,14 @@ exports.reviewParallel = async function reviewParallel(page, {
   const cutoffQuestion = "逐步核对备用来源的读数。";
   const cutoffText = "备用来源已返回首批读数：4 项。";
   await ask(cutoffQuestion);
+  await page.getByText(cutoffText, { exact: true }).waitFor();
   const cutoffId = await questionIn(cutoffQuestion);
   assert(cutoffId);
   await stream(cutoffId).getByText(cutoffText, { exact: true }).waitFor();
   const independentQuestion = "另外核对本次独立调度任务。";
   const independentText = "独立调度任务返回：有 6 项。";
   await ask(independentQuestion);
+  await page.getByText(independentText, { exact: true }).waitFor();
   const independentId = await questionIn(independentQuestion);
   assert(independentId > cutoffId);
   await stream(independentId).getByText(independentText, { exact: true }).waitFor();

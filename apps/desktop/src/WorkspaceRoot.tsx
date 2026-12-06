@@ -4,19 +4,34 @@ import "./workspace-root.css";
 
 export type RootWorkspace = { kind: "analysis"; snapshot: WorkbenchSnapshot } | { kind: "structured"; snapshot: StructuredSnapshot };
 
+const utcTimeLabel = (value: string) => value.replace("T", " ").replace(/Z$/, "");
+
 export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) {
-  if (workspace.kind === "structured") return <details className="workspace-objective">
-    <summary title="查看原问题"><span>{workspace.snapshot.title}</span><i aria-hidden="true" /></summary>
-    <div className="workspace-objective-detail">
-      <strong>原问题</strong><p>{workspace.snapshot.objective}</p>
-      <strong>当前版本</strong><p>第 {workspace.snapshot.version} 版</p>
-      {workspace.snapshot.selection?.deadline && workspace.snapshot.selection && <>
-        <strong>当前条件</strong>
-        <p>截止 {workspace.snapshot.selection.deadline} · {workspace.snapshot.selection.includeSubstitutes ? "计入已签批的替代料" : "不计替代料"}</p>
-        {Object.entries(workspace.snapshot.selection.inboundOverrides ?? {}).map(([id, date]) => <p key={id}>{id}：按 {date} 到货</p>)}
-      </>}
-    </div>
-  </details>;
+  if (workspace.kind === "structured") {
+    const { timeCoverage } = workspace.snapshot;
+    return <details className="workspace-objective">
+      <summary title="查看原问题"><span>{workspace.snapshot.title}</span><i aria-hidden="true" /></summary>
+      <div className="workspace-objective-detail">
+        <strong>原问题</strong><p>{workspace.snapshot.objective}</p>
+        <strong>当前版本</strong><p>第 {workspace.snapshot.version} 版</p>
+        {timeCoverage && <>
+          <strong>记录时间范围（UTC）</strong>
+          <p>
+            <time dateTime={timeCoverage.start}>{utcTimeLabel(timeCoverage.start)}</time>
+            {timeCoverage.start !== timeCoverage.end && <>
+              {" 至 "}<time dateTime={timeCoverage.end}>{utcTimeLabel(timeCoverage.end)}</time>
+            </>}
+            <br />{timeCoverage.column} · 每 {timeCoverage.bucketMinutes} 分钟分组
+          </p>
+        </>}
+        {workspace.snapshot.selection?.deadline && workspace.snapshot.selection && <>
+          <strong>当前条件</strong>
+          <p>截止 {workspace.snapshot.selection.deadline} · {workspace.snapshot.selection.includeSubstitutes ? "计入已签批的替代料" : "不计替代料"}</p>
+          {Object.entries(workspace.snapshot.selection.inboundOverrides ?? {}).map(([id, date]) => <p key={id}>{id}：按 {date} 到货</p>)}
+        </>}
+      </div>
+    </details>;
+  }
   const { snapshot } = workspace;
   const titles = { CHN: "中国", JPN: "日本", KOR: "韩国" } as const;
   const countries = snapshot.countries.map(country => titles[country]).join("、");

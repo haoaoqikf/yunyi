@@ -34,6 +34,7 @@ export type StructuredSnapshot = {
   selection?: { deadline?: string; includeSubstitutes?: boolean; inboundOverrides?: Record<string, string> } & Partial<CsvSelection>;
   state?: { csv?: { columns: string[] } };
   summary?: string;
+  timeCoverage?: { column: string; start: string; end: string; bucketMinutes: number };
   export?: ResourceReference;
   visual?: Panel;
   geography?: CsvGeography;

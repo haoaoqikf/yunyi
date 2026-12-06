@@ -1832,6 +1832,16 @@
         "audit": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/structuredEvidence" } },
         "selection": { "type": "object", "maxProperties": 24 },
         "state": { "type": "object", "maxProperties": 24 },
+        "timeCoverage": {
+          "type": "object", "additionalProperties": false,
+          "required": ["column", "start", "end", "bucketMinutes"],
+          "properties": {
+            "column": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "start": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$" },
+            "end": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$" },
+            "bucketMinutes": { "enum": [5, 10, 15, 30, 60] }
+          }
+        },
         "spatial": { "$ref": "#/definitions/spatialEvidence" },
         "geography": {
           "type": "object", "additionalProperties": false, "required": ["points", "unlocated"],

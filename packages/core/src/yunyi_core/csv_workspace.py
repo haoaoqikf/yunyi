@@ -208,16 +208,19 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
     currency = _currency_unit(options)
     windows = defaultdict(lambda: {"sum": Decimal(0), "count": 0, "sources": []})
     width = timedelta(minutes=minutes)
+    earliest = latest = None
     try:
         for line, cells in filtered:
             raw = cells[indices[time_col]].strip()
             try:
                 if not _TIMESTAMP.fullmatch(raw):
                     raise ValueError
-                time = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                time = datetime.fromisoformat(raw.replace("Z", "+00:00")).astimezone(timezone.utc)
                 start = ((time - _EPOCH) // width) * width + _EPOCH
             except (ValueError, OverflowError) as exc:
                 raise UserError(f"第 {line} 行「{time_col}」需要带时区的 ISO 8601 时间，例如 2026-01-01T08:00:00+08:00。") from exc
+            earliest = time if earliest is None else min(earliest, time)
+            latest = time if latest is None else max(latest, time)
             entry = windows[start]
             value = _amount(cells[indices[measure]], measure, line, currency)
             if value is not None:
@@ -247,6 +250,13 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
     result = {"state": fields, "rows": rows, "summary": summary,
               "columns": [{"key": k, "label": v} for k, v in
                           [("group", "窗口起点（UTC）"), ("value", f"{label_measure}平均值"), ("count", "样本数")]]}
+    if earliest is not None and latest is not None:
+        result["timeCoverage"] = {
+            "column": time_col,
+            "start": earliest.isoformat().replace("+00:00", "Z"),
+            "end": latest.isoformat().replace("+00:00", "Z"),
+            "bucketMinutes": minutes,
+        }
     if 2 <= len(rows) <= 24 and any(value is not None for value in averages):
         # Bars do not imply a continuous value across intervals with no observations.
         result["visual"] = {"type": "panel", "title": "分时均值", "layout": {

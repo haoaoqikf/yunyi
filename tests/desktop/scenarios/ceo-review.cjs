@@ -169,8 +169,8 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await objective.locator("summary").click();
   await objective.getByText(/打开今日交付，读取这份 CSV/).waitFor();
   await objective.getByText("第 1 版", { exact: true }).waitFor();
+  assert.equal(await objective.getByText("记录时间范围（UTC）", { exact: true }).count(), 0, "无时间列不能把「今日」或上传时间当作数据日期");
   await objective.locator("summary").click();
-  record(12, "当前版和原问题可展开查看", "原话与第 1 版可见；日期不带结构化口径", "partial");
   const controls = tasks.locator(".structured-csv-controls");
   await controls.locator("summary").click();
   await controls.getByLabel("汇总数值列").selectOption("reported");

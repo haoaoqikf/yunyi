@@ -561,7 +561,7 @@ class SupplyAnalyses:
             if domain:
                 result = domain.project(sources, payload["selection"], self._read)
                 audit = result.get("audit", [])
-                fields = ("columns", "rows", "summary", "spatial", "geography", "drafts", "notices", "controls", "status", "state")
+                fields = ("columns", "rows", "summary", "spatial", "geography", "drafts", "notices", "controls", "status", "state", "timeCoverage")
                 payload = {**payload, "status": "complete", **{k: result[k] for k in fields if k in result},
                            "audit": audit[:MAX_AUDIT]}
                 if "visual" in result:

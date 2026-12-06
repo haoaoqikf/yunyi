@@ -17,6 +17,21 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
     .getByRole("row", {name:/2026-12-06T08:07:00\+08:00/}).getByRole("cell", {name:"90", exact:true}).waitFor();
   assert.equal(sampleSnapshot.version, 1);
   record(47, "算力采样新查询有独立工作台与实际时标", "从独立本地采样 CSV 打开新任务，第 1 版显示原始带时区时间与对应的 90，不用文字模拟采样时点");
+  const objective = page.locator(".workspace-objective");
+  assert.equal(await objective.locator("summary").innerText(), "CSV 工作台");
+  const disclosure = objective.locator("summary");
+  async function checkTimeScope(version, minutes) {
+    await disclosure.press("Enter");
+    await objective.getByText("打开本地利用率采样 CSV。", { exact: true }).waitFor();
+    await objective.getByText(`第 ${version} 版`, { exact: true }).waitFor();
+    await objective.getByText("记录时间范围（UTC）", { exact: true }).waitFor();
+    const times = objective.locator(".workspace-objective-detail time");
+    assert.deepEqual(await times.evaluateAll(items => items.map(time => time.dateTime)),
+      ["2026-12-06T00:02:00Z", "2026-12-06T00:12:00Z"]);
+    assert.deepEqual(await times.allTextContents(), ["2026-12-06 00:02:00", "2026-12-06 00:12:00"]);
+    await objective.getByText(`采样时间 · 每 ${minutes} 分钟分组`, { exact: false }).waitFor();
+    await disclosure.press("Enter");
+  }
   const csv = tasks.locator(".structured-csv-controls");
   await csv.locator("summary").click();
   await csv.getByLabel("汇总数值列").selectOption("利用率（%）");
@@ -44,6 +59,7 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
   await match(results, "00:05Z").getByRole("cell", { name: "90", exact: true }).waitFor();
   assert.equal(await match(await chartReadout(), "00:05Z").getByRole("cell").last().innerText(), "90");
   const before = await recent();
+  await checkTimeScope(before.version, 5);
   const fiveMinute = await chartReadout();
   assert.equal(await fiveMinute.getByRole("row").count(), 4);
   await summary.getByText(/每 5 分钟.*计算「利用率（%）」平均值/).waitFor();
@@ -62,6 +78,9 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
   await zero.getByRole("cell", { name: "0", exact: true }).waitFor();
   await zero.getByRole("cell", { name: "1", exact: true }).waitFor();
   const after = await recent();
+  await checkTimeScope(after.version, 10);
+  record(12, "任务标题展开显示原问题、版本和实际记录时间",
+    "无时间列的交付表不显示范围；采样记录以 UTC 显示原始 00:02 至 00:12，切换 5/10 分钟仅改变口径");
   assert.equal(after.id, before.id);
   assert.equal(after.version, before.version + 1);
   assert.equal(after.evidence[0].resource.id, before.evidence[0].resource.id);
