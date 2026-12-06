@@ -20,7 +20,7 @@ async function readout(chart) {
   return data;
 }
 
-async function run({ask, verify}) {
+async function run({page, ask, verify, shot}) {
   {
     const reply = await ask("用内置组合面板展示维修工单 KPI 和月末待处理趋势。", "月末口径只计算仍未关闭的工单。");
     const frame = panel(reply, "维修工单概况");
@@ -72,6 +72,38 @@ async function run({ask, verify}) {
     await last.getByText("49",{exact:true}).waitFor();
     await last.getByText("42",{exact:true}).waitFor();
     await verify("D03", reply);
+    const ticks = await page.evaluateHandle(() => {
+      const proto = CanvasRenderingContext2D.prototype;
+      const paint = proto.fillText;
+      const marks = new Map();
+      proto.fillText = function(text,x,y,...rest) {
+        if (this.canvas.closest("figure")?.ariaLabel === "每日产量与计划" && /^-?[0-9]+$/.test(text)
+          && this.textAlign === "right") {
+          const at = this.getTransform().transformPoint({x,y});
+          marks.set(Number(text), {x:at.x, y:at.y});
+        }
+        return paint.call(this,text,x,y,...rest);
+      };
+      return {marks, restore:() => { proto.fillText = paint; }};
+    });
+    try {
+      for (const [width,height,colorScheme] of [[390,845,"dark"], [1440,1040,"light"]]) {
+        await ticks.evaluate(value => value.marks.clear());
+        await page.setViewportSize({width,height});
+        await page.emulateMedia({colorScheme, reducedMotion:"reduce"});
+        const painted = await page.waitForFunction(({marks}) => marks.has(0)
+          && [...marks.keys()].some(value => value >= 49), ticks, {timeout:6000});
+        await painted.dispose();
+        const rows = await ticks.evaluate(({marks}) => [...marks.entries()].sort(([a],[b]) => a-b));
+        assert(rows.length >= 3 && rows.length <= 6 &&
+          rows.every(([,mark], i) => i === 0 || rows[i-1][1].y - mark.y >= 18),
+          `${colorScheme} 显示真实量程和不重叠的柱线纵轴刻度：${JSON.stringify(rows)}`);
+        await shot("D03-axis-"+colorScheme, chart);
+      }
+    } finally {
+      await ticks.evaluate(value => value.restore());
+      await ticks.dispose();
+    }
   }
   {
     const reply = await ask("用内置组合面板把维修支出环形图与详细数据表放在一起。","合计 36 万元，构成图和表格使用同一份金额。");

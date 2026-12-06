@@ -103,7 +103,13 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
       yAxis: { ...categories, name: "" },
     };
   }
-  return { xAxis: categories, yAxis: value("", true, !count) };
+  const verticalValue = value("", true, !count);
+  // 柱线共用轴，图例和横轴会占掉短画布的一部分：优先保留真实量程，减少中间刻度。
+  const yAxis = node.kind === "mixed" ? {
+    ...verticalValue, splitNumber: 3,
+    axisLabel: { ...verticalValue.axisLabel, showMinLabel: true, showMaxLabel: true },
+  } : verticalValue;
+  return { xAxis: categories, yAxis };
 }
 
 function heatScale(cells: Data["cells"]) {
