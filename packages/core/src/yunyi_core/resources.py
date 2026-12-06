@@ -31,7 +31,7 @@ _MEDIA_TYPE = re.compile(r"^[-\w.+]+/[-\w.+]+$")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _RESOURCE_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
 _RESOURCE_LINK = re.compile(
-    r"(!?)\[([^\]\n]{0,200})\]\(\s*resource:([0-9a-fA-F-]{36})(?:/(\d{1,9}))?\s*\)"
+    r"(!?)\[([^\]\n]{0,200})\]\(\s*resource:([0-9a-fA-F-]{36})(?:/(\d{1,9}))?(?:#p([1-9][0-9]{0,3}))?\s*\)"
 )
 
 
@@ -437,16 +437,33 @@ class Resources:
             self.attach(message_id, ref["id"], ref["version"])
         return refs
 
+    def has_text_paragraph(self, ref, paragraph):
+        if (type(paragraph) is not int or not 1 <= paragraph <= 9999
+                or ref["kind"] != "document" or not ref["name"].lower().endswith(".txt")):
+            return False
+        limit = 512 * 1024
+        try:
+            data = self.read(ref["id"], ref["version"], 0, limit + 1)
+            if len(data) > limit:
+                return False
+            text = data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+        except (UserError, UnicodeDecodeError, OSError):
+            return False
+        chunks = (part for part in re.split(r"\n[ \t]*\n(?:[ \t]*\n)*", text) if part.strip())
+        return sum(1 for _ in chunks) >= paragraph
+
     def link_body(self, body, question, reply=None):
         """只保留本轮确实登记过的资源链接，其余降级为普通文字。"""
         if not isinstance(body, str) or "resource:" not in body:
             return body
-        allowed = {(ref["id"], ref["version"]) for ref in self.for_turn(question)}
+        allowed = {(ref["id"], ref["version"]): ref for ref in self.for_turn(question)}
 
         def replace(match):
-            marker, label, resource_id, version = match.groups()
+            marker, label, resource_id, version, paragraph = match.groups()
             reference = (resource_id.lower(), int(version or 1))
             if reference not in allowed:
+                return label
+            if paragraph and (marker or not version or not self.has_text_paragraph(allowed[reference], int(paragraph))):
                 return label
             if reply is not None:
                 try:
@@ -454,7 +471,8 @@ class Resources:
                 except UserError:
                     # 单条消息的资源上限只影响展示，不让整条回答失败。
                     pass
-            return f"{marker}[{label}](resource:{reference[0]}/{reference[1]})"
+            location = f"#p{paragraph}" if paragraph else ""
+            return f"{marker}[{label}](resource:{reference[0]}/{reference[1]}{location})"
 
         return _RESOURCE_LINK.sub(replace, body)
 

@@ -22,8 +22,9 @@ import type {
   ResourceReference,
   TimelineData,
 } from "./client";
-import { allowUrl, findResource } from "./resource";
+import { allowUrl, findResource, parseResourceHref } from "./resource";
 import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, type OpenResource } from "./Resources";
+import { jumpToTextParagraph } from "./viewState";
 import { openExternal } from "./client";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
 
@@ -149,7 +150,14 @@ const components: Components = {
     if (unfinished && href && offset != null && node?.position?.end.offset === source.length
       && !/^[\[<]/.test(source.slice(offset))) return <span>{children}</span>;
     const resource = findResource(resources, href ?? "");
-    if (resource) return resource.kind === "image"
+    const paragraph = href ? parseResourceHref(href)?.paragraph : undefined;
+    if (resource && paragraph && resource.kind === "document" && /\.txt$/i.test(resource.name)) {
+      return <ResourceChip resource={resource} paragraph={paragraph} onOpen={(ref, view) => {
+        jumpToTextParagraph(ref, paragraph);
+        onOpen(ref, view);
+      }} />;
+    }
+    if (resource && !paragraph) return resource.kind === "image"
       ? <ResourceImage resource={resource} alt={resource.name} onOpen={onOpen} />
       : <ResourceChip resource={resource} onOpen={onOpen} />;
     if (!href || href.startsWith("resource:")) {
@@ -171,7 +179,7 @@ const components: Components = {
   },
   img: function ReplyImage({ node: _node, src, alt }) {
     const { resources, onOpen } = useContext(ReplyMarkdownContext)!;
-    const resource = findResource(resources, src ?? "");
+    const resource = !parseResourceHref(src ?? "")?.paragraph ? findResource(resources, src ?? "") : null;
     if (!resource) return <span className="resource-missing">{alt || "外部图片不可显示"}</span>;
     if (resource.kind === "video") return <InlineVideo resource={resource} onOpen={onOpen} />;
     if (resource.kind === "image") return <ResourceImage resource={resource} alt={alt || resource.name} onOpen={onOpen} />;

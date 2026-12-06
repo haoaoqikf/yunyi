@@ -97,3 +97,39 @@ export function jumpToPdfPage(ref: ResourceReference, page: number) {
   saveViewState(ref, { page });
   for (const receive of pdfPageListeners.get(resourceKey(ref)) ?? []) receive(page);
 }
+
+type TextJump = { paragraph: number; ticket: number };
+const textTargets = new Map<string, TextJump>();
+const textListeners = new Map<string, Set<(target: TextJump) => void>>();
+let textJumpTicket = 0;
+
+// A citation is an explicit one-shot jump, not part of the persisted reading position.
+export function jumpToTextParagraph(ref: ResourceReference, paragraph: number) {
+  if (ref.kind !== "document" || !/\.txt$/i.test(ref.name) || !Number.isSafeInteger(paragraph) || paragraph < 1 || paragraph > 9999) return;
+  const id = resourceKey(ref);
+  const jump = { paragraph, ticket: ++textJumpTicket };
+  const listeners = textListeners.get(id);
+  if (listeners?.size) {
+    for (const receive of listeners) receive(jump);
+  } else {
+    textTargets.delete(id);
+    textTargets.set(id, jump);
+    if (textTargets.size > 32) textTargets.delete(textTargets.keys().next().value!);
+  }
+}
+
+export function subscribeTextParagraph(ref: ResourceReference, receive: (target: TextJump) => void) {
+  const id = resourceKey(ref);
+  const listeners = textListeners.get(id) ?? new Set<(target: TextJump) => void>();
+  listeners.add(receive);
+  textListeners.set(id, listeners);
+  const pending = textTargets.get(id);
+  if (pending) {
+    textTargets.delete(id);
+    receive(pending);
+  }
+  return () => {
+    listeners.delete(receive);
+    if (!listeners.size) textListeners.delete(id);
+  };
+}

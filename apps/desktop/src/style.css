@@ -1998,3 +1998,9 @@ tr.selectable:focus-visible {
   }
   .workspace-progress small { color: var(--muted); }
 }
+
+.resource-citation-target {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 1px solid var(--accent);
+  border-radius: var(--radius-1);
+}

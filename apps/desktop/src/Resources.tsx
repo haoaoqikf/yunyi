@@ -70,16 +70,17 @@ export function ResourceThumb({ resource, onOpen }: {
   );
 }
 
-export function ResourceChip({ resource, onOpen, wide = false }: {
+export function ResourceChip({ resource, onOpen, wide = false, paragraph }: {
   resource: ResourceReference;
   onOpen: OpenResource;
   wide?: boolean;
+  paragraph?: number;
 }) {
   return (
     <button type="button" className="resource-chip" data-preview-trigger={resourceKey(resource)} title={`打开${resource.name}`}
       onClick={() => wide ? onOpen(resource, "focus") : onOpen(resource)}>
       <KindIcon kind={resource.kind} />
-      <span>{resource.name}</span>
+      <span>{resource.name}{paragraph ? ` · 第 ${paragraph} 段` : ""}</span>
       <small>{wide ? "打开完整预览" : resourceKindLabel(resource)}</small>
     </button>
   );
@@ -93,7 +94,7 @@ export function uniqueResourceLinks(body: string, featured?: ResourceReference) 
   return body.replace(resourceLink, (whole, href: string) => {
     const parsed = parseResourceHref(href);
     if (!parsed) return whole;
-    const key = `${parsed.id}/${parsed.version}`;
+    const key = `${parsed.id}/${parsed.version}${parsed.paragraph ? `#p${parsed.paragraph}` : ""}`;
     if (seen.has(key)) return "";
     seen.add(key);
     return whole;

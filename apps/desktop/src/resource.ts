@@ -12,8 +12,9 @@ export function resourceKey(ref: { id: string; version: number }) {
 }
 
 export function parseResourceHref(href: string) {
-  const match = /^resource:([0-9a-f-]{36})(?:\/(\d+))?$/i.exec(href.trim());
-  return match ? { id: match[1].toLowerCase(), version: Number(match[2] ?? 1) } : null;
+  const match = /^resource:([0-9a-f-]{36})(?:\/(\d{1,9}))?(?:#p([1-9]\d{0,3}))?$/i.exec(href.trim());
+  if (!match || (match[3] && !match[2])) return null;
+  return { id: match[1].toLowerCase(), version: Number(match[2] ?? 1), paragraph: match[3] ? Number(match[3]) : undefined };
 }
 
 /** 回答正文只放行资源协议、普通网页与邮件链接；其余交给纯文本。 */

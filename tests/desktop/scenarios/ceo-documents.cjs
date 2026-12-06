@@ -61,14 +61,28 @@ exports.reviewDocuments = async function reviewDocuments(page, {
 
   const contractRef = namedReply("现行条款 8：验收前提交带章报告。");
   const beforeContract = calls.length;
-  await contractRef.getByRole("button", { name: /供应合同条款\.txt/ }).click();
+  const clauseTrigger = contractRef.getByRole("button", { name: /供应合同条款\.txt · 第 12 段/ });
+  await clauseTrigger.focus();
+  await clauseTrigger.press("Enter");
   const contractPane = page.getByRole("complementary", { name: "供应合同条款.txt 资源面板", exact: true });
-  await contractPane.getByText(/验收前提交带章报告/).waitFor();
+  const citation = contractPane.locator(".resource-citation-target");
+  await citation.getByText("条款 8：验收前提交带章报告。", { exact: true }).waitFor();
+  assert.equal(await citation.getAttribute("aria-label"), "引用位置：第 12 段");
   assert.equal(await contractPane.getByText(/并网后补交验收文本/).count(), 0);
+  assert(await citation.evaluate(el => {
+    const position = el.getBoundingClientRect(), scroller = el.closest(".text-view");
+    const view = scroller.getBoundingClientRect();
+    return scroller.scrollTop > 0 && position.top >= view.top && position.top < view.bottom;
+  }));
+  await contractRef.getByRole("button", { name: /供应合同条款\.txt · 第 3 段/ }).click();
+  await citation.getByText(/前置材料第 3 段/).waitFor();
+  assert.equal(await citation.getAttribute("aria-label"), "引用位置：第 3 段");
+  assert.equal(await contractRef.getByRole("button", { name: /第 99 段/ }).count(), 0);
+  await contractRef.getByText("不存在的段落", { exact: true }).waitFor();
   const contractReads = calls.slice(beforeContract).filter(call => call.method === "resource.get" && call.params.id === documents.contract);
   assert(contractReads.length > 0 && contractReads.every(call => call.params.version === 2));
   await contractPane.getByRole("button", { name: "关闭", exact: true }).click();
-  record(58, "点击条款引用打开准确的资源版本", "同一资源两个版本，点击实际引用只读第 2 版及相符条款；仍未支持自动滚到特定段落或自主识别引文", "partial");
+  record(58, "点击引用精确定位文件版本和段落", "长 TXT 同一资源两版，键盘打开第 2 版后滚至并高亮第 12 段；同文件再跳第 3 段，无效段落只显示文本");
 
   const photo = page.getByRole("complementary", { name: "北区批次.png 资源面板", exact: true });
   await namedReply("北区批次照片已登记。").getByRole("img").click();

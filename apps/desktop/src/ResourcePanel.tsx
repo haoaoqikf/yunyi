@@ -6,7 +6,7 @@ import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import { openExternal } from "./client";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
-import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage } from "./viewState";
+import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 export function ResourceContent({ resource }: { resource: ResourceReference }) {
   const [attempt, setAttempt] = useState(0);
   return (
@@ -398,10 +398,26 @@ function TextView({ resource, onRetry, markdown }: {
   const text = view?.source === url ? view?.text : undefined;
   const error = urlError ?? (view?.source === url ? view?.error : undefined);
   const scroller = useRef<HTMLDivElement>(null);
+  const highlight = useRef<HTMLSpanElement>(null);
+  const [citation, setCitation] = useState<{ paragraph: number; ticket: number }>();
+  useLayoutEffect(() => subscribeTextParagraph(resource, setCitation), [resource.id, resource.version]);
+  const pieces = citation && text !== undefined
+    ? text.replace(/\r\n?/g, "\n").split(/(\n[ \t]*\n(?:[ \t]*\n)*)/)
+    : null;
+  let paragraph = 0;
+  const target = pieces?.findIndex((value, index) => index % 2 === 0 && value.trim() && ++paragraph === citation?.paragraph) ?? -1;
   useLayoutEffect(() => {
     if (text === undefined || !scroller.current) return;
     scroller.current.scrollTop = readViewState(resource).scroll ?? 0;
   }, [text, resource.id, resource.version]);
+  useLayoutEffect(() => {
+    const marker = highlight.current, container = scroller.current;
+    if (!marker || !container) return;
+    // Scroll only the preview, not the conversation that supplied the citation.
+    const top = marker.getBoundingClientRect().top - container.getBoundingClientRect().top;
+    container.scrollTop += top - 12;
+    marker.focus({ preventScroll: true });
+  }, [text, citation?.ticket]);
   if (error) return <Failure text={error} onRetry={onRetry} />;
   if (text === undefined) return <Loading text="正在加载内容…" />;
   return (
@@ -432,8 +448,12 @@ function TextView({ resource, onRetry, markdown }: {
             </Suspense>
           </div>
         ) : (
-          <pre className="code-view">{text}</pre>
+          <pre className="code-view">{pieces && target >= 0 ? pieces.map((part, i) => i === target
+            ? <span key={i} className="resource-citation-target" ref={highlight} tabIndex={-1}
+                aria-label={`引用位置：第 ${citation!.paragraph} 段`}>{part}</span>
+            : part) : text}</pre>
         )}
+        {citation && target < 0 && <p role="status">未找到该段落，已显示原文件。</p>}
       </div>
       <div className="text-download">
         <a href={url} download={resource.name}>
