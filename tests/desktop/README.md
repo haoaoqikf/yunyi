@@ -1,6 +1,6 @@
 # 桌面业务验收
 
-日常核心回归、浏览器桥接验证、Windows 安装版验收各自有入口。测试从用户输入、资源卡点击等业务入口开始，不以组件内部状态代替结果。
+测试只在本地运行。向 GitHub 推送代码不会启动测试。日常核心回归、浏览器桥接验证、Windows 安装版验收各自有入口。测试从用户输入、资源卡点击等业务入口开始，不以组件内部状态代替结果。
 
 | 入口 | 实际覆盖 | 已替换的边界 |
 | --- | --- | --- |
@@ -10,15 +10,15 @@
 
 ## 浏览器验证
 
-先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。观察场景从对话查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用受控内存读数，Linux 以夹具替代 Windows PowerShell。Windows CI 的 `core-observations` 独立验证实际 PowerShell 和核心协议，不依赖 WebView2。
+先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。观察场景从对话查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用受控内存读数，Linux 以夹具替代 Windows PowerShell。在本地 Windows 用 `npm run test:e2e:core` 验证实际 PowerShell 和核心协议，不依赖 WebView2。
 
-柱状图设计验证：`npm run test:e2e -- browser bars` 检查八种场景，单独检查全缺失空态。真实对话管道与核心处理受控工具输出，Chromium 读取实际绘制后的标记、图表明细和键盘反馈。设置 `YUNYI_BAR_EVIDENCE` 可逐场景保存截图。可信主分支的 `native-bar` 真模型用例独立检验，截图不替代 Windows WebView2 验收。
+柱状图设计验证：`npm run test:e2e -- browser bars` 检查八种场景，单独检查全缺失空态。真实对话管道与核心处理受控工具输出，Chromium 读取实际绘制后的标记、图表明细和键盘反馈。设置 `YUNYI_BAR_EVIDENCE` 可逐场景保存截图。将本地环境变量 `YUNYI_VISUAL_CASE` 设为 `native-bar` 可单独复验真实模型；截图不替代 Windows WebView2 验收。
 
 三组组合回归 `matrix-data`、`matrix-engineering`、`matrix-interaction` 每组包含六个不同业务场景；具体组合、样例编号与证据见[验收矩阵](../../docs/VISUAL-COMBINATIONS.md)。
 
 ## 真实模型视觉验收
 
-`npm run test:e2e:visual:live` 使用真实的 OpenCode Go（`deepseek-v4.1-flash`）、真实核心、生产构建与 Chromium；仅替换桌面宿主传输及测试凭据来源。需要 `OPENCODE_GO_API_KEY`；无密钥直接失败，不回落到假模型。GitHub Actions 只在可信 `main` 运行，并可下载各题目的截图。天气使用固定预报，不访问天气网站；复利检查滑杆同时改变图形和读数；明确路径场景用两种自然问法读取隔离目录中的随机项目名，并通过工具记录确认真正执行了读取。
+`npm run test:e2e:visual:live` 使用真实的 OpenCode Go（`deepseek-v4.1-flash`）、真实核心、生产构建与 Chromium；仅替换桌面宿主传输及测试凭据来源。需要 `OPENCODE_GO_API_KEY`；无密钥直接失败，不回落到假模型。设置 `YUNYI_VISUAL_EVIDENCE` 可在本地保存各题目的截图。天气使用固定预报，不访问天气网站；复利检查滑杆同时改变图形和读数；明确路径场景用两种自然问法读取隔离目录中的随机项目名，并通过工具记录确认真正执行了读取。
 
 ## Windows 安装版验收
 
@@ -49,7 +49,7 @@ npm run test:e2e:desktop -- delivery
 
 浏览器分组 `progress` 验证首段文字、网页抢先可用、等待与停止；`progressive`
 验证图表、滑杆和说明边到边渲染、交互状态衔接。两组使用可控节奏的 HTTP 模型夹具，
-不能替代可信主分支上的 OpenCode Go 普通问答、结构化面板、勾股与杠杆真实供应商验收。
+不能替代本地运行的 OpenCode Go 普通问答、结构化面板、勾股与杠杆真实供应商验收。
 
 
 ### 桌面视觉基准
