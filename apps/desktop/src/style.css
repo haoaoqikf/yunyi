@@ -1597,6 +1597,31 @@ th button {
   font-weight: 500;
   letter-spacing: 0;
 }
+.panel-heat-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin-block-start: var(--space-1);
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.panel-heat-range {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-2);
+}
+.panel-heat-range i {
+  width: 3.5rem;
+  height: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  background: linear-gradient(90deg, var(--data-grid), var(--data-primary));
+}
 .panel-chart-axis {
   color: var(--muted);
   font: var(--text-secondary) var(--font-ui);

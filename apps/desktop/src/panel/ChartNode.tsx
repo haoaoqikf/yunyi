@@ -4,7 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@openuidev/react-ui/Ta
 import "@openuidev/react-ui/styles/tabs.css";
 import { useContext, useMemo, useState } from "react";
 import { use } from "echarts/core";
-import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, SankeyChart, TreemapChart } from "echarts/charts";
+import { BarChart, BoxplotChart, FunnelChart, GraphChart, HeatmapChart, LineChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { ChartView } from "../design-system/charts/ChartView";
@@ -22,7 +22,7 @@ import { useSelection } from "./selection";
 
 use([
   LineChart, BarChart, BoxplotChart, HeatmapChart,
-  FunnelChart, SankeyChart, GraphChart, TreemapChart,
+  FunnelChart, SankeyChart, ScatterChart, GraphChart, TreemapChart,
   GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout,
 ]);
 
@@ -106,6 +106,32 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   return { xAxis: categories, yAxis: value("", true, !count) };
 }
 
+function heatScale(cells: Data["cells"]) {
+  const values = cells.flatMap(([, , value]) => value === null ? [] : [value]);
+  return values.length ? [Math.min(...values), Math.max(...values)] as const : null;
+}
+
+function HeatScale({ node, data }: { node: ChartNode; data: Data }) {
+  const range = heatScale(data.cells);
+  const unit = valueUnit(node);
+  const columns = node.categories?.length ?? 0, rows = node.yCategories?.length ?? 0;
+  const sparse = data.cells.filter(([, , value]) => value !== null).length < columns * rows;
+  return (
+    <div className="panel-heat-key" role="group" aria-label="热力图图例">
+      {range && (range[0] === range[1] ? (
+        <span className="panel-heat-range">已报值：{displayValue(range[0], unit)}</span>
+      ) : (
+        <span className="panel-heat-range">
+          <span>{displayValue(range[0], unit)}</span>
+          <i aria-hidden="true" />
+          <span>{displayValue(range[1], unit)}</span>
+        </span>
+      ))}
+      {sparse && <span>{columns * rows <= 36 ? "— 无数据" : "空白：无数据"}</span>}
+    </div>
+  );
+}
+
 function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
   const palette = colors.series;
   const color = (i: number) => palette[i % palette.length];
@@ -136,7 +162,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
       left: data.mode === "heatmap" || node.horizontal ? 32 : 12,
       right: endLabels ? 74 : 10,
       top: legend.show && !lineChart ? 40 : 12,
-      bottom: data.mode === "heatmap" ? 70 : lineChart && legend.show ? 58 : 36,
+      bottom: lineChart && legend.show ? 58 : 36,
       containLabel: true,
     },
     ...axisOptions(node, data, colors),
@@ -260,29 +286,45 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
   }
   if (data.mode === "heatmap") {
     const cells = data.cells.filter((cell) => cell[2] !== null);
-    const values = cells.map((cell) => cell[2] as number);
-    const low = Math.min(...values), high = Math.max(...values);
+    const range = heatScale(data.cells);
+    const varied = range && range[0] !== range[1];
+    const columns = node.categories ?? [], rows = node.yCategories ?? [];
+    // 稀疏小图用独立的无值标记，完全不参与数值颜色、悬停与选中。
+    const present = new Set(cells.map(([column, row]) => `${column}:${row}`));
+    const missing = columns.length * rows.length <= 36
+      ? rows.flatMap((_, row) => columns.flatMap((_, column) => present.has(`${column}:${row}`) ? [] : [[column, row]]))
+      : [];
     return {
       ...cartesian,
-      tooltip: { trigger: "item", ...tooltip },
-      visualMap: {
-        min: values.length ? low : 0,
-        max: values.length ? high : 1,
+      tooltip: { trigger: "item", ...tooltip,
+        formatter: ({ dataIndex }: { dataIndex: number }) => {
+          const item = cells[dataIndex];
+          return item ? `${columns[item[0]]} · ${rows[item[1]]}\n${displayValue(item[2], valueUnit(node))}` : "";
+        } },
+      visualMap: varied ? {
+        show: false,
+        min: range[0],
+        max: range[1],
         dimension: 2,
-        orient: "horizontal",
-        left: "center",
-        bottom: 0,
-        itemWidth: 9,
-        itemHeight: 56,
-        textStyle: { color: colors.caption },
+        seriesIndex: 0,
         inRange: { color: [colors.grid, color(0)] },
-      },
+      } : undefined,
       series: [{
         type: "heatmap",
         name: node.series[0]?.label,
         data: cells,
+        itemStyle: varied ? undefined : { color: colors.stages[2] },
         label: { show: cells.length <= 20 },
-      }],
+      }, ...(missing.length ? [{
+        type: "scatter",
+        data: missing,
+        silent: true,
+        symbolSize: 1,
+        itemStyle: { opacity: 0 },
+        label: { show: true, position: "inside", formatter: "—", color: colors.caption, opacity: 1 },
+        tooltip: { show: false },
+        emphasis: { disabled: true },
+      }] : [])],
     };
   }
   if (data.mode === "boxplot") {
@@ -606,6 +648,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       ) : options && <>
         {"yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
         <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
+        {data.mode === "heatmap" && <HeatScale node={node} data={data} />}
       </>}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {selection?.path === path && <output className="panel-selection">已选：{selection.label}</output>}

@@ -67,7 +67,7 @@ def replies():
              "series": [{"label": "抽样会话", "samples": [1, 2, 3, 5, 7, 9, 12, 51]}],
              "binCount": 4},
             _chart("heatmap", "各班次平均处理时间", "分钟", days, [
-                {"label": "平均时长", "unit": "分钟", "cells": [[0, 0, 8], [1, 0, 9], [2, 0, 7],
+                {"label": "平均时长", "unit": "分钟", "cells": [[0, 0, 0], [1, 0, 9], [2, 0, 7],
                                         [0, 1, 11], [1, 1, None], [2, 1, 51]]},
             ], x={"label": "星期"}, y={"label": "班次"}, yCategories=["白班", "晚班"]),
             {"type": "text", "tone": "strong", "text": "周三晚班 51 分钟，优先复盘长会话；周二晚班没有数据。"},

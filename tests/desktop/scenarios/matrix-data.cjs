@@ -113,8 +113,13 @@ async function run({ask, verify}) {
     const heat = figure(frame,"各班次平均处理时间");
     await drawn(heat,"canvas");
     await text(frame,"周三晚班 51 分钟，优先复盘长会话；周二晚班没有数据。").waitFor();
+    const scale = heat.getByRole("group", { name: "热力图图例", exact: true });
+    await text(scale, "0 分钟").waitFor();
+    await text(scale, "51 分钟").waitFor();
+    await text(scale, "— 无数据").waitFor();
     const data = await readout(heat);
     await data.getByRole("row",{name:/周三.*晚班|晚班.*周三/}).getByText("51",{exact:true}).waitFor();
+    await data.getByRole("row",{name:/周一.*白班|白班.*周一/}).getByText("0",{exact:true}).waitFor();
     await data.getByRole("row",{name:/周二.*晚班|晚班.*周二/}).getByText("—",{exact:true}).waitFor();
     await toggleReadout(heat);
     await data.waitFor({state:"hidden"});
