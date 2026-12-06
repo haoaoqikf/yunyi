@@ -196,7 +196,8 @@ def main():
         if args.parallel_chat:
             steps = run_path(str(Path(__file__).with_name("parallel-steps.py")))["steps"](data)
         if args.workbench:
-            steps = [{"kind": "text", "text": "普通问题留在对话里。"}]
+            steps = [{"kind": "text", "text": "普通问题留在对话里。"},
+                     {"kind": "text", "text": "闲聊不改变所在分析。"}]
         if args.business_shell:
             (data / "work").mkdir()
             with Store(data).connect() as db:

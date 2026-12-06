@@ -22,6 +22,7 @@ import {
   type ChatMessage,
   type ReplySnapshot,
   type Activity,
+  type ResourceReference,
   type Surface,
   type PanelFocus,
 } from "./client";
@@ -46,6 +47,7 @@ import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./WorkspaceRoot";
 import type { EvidenceLocation, StructuredSnapshot } from "./StructuredWorkspace";
 import { jumpToPdfPage } from "./viewState";
+import { workspaceIntent } from "./workspaceIntent";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { WorkspaceLayout, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
@@ -847,6 +849,56 @@ export default function App() {
       .finally(() => setInFlight(count => count - jobs.length));
     return true;
   }
+  function handleWorkspaceIntent(intent: NonNullable<ReturnType<typeof workspaceIntent>>) {
+    composerRevision.current++;
+    setInput("");
+    setNotice("");
+    if (intent.kind === "conversation") {
+      if (utility) closeUtility();
+      else if (rootWorkspace || (sideSurface.session && !pausedScene)) exitAnalysisView();
+      else editor.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (intent.kind === "work") {
+      if (utility) leaveUtilityForResult();
+      if (pausedScene === "work" && selectedWorkspace) resumeScene();
+      else if (workspaceTask && !rootWorkspace) {
+        if (workspaceTask.kind === "structured") revealStructured(workspaceTask.id);
+        else void revealWorkbench(workspaceTask.id);
+      } else if (!rootWorkspace) setNotice("没有找到可继续的分析。你也可以说「打开历史」查找之前的工作。");
+      return;
+    }
+    const active = sideSurface.session?.view;
+    if (active?.kind === "resource") {
+      if (utility) closeUtility();
+      return;
+    }
+    const paused = sideSurface.parked?.view;
+    if (paused?.kind === "resource") {
+      if (utility) leaveUtilityForResult();
+      resumeScene();
+      return;
+    }
+    // Only use references already returned by the core. Never guess an arbitrary local path.
+    const selected = rootWorkspace ? data.messages.find(message => message.id === rootWorkspace.snapshot.id)
+      : anchor !== null ? data.messages.find(message => message.id === anchor)
+      : data.messages.slice().reverse().find(message => message.role === "云仪");
+    const refs = new Map<string, ResourceReference>();
+    for (const ref of selected?.resources ?? []) {
+      if (["pdf", "document", "code", "web"].includes(ref.kind)) refs.set(`${ref.id}/${ref.version}`, ref);
+    }
+    if (refs.size === 1) {
+      if (utility) leaveUtilityForResult();
+      sideSurface.openResource(refs.values().next().value!);
+    } else if (!refs.size && rootWorkspace?.kind === "structured") {
+      if (utility) leaveUtilityForResult();
+      if (previewLayout.narrow) setInlineEvidence(true);
+      else sideSurface.openEvidence(rootWorkspace.snapshot.id);
+    } else {
+      setNotice(refs.size ? "这条回答关联了多份原文，请点选文件，或在历史里按文件名查找。"
+        : "当前没有可直接打开的原文。可以在历史里按文件名查找。");
+    }
+  }
   function submit() {
     if (!drafts.length && !modals.length && taskBoardIntent(input)) {
       composerRevision.current++;
@@ -854,9 +906,8 @@ export default function App() {
       openUtility({ kind: "tasks", observations: /在盯什么|持续观察/.test(input) });
       return;
     }
-    if (utility && !drafts.length && /^(?:返回|回到)对话[。！!]*$/.test(input.trim())) {
-      setInput(""); closeUtility(); return;
-    }
+    const navigation = !drafts.length && !decisionPending ? workspaceIntent(input) : null;
+    if (navigation) { handleWorkspaceIntent(navigation); return; }
     const historicalQuery = !drafts.length ? historicalIntent(input) : undefined;
     if (historicalQuery && !decisionPending) {
       composerRevision.current++;
@@ -876,16 +927,18 @@ export default function App() {
     pageEnd.current = null;
     setAnchor(null);
     const text = input.trim() || "请看这张图片。";
+    const explicitChat = !drafts.length && /^(?:先)?(?:闲聊一下|聊聊)[：:\s、，]*/.test(text);
+    if (explicitChat && rootWorkspace && !decisionPending) exitAnalysisView();
     const sending = drafts;
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
     const composerAtSubmit = composerRevision.current;
     const taskRevision = workspaceTaskRevision.current;
     // An explicit message/component reference wins over ambient analysis context.
-    const selectedTask = !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
+    const selectedTask = !explicitChat && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
     const appendToWorkspace = taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(text);
     const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
-    const selectedStructured = !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
+    const selectedStructured = !explicitChat && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -914,7 +967,7 @@ export default function App() {
     }).then(async result => {
       const snapshot = await refresh();
       if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision
-          || !isPresentationCurrent(ticket)) return;
+          || !isPresentationCurrent(ticket) || explicitChat) return;
       if (result.presentation) {
         presentPanel(ticket, result, snapshot ?? await refresh());
         return;
@@ -1401,7 +1454,9 @@ export default function App() {
             placeholder={!utility && rootWorkspace ? "继续调整这项分析…" : "给云仪发消息…"}
           />
           <IconButton variant="primary" icon="up" label="发送" type="submit"
-            disabled={busy || (!online && (drafts.length > 0 || (decisionPending || historicalIntent(input) === undefined) && (modals.length > 0 || !taskBoardIntent(input)))) || (!input.trim() && !drafts.length)}
+            disabled={busy || (!online && (drafts.length > 0 || modals.length > 0 ||
+              !(taskBoardIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
+              (!input.trim() && !drafts.length)}
           />
         </form>
         </div>

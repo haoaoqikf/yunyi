@@ -96,6 +96,13 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   assert.equal(await editor.inputValue(), "暂存草稿");
   assert.equal((await snapshot()).version, first.version);
   console.log("PASS 工作现场切换：回到同一分析版本、原始数据分栏和草稿");
+  await send("聊聊周末安排");
+  await history.getByText("闲聊不改变所在分析。", {exact:true}).waitFor();
+  await raw.waitFor({state:"hidden"});
+  await send("继续当前分析");
+  await raw.waitFor();
+  assert.equal((await snapshot()).version, first.version);
+  console.log("PASS 意图切换：闲聊不发送分析条件，继续分析恢复原始数据分栏");
   await raw.getByRole("button", { name: "关闭", exact: true }).click();
   await raw.waitFor({ state: "detached" });
   assert(await work.isVisible());
@@ -130,13 +137,12 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await businessShot(page, "W06", "workspace-settled");
   console.log("PASS 根视图取代消息流；原问题、当前目标、进度、趋势与原始数据来源一致，追问不回滚");
 
-  const card = page.locator(`button[data-preview-trigger="workbench-${first.id}"]`).first();
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await history.waitFor();
   await send("把韩国去掉");
   await wait(async () => (await snapshot()).countries.length === 1);
   assert.equal(await work.count(), 0);
-  await card.click();
+  await send("回到上次那份分析");
   await work.getByRole("heading", { name: "人均国民总收入", exact: true }).waitFor();
   await restart();
   await page.reload();

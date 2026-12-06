@@ -287,8 +287,12 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.equal(await editor.inputValue(), draft);
   await page.getByRole("button", { name: "继续查看", exact: true }).click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
-  assert(await pdfCanvas.evaluate(node => node.isConnected), "返回对话时保留同一 PDF 渲染节点");
   assert.equal(await editor.inputValue(), draft);
+  await send("回到对话");
+  await pdf.waitFor({state:"hidden"});
+  await send("看看原文");
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  assert(await pdfCanvas.evaluate(node => node.isConnected), "返回对话时保留同一 PDF 渲染节点");
   assert.equal(calls.filter(call => call.method === "chat.send").length, beforeHistory);
   console.log("PASS 工作现场切换：文档页码、草稿及同一个渲染节点均保留");
   await send("找上次的 three-pages.pdf");
