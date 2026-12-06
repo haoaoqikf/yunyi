@@ -65,8 +65,64 @@ async function statistics(page) {
     await data.getByRole("button", { name: /材料甲.*3/ }).click();
     await figure(name).getByText(/已选：材料甲 · 3 吨/).waitFor();
   }
-  const slices = f => f.locator(".common-chart svg path[d]").evaluateAll(paths => paths.map(p => p.getAttribute("d")));
-  assert.notDeepEqual(await slices(figure("配比构成")), await slices(figure("比例圆环")), "饼图与环图的中心几何不同");
+  await figure("配比构成").locator(".common-chart svg path[d]").first().waitFor({state:"attached"});
+  const ring = figure("比例圆环");
+  const ringPlot = ring.locator(".plot");
+  const ringCanvas = ringPlot.locator("canvas");
+  for (const [width, scheme] of [[390, "dark"], [1360, "light"]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await ringPlot.scrollIntoViewIfNeeded();
+    const marks = await page.waitForFunction(el => {
+      const {width, height} = el, ctx = el.getContext("2d");
+      const x = width / 2, y = height * .5, d = Math.min(width, height);
+      const alpha = (r, theta) => ctx.getImageData(Math.round(x + d*r*Math.sin(theta)),
+        Math.round(y - d*r*Math.cos(theta)), 1, 1).data[3];
+      if (alpha(.30, Math.PI/4) < 240 || alpha(.30, 7*Math.PI/4) < 240) return false;
+      const interior = [0, .075, .14, .21].map(r => alpha(r, Math.PI/4));
+      const sample = (i) => [...ctx.getImageData(Math.round(x+d*.30*Math.sin(i*Math.PI/180)),
+        Math.round(y-d*.30*Math.cos(i*Math.PI/180)),1,1).data].join(",");
+      const first = sample(20), last = sample(340);
+      const arc = Array.from({length:360}, (_, i) => sample(i));
+      return { interior, first, last, split: arc.filter(c => c === first).length / arc.filter(c => c === first || c === last).length };
+    }, await ringCanvas.elementHandle());
+    const geometry = await marks.jsonValue();
+    await marks.dispose();
+    assert.deepEqual(geometry.interior, [0,0,0,0], `图中心和内环位置均空白：${scheme}`);
+    assert.notEqual(geometry.first, geometry.last, "两段有不同填色");
+    assert(Math.abs(geometry.split - .75) < .02, `环段保持 3:1 原比例：${JSON.stringify(geometry)}`);
+    const area = await ringCanvas.boundingBox();
+    const r = Math.min(area.width, area.height) * .30 / Math.sqrt(2);
+    const hit = { x: area.width / 2 - r, y: area.height * .5 - r };
+    if (process.env.YUNYI_CHAT_LAYOUT_EVIDENCE) {
+      const dir = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
+      fs.mkdirSync(dir, { recursive: true });
+      await ring.screenshot({path:join(dir,`比例圆环-${scheme}.png`)});
+    }
+    await ringCanvas.hover({ position: hit });
+    await ringPlot.getByText("材料乙 · 1 吨", {exact:true}).waitFor();
+    await ringCanvas.click({ position: hit });
+    await ring.getByText("已选：材料乙 · 1 吨", {exact:true}).waitFor();
+    const key = ring.getByRole("button", {name:/材料甲.*3/});
+    await page.keyboard.press("Tab");
+    await key.focus();
+    assert(await key.evaluate(el => el.matches(":focus-visible")), "数据按键保留可见键盘焦点");
+    await key.press("Enter");
+    await ring.getByText("已选：材料甲 · 3 吨", {exact:true}).waitFor();
+    const toggle = ring.getByRole("group", {name:"环形图图例"}).getByRole("button", {name:"材料乙",exact:true});
+    await toggle.press("Space");
+    assert.equal(await toggle.getAttribute("aria-pressed"), "false");
+    await page.waitForFunction(({el,preserved}) => {
+      const d = Math.min(el.width,el.height) * .30 / Math.sqrt(2);
+      return [...el.getContext("2d").getImageData(Math.round(el.width/2-d), Math.round(el.height/2-d),1,1).data].join(",") === preserved;
+    }, {el:await ringCanvas.elementHandle(),preserved:geometry.first});
+    await toggle.press("Space");
+    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+
+  }
+  await page.setViewportSize({width:1360,height:900});
+  await page.emulateMedia({colorScheme:null,reducedMotion:null});
+  console.log("PASS 比例环：宽浅和窄深各为单环，3:1 比例、悬停原单位、鼠标和键盘点选，减少动效");
   const gap = figure("连续时间缺值");
   const path = gap.locator(".openui-line-chart-line");
   await path.waitFor();

@@ -35,6 +35,7 @@ function readChartTheme() {
       caption: color("--muted"),
       grid: color("--data-grid"),
       surface: color("--surface"),
+      canvas: color("--canvas"),
       ink: color("--ink"),
       fontFamily: getComputedStyle(probe).fontFamily,
       series: series.map(color),

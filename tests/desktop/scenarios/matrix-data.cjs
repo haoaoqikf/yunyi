@@ -77,7 +77,12 @@ async function run({ask, verify}) {
     const reply = await ask("用内置组合面板把维修支出环形图与详细数据表放在一起。","合计 36 万元，构成图和表格使用同一份金额。");
     const frame = panel(reply,"维修支出构成");
     const chart = figure(frame,"维修支出份额");
-    await drawn(chart,"svg");
+    await drawn(chart,"canvas");
+    await chart.page().waitForFunction(el => {
+      const context = el.getContext("2d");
+      return context.getImageData(Math.round(el.width / 2 + Math.min(el.width, el.height) * .30),
+        Math.round(el.height / 2), 1, 1).data[3] > 240;
+    }, await chart.locator("canvas").elementHandle());
     await text(chart,"备件").waitFor();
     const table = frame.getByRole("table",{name:"分项支出"});
     const amount = table.getByRole("button",{name:"支出（万元）"});

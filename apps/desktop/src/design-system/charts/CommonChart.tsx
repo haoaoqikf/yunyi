@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 type Values = Record<string, string | number | null>;
 export type CommonData =
   | { kind: "line" | "area" | "bar"; rows: Values[]; key: string; stacked: boolean; horizontal: boolean }
-  | { kind: "pie" | "ring"; rows: { label: string; value: number }[] }
+  | { kind: "pie"; rows: { label: string; value: number }[] }
   | { kind: "scatter"; sets: { name: string; data: { x: number; y: number | null }[] }[] };
 
 export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, select }: {
@@ -40,8 +40,8 @@ export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, sele
       <ScatterChart {...axes} data={chart.sets} onClick={(_, __, series, point) => select(point, series)} />
       {!legend && <div className="chart-axis-label chart-axis-x">{xLabel}</div>}
     </>
-    : chart.kind === "pie" || chart.kind === "ring" ? <PieChart data={chart.rows} dataKey="value" categoryKey="label"
-      height={height} maxChartSize={Math.min(210, height - 44)} legend={legend} legendVariant="default" variant={chart.kind === "ring" ? "donut" : "pie"} format="number"
+    : chart.kind === "pie" ? <PieChart data={chart.rows} dataKey="value" categoryKey="label"
+      height={height} maxChartSize={Math.min(210, height - 44)} legend={legend} legendVariant="default" variant="pie" format="number"
       customPalette={palette} onClick={rowClick} />
     : "key" in chart && (chart.kind === "bar"
       ? <BarChart {...axes} data={chart.rows} categoryKey={chart.key} condensed barRadius={4} maxBarWidth={40}

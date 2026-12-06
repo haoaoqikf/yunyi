@@ -3,7 +3,7 @@ import type { buildChartData, ChartNode } from "./chartData";
 
 type Data = ReturnType<typeof buildChartData>;
 
-function distinctLabels(labels: string[]) {
+export function distinctLabels(labels: string[]) {
   const known = new Set(labels);
   const found = new Set<string>();
   return labels.map(label => {
@@ -19,7 +19,7 @@ function distinctLabels(labels: string[]) {
 /** OpenUI's categorical datasets cannot encode arbitrary x distances or identify
  * a specific series in a multi-series row click. Keep those semantics in ECharts. */
 export function commonChartData(node: ChartNode, data: Data): CommonData | null {
-  if (data.mode === "slices" && (node.kind === "pie" || node.kind === "ring")) {
+  if (data.mode === "slices" && node.kind === "pie") {
     const available = data.slices.filter(({ value }) => value !== null);
     const names = distinctLabels(available.map(({ name }) => name));
     return { kind: node.kind, rows: available.map(({ value }, i) => ({ label: names[i], value: value! })) };

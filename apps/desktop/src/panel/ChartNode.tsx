@@ -4,14 +4,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@openuidev/react-ui/Ta
 import "@openuidev/react-ui/styles/tabs.css";
 import { useContext, useMemo, useState } from "react";
 import { format, use } from "echarts/core";
-import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
+import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
 import { CommonChart } from "../design-system/charts/CommonChart";
 import AnnualTrendChart from "../design-system/charts/AnnualTrendChart";
-import { commonChartData } from "./commonChartData";
+import { commonChartData, distinctLabels } from "./commonChartData";
 import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
@@ -21,7 +21,7 @@ import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 
 use([
-  LineChart, BarChart, BoxplotChart, HeatmapChart,
+  LineChart, BarChart, BoxplotChart, HeatmapChart, PieChart,
   SankeyChart, ScatterChart, GraphChart, TreemapChart,
   GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout,
 ]);
@@ -132,7 +132,7 @@ function HeatScale({ node, data }: { node: ChartNode; data: Data }) {
   );
 }
 
-function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
+function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenRing: ReadonlySet<string>) {
   const palette = colors.series;
   const color = (i: number) => palette[i % palette.length];
   const legend = {
@@ -167,6 +167,31 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
     },
     ...axisOptions(node, data, colors),
   };
+  if (node.kind === "ring" && data.mode === "slices") {
+    const entries = data.slices.filter(({ value }) => value !== null);
+    const names = distinctLabels(entries.map(({ name }) => name));
+    const unit = valueUnit(node);
+    return {
+      animation: false,
+      color: palette,
+      tooltip: { trigger: "item", ...tooltip, renderMode: "html",
+        formatter: ({ dataIndex }: { dataIndex: number }) => {
+          const entry = entries[dataIndex];
+          return entry ? `${format.encodeHTML(entry.name)} · ${format.encodeHTML(displayValue(entry.value, unit))}` : "";
+        } },
+      series: [{
+        type: "pie", radius: ["47%", "74%"],
+        stillShowZeroSum: false, showEmptyCircle: false, label: { show: false },
+        itemStyle: { borderColor: colors.canvas, borderWidth: 1 },
+        emphasis: { scale: false },
+        data: entries.map(({ value }, index) => ({
+          name: names[index],
+          value: hiddenRing.has(names[index]) ? 0 : value,
+          itemStyle: { color: color(index) },
+        })),
+      }],
+    };
+  }
   if (data.mode === "flow") {
     const maximum = Math.max(1, ...data.flow.map(({ value }) => value));
     const sankey = node.kind === "sankey";
@@ -598,6 +623,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const { scope } = usePanel();
   const { selection, select } = useSelection();
   const [readoutOpen, setReadoutOpen] = useState(false);
+  const [hiddenRing, setHiddenRing] = useState<ReadonlySet<string>>(() => new Set());
   const outerTitle = useContext(FigureTitleContext);
   const title = node.title ?? outerTitle;
   const preview = useContext(FigurePreviewContext);
@@ -629,7 +655,9 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     };
   }, [comparison, node.kind, node.x.label, node.x.unit, data, colors.series]);
   const common = useMemo(() => comparison || annual ? null : commonChartData(node, data), [comparison, annual, node, data]);
-  const options = useMemo(() => comparison || annual || common ? null : makeOptions(node, data, colors), [comparison, annual, common, node, data, colors]);
+  const options = useMemo(() => comparison || annual || common ? null : makeOptions(node, data, colors, hiddenRing), [comparison, annual, common, node, data, colors, hiddenRing]);
+  const ringNames = node.kind === "ring" && (node.legend ?? true)
+    ? distinctLabels(data.slices.filter(({ value }) => value !== null).map(({ name }) => name)) : [];
   const plotLabel = `${title ?? axisTitle(node.x.label, node.x.unit)}（${labels[node.kind]}）`;
 
   function selectPoint(point: Point) {
@@ -705,11 +733,23 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       ) : common ? (
         <CommonChart chart={common} label={plotLabel} colors={colors.series}
           xLabel={axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
-          legend={node.legend ?? (common.kind === "pie" || common.kind === "ring" || node.series.length > 1)}
+          legend={node.legend ?? (common.kind === "pie" || node.series.length > 1)}
           select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
       ) : options && <>
         {"yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
         <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
+        {ringNames.length > 0 && <div className="panel-ring-legend" role="group" aria-label="环形图图例">
+          {ringNames.map((name, index) => <Button key={name} variant="quiet" aria-pressed={!hiddenRing.has(name)}
+            onClick={() => setHiddenRing(previous => {
+              const changed = new Set(previous);
+              if (changed.has(name)) changed.delete(name);
+              else changed.add(name);
+              return changed;
+            })}>
+            <i aria-hidden="true" style={{ backgroundColor: colors.series[index % colors.series.length] }} />
+            <span>{name}</span>
+          </Button>)}
+        </div>}
         {data.mode === "heatmap" && <HeatScale node={node} data={data} />}
       </>}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
