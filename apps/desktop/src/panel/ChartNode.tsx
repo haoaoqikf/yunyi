@@ -431,20 +431,23 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors) {
     ...cartesian,
     series: data.series.map((series, index) => {
       const type = series.kind ?? (node.kind === "bar" ? "bar" : "line");
+      const mixedBar = node.kind === "mixed" && type === "bar";
       return {
         type,
         name: series.label,
-        data: series.values,
+        data: mixedBar ? series.values.map(value => value === 0
+          ? { value, itemStyle: { borderWidth: 0 } } : value) : series.values,
         stack: node.stack ? "total" : undefined,
         connectNulls: false,
         symbol: "circle",
-        symbolSize: 5,
+        symbolSize: node.kind === "mixed" ? 6 : 5,
         barMaxWidth: 44,
         tooltip: {
           valueFormatter: (value: number) => displayValue(value, valueUnit(node, series.unit)),
         },
         itemStyle: {
           color: color(index),
+          ...(mixedBar ? { color: colors.mixedBar[index % palette.length], borderColor: color(index), borderWidth: 1 } : {}),
           borderRadius: type === "bar" ? node.horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] : undefined,
         },
         ...(type === "line" ? lineMark(index) : {}),

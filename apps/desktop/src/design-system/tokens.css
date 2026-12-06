@@ -34,6 +34,7 @@
   --data-grid: light-dark(#eaeaf0, #35383f);
   --data-comparison: light-dark(#8e8e93, #a4aebe);
   --data-area-fill-weight: .32;
+  --data-mixed-fill-weight: 24%;
   --data-stage-1: light-dark(#e9edf4, #293441);
   --data-stage-2: light-dark(#c5daf1, #3d5672);
   --data-stage-3: light-dark(#80b4eb, #5688bc);

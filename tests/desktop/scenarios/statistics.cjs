@@ -188,6 +188,57 @@ async function statistics(page) {
   for (const [width, colorScheme] of [[390, "dark"], [1360, "light"]]) {
     await page.setViewportSize({width,height:900});
     await page.emulateMedia({colorScheme});
+    const mixedPlot = figure("预估与实测").locator(".plot");
+    const mixedCanvas = mixedPlot.locator("canvas");
+    await mixedPlot.scrollIntoViewIfNeeded();
+    const paint = await page.waitForFunction(el => {
+      const ctx = el.getContext("2d");
+      const {width, height} = el;
+      const pixels = ctx.getImageData(0, 0, width, height).data;
+      const probe = document.createElement("span");
+      probe.style.color = "var(--data-secondary)";
+      el.parentNode.append(probe);
+      const ink = getComputedStyle(probe).color.match(/\d+/g).map(Number);
+      probe.remove();
+      const points = [[], []];
+      const at = (x,y) => 4 * (y * width + x);
+      for (let y = 45; y < height - 35; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = at(x,y);
+          if (pixels[i+3] !== 255 || !ink.every((c,k) => pixels[i+k] === c)) continue;
+          if (x > width * .12 && x < width * .32) points[0].push([x,y]);
+          if (x > width * .74 && x < width * .91) points[1].push([x,y]);
+        }
+      }
+      if (points.some(group => group.length < 6)) return false;
+      const centers = points.map(group => {
+        const center = group.reduce(([x,y], [a,b]) => [x+a,y+b], [0,0]).map(n => Math.round(n / group.length));
+        return center;
+      });
+      const grounds = centers.map(([x,y]) => [...pixels.slice(at(x+8,y+7), at(x+8,y+7)+4)]);
+      const lum = ([r,g,b]) => .2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b);
+      function linear(c) { c /= 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }
+      probe.style.color = "var(--canvas)";
+      el.parentNode.append(probe);
+      const pageRgb = getComputedStyle(probe).color.match(/\d+/g).map(Number);
+      probe.remove();
+      const ratios = grounds.map((pixel) => {
+        const a = pixel[3] / 255;
+        const ground = lum(pageRgb.map((value,i) => a * pixel[i] + (1-a) * value));
+        const foreground = lum(ink);
+        return (Math.max(ground,foreground) + .05) / (Math.min(ground,foreground) + .05);
+      });
+      return { centers, grounds, ratios, width, height };
+    }, await mixedCanvas.elementHandle());
+    const mark = await paint.jsonValue();
+    await paint.dispose();
+    assert(mark.grounds[0][3] > 250 && mark.grounds[1][3] < 20, `目标点须一个压在柱上、一个在背景上：${JSON.stringify(mark)}`);
+    assert(mark.ratios.every(ratio => ratio >= 3), `${colorScheme} 柱上和柱外的图形对比都至少 3:1：${JSON.stringify(mark)}`);
+    const box = await mixedCanvas.boundingBox();
+    await mixedCanvas.click({position:{x:mark.centers[0][0] * box.width / mark.width, y:mark.centers[0][1] * box.height / mark.height}});
+    await figure("预估与实测").getByText(/已选：预估.*甲日.*4 吨/).waitFor();
+    await page.mouse.move(0, 0);
+    if (evidence) await mixedPlot.screenshot({path:join(evidence,`预估与实测-${colorScheme}.png`)});
     for (const [title, ratios] of [["签收阶段转化", [1,.9,.8,.75]], ["订单阶段转化", [1,.4,.1,0]]]) {
       const plot = figure(title).locator(".plot");
       const canvas = plot.locator("canvas");
@@ -225,6 +276,7 @@ async function statistics(page) {
   }
   await page.setViewportSize({width:1360,height:900});
   await page.emulateMedia({colorScheme:null});
+  console.log("PASS 柱线图浅色与深色：柱上及柱外数据点对比至少 3:1，点选保持原数");
   console.log("PASS 漏斗浅色与深色：正数宽度同比例、实际零值空带、工具提示及选中原数");
 
   const annual = figure("四十年年度观测");

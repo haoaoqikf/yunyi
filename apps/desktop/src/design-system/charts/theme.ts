@@ -20,10 +20,15 @@ function readChartTheme() {
   probe.hidden = true;
   probe.style.forcedColorAdjust = "none";
   document.body.append(probe);
-  const color = (variable: string) => {
-    probe.style.color = "var(" + variable + ")";
-    return getComputedStyle(probe).color;
+  const resolve = (value: string) => {
+    probe.style.color = value;
+    const resolved = getComputedStyle(probe).color;
+    // CSS color-mix serializes as color(srgb …); zrender's interactive states expect rgb().
+    const srgb = /^color\(srgb ([^ ]+) ([^ ]+) ([^)]+)\)$/.exec(resolved);
+    return srgb ? `rgb(${srgb.slice(1).map(value => Math.round(Number(value) * 255)).join(", ")})` : resolved;
   };
+  const color = (variable: string) => resolve(`var(${variable})`);
+  const series = ["--data-primary", "--data-secondary", "--data-tertiary", "--data-quaternary"];
   try {
     return {
       line: color("--data-primary"),
@@ -32,7 +37,9 @@ function readChartTheme() {
       surface: color("--surface"),
       ink: color("--ink"),
       fontFamily: getComputedStyle(probe).fontFamily,
-      series: ["--data-primary", "--data-secondary", "--data-tertiary", "--data-quaternary"].map(color),
+      series: series.map(color),
+      mixedBar: series.map(variable => resolve(
+        `color-mix(in srgb, var(${variable}) var(--data-mixed-fill-weight), var(--figure-surface))`)),
       stageOutline: color("--data-stage-outline"),
       stages: ["--data-stage-1", "--data-stage-2", "--data-stage-3", "--data-stage-4"].map(color),
     };
