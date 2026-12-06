@@ -41,6 +41,37 @@ async function run({page, ask, verify, shot}) {
   await request.locator(".diagram-viewport").getByText("返回订单摘要", {exact:true}).waitFor();
   assert.equal(await reply.getByRole("button", {name:"在右侧打开", exact:true}).count(), 1);
   await verify("E02", reply);
+  for (const [width, height, colorScheme] of [[390, 845, "dark"], [1440, 1040, "light"]]) {
+    await page.setViewportSize({width, height});
+    await page.emulateMedia({colorScheme, reducedMotion:"reduce"});
+    await fitsDiagram(page, architecture);
+    const headers = await architecture.locator("[data-diagram-layer]").evaluateAll(groups => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d");
+      const luminance = value => {
+        ctx.fillStyle = value;
+        ctx.fillRect(0, 0, 1, 1);
+        const pixel = ctx.getImageData(0, 0, 1, 1).data;
+        return [0.2126, 0.7152, 0.0722].reduce((total, weight, i) => {
+          const channel = pixel[i] / 255;
+          return total + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+        }, 0);
+      };
+      return groups.map(group => {
+        const text = group.querySelector("text");
+        const style = getComputedStyle(text);
+        const fg = luminance(style.fill), bg = luminance(getComputedStyle(group.querySelector("rect")).fill);
+        return {text: text.textContent, contrast:(Math.max(fg,bg) + 0.05) / (Math.min(fg,bg) + 0.05),
+          size: parseFloat(style.fontSize), weight: Number(style.fontWeight)};
+      });
+    });
+    assert.deepEqual(headers.map(({text}) => text), ["接入层", "服务层", "数据层"]);
+    assert(headers.every(({contrast,size,weight}) => contrast >= 7 && size >= 13 && weight >= 600),
+      `${colorScheme} 架构分组名相对真实分组底色至少 7:1，标题字重与大小清楚：${JSON.stringify(headers)}`);
+    console.log("PASS architecture headers", colorScheme, headers.map(({contrast}) => contrast.toFixed(2)));
+    await shot("E02-architecture-" + colorScheme, architecture);
+  }
 
   reply = await ask("做一个导出任务的内置组合面板，比照状态图和时序图。", "状态变化以任务回执为准。");
   const state = figure(reply, "导出任务状态");

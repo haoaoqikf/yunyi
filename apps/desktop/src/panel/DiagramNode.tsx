@@ -232,11 +232,11 @@ export function DiagramView({ node }: { node: DiagramNode }) {
             </marker>
           </defs>
           {shape.layers.map((layer) => (
-            <g key={layer.rank}>
+            <g key={layer.rank} data-diagram-layer>
               <rect x={layer.x} y={layer.y} width={layer.width} height={layer.height}
                 rx="12" fill="var(--fill)" stroke="var(--line)" />
-              <text x={layer.x + 12} y={layer.y + 16} fontSize="11" fill="var(--muted)">
-                {lines(layer.label, Math.min(40, Math.floor((layer.width - 24) / 6)))[0]}
+              <text x={layer.x + 12} y={layer.y + 17} fontSize="13" fontWeight="600" fill="var(--ink)">
+                {lines(layer.label, Math.min(40, Math.floor((layer.width - 24) / 7)))[0]}
               </text>
             </g>
           ))}
