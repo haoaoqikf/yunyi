@@ -910,11 +910,14 @@ fieldset p.setting-hint {
 .settings-editor label:not(.ds-check-field) { display: block; margin-block: var(--space-2); }
 .settings-editor .ds-check-field { margin-block: var(--space-2); }
 .settings-editor input:not([type="checkbox"]), .settings-editor select { width: 100%; }
+.settings-editor .settings-field-error { display: block; margin-top: var(--space-1); color: var(--warning);
+  font: var(--text-secondary) var(--font-ui); overflow-wrap: anywhere; }
+.settings-editor input[aria-invalid="true"] { border-color: var(--warning); }
 .settings-editor details { border-block: 1px solid var(--line); padding-block: var(--space-2); }
 .settings-model {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
-  align-items: end;
+  align-items: start;
   gap: 0 var(--space-3);
   padding-block-end: var(--space-2);
   border-block-end: 1px solid var(--line);

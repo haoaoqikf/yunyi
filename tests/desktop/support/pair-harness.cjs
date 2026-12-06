@@ -85,7 +85,27 @@ async function pairs(group, page, data) {
     const capture = mode !== "preview" || capturePreview;
     try {
       const audit = await handles(panel,row,mode);
-      if (mode === "wide") await verifyDetail(panel,row);
+      if (mode === "wide") {
+        if (/^P11[35]$/.test(row.id)) {
+          // Measure visible canvas gridlines, not just the equal height of the outer containers.
+          const starts = await panel.locator("figure .plot canvas").evaluateAll(nodes => nodes.map(canvas => {
+            const {width, height} = canvas;
+            const top = canvas.getBoundingClientRect().top;
+            const dpr = height / canvas.getBoundingClientRect().height;
+            const pixels = canvas.getContext("2d").getImageData(0, 0, width, Math.min(height, Math.ceil(60 * dpr))).data;
+            for (let y = 0; y < pixels.length / (width * 4); y++) {
+              let occupied = 0;
+              for (let x = 0; x < width; x++) if (pixels[(y * width + x) * 4 + 3] > 18) occupied++;
+              if (occupied > width * 0.55) return top + y / dpr;
+            }
+            return null;
+          }));
+          assert(starts.length === 2 && starts.every(value => value !== null), "未读到两张图的网格顶边");
+          audit.gridTopDelta = Math.abs(starts[0] - starts[1]);
+          assert(audit.gridTopDelta <= 2, `并排绘图区上沿错位 ${audit.gridTopDelta}px`);
+        }
+        await verifyDetail(panel,row);
+      }
       if (capture) await snapshot(panel,row,mode);
       return audit;
     } catch (error) {

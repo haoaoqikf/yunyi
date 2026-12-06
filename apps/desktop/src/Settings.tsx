@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useNativeDialog } from "./design-system/components/useNativeDialog";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
@@ -120,27 +120,51 @@ function ProviderEditor({ provider, close, saved }: {
   const [status, setStatus] = useState("");
 
   const dialog = useNativeDialog();
+  const fieldBase = useId();
+  type NumericField = "size" | "output";
+  const [fieldError, setFieldError] = useState<{ index: number; field: NumericField; message: string }>();
+  const fieldId = (index: number, field: NumericField) => `${fieldBase}-${index}-${field}`;
+  useEffect(() => {
+    if (!fieldError) return;
+    const input = document.getElementById(`${fieldBase}-${fieldError.index}-${fieldError.field}`);
+    input?.closest("label")?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    input?.focus({ preventScroll: true });
+  }, [fieldBase, fieldError]);
 
   function changeModel(index: number, change: Partial<ReturnType<typeof newModel>>) {
+    if (fieldError?.index === index && (fieldError.field in change || "unit" in change)) setFieldError(undefined);
     setDraft({ ...draft, models: draft.models.map((m, i) => i === index ? { ...m, ...change } : m) });
   }
+  function errorProps(index: number, field: NumericField) {
+    const invalid = fieldError?.index === index && fieldError.field === field;
+    return { id: fieldId(index, field), "aria-invalid": invalid || undefined,
+      "aria-describedby": invalid ? `${fieldId(index, field)}-error` : undefined };
+  }
+  function inlineError(index: number, field: NumericField) {
+    return fieldError?.index === index && fieldError.field === field &&
+      <span id={`${fieldId(index, field)}-error`} role="alert" className="settings-field-error">{fieldError.message}</span>;
+  }
   async function submit(test: boolean) {
-    setBusy(true);
     setStatus("");
+    const models = [];
+    for (const [index, m] of draft.models.entries()) {
+      const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
+      const context_window = Math.round(tokens);
+      if (!Number.isSafeInteger(context_window) || context_window < 8192 ||
+          Math.abs(tokens - context_window) > Number.EPSILON * Math.abs(tokens)) {
+        setFieldError({ index, field: "size", message: "上下文窗口须换算为至少 8192 个完整 Token。" }); return;
+      }
+      const max_output_tokens = m.output.trim() ? Number(m.output) : undefined;
+      if (max_output_tokens !== undefined && (!Number.isSafeInteger(max_output_tokens) || max_output_tokens < 1)) {
+        setFieldError({ index, field: "output", message: "最大输出须为正整数 Token。" }); return;
+      }
+      models.push({ id: m.id.trim(), context_window, max_output_tokens, image_input: m.image_input });
+    }
+    setFieldError(undefined);
+    setBusy(true);
     try {
-      const config = { ...draft, models: draft.models.map((m) => {
-        const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
-        const context_window = Math.round(tokens);
-        if (!Number.isSafeInteger(context_window) || context_window < 8192 ||
-            Math.abs(tokens - context_window) > Number.EPSILON * Math.abs(tokens))
-          throw new Error("上下文窗口须换算为至少 8192 个完整 Token。");
-        const max_output_tokens = m.output.trim() ? Number(m.output) : undefined;
-        if (max_output_tokens !== undefined && (!Number.isSafeInteger(max_output_tokens) || max_output_tokens < 1))
-          throw new Error("最大输出须为正整数 Token。");
-        return { id: m.id.trim(), context_window, max_output_tokens, image_input: m.image_input };
-      }) };
       await call(test ? "provider.test" : "provider.save", {
-        config, id: provider?.id, key: remove ? "" : key || undefined,
+        config: { ...draft, models }, id: provider?.id, key: remove ? "" : key || undefined,
       });
       if (test) setStatus("连接成功");
       else await saved();
@@ -167,6 +191,7 @@ function ProviderEditor({ provider, close, saved }: {
             const name = e.target.value;
             const entry = presets.find(([label]) => label === name);
             setPreset(name);
+            setFieldError(undefined);
             setKey("");
             setDraft({ ...blank(), name: entry?.[0] ?? "", base_url: entry?.[1] ?? "" });
           }}>
@@ -193,23 +218,25 @@ function ProviderEditor({ provider, close, saved }: {
           <h4>模型配置</h4>
           {draft.models.map((m, i) => <div className="settings-model" key={i}>
             <label>模型 ID<Input required value={m.id} onChange={(e) => changeModel(i, { id: e.target.value })} /></label>
-            <label>上下文窗口<NumberInput step="any" min="0" placeholder="256" value={m.size}
-              onChange={(e) => changeModel(i, { size: e.target.value })} /></label>
+            <label>上下文窗口<NumberInput {...errorProps(i, "size")} aria-label="上下文窗口" step="any" min="0" placeholder="256" value={m.size}
+              onChange={(e) => changeModel(i, { size: e.target.value })} />{inlineError(i, "size")}</label>
             <label>单位<Select value={m.unit} onChange={(e) => {
               const unit = e.target.value as Unit;
               const tokens = m.size ? Math.round(Number(m.size) * units[m.unit]) : 262144;
               changeModel(i, { unit, size: String(tokens / units[unit]) });
             }}><option>K</option><option>M</option></Select></label>
-            <label>最大输出（Token）<NumberInput min="1" placeholder="16384" value={m.output}
-              onChange={(e) => changeModel(i, { output: e.target.value })} /></label>
+            <label>最大输出（Token）<NumberInput {...errorProps(i, "output")} aria-label="最大输出（Token）" min="1" placeholder="16384" value={m.output}
+              onChange={(e) => changeModel(i, { output: e.target.value })} />{inlineError(i, "output")}</label>
             <label>图片输入<Select value={m.image_input} onChange={(e) =>
               changeModel(i, { image_input: e.target.value as ImageInput })}>
               <option value="unknown">未确定</option>
               <option value="supported">支持</option>
               <option value="unsupported">不支持</option>
             </Select></label>
-            {draft.models.length > 1 && <Button variant="quiet" onClick={() =>
-              setDraft({ ...draft, models: draft.models.filter((_, j) => i !== j) })}>移除模型</Button>}
+            {draft.models.length > 1 && <Button variant="quiet" onClick={() => {
+              setFieldError(undefined);
+              setDraft({ ...draft, models: draft.models.filter((_, j) => i !== j) });
+            }}>移除模型</Button>}
           </div>)}
           <Button variant="quiet" onClick={() => setDraft({ ...draft, models: [...draft.models, newModel()] })}>添加模型</Button>
         </>}

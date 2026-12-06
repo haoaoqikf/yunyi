@@ -264,9 +264,20 @@ async function progressive(page, { data }) {
   const context = dialog.getByRole("spinbutton", {name:"上下文窗口"});
   await context.fill("1");
   await dialog.getByRole("button", {name:"保存供应商"}).click();
-  await dialog.getByText("上下文窗口须换算为至少 8192 个完整 Token。", {exact:true}).waitFor();
+  const contextError = dialog.getByRole("alert").getByText("上下文窗口须换算为至少 8192 个完整 Token。", {exact:true});
+  await contextError.waitFor();
+  await page.waitForFunction((input) => {
+    const message = document.getElementById(input.getAttribute("aria-describedby"));
+    const scroller = input.closest(".settings-fields");
+    const frame = scroller.getBoundingClientRect();
+    const actions = input.closest("form").querySelector(".settings-actions").getBoundingClientRect();
+    return document.activeElement === input && input.getBoundingClientRect().top >= frame.top &&
+      message.getBoundingClientRect().bottom <= Math.min(frame.bottom, actions.top);
+  }, await context.elementHandle());
   await businessShot(page, "S03", "invalid-context-validation");
   await context.fill("128");
+  await contextError.waitFor({state:"detached"});
+  assert.equal(await context.getAttribute("aria-invalid"), null);
   await dialog.getByRole("spinbutton", {name:"最大输出（Token）"}).fill("4096");
   await dialog.getByRole("combobox", {name:"图片输入"}).selectOption("supported");
   await dialog.getByRole("button", {name:"保存供应商"}).click();

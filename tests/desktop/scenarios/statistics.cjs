@@ -296,7 +296,9 @@ async function statistics(page) {
       probe.remove();
       const points = [[], []];
       const at = (x,y) => 4 * (y * width + x);
-      for (let y = 45; y < height - 35; y++) {
+      // Measure inside the current grid, excluding the legend below and allowing high data points near the top.
+      const scale = height / el.getBoundingClientRect().height;
+      for (let y = Math.floor(10 * scale); y < height - 58 * scale; y++) {
         for (let x = 0; x < width; x++) {
           const i = at(x,y);
           if (pixels[i+3] !== 255 || !ink.every((c,k) => pixels[i+k] === c)) continue;

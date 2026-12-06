@@ -152,6 +152,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   };
   const tooltip = chartTooltip(colors);
   const lineChart = node.kind === "line" || node.kind === "area";
+  // Keep comparable plots on the same top baseline whether or not a legend is present.
+  const legendBelow = lineChart || node.kind === "mixed";
   const endLabels = node.kind === "line" && node.series.length === 2 && !node.stack;
   const lineMark = (index: number) => ({
     lineStyle: { color: color(index), width: 2.25, type: (["solid", "dashed", "dotted"] as const)[index % 3] },
@@ -163,13 +165,13 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   });
   const cartesian = {
     animation: false,
-    legend: lineChart ? { ...legend, top: undefined, bottom: 0, left: 0 } : legend,
+    legend: legendBelow ? { ...legend, top: undefined, bottom: 0, left: lineChart ? 0 : "center" } : legend,
     tooltip: { trigger: "axis", ...tooltip },
     grid: {
       left: data.mode === "heatmap" || node.horizontal ? 32 : 12,
       right: endLabels ? 74 : 10,
-      top: legend.show && !lineChart ? 40 : 12,
-      bottom: lineChart && legend.show ? 58 : 36,
+      top: legend.show && !legendBelow ? 40 : 12,
+      bottom: legendBelow && legend.show ? 58 : 36,
       containLabel: true,
     },
     ...axisOptions(node, data, colors),
