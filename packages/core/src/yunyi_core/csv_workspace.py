@@ -16,8 +16,10 @@ ACTION_LABELS = {"csv_view": "应用 CSV 筛选和汇总"}
 MAX_ROWS = 5000
 VISIBLE_ROWS = 80
 EVIDENCE_PER_ROW = 20
-_FIELDS = ("group", "value", "subtract", "target", "filter", "equals", "bucket")
+_FIELDS = ("group", "value", "subtract", "target", "filter", "equals", "bucket", "currencyUnit")
 _COLUMN_FIELDS = _FIELDS[:5]
+_CURRENCY = re.compile(r"[(（](万元|元)[)）]$")
+_CURRENCY_SCALE = {"元": Decimal(1), "万元": Decimal(10000)}
 _INTERVALS = {"5", "10", "15", "30", "60"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})", re.ASCII)
@@ -84,6 +86,11 @@ def _options(args, header):
     if result["bucket"] and (result["bucket"] not in _INTERVALS or not result["group"] or not result["value"]
                              or result["subtract"] or result["target"]):
         raise UserError("定时分组需选择时间列和数值列，不与逐行扣减或目标对照混用。")
+    amounts = [result[key] for key in ("value", "subtract", "target") if result[key]]
+    currency_columns = [col for col in amounts if _CURRENCY.search(col)]
+    if ((currency_columns and len(currency_columns) != len(amounts))
+            or (result["currencyUnit"] and (result["currencyUnit"] not in _CURRENCY_SCALE or not currency_columns))):
+        raise UserError("金额换算只用于明确标为（元）或（万元）的金额列；不能混用未知单位。")
     return result
 
 
@@ -109,7 +116,7 @@ def followup(text, previous, state):
                            r"(?:[，,；;\s]*减去\s*" + _FIELD + r")?(?:[，,；;\s]*对照\s*" + _FIELD + r")?", text):
         cols = ["".join(v or "" for v in m.groups()[i:i + 4]).strip() for i in range(0, 16, 4)]
         next_selection.update(zip(("group", "value", "subtract", "target"), cols))
-        next_selection["bucket"] = ""
+        next_selection.update(bucket="", currencyUnit="")
     else:
         return None
     return _options(next_selection, state.get("csv", {}).get("columns", []))
@@ -129,6 +136,25 @@ def _number(value, column, line):
     if not _DECIMAL.fullmatch(value):
         raise UserError(f"第 {line} 行「{column}」不是受支持的十进制数；本次未生成汇总。")
     return Decimal(value)
+
+
+def _currency_unit(options):
+    if options["currencyUnit"]:
+        return options["currencyUnit"]
+    source = _CURRENCY.search(options["value"])
+    return source[1] if source else ""
+
+
+def _amount(raw, column, line, unit):
+    value = _number(raw, column, line)
+    if value is None or not unit:
+        return value
+    source = _CURRENCY.search(column)[1]
+    return value * _CURRENCY_SCALE[source] / _CURRENCY_SCALE[unit]
+
+
+def _amount_label(column, unit):
+    return _CURRENCY.sub(f"（{unit}）", column) if unit else column
 
 
 def _trim(value, limit=180):
@@ -168,6 +194,7 @@ def _geo_rows(headers, visible):
 def _time_buckets(filtered, indices, options, fields, summary, evidence):
     minutes = int(options["bucket"])
     time_col, measure = options["group"], options["value"]
+    currency = _currency_unit(options)
     windows = defaultdict(lambda: {"sum": Decimal(0), "count": 0, "sources": []})
     width = timedelta(minutes=minutes)
     try:
@@ -181,7 +208,7 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
             except (ValueError, OverflowError) as exc:
                 raise UserError(f"第 {line} 行「{time_col}」需要带时区的 ISO 8601 时间，例如 2026-01-01T08:00:00+08:00。") from exc
             entry = windows[start]
-            value = _number(cells[indices[measure]], measure, line)
+            value = _amount(cells[indices[measure]], measure, line, currency)
             if value is not None:
                 entry["sum"] += value
                 entry["count"] += 1
@@ -199,7 +226,8 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
                      "values": {"group": label, "value": _format(value) if value is not None else "—",
                                 "count": str(entry["count"])},
                      "evidence": [evidence(line, cells) for line, cells in entry["sources"][:EVIDENCE_PER_ROW]]})
-    summary += f"\n每 {minutes} 分钟 · {len(windows)} 个窗口 · 按 UTC 窗口起点分组，计算「{measure}」平均值。"
+    label_measure = _amount_label(measure, currency)
+    summary += f"\n每 {minutes} 分钟 · {len(windows)} 个窗口 · 按 UTC 窗口起点分组，计算「{label_measure}」平均值。"
     summary += "\n无样本的窗口不填补；空数值不作为零。"
     if len(windows) > len(rows):
         summary += f" 仅显示前 {len(rows)} 个窗口。"
@@ -207,12 +235,13 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
         summary += f" 每组展示前 {EVIDENCE_PER_ROW} 条依据；完整内容见原始 CSV。"
     result = {"state": fields, "rows": rows, "summary": summary,
               "columns": [{"key": k, "label": v} for k, v in
-                          [("group", "窗口起点（UTC）"), ("value", f"{measure}平均值"), ("count", "样本数")]]}
+                          [("group", "窗口起点（UTC）"), ("value", f"{label_measure}平均值"), ("count", "样本数")]]}
     if 2 <= len(rows) <= 24 and any(value is not None for value in averages):
         # Bars do not imply a continuous value across intervals with no observations.
         result["visual"] = {"type": "panel", "title": "分时均值", "layout": {
             "type": "chart", "kind": "bar", "title": "分时均值", "x": {"label": "窗口起点（UTC）"},
-            "y": {"label": _trim(measure, 24)}, "categories": labels,
+            "y": {"label": _trim(_CURRENCY.sub("", measure) if currency else measure, 24),
+                  **({"unit": currency} if currency else {})}, "categories": labels,
             "series": [{"label": "平均值", "values": averages}], "select": "point"}}
         result["visualEvidence"] = [{"path": "", "index": i, "rowKey": row["key"]} for i, row in enumerate(rows)]
     return result
@@ -251,14 +280,15 @@ def project(sources, selection, read):
     if options["bucket"]:
         return _time_buckets(filtered, indices, options, fields, base_summary, evidence)
 
+    currency = _currency_unit(options)
     buckets = defaultdict(lambda: {"amount": Decimal(0), "plan": Decimal(0), "count": 0, "plans": 0, "rows": []})
     try:
         for line, cells in filtered:
             category = cells[indices[group]] if group else ""
             b = buckets[category]
-            actual = _number(cells[indices[measure]], measure, line)
-            offset = _number(cells[indices[subtract]], subtract, line) if subtract else Decimal(0)
-            planned = _number(cells[indices[target]], target, line) if target else None
+            actual = _amount(cells[indices[measure]], measure, line, currency)
+            offset = _amount(cells[indices[subtract]], subtract, line, currency) if subtract else Decimal(0)
+            planned = _amount(cells[indices[target]], target, line, currency) if target else None
             # A blank operand is unknown, never an implicit zero.
             if actual is not None and offset is not None:
                 b["amount"] += actual - offset
@@ -269,7 +299,9 @@ def project(sources, selection, read):
             b["rows"].append((line, cells))
     except UserError as exc:
         return {"status": "failed", "columns": [], "rows": [], "state": fields, "summary": str(exc)}
-    metric = f"{measure} − {subtract}" if subtract else measure
+    displayed_measure, displayed_subtract, displayed_target = (
+        _amount_label(label, currency) for label in (measure, subtract, target))
+    metric = f"{displayed_measure} − {displayed_subtract}" if subtract else displayed_measure
     total = sum((b["amount"] for b in buckets.values()), Decimal(0))
     total_target = sum((b["plan"] for b in buckets.values()), Decimal(0))
     inputs = sum(b["count"] for b in buckets.values())
@@ -285,7 +317,7 @@ def project(sources, selection, read):
                      "evidence": [evidence(line, cells) for line, cells in b["rows"][:EVIDENCE_PER_ROW]]})
     summary = f"{base_summary}\n{metric}合计：{_format(total) if inputs else '—'}"
     if target:
-        summary += f" · {target}合计：{_format(total_target) if target_inputs else '—'}"
+        summary += f" · {displayed_target}合计：{_format(total_target) if target_inputs else '—'}"
         if inputs == len(filtered) == target_inputs and total_target != 0:
             summary += f" · 比值：{_format((total * 100 / total_target).quantize(Decimal('0.01')))}%"
     if inputs < len(filtered) or (target and target_inputs < len(filtered)):
@@ -296,7 +328,7 @@ def project(sources, selection, read):
         summary += f"\n每组列出前 {EVIDENCE_PER_ROW} 条依据；完整内容见原始 CSV。"
     result = {"columns": [{"key": k, "label": v} for k, v in
                           [("group", group or "范围"), ("value", _trim(metric, 100)),
-                           *((("target", target),) if target else ()), ("count", "参与计算行数")]],
+                           *((("target", displayed_target),) if target else ()), ("count", "参与计算行数")]],
               "rows": rows, "summary": summary, "state": fields}
     names = [category or "（空白）" for category in buckets]
     if (group and 2 <= len(buckets) <= 24 and inputs and len(names) == len(set(names))
@@ -305,7 +337,7 @@ def project(sources, selection, read):
         series = [{"label": "汇总", "values": [float(b["amount"]) if b["count"] else None for b in valid]}]
         result["visual"] = {"type": "panel", "title": "分组汇总", "layout": {
             "type": "chart", "kind": "bar", "x": {"label": group},
-            "y": {"label": "数值"}, "categories": names, "series": series, "select": "point"}}
+            "y": {"label": "数值", **({"unit": currency} if currency else {})}, "categories": names, "series": series, "select": "point"}}
         result["visualEvidence"] = [{"path": "", "index": index, "rowKey": row["key"]}
                                     for index, row in enumerate(rows)]
     return result

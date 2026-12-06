@@ -60,3 +60,44 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
   assert.equal(original.rows[0].values.value, "70");
   record(48, "5→10 分钟重分组，表、图、证据同步", "真实 CSV UTC 分桶、用原始样本重算 76.666667，图表及表格同步，0 与空分开，上一版本保持 70");
 };
+
+exports.reviewCurrencyUnits = async function reviewCurrencyUnits(page, { upload, tasks, summary, record, rpc }) {
+  await upload("预算口径.csv",
+    "项目,预算（元）,扣减（万元）,上限（万元）\n甲,180000,0,18\n乙,20000,0.5,2\n", "打开预算口径 CSV。");
+  await summary.getByText(/原始视图/).waitFor();
+  const controls = tasks.locator(".structured-csv-controls");
+  await controls.locator("summary").click();
+  await controls.getByLabel("汇总数值列").selectOption("预算（元）");
+  await controls.getByLabel("按列分组").selectOption("项目");
+  await controls.getByLabel("逐行减去").selectOption("扣减（万元）");
+  await controls.getByLabel("对照列").selectOption("上限（万元）");
+  const apply = controls.getByRole("button", { name: "应用", exact: true });
+  await apply.click();
+  await summary.getByText(/合计：195000.*上限（元）合计：200000.*97.5%/).waitFor();
+  const before = (await rpc("timeline")).structuredAnalyses[0];
+
+  await controls.getByLabel("显示金额单位", { exact: true }).selectOption("万元");
+  await apply.click();
+  await summary.getByText(/合计：19.5.*上限（万元）合计：20.*97.5%/).waitFor();
+  const table = tasks.getByRole("table", { name: "分析结果", exact: true });
+  await table.getByRole("columnheader", { name: "预算（万元） − 扣减（万元）", exact: true }).waitFor();
+  const row = table.getByRole("row", { name: /甲/ });
+  assert.equal(await row.getByRole("cell").first().innerText(), "18");
+  assert.equal(await table.getByRole("row", { name: /乙/ }).getByRole("cell").first().innerText(), "1.5");
+  const chart = tasks.getByRole("figure", { name: "分组汇总", exact: true });
+  await chart.locator('summary[aria-label="图表选项"]').click();
+  await chart.getByRole("button", { name: "数据", exact: true }).click();
+  const readout = chart.getByRole("table", { name: "图表数据", exact: true });
+  await readout.getByRole("columnheader", { name: /万元/ }).waitFor();
+  assert.equal(await readout.getByRole("row", { name: /甲/ }).getByRole("cell").last().innerText(), "18");
+
+  await row.getByRole("button", { name: "核对", exact: true }).click();
+  const detail = page.getByRole("complementary", { name: "分析依据", exact: true });
+  await detail.locator("details").filter({ hasText: "CSV 第 2 行" }).locator("summary").click();
+  await detail.getByText(/预算（元）：180000/).waitFor();
+  const after = (await rpc("timeline")).structuredAnalyses[0];
+  assert.equal(before.id, after.id);
+  assert.equal(after.version, before.version + 1);
+  assert.equal(before.evidence[0].resource.id, after.evidence[0].resource.id);
+  record(54, "元与万元统一换算，原件口径不变", "混用两种显式单位的真实 CSV 按汇总单位统一，图、表及摘要同步；原始 180000 元保留，比值不因显示单位改变");
+};

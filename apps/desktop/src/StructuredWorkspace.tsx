@@ -44,10 +44,10 @@ export type StructuredSnapshot = {
   drafts?: { title: string; items: { key: string; text: string }[] };
 };
 
-const csvFields = ["group", "value", "subtract", "target", "filter", "equals", "bucket"] as const;
+const csvFields = ["group", "value", "subtract", "target", "filter", "equals", "bucket", "currencyUnit"] as const;
 type CsvSelection = Record<typeof csvFields[number], string>;
 const csvLabels = {
-  filter: "筛选列", equals: "等于", group: "按列分组", value: "汇总数值列", subtract: "逐行减去", target: "对照列", bucket: "时间窗口",
+  filter: "筛选列", equals: "等于", group: "按列分组", value: "汇总数值列", subtract: "逐行减去", target: "对照列", bucket: "时间窗口", currencyUnit: "显示金额单位",
 } as const;
 
 function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; action: StructuredAction }) {
@@ -56,15 +56,18 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
   const [edit, setEdit] = useState<{ version: number; fields: CsvSelection }>();
   const fields = edit?.version === snapshot.version ? edit.fields : settings;
   const busy = snapshot.status === "loading";
+  const isCurrency = (name: string) => /[(（](万元|元)[)）]$/u.test(name);
+  const eligible = (value: CsvSelection) => Boolean(value.value) && [value.value, value.subtract, value.target].filter(Boolean).every(isCurrency);
   function change(key: keyof CsvSelection, value: string) {
     const next = { ...fields, [key]: value };
     if (key === "value" && !value) Object.assign(next, { group: "", subtract: "", target: "", bucket: "" });
     if (key === "filter" && !value) next.equals = "";
     if (key === "group" && !value) next.bucket = "";
     if (key === "bucket" && value) Object.assign(next, { subtract: "", target: "" });
+    if (!eligible(next)) next.currencyUnit = "";
     setEdit({ version: snapshot.version, fields: next });
   }
-  function select(key: Exclude<keyof CsvSelection, "equals" | "bucket">, hint: string, disabled = false) {
+  function select(key: Exclude<keyof CsvSelection, "equals" | "bucket" | "currencyUnit">, hint: string, disabled = false) {
     return <label><span>{csvLabels[key]}</span>
       <Select value={fields[key]} onChange={e => change(key, e.target.value)} disabled={disabled}>
         <option value="">{hint}</option>
@@ -92,6 +95,12 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
         </Select></label>
         {select("subtract", "不减", !fields.value || !!fields.bucket)}
         {select("target", "不对照", !fields.value || !!fields.bucket)}
+        {eligible(fields) && <label><span>{csvLabels.currencyUnit}</span>
+          <Select aria-label={csvLabels.currencyUnit} value={fields.currencyUnit}
+            onChange={event => change("currencyUnit", event.target.value)}>
+            <option value="">以汇总列为准</option><option value="元">元</option><option value="万元">万元</option>
+          </Select>
+        </label>}
       </fieldset>
       <div><Button type="submit" disabled={busy || columns.length === 0
         || csvFields.every(key => fields[key] === settings[key])}>应用</Button>

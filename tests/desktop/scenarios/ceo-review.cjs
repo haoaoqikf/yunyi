@@ -6,7 +6,7 @@ const path = require("node:path");
 const { businessShot } = require("../support/business-evidence.cjs");
 const { reviewDocuments, reviewStorageOriginal } = require("./ceo-documents.cjs");
 const { reviewParallel } = require("./ceo-parallel.cjs");
-const { reviewTimeWindows } = require("./ceo-time-windows.cjs");
+const { reviewTimeWindows, reviewCurrencyUnits } = require("./ceo-time-windows.cjs");
 const { reviewSuppliers } = require("./ceo-suppliers.cjs");
 
 exports.ceoReview = async function ceoReview(page, { calls, data, events, request, restart, stageDocuments, ageTimeline, waitForCheckpoint, disconnect, reconnect, holdResponse }) {
@@ -797,4 +797,5 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   if (detailPreserved) record(103, "无效组件不泄漏结构，并保留说明", "实际核心拒绝无效节点，仍保留文字说明");
   else record(103, "无效组件应保留可用说明", "界面未泄漏结构，但只给失败重试；原说明缺失", "gap");
   await reviewTimeWindows(page, { upload, tasks, summary, record, rpc });
+  await reviewCurrencyUnits(page, { upload, tasks, summary, record, rpc });
 };

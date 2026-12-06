@@ -29,7 +29,7 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
   const values = plot.getByRole("table", { name: "图表数据", exact: true });
   await values.getByRole("columnheader", { name: /累计值.*万元/ }).waitFor();
   assert.equal(await values.getByRole("row", { name: /基准/ }).getByRole("cell").last().innerText(), String(sourceYuan / 10000));
-  record(54, "原报价以元呈现、预算图按万元核对", "独立复算 180000 / 10000 = 18，实际预算图读数显示 18 万元；未验自动换算或切换单位", "partial");
+  record("unit-readout", "原报价以元呈现、预算图按万元核对", "独立复算 180000 / 10000 = 18，实际预算图读数显示 18 万元；未验自动换算或切换单位", "partial");
   await values.getByRole("row", { name: /配送扣减.*[−-]1/ }).waitFor();
   await values.getByRole("row", { name: /不变项.*0/ }).waitFor();
   record(55, "瀑布图不用只靠颜色理解扣减", "读数表明示扣减 −1 和真实零；图表单位为万元");
