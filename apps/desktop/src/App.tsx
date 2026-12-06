@@ -721,7 +721,6 @@ export default function App() {
   }, [utility, modals.length, panel]);
   function openSettings() {
     invalidateNavigation();
-    sideSurface.clear();
     setSettingsOpened(true);
     setPanel("设置");
   }
@@ -895,6 +894,10 @@ export default function App() {
     composerRevision.current++;
     setInput("");
     setNotice("");
+    if (intent.kind === "settings") {
+      openSettings();
+      return;
+    }
     if (intent.kind === "conversation") {
       setStandby(false);
       setStartupAttention(undefined);
@@ -1199,13 +1202,14 @@ export default function App() {
     && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending;
 
   const nativeCaption = isTauri();
+  const showSurfaces = panel === "对话" && !utility;
   return (
     <WorkspaceLayout
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
-      showDiscovery={!utility && sideSurface.discoveryVisible && !showWorkspaceProgress}
-      rightLayout={utility ? "closed" : previewLayout.layout}
-      showProgress={!utility && showWorkspaceProgress}
+      showDiscovery={showSurfaces && sideSurface.discoveryVisible && !showWorkspaceProgress}
+      rightLayout={showSurfaces ? previewLayout.layout : "closed"}
+      showProgress={showSurfaces && showWorkspaceProgress}
       data-utility-workspace={utility?.kind}
       dialogOpen={online && modals.length > 0}
       style={previewLayout.style}
@@ -1521,7 +1525,7 @@ export default function App() {
         </form>
         </div>
       </main>
-      <WorkspaceSurfaces host={sideSurface} enabled={panel === "对话" && !modals.length && !utility}
+      <WorkspaceSurfaces host={sideSurface} visible={showSurfaces} enabled={showSurfaces && !modals.length}
         workbench={findWorkbench}
         structured={findStructured}
         evidenceRow={evidenceRow} onOpenEvidence={openEvidenceResource}

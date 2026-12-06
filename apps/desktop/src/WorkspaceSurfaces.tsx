@@ -97,12 +97,12 @@ export function useWorkspaceSurfaces({
     setSession(next);
   }, [show, thread]);
 
-  const close = useCallback((expected: Session, restoreFocus: boolean) => {
+  const close = useCallback((expected: Session) => {
     if (current.current !== expected) return;
     invalidatePresentation();
     captureLayoutAnchor();
     restoreScroll.current = origin.current?.anchor ?? restoreScroll.current;
-    returnTo.current = restoreFocus ? origin.current : null;
+    returnTo.current = origin.current;
     origin.current = null;
     current.current = null;
     setSession(null);
@@ -138,14 +138,6 @@ export function useWorkspaceSurfaces({
     setSession(pending.session);
     discardParked();
   }
-
-  const clear = useCallback(() => {
-    if (current.current) close(current.current, false);
-    else {
-      invalidatePresentation();
-      captureLayoutAnchor();
-    }
-  }, [captureLayoutAnchor, close, invalidatePresentation]);
 
   useLayoutEffect(() => {
     if (session || !chatVisible || !returnTo.current) return;
@@ -230,7 +222,7 @@ export function useWorkspaceSurfaces({
     open: session?.view.kind === "panel" ? session.view.panel : null,
     show: openPanel,
   }), [session, openPanel]);
-  const closeVisible = useMemo(() => session ? () => close(session, true) : undefined, [close, session]);
+  const closeVisible = useMemo(() => session ? () => close(session) : undefined, [close, session]);
 
   return {
     layout,
@@ -247,7 +239,6 @@ export function useWorkspaceSurfaces({
     invalidatePresentation, isPresentationCurrent,
     presentPanel,
     toggle,
-    clear,
     closeVisible,
   };
 }
@@ -309,8 +300,9 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
   }
 }
 
-export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progress, structured, evidenceRow, onOpenEvidence }: {
+export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench, progress, structured, evidenceRow, onOpenEvidence }: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
+  visible: boolean;
   enabled: boolean;
   discovery: Omit<ComponentProps<typeof Discovery>, "items">;
   workbench: (id: number) => WorkbenchSnapshot | undefined;
@@ -322,21 +314,21 @@ export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progres
   const { session, parked, layout, closeVisible } = host;
 
   return <>
-    {progress.length > 0
+    {visible && (progress.length > 0
       ? <aside className="workspace-progress" aria-label="任务进度">
         <h2>任务进度</h2>
         <ul>{progress.map(item => <li key={item.key} data-task-key={item.key}>
           <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
         </li>)}</ul>
       </aside>
-      : host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}
-    {layout.separator}
+      : host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />)}
+    {visible && layout.separator}
     {[parked, session].flatMap(frame => {
       if (!frame) return [];
       const active = frame === session;
       const rows = frame.view.kind === "workbench" ? workbench(frame.view.id) : undefined;
       const evidence = frame.view.kind === "evidence" ? structured(frame.view.id) : undefined;
-      return <SurfaceFrame key={frame.id} view={frame.view} hidden={!active}
+      return <SurfaceFrame key={frame.id} view={frame.view} hidden={!active || !visible}
         enabled={active && enabled} focused={active && layout.layout === "focus"}
         onClose={() => { if (active) closeVisible?.(); }}
         automatic={frame.automatic} onToggle={active && !layout.narrow && frame.view.kind !== "workbench" && frame.view.kind !== "evidence" ? host.toggle : undefined}
@@ -345,7 +337,7 @@ export function WorkspaceSurfaces({ host, enabled, discovery, workbench, progres
           : rows ? <WorkbenchRows snapshot={rows} /> : undefined}
       />;
     })}
-    {layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
+    {visible && layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
   </>;
 }
 

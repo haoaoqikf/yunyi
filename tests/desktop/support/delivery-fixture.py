@@ -49,6 +49,7 @@ def main():
     p.add_argument("--parallel-chat", action="store_true")
     p.add_argument("--global-surface-native", action="store_true")
     p.add_argument("--business-shell", action="store_true")
+    p.add_argument("--ceo-review", action="store_true")
     p.add_argument("--startup-scene", action="store_true")
     args = p.parse_args()
     args.global_surface = args.global_surface or args.global_surface_native
@@ -197,6 +198,22 @@ def main():
             steps = run_path(str(Path(__file__).parent.parent / "scenarios" / "release-steps.py"))["steps"](data)
         if args.parallel_chat:
             steps = run_path(str(Path(__file__).with_name("parallel-steps.py")))["steps"](data)
+        if args.ceo_review:
+            def delayed_first_token(_request):
+                sleep(1.8)
+                return {"kind": "text", "text": "晨报首要事项：今日交付计划 1000 台。", "delay": 1}
+
+            steps = [
+                {"kind": "text", "text": "九点例会尚未开始。"},
+                delayed_first_token,
+                {"kind": "tool", "name": "create_web_artifact", "args": {
+                    "name": "delivery-brief.html",
+                    "html": '<!doctype html><html lang="zh"><meta charset="utf-8"><title>交付摘要</title>'
+                            '<h1>今日交付摘要</h1><p>模拟早报：960 台</p></html>',
+                }},
+                {"kind": "text", "text": "交付摘要已生成，是模拟资料。"},
+                {"kind": "text", "text": "今天辛苦了。"},
+            ]
         if args.startup_scene:
             with Store(data).connect() as db:
                 old = message(db, "用户", "一周前的历史")

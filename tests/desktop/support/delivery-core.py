@@ -37,6 +37,7 @@ if __name__ == "__main__":
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--discovery", action="store_true")
     parser.add_argument("--global-surface", action="store_true")
+    parser.add_argument("--ceo-review", action="store_true")
     parser.add_argument("--workbench", action="store_true")
     parser.add_argument("--parallel-chat", action="store_true")
     parser.add_argument("--suggestions", action="store_true")
@@ -184,7 +185,7 @@ if __name__ == "__main__":
         # __main__ 持有已导入的服务类，替换测试入口，不改变生产网络边界。
         from importlib import import_module
         import_module("yunyi_core.__main__").Service = DiscoveryFixtureService
-    if args.workbench or args.parallel_chat:
+    if args.workbench or args.parallel_chat or args.ceo_review:
         from importlib import import_module
         from runpy import run_path
         from yunyi_core import data_workbench
