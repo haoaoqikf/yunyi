@@ -58,18 +58,18 @@ async function run({page, ask, verify, shot}) {
   await table.getByRole("button",{name:"字段",exact:true}).press("Enter");
   assert.match(await table.getByRole("row").nth(1).innerText(), /^amount/);
   await verify("E05", reply);
-  await page.waitForFunction(node => {
-    const viewport = node.querySelector(".diagram-viewport");
-    return Boolean(node.querySelector(".diagram-scroll-hint")) === (viewport.scrollWidth - viewport.clientWidth > 2);
-  }, await er.elementHandle()); // 宽窗内如果两列并排，实体图也可能仍需滚动。
   await page.setViewportSize({width:390,height:845});
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
-  await er.getByText("↔ 左右滚动查看", {exact:true}).waitFor();
   const diagram = er.locator(".diagram-viewport");
-  await diagram.focus();
-  await diagram.press("ArrowRight");
-  await page.waitForFunction(node => node.scrollLeft > 0, await diagram.elementHandle());
-  await shot("E05-narrow-scroll-hint", er);
+  await page.waitForFunction(node => {
+    const cards = Array.from(node.querySelectorAll("[data-diagram-node]"), card => card.getBoundingClientRect());
+    return node.scrollWidth <= node.clientWidth + 2 && cards.length === 2 && cards[0].bottom < cards[1].top;
+  }, await diagram.elementHandle());
+  assert.equal(await er.getByText("↔ 左右滚动查看", {exact:true}).count(), 0);
+  assert.equal(await er.locator('[data-er-cardinality="from"]').textContent(), "1");
+  assert.equal(await er.locator('[data-er-cardinality="to"]').textContent(), "0..*");
+  await transcript(er, /客户（1） ↔ 订单（0\.\.\*） · 下单/);
+  await shot("E05-narrow-entities", er);
   await page.setViewportSize({width:1440,height:1040});
   await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
 

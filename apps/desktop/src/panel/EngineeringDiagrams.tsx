@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { DiagramViewport } from "./DiagramViewport";
 import { FigureActions } from "./figureActions";
 import type { DiagramAttribute, DiagramNode } from "./DiagramNode";
@@ -13,13 +13,13 @@ function short(value: string, capacity: number) {
   return result;
 }
 
-function DiagramBody({ label, kind, width, height, children, transcript, unit }: {
+function DiagramBody({ label, kind, width, height, children, transcript, unit, figureRef }: {
   label: string; kind: "gantt" | "er"; width: number; height: number;
-  children: ReactNode; transcript: ReactNode; unit?: string;
+  children: ReactNode; transcript: ReactNode; unit?: string; figureRef?: Ref<HTMLElement>;
 }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   return (
-    <figure className="panel-diagram" aria-label={label} data-diagram-kind={kind}>
+    <figure ref={figureRef} className="panel-diagram" aria-label={label} data-diagram-kind={kind}>
       <figcaption className="figure-heading">
         <h3>{label}{unit && <small> · {unit}</small>}</h3>
         <FigureActions label="图形选项" disclosure="查看文字结构" open={transcriptOpen}
@@ -126,20 +126,41 @@ const KeyNames: Record<NonNullable<DiagramAttribute["key"]>, string> = {
 
 /** 表格按输入顺序排版，关系通过列间空隙与行间空隙连接，不穿过实体正文。 */
 export function EntityDiagram({ node, label }: { node: DiagramNode; label: string }) {
+  const figureRef = useRef<HTMLElement>(null);
+  const [available, setAvailable] = useState(0);
+  // 按图所在列宽重排，而不是按窗口宽度；侧栏拖动也应触发同样的适配。
+  useLayoutEffect(() => {
+    const figure = figureRef.current;
+    if (!figure) return;
+    const measure = () => setAvailable(figure.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(figure);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const relationship = node.nodes.length === 2 && node.edges.length === 1 && node.edges[0].from !== node.edges[0].to
+    ? node.edges[0] : undefined;
+  const fieldHeight = 23, head = 38, itemWidth = 218, gutter = 77, rowGap = 58;
+  const compact = !!relationship && available < itemWidth * 2 + gutter + 32;
+  const itemHeight = (item: DiagramNode["nodes"][number]) => head + fieldHeight * (item.attributes?.length ?? 0) + 5;
   const columns = Math.min(3, node.nodes.length);
-  const maxFields = Math.max(...node.nodes.map((entity) => entity.attributes?.length ?? 0));
-  const fieldHeight = 23, head = 38, itemWidth = 218, gutter = 77, rowGap = 58, margin = 57;
-  const rowHeight = head + fieldHeight * maxFields + 8;
+  const rowHeight = Math.max(...node.nodes.map(itemHeight)) + 3;
   const rows = Math.ceil(node.nodes.length / columns);
-  const height = margin * 2 + rows * rowHeight + (rows - 1) * rowGap;
-  const width = margin * 2 + columns * itemWidth + (columns - 1) * gutter;
-  const entities = new Map(node.nodes.map((entity, index) => {
-    const left = margin + (index % columns) * (itemWidth + gutter);
-    const top = margin + Math.floor(index / columns) * (rowHeight + rowGap);
+  const marginX = relationship ? 16 : 57, marginY = relationship ? 16 : 57;
+  const ordered = relationship
+    ? [node.nodes.find(item => item.id === relationship.from)!, node.nodes.find(item => item.id === relationship.to)!]
+    : node.nodes;
+  const width = compact ? itemWidth + marginX * 2 : marginX * 2 + columns * itemWidth + (columns - 1) * gutter;
+  const height = compact ? marginY * 2 + itemHeight(ordered[0]) + rowGap + itemHeight(ordered[1])
+    : marginY * 2 + rows * rowHeight + (rows - 1) * rowGap;
+  const entities = new Map(ordered.map((entity, index) => {
+    const left = compact ? marginX : marginX + (index % columns) * (itemWidth + gutter);
+    const top = compact ? marginY + (index ? itemHeight(ordered[0]) + rowGap : 0)
+      : marginY + Math.floor(index / columns) * (rowHeight + rowGap);
     return [entity.id, { ...entity, left, top }] as const;
   }));
   return (
-    <DiagramBody kind="er" label={label} width={width} height={height}
+    <DiagramBody kind="er" label={label} width={width} height={height} figureRef={figureRef}
       transcript={<>
         <dl>{node.nodes.map((entity) => (
           <div key={entity.id}>
@@ -158,7 +179,19 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
       </>}>
       {node.edges.map((edge, index) => {
         const origin = entities.get(edge.from)!, target = entities.get(edge.to)!;
-        const offset = (index % 5 - 2) * 5;
+        if (compact) {
+          const x = origin.left + itemWidth / 2;
+          const from = origin.top + itemHeight(origin), to = target.top;
+          return <g key={index}>
+            <path data-diagram-edge d={`M ${x} ${from} V ${to}`} fill="none" stroke="var(--muted)" strokeWidth="1.4" />
+            <text data-er-cardinality="from" x={x - 8} y={from + 14} fontSize="11" textAnchor="end" fill="var(--ink)">{edge.from_cardinality}</text>
+            <text data-er-cardinality="to" x={x - 8} y={to - 6} fontSize="11" textAnchor="end" fill="var(--ink)">{edge.to_cardinality}</text>
+            {edge.label && <text x={x + 8} y={(from + to) / 2 + 4} fontSize="11" fill="var(--ink)">
+              <title>{edge.label}</title>{short(edge.label, 15)}
+            </text>}
+          </g>;
+        }
+        const offset = relationship ? 0 : (index % 5 - 2) * 5;
         const sx = origin.left + itemWidth, tx = target.left;
         const sy = origin.top + head / 2 + offset, ty = target.top + head / 2 + offset;
         const adjacent = origin.top === target.top && sx < tx && tx - sx === gutter;
@@ -182,7 +215,7 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
       {Array.from(entities.values()).map((entity) => (
         <g data-diagram-node={entity.id} key={entity.id}>
           <title>{[entity.label, entity.detail].filter(Boolean).join(" · ")}</title>
-          <rect x={entity.left} y={entity.top} width={itemWidth} height={head + fieldHeight * (entity.attributes?.length ?? 0) + 5}
+          <rect x={entity.left} y={entity.top} width={itemWidth} height={itemHeight(entity)}
             rx="8" fill="var(--surface)" stroke="var(--line)" />
           <rect x={entity.left + 1} y={entity.top + 1} width={itemWidth - 2} height={head - 1} rx="8" fill="var(--fill)" />
           <text x={entity.left + 12} y={entity.top + 25} fill="var(--ink)" fontSize="14" fontWeight="650">

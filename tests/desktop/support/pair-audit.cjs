@@ -70,6 +70,11 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth}
           fail(context, "flow viewport has no visible nodes yet");
         }
         if (viewport && viewport.scrollWidth > viewport.clientWidth + EPSILON) {
+          if (kind === "er" && fig.querySelectorAll("[data-diagram-node]").length === 2 &&
+              fig.querySelectorAll("[data-diagram-edge]").length === 1 &&
+              fig.querySelector('svg[viewBox]')?.viewBox.baseVal.width >= 250 && viewport.clientWidth >= 250) {
+            fail(context, "two related entities should fit without sideways scrolling");
+          }
           const style = getComputedStyle(viewport);
           const focusable = viewport.tabIndex >= 0;
           if (!/^(?:auto|scroll)$/u.test(style.overflowX) || !focusable) {
