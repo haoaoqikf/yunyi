@@ -1,7 +1,5 @@
 # 云仪前端规范
 
-视觉打磨与验收以 [苹果风格设计规范 · 3—9—27](APPLE-DESIGN-REVIEW.md) 为准。业务场景、单组件和组件组合均按 01–27 逐项记录结果。
-
 本文面向维护 Windows 桌面界面的开发者和 Agent。产品定位见[项目入口](../README.md)，跨进程通信与权限边界见[架构文档](../ARCHITECTURE.md)。行为要求见[丰富回答](../openspec/specs/rich-replies/spec.md)、[交互实例](../openspec/specs/interaction-surfaces/spec.md)和[交互面板](../openspec/specs/interface-panels/spec.md)规格。
 
 ## 1. 设计原则
