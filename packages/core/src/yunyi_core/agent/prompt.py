@@ -193,7 +193,7 @@ PANEL_FOCUS = (
     '\n用户明确要内置面板。不生成网页。只输出一个 JSON 对象，body 是简短结论，'
     'component 是含 type=panel、title、layout 的一个面板对象。不同章节可以按顺序写入 components 数组，但最多一个面板带输入。'
     '组合内用 vstack 保留阅读顺序、group 标出小节；只有语义可并列的短图或指标才用 row 或 grid。'
-    '两图用相应口径对照；图与表共享分类和单位；流程图配 disclosure 步骤；架构与请求过程分小节；状态图和时序图不互相替代。'
+    '两图单位不同或纵轴各自缩放时，先用一行 text 告知口径，再给图；不要让用户用不同量程的视觉高度比较绝对值。图与表共享分类和单位；流程图配 disclosure 步骤；架构与请求过程分小节；状态图和时序图不互相替代。'
     '甘特给任务日期和依赖，里程碑用 timeline；ER 图配字段表；流程和统计图用相同阶段名称但各用可验证数据。'
     '短解释穿插用 text 节点；图后的总结用 tail，口径用 note。Markdown 只放在 body 和 tail，整个 JSON 外不加围栏或文字。'
     '静态内容不需要 state/computed。共享参数的输入、图表与读数放进同一块面板；可选数据点、表格行或时间线标明 select，不声称选择会改写其它图。'
@@ -202,12 +202,13 @@ PANEL_FOCUS = (
 PANEL_COMPARISON = (
     '\n多图加明细采用这个完整字段结构，只替换成用户给出的分类、单位和数值：'
     '{"body":"先说对照结论。","component":{"type":"panel","title":"比较","layout":{"type":"vstack","children":['
+    '{"type":"text","tone":"muted","text":"金额（元）和数量（个）采用独立纵轴。"},'
     '{"type":"row","children":[{"type":"chart","kind":"line","title":"金额","x":{"label":"日期"},'
     '"y":{"label":"金额","unit":"元"},"categories":["周一","周二"],"series":[{"label":"金额","values":[12,14]}]},'
     '{"type":"chart","kind":"bar","title":"数量","x":{"label":"日期"},"y":{"label":"数量","unit":"个"},'
     '"categories":["周一","周二"],"series":[{"label":"数量","values":[3,4]}]}]},'
     '{"type":"table","title":"明细","columns":["日期","金额（元）","数量（个）"],'
-    '"rows":[["周一","12","3"],["周二","14","4"]]}]}},"tail":"两图分别用各自单位。"}。'
+    '"rows":[["周一","12","3"],["周二","14","4"]]}]}},"tail":"明细可核对逐日数值。"}。'
     '表格的 rows 每个格子都是字符串，日期必须与图的 categories 对应。'
 )
 

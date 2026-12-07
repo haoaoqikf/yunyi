@@ -251,8 +251,9 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
           fontSize: 12, width: 70, overflow: "truncate",
           textBorderColor: colors.surface, textBorderWidth: 3 },
         edgeSymbol: ["none", "arrow"],
-        edgeSymbolSize: 10,
-        lineStyle: { color: colors.caption, opacity: .57, curveness: .18 },
+        edgeSymbolSize: 11,
+        // Direction is data, not grid decoration. Keep edges neutral but readable.
+        lineStyle: { color: colors.caption, opacity: .86, curveness: .18 },
         emphasis: { focus: "adjacency" },
       }],
     };

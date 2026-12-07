@@ -85,6 +85,24 @@ async function pairs(group, page, data) {
     const capture = mode !== "preview" || capturePreview;
     try {
       const audit = await handles(panel,row,mode);
+      for (const graph of await panel.locator('figure[data-chart-kind="relation"] canvas').all()) {
+        const handle = await graph.elementHandle();
+        // Inspect actual painted pixels in the middle of the graph, not the CSS token
+        // or the node labels. Neutral directed strokes must survive in all three modes.
+        await page.waitForFunction(canvas => {
+          const {width, height} = canvas;
+          if (!width || !height) return false;
+          const pixels = canvas.getContext("2d").getImageData(Math.round(width * .28), Math.round(height * .28),
+            Math.max(1, Math.round(width * .44)), Math.max(1, Math.round(height * .44))).data;
+          let ink = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            const [r,g,b,a] = pixels.subarray(i, i + 4);
+            if (a >= 185 && a <= 235 && r >= 95 && Math.max(r,g,b) - Math.min(r,g,b) <= 20) ink++;
+          }
+          return ink >= 12;
+        }, handle, {timeout:3500});
+        await handle.dispose();
+      }
       if (mode === "wide") {
         if (/^P11[35]$/.test(row.id)) {
           // Measure visible canvas gridlines, not just the equal height of the outer containers.

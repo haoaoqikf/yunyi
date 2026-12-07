@@ -52,6 +52,7 @@ def replies():
         "入库容量试算",
         {"type": "row", "children": [slider("daily"), slider("loss")]},
         {"type": "metric", "label": "三期净入库", "value": {"expr": "(daily - loss) * 3"}, "unit": "件"},
+        {"type": "text", "tone": "muted", "text": "两图都以件计，纵轴独立；比较数量请读刻度或数据。"},
         {"type": "row", "children": [
             chart("累计投入", series("daily * t")),
             chart("累计净入库", series("(daily - loss) * t")),

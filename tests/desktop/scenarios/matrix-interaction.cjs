@@ -46,6 +46,10 @@ async function run({page, ask, verify, shot, lastRequest}) {
   await finalValue(gross,21);
   await finalValue(net,15);
   assert.equal((await metric.innerText()).trim(),"15");
+  const scaleNote = multi.getByText("两图都以件计，纵轴独立；比较数量请读刻度或数据。", { exact: true });
+  const note = await scaleNote.boundingBox();
+  const chartBounds = await Promise.all(["累计投入", "累计净入库"].map(name => figure(multi,name).boundingBox()));
+  assert(note && chartBounds.every(bounds => bounds && bounds.y >= note.y + note.height), "两图口径先于绘图区");
   await verify("I02",multi);
   await multi.getByRole("button",{name:"重置参数",exact:true}).click();
   await finalValue(gross,18);

@@ -56,7 +56,8 @@ async function run({page, ask, verify, shot}) {
       return [css.backgroundColor, css.paddingLeft];
     });
     assert.deepEqual(await figureSurface(inbound), await figureSurface(outbound), "并排对照的两张图应采用相同的背景和内边距");
-    await text(frame,"两图共用日期和箱数单位，但纵轴刻度独立。").waitFor();
+    const scaleNote = await text(frame,"两图共用日期和箱数单位，但纵轴刻度独立。").boundingBox();
+    assert(scaleNote && scaleNote.y + scaleNote.height <= Math.min(a.y, b.y), "独立纵轴须在两图之前可见");
     await verify("D02",reply);
   }
   {
