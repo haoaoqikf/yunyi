@@ -216,12 +216,24 @@ async function main() {
     const missing = panel("temporarily-missing.png");
     await missing.getByRole("button", { name: "重试" }).waitFor();
     await businessShot(page, "R01", "missing-retry");
+    const missingReads = () => core.calls.filter(({ method, params }) =>
+      method === "resource.get" && params.id === seed.missing).length;
+    const readsBeforeRecovery = missingReads();
+    const chatCalls = () => core.calls.filter(({ method }) => method === "chat.send").length;
+    const beforeRecovery = chatCalls();
     const file = path.join(data, "resources", seed.missing, "1.bin");
     fs.renameSync(file.replace(/\.bin$/, ".saved"), file);
     await missing.getByRole("button", { name: "重试" }).click();
     await page.waitForFunction(() => document.querySelector('aside img[alt="temporarily-missing.png"]')?.naturalWidth === 12);
     await close(missing);
-    pass("资源暂缺时显示清晰反馈，恢复文件后可重试");
+    const recovered = page.getByTitle("打开temporarily-missing.png");
+    await page.waitForFunction((el) => el?.querySelector("img")?.naturalWidth === 12, await recovered.elementHandle(), { timeout: 3500 });
+    assert.equal(await recovered.getByText("无法读取图片", { exact: true }).count(), 0);
+    assert.equal(missingReads(), readsBeforeRecovery + 1, "同版本只读取一次来恢复两个视图");
+    assert.equal(chatCalls(), beforeRecovery);
+    assert.equal(await editor.inputValue(), "保留这段验收草稿");
+    await businessShot(page, "R01", "inline-recovered-after-retry");
+    pass("图片恢复后从侧栏重试，原对话缩略图同步恢复");
 
     await chip("note.md").click();
     const document = panel("note.md");

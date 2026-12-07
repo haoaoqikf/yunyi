@@ -6,6 +6,7 @@ const CACHE_LIMIT = 8;
 const urls = new Map<string, Promise<string>>();
 const texts = new Map<string, Promise<string>>();
 const order: string[] = [];
+const urlObservers = new Map<string, Set<(url: string) => void>>();
 
 export function resourceKey(ref: { id: string; version: number }) {
   return `${ref.id}/${ref.version}`;
@@ -61,6 +62,8 @@ async function fetchBlob(ref: ResourceReference): Promise<Blob> {
 
 function remember(key: string, value: Promise<string>, cache: Map<string, Promise<string>>) {
   cache.set(key, value);
+  const previous = order.indexOf(key);
+  if (previous !== -1) order.splice(previous, 1);
   order.push(key);
   if (order.length <= CACHE_LIMIT) return;
   const oldest = order.shift();
@@ -76,7 +79,13 @@ export function loadResourceUrl(ref: ResourceReference) {
   const cached = urls.get(key);
   if (cached) return cached;
   const promise = fetchBlob(ref)
-    .then((blob) => URL.createObjectURL(blob))
+    .then((blob) => {
+      const url = URL.createObjectURL(blob);
+      // 右侧重试成功时，同一版本的既有缩略图要退出错误态。
+      // 只同步实际读取到的 URL，显示组件仍各自判断能否解码。
+      for (const update of urlObservers.get(key) ?? []) update(url);
+      return url;
+    })
     .catch((error) => {
       // 失败不留在缓存里，重试仍会重新读取。
       urls.delete(key);
@@ -114,6 +123,13 @@ export function useResourceUrl(ref: ResourceReference | null) {
   useEffect(() => {
     if (!ref) return;
     let active = true;
+    const key = resourceKey(ref);
+    const observers = urlObservers.get(key) ?? new Set();
+    const recover = (url: string) => {
+      if (active) setState((previous) => previous.error ? { url } : previous);
+    };
+    observers.add(recover);
+    urlObservers.set(key, observers);
     setState({});
     void loadResourceUrl(ref)
       .then((url) => {
@@ -124,6 +140,8 @@ export function useResourceUrl(ref: ResourceReference | null) {
       });
     return () => {
       active = false;
+      observers.delete(recover);
+      if (!observers.size) urlObservers.delete(key);
     };
   }, [ref?.id, ref?.version]);
   return state;
