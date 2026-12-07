@@ -1648,13 +1648,18 @@ th button {
   font-weight: 500;
   letter-spacing: 0;
 }
+.panel-heat-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
 .panel-heat-key {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
   align-items: center;
   gap: var(--space-1) var(--space-4);
-  margin-block-start: var(--space-1);
   color: var(--muted);
   font: var(--text-secondary) var(--font-ui);
   font-variant-numeric: tabular-nums;
@@ -1662,7 +1667,6 @@ th button {
 .panel-heat-range {
   display: inline-flex;
   flex-wrap: wrap;
-  justify-content: center;
   align-items: center;
   gap: var(--space-2);
 }

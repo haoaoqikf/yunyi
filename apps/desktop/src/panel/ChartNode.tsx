@@ -108,6 +108,9 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   return { xAxis: categories, yAxis };
 }
 
+const SMALL_MATRIX_CELLS = 36;
+const heatKey = (column: number, row: number) => `${column}:${row}`;
+
 function heatScale(cells: Data["cells"]) {
   const values = cells.flatMap(([, , value]) => value === null ? [] : [value]);
   return values.length ? [Math.min(...values), Math.max(...values)] as const : null;
@@ -129,7 +132,7 @@ function HeatScale({ node, data }: { node: ChartNode; data: Data }) {
           <span>{displayValue(range[1], unit)}</span>
         </span>
       ))}
-      {sparse && <span>{columns * rows <= 36 ? "— 无数据" : "空白：无数据"}</span>}
+      {sparse && <span>{columns * rows <= SMALL_MATRIX_CELLS ? "— 无数据" : "空白：无数据"}</span>}
     </div>
   );
 }
@@ -385,9 +388,9 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
     const varied = range && range[0] !== range[1];
     const columns = node.categories ?? [], rows = node.yCategories ?? [];
     // 稀疏小图用独立的无值标记，完全不参与数值颜色、悬停与选中。
-    const present = new Set(cells.map(([column, row]) => `${column}:${row}`));
-    const missing = columns.length * rows.length <= 36
-      ? rows.flatMap((_, row) => columns.flatMap((_, column) => present.has(`${column}:${row}`) ? [] : [[column, row]]))
+    const present = new Set(cells.map(([column, row]) => heatKey(column, row)));
+    const missing = columns.length * rows.length <= SMALL_MATRIX_CELLS
+      ? rows.flatMap((_, row) => columns.flatMap((_, column) => present.has(heatKey(column, row)) ? [] : [[column, row]]))
       : [];
     return {
       ...cartesian,
@@ -517,7 +520,7 @@ function readChart(node: ChartNode, data: Data) {
   const y = axisTitle(node.y?.label ?? "数值", node.y?.unit ?? valueUnit(node));
   let columns: string[];
   let rows: TableRow[];
-  function toCell(value: number | null, point: Point) {
+  function toCell(value: number | null, point?: Point) {
     return { value, point: value === null ? undefined : point };
   }
   if (data.mode === "flow") {
@@ -550,12 +553,18 @@ function readChart(node: ChartNode, data: Data) {
       return { labels: [name], values: [toCell(value, { dataIndex: chartIndex })] };
     });
   } else if (data.mode === "heatmap") {
-    let chartIndex = -1;
+    const xLabels = node.categories ?? [], yLabels = node.yCategories ?? [];
+    const cellValues = new Map(data.cells.map(([i, j, value]) => [heatKey(i, j), value]));
+    const drawnIndex = new Map(data.cells.filter(([, , value]) => value !== null)
+      .map(([i, j], index) => [heatKey(i, j), index]));
     columns = [x, axisTitle(node.y?.label ?? "行", node.y?.unit), axisTitle(node.series[0].label, valueUnit(node))];
-    rows = data.cells.map(([i, j, value]) => {
-      if (value !== null) chartIndex++;
-      return { labels: [node.categories?.[i] ?? "", node.yCategories?.[j] ?? ""],
-        values: [toCell(value, { dataIndex: chartIndex })] };
+    const cells = xLabels.length * yLabels.length <= SMALL_MATRIX_CELLS
+      ? yLabels.flatMap((_, j) => xLabels.map((_, i) => [i, j, cellValues.get(heatKey(i, j)) ?? null] as const))
+      : data.cells;
+    rows = cells.map(([i, j, value]) => {
+      const index = drawnIndex.get(heatKey(i, j));
+      return { labels: [xLabels[i] ?? "", yLabels[j] ?? ""],
+        values: [toCell(value, index === undefined ? undefined : { dataIndex: index })] };
     });
   } else if (data.mode === "boxplot") {
     columns = [x, ...boxDimensions.map((name) => axisTitle(name, valueUnit(node)))];
@@ -809,10 +818,12 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         {barHasValues && data.series.some(item => item.values.some(value => value === null)) &&
           <p className="panel-note">— 表示缺失数据，不是 0。</p>}
       </> : options && <>
-        {"yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
+        {data.mode === "heatmap" ? <div className="panel-heat-header">
+          <span className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</span>
+          <HeatScale node={node} data={data} />
+        </div> : "yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
         <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
         {circularLegend}
-        {data.mode === "heatmap" && <HeatScale node={node} data={data} />}
       </>}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {!bar && activeSelection && <output className="panel-selection">已选：{activeSelection.label}</output>}

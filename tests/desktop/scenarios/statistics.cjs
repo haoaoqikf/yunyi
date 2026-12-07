@@ -68,6 +68,20 @@ async function statistics(page) {
 
   const heat = await table("区域满意度");
   await heat.getByRole("columnheader", { name: "评分（分）" }).waitFor();
+  for (const absent of ["上午 乙区", "夜班 甲区", "夜班 乙区"]) {
+    const row = heat.getByRole("row", { name: new RegExp(absent) });
+    await row.getByRole("cell", { name: "—", exact: true }).waitFor();
+    assert.equal(await row.getByRole("button").count(), 0);
+  }
+  const zeroHeat = heat.getByRole("button", { name: /^选择 上午 · 甲区.* 0$/ });
+  await zeroHeat.press("Enter");
+  await figure("区域满意度").getByText("已选：上午 · 甲区 · 0 分", { exact: true }).waitFor();
+  const matrix = figure("区域满意度");
+  await matrix.getByRole("group", {name: "热力图图例"}).getByText(/无数据/).waitFor();
+  const keyRect = await matrix.getByRole("group", {name: "热力图图例"}).boundingBox();
+  const matrixRect = await matrix.locator(".plot").boundingBox();
+  assert(keyRect && matrixRect && keyRect.y + keyRect.height <= matrixRect.y,
+    "同色可以代表不同数值，色阶应在用户读图之前出现");
   await heat.getByRole("button", { name: /晚上 · 乙区.*9/ }).click();
   await figure("区域满意度").getByText(/已选：晚上 · 乙区 · 9 分/).waitFor();
   assert.equal(await figure("非法单元不展示").count(), 0, "核心不接受越界坐标");
