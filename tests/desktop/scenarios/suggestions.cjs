@@ -43,10 +43,22 @@ async function suggestions(page, { calls, data, events }) {
   await task.getByText(/电脑物理内存观察 · 暂停/).waitFor();
   console.log("PASS 对话登记仓库外观察，告警仅投递一次、恢复只写对话，并可从任务卡暂停");
 
-  await send("做一个内存监控，使用率超80%告诉我。", "已登记内存阈值监控。");
+  await send("做一个内存监控，使用率超80%告诉我。", "已登记内存阈值监控，每分钟检查一次。");
   const pressure = page.locator(".feedback").filter({ hasText: "物理内存 80% 监控" });
   await pressure.getByText(/物理内存 80% 监控 · 启用/).waitFor();
   await pressure.getByRole("status").getByText("首次采样成功", {exact:true}).waitFor();
-  console.log("PASS 从同一句用户请求打开任务卡，登记启用与已完成首次采样分别显示");
+  const monitors = fs.readdirSync(tasks).filter(name => /^task-\d+$/.test(name) && name !== entries[0]);
+  assert.equal(monitors.length, 1, "无效计划不保存目录，纠正后只登记一个任务");
+  const registered = await page.evaluate(async () => {
+    const reply = await window.__TAURI_INTERNALS__.invoke("core_request", {
+      request: {version: 1, kind: "request", id: crypto.randomUUID(), method: "background.get", params: {}},
+    });
+    if (reply.error) throw new Error(reply.error);
+    return reply.result;
+  });
+  assert.deepEqual(registered.items.find(item => item.id === monitors[0])?.schedule,
+    {kind: "interval", seconds: 60}, "内存监控使用由核心保存的一分钟默认频率");
+  await businessShot(page, "T04", "memory-default");
+  console.log("PASS 默认每分钟检查，错误计划由模型重试，任务启用与首采成功分开显示");
 }
 module.exports = { suggestions };

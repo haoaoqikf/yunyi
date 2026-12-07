@@ -159,9 +159,13 @@ def main():
                 {"kind": "text", "text": "内存观察已登记。"},
                 {"kind": "tool", "name": "configure_background_task", "args": {
                     "name": "物理内存 80% 监控", "observation": "physical_memory", "threshold": 80,
-                    "schedule": {"kind": "interval", "seconds": 3600}, "delivery": "notification",
+                    "schedule": {"kind": "interval", "second": 60}, "delivery": "notification",
                 }},
-                {"kind": "text", "text": "已登记内存阈值监控。"},
+                {"kind": "tool", "name": "configure_background_task", "args": {
+                    "name": "物理内存 80% 监控", "observation": "physical_memory", "threshold": 80,
+                    "delivery": "notification",
+                }},
+                {"kind": "text", "text": "已登记内存阈值监控，每分钟检查一次。"},
             ]
         if args.global_surface:
             from matrix_interaction import chart, panel, parameter, response, series, slider

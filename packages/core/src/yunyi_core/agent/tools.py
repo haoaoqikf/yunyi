@@ -8,10 +8,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from pydantic_ai import RunContext, ToolReturn
-from pydantic_ai.exceptions import ApprovalRequired
+from pydantic_ai.exceptions import ApprovalRequired, ModelRetry
 from send2trash import send2trash
 
 from .. import surface_policy
+from ..background import DEFAULT_MEMORY_INTERVAL_SECONDS, validate_schedule
 from ..background_samples import BackgroundSetupError, observation_script
 from ..errors import UserError
 from ..file_delivery import export_file, fetch_download, safe_filename, user_desktop
@@ -430,7 +431,7 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     async def configure_background_task(
-        name: str, schedule: dict, delivery: str = "conversation", timeout: int = 120,
+        name: str, schedule: dict | None = None, delivery: str = "conversation", timeout: int = 120,
         code: str | None = None, observation: str | None = None,
         threshold: float | None = None, task_id: str | None = None, revision: int | None = None,
     ) -> dict:
@@ -441,17 +442,32 @@ def register(agent, ctx, *, history_only=False):
         观察可上报 kind=event, version=1, id(重试不变), source, subject, type(alert/recovered),
         time(ISO 带时区), facts；无变化用 kind=silent，采集失败用 kind=failed。
         对于明确要求物理内存阈值监控，传 observation=physical_memory 和 threshold 百分比，
-        用间隔计划，不传 code。云仪生成独立只读采集脚本并立即试采一次。
-        first_sample 分别报告完成、失败、超时、未执行或尚在等待；没有完成不能报首采成功。"""
+        不传 code。只在新建且用户没指定采样频率时省略 schedule；默认每 60 秒检查。
+        其他任务必须明确填写 schedule；用户指定的频率不得省略或改写。
+        云仪为内存监控生成只读脚本并立即试采。返回实际登记的 schedule 和 first_sample；
+        首采未完成不能报成功。"""
         existing = ctx.background.setup_result(ctx.question)
         if existing is None:
             first_sample = observation is not None
             if first_sample:
-                if code is not None or not isinstance(schedule, dict) or schedule.get("kind") == "once":
-                    raise BackgroundSetupError("检查计划失败：只读监控请用间隔或每日计划，不要同时提交自定义脚本。")
+                if code is not None:
+                    raise BackgroundSetupError("检查计划失败：只读监控不要同时提交自定义脚本。")
                 code = observation_script(observation, threshold, question_text(ctx.store, ctx.question))
+                if schedule is None and task_id is None and revision is None:
+                    schedule = {"kind": "interval", "seconds": DEFAULT_MEMORY_INTERVAL_SECONDS}
             elif threshold is not None:
                 raise BackgroundSetupError("检查计划失败：阈值参数只用于受支持的只读监控。")
+            try:
+                schedule = validate_schedule(schedule)
+                if first_sample and schedule["kind"] == "once":
+                    raise UserError("持续监控只接受间隔或每日计划。")
+            except UserError as exc:
+                # Malformed model arguments are recoverable before any script or task is written.
+                raise ModelRetry(
+                    f'{exc} 请按原请求修正计划。间隔格式为 {{"kind":"interval","seconds":整数}}。'
+                    "只有新建内存监控且用户未指定频率时才省略 schedule；"
+                    "若用户指定的计划本身不受支持，说明限制，不要改成别的频率。"
+                ) from None
             existing = await asyncio.to_thread(
                 ctx.background.configure, ctx.question, name, code, schedule, timeout, delivery,
                 target=task_id, revision=revision, first_sample=first_sample,

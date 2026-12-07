@@ -181,6 +181,7 @@ def test_failed_setup_shows_cause_and_replay_only_commits_one_task():
 
 
 def test_memory_threshold_first_sample_and_no_duplicate_alert(monkeypatch):
+    from datetime import datetime
     import os
     import shlex
     import shutil
@@ -217,8 +218,9 @@ function Get-CimInstance {
         shell.chmod(0o700)
         monkeypatch.setenv("PATH", str(fixture) + os.pathsep + os.environ["PATH"])
         with running(path) as h:
-            h.steps(_configure(observation="physical_memory", threshold=80),
-                    {"kind": "text", "text": "已登记且完成首采。"})
+            default_watch = _configure(observation="physical_memory", threshold=80)
+            default_watch["args"].pop("schedule")
+            h.steps(default_watch, {"kind": "text", "text": "已登记且完成首采。"})
             sent = h.chat("做一个内存监控，使用率超80%告诉我。")
             approval = h.wait_for(lambda: h.surface("execution_trust"))
             task_id = f"task-{sent['id']}"
@@ -233,7 +235,10 @@ function Get-CimInstance {
                 return h.core.request("background.get", {"id": task_id})
 
             first = read()
+            assert first["schedule"] == {"kind": "interval", "seconds": 60}
             assert len(first["runs"]) == 1 and first["runs"][0]["state"] == "完成"
+            assert 60 <= (datetime.fromisoformat(first["due"]) -
+                          datetime.fromisoformat(first["runs"][0]["scheduled"])).total_seconds() <= 70
             source = json.loads(first["runs"][0]["result"])
             assert source["facts"] == {"usage_percent": 80, "threshold_percent": 80}
             assert first["observations"][0]["disposition"] == "unchanged"
@@ -264,17 +269,23 @@ function Get-CimInstance {
 
             # A second device sample has no available reading; registration and
             # its failed automatic first run must remain independently visible.
-            h.steps(_configure(observation="physical_memory", threshold=80),
-                    {"kind": "text", "text": "已登记，但首次采样失败。"})
-            unavailable = h.chat("再做一个内存监控，使用率超过80%提醒我。")
+            invalid = _configure(observation="physical_memory", threshold=80,
+                                 schedule={"kind": "interval", "second": 120})
+            repair = _configure(observation="physical_memory", threshold=80,
+                                schedule={"kind": "interval", "seconds": 120})
+            h.steps(invalid, repair, {"kind": "text", "text": "已登记，但首次采样失败。"})
+            unavailable = h.chat("再做一个内存监控，每两分钟检查，使用率超过80%提醒我。")
             h.wait_status(unavailable["id"], "完成")
             task = h.core.request("background.get", {"id": f"task-{unavailable['id']}"})
             assert task["state"] == "启用"
-            assert task["runs"][0]["state"] == "失败"
+            assert task["schedule"] == {"kind": "interval", "seconds": 120}
+            assert len(task["runs"]) == 1 and task["runs"][0]["state"] == "失败"
+            assert len(h.core.request("background.get")["items"]) == 2
+            assert len(list((h.data_dir / "tasks" / task["id"]).glob("script-*.ps1"))) == 1
             assert task["runs"][0]["diagnostic"] == "脚本报告采集失败。"
             visible = next(item for item in h.timeline()["background"] if item["id"] == task["id"])
             assert visible["first_sample"] == {"state": "失败", "reason": "脚本报告采集失败。"}
             agent_run = h.rows("SELECT id FROM agent_run WHERE question=?", unavailable["id"])[0]["id"]
             steps = h.core.request("agent.steps", {"run": agent_run})["steps"]
-            assert steps[0]["summary"] == "任务已登记，首次采样失败。"
+            assert any(step.get("summary") == "任务已登记，首次采样失败。" for step in steps)
             assert len(h.core.named("reminder")) == 2

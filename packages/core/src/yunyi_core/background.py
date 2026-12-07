@@ -23,10 +23,11 @@ from .storage import message, setting
 
 log = logging.getLogger(__name__)
 TASK_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+DEFAULT_MEMORY_INTERVAL_SECONDS = 60
 
 
 _SETUP_VIEW = """SELECT s.task,s.source,s.revision,s.first_run,s.start_error,
-       t.state,t.revision AS current_revision,r.state AS run_state,r.diagnostic
+       t.state,t.revision AS current_revision,t.schedule,r.state AS run_state,r.diagnostic
     FROM background_setup s JOIN background_task t ON t.id=s.task
     LEFT JOIN background_run r ON r.id=s.first_run
 """
@@ -151,7 +152,8 @@ class BackgroundTasks:
             if not row:
                 return None
             return {"id": row["task"], "revision": row["current_revision"],
-                    "state": row["state"], "registered": True, "first_sample": _first_sample(row)}
+                    "state": row["state"], "registered": True, "schedule": json.loads(row["schedule"]),
+                    "first_sample": _first_sample(row)}
 
     def configure(self, source, name, code, schedule, timeout, delivery,
                   *, target=None, revision=None, first_sample=False):
