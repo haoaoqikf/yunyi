@@ -180,11 +180,41 @@ async function pairs(group, page, data) {
       const panel = primary(row);
       const trigger = panel.getByRole("button",{name:"在右侧打开",exact:true});
       assert.equal(await trigger.count(),1,"整组必须只有一个展开入口");
+      // The first preview has not been mounted yet, but both charts are
+      // already visible inline. Its initial visible frame must reuse them.
+      const firstOpen = number === 0 && row === rows[0];
+      if (firstOpen) {
+        await panel.getByRole("figure").nth(1).waitFor();
+        await trigger.evaluate((button, id) => {
+          button.addEventListener("click", () => {
+            window.__firstPairPreview = new Promise(resolve => {
+              const deadline = performance.now() + 3500;
+              const sample = () => {
+                const preview = [...document.querySelectorAll("aside.resource-panel:not([hidden])")]
+                  .find(aside => aside.getAttribute("aria-label") === id + " 面板");
+                if (preview?.getClientRects().length) {
+                  resolve({
+                    figures:preview.querySelectorAll("figure").length,
+                    loading:preview.querySelector(".resource-loading")?.textContent ?? null,
+                  });
+                } else if (performance.now() > deadline) {
+                  resolve(null);
+                } else requestAnimationFrame(sample);
+              };
+              requestAnimationFrame(sample);
+            });
+          }, {once:true});
+        }, row.id);
+      }
       await trigger.click();
       const aside = page.getByRole("complementary",{name:`${row.id} 面板`,exact:true});
       const close = aside.getByRole("button",{name:"关闭",exact:true});
       try {
         await aside.waitFor();
+        if (firstOpen) {
+          const frame = await page.evaluate(() => window.__firstPairPreview);
+          assert.deepEqual(frame,{figures:2,loading:null},"首次打开已绘制的图组不应闪过加载状态");
+        }
         assert.equal(await panel.count(),0,"不重复渲染同一对图");
         return await measure(aside.getByRole("region",{name:row.id,exact:true}),row,"preview");
       } finally {

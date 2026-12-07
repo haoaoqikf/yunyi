@@ -1,7 +1,8 @@
 import { lazy, Suspense } from "react";
 import type { ReplyComponent } from "./client";
 
-const PanelCard = lazy(() =>
+// Inline and preview must share the same resolved lazy component.
+export const LazyPanelCard = lazy(() =>
   import("./Panel").then((module) => ({ default: module.PanelCard })),
 );
 
@@ -11,7 +12,7 @@ export function ReplyCard({ part, messageId, block, inProgress }: {
   if (part.type !== "panel") return null;
   return (
     <Suspense fallback={<p className="panel-note">正在加载图形…</p>}>
-      <PanelCard part={part} messageId={messageId} block={block} inProgress={inProgress} />
+      <LazyPanelCard part={part} messageId={messageId} block={block} inProgress={inProgress} />
     </Suspense>
   );
 }

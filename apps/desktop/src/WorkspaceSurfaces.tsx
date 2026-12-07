@@ -2,7 +2,7 @@ import { WebPreview } from "./WebPreview";
 import { webUrl } from "./webLink";
 import { EvidenceDetails, type StructuredSnapshot, type EvidenceLocation } from "./StructuredWorkspace";
 import type { WorkspaceProgress } from "./workspaceTask";
-import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
 import type { ChatSendResult, DiscoveryItem, Panel, ResourceReference, TimelineData } from "./client";
 import { WorkbenchRows, type WorkbenchSnapshot } from "./DataWorkbench";
@@ -12,11 +12,10 @@ import { Icon } from "./design-system/icons/Icon";
 import { panelKey, type PanelPreview } from "./panel/expand";
 import { usePreviewLayout } from "./previewLayout";
 import { ResourceContent } from "./ResourcePanel";
+import { LazyPanelCard } from "./ReplyCard";
 import { KindIcon, resourceKindLabel } from "./Resources";
 import { resourceKey } from "./resource";
 import { requiresDecision } from "./surfaceState";
-
-const PanelCard = lazy(() => import("./Panel").then(module => ({ default: module.PanelCard })));
 
 type Surface =
   | { kind: "web"; key: string; url: string }
@@ -416,7 +415,7 @@ function describe(view: Surface): {
     name: `${part.title} 面板`, title: "预览",
     content: <div className="preview-figure">
       <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
-        <PanelCard part={part} messageId={messageId} block={block} side />
+        <LazyPanelCard part={part} messageId={messageId} block={block} side />
       </Suspense>
     </div>,
   };
