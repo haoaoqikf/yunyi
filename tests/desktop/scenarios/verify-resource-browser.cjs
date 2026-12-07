@@ -223,8 +223,15 @@ async function main() {
     const beforeRecovery = chatCalls();
     const file = path.join(data, "resources", seed.missing, "1.bin");
     fs.renameSync(file.replace(/\.bin$/, ".saved"), file);
-    await missing.getByRole("button", { name: "重试" }).click();
+    const retryImage = missing.getByRole("button", { name: "重试" });
+    await retryImage.focus();
+    await retryImage.press("Enter");
     await page.waitForFunction(() => document.querySelector('aside img[alt="temporarily-missing.png"]')?.naturalWidth === 12);
+    const recoveryRegion = missing.getByRole("region", { name: "资源预览内容" });
+    assert.equal(await recoveryRegion.evaluate(el => el === document.activeElement), true,
+      "键盘重试后焦点不能丢回文档根部");
+    await page.keyboard.press("Tab");
+    assert.equal(await missing.getByRole("button", { name: "放大图片" }).evaluate(el => el === document.activeElement), true);
     await close(missing);
     const recovered = page.getByTitle("打开temporarily-missing.png");
     await page.waitForFunction((el) => el?.querySelector("img")?.naturalWidth === 12, await recovered.elementHandle(), { timeout: 3500 });
@@ -337,7 +344,18 @@ async function main() {
     await brokenTrigger.click();
     await brokenPdf.getByText(/PDF 当前无法解析/).waitFor();
     await brokenPdf.getByRole("link", { name: "下载 PDF" }).waitFor();
+    assert.match(await brokenPdf.getByRole("status").allTextContents().then(values => values.join(" ")), /PDF 当前无法解析/,
+      "PDF 解码失败同样应有可播报的状态");
     await businessShot(page, "R04", "invalid-pdf");
+    const retryPdf = brokenPdf.getByRole("button", { name: "重试" });
+    await retryPdf.focus();
+    await retryPdf.press("Enter");
+    await brokenPdf.getByRole("status").filter({ hasText: "PDF 当前无法解析" }).waitFor();
+    assert.equal(await brokenPdf.getByRole("region", { name: "资源预览内容" })
+      .evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press("Tab");
+    assert.equal(await brokenPdf.getByRole("link", { name: "下载 PDF" })
+      .evaluate(el => el === document.activeElement), true);
     await close(brokenPdf);
     pass("三页 PDF 实际绘制，拖拽与全宽保留第 3 页和同一视图；加载中关闭不会重新打开，坏文件可回退");
 

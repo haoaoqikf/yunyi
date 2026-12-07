@@ -72,6 +72,14 @@ body {
   overflow: auto;
 }
 
+.resource-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.resource-content:focus-visible { outline-offset: -2px; }
+
 .preview-figure {
   width: min(100%, var(--content-width));
   margin-inline: auto;

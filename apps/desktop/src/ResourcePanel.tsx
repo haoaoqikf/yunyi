@@ -9,8 +9,16 @@ import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./r
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 export function ResourceContent({ resource }: { resource: ResourceReference }) {
   const [attempt, setAttempt] = useState(0);
+  const content = useRef<HTMLDivElement>(null);
+  function retry() {
+    // Retrying replaces the failed view; keep keyboard focus in its stable parent.
+    if (content.current?.contains(document.activeElement)) content.current.focus({ preventScroll: true });
+    setAttempt(value => value + 1);
+  }
   return (
-    <ResourceView key={attempt} resource={resource} onRetry={() => setAttempt(value => value + 1)} />
+    <div ref={content} className="resource-content" role="region" aria-label="资源预览内容" tabIndex={-1}>
+      <ResourceView key={attempt} resource={resource} onRetry={retry} />
+    </div>
   );
 }
 
@@ -191,7 +199,7 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
     return (
       <div className="resource-failure">
         <FileWarning size={22} aria-hidden="true" />
-        <p>{failure}</p>
+        <p role="status">{failure}</p>
         <a href={url} download={resource.name}>
           <Download size={14} aria-hidden="true" /> 下载 PDF
         </a>
