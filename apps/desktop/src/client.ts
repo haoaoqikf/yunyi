@@ -405,11 +405,7 @@ export interface TimelineData {
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-/** 外部网页交给系统浏览器；核心不可用时退回窗口打开。 */
+/** 只从网页工具栏上的显式操作调用。失败留在原面板，不隐式跳转。 */
 export async function openExternal(url: string) {
-  try {
-    await call("browser.open", { url });
-  } catch {
-    window.open(url, "_blank", "noopener,noreferrer");
-  }
+  await call("browser.open", { url });
 }

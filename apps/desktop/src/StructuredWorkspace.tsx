@@ -1,5 +1,6 @@
+import { WebLink } from "./webLink";
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
-import { call, openExternal, type Panel, type ResourceReference } from "./client";
+import { call, type Panel, type ResourceReference } from "./client";
 import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEvidence";
 import { Button } from "./design-system/components/Button";
 import { Select } from "./design-system/components/FormControls";
@@ -214,12 +215,7 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
       <h3>相关提醒</h3>
       <ul>
         {snapshot.batchReminders.map(({ id, title, projectId, batchId, source }) => <li key={id}>
-          <a href={source.url} target="_blank" rel="noopener noreferrer" onClick={event => {
-            if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-              event.preventDefault();
-              void openExternal(source.url);
-            }
-          }}>{title}</a>
+          <WebLink href={source.url}>{title}</WebLink>
           <small>{projectId} / {batchId} · {source.label} · <time dateTime={source.time}>
             {new Date(source.time).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
           </time></small>

@@ -4545,6 +4545,8 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-winrt-notification",
  "tokio",
+ "webview2-com",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 

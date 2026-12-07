@@ -1,3 +1,5 @@
+import { WebPreview } from "./WebPreview";
+import { webUrl } from "./webLink";
 import { EvidenceDetails, type StructuredSnapshot, type EvidenceLocation } from "./StructuredWorkspace";
 import type { WorkspaceProgress } from "./workspaceTask";
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -16,6 +18,7 @@ import { resourceKey } from "./resource";
 const PanelCard = lazy(() => import("./Panel").then(module => ({ default: module.PanelCard })));
 
 type Surface =
+  | { kind: "web"; key: string; url: string }
   | { kind: "resource"; key: string; resource: ResourceReference }
   | { kind: "panel"; key: string; panel: PanelPreview }
   | { kind: "workbench"; key: string; id: number }
@@ -83,7 +86,7 @@ export function useWorkspaceSurfaces({
       return;
     }
     const active = document.activeElement;
-    const trigger = active instanceof HTMLElement && Boolean(active.closest(".chat-view")) ? active : null;
+    const trigger = active instanceof HTMLElement && Boolean(root.current?.contains(active) && !active.closest(".resource-panel")) ? active : null;
     const messageId = trigger?.closest('article[id^="msg-"]')?.id ?? null;
     if (!visible) {
       origin.current = { anchor: readAnchor(thread.current), trigger, messageId, key: view.key };
@@ -96,7 +99,7 @@ export function useWorkspaceSurfaces({
     const next = { id: ++sequence.current, view, automatic };
     current.current = next;
     setSession(next);
-  }, [show, thread]);
+  }, [show, thread, root]);
 
   const close = useCallback((expected: Session) => {
     if (current.current !== expected) return;
@@ -178,6 +181,12 @@ export function useWorkspaceSurfaces({
     return cleanup;
   }, [chatVisible, editor, session, thread]);
 
+  const openWeb = useCallback((href: string) => {
+    const url = webUrl(href);
+    if (!url) return;
+    invalidatePresentation();
+    open({ kind: "web", key: url, url });
+  }, [open, invalidatePresentation]);
   const openResource = useCallback((resource: ResourceReference, presentation?: "focus") => {
     invalidatePresentation();
     open({ kind: "resource", key: resourceKey(resource), resource }, presentation === "focus");
@@ -232,7 +241,7 @@ export function useWorkspaceSurfaces({
     discoveryVisible: discoveryAllowed && chatVisible && !session && discoveryItems.length > 0,
     panelPreview,
     resourcePreview: session?.view.kind === "resource" ? session.view.key : null,
-    openResource,
+    openResource, openWeb,
     openWorkbench,
     openEvidence,
     evidenceId: session?.view.kind === "evidence" ? session.view.id : undefined,
@@ -329,7 +338,7 @@ export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench
       const active = frame === session;
       const rows = frame.view.kind === "workbench" ? workbench(frame.view.id) : undefined;
       const evidence = frame.view.kind === "evidence" ? structured(frame.view.id) : undefined;
-      return <SurfaceFrame key={frame.id} view={frame.view} hidden={!active || !visible}
+      return <SurfaceFrame key={frame.id} id={frame.id} view={frame.view} hidden={!active || !visible}
         enabled={active && enabled} focused={active && layout.layout === "focus"}
         onClose={() => { if (active) closeVisible?.(); }}
         automatic={frame.automatic} onToggle={active && !layout.narrow && frame.view.kind !== "workbench" && frame.view.kind !== "evidence" ? host.toggle : undefined}
@@ -365,6 +374,9 @@ function describe(view: Surface): {
     name: "数据原始记录", title: "原始数据",
     content: <p className="resource-loading" role="status">正在恢复分析…</p>,
   };
+  if (view.kind === "web") return {
+    name: "网页预览", title: "网页预览", content: null,
+  };
   const { part, messageId, block } = view.panel;
   return {
     name: `${part.title} 面板`, title: "预览",
@@ -376,7 +388,8 @@ function describe(view: Surface): {
   };
 }
 
-function SurfaceFrame({ view, enabled, hidden, focused, automatic, onClose, onToggle, workbenchView }: {
+function SurfaceFrame({ id, view, enabled, hidden, focused, automatic, onClose, onToggle, workbenchView }: {
+  id: number;
   view: Surface;
   enabled: boolean;
   hidden: boolean;
@@ -410,7 +423,7 @@ function SurfaceFrame({ view, enabled, hidden, focused, automatic, onClose, onTo
   const { name, title, glyph, kind, content } = describe(view);
   const label = focused ? "恢复分栏" : "全宽预览";
   return (
-    <aside className="resource-panel" hidden={hidden} aria-label={name} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} data-evidence={view.kind === "evidence" || undefined} inert={view.kind === "workbench" && !enabled}>
+    <aside className="resource-panel" hidden={hidden} aria-label={name} data-web={view.kind === "web" || undefined} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} data-evidence={view.kind === "evidence" || undefined} inert={view.kind === "workbench" && !enabled}>
       <header>
         <div className="resource-title">
           {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
@@ -424,7 +437,7 @@ function SurfaceFrame({ view, enabled, hidden, focused, automatic, onClose, onTo
           </Button>
         </div>
       </header>
-      <div className="resource-body">{view.kind === "workbench" || view.kind === "evidence" ? workbenchView ?? content : content}</div>
+      <div className="resource-body">{view.kind === "web" ? <WebPreview id={id} url={view.url} enabled={enabled} /> : view.kind === "workbench" || view.kind === "evidence" ? workbenchView ?? content : content}</div>
     </aside>
   );
 }

@@ -25,7 +25,7 @@ import type {
 import { allowUrl, findResource, parseResourceHref } from "./resource";
 import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, type OpenResource } from "./Resources";
 import { jumpToTextParagraph } from "./viewState";
-import { openExternal } from "./client";
+import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
@@ -164,18 +164,7 @@ const components: Components = {
       // 未登记的资源不会交给系统浏览器。
       return <span className="resource-missing">{children}</span>;
     }
-    return (
-      <a
-        {...link}
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={(event) => {
-          event.preventDefault();
-          void openExternal(href);
-        }}
-      >{children}</a>
-    );
+    return <WebLink {...link} href={href}>{children}</WebLink>;
   },
   img: function ReplyImage({ node: _node, src, alt }) {
     const { resources, onOpen } = useContext(ReplyMarkdownContext)!;

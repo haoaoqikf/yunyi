@@ -145,6 +145,30 @@ async function main() {
     check(true, "视频在右侧面板可加载并播放");
     shots.push(path.join(out, "resource-video.png"));
     await page.screenshot({ path: shots.at(-1) });
+    await videoPanel.getByRole("button", { name: "关闭" }).click();
+  }
+
+  if (process.env.YUNYI_E2E_LIVE_WEB === "1") {
+    const explanation = page.getByRole("link", { name: "项目说明页" });
+    await page.locator(".composer textarea").fill("预览期间保留的草稿");
+    await explanation.click();
+    const external = page.getByRole("complementary", { name: "网页预览" });
+    await external.locator('[data-web-state="ready"]').waitFor();
+    check(await external.getByText("example.com", {exact:true}).isVisible(),
+      "真实 WebView2 完成外部文档导航");
+    check(await external.locator("iframe").count() === 0, "外部网站没有载入应用 iframe");
+    const expand = external.getByRole("button", {name:"全宽预览"});
+    if (await expand.count()) {
+      await expand.click();
+      await external.getByRole("button", {name:"恢复分栏"}).click();
+      check(await external.locator('[data-web-state="ready"]').count() === 1,
+        "切换分栏未重启原生网页");
+    }
+    await external.getByRole("button", {name:"关闭"}).click();
+    await external.waitFor({state:"detached"});
+    await page.waitForFunction(() => document.activeElement?.textContent === "项目说明页");
+    check(await page.locator(".composer textarea").inputValue() === "预览期间保留的草稿",
+      "关闭原生网页返回来源链接并保留对话草稿");
   }
 
   fs.writeFileSync(

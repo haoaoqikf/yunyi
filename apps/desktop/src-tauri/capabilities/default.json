@@ -1,11 +1,12 @@
 {
   "identifier": "main",
-  "description": "仅主窗口可订阅本地核心事件。",
-  "windows": [
+  "description": "仅主应用网页可使用本地核心与界面命令。",
+  "webviews": [
     "main"
   ],
   "permissions": [
     "core:event:allow-listen",
-    "core:event:allow-unlisten"
+    "core:event:allow-unlisten",
+    "desktop-main"
   ]
 }

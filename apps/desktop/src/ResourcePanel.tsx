@@ -4,7 +4,7 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } 
 const Markdown = lazy(() => import("react-markdown"));
 import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
-import { openExternal } from "./client";
+import { WebLink } from "./webLink";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 export function ResourceContent({ resource }: { resource: ResourceReference }) {
@@ -432,17 +432,7 @@ function TextView({ resource, onRetry, markdown }: {
             <Suspense fallback={<pre>{text}</pre>}>
               <Markdown skipHtml urlTransform={allowUrl} components={{
                 a: ({ node: _node, href, children, ...link }) => (
-                  <a
-                    {...link}
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(event) => {
-                      if (!href) return;
-                      event.preventDefault();
-                      void openExternal(href);
-                    }}
-                  >{children}</a>
+                  <WebLink {...link} href={href}>{children}</WebLink>
                 ),
               }}>{text}</Markdown>
             </Suspense>

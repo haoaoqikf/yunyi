@@ -1,3 +1,4 @@
+import { WebLinkContext } from "./webLink";
 import type { ReactNode } from "react";
 import {
   lazy,
@@ -1247,6 +1248,7 @@ export default function App() {
   const nativeCaption = isTauri();
   const showSurfaces = panel === "对话" && !utility;
   return (
+    <WebLinkContext.Provider value={sideSurface.openWeb}>
     <WorkspaceLayout
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
@@ -1603,5 +1605,6 @@ export default function App() {
         />
       )}
     </WorkspaceLayout>
+    </WebLinkContext.Provider>
   );
 }

@@ -2,6 +2,7 @@
 mod bridge;
 mod startup;
 mod titlebar;
+mod web_preview;
 use bridge::Bridge;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -162,7 +163,8 @@ fn main() {
             bridge::core_request,
             bridge::reconnect,
             startup::startup_snapshot,
-            titlebar::sync_titlebar
+            titlebar::sync_titlebar,
+            web_preview::web_preview
         ])
         .build(tauri::generate_context!())
         .expect("无法初始化桌面应用")

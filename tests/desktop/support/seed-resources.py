@@ -183,6 +183,11 @@ def main():
             )
         resources.attach(clip_reply, video_ref["id"], video_ref["version"])
 
+    with store.connect() as db:
+        query = message(db, "用户", "打开网页说明")
+        message(db, "云仪", "查看 [项目说明页](https://example.com/)。",
+                reply_to=query, detail={"components": []})
+
     print("seeded")
 
 

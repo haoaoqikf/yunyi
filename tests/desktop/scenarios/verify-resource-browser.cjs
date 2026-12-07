@@ -108,11 +108,26 @@ async function main() {
     await page.addInitScript(() => {
       if (window !== window.top) return;
       let callback = 0;
+      const callbacks = new Map();
+      const events = new Map();
+      window.__webSteps = [];
+      window.__webEvent = payload => {
+        const handler = events.get("web-preview-navigation");
+        callbacks.get(handler)?.({ payload });
+      };
       window.__TAURI_INTERNALS__ = {
-        transformCallback: () => ++callback,
+        transformCallback: handler => { callbacks.set(++callback, handler); return callback; },
         invoke: async (command, args) => {
           if (command === "core_request") return window.__yunyiTestRequest(args.request);
-          if (command === "plugin:event|listen") return ++callback;
+          if (command === "plugin:event|listen") { events.set(args.event, args.handler); return ++callback; }
+          if (command === "web_preview") {
+            window.__webSteps.push(args);
+            if (args.action === "open") {
+              if (window.__webUnavailable) throw new Error("此执行环境没有 WebView2");
+              window.__webEvent({ id: args.id, phase: "loading", url: args.url });
+            }
+            return;
+          }
           if (command === "startup_snapshot") return null;
           if (["reconnect", "sync_titlebar", "plugin:event|unlisten"].includes(command)) return;
           throw new Error("unexpected desktop command: " + command);
@@ -474,15 +489,80 @@ async function main() {
     await external.waitFor();
     await external.scrollIntoViewIfNeeded();
     await businessShot(page, "R07", "dialogue-link");
-    await external.click();
-    assert.equal(await page.locator(".resource-panel").count(), 0);
+    const popupCount = context.pages().length;
+    const externalUrl = "https://example.test/yunyi-resource-audit";
     const handoff = path.join(data, "external-link.json");
+    await editor.fill("仍在编辑的草稿");
+    await external.focus();
+    await external.press("Enter");
+    const web = page.getByRole("complementary", {name:"网页预览"});
+    await web.getByText("正在加载网页…").waitFor();
+    await page.waitForFunction(() => window.__webSteps.some(step => step.action === "open"));
+    const start = await page.evaluate(() => window.__webSteps.find(step => step.action === "open"));
+    assert.equal(start.url, externalUrl);
+    assert.ok(start.bounds[0] > 0 && start.bounds[1] > 0 && start.bounds[2] > 0);
+    assert.equal(await web.locator("iframe").count(), 0, "不把远程页面塞进本地 iframe");
+    assert.equal(core.calls.filter(call => call.method === "browser.open").length, 0);
+    assert.equal(context.pages().length, popupCount);
+    assert.equal(await editor.inputValue(), "仍在编辑的草稿");
+    // Browser verifies the mounted real product UI against the native contract;
+    // it cannot claim execution of WebView2.
+    await page.evaluate(id => window.__webEvent({id, phase:"ready", url:"https://example.test/next", back:true}), start.id);
+    await web.getByText("正在加载网页…").waitFor({state:"hidden"});
+    await web.getByRole("button", {name:"返回", exact:true}).click();
+    await page.waitForFunction(id => window.__webSteps.some(step => step.action === "back" && step.id === id), start.id);
+    await splitter.press("ArrowLeft");
+    await page.waitForFunction(bounds => window.__webSteps.some(
+      step => step.action === "layout" && step.bounds[2] !== bounds[2] && step.bounds[0] > 0
+    ), start.bounds);
+    await web.getByRole("button", {name:"全宽预览"}).click();
+    await page.waitForFunction(({id, bounds}) => window.__webSteps.some(
+      step => step.action === "layout" && step.id === id &&
+        step.bounds[0] < bounds[0] / 2 && step.bounds[2] > bounds[2] * 1.5
+    ), start);
+    await web.getByRole("button", {name:"恢复分栏"}).click();
+    assert.equal(await page.evaluate(() => window.__webSteps.filter(step => step.action === "open").length), 1);
+    // Old callbacks must not replace the current address or create an external tab.
+    await page.evaluate(id => {
+      window.__webEvent({id:id + 100, phase:"ready", url:"https://stale.test/"});
+      window.__webEvent({id, phase:"failed"});
+    }, start.id);
+    await web.getByText("网页加载失败。").waitFor();
+    await web.getByRole("button", {name:"重试"}).click();
+    await page.waitForFunction(id => window.__webSteps.some(step => step.action === "retry" && step.id === id && step.url === "https://example.test/next"), start.id);
+    assert.equal(fs.existsSync(handoff), false);
+    await web.getByRole("button", {name:"在浏览器中打开"}).click();
     for (let i = 0; !fs.existsSync(handoff) && i < 50; i++) {
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     assert.deepEqual(JSON.parse(fs.readFileSync(handoff, "utf8")),
-      { url: "https://example.test/yunyi-resource-audit", new: 2 });
-    pass("普通外链经真实核心调用系统浏览器入口且不会打开应用预览；系统启动边界用夹具");
+      { url: "https://example.test/next", new: 2 });
+    await close(web);
+    await page.waitForFunction(id => window.__webSteps.some(step => step.action === "close" && step.id === id), start.id);
+    await page.waitForFunction(() => document.activeElement?.textContent === "外部验收链接");
+    pass("外链默认在右侧；分栏、全宽、返回和失败重试均走同一原生接口，手动外开才调用真实核心");
+
+    await page.evaluate(() => { window.__webUnavailable = true; });
+    await page.setViewportSize({width: 720, height: 800});
+    await external.click();
+    await web.getByText("当前环境无法加载内置网页。").waitFor();
+    assert.equal(core.calls.filter(call => call.method === "browser.open").length, 1);
+    assert.equal(context.pages().length, popupCount);
+    await close(web);
+    await page.setViewportSize({width: 1400, height: 900});
+    await editor.fill("");
+    pass("原生预览不可用时留在应用内，不自动打开浏览器");
+
+    await page.evaluate(() => { window.__webUnavailable = false; });
+    await chip("note.md").click();
+    const docPreview = panel("note.md");
+    await docPreview.getByRole("link", { name: "文档里的外链" }).click();
+    await web.waitFor();
+    await page.waitForFunction(() => window.__webSteps.some(step =>
+      step.action === "open" && step.url === "https://example.test/note-source"));
+    assert.equal(core.calls.filter(call => call.method === "browser.open").length, 1);
+    await close(web);
+    pass("文档正文里的外链复用同一个网页预览，不代用户外开");
 
     const previousCalls = core.calls;
     await core.close();

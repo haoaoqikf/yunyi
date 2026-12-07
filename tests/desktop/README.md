@@ -82,3 +82,10 @@ npm run test:e2e:desktop -- delivery
 `npm run test:e2e -- browser business-shell` 从真实的历史、输入框、任务工具和配置卡入口验收历史分页与定位、图片粘贴及发送、任务总览和目录配置。模型是隔离 HTTP 夹具，操作写入测试用 SQLite；Windows 通知点击和真实模型能力不在该命令覆盖内。
 
 设置 `YUNYI_BUSINESS_EVIDENCE` 时，分组场景在明确的中间状态截图并写入 `observations.jsonl`，用于按场景编号人工检查。截图、自动断言和设计验收分别记录。资源组的视频测试使用本地 ffmpeg 的 VP9 编码器；缺少时会明确跳过视频项，不视为通过。
+
+
+### 外部网页预览的验收边界
+
+- 本地 `npm run test:e2e:browser -- resources`：真实生产界面和 Python 核心，原生 WebView2 命令与系统浏览器启动边界由夹具代替。检查点击、分栏/全宽、地址回调、加载失败、手动外开、关闭恢复焦点与草稿。
+- Windows 原生自动检查：设置 `YUNYI_E2E_LIVE_WEB=1` 后运行桌面 `resources` 场景，以 https://example.com/ 检查真实 WebView2 的加载、分栏和关闭。
+- Windows 安装版验收：打开对话里的公共项目文档链接，确认网页真正加载且没有弹出系统浏览器；在网页内顺序点两个同窗口链接再用工具栏返回。分别在 100% 与 125% 显示缩放拖分隔线、切全宽、缩放窗口、切换应用页面、关闭预览。网页不可盖住导航和输入区，也不能在重新布局时返回首页。另试离线失败和手动外开。只有实际运行 WebView2 才能签收这一项。

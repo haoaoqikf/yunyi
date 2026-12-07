@@ -68,7 +68,7 @@ missing = resources.register(png_bytes(12, 8), "temporarily-missing.png", kind="
 reply("暂时找不到的图片。", (missing,))
 file = resources.root / missing["id"] / "1.bin"
 file.rename(file.with_suffix(".saved"))
-document = resources.register("# 验收文档\n\n完整正文。".encode(), "note.md", kind="document")
+document = resources.register("# 验收文档\n\n完整正文。\n\n[文档里的外链](https://example.test/note-source)".encode(), "note.md", kind="document")
 reply("暂时找不到的 Markdown 文档。", (document,))
 doc_file = resources.root / document["id"] / "1.bin"
 doc_file.rename(doc_file.with_suffix(".saved"))
@@ -91,5 +91,5 @@ if shutil.which("ffmpeg"):
         reply(f"损坏视频 ![不可播放](resource:{broken_video['id']}/1)", (broken_video,))
         video_ok = True
 
-reply("可在系统浏览器查看 [外部验收链接](https://example.test/yunyi-resource-audit)。")
+reply("查看 [外部验收链接](https://example.test/yunyi-resource-audit)。")
 print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"], "broken_pdf": broken_pdf["id"], "pdf": pdf["id"], "video": video_ok}))

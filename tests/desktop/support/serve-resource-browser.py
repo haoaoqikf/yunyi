@@ -29,7 +29,7 @@ if "--data-dir" in sys.argv:
     def reveal_external(url, new=0, **_):
         # Replace only the OS browser launch. URL validation and dispatch
         # still run inside the ordinary Service.browser.open operation.
-        assert url == "https://example.test/yunyi-resource-audit" and new == 2
+        assert url in ("https://example.test/yunyi-resource-audit", "https://example.test/next") and new == 2
         (root / "external-link.json").write_text(json.dumps({"url": url, "new": new}))
         return True
 

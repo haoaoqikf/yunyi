@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { WebLinkContext } from "./webLink";
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { call } from "./client";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { Button } from "./design-system/components/Button";
@@ -161,11 +162,8 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
     catch (error) { setNotice(error instanceof Error ? error.message : "操作未完成。"); }
     finally { setWaiting(false); }
   };
-  const source = () => {
-    setNotice("");
-    void call("browser.open", { url: `https://data.worldbank.org/indicator/${metrics[snapshot.metric][1]}` })
-      .catch((e: Error) => setNotice(e.message));
-  };
+  const openWeb = useContext(WebLinkContext);
+  const source = () => openWeb?.(`https://data.worldbank.org/indicator/${metrics[snapshot.metric][1]}`);
   return <section className="bench-results" data-workbench-id={snapshot.id} data-workbench-version={snapshot.version}>
     <header className="bench-heading">
       <div>

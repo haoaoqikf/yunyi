@@ -7,9 +7,13 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon", "image-ico"] }
+tauri = { version = "2", features = ["tray-icon", "image-ico", "unstable"] }
 tauri-plugin-single-instance = "2"
 tauri-winrt-notification = "0.8"
 serde_json = "1"
 tokio = { version = "1", features = ["sync", "time"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Graphics_Dwm"] }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39.1"
+windows-core = "0.62"
