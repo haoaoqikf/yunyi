@@ -693,18 +693,30 @@ article[data-author="user"]:focus-within .meta time { opacity:1; }
   border: 1px solid var(--line);
   border-radius: var(--radius-1);
 }
-.attachment-draft button {
+.attachment-draft .ds-button {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  inset-block-start: -4px;
+  inset-inline-end: -4px;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  inline-size: 24px;
+  block-size: 24px;
+  min-inline-size: 0;
+  min-block-size: 0;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 50%;
-  background: var(--surface);
+  color: var(--ink);
+  background: var(--field-surface);
+  box-shadow: none;
+}
+.attachment-draft .ds-button:not(:disabled):is(:hover, :active) {
+  color: var(--ink);
+  background: var(--fill);
+}
+.attachment-draft .ds-button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
 }
 .attach-image {
   grid-area: attach;

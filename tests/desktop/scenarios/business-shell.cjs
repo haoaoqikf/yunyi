@@ -54,7 +54,7 @@ async function businessShell(page, { data, calls }) {
   const upload = { name: "approval-sample.png", mimeType: "image/png", buffer: png };
   await page.locator('input[type="file"]').setInputFiles(upload);
   await page.getByRole("img", { name: "approval-sample.png" }).waitFor();
-  await page.getByRole("button", { name: "移除 approval-sample.png" }).click();
+  await page.getByRole("button", { name: "移除 approval-sample.png" }).press("Enter");
   assert.equal(await page.getByRole("img", { name: "approval-sample.png" }).count(), 0);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   const pasted = Array.from(png);
@@ -66,7 +66,46 @@ async function businessShell(page, { data, calls }) {
   await editor.press("Control+V");
   const draft = page.locator(".attachment-drafts img");
   await draft.waitFor();
+  const removeImage = page.locator(".attachment-draft button");
+  async function checkRemoveImage() {
+    await removeImage.focus();
+    const mark = await removeImage.evaluate(button => {
+      const bounds = button.getBoundingClientRect();
+      const draft = button.closest(".attachment-draft").getBoundingClientRect();
+      const editor = button.closest(".composer").getBoundingClientRect();
+      const style = getComputedStyle(button);
+      const pixel = document.createElement("canvas").getContext("2d");
+      const color = value => {
+        pixel.clearRect(0, 0, 1, 1);
+        pixel.fillStyle = value;
+        pixel.fillRect(0, 0, 1, 1);
+        return Array.from(pixel.getImageData(0, 0, 1, 1).data);
+      };
+      const luminance = value => value.slice(0, 3).map(n => n / 255)
+        .map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4)
+        .reduce((v, c, i) => v + c * [.2126, .7152, .0722][i], 0);
+      const fg = color(style.color), bg = color(style.backgroundColor);
+      const a = luminance(fg), b = luminance(bg);
+      return { width: bounds.width, height: bounds.height, opaque: bg[3] === 255,
+        contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05),
+        insideComposer: bounds.left >= editor.left && bounds.right <= editor.right &&
+          bounds.top >= editor.top && bounds.bottom <= editor.bottom,
+        atThumbnailCorner: Math.abs(bounds.right - draft.right) <= 5 && Math.abs(bounds.top - draft.top) <= 5,
+        focused: button === document.activeElement,
+        hasOutline: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2 };
+    });
+    assert(mark.width >= 24 && Math.abs(mark.width - mark.height) <= .5, JSON.stringify(mark));
+    assert(mark.opaque && mark.contrast >= 4.5 && mark.insideComposer && mark.atThumbnailCorner && mark.focused && mark.hasOutline, JSON.stringify(mark));
+    console.log("PASS A03 移除附件在缩略图角落，底色不受图片影响", await page.viewportSize(), mark);
+  }
+  await checkRemoveImage();
   await businessShot(page, "A03", "pasted-image-draft");
+  await page.setViewportSize({ width: 390, height: 825 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await checkRemoveImage();
+  await businessShot(page, "A03", "pasted-image-draft-narrow-dark");
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await editor.press("Enter");
   await page.getByText("模型夹具已收到真实图像输入。", { exact: true }).waitFor();
   const request = calls.findLast(call => call.method === "chat.send");
