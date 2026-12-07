@@ -87,6 +87,7 @@
   --text-title: 1.875rem/1.2;
   --text-main: 1.5rem/1.36;
   --text-reading-title: clamp(1.5rem, 4cqi, 2rem)/1.27;
+  --text-reply-section: 1.375rem/1.36;
   --text-value: 1.75rem/1.18;
   --text-data-hero: clamp(2rem, 8cqi, 3.75rem)/1.04;
   --text-ui: .875rem/1.45;

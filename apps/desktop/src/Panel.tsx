@@ -146,7 +146,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
                 className="quiet" data-preview-trigger={key}
                 onClick={expandPanel}
               >
-                在右侧打开
+                {expand.narrow ? "打开预览" : "在右侧打开"}
               </button>
             )}
             {!isStatic && <button

@@ -10,5 +10,6 @@ export function panelKey(messageId: number, title: string, block?: number) {
 
 export const PanelExpandContext = createContext<{
   open: PanelPreview | null;
+  narrow: boolean;
   show: (part: Panel, messageId: number, block?: number) => void;
 } | null>(null);

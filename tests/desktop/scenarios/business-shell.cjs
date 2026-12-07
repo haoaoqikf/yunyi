@@ -121,6 +121,14 @@ async function businessShell(page, { data, calls }) {
   await businessShot(page, "A02", "long-document-headings");
   for (const width of [1360, 390]) {
     await page.setViewportSize({width, height: 850});
+    const hierarchy = await document.locator(".body.markdown").evaluate(el => {
+      const style = node => { const css = getComputedStyle(node); return [parseFloat(css.fontSize), Number(css.fontWeight)]; };
+      return [el.querySelector(":first-child"), el.querySelectorAll("h2")[1], el.querySelector("h3"), el.querySelector("p")].map(style);
+    });
+    const [title, section, subheading, body] = hierarchy;
+    assert(title[0] > section[0] && section[0] > subheading[0] && subheading[0] > body[0],
+      `宽度 ${width} 主标题、小节、子标题和正文应逐级递减：${JSON.stringify(hierarchy)}`);
+    assert(title[1] >= section[1] && subheading[1] > body[1], "主标题字重不能低于小节，子标题应强于正文");
     await document.getByText(/^第 18 项：/).scrollIntoViewIfNeeded();
     assert(await page.locator(".composer").isVisible());
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

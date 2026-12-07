@@ -86,6 +86,21 @@ async function composition(page) {
   assert.equal(await slider.getAttribute("aria-valuetext"),"6 万元");
   assert(await page.evaluate(() => document.documentElement.clientWidth === document.documentElement.scrollWidth));
   await shot(overview.getByRole("region",{name:"四月收入来源"}),"04-窄窗深色");
+  const compactTrigger = experiment.getByRole("button",{name:"打开预览",exact:true});
+  assert.equal(await compactTrigger.count(),1,"窄窗入口不能承诺在右侧打开");
+  await compactTrigger.scrollIntoViewIfNeeded();
+  await compactTrigger.focus();
+  await page.keyboard.press("Enter");
+  const compactPreview = page.getByRole("complementary",{name:"收入敏感性试算 面板"});
+  const compactClose = compactPreview.getByRole("button",{name:"关闭",exact:true});
+  await compactClose.waitFor();
+  assert.equal(await page.locator(".layout").getAttribute("data-preview-layout"),"focus");
+  assert(await compactClose.evaluate(el => el === document.activeElement),"全宽打开后焦点在关闭按钮");
+  assert.equal(await page.getByRole("separator",{name:"调整对话与预览宽度"}).count(),0);
+  assert.equal(await compactPreview.getByRole("slider",{name:"每月净增"}).getAttribute("aria-valuetext"),"6 万元");
+  await page.keyboard.press("Escape");
+  await compactTrigger.waitFor();
+  assert(await compactTrigger.evaluate(el => el === document.activeElement),"全宽退出后归还焦点");
 
   await page.setViewportSize({width:1060,height:850});
   const trigger = experiment.getByRole("button",{name:"在右侧打开"});

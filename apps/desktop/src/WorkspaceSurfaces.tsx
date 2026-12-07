@@ -230,7 +230,8 @@ export function useWorkspaceSurfaces({
   const panelPreview = useMemo(() => ({
     open: session?.view.kind === "panel" ? session.view.panel : null,
     show: openPanel,
-  }), [session, openPanel]);
+    narrow: layout.narrow,
+  }), [session, openPanel, layout.narrow]);
   const closeVisible = useMemo(() => session ? () => close(session) : undefined, [close, session]);
 
   return {
