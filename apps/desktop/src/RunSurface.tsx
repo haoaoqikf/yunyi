@@ -50,7 +50,7 @@ function toolLabel(name: string) {
   return TOOL_LABELS[name] ?? "处理请求";
 }
 
-export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
+export function RunSurface({ surface, act, hideInlineRunStop, children }: SurfaceBodyProps) {
   const { state = "", step, step_count } = surface.payload;
   const [expandedPhase, setExpandedPhase] = useState<Surface["phase"]>();
   const expanded = expandedPhase === surface.phase;
@@ -112,7 +112,7 @@ export function RunSurface({ surface, act, children }: SurfaceBodyProps) {
   }, [expanded, run, surface.revision, retry]);
 
   const completed = state === "完成" && surface.phase === "settled";
-  const canStop = surface.actions.some((action) => action.id === "stop");
+  const canStop = !hideInlineRunStop && surface.actions.some((action) => action.id === "stop");
   const currentStep = state === "执行中" && step ? TOOL_LABELS[step] : undefined;
   const count = step_count ?? steps?.length;
 

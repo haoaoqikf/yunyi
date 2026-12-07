@@ -1207,8 +1207,8 @@ export default function App() {
     return surface.kind === "run" && surface.message !== null && answerByQuestion.has(surface.message)
       && !attached.some((item) => item.kind !== "run" && item.phase === "pending" && item.run === runNumber(surface));
   }
-  function slot(surface: Surface, children?: ReactNode) {
-    return <SurfaceSlot key={surface.id} surface={surface} busy={busy}
+  function slot(surface: Surface, children?: ReactNode, hideInlineRunStop?: boolean) {
+    return <SurfaceSlot key={surface.id} surface={surface} busy={busy} hideInlineRunStop={hideInlineRunStop}
       act={(action, extra) => act(surface, action, extra)} onOpen={() => openModal(surface)}
       error={surfaceError?.id === surface.id ? surfaceError.text : undefined}>
       {children}
@@ -1338,8 +1338,13 @@ export default function App() {
           {data.newer && (
             <button onClick={() => page(null)}>返回最新记录</button>
           )}
-          {messages.map((m) => (
-            <article
+          {messages.map((m) => {
+            const runs = answerRuns(m);
+            // 这两处在同一个正在流式回答的问题上指向同一次执行。
+            // 等待确认时没有流式回答，原位置的任务停止并不下移。
+            const shareStop = (surface: Surface) => m.status === "生成中"
+              && surface.payload.state === "执行中" && surface.actions.some(action => action.id === "stop");
+            return <article
               key={
                 m.role === "云仪" && m.reply_to ? "reply-" + m.reply_to : m.id
               }
@@ -1356,7 +1361,7 @@ export default function App() {
                 <time dateTime={m.created} tabIndex={m.role === "用户" ? 0 : undefined}>{localTime(m.created)}</time>
                 {(m.status === "回答中断" || m.status === "已停止") && <small>{m.status}</small>}
               </div>
-              {answerRuns(m).map((surface) => slot(surface))}
+              {runs.map(surface => slot(surface, undefined, shareStop(surface)))}
               <MessageContent
                 message={m}
                 stream={stream}
@@ -1365,6 +1370,7 @@ export default function App() {
                 resources={m.resources}
                 onOpen={sideSurface.openResource}
                 onStop={stopReply}
+                showStopImmediately={runs.some(shareStop)}
               />
               {m.role !== "云仪" && <MessageResources
                 resources={m.resources}
@@ -1417,8 +1423,8 @@ export default function App() {
                 <MessageCopy author={m.role === "用户" ? "user" : "assistant"} />
               )}
               {messageSurfaces(m.id)}
-            </article>
-          ))}
+            </article>;
+          })}
           {data.tasks.map((t) => (
             <WorkDirectory key={t.id} task={t} run={run} />
           ))}

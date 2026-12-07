@@ -119,6 +119,9 @@ async function progress(page) {
   await pending.getByText("暂未收到新内容", { exact: true }).waitFor({ timeout: 20_000 });
   await businessShot(page, "A04", "stream-with-preview");
   const run = pending.getByRole("region", { name: "任务执行", exact: true });
+  await run.waitFor();
+  assert.equal(await pending.getByRole("button", { name: /^停止(?:回答)?$/ }).count(), 1,
+    "同一轮模型输出和工具挂在一个取消令牌上，不能给两个不同名的停止入口");
   const detail = run.getByRole("button", { name: "执行过程",exact:true });
   await detail.click();
   const realSteps = run.locator(".run-steps li");

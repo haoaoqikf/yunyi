@@ -267,6 +267,7 @@ type Props = {
   resources?: ResourceReference[];
   onOpen: OpenResource;
   onStop?: (question: number) => Promise<void>;
+  showStopImmediately?: boolean;
 };
 
 const noSubscription = () => () => {};
@@ -278,6 +279,7 @@ export const MessageContent = memo(function MessageContent({
   resources,
   onOpen,
   onStop,
+  showStopImmediately,
 }: Props) {
   const pending = message.status === "生成中";
   const question = message.reply_to;
@@ -313,6 +315,7 @@ export const MessageContent = memo(function MessageContent({
           hasContent={Boolean(body.trim() || parts.length || shownResources?.length)}
           question={question}
           onStop={onStop}
+          showStopImmediately={showStopImmediately}
         />
       )}
     </>
@@ -327,11 +330,12 @@ const progressLabel: Record<NonNullable<ReplySnapshot["stage"]>, string> = {
   responding: "正在回答",
 };
 
-function ReplyProgress({ snapshot, hasContent, question, onStop }: {
+function ReplyProgress({ snapshot, hasContent, question, onStop, showStopImmediately }: {
   snapshot: ReplySnapshot | null;
   hasContent: boolean;
   question?: number | null;
   onStop: Props["onStop"];
+  showStopImmediately?: boolean;
 }) {
   const started = useRef(Date.now());
   const lastUpdate = useRef(started.current);
@@ -351,11 +355,11 @@ function ReplyProgress({ snapshot, hasContent, question, onStop }: {
   }, []);
 
   const elapsed = now - started.current;
-  if (elapsed < 700) return null;
+  if (elapsed < 700 && !showStopImmediately) return null;
   const silence = now - lastUpdate.current;
   const stalled = silence >= 15_000;
   const stage = snapshot?.stage ?? "waiting_model";
-  const showLabel = stalled || !hasContent || stage === "generating_web" || stage === "thinking";
+  const showLabel = elapsed >= 700 && (stalled || !hasContent || stage === "generating_web" || stage === "thinking");
   if (!showLabel && (question == null || !onStop)) return null;
   async function stop(question: number) {
     setStopping(true);
