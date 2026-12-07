@@ -126,7 +126,27 @@ async function workbench(page, { data, request, restart, holdResponse }) {
       && getComputedStyle(missing).color !== getComputedStyle(value).color
       && missing.textContent === "—" && value.textContent === "12300";
   }), "年份退回行标签的权重；缺数不吞掉；原始值不改");
+  const plotFits = () => page.waitForFunction(() => {
+    const panel = document.querySelector(".bench-panel");
+    const canvas = panel?.querySelector("canvas");
+    const tick = panel?.querySelector('.annual-chart-ticks [data-edge="end"]');
+    if (!panel || !canvas || !tick) return false;
+    const right = panel.getBoundingClientRect().right;
+    return canvas.getBoundingClientRect().right <= right && tick.getBoundingClientRect().right <= right;
+  });
+  await plotFits();
   await businessShot(page, "W04", "workspace-three-regions");
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await plotFits();
+  const readout = work.getByRole("combobox", { name: "读取年份", exact: true });
+  await readout.selectOption("2022");
+  assert.equal(await readout.inputValue(), "2022");
+  assert(await work.getByText("12,200", { exact: true }).first().isVisible());
+  await plotFits();
+  await businessShot(page, "W04", "workspace-three-regions-compact");
+  await readout.selectOption("2023");
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await plotFits();
   await editor.fill("暂存草稿");
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await history.waitFor();

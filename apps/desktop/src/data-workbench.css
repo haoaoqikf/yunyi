@@ -62,6 +62,9 @@
 
 .bench-panel {
   display: grid;
+  /* The canvas keeps its preceding pixel width until ResizeObserver fires.
+     Let layout shrink first instead of taking that canvas as the track minimum. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-width: 0;
   padding: clamp(var(--space-4), 4.5cqi, var(--space-6));

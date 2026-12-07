@@ -15,9 +15,16 @@
 .structured-table-scroll td { font-weight: 450; }
 .structured-export { display: inline-block; margin-block: var(--space-4); color: var(--accent); }
 .structured-evidence { padding-block: var(--space-4); }
-.resource-panel .structured-evidence { padding-inline: var(--space-5); }
+.resource-panel[data-evidence] .resource-body {
+  padding: var(--space-4);
+  scrollbar-gutter: stable;
+}
+.resource-panel[data-evidence] .structured-evidence { padding: 0; }
+.resource-panel[data-evidence] .resource-panel-actions button span { display: inline; }
+.structured-evidence details:last-child { border-block-end: 0; }
+.structured-evidence :is(summary, p) { overflow-wrap: anywhere; }
 .structured-evidence details { border-block-end: 1px solid var(--line); padding: var(--space-2) 0; }
-.structured-evidence summary { cursor: pointer; overflow-wrap: anywhere; }
+.structured-evidence summary { cursor: pointer; border-radius: var(--radius-1); }
 .structured-evidence summary span { display: block; color: var(--muted); font: var(--text-secondary) var(--font-ui); }
 .structured-evidence details p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .analysis-file-draft {

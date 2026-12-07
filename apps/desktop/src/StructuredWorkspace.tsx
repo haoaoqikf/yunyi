@@ -130,7 +130,7 @@ export function EvidenceDetails({ snapshot, rowKey, onOpen }: {
     <p>当前分析 · 第 {snapshot.version} 版</p>
     {items.length === 0 && <p>尚无可查看的依据。</p>}
     {items.map((entry, index) => <details key={index}>
-      <summary><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></summary>
+      <summary><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 && !entry.locator.includes(entry.sha256.slice(0, 8)) ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></summary>
       {entry.excerpt && <p>{entry.excerpt}</p>}
       {entry.resource && <Button variant="quiet" onClick={() => onOpen(entry)}>打开对应原件</Button>}
     </details>)}
@@ -207,9 +207,9 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
       <div><h2 id={heading}>{snapshot.title}</h2><p>第 {snapshot.version} 版</p></div>
       <Button variant="quiet" onClick={() => inspect()}>查看原始依据</Button>
     </header>
-    {snapshot.summary && <p className="structured-summary">{snapshot.summary}</p>}
+    {snapshot.summary && snapshot.status !== "loading" && <p className="structured-summary">{snapshot.summary}</p>}
     {snapshot.status !== "complete" && <p role="status" className="structured-status">
-      {snapshot.status === "loading" ? "正在核对材料…" : snapshot.status === "partial" ? "部分材料暂不可用。" : "本次分析未完成。"}
+      {snapshot.status === "loading" ? snapshot.summary || "正在核对材料…" : snapshot.status === "partial" ? "部分材料暂不可用。" : "本次分析未完成。"}
     </p>}
     {previous && <section className="structured-previous" aria-label="上一次完成的结果">
       <h3>上次结果 · 第 {previous.version} 版</h3>

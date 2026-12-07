@@ -2006,9 +2006,9 @@ tr.selectable:focus-visible {
 /* Task progress stays secondary; narrow windows already show progress at its message. */
 .workspace-progress { display: none; }
 @media (min-width: 1120px) {
-  .layout[data-workspace-progress] { grid-template-columns: minmax(168px, 16vw) minmax(0, 1fr); }
+  .layout[data-workspace-progress] { grid-template-columns: clamp(176px, 14vw, 220px) minmax(0, 1fr); }
   .layout[data-workspace-progress][data-preview-layout="split"] {
-    grid-template-columns: minmax(168px, 16vw) minmax(0,var(--chat-pane,55fr))
+    grid-template-columns: clamp(176px, 14vw, 220px) minmax(0,var(--chat-pane,55fr))
       var(--preview-divider,10px) minmax(0,var(--preview-pane,45fr));
   }
   .layout[data-workspace-progress] .chat-view { grid-column: 2; }
@@ -2019,7 +2019,7 @@ tr.selectable:focus-visible {
     padding: var(--space-6) var(--space-4); border-inline-end: 1px solid var(--line);
     background: var(--workspace-surface);
   }
-  .workspace-progress h2 { font: var(--text-heading) var(--font-ui); font-weight: 650; margin: 0 0 var(--space-4); }
+  .workspace-progress h2 { font: var(--text-ui) var(--font-ui); font-weight: 600; margin: 0 0 var(--space-4); }
   .workspace-progress ul { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
   .workspace-progress li { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
   .workspace-progress strong {

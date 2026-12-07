@@ -72,7 +72,8 @@ export function useWorkspaceSurfaces({
   const captureLayoutAnchor = useCallback(() => {
     restoreScroll.current = readAnchor(thread.current) ?? restoreScroll.current;
   }, [restoreScroll, thread]);
-  const layout = usePreviewLayout(root, session !== null, captureLayoutAnchor);
+  const layout = usePreviewLayout(root, session !== null, captureLayoutAnchor,
+    session?.view.kind === "evidence" || session?.view.kind === "workbench");
   const { show } = layout;
 
   const open = useCallback((view: Surface, focus = false, automatic = false) => {
@@ -409,7 +410,7 @@ function SurfaceFrame({ view, enabled, hidden, focused, automatic, onClose, onTo
   const { name, title, glyph, kind, content } = describe(view);
   const label = focused ? "恢复分栏" : "全宽预览";
   return (
-    <aside className="resource-panel" hidden={hidden} aria-label={name} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} inert={view.kind === "workbench" && !enabled}>
+    <aside className="resource-panel" hidden={hidden} aria-label={name} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} data-evidence={view.kind === "evidence" || undefined} inert={view.kind === "workbench" && !enabled}>
       <header>
         <div className="resource-title">
           {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
