@@ -376,7 +376,17 @@ def project(sources, selection, read):
     if (group and 2 <= len(buckets) <= 24 and inputs and len(names) == len(set(names))
             and all(len(name) <= 40 for name in names)):
         valid = list(buckets.values())
-        series = [{"label": "汇总", "values": [float(b["amount"]) if b["count"] else None for b in valid]}]
+        def chart_label(column):
+            return _CURRENCY.sub("", column) if currency else column
+
+        metric_label = chart_label(measure)
+        if subtract:
+            metric_label += f" − {chart_label(subtract)}"
+        series = [{"label": _trim(f"汇总 · {metric_label}", 60) if target else "汇总",
+                   "values": [float(b["amount"]) if b["count"] else None for b in valid]}]
+        if target:
+            series.append({"label": _trim(f"对照 · {chart_label(target)}", 60),
+                           "values": [float(b["plan"]) if b["plans"] else None for b in valid]})
         result["visual"] = {"type": "panel", "title": "分组汇总", "layout": {
             "type": "chart", "kind": "bar", "x": {"label": group},
             "y": {"label": "数值", **({"unit": currency} if currency else {})}, "categories": names, "series": series, "select": "point"}}

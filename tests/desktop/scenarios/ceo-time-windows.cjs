@@ -138,8 +138,9 @@ exports.reviewCurrencyUnits = async function reviewCurrencyUnits(page, { upload,
   await chart.locator('summary[aria-label="图表选项"]').click();
   await chart.getByRole("button", { name: "数据", exact: true }).click();
   const readout = chart.getByRole("table", { name: "图表数据", exact: true });
-  await readout.getByRole("columnheader", { name: /万元/ }).waitFor();
-  assert.equal(await readout.getByRole("row", { name: /甲/ }).getByRole("cell").last().innerText(), "18");
+  await readout.getByRole("columnheader", { name: /汇总.*万元/ }).waitFor();
+  await readout.getByRole("columnheader", { name: /对照.*万元/ }).waitFor();
+  assert.deepEqual(await readout.getByRole("row", { name: /乙/ }).getByRole("cell").allInnerTexts(), ["乙", "1.5", "2"]);
 
   await row.getByRole("button", { name: "核对", exact: true }).click();
   const detail = page.getByRole("complementary", { name: "分析依据", exact: true });

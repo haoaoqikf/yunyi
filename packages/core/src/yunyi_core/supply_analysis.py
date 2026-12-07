@@ -406,9 +406,14 @@ def _visual_evidence(layout, rows, bindings):
                 node = {}
                 break
             node = children[pos]
+        categories, series = node.get("categories", []), node.get("series", [])
+        # A categorical group shares one source binding across its bars, including
+        # an optional comparison series. Do not bind points from independent axes.
+        shared_bars = (node.get("kind") == "bar" and len(series) > 1 and all(
+            isinstance(item.get("values"), list) and len(item["values"]) == len(categories) for item in series))
         if (node.get("type") == "chart" and node.get("select") == "point"
                 and node.get("kind") in {"line", "bar", "area", "waterfall"}
-                and len(node.get("series", [])) == 1 and index < len(node.get("categories", []))):
+                and (len(series) == 1 or shared_bars) and index < len(categories)):
             accepted.setdefault((path, index), set()).add(key)
     return [{"path": path, "index": index, "rowKey": next(iter(keys))}
             for (path, index), keys in accepted.items() if len(keys) == 1]

@@ -909,7 +909,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal((await snapshot()).id, id);
   record(31, "独立的储能现场不妨碍恢复交付", "储能有另一任务 ID，经历史继续后恢复原交付 920");
 
-  await reviewSuppliers(page, { ask, upload, record, tasks, summary, calls });
+  await reviewSuppliers(page, { ask, upload, record, tasks, summary, calls, rpc });
   const mailQuestion = await questionIn("只写邮件草稿，请勿发送。");
   assert(mailQuestion);
   fs.writeFileSync(path.join(data, "ceo-pending-mail"), String(mailQuestion));
