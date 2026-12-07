@@ -135,6 +135,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
     return canvas.getBoundingClientRect().right <= right && tick.getBoundingClientRect().right <= right;
   });
   await plotFits();
+  await progress.locator(`[data-task-key="analysis-${first.id}"][data-task-version="${first.version}"]`).waitFor();
   await businessShot(page, "W04", "workspace-three-regions");
   await page.setViewportSize({ width: 1200, height: 900 });
   await plotFits();
@@ -204,11 +205,21 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   assert.equal(await work.count(), 0);
   await send("回到上次那份分析");
   await work.getByRole("heading", { name: "人均国民总收入", exact: true }).waitFor();
+  assert.equal(await raw.count(), 0, "主动收起的分栏不会在恢复分析时出现");
+  await rawButton.click();
+  await raw.waitFor();
+  await readout.selectOption("2015");
   await restart();
   await page.reload();
   await work.waitFor();
-  assert.equal((await snapshot()).id, first.id);
-  assert.equal(await raw.count(), 0);
+  await raw.waitFor();
+  const restored = await snapshot();
+  assert.equal(restored.id, first.id);
+  assert.equal(await readout.inputValue(), "2015", "读数年份与原任务一起恢复");
+  assert.equal(await raw.getByRole("region", { name: "原始数据滚动区" }).getAttribute("data-task-version"), String(restored.version));
+  await raw.getByRole("button", { name: "关闭", exact: true }).click();
+  await raw.waitFor({ state: "detached" });
+  console.log("PASS 重启恢复同一工作台的证据分栏，关闭分栏不改变分析版本");
   await page.setViewportSize({ width: 390, height: 820 });
   const tickLabels = work.locator(".annual-chart-ticks [data-year]");
   await tickLabels.first().waitFor();
@@ -255,9 +266,12 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await businessShot(page, "W05", "workspace-narrow-trend");
 
   await page.setViewportSize({ width: 1440, height: 940 });
+  await rawButton.click();
+  await raw.waitFor();
   await send("比较 2020 到 2023 年中国和韩国的人均 GDP");
   const second = await wait(async () => { const b = await snapshot(); return b.id !== first.id && b; });
   await work.locator(`[data-workbench-id="${second.id}"]`).waitFor();
+  await raw.waitFor({ state: "detached" });
   assert.deepEqual((await benches()).find(b => b.id === first.id).countries, ["CHN"]);
   const historyDialog = page.getByRole("region", { name: "历史记录", exact: true });
   const search = historyDialog.getByRole("searchbox", { name: "搜索历史", exact: true });
@@ -277,6 +291,9 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await historyDialog.getByRole("button", { name: "继续此分析", exact: true }).click();
   await work.locator(`[data-workbench-id="${first.id}"]`).waitFor();
   await work.getByRole("heading", { name: "人均国民总收入", exact: true }).waitFor();
+  await raw.waitFor();
+  await table.getByRole("columnheader", { name: "中国" }).waitFor();
+  assert.equal(await table.getByRole("columnheader", { name: "韩国" }).count(), 0);
   assert.deepEqual((await benches()).find(b => b.id === first.id).countries, ["CHN"]);
   await send("打开历史");
   await search.fill("人均");

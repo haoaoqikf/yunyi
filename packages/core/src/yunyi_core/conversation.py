@@ -750,6 +750,8 @@ class Conversation:
             body, components = map_text(answer, components, lambda text: self.resources.link_body(text, mid))
         with self.store.connect() as db:
             detail = {"sources": [r["id"] for r in sources]}
+            if outcome.workspace_view:
+                detail["workspace_view"] = outcome.workspace_view
             question = db.execute("SELECT detail FROM message WHERE id=?", (mid,)).fetchone()
             basis = json.loads(question["detail"] or "{}").get("analysis_basis") if question else None
             if basis and self.resources is not None:
@@ -1115,11 +1117,17 @@ class Conversation:
         self.emit("timeline", {})
         reply = self._answer(mid, token) if token is not None else None
         result = {"id": mid}
-        if placement is not None and placement.content and reply is not None:
+        if reply is not None:
             with self.store.connect() as db:
-                target = target_panel(db, item, placement.target, reply=reply)
-            if target is not None:
-                result["presentation"] = target
+                if placement is not None and placement.content:
+                    target = target_panel(db, item, placement.target, reply=reply)
+                    if target is not None:
+                        result["presentation"] = target
+                # A completed tool call is a one-shot navigation hint, never replayed by history or retry.
+                if "presentation" not in result:
+                    row = db.execute("SELECT json_extract(detail,'$.workspace_view') FROM message WHERE id=?", (reply,)).fetchone()
+                    if row and row[0] in ("tasks", "history", "sources"):
+                        result["workspace_view"] = row[0]
         return result
 
     def retry(self, id):

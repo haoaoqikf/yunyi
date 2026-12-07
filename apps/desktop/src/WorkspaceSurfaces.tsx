@@ -14,6 +14,7 @@ import { usePreviewLayout } from "./previewLayout";
 import { ResourceContent } from "./ResourcePanel";
 import { KindIcon, resourceKindLabel } from "./Resources";
 import { resourceKey } from "./resource";
+import { requiresDecision } from "./surfaceState";
 
 const PanelCard = lazy(() => import("./Panel").then(module => ({ default: module.PanelCard })));
 
@@ -202,9 +203,7 @@ export function useWorkspaceSurfaces({
     if (!entry || entry.kind !== "panel" || !Number.isSafeInteger(entry.message) || entry.message <= 0
         || !Number.isSafeInteger(entry.block) || entry.block < 0 || typeof entry.title !== "string") return;
     const latest = timeline.messages.filter(message => message.role === "用户").at(-1);
-    if (latest?.id !== result.id || (timeline.surfaces ?? []).some(
-      surface => surface.phase === "pending" && surface.kind !== "run" && surface.actions.length > 0
-    )) return;
+    if (latest?.id !== result.id || (timeline.surfaces ?? []).some(requiresDecision)) return;
     const source = timeline.messages.find(message => message.id === entry.message && message.role === "云仪" && message.status === "完成");
     const part = source?.detail.components?.[entry.block];
     if (!part || part.title !== entry.title) return;
@@ -310,7 +309,7 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
   }
 }
 
-export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench, progress, structured, evidenceRow, onOpenEvidence }: {
+export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench, progress, structured, evidenceRow, onOpenEvidence, sourceMatches, onCloseSource }: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
   visible: boolean;
   enabled: boolean;
@@ -318,6 +317,8 @@ export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench
   workbench: (id: number) => WorkbenchSnapshot | undefined;
   structured: (id: number) => StructuredSnapshot | undefined;
   evidenceRow?: string;
+  sourceMatches: boolean;
+  onCloseSource: () => void;
   onOpenEvidence: (entry: EvidenceLocation) => void;
   progress: WorkspaceProgress[];
 }) {
@@ -327,7 +328,7 @@ export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench
     {visible && (progress.length > 0
       ? <aside className="workspace-progress" aria-label="任务进度">
         <h2>任务进度</h2>
-        <ul>{progress.map(item => <li key={item.key} data-task-key={item.key}>
+        <ul>{progress.map(item => <li key={item.key} data-task-key={item.key} data-task-version={item.version}>
           <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
         </li>)}</ul>
       </aside>
@@ -340,7 +341,7 @@ export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench
       const evidence = frame.view.kind === "evidence" ? structured(frame.view.id) : undefined;
       return <SurfaceFrame key={frame.id} id={frame.id} view={frame.view} hidden={!active || !visible}
         enabled={active && enabled} focused={active && layout.layout === "focus"}
-        onClose={() => { if (active) closeVisible?.(); }}
+        onClose={() => { if (active) { if (sourceMatches) onCloseSource(); else closeVisible?.(); } }}
         automatic={frame.automatic} onToggle={active && !layout.narrow && frame.view.kind !== "workbench" && frame.view.kind !== "evidence" ? host.toggle : undefined}
         workbenchView={evidence
           ? <EvidenceDetails snapshot={evidence} rowKey={evidenceRow} onOpen={onOpenEvidence} />

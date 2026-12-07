@@ -58,6 +58,7 @@ from ..mortgage import default_mortgage_question, mortgage_presentation
 from ..replies import (
     INTERACTIVE_PANEL_UNAVAILABLE, LITERAL_REQUEST, panel_fallback, parse_reply, references_controls, references_panel,
 )
+from ..workspace_views import register_workspace_view
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
 from .prompt import (
@@ -78,6 +79,7 @@ class Outcome:
     stopped: bool = False
     error: str | None = None
     presentation: tuple | None = None
+    workspace_view: str | None = None
 
 
 def _usage_dict(usage):
@@ -422,6 +424,8 @@ class Runtime:
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
+        if not (inquiry or compact or visual or audio_task):
+            register_workspace_view(agent, ctx, requested)
         if not inquiry and not visual and not LITERAL_REQUEST.search(requested):
             kinds = (
                 ("chart", ("折线图", "曲线", "柱状图", "散点图", "瀑布图", "漏斗图", "桑基图", "关系图", "热力图", "箱线图")),
@@ -683,6 +687,8 @@ class Runtime:
                 else:
                     self._set_state(run, "完成")
                     outcome = Outcome(run=run, text=dispatch.blocked)
+            if not (outcome.pending or outcome.cancelled or outcome.stopped or outcome.error or token.cancelled):
+                outcome.workspace_view = ctx.workspace_view
             return outcome
         finally:
             with self.lock:

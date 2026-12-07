@@ -437,6 +437,30 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await page.waitForFunction(node => !node.disabled, await add.elementHandle());
   console.log("PASS S04 设置离线保留缓存，禁止编辑，重连恢复输入");
 
+  await page.getByRole("button", { name: "返回对话", exact: true }).click();
+  await send("给我看看哪些活还没做完");
+  const taskView = page.getByRole("region", { name: "任务", exact: true });
+  await taskView.waitFor();
+  assert.equal(calls.filter(call => call.method === "chat.send").at(-1).params.text, "给我看看哪些活还没做完");
+  await page.keyboard.press("Escape");
+  await taskView.waitFor({ state: "detached" });
+
+  const olderIntent = "把之前做完的旧记录调出来看";
+  const navigation = holdResponse(r => r.method === "chat.send" && r.params.text === olderIntent);
+  try {
+    await send(olderIntent);
+    assert.equal((await navigation.arrived).result.workspace_view, "history");
+    await pdfCard.click();
+    await pdf.waitFor();
+  } finally { navigation.release(); }
+  await reply("已请求展示历史记录。");
+  await editor.fill("暂不发送");
+  await enabled();
+  await editor.clear();
+  assert(await pdf.isVisible(), "在等待期间打开的 PDF 保有焦点");
+  assert.equal(await history.count(), 0, "迟到的模型展示请求不打开历史页");
+  console.log("PASS 模型工具可展示任务，迟到的展示请求不能盖住手动打开的文档");
+
 }
 
 module.exports = { globalSurface };

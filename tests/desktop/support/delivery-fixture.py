@@ -188,6 +188,10 @@ def main():
                 {"kind": "text", "text": "取消后未处理测试文件。"},
                 {"kind": "tool", "name": "move_to_trash", "args": {"paths": ["approve.txt"]}},
                 {"kind": "text", "text": "确认后的测试文件已处理。"},
+                {"kind": "tool", "name": "present_workspace", "args": {"view": "tasks"}},
+                {"kind": "text", "text": "已请求展示当前任务。"},
+                {"kind": "tool", "name": "present_workspace", "args": {"view": "history"}},
+                {"kind": "text", "text": "已请求展示历史记录。"},
             ]
             if args.global_surface_native:
                 steps = [steps[0], first_decision, steps[5]]

@@ -42,6 +42,7 @@ class ToolContext:
     revise_memory: object = None
     disable_memory: object = None
     resources: object = None
+    workspace_view: str | None = None
 
 
 def _limit(value, size=600):

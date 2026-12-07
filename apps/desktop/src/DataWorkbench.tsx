@@ -1,5 +1,6 @@
 import { WebLinkContext } from "./webLink";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { readWorkspaceYear, saveWorkspaceYear } from "./workspaceTask";
 import { call } from "./client";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { Button } from "./design-system/components/Button";
@@ -124,7 +125,11 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
   rawVisible: boolean; inlineRows: boolean; onInspectRows: () => void;
 }) {
   const [notice, setNotice] = useState("");
-  const [selectedYear, setSelectedYear] = useState<number | null>(null);
+  const [selectedYear, setSelectedYear] = useState(() => readWorkspaceYear(snapshot.id));
+  function selectYear(year: number) {
+    setSelectedYear(year);
+    saveWorkspaceYear(snapshot.id, year);
+  }
   const [filterOpen, setFilterOpen] = useState(false);
   const filterAnchor = useRef<HTMLDivElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -208,14 +213,14 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
         <div className="bench-readout">
           <label htmlFor={`bench-year-${snapshot.id}`}>读数年份</label>
           <Select compact tone="canvas" id={`bench-year-${snapshot.id}`} aria-label="读取年份" value={String(pointYear)}
-            onChange={e => setSelectedYear(Number(e.target.value))}>
+            onChange={e => selectYear(Number(e.target.value))}>
             {available.map(year => <option key={year} value={year}>{year} 年</option>)}
           </Select>
         </div>
       </div>}
       {latest !== undefined && <Suspense fallback={<p className="bench-status">正在绘制趋势…</p>}>
         <AnnualTrendChart first={snapshot.start} last={snapshot.end} series={series} label={`${title}趋势`} includeZero
-          onYear={year => setSelectedYear(year)} />
+          onYear={selectYear} />
       </Suspense>}
       {pointYear !== undefined && <dl className="bench-values" aria-label={`${pointYear} 年读数`}>
         {series.map(item => {

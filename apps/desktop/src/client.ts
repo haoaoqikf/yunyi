@@ -222,6 +222,7 @@ export interface ChatSendResult {
   id: number;
   workbench?: number;
   structured?: number;
+  workspace_view?: "tasks" | "history" | "sources";
   panel_change?: { value: number; revision: number; label: string; display: string };
   presentation?: { kind: "panel"; message: number; block: number; title: string };
 }

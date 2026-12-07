@@ -40,3 +40,9 @@ export function indexSurfaces(surfaces: Surface[]) {
   }
   return byMessage;
 }
+
+/** Read-only status cards can offer an action without demanding a decision now. */
+export function requiresDecision(surface: Surface) {
+  return surface.phase === "pending" && surface.kind !== "run" && surface.actions.length > 0
+    && !(surface.kind === "execution_trust" && surface.payload.mode === "status");
+}

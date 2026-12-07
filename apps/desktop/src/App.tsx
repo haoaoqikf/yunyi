@@ -27,14 +27,14 @@ import {
   type Surface,
   type PanelFocus,
 } from "./client";
-import { readAnalysisView, readWorkspaceTask, saveAnalysisView, saveWorkspaceTask, type WorkspaceProgress, type WorkspaceTask } from "./workspaceTask";
+import { readAnalysisView, readWorkspaceTask, saveAnalysisView, saveWorkspaceTask, readWorkspaceSources, saveWorkspaceSources, workspaceTaskKey, type WorkspaceProgress, type WorkspaceTask } from "./workspaceTask";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
 import { runNumber } from "./RunSurface";
 import { ModalHost } from "./ModalHost";
 import { panelCommand } from "./panel/command";
 import { PanelFocusContext } from "./panel/focus";
-import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces } from "./surfaceState";
+import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces, requiresDecision } from "./surfaceState";
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, syncNativeTitlebar, type Appearance } from "./appearance";
 import { BrandMark } from "./design-system/icons/BrandMark";
@@ -227,9 +227,7 @@ export default function App() {
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
-  const decisionPending = modals.length > 0 || (data.surfaces ?? []).some(
-    surface => surface.phase === "pending" && surface.kind !== "run" && surface.actions.length > 0,
-  );
+  const decisionPending = modals.length > 0 || (data.surfaces ?? []).some(requiresDecision);
   const [analysisView, setAnalysisViewState] = useState(readAnalysisView);
   function setAnalysisView(visible: boolean) {
     saveAnalysisView(visible);
@@ -251,13 +249,11 @@ export default function App() {
     saveWorkspaceTask(task);
     setWorkspaceTask(task);
   }
-  const [inlineRowsFor, setInlineRowsFor] = useState<number>();
+  const [sourceScenes, setSourceScenes] = useState(readWorkspaceSources);
   const [recoveredWorkbench, setRecoveredWorkbench] = useState<WorkbenchSnapshot>();
   const [recoveredStructured, setRecoveredStructured] = useState<StructuredSnapshot>();
   const [missingWorkspace, setMissingWorkspace] = useState<WorkspaceTask>();
-  const [pickedEvidenceRow, setEvidenceRow] = useState<string>();
-  const csvEvidenceScope = useRef<string | undefined>(undefined);
-  const [inlineEvidence, setInlineEvidence] = useState(false);
+  const [pickedEvidence, setPickedEvidence] = useState<{ task: number; version?: number; row?: string }>();
   const [pausedScene, setPausedScene] = useState<"work" | "preview" | null>(null);
   const findWorkbench = (id: number) => data.workbenches?.find(bench => bench.id === id)
     ?? (recoveredWorkbench?.id === id ? recoveredWorkbench : undefined);
@@ -265,8 +261,9 @@ export default function App() {
     ?? (recoveredStructured?.id === id ? recoveredStructured : undefined);
   const taskWorkbench = workspaceTask?.kind === "analysis" ? findWorkbench(workspaceTask.id) : undefined;
   const taskStructured = workspaceTask?.kind === "structured" ? findStructured(workspaceTask.id) : undefined;
-  const csvScope = taskStructured?.domain === "csv" ? `${taskStructured.id}:${taskStructured.version}` : undefined;
-  const evidenceRow = csvScope !== csvEvidenceScope.current ? undefined : pickedEvidenceRow;
+  const evidenceVersion = taskStructured?.domain === "csv" ? taskStructured.version : undefined;
+  const evidenceRow = pickedEvidence && pickedEvidence.task === taskStructured?.id &&
+    pickedEvidence.version === evidenceVersion ? pickedEvidence.row : undefined;
   useEffect(() => {
     if (!loaded || !online || workspaceTask?.kind !== "analysis" || taskWorkbench) return;
     let active = true;
@@ -290,22 +287,30 @@ export default function App() {
   const selectedWorkspace: RootWorkspace | null = taskWorkbench ? { kind: "analysis", snapshot: taskWorkbench }
     : taskStructured ? { kind: "structured", snapshot: taskStructured } : null;
   const rootWorkspace = analysisView ? selectedWorkspace : null;
-  const inlineRows = selectedWorkspace?.kind === "structured" ? inlineEvidence
-    : Boolean(selectedWorkspace && inlineRowsFor === selectedWorkspace.snapshot.id);
-  const rawVisible = inlineRows || Boolean(selectedWorkspace?.kind === "analysis" &&
-    (workbenchId === selectedWorkspace.snapshot.id ||
-      (sideSurface.parked?.view.kind === "workbench" && sideSurface.parked.view.id === selectedWorkspace.snapshot.id)));
+  const taskSourceOpen = Boolean(workspaceTask && sourceScenes.includes(workspaceTaskKey(workspaceTask)));
+  const displayedTaskSource = sideSurface.session?.view;
+  const sourceMatches = Boolean(workspaceTask && displayedTaskSource &&
+    ((workspaceTask.kind === "analysis" && displayedTaskSource.kind === "workbench") ||
+      (workspaceTask.kind === "structured" && displayedTaskSource.kind === "evidence")) &&
+    "id" in displayedTaskSource && displayedTaskSource.id === workspaceTask.id);
+  const inlineRows = taskSourceOpen && previewLayout.narrow;
+  const rawVisible = taskSourceOpen && (inlineRows || sourceMatches);
+  useEffect(() => { saveWorkspaceSources(sourceScenes); }, [sourceScenes]);
+
+  // A source view is a projection of its task, not a copy of the old result.
+  // Only restore into a free slot; a manually opened document always wins.
   useEffect(() => {
-    if (!rootWorkspace || !previewLayout.narrow) return;
-    if (rootWorkspace.kind === "analysis" && workbenchId === rootWorkspace.snapshot.id) {
-      setInlineRowsFor(rootWorkspace.snapshot.id);
-      sideSurface.closeVisible?.();
-    } else if (rootWorkspace.kind === "structured" && sideSurface.evidenceId === rootWorkspace.snapshot.id) {
-      setInlineEvidence(true);
-      sideSurface.closeVisible?.();
+    if (!rootWorkspace || utility || panel !== "对话" || !online || decisionPending) return;
+    if (previewLayout.narrow) {
+      if (sourceMatches) sideSurface.closeVisible?.();
+      return;
     }
-  }, [rootWorkspace?.snapshot.id, rootWorkspace?.kind, previewLayout.narrow, workbenchId,
-    sideSurface.evidenceId, sideSurface.closeVisible]);
+    if (taskSourceOpen && !sideSurface.session && !sideSurface.parked) {
+      if (rootWorkspace.kind === "analysis") openWorkbench(rootWorkspace.snapshot.id);
+      else sideSurface.openEvidence(rootWorkspace.snapshot.id);
+    }
+  }, [rootWorkspace, utility, panel, online, decisionPending, previewLayout.narrow,
+    sourceMatches, taskSourceOpen, sideSurface, openWorkbench]);
 
   useEffect(() => {
     if (startupResolved || !loaded || !online) return;
@@ -363,23 +368,32 @@ export default function App() {
   function dismissWorkspaceForNavigation() {
     workspaceTaskRevision.current++;
     setAnalysisView(false);
-    setInlineRowsFor(undefined);
-    setInlineEvidence(false);
     if (workbenchId || sideSurface.evidenceId) sideSurface.closeVisible?.();
   }
+  function setTaskSourceVisible(visible: boolean, row?: string) {
+    if (!rootWorkspace || !workspaceTask) return;
+    invalidateNavigation();
+    const key = workspaceTaskKey(workspaceTask);
+    setSourceScenes(current => {
+      if (current.includes(key) === visible) return current;
+      const other = current.filter(item => item !== key);
+      return visible ? [...other, key].slice(-24) : other;
+    });
+    if (rootWorkspace.kind === "structured" && visible) {
+      setPickedEvidence({ task: workspaceTask.id, version: evidenceVersion, row });
+    }
+    if (!visible) {
+      if (sourceMatches) sideSurface.closeVisible?.();
+    } else if (!previewLayout.narrow) {
+      if (rootWorkspace.kind === "analysis") openWorkbench(workspaceTask.id);
+      else sideSurface.openEvidence(workspaceTask.id);
+    }
+  }
   function inspectRaw() {
-    if (rootWorkspace?.kind !== "analysis") return;
-    if (inlineRows) setInlineRowsFor(undefined);
-    else if (workbenchId === rootWorkspace.snapshot.id) sideSurface.closeVisible?.();
-    else if (previewLayout.narrow) setInlineRowsFor(rootWorkspace.snapshot.id);
-    else openWorkbench(rootWorkspace.snapshot.id);
+    if (rootWorkspace?.kind === "analysis") setTaskSourceVisible(!rawVisible);
   }
   function inspectEvidence(key?: string) {
-    if (rootWorkspace?.kind !== "structured") return;
-    csvEvidenceScope.current = csvScope;
-    setEvidenceRow(key);
-    if (previewLayout.narrow) setInlineEvidence(value => key ? true : !value);
-    else sideSurface.openEvidence(rootWorkspace.snapshot.id);
+    if (rootWorkspace?.kind === "structured") setTaskSourceVisible(Boolean(key) || !rawVisible, key);
   }
   function openEvidenceResource(entry: EvidenceLocation) {
     if (!entry.resource) return;
@@ -407,10 +421,10 @@ export default function App() {
   });
   const workspaceProgress: WorkspaceProgress[] = [
     ...(taskStructured?.status === "loading" ? [{
-      key: `structured-${taskStructured.id}`, title: taskStructured.title, detail: `第 ${taskStructured.version} 版 · 正在核对材料`,
+      key: workspaceTaskKey({ kind: "structured", id: taskStructured.id }), version: taskStructured.version, title: taskStructured.title, detail: `第 ${taskStructured.version} 版 · 正在核对材料`,
     }] : []),
     ...(taskWorkbench?.phase === "loading" ? [{
-      key: `analysis-${taskWorkbench.id}`, title: "数据分析",
+      key: workspaceTaskKey({ kind: "analysis", id: taskWorkbench.id }), version: taskWorkbench.version, title: "数据分析",
       detail: `已取回 ${Object.keys(taskWorkbench.series).length} / ${taskWorkbench.countries.length} 个序列`,
     }] : []),
     ...(parallelRuns.length >= 2 ? parallelRuns : []),
@@ -979,8 +993,7 @@ export default function App() {
       sideSurface.openResource(refs.values().next().value!);
     } else if (!refs.size && rootWorkspace?.kind === "structured") {
       if (utility) leaveUtilityForResult();
-      if (previewLayout.narrow) setInlineEvidence(true);
-      else sideSurface.openEvidence(rootWorkspace.snapshot.id);
+      setTaskSourceVisible(true);
     } else {
       setNotice(refs.size ? "这条回答关联了多份原文，请点选文件，或在历史里按文件名查找。"
         : "当前没有可直接打开的原文。可以在历史里按文件名查找。");
@@ -1069,9 +1082,22 @@ export default function App() {
         await refresh();
         return;
       }
-      const snapshot = await refresh();
+      const snapshot = await refresh() ??
+        (result.workspace_view ? await call<TimelineData>("timeline", { at: pageEnd.current }) : undefined);
       if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision
           || !isPresentationCurrent(ticket) || explicitChat) return;
+      if (result.workspace_view) {
+        if (!snapshot || snapshot.newer || snapshot.messages.filter(message => message.role === "用户").at(-1)?.id !== result.id
+            || (snapshot.surfaces ?? []).some(requiresDecision)) return;
+        if (result.workspace_view === "tasks") openUtility({ kind: "tasks", observations: false });
+        else if (result.workspace_view === "history") {
+          openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
+        } else if (result.workspace_view === "sources") {
+          if (rootWorkspace) setTaskSourceVisible(true);
+          else setNotice("当前没有可展示的工作台原始数据。");
+        }
+        return;
+      }
       if (result.presentation) {
         presentPanel(ticket, result, snapshot ?? await refresh());
         return;
@@ -1080,14 +1106,11 @@ export default function App() {
         resetPausedScene();
         if (workbenchId || (sideSurface.evidenceId && sideSurface.evidenceId !== result.structured)) sideSurface.closeVisible?.();
         focusWorkspaceTask({ kind: "structured", id: result.structured });
-        setInlineEvidence(false);
-        setEvidenceRow(undefined);
         setAnalysisView(true);
       } else if (result.workbench && result.workbench !== selectedTask) {
         resetPausedScene();
         if ((workbenchId && workbenchId !== result.workbench) || sideSurface.evidenceId) sideSurface.closeVisible?.();
         focusWorkspaceTask({ kind: "analysis", id: result.workbench });
-        setInlineRowsFor(undefined);
         setAnalysisView(true);
       } else if (!result.workbench && !result.structured && analysisView) {
         // An ordinary answer must stay visible without discarding the saved analysis.
@@ -1103,7 +1126,6 @@ export default function App() {
     resetPausedScene();
     focusWorkspaceTask({ kind: "analysis", id });
     if (workbenchId && workbenchId !== id) sideSurface.closeVisible?.();
-    setInlineRowsFor(undefined);
     setAnalysisView(true);
   }
   function revealStructured(id: number) {
@@ -1112,8 +1134,6 @@ export default function App() {
     }
     resetPausedScene();
     if (workbenchId || (sideSurface.evidenceId && sideSurface.evidenceId !== id)) sideSurface.closeVisible?.();
-    setEvidenceRow(undefined);
-    setInlineEvidence(false);
     focusWorkspaceTask({ kind: "structured", id });
     setAnalysisView(true);
   }
@@ -1589,6 +1609,7 @@ export default function App() {
         workbench={findWorkbench}
         structured={findStructured}
         evidenceRow={evidenceRow} onOpenEvidence={openEvidenceResource}
+        onCloseSource={() => setTaskSourceVisible(false)} sourceMatches={Boolean(rootWorkspace) && sourceMatches}
         progress={!utility && showWorkspaceProgress ? workspaceProgress : []}
         discovery={{
         draftBlocked: Boolean(input || drafts.length || focus || panelFocus),
