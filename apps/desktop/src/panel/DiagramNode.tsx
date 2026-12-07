@@ -331,7 +331,9 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
             const titleLines = lines(item.label, Math.min(17, Math.floor((cardWidth - 18) / 6)));
             return <g key={item.id} data-diagram-node={item.id}>
               <title>{[item.label, item.detail].filter(Boolean).join(" · ")}</title>
-              <line x1={x} y1="54" x2={x} y2={height - 8} stroke="var(--line)" strokeDasharray="5 4" />
+              <line x1={x} y1="54" x2={x} y2={height - 8}
+                stroke="color-mix(in srgb, var(--control-line) 75%, var(--muted))"
+                strokeWidth="1.25" strokeDasharray="5 4" />
               <rect x={x - cardWidth / 2} y="12" width={cardWidth} height="42" rx="10" fill="var(--surface)" stroke="var(--line)" />
               <text x={x} y={titleLines.length === 1 ? 37 : 30} textAnchor="middle" fontSize="12" fill="var(--ink)">
                 {titleLines.map((part, i) => <tspan key={i} x={x} dy={i ? 14 : 0}>{part}</tspan>)}

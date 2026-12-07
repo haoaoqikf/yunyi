@@ -103,6 +103,33 @@ async function pairs(group, page, data) {
         }, handle, {timeout:3500});
         await handle.dispose();
       }
+      // Lifelines bind messages to their participants; they are not decorative gridlines.
+      for (const figure of await panel.locator('figure[data-diagram-kind="sequence"]').all()) {
+        const contrast = await figure.evaluate(el => {
+          const guide = el.querySelector("line[stroke-dasharray]");
+          if (!guide) return 0;
+          const ctx = document.createElement("canvas").getContext("2d", {willReadFrequently:true});
+          const pixel = color => {
+            ctx.clearRect(0,0,1,1);
+            ctx.fillStyle = color;
+            ctx.fillRect(0,0,1,1);
+            return [...ctx.getImageData(0,0,1,1).data];
+          };
+          const luminance = rgb => rgb.slice(0,3).map(n => {
+            const s = n / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          }).reduce((sum, value, i) => sum + value * [0.2126, 0.7152, 0.0722][i], 0);
+          let background = [255,255,255,255];
+          for (let at = el; at; at = at.parentElement) {
+            const candidate = pixel(getComputedStyle(at).backgroundColor);
+            if (candidate[3] === 255) { background = candidate; break; }
+          }
+          const a = luminance(pixel(getComputedStyle(guide).stroke));
+          const b = luminance(background);
+          return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+        });
+        assert(contrast >= 3, `时序图参与者竖线对比度不足：${contrast.toFixed(2)}:1`);
+      }
       if (mode === "wide") {
         if (/^P11[35]$/.test(row.id)) {
           // Measure visible canvas gridlines, not just the equal height of the outer containers.
