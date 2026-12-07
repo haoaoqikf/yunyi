@@ -1,8 +1,8 @@
-import { createContext, lazy, Suspense, useContext, useRef, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useState } from "react";
 import { Code, File, FileText, Globe, Image as ImageIcon, Maximize2, Play } from "lucide-react";
 import type { ResourceReference } from "./client";
 import { parseResourceHref, resourceKey, useResourceUrl } from "./resource";
-import { readViewState, saveViewState } from "./viewState";
+import { useVideoPosition } from "./useVideoPosition";
 import "./resource-preview.css";
 
 const VisualWebView = lazy(() => import("./ResourcePanel").then(({ WebView }) => ({ default: WebView })));
@@ -171,7 +171,7 @@ export function InlineVideo({ resource, onOpen }: {
 
 function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: OpenResource}) {
   const { url, error } = useResourceUrl(resource);
-  const lastSaved = useRef(0);
+  const position = useVideoPosition(resource);
   const [failedUrl, setFailedUrl] = useState("");
   if (error || url && failedUrl === url) {
     return (
@@ -190,20 +190,8 @@ function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: Op
           preload="metadata"
           src={url}
           onError={() => setFailedUrl(url)}
-          onLoadedMetadata={(event) => {
-            const saved = readViewState(resource).time;
-            if (saved && saved < event.currentTarget.duration) {
-              event.currentTarget.currentTime = saved;
-            }
-          }}
+          {...position}
           onPlay={(event) => pauseOtherVideos(event.currentTarget)}
-          onTimeUpdate={(event) => {
-            const now = Math.floor(event.currentTarget.currentTime);
-            if (now !== lastSaved.current) {
-              lastSaved.current = now;
-              saveViewState(resource, { time: event.currentTarget.currentTime });
-            }
-          }}
         />
       ) : (
         <span className="resource-loading">正在加载视频…</span>

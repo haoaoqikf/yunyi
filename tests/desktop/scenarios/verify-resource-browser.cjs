@@ -489,14 +489,47 @@ async function main() {
       assert.equal(await inlineVideo.getAttribute("controls"), "");
       await inlineVideo.scrollIntoViewIfNeeded();
       await businessShot(page, "R02", "inline-playing");
+      const at = async (video) => {
+        await video.waitFor();
+        const handle = await video.elementHandle();
+        await page.waitForFunction(el => el.readyState >= 1 && !el.seeking, handle);
+        const position = await handle.evaluate(el => ({time:el.currentTime, paused:el.paused}));
+        await handle.dispose();
+        return position;
+      };
+      await inlineVideo.evaluate(async (el) => {
+        el.pause();
+        await new Promise(resolve => {
+          el.addEventListener("seeked", resolve, {once:true});
+          el.currentTime = 0.47;
+        });
+      });
+      const inlineAt = await at(inlineVideo);
+      assert(Math.abs(inlineAt.time-0.47)<.04, "对话内视频实际定位到首秒中的位置");
       await preview.getByRole("button", { name: /右侧播放|放大|右侧/ }).click();
       const videoPane = panel("sample.webm");
       const sideVideo = videoPane.locator("video");
       await sideVideo.waitFor();
       await page.waitForFunction(() => document.querySelector("aside video")?.duration > 0);
       assert.equal(await sideVideo.getAttribute("controls"), "");
+      const sideAt = await at(sideVideo);
+      assert(sideAt.paused && Math.abs(sideAt.time-inlineAt.time)<.04,
+        `打开右侧停在当前进度，不自动播放：${inlineAt.time} → ${sideAt.time}`);
       await businessShot(page, "R02", "side-playback");
+      await sideVideo.evaluate(async (el) => { el.muted = true; el.playbackRate = 0.5; await el.play(); });
+      await page.waitForFunction(() => document.querySelector("aside video")?.currentTime > 0.8);
+      await videoPane.getByRole("button", {name:"关闭",exact:true}).evaluate(button => {
+        button.addEventListener("click", () => {
+          window.__videoPositionAtClose = button.closest("aside").querySelector("video").currentTime;
+        }, {once:true, capture:true});
+      });
       await close(videoPane);
+      const returnAt = await page.evaluate(() => window.__videoPositionAtClose);
+      const inlineRestored = await at(inlineVideo);
+      assert(returnAt >= .8 && returnAt < 1.8 && inlineRestored.paused && Math.abs(inlineRestored.time-returnAt)<.04,
+        `关闭正在播放的侧栏，保留实际时间且不自动播放：${returnAt} → ${inlineRestored.time}`);
+      console.log("VIDEO_POSITION", {inline:inlineAt.time,side:sideAt.time,closed:returnAt,restored:inlineRestored.time});
+
       const brokenInline = page.locator("article", {hasText:"损坏视频"});
       const fallback = brokenInline.getByRole("button", {name:/invalid\.webm.*无法播放/});
       await fallback.waitFor();

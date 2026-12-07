@@ -7,6 +7,7 @@ import { Button } from "./design-system/components/Button";
 import { WebLink } from "./webLink";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
+import { useVideoPosition } from "./useVideoPosition";
 export function ResourceContent({ resource }: { resource: ResourceReference }) {
   const [attempt, setAttempt] = useState(0);
   const content = useRef<HTMLDivElement>(null);
@@ -82,6 +83,7 @@ function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry
 
 function VideoView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
   const { url, error } = useResourceUrl(resource);
+  const position = useVideoPosition(resource);
   const [failedUrl, setFailedUrl] = useState("");
   if (error) return <Failure text={error} onRetry={onRetry} />;
   if (!url) return <Loading text="正在加载视频…" />;
@@ -96,18 +98,12 @@ function VideoView({ resource, onRetry }: { resource: ResourceReference; onRetry
       preload="metadata"
       src={url}
       onError={() => setFailedUrl(url)}
-      onLoadedMetadata={(event) => {
-        const saved = readViewState(resource).time;
-        if (saved && saved < event.currentTarget.duration) {
-          event.currentTarget.currentTime = saved;
-        }
-      }}
+      {...position}
       onPlay={(event) => {
         document.querySelectorAll("video").forEach((video) => {
           if (video !== event.currentTarget) video.pause();
         });
       }}
-      onTimeUpdate={(event) => saveViewState(resource, { time: event.currentTarget.currentTime })}
     />
   );
 }
