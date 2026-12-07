@@ -164,14 +164,17 @@ export function useWorkspaceSurfaces({
     // Inline content replaces its preview stub here. Do not let the browser's
     // automatic anchor fight the one captured immediately before opening.
     const previous = scroll.style.overflowAnchor;
+    let restoringAnchor = true;
     scroll.style.overflowAnchor = "none";
+    const focusedOrigin = keepTriggerVisible && source && scroll.contains(source)
+      && document.activeElement === source ? source : null;
     const restore = () => {
       if (current.current || scroll.closest("[hidden]")) return;
-      restoreReadingAnchor(scroll, anchor);
-      // A resized window or a reflow within the same reply can leave the focused
-      // trigger outside the article-level anchor. Move only the chat scrollport.
-      if (!keepTriggerVisible || !source || document.activeElement !== source || !scroll.contains(source)) return;
-      const bounds = source.getBoundingClientRect();
+      if (restoringAnchor) restoreReadingAnchor(scroll, anchor);
+      // The relaxed phase only keeps the same, still-focused control visible.
+      // A lazy chart can reflow after the original reading anchor has settled.
+      if (!focusedOrigin || document.activeElement !== focusedOrigin || !scroll.contains(focusedOrigin)) return;
+      const bounds = focusedOrigin.getBoundingClientRect();
       const viewport = scroll.getBoundingClientRect();
       const inset = 4; // leave room for the keyboard focus ring
       if (bounds.top < viewport.top + inset)
@@ -179,9 +182,13 @@ export function useWorkspaceSurfaces({
       else if (bounds.bottom > viewport.bottom - inset)
         scroll.scrollTop += bounds.bottom - viewport.bottom + inset;
     };
-    // 图表或 PDF 的延迟模块卸载后，内嵌内容可能再布局一次。
-    // 只在收尾窗口跟随尺寸变化；用户开始操作即停，不接管正常滚动。
+    const endAnchorRestore = () => {
+      if (!restoringAnchor) return;
+      restoringAnchor = false;
+      scroll.style.overflowAnchor = previous;
+    };
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(restore);
+    observer?.observe(scroll);
     for (const child of scroll.children) observer?.observe(child);
     restore();
     const frame = requestAnimationFrame(restore);
@@ -189,15 +196,21 @@ export function useWorkspaceSurfaces({
       cancelAnimationFrame(frame);
       clearTimeout(timer);
       observer?.disconnect();
-      scroll.style.overflowAnchor = previous;
+      endAnchorRestore();
       scroll.removeEventListener("wheel", cleanup);
-      scroll.removeEventListener("pointerdown", cleanup);
-      document.removeEventListener("keydown", cleanup);
+      document.removeEventListener("pointerdown", cleanup, true);
+      document.removeEventListener("keydown", cleanup, true);
+      focusedOrigin?.removeEventListener("blur", cleanup);
     };
-    const timer = setTimeout(cleanup, 350);
+    const timer = setTimeout(() => {
+      endAnchorRestore();
+      if (!focusedOrigin || document.activeElement !== focusedOrigin) cleanup();
+      else restore();
+    }, 350);
     scroll.addEventListener("wheel", cleanup, { passive: true });
-    scroll.addEventListener("pointerdown", cleanup);
-    document.addEventListener("keydown", cleanup);
+    document.addEventListener("pointerdown", cleanup, true);
+    document.addEventListener("keydown", cleanup, true);
+    focusedOrigin?.addEventListener("blur", cleanup);
     return cleanup;
   }, [chatVisible, editor, session, thread]);
 

@@ -128,6 +128,36 @@ async function composition(page) {
   const settled = await focusGeometry();
   assert(isVisible(settled), "完成重排后仍可见：" + JSON.stringify(settled));
 
+  // 布局可能在首轮锚点恢复之后才变化：按住当前焦点，不依赖固定的收尾时长。
+  await page.setViewportSize({width:390,height:845});
+  await compactTrigger.evaluate(button => {
+    const scroll = button.closest(".thread");
+    scroll.scrollTop += button.getBoundingClientRect().bottom - scroll.getBoundingClientRect().bottom + 16;
+    button.focus({preventScroll:true});
+  });
+  await page.keyboard.press("Enter");
+  await compactClose.waitFor();
+  await page.keyboard.press("Escape");
+  await compactTrigger.waitFor();
+  await page.waitForTimeout(550);
+  assert(isVisible(await focusGeometry()));
+  await page.setViewportSize({width:390,height:520});
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const late = await focusGeometry();
+  assert(isVisible(late), "焦点未移走，迟到的重排也不应把入口推离视口：" + JSON.stringify(late));
+  const viewport = page.locator(".thread");
+  await page.mouse.move(35, 200);
+  await page.mouse.wheel(0, -240);
+  await page.waitForFunction(() => {
+    const trigger = document.activeElement;
+    return trigger?.hasAttribute("data-preview-trigger")
+      && trigger.getBoundingClientRect().top >= document.querySelector(".thread").getBoundingClientRect().bottom;
+  });
+  const manuallyScrolled = await viewport.evaluate(el => el.scrollTop);
+  await page.setViewportSize({width:390,height:530});
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await viewport.evaluate(el => el.scrollTop), manuallyScrolled, "用户开始滚动后不抢阅读位置");
+
   await page.setViewportSize({width:1060,height:850});
   const trigger = experiment.getByRole("button",{name:"在右侧打开"});
   const editor = page.getByRole("textbox",{name:"消息",exact:true});
