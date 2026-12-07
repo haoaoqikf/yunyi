@@ -89,6 +89,19 @@ async function pairs(group, page, data) {
     const capture = mode !== "preview" || capturePreview;
     try {
       const audit = await handles(panel,row,mode);
+      if (row.kinds.includes("pie")) {
+        for (const figure of await panel.locator('figure[data-chart-kind="pie"]').all()) {
+          const wedges = figure.locator('.circular-plot svg path[fill]:not([fill="transparent"], [fill="none"])');
+          await wedges.first().waitFor();
+          const borders = await wedges.evaluateAll(paths => paths.map(path => {
+            const style = getComputedStyle(path);
+            return { fill: style.fill, stroke: style.stroke, width: parseFloat(style.strokeWidth) };
+          }));
+          assert.equal(borders.length, 3, "饼图保留三个有效扇区");
+          assert(borders.every(({ fill, stroke, width }) => stroke !== "none" && fill !== stroke && width >= 1.5),
+            "饼图扇区之间必须有可见轮廓，不能只靠颜色区分");
+        }
+      }
       if (row.id === "P009") audit.minHeatmapLabelContrast = await checkHeatmapLabels(panel);
       if (row.id === "P089") {
         // The treemap covers much more area than the neighboring pie. Keep its
@@ -202,6 +215,8 @@ async function pairs(group, page, data) {
     for (const row of rows) await attempt(row,"preview",async ()=>{
       const panel = primary(row);
       const trigger = panel.getByRole("button",{name:"在右侧打开",exact:true});
+      // The label follows the responsive layout after the viewport is applied.
+      await trigger.waitFor();
       assert.equal(await trigger.count(),1,"整组必须只有一个展开入口");
       // The first preview has not been mounted yet, but both charts are
       // already visible inline. Its initial visible frame must reuse them.

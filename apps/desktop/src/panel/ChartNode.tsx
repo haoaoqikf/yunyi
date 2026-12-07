@@ -384,7 +384,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         tooltip: { show: i >= 2 }, barMaxWidth: 32,
         data: split.map((item) => ({ value: item[part], itemStyle: { color: i < 2 ? "transparent" : item.color } })),
         markLine: i === 2 ? { silent: true, symbol: "none", animation: false, tooltip: {show:false},
-          label: {show:false}, lineStyle: {color:colors.caption, opacity:.58, type:"dashed", width:1},
+          // The dashed connector carries the running total, not a background grid.
+          label: {show:false}, lineStyle: {color:colors.caption, opacity:.86, type:"dashed", width:2},
           data: data.waterfall.slice(0,-1).map((step,index) => [
             {coord:[index,step.total]}, {coord:[index+1,step.total]},
           ]),

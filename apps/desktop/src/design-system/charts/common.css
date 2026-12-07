@@ -44,3 +44,10 @@
   stroke: var(--data-grid);
   stroke-dasharray: none;
 }
+
+/* Visible wedge boundaries must survive similar series colors and monochrome. */
+.circular-plot .openui-pie-chart-svg-wrapper path[fill]:not([fill="transparent"], [fill="none"]) {
+  stroke: var(--canvas);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+}
