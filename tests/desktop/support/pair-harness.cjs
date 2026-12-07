@@ -169,6 +169,39 @@ async function pairs(group, page, data) {
         }, handle, {timeout:3500});
         await handle.dispose();
       }
+      for (const figure of await panel.locator('figure[data-diagram-kind="flow"]').all()) {
+        const wires = figure.locator(".flow-link-return .react-flow__edge-path");
+        const returns = await wires.first().evaluate(first =>
+          Array.from(first.closest("figure").querySelectorAll(".flow-link-return .react-flow__edge-path"), wire => {
+          const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const pixel = color => {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+          };
+          const surface = wire.closest("figure");
+          if (!surface) throw Error("流程线未进入绘图区");
+          const layers = [];
+          for (let el = wire.parentElement; el; el = el.parentElement) {
+            const layer = pixel(getComputedStyle(el).backgroundColor);
+            if (layer[3]) layers.unshift(layer);
+            if (layer[3] === 255) break;
+          }
+          const over = (front, back, opacity = 1) =>
+            back.map((v, n) => v + (front[n] - v) * front[3] / 255 * opacity);
+          const back = layers.reduce((base, layer) => over(layer, base), [255,255,255]);
+          const style = getComputedStyle(wire);
+          const front = over(pixel(style.stroke), back, Number(style.opacity) * Number(style.strokeOpacity));
+          const luminance = rgb => rgb.map(v => v / 255)
+            .map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4)
+            .reduce((sum, v, i) => sum + v * [.2126,.7152,.0722][i], 0);
+          const a = luminance(front), b = luminance(back);
+          return { contrast: (Math.max(a,b)+.05)/(Math.min(a,b)+.05), dash: style.strokeDasharray, length: wire.getTotalLength() };
+        }));
+        assert(returns.length && returns.every(wire => wire.contrast >= 3 && wire.dash !== "none" && wire.length > 0),
+          "流程图回线需清楚可辨，仍用虚线区别主路径：" + JSON.stringify(returns));
+      }
       // Lifelines bind messages to their participants; they are not decorative gridlines.
       for (const figure of await panel.locator('figure[data-diagram-kind="sequence"]').all()) {
         const contrast = await figure.evaluate(el => {

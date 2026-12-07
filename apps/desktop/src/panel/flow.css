@@ -105,7 +105,8 @@
 }
 .flow-link-return .react-flow__edge-path {
   stroke-dasharray: 4 4;
-  opacity: .76;
+  stroke-width: 1.75;
+  opacity: .96;
 }
 .flow-branch {
   position: absolute;
