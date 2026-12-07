@@ -87,6 +87,26 @@ async function pairs(group, page, data) {
     const capture = mode !== "preview" || capturePreview;
     try {
       const audit = await handles(panel,row,mode);
+      if (row.id === "P089") {
+        // The treemap covers much more area than the neighboring pie. Keep its
+        // large fills quiet without changing the geometry or series semantics.
+        const separation = await panel.locator('figure[data-chart-kind="treemap"] canvas').first().evaluate(canvas => {
+          const {width, height} = canvas;
+          const pixels = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+          const sample = [];
+          for (let y=10; y<height-10; y+=8) for (let x=10; x<width-10; x+=8) {
+            const at = (y*width + x)*4;
+            if (pixels[at+3] < 250) continue;
+            const [r,g,b] = pixels.subarray(at,at+3);
+            sample.push(Math.max(r,g,b)-Math.min(r,g,b));
+          }
+          sample.sort((a,b)=>a-b);
+          return sample[Math.floor(sample.length*.9)] ?? null;
+        });
+        assert(Number.isFinite(separation) && separation >= 20 && separation <= 90,
+          `并列饼图的矩形树需有区分、但不能成为高饱和底板；实际色差分量 p90=${separation}`);
+        audit.treemapChannelSpreadP90 = separation;
+      }
       for (const graph of await panel.locator('figure[data-chart-kind="relation"] canvas').all()) {
         const handle = await graph.elementHandle();
         // Inspect actual painted pixels in the middle of the graph, not the CSS token

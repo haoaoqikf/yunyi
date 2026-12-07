@@ -47,7 +47,7 @@ function readChartTheme() {
         `color-mix(in srgb, var(${variable}) var(--data-mixed-fill-weight), var(--figure-surface))`)),
       // Color groups the tiles; large fills should not overpower a neighboring chart.
       treeSwatches: [series[0],series[2],series[1],series[3]].map(variable =>
-        [70,52,38].map(strength => resolve(
+        [38,29,21].map(strength => resolve(
           `color-mix(in srgb, var(${variable}) ${strength}%, var(--surface))`))),
       stageOutline: color("--data-stage-outline"),
       stages: ["--data-stage-1", "--data-stage-2", "--data-stage-3", "--data-stage-4"].map(color),
