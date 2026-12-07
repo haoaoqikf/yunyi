@@ -193,6 +193,17 @@ async function statistics(page) {
     await figure(name).locator(selector).waitFor();
   }
 
+  const boxPlot = figure("两处养护分布").locator(".plot");
+  await boxPlot.scrollIntoViewIfNeeded();
+  const boxBounds = await boxPlot.boundingBox();
+  assert(boxBounds);
+  // The second box [2,2,4,7,10] spans the middle of its band at 4 minutes.
+  await page.mouse.move(boxBounds.x + boxBounds.width * .75, boxBounds.y + boxBounds.height * .52);
+  const boxTip = figure("两处养护分布").getByText("中位数 4 分钟", { exact: false }).first();
+  await boxTip.waitFor();
+  await figure("两处养护分布").getByText("中间 50%：2 分钟 – 7 分钟", { exact: false }).first().waitFor();
+  await figure("两处养护分布").getByText("下须 2 分钟 · 上须 10 分钟", { exact: false }).first().waitFor();
+  await page.mouse.move(4, 4);
   const box = await table("两处养护分布");
   await box.getByRole("columnheader", { name: "中位数（分钟）" }).waitFor();
   await box.getByRole("button", { name: /乙区 · 中位数（分钟） 4/ }).click();

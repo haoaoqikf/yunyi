@@ -426,9 +426,21 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
     };
   }
   if (data.mode === "boxplot") {
+    const unit = valueUnit(node);
     return {
       ...cartesian,
-      tooltip: { trigger: "item", ...tooltip },
+      tooltip: { trigger: "item", ...tooltip, renderMode: "html",
+        formatter: ({ dataIndex }: { dataIndex: number }) => {
+          const box = data.boxes[dataIndex];
+          if (!box) return "";
+          const at = (i: number) => format.encodeHTML(displayValue(box[i], unit));
+          return [
+            `<strong>${format.encodeHTML(data.categories[dataIndex] ?? "")}</strong>`,
+            `中位数 ${at(2)}`,
+            `中间 50%：${at(1)} – ${at(3)}`,
+            `下须 ${at(0)} · 上须 ${at(4)}`,
+          ].join("<br />");
+        } },
       series: [{
         type: "boxplot",
         name: node.series[0]?.label,
