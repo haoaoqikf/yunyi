@@ -203,12 +203,22 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   if (data.mode === "flow") {
     const maximum = Math.max(1, ...data.flow.map(({ value }) => value));
     const sankey = node.kind === "sankey";
-    const vertices = (node.graphNodes ?? []).map((name, i) => ({
-      name, itemStyle: { color: color(i) },
-      // 保留长标签省略的上限，不给短名称也画一条很宽的底板。
-      label: sankey ? { width: Math.min(70, 10 + Math.ceil(
-        format.getTextRect(name, `12px ${colors.fontFamily}`).width)) } : undefined,
-    }));
+    const names = node.graphNodes ?? [];
+    const vertices = names.map((name, i) => {
+      // Circular layout, with equal-size nodes, starts half a sector after 3 o'clock.
+      // Put each horizontal label on the outside so it does not sit on inward edges.
+      const angle = (i + .5) * (2 * Math.PI / names.length);
+      const x = Math.cos(angle), y = Math.sin(angle);
+      const position = Math.abs(y) >= Math.abs(x) - 1e-8
+        ? (y < 0 ? "top" : "bottom")
+        : (x < 0 ? "left" : "right");
+      return {
+        name, itemStyle: { color: color(i) },
+        // 保留长标签省略的上限，不给短名称也画一条很宽的底板。
+        label: sankey ? { width: Math.min(70, 10 + Math.ceil(
+          format.getTextRect(name, `12px ${colors.fontFamily}`).width)) } : { position },
+      };
+    });
     const pathLabel = {
       ...chartText(colors, colors.ink),
       fontSize: 12,
@@ -245,8 +255,9 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         layout: "circular",
         data: vertices,
         links,
-        left: 38,
-        right: 38,
+        // Account for both the symbol and the maximum external label width.
+        left: 88,
+        right: 88,
         top: 30,
         bottom: 30,
         symbolSize: 18,

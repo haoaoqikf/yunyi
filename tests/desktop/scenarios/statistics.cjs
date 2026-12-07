@@ -255,6 +255,7 @@ async function statistics(page) {
     const values = [];
     const boundaryPaints = [];
     const waterfallPaints = [];
+    const relationPaints = [];
     const boundaries = new Set(["1.1", "2.175", "3.25", "4.325", "5.4"]);
     const targets = new Set(["工程", "运营", "人工", "材料", "服务", "起点", "分拨", "终点"]);
     const relLum = (r, g, b) => [r,g,b].reduce((sum, channel, i) => {
@@ -266,6 +267,10 @@ async function statistics(page) {
       if (kind === "histogram" && boundaries.has(text) && this.canvas.closest("figure").ariaLabel === "签收耗时分布") {
         const at = this.getTransform().transformPoint({x,y});
         boundaryPaints.push({text, x: at.x, y: at.y, canvasWidth: this.canvas.width});
+      }
+      if (kind === "relation" && this.canvas.closest("figure").ariaLabel === "协作关系") {
+        const at = this.getTransform().transformPoint({x,y});
+        relationPaints.push({text, x: at.x, y: at.y, width: this.canvas.width, height: this.canvas.height});
       }
       if (kind === "waterfall" && /^[+-]/.test(text)) {
         const at = this.getTransform().transformPoint({x,y});
@@ -283,12 +288,12 @@ async function statistics(page) {
       }
       return fill.call(this, text, x, y, ...extra);
     };
-    return { values, boundaryPaints, waterfallPaints, restore: () => { proto.fillText = fill; } };
+    return { values, boundaryPaints, waterfallPaints, relationPaints, restore: () => { proto.fillText = fill; } };
   });
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
   for (const [width, colorScheme] of [[390, "dark"], [1360, "light"]]) {
-    await contrast.evaluate(probe => { probe.values.length = 0; probe.boundaryPaints.length = 0; probe.waterfallPaints.length = 0; });
+    await contrast.evaluate(probe => { probe.values.length = 0; probe.boundaryPaints.length = 0; probe.waterfallPaints.length = 0; probe.relationPaints.length = 0; });
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({colorScheme});
     const canvasReady = await page.waitForFunction(probe =>
@@ -298,7 +303,15 @@ async function statistics(page) {
       && probe.boundaryPaints.some(({text}) => text === "5.4")
       && probe.waterfallPaints.some(({text}) => text === "+0.2")
       && probe.waterfallPaints.some(({text}) => text === "-1.3")
-      && probe.waterfallPaints.some(({text}) => text === "+2"), contrast);
+      && probe.waterfallPaints.some(({text}) => text === "+2")
+      && ["甲队", "乙队", "丙队"].every(name => probe.relationPaints.some(({text}) => text === name)), contrast);
+    const graphLabels = await contrast.evaluate(probe =>
+      ["甲队", "乙队", "丙队"].map(name => probe.relationPaints.findLast(({text}) => text === name)));
+    const [lower, leftOfCenter, upper] = graphLabels;
+    assert(lower.y > lower.height * .78 && leftOfCenter.x < leftOfCenter.width * .33
+      && upper.y < upper.height * .22, `节点文字朝外，避开圆内箭头：${JSON.stringify(graphLabels)}`);
+    assert(graphLabels.every(({x, y, width, height}) => x >= 10 && x <= width-10 && y >= 8 && y <= height-8),
+      `关系标签在画布内：${JSON.stringify(graphLabels)}`);
     const bridge = await contrast.evaluate(probe => probe.waterfallPaints);
     const changes = ["+0.2", "-1.3", "+2"].map(word => bridge.findLast(({text}) => word === text));
     assert(changes.every(({x,y,width}, i) => x > 12 && x < width - 12 && y > 10
