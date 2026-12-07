@@ -53,6 +53,19 @@ async function statistics(page) {
   await decimalHist.getByRole("button", { name: /4.325.*5.4.*2/ }).click();
   await figure("签收耗时分布").getByText(/已选：.*4.325.*5.4.*2/).waitFor();
 
+  for (const [name, expected] of [
+    ["小数分界验收", [["[0.2, 0.3)", "2"], ["[0.3, 0.4]", "2"]]],
+    ["窄区间验收", [["[123.4, 123.4000005)", "2"], ["[123.4000005, 123.400001]", "3"]]],
+  ]) {
+    const readout = await table(name);
+    assert.deepEqual(await readout.getByRole("row").evaluateAll(rows =>
+      rows.slice(1).map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent))), expected);
+    if (name === "小数分界验收") {
+      await readout.getByRole("button", { name: /0.3.*0.4.*2/ }).press("Enter");
+      await figure(name).getByText("已选：[0.3, 0.4] · 2 单", { exact: true }).waitFor();
+    }
+  }
+
   const heat = await table("区域满意度");
   await heat.getByRole("columnheader", { name: "评分（分）" }).waitFor();
   await heat.getByRole("button", { name: /晚上 · 乙区.*9/ }).click();

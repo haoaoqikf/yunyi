@@ -36,6 +36,12 @@ def panel():
                 chart("histogram", "签收耗时分布", "签收耗时",
                       [{"label": "样本", "samples": [1.1, 1.5, 1.9, 2.5, 2.8, 3.1, 3.6, 4.9, 5.4]}],
                       y={"label": "频数"}, binCount=4),
+                chart("histogram", "小数分界验收", "耗时",
+                      [{"label": "样本", "samples": [0.2, 0.29999999999999993, 0.3, 0.4]}],
+                      y={"label": "频数", "unit": "单"}, binCount=2),
+                chart("histogram", "窄区间验收", "耗时",
+                      [{"label": "样本", "samples": [123.4, 123.4000002, 123.4000005, 123.4000007, 123.400001]}],
+                      y={"label": "频数"}, binCount=2),
             ]},
             chart("heatmap", "区域满意度", "时段", [{"label": "评分", "unit": "分", "cells": [
                 [0, 0, 0], [1, 0, 3], [0, 1, None], [1, 1, 9],

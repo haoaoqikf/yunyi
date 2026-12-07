@@ -87,24 +87,42 @@ function histogram(samples: number[], binCount?: number): Bin[] {
   const high = Math.max(...samples);
   if (low === high) return [{ label: boundaryLabel(low, false), count: samples.length }];
   const bins = binCount ?? Math.min(20, Math.max(2, Math.ceil(Math.sqrt(samples.length))));
-  const edges = Array.from({ length: bins + 1 }, (_, i) => {
-    const position = i / bins;
-    return low * (1 - position) + high * position;
-  });
-  // 相邻表示值过近时去除重复边界，最后一箱始终包含最大样本。
-  const uniqueEdges = edges.filter((value, i) => i === 0 || value > edges[i - 1]);
-  const counts = Array.from({ length: uniqueEdges.length - 1 }, () => 0);
-  for (const sample of samples) {
-    const next = uniqueEdges.findIndex((edge, i) => i > 0 && sample < edge);
-    counts[next === -1 ? counts.length - 1 : next - 1]++;
+  // Compare with exact decimal edges. A sample of 0.3 belongs in the
+  // upper bin for [0.2, 0.4] split in two, regardless of IEEE-754 rounding.
+  const { steps, scale } = amounts(samples);
+  const min = steps.reduce((a, b) => a < b ? a : b);
+  const max = steps.reduce((a, b) => a > b ? a : b);
+  const size = BigInt(bins);
+  const range = max - min;
+  const counts = Array<number>(bins).fill(0);
+  for (const sample of steps) {
+    counts[Math.min(bins - 1, Number((sample - min) * size / range))]++;
   }
-  return counts.map((count, i) => {
-    const first = boundaryLabel(uniqueEdges[i], false);
-    const last = boundaryLabel(uniqueEdges[i + 1], false);
-    const equal = first === last;
-    const left = equal ? boundaryLabel(uniqueEdges[i], true) : first;
-    const right = equal ? boundaryLabel(uniqueEdges[i + 1], true) : last;
-    return { label: `[${left}, ${right}${i === counts.length - 1 ? "]" : ")"}`, left, right, count };
+  const extraPrecision = 20;
+  const edges = Array.from({ length: bins + 1 }, (_, i) => {
+    const quotient = (min * size + range * BigInt(i)) * 10n ** BigInt(extraPrecision) / size;
+    return Number(quotient.toString() + "e-" + (scale + extraPrecision));
+  });
+  // Some intervals are smaller than the closest representable number. Merge
+  // adjacent visual bins with the same numeric edge, without losing samples.
+  const visible = [{ edge: edges[0], count: 0 }];
+  let carried = 0;
+  for (let i = 0; i < counts.length; i++) {
+    carried += counts[i];
+    if (edges[i + 1] > visible.at(-1)!.edge) {
+      visible.at(-1)!.count = carried;
+      visible.push({ edge: edges[i + 1], count: 0 });
+      carried = 0;
+    }
+  }
+  visible[visible.length - 2].count += carried;
+  const rounded = visible.map(({ edge }) => boundaryLabel(edge, false));
+  const labels = new Set(rounded).size === rounded.length
+    ? rounded : visible.map(({ edge }) => boundaryLabel(edge, true));
+  return visible.slice(0, -1).map(({ count }, i) => {
+    const left = labels[i];
+    const right = labels[i + 1];
+    return { label: `[${left}, ${right}${i === visible.length - 2 ? "]" : ")"}`, left, right, count };
   });
 }
 
@@ -117,7 +135,7 @@ function amounts(values: number[]) {
   });
   const scale = Math.max(0, ...coefficients.map((item) => item.scale));
   const steps = coefficients.map(({ digits, scale: places }) => digits * 10n ** BigInt(scale - places));
-  return { steps, decode: (value: bigint) => Number(value + "e-" + scale) };
+  return { steps, scale, decode: (value: bigint) => Number(value + "e-" + scale) };
 }
 
 function hierarchy(nodes: ChartTreeItem[], prefix = ""): Hierarchy[] {

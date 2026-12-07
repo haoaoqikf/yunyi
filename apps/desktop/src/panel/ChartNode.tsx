@@ -628,7 +628,7 @@ function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | n
   }
   if (data.mode === "histogram") {
     const entry = data.bins[index];
-    return entry ? { label: `${entry.label} · ${entry.count} 项` } : null;
+    return entry ? { label: `${entry.label} · ${displayValue(entry.count, node.y?.unit ?? "项")}` } : null;
   }
   if (data.mode === "heatmap") {
     const entry = data.cells.filter((cell) => cell[2] !== null)[index];
