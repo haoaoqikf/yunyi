@@ -465,7 +465,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         type: "boxplot",
         name: node.series[0]?.label,
         data: data.boxes,
-        itemStyle: { borderColor: colors.line, borderWidth: 1.65, color: colors.mixedBar[0] },
+        // Keep the median legible on the tinted box, including between device pixels.
+        itemStyle: { borderColor: colors.line, borderWidth: 2, color: colors.mixedBar[0] },
       }],
     };
   }
