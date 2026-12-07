@@ -195,6 +195,11 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await businessShot(page, "W04", "workspace-ready-with-original-data");
   await work.getByRole("button", { name: "收起原始数据" }).click();
   await work.getByText("数据已更新", { exact: true }).waitFor();
+  const gaps = work.getByText("有些年份没有数据，曲线不会跨过缺口连线。", { exact: true });
+  await gaps.waitFor();
+  const firstChart = work.getByRole("group", { name: "人均国民总收入趋势" });
+  const [gapBox, graphBox] = await Promise.all([gaps.boundingBox(), firstChart.boundingBox()]);
+  assert(gapBox && graphBox && gapBox.y + gapBox.height <= graphBox.y, "缺值说明必须先于趋势");
   await businessShot(page, "W06", "workspace-settled");
   console.log("PASS 根视图取代消息流；原问题、当前目标、进度、趋势与原始数据来源一致，追问不回滚");
 
@@ -243,7 +248,10 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await work.getByRole("button", { name: "收起原始数据" }).click();
   await table.waitFor({ state: "detached" });
   await tickLabels.first().waitFor();
-  const narrowTrend = work.getByRole("group", { name: "人均国民总收入趋势" }).locator("canvas");
+  await gaps.waitFor();
+  const [narrowGap, narrowPlot] = await Promise.all([gaps.boundingBox(), firstChart.boundingBox()]);
+  assert(narrowGap && narrowPlot && narrowGap.y + narrowGap.height <= narrowPlot.y && narrowGap.width <= 390);
+  const narrowTrend = firstChart.locator("canvas");
   await narrowTrend.waitFor();
   await wait(() => narrowTrend.evaluate(canvas => {
     // 这一版隔离数据只有 2010、2015、2020、2022 四个不相邻年度。

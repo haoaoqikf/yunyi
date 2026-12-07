@@ -59,6 +59,21 @@ def _plain(value):
                   str(value).replace("\r", " ").replace("\n", " "))
 
 
+def _display_facts(event):
+    facts = event["facts"]
+    lines = []
+    rendered = set()
+    if event["source"] == "local-device" and event["subject"] in {"memory", "physical-memory"}:
+        for key, label in (("usage_percent", "当前使用率"), ("threshold_percent", "阈值")):
+            value = facts.get(key)
+            if type(value) in (float, int) and 0 <= value <= 100:
+                number = int(value) if int(value) == value else value
+                lines.append(f"{label}：{_plain(number)}%")
+                rendered.add(key)
+    lines.extend(f"{_plain(key)}：{_plain(value)}" for key, value in facts.items() if key not in rendered)
+    return "；".join(lines)
+
+
 def record(db, task, run, event):
     """与运行记录同事务处理事件。只有已登记任务可以调用。"""
     ident = (task["id"], event["source"], event["id"])
@@ -81,7 +96,7 @@ def record(db, task, run, event):
     label = "检测到异常" if disposition == "opened" else "已恢复"
     summary = f"「{task['name']}」{label}"
     if task["delivery"] != "silent" and disposition in {"opened", "recovered"}:
-        facts = "；".join(f"{_plain(key)}：{_plain(value)}" for key, value in event["facts"].items())
+        facts = _display_facts(event)
         mid = message(db, "云仪", f"{_plain(summary)}。{facts}", detail={
             "background_task": task["id"], "source": event["source"], "run": run,
             "observation": {key: event[key] for key in ("id", "subject", "type", "time", "facts")},

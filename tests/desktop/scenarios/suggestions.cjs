@@ -32,12 +32,26 @@ async function suggestions(page, { calls, data, events }) {
   }
   sample("a1", "2026-12-04T05:00:00Z", "alert", 93);
   await task.getByRole("button", { name: "立即运行" }).click();
-  await page.getByText(/电脑物理内存观察.*检测到异常/).waitFor();
+  await page.getByText("「电脑物理内存观察」检测到异常。当前使用率：93%；阈值：90%", {exact:true}).waitFor({timeout:6000});
   assert.equal(events.filter(({ name }) => name === "reminder").length, 1);
   sample("r1", "2026-12-04T05:05:00Z", "recovered", 77);
   await task.getByRole("button", { name: "立即运行" }).click();
-  await page.getByText(/电脑物理内存观察.*已恢复/).waitFor();
+  await page.getByText("「电脑物理内存观察」已恢复。当前使用率：77%；阈值：90%", {exact:true}).waitFor();
   assert.equal(events.filter(({ name }) => name === "reminder").length, 1);
+  const originalFacts = await page.evaluate(async () => {
+    const reply = await window.__TAURI_INTERNALS__.invoke("core_request", {
+      request: {version: 1, kind: "request", id: crypto.randomUUID(), method: "timeline", params: {}},
+    });
+    if (reply.error) throw new Error(reply.error);
+    return reply.result.messages.flatMap(message => {
+      const observation = message.detail?.observation;
+      return observation?.subject === "memory" ? [observation.facts] : [];
+    });
+  });
+  assert.deepEqual(originalFacts, [
+    {usage_percent:93, threshold_percent:90},
+    {usage_percent:77, threshold_percent:90}
+  ], "可读文字不应改写原始观察字段或数值");
   await businessShot(page, "T04", "observation-controls");
   await task.getByRole("button", { name: "暂停", exact: true }).click();
   await task.getByText(/电脑物理内存观察 · 暂停/).waitFor();

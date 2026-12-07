@@ -148,6 +148,8 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
   const available = Array.from(new Set(series.flatMap(item =>
     item.points.filter(([, value]) => value !== null).map(([year]) => year)))).sort((a, b) => a - b);
   const latest = available.at(-1);
+  const hasYearGaps = (snapshot.phase === "complete" || snapshot.phase === "partial") && series.some(item =>
+    item.points.some(([, value]) => value !== null) && item.points.some(([, value]) => value === null));
   const pointYear = selectedYear !== null && available.includes(selectedYear) ? selectedYear : latest;
   const started = snapshot.phase === "loading";
   const endOfSource = Math.max(1960, Math.min(new Date().getFullYear() - 1,
@@ -218,6 +220,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
           </Select>
         </div>
       </div>}
+      {hasYearGaps && <p className="bench-status">有些年份没有数据，曲线不会跨过缺口连线。</p>}
       {latest !== undefined && <Suspense fallback={<p className="bench-status">正在绘制趋势…</p>}>
         <AnnualTrendChart first={snapshot.start} last={snapshot.end} series={series} label={`${title}趋势`} includeZero
           onYear={selectYear} />
