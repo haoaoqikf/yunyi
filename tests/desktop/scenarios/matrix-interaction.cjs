@@ -30,7 +30,22 @@ async function run({page, ask, verify, shot, lastRequest}) {
   await daily.press("ArrowRight");
   assert.equal(await daily.getAttribute("aria-valuetext"),"6 件");
   await finalValue(production,18);
+  assert.deepEqual(await production.getByRole("columnheader").allTextContents(),["周期","数量（件）"]);
+  assert.deepEqual(await production.locator("tbody tr").evaluateAll(rows => rows.map(row =>
+    Array.from(row.cells, cell => cell.textContent.trim()))),[["1","6"],["2","12"],["3","18"]]);
+  assert(await production.getByRole("columnheader",{name:"周期"}).evaluate(el => getComputedStyle(el).textAlign === "end"));
   await verify("I01",single);
+  const launch = single.getByRole("button",{name:"在右侧打开",exact:true});
+  await launch.click();
+  const preview = page.getByRole("complementary",{name:"三天产量试算 面板",exact:true});
+  assert.equal(await slider(preview,"日产量").getAttribute("aria-valuetext"),"6 件");
+  const splitData = await readChart(figure(preview,"累计产出"));
+  assert.deepEqual(await splitData.getByRole("columnheader").allTextContents(),["周期","数量（件）"]);
+  await finalValue(splitData,18);
+  await shot("I01-split");
+  await preview.getByRole("button",{name:"关闭",exact:true}).click();
+  assert(await launch.evaluate(el => el === document.activeElement));
+  assert.equal(await daily.getAttribute("aria-valuetext"),"6 件");
 
   const multi = await ask("用内置组合面板试算入库，同时调整每期投入与每期损耗。","投入与损耗都能改变结果。");
   const gross = await readChart(figure(multi,"累计投入"));

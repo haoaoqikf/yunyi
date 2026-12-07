@@ -189,6 +189,9 @@ async function statistics(page) {
   await page.locator(".openui-portal-tooltip").filter({ hasText: /读数/ }).getByText("42", { exact: true }).waitFor();
   await page.mouse.click(x, y);
   await scatter.getByText(/已选：读数.*13.*42/).waitFor();
+  const singleReadout = await table("检测散点");
+  assert.deepEqual(await singleReadout.getByRole("columnheader").allTextContents(), ["系列", "分钟", "数值"],
+    "含独立语义的单系列名称仍保留");
   for (const [name, selector] of [["投入面积", ".openui-area-chart-container"], ["分类柱状", ".plot svg"]]) {
     await figure(name).locator(selector).waitFor();
   }
@@ -458,6 +461,17 @@ async function statistics(page) {
   await annual.getByText(/已选：年度值.*2025.*350 次/).waitFor();
   console.log("PASS 聊天内四十年折线：宽窄首尾刻度、真实缺值和原数据明细");
 
+  await input.fill("再对照甲乙两班在同一时长下的读数。");
+  await input.press("Enter");
+  const dual = page.getByRole("figure",{name:"两班检测",exact:true});
+  await dual.getByLabel("图表选项",{exact:true}).click();
+  await dual.getByRole("button",{name:"数据",exact:true}).click();
+  const dualReadout = dual.getByRole("table",{name:"图表数据",exact:true});
+  assert.deepEqual(await dualReadout.getByRole("columnheader").allTextContents(), ["系列", "时长（分钟）", "读数（次）"]);
+  assert.deepEqual(await dualReadout.locator("tbody tr").evaluateAll(rows => rows.map(row =>
+    Array.from(row.cells, cell => cell.textContent.trim()))), [["甲班","1","8"],["甲班","3","—"],["乙班","1","11"],["乙班","3","16"]]);
+  await dualReadout.getByRole("button",{name:/^选择 乙班 · 1 · 读数（次） 11$/}).press("Enter");
+  await dual.getByText(/已选：乙班.*1.*11/).waitFor();
   console.log("PASS 真实核心统计面板：不等距折线、组合图、直方图精确计数、热力图缺失、饼/环、箱线、漏斗、瀑布、桑基、关系和矩形树图；数据和选择带单位");
 }
 

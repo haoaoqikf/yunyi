@@ -89,6 +89,16 @@ def panel():
     }
 
 
+def multi_series_readout():
+    line = chart("line", "两班检测", "时长", [
+        {"label": "甲班", "points": [[1, 8], [3, None]]},
+        {"label": "乙班", "points": [[1, 11], [3, 16]]},
+    ], y={"label": "读数", "unit": "次"})
+    line["x"]["unit"] = "分钟"
+    component = {"type": "panel", "title": "两班读数", "layout": line}
+    return json.dumps({"body": "保留两班各自的读数。", "component": component}, ensure_ascii=False)
+
+
 def composition():
     months = ["一月", "二月", "三月", "四月"]
     revenue = chart("line", "营业额走势", "月份", [
@@ -204,9 +214,13 @@ def main():
         from pair_fixtures import build
         responses, manifest = build(args.pairs)
         (data / "pair-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    elif args.matrix:
+        responses = importlib.import_module(f"matrix_{args.matrix}").replies()
+    elif args.composition:
+        responses = [composition()]
     else:
-        responses = importlib.import_module(f"matrix_{args.matrix}").replies() if args.matrix else [
-            composition() if args.composition else "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False)
+        responses = [
+            "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(),
         ]
     with FakeProvider("openai", responses if args.bars else [{"kind": "text", "text": reply} for reply in responses]) as provider:
         with Store(data).connect() as db:
@@ -215,7 +229,7 @@ def main():
                         json.dumps([{"id": "fake", "context_window": 262144}])))
             save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
             save_setting(db, "vault", "delivery-fixture")
-            if args.matrix or args.pairs or args.bars or args.reading_polish or args.solo_charts:
+            if not args.composition:
                 # 第二问也走真实对话；本组不让异步记忆抽取消耗顺序固定的 HTTP 回答。
                 save_setting(db, "memory_learning_cursor", 2**53 - 1)
         # 通用浏览器核心入口要求该记录，统计场景不下载 PDF。

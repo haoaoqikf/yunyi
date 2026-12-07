@@ -102,6 +102,32 @@ async function composition(page) {
   await compactTrigger.waitFor();
   assert(await compactTrigger.evaluate(el => el === document.activeElement),"全宽退出后归还焦点");
 
+  // 同一长回答在全宽预览期间仍能调整窗口；返回时焦点必须落在实际可见的入口。
+  const focusGeometry = () => compactTrigger.evaluate(button => {
+    const { top, bottom } = button.getBoundingClientRect();
+    const scroll = button.closest(".thread").getBoundingClientRect();
+    return { top, bottom, viewTop: scroll.top, viewBottom: scroll.bottom, focused: document.activeElement === button };
+  });
+  const isVisible = ({ top, bottom, viewTop, viewBottom, focused }) =>
+    focused && top >= viewTop && bottom <= viewBottom;
+  await compactTrigger.evaluate(button => {
+    const scroll = button.closest(".thread");
+    scroll.scrollTop += button.getBoundingClientRect().bottom - scroll.getBoundingClientRect().bottom + 16;
+    button.focus({preventScroll:true});
+  });
+  const beforeResize = await focusGeometry();
+  assert(isVisible(beforeResize), JSON.stringify(beforeResize));
+  await page.keyboard.press("Enter");
+  await compactClose.waitFor();
+  await page.setViewportSize({width:390,height:520});
+  await page.keyboard.press("Escape");
+  await compactTrigger.waitFor();
+  const returned = await focusGeometry();
+  assert(isVisible(returned), "关闭后入口有焦点且不被裁切：" + JSON.stringify(returned));
+  await page.waitForTimeout(375); // 异步图形重排时也不能把焦点推出对话视口
+  const settled = await focusGeometry();
+  assert(isVisible(settled), "完成重排后仍可见：" + JSON.stringify(settled));
+
   await page.setViewportSize({width:1060,height:850});
   const trigger = experiment.getByRole("button",{name:"在右侧打开"});
   const editor = page.getByRole("textbox",{name:"消息",exact:true});

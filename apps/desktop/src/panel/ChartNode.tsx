@@ -543,6 +543,7 @@ function readChart(node: ChartNode, data: Data) {
   const y = axisTitle(node.y?.label ?? "数值", node.y?.unit ?? valueUnit(node));
   let columns: string[];
   let rows: TableRow[];
+  let numericLabelColumns: number | undefined;
   function toCell(value: number | null, point?: Point) {
     return { value, point: value === null ? undefined : point };
   }
@@ -601,9 +602,14 @@ function readChart(node: ChartNode, data: Data) {
       labels: [label], values: [toCell(count, { dataIndex: index })],
     }));
   } else if (data.mode === "numeric") {
-    columns = ["系列", x, y];
+    const [only] = data.points;
+    // A single series already named by the y-axis adds no information per row.
+    const hasSeriesColumn = data.points.length !== 1
+      || axisTitle(only.label, valueUnit(node, only.unit)) !== y;
+    numericLabelColumns = hasSeriesColumn ? 1 : 0;
+    columns = hasSeriesColumn ? ["系列", x, y] : [x, y];
     rows = data.points.flatMap((series, i) => series.values.map(([valueX, value], index) => ({
-      labels: [series.label, chartNumber(valueX)],
+      labels: hasSeriesColumn ? [series.label, chartNumber(valueX)] : [chartNumber(valueX)],
       values: [toCell(value, { seriesIndex: i, dataIndex: index })],
     })));
   } else {
@@ -613,7 +619,7 @@ function readChart(node: ChartNode, data: Data) {
       values: data.series.map((series, i) => toCell(series.values[index] ?? null, { dataIndex: index, seriesIndex: i })),
     }));
   }
-  const labelColumns = data.mode === "numeric" ? 1 : rows[0]?.labels.length ?? columns.length;
+  const labelColumns = numericLabelColumns ?? rows[0]?.labels.length ?? columns.length;
   return { columns, rows, labelColumns };
 }
 
@@ -767,7 +773,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             <tbody>
               {readout.rows.map(({ labels, values }, index) => (
                 <tr key={index} data-selected={bar && activeSelection?.itemIndex === index ? true : undefined}>
-                  {labels.map((label, column) => <td key={column} data-numeric={data.mode === "numeric" && column === 1}>{label}</td>)}
+                  {labels.map((label, column) => <td key={column} data-numeric={column >= readout.labelColumns}>{label}</td>)}
                   {values.map(({ value, point }, column) => {
                     const cell = chartNumber(value);
                     return <td key={labels.length + column} data-numeric>

@@ -41,6 +41,7 @@ interface Origin {
   anchor: ReadingAnchor | null;
   trigger: HTMLElement | null;
   messageId: string | null;
+  keepTriggerVisible: boolean;
   key: string;
 }
 
@@ -89,11 +90,16 @@ export function useWorkspaceSurfaces({
     const active = document.activeElement;
     const trigger = active instanceof HTMLElement && Boolean(root.current?.contains(active) && !active.closest(".resource-panel")) ? active : null;
     const messageId = trigger?.closest('article[id^="msg-"]')?.id ?? null;
+    const scroll = thread.current;
+    const bounds = !automatic && trigger && scroll?.contains(trigger) ? trigger.getBoundingClientRect() : null;
+    const viewport = bounds && scroll?.getBoundingClientRect();
+    const keepTriggerVisible = Boolean(bounds && viewport && bounds.height > 0
+      && bounds.top >= viewport.top && bounds.bottom <= viewport.bottom);
     if (!visible) {
-      origin.current = { anchor: readAnchor(thread.current), trigger, messageId, key: view.key };
+      origin.current = { anchor: readAnchor(thread.current), trigger, messageId, keepTriggerVisible, key: view.key };
     } else if (trigger && origin.current) {
       // Replacements share the entry's reading anchor but can have a different trigger.
-      origin.current = { ...origin.current, trigger, messageId, key: view.key };
+      origin.current = { ...origin.current, trigger, messageId, keepTriggerVisible, key: view.key };
     }
     returnTo.current = null;
     show(focus);
@@ -146,12 +152,13 @@ export function useWorkspaceSurfaces({
 
   useLayoutEffect(() => {
     if (session || !chatVisible || !returnTo.current) return;
-    const { anchor, trigger, key, messageId } = returnTo.current;
+    const { anchor, trigger, key, messageId, keepTriggerVisible } = returnTo.current;
     returnTo.current = null;
     const message = messageId ? document.getElementById(messageId) : thread.current;
     const restored = Array.from(message?.querySelectorAll<HTMLElement>("[data-preview-trigger]") ?? [])
       .find(item => item.dataset.previewTrigger === key);
-    (trigger?.isConnected ? trigger : restored ?? editor.current)?.focus({ preventScroll: true });
+    const source = trigger?.isConnected ? trigger : restored;
+    (source ?? editor.current)?.focus({ preventScroll: true });
     const scroll = thread.current;
     if (!anchor || !scroll) return;
     // Inline content replaces its preview stub here. Do not let the browser's
@@ -159,12 +166,24 @@ export function useWorkspaceSurfaces({
     const previous = scroll.style.overflowAnchor;
     scroll.style.overflowAnchor = "none";
     const restore = () => {
-      if (!current.current && !scroll.closest("[hidden]")) restoreReadingAnchor(scroll, anchor);
+      if (current.current || scroll.closest("[hidden]")) return;
+      restoreReadingAnchor(scroll, anchor);
+      // A resized window or a reflow within the same reply can leave the focused
+      // trigger outside the article-level anchor. Move only the chat scrollport.
+      if (!keepTriggerVisible || !source || document.activeElement !== source || !scroll.contains(source)) return;
+      const bounds = source.getBoundingClientRect();
+      const viewport = scroll.getBoundingClientRect();
+      const inset = 4; // leave room for the keyboard focus ring
+      if (bounds.top < viewport.top + inset)
+        scroll.scrollTop += bounds.top - viewport.top - inset;
+      else if (bounds.bottom > viewport.bottom - inset)
+        scroll.scrollTop += bounds.bottom - viewport.bottom + inset;
     };
     // 图表或 PDF 的延迟模块卸载后，内嵌内容可能再布局一次。
     // 只在收尾窗口跟随尺寸变化；用户开始操作即停，不接管正常滚动。
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(restore);
     for (const child of scroll.children) observer?.observe(child);
+    restore();
     const frame = requestAnimationFrame(restore);
     const cleanup = () => {
       cancelAnimationFrame(frame);
