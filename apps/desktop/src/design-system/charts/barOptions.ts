@@ -50,8 +50,9 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
   const axes = horizontal
     ? { xAxis: valueAxis, yAxis: categoryAxis }
     : { xAxis: categoryAxis, yAxis: valueAxis };
+  // Categorized columns have no separate x-axis title but share the tick row with adjacent plots.
   const grid = { left: horizontal ? rankLabelWidth + 12 : 8, right: horizontal ? 16 : 63,
-    top: spec.legend ? 40 : 14, bottom: 32 };
+    top: spec.legend ? 40 : 14, bottom: horizontal ? 32 : 42 };
   const media = [{ query: { maxWidth: 420 }, option: {
     grid: { ...grid, left: horizontal ? 95 : 6, right: horizontal ? 12 : 55 },
     ...(horizontal

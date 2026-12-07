@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const {auditPair} = require("./pair-audit.cjs");
+const {watchChartText, checkPeerXAxis} = require("./pair-axis-audit.cjs");
 
 const wide = {width:1440,height:1040};
 const narrow = {width:390,height:845};
@@ -13,6 +14,7 @@ async function pairs(group, page, data) {
   const captureFailures = process.env.YUNYI_PAIR_CAPTURE_FAILURES === "1";
   const capturePreview = process.env.YUNYI_PAIR_CAPTURE_PREVIEW === "1";
   const results = [];
+  if (group === "statistical" && batches.some(b => b.pairs.some(p => checkPeerXAxis.covers(p.id)))) await page.evaluate(watchChartText);
   await page.emulateMedia({reducedMotion:"reduce",colorScheme:"light"});
   await page.getByText("本地核心已连接",{exact:true}).waitFor();
   const editor = page.getByRole("textbox",{name:"消息",exact:true});
@@ -131,6 +133,7 @@ async function pairs(group, page, data) {
         assert(contrast >= 3, `时序图参与者竖线对比度不足：${contrast.toFixed(2)}:1`);
       }
       if (mode === "wide") {
+        if (checkPeerXAxis.covers(row.id)) audit.peerAxes = await checkPeerXAxis(panel, row.id);
         if (/^P11[35]$/.test(row.id)) {
           // Measure visible canvas gridlines, not just the equal height of the outer containers.
           const starts = await panel.locator("figure .plot canvas").evaluateAll(nodes => nodes.map(canvas => {

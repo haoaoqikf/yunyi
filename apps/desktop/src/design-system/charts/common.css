@@ -16,8 +16,16 @@
   .common-chart .openui-area-chart-areas { animation: common-plot-reveal var(--motion-chart) var(--ease-ui) both; }
 }
 @keyframes common-plot-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-.common-chart .chart-axis-label { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
-.common-chart .chart-axis-x { text-align: center; }
+.common-chart :is(.chart-axis-label, .openui-cartesian-y-axis-label, .openui-cartesian-x-axis-label) {
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.common-chart :is(.openui-cartesian-y-axis-label, .chart-axis-label:not(.chart-axis-x)) { padding-block-end: var(--space-2); }
+/* x titles occupy the unused end of each vendor SVG's tick band. */
+.common-chart .openui-cartesian-x-axis-label { margin-block-start: -8px; }
+.common-chart .chart-axis-x { margin-block-start: -2px; text-align: center; }
 /* NumericXAxis 在散点图不开放 edgeAlign；边界标签向轴内侧对齐，
    不修改端点/点位，也不让数字盖到相邻图或滚动条上。 */
 .common-chart .openui-scatter-chart-x-axis > text:first-of-type { text-anchor: start; }

@@ -1694,6 +1694,14 @@ th button {
   width: 100%;
   height: clamp(208px, 56cqi, var(--chart-height));
 }
+/* ECharts puts tick labels and the axis name inside its canvas; OpenUI
+   draws its title outside the SVG. Reserve the footer without shrinking data. */
+.panel-chart .plot[data-cartesian-frame] {
+  --axis-footer: 22px;
+  --legend-footer: 0px;
+  height: calc(clamp(208px, 56cqi, var(--chart-height)) + var(--axis-footer) + var(--legend-footer));
+}
+.panel-chart .plot[data-cartesian-frame="legend"] { --legend-footer: 22px; }
 .panel-chart[data-chart-kind="bar"] .bar-readout {
   display: grid;
   gap: var(--space-1);

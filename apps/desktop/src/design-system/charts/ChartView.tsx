@@ -10,10 +10,11 @@ type Props = {
   onPointClick?: (event: ECElementEvent) => void;
   label?: string;
   renderer?: "canvas" | "svg";
+  cartesianFrame?: "plain" | "legend";
 };
 
 /** 一个容器只创建一次实例；主题、增量和数据更新不更换画布。 */
-export function ChartView({ options, label, onPointClick, renderer = "canvas" }: Props) {
+export function ChartView({ options, label, onPointClick, renderer = "canvas", cartesianFrame }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType | null>(null);
   const onClick = useRef(onPointClick);
@@ -37,5 +38,5 @@ export function ChartView({ options, label, onPointClick, renderer = "canvas" }:
     instance.current?.setOption(options, { notMerge: true });
   }, [options]);
 
-  return <div ref={container} className="plot" role={label ? "img" : undefined} aria-label={label} />;
+  return <div ref={container} className="plot" data-cartesian-frame={cartesianFrame} role={label ? "img" : undefined} aria-label={label} />;
 }

@@ -74,13 +74,21 @@ function axisNames(node: ChartNode) {
   };
 }
 
+function compactCartesian(node: ChartNode) {
+  return node.kind === "line" || node.kind === "area" || node.kind === "scatter"
+    || node.kind === "mixed" || node.kind === "histogram";
+}
+function legendBelowPlot(node: ChartNode) {
+  return node.kind === "line" || node.kind === "area" || node.kind === "mixed" || node.kind === "scatter";
+}
+
 function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   const type = chartText(colors);
   const axisLabel = { ...type, hideOverlap: true, margin: 8 };
   const title = { nameTextStyle: type, axisTick: { show: false } };
   const { x: xTitle } = axisNames(node);
   const category = (labels: string[], name: string) => ({
-    type: "category", data: labels, name, nameLocation: "middle", nameGap: 26,
+    type: "category", data: labels, name, nameLocation: "middle", nameGap: compactCartesian(node) ? 30 : 26,
     axisLabel, axisLine: { lineStyle: { color: colors.grid } }, ...title,
   });
   const value = (name: string, showGrid: boolean, scale: boolean) => ({
@@ -89,7 +97,7 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   });
   const count = node.kind === "mixed" || node.kind === "histogram" || node.kind === "waterfall";
   if (data.mode === "numeric") {
-    return { xAxis: { ...value(xTitle, false, true), nameLocation: "middle", nameGap: 25 }, yAxis: value("", true, true) };
+    return { xAxis: { ...value(xTitle, false, true), nameLocation: "middle", nameGap: 30 }, yAxis: value("", true, true) };
   }
   if (data.mode === "heatmap") {
     return {
@@ -151,7 +159,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   const tooltip = chartTooltip(colors);
   const lineChart = node.kind === "line" || node.kind === "area";
   // Keep comparable plots on the same top baseline whether or not a legend is present.
-  const legendBelow = lineChart || node.kind === "mixed";
+  const legendBelow = legendBelowPlot(node);
   const endLabels = node.kind === "line" && node.series.length === 2 && !node.stack;
   const lineColor = (index: number) => node.kind === "mixed" && node.series.length === 2 ? colors.ink : color(index);
   const lineMark = (index: number) => ({
@@ -164,7 +172,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   });
   const cartesian = {
     animation: false,
-    legend: legendBelow ? { ...legend, top: undefined, bottom: 0, left: lineChart ? 0 : "center" } : legend,
+    legend: legendBelow ? { ...legend, top: undefined, bottom: 0, left: lineChart ? 0 : "center",
+      type: "scroll" as const, pageTextStyle: legend.textStyle } : legend,
     tooltip: { trigger: "axis", ...tooltip },
     grid: {
       left: data.mode === "heatmap" || node.horizontal ? 32 : 12,
@@ -723,6 +732,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     };
   }, [comparison, node.kind, node.x.label, node.x.unit, data, colors.series]);
   const common = useMemo(() => comparison || annual ? null : commonChartData(node, data), [comparison, annual, node, data]);
+  const hasLegend = node.legend ?? node.series.length > 1;
+  const cartesianFrame = !compactCartesian(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";
   const pie = node.kind === "pie" && data.mode === "slices";
   const activeSelection = selection?.path === path ? selection : null;
   const bar = node.kind === "bar";
@@ -857,7 +868,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             {data.truncated ? "已显示项累计" : "期末累计"} <strong>{displayValue(waterfallTotal, valueUnit(node))}</strong>
           </span>
         </div> : "yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
-        <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
+        <ChartView options={options} onPointClick={selectPoint} label={plotLabel}
+          cartesianFrame={cartesianFrame} />
         {circularLegend}
       </>}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}

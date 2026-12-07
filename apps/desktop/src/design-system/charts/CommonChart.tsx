@@ -24,20 +24,24 @@ export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, sele
     observer.observe(container.current);
     return () => observer.disconnect();
   }, []);
-  const height = Math.round(Math.min(320, Math.max(208, width * .56)));
+  // The vendor includes different amounts of space below categorical and
+  // numeric tick labels. Adapt its input so both labels land on one rail.
+  const tail = chart.kind === "scatter" ? 10 : 4;
+  const height = Math.round(Math.min(320, Math.max(208, width * .56))) - tail;
   // The vendor samples from the middle of a ramp; pass a singleton for one
   // series so the Yunyi primary blue stays primary in every chart.
   const count = "key" in chart ? chart.rows.length ? Object.keys(chart.rows[0]!).length - 1 : 0 : chart.sets.length;
   const palette = count <= 1 ? colors.slice(0, 1) : count === 2 ? colors.slice(0, 2) : colors;
   const sparseLine = "key" in chart && chart.rows.length <= 8 && count === 1;
   const sparseScatter = "sets" in chart && chart.sets.reduce((sum, set) => sum + set.data.length, 0) <= 12;
-  const axes = { xAxisLabel: xLabel, yAxisLabel: yLabel, height, customPalette: palette, legend };
+  const axes = { xAxisLabel: xLabel, yAxisLabel: yLabel, height, customPalette: palette, legend, fitLegendInHeight: false };
   const rowClick = (_: Values, index: number) => select(index, 0);
   return <div className="common-chart" ref={container} role="group" aria-label={label}>
     {chart.kind === "scatter" ? <>
-      {!legend && <div className="chart-axis-label">{yLabel}</div>}
-      <ScatterChart {...axes} dotRadius={sparseScatter ? 4 : 3} data={chart.sets} onClick={(_, __, series, point) => select(point, series)} />
-      {!legend && <div className="chart-axis-label chart-axis-x">{xLabel}</div>}
+      {yLabel && <div className="chart-axis-label">{yLabel}</div>}
+      <ScatterChart {...axes} xAxisLabel={legend ? xLabel : undefined} yAxisLabel={undefined} dotRadius={sparseScatter ? 4 : 3}
+        data={chart.sets} onClick={(_, __, series, point) => select(point, series)} />
+      {!legend && xLabel && <div className="chart-axis-label chart-axis-x">{xLabel}</div>}
     </>
     : "key" in chart && (chart.kind === "line"
         ? <LineChart {...axes} data={chart.rows} categoryKey={chart.key} condensed variant="linear" crosshair
