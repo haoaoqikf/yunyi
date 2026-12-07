@@ -293,6 +293,18 @@ def _key(title, release=None):
     return "change:" + hashlib.sha256(identity.encode()).hexdigest()[:24]
 
 
+def _batch(row):
+    return row["project_id"], row["batch_id"]
+
+
+def _signal_key(row):
+    project, batch = _batch(row) if "project_id" in row.keys() else (None, None)
+    if project and batch:
+        identity = "\0".join(("batch", project, batch, _fingerprint(row["title"])))
+        return "change:" + hashlib.sha256(identity.encode()).hexdigest()[:24]
+    return _key(row["title"], _release_identity(row["title"]))
+
+
 class Discovery:
     def __init__(self, background, feeds=None, fetch=None):
         self.background = background
@@ -427,7 +439,8 @@ class Discovery:
         for row in candidates:
             if not _fingerprint(row["title"]):
                 continue
-            if release := _release_identity(row["title"]):
+            identity = _batch(row) if "project_id" in row else (None, None)
+            if (release := _release_identity(row["title"])) and not identity[0]:
                 if release not in releases:
                     releases[release] = []
                     groups.append(releases[release])
@@ -446,8 +459,12 @@ class Discovery:
         for group in groups:
             # 同一发现多处报道时只露出一条，忽略其中任何一条则不换来源重推。
             row = group[0]
-            key = _key(row["title"], _release_identity(row["title"]))
-            if key in hidden or any(_key(other["title"]) in hidden for other in group):
+            key = _signal_key(row)
+            if key in hidden or any(
+                _signal_key(other) in hidden
+                or (not ("project_id" in other and other["project_id"]) and _key(other["title"]) in hidden)
+                for other in group
+            ):
                 continue
             if "project" in row:
                 reason = f"你在跟进「{row['project']}」的项目更新。"
@@ -487,6 +504,38 @@ class Discovery:
         ranked.sort(key=lambda row: (row[0], row[1]))
         items.extend(row[2] for row in (ranked if all_matches else ranked[:3 - len(items)]))
         return {"items": items}
+
+    def batch_reminders(self, db, snapshots, *, historical=False):
+        """Project fresh signals into complete CSV views, never into stored results."""
+        enabled = not historical and self.background.trust.permits("background")
+        targets = {}
+        for snapshot in snapshots:
+            if snapshot.get("domain") != "csv":
+                continue
+            refs = snapshot.get("state", {}).pop("batchRefs", ())
+            if enabled and snapshot["status"] in {"complete", "partial"}:
+                for ref in refs:
+                    targets.setdefault(tuple(ref), []).append(snapshot)
+        if not targets:
+            return
+        now = datetime.now(timezone.utc)
+        hidden = {row[0] for row in db.execute("SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),))}
+        seen = set()
+        for row in db.execute(
+            """SELECT * FROM discovery_signal WHERE project_id IS NOT NULL AND batch_id IS NOT NULL
+               AND published>=? ORDER BY published DESC, url""", ((now - FRESH).isoformat(),),
+        ):
+            key = _signal_key(row)
+            if key in seen or key in hidden:
+                continue
+            seen.add(key)
+            for snapshot in targets.get(_batch(row), ()):
+                reminders = snapshot.setdefault("batchReminders", [])
+                if len(reminders) < 5:
+                    reminders.append({
+                        "id": key, "title": row["title"], "projectId": row["project_id"], "batchId": row["batch_id"],
+                        "source": {"label": row["feed"], "url": row["url"], "time": row["published"]},
+                    })
 
     def dismiss(self, db, ids):
         now = datetime.now(timezone.utc)
@@ -540,24 +589,32 @@ class Discovery:
                 db.execute("BEGIN IMMEDIATE")
                 if setting(db, TRUST_SETTING, {}).get("revision") != revision or self.stopping.is_set():
                     return
-                for url, label, title, summary, published in rows:
+                for url, label, title, summary, published, identity in rows:
+                    project, batch = identity or (None, None)
+                    old = db.execute(
+                        "SELECT title,published,project_id,batch_id FROM discovery_signal WHERE url=?", (url,),
+                    ).fetchone()
                     refresh_date = False
-                    if release := _release_identity(title):
-                        old = db.execute("SELECT title,published FROM discovery_signal WHERE url=?", (url,)).fetchone()
-                        if old and (previous := _release_identity(old["title"])) and previous != release:
-                            # 常驻发布说明可能用同一地址发布新版本；只在新公告日期更晚时替换。
-                            if published <= old["published"]:
-                                continue
-                            refresh_date = True
+                    if old and (_batch(old) != (project, batch) or (
+                        (release := _release_identity(title)) and (previous := _release_identity(old["title"]))
+                        and previous != release
+                    )):
+                        # A replacement identity must be a strictly newer publication,
+                        # never a conflicting replay with the same URL and timestamp.
+                        if published <= old["published"]:
+                            continue
+                        refresh_date = True
                     db.execute(
-                        """INSERT INTO discovery_signal(url,feed,title,summary,published) VALUES (?,?,?,?,?)
+                        """INSERT INTO discovery_signal(url,feed,title,summary,published,project_id,batch_id)
+                           VALUES (?,?,?,?,?,?,?)
                            ON CONFLICT(url) DO UPDATE SET title=excluded.title,summary=excluded.summary,
+                           project_id=excluded.project_id,batch_id=excluded.batch_id,
                            published=CASE WHEN ? THEN excluded.published ELSE discovery_signal.published END""",
-                        (url, label, title, summary, published, refresh_date),
+                        (url, label, title, summary, published, project, batch, refresh_date),
                     )
-                db.execute("DELETE FROM discovery_signal WHERE published<?", ((now - FRESH).isoformat(),))
+                expired = db.execute("DELETE FROM discovery_signal WHERE published<?", ((now - FRESH).isoformat(),)).rowcount
                 db.execute("DELETE FROM discovery_dismissal WHERE until<=?", (now.isoformat(),))
-            has_rows = has_rows or bool(rows)
+            has_rows = has_rows or bool(rows) or bool(expired)
         if has_rows and not self.stopping.is_set() and self.background.trust.permits("background"):
             self.background.emit("timeline", {})
 

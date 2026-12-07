@@ -1832,6 +1832,26 @@
         "audit": { "type": "array", "maxItems": 200, "items": { "$ref": "#/definitions/structuredEvidence" } },
         "selection": { "type": "object", "maxProperties": 24 },
         "state": { "type": "object", "maxProperties": 24 },
+        "batchReminders": {
+          "type": "array", "maxItems": 5,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "title", "projectId", "batchId", "source"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^change:[a-f0-9]{24}$" },
+              "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "projectId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$" },
+              "batchId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$" },
+              "source": {
+                "type": "object", "additionalProperties": false, "required": ["label", "url", "time"],
+                "properties": {
+                  "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+                  "url": { "type": "string", "maxLength": 1500, "pattern": "^https://" },
+                  "time": { "type": "string", "maxLength": 45 }
+                }
+              }
+            }
+          }
+        },
         "timeCoverage": {
           "type": "object", "additionalProperties": false,
           "required": ["column", "start", "end", "bucketMinutes"],

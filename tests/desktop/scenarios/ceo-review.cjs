@@ -245,7 +245,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     await page.getByRole("button", { name: "移除 " + name, exact: true }).waitFor();
     await ask(prompt);
   }
-  const original = "factory,reported,hold,plan\nA,540,0,560\nB,420,0,440\n";
+  const original = "factory,reported,hold,plan,project_id,batch_id\nA,540,0,560,NOVAFLEET,A-960\nB,420,0,440,NOVAFLEET,B-480\n";
   await upload("今日交付.csv", original, "打开今日交付，读取这份 CSV，显示按工厂的计划与实绩。");
   const summary = tasks.locator(".structured-summary");
   await summary.getByText(/原始视图，尚未汇总/).waitFor();
@@ -256,7 +256,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   const id = (await rpc("timeline")).structuredAnalyses[0].id;
   const table = tasks.getByRole("table", { name: "分析结果" });
   assert.equal((await snapshot()).domain, "csv");
-  await table.getByRole("cell", { name: "540", exact: true }).waitFor();
+  const rawA = tasks.getByRole("region", { name: "分析结果", exact: true }).locator("details").filter({ hasText: "CSV 第 2 行 · factory：A" });
+  await rawA.locator("summary").press("Enter");
+  await rawA.getByText("540", { exact: true }).waitFor();
+  await rawA.getByText("A-960", { exact: true }).waitFor();
+  await rawA.locator("summary").press("Enter");
   record(11, "通用 CSV 进入交付工作台", "上传 UI 到真实核心，直接显示可核对原始数据，输入不消失");
 
   const objective = page.locator(".workspace-objective");
@@ -399,6 +403,33 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     data, calls, events, ask, record, rpc, docB, pdf, pdfClose, summary, morning, snapshot, id, disconnect, reconnect,
   });
 
+  const reminders = tasks.getByRole("complementary", { name: "相关提醒", exact: true });
+  assert.equal(await reminders.count(), 0, "只写了相似标题的普通 RSS 不得自动绑定");
+  const beforeReminder = await snapshot();
+  const sendsBeforeReminder = sent();
+  fs.writeFileSync(path.join(data, "ceo-batch-feed"), "");
+  // Refresh the authenticated background worker like reopening the app. All
+  // candidate signals still go through RSS parsing, SQLite and timeline.
+  await restart();
+  await summary.getByText(morning).waitFor();
+  const matched = reminders.getByRole("link", { name: "NOVAFLEET 交付异常：北区 A 批次待核对", exact: true });
+  await matched.waitFor();
+  assert.equal(await reminders.getByRole("link").count(), 1);
+  assert.equal(await matched.getAttribute("href"), "https://example.test/north-a");
+  await reminders.getByText(/NOVAFLEET \/ A-960.*官方博客/).waitFor();
+  assert.ok(Number.isFinite(Date.parse(await reminders.locator("time").getAttribute("datetime"))));
+  const {batchReminders, ...afterReminder} = await snapshot();
+  assert.deepEqual(batchReminders.map(({projectId, batchId}) => [projectId, batchId]), [["NOVAFLEET", "A-960"]]);
+  assert.deepEqual(afterReminder, beforeReminder, "入库提醒不能改当前工作台版本、数据、依据或导出引用");
+  assert.equal(sent(), sendsBeforeReminder, "提醒不自动发送任务");
+  assert.equal(await page.getByRole("dialog").count(), 0, "提醒不应弹窗抢占");
+  assert.equal((await snapshot(beforeReminder.version)).batchReminders, undefined, "实时提醒不改写旧快照");
+  await themeFigure.locator(".common-chart svg, .plot canvas, .plot svg").first().waitFor();
+  await assertContrast(matched);
+  await matched.press("Shift");
+  await assertContrast(matched, true);
+  await businessShot(page, "W04", "ceo-batch-reminder-read-only");
+
   const corrected = original.replace("540,0,560", "540,40,560");
   await table.getByRole("row", { name: /A.*540/ }).getByRole("button", { name: "核对", exact: true }).click();
   await evidence.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
@@ -532,7 +563,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.match(older.summary, morning);
   assert.equal(older.evidence[0].sha256, createHash("sha256").update(original).digest("hex"));
   record(74, "同一任务更新来源后得到 A500、B420、920/1000、92%", "前端及真实核心一致，旧版 960 和原文件哈希保留");
-  record(71, "已注入暂缓和版本化修订", "后台曾捕获 NOVAFLEET 异常；实际更新载入 hold=40，未验二者自动关联", "partial");
+  await matched.waitFor();
+  assert.equal(await matched.getAttribute("href"), "https://example.test/north-a");
+  assert.equal(revised.batchReminders.length, 1);
+  record(71, "外部提醒按项目和批次精确关联，分析原件仍须用户明确更新",
+    "实际 RSS 只关联 NOVAFLEET / A-960，异项目、异批次、大小写不同、仅标题同名或字段歧义均不绑定；入库前后分析快照一致，用户上传 hold=40 后才更新为 920。");
   await upload("不兼容.csv", "x,y\n1,2\n", "更新 CSV");
   await page.getByText(/当前 CSV 没有所选列/).waitFor();
   assert.equal((await snapshot()).version, revised.version, "无效修订不能覆盖有效版本");
@@ -542,6 +577,8 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   const [saved] = await Promise.all([page.waitForEvent("download"), link.click()]);
   const exported = JSON.parse(fs.readFileSync(await saved.path(), "utf-8"));
   assert.equal(exported.version, revised.version);
+  assert.equal(exported.batchReminders, undefined, "实时提醒不能进入业务导出");
+  assert.equal(exported.state.batchRefs, undefined, "内部关联索引不能进入业务导出");
   assert.deepEqual(exported.rows, revised.rows);
   assert.deepEqual(exported.evidence, revised.evidence);
   assert.match(exported.summary, correctedSummary);
@@ -1091,4 +1128,20 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await reviewTimeWindows(page, { upload, tasks, summary, record, rpc, ask, deliveryId: id });
   await reviewCurrencyUnits(page, { upload, tasks, summary, record, rpc });
   await reviewMapMaterials(page, { ask, docs: documents, calls, rpc, tasks, summary, record });
+
+  // A second independent workbench also projects the feed, but only inside the
+  // current filtered rows; publishing an alert never changes its source schema.
+  await upload("批次筛选核对.csv", original, "读取这份 CSV，检查批次筛选。");
+  await summary.getByText(/原始视图/).waitFor();
+  await matched.waitFor();
+  await controls.locator("summary").click();
+  await controls.getByLabel("筛选列").selectOption("factory");
+  await controls.getByLabel("等于", { exact: true }).fill("B");
+  await controls.getByRole("button", { name: "应用", exact: true }).click();
+  await summary.getByText(/factory = B/).waitFor();
+  assert.equal(await reminders.count(), 0, "当前筛选排除了该批次，不应保留提醒");
+  await controls.getByLabel("筛选列").selectOption("");
+  await controls.getByRole("button", { name: "应用", exact: true }).click();
+  await matched.waitFor();
+  record("batch-reminder-filter", "同一提醒随当前 CSV 记录范围变化", "另一工作台筛选 B 批隐藏 A 提醒；恢复全部记录才重现。");
 };

@@ -264,7 +264,8 @@ export default function App() {
     return () => { active = false; };
   }, [loaded, online, workspaceTask, taskWorkbench]);
   useEffect(() => {
-    if (!loaded || !online || workspaceTask?.kind !== "structured" || taskStructured) return;
+    if (!loaded || !online || workspaceTask?.kind !== "structured"
+        || data.structuredAnalyses?.some(snapshot => snapshot.id === workspaceTask.id)) return;
     let active = true;
     void call<{ structuredAnalyses: StructuredSnapshot[] }>("structured.get", { id: workspaceTask.id })
       .then(result => {
@@ -273,7 +274,7 @@ export default function App() {
       })
       .catch(() => { if (active) setMissingWorkspace(workspaceTask); });
     return () => { active = false; };
-  }, [loaded, online, workspaceTask, taskStructured]);
+  }, [loaded, online, workspaceTask, data.structuredAnalyses]);
   const selectedWorkspace: RootWorkspace | null = taskWorkbench ? { kind: "analysis", snapshot: taskWorkbench }
     : taskStructured ? { kind: "structured", snapshot: taskStructured } : null;
   const rootWorkspace = analysisView ? selectedWorkspace : null;

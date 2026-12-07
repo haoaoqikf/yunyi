@@ -7,6 +7,13 @@
   margin-block: var(--space-1) var(--space-3); color: var(--muted); font: var(--text-secondary) var(--font-ui);
 }
 .structured-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+.structured-batch-reminders { margin-block: var(--space-5); overflow-wrap: anywhere; }
+.structured-batch-reminders h3 { margin: 0 0 var(--space-2); font: var(--text-secondary) var(--font-ui); font-weight: 600; }
+.structured-batch-reminders ul { margin: 0; padding: 0; list-style: none; }
+.structured-batch-reminders li + li { margin-block-start: var(--space-3); }
+.structured-batch-reminders a { color: var(--accent); text-underline-offset: .2em; }
+.structured-batch-reminders small { display: block; color: var(--muted); margin-block-start: var(--space-1); }
+
 .structured-table-scroll { overflow: auto; max-width: 100%; border-radius: var(--radius-2); background: var(--preview-surface); }
 .structured-table-scroll table { width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .structured-table-scroll :is(th, td) {

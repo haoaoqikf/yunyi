@@ -7,6 +7,7 @@ import hashlib
 import io
 import re
 
+from .batch_identity import pair
 from .errors import UserError
 
 TITLE = "CSV 工作台"
@@ -279,6 +280,12 @@ def project(sources, selection, read):
     group, measure, subtract, target, filter_col, equal = (options[k] for k in _FIELDS[:6])
     filtered = [(line, values) for line, values in input_rows
                 if not filter_col or values[indices[filter_col]] == equal]
+
+    if {"project_id", "batch_id"} <= indices.keys():
+        refs = dict.fromkeys(ref for _, values in filtered if
+                            (ref := pair(values[indices["project_id"]], values[indices["batch_id"]])))
+        if refs:
+            fields["batchRefs"] = list(refs)
 
     def evidence(line, cells):
         bits = (f"{key}：{_trim(cells[indices[key]], 72)}" for key in headers)

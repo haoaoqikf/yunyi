@@ -1,5 +1,5 @@
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
-import { call, type Panel, type ResourceReference } from "./client";
+import { call, openExternal, type Panel, type ResourceReference } from "./client";
 import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEvidence";
 import { Button } from "./design-system/components/Button";
 import { Select } from "./design-system/components/FormControls";
@@ -41,6 +41,8 @@ export type StructuredSnapshot = {
   visualEvidence?: { path: string; index: number; rowKey: string }[];
   spatial?: SpatialEvidenceProjection & { selectAction?: string; selectRegionAction?: string; retryAction?: string };
   notices?: { key: string; text: string; note?: string; action?: WorkspaceControl }[];
+  batchReminders?: { id: string; title: string; projectId: string; batchId: string;
+    source: { label: string; url: string; time: string } }[];
   controls?: WorkspaceControl[];
   drafts?: { title: string; items: { key: string; text: string }[] };
 };
@@ -208,6 +210,22 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
       <Button variant="quiet" onClick={() => inspect()}>查看原始依据</Button>
     </header>
     {snapshot.summary && snapshot.status !== "loading" && <p className="structured-summary">{snapshot.summary}</p>}
+    {!!snapshot.batchReminders?.length && <aside className="structured-batch-reminders" aria-label="相关提醒">
+      <h3>相关提醒</h3>
+      <ul>
+        {snapshot.batchReminders.map(({ id, title, projectId, batchId, source }) => <li key={id}>
+          <a href={source.url} target="_blank" rel="noopener noreferrer" onClick={event => {
+            if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+              event.preventDefault();
+              void openExternal(source.url);
+            }
+          }}>{title}</a>
+          <small>{projectId} / {batchId} · {source.label} · <time dateTime={source.time}>
+            {new Date(source.time).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+          </time></small>
+        </li>)}
+      </ul>
+    </aside>}
     {snapshot.status !== "complete" && <p role="status" className="structured-status">
       {snapshot.status === "loading" ? snapshot.summary || "正在核对材料…" : snapshot.status === "partial" ? "部分材料暂不可用。" : "本次分析未完成。"}
     </p>}

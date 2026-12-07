@@ -10,6 +10,8 @@ from urllib.parse import urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
+from .batch_identity import TAG, pair
+
 
 @dataclass(frozen=True)
 class Feed:
@@ -99,4 +101,6 @@ def parse_feed(feed, content, now):
         url = _article_url(fields.get("link"), feed.hosts)
         title = plain(fields.get("title", ""), 120)
         if url and title:
-            yield url, feed.label, title, plain(fields.get("description") or fields.get("summary", ""), 650), stamp.isoformat()
+            bindings = row.findall(TAG)
+            identity = pair(bindings[0].get("project_id"), bindings[0].get("batch_id")) if len(bindings) == 1 else None
+            yield url, feed.label, title, plain(fields.get("description") or fields.get("summary", ""), 650), stamp.isoformat(), identity

@@ -103,6 +103,7 @@ if __name__ == "__main__":
         from datetime import datetime, timedelta, timezone
         from email.utils import format_datetime
         from xml.etree.ElementTree import Element, SubElement, tostring
+        from yunyi_core.batch_identity import TAG
         from yunyi_core.discovery_feeds import Feed
 
         feeds = (
@@ -165,12 +166,36 @@ if __name__ == "__main__":
                     articles.append(("NOVAFLEET 复核组发布手续更新", "dispatch-review",
                                      "已发布一条需核对的新批次手续。"))
                 (data / f"ceo-feed-{feed_index + 1}-read").touch()
+            batch_fields = {}
+            if args.ceo_review and (data / "ceo-batch-feed").is_file():
+                if feed_index == 0:
+                    batch_fields = {
+                        "north-a": ("NOVAFLEET", "A-960"),
+                        "other-project": ("NOVAFLEET-OTHER", "A-960"),
+                        "other-batch": ("NOVAFLEET", "A-960-2"),
+                        "wrong-case": ("novafleet", "A-960"),
+                    }
+                    same_title = "NOVAFLEET 交付异常：北区 A 批次待核对"
+                    articles.extend((same_title, slug, "同名未核实提醒：声称暂缓 40 单。") for slug in
+                                    (*batch_fields, "text-only"))
+                    articles.append(("NOVAFLEET 交付异常：南区 B 批次复核", "ambiguous", "供货记录。"))
+                else:
+                    articles.append(("NOVAFLEET 交付异常：北区 A 批次待核对", "north-a-repost", "同批转载。"))
+                    batch_fields["north-a-repost"] = ("NOVAFLEET", "A-960")
             for title, slug, evidence in articles:
                 item = SubElement(channel, "item")
                 SubElement(item, "title").text = title
                 SubElement(item, "link").text = f"https://{host}/{slug}"
                 SubElement(item, "description").text = evidence
+                if slug in batch_fields:
+                    project, batch = batch_fields[slug]
+                    SubElement(item, TAG, {"project_id": project, "batch_id": batch})
+                if slug == "ambiguous":
+                    SubElement(item, TAG, {"project_id": "NOVAFLEET", "batch_id": "A-960"})
+                    SubElement(item, TAG, {"project_id": "NOVAFLEET", "batch_id": "B-480"})
                 now = datetime.now(timezone.utc)
+                if slug == "north-a-repost":
+                    now -= timedelta(minutes=1)
                 if args.global_surface and "3.1.0" in title:
                     now -= timedelta(days=1)
                 SubElement(item, "pubDate").text = format_datetime(now)

@@ -130,7 +130,7 @@ class Service:
             "chat.stop": self.chat.stop,
             "workbench.update": self.workbenches.update,
             "workbench.get": self.workbenches.get,
-            "structured.get": self.supply_analyses.get,
+            "structured.get": self.structured_get,
             "structured.compare": self.supply_analyses.compare,
             "structured.action": self.supply_analyses.action,
             "memory.save": self.chat.memory,
@@ -722,11 +722,19 @@ class Service:
         with self.store.connect() as db:
             return workspace_history.inspect(db, kind, id, before)
 
+    def structured_get(self, id, version=None):
+        result = self.supply_analyses.get(id, version)
+        with self.store.connect() as db:
+            self.discovery.batch_reminders(db, result["structuredAnalyses"], historical=version is not None)
+        return result
+
     def timeline(self, at=None):
         with self.config.lock:
             self.surfaces.expire_configs()
+        analyses = self.supply_analyses.snapshot(at)
         with self.store.connect() as db:
             result = timeline(db, at)
+            self.discovery.batch_reminders(db, analyses, historical=at is not None)
             result["discovery"] = self.discovery.snapshot(
                 db, result["messages"], historical=at is not None, model_ready=self._discovery_model_ready(db),
             )
@@ -739,7 +747,7 @@ class Service:
             m["id"] for m in result["messages"] if m["status"] == "发送中" and at is None
         })
         result["workbenches"] = self.workbenches.snapshot()
-        result["structuredAnalyses"] = self.supply_analyses.snapshot(at)
+        result["structuredAnalyses"] = analyses
         return result
 
     def resource_get(self, id, version=1, start=0, length=1024 * 1024):

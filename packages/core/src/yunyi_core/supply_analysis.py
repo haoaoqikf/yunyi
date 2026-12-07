@@ -595,7 +595,10 @@ class SupplyAnalyses:
                            or any(not _EVIDENCE_VALIDATOR.is_valid(item) for item in audit[MAX_AUDIT:])):
                 raise UserError("工作台结果格式无效。本版未生成结论或导出。")
             try:
-                serial = _json({**payload, "audit": audit})
+                exported = {**payload, "audit": audit}
+                if "batchRefs" in payload.get("state", {}) and payload.get("domain") == "csv":
+                    exported["state"] = {k: v for k, v in payload["state"].items() if k != "batchRefs"}
+                serial = _json(exported)
             except (TypeError, ValueError, RecursionError) as exc:
                 raise UserError("工作台结果格式无效。本版未生成结论或导出。") from exc
             if payload["status"] in {"complete", "partial"} and payload["rows"]:
