@@ -3,9 +3,9 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@openuidev/react-ui/Tabs";
 import "@openuidev/react-ui/styles/tabs.css";
 import { useContext, useMemo, useState } from "react";
-import { format, use } from "echarts/core";
+import { color as chartColor, format, use } from "echarts/core";
 import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
-import { GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
+import { GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { barOptions } from "../design-system/charts/barOptions";
 import { ChartView } from "../design-system/charts/ChartView";
@@ -25,7 +25,7 @@ import { useSelection } from "./selection";
 use([
   LineChart, BarChart, BoxplotChart, HeatmapChart, PieChart,
   SankeyChart, ScatterChart, GraphChart, TreemapChart,
-  GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, VisualMapComponent, LabelLayout,
+  GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, LabelLayout,
 ]);
 
 const labels: Record<ChartNode["kind"], string> = {
@@ -406,7 +406,15 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   if (data.mode === "heatmap") {
     const cells = data.cells.filter((cell) => cell[2] !== null);
     const range = heatScale(data.cells);
-    const varied = range && range[0] !== range[1];
+    const coloredCells = cells.map((cell) => {
+      const fill = range && range[0] !== range[1]
+        ? chartColor.lerp(((cell[2] ?? range[0]) - range[0]) / (range[1] - range[0]), [colors.grid, color(0)])
+        : colors.stages[2];
+      const label = { color: inkOnChartFill(fill), textBorderWidth: 0 };
+      return { value: cell, itemStyle: { color: fill }, label,
+        // Keep the same readable foreground/background when the tooltip appears.
+        emphasis: { itemStyle: { color: fill }, label } };
+    });
     const columns = node.categories ?? [], rows = node.yCategories ?? [];
     // 稀疏小图用独立的无值标记，完全不参与数值颜色、悬停与选中。
     const present = new Set(cells.map(([column, row]) => heatKey(column, row)));
@@ -420,20 +428,11 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
           const item = cells[dataIndex];
           return item ? `${columns[item[0]]} · ${rows[item[1]]}\n${displayValue(item[2], valueUnit(node))}` : "";
         } },
-      visualMap: varied ? {
-        show: false,
-        min: range[0],
-        max: range[1],
-        dimension: 2,
-        seriesIndex: 0,
-        inRange: { color: [colors.grid, color(0)] },
-      } : undefined,
       series: [{
         type: "heatmap",
         name: node.series[0]?.label,
-        data: cells,
-        itemStyle: varied ? undefined : { color: colors.stages[2] },
-        label: { show: cells.length <= 20 },
+        data: coloredCells,
+        label: { ...chartText(colors), show: cells.length <= 20 },
       }, ...(missing.length ? [{
         type: "scatter",
         data: missing,

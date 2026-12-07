@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {auditPair} = require("./pair-audit.cjs");
 const {watchChartText, checkPeerXAxis} = require("./pair-axis-audit.cjs");
+const {watchHeatmapLabels, checkHeatmapLabels} = require("./heatmap-label-audit.cjs");
 
 const wide = {width:1440,height:1040};
 const narrow = {width:390,height:845};
@@ -15,6 +16,7 @@ async function pairs(group, page, data) {
   const capturePreview = process.env.YUNYI_PAIR_CAPTURE_PREVIEW === "1";
   const results = [];
   if (group === "statistical" && batches.some(b => b.pairs.some(p => checkPeerXAxis.covers(p.id)))) await page.evaluate(watchChartText);
+  if (group === "statistical" && batches.some(b => b.pairs.some(p => p.id === "P009"))) await page.evaluate(watchHeatmapLabels);
   await page.emulateMedia({reducedMotion:"reduce",colorScheme:"light"});
   await page.getByText("本地核心已连接",{exact:true}).waitFor();
   const editor = page.getByRole("textbox",{name:"消息",exact:true});
@@ -87,6 +89,7 @@ async function pairs(group, page, data) {
     const capture = mode !== "preview" || capturePreview;
     try {
       const audit = await handles(panel,row,mode);
+      if (row.id === "P009") audit.minHeatmapLabelContrast = await checkHeatmapLabels(panel);
       if (row.id === "P089") {
         // The treemap covers much more area than the neighboring pie. Keep its
         // large fills quiet without changing the geometry or series semantics.
