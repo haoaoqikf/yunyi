@@ -399,6 +399,7 @@ export interface TimelineData {
     state: string;
     revision: number;
     blocked: boolean;
+    first_sample?: { state: string; reason: string | null } | null;
     error?: string | null;
   }[];
 }

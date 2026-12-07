@@ -151,6 +151,17 @@ function readDraft(file: File, kind: ComposerDraft["kind"]): Promise<ComposerDra
     reader.readAsDataURL(file);
   });
 }
+const firstSampleLabels: Record<string, string> = {
+  待采样: "等待首次采样",
+  运行中: "正在首次采样",
+  完成: "首次采样成功",
+  失败: "首次采样失败",
+  超时: "首次采样超时",
+  未执行: "首次采样未执行",
+  已停止: "首次采样已停止",
+  中断: "首次采样中断",
+};
+
 export default function App() {
   const latestSubmission = useRef(0);
   const [inFlight, setInFlight] = useState(0);
@@ -1364,6 +1375,10 @@ export default function App() {
                   <p>{task.name} · {task.blocked ? "等待授权" : task.error ?? task.state}
                     {task.due && ` · 下次 ${new Date(task.due).toLocaleString()}`}
                   </p>
+                  {task.first_sample && <p role="status">
+                    {firstSampleLabels[task.first_sample.state] ?? "首次采样待核实"}
+                    {task.first_sample.reason && `：${task.first_sample.reason}`}
+                  </p>}
                   {([
                     ["run", "立即运行"],
                     [task.state === "启用" ? "pause" : "resume", task.state === "启用" ? "暂停" : "恢复"],

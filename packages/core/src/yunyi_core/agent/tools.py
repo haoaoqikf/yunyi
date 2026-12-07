@@ -12,7 +12,7 @@ from pydantic_ai.exceptions import ApprovalRequired
 from send2trash import send2trash
 
 from .. import surface_policy
-from ..background import is_within_git_checkout
+from ..background_samples import BackgroundSetupError, observation_script
 from ..errors import UserError
 from ..file_delivery import export_file, fetch_download, safe_filename, user_desktop
 from ..resources import MAX_IMPORT_BYTES, infer_kind
@@ -428,34 +428,41 @@ def register(agent, ctx, *, history_only=False):
         return f"已登记资源。请在回答里原样使用这个链接：{link}"
 
     @agent.tool_plain
-    def write_background_script(id: str, filename: str, code: str) -> str:
-        """按明确的持续任务请求在仓库外写入新版 .ps1，脚本仅使用任务所需能力。
-        stdout 写一个 UTF-8 JSON：无变化用 kind=silent，采集失败用 kind=failed。
-        持续观察上报 kind=event, version=1, id(重试不变), source, subject,
-        type(alert 或 recovered), time(带时区的 ISO 时间), facts(简短可核对的键值)。
-        采集与阈值由脚本判断；只报告异常和恢复，不让脚本决定是否发通知。
-        旧的定时内容投递仍可用 kind=conversation 或 notification，附 text、source、key。"""
-        folder = ctx.background.directory(id)
-        if Path(filename).name != filename or Path(filename).suffix.lower() != ".ps1":
-            raise UserError("请提供不含目录的 .ps1 文件名。")
-        if len(code) > 100000 or folder.resolve() != folder:
-            raise UserError("脚本过长或任务目录无效。")
-        if is_within_git_checkout(folder):
-            raise UserError("请使用云仪用户数据目录。")
-        folder.mkdir(parents=True, exist_ok=True)
-        try:
-            with (folder / filename).open("x", encoding="utf-8-sig") as output:
-                output.write(code)
-        except FileExistsError:
-            raise UserError("请选择不同的脚本版本文件名。") from None
-        return str(folder / filename)
-
-    @agent.tool_plain
-    def save_background_task(id: str, name: str, script: str, schedule: dict,
-                             timeout: int = 120, delivery: str = "conversation",
-                             revision: int | None = None) -> dict:
-        """仅按明确的持续任务指令登记。schedule 支持 once（带时区的 at）、daily（HH:MM 的 time 与 IANA zone）、interval（seconds）。delivery 可为 silent、conversation、notification。修改时传当前 revision。"""
-        return ctx.background.save(id, name, script, schedule, timeout, delivery, revision, ctx.question)
+    async def configure_background_task(
+        name: str, schedule: dict, delivery: str = "conversation", timeout: int = 120,
+        code: str | None = None, observation: str | None = None,
+        threshold: float | None = None, task_id: str | None = None, revision: int | None = None,
+    ) -> dict:
+        """只按用户明确要求创建或修改一个后台任务，无需填写任意路径。
+        schedule: interval/seconds、daily/time( HH:MM )/zone(IANA)、once/at(带时区)；
+        delivery: silent / conversation / notification。仅修改既有任务才传 task_id 和当前 revision。
+        一般任务传入完整 PowerShell code，登记后按计划运行，不自动试跑；stdout 只写一个 UTF-8 JSON。
+        观察可上报 kind=event, version=1, id(重试不变), source, subject, type(alert/recovered),
+        time(ISO 带时区), facts；无变化用 kind=silent，采集失败用 kind=failed。
+        对于明确要求物理内存阈值监控，传 observation=physical_memory 和 threshold 百分比，
+        用间隔计划，不传 code。云仪生成独立只读采集脚本并立即试采一次。
+        first_sample 分别报告完成、失败、超时、未执行或尚在等待；没有完成不能报首采成功。"""
+        existing = ctx.background.setup_result(ctx.question)
+        if existing is None:
+            first_sample = observation is not None
+            if first_sample:
+                if code is not None or not isinstance(schedule, dict) or schedule.get("kind") == "once":
+                    raise BackgroundSetupError("检查计划失败：只读监控请用间隔或每日计划，不要同时提交自定义脚本。")
+                code = observation_script(observation, threshold, question_text(ctx.store, ctx.question))
+            elif threshold is not None:
+                raise BackgroundSetupError("检查计划失败：阈值参数只用于受支持的只读监控。")
+            existing = await asyncio.to_thread(
+                ctx.background.configure, ctx.question, name, code, schedule, timeout, delivery,
+                target=task_id, revision=revision, first_sample=first_sample,
+            )
+        # 不让模型提前宣布试采成功。只读验证等待有界，极慢或槽位占满时仍已登记。
+        deadline = asyncio.get_running_loop().time() + 15
+        while existing["first_sample"] and existing["first_sample"]["state"] in {"待采样", "运行中"}:
+            if asyncio.get_running_loop().time() >= deadline:
+                break
+            await asyncio.sleep(0.2)
+            existing = ctx.background.setup_result(ctx.question)
+        return existing
 
     @agent.tool_plain
     def list_background_tasks(id: str | None = None) -> dict:

@@ -30,6 +30,7 @@ from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
 from ..context_budget import ContextBudget, DEFAULT_MAX_OUTPUT_TOKENS, estimate_tokens
+from ..background_samples import BackgroundSetupError
 from ..errors import UserError
 from ..storage import setting
 
@@ -180,6 +181,8 @@ def selected(store, vault, id=None, model=None, *, visual=False, native_panel=Fa
 
 def translate(exc):
     """把运行时异常转换成面向用户的提示，不泄露密钥与原始请求。"""
+    if isinstance(exc, BackgroundSetupError):
+        return exc
     if isinstance(exc, IncompleteToolCall):
         return UserError("模型生成的工具参数被截断。请缩小本次生成范围后重试。")
     if isinstance(exc, OutputTokenLimitExceeded):

@@ -11,7 +11,7 @@ from urllib.parse import quote
 from xml.etree.ElementTree import ParseError
 from uuid import uuid4
 
-from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability
+from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, use_capability
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
 from .errors import UserError
 from .execution_trust import TRUST_SETTING
@@ -356,6 +356,7 @@ class Discovery:
             with script.open("x", encoding="utf-8-sig") as out:
                 out.write(collector(repo))
             def associate(db):
+                use_capability(db, "observe")
                 db.execute("INSERT INTO project_watch(task,project,repo,terms,installed,urgent) VALUES(?,?,?,?,?,?)",
                            (task_id, project, repo, json.dumps([t.strip().casefold() for t in terms]), installed, int(urgent)))
                 db.execute("UPDATE background_task SET due=? WHERE id=?", (datetime.now(timezone.utc).isoformat(), task_id))

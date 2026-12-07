@@ -15,7 +15,7 @@ def _result_summary(title, detail):
         return "文件已保存，可在回答中打开。" if detail.startswith("已保存") else "未确认文件已保存。"
     if title == "list_items" and detail == "当前没有关注事项。":
         return "没有已登记的关注事项。"
-    if title not in {"list_background_tasks", "search_history", "read_history", "list_items"}:
+    if title not in {"configure_background_task", "list_background_tasks", "search_history", "read_history", "list_items"}:
         return None
     try:
         try:
@@ -29,6 +29,19 @@ def _result_summary(title, detail):
         return f"返回 {len(data)} 项关注事项。"
     if not isinstance(data, dict):
         return None
+    if title == "configure_background_task" and data.get("registered") is True:
+        sample = data.get("first_sample")
+        if not isinstance(sample, dict):
+            return "任务已登记，按计划运行。"
+        state = sample.get("state")
+        return {
+            "完成": "任务已登记，首次采样成功。",
+            "失败": "任务已登记，首次采样失败。",
+            "超时": "任务已登记，首次采样超时。",
+            "未执行": "任务已登记，首次采样未执行。",
+            "已停止": "任务已登记，首次采样已停止。",
+            "中断": "任务已登记，首次采样中断。",
+        }.get(state, "任务已登记，首次采样尚未确认。")
     if title == "list_background_tasks":
         items = data.get("items")
         if isinstance(items, list):
@@ -72,5 +85,8 @@ def steps_for_run(db, run, *, summaries=True):
     if state != "执行中":
         for queue in pending.values():
             for step in queue:
-                step["state"] = state if state in ("等待授权", "已取消") else "待核实"
+                step["state"] = (
+                    state if state in ("等待授权", "已取消") or
+                    (state == "失败" and step["title"] == "configure_background_task") else "待核实"
+                )
     return steps

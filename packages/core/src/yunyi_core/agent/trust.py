@@ -28,7 +28,7 @@ _READ_ONLY_BLOCKS = (
     _TERMINAL_TOOLS - {"read_computer_specs"}
     | _DELIVERY_TOOLS
     | {"write_file", "edit_file", "create_directory", "move_to_trash",
-       "write_background_script", "save_background_task", "manage_background_task", "prepare_delegation"}
+       "configure_background_task", "manage_background_task", "prepare_delegation"}
 )
 _SINGLE_FILE_TOOLS = {"read_file", "file_info", "show_file"}
 
@@ -79,7 +79,7 @@ class ToolTrust(AbstractCapability):
                         raise ModelRetry("本轮只能读取用户明确指定的文件，不读取同目录的其它文件。")
         if name in _FILE_TOOLS or name in _DELIVERY_TOOLS:
             capability = "files"
-        elif name in {"write_background_script", "save_background_task", "manage_background_task"}:
+        elif name in {"configure_background_task", "manage_background_task"}:
             capability = "background"
         elif name in _TERMINAL_TOOLS:
             capability = "terminal"

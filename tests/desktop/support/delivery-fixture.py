@@ -152,17 +152,16 @@ def main():
             steps = [
                 {"kind": "tool", "name": "read_computer_specs", "args": {}},
                 {"kind": "text", "text": "本机物理内存占用 64%。"},
-                {"kind": "tool", "name": "write_background_script", "args": {
-                    "id": "recent-memory", "filename": "v1.ps1", "code": WATCH_SCRIPT,
-                }},
-                {"kind": "tool", "name": "save_background_task", "args": {
-                    "id": "recent-memory", "name": "电脑物理内存观察", "script": "v1.ps1",
+                {"kind": "tool", "name": "configure_background_task", "args": {
+                    "name": "电脑物理内存观察", "code": WATCH_SCRIPT,
                     "schedule": {"kind": "interval", "seconds": 3600}, "delivery": "notification",
                 }},
                 {"kind": "text", "text": "内存观察已登记。"},
-                {"kind": "tool", "name": "read_computer_specs", "args": {}},
-                {"kind": "text", "text": "本机物理内存占用 68%。"},
-                {"kind": "text", "text": "这是一条与内存无关的回答。"},
+                {"kind": "tool", "name": "configure_background_task", "args": {
+                    "name": "物理内存 80% 监控", "observation": "physical_memory", "threshold": 80,
+                    "schedule": {"kind": "interval", "seconds": 3600}, "delivery": "notification",
+                }},
+                {"kind": "text", "text": "已登记内存阈值监控。"},
             ]
         if args.global_surface:
             from matrix_interaction import chart, panel, parameter, response, series, slider

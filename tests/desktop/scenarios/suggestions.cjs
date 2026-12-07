@@ -19,7 +19,11 @@ async function suggestions(page, { calls, data, events }) {
   const task = page.locator(".feedback").filter({ hasText: "电脑物理内存观察" });
   await task.getByText(/电脑物理内存观察 · 启用/).waitFor();
 
-  const input = path.join(data, "tasks", "recent-memory", "sample.json");
+  const tasks = path.join(data, "tasks");
+  const entries = fs.readdirSync(tasks).filter(name => /^task-\d+$/.test(name));
+  assert.equal(entries.length, 1, "一次请求只创建一份脚本目录");
+  assert.equal(events.filter(({ name }) => name === "reminder").length, 0, "自定义脚本不自动试跑");
+  const input = path.join(tasks, entries[0], "sample.json");
   function sample(id, time, type, usage) {
     fs.writeFileSync(input, JSON.stringify({
       kind: "event", version: 1, id, source: "local-device", subject: "memory",
@@ -38,5 +42,11 @@ async function suggestions(page, { calls, data, events }) {
   await task.getByRole("button", { name: "暂停", exact: true }).click();
   await task.getByText(/电脑物理内存观察 · 暂停/).waitFor();
   console.log("PASS 对话登记仓库外观察，告警仅投递一次、恢复只写对话，并可从任务卡暂停");
+
+  await send("做一个内存监控，使用率超80%告诉我。", "已登记内存阈值监控。");
+  const pressure = page.locator(".feedback").filter({ hasText: "物理内存 80% 监控" });
+  await pressure.getByText(/物理内存 80% 监控 · 启用/).waitFor();
+  await pressure.getByRole("status").getByText("首次采样成功", {exact:true}).waitFor();
+  console.log("PASS 从同一句用户请求打开任务卡，登记启用与已完成首次采样分别显示");
 }
 module.exports = { suggestions };

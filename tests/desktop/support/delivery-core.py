@@ -291,14 +291,21 @@ if __name__ == "__main__":
             fixture_bin.mkdir()
             shell = fixture_bin / "pwsh"
             shell.write_text("#!" + sys.executable + "\n" + """from pathlib import Path
-import sys
+import sys, json
 expected = {script!r}
+def supported(code):
+    return code == expected or "Win32_OperatingSystem" in code and "$threshold = 80.0" in code
 if "-Command" in sys.argv:
-    assert sys.stdin.buffer.read().decode("utf-8") == expected
+    assert supported(sys.stdin.buffer.read().decode("utf-8"))
 elif "-File" in sys.argv:
     script = Path(sys.argv[-1])
-    assert script.read_text(encoding="utf-8-sig") == expected
-    sys.stdout.buffer.write(script.with_name("sample.json").read_bytes())
+    code = script.read_text(encoding="utf-8-sig")
+    assert supported(code)
+    if code == expected:
+        sys.stdout.buffer.write(script.with_name("sample.json").read_bytes())
+    else:
+        print(json.dumps(dict(kind="event",version=1,id="first",source="local-device",subject="physical-memory",
+            type="recovered",time="2026-12-07T00:00:01Z",facts=dict(usage_percent=80,threshold_percent=80))))
 else:
     raise SystemExit(1)
 """.format(script=fixture["watch_script"]), encoding="utf-8")
