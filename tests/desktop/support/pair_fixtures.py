@@ -14,6 +14,13 @@ DENSE = {"heatmap", "sankey", "relation", "treemap"}
 
 def build(group):
     items = charts() | diagrams()
+    if os.environ.get("YUNYI_PAIR_CROSSING_SANKEY") == "1":
+        # Four positive links between two origins and two destinations. Any
+        # vertical ordering within those two columns leaves a crossing.
+        chart = items["sankey"]
+        chart["title"] = "两仓到两站的交叉调度"
+        chart["graphNodes"] = ["北区仓", "南区仓", "甲站", "乙站"]
+        chart["series"][0]["links"] = [[0, 2, 31], [0, 3, 13], [1, 2, 19], [1, 3, 29]]
     assert len(items) == 21 and len(charts()) == 15 and len(diagrams()) == 6
     pairs = []
     for i, (left, right) in enumerate(combinations_with_replacement(items, 2), 1):

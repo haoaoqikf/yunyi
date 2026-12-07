@@ -89,3 +89,5 @@ npm run test:e2e:desktop -- delivery
 - 本地 `npm run test:e2e:browser -- resources`：真实生产界面和 Python 核心，原生 WebView2 命令与系统浏览器启动边界由夹具代替。检查点击、分栏/全宽、地址回调、加载失败、手动外开、关闭恢复焦点与草稿。
 - Windows 原生自动检查：设置 `YUNYI_E2E_LIVE_WEB=1` 后运行桌面 `resources` 场景，以 https://example.com/ 检查真实 WebView2 的加载、分栏和关闭。
 - Windows 安装版验收：打开对话里的公共项目文档链接，确认网页真正加载且没有弹出系统浏览器；在网页内顺序点两个同窗口链接再用工具栏返回。分别在 100% 与 125% 显示缩放拖分隔线、切全宽、缩放窗口、切换应用页面、关闭预览。网页不可盖住导航和输入区，也不能在重新布局时返回首页。另试离线失败和手动外开。只有实际运行 WebView2 才能签收这一项。
+
+复跑桑基图交叉流带：在本地浏览器环境设置 `YUNYI_PAIR_CROSSING_SANKEY=1`、`YUNYI_PAIR_OFFSET=26`、`YUNYI_PAIR_LIMIT=1`，运行 `npm run test:e2e:browser -- pairs-statistical`。该样例独立检查真实绘制的边线、四条起讫点和流量，以及键盘选中，不替换默认的组合数据。

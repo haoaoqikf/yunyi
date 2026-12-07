@@ -238,9 +238,18 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       width: 70,
       overflow: "truncate" as const,
     };
+    const nodeColors = new Map(vertices.map(entry => [entry.name, entry.itemStyle.color]));
+    const tint = (name: string) =>
+      chartColor.modifyAlpha(nodeColors.get(name) ?? colors.line, .31) ?? colors.surface;
     const links = data.flow.map((item) => ({
       ...item,
-      lineStyle: sankey ? undefined : { width: 1 + 3 * item.value / maximum },
+      lineStyle: sankey ? {
+        // Keep the band quiet, but draw an independent boundary where bands cross.
+        color: {
+          type: "linear" as const, x: 0, y: 0, x2: 1, y2: 0,
+          colorStops: [{ offset: 0, color: tint(item.source) }, { offset: 1, color: tint(item.target) }],
+        },
+      } : { width: 1 + 3 * item.value / maximum },
     }));
     return {
       animation: false,
@@ -257,7 +266,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         nodeGap: 11,
         nodeWidth: 14,
         label: pathLabel,
-        lineStyle: { color: "gradient", opacity: .31 },
+        lineStyle: { opacity: 1, borderColor: colors.caption, borderWidth: 1.5, borderJoin: "round" },
         emphasis: { focus: "adjacency" },
       } : {
         type: "graph",

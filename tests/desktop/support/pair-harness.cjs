@@ -17,6 +17,17 @@ async function pairs(group, page, data) {
   const results = [];
   if (group === "statistical" && batches.some(b => b.pairs.some(p => checkPeerXAxis.covers(p.id)))) await page.evaluate(watchChartText);
   if (group === "statistical" && batches.some(b => b.pairs.some(p => p.id === "P009"))) await page.evaluate(watchHeatmapLabels);
+  if (process.env.YUNYI_PAIR_CROSSING_SANKEY === "1") {
+    await page.evaluate(() => {
+      const outlined = window.__yunyiOutlinedFlowCanvases = new WeakSet();
+      const original = CanvasRenderingContext2D.prototype.stroke;
+      CanvasRenderingContext2D.prototype.stroke = function (...args) {
+        if (this.canvas.closest('figure[data-chart-kind="sankey"]') && this.fillStyle instanceof CanvasGradient
+          && this.lineWidth >= 1.5 && this.globalAlpha >= .9) outlined.add(this.canvas);
+        return original.apply(this, args);
+      };
+    });
+  }
   await page.emulateMedia({reducedMotion:"reduce",colorScheme:"light"});
   await page.getByText("本地核心已连接",{exact:true}).waitFor();
   const editor = page.getByRole("textbox",{name:"消息",exact:true});
@@ -70,6 +81,18 @@ async function pairs(group, page, data) {
       const detail = isDiagram ? figure.locator(".diagram-transcript") : figure.getByRole("table",{name:"图表数据"});
       await detail.waitFor();
       assert((await detail.innerText()).trim().length>6,`${name}：没有可读明细`);
+      if (name === "sankey" && process.env.YUNYI_PAIR_CROSSING_SANKEY === "1") {
+        const rows = await detail.locator("tbody tr").evaluateAll(records =>
+          records.map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent.trim())));
+        assert.deepEqual(rows, [
+          ["北区仓", "甲站", "31"], ["北区仓", "乙站", "13"],
+          ["南区仓", "甲站", "19"], ["南区仓", "乙站", "29"],
+        ], "即使流带交叉，原始起点、终点及流量也必须可查");
+        const choose = detail.locator("tbody tr").nth(1).getByRole("button", { name: /选择.*13/ });
+        await choose.press("Enter");
+        await figure.getByText(/已选：北区仓.*乙站.*13/).waitFor();
+        console.log("PASS 交叉桑基图的四路流量及键盘选中仍然准确");
+      }
       await menu.evaluate(el => {
         el.focus({preventScroll:true});
         el.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
@@ -101,6 +124,11 @@ async function pairs(group, page, data) {
           assert(borders.every(({ fill, stroke, width }) => stroke !== "none" && fill !== stroke && width >= 1.5),
             "饼图扇区之间必须有可见轮廓，不能只靠颜色区分");
         }
+      }
+      if (process.env.YUNYI_PAIR_CROSSING_SANKEY === "1" && row.kinds.includes("sankey")) {
+        const plot = panel.locator('figure[data-chart-kind="sankey"] .plot');
+        await page.waitForFunction(element => [...element.querySelectorAll("canvas")]
+          .some(canvas => window.__yunyiOutlinedFlowCanvases.has(canvas)), await plot.elementHandle(), {timeout: 2500});
       }
       if (row.id === "P009") audit.minHeatmapLabelContrast = await checkHeatmapLabels(panel);
       if (row.id === "P089") {
