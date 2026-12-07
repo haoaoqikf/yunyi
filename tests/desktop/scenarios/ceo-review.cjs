@@ -27,6 +27,47 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     assert.deepEqual(motion, { reduced: true, active: 0 });
   };
   const tasks = page.getByRole("region", { name: "数据分析工作空间" });
+  const switchAppearance = async value => {
+    const settings = page.getByRole("button", { name: "设置", exact: true });
+    await settings.press("Enter");
+    const preferences = page.getByRole("main", { name: "设置", exact: true });
+    const appearance = preferences.getByRole("combobox", { name: "外观", exact: true });
+    await appearance.selectOption(value);
+    assert.equal(await page.locator("html").getAttribute("data-appearance"), value);
+    await appearance.press("Escape");
+    await preferences.waitFor({ state: "hidden" });
+    await page.waitForFunction(el => document.activeElement === el, await settings.elementHandle());
+  };
+  const assertContrast = async (locator, focus = false) => {
+    const result = await locator.evaluate((el, focus) => {
+      const probe = document.createElement("canvas");
+      probe.width = probe.height = 1;
+      const context = probe.getContext("2d", { willReadFrequently: true });
+      const rgba = color => {
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data];
+      };
+      const luminance = rgb => rgb.slice(0, 3).map(c => c / 255)
+        .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+        .reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i], 0);
+      const mix = (fg, bg) => fg.slice(0, 3).map((c, i) => (c * fg[3] + bg[i] * (255 - fg[3])) / 255);
+      const style = getComputedStyle(el);
+      const layers = [];
+      for (let node = focus ? el.parentElement : el; node; node = node.parentElement) {
+        layers.push(rgba(getComputedStyle(node).backgroundColor));
+      }
+      const bg = layers.reverse().reduce((below, top) => mix(top, below),
+        getComputedStyle(document.documentElement).colorScheme === "dark" ? [0, 0, 0] : [255, 255, 255]);
+      const fg = mix(rgba(focus ? style.outlineColor : style.color), bg);
+      const a = luminance(fg), b = luminance(bg);
+      return { ratio: (Math.max(a, b) + .05) / (Math.min(a, b) + .05),
+        focused: el.matches(":focus-visible"), outline: style.outlineStyle, width: parseFloat(style.outlineWidth) };
+    }, focus);
+    assert(result.ratio >= (focus ? 3 : 4.5), JSON.stringify(result) + " 不足对比度");
+    if (focus) assert(result.focused && result.outline !== "none" && result.width >= 1, JSON.stringify(result));
+  };
 
   const rpc = async (method, params = {}) => {
     const result = await request({ version: 1, kind: "request", id: randomUUID(), method, params });
@@ -240,6 +281,45 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(13, "从原始数据得到 960 / 1000 和 96%", "核心汇总和对照值呈现在工作台");
   record(14, "A 厂 540、B 厂 420，与早报合计一致", "二维柱图正常绘出，按厂表格分别 540、420");
   const evidence = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const themeFigure = tasks.getByRole("figure", { name: "分组汇总", exact: true });
+  const applied = controls.getByRole("button", { name: "应用", exact: true });
+  const testWorkbenchTheme = async () => {
+    await table.getByRole("rowheader", { name: "A", exact: true }).waitFor();
+    await assertContrast(table.getByRole("columnheader").first());
+    await assertContrast(summary.getByText(morning));
+    assert(await applied.isDisabled(), "没有改动的筛选不能重复提交");
+    const field = controls.getByLabel("对照列");
+    await field.press("Shift");
+    await assertContrast(field, true);
+    const menu = themeFigure.locator('summary[aria-label="图表选项"]');
+    await menu.press("Enter");
+    await assertContrast(menu, true);
+    const dataButton = themeFigure.getByRole("button", { name: "数据", exact: true });
+    await assertContrast(dataButton);
+    await dataButton.press("Escape");
+    await page.waitForFunction(el => el === document.activeElement && !el.closest("details").open,
+      await menu.elementHandle());
+  };
+  const plotSignature = async () => themeFigure.evaluate(el => {
+    const canvas = el.querySelector(".plot canvas");
+    if (!canvas) return [...el.querySelectorAll(".common-chart svg [fill], .plot svg [fill]")].map(n => getComputedStyle(n).fill).join("|");
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    const hues = new Set();
+    for (let i = 0; i < data.length; i += 4)
+      if (data[i+3] > 240 && data[i+2] - data[i] > 30) hues.add(data.slice(i, i+3).join(","));
+    return [...hues].sort().join("|");
+  });
+  await switchAppearance("light");
+  await testWorkbenchTheme();
+  const lightPlot = await plotSignature();
+  assert(lightPlot.length > 0, "取到实际图形颜色而不是仅比较 CSS 变量");
+  await switchAppearance("dark");
+  await testWorkbenchTheme();
+  const darkPlot = await plotSignature();
+  assert(darkPlot.length > 0 && darkPlot !== lightPlot, "同一图表外观切换后必须确实重绘");
+  assert.equal((await snapshot()).version, morningVersion);
+  await businessShot(page, "W04", "ceo-theme-workbench-dark");
+  await switchAppearance("system");
   await table.getByRole("row", { name: /A.*540/ }).getByRole("button", { name: "核对", exact: true }).click();
   await evidence.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
   assert(await tasks.isVisible());
@@ -312,7 +392,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(65, "继续回到同一任务及选中证据、草稿", "A 行证据、960 汇总和任务 ID 保持，草稿未丢");
 
   const { docB, pdf, pdfClose, preview, documents } = await reviewDocuments(page, {
-    calls, data, rpc, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments,
+    calls, data, rpc, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments, switchAppearance, assertContrast,
   });
 
   const { questionIn, stream } = await reviewParallel(page, {
@@ -653,6 +733,19 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await copy.focus();
   await copy.press("Enter");
   await answer.getByRole("status").filter({ hasText: "已复制" }).waitFor();
+  for (const theme of ["dark", "light"]) {
+    await switchAppearance(theme);
+    await assertContrast(answer.getByText("交付摘要已生成，是模拟资料。", { exact: true }));
+    await copy.press("Shift");
+    await assertContrast(copy, true);
+    await process.press("Enter");
+    await steps.first().waitFor();
+    await assertContrast(process, true);
+    await assertContrast(steps.nth(1).locator(".run-step-title small"));
+    await process.press("Escape");
+    await steps.first().waitFor({ state: "hidden" });
+  }
+  await switchAppearance("system");
   await editor.fill("");
   await editor.press("Control+V");
   assert.equal(await editor.inputValue(), "交付摘要已生成，是模拟资料。");
@@ -863,6 +956,17 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await page.getByText(/先差 40 台；从早报到修订又减少 40 台/).waitFor();
   record(82, "缺口由两个不同的 40 组成并解释", "界面保留早报较计划少 40 与修订再减 40 的说明");
   const scenarioSlider = forecast.getByRole("slider", { name: /补回数量/ });
+  for (const theme of ["dark", "light"]) {
+    await switchAppearance(theme);
+    assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "0");
+    await scenarioSlider.press("ArrowRight");
+    await assertContrast(scenarioSlider, true);
+    assert.equal(await scenarioSlider.getAttribute("aria-valuenow"), "1");
+    await scenarioSlider.press("Home");
+  }
+  await switchAppearance("system");
+  record(67, "真实外观切换后组件可读、可操作，工作现场不丢",
+    "从设置分别切到浅色和深色；实测对话与执行过程、PDF 同一页画布、CSV 表头及表单、统计图重新着色、图表浮层还焦与情景滑块，使用实际焦点与色彩");
   await scenarioSlider.focus();
   const old = (await snapshot()).version;
   for (let i = 0; i < 20; i++) await scenarioSlider.press("ArrowRight");

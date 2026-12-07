@@ -4,7 +4,7 @@ const path = require("node:path");
 
 // Same staged dialogue, registry, core and browser session as ceo-review.
 exports.reviewDocuments = async function reviewDocuments(page, {
-  calls, data, rpc, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments,
+  calls, data, rpc, editor, ask, record, tasks, summary, morning, brief, restart, stageDocuments, switchAppearance, assertContrast,
 }) {
   // Admit fixture originals through the existing resource registry, not as fabricated UI responses.
   const documents = stageDocuments();
@@ -47,6 +47,21 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   await pixels([0, 255, 0]);
   record(24, "回到原文件保留第 3 页", "先打开同名复核件再回原件，原件实际显示第 3 页");
+  const painted = await pdf.locator("canvas").elementHandle();
+  await switchAppearance("dark");
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  await pixels([0, 255, 0]);
+  assert(await painted.evaluate(canvas => canvas.isConnected), "更换外观不能重开 PDF");
+  await pdfClose.press("Shift");
+  await assertContrast(pdfClose, true);
+  await assertContrast(pdf.getByText("3 / 3", { exact: true }));
+  await switchAppearance("light");
+  await pdf.getByText("3 / 3", { exact: true }).waitFor();
+  await pixels([0, 255, 0]);
+  await pdfClose.press("Shift");
+  await assertContrast(pdfClose, true);
+  await switchAppearance("system");
+  await painted.dispose();
   await pdf.getByRole("button", { name: "全宽预览", exact: true }).click();
   assert(await editor.isVisible());
   await editor.fill("全宽阅读时也能写草稿");

@@ -30,7 +30,11 @@ export default function Preferences(props: Props) {
       aria-label="设置"
       hidden={!props.open}
       onKeyDown={(event) => {
-        if (event.key === "Escape") props.onClose();
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+        // This keystroke belongs to settings, not the parked reader or workspace.
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClose();
       }}
     >
       <div className="preferences-inner">
