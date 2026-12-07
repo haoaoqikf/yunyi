@@ -3,6 +3,63 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {auditPair} = require("../support/pair-audit.cjs");
 
+async function verifyCircularLegend(figure, mode) {
+  const page = figure.page();
+  const entries = figure.locator(".circular-legend button");
+  const entry = entries.last();
+  const sample = () => entry.evaluate(button => {
+    const label = button.querySelector("span");
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d", {willReadFrequently:true});
+    const rgb = value => {
+      ctx.clearRect(0,0,1,1);
+      ctx.fillStyle = "transparent";
+      ctx.fillStyle = value;
+      ctx.fillRect(0,0,1,1);
+      return [...ctx.getImageData(0,0,1,1).data];
+    };
+    const over = (color, background) => color.slice(0,3)
+      .map((channel, i) => (channel*color[3]+background[i]*(255-color[3]))/255).concat(255);
+    const layers = [];
+    for (let node = label; node; node = node.parentElement) {
+      const color = rgb(getComputedStyle(node).backgroundColor);
+      if (color[3]) layers.push(color);
+      if (color[3] === 255) break;
+    }
+    const base = layers.pop();
+    if (base?.[3] !== 255) throw Error("图例未找到不透明底色");
+    const background = layers.reduceRight((below, color) => over(color, below), base);
+    const luma = color => color.slice(0,3).map(channel => channel/255)
+      .map(v => v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+      .reduce((sum, v, i) => sum+v*[.2126,.7152,.0722][i],0);
+    const a = luma(over(rgb(getComputedStyle(label).color), background));
+    const b = luma(background);
+    return {label:label.textContent, hovered:button.matches(":hover"), focus:button.matches(":focus-visible"),
+      pressed:button.getAttribute("aria-pressed"), decoration:getComputedStyle(label).textDecorationLine,
+      contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05)};
+  });
+  await page.mouse.move(2,2);
+  const idle = await sample();
+  await entry.hover();
+  const hover = await sample();
+  await page.mouse.move(2,2);
+  await entries.nth((await entries.count())-2).press("Tab");
+  const focus = await sample();
+  await page.keyboard.press("Enter");
+  await entry.hover();
+  const hiddenHover = await sample();
+  await entry.press("Enter");
+  await page.mouse.move(2,2);
+  const states = {idle,hover,focus,hiddenHover};
+  assert(!idle.hovered && hover.hovered && !focus.hovered && focus.focus &&
+    hiddenHover.pressed === "false" && hiddenHover.decoration.includes("line-through"),
+    `${mode} 须实测移开、悬停、键盘聚焦及隐藏：${JSON.stringify(states)}`);
+  for (const [state, {contrast}] of Object.entries(states)) {
+    assert(contrast >= 4.5, `${mode} ${state} 图例应可读：${JSON.stringify(states)}`);
+  }
+  return states;
+}
+
 async function runSoloCharts(page, data, group) {
   page.setDefaultTimeout(11000);
   const manifest = JSON.parse(fs.readFileSync(path.join(data,"solo-chart-manifest.json"),"utf8"));
@@ -59,6 +116,7 @@ async function runSoloCharts(page, data, group) {
         await move(mode);
         await figure.scrollIntoViewIfNeeded();
         result[mode]=await auditPair(panel,{figureCount:1,narrow:mode==="narrow",expectedWidth:mode==="wide"?736:390});
+        if (["pie","ring"].includes(item.kind)) result[mode].legend = await verifyCircularLegend(figure, mode);
         await save(figure,item,mode);
       }
       await move("wide");
@@ -91,6 +149,7 @@ async function runSoloCharts(page, data, group) {
       await copy.waitFor();
       assert.equal(await figure.count(),0,"右侧查看不能额外保留同一张活动图");
       result.preview=await auditPair(aside.locator(".preview-figure"),{figureCount:1,narrow:true});
+      if (["pie","ring"].includes(item.kind)) result.preview.legend = await verifyCircularLegend(copy, "preview");
       await save(copy,item,"preview");
       await aside.getByRole("button",{name:"关闭",exact:true}).click();
       await open.waitFor();

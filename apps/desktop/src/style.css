@@ -1773,7 +1773,10 @@ th button {
   min-width: 0;
   text-align: start;
 }
-.circular-legend .ds-button.quiet:hover { background: var(--fill); }
+.circular-legend .ds-button.quiet:hover {
+  background: var(--fill);
+  color: color-mix(in srgb, var(--muted) 78%, var(--ink));
+}
 .circular-legend i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
 .circular-legend button[aria-pressed="false"] i { opacity: .3; }
 .circular-share { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
