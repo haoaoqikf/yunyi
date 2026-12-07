@@ -74,9 +74,10 @@ function axisNames(node: ChartNode) {
   };
 }
 
-function compactCartesian(node: ChartNode) {
+function hasCartesianFooter(node: ChartNode) {
   return node.kind === "line" || node.kind === "area" || node.kind === "scatter"
-    || node.kind === "mixed" || node.kind === "histogram";
+    || node.kind === "mixed" || node.kind === "histogram"
+    || node.kind === "boxplot" || node.kind === "waterfall";
 }
 function legendBelowPlot(node: ChartNode) {
   return node.kind === "line" || node.kind === "area" || node.kind === "mixed" || node.kind === "scatter";
@@ -88,7 +89,7 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   const title = { nameTextStyle: type, axisTick: { show: false } };
   const { x: xTitle } = axisNames(node);
   const category = (labels: string[], name: string) => ({
-    type: "category", data: labels, name, nameLocation: "middle", nameGap: compactCartesian(node) ? 30 : 26,
+    type: "category", data: labels, name, nameLocation: "middle", nameGap: hasCartesianFooter(node) ? 30 : 26,
     axisLabel, axisLine: { lineStyle: { color: colors.grid } }, ...title,
   });
   const value = (name: string, showGrid: boolean, scale: boolean) => ({
@@ -733,7 +734,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   }, [comparison, node.kind, node.x.label, node.x.unit, data, colors.series]);
   const common = useMemo(() => comparison || annual ? null : commonChartData(node, data), [comparison, annual, node, data]);
   const hasLegend = node.legend ?? node.series.length > 1;
-  const cartesianFrame = !compactCartesian(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";
+  const cartesianFrame = !hasCartesianFooter(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";
   const pie = node.kind === "pie" && data.mode === "slices";
   const activeSelection = selection?.path === path ? selection : null;
   const bar = node.kind === "bar";

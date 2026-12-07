@@ -9,6 +9,8 @@ const specifications = {
   P004: {ticks: ["10", "50"], titles: ["上线后（天）", "运距（公里）"]},
   P007: {ticks: ["10", "四月"], titles: ["上线后（天）", "月份"], legend: "实际发运"},
   P008: {ticks: ["10", "5.4"], titles: ["上线后（天）", "签收耗时（小时）"]},
+  P010: {ticks: ["10", "北区仓"], titles: ["上线后（天）", "仓库"]},
+  P012: {ticks: ["10", "期初"], titles: ["上线后（天）", "变动项"]},
 };
 
 function watchChartText() {
