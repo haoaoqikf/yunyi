@@ -77,7 +77,12 @@ body {
   margin-inline: auto;
 }
 .preview-figure .panel { margin: 0; border: 0; padding: 0; }
-.preview-figure .panel-chart .plot { height: clamp(192px, 45cqi, 360px); }
+.preview-figure .waterfall-total strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.panel-chart .plot { height: clamp(192px, 45cqi, 360px); }
 .resource-loading {
   color: var(--muted);
   margin: auto;
@@ -1648,7 +1653,7 @@ th button {
   font-weight: 500;
   letter-spacing: 0;
 }
-.panel-heat-header {
+.panel-chart-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

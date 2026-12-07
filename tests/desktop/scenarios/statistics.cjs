@@ -213,6 +213,18 @@ async function statistics(page) {
   await funnel.getByRole("button", { name: /支付.*0/ }).click();
   await figure("订单阶段转化").getByText(/已选：支付 · 0 单/).waitFor();
 
+  const profitBridge = figure("利润桥接");
+  for (const [width, scheme] of [[390, "dark"], [1360, "light"]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme });
+    const ending = profitBridge.getByText("期末累计 1 万元", { exact: true });
+    await ending.scrollIntoViewIfNeeded();
+    const meta = await ending.boundingBox(), plot = await profitBridge.locator(".plot").boundingBox();
+    assert(meta && plot && meta.y + meta.height <= plot.y, "先看到期末累计，再读增减步骤");
+    assert(meta.x + meta.width <= width, "期末累计不应横向溢出");
+    assert.equal(await profitBridge.getByRole("table").count(), 0, "无需打开明细可见期末数");
+  }
+  await page.emulateMedia({ colorScheme: null });
   const waterfall = await table("利润桥接");
   assert.deepEqual(await waterfall.getByRole("row").evaluateAll((rows) =>
     rows.slice(1).map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))), [

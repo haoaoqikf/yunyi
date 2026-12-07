@@ -744,6 +744,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label, itemIndex: point.dataIndex, ...(bar ? { seriesIndex: point.seriesIndex ?? 0 } : {}) });
   }
   const readout = useMemo(() => readChart(node, data), [data, node]);
+  const waterfallTotal = data.mode === "waterfall" ? data.waterfall.at(-1)?.total : undefined;
 
   const dataTable = (
     <div className="panel-readout">
@@ -830,9 +831,14 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         {barHasValues && data.series.some(item => item.values.some(value => value === null)) &&
           <p className="panel-note">— 表示缺失数据，不是 0。</p>}
       </> : options && <>
-        {data.mode === "heatmap" ? <div className="panel-heat-header">
+        {data.mode === "heatmap" ? <div className="panel-chart-meta">
           <span className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</span>
           <HeatScale node={node} data={data} />
+        </div> : waterfallTotal !== undefined ? <div className="panel-chart-meta">
+          <span className="panel-chart-axis">{axisNames(node).y}</span>
+          <span className="panel-chart-axis waterfall-total">
+            {data.truncated ? "已显示项累计" : "期末累计"} <strong>{displayValue(waterfallTotal, valueUnit(node))}</strong>
+          </span>
         </div> : "yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
         <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
         {circularLegend}
