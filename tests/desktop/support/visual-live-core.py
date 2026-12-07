@@ -115,6 +115,7 @@ if __name__ == "__main__":
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--verify-read", type=Path)
+    parser.add_argument("--require-file", action="append", default=[])
     parser.add_argument("--verify-web")
     parser.add_argument("--no-workspace", action="store_true")
     args = parser.parse_args()
@@ -138,13 +139,17 @@ if __name__ == "__main__":
             raise SystemExit("只验证测试项目")
         with closing(sqlite3.connect((data / "yunyi.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
             latest = db.execute("SELECT id,workdir FROM agent_run ORDER BY id DESC LIMIT 1").fetchone()
-            readme = latest and db.execute(
-                "SELECT 1 FROM agent_step s JOIN agent_step r ON r.run=s.run AND r.call_id=s.call_id "
-                "WHERE s.run=? AND s.kind='tool' AND r.kind='result' AND r.state='完成' "
-                "AND s.title='read_file' AND lower(s.detail) LIKE '%readme.md%'", (latest[0],),
-            ).fetchone()
-            if not readme or Path(latest[1]).resolve() != expected:
-                raise SystemExit("未从本轮项目执行 read_file")
+            if not latest or not latest[1] or Path(latest[1]).resolve() != expected:
+                raise SystemExit("本轮未使用指定测试项目")
+            for name in args.require_file or ["README.md"]:
+                read = db.execute(
+                    "SELECT 1 FROM agent_step s JOIN agent_step r ON r.run=s.run AND r.call_id=s.call_id "
+                    "WHERE s.run=? AND s.kind='tool' AND r.kind='result' AND r.state='完成' "
+                    "AND s.title='read_file' AND instr(lower(s.detail),lower(?))>0",
+                    (latest[0], name),
+                ).fetchone()
+                if not read:
+                    raise SystemExit("未通过 read_file 读取全部指定原件")
         raise SystemExit(0)
     if args.report:
         report_state(data)
@@ -179,7 +184,7 @@ if __name__ == "__main__":
              json.dumps([{"id": MODEL, "context_window": 262144}])),
         )
         save_setting(db, "model", {"id": PROVIDER, "model": MODEL})
-        if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read", "workspace-web"):
+        if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read", "workspace-web", "supplier-facts-live"):
             # 仅对一次性测试数据库预置全局能力，覆盖用户实际遇到的已授权情形。
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},

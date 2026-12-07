@@ -356,12 +356,12 @@ async function main() {
             ], { encoding: "utf8", timeout: 10000 });
             assert.equal(result.status, 0, "没有通过真实核心完成指定网页读取");
           },
-          verifyWorkspaceRead(project) {
+          verifyWorkspaceRead(project, files = ["README.md"]) {
             const result = spawnSync(python, [
               "-X", "utf8", path.join(__dirname, "visual-live-core.py"), "--data-dir", data,
-              "--verify-read", project,
+              "--verify-read", project, ...files.flatMap(file => ["--require-file", file]),
             ], { encoding: "utf8", timeout: 10000 });
-            assert.equal(result.status, 0, "没有通过真实核心在目标项目完成 README 读取");
+            assert.equal(result.status, 0, "没有通过真实核心在目标项目读完指定原件");
           },
           timeout: visualTimeout,
           report() {
