@@ -94,6 +94,27 @@ async function coordinateVisual(page) {
   assert.equal(await tooWide.locator(".coordinate-matrix").count(),0);
   assert.equal(await page.evaluate(()=>window.__rawVisualText),false);
   console.log("PASS 重复坐标只修第二块；首轮明确超限直接用网页；重试不泄漏协议 JSON");
+  const explanation=await send("只解释一下桑基图。","桑基图用流带宽度表示流量。只解释。");
+  assert.equal(await explanation.locator("figure").count(),0);
+  const followup=await send("拿刚才那个画一下，100 元分 70 元给房租、30 元给吃饭。","这 100 元分给房租和吃饭。");
+  const followFigure=followup.locator('figure[data-chart-kind="sankey"]');
+  await followFigure.waitFor();
+  await followFigure.locator(".ds-action-disclosure > summary").press("ArrowDown");
+  await followFigure.getByRole("button",{name:"数据",exact:true}).press("Enter");
+  const followTable=followFigure.getByRole("table",{name:"图表数据"});
+  assert.deepEqual(await followTable.locator("tbody tr").evaluateAll(rows=>rows.map(row=>
+    [...row.querySelectorAll("td")].map(cell=>cell.innerText))), [["收入","房租","70"],["收入","吃饭","30"]]);
+  assert.equal(await followup.locator("figure").count(),1);
+  console.log("PASS 跨轮不重复图名，模型从历史选择工具；实际桑基图数据 70 与 30");
+  const fallback=await send("下一张就这样做，北区横跨两个位置。","我已整理出分区。");
+  await fallback.getByRole("button",{name:/全部分区\.html/}).waitFor();
+  const forbidden=await send("这个也照刚才做，但不要网页。","这次保留文字说明。");
+  await forbidden.getByText(/未能生成：该图/).waitFor();
+  assert.equal(await forbidden.locator(".resource-chip").count(),0);
+  const textOnly=await send("这次只用文字描述，不要画图。","只保留位置说明。");
+  assert.equal(await textOnly.locator(".coordinate-matrix, .resource-chip").count(),0);
+  console.log("PASS 跨轮不能内置时工具单独补网页；明确拒绝时不创建网页；只要文字时拒绝误调用");
+
 
 }
 

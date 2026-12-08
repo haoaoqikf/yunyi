@@ -226,7 +226,7 @@ def main():
         responses = [
             "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(),
         ]
-    with FakeProvider("openai", responses if args.bars else [{"kind": "text", "text": reply} for reply in responses]) as provider:
+    with FakeProvider("openai", [{"kind":"text","text":reply} if isinstance(reply,str) else reply for reply in responses]) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,

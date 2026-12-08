@@ -32,6 +32,7 @@ const TOOL_LABELS: Record<string, string> = {
   show_tasks: "查看当前任务",
   list_background_tasks: "查看后台任务",
   create_web_artifact: "生成网页",
+  deliver_visual: "准备图形",
   download_file: "下载文件",
   export_resource: "保存文件",
   show_file: "显示文件",

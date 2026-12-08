@@ -9,6 +9,12 @@ def _result_summary(title, detail):
     """Only project known facts, never tool arguments, output text, paths or URLs."""
     if not detail:
         return None
+    if title == "deliver_visual":
+        if detail.startswith("已校验并交付："):
+            return "图形已通过检查。"
+        if detail.startswith("网页已登记："):
+            return "补图已保存，可在回答中打开。"
+        return None
     if title == "create_web_artifact":
         return "网页已保存，可在回答中打开。" if detail.startswith("已生成网页。") else "未确认网页已保存。"
     if title in {"download_file", "export_resource"}:

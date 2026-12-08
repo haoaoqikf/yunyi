@@ -63,7 +63,10 @@ from ..replies import (
 from ..workspace_views import register_workspace_view
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
-from .visual_delivery import MATRIX_GUIDANCE, WEB_GUIDANCE, choose_missing_visual, recover_visual
+from .visual_delivery import (
+    MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
+    choose_missing_visual, recover_visual, register_visual_delivery,
+)
 from .prompt import (
     COMPACT_TOOLS, PANEL_ARCHITECTURE_FLOW, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
     asks_for_missing_panel, named_visual_guidance, requested_native_visuals, requests_visual_delivery,
@@ -345,7 +348,7 @@ class Runtime:
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
                audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None,
                workspace_dispatch=None, write_tools=None, panel_followup=None, visual_budget=None, cancellation_token=None,
-               on_retry=None, on_preserve=None):
+               on_retry=None, on_preserve=None, prior_conversation=None):
         if typed_kind:
             name = OUTPUT_NAMES[typed_kind]
             # 兼容网关不继承 OpenAI 的严格能力承诺；所有供应商都经本地强校验。
@@ -401,6 +404,11 @@ class Runtime:
         has_controls = wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
         has_controls = has_controls or bool(panel_followup and panel_followup["interactive"])
         targets = requested_native_visuals(requested)
+        semantic_visual = not (inquiry or visual or audio_task or LITERAL_REQUEST.search(requested))
+        visual_turn = VisualTurn()
+        if semantic_visual and prior_conversation is not None:
+            visual_turn.restore(prior_conversation)
+
         flexible_visual = requests_visual_delivery(requested) and not targets and not has_controls and not visual
         allow_visual_web = flexible_visual and not web_generation_forbidden(requested) and visual_budget is not None
 
@@ -430,11 +438,16 @@ class Runtime:
                    else VISUAL_FOCUS if visual and not compact else "")
                 + (MATRIX_GUIDANCE if not inquiry and not visual else "")
                 + (WEB_GUIDANCE if allow_visual_web else "")
+                + (SEMANTIC_VISUAL_GUIDANCE if semantic_visual else "")
 
             ),
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
+        if semantic_visual:
+            register_visual_delivery(agent, visual_turn, request=requested, resources=self.resources,
+                                     run=run, budget=visual_budget, token=cancellation_token, targets=targets)
+
         if not (inquiry or compact or visual or audio_task):
             register_workspace_view(agent, ctx, requested)
         if not inquiry and not visual and not LITERAL_REQUEST.search(requested):
@@ -546,6 +559,10 @@ class Runtime:
                     body, parts, sources = parse_reply(output, requested, issues=issues, offered=offered, rejected=rejected)
                 except UserError:
                     body, parts, sources = "", [], []
+                if visual_turn.used:
+                    for part in parts:
+                        visual_turn.failures.pop(part["title"], None)
+                    parts = visual_turn.merge(body, parts)
                 missing_visual = choose_missing_visual(
                     rejected, after_retry=previous is not None or partial_retry is not None
                 ) if flexible_visual else None
@@ -563,7 +580,12 @@ class Runtime:
                     return await recover_visual(output_ctx, self.resources, run, requested, body=body, parts=parts,
                                                 sources=sources, missing=missing_visual, allowed=allow_visual_web,
                                                 budget=visual_budget, token=cancellation_token)
+                if visual_turn.links and not rejected and not offered and not has_controls:
+                    return visual_turn.finalize(body, parts, sources)
                 if not (native_panel or offered or issues or previous is not None or references_panel(body)):
+                    if visual_turn.used:
+                        return visual_turn.finalize(body, parts, sources)
+
                     return output
                 # 静态图不能代替模型已承诺的动态面板。重试也须保留原定滑杆。
                 expected_sliders = max(expected_sliders, int(references_controls(body)))
@@ -591,7 +613,7 @@ class Runtime:
                     missing.add("metric")
                 if not missing:
                     if not rejected:
-                        return output
+                        return visual_turn.finalize(body, parts, sources) if visual_turn.used else output
                     if flexible_visual and len(rejected) == 1:
                         partial_retry = body, parts, sources, rejected[0]
                         if on_preserve:
@@ -600,6 +622,8 @@ class Runtime:
                                          + MATRIX_GUIDANCE + (WEB_GUIDANCE if allow_visual_web else "本轮不要生成网页。")
                                          + ("校验信息：" + "；".join(issues) if issues else ""))
                     return output
+                if visual_turn.failures and not parts:
+                    return visual_turn.finalize(body, [], sources)
                 if (body and set(targets) == {("diagram", "flow")}
                         and missing <= {"diagram", "requested_kind:flow", "panel"}
                         and not expected_sliders and not has_controls):
@@ -855,7 +879,8 @@ class Runtime:
                         on_reset()
                         self._step(
                             run, question, "tool", event.part.tool_name, "执行中",
-                            json.dumps(event.part.args, ensure_ascii=False), on_activity,
+                            "" if event.part.tool_name == "deliver_visual" else json.dumps(event.part.args, ensure_ascii=False),
+                            on_activity,
                             call_id=event.tool_call_id,
                         )
                     elif isinstance(event, FunctionToolResultEvent):
@@ -1127,7 +1152,8 @@ class Runtime:
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,
                             audio_task=audio_only(body), native_panel=native_panel,
                             read_only=read_policy, read_target=read_target or "", workspace_dispatch=dispatch,
-                            write_tools=writable)
+                            write_tools=writable, visual_budget=budget, cancellation_token=token,
+                            on_retry=on_reset, prior_conversation=conversation)
         with self.lock:
             with self.store.connect() as db:
                 started = db.execute(

@@ -32,6 +32,21 @@ def replies():
         {"id":f"n{i}","label":f"位{i}"} for i in range(120)],"groups":[{"id":f"g{i}","label":str(i)} for i in range(9)]})
     web = {"type":"web_visual","title":"跨格施工图","reason":"spanning"}
     html = "<!DOCTYPE html><html lang='zh-CN'><body><h1>施工区跨格结果</h1><p>北区 × 东区</p></body></html>"
+    def semantic_sankey(context):
+        names = [tool["function"]["name"] for tool in context["tools"]]
+        assert "deliver_visual" in names
+        prompt = next(message["content"] for message in reversed(context["messages"]) if message["role"]=="user")
+        # The same request must contain both the historical graph name and the user's new numbers.
+        assert "桑基图用流带宽度表示流量。只解释。" in prompt
+        assert "拿刚才那个画一下" in prompt and "70 元" in prompt and "30 元" in prompt
+        return {"kind":"tool","name":"deliver_visual","args":{"title":"每月支出流向","layout":{
+            "type":"chart","kind":"sankey","x":{"label":"收支去向"},"graphNodes":["收入","房租","吃饭"],
+            "series":[{"label":"示例金额","links":[[0,1,70],[0,2,30]]}],
+        }}}
+    def semantic_web(context):
+        assert not context.get("tools"), "补图请求不拥有任何业务工具"
+        return {"kind":"text","text":wire({"html":html})}
+
     return [
         wire({"body":"按行列展示。","component":first,"tail":"看这张图时，先看第一行。"}),
         wire({"component":periodic,"body":"坐标矩阵已交付。"}),
@@ -64,6 +79,14 @@ def replies():
             "type":"matrix","rows":30,"columns":28,"cells":[[1,1,"东"],[30,28,"西"]]
         })}),
         html,
-
-
+        "桑基图用流带宽度表示流量。只解释。",
+        semantic_sankey,
+        "这 100 元分给房租和吃饭。",
+        {"kind":"tool","name":"deliver_visual","args":{"title":"全部分区","web_reason":"spanning","brief":"北区跨两个位置。"}},
+        semantic_web,
+        "我已整理出分区。",
+        {"kind":"tool","name":"deliver_visual","args":{"title":"该图","web_reason":"spanning","brief":"只读用地。"}},
+        "这次保留文字说明。",
+        {"kind":"tool","name":"deliver_visual","args":{"title":"误触发","layout":seats["layout"]}},
+        "只保留位置说明。",
     ]
