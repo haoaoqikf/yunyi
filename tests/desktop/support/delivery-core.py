@@ -35,6 +35,7 @@ class FixtureVault:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, type=Path)
+    parser.add_argument("--discovery-value", action="store_true")
     parser.add_argument("--discovery", action="store_true")
     parser.add_argument("--global-surface", action="store_true")
     parser.add_argument("--ceo-review", action="store_true")
@@ -99,7 +100,7 @@ if __name__ == "__main__":
 
         tools.send2trash = fixture_trash
 
-    if args.discovery or args.global_surface or args.ceo_review:
+    if args.discovery or args.discovery_value or args.global_surface or args.ceo_review:
         from datetime import datetime, timedelta, timezone
         from email.utils import format_datetime
         from xml.etree.ElementTree import Element, SubElement, tostring
@@ -139,6 +140,12 @@ if __name__ == "__main__":
                 ("Using incremental bundling with remote teams", "incremental-4", "A report examines shared workflows."),
                 ("Browser isolation changes for desktop clients", "browser-isolation", "A browser process is isolated."),
             ]
+            if args.discovery_value:
+                articles = [
+                    ("Chromium CSS compatibility release", "css", "Routine CSS property release notes for Chromium."),
+                    ("Keeping state after the inspector closes", "state", "An included regression test reopens the inspector and restores its selected state."),
+                    ("A supermarket opening report", "supermarket", "The public supermarket now extends its opening hours."),
+                ]
             if args.global_surface:
                 # 两份独立报道使用不同标题和地址。同版本的重启回放改用一个未见过的标题。
                 replay = (data / "feed-replay").exists()
@@ -205,7 +212,7 @@ if __name__ == "__main__":
 
         class DiscoveryFixtureService(real_service):
             def _cognition_pass(self):
-                if not args.global_surface:
+                if not (args.global_surface or args.discovery_value):
                     return super()._cognition_pass()
                 # 这组场景不测试记忆提炼，隔离模型响应序列。
                 return None

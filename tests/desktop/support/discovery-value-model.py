@@ -1,0 +1,48 @@
+"""只替代模型回复，真实 Python 核心和 HTTP 供应商适配仍参与。"""
+
+import json
+from time import monotonic, sleep
+
+
+def make_steps(data):
+    def score(name, expected, behavior="select"):
+        def reply(payload):
+            assert not payload.get("tools"), "推荐必须为无工具独立调用"
+            text = payload["messages"][-1]["content"]
+            assert "https://" not in text and "fixture-private-phrase" not in text
+            assert len(payload["messages"]) == 1
+            request = json.loads(text.split("数据：\n", 1)[1])
+            assert expected in request["task"]
+            candidates = request["candidates"]
+            assert len(candidates) <= 40
+            assert len({item["id"] for item in candidates}) == len(candidates)
+            found = next(x for x in candidates if x["title"] == "Keeping state after the inspector closes")
+            assert "CSS" not in found["title"] and "CSS" not in found["summary"]
+            assert any("CSS" in x["title"] for x in candidates)
+            (data / f"discovery-ranked-{name}").touch()
+            if behavior == "hold":
+                deadline = monotonic() + 12
+                while not (data / "discovery-release").exists() and monotonic() < deadline:
+                    sleep(0.03)
+                assert (data / "discovery-release").exists()
+            if behavior == "offline":
+                return {"kind": "http_error", "status": 400}
+            result = [{"id": found["id"], "value": 3,
+                       "evidence": "regression test reopens the inspector",
+                       "next_step": "用复盘里的回归用例核对侧栏关闭后任务状态"}]
+            if behavior == "empty":
+                result = []
+            if behavior == "invalid":
+                result[0]["evidence"] = "fabricated origin"
+            return {"kind": "text", "text": json.dumps(result, ensure_ascii=False)}
+        return reply
+
+    return [
+        {"kind": "text", "text": "收到，先核对界面恢复。"},
+        score("first", "恢复任务"),
+        score("late", "旧任务", "hold"),
+        score("new", "新话题任务", "empty"),
+        score("fallback", "故障边界", "invalid"),
+        score("offline", "服务不可用", "offline"),
+        {"kind": "text", "text": "闲聊仍可正常回复。"},
+    ]

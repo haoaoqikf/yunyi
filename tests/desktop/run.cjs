@@ -27,6 +27,7 @@ if (layer === "desktop") {
     "parallel-chat": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "parallel-chat"]),
     "supply-review": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "supply-review"]),
     "global-surface": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "global-surface"]),
+    "discovery-value": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "discovery-value"]),
     discovery: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "discovery"]),
     suggestions: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "suggestions"]),
     progress: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "progress"]),

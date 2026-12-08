@@ -24,6 +24,7 @@ const runStartupScene = process.argv[2] === "startup-scene";
 const runReleaseReview = process.argv[2] === "release-review";
 const runParallelChat = process.argv[2] === "parallel-chat";
 const runGlobalSurface = process.argv[2] === "global-surface";
+const runDiscoveryValue = process.argv[2] === "discovery-value";
 const runDiscovery = process.argv[2] === "discovery";
 const runSuggestions = process.argv[2] === "suggestions";
 const runBusinessShell = process.argv[2] === "business-shell";
@@ -61,6 +62,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : []),
     ...(runDiscovery ? ["--discovery"] : []),
+    ...(runDiscoveryValue ? ["--discovery-value"] : []),
     ...(runGlobalSurface ? ["--global-surface"] : []),
     ...(runWorkbench ? ["--workbench"] : []),
     ...(runCeoReview ? ["--ceo-review"] : []),
@@ -346,6 +348,16 @@ async function main() {
           async restart({ crash = false } = {}) {
             if (crash) await core.crash();
             else await core.close();
+            core = start("delivery-core.py", data, forward);
+            await core.ready;
+            await page.reload();
+          },
+        });
+      } else if (runDiscoveryValue) {
+        await require("../scenarios/discovery-value.cjs").discoveryValue(page, { data, events,
+          request: packet => core.request(packet),
+          async restart() {
+            await core.close();
             core = start("delivery-core.py", data, forward);
             await core.ready;
             await page.reload();

@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, use_capability
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
+from .discovery_value import ENABLED, ValueRanking, article, current_focus
 from .errors import UserError
 from .execution_trust import TRUST_SETTING
 from .storage import message, setting
@@ -306,7 +307,7 @@ def _signal_key(row):
 
 
 class Discovery:
-    def __init__(self, background, feeds=None, fetch=None):
+    def __init__(self, background, feeds=None, fetch=None, *, value_answer=None):
         self.background = background
         self.store = background.store
         self.feeds = FEEDS if feeds is None else feeds
@@ -315,6 +316,7 @@ class Discovery:
         self.worker_lock = Lock()
         self.feed_worker = None
         self.next_scan = 0
+        self.ranking = ValueRanking(value_answer, self._ranking_input, background.emit) if value_answer else None
 
     def follow(self, project, repo, terms=None, installed="", urgent=False, source=None):
         if not self.background.trust.permits("background"):
@@ -402,7 +404,7 @@ class Discovery:
                 break
         return {"watches": watches, "blocked": blocked, "project": project}
 
-    def _candidate_signals(self, db, by_interest, project, now):
+    def _candidate_signals(self, db, by_interest, project, now, *, explore=False):
         rows = []
         if project:
             rows = [dict(row) for row in db.execute(
@@ -418,22 +420,12 @@ class Discovery:
             ((now - FRESH).isoformat(),),
         ):
             subject = _matching_subject(row["title"], row["summary"], by_interest)
-            if subject:
+            if subject or explore and not _batch(row)[0]:
                 rows.append({**row, "interest": subject})
         return rows
 
-    def snapshot(self, db, messages, *, historical=False, model_ready=True, all_matches=False):
-        if historical:
-            return {"items": []}
-        now = datetime.now(timezone.utc)
-        users = _recent(messages, now)
-        blocked = not self.background.trust.permits("background")
-        project = self.watch_context(db, list(reversed(users)))["project"] if users and not blocked else None
-        candidates = self._candidate_signals(db, _interests(users), project, now) if not blocked else []
-        hidden = {row["id"] for row in db.execute(
-            "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
-        )}
-        items = []
+    @staticmethod
+    def _groups(candidates):
         groups = []
         title_groups = []
         releases = {}
@@ -448,7 +440,8 @@ class Discovery:
                 releases[release].append(row)
                 continue
             cluster = next((group for group in title_groups if any(
-                other["url"] == row["url"] or _near_title(other["title"], row["title"])
+                (other["url"] == row["url"] or _near_title(other["title"], row["title"]))
+                and (identity == (_batch(other) if "project_id" in other else (None, None)))
                 for other in group
             )), None)
             if cluster is None:
@@ -457,21 +450,109 @@ class Discovery:
                 title_groups.append(cluster)
             else:
                 cluster.append(row)
+        return groups
+
+    @staticmethod
+    def _visible_group(group, hidden):
+        return not any(_signal_key(row) in hidden or
+                       (not ("project_id" in row and row["project_id"]) and _key(row["title"]) in hidden)
+                       for row in group)
+
+    def _focus(self, db, users):
+        if not self.ranking or setting(db, ENABLED) is not True:
+            return None
+        return current_focus(db, users, self.background.trust.permits("background"))
+
+    def _value_rows(self, db, focus, users, hidden, now):
+        if not focus:
+            return []
+        anchor = max(focus.version)
+        task_users = [row for row in users if row["id"] <= anchor]
+        interests = [*_interests(task_users), *_interests([{"body": text} for text in (focus.goal, focus.task) if text])]
+        raw = self._candidate_signals(db, interests, None, now, explore=True)
+        groups = self._groups(raw)
+        direct, feeds = [], {}
         for group in groups:
-            # 同一发现多处报道时只露出一条，忽略其中任何一条则不换来源重推。
+            if any(_batch(row)[0] for row in group):
+                continue
+            row = next((row for row in group if row["interest"]), group[0])
+            item = _signal_key(row), row, group
+            if row["interest"]:
+                direct.append(item)
+            else:
+                feeds.setdefault(row["feed"], []).append(item)
+        # 按来源轮转取样；不给发布频率高的来源占满探索位。
+        exploratory = []
+        for index in range(20):
+            for items in feeds.values():
+                if index < len(items):
+                    exploratory.append(items[index])
+                if len(exploratory) == 20:
+                    break
+            if len(exploratory) == 20:
+                break
+        return [(key, row) for key, row, group in direct[:20] + exploratory
+                if self._visible_group(group, hidden)]
+
+    def _ranking_input(self):
+        with self.store.connect() as db:
+            if setting(db, ENABLED) is not True:
+                return None, []
+            now = datetime.now(timezone.utc)
+            users = _recent([dict(row) for row in db.execute(
+                "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
+            )][::-1], now)
+            focus = self._focus(db, users)
+            if not focus:
+                return None, []
+            hidden = {row["id"] for row in db.execute(
+                "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
+            )}
+            return focus, [article(key, row) for key, row in self._value_rows(db, focus, users, hidden, now)]
+
+    def changed(self):
+        if self.ranking:
+            self.ranking.dirty.set()
+
+    def snapshot(self, db, messages, *, historical=False, model_ready=True, all_matches=False):
+        if historical:
+            return {"items": []}
+        now = datetime.now(timezone.utc)
+        users = _recent(messages, now)
+        blocked = not self.background.trust.permits("background")
+        project = self.watch_context(db, list(reversed(users)))["project"] if users and not blocked else None
+
+        hidden = {row["id"] for row in db.execute(
+            "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
+        )}
+        focus = self._focus(db, users) if not blocked else None
+        selected = self._value_rows(db, focus, users, hidden, now) if focus else []
+        found = self.ranking.projection(focus, [article(key, row) for key, row in selected]) if focus else None
+        by_value = {} if found is None else found
+        candidates = self._candidate_signals(db, _interests(users), project, now) if not blocked else []
+        if found is not None:
+            # 显式发布关注和批次信号不走 AI；普通资讯严格按判断后投影。
+            explicit = [row for row in candidates if "project" in row or
+                        ("project_id" in row and _batch(row)[0])]
+            ranked = [(key, row) for key, row in selected if key in by_value]
+            ranked.sort(key=lambda pair: -by_value[pair[0]][0])
+            candidates = explicit + [row for _, row in (selected if all_matches else ranked)]
+        if all_matches and selected and found is None:
+            candidates = candidates + [row for _, row in selected]
+        items = []
+        for group in self._groups(candidates):
+            if not self._visible_group(group, hidden):
+                continue
             row = group[0]
             key = _signal_key(row)
-            if key in hidden or any(
-                _signal_key(other) in hidden
-                or (not ("project_id" in other and other["project_id"]) and _key(other["title"]) in hidden)
-                for other in group
-            ):
-                continue
-            if "project" in row:
+            if key in by_value:
+                reason = by_value[key][1]
+                draft = f"请核实这条消息，并看看能怎样帮我解决当前问题：{row['url']}"
+            elif "project" in row:
                 reason = f"你在跟进「{row['project']}」的项目更新。"
                 draft = f"核对这次 {row['feed']} 更新对「{row['project']}」的实际影响。来源：{row['url']}"
             else:
-                subject = row["interest"]
+                subject = row.get("interest") or "当前任务"
                 reason = f"你最近聊过「{subject}」，这条消息也涉及它。"
                 draft = f"请核实这条关于「{subject}」的消息：具体有什么变化，实际影响是什么？来源：{row['url']}"
             items.append({"id": key, "kind": "change", "title": row["title"], "reason": reason,
@@ -577,6 +658,7 @@ class Discovery:
     def _scan(self, revision):
         now = datetime.now(timezone.utc)
         has_rows = False
+        ranking_changed = False
         for feed in self.feeds:
             if self.stopping.is_set() or not self.background.trust.permits("background"):
                 return
@@ -593,7 +675,7 @@ class Discovery:
                 for url, label, title, summary, published, identity in rows:
                     project, batch = identity or (None, None)
                     old = db.execute(
-                        "SELECT title,published,project_id,batch_id FROM discovery_signal WHERE url=?", (url,),
+                        "SELECT title,summary,published,project_id,batch_id FROM discovery_signal WHERE url=?", (url,),
                     ).fetchone()
                     refresh_date = False
                     if old and (_batch(old) != (project, batch) or (
@@ -605,6 +687,7 @@ class Discovery:
                         if published <= old["published"]:
                             continue
                         refresh_date = True
+                    ranking_changed |= bool(not old or refresh_date or old["title"] != title or old["summary"] != summary)
                     db.execute(
                         """INSERT INTO discovery_signal(url,feed,title,summary,published,project_id,batch_id)
                            VALUES (?,?,?,?,?,?,?)
@@ -617,10 +700,14 @@ class Discovery:
                 db.execute("DELETE FROM discovery_dismissal WHERE until<=?", (now.isoformat(),))
             has_rows = has_rows or bool(rows) or bool(expired)
         if has_rows and not self.stopping.is_set() and self.background.trust.permits("background"):
+            if ranking_changed:
+                self.changed()
             self.background.emit("timeline", {})
 
     def close(self):
         self.stopping.set()
+        if self.ranking:
+            self.ranking.close()
         with self.worker_lock:
             worker = self.feed_worker
         if worker:

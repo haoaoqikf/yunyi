@@ -40,6 +40,7 @@ VISUAL_HTML = """<!doctype html><html lang="zh"><meta charset="utf-8">
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--data-dir", required=True, type=Path)
+    p.add_argument("--discovery-value", action="store_true")
     p.add_argument("--discovery", action="store_true")
     p.add_argument("--suggestions", action="store_true")
     p.add_argument("--progress", action="store_true")
@@ -126,6 +127,8 @@ def main():
                 # 保存网页后故意暂停增量流，确认用户可以在预览中操作并停止模型。
                 {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
             ]
+        if args.discovery_value:
+            steps = run_path(str(Path(__file__).with_name("discovery-value-model.py")))["make_steps"](data)
         if args.discovery:
             steps = [
                 {"kind": "text", "text": "可以从 CSS 属性、浏览器版本和回退样式三方面检查。"},

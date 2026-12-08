@@ -22,6 +22,7 @@ from .execution_trust import ExecutionTrust
 from .high_impact import HighImpactActions
 from .background import BackgroundTasks
 from .discovery import CATALOG, REQUEST as DISCOVERY_REQUEST, Discovery
+from .discovery_value import COMMAND as DISCOVERY_VALUE_COMMAND, ENABLED, GOAL, TASK, is_task, local_summary
 from .providers import Providers, Vault
 from .storage import Store, message, save_setting, setting
 from .surfaces import ACTION_IDS, PENDING, Surfaces
@@ -74,7 +75,7 @@ class Service:
         self.providers = Providers(self.store, vault)
         self.poll_wake = Event()
         self.background = BackgroundTasks(self.store, self.trust, vault, emit, self.poll_wake)
-        self.discovery = Discovery(self.background, discovery_feeds, discovery_fetch)
+        self.discovery = Discovery(self.background, discovery_feeds, discovery_fetch, value_answer=self.providers.answer)
         self.tasks = Delegations(
             self.store, emit, config=self.config, surfaces=self.surfaces, trust=self.trust,
         )
@@ -629,7 +630,32 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None):
+    def _discovery_value_command(self, text, intent):
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            question = message(db, "用户", text)
+            if intent in {"开启发现语义推荐", "关闭发现语义推荐"}:
+                enabled = intent.startswith("开启")
+                save_setting(db, ENABLED, enabled)
+                body = ("已开启发现语义推荐：会将必要的任务摘要和公开候选交给当前模型判断。"
+                        if enabled else "已关闭发现语义推荐，恢复本地规则推荐。")
+            else:
+                key, label = (GOAL, "目标") if intent.startswith(("设定发现目标", "清除发现目标")) else (TASK, "任务")
+                summary = "" if intent.startswith("清除") else local_summary(re.split("[：:]", intent, maxsplit=1)[1])
+                save_setting(db, key, {"text": summary, "version": question})
+                body = f"已设定发现{label}：{summary}。" if summary else f"已清除发现{label}。"
+            reply = message(db, "云仪", body, reply_to=question)
+        self.discovery.changed()
+        self.emit("timeline", {})
+        return {"id": question, "reply_id": reply}
+
+    def send(self, text, *args, **kwargs):
+        result = self._send(text, *args, **kwargs)
+        if is_task(text):
+            self.discovery.changed()
+        return result
+
+    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None):
         if panel_change is not None:
             if attachments or structured_files is not None or reference is not None:
                 raise UserError("一次只能调整一张面板的一个参数。")
@@ -644,6 +670,8 @@ class Service:
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference, focus)
         intent = text.strip().rstrip("。！？?!")
+        if DISCOVERY_VALUE_COMMAND.fullmatch(intent):
+            return self._discovery_value_command(text, intent)
         if re.fullmatch(r"(?:请)?(?:根据|按)(?:这份|当前)(?:分析|结果)(?:写|生成|起草)(?:一份)?交接草稿", intent):
             return self.supply_analyses.handoff_draft(text, structured_id)
         if intent == "开启全局执行授权" and not self.trust.permits("background"):
@@ -796,6 +824,7 @@ class Service:
             try:
                 self.background.tick()
                 self.discovery.tick()
+                self.discovery.ranking.tick()
             except Exception:
                 logging.getLogger(__name__).exception("后台调度失败")
             self.poll_wake.wait(1)
