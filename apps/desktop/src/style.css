@@ -1297,6 +1297,7 @@ th button {
   overflow-wrap: anywhere;
 }
 .surface-decision { text-align: start; }
+.surface-decision .surface-state:empty { position: absolute; }
 .surface-decision p.decision-target { color: var(--ink); font-weight: 560; }
 .surface-decision .decision-workdir { font: var(--text-secondary) var(--font-ui); }
 .surface-modal .surface-decision .surface-actions {

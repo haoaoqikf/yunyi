@@ -19,7 +19,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** 配置实例的视图：值由界面直接提交核心，不经过模型。 */
-export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
+export function ConfigSurface({ surface, act, busy, pendingAction }: SurfaceBodyProps) {
   const [value, setValue] = useState("");
   const form = surface.payload?.form_type ?? "text";
   const label = surface.payload?.label ?? "配置";
@@ -28,6 +28,9 @@ export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
   const options = surface.payload?.options ?? [];
   const secret = form === "secret";
   const Icon = secret ? KeyRound : Settings2;
+  const progress = surface.phase === "pending" && pendingAction
+    ? pendingAction === "submit" ? "正在保存…" : "正在取消…"
+    : null;
 
   function submit() {
     if (busy || !value.trim()) return;
@@ -46,9 +49,9 @@ export function ConfigSurface({ surface, act, busy }: SurfaceBodyProps) {
       </h4>
       {hint && <p>{hint}</p>}
       {note && <p className="surface-note">{note}</p>}
-      <p className="surface-state">
-        {STATES[surface.state] ?? surface.state}
-        {surface.outcome && surface.outcome !== STATES[surface.state] && (
+      <p className="surface-state" role="status">
+        {progress ?? STATES[surface.state] ?? surface.state}
+        {!progress && surface.outcome && surface.outcome !== STATES[surface.state] && (
           <small>{surface.outcome}</small>
         )}
       </p>

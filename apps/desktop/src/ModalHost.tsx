@@ -15,12 +15,14 @@ export function ModalHost({
   surface,
   act,
   busy,
+  pendingAction,
   onClose,
   error,
 }: {
   surface: Surface;
   act: Act;
   busy: boolean;
+  pendingAction?: string;
   onClose: () => void;
   error?: string;
 }) {
@@ -28,9 +30,9 @@ export function ModalHost({
   const close = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
-    // 队列推进到下一个实例时，焦点仍停在关闭上。
+    // Disabled decision buttons should not lose keyboard focus to the page.
     close.current?.focus();
-  }, [surface.id]);
+  }, [surface.id, pendingAction]);
 
   return (
     <dialog
@@ -53,7 +55,7 @@ export function ModalHost({
       >
         <Icon name="close" size="toolbar" />
       </Button>
-      <SurfaceHost surface={surface} act={act} busy={busy} />
+      <SurfaceHost surface={surface} act={act} busy={busy} pendingAction={pendingAction} />
       {error && <p role="alert">{error}</p>}
     </dialog>
   );

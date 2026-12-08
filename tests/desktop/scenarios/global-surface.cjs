@@ -73,7 +73,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.match(selectedText, /60/);
   const previousFocus = page.getByRole("button", { name: "移除界面焦点", exact: true });
   await previousFocus.waitFor();
-  await previousFocus.click();
+  await previousFocus.press("Enter");
   await previousFocus.waitFor({ state: "detached" });
   await selection.click();
   await previousFocus.waitFor(); // 主动再选同一点仍然是一次新的上下文选择。
@@ -207,7 +207,20 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await businessShot(page, "C02", "narrow-dark-confirmation");
   await page.emulateMedia({ colorScheme: null });
   await page.setViewportSize(desktopViewport);
-  await show(modal, "取消此操作").click();
+  const cancellation = holdResponse(packet => packet.method === "surface.act", { holdEvents: true });
+  try {
+    await cancelButton.press("Enter");
+    const response = await cancellation.arrived;
+    assert.equal(response.error, undefined);
+    const status = await decision.locator(".surface-state").allInnerTexts();
+    assert.deepEqual(status, ["正在提交决定…"], "确认收到当前选择后，等待结果时应就地提示");
+    assert(await cancelButton.isDisabled() && await confirmButton.isDisabled(), "等待期间不能再次提交");
+    await waitFor(() => expectActive(show(modal, "关闭")));
+    assert.deepEqual(audit(), [], "等待期间取消也不能调用回收站系统入口");
+    await businessShot(page, "C02", "decision-submitted-awaiting-result");
+  } finally {
+    cancellation.release();
+  }
   await modal.waitFor({ state: "detached" });
   await reply("取消后未处理测试文件。");
   assert(fs.existsSync(trash("cancel.txt")));

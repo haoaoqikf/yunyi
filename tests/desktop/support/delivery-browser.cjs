@@ -162,7 +162,12 @@ async function main() {
   });
   let provider, core, browser, page;
   const events = [];
+  let withheldEvents = null;
   const forward = (packet) => {
+    if (withheldEvents) {
+      withheldEvents.push(packet);
+      return;
+    }
     if (runSuggestions || runDiscovery || runGlobalSurface || runCeoReview) events.push(packet);
     if (page) void page.evaluate((event) => window.__deliveryDispatch?.(event), packet).catch(() => {});
   };
@@ -189,12 +194,12 @@ async function main() {
     const calls = [];
     page.on("pageerror", (error) => errors.push(error.message));
     let hold = null, connected = true;
-    function holdResponse(predicate) {
+    function holdResponse(predicate, { holdEvents = false } = {}) {
       assert.equal(hold, null);
       let arrive, release;
       const arrived = new Promise(resolve => { arrive = resolve; });
       const wait = new Promise(resolve => { release = resolve; });
-      hold = { predicate, arrive, release: wait };
+      hold = { predicate, arrive, release: wait, holdEvents };
       return { arrived, release };
     }
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
@@ -203,12 +208,26 @@ async function main() {
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
-      const response = await core.request(request);
-      if (latch) {
-        latch.arrive(response);
-        await latch.release;
+      if (latch?.holdEvents) {
+        // Surface changes arrive both as a reply and as core events. Hold both
+        // at the browser transport without changing what the real core does.
+        assert.equal(withheldEvents, null);
+        withheldEvents = [];
       }
-      return response;
+      try {
+        const response = await core.request(request);
+        if (latch) {
+          latch.arrive(response);
+          await latch.release;
+        }
+        return response;
+      } finally {
+        if (latch?.holdEvents) {
+          const queued = withheldEvents;
+          withheldEvents = null;
+          queued.forEach(forward);
+        }
+      }
     });
     await page.addInitScript(() => {
       if (window !== window.top) return;
@@ -305,7 +324,7 @@ async function main() {
       } else if (runStartupScene) {
         await require("../scenarios/startup-scene.cjs").startupScene(page, { calls });
       } else if (runBusinessShell) {
-        await require("../scenarios/business-shell.cjs").businessShell(page, { calls, data });
+        await require("../scenarios/business-shell.cjs").businessShell(page, { calls, data, holdResponse });
       } else if (runClipboard) {
         await require("../scenarios/clipboard.cjs").clipboard(page);
       } else if (runGlobalSurface || runWorkbench || runParallelChat || runReleaseReview) {

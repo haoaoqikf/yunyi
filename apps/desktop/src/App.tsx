@@ -208,6 +208,7 @@ export default function App() {
   const preview = useRef(false);
   const connectSequence = useRef(0);
   const [busy, setBusy] = useState(false);
+  const [pendingSurfaceAction, setPendingSurfaceAction] = useState<{id: string; action: string} | null>(null);
   const activeAction = useRef(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const [anchor, setAnchor] = useState<number | null>(null);
@@ -1162,6 +1163,7 @@ export default function App() {
     if (!stopping) {
       activeAction.current = true;
       setBusy(true);
+      setPendingSurfaceAction({ id: surface.id, action });
     }
     setSurfaceError(null);
     try {
@@ -1186,6 +1188,7 @@ export default function App() {
       if (!stopping) {
         activeAction.current = false;
         setBusy(false);
+        setPendingSurfaceAction(null);
       }
     }
   }
@@ -1209,6 +1212,7 @@ export default function App() {
   }
   function slot(surface: Surface, children?: ReactNode, hideInlineRunStop?: boolean) {
     return <SurfaceSlot key={surface.id} surface={surface} busy={busy} hideInlineRunStop={hideInlineRunStop}
+      pendingAction={pendingSurfaceAction?.id === surface.id ? pendingSurfaceAction.action : undefined}
       act={(action, extra) => act(surface, action, extra)} onOpen={() => openModal(surface)}
       error={surfaceError?.id === surface.id ? surfaceError.text : undefined}>
       {children}
@@ -1430,6 +1434,7 @@ export default function App() {
           ))}
           {(byMessage.get(null) ?? []).map((surface) => (
             <SurfaceSlot key={surface.id} surface={surface} busy={busy}
+              pendingAction={pendingSurfaceAction?.id === surface.id ? pendingSurfaceAction.action : undefined}
               act={(action, extra) => act(surface, action, extra)}
               onOpen={() => openModal(surface)} />
           ))}
@@ -1641,6 +1646,7 @@ export default function App() {
         <ModalHost
           surface={modals[0]}
           busy={busy}
+          pendingAction={pendingSurfaceAction?.id === modals[0].id ? pendingSurfaceAction.action : undefined}
           act={(action, extra) => act(modals[0], action, extra)}
           onClose={closeModal}
           error={surfaceError?.id === modals[0].id ? surfaceError.text : undefined}

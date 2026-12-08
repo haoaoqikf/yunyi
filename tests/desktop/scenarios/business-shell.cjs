@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { businessShot } = require("../support/business-evidence.cjs");
 
-async function businessShell(page, { data, calls }) {
+async function businessShell(page, { data, calls, holdResponse }) {
   page.setDefaultTimeout(12000);
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息", exact: true });
@@ -139,7 +139,19 @@ async function businessShell(page, { data, calls }) {
     };
   }), { descriptionAligned: true, questionStillRight: true });
   await businessShot(page, "C03", "workspace-config-form");
-  await form.getByRole("button", {name:"保存", exact:true}).click();
+  const saving = holdResponse(packet => packet.method === "surface.act" && packet.params?.action === "submit", { holdEvents: true });
+  try {
+    await form.getByRole("button", {name:"保存", exact:true}).press("Enter");
+    const response = await saving.arrived;
+    assert.equal(response.error, undefined);
+    assert.equal(await form.locator(".surface-state").innerText(), "正在保存…",
+      "等待核心响应时，不应继续显示等待填写");
+    assert(await form.getByRole("button", {name:"保存", exact:true}).isDisabled());
+    assert.equal(await page.getByText("正在保存…", {exact:true}).count(), 1, "只在当前卡片上显示进度");
+    await businessShot(page, "C03", "workspace-config-saving");
+  } finally {
+    saving.release();
+  }
   await page.locator(".surface-config[data-state='已完成']").filter({hasText:"本地工作目录"}).waitFor();
   assert.equal(await form.getByRole("button", {name:"保存", exact:true}).count(),0);
   await businessShot(page, "C03", "workspace-config-saved");
