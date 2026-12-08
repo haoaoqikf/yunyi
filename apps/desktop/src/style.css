@@ -903,7 +903,8 @@ figure {
   font: var(--text-ui) var(--font-ui);
 }
 .settings > fieldset > label + label { border-block-start: 1px solid var(--line); }
-.settings > .notice:empty, .settings-editor .notice:empty { display: none; }
+.settings > .notice:empty { display: none; }
+.settings-editor .notice:empty { margin: 0; }
 .settings .provider:last-child { border: 0; margin: 0; }
 .settings .provider strong { margin-inline-end: var(--space-2); }
 .settings .provider small { margin-inline-end: auto; color: var(--muted); }

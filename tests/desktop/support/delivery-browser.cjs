@@ -395,7 +395,7 @@ async function main() {
       } else if (runApprovedDesign) {
         await require("../scenarios/approved-design.cjs").approvedDesign(page);
       } else if (runProgressive) {
-        await require("../scenarios/progressive.cjs").progressive(page, {data});
+        await require("../scenarios/progressive.cjs").progressive(page, {data, holdResponse});
       } else if (runSuggestions) {
         await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events });
       } else {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useNativeDialog } from "./design-system/components/useNativeDialog";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
@@ -120,6 +120,15 @@ function ProviderEditor({ provider, close, saved }: {
   const [status, setStatus] = useState("");
 
   const dialog = useNativeDialog();
+  const operationStatus = useRef<HTMLParagraphElement>(null);
+  const submitter = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (busy) {
+      operationStatus.current?.focus({ preventScroll: true });
+    } else if (operationStatus.current === document.activeElement) {
+      submitter.current?.focus({ preventScroll: true });
+    }
+  }, [busy]);
   const fieldBase = useId();
   type NumericField = "size" | "output";
   const [fieldError, setFieldError] = useState<{ index: number; field: NumericField; message: string }>();
@@ -145,6 +154,7 @@ function ProviderEditor({ provider, close, saved }: {
       <span id={`${fieldId(index, field)}-error`} role="alert" className="settings-field-error">{fieldError.message}</span>;
   }
   async function submit(test: boolean) {
+    if (busy) return;
     setStatus("");
     const models = [];
     for (const [index, m] of draft.models.entries()) {
@@ -161,6 +171,7 @@ function ProviderEditor({ provider, close, saved }: {
       models.push({ id: m.id.trim(), context_window, max_output_tokens, image_input: m.image_input });
     }
     setFieldError(undefined);
+    setStatus(test ? "正在测试连接…" : "正在保存供应商…");
     setBusy(true);
     try {
       await call(test ? "provider.test" : "provider.save", {
@@ -181,7 +192,9 @@ function ProviderEditor({ provider, close, saved }: {
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        void submit((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "test");
+        const button = (e.nativeEvent as SubmitEvent).submitter;
+        if (button instanceof HTMLButtonElement) submitter.current = button;
+        void submit(button?.getAttribute("value") === "test");
       }}>
       <h3 id="provider-editor-title">{provider ? "编辑供应商" : "添加供应商"}</h3>
       <div className="settings-fields">
@@ -242,7 +255,7 @@ function ProviderEditor({ provider, close, saved }: {
         </>}
       </fieldset>
       </div>
-      <p role="status" className="notice">{status}</p>
+      <p ref={operationStatus} tabIndex={-1} role="status" className="notice">{status}</p>
       <div className="settings-actions">
         <Button variant="quiet" disabled={busy} onClick={close}>取消</Button>
         <Button type="submit" value="test" disabled={busy || !(provider || preset)}>测试连接</Button>

@@ -32,7 +32,7 @@ async function checkContrast(locator, background, name) {
   }
 }
 
-async function progressive(page, { data }) {
+async function progressive(page, { data, holdResponse }) {
   const advance = (index) => fs.writeFileSync(path.join(data, `advance-${index}`), "");
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息" });
@@ -261,8 +261,24 @@ async function progressive(page, { data }) {
   const origin = new URL(JSON.parse(fs.readFileSync(path.join(data, "delivery-fixture.json"), "utf8")).pdf).origin;
   await dialog.getByRole("textbox", {name:"API 地址"}).fill(origin + "/v1");
   await password.fill("acceptance-fixture-key");
-  await dialog.getByRole("button", {name:"测试连接"}).click();
+  const testConnection = dialog.getByRole("button", {name:"测试连接", exact:true});
+  const probe = holdResponse(request => request.method === "provider.test");
+  try {
+    await testConnection.focus();
+    await page.keyboard.press("Enter");
+    const response = await probe.arrived;
+    assert.equal(response.error, undefined, "本机夹具 HTTP 必须已回应，前端尚未收到结果");
+    const pending = dialog.locator(".notice");
+    assert.equal(await pending.innerText(), "正在测试连接…", "等待核心时必须有明确的即时反馈");
+    assert(await pending.evaluate(el => el === document.activeElement), "禁用按钮时焦点应在模态里的进度提示");
+    assert(await testConnection.isDisabled() && await saveProvider.isDisabled(), "连接探测期间不能重复提交");
+    await businessShot(page, "S02", "connection-pending");
+  } finally {
+    probe.release();
+  }
   await dialog.getByRole("status").getByText("连接成功", {exact:true}).waitFor();
+  await page.waitForFunction(el => document.activeElement === el && !el.disabled, await testConnection.elementHandle());
+  console.log("PASS S02 真实键盘连接操作：等待提示保留焦点，结束后回到测试连接");
   assert(fs.existsSync(path.join(data, "provider-probe-verified")), "UI 成功状态必须来自真实供应商 HTTP 探测");
   await businessShot(page, "S02", "connection-http-success");
   // 连接检查走真实 HTTP；浏览器夹具不写宿主系统密钥库。
@@ -286,8 +302,21 @@ async function progressive(page, { data }) {
   assert.equal(await context.getAttribute("aria-invalid"), null);
   await dialog.getByRole("spinbutton", {name:"最大输出（Token）"}).fill("4096");
   await dialog.getByRole("combobox", {name:"图片输入"}).selectOption("supported");
-  await dialog.getByRole("button", {name:"保存供应商"}).click();
+  const saving = holdResponse(request => request.method === "provider.save");
+  try {
+    await saveProvider.press("Enter");
+    const response = await saving.arrived;
+    assert.equal(response.error, undefined);
+    const pending = dialog.getByRole("status");
+    assert.equal(await pending.innerText(), "正在保存供应商…");
+    assert(await pending.evaluate(el => el === document.activeElement));
+    assert(await saveProvider.isDisabled());
+    await businessShot(page, "S03", "provider-saving");
+  } finally {
+    saving.release();
+  }
   await dialog.waitFor({state:"hidden"});
+  await page.waitForFunction(el => document.activeElement === el, await add.elementHandle());
   await preferences.getByText("已保存供应商", {exact:true}).waitFor();
   const savedProvider = preferences.locator(".provider").filter({hasText:"前端验收供应商"});
   await savedProvider.getByRole("button", {name:"编辑"}).click();
