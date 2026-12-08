@@ -1636,7 +1636,7 @@ export default function App() {
             changeAppearance={changeAppearance}
             settings={settings}
             refresh={readSettings}
-            offline={connection !== "ready"}
+            connection={connection}
             retry={() => void connect(true)}
             onClose={backToChat}
           />

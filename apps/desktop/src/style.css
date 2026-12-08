@@ -800,6 +800,12 @@ article[data-author="user"]:focus-within .meta time { opacity:1; }
   margin-inline: auto;
 }
 .preferences-heading { margin: var(--space-2) 0 var(--space-5); }
+.preferences-inner > .notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
 .preferences-heading h1:focus { outline:0; }
 .preferences-heading h1 { color: var(--ink); margin: 0; font: var(--text-title) var(--font-ui); font-weight: 660; }
 .preferences-heading p { margin: var(--space-2) 0 0; color: var(--muted); font: var(--text-ui) var(--font-ui); }

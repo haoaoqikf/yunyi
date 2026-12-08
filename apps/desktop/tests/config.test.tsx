@@ -125,7 +125,7 @@ it("核心不可用时设置页仍显示缓存的模型配置与重试", () => {
       changeAppearance={() => {}}
       settings={settings}
       refresh={async () => {}}
-      offline
+      connection="offline"
       retry={retry}
       onClose={() => {}}
     />,
@@ -144,7 +144,7 @@ it("设置页不再提供其他配置入口", () => {
       changeAppearance={() => {}}
       settings={settings}
       refresh={async () => {}}
-      offline={false}
+      connection="ready"
       retry={() => {}}
       onClose={() => {}}
     />,

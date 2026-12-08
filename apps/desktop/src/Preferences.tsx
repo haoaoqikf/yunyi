@@ -12,16 +12,25 @@ interface Props {
   settings: SettingsData | null;
   refresh: () => Promise<void>;
   /** 本地核心不可用时仍显示上次读到的模型配置与重试入口。 */
-  offline: boolean;
+  connection: "starting" | "ready" | "offline";
   retry: () => void;
   onClose: () => void;
 }
 
 export default function Preferences(props: Props) {
   const title = useRef<HTMLHeadingElement>(null);
+  const retryWasPressed = useRef(false);
+  const offline = props.connection !== "ready";
+  const connecting = props.connection === "starting";
   useEffect(() => {
     if (props.open) title.current?.focus({ preventScroll: true });
   }, [props.open]);
+  useEffect(() => {
+    if (!props.open) retryWasPressed.current = false;
+    if (offline || !retryWasPressed.current) return;
+    retryWasPressed.current = false;
+    if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+  }, [offline, props.open]);
 
   return (
     <main
@@ -42,10 +51,16 @@ export default function Preferences(props: Props) {
           <h1 ref={title} tabIndex={-1}>设置</h1>
           <p>调整外观，管理云仪使用的问答模型。</p>
         </header>
-        {props.offline && (
-          <p className="notice" role="status">
-            本地核心未连接，显示的是上次读取的模型配置。
-            <button className="quiet" onClick={props.retry}>
+        {offline && (
+          <p className="notice">
+            <span role="status">{connecting ? "正在连接本地核心…" : "本地核心未连接，显示的是上次读取的模型配置。"}</span>
+            <button type="button" className="quiet"
+              aria-disabled={connecting}
+              onClick={() => {
+                if (connecting) return;
+                retryWasPressed.current = true;
+                props.retry();
+              }}>
               重新连接
             </button>
           </p>
@@ -68,11 +83,11 @@ export default function Preferences(props: Props) {
           <Settings
             data={props.settings}
             refresh={props.refresh}
-            disabled={props.offline}
+            disabled={offline}
           />
         ) : (
           <p className="setting-hint">
-            {props.offline
+            {offline
               ? "还没有读取到模型配置，重新连接后再试。"
               : "正在读取模型配置…"}
           </p>
