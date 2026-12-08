@@ -11,11 +11,13 @@ from .storage import save_setting, setting
 logger = logging.getLogger(__name__)
 
 TRUST_SETTING = "execution_trust"
+DISCOVERY_VALUE = "discovery_value"
 CAPABILITIES = {
     "files": (1, "本地文件", "在已配置的目录内读取、编辑及移入回收站。"),
     "terminal": (1, "PowerShell", "以当前 Windows 用户权限运行命令，可访问工作目录以外的资源。"),
     "background": (1, "后台任务", "运行已登记脚本，使用当前 Windows 用户权限。"),
     "delegation": (1, "Claude Code 委托", "发起委托，执行器使用自身权限配置。"),
+    DISCOVERY_VALUE: (1, "发现推荐", "后台把简短任务摘要和公开候选发送给当前配置的模型，用于筛选推荐。"),
 }
 
 
@@ -31,6 +33,17 @@ class ExecutionTrust:
         self.store = store
         self._lock = RLock()
         self._running = {}
+        # 仅继承此前单独明确开启的同一用途，不能用旧后台授权推断同意。
+        with self.store.connect() as db:
+            if setting(db, "discovery_semantic_enabled") is True:
+                trust = setting(db, TRUST_SETTING, {"revision": 0, "granted": {}})
+                if trust["granted"].get("background") == CAPABILITIES["background"][0]:
+                    trust["granted"][DISCOVERY_VALUE] = CAPABILITIES[DISCOVERY_VALUE][0]
+                    trust["revision"] += 1
+                    save_setting(db, TRUST_SETTING, trust)
+                    _audit(db, "migrate_explicit_discovery_consent", capability=DISCOVERY_VALUE)
+            db.execute("DELETE FROM settings WHERE name='discovery_semantic_enabled'")
+
 
     def snapshot(self):
         with self._lock, self.store.connect() as db:

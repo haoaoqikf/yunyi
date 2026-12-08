@@ -13,9 +13,9 @@ from uuid import uuid4
 
 from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, use_capability
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
-from .discovery_value import ENABLED, ValueRanking, article, current_focus
+from .discovery_value import ValueRanking, article, current_focus
 from .errors import UserError
-from .execution_trust import TRUST_SETTING
+from .execution_trust import CAPABILITIES, DISCOVERY_VALUE, TRUST_SETTING
 from .storage import message, setting
 
 REQUEST = re.compile(
@@ -404,25 +404,29 @@ class Discovery:
                 break
         return {"watches": watches, "blocked": blocked, "project": project}
 
-    def _candidate_signals(self, db, by_interest, project, now, *, explore=False):
-        rows = []
+    @staticmethod
+    def _public_signals(db, now):
+        return [dict(row) for row in db.execute(
+            """SELECT * FROM discovery_signal WHERE published>=? ORDER BY published DESC,url ASC LIMIT 175""",
+            ((now - FRESH).isoformat(),),
+        )]
+
+    def _explicit_signals(self, db, interests, project, now):
+        # 显式登记的关注和有结构化范围的批次提醒不属于普通新闻推荐。
+        found = []
         if project:
-            rows = [dict(row) for row in db.execute(
+            found = [dict(row) for row in db.execute(
                 """SELECT d.title,d.url,d.published,w.repo AS feed,w.project,d.tag
                    FROM project_release d JOIN project_watch w ON w.task=d.task
                    JOIN background_task t ON w.task=t.id
                    WHERE w.project=? COLLATE NOCASE AND t.state='启用' AND d.priority='quiet'
                      AND d.dismissed=0 AND d.published>=? ORDER BY d.published DESC LIMIT 12""",
-                (project, (now - timedelta(days=14)).isoformat()),
+                (project, (now - timedelta(days=14)).isoformat(),),
             )]
-        for row in db.execute(
-            """SELECT * FROM discovery_signal WHERE published>=? ORDER BY published DESC,url ASC LIMIT 175""",
-            ((now - FRESH).isoformat(),),
-        ):
-            subject = _matching_subject(row["title"], row["summary"], by_interest)
-            if subject or explore and not _batch(row)[0]:
-                rows.append({**row, "interest": subject})
-        return rows
+        for row in self._public_signals(db, now):
+            if _batch(row)[0] and (subject := _matching_subject(row["title"], row["summary"], interests)):
+                found.append({**row, "interest": subject})
+        return found
 
     @staticmethod
     def _groups(candidates):
@@ -459,22 +463,24 @@ class Discovery:
                        for row in group)
 
     def _focus(self, db, users):
-        if not self.ranking or setting(db, ENABLED) is not True:
+        if not self.ranking:
             return None
-        return current_focus(db, users, self.background.trust.permits("background"))
+        trust = setting(db, TRUST_SETTING, {"revision": 0, "granted": {}})
+        if any(trust["granted"].get(key) != CAPABILITIES[key][0] for key in ("background", DISCOVERY_VALUE)):
+            return None
+        return current_focus(db, users, trust["revision"])
 
     def _value_rows(self, db, focus, users, hidden, now):
         if not focus:
             return []
-        anchor = max(focus.version)
+        anchor = max(focus.version[:2])
         task_users = [row for row in users if row["id"] <= anchor]
         interests = [*_interests(task_users), *_interests([{"body": text} for text in (focus.goal, focus.task) if text])]
-        raw = self._candidate_signals(db, interests, None, now, explore=True)
+        raw = [{**row, "interest": _matching_subject(row["title"], row["summary"], interests)}
+               for row in self._public_signals(db, now) if not _batch(row)[0]]
         groups = self._groups(raw)
         direct, feeds = [], {}
         for group in groups:
-            if any(_batch(row)[0] for row in group):
-                continue
             row = next((row for row in group if row["interest"]), group[0])
             item = _signal_key(row), row, group
             if row["interest"]:
@@ -496,8 +502,6 @@ class Discovery:
 
     def _ranking_input(self):
         with self.store.connect() as db:
-            if setting(db, ENABLED) is not True:
-                return None, []
             now = datetime.now(timezone.utc)
             users = _recent([dict(row) for row in db.execute(
                 "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
@@ -509,6 +513,16 @@ class Discovery:
                 "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
             )}
             return focus, [article(key, row) for key, row in self._value_rows(db, focus, users, hidden, now)]
+
+    def ignore_pending(self, db, messages):
+        now = datetime.now(timezone.utc)
+        users = _recent(messages, now)
+        if focus := self._focus(db, users):
+            hidden = {row["id"] for row in db.execute(
+                "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
+            )}
+            rows = self._value_rows(db, focus, users, hidden, now)
+            self.ranking.ignore_pending(focus, [article(key, row) for key, row in rows])
 
     def changed(self):
         if self.ranking:
@@ -527,18 +541,11 @@ class Discovery:
         )}
         focus = self._focus(db, users) if not blocked else None
         selected = self._value_rows(db, focus, users, hidden, now) if focus else []
-        found = self.ranking.projection(focus, [article(key, row) for key, row in selected]) if focus else None
-        by_value = {} if found is None else found
-        candidates = self._candidate_signals(db, _interests(users), project, now) if not blocked else []
-        if found is not None:
-            # 显式发布关注和批次信号不走 AI；普通资讯严格按判断后投影。
-            explicit = [row for row in candidates if "project" in row or
-                        ("project_id" in row and _batch(row)[0])]
-            ranked = [(key, row) for key, row in selected if key in by_value]
-            ranked.sort(key=lambda pair: -by_value[pair[0]][0])
-            candidates = explicit + [row for _, row in (selected if all_matches else ranked)]
-        if all_matches and selected and found is None:
-            candidates = candidates + [row for _, row in selected]
+        by_value = self.ranking.projection(focus, [article(key, row) for key, row in selected]) if focus else {}
+        candidates = self._explicit_signals(db, _interests(users), project, now) if not blocked else []
+        ranked = [(key, row) for key, row in selected if key in by_value]
+        ranked.sort(key=lambda pair: -by_value[pair[0]][0])
+        candidates += [row for _, row in ranked]
         items = []
         for group in self._groups(candidates):
             if not self._visible_group(group, hidden):
@@ -551,10 +558,12 @@ class Discovery:
             elif "project" in row:
                 reason = f"你在跟进「{row['project']}」的项目更新。"
                 draft = f"核对这次 {row['feed']} 更新对「{row['project']}」的实际影响。来源：{row['url']}"
-            else:
-                subject = row.get("interest") or "当前任务"
+            elif "project_id" in row and _batch(row)[0]:
+                subject = row["interest"]
                 reason = f"你最近聊过「{subject}」，这条消息也涉及它。"
                 draft = f"请核实这条关于「{subject}」的消息：具体有什么变化，实际影响是什么？来源：{row['url']}"
+            else:
+                continue
             items.append({"id": key, "kind": "change", "title": row["title"], "reason": reason,
                           "draft": draft, "source": {"label": row["feed"], "url": row["url"], "time": row["published"]}})
             if not all_matches and len(items) == 2:

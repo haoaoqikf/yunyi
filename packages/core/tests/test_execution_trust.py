@@ -1,8 +1,8 @@
 import pytest
 
 from yunyi_core.errors import UserError
-from yunyi_core.execution_trust import CAPABILITIES, ExecutionTrust
-from yunyi_core.storage import Store
+from yunyi_core.execution_trust import CAPABILITIES, DISCOVERY_VALUE, TRUST_SETTING, ExecutionTrust
+from yunyi_core.storage import Store, save_setting, setting
 
 
 def scope():
@@ -118,3 +118,23 @@ def test_emergency_stop_without_provider_revokes_and_cancels_waiting_delegation(
         assert not service.act(card["id"], "grant_all", card["revision"])["applied"]
     finally:
         service.close()
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_existing_discovery_consent_does_not_expand_old_global_scope(tmp_path, explicit):
+    store = Store(tmp_path)
+    with store.connect() as db:
+        save_setting(db, TRUST_SETTING, {"revision": 1, "granted": {
+            name: version for name, version in scope().items() if name != DISCOVERY_VALUE
+        }})
+        save_setting(db, "discovery_semantic_enabled", explicit)
+    trust = ExecutionTrust(store)
+    assert trust.permits("background")
+    assert trust.permits(DISCOVERY_VALUE) is explicit
+    expected_revision = 2 if explicit else 1
+    assert trust.snapshot()["revision"] == expected_revision
+    assert ExecutionTrust(store).snapshot()["revision"] == expected_revision
+    with store.connect() as db:
+        assert setting(db, "discovery_semantic_enabled") is None
+    trust.revoke()
+    assert not ExecutionTrust(store).permits(DISCOVERY_VALUE)

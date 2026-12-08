@@ -137,6 +137,8 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   assert(await editor.isEnabled());
   record(29, "损坏附件有明确错误、重试和退出", "实际损坏文件进入 PDF 工作者；应用未卡住且输入仍可编辑");
 
+  await ask("设定发现任务：核对 NOVAFLEET 北区交付复核手续");
+  await page.getByText("已设定发现任务：核对 NOVAFLEET 北区交付复核手续。", { exact: true }).waitFor();
   await docA.click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   await pdf.getByRole("button", { name: "全宽预览", exact: true }).click();

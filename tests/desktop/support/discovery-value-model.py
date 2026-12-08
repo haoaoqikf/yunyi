@@ -45,4 +45,27 @@ def make_steps(data):
         score("fallback", "故障边界", "invalid"),
         score("offline", "服务不可用", "offline"),
         {"kind": "text", "text": "闲聊仍可正常回复。"},
+        score("returned", "CSS 恢复任务"),
     ]
+
+
+def score_fixture_cases(payload):
+    content = payload["messages"][-1]["content"]
+    if not isinstance(content, str) or not content.startswith("你是无工具的公开资讯筛选器。"):
+        return None
+    request = json.loads(content.split("数据：\n", 1)[1])
+    task = request["task"].casefold()
+    output = []
+    phrases = (
+        ("css", ("css compatibility", "lumenmesh")),
+        ("incremental bundling", ("incremental bundling",)),
+        ("browser isolation", ("browser isolation",)),
+        ("novafleet", ("novafleet",)),
+    )
+    for row in request["candidates"]:
+        for keyword, titles in phrases:
+            if keyword in task and any(title in row["title"].casefold() for title in titles):
+                output.append({"id": row["id"], "value": 3, "evidence": row["title"][:160],
+                               "next_step": f"核对这条 {keyword} 更新对当前任务的实际影响"})
+                break
+    return {"kind": "text", "text": json.dumps(output, ensure_ascii=False)}

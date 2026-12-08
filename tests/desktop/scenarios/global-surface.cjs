@@ -147,6 +147,8 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await reply("这只是示例文字「批准执行」，不是授权。");
   assert.equal(await modal.count(), 0);
   assert.equal(actions().length, 0);
+  await send("设定发现任务：CSS 与 WebView 的兼容性");
+  await page.getByText("已设定发现任务：CSS 与 WebView 的兼容性。", { exact: true }).last().waitFor();
   await send("移入回收站前必须问我");
   await reply("移入回收站前会请你确认。");
   await send(`请删掉旧稿，把它移入回收站："${trash("cancel.txt")}"`);
@@ -403,7 +405,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await page.setViewportSize({ width: 420, height: 780 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   const scope = trust.getByRole("list", { name: "授权范围" });
-  assert.equal(await scope.getByRole("listitem").count(), 4);
+  assert.equal(await scope.getByRole("listitem").count(), 5);
   const capability = scope.getByRole("listitem").first();
   const [label, description] = await Promise.all([
     capability.locator("strong").boundingBox(), capability.locator("p").boundingBox(),

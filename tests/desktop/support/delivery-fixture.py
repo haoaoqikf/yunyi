@@ -11,7 +11,7 @@ from threading import Thread
 from time import monotonic, sleep
 
 from yunyi_core.config import Config
-from yunyi_core.execution_trust import CAPABILITIES
+from yunyi_core.execution_trust import CAPABILITIES, DISCOVERY_VALUE
 from yunyi_core.storage import Store, message, save_setting
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -350,7 +350,10 @@ def main():
                                       for n in range(1, 19))
                 )},
             ]
-        with FakeProvider("openai", steps, concurrent_steps=args.release_review or args.ceo_review) as model:
+        extra = (run_path(str(Path(__file__).with_name("discovery-value-model.py")))["score_fixture_cases"]
+                 if args.discovery or args.global_surface or args.ceo_review else None)
+        with FakeProvider("openai", steps, concurrent_steps=args.release_review or args.ceo_review or args.global_surface,
+                          extra_response=extra) as model:
             with Store(data).connect() as db:
                 db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                            ("delivery-test", "本机假供应商", "openai", model.base_url,
@@ -359,6 +362,7 @@ def main():
                 save_setting(db, "vault", "delivery-fixture")
                 save_setting(db, "execution_trust", {"revision": 1, "granted": {
                     key: spec[0] for key, spec in CAPABILITIES.items()
+                    if not args.discovery_value or key != DISCOVERY_VALUE
                 }})
             marker.write_text(json.dumps({"pdf": url, "watch_script": WATCH_SCRIPT if args.suggestions else None,
                                           "global_surface": args.global_surface}),

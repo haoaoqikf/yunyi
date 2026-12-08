@@ -10,17 +10,16 @@ from threading import Event, Lock, Thread
 from .errors import UserError
 from .storage import setting
 
-ENABLED = "discovery_semantic_enabled"
 GOAL = "discovery_confirmed_goal"
 TASK = "discovery_current_task"
 COMMAND = re.compile(
-    r"(?:(?:开启|关闭)发现语义推荐|清除发现(?:目标|任务)|设定发现(?:目标|任务)[：:]\s*[^\n]{4,160})"
+    r"(?:清除发现(?:目标|任务)|设定发现(?:目标|任务)[：:]\s*[^\n]{4,160})"
 )
 _BARRIER = re.compile(r"换.{0,3}(?:话题|主题)|聊点别的")
 _WORK = re.compile(
     r"(?:目前|当前|我)?(?:正在做|正在解决|卡在|卡点是|要解决|在做)|"
     r"(?:怎么|如何).*(?:解决|修复|恢复|实现|设计|接入|同步|减少|避免|验证|优化|定位|选型)|"
-    r"(?:排查|修复|接入|改造|验证|比较|研究)"
+    r"(?:排查|修复|接入|改造|验证|比较|研究|帮我分析|我正在设计|请关注)"
 )
 _PRIVATE = re.compile(
     r"https?://\S+|[\w.+-]+@[\w.-]+|(?:[A-Za-z]:[\\/]|[/~](?:home|Users|workspace)/)\S+|"
@@ -61,9 +60,9 @@ class Focus:
         return (self.model, self.provider_revision, self.goal, self.task)
 
 
-def current_focus(db, users, permits):
+def current_focus(db, users, trust_revision):
     choice = setting(db, "model")
-    if not permits or setting(db, ENABLED) is not True or not choice:
+    if not choice:
         return None
     goal, fixed = setting(db, GOAL, {}), setting(db, TASK, {})
     task, version = "", 0
@@ -88,7 +87,7 @@ def current_focus(db, users, permits):
     if not provider:
         return None
     revision = hashlib.sha256(repr(tuple(provider)).encode()).hexdigest()
-    return Focus(goal_text, task, (goal.get("version", 0), version), (choice["id"], choice["model"]), revision)
+    return Focus(goal_text, task, (goal.get("version", 0), version, trust_revision), (choice["id"], choice["model"]), revision)
 
 
 def article(id, row):
@@ -150,10 +149,22 @@ class ValueRanking:
         self.worker = Thread(target=self._run, daemon=True, name="discovery-value")
         self.worker.start()
 
+    def ignore_pending(self, focus, items):
+        # 当前任务尚未判断的同批材料不能在关闭左栏后补上；
+        # 它们不写成全局忽略，换任务时仍可按新的目标独立判断。
+        with self.lock:
+            for item in items:
+                self.cache.setdefault(cache_key(focus, item), None)
+            self._trim()
+
+    def _trim(self):
+        while len(self.cache) > 1024:
+            self.cache.popitem(last=False)
+
     def projection(self, focus, items):
         with self.lock:
             if self.failed == focus:
-                return None  # 仅传输/协议故障走规则，不把「没有价值」当故障。
+                return {}  # 模型故障时不补普通新闻。
             return {item["id"]: score for item in items
                     if (score := self.cache.get(cache_key(focus, item))) is not None}
 
@@ -167,7 +178,7 @@ class ValueRanking:
                 attempt = (focus, tuple(sorted(cache_key(focus, item) for item in pending)))
                 if self.attempted_failure == attempt:
                     return
-            if not pending or self.stopping.is_set():
+            if not pending or self.stopping.is_set() or self.input_for()[0] != focus:
                 return
             try:
                 scored = evaluate(self.answer, focus, pending)
@@ -185,10 +196,9 @@ class ValueRanking:
                 self.attempted_failure = None
                 for item in pending:
                     key = cache_key(focus, item)
-                    self.cache[key] = scored.get(item["id"])
+                    self.cache.setdefault(key, scored.get(item["id"]))
                     self.cache.move_to_end(key)
-                while len(self.cache) > 1024:
-                    self.cache.popitem(last=False)
+                self._trim()
             self.emit("timeline", {})
         except (OSError, ValueError):
             # 后台异常不影响原会话；下一个有意义的输入事件可以重试。

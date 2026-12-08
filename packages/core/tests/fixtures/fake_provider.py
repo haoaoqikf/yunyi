@@ -267,7 +267,7 @@ class FakeProvider:
     先送出再暂停，用来验证流式中断后的可读片段。
     """
 
-    def __init__(self, api, steps, *, fail_status=None, concurrent_steps=False):
+    def __init__(self, api, steps, *, fail_status=None, concurrent_steps=False, extra_response=None):
         self.api = api
         self.steps = list(steps)
         self.fail_status = fail_status
@@ -300,7 +300,9 @@ class FakeProvider:
                     if owner.fail_status:
                         self._send_json(owner.fail_status, {"error": {"message": "denied"}})
                         return
-                    step = owner.steps.pop(0) if owner.steps else {"kind": "text", "text": "完成"}
+                    step = extra_response(body) if extra_response else None
+                    if step is None:
+                        step = owner.steps.pop(0) if owner.steps else {"kind": "text", "text": "完成"}
                     if callable(step) and not concurrent_steps:
                         step = step(body)
                 if callable(step):

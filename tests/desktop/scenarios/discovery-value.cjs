@@ -13,7 +13,7 @@ async function discoveryValue(page, { data, events, request, restart }) {
     await box.fill(text);
     await page.locator('button[aria-label="发送"]:enabled').waitFor();
     await box.press("Enter");
-    await page.getByText(reply, { exact: true }).waitFor();
+    await page.getByText(reply, { exact: true }).last().waitFor();
   }
   async function marker(label) {
     for (let i = 0; i < 180; i++) {
@@ -27,10 +27,17 @@ async function discoveryValue(page, { data, events, request, restart }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   await send("我正在做 CSS 侧栏，怎么恢复任务？ https://private.test/fixture-private-phrase",
     "收到，先核对界面恢复。");
-  await entry(baseline).waitFor();
-  assert.equal(await entry(explored).count(), 0, "普通规则找不到没有关键词的候选");
-  assert.equal(count(), 0, "默认关闭时不能把摘要发给模型");
-  await send("开启发现语义推荐", "已开启发现语义推荐：会将必要的任务摘要和公开候选交给当前模型判断。");
+  assert.equal(await entry(baseline).count(), 0, "没有授权时不退回旧新闻推荐");
+  assert.equal(count(), 0, "旧后台授权不能把摘要发给模型");
+  await send("开启全局执行授权", "后台任务需要全局执行授权。请确认是否开启。");
+  let grant = page.getByRole("region", { name: "授权云仪使用全部功能", exact: true }).last();
+  await grant.getByText("后台把简短任务摘要和公开候选发送给当前配置的模型，用于筛选推荐。", { exact: true }).waitFor();
+  await grant.getByRole("button", { name: "取消任务" }).click();
+  await grant.getByText("已取消开启授权。", { exact: true }).waitFor();
+  assert.equal(count(), 0, "取消不会授予后台模型用途");
+  await send("开启全局执行授权", "后台任务需要全局执行授权。请确认是否开启。");
+  grant = page.getByRole("region", { name: "授权云仪使用全部功能", exact: true }).last();
+  await grant.getByRole("button", { name: "永久授权全部功能" }).click();
   await marker("first");
   await entry(explored).waitFor();
   assert.equal(await entry(baseline).count(), 0, "只有关键词重合的发布不应抢占位置");
@@ -55,21 +62,26 @@ async function discoveryValue(page, { data, events, request, restart }) {
   assert.equal(await entry(baseline).count(), 0);
   await send("设定发现任务：CSS 核对故障边界", "已设定发现任务：CSS 核对故障边界。");
   await marker("fallback");
-  await entry(baseline).waitFor(); // 无效证据不能显示，回退到规则。
+  await page.waitForTimeout(500);
+  assert.equal(await entry(baseline).count(), 0, "无效证据不能显示，也不回退旧新闻");
   assert.equal(await entry(explored).count(), 0);
   await send("设定发现任务：CSS 模型服务不可用", "已设定发现任务：CSS 模型服务不可用。");
   await marker("offline");
-  await entry(baseline).waitFor();
-  assert.equal(await entry(explored).count(), 0, "供应商拒绝请求也使用本地规则");
+  await page.waitForTimeout(500);
+  assert.equal(await entry(baseline).count(), 0, "供应商失败也不回退旧新闻");
+  assert.equal(await entry(explored).count(), 0);
   await send("早上好", "闲聊仍可正常回复。");
   assert.equal(count(), 5, "闲聊和刷新不应重发判断");
+  await send("设定发现任务：CSS 恢复任务", "已设定发现任务：CSS 恢复任务。");
+  await marker("returned");
+  await entry(explored).waitFor();
   await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
   await panel.waitFor({ state: "detached" });
   await restart();
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   assert.equal((await read()).result.discovery.items.length, 0, "忽略与候补同样跨重启生效");
   assert.ok(!events.some(e => e.name === "reminder"), "没有主动系统通知");
-  console.log("PASS 目标驱动发现：相同候选对照、缓存、切换时晚到、空结果、故障回退、忽略与重启");
+  console.log("PASS 目标驱动发现：授权范围自动生效、旧授权和取消不外发、切题、故障不推荐、忽略与重启");
 }
 
 module.exports = { discoveryValue };

@@ -156,7 +156,7 @@ async function discovery(page, { calls, request, restart, events }) {
   const novel = await wait(async () => (await items()).find(item => item.title === "Incremental bundling lands in Rivet"));
   assert.equal(novel.title, "Incremental bundling lands in Rivet");
   assert.match(novel.reason, /incremental bundling/);
-  assert.match(novel.draft, /核实.*incremental bundling.*实际影响/);
+  assert.match(novel.draft, /核实.*当前问题/);
   assert.match(novel.source.url, /^https:\/\/(?:example|other)\.test\/incremental$/);
   const writesBeforeNovelClick = writes();
   await panel.waitFor();
