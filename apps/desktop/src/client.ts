@@ -167,6 +167,13 @@ export type PanelNode =
       select?: "item";
     }
   | {
+      type: "matrix";
+      title?: string;
+      rows: number;
+      columns: number;
+      cells: [row: number, column: number, label: string, category?: string][];
+    }
+  | {
       type: "table";
       title?: string;
       columns: string[];

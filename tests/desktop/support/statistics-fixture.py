@@ -193,6 +193,7 @@ def reading_polish():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
+    parser.add_argument("--coordinate-visual", action="store_true")
     parser.add_argument("--composition", action="store_true")
     parser.add_argument("--bars", action="store_true")
     parser.add_argument("--reading-polish", action="store_true")
@@ -202,7 +203,10 @@ def main():
     args = parser.parse_args()
     data = args.data_dir.resolve()
     data.mkdir(parents=True)
-    if args.solo_charts:
+    if args.coordinate_visual:
+        from coordinate_visual_fixture import replies
+        responses = replies()
+    elif args.solo_charts:
         from solo_chart_fixtures import build
         responses, manifest = build(args.solo_charts)
         (data / "solo-chart-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")

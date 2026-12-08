@@ -35,6 +35,9 @@ MAX_STATE = 8
 MAX_COMPUTED = 12
 MAX_SEQUENCE = 120
 MAX_METRICS = 6
+MAX_MATRIX_ROWS = 24
+MAX_MATRIX_COLUMNS = 24
+MAX_MATRIX_CELLS = 200
 
 NAME = {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,23}$"}
 _FORMAT = {
@@ -210,6 +213,16 @@ NODES = {
         },
         "select": {"enum": ["row"]},
     }, ("columns", "rows")),
+    "matrix": _node("matrix", {
+        "title": _short(120),
+        "rows": {"type": "integer", "minimum": 1, "maximum": MAX_MATRIX_ROWS},
+        "columns": {"type": "integer", "minimum": 1, "maximum": MAX_MATRIX_COLUMNS},
+        "cells": {"type": "array", "minItems": 1, "maxItems": MAX_MATRIX_CELLS,
+                  "items": {"type": "array", "minItems": 3, "maxItems": 4,
+                            "items": [{"type": "integer", "minimum": 1},
+                                      {"type": "integer", "minimum": 1},
+                                      _text(24), _text(24)], "additionalItems": False}},
+    }, ("rows", "columns", "cells")),
     "chart": _node("chart", chart_properties(_SEQUENCE, _text, _short), ("kind", "x", "series")),
     "diagram": _node("diagram", DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED),
     "disclosure": _node("disclosure", {
@@ -441,6 +454,14 @@ def _node_issue(node, state):
         return "series 或坐标数据不符合该图表类型的约束"
     if kind == "diagram":
         return diagram_issue(node)
+    if kind == "matrix":
+        seen = set()
+        for row, column, *_ in node["cells"]:
+            if row > node["rows"] or column > node["columns"]:
+                return "cells 的行列坐标必须在矩阵范围内"
+            if (row, column) in seen:
+                return "cells 的行列坐标不能重复"
+            seen.add((row, column))
     if kind == "table" and any(len(row) != len(node["columns"]) for row in node["rows"]):
         return "rows 中每行的单元格数量必须与 columns 一致"
     if kind in INPUT_KINDS and state.get(node["bind"]) != INPUT_KINDS[kind]:

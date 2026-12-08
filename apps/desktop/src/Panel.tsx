@@ -6,7 +6,7 @@ import { evaluate } from "./panel/expr";
 import { PanelExpandContext, panelKey } from "./panel/expand";
 import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
-import { DiagramProgress, FigureActionsContext, FigureTitleContext, FigurePreviewContext } from "./panel/figureActions";
+import { DiagramProgress, FigureActionsContext, FigureTitleContext, FigurePreviewContext, PanelPreviewContext } from "./panel/figureActions";
 import { PanelLayout } from "./openui/PanelLayout";
 import { buildChartData } from "./panel/chartData";
 import { comparisonFrom } from "./panel/trendComparison";
@@ -136,6 +136,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
       <FigureActionsContext.Provider value={sideAction && figureVisible && key ? { show: expandPanel, key } : null}>
       <FigureTitleContext.Provider value={titleFallback}>
       <FigurePreviewContext.Provider value={preview && figure !== null}>
+      <PanelPreviewContext.Provider value={preview}>
       <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}>
         {(!innerLabel || showPanelExpand || !isStatic) && <header className="panel-head">
           {!innerLabel && <h3>{part.title}</h3>}
@@ -176,6 +177,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
           </details>
         )}
       </section>
+      </PanelPreviewContext.Provider>
       </FigurePreviewContext.Provider>
       </FigureTitleContext.Provider>
       </FigureActionsContext.Provider>

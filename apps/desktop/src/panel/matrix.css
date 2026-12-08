@@ -1,0 +1,30 @@
+.matrix-frame { min-width: 0; }
+.matrix-scroll { overflow-x: auto; border-radius: var(--radius-1); }
+.coordinate-matrix {
+  border-collapse: separate;
+  border-spacing: 3px;
+  table-layout: fixed;
+  width: 100%;
+  min-width: var(--matrix-width);
+}
+.coordinate-matrix td {
+  height: 30px;
+  padding: 3px 2px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.coordinate-matrix td[data-filled] {
+  border-radius: var(--radius-1);
+  border: 1px solid var(--group-divider);
+  color: var(--ink);
+  background: var(--figure-surface);
+}
+.matrix-frame :is(td, li)[data-tone="0"] { background: color-mix(in srgb, var(--blue) 12%, var(--surface)); }
+.matrix-frame :is(td, li)[data-tone="1"] { background: color-mix(in srgb, var(--warning) 12%, var(--surface)); }
+.matrix-frame :is(td, li)[data-tone="2"] { background: color-mix(in srgb, var(--ink) 10%, var(--surface)); }
+.matrix-frame :is(td, li)[data-tone="3"] { background: var(--figure-surface); }
+.matrix-legend { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0; list-style: none; }
+.matrix-legend li { border-radius: var(--radius-1); padding: var(--space-1) var(--space-2); }
+.matrix-legend, .matrix-summary { font: var(--text-secondary) var(--font-ui); color: var(--muted); }

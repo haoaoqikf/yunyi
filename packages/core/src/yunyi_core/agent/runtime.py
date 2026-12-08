@@ -16,6 +16,7 @@ from pydantic_ai import (
     DeferredToolRequestsEvent,
     DeferredToolResults,
     RunCancelled,
+    RunContext,
     ModelRetry,
     ToolDenied,
     ToolOutput,
@@ -57,13 +58,16 @@ from ..errors import UserError
 from ..mortgage import default_mortgage_question, mortgage_presentation
 from ..replies import (
     INTERACTIVE_PANEL_UNAVAILABLE, LITERAL_REQUEST, panel_fallback, parse_reply, references_controls, references_panel,
+    replace_missing_visual,
 )
 from ..workspace_views import register_workspace_view
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
+from .visual_delivery import MATRIX_GUIDANCE, WEB_GUIDANCE, choose_missing_visual, recover_visual
 from .prompt import (
     COMPACT_TOOLS, PANEL_ARCHITECTURE_FLOW, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    asks_for_missing_panel, named_visual_guidance, requested_native_visuals, wants_native_panel, typed_calculation_kind, typed_visual_kind, wants_visual,
+    asks_for_missing_panel, named_visual_guidance, requested_native_visuals, requests_visual_delivery,
+    wants_native_panel, typed_calculation_kind, typed_visual_kind, wants_visual, web_generation_forbidden,
 )
 
 COMMAND_TIMEOUT = 60.0
@@ -340,7 +344,8 @@ class Runtime:
 
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
                audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None,
-               workspace_dispatch=None, write_tools=None, panel_followup=None):
+               workspace_dispatch=None, write_tools=None, panel_followup=None, visual_budget=None, cancellation_token=None,
+               on_retry=None, on_preserve=None):
         if typed_kind:
             name = OUTPUT_NAMES[typed_kind]
             # 兼容网关不继承 OpenAI 的严格能力承诺；所有供应商都经本地强校验。
@@ -396,6 +401,9 @@ class Runtime:
         has_controls = wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
         has_controls = has_controls or bool(panel_followup and panel_followup["interactive"])
         targets = requested_native_visuals(requested)
+        flexible_visual = requests_visual_delivery(requested) and not targets and not has_controls and not visual
+        allow_visual_web = flexible_visual and not web_generation_forbidden(requested) and visual_budget is not None
+
         target_guidance = (
             named_visual_guidance(targets[0]) if len(targets) == 1 else
             "\n同一条回答需保留这些图形类型：" + "、".join(
@@ -420,6 +428,9 @@ class Runtime:
                    if read_only else "")
                 + (PANEL_FOCUS + target_guidance + (PANEL_CONTROLS if has_controls else "") if native_panel
                    else VISUAL_FOCUS if visual and not compact else "")
+                + (MATRIX_GUIDANCE if not inquiry and not visual else "")
+                + (WEB_GUIDANCE if allow_visual_web else "")
+
             ),
             capabilities=capabilities,
         )
@@ -521,20 +532,37 @@ class Runtime:
                         clean_parts.append({**part, "layout": layout})
                 return clean_parts, removed
 
-            previous = None
+            previous = partial_retry = None
             expected_sliders = expected_metrics = 0
 
             @agent.output_validator
-            def require_panel(output):
+            async def require_panel(output_ctx: RunContext, output):
                 # 只让模型补一次缺失结构。第二次仍不完整，就保留有效文字，不吞整条回复。
-                nonlocal previous, expected_sliders, expected_metrics
+                nonlocal previous, partial_retry, expected_sliders, expected_metrics
                 if not isinstance(output, str):
                     return output
-                issues, offered = [], []
+                issues, offered, rejected = [], [], []
                 try:
-                    body, parts, sources = parse_reply(output, requested, issues=issues, offered=offered)
+                    body, parts, sources = parse_reply(output, requested, issues=issues, offered=offered, rejected=rejected)
                 except UserError:
                     body, parts, sources = "", [], []
+                missing_visual = choose_missing_visual(
+                    rejected, after_retry=previous is not None or partial_retry is not None
+                ) if flexible_visual else None
+                if partial_retry is not None:
+                    old_body, old_parts, old_sources, (at, _) = partial_retry
+                    if len(parts) == 1 and not rejected and not parts[0]["state"]:
+                        return replace_missing_visual(old_body, old_parts, old_sources, at, "", corrected=parts[0])
+                    body, parts, sources = old_body, old_parts, old_sources
+                    if missing_visual is None:
+                        return replace_missing_visual(body, parts, sources, at, "此处的图形未能生成。")
+                    missing_visual = (at, missing_visual[1])
+                if missing_visual is not None:
+                    if on_preserve:
+                        on_preserve(body, parts)
+                    return await recover_visual(output_ctx, self.resources, run, requested, body=body, parts=parts,
+                                                sources=sources, missing=missing_visual, allowed=allow_visual_web,
+                                                budget=visual_budget, token=cancellation_token)
                 if not (native_panel or offered or issues or previous is not None or references_panel(body)):
                     return output
                 # 静态图不能代替模型已承诺的动态面板。重试也须保留原定滑杆。
@@ -562,6 +590,15 @@ class Runtime:
                 if sum(linked_metrics(part["layout"]) for part in parts if part["state"]) < expected_metrics:
                     missing.add("metric")
                 if not missing:
+                    if not rejected:
+                        return output
+                    if flexible_visual and len(rejected) == 1:
+                        partial_retry = body, parts, sources, rejected[0]
+                        if on_preserve:
+                            on_preserve(body, parts)
+                        raise ModelRetry("回答已有有效图块，只返回失败图块的替代对象；不要返回原正文、原图或重复任何工具调用。"
+                                         + MATRIX_GUIDANCE + (WEB_GUIDANCE if allow_visual_web else "本轮不要生成网页。")
+                                         + ("校验信息：" + "；".join(issues) if issues else ""))
                     return output
                 if (body and set(targets) == {("diagram", "flow")}
                         and missing <= {"diagram", "requested_kind:flow", "panel"}
@@ -588,7 +625,12 @@ class Runtime:
                     hint += f" 保留至少 {expected_metrics} 个使用表达式的联动读数。幂运算写 a ^ b，函数只用白名单。"
                 if issues:
                     hint += " 上次的字段校验问题：" + "；".join(dict.fromkeys(issues)) + "。"
+                if on_retry:
+                    on_retry()
                 if not parts:
+                    if flexible_visual:
+                        raise ModelRetry("没有可交付的图。先按需要选择可表达的组件，不要硬套失败的布局。"
+                                         + MATRIX_GUIDANCE + (WEB_GUIDANCE if allow_visual_web else "本轮不要生成网页。") + hint)
                     raise ModelRetry(PANEL_FOCUS.strip() + "上次没有有效 panel；按字段结构完整替换原回复。" + target_guidance + hint)
                 raise ModelRetry("面板校验后缺少 " + "、".join(sorted(missing)) + "。请重写完整 JSON。" + target_guidance + hint)
         return agent
@@ -671,7 +713,8 @@ class Runtime:
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
                             visual=visual, audio_task=audio_only(body), native_panel=native_panel,
                             read_only=read_policy, typed_kind=typed_kind, workspace_dispatch=dispatch,
-                            write_tools=writable, panel_followup=panel_followup)
+                            write_tools=writable, panel_followup=panel_followup, visual_budget=budget,
+                            cancellation_token=token, on_retry=on_reset, on_preserve=on_visual)
         with self.lock:
             self.tokens[run] = token
         try:

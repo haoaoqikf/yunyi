@@ -61,7 +61,10 @@ _VISUAL_KIND_GUIDANCE = {
     "waterfall": '瀑布图写 kind=waterfall；categories 是贡献项，series 单个 values 写每步带符号增量，不提交累计总量。',
     "histogram": '直方图写 kind=histogram；用一个 series 的 samples 交原始样本，由程序分箱。',
     "heatmap": '热力图写 kind=heatmap；categories、yCategories 是两个维度标签，series 单个 cells 使用 [列索引,行索引,值]。',
-    "sankey": '桑基图写 kind=sankey；graphNodes 是节点名，单个 series.links 填 [源索引,目标索引,量]。',
+    "sankey": '桑基图写 kind=sankey；graphNodes 是节点名，单个 series.links 填 [源索引,目标索引,正数流量]。'
+              '索引从0开始，每对起讫点只写一次，不允许循环。用户只要示例时优先用小型假设数据并标清，不联网凑真实数据。'
+              '示例 layout：{"type":"chart","kind":"sankey","x":{"label":"来源与去向"},'
+              '"graphNodes":["来源","去向甲","去向乙"],"series":[{"label":"示例流量","links":[[0,1,7],[0,2,3]]}]}。',
     "relation": '关系图写 kind=relation；graphNodes 是节点名，单个 series.links 填 [源索引,目标索引,权重]。',
     "treemap": '树图写 kind=treemap；单个 series.tree 给 label 以及 children 或叶子 value。',
 }
@@ -82,9 +85,12 @@ def requested_native_visuals(text):
     compound = _PANEL_REQUEST.search(text) and re.search(
         r"(?:分别|并排|并列|对照|放在一起)", text
     ) and re.search(r"画|生成|展示|给出|配合|放一", text)
-    if not (_NAMED_VISUAL.search(text) or compound):
-        return ()
     targets = list(dict.fromkeys(_VISUAL_NAMES[m.group()] for m in re.finditer(_VISUAL_NAMES_RE, text)))
+    # 「某图是什么？给我画一个示例」先说图名，再提动作。只在类型唯一时继承图名。
+    named_example = len(targets) == 1 and re.search(
+        r"(?<!不)(?<!别)(?<!不要)(?<!不用)(?:画|绘制|生成|展示)(?:一[张幅个]|[张幅个])?(?:示例|例子|样例)", text)
+    if not (_NAMED_VISUAL.search(text) or compound or named_example):
+        return ()
     if compound and targets:
         table_request = re.sub(r"不(?:要|用|必|需要)?(?:加|放|给|生成|做|列|展示)?[^，。；]{0,9}(?:明细表|数据表|表格)", "", text)
         if re.search(r"(?:放|加|给|附|做|生成|列出|展示)[^，。；]{0,12}(?:明细表|数据表|表格)", table_request):
@@ -113,6 +119,18 @@ _WEB_INLINE_ONLY = re.compile(
 _WEB_FULL_PAGE = re.compile(
     r"(?:完整|多页|独立|大型)(?:的)?(?:交互式)?(?:网页|网站)|作品集网站|(?:带|包含|含有)(?:侧边栏|导航栏|站点导航)"
 )
+
+
+def web_generation_forbidden(text):
+    return bool(re.search(
+        r"(?:不要|不用|无需|不必|禁止|别)\s*(?:生成|调用|制作|使用|做成|改成|转成|用)?\s*(?:应用内)?(?:网页|网站|HTML)(?!\s*(?:链接|源码))"
+        r"|(?:只|仅)\s*(?:用|使用|允许)\s*(?:云仪)?(?:内置|原生)(?:图形|图表|组件|面板)", text, re.I))
+
+
+def requests_visual_delivery(text):
+    return bool(re.search(
+        r"(?:^|[，。；、！\s])(?:请|麻烦|能不能|能否)?(?:帮我|给我|替我)?(?:画|绘制|可视化)"
+        r"|(?:生成|做|展示|给出)(?:一[张幅个]|[张幅个])[^。；！？]{0,24}(?:图|矩阵)", text))
 
 
 def web_display_hint(text):

@@ -22,14 +22,14 @@ _NATIVE_PRESENTATION = (
     "你是云仪，在同一段连续对话中回答。简短问答直接写正文。"
     "能更清楚地说明趋势、比较、比例、分布、流程或关系时，主动用原生图表或图解，"
     "不用用户先要求画图，不为简单题硬插图。数值来自给定数据、可靠来源或可核算公式，"
-    "写明单位和出处，缺失写 null，不编造、不补零。图表不生成网页。"
+    "写明单位和出处，缺失写 null，不编造、不补零。能用内置图表达的优先内置。"
     "在需要图的段落之后另起一行写一个裸 JSON 对象 {\"component\":{...}}，再另起一行继续正文；"
     "多个受限面板分别写对象，在解释它的段落旁展示，不在文末堆放。JSON 面板不要输出代码围栏。"
     "简单内容只写 type=panel、title、layout，不写 state/computed。"
     "比较方案用 table（columns、rows，每行等宽）、操作步骤用 disclosure（items 的 label/detail）。"
     "趋势用 line/area（数值横轴用 points 的 [x,y]）；排名用 bar（horizontal=true）；"
     "构成用 pie/ring；关系用 scatter；同单位柱线对照用 mixed（各系列写 kind）；"
-    "分布用 histogram（series.samples 原始样本）；矩阵用 heatmap（categories、yCategories、series.cells 的 [x索引,y索引,值]）。"
+    "分布用 histogram（series.samples 原始样本）；数值热力用 heatmap（categories、yCategories、series.cells 的 [x索引,y索引,值]）；固定行列、短文字和空位用 matrix，见本轮出图约定。"
     "过程分支或分层架构用 diagram（flow/architecture，写节点、连线、分支标签；architecture 的 groups 按层排序）；事件顺序用 timeline。状态转换用 diagram state；系统调用用 diagram sequence（nodes 为参与方、edges 按发生顺序）。分布的五数概括用 boxplot。转化用 funnel（阶段和非递增人数），拆解增减用 waterfall（按阶段给绝对增减量，程序算累计），流量与连接分别用 sankey/relation（graphNodes 与索引 links），层级占比用 treemap（tree 的叶为实值）。跨日计划用 diagram gantt（节点给 YYYY-MM-DD start 和 end，连线是依赖）；实体关联用 diagram er（attributes 与两端基数 from_cardinality/to_cardinality）。"
     "例如先写结论，再单独一行输出 " + example_json({"component": _SIMPLE}) + " 再换行继续解释。流程图示例："
     + example_json({"component": _FLOW}) + "。没有提交对应组件时，不声称回复里有图形、面板或可操作控件。" + rule()
@@ -134,7 +134,7 @@ def readable_unicode(text):
     return _surrogates.sub("�", text)
 
 
-def accepted(candidates, *, issues=None):
+def accepted(candidates, *, issues=None, rejected=None):
     """按登记表校验并按上限收敛；同一条回复只保留一个面板。"""
     parts = []
     for candidate in candidates:
@@ -142,6 +142,8 @@ def accepted(candidates, *, issues=None):
             break
         part = normalized_component(candidate, issues=issues)
         if part is None:
+            if rejected is not None and isinstance(candidate, dict) and candidate.get("type") in ("panel", "web_visual"):
+                rejected.append(candidate)
             continue
         if part["state"] and sum(
             1 for kept in parts if kept["state"]
@@ -191,7 +193,7 @@ def map_text(body, parts, transform):
     return "".join(result), cards
 
 
-def parse_reply(raw, question="", *, issues=None, offered=None):
+def parse_reply(raw, question="", *, issues=None, offered=None, rejected=None):
     raw = readable_unicode(raw)
     if LITERAL_REQUEST.search(question):
         return raw, [], []
@@ -205,13 +207,16 @@ def parse_reply(raw, question="", *, issues=None, offered=None):
         if offered is not None and isinstance(candidates, list):
             offered.extend(candidate for candidate in candidates[:MAX_COMPONENTS]
                            if isinstance(candidate, dict) and candidate.get("type") == "panel")
+        failed = [] if rejected is not None else None
         fresh = (
-            accepted(candidates[:MAX_COMPONENTS - len(parts)], issues=issues)
+            accepted(candidates[:MAX_COMPONENTS - len(parts)], issues=issues, rejected=failed)
             if isinstance(candidates, list) else []
         )
         body = value.get("body")
         body = body.strip() if isinstance(body, str) else ""
         sections.append(body)
+        if failed:
+            rejected.extend((len(joined_sections(sections)), candidate) for candidate in failed)
         parts = merged(parts, place(fresh, sections))
         tail = value.get("tail")
         if isinstance(tail, str):
@@ -245,13 +250,51 @@ _PANEL_REFERENCE = re.compile(
 )
 
 
+_MISSING_GUIDE = re.compile(
+    r"(?m)^\s*(?:看这张图时|阅读这张图时|读图时|如图所示|参见下图|看下图)[^。！？；\n]*[：:。！？；]?[ \t]*\n?"
+)
+
+
+def replace_missing_visual(body, parts, sources, at, replacement, *, corrected=None):
+    """在失败块原位置插入结果，保留其它有效块和独立正文。"""
+    if corrected is not None:
+        placed = sorted([*parts, {**corrected, "after":at}], key=lambda part: part["after"])
+        return wire_with_components(body, placed, sources)
+    # 引导句只能清理缺失块之后、下一个有效块之前的紧邻正文。
+    boundary = min((part["after"] for part in parts if part["after"] > at), default=len(body))
+    tail = body[at:boundary]
+    trimmed = tail.lstrip()
+    cleaned = _MISSING_GUIDE.sub("", trimmed, count=1) if _MISSING_GUIDE.match(trimmed) else trimmed
+    offset = max(0, at)
+    chunks = [body[:offset].rstrip(), replacement, cleaned.strip()]
+    prefix = "\n\n".join(chunk for chunk in chunks if chunk)
+    new_body = prefix + body[boundary:]
+    delta = len(prefix) - boundary
+    placed = [{**part, "after":part["after"] + delta} if part["after"] > at else part for part in parts]
+    return wire_with_components(new_body, placed, sources)
+
+
+def wire_with_components(body, parts, sources):
+    # 仍沿用最终回复协议，业务持久化、资源引用和历史回看无需新通道。
+    out, start = [], 0
+    for part in parts:
+        end = part["after"]
+        out.extend([body[start:end].strip(), example_json({"component": {
+            key:value for key,value in part.items() if key != "after"}})])
+        start = end
+    out.append(body[start:].strip())
+    if sources:
+        out.append(example_json({"memory_sources":sources}))
+    return "\n\n".join(filter(None,out))
+
+
 def panel_fallback(body, parts, sources, *, interactive):
     """去掉失效的操作说明，保留可独立阅读的正文。"""
     def clean(text):
         paragraphs = []
         for paragraph in text.split("\n\n"):
             sentences = re.split(r"(?<=[。！？；])|(?<=\n)", paragraph)
-            readable = "".join(sentence for sentence in sentences if not _PANEL_REFERENCE.search(sentence)).strip()
+            readable = "".join(sentence for sentence in sentences if not _PANEL_REFERENCE.search(sentence) and not _MISSING_GUIDE.match(sentence)).strip()
             if readable:
                 paragraphs.append(readable)
         return joined_sections(paragraphs)

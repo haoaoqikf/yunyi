@@ -5,6 +5,7 @@ import type { PanelNode, PanelStateDecl } from "../client";
 import { NumberInput, Select } from "../design-system/components/FormControls";
 import { ToggleInput, Disclosures } from "../design-system/components/PanelControls";
 import { Slider } from "../design-system/components/Slider";
+import { MatrixView } from "./MatrixView";
 import { SortableTable } from "../Table";
 import { formatValue } from "./format";
 import { usePanel, usePanelValue } from "./runtime";
@@ -207,6 +208,8 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
       return <Suspense fallback={null}>{node.kind === "flow" ? <FlowDiagram node={node} /> : <DiagramView node={node} />}</Suspense>;
     case "disclosure":
       return <Disclosures items={node.items} />;
+    case "matrix":
+      return <MatrixView node={node} />;
     case "table":
       return (
         <div className="panel-table">

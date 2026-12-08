@@ -8,6 +8,7 @@ export const FigureActionsContext = createContext<{ show: () => void; key: strin
 export const FigureTitleContext = createContext<string | undefined>(undefined);
 
 export const FigurePreviewContext = createContext(false);
+export const PanelPreviewContext = createContext(false);
 
 export function FigureActions({ label, disclosure, open, toggle }: {
   label: string; disclosure: string; open: boolean; toggle: () => void;

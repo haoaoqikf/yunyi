@@ -21,7 +21,7 @@ from .capabilities import question_kind, record_capability
 from .computer_specs import query_computer_specs
 from .audio import AudioAction, Volume, output_audio
 from .workspaces import audio_only, question_text, setting_intent, user_paths
-from .prompt import web_display_hint
+from .prompt import web_display_hint, web_generation_forbidden
 
 
 WORKSPACE_CONTINUATION = "local-workspace-continuation"
@@ -270,7 +270,10 @@ def register(agent, ctx, *, history_only=False):
         if ctx.resources is None or ctx.run is None:
             return ToolReturn("当前无法创建网页产物。", metadata={"yunyi_tool_failed": True})
         try:
-            preference = web_display_hint(question_text(ctx.store, ctx.question))
+            requested = question_text(ctx.store, ctx.question)
+            if web_generation_forbidden(requested):
+                raise UserError("用户本轮不允许生成网页。")
+            preference = web_display_hint(requested)
             ref = ctx.resources.register_web_artifact(
                 ctx.run, name, html, previous_id=previous_id, previous_version=previous_version,
                 assets=assets, inline_visual=inline_visual if preference is None else preference,

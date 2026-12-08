@@ -17,6 +17,7 @@ if (layer === "desktop") {
   const groups = {
     "ceo-review": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "ceo-review"]),
     "startup-scene": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "startup-scene"]),
+    "coordinate-visual": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "coordinate-visual"]),
     "business-shell": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "business-shell"]),
     clipboard: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "clipboard"]),
     delivery: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs")]),

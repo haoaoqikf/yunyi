@@ -899,6 +899,68 @@
           "additionalProperties": false,
           "required": [
             "type",
+            "rows",
+            "columns",
+            "cells"
+          ],
+          "properties": {
+            "type": {
+              "const": "matrix"
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "cells": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 4,
+                "items": [
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24,
+                    "pattern": "\\S"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 24,
+                    "pattern": "\\S"
+                  }
+                ],
+                "additionalItems": false
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
             "kind",
             "x",
             "series"

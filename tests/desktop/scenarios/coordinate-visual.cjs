@@ -1,0 +1,100 @@
+const assert = require("node:assert/strict");
+
+async function coordinateVisual(page) {
+  const editor = page.getByRole("textbox", {name:"消息", exact:true});
+  const replies = page.locator('article[data-author="assistant"][id^="msg-"]');
+  const send = async (text, expected) => {
+    const count = await replies.count();
+    await editor.fill(text);
+    await editor.press("Enter");
+    const reply = replies.nth(count);
+    await reply.getByText(expected, {exact:true}).first().waitFor({timeout:20000});
+    return reply;
+  };
+  await page.getByText("本地核心已连接", {exact:true}).waitFor();
+  await page.evaluate(() => {
+    window.__rawVisualText = false;
+    new MutationObserver(() => {
+      if ([...document.querySelectorAll("article[data-author=assistant] .body")].some(body =>
+        /"layout"\s*:\s*\{|"cells"\s*:\s*\[/.test(body.textContent))) window.__rawVisualText = true;
+    }).observe(document.body,{subtree:true,childList:true,characterData:true});
+  });
+  const periodic = await send("给我画一下这个元素周期表。", "坐标矩阵已交付。");
+  const table = periodic.locator(".coordinate-matrix");
+  const cells = await table.locator("tr").evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.textContent)));
+  assert.equal(cells.length,9);
+  assert(cells.every(row=>row.length===18));
+  assert.equal(new Set(cells.flat().filter(Boolean)).size,118);
+  assert.equal(cells.flat().filter(Boolean).length,118);
+  assert.equal(cells[0][0],"H");
+  assert.equal(cells[0][17],"He");
+  assert(cells[0].slice(1,17).every(text=>text===""));
+  assert.deepEqual([cells[7][2],cells[7][16],cells[8][2],cells[8][16]],["La","Lu","Ac","Lr"]);
+  await page.setViewportSize({width:390,height:760});
+  await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+  await periodic.getByText(/9 行 × 18 列/).waitFor();
+  assert.equal(await table.count(),0);
+  await periodic.getByRole("button",{name:"打开预览",exact:true}).press("Enter");
+  const preview = page.locator("aside.resource-panel");
+  assert.equal(await preview.locator(".coordinate-matrix td[data-filled]").count(),118);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+  await page.keyboard.press("Escape");
+  await preview.waitFor({state:"detached"});
+  await page.setViewportSize({width:1360,height:900});
+  await page.emulateMedia({colorScheme:"light"});
+  console.log("PASS 118 个元素经核心进入实际矩阵，核对坐标、空位和窄窗预览");
+  const room = await send("给我画一下这个会场座位图。", "过道留空。");
+  const row = room.locator(".coordinate-matrix tr").first();
+  assert.deepEqual(await row.locator("td").allTextContents(),["A1","A2","","A3",""]);
+  console.log("PASS 不同题材复用矩阵，过道不被补格");
+  const oversized = await send("给我画一下这个施工点的排布。", "按位置标注施工点。");
+  const link = oversized.getByRole("button", {name: /位置排布\.html/});
+  await link.waitFor();
+  assert(!/看这张图时/.test(await oversized.innerText()));
+  assert.equal(await preview.count(),0,"网页不自动打开");
+  await link.click();
+  const iframe = preview.frameLocator("iframe");
+  await iframe.getByRole("heading", {name:"施工区跨格结果"}).waitFor();
+  await preview.getByRole("button", {name:"关闭",exact:true}).click();
+  await preview.waitFor({state:"detached"});
+  const mixed = await send("给我画一下对照的场地布局，两张图。", "已有座位图可以照看。");
+  await mixed.getByRole("button", {name: /跨格施工图\.html/}).waitFor();
+  assert.equal(await mixed.locator(".coordinate-matrix").count(),1);
+  assert.match(await mixed.innerText(),/此说明独立成立/);
+  assert.doesNotMatch(await mixed.innerText(),/看这张图时/);
+  console.log("PASS 超限补图不重跑任务，既有内置图和正文保持；网页真实可打开");
+  const noWeb = await send("给我画一下这个跨格排布，不要网页。", "保留可读方案。");
+  await noWeb.getByText(/跨格施工图未能生成/).waitFor();
+  assert.equal(await noWeb.locator(".resource-chip, a").count(),0);
+  const failed = await send("给我画一下另一个跨格排布。", "此图已尝试。");
+  await failed.getByText(/跨格施工图未能生成/).waitFor();
+  assert.equal(await failed.locator(".resource-chip, a").count(),0);
+  await send("解释刚才常见的表达方式。", "坐标矩阵可以保留精确位置。");
+  console.log("PASS 禁止网页、网页也失败和纯说明，均无虚假链接");
+  const sankey = await send("桑基图是什么？给我画一个示例。", "示例使用假设数据，总量是 10。");
+  const figure = sankey.locator('figure[data-chart-kind="sankey"]');
+  await figure.waitFor();
+  await figure.locator(".ds-action-disclosure > summary").press("ArrowDown");
+  await figure.getByRole("button",{name:"数据",exact:true}).press("Enter");
+  const tab = figure.getByRole("table",{name:"图表数据"});
+  assert.deepEqual(await tab.locator("tbody tr").evaluateAll(rows=>rows.map(row=>
+    [...row.querySelectorAll("td")].map(cell=>cell.innerText))), [["来源","去向甲","7"],["来源","去向乙","3"]]);
+  assert.equal(await sankey.getByRole("link").count(),0);
+  await send("桑基图是什么？", "桑基图仅解释，不要求示例。");
+  console.log("PASS 先问图名再要示例仍走原生桑基图，核对两条实际流量；纯问答保持原样");
+  const repaired = await send("给我画一下双区坐标图。", "第一块有效，不要重做。");
+  await repaired.getByRole("region",{name:"已修第二块",exact:true}).waitFor();
+  assert.deepEqual(await repaired.locator(".coordinate-matrix").evaluateAll(tables => tables.map(
+    table=>[...table.querySelectorAll("td[data-filled]")].map(cell=>cell.textContent))),
+    [["A1","A2","A3","B4"],["甲","乙"]]);
+  assert.match(await repaired.innerText(),/第二块有一个位置错误/);
+  assert.equal(await repaired.locator(".resource-chip").count(),0,"重复坐标只修结构，不转网页");
+  const tooWide = await send("给我画一下大型场地分区。", "这次需要超过原生上限。");
+  await tooWide.getByRole("button",{name:/大幅分区图\.html/}).waitFor();
+  assert.equal(await tooWide.locator(".coordinate-matrix").count(),0);
+  assert.equal(await page.evaluate(()=>window.__rawVisualText),false);
+  console.log("PASS 重复坐标只修第二块；首轮明确超限直接用网页；重试不泄漏协议 JSON");
+
+}
+
+module.exports={coordinateVisual};
