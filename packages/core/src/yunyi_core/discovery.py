@@ -16,7 +16,7 @@ from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
 from .discovery_value import ValueRanking, article, current_focus
 from .errors import UserError
 from .execution_trust import DISCOVERY_SUMMARY, TRUST_SETTING
-from .storage import message, setting
+from .storage import message, save_setting, setting
 
 REQUEST = re.compile(
     r"(?:请(?:帮我)?|帮我)?\s*(?:为(?P<project>[\w .-]{1,60}?)\s*)?"
@@ -32,6 +32,9 @@ IMPORTANT = re.compile(r"breaking|security|vulnerab|不兼容|破坏性|安全�
 AFFECTED = re.compile(r"\b(?:affects?|impacts?|vulnerable versions?|affected versions?)\b|影响版本|受影响版本", re.I)
 UNCERTAIN = re.compile(r"\b(?:no|not|unaffected|may|might|potential|if|except)\b|未受影响|不影响|可能|除外", re.I)
 MAX_WATCHES = 16
+INBOX = "discovery_inbox"
+EMPTY_INTERVAL = timedelta(hours=2)
+CAPABILITY_GRACE_SECONDS = 5
 # 这是来源与示例目录，不是仓库特有采集逻辑；可显式指定其他公开仓库。
 CATALOG = (
     ("OpenUI", "thesysdev/openui", ("stream", "render", "flowchart", "流式", "渲染", "流程图")),
@@ -339,6 +342,9 @@ class Discovery:
         self.worker_lock = Lock()
         self.feed_worker = None
         self.next_scan = 0
+        self.next_check = 0
+        self.inbox_lock = Lock()
+        self.capability_grace = None
         self.ranking = ValueRanking(value_answer, self._ranking_input, background.emit) if value_answer else None
 
     def follow(self, project, repo, terms=None, installed="", urgent=False, source=None):
@@ -497,11 +503,18 @@ class Discovery:
             [focus.goal, focus.task], ensure_ascii=False
         ).encode()).hexdigest() + ":"
 
-    def _value_rows(self, db, focus, hidden, now, *, include_groups=False):
-        if not focus:
+    def _selection(self, focus, users):
+        if focus:
+            return _interests([{"body": text} for text in (focus.goal, focus.task) if text]), self._batch_scope(focus)
+        interests = _interests(users)
+        # 近期兴趣只供本地筛选，不构造模型上下文，也不拼接不同话题的证据。
+        stable = json.dumps(interests, ensure_ascii=False, sort_keys=True)
+        return interests, "recent:" + hashlib.sha256(stable.encode()).hexdigest() + ":"
+
+    def _value_rows(self, db, focus, hidden, now, *, include_groups=False, users=()):
+        interests, scope = self._selection(focus, users)
+        if not interests and not (focus and focus.model):
             return []
-        interests = _interests([{"body": text} for text in (focus.goal, focus.task) if text])
-        scope = self._batch_scope(focus)
         raw = [{**row, "interest": _matching_subject(row["title"], row["summary"], interests),
                 "local_value": _local_relevance(row, interests)}
                for row in self._public_signals(db, now) if not _batch(row)[0]]
@@ -546,31 +559,49 @@ class Discovery:
             )}
             return focus, [article(key, row) for key, row in self._value_rows(db, focus, hidden, now)]
 
-    def ignore_pending(self, db, messages):
-        now = datetime.now(timezone.utc)
+    @staticmethod
+    def now():
+        return datetime.now(timezone.utc)
+
+    def _pending_ids(self, db, messages, now):
         users = _recent(messages, now)
-        if focus := self._focus(db, users):
-            hidden = {row["id"] for row in db.execute(
-                "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
-            )}
-            scope = self._batch_scope(focus)
-            rows = self._value_rows(db, focus, hidden, now, include_groups=True)
-            keys = {scope + key for group in rows for row in group
-                    for key in (_signal_key(row), _key(row["title"]))}
-            db.executemany(
-                "INSERT INTO discovery_dismissal(id,until) VALUES (?,?) "
-                "ON CONFLICT(id) DO UPDATE SET until=excluded.until",
-                [(key, (now + FRESH).isoformat()) for key in keys],
-            )
+        focus = self._focus(db, users)
+        hidden = {row["id"] for row in db.execute(
+            "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
+        )}
+        _, scope = self._selection(focus, users)
+        groups = self._value_rows(db, focus, hidden, now, include_groups=True, users=users)
+        return sorted({scope + key for group in groups for row in group
+                       for key in (_signal_key(row), _key(row["title"]))})
 
     def changed(self):
         if self.ranking:
             self.ranking.dirty.set()
 
-    def snapshot(self, db, messages, *, historical=False, model_ready=True, all_matches=False):
+    def snapshot(self, db, messages, *, historical=False, model_ready=True):
         if historical:
             return {"items": []}
-        now = datetime.now(timezone.utc)
+        inbox = setting(db, INBOX, {})
+        if inbox.get("items"):
+            return {"items": inbox["items"]}
+        now = self.now()
+        candidates = self._candidates(db, messages, now, model_ready=model_ready)
+        items = [item for item in candidates if item["kind"] == "change"][:2]
+        suggestions = [item for item in candidates if item["kind"] == "capability"]
+        if not items and suggestions and self.feeds:
+            # 给并行采集、排序短暂先机，避免一条快速提示长期挡住相关资讯。
+            if self.capability_grace is None:
+                self.capability_grace = monotonic() + CAPABILITY_GRACE_SECONDS
+            if monotonic() < self.capability_grace:
+                return {"items": []}
+        items += suggestions[:3 - len(items)]
+        if items:
+            self.capability_grace = None
+            save_setting(db, INBOX, {"items": items, "pending": self._pending_ids(db, messages, now),
+                                     "batch": [item["id"] for item in candidates]})
+        return {"items": items}
+
+    def _candidates(self, db, messages, now, *, model_ready):
         users = _recent(messages, now)
         blocked = not self.background.trust.permits("background")
         project = self.watch_context(db, list(reversed(users)))["project"] if users and not blocked else None
@@ -579,13 +610,13 @@ class Discovery:
             "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
         )}
         focus = self._focus(db, users)
-        selected = self._value_rows(db, focus, hidden, now) if focus else []
+        selected = self._value_rows(db, focus, hidden, now, users=users)
         by_value = self.ranking.projection(focus, [article(key, row) for key, row in selected]) if (
             focus and focus.model and self.ranking) else {}
         for key, row in selected:
             if row["local_value"]:
                 point = row["summary"][:88].strip().rstrip("。.!！")
-                by_value.setdefault(key, (2, f"来源摘要：{point}。可核对这项变化是否能解决当前卡点。"))
+                by_value.setdefault(key, (2, f"来源摘要：{point}。可核对这项变化是否解决此前关注的问题。"))
         candidates = self._explicit_signals(db, _interests(users), project, now) if not blocked else []
         ranked = [(key, row) for key, row in selected if key in by_value]
         ranked.sort(key=lambda pair: -by_value[pair[0]][0])
@@ -598,7 +629,7 @@ class Discovery:
             key = _signal_key(row)
             if key in by_value:
                 reason = by_value[key][1]
-                draft = f"请核实这条消息，并看看能怎样帮我解决当前问题：{row['url']}"
+                draft = f"请核实这条消息，说明发生了什么变化、有哪些适用场景：{row['url']}"
             elif "project" in row:
                 reason = f"你在跟进「{row['project']}」的项目更新。"
                 draft = f"核对这次 {row['feed']} 更新对「{row['project']}」的实际影响。来源：{row['url']}"
@@ -610,8 +641,6 @@ class Discovery:
                 continue
             items.append({"id": key, "kind": "change", "title": row["title"], "reason": reason,
                           "draft": draft, "source": {"label": row["feed"], "url": row["url"], "time": row["published"]}})
-            if not all_matches and len(items) == 2:
-                break
         used = {row["id"] for row in db.execute("SELECT id FROM capability_use")}
         # 直接使用旧版真实产物/观察也算用过；不读取历史回答里模型自称做过的事。
         for row in db.execute("SELECT DISTINCT kind FROM resource WHERE source='assistant' AND kind IN ('web','document','code')"):
@@ -637,8 +666,8 @@ class Discovery:
                                                       "reason": reason, "draft": draft}))
                         break
         ranked.sort(key=lambda row: (row[0], row[1]))
-        items.extend(row[2] for row in (ranked if all_matches else ranked[:3 - len(items)]))
-        return {"items": items}
+        items.extend(row[2] for row in ranked)
+        return items
 
     def batch_reminders(self, db, snapshots, *, historical=False):
         """Project fresh signals into complete CSV views, never into stored results."""
@@ -672,8 +701,11 @@ class Discovery:
                         "source": {"label": row["feed"], "url": row["url"], "time": row["published"]},
                     })
 
-    def dismiss(self, db, ids):
-        now = datetime.now(timezone.utc)
+    def dismiss(self, db, id=None, *, all=False):
+        now = self.now()
+        inbox = setting(db, INBOX, {})
+        shown = inbox.get("items", [])
+        ids = inbox.get("batch", []) if all else [id]
         rows = []
         for id in dict.fromkeys(ids):
             if not isinstance(id, str) or not re.fullmatch(r"(?:change:[a-f0-9]{24}|capability:[a-z-]{1,40})", id):
@@ -682,36 +714,60 @@ class Discovery:
                 raise UserError("这条发现已变化。")
             cutoff = (now + timedelta(days=14 if id.startswith("change:") else 7)).isoformat()
             rows.append((id, cutoff))
+        dismissed = set(ids)
+        for item in shown:
+            if item["id"] in dismissed and item["kind"] == "change":
+                rows.append((_key(item["title"]), (now + FRESH).isoformat()))
+        if all:
+            rows.extend((key, (now + FRESH).isoformat()) for key in inbox.get("pending", ()))
         db.executemany("INSERT INTO discovery_dismissal(id,until) VALUES (?,?) "
-                       "ON CONFLICT(id) DO UPDATE SET until=excluded.until", rows)
+                       "ON CONFLICT(id) DO UPDATE SET until=max(until,excluded.until)", rows)
+        remaining = [item for item in shown if item["id"] not in dismissed]
+        if shown and not remaining:
+            self.capability_grace = None
+            save_setting(db, INBOX, {"due": (now + EMPTY_INTERVAL).isoformat()})
+        elif remaining and len(remaining) != len(shown):
+            save_setting(db, INBOX, {**inbox, "items": remaining})
 
     def tick(self):
         """同本机任务轮询启动有界的后台读操作，不阻塞任务执行或会话请求。"""
         if self.stopping.is_set():
             return
         stamp = monotonic()
-        if stamp < self.next_scan or self.feed_worker and self.feed_worker.is_alive():
+        with self.inbox_lock:
+            grace_elapsed = bool(self.capability_grace and self.capability_grace <= stamp)
+            if grace_elapsed:
+                self.capability_grace = 0
+        if grace_elapsed:
+            self.background.emit("timeline", {})
+        if stamp < self.next_check or self.feed_worker and self.feed_worker.is_alive():
             return
-        self.next_scan = stamp + 2
-        with self.store.connect() as db:
-            users = [dict(row) for row in db.execute(
-                """SELECT id,role,body,created FROM message WHERE role='用户'
-                   ORDER BY id DESC LIMIT 24"""
-            )][::-1]
-            users = _recent(users, datetime.now(timezone.utc))
-            if not self._focus(db, users) and not (
-                self.background.trust.permits("background") and _interests(users)
-            ):
-                return
+        self.next_check = stamp + 2
+        now = self.now()
+        with self.inbox_lock, self.store.connect() as db:
+            inbox = setting(db, INBOX, {})
+            due = inbox.get("due")
+            forced = not inbox.get("items") and bool(due and due <= now.isoformat())
+            if not inbox.get("items") and not due:
+                save_setting(db, INBOX, {"due": (now + EMPTY_INTERVAL).isoformat()})
+            if not forced:
+                if stamp < self.next_scan:
+                    return
+                users = _recent([dict(row) for row in db.execute(
+                    "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
+                )][::-1], now)
+                if not self._focus(db, users) and not _interests(users):
+                    return
         self.next_scan = stamp + 60 * 60
         with self.worker_lock:
             if self.stopping.is_set():
                 return
-            self.feed_worker = Thread(target=self._scan, daemon=True, name="discovery-feeds")
+            self.feed_worker = Thread(target=self._scan, args=(due if forced else None,),
+                                      daemon=True, name="discovery-feeds")
             self.feed_worker.start()
 
-    def _scan(self):
-        now = datetime.now(timezone.utc)
+    def _scan(self, due=None):
+        now = self.now()
         has_rows = False
         ranking_changed = False
         for feed in self.feeds:
@@ -754,7 +810,13 @@ class Discovery:
                 expired = db.execute("DELETE FROM discovery_signal WHERE published<?", ((now - FRESH).isoformat(),)).rowcount
                 db.execute("DELETE FROM discovery_dismissal WHERE until<=?", (now.isoformat(),))
             has_rows = has_rows or bool(rows) or bool(expired)
-        if has_rows and not self.stopping.is_set():
+        if due and not self.stopping.is_set():
+            # 只有完成的采集才推进兜底时钟，采集中退出可在下次启动补查。
+            with self.inbox_lock, self.store.connect() as db:
+                inbox = setting(db, INBOX, {})
+                if inbox.get("due") == due and not inbox.get("items"):
+                    save_setting(db, INBOX, {"due": (now + EMPTY_INTERVAL).isoformat()})
+        if (has_rows or due) and not self.stopping.is_set():
             if ranking_changed:
                 self.changed()
             self.background.emit("timeline", {})

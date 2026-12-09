@@ -129,7 +129,7 @@ def main():
                 {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
             ]
         discovery_mode = os.environ.get("YUNYI_DISCOVERY_FIXTURE", "authorized") if args.discovery_value else None
-        if discovery_mode in {"fresh", "upgrade"}:
+        if discovery_mode in {"fresh", "upgrade", "lifecycle"}:
             def no_external_discovery(payload):
                 content = payload["messages"][-1]["content"]
                 if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
@@ -370,7 +370,7 @@ def main():
                             json.dumps([{"id": "fake", "context_window": 262144, **({"image_input": "supported"} if args.business_shell else {})}])))
                 save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
                 save_setting(db, "vault", "delivery-fixture")
-                if discovery_mode != "fresh":
+                if discovery_mode not in {"fresh", "lifecycle"}:
                     scope = {key: spec[0] for key, spec in CAPABILITIES.items()}
                     if discovery_mode == "authorized" or args.discovery or args.global_surface or args.ceo_review:
                         scope[DISCOVERY_SUMMARY] = 1

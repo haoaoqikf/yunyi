@@ -356,8 +356,9 @@ async function main() {
       } else if (runDiscoveryValue) {
         await require("../scenarios/discovery-value.cjs").discoveryValue(page, { data, events,
           request: packet => core.request(packet),
-          async restart() {
+          async restart(whileStopped) {
             await core.close();
+            whileStopped?.();
             core = start("delivery-core.py", data, forward);
             await core.ready;
             await page.reload();

@@ -105,12 +105,20 @@ if __name__ == "__main__":
         from email.utils import format_datetime
         from xml.etree.ElementTree import Element, SubElement, tostring
         from yunyi_core.batch_identity import TAG
+        from yunyi_core.discovery import Discovery
         from yunyi_core.discovery_feeds import Feed
 
         feeds = (
             Feed("示例浏览器官方博客", "https://example.test/feed", ("example.test",)),
             Feed("另一官方博客", "https://other.test/feed", ("other.test",)),
         )
+
+        lifecycle = args.discovery_value and os.environ.get("YUNYI_DISCOVERY_FIXTURE") == "lifecycle"
+        if lifecycle:
+            def clock():
+                path = data / "discovery-clock"
+                return datetime.now(timezone.utc) + timedelta(seconds=int(path.read_text() if path.exists() else "0"))
+            Discovery.now = staticmethod(clock)
 
         def feed_fixture(url):
             if args.global_surface or args.ceo_review:
@@ -140,7 +148,21 @@ if __name__ == "__main__":
                 ("Using incremental bundling with remote teams", "incremental-4", "A report examines shared workflows."),
                 ("Browser isolation changes for desktop clients", "browser-isolation", "A browser process is isolated."),
             ]
-            if args.discovery_value and os.environ.get("YUNYI_DISCOVERY_FIXTURE") in {"fresh", "upgrade"}:
+            if lifecycle:
+                if feed_index == 0:
+                    with (data / "discovery-scans").open("a") as out:
+                        out.write("scan\n")
+                articles = []
+                if (data / "discovery-stage").exists():
+                    articles = [
+                        ("CSS scrolling fix lands", "css-scroll",
+                         "The patch fixes repeated jumps in embedded WebView content."),
+                        ("CSS keyboard focus restored", "css-focus",
+                         "The update fixes broken navigation in embedded WebView menus."),
+                        ("Dagre diagram export improves", "dagre-export",
+                         "The update fixes the PDF export view in DiagramLab."),
+                    ]
+            elif args.discovery_value and os.environ.get("YUNYI_DISCOVERY_FIXTURE") in {"fresh", "upgrade"}:
                 articles = [
                     ("CSS scrolling fix lands", "css-scroll", "The patch fixes repeated jumps in embedded WebView content."),
                     ("CSS compatibility release", "css", "Routine CSS property release notes for Chromium."),

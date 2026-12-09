@@ -141,7 +141,9 @@ async function discovery(page, { calls, request, restart, events }) {
   await send("试着生成这个网页，看看能不能保存。", "第一次没有保存网页。");
   assert.ok((await items()).some(item => item.id === capability.id), "生成失败不能记录为用过");
   await send("直接帮我生成一个网页，里面有一个操作按钮。", "本轮网页已经生成。");
-  await wait(async () => !(await items()).some(item => item.id === capability.id));
+  assert.ok((await items()).some(item => item.id === capability.id), "已显示能力只在忽略后收起");
+  await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
+  await noPanel();
 
   await restart();
   await send("接着讨论可操作的网页交互，但先不用做文件。", "可以继续完善网页交互。");
@@ -156,7 +158,7 @@ async function discovery(page, { calls, request, restart, events }) {
   const novel = await wait(async () => (await items()).find(item => item.title === "Incremental bundling lands in Rivet"));
   assert.equal(novel.title, "Incremental bundling lands in Rivet");
   assert.match(novel.reason, /incremental bundling/);
-  assert.match(novel.draft, /核实.*当前问题/);
+  assert.match(novel.draft, /核实.*变化/);
   assert.match(novel.source.url, /^https:\/\/(?:example|other)\.test\/incremental$/);
   const writesBeforeNovelClick = writes();
   await panel.waitFor();

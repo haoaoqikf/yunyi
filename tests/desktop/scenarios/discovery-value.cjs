@@ -26,6 +26,74 @@ async function discoveryValue(page, { data, events, request, restart }) {
   const read = () => request({ version: 1, kind: "request", id: randomUUID(), method: "timeline", params: {} });
   const mode = process.env.YUNYI_DISCOVERY_FIXTURE || "authorized";
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  if (mode === "lifecycle") {
+    page.setDefaultTimeout(10000);
+    const scans = () => {
+      const file = path.join(data, "discovery-scans");
+      return fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split("\n").length : 0;
+    };
+    const advance = seconds => {
+      const target = path.join(data, "discovery-clock");
+      fs.writeFileSync(target + ".tmp", String(seconds));
+      fs.renameSync(target + ".tmp", target);
+    };
+    const waitScan = async n => {
+      for (let i = 0; i < 100; i++) {
+        if (scans() >= n) return;
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      assert.fail("兜底到期未采集");
+    };
+    const blank = () => panel.waitFor({ state: "detached" });
+    const ignore = name => panel.getByRole("button", { name: `忽略：${name}`, exact: true }).click();
+    const all = () => panel.getByRole("button", { name: "全部忽略", exact: true }).click();
+
+    await page.getByText("本地核心已连接", { exact: true }).waitFor();
+    await blank();
+    advance(7100);
+    await restart();
+    await page.waitForTimeout(2400);
+    assert.equal(scans(), 0, "未满两小时且没有主题，不得提前强制采集");
+    advance(7250);
+    await waitScan(1);
+    assert.deepEqual((await read()).result.discovery.items, [], "到期但没有合适内容仍为空");
+    await blank();
+    await page.waitForTimeout(2400);
+    assert.equal(scans(), 1, "空结果不得连续采集");
+    console.log("PASS 到期即主动刷新，空结果保持安静");
+
+    fs.writeFileSync(path.join(data, "discovery-stage"), "1");
+    await send("我在看 CSS 和 WebView。", "已收到，继续处理。");
+    advance(14600);
+    await waitScan(2);
+    const a = "CSS scrolling fix lands", b = "CSS keyboard focus restored";
+    await entry(a).waitFor();
+    await entry(b).waitFor();
+    await entry(a).click();
+    assert.match(await box.inputValue(), /css-scroll/);
+    await box.clear();
+    await ignore(a);
+    await entry(a).waitFor({ state: "detached" });
+    await entry(b).waitFor();
+    await send("换个话题，我正在研究 Dagre 和 DiagramLab 的工作流。", "已收到，继续处理。");
+    advance(14600 + 10 * 86400);
+    await restart();
+    await entry(b).waitFor();
+    assert.deepEqual((await read()).result.discovery.items.map(i => i.title), [b],
+      "跨话题、来源过期和重启保留原卡，点击不算忽略");
+    await all();
+    await blank();
+
+    const beforeResume = scans();
+    await restart(() => advance(14600 + 10 * 86400 + 7300));
+    await waitScan(beforeResume + 1);
+    await blank();
+    assert.deepEqual((await read()).result.discovery.items, [], "离线错过到期后补查，但旧卡不复活");
+    assert.equal(fs.existsSync(path.join(data, "unexpected-discovery-model-call")), false);
+    assert.ok(!events.some(e => e.name === "reminder"));
+    console.log("PASS 无任务用近期兴趣、部分忽略、切题、长期保留、重启与全部清空");
+    return;
+  }
   if (mode !== "authorized") {
     const heading = "CSS scrolling fix lands";
     const later = "CSS focus restoration update";
@@ -49,6 +117,8 @@ async function discoveryValue(page, { data, events, request, restart }) {
     await entry(later).waitFor();
     assert.equal(await entry(heading).count(), 0, "忽略不因重启复现");
     await send("换个话题，我正在研究海水淡化的维护成本。", "已收到，继续处理。");
+    await entry(later).waitFor();
+    await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
     await panel.waitFor({ state: "detached" });
     assert.equal(await entry(later).count(), 0, "新任务没有匹配项就不展示");
     assert.equal(fs.existsSync(path.join(data, "unexpected-discovery-model-call")), false);
@@ -78,22 +148,22 @@ async function discoveryValue(page, { data, events, request, restart }) {
   await send("设定发现任务：CSS 复核旧任务", "已设定发现任务：CSS 复核旧任务。");
   await marker("late");
   await send("设定发现任务：CSS 新话题任务", "已设定发现任务：CSS 新话题任务。");
-  assert.equal(await entry(explored).count(), 0, "任务切换后不得继续显示旧结果");
+  await entry(explored).waitFor(); // 已展示的卡片不因切换任务而消失。
   fs.writeFileSync(path.join(data, "discovery-release"), "");
   await marker("new");
   await page.waitForTimeout(400);
-  assert.equal(await entry(explored).count(), 0, "晚到结果不得越过版本，空判断不走规则");
+  assert.equal(await entry(explored).count(), 1, "晚到结果不可替换保留中的卡片");
   assert.equal(await entry(baseline).count(), 0);
   await send("设定发现任务：CSS 核对故障边界", "已设定发现任务：CSS 核对故障边界。");
   await marker("fallback");
   await page.waitForTimeout(500);
   assert.equal(await entry(baseline).count(), 0, "无效证据不能显示，也不回退旧新闻");
-  assert.equal(await entry(explored).count(), 0);
+  assert.equal(await entry(explored).count(), 1);
   await send("设定发现任务：CSS 模型服务不可用", "已设定发现任务：CSS 模型服务不可用。");
   await marker("offline");
   await page.waitForTimeout(500);
   assert.equal(await entry(baseline).count(), 0, "供应商失败也不回退旧新闻");
-  assert.equal(await entry(explored).count(), 0);
+  assert.equal(await entry(explored).count(), 1);
   await send("早上好", "闲聊仍可正常回复。");
   assert.equal(count(), 5, "闲聊和刷新不应重发判断");
   await send("设定发现任务：CSS 恢复任务", "已设定发现任务：CSS 恢复任务。");

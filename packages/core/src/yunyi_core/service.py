@@ -720,18 +720,9 @@ class Service:
     def dismiss_discovery(self, id=None, all=False):
         if type(all) is not bool or (all and id is not None) or (not all and not isinstance(id, str)):
             raise UserError("请选择要忽略的发现。")
-        with self.store.connect() as db:
+        with self.discovery.inbox_lock, self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if all:
-                messages = timeline(db)["messages"]
-                snapshot = self.discovery.snapshot(
-                    db, messages, model_ready=self._discovery_model_ready(db), all_matches=True,
-                )
-                ids = [item["id"] for item in snapshot["items"]]
-                self.discovery.ignore_pending(db, messages)
-            else:
-                ids = [id]
-            self.discovery.dismiss(db, ids)
+            self.discovery.dismiss(db, id, all=all)
         self.emit("timeline", {})
         return {"saved": True}
 
@@ -759,7 +750,7 @@ class Service:
         with self.config.lock:
             self.surfaces.expire_configs()
         analyses = self.supply_analyses.snapshot(at)
-        with self.store.connect() as db:
+        with self.discovery.inbox_lock, self.store.connect() as db:
             result = timeline(db, at)
             self.discovery.batch_reminders(db, analyses, historical=at is not None)
             result["discovery"] = self.discovery.snapshot(
