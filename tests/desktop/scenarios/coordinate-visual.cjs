@@ -115,7 +115,24 @@ async function coordinateVisual(page) {
   assert.equal(await textOnly.locator(".coordinate-matrix, .resource-chip").count(),0);
   console.log("PASS 跨轮不能内置时工具单独补网页；明确拒绝时不创建网页；只要文字时拒绝误调用");
 
-
+  const catalog = await send("你都支持哪些图表类型？", "下面是图表类型。部分使用场景可以拖动滑杆查看不同参数。");
+  await catalog.getByRole("table").nth(1).waitFor();
+  assert.equal(await catalog.getByRole("table").count(), 2);
+  assert.doesNotMatch(await catalog.innerText(), /未完整生成|未能生成/);
+  assert.match(await catalog.innerText(), /可以拖动滑杆查看不同参数/);
+  const partial = await send("请画一张订单折线图，再加一个滑杆来调整订单数量。", "周二订单增加。");
+  const line = partial.locator('figure[data-chart-kind="line"]');
+  await line.waitFor();
+  const warning = partial.getByText("交互面板未完整生成。", {exact:true});
+  await warning.waitFor();
+  assert.equal(await partial.getByRole("slider").count(), 0);
+  assert.equal(await line.evaluate((node) => {
+    const warning = [...node.closest("article").querySelectorAll("p")]
+      .find((p) => p.textContent.trim() === "交互面板未完整生成。");
+    return Boolean(warning && (node.compareDocumentPosition(warning) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }),true,"提醒在已交付的图之后");
+  assert.match(await partial.innerText(), /来源：示例订单/);
+  console.log("PASS 介绍性问答保留两张表且不误报；明确滑杆请求仍校验，部分失败就地标记");
 }
 
 module.exports={coordinateVisual};

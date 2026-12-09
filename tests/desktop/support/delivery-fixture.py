@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from runpy import run_path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -11,7 +12,7 @@ from threading import Thread
 from time import monotonic, sleep
 
 from yunyi_core.config import Config
-from yunyi_core.execution_trust import CAPABILITIES, DISCOVERY_VALUE
+from yunyi_core.execution_trust import CAPABILITIES, DISCOVERY_SUMMARY
 from yunyi_core.storage import Store, message, save_setting
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -127,7 +128,16 @@ def main():
                 # 保存网页后故意暂停增量流，确认用户可以在预览中操作并停止模型。
                 {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
             ]
-        if args.discovery_value:
+        discovery_mode = os.environ.get("YUNYI_DISCOVERY_FIXTURE", "authorized") if args.discovery_value else None
+        if discovery_mode in {"fresh", "upgrade"}:
+            def no_external_discovery(payload):
+                content = payload["messages"][-1]["content"]
+                if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
+                    (data / "unexpected-discovery-model-call").touch()
+                    raise AssertionError("未授权不得把任务发送给评估模型")
+                return {"kind": "text", "text": "已收到，继续处理。"}
+            steps = [no_external_discovery] * 4
+        elif args.discovery_value:
             steps = run_path(str(Path(__file__).with_name("discovery-value-model.py")))["make_steps"](data)
         if args.discovery:
             steps = [
@@ -360,10 +370,11 @@ def main():
                             json.dumps([{"id": "fake", "context_window": 262144, **({"image_input": "supported"} if args.business_shell else {})}])))
                 save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
                 save_setting(db, "vault", "delivery-fixture")
-                save_setting(db, "execution_trust", {"revision": 1, "granted": {
-                    key: spec[0] for key, spec in CAPABILITIES.items()
-                    if not args.discovery_value or key != DISCOVERY_VALUE
-                }})
+                if discovery_mode != "fresh":
+                    scope = {key: spec[0] for key, spec in CAPABILITIES.items()}
+                    if discovery_mode == "authorized" or args.discovery or args.global_surface or args.ceo_review:
+                        scope[DISCOVERY_SUMMARY] = 1
+                    save_setting(db, "execution_trust", {"revision": 1, "granted": scope})
             marker.write_text(json.dumps({"pdf": url, "watch_script": WATCH_SCRIPT if args.suggestions else None,
                                           "global_surface": args.global_surface}),
                               encoding="utf-8")

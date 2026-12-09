@@ -15,7 +15,7 @@ from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, u
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
 from .discovery_value import ValueRanking, article, current_focus
 from .errors import UserError
-from .execution_trust import CAPABILITIES, DISCOVERY_VALUE, TRUST_SETTING
+from .execution_trust import DISCOVERY_SUMMARY, TRUST_SETTING
 from .storage import message, setting
 
 REQUEST = re.compile(
@@ -238,6 +238,29 @@ def _matching_subject(title, summary, turns):
         if len(independent) >= 2:
             return max((turn[key] for key in independent), key=lambda item: (item[1], len(item[0]), item[0]))[0]
     return None
+
+
+# A local recommendation needs a concrete change and two distinct anchors
+# from the same task/goal. A project name alone is only a recall hint.
+_CHANGE_EVIDENCE = re.compile(
+    r"\b(?:fix(?:es|ed)?|resolv(?:es|ed)|adds?|introduc(?:es|ed)|restor(?:es|ed)|"
+    r"prevent(?:s|ed)?|supports?|changes?|releases?|ships?|compatibility|regression|benchmarks?)\b"
+    r"|修复|解决|新增|引入|恢复|防止|支持|兼容|回归|基准|实测|暂缓",
+    re.I,
+)
+
+
+def _local_relevance(row, turns):
+    title, summary = row["title"], row["summary"]
+    if len(summary) < 12 or not _CHANGE_EVIDENCE.search(summary):
+        return False
+    for turn in turns:
+        names = {key: {label} for key, (label, _) in turn.items()}
+        headed = _article_topics(title, names)
+        explained = _article_topics(summary, names)
+        if any(a != b and a not in b and b not in a for a in headed for b in explained):
+            return True
+    return False
 
 
 def _recent(messages, now):
@@ -463,25 +486,35 @@ class Discovery:
                        for row in group)
 
     def _focus(self, db, users):
-        if not self.ranking:
-            return None
         trust = setting(db, TRUST_SETTING, {"revision": 0, "granted": {}})
-        if any(trust["granted"].get(key) != CAPABILITIES[key][0] for key in ("background", DISCOVERY_VALUE)):
-            return None
-        return current_focus(db, users, trust["revision"])
+        return current_focus(db, users, trust["revision"],
+                             share_summary=trust["granted"].get(DISCOVERY_SUMMARY) == 1)
 
-    def _value_rows(self, db, focus, users, hidden, now):
+    @staticmethod
+    def _batch_scope(focus):
+        # Stable across restart and provider changes, but never crosses tasks.
+        return "pending:" + hashlib.sha256(json.dumps(
+            [focus.goal, focus.task], ensure_ascii=False
+        ).encode()).hexdigest() + ":"
+
+    def _value_rows(self, db, focus, hidden, now, *, include_groups=False):
         if not focus:
             return []
-        anchor = max(focus.version[:2])
-        task_users = [row for row in users if row["id"] <= anchor]
-        interests = [*_interests(task_users), *_interests([{"body": text} for text in (focus.goal, focus.task) if text])]
-        raw = [{**row, "interest": _matching_subject(row["title"], row["summary"], interests)}
+        interests = _interests([{"body": text} for text in (focus.goal, focus.task) if text])
+        scope = self._batch_scope(focus)
+        raw = [{**row, "interest": _matching_subject(row["title"], row["summary"], interests),
+                "local_value": _local_relevance(row, interests)}
                for row in self._public_signals(db, now) if not _batch(row)[0]]
-        groups = self._groups(raw)
+        groups = [group for group in self._groups(raw)
+                  if self._visible_group(group, hidden) and not any(
+                      scope + key in hidden for row in group for key in (_signal_key(row), _key(row["title"]))
+                  )]
+        if include_groups:
+            return groups
         direct, feeds = [], {}
         for group in groups:
-            row = next((row for row in group if row["interest"]), group[0])
+            row = next((row for row in group if row["local_value"]),
+                       next((row for row in group if row["interest"]), group[0]))
             item = _signal_key(row), row, group
             if row["interest"]:
                 direct.append(item)
@@ -497,8 +530,7 @@ class Discovery:
                     break
             if len(exploratory) == 20:
                 break
-        return [(key, row) for key, row, group in direct[:20] + exploratory
-                if self._visible_group(group, hidden)]
+        return [(key, row) for key, row, _ in direct[:20] + exploratory]
 
     def _ranking_input(self):
         with self.store.connect() as db:
@@ -507,12 +539,12 @@ class Discovery:
                 "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
             )][::-1], now)
             focus = self._focus(db, users)
-            if not focus:
+            if not focus or not focus.model:
                 return None, []
             hidden = {row["id"] for row in db.execute(
                 "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
             )}
-            return focus, [article(key, row) for key, row in self._value_rows(db, focus, users, hidden, now)]
+            return focus, [article(key, row) for key, row in self._value_rows(db, focus, hidden, now)]
 
     def ignore_pending(self, db, messages):
         now = datetime.now(timezone.utc)
@@ -521,8 +553,15 @@ class Discovery:
             hidden = {row["id"] for row in db.execute(
                 "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
             )}
-            rows = self._value_rows(db, focus, users, hidden, now)
-            self.ranking.ignore_pending(focus, [article(key, row) for key, row in rows])
+            scope = self._batch_scope(focus)
+            rows = self._value_rows(db, focus, hidden, now, include_groups=True)
+            keys = {scope + key for group in rows for row in group
+                    for key in (_signal_key(row), _key(row["title"]))}
+            db.executemany(
+                "INSERT INTO discovery_dismissal(id,until) VALUES (?,?) "
+                "ON CONFLICT(id) DO UPDATE SET until=excluded.until",
+                [(key, (now + FRESH).isoformat()) for key in keys],
+            )
 
     def changed(self):
         if self.ranking:
@@ -539,9 +578,14 @@ class Discovery:
         hidden = {row["id"] for row in db.execute(
             "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
         )}
-        focus = self._focus(db, users) if not blocked else None
-        selected = self._value_rows(db, focus, users, hidden, now) if focus else []
-        by_value = self.ranking.projection(focus, [article(key, row) for key, row in selected]) if focus else {}
+        focus = self._focus(db, users)
+        selected = self._value_rows(db, focus, hidden, now) if focus else []
+        by_value = self.ranking.projection(focus, [article(key, row) for key, row in selected]) if (
+            focus and focus.model and self.ranking) else {}
+        for key, row in selected:
+            if row["local_value"]:
+                point = row["summary"][:88].strip().rstrip("。.!！")
+                by_value.setdefault(key, (2, f"来源摘要：{point}。可核对这项变化是否能解决当前卡点。"))
         candidates = self._explicit_signals(db, _interests(users), project, now) if not blocked else []
         ranked = [(key, row) for key, row in selected if key in by_value]
         ranked.sort(key=lambda pair: -by_value[pair[0]][0])
@@ -643,7 +687,7 @@ class Discovery:
 
     def tick(self):
         """同本机任务轮询启动有界的后台读操作，不阻塞任务执行或会话请求。"""
-        if not self.background.trust.permits("background") or self.stopping.is_set():
+        if self.stopping.is_set():
             return
         stamp = monotonic()
         if stamp < self.next_scan or self.feed_worker and self.feed_worker.is_alive():
@@ -651,25 +695,27 @@ class Discovery:
         self.next_scan = stamp + 2
         with self.store.connect() as db:
             users = [dict(row) for row in db.execute(
-                """SELECT role,body,created FROM message WHERE role='用户'
-                   ORDER BY id DESC LIMIT 12"""
+                """SELECT id,role,body,created FROM message WHERE role='用户'
+                   ORDER BY id DESC LIMIT 24"""
             )][::-1]
-        if not _interests(_recent(users, datetime.now(timezone.utc))):
-            return
+            users = _recent(users, datetime.now(timezone.utc))
+            if not self._focus(db, users) and not (
+                self.background.trust.permits("background") and _interests(users)
+            ):
+                return
         self.next_scan = stamp + 60 * 60
-        revision = self.background.trust.snapshot()["revision"]
         with self.worker_lock:
             if self.stopping.is_set():
                 return
-            self.feed_worker = Thread(target=self._scan, args=(revision,), daemon=True, name="discovery-feeds")
+            self.feed_worker = Thread(target=self._scan, daemon=True, name="discovery-feeds")
             self.feed_worker.start()
 
-    def _scan(self, revision):
+    def _scan(self):
         now = datetime.now(timezone.utc)
         has_rows = False
         ranking_changed = False
         for feed in self.feeds:
-            if self.stopping.is_set() or not self.background.trust.permits("background"):
+            if self.stopping.is_set():
                 return
             try:
                 rows = tuple(parse_feed(feed, self.fetch(feed.url), now))
@@ -679,7 +725,7 @@ class Discovery:
                 return
             with self.store.connect() as db:
                 db.execute("BEGIN IMMEDIATE")
-                if setting(db, TRUST_SETTING, {}).get("revision") != revision or self.stopping.is_set():
+                if self.stopping.is_set():
                     return
                 for url, label, title, summary, published, identity in rows:
                     project, batch = identity or (None, None)
@@ -708,7 +754,7 @@ class Discovery:
                 expired = db.execute("DELETE FROM discovery_signal WHERE published<?", ((now - FRESH).isoformat(),)).rowcount
                 db.execute("DELETE FROM discovery_dismissal WHERE until<=?", (now.isoformat(),))
             has_rows = has_rows or bool(rows) or bool(expired)
-        if has_rows and not self.stopping.is_set() and self.background.trust.permits("background"):
+        if has_rows and not self.stopping.is_set():
             if ranking_changed:
                 self.changed()
             self.background.emit("timeline", {})

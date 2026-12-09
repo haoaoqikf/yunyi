@@ -18,7 +18,7 @@ from .delegation import Delegations
 from .data_workbench import DataWorkbenches
 from .supply_analysis import SupplyAnalyses
 from .errors import UserError
-from .execution_trust import DISCOVERY_VALUE, ExecutionTrust
+from .execution_trust import ExecutionTrust
 from .high_impact import HighImpactActions
 from .background import BackgroundTasks
 from .discovery import CATALOG, REQUEST as DISCOVERY_REQUEST, Discovery
@@ -671,7 +671,7 @@ class Service:
             return self._discovery_value_command(text, intent)
         if re.fullmatch(r"(?:请)?(?:根据|按)(?:这份|当前)(?:分析|结果)(?:写|生成|起草)(?:一份)?交接草稿", intent):
             return self.supply_analyses.handoff_draft(text, structured_id)
-        if intent == "开启全局执行授权" and not self.trust.permits(DISCOVERY_VALUE):
+        if intent == "开启全局执行授权" and not self.trust.permits("background"):
             return self._show_trust(text, "grant")
         if not re.search(r"[?？]", text) and (command := DISCOVERY_REQUEST.fullmatch(intent)):
             return self._discovery_request(text, command)
@@ -724,11 +724,11 @@ class Service:
             db.execute("BEGIN IMMEDIATE")
             if all:
                 messages = timeline(db)["messages"]
-                self.discovery.ignore_pending(db, messages)
                 snapshot = self.discovery.snapshot(
                     db, messages, model_ready=self._discovery_model_ready(db), all_matches=True,
                 )
                 ids = [item["id"] for item in snapshot["items"]]
+                self.discovery.ignore_pending(db, messages)
             else:
                 ids = [id]
             self.discovery.dismiss(db, ids)

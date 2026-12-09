@@ -1,7 +1,7 @@
 import pytest
 
 from yunyi_core.errors import UserError
-from yunyi_core.execution_trust import CAPABILITIES, DISCOVERY_VALUE, TRUST_SETTING, ExecutionTrust
+from yunyi_core.execution_trust import CAPABILITIES, DISCOVERY_SUMMARY, TRUST_SETTING, ExecutionTrust
 from yunyi_core.storage import Store, save_setting, setting
 
 
@@ -121,20 +121,19 @@ def test_emergency_stop_without_provider_revokes_and_cancels_waiting_delegation(
 
 
 @pytest.mark.parametrize("explicit", [False, True])
-def test_existing_discovery_consent_does_not_expand_old_global_scope(tmp_path, explicit):
+def test_regrant_keeps_only_explicit_existing_background_summary_consent(tmp_path, explicit):
     store = Store(tmp_path)
     with store.connect() as db:
         save_setting(db, TRUST_SETTING, {"revision": 1, "granted": {
-            name: version for name, version in scope().items() if name != DISCOVERY_VALUE
+            **scope(), **({DISCOVERY_SUMMARY: 1} if explicit else {})
         }})
-        save_setting(db, "discovery_semantic_enabled", explicit)
     trust = ExecutionTrust(store)
     assert trust.permits("background")
-    assert trust.permits(DISCOVERY_VALUE) is explicit
-    expected_revision = 2 if explicit else 1
-    assert trust.snapshot()["revision"] == expected_revision
-    assert ExecutionTrust(store).snapshot()["revision"] == expected_revision
+    assert DISCOVERY_SUMMARY not in trust.snapshot()["granted"]
+    assert DISCOVERY_SUMMARY not in scope()
+    trust.grant(1, scope())
     with store.connect() as db:
-        assert setting(db, "discovery_semantic_enabled") is None
+        assert (setting(db, TRUST_SETTING)["granted"].get(DISCOVERY_SUMMARY) == 1) is explicit
     trust.revoke()
-    assert not ExecutionTrust(store).permits(DISCOVERY_VALUE)
+    with store.connect() as db:
+        assert not setting(db, TRUST_SETTING)["granted"]

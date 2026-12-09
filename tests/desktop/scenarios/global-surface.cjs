@@ -405,7 +405,8 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await page.setViewportSize({ width: 420, height: 780 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   const scope = trust.getByRole("list", { name: "授权范围" });
-  assert.equal(await scope.getByRole("listitem").count(), 5);
+  assert.equal(await scope.getByRole("listitem").count(), 4);
+  assert.equal(await scope.getByText("发现推荐", { exact: true }).count(), 0);
   const capability = scope.getByRole("listitem").first();
   const [label, description] = await Promise.all([
     capability.locator("strong").boundingBox(), capability.locator("p").boundingBox(),

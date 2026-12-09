@@ -24,20 +24,44 @@ async function discoveryValue(page, { data, events, request, restart }) {
   }
   const count = () => fs.readdirSync(data).filter(s => s.startsWith("discovery-ranked-")).length;
   const read = () => request({ version: 1, kind: "request", id: randomUUID(), method: "timeline", params: {} });
+  const mode = process.env.YUNYI_DISCOVERY_FIXTURE || "authorized";
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  if (mode !== "authorized") {
+    const heading = "CSS scrolling fix lands";
+    const later = "CSS focus restoration update";
+    await send("查看当前授权", "当前执行授权");
+    const trust = page.getByRole("region", { name: "当前执行授权", exact: true }).last();
+    await trust.getByText(mode === "fresh" ? "未授权" : "已全局授权", { exact: true }).waitFor();
+    assert.equal(await trust.getByText("发现推荐", { exact: true }).count(), 0);
+    assert.equal(await panel.count(), 0);
+    const context = "我正在用 CSS 和 WebView 修复侧栏滚动。";
+    await send(context, "已收到，继续处理。");
+    await entry(heading).waitFor();
+    assert.equal(await entry("CSS compatibility release").count(), 0, "一个技术词不应出推荐");
+    assert.equal(await entry("A supermarket opening report").count(), 0);
+    await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
+    await panel.waitFor({ state: "detached" });
+    await restart();
+    await page.getByText("本地核心已连接", { exact: true }).waitFor();
+    assert.deepEqual((await read()).result.discovery.items.filter(x => x.kind === "change"), []);
+    fs.writeFileSync(path.join(data, "new-public-candidate"), "");
+    await restart();
+    await entry(later).waitFor();
+    assert.equal(await entry(heading).count(), 0, "忽略不因重启复现");
+    await send("换个话题，我正在研究海水淡化的维护成本。", "已收到，继续处理。");
+    await panel.waitFor({ state: "detached" });
+    assert.equal(await entry(later).count(), 0, "新任务没有匹配项就不展示");
+    assert.equal(fs.existsSync(path.join(data, "unexpected-discovery-model-call")), false);
+    assert.ok(!events.some(e => e.name === "reminder"), "发现不主动发通知");
+    console.log("PASS 发现自动运行，无独立授权、静默、去噪、忽略持久化、新材料可补充及换任务：" + mode);
+    return;
+  }
+  await send("查看当前授权", "当前执行授权");
+  const trust = page.getByRole("region", { name: "当前执行授权", exact: true }).last();
+  await trust.getByText("已全局授权", { exact: true }).waitFor();
+  assert.equal(await trust.getByText("发现推荐", { exact: true }).count(), 0);
   await send("我正在做 CSS 侧栏，怎么恢复任务？ https://private.test/fixture-private-phrase",
     "收到，先核对界面恢复。");
-  assert.equal(await entry(baseline).count(), 0, "没有授权时不退回旧新闻推荐");
-  assert.equal(count(), 0, "旧后台授权不能把摘要发给模型");
-  await send("开启全局执行授权", "后台任务需要全局执行授权。请确认是否开启。");
-  let grant = page.getByRole("region", { name: "授权云仪使用全部功能", exact: true }).last();
-  await grant.getByText("后台把简短任务摘要和公开候选发送给当前配置的模型，用于筛选推荐。", { exact: true }).waitFor();
-  await grant.getByRole("button", { name: "取消任务" }).click();
-  await grant.getByText("已取消开启授权。", { exact: true }).waitFor();
-  assert.equal(count(), 0, "取消不会授予后台模型用途");
-  await send("开启全局执行授权", "后台任务需要全局执行授权。请确认是否开启。");
-  grant = page.getByRole("region", { name: "授权云仪使用全部功能", exact: true }).last();
-  await grant.getByRole("button", { name: "永久授权全部功能" }).click();
   await marker("first");
   await entry(explored).waitFor();
   assert.equal(await entry(baseline).count(), 0, "只有关键词重合的发布不应抢占位置");
@@ -81,7 +105,7 @@ async function discoveryValue(page, { data, events, request, restart }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   assert.equal((await read()).result.discovery.items.length, 0, "忽略与候补同样跨重启生效");
   assert.ok(!events.some(e => e.name === "reminder"), "没有主动系统通知");
-  console.log("PASS 目标驱动发现：授权范围自动生效、旧授权和取消不外发、切题、故障不推荐、忽略与重启");
+  console.log("PASS 目标驱动发现：仅复用已明确授权的摘要用途、切题、故障不推荐、忽略与重启");
 }
 
 module.exports = { discoveryValue };

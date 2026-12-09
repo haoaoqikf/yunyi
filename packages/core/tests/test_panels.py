@@ -340,6 +340,57 @@ def test_native_panel_retries_when_requested_chart_is_missing(tmp_path, vault):
                    for request in provider.requests)
 
 
+def test_chart_catalog_explanation_does_not_promise_a_slider(tmp_path, vault):
+    from support import harness
+
+    body = "下面是图表类型。部分使用场景可以拖动滑杆查看不同参数。"
+    tables = [
+        {"type": "panel", "title": title, "layout": {
+            "type": "table", "columns": ["图种", "用途"],
+            "rows": [[first, "示例"], [second, "说明"]],
+        }}
+        for title, first, second in (
+            ("数值与统计类图形", "折线", "柱状"),
+            ("结构与关系类图形", "矩阵", "流程图"),
+        )
+    ]
+    steps = [{"kind": "text", "text": json.dumps(
+        {"body": body, "components": tables}, ensure_ascii=False)}]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        q = app.handlers["chat.send"](text="你都支持哪些图表类型？")["id"]
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == q)
+        assert reply["body"] == body
+        assert [part["title"] for part in reply["detail"]["components"]] == [table["title"] for table in tables]
+        assert len(provider.requests) == 1
+
+
+def test_explicit_slider_shortfall_keeps_chart_and_marks_only_missing_block(tmp_path, vault):
+    from support import harness
+
+    chart = {"type": "panel", "title": "订单变化", "layout": {
+        "type": "chart", "kind": "line", "x": {"label": "日期"}, "categories": ["周一", "周二"],
+        "series": [{"label": "订单", "values": [100, 120]}],
+    }}
+    invalid = {"type": "panel", "title": "调整订单", "layout": {"type": "slider", "bind": "orders"}}
+    response = "\n\n".join(json.dumps(entry, ensure_ascii=False) for entry in (
+        {"body": "周二订单增加。", "component": chart},
+        {"body": "参数配置", "component": invalid, "tail": "来源：示例订单。"},
+    ))
+    steps = [{"kind": "text", "text": response}] * 2
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        question = "请画一张订单折线图，再加一个滑杆来调整订单数量。"
+        q = app.handlers["chat.send"](text=question)["id"]
+        reply = next(row for row in app.timeline()["messages"] if row.get("reply_to") == q)
+        body = reply["body"]
+        kept, = reply["detail"]["components"]
+        assert kept["layout"]["kind"] == "line"
+        assert body.startswith("周二订单增加。")
+        assert kept["after"] < body.index("交互面板未完整生成。") < body.index("来源：示例订单。")
+        assert len(provider.requests) == 2
+        retry = json.dumps(provider.requests[1]["body"], ensure_ascii=False)
+        assert "面板校验后缺少 slider" in retry
+
+
 
 @pytest.mark.parametrize("wrong_table", [False, True])
 def test_explicit_comparison_recovers_missing_or_inconsistent_table(tmp_path, vault, wrong_table):

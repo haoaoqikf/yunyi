@@ -47,6 +47,20 @@ def replies():
         assert not context.get("tools"), "补图请求不拥有任何业务工具"
         return {"kind":"text","text":wire({"html":html})}
 
+    catalog = wire({"body":"下面是图表类型。部分使用场景可以拖动滑杆查看不同参数。", "components":[
+        panel(title, {"type":"table","columns":["图种","用途"],"rows":[[first,"示例"],[second,"说明"]]})
+        for title,first,second in (("数值与统计类图形","折线","柱状"),("结构与关系类图形","矩阵","流程图"))
+    ]})
+    order = panel("订单变化", {"type":"chart","kind":"line","x":{"label":"日期"},"categories":["周一","周二"],
+                               "series":[{"label":"订单","values":[100,120]}]})
+    missing_slider = wire({"body":"周二订单增加。","component":order}) + "\n\n" + wire({
+        "body":"参数配置","component":panel("调整订单", {"type":"slider","bind":"orders"}),
+        "tail":"来源：示例订单。",
+    })
+    def still_missing_slider(context):
+        assert any("面板校验后缺少 slider" in str(message.get("content")) for message in context["messages"])
+        return {"kind":"text","text":missing_slider}
+
     return [
         wire({"body":"按行列展示。","component":first,"tail":"看这张图时，先看第一行。"}),
         wire({"component":periodic,"body":"坐标矩阵已交付。"}),
@@ -89,4 +103,7 @@ def replies():
         "这次保留文字说明。",
         {"kind":"tool","name":"deliver_visual","args":{"title":"误触发","layout":seats["layout"]}},
         "只保留位置说明。",
+        catalog,
+        missing_slider,
+        still_missing_slider,
     ]

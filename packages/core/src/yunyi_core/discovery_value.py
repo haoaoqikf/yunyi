@@ -52,7 +52,7 @@ class Focus:
     task: str
     # 消息编号/显式修改编号防止 A→B→A 时旧工作接管；不参与内容缓存键。
     version: tuple
-    model: tuple
+    model: tuple | None
     provider_revision: str
 
     @property
@@ -60,10 +60,8 @@ class Focus:
         return (self.model, self.provider_revision, self.goal, self.task)
 
 
-def current_focus(db, users, trust_revision):
-    choice = setting(db, "model")
-    if not choice:
-        return None
+def current_focus(db, users, trust_revision, *, share_summary=False):
+    choice = setting(db, "model") if share_summary else None
     goal, fixed = setting(db, GOAL, {}), setting(db, TASK, {})
     task, version = "", 0
     for row in users:
@@ -83,11 +81,11 @@ def current_focus(db, users, trust_revision):
     goal_text = goal.get("text", "")
     if not task and not goal_text:
         return None
-    provider = db.execute("SELECT api,base_url,models FROM provider WHERE id=?", (choice["id"],)).fetchone()
-    if not provider:
-        return None
-    revision = hashlib.sha256(repr(tuple(provider)).encode()).hexdigest()
-    return Focus(goal_text, task, (goal.get("version", 0), version, trust_revision), (choice["id"], choice["model"]), revision)
+    provider = (db.execute("SELECT api,base_url,models FROM provider WHERE id=?", (choice["id"],)).fetchone()
+                if choice else None)
+    model = (choice["id"], choice["model"]) if provider else None
+    revision = hashlib.sha256(repr(tuple(provider)).encode()).hexdigest() if provider else ""
+    return Focus(goal_text, task, (goal.get("version", 0), version, trust_revision), model, revision)
 
 
 def article(id, row):
@@ -148,14 +146,6 @@ class ValueRanking:
         self.dirty.clear()
         self.worker = Thread(target=self._run, daemon=True, name="discovery-value")
         self.worker.start()
-
-    def ignore_pending(self, focus, items):
-        # 当前任务尚未判断的同批材料不能在关闭左栏后补上；
-        # 它们不写成全局忽略，换任务时仍可按新的目标独立判断。
-        with self.lock:
-            for item in items:
-                self.cache.setdefault(cache_key(focus, item), None)
-            self._trim()
 
     def _trim(self):
         while len(self.cache) > 1024:

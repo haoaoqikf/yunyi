@@ -140,7 +140,16 @@ if __name__ == "__main__":
                 ("Using incremental bundling with remote teams", "incremental-4", "A report examines shared workflows."),
                 ("Browser isolation changes for desktop clients", "browser-isolation", "A browser process is isolated."),
             ]
-            if args.discovery_value:
+            if args.discovery_value and os.environ.get("YUNYI_DISCOVERY_FIXTURE") in {"fresh", "upgrade"}:
+                articles = [
+                    ("CSS scrolling fix lands", "css-scroll", "The patch fixes repeated jumps in embedded WebView content."),
+                    ("CSS compatibility release", "css", "Routine CSS property release notes for Chromium."),
+                    ("A supermarket opening report", "supermarket", "The public supermarket now extends its opening hours."),
+                ]
+                if (data / "new-public-candidate").exists():
+                    articles.insert(0, ("CSS focus restoration update", "css-focus",
+                                        "The patch prevents focus loss in narrow embedded WebView layouts."))
+            elif args.discovery_value:
                 articles = [
                     ("Chromium CSS compatibility release", "css", "Routine CSS property release notes for Chromium."),
                     ("Keeping state after the inspector closes", "state", "An included regression test reopens the inspector and restores its selected state."),

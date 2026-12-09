@@ -92,3 +92,6 @@ npm run test:e2e:desktop -- delivery
 - Windows 安装版验收：打开对话里的公共项目文档链接，确认网页真正加载且没有弹出系统浏览器；在网页内顺序点两个同窗口链接再用工具栏返回。分别在 100% 与 125% 显示缩放拖分隔线、切全宽、缩放窗口、切换应用页面、关闭预览。网页不可盖住导航和输入区，也不能在重新布局时返回首页。另试离线失败和手动外开。只有实际运行 WebView2 才能签收这一项。
 
 复跑桑基图交叉流带：在本地浏览器环境设置 `YUNYI_PAIR_CROSSING_SANKEY=1`、`YUNYI_PAIR_OFFSET=26`、`YUNYI_PAIR_LIMIT=1`，运行 `npm run test:e2e:browser -- pairs-statistical`。该样例独立检查真实绘制的边线、四条起讫点和流量，以及键盘选中，不替换默认的组合数据。
+
+
+`discovery-value` 默认验证已明确放行的摘要用途；设置 `YUNYI_DISCOVERY_FIXTURE=fresh` 或 `upgrade`，可用同一浏览器入口分别验证无执行授权的新装、以及只保留原全局授权的升级。测试供应商和公开源响应是隔离夹具。

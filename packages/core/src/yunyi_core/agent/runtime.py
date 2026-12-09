@@ -582,13 +582,12 @@ class Runtime:
                                                 budget=visual_budget, token=cancellation_token)
                 if visual_turn.links and not rejected and not offered and not has_controls:
                     return visual_turn.finalize(body, parts, sources)
-                if not (native_panel or offered or issues or previous is not None or references_panel(body)):
+                if not (native_panel or offered or rejected or issues or previous is not None):
                     if visual_turn.used:
                         return visual_turn.finalize(body, parts, sources)
 
                     return output
-                # 静态图不能代替模型已承诺的动态面板。重试也须保留原定滑杆。
-                expected_sliders = max(expected_sliders, int(references_controls(body)))
+                # 只有本轮要求或已经提交的结构才是交付约束，说明文字不是。
                 for part in offered:
                     layout = part.get("layout")
                     if isinstance(layout, dict):
@@ -614,13 +613,16 @@ class Runtime:
                 if not missing:
                     if not rejected:
                         return visual_turn.finalize(body, parts, sources) if visual_turn.used else output
-                    if flexible_visual and len(rejected) == 1:
+                    if len(rejected) == 1 and rejected[0][1].get("type") == "panel":
                         partial_retry = body, parts, sources, rejected[0]
                         if on_preserve:
                             on_preserve(body, parts)
                         raise ModelRetry("回答已有有效图块，只返回失败图块的替代对象；不要返回原正文、原图或重复任何工具调用。"
                                          + MATRIX_GUIDANCE + (WEB_GUIDANCE if allow_visual_web else "本轮不要生成网页。")
                                          + ("校验信息：" + "；".join(issues) if issues else ""))
+                    if parts and rejected:
+                        at, _ = rejected[0]
+                        return replace_missing_visual(body, parts, sources, at, "部分图形或控件未能生成。")
                     return output
                 if visual_turn.failures and not parts:
                     return visual_turn.finalize(body, [], sources)
@@ -634,13 +636,19 @@ class Runtime:
                     "native_panel missing=%s text=%d", ",".join(sorted({key.split(":")[0] for key in missing})), len(body),
                 )
                 if previous is not None:
-                    best = max((previous, (body, parts, sources)), key=lambda candidate: (
+                    best = max((previous, (body, parts, sources, rejected)), key=lambda candidate: (
                         bool(candidate[1]), -len(missing_from(
                             node for part in candidate[1] for node in visual_nodes(part["layout"])
                         )), bool(candidate[0]), len(candidate[0]),
                     ))
-                    return panel_fallback(*best, interactive=bool(expected_sliders or has_controls))
-                previous = body, parts, sources
+                    best_body, best_parts, best_sources, best_rejected = best
+                    if best_parts:
+                        at = best_rejected[0][0] if best_rejected else max(part["after"] for part in best_parts)
+                        note = (INTERACTIVE_PANEL_UNAVAILABLE if expected_sliders or has_controls
+                                else "此处的图形或控件未能生成。")
+                        return replace_missing_visual(best_body, best_parts, best_sources, at, note)
+                    return panel_fallback(best_body, best_parts, best_sources, interactive=bool(expected_sliders or has_controls))
+                previous = body, parts, sources, rejected
                 hint = PANEL_CONTROLS if has_controls or expected_sliders else ""
                 hint += " 如无法生成，请保留可独立阅读的正文，不要声称有可操作的面板。"
                 if expected_sliders:
