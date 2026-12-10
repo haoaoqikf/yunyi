@@ -10,7 +10,6 @@ const TITLES = {
 const LABELS: Record<string, string> = {
   grant_all: "永久授权全部功能",
   cancel_task: "取消任务",
-  request_revoke: "撤回全部授权",
   revoke_all: "确认撤回",
   cancel: "取消",
 };
@@ -38,6 +37,7 @@ export function ExecutionTrustSurface({ surface, act, busy }: SurfaceBodyProps) 
           ))}
         </ul>
       )}
+      {mode !== "status" && surface.phase === "pending" && <p>15 分钟内未确认，此请求自动过期。</p>}
       {surface.outcome && <p>{surface.outcome}</p>}
       <div className="surface-actions">
         {surface.actions.map(({ id }) => (

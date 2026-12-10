@@ -239,6 +239,17 @@ if __name__ == "__main__":
                 SubElement(item, "pubDate").text = format_datetime(now)
             return tostring(root, encoding="utf-8")
 
+        if args.global_surface:
+            from yunyi_core.surfaces import Surfaces
+
+            def trust_clock():
+                marker = data / "trust-clock"
+                if marker.exists():
+                    return datetime.fromisoformat(marker.read_text(encoding="utf-8"))
+                return datetime.now(timezone.utc)
+
+            Surfaces.trust_now = staticmethod(trust_clock)
+
         real_service = service.Service
 
         class DiscoveryFixtureService(real_service):

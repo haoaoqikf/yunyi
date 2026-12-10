@@ -330,14 +330,6 @@ class Service:
         row = self.surfaces.get(id)
         if row is None:
             raise UserError("该操作已结束。")
-        if revision is not None and revision != row["revision"]:
-            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
-        if row["kind"] == "approval" and json.loads(row["payload"]).get("executor_options") is not None:
-            return self._act_executor(row, action, revision)
-        if action not in ACTION_IDS.get(row["kind"], ()):
-            raise UserError("这个操作无法在这里处理。")
-        if row["state"] != PENDING:
-            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
         if row["kind"] == "execution_trust":
             with self.trust_actions:
                 result, continuation = self._act_trust(id, action, revision)
@@ -348,6 +340,14 @@ class Service:
                     self.chat.resume(continuation, None, True)
                 result["surface"] = self.surfaces.project(self.surfaces.get(id))
             return result
+        if revision is not None and revision != row["revision"]:
+            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
+        if row["kind"] == "approval" and json.loads(row["payload"]).get("executor_options") is not None:
+            return self._act_executor(row, action, revision)
+        if action not in ACTION_IDS.get(row["kind"], ()):
+            raise UserError("这个操作无法在这里处理。")
+        if row["state"] != PENDING:
+            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
         payload = json.loads(row["payload"] or "{}")
         if row["kind"] == "file":
             if revision != row["revision"] or not self.surfaces.actions(row):
@@ -440,7 +440,30 @@ class Service:
         result["queued_cancelled"] = len(waiting) + len(delegated)
         return result
 
+    def _expire_trust_locked(self):
+        changed = False
+        for card in self.surfaces.due_trust():
+            payload = json.loads(card["payload"])
+            if payload["mode"] == "status":
+                self.surfaces.finish(card["id"], "已完成")
+            else:
+                if card["run"] is not None:
+                    self.runtime.cancel(card["run"])
+                elif task := payload.get("task"):
+                    with self.store.connect() as db:
+                        db.execute("UPDATE delegation SET state='已取消' "
+                                   "WHERE id=? AND state IN ('等待确认','中断')", (task,))
+                    self.surfaces.refresh_all("tasks")
+                self.surfaces.finish(card["id"], "已过期", "已过期，未修改授权。")
+            changed = True
+        return changed
+
+    def _expire_trust(self):
+        with self.trust_actions:
+            return self._expire_trust_locked()
+
     def _act_trust(self, id, action, revision):
+        self._expire_trust_locked()
         row = self.surfaces.get(id)
         if row["revision"] != revision or action not in {
             item["id"] for item in self.surfaces.actions(row)
@@ -481,9 +504,6 @@ class Service:
             self.surfaces.finish(id, "已完成", "已永久授权全部功能。")
             continuation = (payload["task"], payload["directory"]) if payload.get("task") else row["run"]
             applied = True
-        elif action == "request_revoke":
-            self.surfaces.update(id, payload={"mode": "revoke", **current})
-            applied = True
         elif action == "revoke_all":
             self._revoke_execution(payload["revision"])
             self.surfaces.finish(id, "已完成", "已撤回全部授权。")
@@ -496,16 +516,33 @@ class Service:
         return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}, continuation
 
     def _show_trust(self, text, mode):
-        current = self.trust.snapshot()
-        with self.store.connect() as db:
-            question = message(db, "用户", text)
+        existing = None
+        with self.trust_actions:
+            self._expire_trust_locked()
+            current = self.trust.snapshot()
             body = {"status": "当前执行授权", "revoke": "请确认是否撤回全部授权。",
-                    "grant": "后台任务需要全局执行授权。请确认是否开启。"}[mode]
-            reply = message(db, "云仪", body, reply_to=question)
-        self.surfaces.open(f"trust:{question}", "execution_trust", "execution_trust",
-                           question, {"mode": mode, **current, **({"standalone": True} if mode == "grant" else {})})
+                    "grant": "请确认是否开启全局执行授权。"}[mode]
+            with self.store.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if mode != "status":
+                    existing = db.execute(
+                        """SELECT message FROM surface WHERE kind='execution_trust' AND state=?
+                           AND json_extract(payload,'$.mode')=?
+                           AND json_extract(payload,'$.revision')=?
+                           AND (json_extract(payload,'$.standalone')=1 OR ?='revoke')
+                           ORDER BY id LIMIT 1""", (PENDING, mode, current["revision"], mode),
+                    ).fetchone()
+                question = message(db, "用户", text)
+                reply = message(db, "云仪", "已有一项授权变更等待确认。" if existing else body,
+                                reply_to=question)
+                if not existing:
+                    self.surfaces.open(f"trust:{question}", "execution_trust", "execution_trust",
+                                       question, {"mode": mode, **current,
+                                                  **({"standalone": True} if mode == "grant" else {})},
+                                       db=db, state="已完成" if mode == "status" else PENDING)
         self.emit("timeline", {})
-        return {"id": question, "reply_id": reply}
+        return {"id": question, "reply_id": reply,
+                **({"locate_message": existing["message"]} if existing else {})}
 
     def _decide(self, row, payload, action):
         """审批决定仍交给原执行路径；委托路径的决定记录写在这里，避免两处写入。"""
@@ -751,6 +788,7 @@ class Service:
         return result
 
     def timeline(self, at=None):
+        self._expire_trust()
         with self.config.lock:
             self.surfaces.expire_configs()
         analyses = self.supply_analyses.snapshot(at)
@@ -816,6 +854,8 @@ class Service:
     def _poll(self):
         while not self.stop.is_set():
             try:
+                if self._expire_trust():
+                    self.emit("timeline", {})
                 self.background.tick()
                 self.discovery.tick()
                 self.discovery.ranking.tick()

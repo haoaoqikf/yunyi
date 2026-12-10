@@ -345,9 +345,10 @@ async function main() {
             await page.evaluate(() => window.__deliveryDispatch({}, "core-offline"));
           },
           reconnect() { connected = true; },
-          async restart({ crash = false } = {}) {
+          async restart({ crash = false, whileStopped } = {}) {
             if (crash) await core.crash();
             else await core.close();
+            whileStopped?.();
             core = start("delivery-core.py", data, forward);
             await core.ready;
             await page.reload();

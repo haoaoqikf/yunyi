@@ -227,6 +227,7 @@ export type ReplyComponent = Panel;
 
 export interface ChatSendResult {
   id: number;
+  locate_message?: number;
   workbench?: number;
   structured?: number;
   workspace_view?: "tasks" | "history" | "sources";

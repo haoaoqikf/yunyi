@@ -96,3 +96,5 @@ npm run test:e2e:desktop -- delivery
 
 
 `discovery-value` 默认验证已明确放行的摘要用途；设置 `YUNYI_DISCOVERY_FIXTURE=fresh` 或 `upgrade`，可用同一浏览器入口分别验证无执行授权的新装、以及只保留原全局授权的升级。测试供应商和公开源响应是隔离夹具。
+
+全局界面的授权场景还覆盖连续只读查询、幂等定位、关机期间确认过期、拒绝旧按钮及重新授予。

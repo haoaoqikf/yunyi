@@ -13,6 +13,7 @@
 
 import json
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from threading import RLock, Timer
 from typing import Literal
 
@@ -167,7 +168,7 @@ class TrustPanel(BaseModel):
 
 TRUST_ACTIONS = {
     "grant": ("grant_all", "cancel_task"),
-    "status": ("request_revoke",),
+    "status": (),
     "revoke": ("revoke_all", "cancel"),
 }
 
@@ -188,7 +189,7 @@ MODELS = {
 # 每类实例当前允许的动作标识。界面按返回的列表渲染，不自行增删。
 ACTION_IDS = {
     "decision": ("choose_0", "choose_1", "choose_2", "choose_3"),
-    "execution_trust": ("grant_all", "cancel_task", "request_revoke", "revoke_all", "cancel"),
+    "execution_trust": ("grant_all", "cancel_task", "revoke_all", "cancel"),
     "approval": ("allow", "deny"), "config": ("submit", "cancel"),
     "memory_candidate": ("accept", "edit", "reject"),
     "run": ("stop",),
@@ -315,7 +316,7 @@ class Surfaces:
 
     def open(
         self, id, kind, origin, message, payload, *, run=None, ref=None, source=None,
-        container="inline", db=None,
+        container="inline", db=None, state=PENDING,
     ):
         """登记或重置一个实例。重复登记同一标识视为同一次交互的重新开始。"""
         data = payload_of(kind, payload)
@@ -329,6 +330,8 @@ class Surfaces:
                      run=excluded.run,ref=excluded.ref,payload=excluded.payload,
                      state=excluded.state,outcome=NULL,decided=NULL,
                      source=excluded.source,container=excluded.container,
+                     created=CASE WHEN excluded.kind='execution_trust' AND surface.state<>'待确认'
+                                  THEN CURRENT_TIMESTAMP ELSE surface.created END,
                      revision=surface.revision+1""",
                 (
                     id,
@@ -338,7 +341,7 @@ class Surfaces:
                     run,
                     ref,
                     json.dumps(data, ensure_ascii=False),
-                    PENDING,
+                    state,
                     source,
                     container,
                 ),
@@ -437,6 +440,20 @@ class Surfaces:
                 (PENDING, f"-{int(minutes)} minutes"),
             )
 
+    @staticmethod
+    def trust_now():
+        return datetime.now(timezone.utc)
+
+    def due_trust(self):
+        """仅选出应收口的授权面板，不影响其他审批。created 落盘，重启不延长。"""
+        with self._connection() as db:
+            return [dict(row) for row in db.execute(
+                """SELECT id,run,payload FROM surface WHERE kind='execution_trust' AND state=?
+                   AND (json_extract(payload,'$.mode')='status'
+                        OR created <= datetime(?,'-15 minutes'))""",
+                (PENDING, self.trust_now().isoformat()),
+            )]
+
     # ---- 读取 ----
 
     def get(self, id):
@@ -505,8 +522,6 @@ class Surfaces:
             actions = TRUST_ACTIONS[payload["mode"]]
             if payload["mode"] == "grant" and not (payload.get("task") or payload.get("standalone")) and row["run_state"] != "等待授权":
                 return []
-            if payload["mode"] == "status" and not payload["granted"]:
-                actions = ()
         return [
             {"id": action, "style": PRIMARY if index == 0 else QUIET}
             for index, action in enumerate(actions)

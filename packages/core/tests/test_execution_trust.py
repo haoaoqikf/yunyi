@@ -57,16 +57,14 @@ def test_permission_management_in_conversation_without_model(tmp_path, vault):
         service.send("查看你的权限。")
         card = next(s for s in service.timeline()["surfaces"] if s["kind"] == "execution_trust")
         assert card["payload"]["granted"] == scope()
-        assert [a["id"] for a in card["actions"]] == ["request_revoke"]
+        assert card["actions"] == [] and card["phase"] == "settled"
         assert not service.act(card["id"], "revoke_all", card["revision"])["applied"]
-        result = service.act(card["id"], "request_revoke", card["revision"])
-        confirmation = result["surface"]
-        assert result["applied"]
-        assert confirmation["payload"]["mode"] == "revoke"
-        assert not service.act(card["id"], "revoke_all", card["revision"])["applied"]
-        assert service.act(card["id"], "revoke_all", confirmation["revision"])["applied"]
+        service.send("撤回全部授权")
+        confirmation = next(s for s in service.timeline()["surfaces"] if s["payload"].get("mode") == "revoke")
+        assert service.send("撤回全部授权。")["locate_message"] == confirmation["message"]
+        assert service.act(confirmation["id"], "revoke_all", confirmation["revision"])["applied"]
         assert not service.trust.permits("files")
-        assert not service.act(card["id"], "revoke_all", confirmation["revision"])["applied"]
+        assert not service.act(confirmation["id"], "revoke_all", confirmation["revision"])["applied"]
     finally:
         service.close()
 
@@ -137,3 +135,30 @@ def test_regrant_keeps_only_explicit_existing_background_summary_consent(tmp_pat
     trust.revoke()
     with store.connect() as db:
         assert not setting(db, TRUST_SETTING)["granted"]
+
+
+def test_old_status_and_expired_grant_do_not_change_permission(tmp_path, vault):
+    from datetime import datetime, timedelta, timezone
+
+    from yunyi_core.service import Service
+
+    service = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+    try:
+        service.surfaces.open("legacy", "execution_trust", "execution_trust", None,
+                              {"mode": "status", **service.trust.snapshot()})
+        service.send("开启全局执行授权")
+        current = service.timeline()["surfaces"]
+        assert next(card for card in current if card["id"] == "legacy")["phase"] == "settled"
+        grant = next(card for card in current if card["payload"].get("mode") == "grant")
+        assert service.send("开启全局执行授权。")["locate_message"] == grant["message"]
+        service.surfaces.trust_now = lambda: datetime.now(timezone.utc) + timedelta(minutes=15)
+        # 直接发送旧动作，不先刷新，验证核心不会竞态放行。
+        result = service.act(grant["id"], "grant_all", grant["revision"])
+        assert not result["applied"]
+        assert result["surface"]["state"] == "已过期"
+        assert service.trust.snapshot()["revision"] == 0
+        assert not service.trust.permits("files")
+        with service.store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM execution_audit").fetchone()[0] == 0
+    finally:
+        service.close()

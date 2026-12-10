@@ -59,7 +59,7 @@ async function main() {
     await ask("查看你的权限");
     await page.getByRole("region", { name: "当前执行授权", exact: true })
       .getByText("已全局授权", { exact: true }).waitFor({ timeout: 15000 });
-    await page.getByRole("button", { name: "撤回全部授权", exact: true }).click();
+    await ask("撤回全部授权");
     await page.getByRole("button", { name: "确认撤回", exact: true }).click();
     await awaitAnswer("已撤回全部授权。");
 

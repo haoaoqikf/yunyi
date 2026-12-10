@@ -1087,6 +1087,10 @@ export default function App() {
         (result.workspace_view ? await call<TimelineData>("timeline", { at: pageEnd.current }) : undefined);
       if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision
           || !isPresentationCurrent(ticket) || explicitChat) return;
+      if (result.locate_message !== undefined) {
+        locate(result.locate_message);
+        return;
+      }
       if (result.workspace_view) {
         if (!snapshot || snapshot.newer || snapshot.messages.filter(message => message.role === "用户").at(-1)?.id !== result.id
             || (snapshot.surfaces ?? []).some(requiresDecision)) return;
@@ -1270,11 +1274,10 @@ export default function App() {
   }, [pendingDestination, data.surfaces, messages, panel]);
 
   const waiting = (data.surfaces ?? []).filter(
-    (surface) => surface.kind !== "run" && surface.phase === "pending"
-      && surface.actions.length > 0 && !visiblePending.has(surface.id),
+    (surface) => requiresDecision(surface) && !visiblePending.has(surface.id),
   );
   const startupDecision = online && !utility && !modals.length && startupAttention
-    ? data.surfaces?.find(surface => surface.id === startupAttention && surface.phase === "pending" && surface.actions.length)
+    ? data.surfaces?.find(surface => surface.id === startupAttention && requiresDecision(surface))
     : undefined;
   const welcome = !focusedPreview && !utility && !rootWorkspace && !startupDecision && loaded && online
     && (standby || (messages.length === 0 && !data.older && !data.newer))

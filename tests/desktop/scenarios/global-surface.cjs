@@ -415,13 +415,34 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     "授权名称和说明共用左边线，窄窗说明独立换行");
   assert(await trust.evaluate(node => node.scrollWidth <= node.clientWidth));
   await businessShot(page, "C01", "authorization-status-narrow");
-  const revokeEntry = trust.getByRole("button", { name: "撤回全部授权" });
-  await revokeEntry.focus();
-  await expectActive(revokeEntry);
-  await page.keyboard.press("Enter");
+  assert.equal(await trust.getByRole("button").count(), 0);
+  await send("查看当前授权。");
+  await trust.getByText("已全局授权", { exact: true }).waitFor();
+  const authPending = async () => (await timeline()).surfaces.filter(
+    card => card.kind === "execution_trust" && card.phase === "pending");
+  assert.equal((await authPending()).length, 0, "两次状态查询都不生成待确认");
+  assert.equal(await page.getByText(/项等待你的确认/).count(), 0);
+  await send("撤回全部授权");
   const revoke = page.getByRole("region", { name: "撤回全部授权", exact: true }).last();
   await revoke.getByRole("button", { name: "确认撤回" }).waitFor();
   await businessShot(page, "C01", "revoke-confirmation-narrow");
+  const [pending] = await authPending();
+  await send("撤回全部授权。");
+  await waitFor(async () => (await timeline()).messages.some(m => m.body === "已有一项授权变更等待确认。"));
+  assert.deepEqual((await authPending()).map(card => [card.id, card.revision]), [[pending.id, pending.revision]]);
+  const clock = path.join(data, "trust-clock");
+  await restart({ whileStopped: () => fs.writeFileSync(clock, new Date(Date.now() + 16 * 60000).toISOString()) });
+  assert.equal((await authPending()).length, 0, "重启不能恢复已过期授权");
+  await revoke.getByText("已过期，未修改授权。", { exact: true }).waitFor();
+  assert.equal(await page.getByText("有一项操作等你确认", { exact: true }).count(), 0);
+  const expiredAttempt = await request({ version: 1, kind: "request", id: randomUUID(), method: "surface.act",
+    params: { id: pending.id, action: "revoke_all", revision: pending.revision } });
+  assert.equal(expiredAttempt.result?.applied, false, "旧卡动作在核心也不能生效");
+  await send("查看当前授权");
+  await trust.getByText("已全局授权", { exact: true }).waitFor();
+  fs.rmSync(clock);
+  await send("撤回全部授权");
+  await revoke.getByRole("button", { name: "确认撤回" }).waitFor();
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await businessShot(page, "C01", "revoke-confirmation");
@@ -435,7 +456,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await grant.getByRole("button", { name: "永久授权全部功能" }).click();
   await send("查看你的权限");
   await trust.getByText("已全局授权", { exact: true }).waitFor();
-  console.log("PASS C01 当前授权、撤回后的未授权、重新授予后状态同步");
+  console.log("PASS C01 只读查看、去重、过期重启拒绝旧操作、有效撤回和重新授权");
 
   await page.getByRole("button", { name: "设置", exact: true }).click();
   const settings = page.getByRole("main", { name: "设置" });
