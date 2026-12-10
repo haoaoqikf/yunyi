@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from threading import Event, Lock, Thread
 from time import monotonic
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from xml.etree.ElementTree import ParseError
 from uuid import uuid4
 
@@ -33,6 +33,7 @@ AFFECTED = re.compile(r"\b(?:affects?|impacts?|vulnerable versions?|affected ver
 UNCERTAIN = re.compile(r"\b(?:no|not|unaffected|may|might|potential|if|except)\b|未受影响|不影响|可能|除外", re.I)
 MAX_WATCHES = 16
 INBOX = "discovery_inbox"
+EXPLORATION = "discovery_exploration"
 EMPTY_INTERVAL = timedelta(hours=2)
 CAPABILITY_GRACE_SECONDS = 5
 # 这是来源与示例目录，不是仓库特有采集逻辑；可显式指定其他公开仓库。
@@ -320,6 +321,10 @@ def _key(title, release=None):
     return "change:" + hashlib.sha256(identity.encode()).hexdigest()[:24]
 
 
+def _url_key(url):
+    return "url:" + hashlib.sha256(url.encode()).hexdigest()[:24]
+
+
 def _batch(row):
     return row["project_id"], row["batch_id"]
 
@@ -333,7 +338,7 @@ def _signal_key(row):
 
 
 class Discovery:
-    def __init__(self, background, feeds=None, fetch=None, *, value_answer=None):
+    def __init__(self, background, feeds=None, fetch=None, *, value_answer=None, explore=None):
         self.background = background
         self.store = background.store
         self.feeds = FEEDS if feeds is None else feeds
@@ -345,7 +350,9 @@ class Discovery:
         self.next_check = 0
         self.inbox_lock = Lock()
         self.capability_grace = None
-        self.ranking = ValueRanking(value_answer, self._ranking_input, background.emit) if value_answer else None
+        self.explore = explore
+        self.ranking = ValueRanking(value_answer, self._ranking_input, background.emit,
+                                    self._explore if explore else None) if value_answer else None
 
     def follow(self, project, repo, terms=None, installed="", urgent=False, source=None):
         if not self.background.trust.permits("background"):
@@ -559,6 +566,70 @@ class Discovery:
             )}
             return focus, [article(key, row) for key, row in self._value_rows(db, focus, hidden, now)]
 
+    def _current_exploration_focus(self, db):
+        now = self.now()
+        users = _recent([dict(row) for row in db.execute(
+            "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
+        )][::-1], now)
+        return self._focus(db, users)
+
+    @staticmethod
+    def _exploration_key(focus):
+        return hashlib.sha256(json.dumps([focus.version, focus.cache_basis],
+                                         ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+
+    def _explore(self, focus):
+        key = self._exploration_key(focus)
+
+        def current():
+            if self.stopping.is_set():
+                return False
+            with self.store.connect() as db:
+                return self._current_exploration_focus(db) == focus
+
+        with self.store.connect() as db:
+            if self._current_exploration_focus(db) != focus:
+                return
+            state = setting(db, EXPLORATION, {})
+            # 同一目标和卡点的不变输入不重搜，包括刷新、忽略、重启和两小时兜底。
+            basis = hashlib.sha256(json.dumps(focus.cache_basis,
+                                                          ensure_ascii=False).encode()).hexdigest()
+            if key in state or any(entry.get("basis") == basis for entry in state.values()):
+                return
+            sources = [dict(row) for row in self._public_signals(db, self.now()) if not _batch(row)[0]][:80]
+            public = [{**article("", row), "url": row["url"]} for row in sources]
+        try:
+            rows = self.explore(focus, public, current)
+        except (UserError, OSError, ValueError, TimeoutError):
+            rows = []
+        with self.inbox_lock, self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if self.stopping.is_set() or self._current_exploration_focus(db) != focus:
+                return
+            state = setting(db, EXPLORATION, {})
+            state[key] = {"basis": basis, "found": self.now().isoformat(), "rows": rows}
+            save_setting(db, EXPLORATION, dict(list(state.items())[-32:]))
+        if rows:
+            self.background.emit("timeline", {})
+
+    def _explored_items(self, db, focus, hidden, now):
+        if not focus or not focus.model:
+            return []
+        entry = setting(db, EXPLORATION, {}).get(self._exploration_key(focus), {})
+        stamp = entry.get("found", "")
+        if stamp <= (now - timedelta(days=2)).isoformat():
+            return []
+        items = []
+        for row in entry["rows"]:
+            id = "change:" + hashlib.sha256(row["url"].encode()).hexdigest()[:24]
+            if id in hidden or _key(row["title"]) in hidden or _url_key(row["url"]) in hidden:
+                continue
+            items.append({"id": id, "kind": "change", "title": row["title"],
+                          "reason": row["reason"],
+                          "draft": f"请核实这份资料能怎样帮我推进当前任务。来源：{row['url']}",
+                          "source": {"label": urlsplit(row["url"]).hostname, "url": row["url"]}})
+        return items
+
     @staticmethod
     def now():
         return datetime.now(timezone.utc)
@@ -582,8 +653,34 @@ class Discovery:
         if historical:
             return {"items": []}
         inbox = setting(db, INBOX, {})
-        if inbox.get("items"):
-            return {"items": inbox["items"]}
+        shown = inbox.get("items", [])
+        if shown:
+            # 已展示的不换位。只允许新探索结果进入逐条忽略腾出的空位。
+            slots = min(inbox.get("vacancies", 3 - len(shown)), 3 - len(shown))
+            if not slots:
+                return {"items": shown}
+            now = self.now()
+            hidden = {row["id"] for row in db.execute(
+                "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
+            )}
+            candidates = self._explored_items(db, self._focus(db, _recent(messages, now)), hidden, now)
+            known = {item["id"] for item in shown}
+            additions = []
+            for item in candidates:
+                if len(additions) >= slots:
+                    break
+                if item["id"] not in known and not any(
+                    _near_title(item["title"], old["title"])
+                    or item["source"]["url"] == old.get("source", {}).get("url")
+                    for old in (*shown, *additions)
+                ):
+                    additions.append(item)
+            if additions:
+                shown = shown + additions
+                save_setting(db, INBOX, {**inbox, "items": shown, "vacancies": slots - len(additions),
+                                         "batch": list(dict.fromkeys([*inbox.get("batch", []),
+                                                                      *(x["id"] for x in additions)]))})
+            return {"items": shown}
         now = self.now()
         candidates = self._candidates(db, messages, now, model_ready=model_ready)
         items = [item for item in candidates if item["kind"] == "change"][:2]
@@ -626,6 +723,8 @@ class Discovery:
             if not self._visible_group(group, hidden):
                 continue
             row = group[0]
+            if not _release_identity(row["title"]) and _url_key(row["url"]) in hidden:
+                continue
             key = _signal_key(row)
             if key in by_value:
                 reason = by_value[key][1]
@@ -641,6 +740,10 @@ class Discovery:
                 continue
             items.append({"id": key, "kind": "change", "title": row["title"], "reason": reason,
                           "draft": draft, "source": {"label": row["feed"], "url": row["url"], "time": row["published"]}})
+        for item in reversed(self._explored_items(db, focus, hidden, now)):
+            if not any(item["id"] == old["id"] or _near_title(item["title"], old["title"])
+                       or item["source"]["url"] == old["source"]["url"] for old in items):
+                items.insert(0, item)
         used = {row["id"] for row in db.execute("SELECT id FROM capability_use")}
         # 直接使用旧版真实产物/观察也算用过；不读取历史回答里模型自称做过的事。
         for row in db.execute("SELECT DISTINCT kind FROM resource WHERE source='assistant' AND kind IN ('web','document','code')"):
@@ -718,6 +821,8 @@ class Discovery:
         for item in shown:
             if item["id"] in dismissed and item["kind"] == "change":
                 rows.append((_key(item["title"]), (now + FRESH).isoformat()))
+                if (url := item.get("source", {}).get("url")) and not _release_identity(item["title"]):
+                    rows.append((_url_key(url), (now + timedelta(days=14)).isoformat()))
         if all:
             rows.extend((key, (now + FRESH).isoformat()) for key in inbox.get("pending", ()))
         db.executemany("INSERT INTO discovery_dismissal(id,until) VALUES (?,?) "
@@ -727,7 +832,8 @@ class Discovery:
             self.capability_grace = None
             save_setting(db, INBOX, {"due": (now + EMPTY_INTERVAL).isoformat()})
         elif remaining and len(remaining) != len(shown):
-            save_setting(db, INBOX, {**inbox, "items": remaining})
+            save_setting(db, INBOX, {**inbox, "items": remaining,
+                                     "vacancies": inbox.get("vacancies", 0) + len(shown) - len(remaining)})
 
     def tick(self):
         """同本机任务轮询启动有界的后台读操作，不阻塞任务执行或会话请求。"""
@@ -811,6 +917,7 @@ class Discovery:
                 db.execute("DELETE FROM discovery_dismissal WHERE until<=?", (now.isoformat(),))
             has_rows = has_rows or bool(rows) or bool(expired)
         if due and not self.stopping.is_set():
+            self.changed()
             # 只有完成的采集才推进兜底时钟，采集中退出可在下次启动补查。
             with self.inbox_lock, self.store.connect() as db:
                 inbox = setting(db, INBOX, {})

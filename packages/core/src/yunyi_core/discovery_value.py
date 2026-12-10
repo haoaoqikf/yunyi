@@ -1,4 +1,4 @@
-"""面向任务的发现判断：有限候选、有据返回、一次无工具调用。"""
+"""面向任务的统一发现工作器：订阅判断与只读探索。"""
 
 import hashlib
 import json
@@ -130,8 +130,9 @@ def evaluate(answer, focus, items):
 class ValueRanking:
     """只在输入事件后工作；SQLite 忽略状态在每次投影时独立生效。"""
 
-    def __init__(self, answer, input_for, emit):
+    def __init__(self, answer, input_for, emit, explore=None):
         self.answer, self.input_for, self.emit = answer, input_for, emit
+        self.explore = explore
         self.dirty, self.stopping = Event(), Event()
         self.dirty.set()
         self.lock = Lock()
@@ -161,38 +162,45 @@ class ValueRanking:
     def _run(self):
         try:
             focus, items = self.input_for()
-            if not focus or not items:
+            if not focus:
                 return
-            with self.lock:
-                pending = [item for item in items if cache_key(focus, item) not in self.cache]
-                attempt = (focus, tuple(sorted(cache_key(focus, item) for item in pending)))
-                if self.attempted_failure == attempt:
-                    return
-            if not pending or self.stopping.is_set() or self.input_for()[0] != focus:
-                return
-            try:
-                scored = evaluate(self.answer, focus, pending)
-            except (ValueError, UserError, OSError, TimeoutError):
-                if not self.stopping.is_set() and self.input_for()[0] == focus:
-                    with self.lock:
-                        self.failed = focus
-                        self.attempted_failure = attempt
-                    self.emit("timeline", {})
-                return
-            if self.stopping.is_set() or self.input_for()[0] != focus:
-                return
-            with self.lock:
-                self.failed = None
-                self.attempted_failure = None
-                for item in pending:
-                    key = cache_key(focus, item)
-                    self.cache.setdefault(key, scored.get(item["id"]))
-                    self.cache.move_to_end(key)
-                self._trim()
-            self.emit("timeline", {})
-        except (OSError, ValueError):
-            # 后台异常不影响原会话；下一个有意义的输入事件可以重试。
+            self._rank(focus, items)
+            if self.explore and not self.stopping.is_set():
+                self.explore(focus)
+        except (OSError, ValueError, UserError):
+            # 后台异常不影响原会话。
             return
+
+    def _rank(self, focus, items):
+        if not items:
+            return
+        with self.lock:
+            pending = [item for item in items if cache_key(focus, item) not in self.cache]
+            attempt = (focus, tuple(sorted(cache_key(focus, item) for item in pending)))
+            if self.attempted_failure == attempt:
+                return
+        if not pending or self.stopping.is_set() or self.input_for()[0] != focus:
+            return
+        try:
+            scored = evaluate(self.answer, focus, pending)
+        except (ValueError, UserError, OSError, TimeoutError):
+            if not self.stopping.is_set() and self.input_for()[0] == focus:
+                with self.lock:
+                    self.failed = focus
+                    self.attempted_failure = attempt
+                self.emit("timeline", {})
+            return
+        if self.stopping.is_set() or self.input_for()[0] != focus:
+            return
+        with self.lock:
+            self.failed = None
+            self.attempted_failure = None
+            for item in pending:
+                key = cache_key(focus, item)
+                self.cache.setdefault(key, scored.get(item["id"]))
+                self.cache.move_to_end(key)
+            self._trim()
+        self.emit("timeline", {})
 
     def close(self):
         self.stopping.set()

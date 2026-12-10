@@ -62,6 +62,7 @@ npm run test:e2e:desktop -- delivery
 
 ### 动态发现与原生品牌
 - `node tests/desktop/run.cjs browser discovery-value` 用原左栏、真实 Python 核心和受控 RSS/HTTP 模型对照同一批候选：旧授权不外发，经既有授权后自动发现无关键词内容，校验缓存、晚到结果、空判断、供应商错误时不推普通资讯、忽略和重启。未使用真实外部模型。
+- `PYTHONPATH=packages/core/src python tests/desktop/support/discovery-explore-check.py` 用真实核心和 Pydantic AI 工具回合验收主动探索。模型 HTTP 与公网响应受控，覆盖授权、满栏暂存、逐条补位、去重、隐私、拒绝编造证据、切题、两小时兜底和重启。
 - `node tests/desktop/run.cjs browser discovery` 用独立数据库、生产前端、真实核心、受控 RSS 与模型响应，校验非仓库变化、泛词不误触发、主题切换、来源去重、左栏归零与焦点、无通知、草稿保护、失败不计使用、成功后重启不再推荐。设置 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可保存正常与窄窗截图。
 - 安装版仍要核对 Windows 标题只出现一次，以及最小化、最大化、拖动、贴靠、托盘和任务栏的真实呈现。普通发现只出现在入口；已明确启用的观察，另用原生环境检查通知和返回同一消息。
 

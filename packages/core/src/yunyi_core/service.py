@@ -49,7 +49,7 @@ def explicit_preference(text):
 
 class Service:
     def __init__(self, directory, emit, vault=None, *, defer_polling=False, high_impact_handlers=None,
-                 discovery_feeds=None, discovery_fetch=None, structured_domains=None):
+                 discovery_feeds=None, discovery_fetch=None, discovery_explore=None, structured_domains=None):
         self.store = Store(directory)
         self.resources = Resources(self.store)
         if vault is None:
@@ -75,7 +75,10 @@ class Service:
         self.providers = Providers(self.store, vault)
         self.poll_wake = Event()
         self.background = BackgroundTasks(self.store, self.trust, vault, emit, self.poll_wake)
-        self.discovery = Discovery(self.background, discovery_feeds, discovery_fetch, value_answer=self.providers.answer)
+        self.discovery = Discovery(
+            self.background, discovery_feeds, discovery_fetch, value_answer=self.providers.answer,
+            explore=self.providers.explore_discovery if discovery_explore is None else discovery_explore,
+        )
         self.tasks = Delegations(
             self.store, emit, config=self.config, surfaces=self.surfaces, trust=self.trust,
         )
@@ -650,6 +653,7 @@ class Service:
         result = self._send(text, *args, **kwargs)
         if is_task(text):
             self.discovery.changed()
+            self.poll_wake.set()
         return result
 
     def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None):

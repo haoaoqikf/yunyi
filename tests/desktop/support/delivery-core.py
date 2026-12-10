@@ -249,7 +249,8 @@ if __name__ == "__main__":
                 return None
 
             def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs, discovery_feeds=feeds, discovery_fetch=feed_fixture)
+                super().__init__(*args, **kwargs, discovery_feeds=feeds, discovery_fetch=feed_fixture,
+                                 discovery_explore=False)
 
         service.Service = DiscoveryFixtureService
         # __main__ 持有已导入的服务类，替换测试入口，不改变生产网络边界。

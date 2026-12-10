@@ -4,7 +4,7 @@ import { Icon } from "./design-system/icons/Icon";
 import type { DiscoveryItem } from "./client";
 
 const groups = [
-  { kind: "change", label: "新进展" },
+  { kind: "change", label: "相关发现" },
   { kind: "capability", label: "可以试试" },
 ] as const;
 
