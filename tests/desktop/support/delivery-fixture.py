@@ -129,7 +129,10 @@ def main():
                 {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
             ]
         discovery_mode = os.environ.get("YUNYI_DISCOVERY_FIXTURE", "authorized") if args.discovery_value else None
-        if discovery_mode in {"fresh", "upgrade", "lifecycle"}:
+        if discovery_mode == "consent":
+            steps = run_path(str(Path(__file__).with_name("discovery-value-model.py")))["make_steps"](data)[:2]
+            steps.append(steps[1])  # 重启清除内存评分缓存，已授权的摘要可再评估。
+        elif discovery_mode in {"fresh", "upgrade", "lifecycle"}:
             def no_external_discovery(payload):
                 content = payload["messages"][-1]["content"]
                 if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
@@ -362,6 +365,13 @@ def main():
             ]
         extra = (run_path(str(Path(__file__).with_name("discovery-value-model.py")))["score_fixture_cases"]
                  if args.discovery or args.global_surface or args.ceo_review else None)
+        if discovery_mode == "consent":
+            def extra(payload):
+                content = payload["messages"][-1]["content"]
+                if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
+                    with (data / "consent-model-requests").open("a", encoding="utf-8") as log:
+                        log.write("request\n")
+                return None
         with FakeProvider("openai", steps, concurrent_steps=args.release_review or args.ceo_review or args.global_surface,
                           extra_response=extra) as model:
             with Store(data).connect() as db:

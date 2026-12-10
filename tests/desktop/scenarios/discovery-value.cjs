@@ -26,6 +26,46 @@ async function discoveryValue(page, { data, events, request, restart }) {
   const read = () => request({ version: 1, kind: "request", id: randomUUID(), method: "timeline", params: {} });
   const mode = process.env.YUNYI_DISCOVERY_FIXTURE || "authorized";
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  if (mode === "consent") {
+    const offer = page.getByRole("region", { name: "开启主动探索", exact: true });
+    const pending = () => offer.getByRole("button", { name: "允许主动探索", exact: true });
+    const modelLog = path.join(data, "consent-model-requests");
+    const requests = () => fs.existsSync(modelLog) ? fs.readFileSync(modelLog, "utf8").trim().split("\n").length : 0;
+    await send("我正在做 CSS 侧栏，怎么恢复任务？", "收到，先核对界面恢复。");
+    await pending().waitFor();
+    assert.match(await offer.innerText(), /本机假供应商.*任务摘要|任务摘要.*本机假供应商/);
+    assert.equal(count(), 0);
+    assert.equal(await page.getByText("1 项等待你的确认", { exact: true }).count(), 0);
+    await offer.getByRole("button", { name: "暂不开启", exact: true }).click();
+    await offer.getByText("未开启主动探索，本地发现照常运行。", { exact: true }).waitFor();
+    await restart();
+    await send("设定发现任务：CSS 侧栏恢复任务", "已设定发现任务：CSS 侧栏恢复任务。");
+    assert.equal(await pending().count(), 0);
+    assert.equal(count(), 0);
+    assert.equal(fs.existsSync(modelLog), false, "未确认不得发出后台摘要请求");
+    await send("开启主动探索", "可以在这里授权云仪用当前模型主动寻找公开资料。");
+    await pending().click();
+    await marker("first"); // 现有任务直接评估，不必再提交任务。
+    await entry(explored).waitFor();
+    await restart();
+    await entry(explored).waitFor();
+    await send("开启主动探索", "主动探索已开启，会按需寻找公开资料。");
+    for (let i = 0; i < 160 && requests() < 2; i++) await page.waitForTimeout(50);
+    assert.equal(requests(), 2, "重启后原有授权仍允许评估");
+    assert.equal(await pending().count(), 0);
+    await send("关闭主动探索", "已关闭主动探索。云仪不会再为「发现」向模型发送任务摘要，本地发现照常运行。");
+    await entry(explored).waitFor();
+    await send("设定发现任务：CSS 侧栏复核另一个任务", "已设定发现任务：CSS 侧栏复核另一个任务。");
+    await restart();
+    await entry(explored).waitFor();
+    assert.equal(await pending().count(), 0);
+    assert.equal(count(), 1);
+    await page.waitForTimeout(1300); // 给后台工作器一次调度机会。
+    assert.equal(requests(), 2, "撤回后没有新后台模型请求");
+    assert.ok(!events.some(e => e.name === "reminder"));
+    console.log("PASS 主动探索：首次提示不打断、拒绝、重启、开启已有任务、撤回与卡片保留");
+    return;
+  }
   if (mode === "lifecycle") {
     page.setDefaultTimeout(10000);
     const scans = () => {

@@ -317,7 +317,8 @@ export interface Surface {
   run?: number;
   container: "inline" | "modal";
   payload: {
-    mode?: "grant" | "status" | "revoke";
+    mode?: "grant" | "status" | "revoke" | "discovery_grant";
+    provider_name?: string | null;
     granted?: Record<string, number>;
     choices?: string[];
     preview?: string | null;

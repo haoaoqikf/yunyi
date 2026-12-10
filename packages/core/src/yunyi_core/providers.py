@@ -203,15 +203,31 @@ class Providers:
                 raise UserError("请在供应商设置中配置 API 密钥。")
         return self._answer(prompt, row, model, key, id, on_text, usage)
 
+    def answer_discovery(self, prompt, focus, current):
+        from .discovery_value import provider_revision
+
+        id, model = focus.model
+        with self.lock, self.store.connect() as db:
+            row = self._selected(db, id, model)
+            if provider_revision(row) != focus.provider_revision or not current():
+                raise UserError("发现授权或模型已变化。")
+            key = self.vault.get(id)
+        if not key or not current():
+            raise UserError("发现授权或模型已变化。")
+        return self._answer(prompt, row, model, key, id, None, None)
+
     def explore_discovery(self, focus, public_items, current):
         import asyncio
 
         from .agent import models
         from .discovery_explore import explore
+        from .discovery_value import provider_revision
 
         id, model = focus.model
         with self.lock, self.store.connect() as db:
             row = self._selected(db, id, model)
+            if provider_revision(row) != focus.provider_revision:
+                return []
             key = self.vault.get(id)
         if not key or not current():
             return []

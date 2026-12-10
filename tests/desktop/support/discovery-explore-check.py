@@ -18,7 +18,6 @@ from fixtures.fake_provider import FakeProvider
 
 from yunyi_core import discovery_explore
 from yunyi_core.discovery import EXPLORATION, INBOX
-from yunyi_core.execution_trust import DISCOVERY_SUMMARY, TRUST_SETTING
 from yunyi_core.service import Service
 from yunyi_core.storage import message, save_setting, setting
 
@@ -95,8 +94,14 @@ def panel(service):
 
 
 def task(service, description):
-    service.send("设定发现任务：" + description)
+    result = service.send("设定发现任务：" + description)
     service.discovery.ranking.tick()
+    return result
+
+
+def consent_card(service):
+    return next((x for x in service.timeline()["surfaces"]
+                 if x["payload"].get("mode") == "discovery_grant" and x["phase"] == "pending"), None)
 
 
 held, release = [], []
@@ -117,15 +122,24 @@ if __name__ == "__main__":
                            ("test", "fixture", "openai", model.base_url,
                             json.dumps([{"id": "fake", "context_window": 262144}])))
                 save_setting(db, "model", {"id": "test", "model": "fake"})
-            task(service, "处理图表流式生成时泄露原始 JSON")
+            question = task(service, "修复兼容网关流式图表展示原始 JSON 的问题")
             service.discovery.ranking.worker.join(3)
             assert not model.requests and not panel(service)
+            service._maybe_offer_discovery()
+            card = consent_card(service)
+            assert card["message"] == question["id"] and card["payload"]["provider_name"] == "fixture"
+            assert service.send("开启主动探索")["locate_message"] == question["id"]
+            assert service.act(card["id"], "skip_discovery", card["revision"])["applied"]
+            service._maybe_offer_discovery()
+            assert not consent_card(service) and not model.requests
+            service.send("开启主动探索")
+            card = consent_card(service)
             ids = ["change:" + str(i) * 24 for i in (1, 2, 3)]
             with service.store.connect() as db:
-                save_setting(db, TRUST_SETTING, {"revision": 1, "granted": {DISCOVERY_SUMMARY: 1}})
                 save_setting(db, INBOX, {"items": [{"id": id, "title": f"既有卡片{i}", "kind": "change"}
                                                    for i, id in enumerate(ids)], "batch": ids, "pending": []})
-            task(service, "修复兼容网关流式图表展示原始 JSON 的问题")
+            assert service.act(card["id"], "allow_discovery", card["revision"])["applied"]
+            service.discovery.ranking.tick()
             wait(lambda: any(x["rows"] for x in states(service).values()))
             assert [x["id"] for x in panel(service)] == ids
             assert calls == ["streaming structured output events", URL]
@@ -174,6 +188,36 @@ if __name__ == "__main__":
             reopened.discovery.ranking.tick()
             reopened.discovery.ranking.worker.join(3)
             assert not panel(reopened) and len(model.requests) == n
+            with reopened.store.connect() as db:
+                db.execute("""INSERT INTO provider(id,name,api,base_url,models)
+                              SELECT 'other','另一供应商',api,base_url,models FROM provider WHERE id='test'""")
+            reopened.providers.select("other", "fake")
+            task(reopened, "核对新模型是否继承主动探索授权")
+            reopened.discovery.ranking.worker.join(3)
+            assert len(model.requests) == n
+            reopened.send("开启主动探索")
+            card = consent_card(reopened)
+            assert card["payload"]["provider_name"] == "另一供应商"
+            reopened.providers.select("test", "fake")
+            assert not reopened.act(card["id"], "allow_discovery", card["revision"])["applied"]
+
+            held.clear()
+            release.clear()
+            task(reopened, "排查撤回时迟到的搜索是否会执行")
+            wait(lambda: held)
+            reopened.send("关闭主动探索")
+            release.append(True)
+            reopened.discovery.ranking.worker.join(6)
+            assert not panel(reopened) and len(calls) == 4
+            n = len(model.requests)
+            task(reopened, "核对撤回后不会重新发送摘要")
+            reopened.discovery.ranking.worker.join(3)
+            assert len(model.requests) == n and not consent_card(reopened)
+
+            reopened.send("开启主动探索")
+            card = consent_card(reopened)
+            reopened.emergency_stop()
+            assert not reopened.act(card["id"], "allow_discovery", card["revision"])["applied"]
         finally:
             reopened.close()
-        print("主动探索核心端到端通过：授权、实际工具链、满栏暂存、单条补位、去重、私密词拦截、假证据、过期结果、两小时复查与重启")
+        print("主动探索核心端到端通过：首次授权、拒绝、提供方切换、撤回、实际工具链、满栏补位、去重、隐私、假证据、过期结果、两小时复查与重启")

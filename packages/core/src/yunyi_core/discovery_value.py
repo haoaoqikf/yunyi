@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from threading import Event, Lock, Thread
 
 from .errors import UserError
+from .execution_trust import discovery_consent, recipient_of
 from .storage import setting
 
 GOAL = "discovery_confirmed_goal"
@@ -60,8 +61,11 @@ class Focus:
         return (self.model, self.provider_revision, self.goal, self.task)
 
 
-def current_focus(db, users, trust_revision, *, share_summary=False):
-    choice = setting(db, "model") if share_summary else None
+def provider_revision(row):
+    return hashlib.sha256(repr((row["api"], row["base_url"], row["models"])).encode()).hexdigest()
+
+
+def current_focus(db, users, trust):
     goal, fixed = setting(db, GOAL, {}), setting(db, TASK, {})
     task, version = "", 0
     for row in users:
@@ -81,11 +85,14 @@ def current_focus(db, users, trust_revision, *, share_summary=False):
     goal_text = goal.get("text", "")
     if not task and not goal_text:
         return None
-    provider = (db.execute("SELECT api,base_url,models FROM provider WHERE id=?", (choice["id"],)).fetchone()
+    choice = setting(db, "model")
+    provider = (db.execute("SELECT id,name,api,base_url,models FROM provider WHERE id=?", (choice["id"],)).fetchone()
                 if choice else None)
-    model = (choice["id"], choice["model"]) if provider else None
-    revision = hashlib.sha256(repr(tuple(provider)).encode()).hexdigest() if provider else ""
-    return Focus(goal_text, task, (goal.get("version", 0), version, trust_revision), model, revision)
+    consent = discovery_consent(db, trust, recipient_of(provider) if provider else ("", ""))
+    model = (choice["id"], choice["model"]) if consent["allowed"] else None
+    revision = provider_revision(provider) if model else ""
+    return Focus(goal_text, task, (goal.get("version", 0), version, trust["revision"], consent["revision"]),
+                 model, revision)
 
 
 def article(id, row):
@@ -99,10 +106,10 @@ def cache_key(focus, item):
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def evaluate(answer, focus, items):
+def evaluate(answer, focus, items, current):
     # 预算有界、没有聊天历史、网址（实际来源由核心补回）、工具、密钥或本地文件。
     prompt = _PROMPT + json.dumps({"goal": focus.goal, "task": focus.task, "candidates": items}, ensure_ascii=False)
-    raw = answer(prompt, *focus.model)
+    raw = answer(prompt, focus, current)
     if not isinstance(raw, str) or len(raw) > 20000:
         raise ValueError("发现模型返回无效")
     fence = re.fullmatch(r"\s*```(?:json)?[ \t]*\n(.*?)\n```\s*", raw, re.S | re.I)
@@ -182,7 +189,8 @@ class ValueRanking:
         if not pending or self.stopping.is_set() or self.input_for()[0] != focus:
             return
         try:
-            scored = evaluate(self.answer, focus, pending)
+            scored = evaluate(self.answer, focus, pending,
+                              lambda: not self.stopping.is_set() and self.input_for()[0] == focus)
         except (ValueError, UserError, OSError, TimeoutError):
             if not self.stopping.is_set() and self.input_for()[0] == focus:
                 with self.lock:

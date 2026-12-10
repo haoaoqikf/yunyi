@@ -1,5 +1,6 @@
 """云仪执行能力的授权状态与启动关口。"""
 
+import hashlib
 import json
 import logging
 from threading import RLock
@@ -13,12 +14,54 @@ logger = logging.getLogger(__name__)
 TRUST_SETTING = "execution_trust"
 # 已记录的用途同意仅用于向外部模型发送摘要；发现本身永远不查它。
 DISCOVERY_SUMMARY = "discovery_value"
+DISCOVERY_CONSENT = "discovery_consent"
 CAPABILITIES = {
     "files": (1, "本地文件", "在已配置的目录内读取、编辑及移入回收站。"),
     "terminal": (1, "PowerShell", "以当前 Windows 用户权限运行命令，可访问工作目录以外的资源。"),
     "background": (1, "后台任务", "运行已登记脚本，使用当前 Windows 用户权限。"),
     "delegation": (1, "Claude Code 委托", "发起委托，执行器使用自身权限配置。"),
 }
+
+
+def discovery_recipient(db):
+    choice = setting(db, "model")
+    if not choice:
+        return "", ""
+    row = db.execute("SELECT id,name,api,base_url FROM provider WHERE id=?", (choice["id"],)).fetchone()
+    if not row:
+        return "", ""
+    return recipient_of(row)
+
+
+def recipient_of(row):
+    identity = json.dumps([row["id"], row["api"], row["base_url"]])
+    return hashlib.sha256(identity.encode()).hexdigest(), row["name"]
+
+
+def discovery_consent(db, trust, recipient=None):
+    state = setting(db, DISCOVERY_CONSENT, {})
+    recipient, name = discovery_recipient(db) if recipient is None else recipient
+    legacy = trust["granted"].get(DISCOVERY_SUMMARY) == 1
+    return {
+        "revision": state.get("revision", 0),
+        "offered": state.get("offered", False),
+        "allowed": bool(recipient and (state.get("recipient") == recipient or legacy)),
+        "recipient": recipient,
+        "name": name,
+    }
+
+
+def record_discovery_consent(db, consent, *, allow):
+    save_setting(db, DISCOVERY_CONSENT, {
+        "revision": consent["revision"] + 1,
+        "offered": True,
+        "recipient": consent["recipient"] if allow else "",
+    })
+    _audit(db, "grant" if allow else "revoke", capability=DISCOVERY_SUMMARY)
+    if not allow:
+        trust = setting(db, TRUST_SETTING, {"revision": 0, "granted": {}})
+        if trust["granted"].pop(DISCOVERY_SUMMARY, None) is not None:
+            save_setting(db, TRUST_SETTING, trust)
 
 
 def _audit(db, action, operation=None, capability=None, detail=None):
@@ -76,6 +119,11 @@ class ExecutionTrust:
             if revision is not None and revision != current["revision"]:
                 raise UserError("授权状态已变化，请重新查看并确认。")
             with self.store.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                consent = discovery_consent(db, setting(db, TRUST_SETTING, {"revision": 0, "granted": {}}))
+                if consent["allowed"] or consent["offered"]:
+                    # “全部撤回”也使尚未确认的主动探索卡失效。
+                    record_discovery_consent(db, consent, allow=False)
                 save_setting(db, TRUST_SETTING, {"revision": current["revision"] + 1, "granted": {}})
                 _audit(db, "revoke", detail=current["granted"])
             running = tuple(self._running.items())

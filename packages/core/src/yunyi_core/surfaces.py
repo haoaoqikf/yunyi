@@ -157,19 +157,22 @@ class TrustCapability(BaseModel):
 
 class TrustPanel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["grant", "status", "revoke"]
+    mode: Literal["grant", "status", "revoke", "discovery_grant"]
     revision: int
     granted: dict[str, int]
     capabilities: list[TrustCapability]
     task: int | None = None
     directory: str | None = None
     standalone: bool | None = None
+    recipient: str | None = None
+    provider_name: str | None = None
 
 
 TRUST_ACTIONS = {
     "grant": ("grant_all", "cancel_task"),
     "status": (),
     "revoke": ("revoke_all", "cancel"),
+    "discovery_grant": ("allow_discovery", "skip_discovery"),
 }
 
 
@@ -189,7 +192,8 @@ MODELS = {
 # 每类实例当前允许的动作标识。界面按返回的列表渲染，不自行增删。
 ACTION_IDS = {
     "decision": ("choose_0", "choose_1", "choose_2", "choose_3"),
-    "execution_trust": ("grant_all", "cancel_task", "revoke_all", "cancel"),
+    "execution_trust": ("grant_all", "cancel_task", "revoke_all", "cancel",
+                        "allow_discovery", "skip_discovery"),
     "approval": ("allow", "deny"), "config": ("submit", "cancel"),
     "memory_candidate": ("accept", "edit", "reject"),
     "run": ("stop",),

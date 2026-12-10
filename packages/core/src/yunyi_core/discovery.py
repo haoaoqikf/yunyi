@@ -15,7 +15,7 @@ from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, u
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
 from .discovery_value import ValueRanking, article, current_focus
 from .errors import UserError
-from .execution_trust import DISCOVERY_SUMMARY, TRUST_SETTING
+from .execution_trust import TRUST_SETTING
 from .storage import message, save_setting, setting
 
 REQUEST = re.compile(
@@ -500,8 +500,7 @@ class Discovery:
 
     def _focus(self, db, users):
         trust = setting(db, TRUST_SETTING, {"revision": 0, "granted": {}})
-        return current_focus(db, users, trust["revision"],
-                             share_summary=trust["granted"].get(DISCOVERY_SUMMARY) == 1)
+        return current_focus(db, users, trust)
 
     @staticmethod
     def _batch_scope(focus):
