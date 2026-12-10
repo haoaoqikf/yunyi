@@ -15,7 +15,6 @@ from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, u
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
 from .discovery_value import ValueRanking, article, current_focus
 from .errors import UserError
-from .execution_trust import TRUST_SETTING
 from .storage import message, save_setting, setting
 
 REQUEST = re.compile(
@@ -498,10 +497,6 @@ class Discovery:
                        (not ("project_id" in row and row["project_id"]) and _key(row["title"]) in hidden)
                        for row in group)
 
-    def _focus(self, db, users):
-        trust = setting(db, TRUST_SETTING, {"revision": 0, "granted": {}})
-        return current_focus(db, users, trust)
-
     @staticmethod
     def _batch_scope(focus):
         # Stable across restart and provider changes, but never crosses tasks.
@@ -557,7 +552,7 @@ class Discovery:
             users = _recent([dict(row) for row in db.execute(
                 "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
             )][::-1], now)
-            focus = self._focus(db, users)
+            focus = current_focus(db, users)
             if not focus or not focus.model:
                 return None, []
             hidden = {row["id"] for row in db.execute(
@@ -570,7 +565,7 @@ class Discovery:
         users = _recent([dict(row) for row in db.execute(
             "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
         )][::-1], now)
-        return self._focus(db, users)
+        return current_focus(db, users)
 
     @staticmethod
     def _exploration_key(focus):
@@ -635,7 +630,7 @@ class Discovery:
 
     def _pending_ids(self, db, messages, now):
         users = _recent(messages, now)
-        focus = self._focus(db, users)
+        focus = current_focus(db, users)
         hidden = {row["id"] for row in db.execute(
             "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
         )}
@@ -662,7 +657,7 @@ class Discovery:
             hidden = {row["id"] for row in db.execute(
                 "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
             )}
-            candidates = self._explored_items(db, self._focus(db, _recent(messages, now)), hidden, now)
+            candidates = self._explored_items(db, current_focus(db, _recent(messages, now)), hidden, now)
             known = {item["id"] for item in shown}
             additions = []
             for item in candidates:
@@ -705,7 +700,7 @@ class Discovery:
         hidden = {row["id"] for row in db.execute(
             "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
         )}
-        focus = self._focus(db, users)
+        focus = current_focus(db, users)
         selected = self._value_rows(db, focus, hidden, now, users=users)
         by_value = self.ranking.projection(focus, [article(key, row) for key, row in selected]) if (
             focus and focus.model and self.ranking) else {}
@@ -861,7 +856,7 @@ class Discovery:
                 users = _recent([dict(row) for row in db.execute(
                     "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
                 )][::-1], now)
-                if not self._focus(db, users) and not _interests(users):
+                if not current_focus(db, users) and not _interests(users):
                     return
         self.next_scan = stamp + 60 * 60
         with self.worker_lock:

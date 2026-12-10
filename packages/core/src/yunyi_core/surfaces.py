@@ -157,22 +157,19 @@ class TrustCapability(BaseModel):
 
 class TrustPanel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    mode: Literal["grant", "status", "revoke", "discovery_grant"]
+    mode: Literal["grant", "status", "revoke"]
     revision: int
     granted: dict[str, int]
     capabilities: list[TrustCapability]
     task: int | None = None
     directory: str | None = None
     standalone: bool | None = None
-    recipient: str | None = None
-    provider_name: str | None = None
 
 
 TRUST_ACTIONS = {
     "grant": ("grant_all", "cancel_task"),
     "status": (),
     "revoke": ("revoke_all", "cancel"),
-    "discovery_grant": ("allow_discovery", "skip_discovery"),
 }
 
 
@@ -192,14 +189,18 @@ MODELS = {
 # 每类实例当前允许的动作标识。界面按返回的列表渲染，不自行增删。
 ACTION_IDS = {
     "decision": ("choose_0", "choose_1", "choose_2", "choose_3"),
-    "execution_trust": ("grant_all", "cancel_task", "revoke_all", "cancel",
-                        "allow_discovery", "skip_discovery"),
+    "execution_trust": ("grant_all", "cancel_task", "revoke_all", "cancel"),
     "approval": ("allow", "deny"), "config": ("submit", "cancel"),
     "memory_candidate": ("accept", "edit", "reject"),
     "run": ("stop",),
     "file": ("reveal",),
 }
 PRIMARY, QUIET = "primary", "quiet"
+
+
+def supported_surface(row):
+    """只投影当前协议的授权卡，不改写关联历史消息或旧实例。"""
+    return row["kind"] != "execution_trust" or json.loads(row["payload"]).get("mode") in TRUST_ACTIONS
 
 
 def payload_of(kind, value):
@@ -230,6 +231,7 @@ def page(db, messages):
                 ORDER BY s.message,s.id""",
             ids,
         )
+        if supported_surface(row)
     ]
 
 
@@ -452,11 +454,11 @@ class Surfaces:
         """仅选出应收口的授权面板，不影响其他审批。created 落盘，重启不延长。"""
         with self._connection() as db:
             return [dict(row) for row in db.execute(
-                """SELECT id,run,payload FROM surface WHERE kind='execution_trust' AND state=?
+                """SELECT id,run,payload,kind FROM surface WHERE kind='execution_trust' AND state=?
                    AND (json_extract(payload,'$.mode')='status'
                         OR created <= datetime(?,'-15 minutes'))""",
                 (PENDING, self.trust_now().isoformat()),
-            )]
+            ) if supported_surface(row)]
 
     # ---- 读取 ----
 
@@ -470,7 +472,7 @@ class Surfaces:
                    WHERE s.id=?""",
                 (id,),
             ).fetchone()
-        return dict(row) if row else None
+        return dict(row) if row and supported_surface(row) else None
 
     def project(self, row, pending=()):
         state = row["state"]

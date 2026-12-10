@@ -61,8 +61,8 @@ npm run test:e2e:desktop -- delivery
 - 资源预览验收同时检查图表选中项、PDF 页码、分栏与全宽切换、关闭后焦点与草稿。原生 Windows 运行单独记录。
 
 ### 动态发现与原生品牌
-- `node tests/desktop/run.cjs browser discovery-value` 用原左栏、真实 Python 核心和受控 RSS/HTTP 模型对照同一批候选：旧授权不外发，经既有授权后自动发现无关键词内容，校验缓存、晚到结果、空判断、供应商错误时不推普通资讯、忽略和重启。未使用真实外部模型。
-- `PYTHONPATH=packages/core/src python tests/desktop/support/discovery-explore-check.py` 用真实核心和 Pydantic AI 工具回合验收主动探索。模型 HTTP 与公网响应受控，覆盖授权、满栏暂存、逐条补位、去重、隐私、拒绝编造证据、切题、两小时兜底和重启。
+- `node tests/desktop/run.cjs browser discovery-value` 用原左栏、真实 Python 核心和受控 RSS/HTTP 模型对照同一批候选：默认发现无关键词内容，不依赖执行授权，校验缓存、晚到结果、空判断、供应商错误时不推普通资讯、忽略和重启。未使用真实外部模型。
+- `PYTHONPATH=packages/core/src python tests/desktop/support/discovery-explore-check.py` 用真实核心和 Pydantic AI 工具回合验收主动探索。模型 HTTP 与公网响应受控，覆盖未选模型的本地回退、自动探索、模型切换、满栏暂存、逐条补位、去重、隐私、拒绝编造证据、切题、两小时兜底和重启。
 - `node tests/desktop/run.cjs browser discovery` 用独立数据库、生产前端、真实核心、受控 RSS 与模型响应，校验非仓库变化、泛词不误触发、主题切换、来源去重、左栏归零与焦点、无通知、草稿保护、失败不计使用、成功后重启不再推荐。设置 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可保存正常与窄窗截图。
 - 安装版仍要核对 Windows 标题只出现一次，以及最小化、最大化、拖动、贴靠、托盘和任务栏的真实呈现。普通发现只出现在入口；已明确启用的观察，另用原生环境检查通知和返回同一消息。
 
@@ -95,6 +95,6 @@ npm run test:e2e:desktop -- delivery
 复跑桑基图交叉流带：在本地浏览器环境设置 `YUNYI_PAIR_CROSSING_SANKEY=1`、`YUNYI_PAIR_OFFSET=26`、`YUNYI_PAIR_LIMIT=1`，运行 `npm run test:e2e:browser -- pairs-statistical`。该样例独立检查真实绘制的边线、四条起讫点和流量，以及键盘选中，不替换默认的组合数据。
 
 
-`discovery-value` 默认验证已明确放行的摘要用途；设置 `YUNYI_DISCOVERY_FIXTURE=fresh` 或 `upgrade`，可用同一浏览器入口分别验证无执行授权的新装、以及只保留原全局授权的升级。测试供应商和公开源响应是隔离夹具。
+`discovery-value` 默认验证有任务即自动使用所选模型；设置 `YUNYI_DISCOVERY_FIXTURE=fresh` 或 `upgrade`，可用同一浏览器入口分别验证无执行授权的新装、以及带有原全局授权和已下线确认卡的升级。测试供应商和公开源响应是隔离夹具。
 
 全局界面的授权场景还覆盖连续只读查询、幂等定位、关机期间确认过期、拒绝旧按钮及重新授予。

@@ -1,7 +1,7 @@
 import pytest
 
 from yunyi_core.errors import UserError
-from yunyi_core.execution_trust import CAPABILITIES, DISCOVERY_SUMMARY, TRUST_SETTING, ExecutionTrust
+from yunyi_core.execution_trust import CAPABILITIES, TRUST_SETTING, ExecutionTrust
 from yunyi_core.storage import Store, save_setting, setting
 
 
@@ -116,25 +116,6 @@ def test_emergency_stop_without_provider_revokes_and_cancels_waiting_delegation(
         assert not service.act(card["id"], "grant_all", card["revision"])["applied"]
     finally:
         service.close()
-
-
-@pytest.mark.parametrize("explicit", [False, True])
-def test_regrant_keeps_only_explicit_existing_background_summary_consent(tmp_path, explicit):
-    store = Store(tmp_path)
-    with store.connect() as db:
-        save_setting(db, TRUST_SETTING, {"revision": 1, "granted": {
-            **scope(), **({DISCOVERY_SUMMARY: 1} if explicit else {})
-        }})
-    trust = ExecutionTrust(store)
-    assert trust.permits("background")
-    assert DISCOVERY_SUMMARY not in trust.snapshot()["granted"]
-    assert DISCOVERY_SUMMARY not in scope()
-    trust.grant(1, scope())
-    with store.connect() as db:
-        assert (setting(db, TRUST_SETTING)["granted"].get(DISCOVERY_SUMMARY) == 1) is explicit
-    trust.revoke()
-    with store.connect() as db:
-        assert not setting(db, TRUST_SETTING)["granted"]
 
 
 def test_old_status_and_expired_grant_do_not_change_permission(tmp_path, vault):

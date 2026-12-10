@@ -12,7 +12,7 @@ from threading import Thread
 from time import monotonic, sleep
 
 from yunyi_core.config import Config
-from yunyi_core.execution_trust import CAPABILITIES, DISCOVERY_SUMMARY
+from yunyi_core.execution_trust import CAPABILITIES
 from yunyi_core.storage import Store, message, save_setting
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -128,20 +128,12 @@ def main():
                 # 保存网页后故意暂停增量流，确认用户可以在预览中操作并停止模型。
                 {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
             ]
-        discovery_mode = os.environ.get("YUNYI_DISCOVERY_FIXTURE", "authorized") if args.discovery_value else None
-        if discovery_mode == "consent":
-            steps = run_path(str(Path(__file__).with_name("discovery-value-model.py")))["make_steps"](data)[:2]
-            steps.append(steps[1])  # 重启清除内存评分缓存，已授权的摘要可再评估。
-        elif discovery_mode in {"fresh", "upgrade", "lifecycle"}:
-            def no_external_discovery(payload):
-                content = payload["messages"][-1]["content"]
-                if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
-                    (data / "unexpected-discovery-model-call").touch()
-                    raise AssertionError("未授权不得把任务发送给评估模型")
-                return {"kind": "text", "text": "已收到，继续处理。"}
-            steps = [no_external_discovery] * 4
+        discovery_mode = os.environ.get("YUNYI_DISCOVERY_FIXTURE", "default") if args.discovery_value else None
+        if discovery_mode in {"fresh", "upgrade", "lifecycle"}:
+            steps = [{"kind": "text", "text": "已收到，继续处理。"}] * 4
         elif args.discovery_value:
             steps = run_path(str(Path(__file__).with_name("discovery-value-model.py")))["make_steps"](data)
+            steps.insert(0, {"kind": "text", "text": "你好，今天想聊点什么？"})
         if args.discovery:
             steps = [
                 {"kind": "text", "text": "可以从 CSS 属性、浏览器版本和回退样式三方面检查。"},
@@ -365,12 +357,14 @@ def main():
             ]
         extra = (run_path(str(Path(__file__).with_name("discovery-value-model.py")))["score_fixture_cases"]
                  if args.discovery or args.global_surface or args.ceo_review else None)
-        if discovery_mode == "consent":
+        if discovery_mode in {"fresh", "upgrade", "lifecycle"}:
             def extra(payload):
                 content = payload["messages"][-1]["content"]
                 if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
-                    with (data / "consent-model-requests").open("a", encoding="utf-8") as log:
-                        log.write("request\n")
+                    summary = json.loads(content.split("数据：\n", 1)[1])
+                    assert "task" in summary and len(payload["messages"]) == 1
+                    (data / f"discovery-ranked-{discovery_mode}").touch()
+                    return {"kind": "text", "text": "[]"}
                 return None
         with FakeProvider("openai", steps, concurrent_steps=args.release_review or args.ceo_review or args.global_surface,
                           extra_response=extra) as model:
@@ -380,11 +374,16 @@ def main():
                             json.dumps([{"id": "fake", "context_window": 262144, **({"image_input": "supported"} if args.business_shell else {})}])))
                 save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
                 save_setting(db, "vault", "delivery-fixture")
-                if discovery_mode not in {"fresh", "lifecycle"}:
+                if discovery_mode in {None, "upgrade"}:
                     scope = {key: spec[0] for key, spec in CAPABILITIES.items()}
-                    if discovery_mode == "authorized" or args.discovery or args.global_surface or args.ceo_review:
-                        scope[DISCOVERY_SUMMARY] = 1
                     save_setting(db, "execution_trust", {"revision": 1, "granted": scope})
+                if discovery_mode == "upgrade":
+                    # 上一版的失去许可状态与一张未决卡只作升级输入，不参与新判断。
+                    save_setting(db, "discovery_consent", {"revision": 3, "offered": True, "recipient": ""})
+                    question = message(db, "用户", "示例旧对话会保留")
+                    db.execute("""INSERT INTO surface(id,kind,origin,message,payload,state,container,revision)
+                                  VALUES ('retired-discovery','execution_trust','discovery_trust',?,
+                                          '{"mode":"discovery_grant"}','待确认','inline',1)""", (question,))
             marker.write_text(json.dumps({"pdf": url, "watch_script": WATCH_SCRIPT if args.suggestions else None,
                                           "global_surface": args.global_surface}),
                               encoding="utf-8")

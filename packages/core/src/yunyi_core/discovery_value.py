@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from threading import Event, Lock, Thread
 
 from .errors import UserError
-from .execution_trust import discovery_consent, recipient_of
 from .storage import setting
 
 GOAL = "discovery_confirmed_goal"
@@ -65,7 +64,7 @@ def provider_revision(row):
     return hashlib.sha256(repr((row["api"], row["base_url"], row["models"])).encode()).hexdigest()
 
 
-def current_focus(db, users, trust):
+def current_focus(db, users):
     goal, fixed = setting(db, GOAL, {}), setting(db, TASK, {})
     task, version = "", 0
     for row in users:
@@ -86,13 +85,11 @@ def current_focus(db, users, trust):
     if not task and not goal_text:
         return None
     choice = setting(db, "model")
-    provider = (db.execute("SELECT id,name,api,base_url,models FROM provider WHERE id=?", (choice["id"],)).fetchone()
+    provider = (db.execute("SELECT api,base_url,models FROM provider WHERE id=?", (choice["id"],)).fetchone()
                 if choice else None)
-    consent = discovery_consent(db, trust, recipient_of(provider) if provider else ("", ""))
-    model = (choice["id"], choice["model"]) if consent["allowed"] else None
-    revision = provider_revision(provider) if model else ""
-    return Focus(goal_text, task, (goal.get("version", 0), version, trust["revision"], consent["revision"]),
-                 model, revision)
+    model = (choice["id"], choice["model"]) if provider else None
+    revision = provider_revision(provider) if provider else ""
+    return Focus(goal_text, task, (goal.get("version", 0), version), model, revision)
 
 
 def article(id, row):

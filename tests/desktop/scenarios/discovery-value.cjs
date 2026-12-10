@@ -24,48 +24,8 @@ async function discoveryValue(page, { data, events, request, restart }) {
   }
   const count = () => fs.readdirSync(data).filter(s => s.startsWith("discovery-ranked-")).length;
   const read = () => request({ version: 1, kind: "request", id: randomUUID(), method: "timeline", params: {} });
-  const mode = process.env.YUNYI_DISCOVERY_FIXTURE || "authorized";
+  const mode = process.env.YUNYI_DISCOVERY_FIXTURE || "default";
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
-  if (mode === "consent") {
-    const offer = page.getByRole("region", { name: "开启主动探索", exact: true });
-    const pending = () => offer.getByRole("button", { name: "允许主动探索", exact: true });
-    const modelLog = path.join(data, "consent-model-requests");
-    const requests = () => fs.existsSync(modelLog) ? fs.readFileSync(modelLog, "utf8").trim().split("\n").length : 0;
-    await send("我正在做 CSS 侧栏，怎么恢复任务？", "收到，先核对界面恢复。");
-    await pending().waitFor();
-    assert.match(await offer.innerText(), /本机假供应商.*任务摘要|任务摘要.*本机假供应商/);
-    assert.equal(count(), 0);
-    assert.equal(await page.getByText("1 项等待你的确认", { exact: true }).count(), 0);
-    await offer.getByRole("button", { name: "暂不开启", exact: true }).click();
-    await offer.getByText("未开启主动探索，本地发现照常运行。", { exact: true }).waitFor();
-    await restart();
-    await send("设定发现任务：CSS 侧栏恢复任务", "已设定发现任务：CSS 侧栏恢复任务。");
-    assert.equal(await pending().count(), 0);
-    assert.equal(count(), 0);
-    assert.equal(fs.existsSync(modelLog), false, "未确认不得发出后台摘要请求");
-    await send("开启主动探索", "可以在这里授权云仪用当前模型主动寻找公开资料。");
-    await pending().click();
-    await marker("first"); // 现有任务直接评估，不必再提交任务。
-    await entry(explored).waitFor();
-    await restart();
-    await entry(explored).waitFor();
-    await send("开启主动探索", "主动探索已开启，会按需寻找公开资料。");
-    for (let i = 0; i < 160 && requests() < 2; i++) await page.waitForTimeout(50);
-    assert.equal(requests(), 2, "重启后原有授权仍允许评估");
-    assert.equal(await pending().count(), 0);
-    await send("关闭主动探索", "已关闭主动探索。云仪不会再为「发现」向模型发送任务摘要，本地发现照常运行。");
-    await entry(explored).waitFor();
-    await send("设定发现任务：CSS 侧栏复核另一个任务", "已设定发现任务：CSS 侧栏复核另一个任务。");
-    await restart();
-    await entry(explored).waitFor();
-    assert.equal(await pending().count(), 0);
-    assert.equal(count(), 1);
-    await page.waitForTimeout(1300); // 给后台工作器一次调度机会。
-    assert.equal(requests(), 2, "撤回后没有新后台模型请求");
-    assert.ok(!events.some(e => e.name === "reminder"));
-    console.log("PASS 主动探索：首次提示不打断、拒绝、重启、开启已有任务、撤回与卡片保留");
-    return;
-  }
   if (mode === "lifecycle") {
     page.setDefaultTimeout(10000);
     const scans = () => {
@@ -129,12 +89,11 @@ async function discoveryValue(page, { data, events, request, restart }) {
     await waitScan(beforeResume + 1);
     await blank();
     assert.deepEqual((await read()).result.discovery.items, [], "离线错过到期后补查，但旧卡不复活");
-    assert.equal(fs.existsSync(path.join(data, "unexpected-discovery-model-call")), false);
     assert.ok(!events.some(e => e.name === "reminder"));
     console.log("PASS 无任务用近期兴趣、部分忽略、切题、长期保留、重启与全部清空");
     return;
   }
-  if (mode !== "authorized") {
+  if (mode !== "default") {
     const heading = "CSS scrolling fix lands";
     const later = "CSS focus restoration update";
     await send("查看当前授权", "当前执行授权");
@@ -142,9 +101,20 @@ async function discoveryValue(page, { data, events, request, restart }) {
     await trust.getByText(mode === "fresh" ? "未授权" : "已全局授权", { exact: true }).waitFor();
     assert.equal(await trust.getByText("发现推荐", { exact: true }).count(), 0);
     assert.equal(await panel.count(), 0);
+    if (mode === "upgrade") {
+      await page.getByText("示例旧对话会保留", { exact: true }).waitFor();
+      assert.equal(await page.getByText("1 项等待你的确认", { exact: true }).count(), 0);
+      const stale = await request({ version: 1, kind: "request", id: randomUUID(), method: "surface.act",
+        params: { id: "retired-discovery", action: "allow_discovery", revision: 1 } });
+      assert.equal(stale.error, "该操作已结束。");
+      assert.ok(!(await read()).result.surfaces.some(s => s.id === "retired-discovery"));
+    }
     const context = "我正在用 CSS 和 WebView 修复侧栏滚动。";
     await send(context, "已收到，继续处理。");
+    await marker(mode);
     await entry(heading).waitFor();
+    assert.equal(await page.getByRole("button", { name: "允许主动探索" }).count(), 0);
+    assert.equal(await page.getByText("1 项等待你的确认", { exact: true }).count(), 0);
     assert.equal(await entry("CSS compatibility release").count(), 0, "一个技术词不应出推荐");
     assert.equal(await entry("A supermarket opening report").count(), 0);
     await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
@@ -161,15 +131,17 @@ async function discoveryValue(page, { data, events, request, restart }) {
     await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
     await panel.waitFor({ state: "detached" });
     assert.equal(await entry(later).count(), 0, "新任务没有匹配项就不展示");
-    assert.equal(fs.existsSync(path.join(data, "unexpected-discovery-model-call")), false);
     assert.ok(!events.some(e => e.name === "reminder"), "发现不主动发通知");
     console.log("PASS 发现自动运行，无独立授权、静默、去噪、忽略持久化、新材料可补充及换任务：" + mode);
     return;
   }
   await send("查看当前授权", "当前执行授权");
   const trust = page.getByRole("region", { name: "当前执行授权", exact: true }).last();
-  await trust.getByText("已全局授权", { exact: true }).waitFor();
+  await trust.getByText("未授权", { exact: true }).waitFor();
   assert.equal(await trust.getByText("发现推荐", { exact: true }).count(), 0);
+  await send("早上好", "你好，今天想聊点什么？");
+  await page.waitForTimeout(1300);
+  assert.equal(count(), 0, "普通闲聊不发起探索或评估");
   await send("我正在做 CSS 侧栏，怎么恢复任务？ https://private.test/fixture-private-phrase",
     "收到，先核对界面恢复。");
   await marker("first");
@@ -215,7 +187,7 @@ async function discoveryValue(page, { data, events, request, restart }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   assert.equal((await read()).result.discovery.items.length, 0, "忽略与候补同样跨重启生效");
   assert.ok(!events.some(e => e.name === "reminder"), "没有主动系统通知");
-  console.log("PASS 目标驱动发现：仅复用已明确授权的摘要用途、切题、故障不推荐、忽略与重启");
+  console.log("PASS 目标驱动发现：默认运行、无需授权、切题、故障不推荐、忽略与重启");
 }
 
 module.exports = { discoveryValue };

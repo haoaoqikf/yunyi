@@ -210,10 +210,10 @@ class Providers:
         with self.lock, self.store.connect() as db:
             row = self._selected(db, id, model)
             if provider_revision(row) != focus.provider_revision or not current():
-                raise UserError("发现授权或模型已变化。")
+                raise UserError("发现任务或模型已变化。")
             key = self.vault.get(id)
         if not key or not current():
-            raise UserError("发现授权或模型已变化。")
+            raise UserError("发现任务或模型已变化。")
         return self._answer(prompt, row, model, key, id, None, None)
 
     def explore_discovery(self, focus, public_items, current):

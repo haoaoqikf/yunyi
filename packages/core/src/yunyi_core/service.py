@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+from functools import partial
 from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
@@ -18,9 +19,7 @@ from .delegation import Delegations
 from .data_workbench import DataWorkbenches
 from .supply_analysis import SupplyAnalyses
 from .errors import UserError
-from .execution_trust import (
-    DISCOVERY_CONSENT, TRUST_SETTING, ExecutionTrust, discovery_consent, record_discovery_consent,
-)
+from .execution_trust import ExecutionTrust
 from .high_impact import HighImpactActions
 from .background import BackgroundTasks
 from .discovery import CATALOG, REQUEST as DISCOVERY_REQUEST, Discovery
@@ -122,9 +121,9 @@ class Service:
             "resource.get": self.resource_get,
             "browser.open": self.open_external,
             "settings": self.settings,
-            "provider.save": self.providers.save,
-            "provider.delete": self.providers.delete,
-            "provider.select": self.providers.select,
+            "provider.save": partial(self._change_provider, self.providers.save),
+            "provider.delete": partial(self._change_provider, self.providers.delete),
+            "provider.select": partial(self._change_provider, self.providers.select),
             "provider.test": self.providers.test,
             "background.save": self.background.save,
             "background.get": self.background.get,
@@ -421,7 +420,6 @@ class Service:
     def _revoke_execution(self, revision=None):
         result = self.trust.revoke(revision)
         with self.store.connect() as db:
-            self._close_discovery_offers(db)
             waiting = [row[0] for row in db.execute(
                 "SELECT id FROM agent_run WHERE state='等待授权'",
             )]
@@ -442,109 +440,6 @@ class Service:
         self.surfaces.refresh_all("tasks")
         result["queued_cancelled"] = len(waiting) + len(delegated)
         return result
-
-    @staticmethod
-    def _discovery_consent(db):
-        trust = setting(db, TRUST_SETTING, {"revision": 0, "granted": {}})
-        return discovery_consent(db, trust)
-
-    @staticmethod
-    def _pending_discovery(db):
-        return db.execute(
-            """SELECT id,message,payload FROM surface WHERE kind='execution_trust' AND state=?
-               AND json_extract(payload,'$.mode')='discovery_grant' ORDER BY id LIMIT 1""", (PENDING,),
-        ).fetchone()
-
-    def _close_discovery_offers(self, db):
-        if card := self._pending_discovery(db):
-            self.surfaces.finish(card["id"], "已取消", "已取消主动探索授权请求。", db=db)
-
-    def _open_discovery_offer(self, db, consent, question):
-        state = setting(db, DISCOVERY_CONSENT, {})
-        save_setting(db, DISCOVERY_CONSENT, {**state, "offered": True})
-        self.surfaces.open(
-            f"discovery-trust:{question}", "execution_trust", "discovery_trust", question,
-            {"mode": "discovery_grant", "revision": consent["revision"], "granted": {},
-             "capabilities": [], "recipient": consent["recipient"], "provider_name": consent["name"]},
-            db=db,
-        )
-
-    def _maybe_offer_discovery(self):
-        # 首次有可用模型和有效工作目标时就地询问；拒绝、超时、重启都不反复打扰。
-        with self.trust_actions, self.store.connect() as db:
-            if setting(db, DISCOVERY_CONSENT, {}).get("offered"):
-                return
-            consent = self._discovery_consent(db)
-            if consent["allowed"] or not consent["recipient"]:
-                return
-            focus = self.discovery._current_exploration_focus(db)
-            if not focus:
-                return
-            question = focus.version[1] if focus.task else focus.version[0]
-            if not question:
-                return
-            # Surface 写入先取宿主锁、再取数据库写锁，与对话流收尾保持同一顺序。
-            with self.surfaces.lock, self.store.connect() as write_db:
-                write_db.execute("BEGIN IMMEDIATE")
-                if (self._discovery_consent(write_db) != consent
-                        or self.discovery._current_exploration_focus(write_db) != focus):
-                    return
-                if not write_db.execute("SELECT 1 FROM message WHERE id=? AND role='用户'", (question,)).fetchone():
-                    return
-                self._open_discovery_offer(write_db, consent, question)
-        self.emit("timeline", {})
-
-    def _change_discovery_consent(self, text, enable):
-        locate = None
-        with self.trust_actions:
-            self._expire_trust_locked()
-            with self.surfaces.lock, self.store.connect() as db:
-                db.execute("BEGIN IMMEDIATE")
-                consent = self._discovery_consent(db)
-                question = message(db, "用户", text)
-                if not enable:
-                    record_discovery_consent(db, consent, allow=False)
-                    self._close_discovery_offers(db)
-                    body = "已关闭主动探索。云仪不会再为「发现」向模型发送任务摘要，本地发现照常运行。"
-                elif not consent["recipient"]:
-                    body = "请先选择一个问答模型。本地发现会继续运行。"
-                elif consent["allowed"]:
-                    body = "主动探索已开启，会按需寻找公开资料。"
-                else:
-                    card = self._pending_discovery(db)
-                    if card and json.loads(card["payload"])["recipient"] == consent["recipient"]:
-                        locate = card["message"]
-                        body = "已有一项主动探索授权等待确认。"
-                    else:
-                        self._close_discovery_offers(db)
-                        self._open_discovery_offer(db, consent, question)
-                        body = "可以在这里授权云仪用当前模型主动寻找公开资料。"
-                reply = message(db, "云仪", body, reply_to=question)
-        self.discovery.changed()
-        self.poll_wake.set()
-        self.emit("timeline", {})
-        return {"id": question, "reply_id": reply, **({"locate_message": locate} if locate else {})}
-
-    def _act_discovery_consent(self, row, payload, action):
-        id = row["id"]
-        with self.surfaces.lock, self.store.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            consent = self._discovery_consent(db)
-            applied = payload["revision"] == consent["revision"] and (
-                action == "skip_discovery" or payload["recipient"] == consent["recipient"] and not consent["allowed"]
-            )
-            if not applied:
-                self.surfaces.finish(id, "已过期", "模型供应商或授权状态已变化，请说「开启主动探索」重试。", db=db)
-            elif action == "allow_discovery":
-                record_discovery_consent(db, consent, allow=True)
-                self.surfaces.finish(id, "已完成", "已开启主动探索，现有目标无需重说。", db=db)
-            else:
-                self.surfaces.finish(id, "已取消", "未开启主动探索，本地发现照常运行。", db=db)
-        if applied and action == "allow_discovery":
-            self.discovery.changed()
-            self.poll_wake.set()
-        self.emit("timeline", {})
-        return {"applied": applied, "surface": self.surfaces.project(self.surfaces.get(id))}, None
 
     def _expire_trust_locked(self):
         changed = False
@@ -576,8 +471,6 @@ class Service:
         }:
             return {"applied": False, "surface": self.surfaces.project(row)}, None
         payload = json.loads(row["payload"])
-        if payload["mode"] == "discovery_grant":
-            return self._act_discovery_consent(row, payload, action)
         current = self.trust.snapshot()
         continuation = None
         if action == "cancel_task":
@@ -816,8 +709,6 @@ class Service:
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference, focus)
         intent = text.strip().rstrip("。！？?!")
-        if intent in {"开启主动探索", "关闭主动探索", "撤回主动探索授权"}:
-            return self._change_discovery_consent(text, intent == "开启主动探索")
         if DISCOVERY_VALUE_COMMAND.fullmatch(intent):
             return self._discovery_value_command(text, intent)
         if re.fullmatch(r"(?:请)?(?:根据|按)(?:这份|当前)(?:分析|结果)(?:写|生成|起草)(?:一份)?交接草稿", intent):
@@ -961,12 +852,17 @@ class Service:
             "config": self.config.snapshot(),
         }
 
+    def _change_provider(self, change, **params):
+        result = change(**params)
+        self.discovery.changed()
+        self.poll_wake.set()
+        return result
+
     def _poll(self):
         while not self.stop.is_set():
             try:
                 if self._expire_trust():
                     self.emit("timeline", {})
-                self._maybe_offer_discovery()
                 self.background.tick()
                 self.discovery.tick()
                 self.discovery.ranking.tick()
