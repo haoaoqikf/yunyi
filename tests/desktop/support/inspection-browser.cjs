@@ -66,8 +66,8 @@ exports.inspectionReview = async function inspectionReview(page, { fixture, requ
   await plan.getByRole("button", { name: /门口收边/ }).click();
   await evidence.getByText(/初查照片 · P1/).waitFor();
   await plan.getByRole("button", { name: /门口收边/ }).and(plan.locator("[aria-current=true]")).waitFor();
-  const lockedPhoto = evidence.locator("details").filter({ hasText: "initial-01.png" });
-  await lockedPhoto.locator("summary").click();
+  const lockedPhoto = evidence.locator("[data-slot=disclosure]").filter({ hasText: "initial-01.png" });
+  await lockedPhoto.locator(".disclosure-trigger").click();
   await lockedPhoto.getByRole("button", { name: "打开对应原件" }).click();
   const png = page.getByRole("complementary", { name: "initial-01.png 资源面板", exact: true });
   await png.locator("img").first().waitFor();

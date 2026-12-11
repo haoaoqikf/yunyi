@@ -40,8 +40,8 @@ exports.supplyReview = async function supplyReview(page, { files, request }) {
   assert.equal(first.version, 1);
   await cells("A").getByRole("button", { name: "核对", exact: true }).click();
   await panel.getByText("当前分析 · 第 1 版").waitFor();
-  const signed = panel.locator("details").filter({ hasText: "approval.pdf" });
-  await signed.locator("summary").click();
+  const signed = panel.locator("[data-slot=disclosure]").filter({ hasText: "approval.pdf" });
+  await signed.locator(".disclosure-trigger").click();
   await signed.getByText("AP-001：书面签批 M-ALT → M-1（1:1）", { exact: true }).waitFor();
   assert.equal(await signed.count(), 1, "The unsigned PDF must not be used in the allocation");
   await signed.getByRole("button", { name: "打开对应原件" }).click();

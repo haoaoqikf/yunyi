@@ -67,8 +67,13 @@ async function progress(page) {
     assert(after.body>before.body,"步骤展开在正文之前");
     assert.equal(await completed.getByText("已完成",{exact:true}).count(),0);
     assert.equal(await completed.getByText(/收到首段正文|resource:/).count(),0,"步骤结果不能暴露原始内容或内部资源标识");
-    const duration = await toggle.locator("svg").evaluate(el => parseFloat(getComputedStyle(el).transitionDuration));
-    assert(scheme==="dark" ? duration < .001 : duration > .05 && duration < .3,"尊重系统动效偏好");
+    const directional = toggle.locator("[data-motion]");
+    await page.waitForFunction(({el, expected}) => el.dataset.motion === expected,
+      {el: await directional.elementHandle(), expected: scheme === "dark" ? "static" : "rotate"});
+    await page.waitForFunction(el => {
+      const transform = getComputedStyle(el).transform;
+      return transform !== "none" && new DOMMatrixReadOnly(transform).b > 0.99;
+    }, await directional.elementHandle());
     await toggle.evaluate(el=>el.blur());
     await page.mouse.move(1,1);
     await businessShot(page,"T01",`process-expanded-${scheme}`);

@@ -28,9 +28,10 @@ export function SurfaceEntrance({active, children}: {active: boolean; children: 
 }
 
 export function MotionChevron({expanded, children}: {expanded: boolean; children: ReactNode}) {
+  const duration = useContext(Timing);
   return <m.span initial={false} animate={{rotate: expanded ? 90 : 0}}
-    transition={{duration: useContext(Timing), ease: [0.2, 0.8, 0.2, 1]}}
-    className="inline-flex shrink-0" aria-hidden="true">{children}</m.span>;
+    transition={{duration, ease: [0.2, 0.8, 0.2, 1]}}
+    className="inline-flex shrink-0" data-motion={duration ? "rotate" : "static"} aria-hidden="true">{children}</m.span>;
 }
 
 export function ProgressPulse() {

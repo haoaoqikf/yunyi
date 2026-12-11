@@ -82,9 +82,10 @@ exports.schoolReview = async function schoolReview(page, { files, request, resta
 
   await restart({ crash: true });
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
-  if (!(await table.isVisible())) {
-    await page.getByRole("button", { name: "打开结构化分析", exact: true }).last().click();
-  }
+  const restoreAnalysis = page.getByRole("button", { name: "打开结构化分析", exact: true }).last();
+  // The local core may reconnect before its analysis snapshot has arrived.
+  await table.or(restoreAnalysis).first().waitFor();
+  if (!(await table.isVisible())) await restoreAnalysis.click();
   await cell("C01", "已锁定").waitFor();
   await cell("C02", "已锁定").waitFor();
   await cell("C11", "S11 · R-C11").waitFor();
