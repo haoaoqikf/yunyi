@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { createRequire } from "node:module";
 import Ajv from "ajv";
@@ -11,6 +12,7 @@ export default defineConfig({
   // jsdom just as the desktop build does, rather than using bare Node ESM.
   test: { setupFiles: ["./tests/browser-shims.ts"], server: { deps: { inline: [/@openuidev\/react-ui/] } } },
   plugins: [
+    tailwindcss(),
     {
       name: "yunyi-protocol",
       resolveId(id) {

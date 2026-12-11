@@ -22,7 +22,7 @@ async function statistics(page) {
       return pixels.some((value, i) => i % 4 === 3 && value !== 0);
     }, await drawing.elementHandle());
     await parent.locator("[aria-label=图表选项]").click();
-    await parent.getByRole("button", { name: "数据", exact: true }).click();
+    await parent.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
     return parent.getByRole("table");
   }
   const numeric = await table("不等间隔检测");
@@ -465,7 +465,7 @@ async function statistics(page) {
   await input.press("Enter");
   const dual = page.getByRole("figure",{name:"两班检测",exact:true});
   await dual.getByLabel("图表选项",{exact:true}).click();
-  await dual.getByRole("button",{name:"数据",exact:true}).click();
+  await dual.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
   const dualReadout = dual.getByRole("table",{name:"图表数据",exact:true});
   assert.deepEqual(await dualReadout.getByRole("columnheader").allTextContents(), ["系列", "时长（分钟）", "读数（次）"]);
   assert.deepEqual(await dualReadout.locator("tbody tr").evaluateAll(rows => rows.map(row =>

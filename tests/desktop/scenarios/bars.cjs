@@ -27,7 +27,7 @@ async function bars(page) {
   }
   async function data(figure) {
     await figure.getByLabel("图表选项", {exact:true}).click();
-    await figure.getByRole("button", {name:"数据",exact:true}).click();
+    await figure.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
     return figure.getByRole("table",{name:"图表数据"});
   }
   async function before(title, count, legend = false) {

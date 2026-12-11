@@ -70,7 +70,7 @@ async function flowDesign(page, { evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDE
 
   await figure.getByText("需要用图说明趋势、比较、构成或流程吗？", {exact:true}).first().waitFor();
   await figure.locator("[aria-label=图形选项]").click();
-  await figure.getByRole("button", {name:"查看文字结构"}).click();
+  await figure.page().getByRole("menuitemcheckbox",{name:"查看文字结构"}).click();
   assert.match(await figure.locator(".diagram-transcript").innerText(), /补充数据或标记缺失 → 数据齐备吗/);
   await figure.locator("[aria-label=图形选项]").click();
   await figure.getByRole("button", {name:"查看明细"}).click();

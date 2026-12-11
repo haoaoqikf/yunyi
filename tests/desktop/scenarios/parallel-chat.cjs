@@ -108,7 +108,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   await pendingButton.waitFor();
   const pendingBounds = await pendingButton.boundingBox();
   assert(pendingBounds && pendingBounds.width >= 96, "待确认文字按钮不会套用圆形发送按钮的尺寸");
-  assert.equal(await board.locator("details[open]").count(),0,"观察与近期记录默认收起");
+  assert.equal(await board.locator("[data-slot=disclosure][data-state=open]").count(),0,"观察与近期记录默认收起");
   await businessShot(page, "T02", "task-board-attention");
   await page.setViewportSize({width:410,height:840});
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});

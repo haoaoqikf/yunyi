@@ -1,3 +1,4 @@
+import { ObjectivePopover } from "./design-system/components/ObjectivePopover";
 import { WorkbenchResults, type WorkbenchSnapshot, type WorkbenchUpdate } from "./DataWorkbench";
 import { StructuredWorkspace, type StructuredSnapshot, type EvidenceLocation, type StructuredAction } from "./StructuredWorkspace";
 import "./workspace-root.css";
@@ -9,9 +10,7 @@ const utcTimeLabel = (value: string) => value.replace("T", " ").replace(/Z$/, ""
 export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) {
   if (workspace.kind === "structured") {
     const { timeCoverage } = workspace.snapshot;
-    return <details className="workspace-objective">
-      <summary title="查看原问题"><span>{workspace.snapshot.title}</span><i aria-hidden="true" /></summary>
-      <div className="workspace-objective-detail">
+    return <ObjectivePopover label={workspace.snapshot.title}>
         <strong>原问题</strong><p>{workspace.snapshot.objective}</p>
         <strong>当前版本</strong><p>第 {workspace.snapshot.version} 版</p>
         {timeCoverage && <>
@@ -29,21 +28,17 @@ export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) 
           <p>截止 {workspace.snapshot.selection.deadline} · {workspace.snapshot.selection.includeSubstitutes ? "计入已签批的替代料" : "不计替代料"}</p>
           {Object.entries(workspace.snapshot.selection.inboundOverrides ?? {}).map(([id, date]) => <p key={id}>{id}：按 {date} 到货</p>)}
         </>}
-      </div>
-    </details>;
+    </ObjectivePopover>;
   }
   const { snapshot } = workspace;
   const titles = { CHN: "中国", JPN: "日本", KOR: "韩国" } as const;
   const countries = snapshot.countries.map(country => titles[country]).join("、");
   const metric = snapshot.metric === "gdp" ? "人均 GDP" : "人均国民总收入";
-  return <details className="workspace-objective">
-    <summary title="查看原问题和当前条件"><span>{countries} · {metric}</span><i aria-hidden="true" /></summary>
-    <div className="workspace-objective-detail">
+  return <ObjectivePopover label={`${countries} · ${metric}`}>
       {snapshot.objective && <><strong>原问题</strong><p>{snapshot.objective}</p></>}
       <strong>当前条件</strong>
       <p>{countries} · {metric} · {snapshot.start}–{snapshot.end}</p>
-    </div>
-  </details>;
+  </ObjectivePopover>;
 }
 
 export function WorkspaceRoot({ workspace, update, rawVisible, inlineRows, onInspectRows, inspectEvidence, evidenceRow, openEvidence, structuredAction }: {

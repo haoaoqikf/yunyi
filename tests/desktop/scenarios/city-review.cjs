@@ -65,8 +65,8 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
   assert.equal(exported.rows[0].values.reported,0);
   assert.equal(exported.rows[1].values.reported,"未报");
   const reports=ws.getByRole("figure",{name:"新增报告数量",exact:true});
-  await reports.locator('summary[aria-label="图表选项"]').click();
-  await reports.getByRole("button",{name:"数据",exact:true}).click();
+  await reports.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
+  await reports.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
   const readout=reports.getByRole("table",{name:"图表数据",exact:true});
   for (const [district,value] of [["东区","0"],["南区","—"]]) {
     await readout.getByRole("row").filter({has:page.getByRole("cell",{name:district,exact:true})})
@@ -111,7 +111,7 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
   await evidence.waitFor();
   await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="关闭");
   await page.keyboard.press("Tab");
-  assert.equal(await page.evaluate(()=>document.activeElement?.tagName),"SUMMARY");
+  assert(await page.evaluate(()=>document.activeElement?.matches("button.disclosure-trigger")));
   await page.keyboard.press("Enter");
   await evidence.getByText(/东区 · 签认记录/).waitFor();
   await page.keyboard.press("Escape");
@@ -119,8 +119,8 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
   await page.waitForFunction(el=>document.activeElement===el,await trigger.elementHandle());
   record(115,"键盘打开区级证据、展开原始条目，退出回到原入口","Enter、Tab、Enter、Esc；实际焦点最终回到东区的核对按钮");
   await trigger.click();
-  const item=evidence.locator("details").filter({hasText:"东区 · 签认记录"});
-  await item.locator("summary").click();
+  const item=evidence.locator("[data-slot=disclosure]").filter({hasText:"东区 · 签认记录"});
+  await item.locator(".disclosure-trigger").click();
   await item.getByRole("button",{name:"打开对应原件",exact:true}).click();
   const pdf=page.getByRole("complementary",{name:"值班记录.pdf 资源面板"});
   await pdf.getByText("2 / 2",{exact:true}).waitFor();
@@ -178,8 +178,8 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
 
   await pdf.getByRole("button",{name:"关闭",exact:true}).click();
   await trigger.click();
-  const stockItem=evidence.locator("details").filter({hasText:"库存原始记录"});
-  await stockItem.locator("summary").click();
+  const stockItem=evidence.locator("[data-slot=disclosure]").filter({hasText:"库存原始记录"});
+  await stockItem.locator(".disclosure-trigger").click();
   await stockItem.getByRole("button",{name:"打开对应原件",exact:true}).click();
   const stockPanel=page.getByRole("complementary",{name:"演练库存单.pdf 资源面板"});
   await stockPanel.getByText("1 / 1",{exact:true}).waitFor();

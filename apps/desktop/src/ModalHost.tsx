@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { useNativeDialog } from "./design-system/components/useNativeDialog";
+import { Sheet } from "./design-system/components/Sheet";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { SurfaceHost, type Act } from "./SurfaceHost";
@@ -26,7 +26,6 @@ export function ModalHost({
   onClose: () => void;
   error?: string;
 }) {
-  const dialog = useNativeDialog();
   const close = useRef<HTMLButtonElement>(null);
 
   useLayoutEffect(() => {
@@ -35,18 +34,9 @@ export function ModalHost({
   }, [surface.id, pendingAction]);
 
   return (
-    <dialog
-      ref={dialog}
-      className="surface-modal"
-      aria-label="需要你确认"
-      onCancel={(event) => {
-        // Esc 只是关闭，不代替用户作出决定。
-        event.preventDefault();
-        onClose();
-      }}
-    >
+    <Sheet className="surface-modal" label="需要你确认" close={onClose}>
       <Button
-        ref={close}
+        ref={close} data-initial-focus
         variant="quiet"
         type="button"
         className="surface-modal-close"
@@ -57,6 +47,6 @@ export function ModalHost({
       </Button>
       <SurfaceHost surface={surface} act={act} busy={busy} pendingAction={pendingAction} />
       {error && <p role="alert">{error}</p>}
-    </dialog>
+    </Sheet>
   );
 }

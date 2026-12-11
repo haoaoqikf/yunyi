@@ -398,7 +398,9 @@ async function main() {
     assert.equal(sourceRestored, "20000", "切源码再回来要保留参数");
     pass("完整网页只在点击后加载；全宽与分栏切换不重载，源码切换和多版本状态独立");
 
-    const demoArticle = page.locator("article", { hasText: "在回复里操作复利演示。" });
+    const demoId = await page.locator("article").filter({ has: page.locator('iframe[title="inline-calculator.html"]') }).getAttribute("id");
+    assert.match(demoId, /^msg-\d+$/);
+    const demoArticle = page.locator(`article#${demoId}`);
     const inlineDemo = demoArticle.frameLocator("iframe");
     const inlineSlider = inlineDemo.getByRole("slider", { name: "初始本金" });
     await inlineSlider.waitFor().catch(async (error) => {
@@ -436,8 +438,8 @@ async function main() {
     await inlineSlider.waitFor();
     assert.equal(await inlineSlider.inputValue(), fromExpanded, "恢复宽度后内嵌演示与参数接续");
 
-    const rejectedInline = page.locator("article", { hasText: "超宽演示应显示打开入口。" });
-    const wideCard = rejectedInline.getByRole("button", { name: /wide-demo.html/ });
+    const wideCard = page.locator("article").getByRole("button", { name: /wide-demo.html/ });
+    const rejectedInline = wideCard.locator("xpath=ancestor::article[1]");
     await wideCard.waitFor();
     assert.equal(await rejectedInline.locator("iframe").count(), 0, "横向裁切的演示只保留入口");
     assert.equal(await panel("wide-demo.html").count(), 0, "降级不能自动打开右栏");

@@ -1,3 +1,4 @@
+import { Disclosure } from "./design-system/components/Disclosure";
 import { useId, useState } from "react";
 import { Button } from "./design-system/components/Button";
 
@@ -67,10 +68,9 @@ export function CsvLocationMap({ value, selected, onSelect }: {
         onClick={() => onSelect(row.rowKey)}>{row.label} · {row.latitude}, {row.longitude}</Button>)}
     </section>}
     {active && <p role="status">已选：{active.label} · {active.latitude}, {active.longitude}</p>}
-    {value.unlocated.length > 0 && <details className="csv-location-list">
-      <summary>未定位 · {value.unlocated.length} 条</summary>
+    {value.unlocated.length > 0 && <Disclosure className="csv-location-list" label={<>未定位 · {value.unlocated.length} 条</>}>
       {value.unlocated.map(row => <Button key={row.rowKey} variant="quiet" aria-pressed={row.rowKey === selected}
         onClick={() => onSelect(row.rowKey)}>{row.label} · {row.reason === "missing" ? "缺少经纬度" : "经纬度无效"}</Button>)}
-    </details>}
+    </Disclosure>}
   </section>;
 }

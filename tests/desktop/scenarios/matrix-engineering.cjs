@@ -6,7 +6,7 @@ const diagramEdges = (part) => part.locator("[data-diagram-edge]");
 
 async function transcript(part, pattern) {
   await part.getByLabel("图形选项", {exact:true}).click();
-  await part.getByRole("button", {name:"查看文字结构", exact:true}).click();
+  await part.page().getByRole("menuitemcheckbox",{name:"查看文字结构", exact:true}).click();
   await part.locator(".diagram-transcript").getByText(pattern).waitFor();
 }
 
@@ -141,7 +141,7 @@ async function run({page, ask, verify, shot}) {
   const funnel = figure(reply, "开放日阶段转化");
   await funnel.locator("canvas").waitFor();
   await funnel.getByLabel("图表选项",{exact:true}).click();
-  await funnel.getByRole("button",{name:"数据",exact:true}).click();
+  await funnel.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
   const readout = funnel.getByRole("table");
   await readout.getByRole("row",{name:/确认.*72/}).waitFor();
   await readout.getByRole("row",{name:/到场.*63/}).waitFor();

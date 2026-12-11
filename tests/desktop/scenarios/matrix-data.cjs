@@ -10,7 +10,7 @@ async function drawn(chart, kind) {
 
 async function toggleReadout(chart) {
   await chart.getByLabel("图表选项", {exact:true}).click();
-  await chart.getByRole("button", {name:"数据", exact:true}).click();
+  await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact:true}).click();
 }
 
 async function readout(chart) {
@@ -162,14 +162,14 @@ async function run({page, ask, verify, shot}) {
       const recordList = frame.getByRole("region",{name:"分项支出",exact:true});
       await recordList.waitFor();
       const longRecord = recordList.locator("li").filter({hasText:"备件"});
-      await longRecord.locator("summary").press("Enter");
+      await longRecord.locator(".disclosure-trigger").press("Enter");
       await longRecord.getByText(/完整标记END/).waitFor();
       assert(await longRecord.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       await longRecord.getByText("支出（万元）",{exact:true}).waitFor();
-      await recordList.locator(".compact-table-sort > summary").press("Enter");
+      await recordList.locator(".compact-table-sort > .disclosure-trigger").press("Enter");
       const narrowAmount = recordList.getByRole("button",{name:"支出（万元）",exact:true});
       await narrowAmount.press("Enter");
-      assert.match(await recordList.locator("li").first().locator("summary").innerText(),/备件\s*18/);
+      assert.match(await recordList.locator("li").first().locator(".disclosure-trigger").innerText(),/备件\s*18/);
       await narrowAmount.press("Enter");
       await page.setViewportSize({width:1100,height:900});
       const trigger = frame.getByRole("button",{name:"在右侧打开",exact:true});
@@ -184,11 +184,11 @@ async function run({page, ask, verify, shot}) {
         assert.match(await sideTable.getByRole("row").nth(1).innerText(), /运输\s*6/);
         await sideTable.getByRole("cell",{name:/完整标记END/}).waitFor();
       } else {
-        await sideRecords.locator(".compact-table-sort > summary").press("Enter");
+        await sideRecords.locator(".compact-table-sort > .disclosure-trigger").press("Enter");
         await sideRecords.getByRole("button",{name:"支出（万元）",exact:true}).press("Enter");
-        assert.match(await sideRecords.locator("li").first().locator("summary").innerText(),/运输\s*6/);
+        assert.match(await sideRecords.locator("li").first().locator(".disclosure-trigger").innerText(),/运输\s*6/);
         const record = sideRecords.locator("li").filter({hasText:"备件"});
-        await record.locator("summary").press("Enter");
+        await record.locator(".disclosure-trigger").press("Enter");
         await record.getByText(/完整标记END/).waitFor();
         assert(await record.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       }

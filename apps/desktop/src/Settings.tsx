@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { useNativeDialog } from "./design-system/components/useNativeDialog";
+import { Sheet } from "./design-system/components/Sheet";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
 import { Button } from "./design-system/components/Button";
@@ -119,7 +119,6 @@ function ProviderEditor({ provider, close, saved }: {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
-  const dialog = useNativeDialog();
   const operationStatus = useRef<HTMLParagraphElement>(null);
   const submitter = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -186,9 +185,7 @@ function ProviderEditor({ provider, close, saved }: {
     }
   }
 
-  return <dialog ref={dialog} className="settings-editor" aria-labelledby="provider-editor-title"
-    onCancel={(e) => { e.preventDefault(); if (!busy) close(); }}
-    onKeyDown={(e) => { if (e.key === "Escape") e.stopPropagation(); }}>
+  return <Sheet className="settings-editor" labelledBy="provider-editor-title" close={close} busy={busy}>
     <form
       onSubmit={(e) => {
         e.preventDefault();
@@ -200,7 +197,7 @@ function ProviderEditor({ provider, close, saved }: {
       <div className="settings-fields">
       <fieldset disabled={busy}>
         {!provider && <label>供应商预设
-          <Select autoFocus required value={preset} onChange={(e) => {
+          <Select data-initial-focus required value={preset} onChange={(e) => {
             const name = e.target.value;
             const entry = presets.find(([label]) => label === name);
             setPreset(name);
@@ -214,7 +211,7 @@ function ProviderEditor({ provider, close, saved }: {
           </Select>
         </label>}
         {(provider || preset) && <>
-          <label>显示名称<Input autoFocus={!!provider} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
+          <label>显示名称<Input data-initial-focus={provider ? true : undefined} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
           <label>API 密钥<Input type="password" autoComplete="new-password" disabled={remove}
             placeholder={provider?.has_key ? "已配置，留空保留" : "请输入 API 密钥"}
             value={key} onChange={(e) => setKey(e.target.value)} /></label>
@@ -262,5 +259,5 @@ function ProviderEditor({ provider, close, saved }: {
         <Button type="submit" data-purpose="commit" value="save" disabled={busy || !(provider || preset)}>保存供应商</Button>
       </div>
     </form>
-  </dialog>;
+  </Sheet>;
 }

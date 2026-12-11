@@ -80,7 +80,7 @@ async function main() {
 
   await send("把旧稿删掉");
 
-  const dialog = page.locator("dialog.surface-modal");
+  const dialog = page.getByRole("dialog", { name: "需要你确认" });
   await dialog.waitFor();
   check(
     (await dialog.innerText()).includes("确认将文件移入回收站"),

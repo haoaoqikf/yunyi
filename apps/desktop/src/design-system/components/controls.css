@@ -65,51 +65,6 @@
   .ds-slider .openui-slider-thumb-handle-inner { border-color: ButtonText; }
 }
 
-.ds-action-disclosure {
-  position: relative;
-  flex: none;
-  margin-inline-start: auto;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.ds-action-disclosure > summary {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  color: var(--muted);
-  list-style: none;
-  border-radius: var(--radius-1);
-  cursor: pointer;
-}
-.ds-action-disclosure > summary::-webkit-details-marker { display: none; }
-.ds-action-disclosure > summary:hover,
-.ds-action-disclosure[open] > summary { color: var(--ink); background: var(--fill); }
-.ds-action-list {
-  position: absolute;
-  z-index: 4;
-  inset: calc(100% + var(--space-1)) 0 auto auto;
-  display: grid;
-  width: max-content;
-  min-width: 132px;
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-1);
-  background: var(--surface);
-  box-shadow: 0 4px 16px var(--shadow);
-}
-.ds-action-list > button {
-  min-height: 32px;
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  text-align: start;
-  background: transparent;
-  font-size: 13px;
-  line-height: 20px;
-}
-.ds-action-list > button[aria-pressed="true"] { color: var(--blue); }
-.ds-action-list > button:hover { background: var(--fill); }
-
 @media (forced-colors: active) {
-  .ds-action-list, .ds-button.primary { border: 1px solid ButtonText; }
+  .ds-button.primary { border: 1px solid ButtonText; }
 }

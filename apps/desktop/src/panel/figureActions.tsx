@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { ActionDisclosure } from "../design-system/components/ActionDisclosure";
+import { ActionMenu } from "../design-system/components/ActionMenu";
 
 export const DiagramProgress = createContext(false);
 
@@ -15,7 +15,7 @@ export function FigureActions({ label, disclosure, open, toggle }: {
 }) {
   const expand = useContext(FigureActionsContext);
   return <div className="figure-tools">
-    <ActionDisclosure label={label} actions={[{ id: "disclosure", label: disclosure, pressed: open, run: toggle }]} />
+    <ActionMenu label={label} actions={[{ id: "disclosure", label: disclosure, pressed: open, run: toggle }]} />
     {expand && <button className="figure-preview quiet" type="button" onClick={expand.show}
       data-preview-trigger={expand.key}>查看明细</button>}
   </div>;

@@ -79,10 +79,10 @@ async function runSoloCharts(page, data, group) {
     if (evidence) await figure.screenshot({path:path.join(evidence,`${item.id}-${item.kind}-${mode}.png`),animations:"disabled"});
   }
   async function read(figure,item) {
-    const menu = figure.locator(".ds-action-disclosure > summary");
+    const menu = figure.locator("button[aria-haspopup=menu]");
     await menu.press("ArrowDown");
     const isDiagram = item.type==="diagram";
-    const button = figure.getByRole("button",{name:isDiagram?"查看文字结构":"数据",exact:true});
+    const button = figure.page().getByRole("menuitemcheckbox",{name:isDiagram?"查看文字结构":"数据",exact:true});
     assert(await button.isVisible(), "键盘应能打开实际图形菜单");
     await button.press("Enter");
     const panel = isDiagram ? figure.locator(".diagram-transcript") : figure.getByRole("table",{name:"图表数据",exact:true});

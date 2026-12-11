@@ -1,3 +1,4 @@
+import { Disclosure } from "./design-system/components/Disclosure";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, errorText, type Task as Delegation, type TimelineData } from "./client";
 import { Button } from "./design-system/components/Button";
@@ -33,6 +34,8 @@ export function WorkspaceTasks({ online, observations, delegations, showObservat
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(false);
+  const [observationsOpen, setObservationsOpen] = useState(showObservations);
+  useEffect(() => { setObservationsOpen(showObservations); }, [showObservations]);
   const [board, setBoard] = useState<Board>(empty);
   const [fresh, setFresh] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -152,8 +155,7 @@ export function WorkspaceTasks({ online, observations, delegations, showObservat
         <h3>未完成</h3><ul>{problems.slice(0, 3).map(row)}</ul>
       </section>}
       {(loaded || scheduled.length > 0) && <div className="workspace-task-archive">
-        <details open={showObservations || undefined}>
-          <summary><span aria-hidden="true">›</span>持续观察 <small>{scheduled.length} 项</small></summary>
+        <Disclosure open={observationsOpen} onOpenChange={setObservationsOpen} indicator={false} label={<><span aria-hidden="true">›</span>持续观察 <small>{scheduled.length} 项</small></>}>
           {scheduled.length ? <ul>{scheduled.map(task => <li key={task.id}>
             <div className="workspace-task-info"><strong>{task.name}</strong><small>
               {task.blocked ? "等待授权" : task.state}
@@ -161,11 +163,10 @@ export function WorkspaceTasks({ online, observations, delegations, showObservat
             </small></div>
             {task.source !== null && <Button variant="quiet" onClick={() => onReply(task.source!)}>查看规则</Button>}
           </li>)}</ul> : <p>没有持续观察。</p>}
-        </details>
-        <details>
-          <summary><span aria-hidden="true">›</span>近期记录 <small>{board.recent.length} 项</small></summary>
+        </Disclosure>
+        <Disclosure indicator={false} label={<><span aria-hidden="true">›</span>近期记录 <small>{board.recent.length} 项</small></>}>
           <section aria-label="近期运行">{board.recent.length ? <ul>{board.recent.map(row)}</ul> : <p>还没有运行记录。</p>}</section>
-        </details>
+        </Disclosure>
       </div>}
     </div>
   </section>;

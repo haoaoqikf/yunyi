@@ -1,3 +1,4 @@
+import { MotionChevron } from "./design-system/SurfaceMotion";
 import { Button } from "./design-system/components/Button";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
@@ -139,7 +140,7 @@ export function RunSurface({ surface, act, hideInlineRunStop, children }: Surfac
         >
           执行过程
           {!!count && <span className="run-count">{count} 步</span>}
-          <ChevronRight size={13} aria-hidden="true" />
+          <MotionChevron expanded={expanded}><ChevronRight size={13} /></MotionChevron>
         </Button>
         {!completed && state && <span role="status" className="run-status">
           {STATES[state] ?? state}{currentStep && <span className="run-current"> · {currentStep}</span>}

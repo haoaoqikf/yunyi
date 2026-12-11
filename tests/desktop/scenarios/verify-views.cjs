@@ -110,14 +110,14 @@ async function main() {
   check(await metric.innerText() !== initial, "键盘调整年限后重算读数");
   const details = panel.locator(".panel-readout");
   await panel.locator("[aria-label=图表选项]").click();
-  await panel.locator(".panel-chart").getByRole("button", {name: "数据", exact: true}).click();
+  await panel.locator(".panel-chart").page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
   check(await details.getByRole("row").count() === 22, "调整后图表有 21 个采样点");
   const readPoint = details.getByRole("button").first();
   await readPoint.focus();
   await readPoint.press("Enter");
   check(await panel.locator(".panel-chart .panel-selection").isVisible(), "键盘可选取面板图表数据点");
   await panel.locator("[aria-label=图表选项]").click();
-  await panel.locator(".panel-chart").getByRole("button", {name: "数据", exact: true}).click();
+  await panel.locator(".panel-chart").page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
   await panel.getByRole("button", { name: "重置参数" }).click();
   check(await metric.innerText() === initial, "重置后恢复默认读数");
 
@@ -134,7 +134,7 @@ async function main() {
   }), "人口趋势按结论、图表、统计口径的顺序呈现");
   const chartData = populationChart.locator(".panel-readout");
   await populationChart.locator("[aria-label=图表选项]").click();
-  await populationChart.getByRole("button", {name: "数据", exact: true}).click();
+  await populationChart.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
   const years = chartData.getByRole("button");
   await years.first().focus();
   await years.first().press("Enter");

@@ -1,3 +1,4 @@
+import { EnteringRail, SurfaceEntrance } from "./design-system/SurfaceMotion";
 import { WebPreview } from "./WebPreview";
 import { webUrl } from "./webLink";
 import { EvidenceDetails, type StructuredSnapshot, type EvidenceLocation } from "./StructuredWorkspace";
@@ -358,12 +359,12 @@ export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench
 
   return <>
     {visible && (progress.length > 0
-      ? <aside className="workspace-progress" aria-label="任务进度">
+      ? <EnteringRail className="workspace-progress" aria-label="任务进度">
         <h2>任务进度</h2>
         <ul>{progress.map(item => <li key={item.key} data-task-key={item.key} data-task-version={item.version}>
           <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
         </li>)}</ul>
-      </aside>
+      </EnteringRail>
       : host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />)}
     {visible && layout.separator}
     {[parked, session].flatMap(frame => {
@@ -447,7 +448,7 @@ function SurfaceFrame({ id, view, enabled, hidden, focused, automatic, onClose, 
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented
-          && !(event.target instanceof Element && event.target.closest("dialog[open]"))) onClose();
+          && !(event.target instanceof Element && event.target.closest("[role=dialog][data-state=open], [role=menu]"))) onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -457,7 +458,7 @@ function SurfaceFrame({ id, view, enabled, hidden, focused, automatic, onClose, 
   const label = focused ? "恢复分栏" : "全宽预览";
   return (
     <aside className="resource-panel" hidden={hidden} aria-label={name} data-web={view.kind === "web" || undefined} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} data-evidence={view.kind === "evidence" || undefined} inert={view.kind === "workbench" && !enabled}>
-      <header>
+      <SurfaceEntrance active={enabled}>
         <div className="resource-title">
           {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
         </div>
@@ -469,7 +470,7 @@ function SurfaceFrame({ id, view, enabled, hidden, focused, automatic, onClose, 
             <Icon name="close" size="toolbar" /><span>关闭</span>
           </Button>
         </div>
-      </header>
+      </SurfaceEntrance>
       <div className="resource-body">{view.kind === "web" ? <WebPreview id={id} url={view.url} enabled={enabled} /> : view.kind === "workbench" || view.kind === "evidence" ? workbenchView ?? content : content}</div>
     </aside>
   );

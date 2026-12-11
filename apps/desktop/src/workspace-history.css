@@ -1,22 +1,19 @@
+@reference "./style.css";
+
 /* 按需工作区替换主阅读面。预览保持挂载，退出后继续同一资源。 */
 .utility-analysis-preserver:not([hidden]) { display: contents; }
 .layout[data-utility-workspace] :is(.resource-panel, .preview-separator, .discovery-panel, .preview-drag-shield) {
   display: none;
 }
 .workspace-utility {
-  color: var(--ink);
+  @apply min-h-0 flex-1 overflow-auto overscroll-contain text-ui-ink;
   background: var(--canvas);
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
   scrollbar-gutter: stable both-edges;
   padding-block: clamp(var(--space-5), 4cqi, var(--space-7)) var(--space-5);
 }
 .utility-reading {
+  @apply mx-auto [overflow-wrap:anywhere];
   width: min(var(--content-width), calc(100% - 2 * var(--gutter)));
-  margin-inline: auto;
-  overflow-wrap: anywhere;
 }
 .utility-reading :is(h2,h3,p) { margin: 0; }
 .utility-reading h2:focus:not(:focus-visible) { outline: none; }
@@ -43,7 +40,9 @@
 }
 .history-best h3 { font: var(--text-reading-title) var(--font-ui); font-weight: 640; text-wrap: pretty; }
 .history-excerpt { color: var(--muted); font: var(--text-ui) var(--font-ui); }
-.utility-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.utility-actions {
+  @apply flex flex-wrap gap-ui-2;
+}
 .utility-actions .utility-link { color: var(--blue); }
 .history-other h3 { font: var(--text-figure) var(--font-ui); font-weight: 620; margin-bottom: var(--space-1); }
 .history-items, .history-turns, .history-turns ul, .workspace-tasks ul { padding: 0; margin: 0; list-style: none; }
@@ -92,14 +91,16 @@
 .workspace-task-info { display: grid; gap: var(--space-1); flex: 1 1 160px; min-width: 0; }
 .workspace-task-info strong { font-weight: 600; }
 .workspace-task-info small:is([data-state="failed"],[data-state="interrupted"],[data-state="confirmation"]) { color: var(--warning); }
-.workspace-task-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.workspace-task-archive details { border-top: 1px solid var(--group-divider); }
-.workspace-task-archive summary {
+.workspace-task-actions {
+  @apply flex flex-wrap gap-ui-1;
+}
+.workspace-task-archive [data-slot=disclosure] { border-top: 1px solid var(--group-divider); }
+.workspace-task-archive .disclosure-trigger {
   display: flex; align-items: center; gap: var(--space-2); cursor: pointer;
   min-height: 42px; color: var(--muted); font: var(--text-ui) var(--font-ui);
 }
-.workspace-task-archive summary::-webkit-details-marker { display: none; }
-.workspace-task-archive details[open] summary span { rotate: 90deg; }
+.workspace-task-archive .disclosure-trigger { list-style: none; }
+.workspace-task-archive [data-state=open] > .disclosure-trigger span { rotate: 90deg; }
 .workspace-task-archive :is(ul,p) { padding-inline-start: var(--space-3); }
 @media (max-width: 620px) {
   .utility-reading { width: calc(100% - var(--space-4)); }

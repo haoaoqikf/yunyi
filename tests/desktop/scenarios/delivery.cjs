@@ -44,7 +44,7 @@ async function showVisual(page) {
   const iframe = inline.locator("iframe");
   await iframe.waitFor();
   assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
-  assert.equal(await reply.locator(".visual-notes[open]").count(), 0);
+  assert.equal(await reply.locator(".visual-notes[data-state=open]").count(), 0);
   const frame = inline.frameLocator("iframe");
   const voltage = frame.locator("#voltage");
   await voltage.waitFor();

@@ -29,7 +29,7 @@ const cases = [
 
 async function openChartData(chart) {
   await chart.locator("[aria-label=图表选项]").click();
-  await chart.getByRole("button", {name: "数据", exact: true}).click();
+  await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
 }
 
 async function reportRenderedFonts(page, reply) {
@@ -281,9 +281,9 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           assert(await graphicChanges(plot, priorPlot), "调速没有改变图形");
           assert.notEqual(await metric.innerText(), beforeMetric, "调速没有改变距离读数");
           if (id === "mixed-panel") {
-            const notes = panel.locator("details.panel-note");
+            const notes = panel.locator(".panel-note");
             await notes.waitFor();
-            assert.equal(await notes.getAttribute("open"), null);
+            assert.equal(await notes.getAttribute("data-state"), "closed");
           }
           assert.equal(await reply.locator(".visual-reply").count(), 0, "应使用内置面板而非网页");
           if (evidence) {
@@ -451,7 +451,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           assert(await svg.locator("[data-diagram-edge]").count() >= 4, "目录的分支未完整表达");
           const readable = visualBlock.locator(".diagram-transcript");
           await visualBlock.locator("[aria-label=图形选项]").click();
-          await visualBlock.getByRole("button", {name: "查看文字结构"}).click();
+          await visualBlock.page().getByRole("menuitemcheckbox",{name:"查看文字结构"}).click();
           assert.match(await readable.innerText(), /默认.*目录/);
         } else {
           await visualBlock.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").waitFor();
@@ -523,7 +523,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         .waitFor({ timeout });
       assert.equal(await slider.inputValue(), changed, "回复完成时重挂了网页控件");
       const reply = visual.locator("xpath=ancestor::article");
-      assert.equal(await reply.locator(".visual-notes[open]").count(), 0);
+      assert.equal(await reply.locator(".visual-notes[data-state=open]").count(), 0);
       if (evidence) {
         fs.mkdirSync(evidence, {recursive: true});
         await visual.screenshot({path: path.join(evidence, id + ".png")});

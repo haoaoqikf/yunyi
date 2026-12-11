@@ -78,15 +78,15 @@ async function progressive(page, { data, holdResponse }) {
   assert.equal(await panel.getByText("忽略摩擦。").count(), 0);
   advance(5);
 
-  const explanation = panel.locator("details.panel-note");
+  const explanation = panel.locator(".panel-note");
   await explanation.waitFor();
-  assert.equal(await explanation.getAttribute("open"), null, "说明默认收起");
-  await explanation.locator("summary").click();
+  assert.equal(await explanation.getAttribute("data-state"), "closed", "说明默认收起");
+  await explanation.locator(".disclosure-trigger").click();
   await panel.getByText("忽略摩擦。", { exact: true }).waitFor();
   const bar = reply.getByRole("region", { name: "三组配重" });
   const dataTable = bar.locator(".panel-readout");
   await bar.locator("[aria-label=图表选项]").click();
-  await bar.getByRole("button", {name: "数据", exact: true}).click();
+  await bar.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
   await dataTable.getByRole("cell", { name: "乙", exact: true }).waitFor();
   assert.equal(await dataTable.getByRole("cell", { name: "丙", exact: true }).count(), 0, "未配对的分类不补零");
   assert.equal(await slider.getAttribute("aria-valuenow"), selected, "补充说明到达后不重置已操作参数");
@@ -95,7 +95,7 @@ async function progressive(page, { data, holdResponse }) {
   await dataTable.getByRole("cell", { name: "丙", exact: true }).waitFor();
   await page.locator("article[data-author=assistant][id^=msg-]").first().waitFor();
   assert.equal(await slider.getAttribute("aria-valuenow"), selected, "最终回复继续使用已操作的面板");
-  assert.notEqual(await explanation.getAttribute("open"), null, "说明的展开状态也保留");
+  assert.notEqual(await explanation.getAttribute("data-state"), "closed", "说明的展开状态也保留");
   assert.equal(await chartHandle.evaluate((el) => el.isConnected), true, "图表实例不重挂");
   assert.equal(await sliderHandle.evaluate((el) => el.isConnected), true, "控件不重挂");
   const diagram = reply.getByRole("region", { name: "目录决策" });
@@ -179,7 +179,7 @@ async function progressive(page, { data, holdResponse }) {
   await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference", forcedColors: "none"});
   const chartMenu = bar.locator("[aria-label=图表选项]");
   await chartMenu.click();
-  await bar.getByRole("button", {name: "数据", exact: true}).click();
+  await bar.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
   await chartMenu.focus();
   await page.keyboard.press("ArrowDown");
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "数据");

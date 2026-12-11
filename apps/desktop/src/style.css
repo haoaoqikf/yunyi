@@ -1,7 +1,27 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "./design-system/tokens.css";
 @import "./design-system/components/controls.css";
 @import "./design-system/components/surfaces.css";
 @import "./design-system/charts/trend.css";
+
+@source "./";
+@theme inline {
+  --color-ui-ink: var(--ink);
+  --color-ui-muted: var(--muted);
+  --color-ui-line: var(--line);
+  --color-ui-fill: var(--fill);
+  --color-ui-surface: var(--surface);
+  --color-ui-accent: var(--accent);
+  --radius-ui: var(--radius-1);
+  --spacing-ui-1: var(--space-1);
+  --spacing-ui-2: var(--space-2);
+  --spacing-ui-3: var(--space-3);
+  --spacing-ui-4: var(--space-4);
+  --container-record: 420px;
+}
+
 
 * {
   box-sizing: border-box;
@@ -16,23 +36,16 @@ body {
   color: var(--ink);
 }
 .resource-panel {
+  @apply flex min-h-0 min-w-0 flex-col text-ui-ink;
   grid-area: 2 / 1 / 3 / -1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
   container-type: inline-size;
-  color: var(--ink);
   background: var(--preview-surface);
 }
 .layout[data-preview-layout="split"] .resource-panel {
   grid-column: 3;
 }
 .resource-panel-actions {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+  @apply flex shrink-0 items-center gap-ui-1;
 }
 .resource-panel > header {
   display: flex;
@@ -44,10 +57,7 @@ body {
 }
 .resource-panel[data-figure] { background: var(--canvas); }
 .resource-title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
+  @apply flex min-w-0 items-center gap-ui-2;
   font: var(--text-ui) var(--font-ui);
 }
 .resource-title strong {
@@ -63,10 +73,7 @@ body {
   .resource-panel-actions button span { display: none; }
 }
 .resource-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+  @apply flex min-h-0 flex-1 flex-col;
   padding: var(--space-5) var(--gutter);
   scrollbar-gutter: stable both-edges;
   overflow: auto;
@@ -320,6 +327,7 @@ body {
   display: none !important;
 }
 
+@layer base {
 button,
 input,
 select,
@@ -350,16 +358,15 @@ button:disabled {
   cursor: default;
   opacity: 0.55;
 }
+}
+
 :focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
 }
 
 .layout {
-  color: var(--ink);
-  height: 100dvh;
-  overflow: clip;
-  display: grid;
+  @apply grid h-dvh overflow-clip text-ui-ink;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
 }
@@ -942,7 +949,6 @@ fieldset p.setting-hint {
   color: var(--ink);
   box-shadow: 0 24px 72px var(--shadow);
 }
-.settings-editor::backdrop { background: var(--overlay); }
 .settings-editor > form {
   display: flex;
   flex-direction: column;
@@ -952,8 +958,8 @@ fieldset p.setting-hint {
 .settings-editor h3 { margin: 0; font: var(--text-main) var(--font-ui); font-weight: 650; }
 .settings-editor h4 { margin: var(--space-4) 0 var(--space-2); font: var(--text-figure) var(--font-ui); font-weight: 600; }
 .settings-fields {
+  @apply min-h-0;
   flex: 1 1 auto;
-  min-height: 0;
   overflow-y: auto;
   padding: var(--space-1);
   margin: var(--space-2) calc(-1 * var(--space-1)) 0;
@@ -981,7 +987,9 @@ fieldset p.setting-hint {
   padding-block-start: var(--space-3);
   border-block-start: 1px solid var(--group-divider);
 }
-.settings-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
+.settings-actions {
+  @apply flex flex-wrap justify-end gap-ui-2;
+}
 .settings > h2,
 .setting-group h2 {
   position: absolute;
@@ -1202,9 +1210,7 @@ th button {
   font: var(--text-secondary) var(--font-ui);
 }
 .run-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  @apply flex flex-wrap items-center;
   gap: 0 var(--space-2);
 }
 .run-heading .run-toggle {
@@ -1217,11 +1223,6 @@ th button {
   color: var(--muted);
 }
 .thread > article[data-author="user"] .run-heading .run-toggle { margin-inline-start: 0; }
-.run-toggle svg { flex: none; }
-.run-toggle[aria-expanded="true"] svg { rotate: 90deg; }
-@media (prefers-reduced-motion: no-preference) {
-  .run-toggle svg { transition: rotate var(--motion-feedback) var(--ease-ui); }
-}
 .run-count, .run-step-number { font-variant-numeric: tabular-nums; }
 .run-status { font-weight: 570; color: var(--ink); }
 .run-current { font-weight: 400; color: var(--muted); }
@@ -1266,7 +1267,6 @@ th button {
   font: var(--text-ui) var(--font-ui);
 }
 .surface-modal {
-  position: relative;
   border: 1px solid var(--line);
   border-radius: var(--radius-3);
   padding: var(--space-5);
@@ -1276,9 +1276,6 @@ th button {
   background: var(--surface, #fff);
   color: inherit;
   box-shadow: 0 24px 72px var(--shadow);
-}
-.surface-modal::backdrop {
-  background: var(--overlay);
 }
 .surface-modal-close {
   position: absolute;
@@ -1373,7 +1370,9 @@ th button {
 .trend-preview-tabs.openui-tabs-clear .openui-tabs-trigger[data-state="active"] { background:var(--canvas); box-shadow:0 1px 2px var(--shadow); }
 .trend-preview-tabs.openui-tabs-clear .openui-tabs-trigger:focus-visible { outline-offset:-2px; }
 .preview-figure:has(.trend-preview-tabs) .trend-insight { margin-block-start:var(--space-2); }
-.figure-tools { display:flex; flex:none; gap:var(--space-1); align-items:center; margin-inline-start:auto; }
+.figure-tools {
+  @apply ms-auto flex flex-none items-center gap-ui-1;
+}
 .figure-preview.quiet { min-height:30px; line-height:1.2; color:var(--blue); font:var(--text-secondary) var(--font-ui); white-space:nowrap; }
 .preview-link {
   display:flex; align-items:center; width:100%; gap:var(--space-2); padding:var(--space-2) var(--space-3);
@@ -1397,12 +1396,7 @@ th button {
   overflow-wrap: anywhere;
 }
 .panel-actions {
-  margin-inline-start: auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
+  @apply ms-auto flex flex-wrap items-center justify-end gap-ui-2;
 }
 .panel-actions:empty { display: none; }
 .panel-actions button {
@@ -1886,7 +1880,7 @@ tr.selectable:focus-visible {
 .visual-notes {
   margin-top: 8px;
 }
-.visual-notes > summary {
+.visual-notes > .disclosure-trigger {
   width: fit-content;
   padding-block: 8px;
   color: var(--muted);
@@ -1906,19 +1900,6 @@ tr.selectable:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-}
-.reply-progress-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .reply-progress-dot { animation: reply-breathe 1.5s ease-in-out 4 alternate; }
-}
-@keyframes reply-breathe {
-  from { opacity: .45; }
-  to { opacity: .9; }
 }
 .reply-progress button {
   min-height: 28px;
@@ -1968,21 +1949,15 @@ tr.selectable:focus-visible {
 }
 .layout[data-discovery-visible] .chat-view { grid-area: 2 / 2 / 3 / -1; }
 .discovery-panel {
+  @apply min-h-0 min-w-0 overflow-auto overscroll-contain;
   --discovery-inset: clamp(var(--space-4), 2vw, var(--space-5));
   grid-area: 2 / 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
   background: var(--workspace-surface);
   border-inline-end: 1px solid var(--group-divider);
   padding: var(--reading-top) var(--discovery-inset);
 }
 .discovery-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  @apply flex items-center justify-between gap-ui-2;
   margin-block-end: var(--space-5);
 }
 .discovery-panel :is(h2, h3, h4, p) { margin: 0; overflow-wrap: anywhere; }
@@ -2011,7 +1986,9 @@ tr.selectable:focus-visible {
 .discovery-copy p { text-wrap: pretty; color: var(--muted); font: var(--text-ui) var(--font-ui); }
 .discovery-copy small { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
 .discovery-copy time { white-space: nowrap; }
-.discovery-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.discovery-actions {
+  @apply flex items-center justify-between gap-ui-2;
+}
 .discovery-panel .ds-button:is(.discovery-fill, .discovery-ignore) {
   min-block-size: 32px;
   min-inline-size: 40px;
@@ -2114,3 +2091,12 @@ tr.selectable:focus-visible {
   font: var(--text-ui) var(--font-ui);
 }
 .web-preview-viewport { flex: 1; min-height: 0; }
+
+.disclosure-trigger { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; text-align: start; }
+
+.disclosure-trigger[data-indicator]::before {
+  content: "›";
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+}
+.disclosure-trigger[data-indicator][data-state=open]::before { rotate: 90deg; }

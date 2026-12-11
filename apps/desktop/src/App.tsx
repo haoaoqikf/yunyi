@@ -1,3 +1,4 @@
+import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLinkContext } from "./webLink";
 import type { ReactNode } from "react";
 import {
@@ -1243,6 +1244,7 @@ export default function App() {
     });
   }
   const [visiblePending, setVisiblePending] = useState<ReadonlySet<string>>(new Set());
+  const [waitingOpen, setWaitingOpen] = useState(false);
   const [pendingDestination, setPendingDestination] = useState<string | null>(null);
   useEffect(() => {
     if (panel !== "对话" || !thread.current || typeof IntersectionObserver === "undefined") return;
@@ -1489,15 +1491,14 @@ export default function App() {
           }}>查看待确认</Button>
         </section>}
         {waiting.length > 0 && (
-          <details className="surface-notice">
-            <summary>{waiting.length} 项等待你的确认</summary>
+          <Disclosure className="surface-notice" open={waitingOpen} onOpenChange={setWaitingOpen} label={`${waiting.length} 项等待你的确认`}>
             <ul>
               {waiting.map((surface) => (
                 <li key={surface.id}>
-                  <button type="button" onClick={(event) => {
+                  <button type="button" onClick={() => {
                     if (surface.message !== null) locate(surface.message);
                     setPendingDestination(surface.id);
-                    event.currentTarget.closest("details")?.removeAttribute("open");
+                    setWaitingOpen(false);
                   }}>
                     {surface.payload.label || surface.payload.target
                       || data.messages.find((message) => message.id === surface.message)?.body
@@ -1506,7 +1507,7 @@ export default function App() {
                 </li>
               ))}
             </ul>
-          </details>
+          </Disclosure>
         )}
         <div className="conversation-entry">
         {welcome && <div className="welcome-copy">

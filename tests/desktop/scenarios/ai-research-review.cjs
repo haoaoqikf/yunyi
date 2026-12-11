@@ -69,12 +69,12 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   pass(22, "同一对公司可绘出供货、投资、合作三种不同关系", "实际 SVG 有三条不同路径、三个不同标签位置");
   pass(66, "多重关系保留，不合并成一条匿名边", "真实期望的角色例在核心协议已验；浏览器独立验证了三种关系，未验指定客户/投资者双角色", "partial");
   const capacity = ws.getByRole("figure", {name:"约束与可交付量",exact:true});
-  await capacity.locator('summary[aria-label="图表选项"]').click();
-  await capacity.getByRole("button",{name:"数据",exact:true}).click();
+  await capacity.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
+  await capacity.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
   await capacity.getByRole("button",{name:/选择 可交付.*70/}).click();
   const proof = page.getByRole("complementary", {name: "分析依据",exact:true});
-  const item = proof.locator("details").filter({hasText:"容量样本 · 第 2 页"});
-  await item.locator("summary").click();
+  const item = proof.locator("[data-slot=disclosure]").filter({hasText:"容量样本 · 第 2 页"});
+  await item.locator(".disclosure-trigger").click();
   await item.getByRole("button",{name:"打开对应原件"}).click();
   const pdf = page.getByRole("complementary",{name:"容量样本.pdf 资源面板",exact:true});
   await pdf.getByText("2 / 3",{exact:true}).waitFor();

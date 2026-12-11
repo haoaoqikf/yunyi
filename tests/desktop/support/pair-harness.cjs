@@ -69,15 +69,13 @@ async function pairs(group, page, data) {
       const [i,name] = kind;
       const figure = figures.nth(i);
       const isDiagram = await figure.getAttribute("data-diagram-kind") !== null;
-      const menu = figure.locator(".ds-action-disclosure > summary");
-      await menu.evaluate(el => {
-        el.focus({preventScroll:true});
-        el.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
-      });
-      const action = figure.getByRole("button",{name:isDiagram?"查看文字结构":"数据",exact:true});
+      const menu = figure.locator("button[aria-haspopup=menu]");
+      await menu.scrollIntoViewIfNeeded();
+      await menu.press("ArrowDown");
+      const action = page.getByRole("menu").getByRole("menuitemcheckbox",{name:isDiagram?"查看文字结构":"数据",exact:true});
       assert(await action.isVisible(), `${name}：键盘无法展开图形操作`);
-      // 使用可见按钮的真实事件而不滚动整条聊天，避免离屏图过早卸载。
-      await action.evaluate(el => el.click());
+      // 菜单是浮层，使用真实方向键与 Enter 检验。
+      await action.press("Enter");
       const detail = isDiagram ? figure.locator(".diagram-transcript") : figure.getByRole("table",{name:"图表数据"});
       await detail.waitFor();
       assert((await detail.innerText()).trim().length>6,`${name}：没有可读明细`);
@@ -93,11 +91,9 @@ async function pairs(group, page, data) {
         await figure.getByText(/已选：北区仓.*乙站.*13/).waitFor();
         console.log("PASS 交叉桑基图的四路流量及键盘选中仍然准确");
       }
-      await menu.evaluate(el => {
-        el.focus({preventScroll:true});
-        el.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true,cancelable:true}));
-      });
-      await action.evaluate(el => el.click());
+      await menu.scrollIntoViewIfNeeded();
+      await menu.press("ArrowDown");
+      await action.press("Enter");
       await detail.waitFor({state:"hidden"});
     }
   }

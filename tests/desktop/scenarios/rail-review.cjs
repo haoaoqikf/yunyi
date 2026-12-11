@@ -54,8 +54,8 @@ exports.railReview = async function railReview(page, { files, request, restart }
 
   await row("P04").getByRole("button", { name: "核对" }).click();
   const panel = page.getByRole("complementary", { name: "分析依据", exact: true });
-  const signed = panel.locator("details").filter({ hasText: "批准图纸" });
-  await signed.locator("summary").click();
+  const signed = panel.locator("[data-slot=disclosure]").filter({ hasText: "批准图纸" });
+  await signed.locator(".disclosure-trigger").click();
   await signed.getByRole("button", { name: "打开对应原件" }).click();
   const pdf = page.getByRole("complementary", { name: "图纸.pdf 资源面板", exact: true });
   await pdf.getByText("2 / 2", { exact: true }).waitFor();

@@ -19,7 +19,7 @@ async function writeClipboard(value: string) {
   scratch.tabIndex = -1;
   scratch.setAttribute("aria-hidden", "true");
   scratch.value = value;
-  (previous?.closest("dialog[open]") ?? document.body).appendChild(scratch);
+  (previous?.closest("[role=dialog][data-state=open]") ?? document.body).appendChild(scratch);
   try {
     scratch.focus({ preventScroll: true });
     scratch.select();
@@ -138,7 +138,7 @@ function currentSelection(event: MouseEvent): MenuState | null {
   const keyboard = event.clientX === 0 && event.clientY === 0;
   const active = document.activeElement;
   const previous = active instanceof HTMLElement ? active : null;
-  const portal = target.closest<HTMLElement>("dialog[open]") ?? document.body;
+  const portal = target.closest<HTMLElement>("[role=dialog][data-state=open]") ?? document.body;
   function forText(text: string, bounds: DOMRect): MenuState {
     return {
       text,

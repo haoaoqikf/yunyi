@@ -15,14 +15,14 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
   record(52, "同价两份报价显示不同交付范围", "实际两行都是 180000，履约条款分别为逐批验收与厂门交货");
   await right.getByRole("button", { name: "核对", exact: true }).click();
   const detail = page.getByRole("complementary", { name: "分析依据", exact: true });
-  await detail.locator("details").filter({ hasText: "CSV 第 3 行" }).locator("summary").click();
+  await detail.locator("[data-slot=disclosure]").filter({ hasText: "CSV 第 3 行" }).locator(".disclosure-trigger").click();
   await detail.getByText(/来源：Q-2026-B 条款 8/).waitFor();
   record("supplier-clause-readout", "从差异行能看到对应条款编号", "右侧打开 CSV 第 3 行证据，显示 Q-2026-B 条款 8；正式合同 PDF 跳转未验", "partial");
 
   const latest = async () => (await rpc("timeline")).structuredAnalyses[0];
   const original = await latest();
   const controls = tasks.locator(".structured-csv-controls");
-  await controls.locator("summary").click();
+  await controls.locator(".disclosure-trigger").click();
   await controls.getByLabel("汇总数值列").selectOption("报价（元）");
   await controls.getByLabel("按列分组").selectOption("供应商");
   await controls.getByLabel("对照列").selectOption("预算（元）");
@@ -36,9 +36,9 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
     [["晨光", "18", "20"], ["滨浦", "18", "16"]]);
   assert.deepEqual(group.visualEvidence, group.rows.map(({ key }, index) => ({ path: "", index, rowKey: key })));
   const budget = tasks.getByRole("figure", { name: "分组汇总", exact: true });
-  const menu = budget.locator('summary[aria-label="图表选项"]');
+  const menu = budget.locator('button[aria-haspopup=menu][aria-label="图表选项"]');
   await menu.press("Enter");
-  await budget.getByRole("button", { name: "数据", exact: true }).press("Enter");
+  await budget.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).press("Enter");
   const budgetData = budget.getByRole("table", { name: "图表数据", exact: true });
   await budgetData.getByRole("columnheader", { name: /对照.*预算.*万元/ }).waitFor();
   const pick = async (supplier, amount, line, other, clause) => {
@@ -47,9 +47,9 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
     });
     await select.press("Enter");
     assert.equal(await select.getAttribute("aria-pressed"), "true");
-    const row = detail.locator("details").filter({ hasText: `CSV 第 ${line} 行` });
+    const row = detail.locator("[data-slot=disclosure]").filter({ hasText: `CSV 第 ${line} 行` });
     await row.waitFor();
-    if (await row.getAttribute("open") === null) await row.locator("summary").press("Enter");
+    if (await row.getAttribute("data-state") === "closed") await row.locator(".disclosure-trigger").press("Enter");
     await row.getByText(new RegExp(clause)).waitFor();
     assert.equal(await detail.getByText(`CSV 第 ${other} 行`, { exact: false }).count(), 0);
   };
@@ -72,8 +72,8 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
   await ask("把商用航天预算的变动画成瀑布图，标注演练假设。");
   const plot = page.getByRole("figure", { name: "预算调整桥接", exact: true });
   await plot.waitFor();
-  await plot.locator('summary[aria-label="图表选项"]').click();
-  await plot.getByRole("button", { name: "数据", exact: true }).click();
+  await plot.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
+  await plot.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
   const values = plot.getByRole("table", { name: "图表数据", exact: true });
   await values.getByRole("columnheader", { name: /累计值.*万元/ }).waitFor();
   assert.equal(await values.getByRole("row", { name: /基准/ }).getByRole("cell").last().innerText(), String(sourceYuan / 10000));

@@ -52,9 +52,9 @@ async function readingPolish(page, calls) {
   const records = page.getByRole("region",{name:label,exact:true});
   await records.waitFor();
   assert.equal(await table.count(), 0, "隐藏的宽表不能重复进入无障碍树");
-  assert.match(await records.locator("li").first().locator("summary").innerText(),/西湖运维/);
+  assert.match(await records.locator("li").first().locator(".disclosure-trigger").innerText(),/西湖运维/);
   const quotes = records.locator("li").filter({hasText:"滨浦工程"});
-  const trigger = quotes.locator("summary");
+  const trigger = quotes.locator(".disclosure-trigger");
   await trigger.press("Enter");
   await quotes.getByText("厂门交货，不含安装服务且保留完整验收条款",{exact:true}).waitFor();
   assert(await trigger.evaluate(element=>element.matches(":focus-visible")));

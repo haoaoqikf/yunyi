@@ -286,8 +286,8 @@ async function reviewPdfEvidence(page, { ask, docs, calls, rpc, tasks, summary, 
     assert.equal(pointer.page, entry.target);
     await tasks.getByRole("table", {name: "分析结果", exact: true}).getByRole("button", {name: "核对", exact: true}).click();
     const side = page.getByRole("complementary", {name: "分析依据", exact: true});
-    const link = side.locator("details").filter({hasText: `同批上传的关联材料 · 第 ${entry.target} 页`});
-    await link.locator("summary").click();
+    const link = side.locator("[data-slot=disclosure]").filter({hasText: `同批上传的关联材料 · 第 ${entry.target} 页`});
+    await link.locator(".disclosure-trigger").click();
     const started = calls.length;
     await link.getByRole("button", {name: "打开对应原件", exact: true}).click();
     const opened = page.getByRole("complementary", {name: entry.doc + " 资源面板", exact: true});

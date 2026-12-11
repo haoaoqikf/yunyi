@@ -1,3 +1,4 @@
+import { EnteringRail } from "./design-system/SurfaceMotion";
 import { useRef } from "react";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
@@ -29,7 +30,7 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
     onDismiss(id);
   }
   return (
-    <aside className="discovery-panel" aria-labelledby="discovery-heading">
+    <EnteringRail className="discovery-panel" aria-labelledby="discovery-heading">
       <header className="discovery-header">
         <h2 id="discovery-heading" ref={heading} tabIndex={-1}>发现</h2>
         <Button variant="quiet" className="discovery-ignore" disabled={busy} onClick={() => dismiss()}>全部忽略</Button>
@@ -60,6 +61,6 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
           })}</ul>
         </section>;
       })}
-    </aside>
+    </EnteringRail>
   );
 }

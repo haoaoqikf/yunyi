@@ -1,3 +1,4 @@
+import { Disclosure } from "./design-system/components/Disclosure";
 import { useMemo, useState } from "react";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@openuidev/react-ui/Table";
 import "@openuidev/react-ui/styles/table.css";
@@ -51,8 +52,8 @@ export function SortableTable({
     return descending ? -order : order;
   }) : rows;
   return (
-    <div className="table-scroll" data-prose={hasProse || undefined} data-record-layout={compact || undefined}>
-      <Table aria-label={label}>
+    <div className="table-scroll @container" data-prose={hasProse || undefined}>
+      <div className={compact ? "@max-record:hidden" : undefined}><Table aria-label={label}>
         {hasProse && <colgroup>
           {weights.map((weight, index) => <col key={index} style={{width: `${weight / totalWeight * 100}%`}} />)}
         </colgroup>}
@@ -116,30 +117,28 @@ export function SortableTable({
             </TableRow>
           ))}
         </TableBody>
-      </Table>
-      {compact && <section className="compact-table-records" aria-label={label}>
-        <details className="compact-table-sort">
-          <summary>排序{sort ? `：${columns[sort.column]}（${sort.descending ? "降序" : "升序"}）` : ""}</summary>
+      </Table></div>
+      {compact && <section className="compact-table-records hidden @max-record:block" aria-label={label}>
+        <Disclosure className="compact-table-sort" label={<>排序{sort ? `：${columns[sort.column]}（${sort.descending ? "降序" : "升序"}）` : ""}</>}>
           <div aria-label="排序字段">
             {columns.map((title, index) => <button type="button" key={index}
               aria-pressed={sort?.column === index} onClick={() => toggleSort(index)}>{title}</button>)}
           </div>
-        </details>
+        </Disclosure>
         <ol>
           {ordered.map(row => <li key={rows.indexOf(row)}>
-            <details className="compact-table-record">
-              <summary>
+            <Disclosure className="compact-table-record" indicator={false} label={<>
                 <strong>{row[0] || "—"}</strong>
                 {leadingMetric > 0 && <span title={columns[leadingMetric]}>{row[leadingMetric]}</span>}
                 <ChevronRight size={14} aria-hidden="true" />
-              </summary>
+              </>}>
               <dl>{columns.slice(1).map((title, index) => <div key={index}>
                 <dt>{title}</dt><dd>{row[index + 1] || "—"}</dd>
               </div>)}</dl>
               {onSelect && <button type="button" className="compact-table-select" onClick={() => onSelect(row)}>
                 选择这条记录
               </button>}
-            </details>
+            </Disclosure>
           </li>)}
         </ol>
       </section>}

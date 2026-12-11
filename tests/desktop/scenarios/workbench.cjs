@@ -44,7 +44,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   assert.equal(await history.isVisible(), false);
   assert(await editor.isVisible());
   assert.equal(await raw.count(), 0);
-  const goal = page.locator(".workspace-objective summary");
+  const goal = page.locator(".workspace-objective button");
   await goal.getByText("中国、日本、韩国 · 人均 GDP", { exact: true }).waitFor();
   await goal.click();
   await page.locator(".workspace-objective-detail").getByText(initialText, { exact: true }).waitFor();
@@ -98,7 +98,12 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await pdf.waitFor({state:"hidden"});
   assert.equal(await editor.inputValue(),"跨现场暂存草稿");
   await send("聊聊周末安排");
-  await history.getByText("闲聊不改变所在分析。",{exact:true}).waitFor();
+  const casual = history.locator('article[data-author="user"]').filter({hasText:"聊聊周末安排"});
+  await casual.waitFor();
+  const answer = casual.locator('xpath=following-sibling::article[@data-author="assistant"][1]');
+  await answer.locator(".body").first().waitFor();
+  assert((await answer.locator(".body").first().innerText()).trim(), "闲聊正常答复");
+  assert.equal((await snapshot()).id, first.id, "闲聊没有更换活跃分析");
   await send("继续当前分析");
   await pdf.getByText("3 / 3",{exact:true}).waitFor();
   assert.equal((await snapshot()).id,first.id);
@@ -312,10 +317,10 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await send("看看还有哪些任务在跑");
   const quietBoard = page.getByRole("region",{name:"任务",exact:true});
   await quietBoard.getByRole("heading",{name:"没有需要你处理的事"}).waitFor();
-  assert.equal(await quietBoard.locator("details[open]").count(),0);
+  assert.equal(await quietBoard.locator("[data-slot=disclosure][data-state=open]").count(),0);
   await businessShot(page,"T02","task-board-quiet");
   await send("我在盯什么");
-  await quietBoard.locator("details[open]").getByText("没有持续观察。", { exact: true }).waitFor();
+  await quietBoard.locator("[data-slot=disclosure][data-state=open]").getByText("没有持续观察。", { exact: true }).waitFor();
   await page.keyboard.press("Escape");
   await work.locator(`[data-workbench-id="${first.id}"]`).waitFor();
   console.log("PASS 历史按分析合并追问；回看旧内容不改任务，继续读取最新版本");

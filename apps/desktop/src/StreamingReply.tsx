@@ -1,3 +1,5 @@
+import { Disclosure } from "./design-system/components/Disclosure";
+import { ProgressPulse } from "./design-system/SurfaceMotion";
 import {
   createContext,
   memo,
@@ -247,10 +249,9 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       <>
         <VisualReply key={href} resource={visual} onOpen={onOpen} />
         {(content.trim() || parts.length > 0) && (
-          <details className="visual-notes">
-            <summary>查看说明</summary>
+          <Disclosure className="visual-notes" label={<>查看说明</>}>
             {mixed}
-          </details>
+          </Disclosure>
         )}
         {others}
       </>
@@ -373,7 +374,7 @@ function ReplyProgress({ snapshot, hasContent, question, onStop, showStopImmedia
     <div className="reply-progress">
       {showLabel && (
         <span className="reply-progress-label" role="status">
-          {!stalled && <span className="reply-progress-dot" aria-hidden="true" />}
+          {!stalled && <ProgressPulse />}
           {stalled ? "暂未收到新内容" : progressLabel[stage]}
         </span>
       )}

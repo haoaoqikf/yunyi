@@ -74,8 +74,19 @@ async function composition(page) {
   await slider.press("ArrowRight");
   assert.equal(await slider.getAttribute("aria-valuetext"),"6 万元");
   const predicted = experiment.getByRole("figure",{name:"接下来六个月的新增收入"});
-  await predicted.getByLabel("图表选项",{exact:true}).click();
-  await predicted.getByRole("button",{name:"数据",exact:true}).click();
+  const options = predicted.getByRole("button", {name:"图表选项", exact:true});
+  const menu = page.getByRole("menu");
+  const data = menu.getByRole("menuitemcheckbox", {name:"数据", exact:true});
+  await options.press("ArrowDown");
+  const {x,y,width,height} = await box(menu);
+  const viewportSize = page.viewportSize();
+  assert(x >= 0 && y >= 0 && x + width <= viewportSize.width && y + height <= viewportSize.height,
+    "菜单贴近触发器且完整留在窗口内");
+  await data.press("Escape");
+  await menu.waitFor({state:"hidden"});
+  await page.waitForFunction(el => document.activeElement === el, await options.elementHandle());
+  await options.press("ArrowDown");
+  await data.press("Enter");
   await predicted.getByRole("table").getByRole("row").last().getByText("36",{exact:true}).waitFor();
 
   await page.setViewportSize({width:390,height:845});

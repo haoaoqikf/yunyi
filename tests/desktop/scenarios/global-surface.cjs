@@ -65,7 +65,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.equal(await slider(inChat).getAttribute("aria-valuetext"), "30 年");
   const graph = inChat.getByRole("figure", { name: "累计方案对比", exact: true });
   await graph.getByLabel("图表选项", { exact: true }).click();
-  await show(graph, "数据").click();
+  await page.getByRole("menuitemcheckbox", { name: "数据", exact: true }).click();
   const series = graph.getByRole("table", { name: "图表数据" });
   const selection = series.getByRole("row").nth(2).getByRole("button", { name: /^选择 .*60$/ });
   await selection.click();
@@ -172,7 +172,8 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert(await expectActive(show(modal, "关闭")), "可信确认打开后初始焦点可预期");
   assert.equal(await rail.count(), 0);
   assert(await canvas.evaluate(node => node.isConnected), "确认不重建 PDF 原实例");
-  assert.equal(await pdf.getByText("3 / 3", { exact: true }).count(), 1);
+  assert.match(await canvas.evaluate(el => el.closest(".resource-panel").textContent), /3 \/ 3/);
+  assert.equal(await pdf.count(), 0, "模态打开时背景不在可访问树中");
   await businessShot(page, "C05", "modal-and-pdf");
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
   if (evidence) {

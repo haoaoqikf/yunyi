@@ -39,8 +39,8 @@ exports.financeReview = async function financeReview(page, { files, request, res
   await row("BANK-B / REF-1").getByRole("button", { name: "核对", exact: true }).click();
   await panel.getByText("当前分析 · 第 1 版").waitFor();
 
-  const refund = panel.locator("details").filter({ hasText: "refund.pdf" });
-  await refund.locator("summary").click();
+  const refund = panel.locator("[data-slot=disclosure]").filter({ hasText: "refund.pdf" });
+  await refund.locator(".disclosure-trigger").click();
   await refund.getByRole("button", { name: "打开对应原件" }).click();
   const pdf = page.getByRole("complementary", { name: "refund.pdf 资源面板" });
   await pdf.getByText("1 / 1", { exact: true }).waitFor();

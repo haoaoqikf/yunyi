@@ -18,22 +18,22 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
   assert.equal(sampleSnapshot.version, 1);
   record(47, "算力采样新查询有独立工作台与实际时标", "从独立本地采样 CSV 打开新任务，第 1 版显示原始带时区时间与对应的 90，不用文字模拟采样时点");
   const objective = page.locator(".workspace-objective");
-  assert.equal(await objective.locator("summary").innerText(), "CSV 工作台");
-  const disclosure = objective.locator("summary");
+  assert.equal(await objective.getByRole("button").innerText(), "CSV 工作台");
+  const disclosure = objective.getByRole("button");
   async function checkTimeScope(version, minutes) {
     await disclosure.press("Enter");
-    await objective.getByText("打开本地利用率采样 CSV。", { exact: true }).waitFor();
-    await objective.getByText(`第 ${version} 版`, { exact: true }).waitFor();
-    await objective.getByText("记录时间范围（UTC）", { exact: true }).waitFor();
-    const times = objective.locator(".workspace-objective-detail time");
+    await page.locator(".workspace-objective-detail").getByText("打开本地利用率采样 CSV。", { exact: true }).waitFor();
+    await page.locator(".workspace-objective-detail").getByText(`第 ${version} 版`, { exact: true }).waitFor();
+    await page.locator(".workspace-objective-detail").getByText("记录时间范围（UTC）", { exact: true }).waitFor();
+    const times = page.locator(".workspace-objective-detail time");
     assert.deepEqual(await times.evaluateAll(items => items.map(time => time.dateTime)),
       ["2026-12-06T00:02:00Z", "2026-12-06T00:12:00Z"]);
     assert.deepEqual(await times.allTextContents(), ["2026-12-06 00:02:00", "2026-12-06 00:12:00"]);
-    await objective.getByText(`采样时间 · 每 ${minutes} 分钟分组`, { exact: false }).waitFor();
+    await page.locator(".workspace-objective-detail").getByText(`采样时间 · 每 ${minutes} 分钟分组`, { exact: false }).waitFor();
     await disclosure.press("Enter");
   }
   const csv = tasks.locator(".structured-csv-controls");
-  await csv.locator("summary").click();
+  await csv.locator(".disclosure-trigger").click();
   await csv.getByLabel("汇总数值列").selectOption("利用率（%）");
   await csv.getByLabel("按列分组").selectOption("采样时间");
   const windowSize = csv.getByLabel("时间窗口", { exact: true });
@@ -45,8 +45,8 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
   async function chartReadout() {
     const data = chart.getByRole("table", { name: "图表数据", exact: true });
     if (!await data.isVisible()) {
-      await chart.locator('summary[aria-label="图表选项"]').click();
-      await chart.getByRole("button", { name: "数据", exact: true }).click();
+      await chart.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
+      await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
     }
     await data.waitFor();
     return data;
@@ -116,7 +116,7 @@ exports.reviewCurrencyUnits = async function reviewCurrencyUnits(page, { upload,
     "项目,预算（元）,扣减（万元）,上限（万元）\n甲,180000,0,18\n乙,20000,0.5,2\n", "打开预算口径 CSV。");
   await summary.getByText(/原始视图/).waitFor();
   const controls = tasks.locator(".structured-csv-controls");
-  await controls.locator("summary").click();
+  await controls.locator(".disclosure-trigger").click();
   await controls.getByLabel("汇总数值列").selectOption("预算（元）");
   await controls.getByLabel("按列分组").selectOption("项目");
   await controls.getByLabel("逐行减去").selectOption("扣减（万元）");
@@ -135,8 +135,8 @@ exports.reviewCurrencyUnits = async function reviewCurrencyUnits(page, { upload,
   assert.equal(await row.getByRole("cell").first().innerText(), "18");
   assert.equal(await table.getByRole("row", { name: /乙/ }).getByRole("cell").first().innerText(), "1.5");
   const chart = tasks.getByRole("figure", { name: "分组汇总", exact: true });
-  await chart.locator('summary[aria-label="图表选项"]').click();
-  await chart.getByRole("button", { name: "数据", exact: true }).click();
+  await chart.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
+  await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
   const readout = chart.getByRole("table", { name: "图表数据", exact: true });
   await readout.getByRole("columnheader", { name: /汇总.*万元/ }).waitFor();
   await readout.getByRole("columnheader", { name: /对照.*万元/ }).waitFor();
@@ -144,7 +144,7 @@ exports.reviewCurrencyUnits = async function reviewCurrencyUnits(page, { upload,
 
   await row.getByRole("button", { name: "核对", exact: true }).click();
   const detail = page.getByRole("complementary", { name: "分析依据", exact: true });
-  await detail.locator("details").filter({ hasText: "CSV 第 2 行" }).locator("summary").click();
+  await detail.locator("[data-slot=disclosure]").filter({ hasText: "CSV 第 2 行" }).locator(".disclosure-trigger").click();
   await detail.getByText(/预算（元）：180000/).waitFor();
   const after = (await rpc("timeline")).structuredAnalyses[0];
   assert.equal(before.id, after.id);

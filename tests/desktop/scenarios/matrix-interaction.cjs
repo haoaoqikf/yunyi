@@ -6,7 +6,7 @@ async function run({page, ask, verify, shot, lastRequest}) {
   const slider = (reply, name) => reply.getByRole("slider",{name,exact:true});
   async function readChart(chart) {
     await chart.getByLabel("图表选项",{exact:true}).click();
-    await chart.getByRole("button",{name:"数据",exact:true}).click();
+    await chart.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
     return chart.getByRole("table",{name:"图表数据",exact:true});
   }
   async function finalValue(table, value) {

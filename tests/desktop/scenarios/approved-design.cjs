@@ -136,8 +136,8 @@ async function approvedDesign(page) {
   const years = reply.getByRole("slider", {name: "贷款期限", exact: true});
   const rate = reply.getByRole("slider", {name: "年利率", exact: true});
   await years.waitFor();
-  await mortgage.locator("summary[aria-label=图表选项]").click();
-  await mortgage.getByRole("button", {name: "数据", exact: true}).click();
+  await mortgage.locator("button[aria-haspopup=menu][aria-label=图表选项]").click();
+  await mortgage.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
   const rows = mortgage.getByRole("table", {name: "图表数据"}).getByRole("row");
   const value = (series, year) => rows
     .filter({has: page.getByRole("cell", {name: series, exact: true})})

@@ -118,12 +118,12 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await ask("先给我看今天最重要的三件事");
   const waiting = page.locator(".reply-progress-label").filter({ hasText: "等待模型响应" });
   await waiting.waitFor();
-  const dot = waiting.locator(".reply-progress-dot");
+  const dot = waiting.locator("[data-motion]");
   assert(await dot.isVisible(), "静止状态仍有可见等待标识");
-  assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), "none");
+  assert.equal(await dot.getAttribute("data-motion"), "static");
   await assertReduced(waiting);
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  assert.equal(await dot.evaluate(el => getComputedStyle(el).animationName), "reply-breathe");
+  await page.waitForFunction(el => el.dataset.motion === "pulse", await dot.elementHandle());
   assert(await editor.isEnabled());
   record(6, "提交立即反馈，输入仍可用", "模型正文返回前看到等待状态，输入框可编辑");
   const releaseMorning = index => fs.writeFileSync(path.join(data, `ceo-morning-${index}`), "");
@@ -256,21 +256,21 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   const id = (await rpc("timeline")).structuredAnalyses[0].id;
   const table = tasks.getByRole("table", { name: "分析结果" });
   assert.equal((await snapshot()).domain, "csv");
-  const rawA = tasks.getByRole("region", { name: "分析结果", exact: true }).locator("details").filter({ hasText: "CSV 第 2 行 · factory：A" });
-  await rawA.locator("summary").press("Enter");
+  const rawA = tasks.getByRole("region", { name: "分析结果", exact: true }).locator("[data-slot=disclosure]").filter({ hasText: "CSV 第 2 行 · factory：A" });
+  await rawA.locator(".disclosure-trigger").press("Enter");
   await rawA.getByText("540", { exact: true }).waitFor();
   await rawA.getByText("A-960", { exact: true }).waitFor();
-  await rawA.locator("summary").press("Enter");
+  await rawA.locator(".disclosure-trigger").press("Enter");
   record(11, "通用 CSV 进入交付工作台", "上传 UI 到真实核心，直接显示可核对原始数据，输入不消失");
 
   const objective = page.locator(".workspace-objective");
-  await objective.locator("summary").click();
-  await objective.getByText(/打开今日交付，读取这份 CSV/).waitFor();
-  await objective.getByText("第 1 版", { exact: true }).waitFor();
-  assert.equal(await objective.getByText("记录时间范围（UTC）", { exact: true }).count(), 0, "无时间列不能把「今日」或上传时间当作数据日期");
-  await objective.locator("summary").click();
+  await objective.getByRole("button").click();
+  await page.locator(".workspace-objective-detail").getByText(/打开今日交付，读取这份 CSV/).waitFor();
+  await page.locator(".workspace-objective-detail").getByText("第 1 版", { exact: true }).waitFor();
+  assert.equal(await page.locator(".workspace-objective-detail").getByText("记录时间范围（UTC）", { exact: true }).count(), 0, "无时间列不能把「今日」或上传时间当作数据日期");
+  await objective.getByRole("button").click();
   const controls = tasks.locator(".structured-csv-controls");
-  await controls.locator("summary").click();
+  await controls.locator(".disclosure-trigger").click();
   await controls.getByLabel("汇总数值列").selectOption("reported");
   await controls.getByLabel("按列分组").selectOption("factory");
   await controls.getByLabel("逐行减去").selectOption("hold");
@@ -295,13 +295,14 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     const field = controls.getByLabel("对照列");
     await field.press("Shift");
     await assertContrast(field, true);
-    const menu = themeFigure.locator('summary[aria-label="图表选项"]');
-    await menu.press("Enter");
+    const menu = themeFigure.locator('button[aria-haspopup=menu][aria-label="图表选项"]');
+    await menu.press("Shift");
     await assertContrast(menu, true);
-    const dataButton = themeFigure.getByRole("button", { name: "数据", exact: true });
+    await menu.press("ArrowDown");
+    const dataButton = themeFigure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true });
     await assertContrast(dataButton);
     await dataButton.press("Escape");
-    await page.waitForFunction(el => el === document.activeElement && !el.closest("details").open,
+    await page.waitForFunction(el => el === document.activeElement && el.getAttribute("aria-expanded") === "false",
       await menu.elementHandle());
   };
   const plotSignature = async () => themeFigure.evaluate(el => {
@@ -354,12 +355,12 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await summary.getByText(morning).waitFor();
 
   const figure = tasks.getByRole("figure", { name: "分组汇总", exact: true });
-  await figure.locator('summary[aria-label="图表选项"]').click();
-  await figure.getByRole("button", { name: "数据", exact: true }).click();
+  await figure.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
+  await figure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
   await figure.getByRole("button", { name: /选择 A · .*540/ }).press("Enter");
   await evidence.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
-  await figure.locator('summary[aria-label="图表选项"]').click();
-  await figure.getByRole("button", { name: "数据", exact: true }).click();
+  await figure.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
+  await figure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
   record(21, "图表数字可通过键盘定位原始行", "从图表数据读数选 A=540，右侧定位 CSV 第 2 行");
 
   const divider = page.getByRole("separator", { name: "调整对话与预览宽度", exact: true });
@@ -448,7 +449,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     await historical.getByText(`上次结果 · 第 ${oldRevision} 版`, { exact: true }).waitFor();
     await historical.getByText(morning).waitFor();
     record(73, "处理新版时旧数字仍可辨别为旧版", "加载中显示上一版 960、独立标旧版号；不冒充新结果");
-    const evidenceSource = evidence.locator("summary").first();
+    const evidenceSource = evidence.locator(".disclosure-trigger").first();
     const status = tasks.getByRole("status").filter({ hasText: "正在读取本版来源" });
     await status.waitFor();
     assert.equal(await tasks.getByText("正在核对材料…", { exact: true }).count(), 0);
@@ -468,7 +469,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     await divider.press("ArrowRight");
     assert.equal(Number(await divider.getAttribute("aria-valuenow")), beforeKeyboard);
     await evidenceSource.press("Enter");
-    assert.equal(await evidenceSource.locator("xpath=..").getAttribute("open"), "");
+    assert.equal(await evidenceSource.locator("xpath=..").getAttribute("data-state"), "open");
     assert(await evidenceSource.evaluate(el => el === document.activeElement && el.matches(":focus-visible")));
     await historical.getByText(morning).waitFor();
     await status.waitFor();
@@ -478,9 +479,9 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     await businessShot(page, "W04", "ceo-three-column-keyboard");
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
     await evidenceSource.press("Enter");
-    assert.equal(await evidenceSource.locator("xpath=..").getAttribute("open"), null);
+    assert.equal(await evidenceSource.locator("xpath=..").getAttribute("data-state"), "closed");
     await evidenceSource.press("Enter");
-    assert.equal(await evidenceSource.locator("xpath=..").getAttribute("open"), "");
+    assert.equal(await evidenceSource.locator("xpath=..").getAttribute("data-state"), "open");
     await assertReduced(evidence);
     await status.waitFor();
     await businessShot(page, "W04", "ceo-three-column-dark");
@@ -509,10 +510,10 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(64, "后台完成不打断已切走的阅读现场", "修订后台算出 920，当前仍在普通对话，未被强行打开工作台");
   await turnToolbar.getByRole("button", { name: "继续工作", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
-  await evidence.locator("details").filter({ hasText: "CSV 第 2 行" }).locator("summary").click();
+  await evidence.locator("[data-slot=disclosure]").filter({ hasText: "CSV 第 2 行" }).locator(".disclosure-trigger").click();
   await evidence.getByText(/hold：40/).waitFor();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  const proof = evidence.locator("details[open]").filter({ hasText: "CSV 第 2 行" });
+  const proof = evidence.locator("[data-slot=disclosure][data-state=open]").filter({ hasText: "CSV 第 2 行" });
   await proof.evaluate(el => {
     const selection = window.getSelection();
     const range = document.createRange();
@@ -589,7 +590,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(97, "同名二次导出互不覆盖", "Chromium 下载保留两个独立文件，名称和内容相同；原生下载路径未验", "partial");
   record(96, "导出与当前版本、结果、证据一致", "实际下载并解析 JSON，再逐项比对");
   await page.getByRole("button", { name: "关闭提示", exact: true }).click();
-  await controls.locator("summary").click();
+  await controls.locator(".disclosure-trigger").click();
   await tasks.getByRole("heading", { name: "CSV 工作台", exact: true }).scrollIntoViewIfNeeded();
   await businessShot(page, "W04", "ceo-csv-dual-column");
   await page.setViewportSize({ width: 420, height: 800 });
@@ -597,7 +598,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert(await fit());
   assert(await editor.isVisible());
   const compact = tasks.getByRole("region", { name: "分析结果", exact: true });
-  await compact.locator("summary").filter({ hasText: "factory：A" }).click();
+  await compact.locator(".disclosure-trigger").filter({ hasText: "factory：A" }).click();
   await compact.getByText("500", { exact: true }).waitFor();
   await compact.getByRole("button", { name: "核对", exact: true }).click();
   await tasks.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
@@ -683,7 +684,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   }
   record(79, "同口径差异说明可核对两版", "界面只列 A 厂 540→500（−40），另有 1 组不变；双向核对版本和文件哈希，不回滚当前 920");
 
-  if (!await controls.locator("summary").evaluate(el => el.parentElement.open)) await controls.locator("summary").click();
+  if ((await controls.getAttribute("data-state")) !== "open") await controls.locator(".disclosure-trigger").click();
   await controls.getByLabel("筛选列").selectOption("hold");
   await controls.getByLabel("等于", { exact: true }).fill("40");
   await controls.getByLabel("汇总数值列").selectOption("hold");
@@ -827,26 +828,26 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await mapPin.focus();
   await mapPin.press("Enter");
   const mapRows = tasks.getByRole("region", { name: "分析结果", exact: true });
-  const mapRow = mapRows.locator("details").filter({ hasText: /东,区/ });
-  await mapRow.locator("summary").waitFor();
+  const mapRow = mapRows.locator("[data-slot=disclosure]").filter({ hasText: /东,区/ });
+  await mapRow.locator(".disclosure-trigger").waitFor();
   assert.equal(await mapRow.getAttribute("data-selected"), "true");
   await mapRegion.getByRole("status").filter({ hasText: "已选：第 2 行" }).waitFor();
   await missingPin.click();
-  await mapRow.locator("summary").click();
+  await mapRow.locator(".disclosure-trigger").click();
   await mapRow.getByRole("button", { name: "核对", exact: true }).click();
   assert.equal(await mapPin.getAttribute("aria-pressed"), "true");
   assert.equal(await missingPin.getAttribute("aria-pressed"), "false");
   await page.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
-  await mapRow.locator("summary").click();
+  await mapRow.locator(".disclosure-trigger").click();
   record(33, "储能地图与列表联动", "实测键盘点地图选中同一行，列表核对反向高亮同一点；未定位行不冒充零坐标");
   await page.setViewportSize({ width: 420, height: 800 });
   const storageRecords = tasks.getByRole("region", { name: "分析结果", exact: true });
   await storageRecords.getByText(/东,区/).click();
   await storageRecords.getByText("001", { exact: true }).waitFor();
-  await storageRecords.locator("details[open]").getByText("负荷（兆瓦）", { exact: true }).waitFor();
+  await storageRecords.locator("[data-slot=disclosure][data-state=open]").getByText("负荷（兆瓦）", { exact: true }).waitFor();
   await storageRecords.getByText("-1.25", { exact: true }).waitFor();
   await storageRecords.getByText(/北区/).click();
-  assert.equal(await storageRecords.locator('details[open]').count(), 2);
+  assert.equal(await storageRecords.locator('[data-slot=disclosure][data-state=open]').count(), 2);
   assert(await storageRecords.getByText("0", { exact: true }).count() >= 2);
   assert(await fit());
   record(38, "储能多列宽表在 420px 可读", "展开两条记录，查看负荷与编号，不需要页面横移");
@@ -1134,7 +1135,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await upload("批次筛选核对.csv", original, "读取这份 CSV，检查批次筛选。");
   await summary.getByText(/原始视图/).waitFor();
   await matched.waitFor();
-  await controls.locator("summary").click();
+  await controls.locator(".disclosure-trigger").click();
   await controls.getByLabel("筛选列").selectOption("factory");
   await controls.getByLabel("等于", { exact: true }).fill("B");
   await controls.getByRole("button", { name: "应用", exact: true }).click();

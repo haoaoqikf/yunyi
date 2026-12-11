@@ -1,3 +1,4 @@
+import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink } from "./webLink";
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
 import { call, type Panel, type ResourceReference } from "./client";
@@ -79,8 +80,7 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
       </Select>
     </label>;
   }
-  return <details className="structured-csv-controls">
-    <summary>筛选与汇总</summary>
+  return <Disclosure className="structured-csv-controls" label={<>筛选与汇总</>}>
     <form onSubmit={event => {
       event.preventDefault();
       action("csv_view", fields);
@@ -111,7 +111,7 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
         {busy && <small role="status">正在计算…</small>}
       </div>
     </form>
-  </details>;
+  </Disclosure>;
 }
 
 type WorkspaceControl = { id: string; label: string; payload: Record<string, string>; rowKey?: string };
@@ -132,11 +132,10 @@ export function EvidenceDetails({ snapshot, rowKey, onOpen }: {
   return <section className="structured-evidence" aria-label="当前分析依据" data-task-version={snapshot.version}>
     <p>当前分析 · 第 {snapshot.version} 版</p>
     {items.length === 0 && <p>尚无可查看的依据。</p>}
-    {items.map((entry, index) => <details key={index}>
-      <summary><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 && !entry.locator.includes(entry.sha256.slice(0, 8)) ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></summary>
+    {items.map((entry, index) => <Disclosure key={index} label={<><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 && !entry.locator.includes(entry.sha256.slice(0, 8)) ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></>}>
       {entry.excerpt && <p>{entry.excerpt}</p>}
       {entry.resource && <Button variant="quiet" onClick={() => onOpen(entry)}>打开对应原件</Button>}
-    </details>)}
+    </Disclosure>)}
   </section>;
 }
 
@@ -165,10 +164,9 @@ function CsvRevisionComparison({ snapshot, onOpen }: { snapshot: StructuredSnaps
     void call<{ comparison: Comparison | null }>("structured.compare", { id: snapshot.id, version: snapshot.version })
       .then(data => setResult(data.comparison)).catch(() => setFailure(true)).finally(() => setLoading(false));
   }
-  return <details className="structured-intervention" onToggle={event => {
-    if (event.currentTarget.open && result === undefined && !loading && !failure) load();
-  }}>
-    <summary>查看版本差异</summary>
+  return <Disclosure className="structured-intervention" onOpenChange={open => {
+    if (open && result === undefined && !loading && !failure) load();
+  }} label={<>查看版本差异</>}>
     {loading && <p role="status">正在比较同口径结果…</p>}
     {failure && <p role="status">暂时无法比较。 <Button variant="quiet" onClick={load}>重试</Button></p>}
     {result === null && <p role="status">暂没有可直接比较的同口径来源版本。</p>}
@@ -185,7 +183,7 @@ function CsvRevisionComparison({ snapshot, onOpen }: { snapshot: StructuredSnaps
         </Button>;
       })}
     </section>}
-  </details>;
+  </Disclosure>;
 }
 
 export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenceRow, onOpen, action }: {
@@ -272,12 +270,12 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
       {snapshot.domain === "csv" && <div className="structured-csv-records" role="region" aria-label="分析结果">
         {snapshot.rows.map(row => {
           const [first, ...rest] = snapshot.columns;
-          return <details key={row.key} data-selected={evidenceRow === row.key || undefined}><summary>{row.evidence[0]?.locator} · {first.label}：{row.values[first.key]}</summary>
+          return <Disclosure key={row.key} selected={evidenceRow === row.key} label={<>{row.evidence[0]?.locator} · {first.label}：{row.values[first.key]}</>}>
             <dl>{rest.map(column => <div key={column.key}>
               <dt>{column.label}</dt><dd>{row.values[column.key] ?? "—"}</dd>
             </div>)}</dl>
             <Button variant="quiet" aria-pressed={evidenceRow === row.key} onClick={() => inspect(row.key)}>核对</Button>
-          </details>;
+          </Disclosure>;
         })}
       </div>}
       {!(snapshot.domain === "csv" && snapshot.columns.length > 5) && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
@@ -295,10 +293,9 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
       </table>
       </div>}
     </div>}
-    {snapshot.drafts && snapshot.drafts.items.length > 0 && <details className="structured-intervention">
-      <summary>{snapshot.drafts.title}</summary>
+    {snapshot.drafts && snapshot.drafts.items.length > 0 && <Disclosure className="structured-intervention" label={<>{snapshot.drafts.title}</>}>
       <ul>{snapshot.drafts.items.map(draft => <li key={draft.key}>{draft.text}</li>)}</ul>
-    </details>}
+    </Disclosure>}
     {snapshot.export && (snapshot.status === "complete" || snapshot.status === "partial") && <DownloadResult resource={snapshot.export} />}
     {inlineEvidence && <EvidenceDetails snapshot={snapshot} rowKey={evidenceRow} onOpen={onOpen} />}
   </section>;

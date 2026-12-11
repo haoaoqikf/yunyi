@@ -1,3 +1,4 @@
+import { Disclosure } from "./design-system/components/Disclosure";
 /** 面板外壳：标题、重置、脚注，以及焦点上送。 */
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -171,10 +172,9 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
           </p>
         )}
         {part.note && (
-          <details className="panel-note">
-            <summary>查看说明</summary>
+          <Disclosure className="panel-note" label={<>查看说明</>}>
             <p>{part.note}</p>
-          </details>
+          </Disclosure>
         )}
       </section>
       </PanelPreviewContext.Provider>
