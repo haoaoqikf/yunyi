@@ -29,11 +29,15 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
   const text = chartText(colors);
   // Leave room for longer labels on desktop but never borrow a fixed width from a narrow reading lane.
   const rankLabelWidth = Math.min(188, Math.max(96, ...categories.map(label => label.length * 13)));
+  // Compact labels must be measured as text, not as fixed-width boxes that compete
+  // for room with the adjacent categories on narrow reading surfaces.
+  const shortTicks = !horizontal && categories.length <= 5 &&
+    categories.every(label => Array.from(label).length <= 3);
   const categoryAxis = {
     type: "category", data: categories, inverse: !!horizontal,
     axisTick: { show: false }, axisLine: { show: false },
     axisLabel: { ...text, margin: 8, hideOverlap: true, overflow: "truncate",
-      ...(horizontal ? { width: rankLabelWidth } : { width: dense ? 46 : 84 }) },
+      ...(horizontal ? { width: rankLabelWidth } : shortTicks ? { interval: 0 } : { width: dense ? 46 : 84 }) },
   };
   const tick = (value: number) => {
     const absolute = Math.abs(value);
@@ -57,7 +61,7 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
     grid: { ...grid, left: horizontal ? 95 : 6, right: horizontal ? 12 : 55 },
     ...(horizontal
       ? { yAxis: { axisLabel: { width: 82 } } }
-      : { xAxis: { axisLabel: { width: dense ? 34 : 54 } } }),
+      : shortTicks ? {} : { xAxis: { axisLabel: { width: dense ? 34 : 54 } } }),
   } }, { option: { grid, ...axes } }];
   const zeroData = single && !dense
     ? series[0]!.values.flatMap((value, index) => value === 0 || value === null

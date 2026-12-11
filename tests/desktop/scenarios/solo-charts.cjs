@@ -78,6 +78,12 @@ async function runSoloCharts(page, data, group) {
   async function save(figure, item, mode) {
     if (evidence) await figure.screenshot({path:path.join(evidence,`${item.id}-${item.kind}-${mode}.png`),animations:"disabled"});
   }
+  async function assertShortBarTicks(figure) {
+    const ticks = ["周一", "周二", "周三", "周四", "周五"];
+    const shown = await figure.locator(".plot svg text").allTextContents();
+    assert.deepEqual(shown.filter(label => ticks.includes(label)), ticks,
+      "只有五个短类别时，柱图应在每根柱下保留自己的日期");
+  }
   async function read(figure,item) {
     const menu = figure.locator("button[aria-haspopup=menu]");
     await menu.press("ArrowDown");
@@ -117,6 +123,7 @@ async function runSoloCharts(page, data, group) {
         await figure.scrollIntoViewIfNeeded();
         result[mode]=await auditPair(panel,{figureCount:1,narrow:mode==="narrow",expectedWidth:mode==="wide"?736:390});
         if (["pie","ring"].includes(item.kind)) result[mode].legend = await verifyCircularLegend(figure, mode);
+        if (item.kind === "bar") await assertShortBarTicks(figure);
         await save(figure,item,mode);
       }
       await move("wide");
@@ -150,6 +157,7 @@ async function runSoloCharts(page, data, group) {
       assert.equal(await figure.count(),0,"右侧查看不能额外保留同一张活动图");
       result.preview=await auditPair(aside.locator(".preview-figure"),{figureCount:1,narrow:true});
       if (["pie","ring"].includes(item.kind)) result.preview.legend = await verifyCircularLegend(copy, "preview");
+      if (item.kind === "bar") await assertShortBarTicks(copy);
       await save(copy,item,"preview");
       await aside.getByRole("button",{name:"关闭",exact:true}).click();
       await open.waitFor();
