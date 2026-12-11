@@ -226,7 +226,16 @@ def main():
         responses = [
             "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(),
         ]
-    with FakeProvider("openai", [{"kind":"text","text":reply} if isinstance(reply,str) else reply for reply in responses]) as provider:
+    def background_response(request):
+        # Discovery is tested separately. Its non-streaming calls must not take a
+        # scripted answer away from the foreground streaming chart interaction.
+        if not request.get("stream"):
+            return {"kind": "text", "text": "[]"}
+        return None
+
+    steps = [{"kind": "text", "text": reply} if isinstance(reply, str) else reply for reply in responses]
+    with FakeProvider("openai", steps,
+                      extra_response=background_response if args.matrix == "interaction" else None) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,
