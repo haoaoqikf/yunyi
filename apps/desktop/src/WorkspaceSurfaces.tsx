@@ -342,31 +342,36 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
   }
 }
 
-export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench, progress, structured, evidenceRow, onOpenEvidence, sourceMatches, onCloseSource }: {
+export function WorkspaceRail({host, visible, discovery, progress}: {
+  host: ReturnType<typeof useWorkspaceSurfaces>;
+  visible: boolean;
+  discovery: Omit<ComponentProps<typeof Discovery>, "items">;
+  progress: WorkspaceProgress[];
+}) {
+  if (!visible) return null;
+  return progress.length > 0
+    ? <EnteringRail className="workspace-progress" aria-label="任务进度">
+        <h2>任务进度</h2>
+        <ul>{progress.map(item => <li key={item.key} data-task-key={item.key} data-task-version={item.version}>
+          <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
+        </li>)}</ul>
+      </EnteringRail>
+    : host.discoveryVisible ? <Discovery items={host.discoveryItems} {...discovery} /> : null;
+}
+
+export function WorkspaceSurfaces({ host, visible, enabled, workbench, structured, evidenceRow, onOpenEvidence, sourceMatches, onCloseSource }: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
   visible: boolean;
   enabled: boolean;
-  discovery: Omit<ComponentProps<typeof Discovery>, "items">;
   workbench: (id: number) => WorkbenchSnapshot | undefined;
   structured: (id: number) => StructuredSnapshot | undefined;
   evidenceRow?: string;
   sourceMatches: boolean;
   onCloseSource: () => void;
   onOpenEvidence: (entry: EvidenceLocation) => void;
-  progress: WorkspaceProgress[];
 }) {
   const { session, parked, layout, closeVisible } = host;
-
   return <>
-    {visible && (progress.length > 0
-      ? <EnteringRail className="workspace-progress" aria-label="任务进度">
-        <h2>任务进度</h2>
-        <ul>{progress.map(item => <li key={item.key} data-task-key={item.key} data-task-version={item.version}>
-          <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
-        </li>)}</ul>
-      </EnteringRail>
-      : host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />)}
-    {visible && layout.separator}
     {[parked, session].flatMap(frame => {
       if (!frame) return [];
       const active = frame === session;
@@ -381,7 +386,6 @@ export function WorkspaceSurfaces({ host, visible, enabled, discovery, workbench
           : rows ? <WorkbenchRows snapshot={rows} /> : undefined}
       />;
     })}
-    {visible && layout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
   </>;
 }
 

@@ -109,13 +109,13 @@ export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource
   }
   function rows(items: Entry[]) {
     return <ul className="history-items">{items.map(row => <li key={row.kind + row.id}>
-      <button type="button" className="history-row" onClick={event => choose(row, event.currentTarget)}>
+      <Button variant="bare" type="button" className="history-row" onClick={event => choose(row, event.currentTarget)}>
         <Icon name={row.filename ? "file" : "history"} size="toolbar" />
         <span><strong>{row.filename || row.title}</strong>
           <small>{timeLabel(row.updated)}{row.filename ? " · 文件名匹配" : row.kind === "turn" ? " · 对话" : ` · 数据分析 ${row.turns} 轮`}</small>
           {query.trim() && row.excerpt && row.excerpt !== row.title && !row.filename && <small className="history-excerpt">{row.excerpt}</small>}
         </span><span aria-hidden="true">›</span>
-      </button>
+      </Button>
     </li>)}</ul>;
   }
   return <section className="workspace-utility workspace-history" aria-label="历史记录">

@@ -1,3 +1,4 @@
+import { PreviewSplit } from "./previewLayout";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLinkContext } from "./webLink";
 import type { ReactNode } from "react";
@@ -54,7 +55,7 @@ import { workspaceIntent } from "./workspaceIntent";
 import { initialWorkspace, readPrimaryDocument, rememberPrimaryDocument } from "./workspaceStartup";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
-import { WorkspaceLayout, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
+import { WorkspaceLayout, WorkspaceRail, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
 import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
 import { Textarea } from "./design-system/components/Textarea";
@@ -86,9 +87,9 @@ function WorkDirectory({
     <div className="task" id={`delegation-${task.id}`} tabIndex={-1}>
       <strong>{task.goal}</strong> · {task.state}
       {task.state === "执行中" ? (
-        <button onClick={() => run(() => call("task.cancel", { id: task.id }))}>
+        <Button variant="bare" onClick={() => run(() => call("task.cancel", { id: task.id }))}>
           取消委托
-        </button>
+        </Button>
       ) : (
         <form
           onSubmit={(e) => {
@@ -104,7 +105,7 @@ function WorkDirectory({
               onChange={(e) => setDir(e.target.value)}
             />
           </label>
-          <button>确认目录并执行</button>
+          <Button variant="bare">确认目录并执行</Button>
         </form>
       )}
     </div>
@@ -1297,7 +1298,6 @@ export default function App() {
       showProgress={showSurfaces && showWorkspaceProgress}
       data-utility-workspace={utility?.kind}
       dialogOpen={online && modals.length > 0}
-      style={previewLayout.style}
       data-preview-dragging={previewLayout.dragging || undefined}
       data-connection={connection}
     >
@@ -1320,7 +1320,16 @@ export default function App() {
           <Icon name="back" size="toolbar" />返回对话
         </Button>}
       </header>
-      <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined} data-focus-composer={focusedPreview || undefined}
+      <WorkspaceRail host={sideSurface} visible={showSurfaces}
+        progress={!utility && showWorkspaceProgress ? workspaceProgress : []}
+        discovery={{
+        draftBlocked: Boolean(input || drafts.length || focus || panelFocus),
+        busy,
+        onChoose: chooseSuggestion,
+        onDismiss: id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id })),
+      }} />
+      <PreviewSplit layout={previewLayout} visible={showSurfaces} chat={
+        <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined} data-focus-composer={focusedPreview || undefined}
         data-workspace-layout={utility ? undefined : rootWorkspace?.kind}
         aria-label={focusedPreview ? "消息输入" : utility || rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话"}>
         {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <div className="utility-analysis-preserver" hidden={focusedPreview || Boolean(utility) || !rootWorkspace}><WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
@@ -1340,12 +1349,12 @@ export default function App() {
             }}
           >
           {data.older && (
-            <button disabled={loadingEarlier} onClick={loadEarlier}>
+            <Button variant="bare" disabled={loadingEarlier} onClick={loadEarlier}>
               更早的记录
-            </button>
+            </Button>
           )}
           {data.newer && (
-            <button onClick={() => page(null)}>返回最新记录</button>
+            <Button variant="bare" onClick={() => page(null)}>返回最新记录</Button>
           )}
           {messages.map((m) => {
             const runs = answerRuns(m);
@@ -1399,9 +1408,9 @@ export default function App() {
               {m.status === "失败" && (
                 <p>
                   <span>{m.detail.error}</span>{" "}
-                  <button disabled={busy} onClick={() => void retry(m.id)}>
+                  <Button variant="bare" disabled={busy} onClick={() => void retry(m.id)}>
                     重试
-                  </button>
+                  </Button>
                 </p>
               )}
               {m.detail.source && <p>来源：{m.detail.source}</p>}
@@ -1419,12 +1428,12 @@ export default function App() {
                     [task.state === "启用" ? "pause" : "resume", task.state === "启用" ? "暂停" : "恢复"],
                     ["stop", "停止"],
                   ] as const).map(([action, label]) => (
-                    <button key={action} disabled={busy || (action === "run" && task.blocked)}
+                    <Button variant="bare" key={action} disabled={busy || (action === "run" && task.blocked)}
                       onClick={() => void run(() => call("background.action", {
                         id: task.id, action, revision: task.revision,
                       }), m.id)}>
                       {label}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               ))}
@@ -1472,11 +1481,11 @@ export default function App() {
           <div className="chat-notice" role="status">
             <span>{notice || "暂时无法连接云仪。"}</span>
             {connection === "offline" && (
-              <button className="quiet" onClick={() => void connect(true)}>
+              <Button variant="bare" className="quiet" onClick={() => void connect(true)}>
                 重新连接
-              </button>
+              </Button>
             )}
-            {notice && <button type="button" className="quiet" onClick={() => setNotice("")}>关闭提示</button>}
+            {notice && <Button variant="bare" type="button" className="quiet" onClick={() => setNotice("")}>关闭提示</Button>}
           </div>
         )}
         {online && <span className="sr-only">本地核心已连接</span>}
@@ -1495,7 +1504,7 @@ export default function App() {
             <ul>
               {waiting.map((surface) => (
                 <li key={surface.id}>
-                  <button type="button" onClick={() => {
+                  <Button variant="bare" type="button" onClick={() => {
                     if (surface.message !== null) locate(surface.message);
                     setPendingDestination(surface.id);
                     setWaitingOpen(false);
@@ -1503,7 +1512,7 @@ export default function App() {
                     {surface.payload.label || surface.payload.target
                       || data.messages.find((message) => message.id === surface.message)?.body
                       || surface.payload.tool_name || surface.state}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -1542,31 +1551,31 @@ export default function App() {
           {(focus || panelFocus || ((taskWorkbench || taskStructured) && !rootWorkspace)) && (
             <div className="references">
               {taskStructured && !rootWorkspace && !focus && !panelFocus && (
-                <button type="button" className="reference" aria-label="退出当前分析"
-                  onClick={() => { exitAnalysisView(); focusWorkspaceTask(null); }}>当前分析 · {taskStructured.title} ×</button>
+                <Button variant="bare" type="button" className="reference" aria-label="退出当前分析"
+                  onClick={() => { exitAnalysisView(); focusWorkspaceTask(null); }}>当前分析 · {taskStructured.title} ×</Button>
               )}
               {taskWorkbench && !rootWorkspace && !focus && !panelFocus && (
-                <button type="button" className="reference" aria-label="退出当前分析"
-                  onClick={() => { exitAnalysisView(); focusWorkspaceTask(null); }}>当前分析 · {taskWorkbench.metric === "gni" ? "人均国民总收入" : "人均 GDP"} ×</button>
+                <Button variant="bare" type="button" className="reference" aria-label="退出当前分析"
+                  onClick={() => { exitAnalysisView(); focusWorkspaceTask(null); }}>当前分析 · {taskWorkbench.metric === "gni" ? "人均国民总收入" : "人均 GDP"} ×</Button>
               )}
               {focus && (
-                <button
+                <Button variant="bare"
                   className="reference"
                   type="button"
                   onClick={() => setFocus(null)}
                 >
                   {focus} ×
-                </button>
+                </Button>
               )}
               {panelFocus && (
-                <button
+                <Button variant="bare"
                   className="reference panel-focus"
                   type="button"
                   onClick={() => setPanelFocus(null)}
                   aria-label="移除界面焦点"
                 >
                   界面：{panelFocus.label} ×
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -1620,18 +1629,14 @@ export default function App() {
         </form>
         </div>
       </main>
-      <WorkspaceSurfaces host={sideSurface} visible={showSurfaces} enabled={showSurfaces && !modals.length}
+      } preview={
+        <WorkspaceSurfaces host={sideSurface} visible={showSurfaces} enabled={showSurfaces && !modals.length}
         workbench={findWorkbench}
         structured={findStructured}
         evidenceRow={evidenceRow} onOpenEvidence={openEvidenceResource}
-        onCloseSource={() => setTaskSourceVisible(false)} sourceMatches={Boolean(rootWorkspace) && sourceMatches}
-        progress={!utility && showWorkspaceProgress ? workspaceProgress : []}
-        discovery={{
-        draftBlocked: Boolean(input || drafts.length || focus || panelFocus),
-        busy,
-        onChoose: chooseSuggestion,
-        onDismiss: id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id })),
-      }} />
+        onCloseSource={() => setTaskSourceVisible(false)} sourceMatches={Boolean(rootWorkspace) && sourceMatches} />
+      } />
+      {showSurfaces && previewLayout.dragging && <div className="preview-drag-shield" aria-hidden="true" />}
       {settingsOpened && (
         <Suspense fallback={<div className="preferences-loading" />}>
           <Preferences

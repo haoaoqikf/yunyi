@@ -1,3 +1,4 @@
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./design-system/components/Table";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink } from "./webLink";
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
@@ -279,18 +280,18 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
         })}
       </div>}
       {!(snapshot.domain === "csv" && snapshot.columns.length > 5) && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
-      <table aria-label="分析结果">
-        <thead><tr>{snapshot.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>原始依据</th></tr></thead>
-        <tbody>{snapshot.rows.map(row => <tr key={row.key} data-selected={snapshot.geography && evidenceRow === row.key || undefined}>
+      <Table aria-label="分析结果">
+        <TableHeader><TableRow>{snapshot.columns.map(column => <TableHead key={column.key}>{column.label}</TableHead>)}<TableHead>原始依据</TableHead></TableRow></TableHeader>
+        <TableBody>{snapshot.rows.map(row => <TableRow key={row.key} data-selected={snapshot.geography && evidenceRow === row.key || undefined}>
           {snapshot.columns.map((column, i) => i === 0
-            ? <th key={column.key} scope="row">{row.values[column.key] ?? "—"}</th>
-            : <td key={column.key}>{row.values[column.key] ?? "—"}</td>)}
-          <td><Button variant="quiet" aria-pressed={snapshot.geography ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
+            ? <TableHead key={column.key} scope="row">{row.values[column.key] ?? "—"}</TableHead>
+            : <TableCell key={column.key}>{row.values[column.key] ?? "—"}</TableCell>)}
+          <TableCell><Button variant="quiet" aria-pressed={snapshot.geography ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
               {snapshot.controls?.filter(entry => entry.rowKey === row.key).map((entry, i) =>
                 <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
-            </td>
-        </tr>)}</tbody>
-      </table>
+            </TableCell>
+        </TableRow>)}</TableBody>
+      </Table>
       </div>}
     </div>}
     {snapshot.drafts && snapshot.drafts.items.length > 0 && <Disclosure className="structured-intervention" label={<>{snapshot.drafts.title}</>}>

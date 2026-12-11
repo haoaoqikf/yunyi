@@ -172,7 +172,7 @@ async function progressive(page, { data, holdResponse }) {
   await page.emulateMedia({forcedColors: "active", reducedMotion: "reduce"});
   await page.keyboard.press("Tab");
   await slider.focus();
-  assert.equal(await slider.evaluate(el => getComputedStyle(el.closest(".ds-slider").querySelector(".openui-slider-track")).borderTopStyle), "solid", "高对比度滑轨保留轮廓");
+  assert.equal(await slider.evaluate(el => getComputedStyle(el.closest(".ds-slider").querySelector('[data-slot="slider-track"]')).borderTopStyle), "solid", "高对比度滑轨保留轮廓");
   assert.equal(await slider.evaluate((el) => getComputedStyle(el).outlineStyle), "solid", "键盘焦点可见");
   assert.equal(await slider.getAttribute("aria-valuenow"), selected, "外观变化不重置参数");
   await page.setViewportSize({width: 1360, height: 900});

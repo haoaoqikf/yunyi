@@ -1,4 +1,4 @@
-.table-scroll .openui-table th button {
+.table-scroll th button {
   gap: var(--space-1);
 }
 .sortable-heading-caption {

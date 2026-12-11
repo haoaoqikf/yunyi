@@ -1,9 +1,17 @@
-.openui-switch-item-container { align-items: center; overflow: visible; }
-.ds-switch.openui-switch-item-root {
-  height: 22px; width: 36px; min-height: 0; margin: 0; padding: 0; border-radius: 999px;
+/* Finite ON/OFF control, with position and contrast independent of color. */
+.ds-switch {
+  display: inline-flex; align-items: center;
+  height: 22px; width: 36px; min-height: 0; flex: none;
+  margin: 0; padding: 2px; border: 0; border-radius: 999px;
+  background: var(--control-line);
 }
-.ds-switch .openui-switch-item-thumb { inset-inline-start: 2px; top: 50%; width: 16px; height: 16px; }
-.ds-switch .openui-switch-item-thumb[data-state="checked"] { transform: translate(14px, -50%); }
+.ds-switch[data-state="checked"] { justify-content: flex-end; background: var(--accent); }
+.ds-switch [data-slot="switch-thumb"] { width: 16px; height: 16px; background: var(--surface); }
+@media (forced-colors: active) {
+  .ds-switch { border: 1px solid ButtonText; }
+  .ds-switch [data-slot="switch-thumb"] { background: ButtonText; }
+}
+.ds-disclosures > [data-slot="accordion-item"] + [data-slot="accordion-item"] { border-block-start: 1px solid var(--line); }
 .ds-switch:focus-visible,
 .ds-disclosures button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .ds-disclosures .ds-disclosure-index { font: var(--text-secondary) var(--numeric-font); color: var(--muted); }

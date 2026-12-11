@@ -70,14 +70,14 @@ function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry
   if (error || broken) return <Failure text={error ?? "图片无法解码，文件可能已损坏。"} onRetry={onRetry} />;
   if (!url) return <Loading text="正在加载图片…" />;
   return (
-    <button
+    <Button variant="bare"
       type="button"
       className={`image-view${zoomed ? " zoomed" : ""}`}
       onClick={() => setZoomed((value) => !value)}
       aria-label={zoomed ? "还原图片大小" : "放大图片"}
     >
       <img src={url} alt={resource.name} onError={() => setBroken(true)} />
-    </button>
+    </Button>
   );
 }
 
@@ -209,24 +209,24 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
         <canvas ref={canvas} aria-label={resource.name} />
       </div>
       <div className="pdf-toolbar">
-        <button type="button" className="quiet" aria-label="上一页" disabled={page <= 1}
+        <Button variant="bare" type="button" className="quiet" aria-label="上一页" disabled={page <= 1}
           onClick={() => setPage((value) => Math.max(1, value - 1))}>
           <ChevronLeft size={16} aria-hidden="true" />
-        </button>
+        </Button>
         <span>{document ? `${page} / ${document.numPages}` : "加载中…"}</span>
-        <button type="button" className="quiet" aria-label="下一页" disabled={!document || page >= document.numPages}
+        <Button variant="bare" type="button" className="quiet" aria-label="下一页" disabled={!document || page >= document.numPages}
           onClick={() => setPage((value) => Math.min(document?.numPages ?? value, value + 1))}>
           <ChevronRight size={16} aria-hidden="true" />
-        </button>
-        <button type="button" className="quiet" aria-label="缩小" disabled={scale <= 0.5}
+        </Button>
+        <Button variant="bare" type="button" className="quiet" aria-label="缩小" disabled={scale <= 0.5}
           onClick={() => setScale((value) => Math.max(0.5, value - 0.25))}>
           <Minus size={16} aria-hidden="true" />
-        </button>
+        </Button>
         <span aria-label="缩放比例">{Math.round(scale * 100)}%</span>
-        <button type="button" className="quiet" aria-label="放大" disabled={scale >= 3}
+        <Button variant="bare" type="button" className="quiet" aria-label="放大" disabled={scale >= 3}
           onClick={() => setScale((value) => Math.min(3, value + 0.25))}>
           <Plus size={16} aria-hidden="true" />
-        </button>
+        </Button>
         <a href={url} download={resource.name} aria-label="下载 PDF">
           <Download size={14} aria-hidden="true" />
         </a>

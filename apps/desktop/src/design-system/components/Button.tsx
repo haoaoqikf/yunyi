@@ -1,14 +1,25 @@
+// Adapted from shadcn/ui New York (Radix).
 import type { ComponentPropsWithRef } from "react";
-import { Button as OpenUIButton } from "@openuidev/react-ui/Button";
-import "@openuidev/react-ui/styles/button.css";
+import * as Slot from "@radix-ui/react-slot";
+import { cva, type VariantProps } from "class-variance-authority";
+import { cn } from "./ui/cn";
 
-type ButtonProps = ComponentPropsWithRef<"button"> & {
-  variant?: "default" | "quiet" | "primary";
-};
+const button = cva("ds-button inline-flex shrink-0 items-center justify-center gap-ui-2 rounded-ui border border-solid border-ui-line bg-ui-surface px-ui-2 font-medium text-ui-ink hover:bg-ui-fill disabled:opacity-55 [&_svg]:shrink-0", {
+  variants: {
+    variant: {
+      default: "min-h-[34px]",
+      quiet: "quiet min-h-[32px] border-transparent bg-transparent text-ui-muted hover:text-ui-ink",
+      primary: "primary",
+      bare: "",
+    },
+  },
+  defaultVariants: { variant: "default" },
+});
 
-export function Button({ variant = "default", className, type = "button", ...props }: ButtonProps) {
-  const variantClass = variant === "default" ? "" : variant;
-  return <OpenUIButton {...props} type={type} size="small"
-    variant={variant === "primary" ? "primary" : variant === "quiet" ? "tertiary" : "secondary"}
-    className={["ds-button", variantClass, className].filter(Boolean).join(" ")} />;
+type Props = ComponentPropsWithRef<"button"> & VariantProps<typeof button> & { asChild?: boolean };
+
+export function Button({ variant = "default", className, type = "button", asChild = false, ...props }: Props) {
+  const Component = asChild ? Slot.Root : "button";
+  return <Component data-slot="button" data-variant={variant} type={asChild ? undefined : type}
+    className={cn(variant === "bare" ? undefined : button({variant}), className)} {...props} />;
 }

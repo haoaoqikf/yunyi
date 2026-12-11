@@ -1,9 +1,8 @@
+// Adapted from shadcn/ui New York.
 import type { ComponentPropsWithRef } from "react";
-import { Card as OpenUICard } from "@openuidev/react-ui/Card";
-import "@openuidev/react-ui/styles/card.css";
+import { cn } from "./ui/cn";
 
-type Props = Omit<ComponentPropsWithRef<typeof OpenUICard>, "variant" | "width">;
-export function Card({ className, ...props }: Props) {
-  return <OpenUICard {...props} width="full" variant="card" role="region"
-    className={["ds-card", className].filter(Boolean).join(" ")} />;
+export function Card({ className, ...props }: ComponentPropsWithRef<"section">) {
+  return <section data-slot="card" role="region"
+    className={cn("ds-card flex min-w-0 flex-col gap-ui-2", className)} {...props} />;
 }

@@ -191,7 +191,7 @@ async function main() {
     const scrollBefore = await page.locator(".thread").evaluate((el) => el.scrollTop);
     await inlineButton.click();
     assert.equal(await ratio(), keyed, "重新打开仍保留拖动后的比例");
-    assert.equal(await page.evaluate(() => Math.round(Number(localStorage.getItem("yunyi.preview-split")) * 100)), keyed);
+    assert.equal(await page.evaluate(() => Math.round(Number(localStorage.getItem("yunyi.preview-split")) * 100)), Math.round(keyed));
     await splitter.dblclick();
     assert(Math.abs(await ratio() - 44) <= 1, "双击恢复默认分栏");
     await editor.fill("保留这段验收草稿");

@@ -1,3 +1,4 @@
+import { Button } from "./design-system/components/Button";
 import { useEffect, useRef } from "react";
 import { Select } from "./design-system/components/FormControls";
 import { Icon } from "./design-system/icons/Icon";
@@ -54,7 +55,7 @@ export default function Preferences(props: Props) {
         {offline && (
           <p className="notice">
             <span role="status">{connecting ? "正在连接本地核心…" : "本地核心未连接，显示的是上次读取的模型配置。"}</span>
-            <button type="button" className="quiet"
+            <Button variant="bare" type="button" className="quiet"
               aria-disabled={connecting}
               onClick={() => {
                 if (connecting) return;
@@ -62,7 +63,7 @@ export default function Preferences(props: Props) {
                 props.retry();
               }}>
               重新连接
-            </button>
+            </Button>
           </p>
         )}
         <label className="appearance">

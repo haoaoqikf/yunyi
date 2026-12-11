@@ -1,7 +1,6 @@
 /** 声明式统计图：仅由验证后的数据生成 ECharts 配置。 */
 
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@openuidev/react-ui/Tabs";
-import "@openuidev/react-ui/styles/tabs.css";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../design-system/components/Tabs";
 import { useContext, useMemo, useState } from "react";
 import { color as chartColor, format, use } from "echarts/core";
 import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
@@ -826,8 +825,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       {comparison && preview ? (
         <Tabs className="trend-preview-tabs" defaultValue="trend">
           <TabsList aria-label="资产增长明细视图">
-            <TabsTrigger value="trend" text="趋势" />
-            <TabsTrigger value="data" text="数据" />
+            <TabsTrigger value="trend">趋势</TabsTrigger>
+            <TabsTrigger value="data">数据</TabsTrigger>
           </TabsList>
           <TabsContent value="trend"><TrendComparison {...comparison} title={plotLabel} preview
             onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />

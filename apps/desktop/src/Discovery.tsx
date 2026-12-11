@@ -1,3 +1,4 @@
+import { SidebarGroup, SidebarGroupLabel } from "./design-system/components/ui/sidebar";
 import { EnteringRail } from "./design-system/SurfaceMotion";
 import { useRef } from "react";
 import { Button } from "./design-system/components/Button";
@@ -39,8 +40,8 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
       {groups.map(({ kind, label }) => {
         const group = items.filter(item => item.kind === kind);
         if (!group.length) return null;
-        return <section className="discovery-group" key={kind} aria-label={label}>
-          <h3>{label}</h3>
+        return <SidebarGroup className="discovery-group" key={kind} aria-label={label}>
+          <SidebarGroupLabel>{label}</SidebarGroupLabel>
           <ul>{group.map(item => {
             const date = dateLabel(item.source?.time);
             return <li className="discovery-row" key={item.id}>
@@ -59,7 +60,7 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
               </div>
             </li>;
           })}</ul>
-        </section>;
+        </SidebarGroup>;
       })}
     </EnteringRail>
   );

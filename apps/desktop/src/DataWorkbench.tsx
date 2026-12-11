@@ -1,3 +1,4 @@
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./design-system/components/Table";
 import { WebLinkContext } from "./webLink";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { readWorkspaceYear, saveWorkspaceYear } from "./workspaceTask";
@@ -107,16 +108,16 @@ export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
   const years = Array.from({ length: snapshot.end - snapshot.start + 1 }, (_, i) => snapshot.end - i);
   return <div className="bench-raw-data" tabIndex={0} role="region" aria-label="原始数据滚动区"
     data-task-key={`analysis-${snapshot.id}`} data-task-version={snapshot.version}>
-    <table aria-label="原始数据">
+    <Table aria-label="原始数据">
       <caption>{metrics[snapshot.metric][0]} · {units}</caption>
-      <thead><tr><th scope="col">年份</th>{snapshot.countries.map(code => <th scope="col" key={code}>{names[code]}</th>)}</tr></thead>
-      <tbody>{years.map(year => <tr key={year}><th scope="row">{year}</th>
+      <TableHeader><TableRow><TableHead scope="col">年份</TableHead>{snapshot.countries.map(code => <TableHead scope="col" key={code}>{names[code]}</TableHead>)}</TableRow></TableHeader>
+      <TableBody>{years.map(year => <TableRow key={year}><TableHead scope="row">{year}</TableHead>
         {snapshot.countries.map(code => {
           const value = rows.get(code)?.get(year);
-          return <td key={code} data-missing={value === undefined || undefined}>{value === undefined ? "—" : String(value)}</td>;
+          return <TableCell key={code} data-missing={value === undefined || undefined}>{value === undefined ? "—" : String(value)}</TableCell>;
         })}
-      </tr>)}</tbody>
-    </table>
+      </TableRow>)}</TableBody>
+    </Table>
   </div>;
 }
 
@@ -197,9 +198,9 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
     {inlineRows && <WorkbenchRows snapshot={snapshot} />}
     {!inlineRows && <section className="bench-panel" aria-label="趋势与年度读数">
       <div className="bench-segmented" role="group" aria-label="快速选择时间范围">
-        {spans.map(({label,first}) => <button key={label} type="button"
+        {spans.map(({label,first}) => <Button variant="bare" key={label} type="button"
           aria-pressed={first === snapshot.start && endOfSource === snapshot.end}
-          disabled={waiting} onClick={() => void action({ start: first, end: endOfSource })}>{label}</button>)}
+          disabled={waiting} onClick={() => void action({ start: first, end: endOfSource })}>{label}</Button>)}
       </div>
       {pointYear !== undefined && <div className="bench-summary">
         {gap !== undefined
@@ -246,7 +247,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
     </section>}
     {notice && <p role="alert">{notice}</p>}
     <footer className="bench-foot">
-      <button className="bench-source" type="button" onClick={source}>来源：世界银行</button>
+      <Button variant="bare" className="bench-source" type="button" onClick={source}>来源：世界银行</Button>
       {started
         ? <Button variant="quiet" disabled={waiting} onClick={() => void action({ action: "stop" })}>停止取数</Button>
         : snapshot.phase !== "complete" && <Button variant="quiet" disabled={waiting} onClick={() => void action({ action: "refresh" })}>重试取数</Button>}

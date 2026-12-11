@@ -1,17 +1,17 @@
-.ds-input.openui-input {
+.ds-input {
   min-height: 34px;
   border-radius: var(--radius-1);
   background: var(--field-surface);
   font: var(--text-ui) var(--font-ui);
   letter-spacing: normal;
 }
-.ds-input.openui-input:focus-visible {
+.ds-input:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
   box-shadow: none;
 }
 @media (forced-colors: active) {
-  .ds-input.openui-input:focus-visible { outline-color: Highlight; }
+  .ds-input:focus-visible { outline-color: Highlight; }
 }
 
 .ds-textarea[data-variant="composer"] {
@@ -47,24 +47,19 @@
   opacity: 1;
 }
 
-.ds-slider .openui-slider-root { min-height: var(--slider-hit-size); }
-.ds-slider .openui-slider-track { height: var(--slider-track-size); background: var(--line); }
-.ds-slider .openui-slider-range { background: var(--accent); }
-.ds-slider .openui-slider-thumb-handle-inner {
-  width: var(--slider-thumb-size); height: var(--slider-thumb-size);
-  border: var(--control-stroke) solid var(--accent);
-  border-radius: 50%; background: var(--surface);
+/* Keep slider units and focus on the actual shadcn/Radix thumb. */
+.ds-slider { min-height: var(--slider-hit-size); }
+.ds-slider [data-slot="slider-track"] { height: var(--slider-track-size); }
+.ds-slider [data-slot="slider-thumb"] {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border-width: var(--control-stroke);
 }
-.ds-slider .openui-slider-thumb:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: 50%; }
-.ds-slider .openui-slider-thumb-value,
-.ds-slider .openui-slider-thumb-handle-inner-dot,
-.ds-slider .openui-slider-labels { display: none; }
+.ds-slider [data-slot="slider-thumb"]:focus-visible { outline-offset: 3px; }
 @media (forced-colors: active) {
-  .ds-slider .openui-slider-thumb:focus-visible { outline-color: Highlight; }
-  .ds-slider .openui-slider-track { border: 1px solid CanvasText; }
-  .ds-slider .openui-slider-thumb-handle-inner { border-color: ButtonText; }
+  .ds-slider [data-slot="slider-track"] { border: 1px solid CanvasText; }
+  .ds-slider [data-slot="slider-thumb"] { border-color: ButtonText; }
 }
-
 @media (forced-colors: active) {
   .ds-button.primary { border: 1px solid ButtonText; }
 }

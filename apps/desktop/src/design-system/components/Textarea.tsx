@@ -4,6 +4,6 @@ type Props = ComponentPropsWithRef<"textarea"> & { variant?: "default" | "compos
 
 /** 组合输入、提交快捷键与附件仍由调用方决定。 */
 export function Textarea({ variant = "default", className, ...props }: Props) {
-  return <textarea {...props} data-variant={variant}
+  return <textarea data-slot="textarea" {...props} data-variant={variant}
     className={["ds-textarea", className].filter(Boolean).join(" ")} />;
 }

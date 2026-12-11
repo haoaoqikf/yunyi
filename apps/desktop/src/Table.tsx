@@ -1,7 +1,7 @@
+import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { useMemo, useState } from "react";
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@openuidev/react-ui/Table";
-import "@openuidev/react-ui/styles/table.css";
+import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "./design-system/components/Table";
 import "./sortable-table.css";
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from "lucide-react";
 
@@ -80,7 +80,7 @@ export function SortableTable({
                       : "none"
                   }
                 >
-                  <button
+                  <Button variant="bare"
                     aria-label={title}
                     onClick={() => toggleSort(index)}
                   >
@@ -88,7 +88,7 @@ export function SortableTable({
                       {withUnit ? <>{withUnit[1]}<wbr /><span className="sortable-heading-unit">{withUnit[2]}</span></> : title}
                     </span>
                     <Icon size={13} aria-hidden="true" />
-                  </button>
+                  </Button>
                 </TableHead>
               );
             })}
@@ -121,8 +121,8 @@ export function SortableTable({
       {compact && <section className="compact-table-records hidden @max-record:block" aria-label={label}>
         <Disclosure className="compact-table-sort" label={<>排序{sort ? `：${columns[sort.column]}（${sort.descending ? "降序" : "升序"}）` : ""}</>}>
           <div aria-label="排序字段">
-            {columns.map((title, index) => <button type="button" key={index}
-              aria-pressed={sort?.column === index} onClick={() => toggleSort(index)}>{title}</button>)}
+            {columns.map((title, index) => <Button variant="bare" type="button" key={index}
+              aria-pressed={sort?.column === index} onClick={() => toggleSort(index)}>{title}</Button>)}
           </div>
         </Disclosure>
         <ol>
@@ -135,9 +135,9 @@ export function SortableTable({
               <dl>{columns.slice(1).map((title, index) => <div key={index}>
                 <dt>{title}</dt><dd>{row[index + 1] || "—"}</dd>
               </div>)}</dl>
-              {onSelect && <button type="button" className="compact-table-select" onClick={() => onSelect(row)}>
+              {onSelect && <Button variant="bare" type="button" className="compact-table-select" onClick={() => onSelect(row)}>
                 选择这条记录
-              </button>}
+              </Button>}
             </Disclosure>
           </li>)}
         </ol>

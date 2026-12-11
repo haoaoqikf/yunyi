@@ -1,3 +1,4 @@
+import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 /** 面板外壳：标题、重置、脚注，以及焦点上送。 */
 
@@ -127,9 +128,9 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
         <h2>{last.year} 年后，相差 <strong>{formatValue(last.primary - last.secondary, { style:"number", digits:2 })}</strong> {brief.unit}</h2>
         <p>{brief.primary} {formatValue(last.primary, { style:"number", digits:2 })} {brief.unit}，{brief.secondary} {formatValue(last.secondary, { style:"number", digits:2 })} {brief.unit}。</p>
       </div>}
-      <button className="preview-link" type="button" onClick={expandPanel}>
+      <Button variant="bare" className="preview-link" type="button" onClick={expandPanel}>
         <span>{part.title}</span><small>正在右侧查看</small>
-      </button>
+      </Button>
     </div>;
   }
   return (
@@ -143,26 +144,26 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
           {!innerLabel && <h3>{part.title}</h3>}
           <div className="panel-actions">
             {showPanelExpand && (
-              <button
+              <Button variant="bare"
                 type="button"
                 className="quiet" data-preview-trigger={key}
                 onClick={expandPanel}
               >
                 {expand.narrow ? "打开预览" : "在右侧打开"}
-              </button>
+              </Button>
             )}
-            {!isStatic && <button
+            {!isStatic && <Button variant="bare"
               type="button"
               className="quiet panel-reset"
               onClick={reset}
             >
               重置参数
-            </button>}
+            </Button>}
           </div>
         </header>}
         <div className="panel-body">
           {dense && expandable && !showFull ? (
-            <button type="button" className="quiet" onClick={() => setShowFull(true)}>在对话中展开图</button>
+            <Button variant="bare" type="button" className="quiet" onClick={() => setShowFull(true)}>在对话中展开图</Button>
           ) : <PanelLayout root={part.layout} />}
 
         </div>

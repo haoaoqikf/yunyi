@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from "react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { DialogRoot, DialogContent } from "./ui/overlay";
 
 export function Sheet({label, labelledBy, className, close, busy, children}: {
   label?: string; labelledBy?: string; className: string;
@@ -7,11 +7,9 @@ export function Sheet({label, labelledBy, className, close, busy, children}: {
 }) {
   const opener = useRef(document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const content = useRef<HTMLDivElement>(null);
-  return <Dialog.Root open onOpenChange={(open) => { if (!open && !busy) close(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-[100] bg-[var(--overlay)]" />
-      <Dialog.Content ref={content} aria-label={label} aria-labelledby={labelledBy} aria-describedby={undefined}
-        className={`fixed inset-0 z-[101] m-auto h-fit outline-none ${className}`}
+  return <DialogRoot open onOpenChange={(open) => { if (!open && !busy) close(); }}>
+    <DialogContent ref={content} aria-label={label} aria-labelledby={labelledBy} aria-describedby={undefined}
+        className={className}
         onPointerDownOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => { if (busy || event.isComposing) event.preventDefault(); }}
         onOpenAutoFocus={(event) => {
@@ -23,7 +21,6 @@ export function Sheet({label, labelledBy, className, close, busy, children}: {
           if (opener.current?.isConnected && !opener.current.closest("[hidden]") &&
               (document.activeElement === document.body || document.activeElement === content.current))
             opener.current.focus({preventScroll: true});
-        }}>{children}</Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+        }}>{children}</DialogContent>
+  </DialogRoot>;
 }
