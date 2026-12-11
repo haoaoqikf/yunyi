@@ -39,8 +39,10 @@ export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, sele
   return <div className="common-chart" ref={container} role="group" aria-label={label}>
     {chart.kind === "scatter" ? <>
       {yLabel && <div className="chart-axis-label">{yLabel}</div>}
-      <ScatterChart {...axes} xAxisLabel={legend ? xLabel : undefined} yAxisLabel={undefined} dotRadius={sparseScatter ? 4 : 3}
-        data={chart.sets} onClick={(_, __, series, point) => select(point, series)} />
+      <div className="scatter-stage">
+        <ScatterChart {...axes} xAxisLabel={legend ? xLabel : undefined} yAxisLabel={undefined} dotRadius={sparseScatter ? 4 : 3}
+          data={chart.sets} onClick={(_, __, series, point) => select(point, series)} />
+      </div>
       {!legend && xLabel && <div className="chart-axis-label chart-axis-x">{xLabel}</div>}
     </>
     : "key" in chart && (chart.kind === "line"

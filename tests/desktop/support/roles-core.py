@@ -34,7 +34,7 @@ def make_service(*args, **kwargs):
             return (f"<rss version='2.0'><channel><title>演练公告</title><item>"
                     f"<title>NorthPulse publishes a revised capacity bulletin</title>"
                     f"<link>https://research.example.test/power-revision</link>"
-                    f"<description>NorthPulse capacity evidence changed for its North Region project.</description>"
+                    f"<description>The revised report adds capacity plan evidence for the North Region project.</description>"
                     f"<pubDate>{stamp}</pubDate></item></channel></rss>").encode("utf-8")
     service = Service(*args, discovery_feeds=feeds, discovery_fetch=fetch,
                       structured_domains={"finance": finance_review, "inspection": inspection_review,

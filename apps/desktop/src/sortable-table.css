@@ -32,7 +32,13 @@
   }
   .compact-table-record > .disclosure-trigger svg { grid-column: 3; align-self: center; color: var(--muted); }
   .compact-table-record > .disclosure-trigger strong { font: 600 var(--text-ui) var(--font-ui); overflow-wrap: anywhere; }
-  .compact-table-record > .disclosure-trigger span { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .compact-table-summary-value {
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    font-weight: 550;
+    text-align: end;
+    overflow-wrap: anywhere;
+  }
   .compact-table-record[data-state=open] > .disclosure-trigger { background: var(--selected-surface); }
   .compact-table-record[data-state=open] > .disclosure-trigger svg { rotate: 90deg; }
   .compact-table-record dl {
@@ -45,8 +51,24 @@
   .compact-table-record dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
   .compact-table-record dt { color: var(--muted); }
   .compact-table-records :is(dt,dd) { margin: 0; overflow-wrap: anywhere; }
-  .compact-table-sort { margin-block-end: var(--space-1); color: var(--muted); font: var(--text-secondary) var(--font-ui); }
-  .compact-table-sort > .disclosure-trigger { min-block-size: 32px; align-content: center; width: fit-content; padding-inline: var(--space-2); }
+  .compact-table-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    align-items: start;
+    gap: var(--space-2);
+    padding-inline-end: calc(14px + 2 * var(--space-2));
+    margin-block-end: var(--space-1);
+  }
+  .compact-table-metric-heading {
+    margin: 0;
+    padding-block: 6px;
+    color: var(--muted);
+    font: var(--text-secondary) var(--font-ui);
+    text-align: end;
+    overflow-wrap: anywhere;
+  }
+  .compact-table-sort { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+  .compact-table-sort > .disclosure-trigger { min-block-size: 32px; align-content: center; width: fit-content; padding-inline: var(--space-2); text-align: start; }
   .compact-table-sort [aria-label="排序字段"] { display: flex; flex-wrap: wrap; gap: var(--space-1); }
   .compact-table-records button:not(.disclosure-trigger) {
     color: var(--blue); background: var(--field-surface); border: 1px solid var(--line);

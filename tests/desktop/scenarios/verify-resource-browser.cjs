@@ -160,6 +160,7 @@ async function main() {
     await page.waitForFunction(() => Array.from(document.images).some((img) => img.alt === "正文图片" && img.naturalWidth === 96));
     const inlineButton = page.getByRole("button", { name: "正文图片" });
     const originalUrl = await inline.getAttribute("src");
+    if (process.env.YUNYI_BUSINESS_EVIDENCE) await inline.scrollIntoViewIfNeeded();
     await businessShot(page, "R01", "inline");
     await inlineButton.click();
     const image = panel("sample.png");
@@ -239,6 +240,7 @@ async function main() {
     assert.equal(missingReads(), readsBeforeRecovery + 1, "同版本只读取一次来恢复两个视图");
     assert.equal(chatCalls(), beforeRecovery);
     assert.equal(await editor.inputValue(), "保留这段验收草稿");
+    if (process.env.YUNYI_BUSINESS_EVIDENCE) await recovered.scrollIntoViewIfNeeded();
     await businessShot(page, "R01", "inline-recovered-after-retry");
     pass("图片恢复后从侧栏重试，原对话缩略图同步恢复");
 

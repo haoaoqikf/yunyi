@@ -119,17 +119,20 @@ export function SortableTable({
         </TableBody>
       </Table></div>
       {compact && <section className="compact-table-records hidden @max-record:block" aria-label={label}>
+        <div className="compact-table-controls">
         <Disclosure className="compact-table-sort" label={<>排序{sort ? `：${columns[sort.column]}（${sort.descending ? "降序" : "升序"}）` : ""}</>}>
           <div aria-label="排序字段">
             {columns.map((title, index) => <Button variant="bare" type="button" key={index}
               aria-pressed={sort?.column === index} onClick={() => toggleSort(index)}>{title}</Button>)}
           </div>
         </Disclosure>
+        {leadingMetric > 0 && <p className="compact-table-metric-heading">{columns[leadingMetric]}</p>}
+        </div>
         <ol>
           {ordered.map(row => <li key={rows.indexOf(row)}>
             <Disclosure className="compact-table-record" indicator={false} label={<>
                 <strong>{row[0] || "—"}</strong>
-                {leadingMetric > 0 && <span title={columns[leadingMetric]}>{row[leadingMetric]}</span>}
+                {leadingMetric > 0 && <span className="compact-table-summary-value" aria-label={`${columns[leadingMetric]}：${row[leadingMetric]}`}>{row[leadingMetric]}</span>}
                 <ChevronRight size={14} aria-hidden="true" />
               </>}>
               <dl>{columns.slice(1).map((title, index) => <div key={index}>

@@ -46,7 +46,7 @@ def followup(text, prior, _snapshot):
         "只看 2028 年以前已确认的项目": {"filter": True},
         "恢复基准方案": {"plus": 0, "package": None, "delay": False, "filter": False},
         "准备复核草稿": {"draft": True},
-        "生成一页研究报告：NorthPulse capacity": {"report": True},
+        "生成一页研究报告：NorthPulse 和 capacity plan": {"report": True},
         "开始慢速情景演练": {"hold": True},
         "结束慢速情景演练": {"hold": False},
         "演练图表无效": {"badvisual": True},

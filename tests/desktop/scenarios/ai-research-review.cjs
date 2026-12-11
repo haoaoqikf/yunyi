@@ -132,7 +132,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   pass(100, "能够恢复基准，旧方案版本仍可读", "基准变回 70，仍能读取第 2 版的 90；未验同时并排", "partial");
 
   await pdf.getByRole("button", {name:"关闭",exact:true}).click();
-  await send("生成一页研究报告：NorthPulse capacity");
+  await send("生成一页研究报告：NorthPulse 和 capacity plan");
   const report = ws.getByRole("region",{name:"一页研究报告",exact:true});
   const conclusion = report.getByText("结论：同口径最多交付 70，仍缺 30。",{exact:true});
   const reason = report.getByText("原因：交付量由最紧的约束决定，不能把不同环节的缺口直接相加。",{exact:true});
@@ -156,6 +156,11 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
     return s.discovery.items.find(item=>item.title===noticeTitle);
   });
   const left=page.getByRole("complementary",{name:"发现",exact:true});
+  const evidencePane=page.getByRole("complementary",{name:"分析依据",exact:true});
+  await evidencePane.waitFor();
+  assert.equal(await left.count(),0,"打开证据时发现不抢占阅读区域");
+  await evidencePane.getByRole("button",{name:"关闭",exact:true}).click();
+  await evidencePane.waitFor({state:"detached"});
   const action=left.getByRole("button",{name:"填入问题："+noticeTitle,exact:true});
   await action.waitFor({timeout:6500});
   const leftBox=await left.boundingBox(), workspaceBox=await ws.boundingBox();
@@ -175,7 +180,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   assert.match(await edit.inputValue(),/请标出披露日期/);
   await edit.clear();
   pass(115,"研究中的公告可从实际左栏填入草稿，不会覆盖已有草稿或发送",
-     "受控订阅源经真实发现流程命中；按钮填入且可编辑，用户消息和任务不变");
+     "打开右侧证据时不抢占，关闭后左栏显示；填入草稿不发送、不改变任务");
   await send("准备复核草稿");
   await ws.getByText("待核对草稿（未发送）",{exact:true}).waitFor();
   const selected = await read(v1.id);

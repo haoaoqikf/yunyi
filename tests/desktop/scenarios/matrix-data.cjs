@@ -161,6 +161,15 @@ async function run({page, ask, verify, shot}) {
       await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
       const recordList = frame.getByRole("region",{name:"分项支出",exact:true});
       await recordList.waitFor();
+      const summaryUnit = recordList.getByText("支出（万元）", { exact: true }).first();
+      await summaryUnit.waitFor();
+      const metrics = await recordList.locator(".compact-table-summary-value").all();
+      assert.equal(metrics.length, 3, "三条收起的记录都有第一数值列");
+      assert.equal(await metrics[0].getAttribute("aria-label"), "支出（万元）：6");
+      const summaryBox = await summaryUnit.boundingBox();
+      const valueBox = await metrics[0].boundingBox();
+      assert(summaryBox && valueBox && Math.abs(summaryBox.x + summaryBox.width - valueBox.x - valueBox.width) < 2,
+        "窄窗单位与首个金额共享同一右边缘");
       const longRecord = recordList.locator("li").filter({hasText:"备件"});
       await longRecord.locator(".disclosure-trigger").press("Enter");
       await longRecord.getByText(/完整标记END/).waitFor();

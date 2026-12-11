@@ -1804,6 +1804,15 @@ table [data-numeric="true"] { text-align: end; }
   font-variant-numeric: tabular-nums;
 }
 .panel-readout th { position: sticky; top: 0; }
+/* The plot is the lead; a sortable detail table reads like a listing, not a second card. */
+.panel-table .table-scroll [data-slot="table-head"] {
+  background: transparent;
+  border-bottom-color: var(--group-divider);
+}
+.panel-table .table-scroll th[aria-sort]:not([aria-sort="none"]) button { color: var(--ink); }
+.panel-table .table-scroll th button svg { color: var(--muted); }
+.panel-table .table-scroll th[aria-sort]:not([aria-sort="none"]) button svg { color: var(--accent); }
+.panel-table .table-scroll tbody tr:last-child td,
 .panel-readout tr:last-child td { border-bottom-color: transparent; }
 .panel > .panel-selection { margin: var(--space-2) 0 0; }
 .panel-selection {

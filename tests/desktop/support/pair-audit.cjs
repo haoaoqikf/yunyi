@@ -67,6 +67,17 @@ async function auditPair(panel, {narrow = false, compact = false, expectedWidth,
         if (svg && ![...svg.querySelectorAll("path[d], rect, line, circle, polygon, polyline")].some(shape => !shape.closest("defs,clipPath,mask"))) {
           fail(context, "SVG has no drawing primitives");
         }
+        const scatter = kind === "scatter" ? fig.querySelector(".common-chart") : null;
+        if (scatter) {
+          const bounds = scatter.getBoundingClientRect();
+          const dots = [...scatter.querySelectorAll(".openui-scatter-chart-dot")];
+          if (!dots.length || dots.some(dot => {
+            const mark = dot.getBoundingClientRect();
+            const stroke = parseFloat(getComputedStyle(dot).strokeWidth) || 0;
+            return mark.width < 1 || mark.x - stroke / 2 < bounds.left - .5 ||
+              mark.right + stroke / 2 > bounds.right + .5;
+          })) fail(context, "a scatter point is clipped at the edge of the plot");
+        }
         if (kind === "pie" || kind === "ring") {
           const legend = fig.querySelector(".circular-legend button");
           const canvas = plot?.querySelector("canvas");
