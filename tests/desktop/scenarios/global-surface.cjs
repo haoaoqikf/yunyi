@@ -467,6 +467,17 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await disconnect();
   await settings.getByText(/本地核心未连接，显示的是上次读取的模型配置/).waitFor();
   assert.equal(await add.isDisabled(), true);
+  const recovery = settings.getByRole("button", { name: "重新连接", exact: true });
+  assert(await recovery.evaluate(button => {
+    const tokens = document.createElement("span");
+    tokens.style.color = "var(--accent)";
+    button.after(tokens);
+    try {
+      const css = getComputedStyle(button);
+      return css.color === getComputedStyle(tokens).color &&
+        css.borderTopStyle === "solid" && css.borderTopColor !== "rgba(0, 0, 0, 0)";
+    } finally { tokens.remove(); }
+  }), "离线时唯一恢复动作必须可辨为有边界的控件，不与说明文字混同");
   await businessShot(page, "S04", "offline-cached-settings");
   await page.setViewportSize({width:390,height:760});
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
@@ -479,6 +490,11 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     assert.equal(await settings.locator(".preferences-inner > .notice").textContent().then(text => text.trim().replace(/\s+/g, "")),
       "正在连接本地核心…重新连接", "等待时应明确区分断线和正在连接");
     assert.equal(await retry.getAttribute("aria-disabled"), "true");
+    assert(await retry.evaluate(button => {
+      const status = button.previousElementSibling;
+      return status?.getAttribute("role") === "status" &&
+        getComputedStyle(button).color !== getComputedStyle(status).color;
+    }), "正在连接时状态可宣告，禁用按钮不抢结果说明");
     assert(await expectActive(retry), "等待期间保留键盘焦点");
     assert(await retry.evaluate(button => {
       const label = button.previousElementSibling.getBoundingClientRect();

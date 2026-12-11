@@ -55,7 +55,7 @@ export default function Preferences(props: Props) {
         {offline && (
           <p className="notice">
             <span role="status">{connecting ? "正在连接本地核心…" : "本地核心未连接，显示的是上次读取的模型配置。"}</span>
-            <Button variant="bare" type="button" className="quiet"
+            <Button className="settings-reconnect"
               aria-disabled={connecting}
               onClick={() => {
                 if (connecting) return;

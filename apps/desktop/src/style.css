@@ -813,6 +813,14 @@ article[data-author="user"]:focus-within .meta time { opacity:1; }
   align-items: center;
   gap: var(--space-2) var(--space-3);
 }
+.settings-reconnect { padding-inline: var(--space-3); }
+.settings-reconnect[aria-disabled="false"] { color: var(--accent); }
+.settings-reconnect[aria-disabled="false"]:hover { background: var(--selected-surface); }
+.settings-reconnect[aria-disabled="true"] {
+  color: var(--muted);
+  background: var(--fill);
+  cursor: default;
+}
 .preferences-heading h1:focus { outline:0; }
 .preferences-heading h1 { color: var(--ink); margin: 0; font: var(--text-title) var(--font-ui); font-weight: 660; }
 .preferences-heading p { margin: var(--space-2) 0 0; color: var(--muted); font: var(--text-ui) var(--font-ui); }
