@@ -53,19 +53,19 @@ from .workspaces import (
 )
 
 from .. import surface_policy
-from ..components import current_detail
+from ..components import MAX_COMPONENTS, current_detail
 from ..errors import UserError
 from ..mortgage import default_mortgage_question, mortgage_presentation
 from ..replies import (
     INTERACTIVE_PANEL_UNAVAILABLE, LITERAL_REQUEST, panel_fallback, parse_reply, references_controls, references_panel,
-    replace_missing_visual,
+    replace_missing_visual, wire_with_components,
 )
 from ..workspace_views import register_workspace_view
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
 from .visual_delivery import (
     MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
-    choose_missing_visual, recover_visual, register_visual_delivery,
+    choose_missing_visual, diagram_blocks, no_visual_requested, recover_visual, register_visual_delivery, repair_diagram,
 )
 from .prompt import (
     COMPACT_TOOLS, PANEL_ARCHITECTURE_FLOW, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
@@ -404,6 +404,8 @@ class Runtime:
         has_controls = wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
         has_controls = has_controls or bool(panel_followup and panel_followup["interactive"])
         targets = requested_native_visuals(requested)
+        if not targets and panel_followup:
+            targets = requested_native_visuals(panel_followup["原问题"])
         semantic_visual = not (inquiry or visual or audio_task or LITERAL_REQUEST.search(requested))
         visual_turn = VisualTurn()
         if semantic_visual and prior_conversation is not None:
@@ -412,6 +414,10 @@ class Runtime:
         flexible_visual = requests_visual_delivery(requested) and not targets and not has_controls and not visual
         allow_visual_web = flexible_visual and not web_generation_forbidden(requested) and visual_budget is not None
 
+        diagram_kinds = {kind for node, kind in targets if node == "diagram"}
+        diagram_web_allowed = not web_generation_forbidden(requested) and not (
+            panel_followup and web_generation_forbidden(panel_followup["原问题"])
+        )
         target_guidance = (
             named_visual_guidance(targets[0]) if len(targets) == 1 else
             "\n同一条回答需保留这些图形类型：" + "、".join(
@@ -446,7 +452,8 @@ class Runtime:
         tools.register(agent, ctx, history_only=compact or inquiry)
         if semantic_visual:
             register_visual_delivery(agent, visual_turn, request=requested, resources=self.resources,
-                                     run=run, budget=visual_budget, token=cancellation_token, targets=targets)
+                                     run=run, budget=visual_budget, token=cancellation_token, targets=targets,
+                                     diagram_web_allowed=diagram_web_allowed)
 
         if not (inquiry or compact or visual or audio_task):
             register_workspace_view(agent, ctx, requested)
@@ -563,6 +570,28 @@ class Runtime:
                     for part in parts:
                         visual_turn.failures.pop(part["title"], None)
                     parts = visual_turn.merge(body, parts)
+                failed_diagrams = diagram_blocks(rejected, diagram_kinds)
+                if (len(failed_diagrams) == 1 and len(rejected) == 1 and diagram_kinds
+                        and not has_controls and not no_visual_requested(requested)
+                        and not visual_turn.failures and not visual_turn.web_attempted):
+                    if on_preserve:
+                        on_preserve(body, parts)
+                    at, candidate = failed_diagrams[0]
+                    combined_request = requested
+                    if panel_followup:
+                        combined_request += "\n原问题：" + panel_followup["原问题"][:1000]
+                    cards, link = await repair_diagram(
+                        output_ctx, self.resources, run, combined_request, body=body, candidate=candidate,
+                        issues=issues, allowed=diagram_web_allowed, budget=visual_budget, token=cancellation_token,
+                    )
+                    if cards and len(cards) + len(parts) <= MAX_COMPONENTS:
+                        placed = sorted([*parts, *({**card, "after":at} for card in cards)], key=lambda part: part["after"])
+                        return wire_with_components(body, placed, sources)
+                    if link:
+                        return replace_missing_visual(body, parts, sources, at, link)
+                    if parts:
+                        return replace_missing_visual(body, parts, sources, at, "此处的图形未能生成。")
+                    return panel_fallback(body, [], sources, interactive=False)
                 missing_visual = choose_missing_visual(
                     rejected, after_retry=previous is not None or partial_retry is not None
                 ) if flexible_visual else None

@@ -89,7 +89,12 @@ def requested_native_visuals(text):
     # 「某图是什么？给我画一个示例」先说图名，再提动作。只在类型唯一时继承图名。
     named_example = len(targets) == 1 and re.search(
         r"(?<!不)(?<!别)(?<!不要)(?<!不用)(?:画|绘制|生成|展示)(?:一[张幅个]|[张幅个])?(?:示例|例子|样例)", text)
-    if not (_NAMED_VISUAL.search(text) or compound or named_example):
+    # 图名和绘图动作之间允许插入项目描述；不把“讲解/分析某种图”当作出图。
+    describes_diagram = bool(len(targets) == 1 and targets[0][0] == "diagram" and re.search(
+        r"(?<!不)(?<!别)(?<!不要)(?<!不用)(?:画|绘制|生成)(?:一下|一[张幅个]|[张幅个])?"
+        r"[^。！？；，、\n]{0,36}(?:" + _VISUAL_NAMES_RE + r")", text
+    ))
+    if not (_NAMED_VISUAL.search(text) or compound or named_example or describes_diagram):
         return ()
     if compound and targets:
         table_request = re.sub(r"不(?:要|用|必|需要)?(?:加|放|给|生成|做|列|展示)?[^，。；]{0,9}(?:明细表|数据表|表格)", "", text)
@@ -150,7 +155,10 @@ _PANEL_FOLLOWUP = re.compile(
 
 
 def asks_for_missing_panel(text):
-    return bool(_PANEL_FOLLOWUP.search(text))
+    return bool(_PANEL_FOLLOWUP.search(text) or re.fullmatch(
+        r"\s*(?:(?:请|帮我|麻烦你)\s*)?(?:按最新(?:代码|资料)\s*)?(?:重新|再)(?:画|绘)(?:一下|一遍|一张)?[。！!?？\s]*",
+        text,
+    ))
 
 
 _MIXED_LAYOUT = re.compile(
@@ -172,7 +180,10 @@ def typed_visual_kind(text):
         return None
     target = targets[0] if targets else None
     if target == ("diagram", "flow"):
-        return "flow"
+        # 独立流式排版不拥有文件工具，显式本地路径要先走真实项目读取。
+        from .workspaces import user_path_mentions
+
+        return None if next(user_path_mentions(text), None) else "flow"
     if target in (("chart", "line"), ("chart", "bar")):
         return target[1]
     if not target and re.search(r"(?<!不)(?:用|做|给我|生成)(?:一[张个]|个|张)?(?:小表格|表格|对比表|比较表|数据表)", text):

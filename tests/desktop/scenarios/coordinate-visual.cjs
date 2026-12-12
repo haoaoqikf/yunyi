@@ -133,6 +133,43 @@ async function coordinateVisual(page) {
   }),true,"提醒在已交付的图之后");
   assert.match(await partial.innerText(), /来源：示例订单/);
   console.log("PASS 介绍性问答保留两张表且不误报；明确滑杆请求仍校验，部分失败就地标记");
+  const publication = await send('"C:\\D_Merged_From_D\\project\\first-party\\yunyi" 我画一下这个项目的架构图。', "项目由桌面与核心组成。");
+  await publication.getByText("所需的图形或控件未完整生成。", {exact:true}).waitFor();
+  assert.equal(await publication.locator("figure, .resource-chip").count(), 0);
+  const redrawn = await send("重新画一下", "原项目的结构已整理。");
+  const overview = redrawn.locator('[data-diagram-kind=architecture]');
+  await overview.locator("[data-diagram-node]").first().waitFor();
+  assert.deepEqual(await overview.locator("[data-diagram-node] > title").allTextContents(),["桌面","核心"]);
+  assert.equal(await overview.locator("[data-diagram-edge]").count(),1);
+  assert.doesNotMatch(await redrawn.innerText(),/未完整生成|repair_native_diagram/);
+
+  const expanded = await send("画一下这个园区的架构图，保留全部 25 个系统。","展开全部系统。");
+  const detailLink = expanded.getByRole("button",{name:/项目架构\.html/});
+  await detailLink.click();
+  const fullPage = preview.frameLocator("iframe");
+  await fullPage.getByRole("heading",{name:"园区完整架构"}).waitFor();
+  assert.equal(await fullPage.getByRole("listitem").count(),25);
+  await preview.getByRole("button", {name:"关闭",exact:true}).click();
+  await preview.waitFor({state:"detached"});
+
+  const noPage = await send("画一下这个园区的架构图，保留全部细节，不要网页。","禁止网页时按层分开。");
+  const toggles = noPage.getByRole("button", {name:"在对话中展开图",exact:true});
+  assert.equal(await toggles.count(),2);
+  const names = [];
+  for (const [index, expected] of [13,12].entries()) {
+    await toggles.first().click();
+    const graph = noPage.locator('[data-diagram-kind=architecture]').nth(index);
+    await graph.locator(`[data-diagram-node="n${index === 0 ? 12 : 24}"]`).waitFor();
+    assert.equal(await graph.locator('[data-diagram-node]').count(),expected);
+    names.push(...await graph.locator('[data-diagram-node] > title').allTextContents());
+  }
+  assert.equal(new Set(names).size,25);
+  assert.equal(await noPage.locator(".resource-chip").count(),0);
+  const automatic = await send("画一张系统架构图，全部 25 个节点都要。","这次按完整节点交付。");
+  await automatic.getByRole("button",{name:/项目架构\.html/}).waitFor();
+  assert.equal(await automatic.locator("[data-diagram-kind]").count(),0);
+  console.log("PASS 架构图无效字段仅补图，跨轮重画保留图种，超限自动转应用内网页，不要网页时分图");
+
 }
 
 module.exports={coordinateVisual};

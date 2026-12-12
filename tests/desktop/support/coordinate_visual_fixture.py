@@ -61,6 +61,65 @@ def replies():
         assert any("面板校验后缺少 slider" in str(message.get("content")) for message in context["messages"])
         return {"kind":"text","text":missing_slider}
 
+    def broken_diagram(text, *, oversized=False, group_only=False):
+        layout = {"type":"diagram", "kind":"architecture", "groups":[{"label":"应用层"}]}
+        if oversized:
+            layout.update(nodes=[{"id":f"n{i}", "label":f"系统{i}"} for i in range(25)], edges=[])
+        if group_only:
+            layout.update(nodes=[{"id":"ui","label":"界面"}], edges=[])
+        return wire({"body":text, "component":panel("项目架构", layout)})
+
+    def typed_repair(context, *, multiple=False, web=False, kind="architecture"):
+        tools = {item["function"]["name"]:item["function"]["parameters"] for item in context["tools"]}
+        expected = {"repair_native_diagram", "diagram_requires_web"} if web else {"repair_native_diagram"}
+        assert set(tools) == expected, tools.keys()
+        schema = tools["repair_native_diagram"]["properties"]["diagrams"]["items"]
+        assert schema["required"] == ["kind","nodes","edges"]
+        assert schema["properties"]["nodes"]["maxItems"] == 24
+        assert schema["properties"]["groups"]["items"]["required"] == ["id","label"]
+        assert schema["properties"]["kind"]["enum"] == [kind]
+        if web:
+            return {"kind":"tool","name":"diagram_requires_web","args":{"brief":"保留全部 25 个系统及其分组。"}}
+        graph = {"kind":kind,"title":"主要模块", "nodes":[
+            {"id":"ui","label":"界面"},{"id":"core","label":"核心"}], "edges":[{"from":"ui","to":"core"}]}
+        if multiple:
+            sections = [{"kind":kind, "title":f"系统分图 {group+1}",
+                         "nodes":[{"id":f"n{i}", "label":f"系统{i}"} for i in nodes], "edges":[]}
+                        for group,nodes in enumerate((range(13), range(13,25)))]
+        else:
+            graph["groups"] = [{"id":"app","label":"应用层"}]
+            graph["nodes"][0]["group"] = "app"
+            sections = [graph]
+        return {"kind":"tool","name":"repair_native_diagram","args":{"diagrams":sections}}
+
+    def bounded_repair(context):
+        return typed_repair(context, multiple=True)
+
+    def repair_failed(context):
+        assert any(item["function"]["name"] == "repair_native_diagram" for item in context["tools"])
+        return {"kind":"tool","name":"repair_native_diagram","args":{"diagrams":[{"kind":"architecture","groups":[]}]}}
+
+    def overview_repair(context):
+        tools = {item["function"]["name"] for item in context["tools"]}
+        assert tools == {"repair_native_diagram", "diagram_requires_web"}
+        prompt = next(message["content"] for message in reversed(context["messages"]) if message["role"] == "user")
+        assert "重新画一下" in prompt and "原问题" in prompt and "架构图" in prompt
+        assert "原项目的结构已整理" in prompt and "groups" in prompt
+        return {"kind":"tool","name":"repair_native_diagram","args":{"diagrams":[
+            {"kind":"architecture","title":"真实项目总览","nodes":[{"id":"desktop","label":"桌面"},
+             {"id":"core","label":"核心"}],"edges":[{"from":"desktop","to":"core"}]}]}}
+
+    def begin_web(context):
+        return typed_repair(context, web=True)
+
+    def large_architecture_web(context):
+        assert not context.get("tools"), "静态网页也没有业务工具"
+        elements = "".join(f"<li>系统{i}</li>" for i in range(25))
+        return {"kind":"text","text":wire({"html":
+            "<!DOCTYPE html><html><body><h1>园区完整架构</h1><ol>"+elements+"</ol></body></html>"})}
+
+    failure_prose = "项目由桌面与核心组成。"
+
     return [
         wire({"body":"按行列展示。","component":first,"tail":"看这张图时，先看第一行。"}),
         wire({"component":periodic,"body":"坐标矩阵已交付。"}),
@@ -106,4 +165,16 @@ def replies():
         catalog,
         missing_slider,
         still_missing_slider,
+        broken_diagram(failure_prose),
+        repair_failed,
+        broken_diagram("原项目的结构已整理。", group_only=True),
+        overview_repair,
+        broken_diagram("展开全部系统。", oversized=True),
+        begin_web,
+        large_architecture_web,
+        broken_diagram("禁止网页时按层分开。", oversized=True),
+        bounded_repair,
+        broken_diagram("这次按完整节点交付。", oversized=True),
+        repair_failed,
+        large_architecture_web,
     ]

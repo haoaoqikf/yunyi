@@ -3,14 +3,17 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Literal
+from html.parser import HTMLParser
+from typing import Annotated, Literal
 
-from pydantic_ai import Agent, RunCancelled, RunContext, ToolReturn
+from pydantic import BaseModel, StringConstraints
+
+from pydantic_ai import Agent, RunCancelled, RunContext, StructuredDict, ToolOutput, ToolReturn
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.usage import UsageLimits
 
 from ..components import MAX_COMPONENTS, normalized_component
-from ..diagram_schema import MAX_DIAGRAM_NODES, MAX_DIAGRAM_GROUPS
+from ..diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, MAX_DIAGRAM_GROUPS
 from ..panels import MAX_MATRIX_CELLS, MAX_MATRIX_COLUMNS, MAX_MATRIX_ROWS
 from ..replies import PANEL_UNAVAILABLE, panel_fallback, parse_reply, replace_missing_visual, wire_with_components
 from .prompt import web_generation_forbidden
@@ -48,10 +51,39 @@ def choose_missing_visual(rejected, *, after_retry):
         ):
             return key, candidate
         if after_retry and layout.get("type") == "diagram" and (
-            over("nodes", MAX_DIAGRAM_NODES) or over("groups", MAX_DIAGRAM_GROUPS)
+            over("nodes", MAX_DIAGRAM_NODES) or over("edges", MAX_DIAGRAM_EDGES) or over("groups", MAX_DIAGRAM_GROUPS)
         ):
             return key, candidate
     return None
+
+
+class _StaticPreview(HTMLParser):
+    """只放行局部补图需要的静态 HTML/SVG；通用网页产物不使用这道检查。"""
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"script", "iframe", "frame", "form", "object", "embed", "base", "link", "foreignobject"}:
+            raise ValueError("not a static diagram")
+        for key, value in attrs:
+            if (key.startswith("on") or key in {"src", "srcset", "action", "formaction", "http-equiv", "ping"}
+                    or (key in {"href", "xlink:href"} and not (value or "").strip().startswith("#"))):
+                raise ValueError("external or active content")
+
+
+def _static_preview(html):
+    if not (len(html) <= 80000
+            and re.match(r"(?is)(?:<!doctype\s+html[^>]*>\s*)?<html(?:\s|>)", html)
+            and re.search(r"(?is)</html\s*>\s*$", html)):
+        return ""
+    parser = _StaticPreview()
+    parser.feed(html)
+    parser.close()
+    # 预览会在 head 起始处插入自己可信的握手脚本，产物其余部分不能执行脚本、加载外网或提交。
+    policy = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">"""
+    head = re.search(r"(?is)<head(?:\s[^>]*)?>", html)
+    if head:
+        return html[:head.end()] + policy + html[head.end():]
+    doc = re.search(r"(?is)<html\b[^>]*>", html)
+    return html[:doc.end()] + "<head>" + policy + "</head>" + html[doc.end():]
 
 
 async def _web_replacement(ctx: RunContext, resources, run, request, *, body, candidate, allowed, budget, token):
@@ -82,11 +114,8 @@ async def _web_replacement(ctx: RunContext, resources, run, request, *, body, ca
                 html = html.strip() if isinstance(html, str) else ""
             if html.startswith("```") and html.endswith("```"):
                 html = html.split("\n", 1)[-1][:-3].strip()
-            if (len(html) <= 80000
-                    and re.match(r"(?is)(?:<!doctype\s+html[^>]*>\s*)?<html(?:\s|>)", html)
-                    and re.search(r"(?is)</html\s*>\s*$", html)
-                    and not re.search(r"(?is)<\s*(?:script|iframe|form|object|embed)\b", html)
-                    and (token is None or not token.cancelled)):
+            html = _static_preview(html)
+            if html and (token is None or not token.cancelled):
                 ref = resources.register_web_artifact(run, title, html, inline_visual=False)
                 replacement = f"[打开{title}](resource:{ref['id']}/{ref['version']})"
         except RunCancelled:
@@ -102,6 +131,89 @@ async def recover_visual(ctx: RunContext, resources, run, request, *, body, part
     replacement = await _web_replacement(ctx, resources, run, request, body=body, candidate=candidate,
                                          allowed=allowed, budget=budget, token=token)
     return replace_missing_visual(body, parts, sources, at, replacement)
+
+
+class DiagramNeedsWeb(BaseModel):
+    brief: Annotated[str, StringConstraints(min_length=1, max_length=5000)]
+
+
+def diagram_blocks(rejected, kinds):
+    return [(at, candidate) for at, candidate in rejected
+            if isinstance(layout := candidate.get("layout"), dict)
+            and layout.get("type") == "diagram" and layout.get("kind") in kinds]
+
+
+async def repair_diagram(ctx, resources, run, request, *, body, candidate, issues, allowed, budget, token):
+    """补图调用只持有原任务证据和一个输出结构，不拥有任何业务工具。"""
+    layout = candidate["layout"]
+    kind = layout["kind"]
+    title = candidate.get("title")
+    if not isinstance(title, str) or not title.strip() or len(title) > 80:
+        title = "图形"
+    if budget is None or (token is not None and token.cancelled):
+        return [], ""
+    diagram = {
+        "type": "object",
+        "properties": {**DIAGRAM_NODE_FIELDS, "kind": {"enum": [kind]}},
+        "required": list(DIAGRAM_NODE_REQUIRED),
+        "additionalProperties": False,
+    }
+    output = StructuredDict({
+        "type": "object",
+        "properties": {"diagrams": {"type": "array", "minItems": 1, "maxItems": 3, "items": diagram}},
+        "required": ["diagrams"],
+        "additionalProperties": False,
+    }, name="DiagramRepair")
+    outputs = [ToolOutput(output, name="repair_native_diagram", strict=False)]
+    if allowed:
+        outputs.append(ToolOutput(DiagramNeedsWeb, name="diagram_requires_web", strict=False))
+    repair = Agent(ctx.model, output_type=outputs, retries=0, instructions=(
+        "只补做被拒绝的图。禁止重新执行任务、读取文件、虚构或静默遗漏用户要求的数据。"
+        "根据原问题和已有证据补齐字段。用户没要逐项展开，就用核心层级与依赖画一张总览，"
+        "详细清单留在原正文；要求全部细节时，可分成总览和分图。"
+        + ("必要细节无法用内置图表达时，交替代网页所需的事实和排布。" if allowed
+           else "用户不允许网页，只提交内置图；若确实不能完整表达，不得假装完整。")
+    ))
+    async def fallback(brief=""):
+        if not allowed or (not brief and choose_missing_visual([(0, candidate)], after_retry=True) is None):
+            return [], ""
+        return [], await _web_replacement(
+            ctx, resources, run, request, body=body, allowed=True,
+            candidate={**candidate, "brief": brief} if brief else candidate, budget=budget, token=token,
+        )
+
+    try:
+        result = await repair.run(
+            json.dumps({"request": request[:2000], "facts": body[:7000], "rejected": layout,
+                        "validation": list(dict.fromkeys(issues))[:12]}, ensure_ascii=False)[:20000],
+            model_settings={"max_tokens": budget.output, "request_timeout": 90}, usage=ctx.usage,
+            usage_limits=UsageLimits(request_limit=None, count_tokens_before_request=True,
+                                     per_request_input_tokens_limit=budget.input+budget.tools),
+            cancellation_token=token, timeout=95,
+        )
+    except RunCancelled:
+        raise
+    except Exception as exc:
+        logging.getLogger(__name__).warning("原生补图未完成：%s", type(exc).__name__)
+        return await fallback()
+    if isinstance(result.output, DiagramNeedsWeb):
+        return await fallback(result.output.brief)
+    diagrams = result.output.get("diagrams")
+    if not isinstance(diagrams, list) or not 1 <= len(diagrams) <= 3:
+        return await fallback()
+    cards = []
+    for index, value in enumerate(diagrams):
+        if not isinstance(value, dict) or value.get("kind") != kind:
+            return await fallback()
+        errors = []
+        name = value.get("title") or (title if index == 0 else f"分图 {index}")
+        card = normalized_component(
+            {"type": "panel", "title": name, "layout": {**value, "type": "diagram"}}, issues=errors,
+        )
+        if card is None or errors:
+            return await fallback()
+        cards.append(card)
+    return cards, ""
 
 
 SEMANTIC_VISUAL_GUIDANCE = (
@@ -138,8 +250,11 @@ class VisualTurn:
                 data = part.metadata
                 if not isinstance(data, dict):
                     continue
-                if data.get("visual_card"):
-                    card = normalized_component(data["visual_card"])
+                raw_cards = data.get("visual_cards")
+                if not isinstance(raw_cards, list):
+                    raw_cards = [data["visual_card"]] if data.get("visual_card") else []
+                for raw in raw_cards:
+                    card = normalized_component(raw)
                     if card and not card["state"] and card not in self.cards and len(self.cards) < MAX_COMPONENTS:
                         self.cards.append(card)
                 if isinstance(data.get("visual_link"), str) and data["visual_link"] not in self.links:
@@ -149,7 +264,7 @@ class VisualTurn:
                 if isinstance(data.get("visual_failure"), str):
                     title = data["visual_failure"]
                     self.failures[title] = min(2, self.failures.get(title, 0) + 1)
-                if data.get("visual_card") or data.get("visual_link"):
+                if raw_cards or data.get("visual_link"):
                     self.failures.pop(data.get("visual_title"), None)
 
     def merge(self, body, parts):
@@ -180,7 +295,8 @@ class VisualTurn:
         return bool(self.cards or self.links or self.failures)
 
 
-def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, targets=()):
+def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, targets=(),
+                             diagram_web_allowed=True):
     @agent.tool
     async def deliver_visual(
         ctx: RunContext, title: str, layout: dict | None = None,
@@ -218,9 +334,31 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 turn.failures.pop(clean_title, None)
                 return ToolReturn(f"已校验并交付：{clean_title}。最终用正文说明，不要重复输出图形。",
                                   metadata={"visual_card":card, "visual_title":clean_title})
+        diagram_kinds = ({kind for node, kind in targets if node == "diagram"}
+                         if targets else set(DIAGRAM_NODE_FIELDS["kind"]["enum"]))
+        if (diagram_blocks([(0, candidate)], diagram_kinds)
+                and not web_reason and not turn.web_attempted):
+            turn.web_attempted = True
+            cards, link = await repair_diagram(
+                ctx, resources, run, request, body=brief[:5000], candidate=candidate, issues=issue,
+                allowed=diagram_web_allowed, budget=budget, token=token,
+            )
+            if cards and len(turn.cards) + len(turn.links) + len(cards) <= MAX_COMPONENTS:
+                turn.cards.extend(card for card in cards if card not in turn.cards)
+                turn.failures.pop(clean_title, None)
+                return ToolReturn(f"已校验并交付：{clean_title}。不要重复输出图形。",
+                                  metadata={"visual_cards":cards, "visual_title":clean_title})
+            if "](resource:" in link:
+                turn.links.append(link)
+                turn.failures.pop(clean_title, None)
+                return ToolReturn(f"网页已登记：{clean_title}。核心会附上真实入口。",
+                                  metadata={"visual_link":link, "visual_title":clean_title, "visual_web_attempt":True})
+            turn.failures[clean_title] = 2
+            return ToolReturn("只补图仍失败，保留独立正文，不声称已有图。",
+                              metadata={"yunyi_tool_failed":True, "visual_failure":clean_title})
         oversized = choose_missing_visual([(0,candidate)], after_retry=False) is not None
         if ((web_reason or oversized) and budget is not None and not turn.web_attempted
-                and not web_generation_forbidden(request)):
+                and diagram_web_allowed and not web_generation_forbidden(request)):
             turn.web_attempted = True
             if web_reason:
                 candidate = {"type":"web_visual", "title":clean_title, "reason":web_reason, "brief":brief[:5000]}
