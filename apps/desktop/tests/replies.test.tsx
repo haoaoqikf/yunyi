@@ -64,17 +64,6 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-const days = [
-  { date: "2026-11-30", covered: false, count: null, items: [] },
-  {
-    date: "2026-12-01",
-    covered: true,
-    count: 1,
-    items: [
-      { id: "demo/repo#42", url: "https://github.com/demo/repo/pull/42" },
-    ],
-  },
-];
 function boot(
   detail: ChatMessage["detail"],
   onRequest?: (
@@ -129,22 +118,6 @@ function openReminder(message: number, item: string) {
   );
 }
 
-it("一条回答同时包含正文与图表，点柱子展开相同查询的明细", async () => {
-  boot({ chart: { type: "bar", days } });
-  await screen.findByText("今天新增一项");
-  await screen.findByText("每日新增事项", {}, { timeout: 3000 });
-  await waitFor(() => expect(plot.on).toHaveBeenCalled());
-  const chart = screen.getByText("每日新增事项");
-  expect(chart.closest("article")?.textContent).toContain("今天新增一项");
-  expect(screen.getByText("11-30 · 暂无数据")).toBeTruthy();
-  const click = plot.on.mock.calls.find(([event]) => event === "click")![1];
-  const { act } = await import("@testing-library/react");
-  act(() => click({ dataIndex: 1 }));
-  expect(screen.getByText("2026-12-01 · 1 项")).toBeTruthy();
-  expect(screen.getAllByRole("listitem")).toHaveLength(1);
-  fireEvent.click(screen.getByText("11-30 · 暂无数据"));
-  expect(screen.queryByText("demo/repo#42")).toBeNull();
-});
 it("普通回答只显示文字", async () => {
   boot({});
   await screen.findByText("今天新增一项");
@@ -171,7 +144,7 @@ const bar = panel("各方案成本", {
 it("按顺序展示同条消息的多个组件，继续对话仍保留展开和排序状态", async () => {
   let finish!: () => void;
   boot(
-    { components: [comparison, curve, steps], chart: { type: "bar", days } },
+    { components: [comparison, curve, steps] },
     (method, _params, data) => {
       if (method === "chat.send")
         return new Promise<void>((resolve) => {

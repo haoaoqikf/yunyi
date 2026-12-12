@@ -3,7 +3,7 @@
 import json
 import re
 
-from e2e.harness import running
+from e2e.harness import CoreProcess, Harness, running
 
 
 def _prompt_text(body):
@@ -66,3 +66,35 @@ def test_memory_revision_and_disable_retire_the_old_rule(tmp_path):
 
         retired = {row["rule"] for row in h.rows("SELECT rule FROM retired_rule")}
         assert {"我偏好简短的周报", "我偏好极简的周报"} <= retired
+
+
+def test_retired_candidate_and_daily_chart_do_not_hide_history_or_change_storage(tmp_path):
+    data = tmp_path / "historical-data"
+    core = CoreProcess(data)
+    h = Harness(core, None, None, None, tmp_path, data)
+    try:
+        core.start()
+        sent = h.chat("请记住：我偏好简短的周报")
+        reply = h.reply_to(sent["id"])
+        old_chart = json.dumps({"chart": {"type": "bar", "days": []}})
+        h.core.stop()
+        h.execute("UPDATE message SET detail=? WHERE id=?", old_chart, reply["id"])
+        for kind, payload in (
+            ("memory_candidate", {"category": "preference", "rule": "旧候选", "scope": None, "reason": "旧版"}),
+            ("chart", {"title": "每日新增事项", "type": "bar", "days": []}),
+        ):
+            h.execute(
+                "INSERT INTO surface(id,kind,origin,message,payload,state) VALUES (?,?,?,?,?,?)",
+                f"{kind}:old", kind, "client", reply["id"], json.dumps(payload), "已完成",
+            )
+        h.core.start()
+
+        timeline = h.timeline()
+        assert h.reply_to(sent["id"])["body"] == "已记住：我偏好简短的周报"
+        assert timeline["memories"][0]["rule"] == "我偏好简短的周报"
+        assert "chart" not in h.reply_to(sent["id"])["detail"]
+        assert not any(item["id"].endswith(":old") for item in timeline["surfaces"])
+        assert h.scalar("SELECT detail FROM message WHERE id=?", reply["id"]) == old_chart
+        assert h.scalar("SELECT COUNT(*) FROM surface WHERE id LIKE '%:old'") == 2
+    finally:
+        core.stop()

@@ -5,9 +5,7 @@ import { ConfigSurface } from "./ConfigSurface";
 import { RunSurface } from "./RunSurface";
 import { TasksSurface } from "./TasksSurface";
 import { TableSurface } from "./TableSurface";
-import { ChartSurface } from "./ChartSurface";
 import { FileSurface } from "./FileSurface";
-import { MemoryCandidateSurface } from "./MemoryCandidateSurface";
 import { ExecutionTrustSurface } from "./ExecutionTrustSurface";
 import { DecisionSurface } from "./DecisionSurface";
 import type { Surface } from "./client";
@@ -37,9 +35,7 @@ export const SURFACE_VIEWS: Record<string, ComponentType<SurfaceBodyProps>> = {
   run: RunSurface,
   tasks: TasksSurface,
   table: TableSurface,
-  chart: ChartSurface,
   file: FileSurface,
-  memory_candidate: MemoryCandidateSurface,
   execution_trust: ExecutionTrustSurface,
   decision: DecisionSurface,
 };

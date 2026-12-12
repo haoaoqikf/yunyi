@@ -934,7 +934,6 @@ fieldset p.setting-hint {
   font-size: 13px;
 }
 .provider,
-.days,
 .feedback {
   display: flex;
   flex-wrap: wrap;
@@ -1048,9 +1047,6 @@ fieldset p.setting-hint {
 }
 .curve-reader output {
   font-variant-numeric: tabular-nums;
-}
-.days button {
-  font-size: 12px;
 }
 .reply-card {
   overflow: hidden;
@@ -1200,8 +1196,6 @@ th button {
 }
 .execution-trust-capability strong { color: var(--ink); font-weight: 600; }
 .execution-trust-capability small { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
-.daily-chart > .figure-heading { margin-block-end: var(--space-2); }
-.daily-chart > .days { margin-block: var(--space-2); }
 .surface-notice {
   align-self: center;
   width: min(calc(100% - 2 * var(--gutter)), var(--content-width));
@@ -1315,7 +1309,7 @@ th button {
   margin-block-start: var(--space-3);
 }
 
-.surface-tasks, .surface-table, .surface-file, .surface-chart {
+.surface-tasks, .surface-table, .surface-file {
   min-width: 0;
   border-block-start: 1px solid var(--group-divider);
   padding-block: var(--space-3);

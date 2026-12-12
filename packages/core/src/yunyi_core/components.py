@@ -40,6 +40,7 @@ def current_detail(detail):
     """读取当前面板，过时的富内容只保留原消息正文，不写回数据库。"""
     result = {**detail}
     result.pop("component", None)
+    result.pop("chart", None)
     if "components" in detail:
         records = detail["components"]
         result["components"] = [

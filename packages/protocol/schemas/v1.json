@@ -2115,9 +2115,6 @@
                 }
               }
             },
-            "chart": {
-              "$ref": "#/definitions/chart"
-            },
             "component": {
               "$ref": "#/definitions/component"
             },
@@ -2131,83 +2128,6 @@
           "maxItems": 32,
           "items": {
             "$ref": "#/definitions/resourceReference"
-          }
-        }
-      }
-    },
-    "chart": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "type",
-        "days"
-      ],
-      "properties": {
-        "type": {
-          "const": "bar"
-        },
-        "days": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/day"
-          }
-        }
-      }
-    },
-    "day": {
-      "type": "object",
-      "required": [
-        "date",
-        "covered",
-        "count",
-        "items"
-      ],
-      "properties": {
-        "date": {
-          "type": "string",
-          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-        },
-        "covered": {
-          "type": "boolean"
-        },
-        "items": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": [
-              "id",
-              "url"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "url": {
-                "type": "string"
-              }
-            }
-          }
-        }
-      },
-      "if": {
-        "properties": {
-          "covered": {
-            "const": true
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "count": {
-            "type": "integer",
-            "minimum": 0
-          }
-        }
-      },
-      "else": {
-        "properties": {
-          "count": {
-            "type": "null"
           }
         }
       }
@@ -2507,64 +2427,13 @@
         "run",
         "tasks",
         "table",
-        "chart",
         "file",
-        "memory_candidate",
         "execution_trust",
         "decision"
       ]
     },
     "surface": {
       "type": "object",
-      "if": {
-        "properties": {
-          "kind": {
-            "const": "memory_candidate"
-          }
-        }
-      },
-      "then": {
-        "properties": {
-          "container": {
-            "const": "inline"
-          },
-          "payload": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "category",
-              "rule",
-              "scope",
-              "reason"
-            ],
-            "properties": {
-              "category": {
-                "enum": [
-                  "background",
-                  "preference",
-                  "goal",
-                  "habit"
-                ]
-              },
-              "rule": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 500
-              },
-              "scope": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "reason": {
-                "type": "string",
-                "maxLength": 200
-              }
-            }
-          }
-        }
-      },
       "required": [
         "id",
         "kind",

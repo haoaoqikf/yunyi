@@ -71,7 +71,6 @@ function localTime(utc: string) {
   const date = new Date(utc.includes("T") ? utc : utc.replace(" ", "T") + "Z");
   return Number.isNaN(date.getTime()) ? utc : clock.format(date);
 }
-const DailyChart = lazy(() => import("./Chart"));
 const Preferences = lazy(() => import("./Preferences"));
 
 function WorkDirectory({
@@ -1400,11 +1399,6 @@ export default function App() {
               {m.detail.structured && <Button variant="quiet" onClick={() => revealStructured(m.detail.structured!)}>打开结构化分析</Button>}
               {m.detail.workbench && <Button variant="quiet" data-preview-trigger={`workbench-${m.detail.workbench}`}
                 onClick={() => void revealWorkbench(m.detail.workbench!)}>打开数据工作台</Button>}
-              {m.detail.chart && (
-                <Suspense fallback={<p>正在加载图表…</p>}>
-                  <DailyChart chart={m.detail.chart} />
-                </Suspense>
-              )}
               {m.status === "失败" && (
                 <p>
                   <span>{m.detail.error}</span>{" "}

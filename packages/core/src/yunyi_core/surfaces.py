@@ -101,23 +101,6 @@ class Table(BaseModel):
     truncated: bool = False
 
 
-class ChartDay(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    date: str
-    covered: bool
-    count: int | None = None
-    items: list[dict] = Field(default_factory=list)
-
-
-class ChartCard(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    title: str
-    type: str = "bar"
-    days: list[ChartDay] = Field(default_factory=list)
-
-
 class FileCard(BaseModel):
     """文件卡只确认已保存的内容；交付卡可打开所在目录，不执行文件。"""
 
@@ -128,14 +111,6 @@ class FileCard(BaseModel):
     size: int = 0
     state: str = "就绪"
     reveal: bool = False
-
-
-class MemoryCandidate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    category: Literal["background", "preference", "goal", "habit"]
-    rule: str = Field(min_length=1, max_length=500)
-    scope: str | None
-    reason: str = Field(max_length=200)
 
 
 class DecisionPanel(BaseModel):
@@ -176,13 +151,11 @@ TRUST_ACTIONS = {
 MODELS = {
     "execution_trust": TrustPanel,
     "decision": DecisionPanel,
-    "memory_candidate": MemoryCandidate,
     "approval": Approval,
     "config": ConfigForm,
     "run": Run,
     "tasks": Tasks,
     "table": Table,
-    "chart": ChartCard,
     "file": FileCard,
 }
 
@@ -191,7 +164,6 @@ ACTION_IDS = {
     "decision": ("choose_0", "choose_1", "choose_2", "choose_3"),
     "execution_trust": ("grant_all", "cancel_task", "revoke_all", "cancel"),
     "approval": ("allow", "deny"), "config": ("submit", "cancel"),
-    "memory_candidate": ("accept", "edit", "reject"),
     "run": ("stop",),
     "file": ("reveal",),
 }
@@ -199,8 +171,11 @@ PRIMARY, QUIET = "primary", "quiet"
 
 
 def supported_surface(row):
-    """只投影当前协议的授权卡，不改写关联历史消息或旧实例。"""
-    return row["kind"] != "execution_trust" or json.loads(row["payload"]).get("mode") in TRUST_ACTIONS
+    """只投影当前协议的实例，不改写关联历史消息或旧实例。"""
+    kind = row["kind"]
+    return kind in MODELS and (
+        kind != "execution_trust" or json.loads(row["payload"]).get("mode") in TRUST_ACTIONS
+    )
 
 
 def payload_of(kind, value):

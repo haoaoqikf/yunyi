@@ -5,24 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { SURFACE_VIEWS, SurfaceHost } from "../src/SurfaceHost";
 import type { Surface } from "../src/client";
 
-vi.mock("echarts/core", () => ({
-  use: vi.fn(),
-  init: () => ({ setOption: vi.fn(), on: vi.fn(), resize: vi.fn(), dispose: vi.fn() }),
-}));
-vi.mock("echarts/charts", () => ({ BarChart: {} }));
-vi.mock("echarts/components", () => ({
-  GridComponent: {},
-  TooltipComponent: {},
-}));
-vi.mock("echarts/renderers", () => ({ CanvasRenderer: {} }));
-vi.stubGlobal(
-  "ResizeObserver",
-  class {
-    observe() {}
-    disconnect() {}
-  },
-);
-
 afterEach(cleanup);
 
 function surface(kind: string, payload: Surface["payload"]): Surface {
@@ -95,25 +77,6 @@ it("表格实例可排序并标明截断", () => {
   expect(screen.getByRole("table", { name: "关注的事项" })).toBeTruthy();
   expect(screen.getByText("demo/repo#42")).toBeTruthy();
   expect(screen.getByText("只显示前 20 行")).toBeTruthy();
-});
-
-it("图表实例与回答用同一份每日统计", async () => {
-  render(
-    <SurfaceHost
-      surface={surface("chart", {
-        title: "最近 7 天新增待处理 PR",
-        type: "bar",
-        days: [
-          { date: "2026-12-01", covered: true, count: 2, items: [] },
-          { date: "2026-12-02", covered: false, count: null, items: [] },
-        ],
-      })}
-      act={noop}
-      busy={false}
-    />,
-  );
-  expect(await screen.findByText("每日新增事项", {}, { timeout: 3000 })).toBeTruthy();
-  expect(screen.getByText("12-02 · 暂无数据")).toBeTruthy();
 });
 
 it("文件卡只显示元数据", () => {

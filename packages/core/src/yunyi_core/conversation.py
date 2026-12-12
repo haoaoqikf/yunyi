@@ -244,8 +244,7 @@ def _panel_outline(card, limit, terms):
 
 def _display_excerpt(detail, limit, terms):
     cards = current_detail(detail).get("components", [])
-    chart = detail.get("chart")
-    count = len(cards) + bool(chart)
+    count = len(cards)
     focus = detail.get("focus")
     suffix = (
         "界面焦点：" + focus["label"][:240]
@@ -256,18 +255,6 @@ def _display_excerpt(detail, limit, terms):
         return suffix
     section_width = limit // count
     sections = [_panel_outline(card, section_width, terms) for card in cards]
-    if chart:
-        days = chart["days"]
-        width = section_width // max(1, len(days)) - 1
-        lines = []
-        for day in days:
-            value = str(day["count"]) if day["covered"] else "暂无数据"
-            items = day["items"]
-            if len(items) > 8 and terms:
-                items = sorted(items, key=lambda it: sum(t in it["id"] for t in terms), reverse=True)
-            ids = "、".join(item["id"] for item in items[:8])
-            lines.append(_excerpt(f'{day["date"]} {value} {ids}'.rstrip(), max(8, width)))
-        sections.append("\n".join(lines))
     if suffix:
         sections.append(suffix)
     return "\n".join(sections)

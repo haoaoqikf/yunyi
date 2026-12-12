@@ -61,16 +61,6 @@ export interface SettingsData {
   default: { id: string; model: string } | null;
   config?: ConfigInfo[];
 }
-export interface Day {
-  date: string;
-  count: number | null;
-  covered: boolean;
-  items: { id: string; url: string }[];
-}
-export interface Chart {
-  type: "bar";
-  days: Day[];
-}
 /** 面板：模型现场组合的界面。字段与核心 `panels.py` 的登记一一对应。 */
 export interface PanelFormat {
   style?: "number" | "percent" | "currency" | "compact";
@@ -264,7 +254,6 @@ export interface ChatMessage {
     observation?: { id: string; subject: string; type: "alert" | "recovered"; time: string };
     partial?: ReplyContent & { resources?: ResourceReference[] };
     error?: string;
-    chart?: Chart;
     components?: ReplyComponent[];
     sources?: number[];
     task?: number;
@@ -323,10 +312,6 @@ export interface Surface {
     preview?: string | null;
     executor_options?: { id: string; label: string }[] | null;
     capabilities?: { id: string; label: string; description: string; version: number }[];
-    category?: "background" | "preference" | "goal" | "habit";
-    rule?: string;
-    scope?: string | null;
-    reason?: string;
     tool_name?: string;
     target?: string | string[] | null;
     args?: unknown;
@@ -355,8 +340,6 @@ export interface Surface {
     columns?: string[];
     rows?: string[][];
     truncated?: boolean;
-    type?: string;
-    days?: Day[];
     name?: string;
     path?: string;
     size?: number;

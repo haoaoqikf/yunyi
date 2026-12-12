@@ -39,46 +39,6 @@
     },
     {
       "version": 1,
-      "kind": "event",
-      "name": "surface.updated",
-      "data": {
-        "surface": {
-          "id": "memory_candidate:2",
-          "kind": "memory_candidate",
-          "origin": "client",
-          "message": 8,
-          "container": "inline",
-          "state": "待确认",
-          "phase": "pending",
-          "payload": {
-            "category": "preference",
-            "rule": "周报简短",
-            "scope": null,
-            "reason": "请核实"
-          },
-          "revision": 1,
-          "outcome": null,
-          "created": "2026-12-02 10:00:00",
-          "decided": null,
-          "actions": [
-            {
-              "id": "accept",
-              "style": "primary"
-            },
-            {
-              "id": "edit",
-              "style": "quiet"
-            },
-            {
-              "id": "reject",
-              "style": "quiet"
-            }
-          ]
-        }
-      }
-    },
-    {
-      "version": 1,
       "kind": "response",
       "id": "history-and-resume",
       "result": {
@@ -346,32 +306,6 @@
             "decided": null
           },
           {
-            "id": "chart:7",
-            "kind": "chart",
-            "origin": "model",
-            "message": 7,
-            "container": "inline",
-            "payload": {
-              "title": "最近 7 天新增事项",
-              "type": "bar",
-              "days": [
-                {
-                  "date": "2026-12-01",
-                  "covered": true,
-                  "count": 2,
-                  "items": []
-                }
-              ]
-            },
-            "state": "待确认",
-            "outcome": null,
-            "phase": "pending",
-            "revision": 1,
-            "actions": [],
-            "created": "2026-12-01 10:00:00",
-            "decided": null
-          },
-          {
             "id": "file:7",
             "kind": "file",
             "origin": "model",
@@ -462,19 +396,7 @@
           {
             "id": 1,
             "body": "今天没有新增事项。",
-            "detail": {
-              "chart": {
-                "type": "bar",
-                "days": [
-                  {
-                    "date": "2026-12-01",
-                    "count": 0,
-                    "covered": true,
-                    "items": []
-                  }
-                ]
-              }
-            }
+            "detail": {}
           }
         ]
       }
@@ -631,18 +553,7 @@
                     ]
                   }
                 }
-              ],
-              "chart": {
-                "type": "bar",
-                "days": [
-                  {
-                    "date": "2026-12-01",
-                    "count": 0,
-                    "covered": true,
-                    "items": []
-                  }
-                ]
-              }
+              ]
             }
           }
         ]
@@ -1060,58 +971,6 @@
       "id": "",
       "method": "status",
       "params": {}
-    },
-    {
-      "version": 1,
-      "kind": "response",
-      "id": "history",
-      "result": {
-        "messages": [
-          {
-            "id": 1,
-            "body": "今天没有新增事项。",
-            "detail": {
-              "chart": {
-                "type": "bar",
-                "days": [
-                  {
-                    "date": "2026-12-01",
-                    "count": -1,
-                    "covered": true,
-                    "items": []
-                  }
-                ]
-              }
-            }
-          }
-        ]
-      }
-    },
-    {
-      "version": 1,
-      "kind": "response",
-      "id": "history",
-      "result": {
-        "messages": [
-          {
-            "id": 1,
-            "body": "今天没有新增事项。",
-            "detail": {
-              "chart": {
-                "type": "bar",
-                "days": [
-                  {
-                    "date": "2026-12-01",
-                    "count": 0,
-                    "covered": false,
-                    "items": []
-                  }
-                ]
-              }
-            }
-          }
-        ]
-      }
     },
     {
       "version": 1,
