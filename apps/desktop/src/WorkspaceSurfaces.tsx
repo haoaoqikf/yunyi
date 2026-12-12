@@ -356,6 +356,18 @@ export function WorkspaceRail({host, visible, discovery, progress}: {
   discovery: Omit<ComponentProps<typeof Discovery>, "items">;
   progress: WorkspaceProgress[];
 }) {
+  const pendingDismiss = useRef<{rect: MotionTraceRect; at: number} | null>(null);
+  const [closed, setClosed] = useState<MotionTraceRect | null>(null);
+  const finish = useCallback(() => setClosed(null), []);
+  useLayoutEffect(() => {
+    if (host.discoveryVisible) {
+      setClosed(null);
+    } else if (pendingDismiss.current) {
+      const {rect, at} = pendingDismiss.current;
+      pendingDismiss.current = null;
+      if (visible && !progress.length && !host.session && performance.now() - at < 1800) setClosed(rect);
+    }
+  }, [host.discoveryVisible, host.session, progress.length, visible]);
   if (!visible) return null;
   return progress.length > 0
     ? <EnteringRail className="workspace-progress" aria-label="任务进度">
@@ -364,7 +376,15 @@ export function WorkspaceRail({host, visible, discovery, progress}: {
           <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
         </li>)}</ul>
       </EnteringRail>
-    : host.discoveryVisible ? <Discovery items={host.discoveryItems} {...discovery} /> : null;
+    : host.discoveryVisible ? <Discovery items={host.discoveryItems} {...discovery} onDismiss={id => {
+        if (id === undefined || host.discoveryItems.length === 1) {
+          const bounds = document.querySelector(".discovery-panel")?.getBoundingClientRect();
+          if (bounds?.width && bounds.height) pendingDismiss.current = {
+            rect: {top:bounds.top,left:bounds.left,width:bounds.width,height:bounds.height}, at:performance.now(),
+          };
+        }
+        discovery.onDismiss(id);
+      }} /> : closed ? <ClosingChrome rect={closed} edge="left" onDone={finish} /> : null;
 }
 
 export function WorkspaceSurfaces({ host, visible, enabled, workbench, structured, evidenceRow, onOpenEvidence, sourceMatches, onCloseSource }: {

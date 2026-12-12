@@ -190,9 +190,33 @@ async function discovery(page, { calls, request, restart, events }) {
     const a = [...el.querySelectorAll("article[id^='msg-']")].find(m => m.getBoundingClientRect().bottom > top);
     return {id: a?.id, offset: a?.getBoundingClientRect().top - top};
   });
+  const rows = panel.locator("[data-discovery-item]");
+  assert.equal(await rows.count(), 3);
+  const dropped = await rows.first().getAttribute("data-discovery-item");
+  const moving = await rows.nth(1).getAttribute("data-discovery-item");
+  await page.evaluate(({dropped, moving}) => {
+    const row = id => [...document.querySelectorAll("[data-discovery-item]")].find(el => el.dataset.discoveryItem === id);
+    const prior = row(moving).offsetTop;
+    window.__railMotion = {moved: false, exiting: false};
+    const until = performance.now() + 2500;
+    const sample = () => {
+      const remaining = row(moving);
+      if (remaining && remaining.offsetTop !== prior && getComputedStyle(remaining).transform !== "none")
+        window.__railMotion.moved = true;
+      const departing = row(dropped);
+      if (departing && Number(getComputedStyle(departing).opacity) < 1) window.__railMotion.exiting = true;
+      if (performance.now() < until) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  }, {dropped, moving});
+  await rows.first().getByRole("button", {name:/^忽略：/}).click();
+  await page.waitForFunction(() => window.__railMotion.moved && window.__railMotion.exiting);
+  await rows.first().waitFor();
+  await page.waitForFunction(id => ![...document.querySelectorAll("[data-discovery-item]")].some(el => el.dataset.discoveryItem === id), dropped);
+  await businessShot(page, "W03", "motion-discovery-after-one");
   const anchor = await reading();
   assert.ok(anchor.id, "测试必须先定位一条可见消息");
-  assert.equal((await items()).filter(x => x.kind === "change").length, 3, "四条候选最多显示前三条");
+  assert.ok((await items()).length <= 3 && !(await items()).some(item => item.id === dropped), "离场只改显示，不改推荐限额与补位规则");
   if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-before-ignore.png") });
   await businessShot(page, "W03", "before-ignore");
   await panel.getByRole("button", { name: "全部忽略", exact: true }).click();

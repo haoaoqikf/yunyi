@@ -110,6 +110,10 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await comparison.locator('[data-preview-title-mode="full"]').waitFor();
   assert.equal(await composerNode.evaluate(node => node === document.querySelector(".composer textarea")), true);
   await page.waitForFunction(() => window.__previewMotion.some(value => value !== "none"), undefined, {timeout: 2000});
+  await page.waitForFunction(() => {
+    const title = document.querySelector('[data-preview-title-mode="full"]');
+    return title && getComputedStyle(title).transform === "none";
+  });
   await businessShot(page, "R01", "motion-preview-full");
   assert.equal(await slider(comparison).getAttribute("aria-valuetext"), "30 年");
   await show(comparison, "恢复分栏").click();

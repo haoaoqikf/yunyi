@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode, type HTMLAttributes } from "react";
-import { LazyMotion, LayoutGroup, MotionConfig, domAnimation, m } from "motion/react";
+import { AnimatePresence, LazyMotion, LayoutGroup, MotionConfig, domAnimation, m } from "motion/react";
 
 const Timing = createContext({ feedback: 0, view: 0 });
 const ease = [0.2, 0.8, 0.2, 1] as const;
@@ -81,4 +81,36 @@ export function EnteringRail({children, ...props}: Pick<HTMLAttributes<HTMLEleme
   const { feedback: duration } = useSurfaceTiming();
   return <m.aside {...props} initial={duration ? {opacity: 0.72} : false}
     animate={{opacity: 1}} transition={{duration}}>{children}</m.aside>;
+}
+
+
+export function WorkspaceReveal({visible = true, animateIn = true, children}: {
+  visible?: boolean; animateIn?: boolean; children: ReactNode;
+}) {
+  const { view } = useSurfaceTiming();
+  return <m.div className="workspace-reveal" hidden={!visible} data-workspace-reveal
+    initial={animateIn && visible && view ? {opacity: 0.82} : false}
+    animate={{opacity: 1}} transition={{duration: view, ease}}>
+    {children}
+  </m.div>;
+}
+
+export function RailGroup({children}: {children: ReactNode}) {
+  return <LayoutMotion id="discovery-items">
+    <AnimatePresence initial={false} mode="popLayout">{children}</AnimatePresence>
+  </LayoutMotion>;
+}
+
+export function RailItems({children}: {children: ReactNode}) {
+  return <ul><AnimatePresence initial={false} mode="popLayout">{children}</AnimatePresence></ul>;
+}
+
+export function railRowMotion(duration: number) {
+  return {
+    layout: duration > 0 ? "position" as const : false,
+    initial: false as const,
+    animate: {opacity: 1},
+    exit: {opacity: duration ? 0 : 1, pointerEvents: "none" as const},
+    transition: {duration, ease},
+  };
 }

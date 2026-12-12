@@ -1,5 +1,6 @@
 import { SidebarGroup, SidebarGroupLabel } from "./design-system/components/ui/sidebar";
-import { EnteringRail } from "./design-system/SurfaceMotion";
+import { m } from "motion/react";
+import { EnteringRail, RailGroup, RailItems, railRowMotion, useSurfaceTiming } from "./design-system/SurfaceMotion";
 import { useRef } from "react";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
@@ -27,6 +28,8 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
   onDismiss: (id?: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const { view } = useSurfaceTiming();
+  const rowMotion = railRowMotion(view);
   function dismiss(id?: string) {
     heading.current?.focus({ preventScroll: true });
     onDismiss(id);
@@ -38,15 +41,16 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
         <Button variant="quiet" className="discovery-ignore" disabled={busy} onClick={() => dismiss()}>全部忽略</Button>
       </header>
       {draftBlocked && <p className="discovery-hint">已有草稿，清空后可填入建议。</p>}
-      {groups.map(({ kind, label }) => {
+      <RailGroup>{groups.map(({ kind, label }) => {
         const group = items.filter(item => item.kind === kind);
         if (!group.length) return null;
-        return <SidebarGroup className="discovery-group" key={kind} aria-label={label}>
+        return <m.div key={kind} className="discovery-group" {...rowMotion}>
+          <SidebarGroup className="discovery-group-content" aria-label={label}>
           <SidebarGroupLabel>{label}</SidebarGroupLabel>
-          <ul>{group.map(item => {
+          <RailItems>{group.map(item => {
             const date = dateLabel(item.source?.time);
             const action = kind === "change" ? "深入研究" : "填入问题";
-            return <li className="discovery-row" key={item.id}>
+            return <m.li className="discovery-row" data-discovery-item={item.id} key={item.id} {...rowMotion}>
               <div className="discovery-copy">
                 <h4>{item.title}</h4>
                 <p>{item.reason}</p>
@@ -64,10 +68,11 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
                 <Button variant="quiet" className="discovery-ignore" disabled={busy}
                   aria-label={`忽略：${item.title}`} onClick={() => dismiss(item.id)}>忽略</Button>
               </div>
-            </li>;
-          })}</ul>
-        </SidebarGroup>;
-      })}
+            </m.li>;
+          })}</RailItems>
+          </SidebarGroup>
+        </m.div>;
+      })}</RailGroup>
     </EnteringRail>
   );
 }

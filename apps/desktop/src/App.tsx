@@ -1,3 +1,4 @@
+import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { PreviewSplit } from "./previewLayout";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLinkContext } from "./webLink";
@@ -1337,9 +1338,10 @@ export default function App() {
         <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined} data-focus-composer={focusedPreview || undefined}
         data-workspace-layout={utility ? undefined : rootWorkspace?.kind}
         aria-label={focusedPreview ? "消息输入" : utility || rootWorkspace ? "工作空间" : "对话"} hidden={panel !== "对话"}>
-        {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <div className="utility-analysis-preserver" hidden={focusedPreview || Boolean(utility) || !rootWorkspace}><WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
+        {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <WorkspaceReveal key={selectedWorkspace.snapshot.id} animateIn={startupResolved}
+          visible={!focusedPreview && !utility && Boolean(rootWorkspace)}><WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
           rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={inspectRaw}
-          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction} /></div>}
+          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction} /></WorkspaceReveal>}
         <PanelFocusContext.Provider value={setPanelFocus}>
           <PanelExpandContext.Provider value={sideSurface.panelPreview}>
           <ActiveResourcePreview.Provider value={sideSurface.resourcePreview}>
@@ -1451,7 +1453,8 @@ export default function App() {
           </ActiveResourcePreview.Provider>
           </PanelExpandContext.Provider>
         </PanelFocusContext.Provider>
-        {utility?.kind === "background" && <WorkspaceBackground key={utility.visit}
+        {utility && <WorkspaceReveal key={`utility-${utility.kind}`}>
+        {utility.kind === "background" && <WorkspaceBackground key={utility.visit}
           initial={utility.task} online={online} tasks={data.background ?? []}
           canEdit={!input && !drafts.length && !focus && !panelFocus}
           onEdit={task => {
@@ -1482,6 +1485,7 @@ export default function App() {
             else void revealWorkbench(id);
           }}
           onResource={resource => { leaveUtilityForResult(); sideSurface.openResource(resource); }} />}
+        </WorkspaceReveal>}
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
             <span>{notice || "暂时无法连接云仪。"}</span>
