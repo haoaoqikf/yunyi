@@ -366,6 +366,8 @@ export interface DiscoveryItem {
   title: string;
   reason: string;
   draft: string;
+  evidence?: string;
+  finding?: "new_discovery";
   source?: { label: string; url?: string; time?: string };
 }
 export interface DiscoverySnapshot {

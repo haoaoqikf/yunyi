@@ -161,7 +161,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   assert.equal(await left.count(),0,"打开证据时发现不抢占阅读区域");
   await evidencePane.getByRole("button",{name:"关闭",exact:true}).click();
   await evidencePane.waitFor({state:"detached"});
-  const action=left.getByRole("button",{name:"填入问题："+noticeTitle,exact:true});
+  const action=left.getByRole("button",{name:"深入研究："+noticeTitle,exact:true});
   await action.waitFor({timeout:6500});
   const leftBox=await left.boundingBox(), workspaceBox=await ws.boundingBox();
   assert(leftBox && workspaceBox && leftBox.x < workspaceBox.x, "建议位于实际左栏，不遮盖报告");

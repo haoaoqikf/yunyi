@@ -3,6 +3,7 @@ import { EnteringRail } from "./design-system/SurfaceMotion";
 import { useRef } from "react";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
+import { WebLink } from "./webLink";
 import type { DiscoveryItem } from "./client";
 
 const groups = [
@@ -44,16 +45,21 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
           <SidebarGroupLabel>{label}</SidebarGroupLabel>
           <ul>{group.map(item => {
             const date = dateLabel(item.source?.time);
+            const action = kind === "change" ? "深入研究" : "填入问题";
             return <li className="discovery-row" key={item.id}>
               <div className="discovery-copy">
                 <h4>{item.title}</h4>
                 <p>{item.reason}</p>
-                {item.source && <small>{item.source.label}{date && <> · <time dateTime={item.source.time}>{date}</time></>}</small>}
+                {item.evidence && <p className="discovery-evidence">依据：{item.evidence}</p>}
+                {item.source && <small>{item.finding && <>新发现 · </>}
+                  <WebLink href={item.source.url} aria-label={`查看来源：${item.title}`}>{item.source.label}</WebLink>
+                  {date && <> · <time dateTime={item.source.time}>{date}</time></>}
+                </small>}
               </div>
               <div className="discovery-actions">
                 <Button variant="quiet" className="discovery-fill" disabled={draftBlocked || busy}
-                  aria-label={`填入问题：${item.title}`} onClick={() => onChoose(item.draft)}>
-                  填入问题 <Icon name="forward" size="small" />
+                  aria-label={`${action}：${item.title}`} onClick={() => onChoose(item.draft)}>
+                  {action} <Icon name="forward" size="small" />
                 </Button>
                 <Button variant="quiet" className="discovery-ignore" disabled={busy}
                   aria-label={`忽略：${item.title}`} onClick={() => dismiss(item.id)}>忽略</Button>

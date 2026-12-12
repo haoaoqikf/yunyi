@@ -364,7 +364,13 @@ def main():
                     summary = json.loads(content.split("数据：\n", 1)[1])
                     assert "task" in summary and len(payload["messages"]) == 1
                     (data / f"discovery-ranked-{discovery_mode}").touch()
-                    return {"kind": "text", "text": "[]"}
+                    selected = []
+                    if "WebView" in summary["task"]:
+                        for item in summary["candidates"]:
+                            if item["title"] in {"CSS scrolling fix lands", "CSS focus restoration update", "CSS keyboard focus restored"}:
+                                selected.append({"id": item["id"], "value": 3, "evidence": item["summary"],
+                                                 "next_step": "验证修复是否适用于当前滚动与焦点问题。"})
+                    return {"kind": "text", "text": json.dumps(selected, ensure_ascii=False)}
                 return None
         with FakeProvider("openai", steps, concurrent_steps=args.release_review or args.ceo_review or args.global_surface,
                           extra_response=extra) as model:

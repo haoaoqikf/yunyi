@@ -328,13 +328,20 @@
           "minLength": 1,
           "maxLength": 2000
         },
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "finding": {
+          "const": "new_discovery"
+        },
         "source": {
           "type": "object",
           "additionalProperties": false,
           "required": [
             "label",
-            "url",
-            "time"
+            "url"
           ],
           "properties": {
             "label": {

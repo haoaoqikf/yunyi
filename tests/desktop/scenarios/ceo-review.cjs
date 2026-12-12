@@ -93,7 +93,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
 
   fs.writeFileSync(path.join(data, "feed-ready"), "");
   const headline = "NOVAFLEET 交付异常：北区 A 批次暂缓";
-  const item = discovery.getByRole("button", { name: "填入问题：" + headline, exact: true });
+  const item = discovery.getByRole("button", { name: "深入研究：" + headline, exact: true });
   await item.waitFor();
   assert(fs.existsSync(path.join(data, "ceo-feed-1-read")));
   assert(fs.existsSync(path.join(data, "ceo-feed-2-read")));

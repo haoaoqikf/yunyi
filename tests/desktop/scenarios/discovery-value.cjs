@@ -8,7 +8,7 @@ async function discoveryValue(page, { data, events, request, restart }) {
   const box = page.getByRole("textbox", { name: "消息" });
   const baseline = "Chromium CSS compatibility release";
   const explored = "Keeping state after the inspector closes";
-  const entry = title => panel.getByRole("button", { name: `填入问题：${title}`, exact: true });
+  const entry = title => panel.getByRole("button", { name: `深入研究：${title}`, exact: true });
   async function send(text, reply) {
     await box.fill(text);
     await page.locator('button[aria-label="发送"]:enabled').waitFor();
@@ -146,6 +146,8 @@ async function discoveryValue(page, { data, events, request, restart }) {
     "收到，先核对界面恢复。");
   await marker("first");
   await entry(explored).waitFor();
+  assert.match(await panel.innerText(), /依据：regression test reopens the inspector/);
+  assert.equal(await panel.getByRole("link", { name: `查看来源：${explored}` }).count(), 1);
   assert.equal(await entry(baseline).count(), 0, "只有关键词重合的发布不应抢占位置");
   assert.match(await panel.innerText(), /用复盘里的回归用例核对侧栏关闭后任务状态/);
   await entry(explored).click();

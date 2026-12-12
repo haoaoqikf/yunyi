@@ -23,24 +23,46 @@ from yunyi_core.storage import message, save_setting, setting
 
 URL = "https://engineering.example.org/structured-ui"
 PROOF = "Separate text deltas from typed interface events"
+FEED = "Public architecture handbook documents atomic state restoration"
+FEED_PROOF = "Restore focus and editor drafts together before reopening an inspector"
+FEED_URL = "https://engineering.example.org/state-restoration"
+EXTRA = [f"https://engineering.example.org/extra-{n}" for n in range(4)]
+MULTI = [
+    "streaming structured output events",
+    "architecture incremental rendering",
+    "architecture client interface state",
+]
+ranked = []
 calls, events = [], []
 
 
 async def fixture_search(query):
-    assert query == "streaming structured output events", query
+    assert query in MULTI, query
     calls.append(query)
-    return [{"href": URL, "title": "Streaming structured interface events", "body": "Engineering guide."}]
+    urls = EXTRA[:1] if query == MULTI[1] else EXTRA[1:] if query == MULTI[2] else [URL]
+    return [{"href": url, "title": f"Streaming structured interface events {i}", "body": "Engineering guide."}
+            for i, url in enumerate(urls)]
 
 
 async def fixture_fetch(url):
-    assert url == URL
+    assert url == URL or url in EXTRA
     calls.append(url)
-    return {"url": url, "title": "Streaming structured interface events",
+    return {"url": url, "title": ("Streaming structured interface events" if url == URL else
+                                 f"Restoration handbook integration example {EXTRA.index(url)}"),
             "content": f"{PROOF}. Validate every event and publish only complete component events."}
 
 
 def response(payload):
     content = next((m["content"] for m in payload["messages"] if m["role"] == "user"), "")
+    if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
+        request = json.loads(content.split("数据：\n", 1)[1])
+        rows = request["candidates"]
+        ranked.append(rows)
+        output = [{"id": row["id"], "value": 3 if row["title"] == FEED else 2,
+                   "evidence": (FEED_PROOF if row["title"] == FEED else PROOF),
+                   "next_step": "按已核对的原文设计关闭预览后的回归用例。"}
+                  for row in rows if row["title"] == FEED or PROOF in row["summary"]]
+        return {"kind": "text", "text": json.dumps(output, ensure_ascii=False)}
     if not payload.get("tools") and isinstance(content, str) and '"sources"' in content:
         sources = json.loads(content)["sources"]
         assert sources and PROOF in sources[0]["content"]
@@ -60,6 +82,15 @@ def response(payload):
         deadline = monotonic() + 8
         while not release and monotonic() < deadline:
             sleep(.02)
+    if "联合排序" in task:
+        if len(tools) < 3:
+            return {"kind": "tool", "name": "search_public_web", "args": {"query": MULTI[len(tools)]}}
+        ids = [row["id"] for hit in tools[:3] for row in json.loads(hit["content"])]
+        if len(tools) < 7:
+            return {"kind": "tool", "name": "read_public_source", "args": {"id": ids[len(tools) - 3]}}
+        return {"kind": "text", "text": json.dumps([{
+            "id": ids[3], "evidence": PROOF, "next_step": "对照原文将文字流与界面事件分开验证。",
+        }], ensure_ascii=False)}
     if not tools and "私密" in task:
         return {"kind": "tool", "name": "search_public_web", "args": {"query": "private-name-token data"}}
     if not tools:
@@ -128,6 +159,8 @@ if __name__ == "__main__":
             service.handlers["provider.select"](id="test", model="fake")
             service.discovery.ranking.tick()
             wait(lambda: any(x["rows"] for x in states(service).values()))
+            wait(lambda: ranked)
+            service.discovery.ranking.worker.join(5)
             assert [x["id"] for x in panel(service)] == ids
             assert calls == ["streaming structured output events", URL]
             service.dismiss_discovery(ids[1])
@@ -190,6 +223,31 @@ if __name__ == "__main__":
             task(reopened, "当前没必要从旧模型接着搜索")
             reopened.discovery.ranking.worker.join(6)
             assert len(model.requests) > n and len(calls) == 4, "新模型无需授权即可处理当前任务"
+            with reopened.store.connect() as db:
+                stamp = reopened.discovery.now().isoformat()
+                db.executemany(
+                    "INSERT INTO discovery_signal(url,feed,title,summary,published) VALUES (?,?,?,?,?)",
+                    ((FEED_URL, "官方手册", FEED, FEED_PROOF, stamp),
+                     ("https://engineering.example.org/noise", "新闻",
+                      "CSS streaming release announced today", "Generic weekly packaging release.", stamp),
+                     ("https://engineering.example.org/repost", "订阅转载",
+                      "Restoration handbook integration example 2", "Reposted without an original excerpt.", stamp)),
+                )
+            task(reopened, "排查侧栏恢复与流式界面的联合排序")
+            reopened.discovery.ranking.worker.join(10)
+            rows = ranked[-1]
+            assert any(x["title"] == FEED for x in rows) and any(PROOF in x["summary"] for x in rows), (rows, calls, states(reopened))
+            assert len(calls[4:]) == 7 and calls[4:7] == MULTI, calls
+            cards = panel(reopened)
+            assert len(cards) == 2 and cards[0]["source"]["url"] == FEED_URL, cards
+            assert cards[1]["finding"] == "new_discovery" and "time" not in cards[1]["source"]
+            assert cards[0]["evidence"] == FEED_PROOF and cards[1]["evidence"] == PROOF
+            assert not any("packaging" in card["title"] or "announced" in card["title"] for card in cards)
+            assert sum(x["title"] == cards[1]["title"] for x in rows) == 1, "订阅转载与探索原文应在评分前合并"
+            reopened.dismiss_discovery(cards[1]["id"])
+            assert panel(reopened) == cards[:1], "忽略同一事实后不能从另一渠道重新出现"
+            assert not any(name == "notification" for name, *_ in events)
+            print("PASS 跨通道同批精排、强订阅胜过弱搜索、三个查询四次取证、证据和日期区分、拒绝噪声")
         finally:
             reopened.close()
         print("主动探索核心端到端通过：默认运行、无模型回退、提供方切换、实际工具链、满栏补位、去重、隐私、假证据、过期结果、两小时复查与重启")

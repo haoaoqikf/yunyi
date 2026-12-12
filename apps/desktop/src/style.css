@@ -1991,6 +1991,8 @@ tr.selectable:focus-visible {
 .discovery-copy h4 { text-wrap: pretty; color: var(--ink); font: 600 var(--text-figure) var(--font-ui); }
 .discovery-copy p { text-wrap: pretty; color: var(--muted); font: var(--text-ui) var(--font-ui); }
 .discovery-copy small { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.discovery-copy .discovery-evidence { font: var(--text-secondary) var(--font-ui); overflow-wrap: anywhere; }
+.discovery-copy small a { color: var(--link-ink, var(--blue)); overflow-wrap: anywhere; }
 .discovery-copy time { white-space: nowrap; }
 .discovery-actions {
   @apply flex items-center justify-between gap-ui-2;

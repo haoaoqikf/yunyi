@@ -233,7 +233,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const [release] = changes;
   assert.match(release.title, /LumenMesh v?3\.1\.0/);
   assert.match(release.source.url, /^https:\/\/(?:example|other)\.test\/release-notes$/);
-  const fillDiscovery = show(rail, `填入问题：${release.title}`);
+  const fillDiscovery = show(rail, `深入研究：${release.title}`);
   assert.equal(await editor.inputValue(), draft);
   assert.equal(await fillDiscovery.isDisabled(), true, "发现不能覆盖打开 PDF 前写的草稿");
   // 用户明确清空原草稿，再选一条发现。原内容不会被推荐覆盖。
@@ -263,7 +263,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     "持久忽略按发布版本跨标题生效，不误伤真正的新版本");
   assert.ok(Date.parse(replayed[0].source.time) - Date.parse(release.source.time) > 23 * 3600e3,
     "常驻发布说明地址上的新版本必须使用自己的发布时间");
-  await show(rail, `填入问题：${replayed[0].title}`).waitFor();
+  await show(rail, `深入研究：${replayed[0].title}`).waitFor();
   await businessShot(page, "C09", "follow-up-replay-new-version-only");
   await show(rail, "全部忽略").click();
   await rail.waitFor({ state: "detached" });

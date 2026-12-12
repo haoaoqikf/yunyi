@@ -54,7 +54,7 @@ async function discovery(page, { calls, request, restart, events }) {
   const before = writes();
   await box.fill("正在编辑的内容");
   await panel.waitFor();
-  const row = panel.getByRole("button", { name: `填入问题：${headline}`, exact: true });
+  const row = panel.getByRole("button", { name: `深入研究：${headline}`, exact: true });
   await row.waitFor();
   assert.equal(await row.isDisabled(), true);
   assert.equal(await box.inputValue(), "正在编辑的内容");
@@ -162,7 +162,7 @@ async function discovery(page, { calls, request, restart, events }) {
   assert.match(novel.source.url, /^https:\/\/(?:example|other)\.test\/incremental$/);
   const writesBeforeNovelClick = writes();
   await panel.waitFor();
-  await panel.getByRole("button", { name: `填入问题：${novel.title}`, exact: true }).click();
+  await panel.getByRole("button", { name: `深入研究：${novel.title}`, exact: true }).click();
   assert.equal(await box.inputValue(), novel.draft, "草稿忠实保留主题和可信来源，保持可编辑");
   assert.equal(writes(), writesBeforeNovelClick);
   const file = page.getByRole("button", { name: /discovery-check\.html/ });
@@ -183,7 +183,7 @@ async function discovery(page, { calls, request, restart, events }) {
   });
   const anchor = await reading();
   assert.ok(anchor.id, "测试必须先定位一条可见消息");
-  assert.equal((await items()).filter(x => x.kind === "change").length, 2, "四条候选只显示前两条");
+  assert.equal((await items()).filter(x => x.kind === "change").length, 3, "四条候选最多显示前三条");
   if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-before-ignore.png") });
   await businessShot(page, "W03", "before-ignore");
   await panel.getByRole("button", { name: "全部忽略", exact: true }).click();

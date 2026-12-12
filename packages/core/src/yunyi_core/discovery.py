@@ -14,6 +14,7 @@ from uuid import uuid4
 from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, use_capability
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
 from .discovery_value import ValueRanking, article, current_focus
+from .discovery_explore import public_url
 from .errors import UserError
 from .storage import message, save_setting, setting
 
@@ -558,7 +559,7 @@ class Discovery:
             hidden = {row["id"] for row in db.execute(
                 "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
             )}
-            return focus, [article(key, row) for key, row in self._value_rows(db, focus, hidden, now)]
+            return focus, [article(key, row) for key, row in self._candidate_pool(db, focus, hidden, now, users)]
 
     def _current_exploration_focus(self, db):
         now = self.now()
@@ -572,8 +573,19 @@ class Discovery:
         return hashlib.sha256(json.dumps([focus.version, focus.cache_basis],
                                          ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
+    @staticmethod
+    def _exploration_basis(focus):
+        return hashlib.sha256(json.dumps(focus.cache_basis, ensure_ascii=False).encode()).hexdigest()
+
+    def _search_pending(self, db, focus):
+        if not self.explore or not self.ranking or not focus or not focus.model:
+            return False
+        basis = self._exploration_basis(focus)
+        return not any(entry.get("basis") == basis for entry in setting(db, EXPLORATION, {}).values())
+
     def _explore(self, focus):
         key = self._exploration_key(focus)
+        basis = self._exploration_basis(focus)
 
         def current():
             if self.stopping.is_set():
@@ -586,8 +598,6 @@ class Discovery:
                 return
             state = setting(db, EXPLORATION, {})
             # 同一目标和卡点的不变输入不重搜，包括刷新、忽略、重启和两小时兜底。
-            basis = hashlib.sha256(json.dumps(focus.cache_basis,
-                                                          ensure_ascii=False).encode()).hexdigest()
             if key in state or any(entry.get("basis") == basis for entry in state.values()):
                 return
             sources = [dict(row) for row in self._public_signals(db, self.now()) if not _batch(row)[0]][:80]
@@ -603,26 +613,37 @@ class Discovery:
             state = setting(db, EXPLORATION, {})
             state[key] = {"basis": basis, "found": self.now().isoformat(), "rows": rows}
             save_setting(db, EXPLORATION, dict(list(state.items())[-32:]))
-        if rows:
-            self.background.emit("timeline", {})
+        return True
 
-    def _explored_items(self, db, focus, hidden, now):
+    def _explored_rows(self, db, focus, hidden, now):
         if not focus or not focus.model:
             return []
         entry = setting(db, EXPLORATION, {}).get(self._exploration_key(focus), {})
         stamp = entry.get("found", "")
         if stamp <= (now - timedelta(days=2)).isoformat():
             return []
-        items = []
-        for row in entry["rows"]:
-            id = "change:" + hashlib.sha256(row["url"].encode()).hexdigest()[:24]
-            if id in hidden or _key(row["title"]) in hidden or _url_key(row["url"]) in hidden:
+        rows = []
+        scope = self._batch_scope(focus)
+        for found in entry["rows"]:
+            url = public_url(found.get("url"))
+            title, evidence = found.get("title"), found.get("evidence")
+            if not url or not isinstance(title, str) or not isinstance(evidence, str) or not 8 <= len(evidence) <= 140:
                 continue
-            items.append({"id": id, "kind": "change", "title": row["title"],
-                          "reason": row["reason"],
-                          "draft": f"请核实这份资料能怎样帮我推进当前任务。来源：{row['url']}",
-                          "source": {"label": urlsplit(row["url"]).hostname, "url": row["url"]}})
-        return items
+            row = {"url": url, "title": title[:140], "summary": evidence,
+                   "feed": urlsplit(url).hostname, "published": None, "local_value": False}
+            id = _signal_key(row)
+            if id not in hidden and _key(row["title"]) not in hidden and _url_key(url) not in hidden and scope + id not in hidden:
+                rows.append(row)
+        return rows
+
+    def _candidate_pool(self, db, focus, hidden, now, users):
+        subscriptions = [row for _, row in self._value_rows(db, focus, hidden, now, users=users)]
+        explored = self._explored_rows(db, focus, hidden, now)
+        # Favor verified excerpts over a weaker duplicate abstract, never the display
+        # order of a channel. Unmatched subscription candidates keep their reserved seats.
+        groups = self._groups([*explored, *subscriptions])
+        return [(_signal_key(group[0]), group[0]) for group in groups
+                if self._visible_group(group, hidden)][:48]
 
     @staticmethod
     def now():
@@ -649,15 +670,13 @@ class Discovery:
         inbox = setting(db, INBOX, {})
         shown = inbox.get("items", [])
         if shown:
-            # 已展示的不换位。只允许新探索结果进入逐条忽略腾出的空位。
+            # 已展示的不换位。逐条忽略后的空位由共同候选池补齐。
             slots = min(inbox.get("vacancies", 3 - len(shown)), 3 - len(shown))
             if not slots:
                 return {"items": shown}
             now = self.now()
-            hidden = {row["id"] for row in db.execute(
-                "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
-            )}
-            candidates = self._explored_items(db, current_focus(db, _recent(messages, now)), hidden, now)
+            candidates = [item for item in self._candidates(db, messages, now, model_ready=model_ready)
+                          if item["kind"] == "change"]
             known = {item["id"] for item in shown}
             additions = []
             for item in candidates:
@@ -677,7 +696,7 @@ class Discovery:
             return {"items": shown}
         now = self.now()
         candidates = self._candidates(db, messages, now, model_ready=model_ready)
-        items = [item for item in candidates if item["kind"] == "change"][:2]
+        items = [item for item in candidates if item["kind"] == "change"][:3]
         suggestions = [item for item in candidates if item["kind"] == "capability"]
         if not items and suggestions and self.feeds:
             # 给并行采集、排序短暂先机，避免一条快速提示长期挡住相关资讯。
@@ -692,6 +711,10 @@ class Discovery:
                                      "batch": [item["id"] for item in candidates]})
         return {"items": items}
 
+    @staticmethod
+    def _publication(row):
+        return datetime.fromisoformat(row["published"]) if row.get("published") else None
+
     def _candidates(self, db, messages, now, *, model_ready):
         users = _recent(messages, now)
         blocked = not self.background.trust.permits("background")
@@ -701,43 +724,58 @@ class Discovery:
             "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
         )}
         focus = current_focus(db, users)
-        selected = self._value_rows(db, focus, hidden, now, users=users)
-        by_value = self.ranking.projection(focus, [article(key, row) for key, row in selected]) if (
-            focus and focus.model and self.ranking) else {}
+        selected = self._candidate_pool(db, focus, hidden, now, users)
+        ranking = self.ranking if focus and focus.model and model_ready else None
+        records = {id: article(id, row) for id, row in selected}
+        awaiting = ranking and (self._search_pending(db, focus) or ranking.pending(focus, list(records.values())))
+        if awaiting:
+            selected = []
+        by_value = ranking.projection(focus, list(records.values())) if ranking and not awaiting else {}
         for key, row in selected:
-            if row["local_value"]:
+            if row["local_value"] and (not ranking or ranking.allows_local(focus, records[key])):
                 point = row["summary"][:88].strip().rstrip("。.!！")
-                by_value.setdefault(key, (2, f"来源摘要：{point}。可核对这项变化是否解决此前关注的问题。"))
-        candidates = self._explicit_signals(db, _interests(users), project, now) if not blocked else []
-        ranked = [(key, row) for key, row in selected if key in by_value]
-        ranked.sort(key=lambda pair: -by_value[pair[0]][0])
-        candidates += [row for _, row in ranked]
+                by_value.setdefault(key, (2, "可核对这项变化是否解决此前关注的问题。", point))
+        candidates = [row for key, row in selected if key in by_value]
+        candidates.extend(self._explicit_signals(db, _interests(users), project, now) if not blocked else [])
+        candidates.sort(key=lambda row: (
+            -by_value.get(_signal_key(row), (2, "", ""))[0],
+            -(date.timestamp() if (date := self._publication(row)) else 0),
+            _signal_key(row),
+        ))
         items = []
+        seen_urls = set()
         for group in self._groups(candidates):
             if not self._visible_group(group, hidden):
                 continue
             row = group[0]
-            if not _release_identity(row["title"]) and _url_key(row["url"]) in hidden:
+            release = _release_identity(row["title"])
+            url_key = _url_key(row["url"])
+            # A release notes URL may legitimately be reused by a distinct version.
+            if not release and (url_key in hidden or url_key in seen_urls):
                 continue
+            seen_urls.add(url_key)
             key = _signal_key(row)
+            publication = self._publication(row)
+            item = {"id": key, "kind": "change", "title": row["title"],
+                    "source": {"label": row["feed"], "url": row["url"]}}
+            if publication:
+                item["source"]["time"] = row["published"]
+            else:
+                item["finding"] = "new_discovery"
             if key in by_value:
-                reason = by_value[key][1]
-                draft = f"请核实这条消息，说明发生了什么变化、有哪些适用场景：{row['url']}"
+                _, reason, evidence = by_value[key]
+                prompt = "请核实这次变化及对当前任务的影响" if publication else "请核实这份资料怎样帮我推进当前任务"
+                item.update(reason=reason, evidence=evidence,
+                            draft=f"{prompt}，重点围绕：{reason} 来源：{row['url']}")
             elif "project" in row:
-                reason = f"你在跟进「{row['project']}」的项目更新。"
-                draft = f"核对这次 {row['feed']} 更新对「{row['project']}」的实际影响。来源：{row['url']}"
-            elif "project_id" in row and _batch(row)[0]:
-                subject = row["interest"]
-                reason = f"你最近聊过「{subject}」，这条消息也涉及它。"
-                draft = f"请核实这条关于「{subject}」的消息：具体有什么变化，实际影响是什么？来源：{row['url']}"
+                item.update(reason=f"你在跟进「{row['project']}」的项目更新。",
+                            draft=f"核对这次 {row['feed']} 更新对「{row['project']}」的实际影响。来源：{row['url']}")
+            elif _batch(row)[0]:
+                item.update(reason=f"你最近聊过「{row['interest']}」，这条消息也涉及它。",
+                            draft=f"请核实这条消息的具体变化及影响。来源：{row['url']}")
             else:
                 continue
-            items.append({"id": key, "kind": "change", "title": row["title"], "reason": reason,
-                          "draft": draft, "source": {"label": row["feed"], "url": row["url"], "time": row["published"]}})
-        for item in reversed(self._explored_items(db, focus, hidden, now)):
-            if not any(item["id"] == old["id"] or _near_title(item["title"], old["title"])
-                       or item["source"]["url"] == old["source"]["url"] for old in items):
-                items.insert(0, item)
+            items.append(item)
         used = {row["id"] for row in db.execute("SELECT id FROM capability_use")}
         # 直接使用旧版真实产物/观察也算用过；不读取历史回答里模型自称做过的事。
         for row in db.execute("SELECT DISTINCT kind FROM resource WHERE source='assistant' AND kind IN ('web','document','code')"):
@@ -750,7 +788,7 @@ class Discovery:
                                  LIMIT 100"""):
             used.add(background_capability(row["body"]))
         ranked = []
-        if model_ready:
+        if model_ready and not awaiting:
             for id, (title, reason, draft, pattern, windows) in DISCOVERY_CAPABILITIES.items():
                 key = f"capability:{id}"
                 if id in used or key in hidden or (windows and os.name != "nt"):
@@ -798,6 +836,22 @@ class Discovery:
                         "source": {"label": row["feed"], "url": row["url"], "time": row["published"]},
                     })
 
+    def _dismiss_aliases(self, db, item, now):
+        # Suppress already known duplicates of the same event across channels;
+        # a different release version is not an alias even if it reuses a URL.
+        focus = self._current_exploration_focus(db)
+        ordinary = [row for row in self._public_signals(db, now) if not _batch(row)[0]]
+        variants = self._groups([*self._explored_rows(db, focus, set(), now), *ordinary])
+        url = item.get("source", {}).get("url")
+        release = _release_identity(item["title"])
+        identity = _key(item["title"], release)
+        for group in variants:
+            if any(_signal_key(row) == item["id"] or _signal_key(row) == identity
+                   or (not release and not _release_identity(row["title"]) and row["url"] == url)
+                   for row in group):
+                return {_signal_key(row) for row in group}
+        return set()
+
     def dismiss(self, db, id=None, *, all=False):
         now = self.now()
         inbox = setting(db, INBOX, {})
@@ -815,6 +869,7 @@ class Discovery:
         for item in shown:
             if item["id"] in dismissed and item["kind"] == "change":
                 rows.append((_key(item["title"]), (now + FRESH).isoformat()))
+                rows.extend((key, (now + FRESH).isoformat()) for key in self._dismiss_aliases(db, item, now))
                 if (url := item.get("source", {}).get("url")) and not _release_identity(item["title"]):
                     rows.append((_url_key(url), (now + timedelta(days=14)).isoformat()))
         if all:
