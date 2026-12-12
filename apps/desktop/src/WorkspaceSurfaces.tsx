@@ -1,4 +1,4 @@
-import { EnteringRail, SurfaceEntrance } from "./design-system/SurfaceMotion";
+import { ClosingChrome, EnteringRail, PreviewTitle, SurfaceEntrance, type MotionTraceRect } from "./design-system/SurfaceMotion";
 import { WebPreview } from "./WebPreview";
 import { webUrl } from "./webLink";
 import { EvidenceDetails, type StructuredSnapshot, type EvidenceLocation } from "./StructuredWorkspace";
@@ -64,6 +64,8 @@ export function useWorkspaceSurfaces({
   discoveryAllowed: boolean;
 }) {
   const [session, setSession] = useState<Session | null>(null);
+  const [closing, setClosing] = useState<MotionTraceRect | null>(null);
+  const finishClosing = useCallback(() => setClosing(null), []);
   const current = useRef<Session | null>(null);
   const parkedRef = useRef<Parked | null>(null);
   const [parked, setParked] = useState<Session | null>(null);
@@ -102,6 +104,7 @@ export function useWorkspaceSurfaces({
       origin.current = { ...origin.current, trigger, messageId, keepTriggerVisible, key: view.key };
     }
     returnTo.current = null;
+    setClosing(null);
     show(focus);
     const next = { id: ++sequence.current, view, automatic };
     current.current = next;
@@ -111,13 +114,18 @@ export function useWorkspaceSurfaces({
   const close = useCallback((expected: Session) => {
     if (current.current !== expected) return;
     invalidatePresentation();
+    const frame = root.current?.querySelector(".resource-panel:not([hidden]) > header");
+    const bounds = frame?.getBoundingClientRect();
+    if (bounds?.width && bounds.height && expected.view.kind !== "web") {
+      setClosing({top: bounds.top, left: bounds.left, width: bounds.width, height: bounds.height});
+    }
     captureLayoutAnchor();
     restoreScroll.current = origin.current?.anchor ?? restoreScroll.current;
     returnTo.current = origin.current;
     origin.current = null;
     current.current = null;
     setSession(null);
-  }, [captureLayoutAnchor, restoreScroll, invalidatePresentation]);
+  }, [captureLayoutAnchor, restoreScroll, invalidatePresentation, root]);
 
   function pausePreview() {
     if (!current.current) return;
@@ -220,9 +228,9 @@ export function useWorkspaceSurfaces({
     invalidatePresentation();
     open({ kind: "web", key: url, url });
   }, [open, invalidatePresentation]);
-  const openResource = useCallback((resource: ResourceReference, presentation?: "focus") => {
+  const openResource = useCallback((resource: ResourceReference, presentation?: "focus", automatic = false) => {
     invalidatePresentation();
-    open({ kind: "resource", key: resourceKey(resource), resource }, presentation === "focus");
+    open({ kind: "resource", key: resourceKey(resource), resource }, presentation === "focus", automatic);
   }, [open, invalidatePresentation]);
   const openPanel = useCallback((part: Panel, messageId: number, block?: number) => {
     if (messageId <= 0) return;
@@ -268,7 +276,7 @@ export function useWorkspaceSurfaces({
 
   return {
     layout,
-    session, parked, pausePreview, resumePreview, discardParked,
+    session, parked, closing, finishClosing, pausePreview, resumePreview, discardParked,
     discoveryItems,
     discoveryVisible: discoveryAllowed && chatVisible && !session && discoveryItems.length > 0,
     panelPreview,
@@ -372,6 +380,7 @@ export function WorkspaceSurfaces({ host, visible, enabled, workbench, structure
 }) {
   const { session, parked, layout, closeVisible } = host;
   return <>
+    {visible && !session && host.closing && <ClosingChrome rect={host.closing} edge="right" onDone={host.finishClosing} />}
     {[parked, session].flatMap(frame => {
       if (!frame) return [];
       const active = frame === session;
@@ -417,7 +426,7 @@ function describe(view: Surface): {
   };
   const { part, messageId, block } = view.panel;
   return {
-    name: `${part.title} 面板`, title: "预览",
+    name: `${part.title} 面板`, title: part.title,
     content: <div className="preview-figure">
       <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
         <LazyPanelCard part={part} messageId={messageId} block={block} side />
@@ -462,10 +471,10 @@ function SurfaceFrame({ id, view, enabled, hidden, focused, automatic, onClose, 
   const label = focused ? "恢复分栏" : "全宽预览";
   return (
     <aside className="resource-panel" hidden={hidden} aria-label={name} data-web={view.kind === "web" || undefined} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} data-evidence={view.kind === "evidence" || undefined} inert={view.kind === "workbench" && !enabled}>
-      <SurfaceEntrance active={enabled}>
-        <div className="resource-title">
+      <SurfaceEntrance animateIn={!automatic && view.kind !== "web"}>
+        <PreviewTitle id={id} full={focused}>
           {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
-        </div>
+        </PreviewTitle>
         <div className="resource-panel-actions">
           {onToggle && <Button variant="quiet" onClick={onToggle} aria-label={label} title={label}>
             <Icon name={focused ? "collapse" : "expand"} size="toolbar" /><span>{label}</span>

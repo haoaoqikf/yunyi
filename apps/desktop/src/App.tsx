@@ -328,7 +328,7 @@ export default function App() {
     // side preview or an executable web surface, and only from authoritative refs.
     if (!canResumeWork && !initial.pending && initial.document && !sideSurface.session && !utility
         && panel === "对话" && workspaceTaskRevision.current === 0) {
-      sideSurface.openResource(initial.document, "focus");
+      sideSurface.openResource(initial.document, "focus", true);
     } else if (!canResumeWork && !initial.pending && !initial.activeConversation && !sideSurface.session && !utility
         && panel === "对话" && workspaceTaskRevision.current === 0) {
       setStandby(true);

@@ -93,7 +93,24 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   console.log("PASS 1 显式位置指令复用原面板，普通问题不自动分屏");
 
   await page.getByRole("separator", { name: "调整对话与预览宽度" }).press("ArrowLeft");
+  await comparison.locator('[data-preview-title-mode="split"]').waitFor();
+  await businessShot(page, "R01", "motion-preview-split");
+  const composerNode = await editor.elementHandle();
+  await page.evaluate(() => {
+    window.__previewMotion = [];
+    const until = performance.now() + 2500;
+    const capture = () => {
+      const title = document.querySelector('[data-preview-title-mode="full"]');
+      if (title) window.__previewMotion.push(getComputedStyle(title).transform);
+      if (performance.now() < until) requestAnimationFrame(capture);
+    };
+    requestAnimationFrame(capture);
+  });
   await show(comparison, "全宽预览").click();
+  await comparison.locator('[data-preview-title-mode="full"]').waitFor();
+  assert.equal(await composerNode.evaluate(node => node === document.querySelector(".composer textarea")), true);
+  await page.waitForFunction(() => window.__previewMotion.some(value => value !== "none"), undefined, {timeout: 2000});
+  await businessShot(page, "R01", "motion-preview-full");
   assert.equal(await slider(comparison).getAttribute("aria-valuetext"), "30 年");
   await show(comparison, "恢复分栏").click();
   const draft = "这段草稿来自打开确认之前";

@@ -2103,3 +2103,12 @@ tr.selectable:focus-visible {
   margin-inline-end: var(--space-2);
 }
 .disclosure-trigger[data-indicator][data-state=open]::before { rotate: 90deg; }
+
+/* Paint-only trace: the preview and its focus/reading state close immediately. */
+.surface-closing-chrome {
+  position: fixed;
+  z-index: 5;
+  pointer-events: none;
+  background: var(--preview-surface);
+  border-block-end: 1px solid var(--group-divider);
+}
