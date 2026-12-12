@@ -106,3 +106,18 @@
   .utility-reading { width: calc(100% - var(--space-4)); }
   .workspace-task-actions { justify-content: start; }
 }
+
+.background-task {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--group-divider);
+}
+.background-task h3 { font: var(--text-figure) var(--font-ui); font-weight: 620; }
+.background-task [data-state="failed"] { color: var(--warning); }
+.background-task .workspace-task-actions { margin-inline-start: calc(-1 * var(--space-2)); }
+.background-task [data-slot=disclosure] { border: 0; }
+.background-workspace .task-page-heading h2 { justify-self: start; }
+.background-task > p { padding-inline-start: 0; }
+.background-task .background-run-action:not(:disabled) { color: var(--blue); }
+.background-task h4 { margin: var(--space-2) 0 0; color: var(--muted); font: var(--text-secondary) var(--font-ui); }

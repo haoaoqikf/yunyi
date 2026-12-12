@@ -1,6 +1,6 @@
 import { Disclosure } from "./design-system/components/Disclosure";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { call, errorText, type Task as Delegation, type TimelineData } from "./client";
+import { call, errorText, type Task as Delegation } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import "./workspace-history.css";
@@ -21,12 +21,11 @@ const empty: Board = { active: [], recent: [] };
 
 export function taskBoardIntent(text: string) {
   const words = text.trim().replace(/[。！!？?]+$/, "");
-  return /^(?:请(?:帮我)?|帮我|给我)?\s*(?:(?:打开|显示|查看|看看|看一下)\s*(?:我的|当前的|当前)?\s*(?:任务面板|任务进度|后台任务|任务列表|持续观察|任务)|(?:看看|看一下|查看)?\s*(?:我)?(?:现在)?(?:还有|有)哪些任务(?:还)?在跑|(?:看(?:看|一下)?|查(?:看)?)(?:是否有|有没有)(?:任务|事项)需要(?:我)?处理|(?:我|现在)?在盯什么)$/.test(words);
+  return /^(?:请(?:帮我)?|帮我|给我)?\s*(?:(?:打开|显示|查看|看看|看一下)\s*(?:我的|当前的|当前)?\s*(?:任务面板|任务进度|任务列表|任务)|(?:看看|看一下|查看)?\s*(?:我)?(?:现在)?(?:还有|有)哪些任务(?:还)?在跑|(?:看(?:看|一下)?|查(?:看)?)(?:是否有|有没有)(?:任务|事项)需要(?:我)?处理)$/.test(words);
 }
 
-export function WorkspaceTasks({ online, observations, delegations, showObservations, onReconnect, onReply, onAnalysis, onDelegation }: {
-  online: boolean; onReconnect: () => void; showObservations: boolean;
-  observations: NonNullable<TimelineData["background"]>;
+export function WorkspaceTasks({ online, delegations, onReconnect, onReply, onAnalysis, onDelegation }: {
+  online: boolean; onReconnect: () => void;
   delegations: Delegation[];
   onReply: (question: number) => void;
   onAnalysis: (id: number) => void;
@@ -34,8 +33,6 @@ export function WorkspaceTasks({ online, observations, delegations, showObservat
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(false);
-  const [observationsOpen, setObservationsOpen] = useState(showObservations);
-  useEffect(() => { setObservationsOpen(showObservations); }, [showObservations]);
   const [board, setBoard] = useState<Board>(empty);
   const [fresh, setFresh] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -108,7 +105,6 @@ export function WorkspaceTasks({ online, observations, delegations, showObservat
   const confirmations = active.filter(task => task.state === "confirmation");
   const running = active.filter(task => task.state !== "confirmation");
   const problems = board.recent.filter(task => task.state === "failed" || task.state === "interrupted");
-  const scheduled = observations.filter(task => task.state !== "已停止");
   const ready = online && fresh && loaded;
   function row(task: Task) {
     const action = task.kind === "reply" ? () => onReply(task.question)
@@ -154,16 +150,7 @@ export function WorkspaceTasks({ online, observations, delegations, showObservat
       {problems.length > 0 && <section className="workspace-task-group workspace-task-problems" aria-label="未完成任务">
         <h3>未完成</h3><ul>{problems.slice(0, 3).map(row)}</ul>
       </section>}
-      {(loaded || scheduled.length > 0) && <div className="workspace-task-archive">
-        <Disclosure open={observationsOpen} onOpenChange={setObservationsOpen} indicator={false} label={<><span aria-hidden="true">›</span>持续观察 <small>{scheduled.length} 项</small></>}>
-          {scheduled.length ? <ul>{scheduled.map(task => <li key={task.id}>
-            <div className="workspace-task-info"><strong>{task.name}</strong><small>
-              {task.blocked ? "等待授权" : task.state}
-              {task.due && ` · 下次 ${new Date(task.due).toLocaleString("zh-CN")}`}
-            </small></div>
-            {task.source !== null && <Button variant="quiet" onClick={() => onReply(task.source!)}>查看规则</Button>}
-          </li>)}</ul> : <p>没有持续观察。</p>}
-        </Disclosure>
+      {loaded && <div className="workspace-task-archive">
         <Disclosure indicator={false} label={<><span aria-hidden="true">›</span>近期记录 <small>{board.recent.length} 项</small></>}>
           <section aria-label="近期运行">{board.recent.length ? <ul>{board.recent.map(row)}</ul> : <p>还没有运行记录。</p>}</section>
         </Disclosure>

@@ -283,8 +283,13 @@ class BackgroundTasks:
                 recent = {entry["task"]: _first_sample(entry) for entry in db.execute(
                     _SETUP_VIEW + "WHERE s.revision=(SELECT MAX(a.revision) FROM background_setup a WHERE a.task=s.task)"
                 )}
-                return {"items": [self._view(row, blocked, recent.get(row["id"]))
-                                  for row in db.execute("SELECT * FROM background_task ORDER BY id")]}
+                rows = db.execute("""SELECT t.*,r.id AS latest_run,r.state AS latest_state,
+                    r.started AS latest_started,r.finished AS latest_finished
+                    FROM background_task t
+                    LEFT JOIN background_run r ON r.rowid=(
+                        SELECT x.rowid FROM background_run x WHERE x.task=t.id ORDER BY x.rowid DESC LIMIT 1)
+                    ORDER BY t.id""")
+                return {"items": [self._view(row, blocked, recent.get(row["id"])) for row in rows]}
             row = db.execute("SELECT * FROM background_task WHERE id=?", (id,)).fetchone()
             if not row:
                 raise UserError("任务不存在。")
@@ -294,7 +299,11 @@ class BackgroundTasks:
                     "observations": observation.recent(db, id)}
 
     def _view(self, row, blocked, first_sample):
-        view = {key: row[key] for key in row.keys() if key != "digest"}
+        view = {key: row[key] for key in row.keys() if key != "digest" and not key.startswith("latest_")}
+        if "latest_run" in row.keys() and row["latest_run"]:
+            view["last_run"] = {"id": row["latest_run"], **{
+                key: row[f"latest_{key}"] for key in ("state", "started", "finished")
+            }}
         return {**view, "schedule": json.loads(row["schedule"]),
                 "blocked": blocked, "first_sample": first_sample,
                 "error": self.failures.get(row["id"], (None, None))[1]}

@@ -55,6 +55,7 @@ import { workspaceIntent } from "./workspaceIntent";
 import { initialWorkspace, readPrimaryDocument, rememberPrimaryDocument } from "./workspaceStartup";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
+import { backgroundBoardIntent, WorkspaceBackground } from "./WorkspaceBackground";
 import { WorkspaceLayout, WorkspaceRail, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
 import { Button } from "./design-system/components/Button";
 import { IconButton } from "./design-system/components/IconButton";
@@ -223,7 +224,7 @@ export default function App() {
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
   const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; visit: number }
-    | { kind: "tasks"; observations: boolean } | null>(null);
+    | { kind: "tasks" } | { kind: "background"; task?: string; visit: number } | null>(null);
   const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number } | null>(null);
   const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
@@ -632,6 +633,10 @@ export default function App() {
       listen<{ message: number; item: string | null }>("open-reminder", (e) => {
         if (active) {
           invalidatePresentation();
+          utilityPosition.current = null;
+          setUtility(null);
+          setAnalysisView(false);
+          setStandby(false);
           restoreScroll.current = null;
           setPanel("对话");
           setFocus(e.payload.item);
@@ -1002,10 +1007,11 @@ export default function App() {
     }
   }
   function submit() {
-    if (!drafts.length && !modals.length && taskBoardIntent(input)) {
+    if (!drafts.length && !modals.length && (backgroundBoardIntent(input) || taskBoardIntent(input))) {
+      const background = backgroundBoardIntent(input);
       composerRevision.current++;
       setInput("");
-      openUtility({ kind: "tasks", observations: /在盯什么|持续观察/.test(input) });
+      openUtility(background ? { kind: "background", visit: ++utilityVisit.current } : { kind: "tasks" });
       return;
     }
     const navigation = !drafts.length && !decisionPending ? workspaceIntent(input) : null;
@@ -1095,7 +1101,7 @@ export default function App() {
       if (result.workspace_view) {
         if (!snapshot || snapshot.newer || snapshot.messages.filter(message => message.role === "用户").at(-1)?.id !== result.id
             || (snapshot.surfaces ?? []).some(requiresDecision)) return;
-        if (result.workspace_view === "tasks") openUtility({ kind: "tasks", observations: false });
+        if (result.workspace_view === "tasks") openUtility({ kind: "tasks" });
         else if (result.workspace_view === "history") {
           openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
         } else if (result.workspace_view === "sources") {
@@ -1408,6 +1414,10 @@ export default function App() {
                 </p>
               )}
               {m.detail.source && <p>来源：{m.detail.source}</p>}
+              {m.detail.observation && m.detail.background_task && <Button variant="quiet"
+                onClick={() => openUtility({ kind: "background", task: m.detail.background_task!, visit: ++utilityVisit.current })}>
+                查看监控任务
+              </Button>}
               {(data.background ?? []).filter((task) => task.source === m.id).map((task) => (
                 <div className="feedback" key={task.id}>
                   <p>{task.name} · {task.blocked ? "等待授权" : task.error ?? task.state}
@@ -1417,18 +1427,9 @@ export default function App() {
                     {firstSampleLabels[task.first_sample.state] ?? "首次采样待核实"}
                     {task.first_sample.reason && `：${task.first_sample.reason}`}
                   </p>}
-                  {([
-                    ["run", "立即运行"],
-                    [task.state === "启用" ? "pause" : "resume", task.state === "启用" ? "暂停" : "恢复"],
-                    ["stop", "停止"],
-                  ] as const).map(([action, label]) => (
-                    <Button variant="bare" key={action} disabled={busy || (action === "run" && task.blocked)}
-                      onClick={() => void run(() => call("background.action", {
-                        id: task.id, action, revision: task.revision,
-                      }), m.id)}>
-                      {label}
-                    </Button>
-                  ))}
+                  <Button variant="bare" onClick={() => openUtility({
+                    kind: "background", task: task.id, visit: ++utilityVisit.current,
+                  })}>管理后台任务</Button>
                 </div>
               ))}
               {((m.role === "用户" || m.role === "云仪") && m.status !== "生成中" && m.body.trim()) && (
@@ -1450,7 +1451,17 @@ export default function App() {
           </ActiveResourcePreview.Provider>
           </PanelExpandContext.Provider>
         </PanelFocusContext.Provider>
-        {utility?.kind === "tasks" && <WorkspaceTasks showObservations={utility.observations} online={online} observations={data.background ?? []} delegations={data.tasks}
+        {utility?.kind === "background" && <WorkspaceBackground key={utility.visit}
+          initial={utility.task} online={online} tasks={data.background ?? []}
+          canEdit={!input && !drafts.length && !focus && !panelFocus}
+          onEdit={task => {
+            if (input || drafts.length || focus || panelFocus || !online) return;
+            composerRevision.current++;
+            setInput(`修改后台任务「${task.name}」（任务编号：${task.id}）：`);
+            closeUtility();
+          }}
+          onReply={jumpFromUtility} onReconnect={() => void connect(true)} onRefresh={refresh} />}
+        {utility?.kind === "tasks" && <WorkspaceTasks online={online} delegations={data.tasks}
           onReconnect={() => void connect(true)}
           onDelegation={id => {
             leaveUtilityForResult();
@@ -1617,7 +1628,7 @@ export default function App() {
           />
           <IconButton variant="primary" icon="up" label="发送" type="submit"
             disabled={busy || (!online && (drafts.length > 0 || modals.length > 0 ||
-              !(taskBoardIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
+              !(backgroundBoardIntent(input) || taskBoardIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
               (!input.trim() && !drafts.length)}
           />
         </form>

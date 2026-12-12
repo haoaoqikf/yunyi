@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 async function suggestions(page, { calls, data, events }) {
+  page.setDefaultTimeout(18000);
   const editor = page.getByRole("textbox", { name: "消息" });
   const sent = () => calls.filter(({ method }) => method === "chat.send").map(({ params }) => params.text);
   const send = async (prompt, reply) => {
@@ -13,11 +14,41 @@ async function suggestions(page, { calls, data, events }) {
     await page.getByText(reply, { exact: true }).waitFor();
   };
 
+  const board = page.getByRole("region", { name: "后台任务", exact: true });
+  const request = async (method, params = {}) => page.evaluate(async ({method, params}) => {
+    const response = await window.__TAURI_INTERNALS__.invoke("core_request", {
+      request: {version: 1, kind: "request", id: crypto.randomUUID(), method, params},
+    });
+    if (response.error) throw new Error(response.error);
+    return response.result;
+  }, {method, params});
+  const show = async (command = "查看后台任务") => {
+    await editor.fill(command);
+    await editor.press("Enter");
+    await board.getByRole("heading", {name:"后台任务", exact:true}).waitFor();
+  };
+  const close = async () => {
+    await page.getByRole("button", { name: "返回对话", exact: true }).first().click();
+    await board.waitFor({state:"detached"});
+  };
+  await page.getByText("本地核心已连接", {exact:true}).waitFor();
+  await show();
+  await board.getByText(/还没有后台任务/).waitFor();
+  assert.equal(sent().length, 0, "打开空工作台不发模型请求");
+  await close();
   await send("看看本机当前内存占用", "本机物理内存占用 64%。");
   await send("本机内存连续 3 次超过 90% 时提醒我，恢复到 80% 后留下记录。", "内存观察已登记。");
   assert.match(sent()[1], /连续 3 次超过 90%/);
-  const task = page.locator(".feedback").filter({ hasText: "电脑物理内存观察" });
-  await task.getByText(/电脑物理内存观察 · 启用/).waitFor();
+  const card = page.locator(".feedback").filter({ hasText: "电脑物理内存观察" });
+  await card.getByText(/电脑物理内存观察 · 启用/).waitFor();
+  assert.equal(await card.getByRole("button", {name:"立即运行"}).count(), 0, "对话里只显示登记结果和管理入口");
+  await show("请帮我查看后台任务");
+  assert.equal(sent().length, 2, "查看任务不写入聊天、不调用模型");
+  assert.equal(await page.getByRole("complementary", {name:"发现", exact:true}).count(), 0);
+  const task = board.getByRole("article", { name: "电脑物理内存观察", exact: true });
+  await task.getByText(/启用.*每 1 小时.*系统通知/).waitFor();
+  await task.getByText(/下次：.+上次：未运行/).waitFor();
+  await task.getByRole("button", {name:"运行记录", exact:true}).click();
 
   const tasks = path.join(data, "tasks");
   const entries = fs.readdirSync(tasks).filter(name => /^task-\d+$/.test(name));
@@ -32,11 +63,27 @@ async function suggestions(page, { calls, data, events }) {
   }
   sample("a1", "2026-12-04T05:00:00Z", "alert", 93);
   await task.getByRole("button", { name: "立即运行" }).click();
-  await page.getByText("「电脑物理内存观察」检测到异常。当前使用率：93%；阈值：90%", {exact:true}).waitFor({timeout:6000});
+  await task.getByText(/当前使用率：93%；阈值：90%/).waitFor({timeout:12000});
+  const reminder = events.find(({name}) => name === "reminder");
+  assert.ok(reminder && Number.isInteger(reminder.data.message));
+  await page.evaluate(data => window.__deliveryDispatch(data, "open-reminder"), reminder.data);
+  await board.waitFor({state:"detached"});
+  await page.getByText("「电脑物理内存观察」检测到异常。当前使用率：93%；阈值：90%", {exact:true}).waitFor();
   assert.equal(events.filter(({ name }) => name === "reminder").length, 1);
+  await page.getByRole("button", {name:"查看监控任务", exact:true}).click();
+  await task.getByText(/当前使用率：93%；阈值：90%/).waitFor();
   sample("r1", "2026-12-04T05:05:00Z", "recovered", 77);
   await task.getByRole("button", { name: "立即运行" }).click();
-  await page.getByText("「电脑物理内存观察」已恢复。当前使用率：77%；阈值：90%", {exact:true}).waitFor();
+  await task.getByText(/当前使用率：77%；阈值：90%/).waitFor({timeout:12000});
+  await task.getByText(/上次：完成/).waitFor();
+  await businessShot(page, "T04", "background-workspace");
+  const size = page.viewportSize();
+  await page.setViewportSize({width:390,height:825});
+  await page.emulateMedia({colorScheme:"dark"});
+  assert.ok(await board.evaluate(node => node.scrollWidth <= node.clientWidth + 1), "窄窗不应横向溢出");
+  await businessShot(page, "T04", "background-workspace-dark-narrow");
+  await page.emulateMedia({colorScheme:"light"});
+  if (size) await page.setViewportSize(size);
   assert.equal(events.filter(({ name }) => name === "reminder").length, 1);
   const originalFacts = await page.evaluate(async () => {
     const reply = await window.__TAURI_INTERNALS__.invoke("core_request", {
@@ -53,9 +100,31 @@ async function suggestions(page, { calls, data, events }) {
     {usage_percent:77, threshold_percent:90}
   ], "可读文字不应改写原始观察字段或数值");
   await businessShot(page, "T04", "observation-controls");
+  const taskId = entries[0];
+  await close();
+  assert.equal((await request("background.get", {id:taskId})).state, "启用", "关闭工作台不停止任务");
+  await show("查看定时任务");
   await task.getByRole("button", { name: "暂停", exact: true }).click();
-  await task.getByText(/电脑物理内存观察 · 暂停/).waitFor();
-  console.log("PASS 对话登记仓库外观察，告警仅投递一次、恢复只写对话，并可从任务卡暂停");
+  await task.getByText(/暂停.*每 1 小时/).waitFor();
+  assert.equal(await task.getByRole("button", {name:"立即运行", exact:true}).isDisabled(), true);
+  await task.getByRole("button", { name: "恢复", exact: true }).click();
+  await task.getByText(/启用.*每 1 小时/).waitFor();
+  fs.writeFileSync(input, JSON.stringify({kind:"failed"}));
+  await task.getByRole("button", {name:"立即运行", exact:true}).click();
+  await task.getByText(/上次：失败/).waitFor();
+  await task.getByRole("button", {name:"运行记录", exact:true}).click();
+  await task.getByText(/脚本报告采集失败/).waitFor();
+  assert.equal(events.filter(({name}) => name === "reminder").length, 1);
+  await editor.fill("草稿不能被覆盖");
+  assert.equal(await task.getByRole("button",{name:"修改任务",exact:true}).isDisabled(),true);
+  await editor.clear();
+  await task.getByRole("button",{name:"修改任务",exact:true}).click();
+  await board.waitFor({state:"detached"});
+  assert.match(await editor.inputValue(), new RegExp("修改后台任务.*" + taskId));
+  assert.equal(await editor.evaluate(el => document.activeElement === el), true);
+  assert.equal(sent().length, 2, "修改入口只能填草稿，不能自动提交");
+  await editor.clear();
+  console.log("PASS 工作台独立打开，能运行、暂停、恢复、定位通知样本；关闭不停止任务，修改只填草稿");
 
   await send("做一个内存监控，使用率超80%告诉我。", "已登记内存阈值监控，每分钟检查一次。");
   const pressure = page.locator(".feedback").filter({ hasText: "物理内存 80% 监控" });
@@ -73,6 +142,13 @@ async function suggestions(page, { calls, data, events }) {
   assert.deepEqual(registered.items.find(item => item.id === monitors[0])?.schedule,
     {kind: "interval", seconds: 60}, "内存监控使用由核心保存的一分钟默认频率");
   await businessShot(page, "T04", "memory-default");
-  console.log("PASS 默认每分钟检查，错误计划由模型重试，任务启用与首采成功分开显示");
+  await show();
+  await task.getByRole("button", { name: "运行记录", exact: true }).click();
+  await task.getByRole("button", { name: "停止计划", exact: true }).click();
+  await task.getByText(/已停止.*每 1 小时/).waitFor();
+  assert.equal((await request("background.get", {id:monitors[0]})).state, "启用", "只改变选中的计划");
+  assert.equal((await request("background.get", {id:taskId})).state, "已停止");
+  await close();
+  console.log("PASS 默认每分钟检查，错误计划由模型重试，首采与启用分离；停止计划不影响其他任务");
 }
 module.exports = { suggestions };

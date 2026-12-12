@@ -373,6 +373,38 @@ export interface DiscoveryItem {
 export interface DiscoverySnapshot {
   items: DiscoveryItem[];
 }
+export interface BackgroundRun {
+  id: string;
+  state: string;
+  started: string;
+  finished: string | null;
+  diagnostic?: string | null;
+  result?: string | null;
+}
+export interface BackgroundTask {
+  id: string;
+  name: string;
+  source: number | null;
+  due: string | null;
+  state: string;
+  revision: number;
+  blocked: boolean;
+  first_sample?: { state: string; reason: string | null } | null;
+  error?: string | null;
+  last_run?: Pick<BackgroundRun, "id" | "state" | "started" | "finished">;
+  schedule: { kind: "interval"; seconds: number } | { kind: "daily"; time: string; zone: string } |
+    { kind: "once"; at: string };
+  delivery: "silent" | "conversation" | "notification";
+}
+export interface BackgroundDetail extends BackgroundTask {
+  runs: BackgroundRun[];
+  observations: {
+    id: string; source: string; subject: string; time: string; disposition: string;
+    facts: Record<string, string | number | boolean | null>;
+    message: number | null;
+  }[];
+}
+
 export interface TimelineData {
   discovery?: DiscoverySnapshot;
   streams?: ReplySnapshot[];
@@ -385,17 +417,7 @@ export interface TimelineData {
   items: Item[];
   tasks: Task[];
   surfaces?: Surface[];
-  background?: {
-    id: string;
-    name: string;
-    source: number | null;
-    due: string | null;
-    state: string;
-    revision: number;
-    blocked: boolean;
-    first_sample?: { state: string; reason: string | null } | null;
-    error?: string | null;
-  }[];
+  background?: BackgroundTask[];
 }
 export const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);

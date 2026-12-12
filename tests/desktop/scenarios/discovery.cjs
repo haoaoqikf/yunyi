@@ -52,6 +52,15 @@ async function discovery(page, { calls, request, restart, events }) {
   assert.equal(events.filter(x => x.name === "reminder").length, 0);
 
   const before = writes();
+  await box.fill("查看后台任务");
+  await box.press("Enter");
+  const background = page.getByRole("region", {name:"后台任务", exact:true});
+  await background.getByText(/还没有后台任务/).waitFor();
+  await panel.waitFor({state:"detached"});
+  assert.equal(writes(), before, "打开后台任务只切换工作区");
+  await page.getByRole("button", { name: "返回对话", exact: true }).first().click();
+  await panel.waitFor();
+  assert.ok((await items()).some(x => x.id === change.id), "工作台开合不忽略发现");
   await box.fill("正在编辑的内容");
   await panel.waitFor();
   const row = panel.getByRole("button", { name: `深入研究：${headline}`, exact: true });
