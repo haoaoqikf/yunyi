@@ -71,6 +71,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     ...(runReleaseReview && script === "delivery-fixture.py" ? ["--release-review"] : []),
     ...((runOpenUI || runFlowDesign) && script === "structured-fixture.py" ? ["--openui-check"] : []),
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
+    ...(runProgressive && script === "structured-fixture.py" ? ["--progressive"] : []),
     ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
     ...(runReadingPolish && script === "statistics-fixture.py" ? ["--reading-polish"] : []),
     ...(runCoordinateVisual && script === "statistics-fixture.py" ? ["--coordinate-visual"] : []),
@@ -193,7 +194,10 @@ async function main() {
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
-    page = await browser.newPage({ viewport: {width: 1360, height: 900} });
+    page = await browser.newPage({
+      viewport: {width: 1360, height: 900},
+      deviceScaleFactor: Number(process.env.YUNYI_TEST_DEVICE_SCALE || 1),
+    });
     const errors = [];
     const calls = [];
     page.on("pageerror", (error) => errors.push(error.message));

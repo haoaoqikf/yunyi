@@ -93,7 +93,23 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   console.log("PASS 1 显式位置指令复用原面板，普通问题不自动分屏");
 
   await page.getByRole("separator", { name: "调整对话与预览宽度" }).press("ArrowLeft");
-  await comparison.locator('[data-preview-title-mode="split"]').waitFor();
+  const recording = process.env.YUNYI_PREVIEW_RECORDING;
+  const baseline = process.env.YUNYI_PREVIEW_BASELINE === "1";
+  const cast = recording ? await page.context().newCDPSession(page) : null;
+  if (cast) {
+    fs.mkdirSync(recording, {recursive:true});
+    let frame = 0;
+    cast.on("Page.screencastFrame", ({data, sessionId, metadata}) => {
+      const file = `frame-${String(++frame).padStart(4,"0")}.jpg`;
+      fs.writeFileSync(path.join(recording, file), Buffer.from(data, "base64"));
+      fs.appendFileSync(path.join(recording, "times.jsonl"),
+        JSON.stringify({file, time:metadata.timestamp}) + "\n");
+      void cast.send("Page.screencastFrameAck", {sessionId}).catch(() => {});
+    });
+    await cast.send("Page.startScreencast", {format:"jpeg",quality:86,maxWidth:1152,maxHeight:768});
+    await page.waitForTimeout(350); // Record a steady lead-in; unrelated to correctness.
+  }
+  if (!baseline) await comparison.locator('[data-preview-title-mode="split"]').waitFor();
   await businessShot(page, "R01", "motion-preview-split");
   const composerNode = await editor.elementHandle();
   await page.evaluate(() => {
@@ -107,20 +123,27 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     requestAnimationFrame(capture);
   });
   await show(comparison, "全宽预览").click();
-  await comparison.locator('[data-preview-title-mode="full"]').waitFor();
+  if (!baseline) await comparison.locator('[data-preview-title-mode="full"]').waitFor();
   assert.equal(await composerNode.evaluate(node => node === document.querySelector(".composer textarea")), true);
-  await page.waitForFunction(() => window.__previewMotion.some(value => value !== "none"), undefined, {timeout: 2000});
-  await page.waitForFunction(() => {
+  if (!baseline) await page.waitForFunction(() => window.__previewMotion.some(value => value !== "none"), undefined, {timeout: 2000});
+  if (!baseline) await page.waitForFunction(() => {
     const title = document.querySelector('[data-preview-title-mode="full"]');
     return title && getComputedStyle(title).transform === "none";
   });
   await businessShot(page, "R01", "motion-preview-full");
   assert.equal(await slider(comparison).getAttribute("aria-valuetext"), "30 年");
+  if (cast) await page.waitForTimeout(500);
   await show(comparison, "恢复分栏").click();
+  if (cast) await page.waitForTimeout(350);
   const draft = "这段草稿来自打开确认之前";
   await editor.fill(draft);
   await show(comparison, "关闭").click();
   await noSide();
+  if (cast) {
+    await page.waitForTimeout(350);
+    await cast.send("Page.stopScreencast");
+    await cast.detach();
+  }
   assert.equal(await editor.inputValue(), draft);
   assert.equal(await slider(inChat).getAttribute("aria-valuetext"), "30 年");
   assert.equal(await graph.locator(".panel-selection").innerText(), selectedText);

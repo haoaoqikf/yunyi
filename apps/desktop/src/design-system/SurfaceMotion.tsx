@@ -73,7 +73,7 @@ export function ProgressPulse() {
   const { feedback: duration } = useSurfaceTiming();
   return <m.span className="inline-block size-[6px] shrink-0 rounded-full bg-current"
     aria-hidden="true" data-motion={duration ? "pulse" : "static"} animate={duration ? {opacity: [0.55, 1]} : {opacity: 1}}
-    transition={{duration: duration ? 1.5 : 0, repeat: duration ? 4 : 0, repeatType: "reverse", ease: "easeInOut"}} />;
+    transition={{duration: duration ? 0.85 : 0, repeat: duration ? 1 : 0, repeatType: "mirror", ease: "easeInOut"}} />;
 }
 
 
@@ -113,4 +113,12 @@ export function railRowMotion(duration: number) {
     exit: {opacity: duration ? 0 : 1, pointerEvents: "none" as const},
     transition: {duration, ease},
   };
+}
+
+
+export function FeedbackLabel({value}: {value: string}) {
+  const { feedback } = useSurfaceTiming();
+  return <m.span key={value} data-motion-feedback={feedback ? "fade" : "static"}
+    initial={feedback ? {opacity: 0.65} : false}
+    animate={{opacity: 1}} transition={{duration: feedback, ease}}>{value}</m.span>;
 }

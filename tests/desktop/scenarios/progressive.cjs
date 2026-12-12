@@ -46,7 +46,12 @@ async function progressive(page, { data, holdResponse }) {
 
   const pending = page.locator("article[id^='reply-in-progress-']");
   const heading = reply.getByRole("heading", {name: "杠杆实验原理", exact: true});
+  await pending.getByRole("status").getByText("等待模型响应", {exact: true}).waitFor();
+  assert.equal(await heading.count(), 0, "没收到模型内容时不能显示正文或伪造进度");
+  await businessShot(page, "A01", "motion-waiting-for-model");
+  advance(0);
   await heading.waitFor();
+  await businessShot(page, "A01", "motion-streaming-markdown");
   const headingHandle = await heading.elementHandle();
   await reply.locator("strong").getByText("动力臂越长，所需的力越小。", { exact: true }).waitFor();
   assert.equal(await pending.count(), 1, "未闭合的加粗在生成中已排版");
@@ -208,8 +213,15 @@ async function progressive(page, { data, holdResponse }) {
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(22, 23, 25)");
   await checkContrast(side.locator(".resource-title strong"), side, "深色预览标题");
   if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-split.png")});
+  await side.getByRole("button", {name: "全宽预览", exact: true}).click();
+  const reducedTitle = side.locator('[data-preview-title-mode="full"]');
+  await reducedTitle.waitFor();
+  assert.equal(await reducedTitle.evaluate(node => getComputedStyle(node).transform), "none",
+    "减少动效时不投影标题位置");
+  await side.getByRole("button", {name: "恢复分栏", exact: true}).click();
   await side.getByRole("button", {name: "关闭", exact: true}).click();
   await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "查看明细");
+  assert.equal(await page.locator(".surface-closing-chrome").count(), 0, "减少动效时没有离场轨迹");
   await page.getByRole("button", {name: "设置", exact: true}).click();
   const preferences = page.getByRole("main", {name: "设置"});
   const title = preferences.getByRole("heading", {name: "设置"});

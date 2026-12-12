@@ -1292,6 +1292,7 @@ export default function App() {
     && (standby || (messages.length === 0 && !data.older && !data.newer))
     && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending;
 
+  const submitting = sendingQuestion && !input.trim() && !drafts.length && !data.streams?.length;
   const nativeCaption = isTauri();
   const showSurfaces = panel === "对话" && !utility;
   return (
@@ -1534,7 +1535,7 @@ export default function App() {
           <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
         </div>}
         <form
-          className="composer"
+          className="composer" data-submitting={submitting || undefined}
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -1630,7 +1631,9 @@ export default function App() {
             onChange={(e) => { composerRevision.current++; setInput(e.target.value); }}
             placeholder={!utility && rootWorkspace ? "继续调整这项分析…" : "给云仪发消息…"}
           />
-          <IconButton variant="primary" icon="up" label="发送" type="submit"
+          {submitting && <span className="sr-only" role="status">正在提交消息</span>}
+          <IconButton variant="primary" icon={submitting ? "more" : "up"} label="发送"
+            title={submitting ? "正在提交消息" : undefined} type="submit"
             disabled={busy || (!online && (drafts.length > 0 || modals.length > 0 ||
               !(backgroundBoardIntent(input) || taskBoardIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
               (!input.trim() && !drafts.length)}

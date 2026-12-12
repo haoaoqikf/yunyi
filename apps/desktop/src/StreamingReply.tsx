@@ -1,5 +1,5 @@
 import { Disclosure } from "./design-system/components/Disclosure";
-import { ProgressPulse } from "./design-system/SurfaceMotion";
+import { FeedbackLabel, ProgressPulse } from "./design-system/SurfaceMotion";
 import {
   createContext,
   memo,
@@ -356,11 +356,11 @@ function ReplyProgress({ snapshot, hasContent, question, onStop, showStopImmedia
   }, []);
 
   const elapsed = now - started.current;
-  if (elapsed < 700 && !showStopImmediately) return null;
   const silence = now - lastUpdate.current;
   const stalled = silence >= 15_000;
   const stage = snapshot?.stage ?? "waiting_model";
-  const showLabel = elapsed >= 700 && (stalled || !hasContent || stage === "generating_web" || stage === "thinking");
+  const showLabel = stalled || !hasContent || stage === "generating_web" || stage === "thinking";
+  if (hasContent && elapsed < 700 && !showStopImmediately && !showLabel) return null;
   if (!showLabel && (question == null || !onStop)) return null;
   async function stop(question: number) {
     setStopping(true);
@@ -375,7 +375,7 @@ function ReplyProgress({ snapshot, hasContent, question, onStop, showStopImmedia
       {showLabel && (
         <span className="reply-progress-label" role="status">
           {!stalled && <ProgressPulse />}
-          {stalled ? "暂未收到新内容" : progressLabel[stage]}
+          <FeedbackLabel value={stalled ? "暂未收到新内容" : progressLabel[stage]} />
         </span>
       )}
       {stalled && <span>· 已等待 {Math.floor(silence / 1_000)} 秒</span>}

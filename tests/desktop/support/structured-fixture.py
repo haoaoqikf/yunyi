@@ -133,6 +133,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--approved-design", action="store_true")
+    parser.add_argument("--progressive", action="store_true")
     parser.add_argument("--openui-check", action="store_true")
     args = parser.parse_args()
     data = args.data_dir.resolve()
@@ -250,7 +251,7 @@ def main():
                     # 供应商甚至可能把参数误发到正文；专用回合也不能照显。
                     frame({"role": "assistant", "content": '{"component":"只用于检查有没有泄漏"}'})
                 for stage, part in enumerate(parts):
-                    if stage:
+                    if stage or args.progressive:
                         deadline = time.monotonic() + 35
                         while not (data / f"advance-{stage}").exists() and time.monotonic() < deadline:
                             time.sleep(0.025)

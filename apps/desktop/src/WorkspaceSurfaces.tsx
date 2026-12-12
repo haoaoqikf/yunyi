@@ -446,7 +446,7 @@ function describe(view: Surface): {
   };
   const { part, messageId, block } = view.panel;
   return {
-    name: `${part.title} 面板`, title: part.title,
+    name: `${part.title} 面板`, title: "预览",
     content: <div className="preview-figure">
       <Suspense fallback={<p className="resource-loading" role="status">正在加载面板…</p>}>
         <LazyPanelCard part={part} messageId={messageId} block={block} side />
