@@ -27,7 +27,7 @@ def question_kind(text):
 
 
 def local_tools_available(workdir, compact):
-    return bool(workdir) and not compact
+    return not compact
 
 
 def describe(config, granted, workdir, compact):
@@ -47,10 +47,10 @@ def describe(config, granted, workdir, compact):
         "生成对话网页并在右侧预览": "无需配置本地工作目录" if not compact else "紧凑模式，操作工具不可用",
         "下载公开文件": availability("files", True, ""),
         "文件写入与编辑": availability(
-            "files", workdir, "需配置本地工作目录"
+            "files", True, ""
         ),
         "通用 PowerShell 命令": availability(
-            "terminal", workdir, "需配置本地工作目录"
+            "terminal", True, ""
         ),
         "定时任务、持续观察与会话投递": availability("background", True, ""),
         "方案整理、数据分析、交互展示与长期偏好": "已支持",

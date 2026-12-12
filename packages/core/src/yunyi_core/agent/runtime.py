@@ -47,7 +47,7 @@ from . import capabilities as capability_state
 from .trust import ToolTrust
 from .web import web_capabilities
 from .workspaces import (
-    WorkspaceChoice, audio_only, explicit_project_read, exposes_project_write_tools,
+    WorkspaceChoice, audio_only, explicit_read_only,
     project_correction_notice, question_text, resolve_workspace,
     workspace_followup_request,
 )
@@ -104,6 +104,7 @@ def _usage_dict(usage):
 @dataclass
 class WorkspaceToolset(WrapperToolset):
     dispatch: object
+    file_paths: bool = False
 
     async def call_tool(self, name, tool_args, ctx, tool):
         # SDK capability hooks run in a context copy; pass the bound backend into
@@ -111,6 +112,8 @@ class WorkspaceToolset(WrapperToolset):
         backend = self.dispatch.backend
         if backend is None:
             raise ModelRetry("未能确认本地工具范围。")
+        if self.file_paths:
+            backend = await self.dispatch.file_workspace(ctx, tool_args.get("path"))
         return await super().call_tool(name, tool_args, replace(ctx, workspace=backend), tool)
 
 
@@ -124,6 +127,7 @@ class WorkspaceDispatch:
         self.selected = selected
         self.write_tools = write_tools
         self.backend = None
+        self.file_drives = {}
         self.blocked = ""
 
     def bind(self, ctx):
@@ -147,10 +151,31 @@ class WorkspaceDispatch:
             raise ModelRetry(self.blocked)
         if self.backend is None:
             root = self.selected.path or str(Path.home())
-            backend = WindowsWorkspace(root, read_only=self.selected.read_only or not self.selected.path or not self.write_tools)
+            backend = WindowsWorkspace(root, read_only=self.selected.read_only or not self.write_tools)
             self.backend = Workspace(backend.get_workspace(ctx, ref=None))
         ctx.workspace = self.backend
         return self.selected
+
+    async def file_workspace(self, ctx, path):
+        # FileSystem's "/" is a single drive root on Windows. Route an explicit
+        # absolute path on another drive to that drive's SDK workspace only.
+        # Keep task context, shell cwd and the normal capability check separate.
+        if not isinstance(path, str) or self.backend.platform != "windows":
+            return self.backend
+        paths = self.backend.paths
+        drive, rest = paths.splitdrive(path)
+        working_drive = paths.splitdrive(await self.backend.working_dir())[0]
+        if not drive or not self.backend.paths.isabs(path) or paths.normcase(drive) == paths.normcase(working_drive):
+            return self.backend
+        if not rest.startswith(("\\", "/")):
+            return self.backend
+        if self.selected.read_only:
+            raise ModelRetry("本轮只读范围不能切换到其他驱动器。")
+        key = paths.normcase(drive)
+        if key not in self.file_drives:
+            provider = WindowsWorkspace(drive + paths.sep, read_only=not self.write_tools)
+            self.file_drives[key] = Workspace(provider.get_workspace(ctx, ref=None))
+        return self.file_drives[key]
 
 
 @dataclass
@@ -159,7 +184,7 @@ class ScopedFileSystem(FileSystem):
 
     def get_toolset(self):
         toolset = super().get_toolset()
-        return WorkspaceToolset(toolset, self.dispatch) if self.dispatch else toolset
+        return WorkspaceToolset(toolset, self.dispatch, file_paths=True) if self.dispatch else toolset
 
 
 @dataclass
@@ -382,7 +407,7 @@ class Runtime:
             shell = ScopedShell(default_timeout=COMMAND_TIMEOUT, max_output_chars=OUTPUT_CHARS,
                                 dispatch=workspace_dispatch)
         capabilities = [ToolTrust(
-            self.trust, run, workdir, self._workspace, shell, read_only=read_only, read_target=read_target,
+            self.trust, run, workdir, shell, read_only=read_only, read_target=read_target,
             workspace_dispatch=workspace_dispatch,
         )]
         if not inquiry and not compact:
@@ -391,7 +416,8 @@ class Runtime:
             root = str(Path.home()) if workspace_dispatch else workdir or str(Path.home())
             capabilities.extend([
                 WindowsWorkspace(root),
-                ScopedFileSystem(max_read_chars=OUTPUT_CHARS, read_only=read_only or not write_tools,
+                ScopedFileSystem(root_dir=None if read_only else "/", max_read_chars=OUTPUT_CHARS,
+                                 read_only=read_only or not write_tools,
                                  dispatch=workspace_dispatch),
             ])
         if shell is not None:
@@ -435,7 +461,7 @@ class Runtime:
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
             instructions=(
                 self.instructions(compact, workdir=workdir)
-                + ("\n本轮目录严格只读。用户已指定目标，从该目录读取真实文件后回答，"
+                + ("\n本轮严格只读：不写文件、不运行通用命令。从用户目标范围读取真实文件后回答，"
                    "目录分析优先查看 README 和项目清单；如果用户指定文件，先读该文件。"
                    "不要求用户配置目录或授权写入。"
                    + (f"只可读取这一文件：{Path(read_target).name}。" if read_target else "")
@@ -731,10 +757,8 @@ class Runtime:
         inquiry = capability_state.question_kind(body) is not None
         default_workspace = self._workspace()
         former_request = workspace_followup_request(self.store, item, question, body)
-        read_policy = explicit_project_read(body)
-        writable = not read_policy and (bool(workdir) if workdir is not None else exposes_project_write_tools(
-            body, default_workspace, former_request=former_request,
-        ))
+        read_policy = explicit_read_only(body) or explicit_read_only(former_request)
+        writable = not read_policy
         run = self._create_run(question, item, workdir or "")
         if token.cancelled:
             return self._cancelled(run)
@@ -1171,8 +1195,8 @@ class Runtime:
                 if "fingerprint" in decision:
                     results.metadata[call_id]["decision_fingerprint"] = decision["fingerprint"]
         ctx = self._context(item, workdir, question, run)
-        read_policy = read_target is not None or explicit_project_read(body)
-        writable = not read_policy and exposes_project_write_tools(body, self._workspace())
+        read_policy = read_target is not None or explicit_read_only(body)
+        writable = not read_policy
         finished_scope = WorkspaceChoice(workdir, read_only=read_target is not None, read_target=read_target or "")
         dispatch = WorkspaceDispatch(
             ctx, body, self._workspace(), selected=finished_scope if workdir or read_target is not None else None,

@@ -42,14 +42,12 @@ def decision_fingerprint(name, workdir, args):
 
 
 class ToolTrust(AbstractCapability):
-    def __init__(self, trust, run, workdir, configured_workspace, shell=None, *, read_only=False,
+    def __init__(self, trust, run, workdir, shell=None, *, read_only=False,
                  read_target="", workspace_dispatch=None):
         super().__init__()
         self.trust = trust
         self.run = run
         self.workdir = workdir
-        self.configured_workspace = configured_workspace
-        self.default_workspace = configured_workspace()
         self.shell = shell
         self.read_only = read_only
         self.initial_read_only = read_only
@@ -111,8 +109,6 @@ class ToolTrust(AbstractCapability):
         async def invoke(operation, revision):
             if not self.trust.still_permits(capability, revision):
                 raise ModelRetry("全局授权已撤回，当前操作已停止。")
-            if name in _WORKSPACE_TOOLS and self.default_workspace != self.configured_workspace():
-                raise ModelRetry("工作目录已变更，请重新发起任务。")
             if name in _WORKSPACE_TOOLS and self.workdir:
                 root = Path(self.workdir)
                 if local_path_without_aliases(root) != root:

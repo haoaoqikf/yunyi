@@ -236,7 +236,7 @@ def test_pending_approval_survives_restart(tmp_path, vault):
         provider.__exit__(None, None, None)
 
 
-def test_unconfigured_workspace_exposes_only_read_tools(tmp_path, vault, monkeypatch):
+def test_unconfigured_workspace_exposes_tools_and_defers_to_global_grant(tmp_path, vault, monkeypatch):
     (tmp_path / "说明.txt").write_text("用户目录内的说明", encoding="utf-8")
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
     with harness(tmp_path, vault) as (app, provider):
@@ -249,7 +249,7 @@ def test_unconfigured_workspace_exposes_only_read_tools(tmp_path, vault, monkeyp
         first = provider.requests[0]["body"]["tools"]
         names = {entry["function"]["name"] for entry in first}
         assert {"read_file", "read_computer_specs"} <= names
-        assert not {"write_file", "edit_file", "start_command"} & names
+        assert {"write_file", "edit_file", "start_command"} <= names
         assert "用户目录内的说明" in json.dumps(provider.requests[1]["body"], ensure_ascii=False)
 
 

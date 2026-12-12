@@ -15,7 +15,6 @@ _DIRECT_POSIX = re.compile(_QUOTED + r"|" + _POSIX_PATH)
 _DIRECT = _DIRECT_WINDOWS if os.name == "nt" else _DIRECT_POSIX
 # Remove URL spans before matching Windows drive syntax ('s://…' is not drive S:).
 _WEB_URL = re.compile(r"""(?i)(?<![a-z0-9+.-])[a-z][a-z0-9+.-]+://[^\s，。；！？`"'<>]+""")
-_LOCAL_SELECTION = re.compile(r"(?:用|选|改用|就)\s*(?:第?\s*)?[一二三123]\s*(?:个|项)")
 _WINDOWS_ANCHOR = re.compile(r"^(?:[A-Za-z]:[\\/]|[\\/]{2})")
 _WRITE_OR_RUN = re.compile(
     r"修改|更改|更新|编辑|写入|写到|写个|覆盖|重命名|删除|删掉|移除|移动|创建|新建|提交|推送|拉取|"
@@ -47,7 +46,6 @@ _PROJECT = re.compile(
     re.I,
 )
 _DELIVERY = re.compile(r"(?:下载|另存|导出|保存|放)(?:到|在|进)?[^。！？]{0,33}(?:桌面|下载目录)|(?:下载|导出)这|做个网页|生成.{0,10}网页")
-_TASK_REFERENCE = re.compile(r"^\s*(?:请)?(?:接着|继续|刚才那个|上一个|用这个|在这个项目|同一个项目|改用)")
 _CORRECTION = re.compile(r"不是.{0,50}是|另一个(?:项目|仓库)|(?:项目|仓库)(?:选错|找错)|^\s*(?:改|换)用")
 _ORDINAL = re.compile(r"(?:选|用|就|改用)?\s*(?:第\s*)?([一二三123])\s*(?:个|项|个项目)[。！!\s]*$")
 _SAVE_SETTING = re.compile(r"(?:以后|默认|长期|一直|设置|配置|固定).{0,24}(?:目录|存[到在放]|放[进到在])|(?:目录).{0,18}(?:设为|改为|改成)")
@@ -143,10 +141,6 @@ def _directory(value):
     return None
 
 
-def _inside(path, root):
-    return path == root or root in path.parents
-
-
 def _known(store, default):
     candidates = [_directory(default)] if default else []
     with store.connect() as db:
@@ -182,9 +176,9 @@ def _previous(store, item, question):
         raw = metadata.get("workspace_candidates")
         if isinstance(raw, list) and all(isinstance(path, str) for path in raw):
             return (_directory(task[0]) if task else None, [path for path in map(_directory, raw) if path],
-                    row["body"] or "", metadata.get("workspace_read_target"))
+                    row["body"] or "", metadata.get("workspace_read_target") if explicit_read_only(row["body"] or "") else None)
     return (_directory(task[0]) if task else None, [], "",
-            metadata.get("workspace_read_target") if row else None)
+            metadata.get("workspace_read_target") if row and explicit_read_only(row["body"] or "") else None)
 
 
 def _previous_writes(store, question, item):
@@ -257,10 +251,14 @@ def _invalid_explicit(message):
     )
 
 
-def explicit_project_read(body):
-    """执行工具曝光的只读提示，不查询目录，也不能代替工具边界检查。"""
-    return (not setting_intent(body) and bool(next(user_path_mentions(body), None))
-            and not requests_write_or_command(body))
+def explicit_read_only(body):
+    """文件能力全局授权；仅用户明确要求只读时收紧本轮执行。"""
+    return bool(re.search(
+        r"只读|(?:只|仅)(?:允许|需要|做)?(?:读取|读文件|查看|分析|检查)|"
+        r"(?:不要|禁止|别|不得|不要去)(?:再|做|进行)?(?:写(?:入)?(?:任何)?(?:文件|磁盘)|"
+        r"(?:写入|修改|改动|改文件|执行命令|运行脚本)(?=[，,。；;！？!?\s]|$))",
+        _DIRECT.sub(" ", _WEB_URL.sub(" ", body)),
+    ))
 
 
 def project_correction_notice(store, body, item, question):
@@ -290,15 +288,6 @@ def workspace_followup_request(store, item, question, body):
     return row["body"] if row and "workspace_candidates" in json.loads(row["detail"] or "{}") else ""
 
 
-def exposes_project_write_tools(body, default, *, former_request=""):
-    """只决定可呈现的工具说明。项目查找与权限检查均不在这一步进行。"""
-    if former_request:
-        return requests_write_or_command(former_request) or requests_write_or_command(body)
-    if _READ_LEAD.search(_DIRECT.sub(" ", _WEB_URL.sub(" ", body))) and not requests_write_or_command(body):
-        return False
-    return bool(default or _PROJECT.search(body) or requests_write_or_command(body) or _LOCAL_SELECTION.search(body))
-
-
 def resolve_workspace(store, body, *, default="", item=None, question=None):
     configured = _directory(default) if default else None
     if setting_intent(body) or (_DELIVERY.search(body) and not requests_write_or_command(body)
@@ -313,33 +302,28 @@ def resolve_workspace(store, body, *, default="", item=None, question=None):
     mentions = list(dict.fromkeys(user_path_mentions(body)))
     paths = list(dict.fromkeys(user_paths(body)))
     if mentions:
-        if len(mentions) != 1 or len(paths) != 1:
+        # An ordered source and destination are not competing project choices. Only the
+        # source is a starting hint; each tool still receives its own target path.
+        distinct_roles = len(mentions) > 1 and len(paths) == len(mentions) and not re.search(
+            r"或者|二选一|哪个|任选|还是", body,
+        ) and bool(re.search(r"写到|写入|保存|存到|导出|输出到|产物|临时目录|辅助脚本", body))
+        if (len(mentions) != 1 and not distinct_roles) or not paths:
             return _invalid_explicit("这次提供了多个路径，请保留一个要处理的明确目标。"
-                                     if len(mentions) != 1 else "这个路径不是可用的本地项目或文件路径。")
+                                     if len(mentions) > 1 else "这个路径不是可用的本地项目或文件路径。")
         request = prior_request if prior_request and not project else body
-        read_only = not requests_write_or_command(request)
+        read_only = explicit_read_only(body) or explicit_read_only(request)
         raw = paths[0]
         allow_missing_file = not read_only and bool(raw.suffix)
         target = local_path_without_aliases(raw, allow_missing=allow_missing_file)
         if target is None or (not target.is_dir() and not target.is_file() and not allow_missing_file):
             return _invalid_explicit("指定路径不存在、无法访问，或不支持对此路径操作。")
-        if read_only:
-            directory = _directory(target if target.is_dir() else target.parent)
-            if directory is None:
-                return _invalid_explicit("请指定具体的项目目录或文件，不使用整块磁盘。")
-            return WorkspaceChoice(
-                str(directory), project=True, prior_request=prior_request if not project else "",
-                read_only=True, read_target=str(target) if target.is_file() else "",
-            )
-        # 显式写入沿用已知项目的已授权边界；否则只接纳用户指定的新项目。
-        roots = [root for root in known if _inside(target, root)]
-        directory = max(roots, key=lambda p: len(p.parts)) if roots else _directory(
-            target if target.is_dir() else target.parent,
+        directory = _directory(target if target.is_dir() else target.parent)
+        if directory is None:
+            return _invalid_explicit("请指定具体的项目目录或文件。")
+        return WorkspaceChoice(
+            str(directory), project=True, prior_request=prior_request if not project else "",
+            read_only=read_only, read_target=str(target) if read_only and target.is_file() else "",
         )
-        if (not directory or (not roots and (directory == Path.home().resolve() or
-                                            directory.parent == Path.home().resolve().parent))):
-            return _invalid_explicit("请指定具体的项目目录，不能将整个磁盘或用户主目录作为写入目标。")
-        return WorkspaceChoice(str(directory), project=True, prior_request=prior_request if not project else "")
     matching = [p for p in known if p.name.casefold() in body.casefold() or str(p).casefold() in body.casefold()]
     if offered and not project:
         lower = body.casefold()
@@ -357,13 +341,17 @@ def resolve_workspace(store, body, *, default="", item=None, question=None):
         index = "一二三".index(ordinal.group(1)) if ordinal.group(1) in "一二三" else int(ordinal.group(1)) - 1
         if index < len(offered):
             return WorkspaceChoice(str(offered[index]), True, prior_request=prior_request)
-    if not project and not (_TASK_REFERENCE.search(body) and previous) and not (prior_request and matching):
-        return WorkspaceChoice(str(configured or ""))
-    if _TASK_REFERENCE.search(body) and previous and (not matching or previous in matching):
-        return WorkspaceChoice(
-            str(previous), True, read_only=previous_read_target is not None and not requests_write_or_command(body),
-            read_target=previous_read_target or "",
-        )
+    if not matching and not (_NAMED_PROJECT.search(body) or _CORRECTION.search(body)):
+        # Called lazily only for local tools. The last bound project is a default
+        # for relative tools, never an authorization or an absolute path rewrite.
+        if previous:
+            read_only = explicit_read_only(body) or (
+                previous_read_target is not None and not requests_write_or_command(body)
+            )
+            return WorkspaceChoice(str(previous), True, read_only=read_only,
+                                   read_target=(previous_read_target or "") if read_only else "")
+        if not project:
+            return WorkspaceChoice(str(configured or ""), read_only=explicit_read_only(body))
     if len(matching) == 1:
         return WorkspaceChoice(str(matching[0]), True, prior_request=prior_request if not project else "")
     if len(matching) > 1:

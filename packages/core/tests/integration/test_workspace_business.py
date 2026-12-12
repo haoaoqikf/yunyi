@@ -135,7 +135,7 @@ def test_correcting_project_after_write_reports_existing_changes_without_replayi
         assert not (alternate / "README.md").exists()
 
 
-def test_quoted_project_analysis_reads_selected_repo_without_granting_write_or_shell(tmp_path, vault):
+def test_explicitly_read_only_project_analysis_reads_selected_repo_without_write_or_shell(tmp_path, vault):
     root = tmp_path / "云仪 项目"
     root.mkdir()
     (root / "README.md").write_text("项目标识：明确选择的云仪", encoding="utf-8")
@@ -147,7 +147,7 @@ def test_quoted_project_analysis_reads_selected_repo_without_granting_write_or_s
         names = {tool["function"]["name"] for tool in body["tools"]}
         assert "read_file" in names
         assert not names & {"start_command", "run_command", "shell", "write_file", "edit_file", "create_directory"}
-        assert "本轮目录严格只读" in json.dumps(body, ensure_ascii=False)
+        assert "本轮严格只读" in json.dumps(body, ensure_ascii=False)
         return {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}
 
     def answer(body):
@@ -158,7 +158,7 @@ def test_quoted_project_analysis_reads_selected_repo_without_granting_write_or_s
     with harness(tmp_path / "app", vault, steps=[read, answer]) as (app, _):
         grant(app)
         app.config.set("local_workspace", str(default))
-        question = app.handlers["chat.send"](text=f'"{root}" 分析一下，这是一个什么项目？')["id"]
+        question = app.handlers["chat.send"](text=f'"{root}" 只读分析一下，这是一个什么项目？')["id"]
         assert reply(app, question)["body"] == "这是云仪项目。"
         assert app.config.get("local_workspace")["value"] == str(default)
         assert not any(s["kind"] in ("config", "execution_trust") for s in app.handlers["timeline"]()["surfaces"])
@@ -201,7 +201,7 @@ def test_explicit_file_analysis_does_not_widen_to_siblings(tmp_path, vault):
     (root / "other.md").write_text("未指定文件中的内容", encoding="utf-8")
 
     def read(body):
-        assert "本轮目录严格只读" in json.dumps(body, ensure_ascii=False)
+        assert "本轮严格只读" in json.dumps(body, ensure_ascii=False)
         return {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}
 
     def answer(body):
@@ -211,7 +211,7 @@ def test_explicit_file_analysis_does_not_widen_to_siblings(tmp_path, vault):
 
     with harness(tmp_path / "app", vault, steps=[read, answer]) as (app, _):
         grant(app)
-        question = app.handlers["chat.send"](text=f'"{selected}" 帮我阅读这份文档')["id"]
+        question = app.handlers["chat.send"](text=f'"{selected}" 只读取这份文档')["id"]
         assert reply(app, question)["body"] == "读到了指定文件。"
         assert not app.config.get("local_workspace")["configured"]
 
@@ -229,7 +229,7 @@ def test_first_file_authority_resumes_same_explicit_read_scope(tmp_path, vault):
 
     steps = [{"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}, answer]
     with harness(tmp_path / "app", vault, steps=steps) as (app, _):
-        question = app.handlers["chat.send"](text=f'"{root}" 看看这是什么项目')["id"]
+        question = app.handlers["chat.send"](text=f'"{root}" 只读查看这是什么项目')["id"]
         surface = next(s for s in app.handlers["timeline"]()["surfaces"] if s["kind"] == "execution_trust")
         result = app.handlers["surface.act"](id=surface["id"], action="grant_all", revision=surface["revision"])
         assert result["applied"]
@@ -332,7 +332,7 @@ def test_explicit_read_rejects_delivery_before_first_local_access(tmp_path, vaul
         {"kind": "tool", "name": "download_file", "args": {"url": RECOMMENDATION_URL}}, answer,
     ]) as (app, _):
         grant(app)
-        question = app.handlers["chat.send"](text=f'"{root}" 分析项目')["id"]
+        question = app.handlers["chat.send"](text=f'"{root}" 只读分析项目')["id"]
         assert reply(app, question)["body"] == "未执行下载。"
         with app.store.connect() as db:
             assert db.execute("SELECT workdir FROM agent_run WHERE question=?", (question,)).fetchone()[0] == ""
@@ -354,3 +354,89 @@ def test_invalid_explicit_write_never_falls_back_to_configured_project(tmp_path,
         assert "不会改用默认目录" in reply(app, question)["body"]
         assert page.read_text(encoding="utf-8") == "保留原文"
         assert not missing.exists()
+
+
+def test_redraw_inherits_last_project_and_then_reads_new_project(tmp_path, vault):
+    first, other = tmp_path / "project-a", tmp_path / "project-b"
+    for path, text in ((first, "项目A架构资料"), (other, "项目B架构资料")):
+        path.mkdir()
+        (path / "README.md").write_text(text, encoding="utf-8")
+
+    def verified(text):
+        def answer(body):
+            assert text in body["messages"][-1]["content"]
+            architecture = {"type": "panel", "title": "项目架构", "layout": {
+                "type": "diagram", "kind": "architecture", "direction": "right",
+                "nodes": [{"id": "ui", "label": "界面"}, {"id": "core", "label": "核心"}],
+                "edges": [{"from": "ui", "to": "core"}],
+            }}
+            return {"kind": "text", "text": json.dumps({"body": text, "component": architecture}, ensure_ascii=False)}
+        return answer
+
+    read = {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}}
+    with harness(tmp_path / "app", vault, steps=[read, verified("项目A架构资料"),
+                                                read, verified("项目A架构资料"),
+                                                read, verified("项目B架构资料")]) as (app, _):
+        grant(app)
+        prompts = [f'"{first}" 我画一下这个项目的架构图。', "重新画一下", f'"{other}" 按这个项目的代码重新画一下']
+        for prompt, expected in zip(prompts, [first, first, other]):
+            q = app.handlers["chat.send"](text=prompt)["id"]
+            assert reply(app, q)["body"] in {"项目A架构资料", "项目B架构资料"}
+            with app.store.connect() as db:
+                assert db.execute("SELECT workdir FROM agent_run WHERE question=?", (q,)).fetchone()[0] == str(expected)
+        assert not app.config.get("local_workspace")["configured"]
+        assert not any(s["kind"] in ("execution_trust", "config") for s in app.handlers["timeline"]()["surfaces"])
+
+
+def test_global_grant_can_build_result_across_three_directories(tmp_path, vault):
+    import os
+    import re
+    import shlex
+    import sys
+    import time
+
+    source, scratch, destination = (tmp_path / name for name in ("source-project", "tmp", "output"))
+    for folder in (source, scratch, destination):
+        folder.mkdir()
+    (source / "README.md").write_text("证据", encoding="utf-8")
+    script = scratch / "build-result.py"
+    report = destination / "report.txt"
+    code = ("from pathlib import Path\nimport sys\n"
+            "Path(sys.argv[2]).write_text(Path(sys.argv[1]).read_text(encoding='utf-8'), encoding='utf-8')\n")
+    args = [sys.executable, str(script), str(source / "README.md"), str(report)]
+    command = ("& " + " ".join("'" + arg.replace("'", "''") + "'" for arg in args)
+               if os.name == "nt" else shlex.join(args))
+
+    def verify_command(body):
+        assert "证据" in body["messages"][-1]["content"]
+        return {"kind": "tool", "name": "write_file", "args": {"path": str(script), "content": code}}
+
+    def check_command(body):
+        command_id = re.search(r"ID: ([\w-]+)", body["messages"][-1]["content"]).group(1)
+        status = source / ".pydantic-ai-harness" / "shell" / command_id / "status.json"
+        for _ in range(100):
+            if status.exists() and json.loads(status.read_text(encoding="utf-8"))["exit_code"] is not None:
+                break
+            time.sleep(0.05)
+        return {"kind": "tool", "name": "check_command", "args": {"command_id": command_id}}
+
+    def verify_done(body):
+        assert "[status: finished]" in body["messages"][-1]["content"]
+        assert report.read_text(encoding="utf-8") == "证据"
+        return {"kind": "text", "text": "已生成报告。"}
+
+    with harness(tmp_path / "app", vault, steps=[
+        {"kind": "tool", "name": "read_file", "args": {"path": "README.md"}},
+        verify_command,
+        {"kind": "tool", "name": "start_command", "args": {"command": command}},
+        check_command, verify_done,
+    ]) as (app, _):
+        grant(app)
+        q = app.handlers["chat.send"](text=(
+            f'读取 "{source}" 的内容，不要修改源码，写临时脚本并运行，将产物输出到 "{destination}"。'
+        ))["id"]
+        assert reply(app, q)["body"] == "已生成报告。"
+        assert script.read_text(encoding="utf-8") == code
+        assert report.read_text(encoding="utf-8") == "证据"
+        assert (source / "README.md").read_text(encoding="utf-8") == "证据"
+        assert not any(s["kind"] in ("execution_trust", "config") for s in app.handlers["timeline"]()["surfaces"])

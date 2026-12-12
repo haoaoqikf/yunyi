@@ -40,7 +40,7 @@ def check_started_command(workdir):
 def test_overview_model_receives_live_state_and_history_without_action_tools(tmp_path):
     def answer(body):
         sent = json.dumps(body, ensure_ascii=False)
-        assert all(word in sent for word in ("没有终端", "PowerShell", "需配置本地工作目录"))
+        assert all(word in sent for word in ("没有终端", "PowerShell", "需要确认授权"))
         assert {tool["function"]["name"] for tool in body["tools"]} == {"search_history", "read_history"}
         return {"kind": "text", "text": "刚才提到的硬件信息可以用 PowerShell 查询。"}
 
