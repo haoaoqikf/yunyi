@@ -1058,7 +1058,13 @@ export default function App() {
     if (intent.kind === "conversation") {
       setStandby(false);
       setStartupAttention(undefined);
-      if (focusedPreview) contentHost.closeVisible?.();
+      if (focusedPreview && !utility) {
+        invalidateNavigation();
+        contentHost.pausePreview();
+        setTranscript(false);
+        setPausedScene("preview");
+        requestAnimationFrame(() => editor.current?.focus({preventScroll:true}));
+      } else if (focusedPreview) contentHost.closeVisible?.();
       else if (utility) closeUtility();
       else if (transcript) showTranscript(false);
       else if (rootWorkspace) exitAnalysisView();
@@ -1255,8 +1261,12 @@ export default function App() {
         await refresh();
         return;
       }
-      const snapshot = await refresh() ??
-        (result.workspace_view ? await call<TimelineData>("timeline", { at: pageEnd.current }) : undefined);
+      // A simultaneous stream/Surface event can supersede refresh without
+      // superseding this explicit user intent. Resolve its authoritative
+      // target once without republishing the timeline or overwriting a newer view.
+      const refreshed = await refresh();
+      const snapshot = refreshed ?? (canPresent() && (intent.kind === "panel" || intent.kind === "utility")
+        ? await call<TimelineData>("timeline", {at:pageEnd.current}) : undefined);
       if (!canPresent()) return;
       if (intent.kind === "locate") {
         locate(intent.id);

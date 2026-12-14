@@ -54,7 +54,7 @@ def score_fixture_cases(payload):
     if not isinstance(content, str) or not content.startswith("你是无工具的公开资讯筛选器。"):
         return None
     request = json.loads(content.split("数据：\n", 1)[1])
-    task = request["task"].casefold()
+    task = " ".join((request.get("goal", ""), request["task"])).casefold()
     output = []
     phrases = (
         ("css", ("css compatibility", "lumenmesh")),

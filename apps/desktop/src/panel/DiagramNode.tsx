@@ -1,6 +1,7 @@
 import { useContext, useId, useMemo, useState } from "react";
 import { DiagramViewport, useDiagramWidth } from "./DiagramViewport";
 import { FigureActions, FigureTitleContext } from "./figureActions";
+import { logicalReturns } from "./flowLayout";
 import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
 
 export type DiagramAttribute = { name: string; data_type?: string; key?: "primary" | "foreign" | "unique" };
@@ -35,18 +36,7 @@ const boxWidth = 148, boxHeight = 60;
 function flowRanks(node: DiagramNode) {
   const outgoing = new Map(node.nodes.map((item) => [item.id, [] as DiagramEdge[]]));
   for (const edge of node.edges) outgoing.get(edge.from)?.push(edge);
-  const visiting = new Set<string>(), done = new Set<string>(), back = new Set<DiagramEdge>();
-  function visit(id: string) {
-    if (done.has(id)) return;
-    visiting.add(id);
-    for (const edge of outgoing.get(id) ?? []) {
-      if (visiting.has(edge.to)) back.add(edge);
-      else visit(edge.to);
-    }
-    visiting.delete(id);
-    done.add(id);
-  }
-  for (const item of node.nodes) visit(item.id);
+  const back = logicalReturns(node);
 
   const ranks = new Map(node.nodes.map((item) => [item.id, 0]));
   const indegree = new Map(ranks);

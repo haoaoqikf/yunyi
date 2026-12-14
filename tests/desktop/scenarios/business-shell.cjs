@@ -13,6 +13,8 @@ async function businessShell(page, { data, calls, holdResponse }) {
   const latest = page.getByText("历史验收第 102 条", { exact: true });
   await latest.waitFor();
   assert.equal(await old.count(), 0);
+  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  await history.waitFor();
   await openOld.click();
   await old.waitFor({ state: "attached" });
   assert.equal(await latest.count(), 1, "向前加载后仍保留原记录");
@@ -159,7 +161,7 @@ async function businessShell(page, { data, calls, holdResponse }) {
 
   await editor.fill("输出一份交付长文，带分层标题和列表");
   await editor.press("Enter");
-  const document = history.locator("article[data-author=assistant][data-status=完成]").filter({
+  const document = page.getByRole("region",{name:"当前回答",exact:true}).locator("article[data-author=assistant][data-status=完成]").filter({
     has: page.getByRole("heading", { name: "交付摘要", exact: true }),
   });
   await document.getByRole("heading", { name: "实施步骤", level: 2, exact: true }).waitFor();

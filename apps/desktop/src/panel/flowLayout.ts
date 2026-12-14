@@ -7,6 +7,26 @@ export type FlowRoute = { path: string; label?: XY; source: XY; target: XY };
 export type Geometry = { width: number; height: number; boxes: Map<string, Box>; routes: Map<string, FlowRoute>; engine: "staged" | "elk" };
 export const edgeId = ({ from, to }: DiagramEdge) => from + "/" + to;
 
+// The same model-order depth-first walk supplies feedback edges for ranking
+// and drawing; layout coordinates alone cannot identify a cyclic dependency.
+export function logicalReturns(node: DiagramNode): ReadonlySet<DiagramEdge> {
+  const outgoing = new Map(node.nodes.map(item => [item.id, [] as DiagramEdge[]]));
+  for (const edge of node.edges) outgoing.get(edge.from)?.push(edge);
+  const active = new Set<string>(), seen = new Set<string>(), returns = new Set<DiagramEdge>();
+  function visit(id: string) {
+    if (seen.has(id)) return;
+    active.add(id);
+    for (const edge of outgoing.get(id) ?? []) {
+      if (active.has(edge.to)) returns.add(edge);
+      else visit(edge.to);
+    }
+    active.delete(id);
+    seen.add(id);
+  }
+  for (const item of node.nodes) visit(item.id);
+  return returns;
+}
+
 const PAD = 24;
 const LABEL_PX = 14;
 const LINE = 21;

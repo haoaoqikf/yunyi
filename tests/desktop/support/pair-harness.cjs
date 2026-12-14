@@ -7,7 +7,7 @@ const {watchHeatmapLabels, checkHeatmapLabels} = require("./heatmap-label-audit.
 
 const wide = {width:1440,height:1040};
 const narrow = {width:390,height:845};
-const split = {width:1100,height:900};
+const expanded = {width:1100,height:900};
 async function pairs(group, page, data) {
   page.setDefaultTimeout(9000);
   const batches = JSON.parse(fs.readFileSync(path.join(data,"pair-manifest.json"),"utf8"));
@@ -31,7 +31,7 @@ async function pairs(group, page, data) {
   await page.emulateMedia({reducedMotion:"reduce",colorScheme:"light"});
   await page.getByText("本地核心已连接",{exact:true}).waitFor();
   const editor = page.getByRole("textbox",{name:"消息",exact:true});
-  const answers = page.locator("article[data-author=assistant][id^='msg-']");
+  const answers = page.locator("article[data-author=assistant][data-status=完成][id^='msg-']");
   async function viewport(size, mode) {
     await page.setViewportSize(size);
     await page.emulateMedia({reducedMotion:"reduce",colorScheme:mode});
@@ -60,8 +60,8 @@ async function pairs(group, page, data) {
     assert.deepEqual(await figures.evaluateAll(nodes =>
       nodes.map(el => el.dataset.chartKind || el.dataset.diagramKind)),item.kinds);
     assert.deepEqual(await figures.evaluateAll(nodes => nodes.map(el => el.getAttribute("aria-label"))),item.titles);
-    return auditPair(panel,{narrow:mode!=="wide",compact:item.compact,
-      expectedWidth:mode==="wide"?736:mode==="narrow"?390:620});
+    return auditPair(panel,{narrow:mode==="narrow",compact:item.compact,
+      expectedWidth:mode==="wide"?736:mode==="narrow"?390:expanded.width});
   }
   async function verifyDetail(panel, item) {
     const figures = panel.getByRole("figure");
@@ -166,9 +166,18 @@ async function pairs(group, page, data) {
         await handle.dispose();
       }
       for (const figure of await panel.locator('figure[data-diagram-kind="flow"]').all()) {
-        const wires = figure.locator(".flow-link-return .react-flow__edge-path");
-        const returns = await wires.first().evaluate(first =>
-          Array.from(first.closest("figure").querySelectorAll(".flow-link-return .react-flow__edge-path"), wire => {
+        await figure.scrollIntoViewIfNeeded();
+        const feedback = figure.locator('[data-diagram-edge="fix/check"].flow-link-return .react-flow__edge-path');
+        await feedback.waitFor({state:"attached"}).catch(async error => {
+          const readback = await figure.evaluate(element => ({
+            nodes:[...element.querySelectorAll("[data-diagram-node]")].map(node=>node.getAttribute("data-diagram-node")),
+            edges:[...element.querySelectorAll("[data-diagram-edge]")].map(edge=>[edge.getAttribute("data-diagram-edge"),edge.getAttribute("class")]),
+            layout: element.querySelector(".flow-viewport")?.outerHTML.slice(0,350),
+          })).catch(()=>null);
+          throw Error(`流程图回边未绘制：${JSON.stringify(readback)}；${error.message}`);
+        });
+        const returns = await figure.evaluate(element =>
+          Array.from(element.querySelectorAll(".flow-link-return .react-flow__edge-path"), wire => {
           const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
           const pixel = color => {
             ctx.clearRect(0, 0, 1, 1);
@@ -268,10 +277,10 @@ async function pairs(group, page, data) {
     for (const row of rows) await attempt(row,"wide",()=>measure(primary(row),row,"wide"));
     await viewport(narrow,"dark");
     for (const row of rows) await attempt(row,"narrow",()=>measure(primary(row),row,"narrow"));
-    await viewport(split,"light");
+    await viewport(expanded,"light");
     for (const row of rows) await attempt(row,"preview",async ()=>{
       const panel = primary(row);
-      const trigger = panel.getByRole("button",{name:"在右侧打开",exact:true});
+      const trigger = panel.getByRole("button",{name:"展开",exact:true});
       // The label follows the responsive layout after the viewport is applied.
       await trigger.waitFor();
       assert.equal(await trigger.count(),1,"整组必须只有一个展开入口");
@@ -303,7 +312,7 @@ async function pairs(group, page, data) {
       }
       await trigger.click();
       const aside = page.getByRole("complementary",{name:`${row.id} 面板`,exact:true});
-      const close = aside.getByRole("button",{name:"关闭",exact:true});
+      const close = aside.getByRole("button",{name:"收起",exact:true});
       try {
         await aside.waitFor();
         if (firstOpen) {

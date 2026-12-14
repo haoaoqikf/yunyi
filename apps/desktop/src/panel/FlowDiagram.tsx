@@ -10,7 +10,7 @@ import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import type { DiagramNode } from "./DiagramNode";
 import { DiagramProgress, FigureActions, FigureTitleContext } from "./figureActions";
-import { edgeId, isCompactDecision, layoutFlow, staging, type FlowRoute, type Geometry } from "./flowLayout";
+import { edgeId, isCompactDecision, layoutFlow, logicalReturns, staging, type FlowRoute, type Geometry } from "./flowLayout";
 
 type PointNode = Node<{
   label: string; detail?: string; shape: string; horizontal: boolean;
@@ -26,13 +26,13 @@ function Step({id, data}: NodeProps<PointNode>) {
     <span title={[data.label, data.detail].filter(Boolean).join(" · ")}>{data.label}</span>
   </>;
   return <div className="flow-node" data-kind={data.shape} data-diamond={diamond || undefined} data-diagram-node={id} data-inspected={data.active || undefined}>
-    <Handle className="flow-hidden-handle" type="target" position={data.horizontal ? Position.Left : Position.Top} isConnectable={false} />
+    <Handle id="in" className="flow-hidden-handle" type="target" position={data.horizontal ? Position.Left : Position.Top} isConnectable={false} />
     {diamond && <svg className="flow-decision-shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
       <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" />
     </svg>}
     {data.inspect ? <button type="button" className="flow-node-action nodrag nopan"
       onClick={data.inspect} aria-pressed={data.active} aria-controls={data.detailsId}>{words}</button> : words}
-    <Handle className="flow-hidden-handle" type="source" position={data.horizontal ? Position.Right : Position.Bottom} isConnectable={false} />
+    <Handle id="out" className="flow-hidden-handle" type="source" position={data.horizontal ? Position.Right : Position.Bottom} isConnectable={false} />
   </div>;
 }
 function Connection({ id, markerEnd, label, data }: EdgeProps<Link>) {
@@ -66,9 +66,10 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string>();
   const detailsId = useId();
-  const key = JSON.stringify(node);
+  const key = useMemo(() => JSON.stringify(node), [node]);
   const [done, setDone] = useState<{key: string; data: Geometry} | null>(null);
   const preset = useMemo(() => staging(node), [node]);
+  const feedbackEdges = useMemo(() => logicalReturns(node), [node]);
   useEffect(() => {
     if (active || node.nodes.length < 2) return;
     let current = true;
@@ -104,7 +105,16 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
 
   const nodes: PointNode[] = node.nodes.flatMap(item => {
     const box = geometry.boxes.get(item.id);
+    // ELK or the staged layout already knows the node bounds. Seed the
+    // invisible ports so a newly mounted/previously skipped diagram need not
+    // wait for React Flow's DOM measurements before exposing its real edges.
     return box ? [{id: item.id, type: "flow-card", width: box.width, height: box.height,
+      handles: [
+        {id:"in",type:"target",position:horizontal?Position.Left:Position.Top,
+          x:horizontal?0:box.width/2,y:horizontal?box.height/2:0},
+        {id:"out",type:"source",position:horizontal?Position.Right:Position.Bottom,
+          x:horizontal?box.width:box.width/2,y:horizontal?box.height/2:box.height},
+      ],
       position: {x: box.x, y: box.y}, data: {
         label: item.label, detail: item.detail, shape: item.shape ?? "process", horizontal, detailsId,
         active: selectedNode?.id === item.id,
@@ -117,8 +127,8 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
     const route = geometry.routes.get(id);
     const source = geometry.boxes.get(edge.from), target = geometry.boxes.get(edge.to);
     if (!route || !source || !target) return [];
-    const returning = horizontal ? target.x < source.x : target.y < source.y;
-    return [{id, type: "flow-link", source: edge.from, target: edge.to, label: edge.label,
+    const returning = feedbackEdges.has(edge) || (horizontal ? target.x < source.x : target.y < source.y);
+    return [{id, type: "flow-link", source: edge.from, target: edge.to, sourceHandle:"out",targetHandle:"in", label: edge.label,
       markerEnd: {type: MarkerType.ArrowClosed, width: 13, height: 13, color: "var(--flow-wire)"},
       selectable: false, focusable: false, data: {route, returning}}];
   });
@@ -130,7 +140,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
     <DiagramViewport label={label} flow={{layout:geometry.engine, streaming:active}}>
       <div className="flow-canvas" style={{width: geometry.width, height: geometry.height}}>
         {nodes.length > 0 && <ReactFlow<PointNode, Link>
-          ref={prepareFlowRenderer}
+          ref={prepareFlowRenderer} id={detailsId+"-flow"}
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           defaultViewport={viewport} minZoom={1} maxZoom={1}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}

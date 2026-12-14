@@ -45,7 +45,7 @@ async function matrix(group, page, calls) {
   }
 
   async function checkWindowDock(reply) {
-    // 历史消息累积后，从后面的图块定位到可见区，并尝试滚到外层底部。
+    // 当前问题较短时无需滚动；长内容只有主区滚动，外层与控件保持固定。
     const state = await reply.evaluate(el => {
       const root = document.scrollingElement;
       const area = document.querySelector(".thread");
@@ -53,17 +53,22 @@ async function matrix(group, page, calls) {
       const toolbar = document.querySelector(".toolbar");
       const before = dock.getBoundingClientRect().bottom;
       el.scrollIntoView({block:"start",behavior:"instant"});
+      const at = area.scrollTop;
+      area.scrollTop = area.scrollHeight;
+      const bottom = area.scrollTop;
+      area.scrollTop = at;
       window.scrollTo(0,root.scrollHeight);
       return {
         scrollY: window.scrollY,
         documentOverflow: root.scrollHeight - root.clientHeight,
         bodyHeight: area.scrollHeight - area.clientHeight,
+        bottom,
         toolbarTop: toolbar.getBoundingClientRect().top,
         dockMove: dock.getBoundingClientRect().bottom - before,
         dockGap: innerHeight - dock.getBoundingClientRect().bottom,
       };
     });
-    assert(state.bodyHeight > 0, "长回答必须有可滚动的正文");
+    assert(Math.abs(state.bottom - Math.max(0,state.bodyHeight)) <= 1, "当前回答实际溢出时应能滚到底部");
     assert(state.documentOverflow <= 1 && state.scrollY === 0, "外层页面不得出现第二个滚动区：" + JSON.stringify(state));
     assert(Math.abs(state.toolbarTop) <= 1 && Math.abs(state.dockMove) <= 1 &&
       state.dockGap >= 0 && state.dockGap <= 32, "滚动正文后工具栏与输入框仍留在原位：" + JSON.stringify(state));
@@ -87,7 +92,7 @@ async function matrix(group, page, calls) {
       assert((await figure.getAttribute("aria-label"))?.trim(), "每张图需有可识别的名称");
     }
     for (const panel of await reply.locator("section.panel").all()) {
-      assert((await panel.getByRole("button",{name:"在右侧打开",exact:true}).count()) <= 1, "不重复展开整组");
+      assert((await panel.getByRole("button",{name:"展开",exact:true}).count()) <= 1, "不重复展开整组");
     }
   }
 

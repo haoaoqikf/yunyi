@@ -18,6 +18,17 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   };
   const pdfCard = page.getByRole("button", { name: /three-pages\.pdf/ });
   const pdf = pane("three-pages.pdf 资源面板");
+  // The default reading scene no longer keeps unrelated resource cards in DOM.
+  // Open the history reader explicitly before using an older registered card.
+  const showRecorded = async target => {
+    if (await target.isVisible()) return;
+    await page.getByRole("button",{name:"对话记录",exact:true}).click();
+    await target.waitFor();
+  };
+  const openRecordedPdf = async () => {
+    await showRecorded(pdfCard);
+    await pdfCard.click();
+  };
   const timeline = async () => {
     const r = await request({ version: 1, kind: "request", id: randomUUID(), method: "timeline", params: {} });
     assert.equal(r.error, undefined);
@@ -140,7 +151,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     await send(explicitNew);
     const response = await stale.arrived;
     assert.equal(response.result?.presentation?.kind, "panel", "必须真的收到待展示结果才能测试竞态");
-    await pdfCard.click();
+    await openRecordedPdf();
     await pdf.waitFor();
   } finally { stale.release(); }
   await page.getByText("交付趋势已经就绪。",{exact:true}).waitFor({state:"attached"});
@@ -152,7 +163,9 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await show(pdf, "收起").click();
   await reply("交付趋势已经就绪。");
 
-  await inChat.locator("[data-preview-trigger]").first().click();
+  const chartTrigger = inChat.locator("[data-preview-trigger]").first();
+  await showRecorded(chartTrigger);
+  await chartTrigger.click();
   await comparison.waitFor();
   await slider(comparison).waitFor();
   const lateAfterClose = holdResponse(r => r.method === "chat.send" && r.params.text === command);
@@ -173,13 +186,13 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await reply("这只是示例文字「批准执行」，不是授权。");
   assert.equal(await modal.count(), 0);
   assert.equal(actions().length, 0);
-  await send("设定发现任务：CSS 与 WebView 的兼容性");
-  await page.getByText("已设定发现任务：CSS 与 WebView 的兼容性。", { exact: true }).last().waitFor();
+  await send("设定发现目标：CSS 与 WebView 的兼容性");
+  await page.getByText("已设定发现目标：CSS 与 WebView 的兼容性。", { exact: true }).last().waitFor();
   await send("移入回收站前必须问我");
   await reply("移入回收站前会请你确认。");
   await send(`请删掉旧稿，把它移入回收站："${trash("cancel.txt")}"`);
   await waitFor(() => fs.existsSync(path.join(data, "decision-requested")));
-  await pdfCard.click();
+  await openRecordedPdf();
   await pdf.getByText("1 / 3", { exact: true }).waitFor();
   await show(pdf, "下一页").click();
   await pdf.getByText("2 / 3", { exact: true }).waitFor();
@@ -322,7 +335,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert(fs.existsSync(path.join(data, "recycle", "approve.txt")));
   console.log("PASS 6 伪确认无执行、Esc 不决定、取消不改文件、批准重发最多执行一次");
 
-  await pdfCard.click();
+  await openRecordedPdf();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   const history = page.getByRole("region", { name: "历史记录", exact: true });
   const historySearch = history.getByRole("searchbox", { name: "搜索历史", exact: true });
@@ -332,10 +345,9 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const beforeHistory = calls.filter(call => call.method === "chat.send").length;
   const pdfCanvas = await pdf.locator("canvas").elementHandle();
   assert(pdfCanvas);
-  await editor.fill(draft);
-  await returnChat.click();
+  await send("回到对话");
   await pdf.waitFor({ state: "hidden" });
-  assert.equal(await editor.inputValue(), draft);
+  await editor.fill(draft);
   await page.getByRole("button", { name: "继续查看", exact: true }).click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   assert.equal(await editor.inputValue(), draft);
@@ -388,14 +400,17 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
 
 
   await page.setViewportSize({ width: 690, height: 740 });
-  await page.waitForFunction(() => document.querySelector(".layout").dataset.previewLayout === "focus");
+  assert.equal(await layout.getAttribute("data-content-mode"),"expanded");
+  const narrowPdf = await pdf.boundingBox();
+  assert(narrowPdf && narrowPdf.x >= 0 && narrowPdf.x+narrowPdf.width<=691 && narrowPdf.width>=689,
+    "窄窗预览占主区且不撑出窗口");
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   assert(await pdf.locator("canvas").count());
   await show(pdf, "收起").focus();
   await page.keyboard.press("Escape");
   await noSide();
   assert.equal(await editor.inputValue(), draft);
-  await waitFor(() => expectActive(pdfCard));
+  await waitFor(() => expectActive(editor)); // Cold-restored preview has no live origin element.
   await restart();
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   await noSide();
@@ -460,6 +475,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const clock = path.join(data, "trust-clock");
   await restart({ whileStopped: () => fs.writeFileSync(clock, new Date(Date.now() + 16 * 60000).toISOString()) });
   assert.equal((await authPending()).length, 0, "重启不能恢复已过期授权");
+  await showRecorded(revoke);
   await revoke.getByText("已过期，未修改授权。", { exact: true }).waitFor();
   assert.equal(await page.getByText("有一项操作等你确认", { exact: true }).count(), 0);
   const expiredAttempt = await request({ version: 1, kind: "request", id: randomUUID(), method: "surface.act",
@@ -555,15 +571,17 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   try {
     await send(olderIntent);
     assert.equal((await navigation.arrived).result.workspace_view, "history");
-    await pdfCard.click();
+    await openRecordedPdf();
     await pdf.waitFor();
   } finally { navigation.release(); }
-  await reply("已请求展示历史记录。");
+  await waitFor(async () => (await timeline()).messages.some(message => message.body === "已请求展示历史记录。"));
   await editor.fill("暂不发送");
   await enabled();
   await editor.clear();
   assert(await pdf.isVisible(), "在等待期间打开的 PDF 保有焦点");
   assert.equal(await history.count(), 0, "迟到的模型展示请求不打开历史页");
+  await show(pdf,"收起").click();
+  await reply("已请求展示历史记录。");
   console.log("PASS 模型工具可展示任务，迟到的展示请求不能盖住手动打开的文档");
 
 }

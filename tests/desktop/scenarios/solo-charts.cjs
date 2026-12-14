@@ -154,12 +154,12 @@ async function runSoloCharts(page, data, group) {
       const aside = page.locator(".resource-panel[data-figure]");
       const copy = aside.getByRole("figure",{name:item.title,exact:true});
       await copy.waitFor();
-      assert.equal(await figure.count(),0,"右侧查看不能额外保留同一张活动图");
+      assert.equal(await figure.count(),0,"主区展开不能额外保留同一张活动图");
       result.preview=await auditPair(aside.locator(".preview-figure"),{figureCount:1,narrow:true});
       if (["pie","ring"].includes(item.kind)) result.preview.legend = await verifyCircularLegend(copy, "preview");
       if (item.kind === "bar") await assertShortBarTicks(copy);
       await save(copy,item,"preview");
-      await aside.getByRole("button",{name:"关闭",exact:true}).click();
+      await aside.getByRole("button",{name:"收起",exact:true}).click();
       await open.waitFor();
       assert(await open.evaluate(el=>document.activeElement===el));
       if (item.kind==="gantt") {
@@ -176,7 +176,7 @@ async function runSoloCharts(page, data, group) {
       console.log("PASS", item.id, item.kind);
     } catch(error) {
       const aside = page.locator(".resource-panel[data-figure]");
-      const close = aside.getByRole("button",{name:"关闭",exact:true});
+      const close = aside.getByRole("button",{name:"收起",exact:true});
       if (await close.isVisible()) await close.click().catch(()=>{});
       result.status="fail";
       result.error=String(error.message).slice(0,800);

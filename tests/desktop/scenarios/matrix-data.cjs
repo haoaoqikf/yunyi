@@ -180,6 +180,7 @@ async function run({page, ask, verify, shot}) {
       await narrowAmount.press("Enter");
       assert.match(await recordList.locator("li").first().locator(".disclosure-trigger").innerText(),/备件\s*18/);
       await narrowAmount.press("Enter");
+      assert.match(await recordList.locator("li").first().locator(".disclosure-trigger").innerText(),/运输\s*6/);
       await page.setViewportSize({width:1100,height:900});
       const trigger = frame.getByRole("button",{name:"展开",exact:true});
       await trigger.click();
@@ -189,13 +190,15 @@ async function run({page, ask, verify, shot}) {
       await sideTable.or(sideRecords).waitFor();
       if (await sideTable.isVisible()) {
         await readable(sideTable,"分栏");
+        assert.match(await sideTable.getByRole("row").nth(1).innerText(), /运输\s*6/, "展开保留升序");
         await sideTable.getByRole("button",{name:"支出（万元）"}).press("Enter");
-        assert.match(await sideTable.getByRole("row").nth(1).innerText(), /运输\s*6/);
+        assert.match(await sideTable.getByRole("row").nth(1).innerText(), /备件\s*18/);
         await sideTable.getByRole("cell",{name:/完整标记END/}).waitFor();
       } else {
         await sideRecords.locator(".compact-table-sort > .disclosure-trigger").press("Enter");
+        assert.match(await sideRecords.locator("li").first().locator(".disclosure-trigger").innerText(),/运输\s*6/, "展开保留升序");
         await sideRecords.getByRole("button",{name:"支出（万元）",exact:true}).press("Enter");
-        assert.match(await sideRecords.locator("li").first().locator(".disclosure-trigger").innerText(),/运输\s*6/);
+        assert.match(await sideRecords.locator("li").first().locator(".disclosure-trigger").innerText(),/备件\s*18/);
         const record = sideRecords.locator("li").filter({hasText:"备件"});
         await record.locator(".disclosure-trigger").press("Enter");
         await record.getByText(/完整标记END/).waitFor();

@@ -28,7 +28,7 @@ const labels = {statistical:"统计＋统计",mixed:"统计＋工程",engineerin
 const counts = {statistical:0,mixed:0,engineering:0};
 const csv = value => '"' + String(value??"").replaceAll('"','""') + '"';
 const series = [["编号","组合","图 A 类型","图 B 类型","图 A","图 B",
-  "宽窗","宽窗排列","窄窗深色","窄窗排列","右侧分栏","分栏排列","检测详情"]];
+  "宽窗","宽窗排列","窄窗深色","窄窗排列","主区展开","展开排列","检测详情"]];
 for (const {entry} of rows) {
   assert.equal(entry.kinds.length,2);
   const key = [...entry.kinds].sort().join("/");
