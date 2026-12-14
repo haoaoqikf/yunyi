@@ -187,7 +187,12 @@ def reading_polish():
                           ensure_ascii=False)
     return [reply("## 周五专注时间最长\n\n周五达到 **6 小时**，是本周最高。","本周专注",bar),
             reply("这几家的报价需按交付范围一起看。","报价对照",table),
-            "已核对选中的报价。"]
+            "已核对选中的报价。",
+            "\n\n".join(
+                f"第 {index} 段。"
+                + "同一篇长回答会随窗口重新换行，读者应该保持在当前章节。" * (12 if index == 8 else 3)
+                for index in range(1, 19)
+            ) + "\n\n长回复验收结束。"]
 
 
 def main():

@@ -531,7 +531,7 @@ button:disabled {
   scroll-margin: var(--space-3);
   overflow-wrap: anywhere;
 }
-.thread > article[data-author="user"] { padding-block: 0 var(--space-5); }
+.thread > article[data-author="user"] { padding-block: 0; }
 .thread > article[data-author="assistant"] { padding-block: var(--space-2) var(--reading-group-gap); }
 .thread > article[data-author="user"] > .body {
   display: inline-block;
@@ -542,7 +542,7 @@ button:disabled {
   text-align: start;
   font: var(--text-body) var(--font-ui);
 }
-.thread > article[data-author="user"] > :is(.meta, .message-resources) { justify-content: flex-end; }
+.thread > article[data-author="user"] > .message-resources { justify-content: flex-end; }
 .meta {
   display: flex;
   align-items: center;
@@ -622,15 +622,21 @@ article[data-author="user"] {
   align-items: flex-end;
   position: relative;
 }
-article[data-author="user"] > .meta {
-  position:absolute; inset-inline-end:32px; inset-block-end:0; min-height:24px; align-items:center;
+.user-message-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0 var(--space-2);
+  max-inline-size: 100%;
+  min-block-size: 24px;
 }
-article[data-author="user"] > .message-copy {
-  position:absolute; inset-inline-end:0; inset-block-end:0; min-height:24px;
-}
-article[data-author="user"] .meta time { opacity:0; }
-article[data-author="user"]:hover .meta time,
-article[data-author="user"]:focus-within .meta time { opacity:1; }
+.user-message-footer .meta { justify-content: flex-end; }
+.user-message-footer .message-copy { margin-block-start: 0; min-block-size: 24px; }
+.user-message-footer time { opacity: 0; }
+article:hover > .user-message-footer time,
+article:focus-within > .user-message-footer time { opacity: 1; }
+@media (hover: none) { .user-message-footer time { opacity: 1; } }
 /* Identity and time anchor both plain and tool-assisted replies. */
 .thread > article[data-author="assistant"] > .meta { min-block-size: 22px; }
 .thread > article[data-author="assistant"] > .meta + .body { margin-block-start: var(--space-3); }

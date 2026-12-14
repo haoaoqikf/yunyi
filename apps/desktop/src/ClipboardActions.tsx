@@ -115,11 +115,10 @@ export function MessageCopy({ author }: { author: "user" | "assistant" }) {
   const label = author === "user" ? "复制提问" : "复制回答";
   return (
     <div className="message-copy" data-feedback={status ? "" : undefined}>
-      {author === "user" && <span className="message-copy-feedback" role="status">{status}</span>}
-      <Button ref={ref} variant="quiet" onClick={() => void copy()} aria-label={label} title={label}>
+      <Button ref={ref} variant="quiet" onClick={() => void copy()} aria-label={label} title={status || label}>
         <Icon name={status === "已复制" ? "check" : "copy"} size="tiny" />
       </Button>
-      {author === "assistant" && <span className="message-copy-feedback" role="status">{status}</span>}
+      <span className={!status || status === "已复制" ? "sr-only" : undefined} role="status">{status}</span>
     </div>
   );
 }

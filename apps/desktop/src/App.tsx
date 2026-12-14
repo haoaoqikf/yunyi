@@ -1,5 +1,6 @@
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { PreviewSplit } from "./previewLayout";
+import { useThreadResize } from "./threadResize";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLinkContext } from "./webLink";
 import type { ReactNode } from "react";
@@ -1295,6 +1296,8 @@ export default function App() {
   const submitting = sendingQuestion && !input.trim() && !drafts.length && !data.streams?.length;
   const nativeCaption = isTauri();
   const showSurfaces = panel === "对话" && !utility;
+  const threadVisible = showSurfaces && !focusedPreview && !welcome && !rootWorkspace;
+  const onThreadScroll = useThreadResize(thread, followTail, threadVisible);
   return (
     <WebLinkContext.Provider value={sideSurface.openWeb}>
     <WorkspaceLayout
@@ -1347,14 +1350,10 @@ export default function App() {
           <PanelExpandContext.Provider value={sideSurface.panelPreview}>
           <ActiveResourcePreview.Provider value={sideSurface.resourcePreview}>
           <section
-            className="thread" hidden={focusedPreview || welcome || Boolean(rootWorkspace) || Boolean(utility)}
+            className="thread" hidden={!threadVisible}
             aria-label="连续对话"
             ref={thread}
-            onScroll={(event) => {
-              const el = event.currentTarget;
-              followTail.current =
-                el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-            }}
+            onScroll={onThreadScroll}
           >
           {data.older && (
             <Button variant="bare" disabled={loadingEarlier} onClick={loadEarlier}>
@@ -1370,6 +1369,16 @@ export default function App() {
             // 等待确认时没有流式回答，原位置的任务停止并不下移。
             const shareStop = (surface: Surface) => m.status === "生成中"
               && surface.payload.state === "执行中" && surface.actions.some(action => action.id === "stop");
+            const userMessage = m.role === "用户";
+            const copyable = (userMessage || m.role === "云仪") && m.status !== "生成中" && m.body.trim();
+            const messageMeta = <div className="meta">
+              {!userMessage && <BrandMark />}
+              {!userMessage && <b>{m.role}</b>}
+              {m.detail.classroom && <small>课堂演练</small>}
+              {m.item && <span>{m.item}</span>}
+              <time dateTime={m.created} tabIndex={userMessage ? 0 : undefined}>{localTime(m.created)}</time>
+              {(m.status === "回答中断" || m.status === "已停止") && <small>{m.status}</small>}
+            </div>;
             return <article
               key={
                 m.role === "云仪" && m.reply_to ? "reply-" + m.reply_to : m.id
@@ -1379,14 +1388,7 @@ export default function App() {
               data-status={m.status}
               className={anchor === m.id ? "highlight" : ""}
             >
-              <div className="meta">
-                {m.role !== "用户" && <BrandMark />}
-                {m.role !== "用户" && <b>{m.role}</b>}
-                {m.detail.classroom && <small>课堂演练</small>}
-                {m.item && <span>{m.item}</span>}
-                <time dateTime={m.created} tabIndex={m.role === "用户" ? 0 : undefined}>{localTime(m.created)}</time>
-                {(m.status === "回答中断" || m.status === "已停止") && <small>{m.status}</small>}
-              </div>
+              {m.role !== "用户" && messageMeta}
               {runs.map(surface => slot(surface, undefined, shareStop(surface)))}
               <MessageContent
                 message={m}
@@ -1435,10 +1437,12 @@ export default function App() {
                   })}>管理后台任务</Button>
                 </div>
               ))}
-              {((m.role === "用户" || m.role === "云仪") && m.status !== "生成中" && m.body.trim()) && (
-                <MessageCopy author={m.role === "用户" ? "user" : "assistant"} />
-              )}
+              {!userMessage && Boolean(copyable) && <MessageCopy author="assistant" />}
               {messageSurfaces(m.id)}
+              {userMessage && <div className="user-message-footer">
+                {messageMeta}
+                {Boolean(copyable) && <MessageCopy author="user" />}
+              </div>}
             </article>;
           })}
           {data.tasks.map((t) => (

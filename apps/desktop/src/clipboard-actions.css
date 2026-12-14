@@ -17,8 +17,8 @@
   min-height: 26px;
   padding: 0;
 }
-article:hover > .message-copy,
-article:focus-within > .message-copy,
+article:hover .message-copy,
+article:focus-within .message-copy,
 .message-copy[data-feedback] { opacity: 1; }
 @media (hover: none) { .message-copy { opacity: 1; } }
 .selection-copy-menu {

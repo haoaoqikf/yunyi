@@ -67,5 +67,48 @@ async function readingPolish(page, calls) {
   const sent = calls.findLast(entry => entry.method === "chat.send");
   assert.match(JSON.stringify(sent), /滨浦工程.*厂门交货/);
   console.log("PASS 阅读列、预览、长表窄态、表格共用排序、键盘展开、选行追问");
+
+  await page.setViewportSize(wide);
+  await ask("给我一份完整的长篇说明");
+  const long = answer.filter({hasText:"长回复验收结束。"}).last();
+  await long.waitFor();
+  const timeline = page.locator(".thread");
+  const scroller = await timeline.elementHandle();
+  const atBottom = () => page.waitForFunction(el => el.scrollHeight - el.scrollTop - el.clientHeight <= 2, scroller,
+    {timeout:3500});
+  await atBottom();
+  await page.setViewportSize({width:wide.width,height:610});
+  await atBottom();
+  await page.setViewportSize(narrow);
+  await atBottom();
+  await page.setViewportSize(wide);
+  await atBottom();
+
+  const paragraph = long.locator(".markdown > p").filter({hasText:/^第 8 段。/});
+  const handle = await paragraph.elementHandle();
+  const atParagraph = () => page.waitForFunction(p => {
+    const el = p.closest(".thread");
+    return Math.abs(p.getBoundingClientRect().top - el.getBoundingClientRect().top - 8) <= 2;
+  }, handle, {timeout:3500});
+  const settled = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await paragraph.evaluate(p => {
+    const el = p.closest(".thread");
+    el.scrollTop += p.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+  });
+  await atParagraph();
+  await settled();
+  for (const size of [narrow, wide]) {
+    await page.setViewportSize(size);
+    await atParagraph();
+    await settled();
+  }
+  const superTall = await timeline.evaluate(el => el.scrollHeight + 250);
+  await page.setViewportSize({width:wide.width,height:superTall});
+  await page.waitForFunction(el => el.scrollTop === 0 && el.scrollHeight <= el.clientHeight,
+    scroller, {timeout:3500});
+  await settled();
+  await page.setViewportSize(wide);
+  await atParagraph();
+  console.log("PASS 窗口缩放保留最新答复底部、长回复中的阅读位置及临时无滚动条恢复");
 }
 module.exports = {readingPolish};

@@ -79,8 +79,21 @@ async function clipboard(page, { alreadyDelivered = false } = {}) {
   const userCopy = user.getByRole("button", { name: "复制提问", exact: true });
   await userCopy.focus();
   assert.equal(await userCopy.evaluate(node => getComputedStyle(node.parentElement).opacity), "1");
+  const userTime = user.locator("time");
+  const before = await userTime.boundingBox();
   await userCopy.press("Enter");
-  await user.getByRole("status").filter({ hasText: "已复制" }).waitFor();
+  const success = user.getByRole("status").filter({ hasText: "已复制" });
+  await success.waitFor();
+  assert.equal(await userCopy.getAttribute("title"), "已复制");
+  assert.equal(await success.evaluate(el => el.classList.contains("sr-only")), true,
+    "复制成功只显示原位勾号，屏幕阅读器仍能收到文字");
+  const after = await userTime.boundingBox();
+  const action = await userCopy.boundingBox();
+  assert.deepEqual(after, before, "复制状态不会挤动时间");
+  assert(after.x + after.width <= action.x, "时间与复制按钮分别占位");
+  await userCopy.click();
+  await success.waitFor();
+  await businessShot(page, "S06", "user-copy-feedback");
   await paste(question);
 
   await reply.hover();
