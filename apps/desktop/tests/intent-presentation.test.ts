@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decidePresentation, readingMessages } from "../src/intentPresentation";
+import { decidePresentation, readingMessages, sameWorkspaceScope } from "../src/intentPresentation";
 import type { ChatMessage } from "../src/client";
 
 const message = (id: number, role: string, status = "完成", reply_to: number | null = null): ChatMessage =>
@@ -23,4 +23,13 @@ describe("intent presentation", () => {
     expect(decidePresentation({id:2, structured:10}, current)).toEqual({kind:"keep"});
     expect(decidePresentation({id:3, structured:20}, current)).toEqual({kind:"workspace",task:{kind:"structured",id:20}});
   });
+  it("accepts only a layout carrying the visible task and version", () => {
+    const scope = {kind:"structured", id:10, version:2} as const;
+    expect(decidePresentation({id:3, workspace_view:"compare_results", workspace_scope:scope},{}))
+      .toEqual({kind:"composition", arrangement:"compare", scope});
+    expect(sameWorkspaceScope(scope,scope)).toBe(true);
+    expect(sameWorkspaceScope(scope,undefined)).toBe(false);
+    expect(sameWorkspaceScope(scope,{...scope,version:1})).toBe(false);
+  });
+
 });

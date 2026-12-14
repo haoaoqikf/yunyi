@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ResultBlocks, type ResultArrangement } from "./design-system/components/ResultBlocks";
 import { ContentComparison } from "./design-system/components/ContentComparison";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./design-system/components/Table";
 import { Disclosure } from "./design-system/components/Disclosure";
@@ -189,9 +190,10 @@ function CsvRevisionComparison({ snapshot, onOpen }: { snapshot: StructuredSnaps
   </Disclosure>;
 }
 
-export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, evidenceRow, onOpen, action, response }: {
+export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, evidenceRow, onOpen, action, response, arrangement = "flow" }: {
   snapshot: StructuredSnapshot; inspect: (key?: string) => void;
   response?: ReactNode;
+  arrangement?: ResultArrangement;
   evidenceVisible: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
 }) {
   const heading = useId();
@@ -259,20 +261,19 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
     {snapshot.controls?.filter(entry => !entry.rowKey).map((entry, i) =>
       <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
     {snapshot.domain === "csv" && <CsvControls key={snapshot.id} snapshot={snapshot} action={action} />}
-    {snapshot.domain === "csv" && snapshot.version > 1 && snapshot.status === "complete" && snapshot.selection?.group &&
-      <CsvRevisionComparison key={`${snapshot.id}:${snapshot.version}`} snapshot={snapshot} onOpen={onOpen} />}
     {snapshot.geography && <CsvLocationMap key={`${snapshot.id}:${snapshot.version}`} value={snapshot.geography}
       selected={evidenceRow} onSelect={inspect} />}
     {locationMaterial && <Button variant="quiet" onClick={() => onOpen(locationMaterial)}>
       打开关联材料：{locationMaterial.label}
     </Button>}
-    {snapshot.visual && <Suspense fallback={<p role="status">正在载入图表…</p>}>
+    <ResultBlocks arrangement={arrangement} blocks={[
+      ...(snapshot.visual ? [{key:"visual", content: (<Suspense fallback={<p role="status">正在载入图表…</p>}>
       <ReadOnlyPanel part={snapshot.visual} side onSelect={({path, itemIndex}) => {
         const match = snapshot.visualEvidence?.find(entry => entry.path === path && entry.index === itemIndex);
         if (match) inspect(match.rowKey);
       }} />
-    </Suspense>}
-    {snapshot.rows.length > 0 && <div className={snapshot.domain === "csv" ? "structured-csv-results" : undefined}
+    </Suspense>)}] : []),
+      ...(snapshot.rows.length > 0 ? [{key:"table", content: (<div className={snapshot.domain === "csv" ? "structured-csv-results" : undefined}
       data-many-columns={snapshot.domain === "csv" && snapshot.columns.length > 5 || undefined}>
       {snapshot.domain === "csv" && <div className="structured-csv-records" role="region" aria-label="分析结果">
         {snapshot.rows.map(row => {
@@ -299,7 +300,10 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
         </TableRow>)}</TableBody>
       </Table>
       </div>}
-    </div>}
+    </div>)}] : []),
+    ]} />
+    {snapshot.domain === "csv" && snapshot.version > 1 && snapshot.status === "complete" && snapshot.selection?.group &&
+      <CsvRevisionComparison key={`${snapshot.id}:${snapshot.version}`} snapshot={snapshot} onOpen={onOpen} />}
     {snapshot.drafts && snapshot.drafts.items.length > 0 && <Disclosure className="structured-intervention" label={<>{snapshot.drafts.title}</>}>
       <ul>{snapshot.drafts.items.map(draft => <li key={draft.key}>{draft.text}</li>)}</ul>
     </Disclosure>}

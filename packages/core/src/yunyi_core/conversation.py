@@ -9,6 +9,7 @@ from time import monotonic, time_ns
 
 from pydantic_ai import CancellationToken
 
+from .workspace_views import LAYOUT_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
 from .errors import UserError
 from .context_budget import estimate_tokens
 from . import checkpoints
@@ -1115,7 +1116,11 @@ class Conversation:
                 # A completed tool call is a one-shot navigation hint, never replayed by history or retry.
                 if "presentation" not in result:
                     row = db.execute("SELECT json_extract(detail,'$.workspace_view') FROM message WHERE id=?", (reply,)).fetchone()
-                    if row and row[0] in ("tasks", "history", "sources"):
+                    if row and row[0] in LAYOUT_VIEWS:
+                        scope = confirmed_layout_scope(self.store, mid, row[0])
+                        if scope:
+                            result.update(workspace_view=row[0], workspace_scope=scope)
+                    elif row and row[0] in WORKSPACE_VIEWS:
                         result["workspace_view"] = row[0]
         return result
 

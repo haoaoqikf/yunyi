@@ -36,6 +36,7 @@ if (layer === "desktop") {
     "flow-design": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "flow-design"]),
     openui: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "openui"]),
     composition: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "composition"]),
+    "intent-composition": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "intent-composition"]),
     "intent-workspace": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "intent-workspace"]),
     "scroll-performance": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "scroll-performance"]),
     "reading-polish": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "reading-polish"]),

@@ -35,6 +35,8 @@ export function readingMessages(messages: ChatMessage[], contextMessage?: number
 
 export function decidePresentation(result: ChatSendResult, current: { structured?: number; analysis?: number }) {
   if (result.locate_message !== undefined) return { kind: "locate", id: result.locate_message } as const;
+  if (result.workspace_view === "compare_results" || result.workspace_view === "stack_results")
+    return { kind: "composition", scope: result.workspace_scope, arrangement: result.workspace_view === "compare_results" ? "compare" : "flow" } as const;
   if (result.workspace_view) return { kind: "utility", view: result.workspace_view } as const;
   if (result.presentation) return { kind: "panel" } as const;
   if (result.structured && result.structured !== current.structured)
@@ -43,4 +45,9 @@ export function decidePresentation(result: ChatSendResult, current: { structured
     return { kind: "workspace", task: { kind: "analysis", id: result.workbench } } as const;
   // Applied changes and ordinary answers are in-place by default.
   return { kind: "keep" } as const;
+}
+
+export function sameWorkspaceScope(current: ChatSendResult["workspace_scope"], suggestion: ChatSendResult["workspace_scope"]) {
+  return Boolean(current && suggestion && current.kind === suggestion.kind
+    && current.id === suggestion.id && current.version === suggestion.version);
 }

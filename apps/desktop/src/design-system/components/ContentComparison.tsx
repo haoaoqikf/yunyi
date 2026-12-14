@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { ResultArrangement } from "./ResultBlocks";
 import { Button } from "./Button";
 import "./content-comparison.css";
 
 /** Content owns its secondary view. Neither region is a global pane. */
-export function ContentComparison({ children, detail, detailVisible, detailLabel, onClose, selection }: {
+export function ContentComparison({ children, detail, detailVisible, detailLabel, onClose, selection, arrangement = "compare" }: {
   children: ReactNode; detail: ReactNode; detailVisible: boolean; detailLabel: string;
-  onClose?: () => void; selection?: string;
+  onClose?: () => void; selection?: string; arrangement?: ResultArrangement;
 }) {
   const [tab, setTab] = useState<"main" | "detail">("main");
   const [loadedDetail, setLoadedDetail] = useState(detailVisible);
@@ -24,8 +25,8 @@ export function ContentComparison({ children, detail, detailVisible, detailLabel
     setTab(value);
     (value === "main" ? mainToggle : detailToggle).current?.focus({preventScroll: true});
   };
-  return <div className="content-comparison" data-detail={detailVisible || undefined} data-current={tab}>
-    {detailVisible && <div className="content-compare-switch" role="group" aria-label="查看内容">
+  return <div className="content-comparison" data-detail={detailVisible || undefined} data-current={tab} data-arrangement={arrangement}>
+    {detailVisible && arrangement === "compare" && <div className="content-compare-switch" role="group" aria-label="查看内容">
       <Button ref={mainToggle} variant="quiet" aria-pressed={tab === "main"} onClick={() => select("main")}>分析结果</Button>
       <Button ref={detailToggle} variant="quiet" aria-pressed={tab === "detail"} onClick={() => select("detail")}>{detailLabel}</Button>
     </div>}

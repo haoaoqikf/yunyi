@@ -1,3 +1,4 @@
+import type { ResultArrangement } from "./design-system/components/ResultBlocks";
 import type { ReactNode } from "react";
 import { ObjectivePopover } from "./design-system/components/ObjectivePopover";
 import { WorkbenchResults, type WorkbenchSnapshot, type WorkbenchUpdate } from "./DataWorkbench";
@@ -42,7 +43,7 @@ export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) 
   </ObjectivePopover>;
 }
 
-export function WorkspaceRoot({ workspace, update, rawVisible, onInspectRows, inspectEvidence, evidenceRow, openEvidence, structuredAction, response }: {
+export function WorkspaceRoot({ workspace, update, rawVisible, onInspectRows, inspectEvidence, evidenceRow, openEvidence, structuredAction, response, arrangement }: {
   workspace: RootWorkspace;
   update: WorkbenchUpdate;
   rawVisible: boolean;
@@ -52,13 +53,14 @@ export function WorkspaceRoot({ workspace, update, rawVisible, onInspectRows, in
   openEvidence: (entry: EvidenceLocation) => void;
   structuredAction: StructuredAction;
   response?: ReactNode;
+  arrangement?: ResultArrangement;
 }) {
   return <section className="workspace-root-view" aria-label="数据分析工作空间"
     data-workspace-kind={workspace.kind} data-task-key={`${workspace.kind}-${workspace.snapshot.id}`}
     data-task-version={workspace.snapshot.version}>
     {workspace.kind === "analysis" ? <WorkbenchResults key={workspace.snapshot.id} snapshot={workspace.snapshot} update={update}
-      rawVisible={rawVisible} onInspectRows={onInspectRows} response={response} />
+      rawVisible={rawVisible} onInspectRows={onInspectRows} response={response} arrangement={arrangement} />
       : <StructuredWorkspace key={workspace.snapshot.id} snapshot={workspace.snapshot}
-        inspect={inspectEvidence} evidenceVisible={rawVisible} evidenceRow={evidenceRow} onOpen={openEvidence} action={structuredAction} response={response} />}
+        inspect={inspectEvidence} evidenceVisible={rawVisible} evidenceRow={evidenceRow} onOpen={openEvidence} action={structuredAction} response={response} arrangement={arrangement} />}
   </section>;
 }

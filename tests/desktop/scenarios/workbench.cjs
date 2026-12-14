@@ -15,7 +15,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   const raw = page.getByRole("region", { name: "原始数据", exact: true });
   const rawButton = work.getByRole("button", { name: "查看原始数据", exact: true });
   const table = page.getByRole("table", { name: "原始数据", exact: true });
-  const history = page.getByRole("region", { name: "连续对话", exact: true });
+  const history = page.locator(".thread");
   const send = async text => { await editor.fill(text); await editor.press("Enter"); };
   const benches = async () => {
     const { error, result } = await request({ version: 1, kind: "request", id: randomUUID(), method: "timeline", params: {} });
@@ -61,6 +61,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   // to chat, and get back to that document without recreating either the file or the task.
   await page.getByRole("button",{name:"返回对话",exact:true}).click();
   const pdf = page.getByRole("complementary",{name:"three-pages.pdf 资源面板",exact:true});
+  await page.getByRole("button",{name:"对话记录",exact:true}).click();
   await page.getByRole("button",{name:/three-pages\.pdf/}).click();
   await pdf.getByText("1 / 3",{exact:true}).waitFor();
   const nextPage = pdf.getByRole("button",{name:"下一页",exact:true});
@@ -163,6 +164,19 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await work.getByRole("button", { name: "收起原始数据", exact: true }).click();
   await raw.waitFor({ state: "hidden" });
   assert(await work.isVisible());
+  const originalChart = await trend.locator("canvas").elementHandle();
+  const resultPair = work.locator(".content-comparison");
+  await page.getByRole("button", {name:"并排对照",exact:true}).click();
+  await raw.waitFor();
+  assert.equal(await resultPair.getAttribute("data-arrangement"), "compare");
+  await page.getByRole("button", {name:"上下阅读",exact:true}).click();
+  assert.equal(await resultPair.getAttribute("data-arrangement"), "flow");
+  assert(await originalChart.evaluate(el => el.isConnected), "重排不能重挂 GDP 图表");
+  assert.equal((await snapshot()).version, first.version, "只重排不生成数据版本");
+  await page.getByRole("button", {name:"并排对照",exact:true}).click();
+  await work.getByRole("button", {name:"收起原始数据",exact:true}).click();
+  await raw.waitFor({state:"hidden"});
+  console.log("PASS GDP 工作台复用同一排列契约及图表实例");
   const range20 = work.getByRole("button", { name: "20 年", exact: true });
   await range20.click();
   await wait(async () => { const b = await snapshot(); return b.end - b.start === 19; });
@@ -312,7 +326,8 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   assert.equal(await quietBoard.locator("[data-slot=disclosure][data-state=open]").count(),0);
   await businessShot(page,"T02","task-board-quiet");
   await send("我在盯什么");
-  await quietBoard.locator("[data-slot=disclosure][data-state=open]").getByText("没有持续观察。", { exact: true }).waitFor();
+  await page.getByRole("region",{name:"后台任务",exact:true}).getByText(/还没有后台任务/).waitFor();
+  await quietBoard.waitFor({state:"detached"});
   await page.keyboard.press("Escape");
   await work.locator(`[data-workbench-id="${first.id}"]`).waitFor();
   console.log("PASS 历史按分析合并追问；回看旧内容不改任务，继续读取最新版本");

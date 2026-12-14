@@ -1,0 +1,9 @@
+.result-blocks { container: result-blocks / inline-size; min-inline-size: 0; }
+.result-block-grid { display: grid; gap: var(--space-5); }
+.result-block { min-inline-size: 0; }
+@container result-blocks (min-width: 760px) {
+  .result-blocks[data-result-arrangement="compare"] > .result-block-grid[data-can-compare] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}

@@ -220,7 +220,8 @@ export interface ChatSendResult {
   locate_message?: number;
   workbench?: number;
   structured?: number;
-  workspace_view?: "tasks" | "history" | "sources";
+  workspace_view?: "tasks" | "history" | "sources" | "compare_results" | "stack_results";
+  workspace_scope?: {kind:"analysis" | "structured"; id:number; version:number};
   panel_change?: { value: number; revision: number; label: string; display: string };
   presentation?: { kind: "panel"; message: number; block: number; title: string };
 }

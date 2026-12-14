@@ -481,7 +481,7 @@ class Runtime:
                                      run=run, budget=visual_budget, token=cancellation_token, targets=targets,
                                      diagram_web_allowed=diagram_web_allowed)
 
-        if not (inquiry or compact or visual or audio_task):
+        if not (inquiry or compact or audio_task):
             register_workspace_view(agent, ctx, requested, self.store)
         if not inquiry and not visual and not LITERAL_REQUEST.search(requested):
             kinds = (
