@@ -434,11 +434,22 @@ async function main() {
       } else if (runComposition) {
         await require("../scenarios/composition.cjs").composition(page);
       } else if (runExecutionScene) {
-        await require("../scenarios/execution-scene.cjs").executionScene(page, {data, calls, restart: async () => {
+        await require("../scenarios/execution-scene.cjs").executionScene(page, {data, calls, holdResponse, restart: async ({withDiscovery=false}={}) => {
           await core.close();
+          if (withDiscovery) {
+            const item = {id:"change:abcdef0123456789abcdef01",kind:"change",title:"可核对的行业变化",reason:"这条更新提供一个可查证的新线索。",draft:"请深入研究这条行业变化。",evidence:"引用公开更新记录。",source:{label:"公开记录",url:"https://example.com/update"}};
+            const seed = spawnSync(python, ["-c", [
+              "import sqlite3,sys",
+              "with sqlite3.connect(sys.argv[1]) as db:",
+              `    db.execute("INSERT INTO settings VALUES ('discovery_inbox',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (sys.argv[2],))`,
+            ].join("\n"), path.join(data,"yunyi.sqlite3"), JSON.stringify({items:[item],batch:[item.id],vacancies:0})], {encoding:"utf8"});
+            assert.equal(seed.status,0,seed.stderr);
+          }
           core = start("delivery-core.py", data, forward);
           await core.ready;
+          const reloadAt = Number(process.hrtime.bigint()/1000000n);
           await page.reload();
+          return reloadAt;
         }});
       } else if (runIntentComposition) {
         await require("../scenarios/intent-composition.cjs").intentComposition(page, holdResponse);

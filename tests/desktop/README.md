@@ -105,4 +105,4 @@ npm run test:e2e:desktop -- delivery
 
 - 统一内容呈现重点验收：`browser reading-polish` 使用真实 CSV 筛选并联查同批 PDF，同时检查宽窗对照、窄窗切换、保留第 2 页和草稿；`browser composition` 核验同一组合面板参数与焦点。
 
-- `npm run test:e2e -- browser execution-scene`：真实核心和受控模型测试任务进度、普通聊天往返、Markdown 成果版本、独立并发局部失败、窄窗及重启手动打开。设置 `YUNYI_SCENE_EVIDENCE` 可保存现场截图；计时基于本地隔离场景。
+- `npm run test:e2e -- browser execution-scene`：真实核心和受控模型测试任务进度、普通聊天往返、Markdown 成果版本、独立并发局部失败、窄窗、重启自动恢复、发现按需打开、迟到导航与失效数据。设置 `YUNYI_SCENE_EVIDENCE` 可保存现场截图；计时基于本地隔离场景。

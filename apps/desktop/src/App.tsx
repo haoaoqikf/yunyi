@@ -1,5 +1,5 @@
 import { decidePresentation, foregroundQuestion, latestQuestion, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
-import { DiscoveryDetail } from "./Discovery";
+import { Discovery, DiscoveryDetail } from "./Discovery";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
 import { Disclosure } from "./design-system/components/Disclosure";
@@ -55,9 +55,9 @@ import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./Workspa
 import type { EvidenceLocation, StructuredSnapshot } from "./StructuredWorkspace";
 import { jumpToPdfPage } from "./viewState";
 import { workspaceIntent } from "./workspaceIntent";
-import { initialWorkspace, readPrimaryDocument, rememberPrimaryDocument } from "./workspaceStartup";
+import { forgetExecutionLocation, initialWorkspace, readExecutionLocation, readPrimaryDocument, rememberExecutionLocation, rememberPrimaryDocument } from "./workspaceStartup";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
-import { executionIntent, WorkspaceExecution } from "./WorkspaceExecution";
+import { executionIntent, WorkspaceExecution, type WorkScene } from "./WorkspaceExecution";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { backgroundBoardIntent, WorkspaceBackground } from "./WorkspaceBackground";
 import { WorkspaceLayout, InlineWorkspaceContext, WorkspaceProgressSummary, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
@@ -211,7 +211,10 @@ export default function App() {
   const [startupResolved, setStartupResolved] = useState(false);
   const [standby, setStandby] = useState(false);
   const [startupAttention, setStartupAttention] = useState<string>();
-  const initialDocument = useRef(readPrimaryDocument());
+  const [initialDocument] = useState(readPrimaryDocument);
+  const [initialExecution] = useState(readExecutionLocation);
+  const startupExecutionProbe = useRef(false);
+  const [restoredExecution, setRestoredExecution] = useState<WorkScene>();
   const authority = useRef(false);
   const preview = useRef(false);
   const connectSequence = useRef(0);
@@ -235,13 +238,17 @@ export default function App() {
   const [submittedIntent, setSubmittedIntent] = useState<SubmittedIntent>();
   const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
   const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; visit: number }
-    | { kind: "tasks" } | { kind:"execution"; question:number } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
+    | { kind: "tasks" } | { kind:"execution"; question:number } | { kind:"discoveries" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
+  const discoveryFromList = useRef(false);
+  const beforeDiscoveries = useRef<typeof utility>(null);
   const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number; trigger?: HTMLElement } | null>(null);
   const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
   const editor = useRef<HTMLTextAreaElement>(null);
   const decisionPending = modals.length > 0 || (data.surfaces ?? []).some(requiresDecision);
+  const startupCanPresent = useRef(false);
+  useLayoutEffect(() => { startupCanPresent.current = online && !decisionPending && panel === "对话" && !utility; }, [online, decisionPending, panel, utility]);
   const [arrangements, setArrangements] = useState<ReadonlyMap<string, ResultArrangement>>(new Map());
   const [analysisView, setAnalysisViewState] = useState(readAnalysisView);
   function setAnalysisView(visible: boolean) {
@@ -261,6 +268,7 @@ export default function App() {
   const workspaceTaskRevision = useRef(0);
   function focusWorkspaceTask(task: WorkspaceTask | null) {
     workspaceTaskRevision.current++;
+    if (task) rememberExecutionLocation();
     saveWorkspaceTask(task);
     setWorkspaceTask(task);
   }
@@ -318,9 +326,36 @@ export default function App() {
     const missing = missingWorkspace?.id === workspaceTask?.id && missingWorkspace?.kind === workspaceTask?.kind;
     if (analysisView && workspaceTask && !canResumeWork && !missing) return;
     if (analysisView && !canResumeWork) setAnalysisView(false);
-    const initial = initialWorkspace(data, initialDocument.current, Boolean(input));
+    const initial = initialWorkspace(data, initialDocument, Boolean(input));
+    if (startupExecutionProbe.current) return;
     setStartupResolved(true);
     setStartupAttention(initial.pending?.id);
+    if (!canResumeWork && !initial.pending && !decisionPending && initialExecution?.resume
+        && !contentHost.session && !utility && panel === "对话" && workspaceTaskRevision.current === 0) {
+      startupExecutionProbe.current = true;
+      const ticket = invalidatePresentation();
+      const requestRevision = stream.revision;
+      const isCurrent = () => workspaceTaskRevision.current === 0 && isPresentationCurrent(ticket) && startupCanPresent.current;
+      void call<{ workScene: WorkScene }>("runs.inspect", {question:initialExecution.question})
+        .then(({workScene}) => {
+          if (!isCurrent()) return;
+          if (!workScene.messages.some(message => message.id === workScene.root && message.role === "用户")) {
+            forgetExecutionLocation(initialExecution.question);
+            return;
+          }
+          stream.reconcile({messages:workScene.messages, streams:workScene.streams, items:[], memories:[], tasks:[]}, requestRevision);
+          if (workScene.root !== initialExecution.question) rememberExecutionLocation(workScene.root,true);
+          setRestoredExecution(workScene);
+          setUtility({kind:"execution",question:workScene.root});
+        })
+        .catch(error => {
+          if (!isCurrent()) return;
+          if (errorText(error).includes("没有找到这个工作现场")) forgetExecutionLocation(initialExecution.question);
+          if (initial.document) contentHost.openResource(initial.document,true);
+          else if (!initial.activeConversation) setStandby(true);
+        }).finally(() => { startupExecutionProbe.current = false; });
+      return;
+    }
     // A cold launch can restore a full-width reading scene, never an ordinary
     // side preview or an executable web surface, and only from authoritative refs.
     if (!canResumeWork && !initial.pending && initial.document && !contentHost.session && !utility
@@ -330,9 +365,9 @@ export default function App() {
         && panel === "对话" && workspaceTaskRevision.current === 0) {
       setStandby(true);
     }
-  }, [startupResolved, loaded, online, data, input, analysisView, selectedWorkspace, missingWorkspace, workspaceTask, panel, contentHost, utility]);
+  }, [startupResolved, loaded, online, data, input, analysisView, selectedWorkspace, missingWorkspace, workspaceTask, panel, contentHost, utility, initialDocument, initialExecution, decisionPending, invalidatePresentation, isPresentationCurrent, stream]);
   useEffect(() => {
-    if (!startupResolved || utility || panel !== "对话") return;
+    if (!startupResolved || startupExecutionProbe.current || utility || panel !== "对话") return;
     const document = contentHost.session?.view;
     rememberPrimaryDocument(!analysisView &&
       document?.kind === "resource" ? document.resource : undefined);
@@ -772,10 +807,39 @@ export default function App() {
     setTranscript(false);
     if (focusedPreview) contentHost.closeVisible?.();
     openUtility({kind:"execution",question});
-    try { sessionStorage.setItem("yunyi.recent-execution", String(question)); } catch { /* transient view state */ }
+    const location = readExecutionLocation();
+    rememberExecutionLocation(question,true,location?.question === question ? location.selection : undefined);
+    setRestoredExecution(undefined);
   }
-  function closeUtility() { invalidateNavigation(); setShowUtilityResource(false); setUtility(null); }
-  function leaveUtilityForResult() { utilityPosition.current = null; setShowUtilityResource(false); setUtility(null); }
+  function showDiscoveries() {
+    beforeDiscoveries.current = utility;
+    setRestoredExecution(undefined);
+    openUtility({kind:"discoveries"});
+  }
+  function leaveDiscoveries() {
+    setShowUtilityResource(false);
+    setUtility(beforeDiscoveries.current);
+    beforeDiscoveries.current = null;
+  }
+  function closeUtility() { invalidateNavigation();
+    if (utility?.kind === "discoveries") { leaveDiscoveries(); return; }
+    if (utility?.kind === "discovery" && discoveryFromList.current) {
+      discoveryFromList.current = false;
+      if (data.discovery?.items.length) setUtility({kind:"discoveries"});
+      else leaveDiscoveries();
+      return;
+    }
+    if (utility?.kind === "execution") { rememberExecutionLocation(); setRestoredExecution(undefined); }
+    setShowUtilityResource(false); setUtility(null);
+  }
+  function leaveUtilityForResult() {
+    if (utility?.kind === "execution" || beforeDiscoveries.current?.kind === "execution") {
+      rememberExecutionLocation(); setRestoredExecution(undefined);
+    }
+    beforeDiscoveries.current = null;
+    discoveryFromList.current = false;
+    utilityPosition.current = null; setShowUtilityResource(false); setUtility(null);
+  }
   function jumpFromUtility(id: number) {
     leaveUtilityForResult();
     // An explicit jump must reveal the answer, even while a narrow PDF preview owns the viewport.
@@ -1045,9 +1109,8 @@ export default function App() {
   function submit() {
     if (!drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
-      let recent = 0;
-      try { recent = Number(sessionStorage.getItem("yunyi.recent-execution")); } catch { /* no saved scene */ }
-      const question = utility?.kind === "execution" ? utility.question : (Number.isSafeInteger(recent) && recent > 0 ? recent : last);
+      const recent = readExecutionLocation()?.question;
+      const question = utility?.kind === "execution" ? utility.question : recent ?? last;
       if (!question) { setNotice("还没有可打开的工作现场。先交办一件事。"); return; }
       composerRevision.current++;
       setInput("");
@@ -1083,6 +1146,7 @@ export default function App() {
     const explicitChat = !drafts.length && /^(?:先)?(?:闲聊一下|聊聊|换个话题)[：:\s、，]*/.test(text);
     const activeExecution = utility?.kind === "execution" && !explicitChat && !drafts.some(draft => draft.kind === "analysis")
       ? utility.question : undefined;
+    if (!activeExecution) rememberExecutionLocation();
     if (utility && !activeExecution) leaveUtilityForResult();
     if (submitParallel(text,activeExecution)) return;
     if (drafts.some(draft => draft.kind === "analysis") && !input.trim()) {
@@ -1407,6 +1471,12 @@ export default function App() {
   const followAnswer = followAnswerId !== undefined ? messages.find(m => m.id === followAnswerId) : undefined;
   const localAnalysisReply = followAnswer && Boolean(followAnswer.detail.structured || followAnswer.detail.workbench);
   const foreground = foregroundQuestion(messages, submittedIntent);
+  const discoveryItems = data.discovery?.items ?? [];
+  const discoveryAsAction = loaded && online && !decisionPending && !focusedPreview && !transcript
+    && !threadVisible && !data.newer && utility?.kind !== "discoveries" && utility?.kind !== "discovery" && discoveryItems.length > 0;
+  useEffect(() => {
+    if (utility?.kind === "discoveries" && discoveryItems.length === 0 && !busy) leaveDiscoveries();
+  }, [utility, discoveryItems.length, busy]);
   const showExecutionShortcut = foreground && byMessage.get(foreground.id)?.some(surface => surface.kind === "run");
   const onThreadScroll = useThreadResize(thread, followTail, threadVisible);
   useEffect(() => { if (threadVisible) setExpandedReply(undefined); }, [threadVisible]);
@@ -1428,7 +1498,7 @@ export default function App() {
         {!focusedPreview && !utility && !transcript && rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
         {panel === "对话" ? <div className="toolbar-actions">
           {focusedPreview ? null : utility ? <Button variant="quiet" className="workspace-root-exit" onClick={closeUtility}>
-            <Icon name="back" size="toolbar" />返回对话
+            <Icon name="back" size="toolbar" />{utility.kind === "discoveries" || (utility.kind === "discovery" && discoveryFromList.current) ? "返回" : "返回对话"}
           </Button> : transcript ? <Button variant="quiet" className="workspace-root-exit" onClick={() => showTranscript(false)}>
             <Icon name="back" size="toolbar" />返回现场
           </Button> : rootWorkspace
@@ -1436,6 +1506,7 @@ export default function App() {
             : pausedScene && !decisionPending && <Button variant="quiet" className="workspace-root-exit" onClick={resumeScene}>
               {pausedScene === "work" ? "继续工作" : "继续查看"}
             </Button>}
+          {discoveryAsAction && <Button variant="quiet" className="workspace-root-exit" onClick={showDiscoveries}>发现 {discoveryItems.length}</Button>}
           {!transcript && !focusedPreview && !utility && !rootWorkspace && !decisionPending && showExecutionShortcut &&
             <Button variant="quiet" className="workspace-root-exit" onClick={() => openExecution(foreground.id)}>工作现场</Button>}
           {!transcript && !focusedPreview && !utility && canArrange && !decisionPending &&
@@ -1597,6 +1668,14 @@ export default function App() {
           ))}
           </section>
         {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={!focusedPreview}>
+        {utility.kind === "discoveries" && <section className="workspace-utility" aria-label="发现列表">
+          <div className="utility-reading">
+            <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
+              onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? {all:true} : {id}))}
+              onInspect={item => { discoveryFromList.current = true; setUtility({kind:"discovery",item}); }}
+              onChoose={draft => { chooseSuggestion(draft); leaveDiscoveries(); requestAnimationFrame(() => editor.current?.focus()); }} />
+          </div>
+        </section>}
         {utility.kind === "discovery" && <DiscoveryDetail
           item={data.discovery?.items.find(item => item.id === utility.item)}
           draftBlocked={Boolean(input || drafts.length || focus || panelFocus)}
@@ -1614,6 +1693,7 @@ export default function App() {
           onReply={jumpFromUtility} onReconnect={() => void connect(true)} onRefresh={refresh} />}
         {utility.kind === "execution" && <WorkspaceExecution key={utility.question} question={utility.question}
           online={online} visible={!focusedPreview} revision={data} stream={stream}
+          initial={restoredExecution?.root === utility.question ? restoredExecution : undefined}
           onOpen={resource => { setShowUtilityResource(true); contentHost.openResource(resource); }}
           onLocate={jumpFromUtility} onStop={stopReply} />}
         {utility?.kind === "tasks" && <WorkspaceTasks online={online} delegations={data.tasks}

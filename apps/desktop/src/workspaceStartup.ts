@@ -35,3 +35,32 @@ export function initialWorkspace(timeline: TimelineData, previousDocument: Docum
   const activeConversation = hasDraft || (date <= now + 60000 && now - date <= recentConversation);
   return { pending, document: document || undefined, activeConversation };
 }
+
+const executionKey = "yunyi.task-location";
+type ExecutionLocation = { question:number; resume:boolean; selection?:number };
+
+export function readExecutionLocation(): ExecutionLocation | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(executionKey) ?? "null");
+    if (!Number.isSafeInteger(value?.question) || value.question <= 0 || typeof value.resume !== "boolean") return;
+    const selection = Number.isSafeInteger(value.selection) && value.selection > 0 ? value.selection : undefined;
+    return { question:value.question, resume:value.resume, selection };
+  } catch { return undefined; }
+}
+
+export function rememberExecutionLocation(question?:number, resume = false, selection?:number) {
+  try {
+    const saved = readExecutionLocation();
+    const id = question ?? saved?.question;
+    if (!id) return;
+    localStorage.setItem(executionKey, JSON.stringify({
+      question:id, resume, selection:selection ?? (question === undefined ? saved?.selection : undefined),
+    }));
+  } catch { /* A remembered location is not the task's persistence. */ }
+}
+
+export function forgetExecutionLocation(question:number) {
+  try {
+    if (readExecutionLocation()?.question === question) localStorage.removeItem(executionKey);
+  } catch { /* Ignore unavailable browser storage. */ }
+}

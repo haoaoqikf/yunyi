@@ -5,6 +5,7 @@ import { Disclosure } from "./design-system/components/Disclosure";
 import { ResultBlocks } from "./design-system/components/ResultBlocks";
 import { MessageContent, ReplyStream, withPendingReplies } from "./StreamingReply";
 import { toolLabel } from "./RunSurface";
+import { readExecutionLocation, rememberExecutionLocation } from "./workspaceStartup";
 import "./workspace-execution.css";
 
 const stateLabels: Readonly<Record<string, string>> = {
@@ -13,24 +14,24 @@ const stateLabels: Readonly<Record<string, string>> = {
 };
 const live = new Set(["waiting","running"]);
 const ignore = () => {};
-const savedVersion = (id: number) => `yunyi.work-selection.${id}`;
 type Step = {seq:number;title:string;state:string;summary?:string};
 type Progress = {question:number;run:number|null;state:string;steps:Step[]};
-type Scene = {root:number;title:string;messages:ChatMessage[];progress:Progress[];streams:ReplySnapshot[]};
+export type WorkScene = {root:number;title:string;messages:ChatMessage[];progress:Progress[];streams:ReplySnapshot[]};
 
 export function executionIntent(text: string) {
   return /^(?:请(?:帮我)?|帮我)?\s*(?:继续|打开|查看|回到)(?:当前|这个|刚才的)?工作现场[。！!]?$/.test(text.trim());
 }
 
-export function WorkspaceExecution({question, online, visible, revision, stream, onOpen, onLocate, onStop}: {
-  question:number; online:boolean; visible:boolean; revision:unknown; stream:ReplyStream;
+export function WorkspaceExecution({question, online, visible, revision, stream, initial, onOpen, onLocate, onStop}: {
+  question:number; online:boolean; visible:boolean; revision:unknown; stream:ReplyStream; initial?: WorkScene;
   onOpen:(resource:ResourceReference, trigger?:HTMLElement|null)=>void; onLocate:(id:number)=>void;
   onStop:(question:number)=>void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
-  const [scene, setScene] = useState<Scene>();
+  const seeded = useRef(Boolean(initial));
+  const [scene, setScene] = useState(initial);
   const [failure, setFailure] = useState("");
-  const [selection, setSelection] = useState<number>();
+  const [selection, setSelection] = useState<number | undefined>(() => initial ? readExecutionLocation()?.selection : undefined);
   const request = useRef(0);
   const timer = useRef<number|undefined>(undefined);
   const busy = useRef(false);
@@ -45,7 +46,7 @@ export function WorkspaceExecution({question, online, visible, revision, stream,
     const ticket = ++request.current;
     const revision = stream.revision;
     try {
-      const {workScene} = await call<{workScene:Scene}>("runs.inspect",{question});
+      const {workScene} = await call<{workScene:WorkScene}>("runs.inspect",{question});
       if (ticket !== request.current) return;
       stream.reconcile({messages:workScene.messages,streams:workScene.streams,items:[],memories:[],tasks:[]}, revision);
       setScene(workScene);
@@ -62,10 +63,11 @@ export function WorkspaceExecution({question, online, visible, revision, stream,
       }
     }
   },[online,question,stream]);
-  useLayoutEffect(() => { title.current?.focus({preventScroll:true}); }, []);
+  useLayoutEffect(() => { if (!initial) title.current?.focus({preventScroll:true}); }, [initial]);
   useEffect(() => {
     controller.current++;
-    void load();
+    if (!seeded.current) void load();
+    seeded.current = false;
     return () => {
       controller.current++;
       request.current++;
@@ -84,18 +86,14 @@ export function WorkspaceExecution({question, online, visible, revision, stream,
   const root = scene?.root;
   useEffect(() => {
     if (root === undefined) return;
-    try {
-      const saved = Number(sessionStorage.getItem(savedVersion(root)));
-      setSelection(Number.isSafeInteger(saved) && saved > 0 ? saved : undefined);
-    } catch { /* An unavailable view cache never affects the task or data. */ }
-  },[root]);
+    const location = readExecutionLocation();
+    setSelection(location?.question === root ? location.selection : undefined);
+    // Manual entry can target a linked round; record its authoritative root.
+    if (location?.question === question && question !== root && location.resume) rememberExecutionLocation(root,true);
+  },[root,question]);
   function select(id?:number) {
     setSelection(id);
-    if (root === undefined) return;
-    try {
-      if (id) sessionStorage.setItem(savedVersion(root), String(id));
-      else sessionStorage.removeItem(savedVersion(root));
-    } catch { /* Ephemeral view choice. */ }
+    if (root !== undefined) rememberExecutionLocation(root,true,id);
   }
 
   const questions = useMemo(() => scene?.messages.filter(m => m.role === "用户") ?? [],[scene]);
