@@ -104,3 +104,5 @@ npm run test:e2e:desktop -- delivery
 全局界面的授权场景还覆盖连续只读查询、幂等定位、关机期间确认过期、拒绝旧按钮及重新授予。
 
 - 统一内容呈现重点验收：`browser reading-polish` 使用真实 CSV 筛选并联查同批 PDF，同时检查宽窗对照、窄窗切换、保留第 2 页和草稿；`browser composition` 核验同一组合面板参数与焦点。
+
+- `npm run test:e2e -- browser execution-scene`：真实核心和受控模型测试任务进度、普通聊天往返、Markdown 成果版本、独立并发局部失败、窄窗及重启手动打开。设置 `YUNYI_SCENE_EVIDENCE` 可保存现场截图；计时基于本地隔离场景。

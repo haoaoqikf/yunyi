@@ -48,7 +48,7 @@ export function runNumber(surface: Surface) {
   return surface.run ?? Number(surface.id.replace(/^run:/, ""));
 }
 
-function toolLabel(name: string) {
+export function toolLabel(name: string) {
   return TOOL_LABELS[name] ?? "处理请求";
 }
 

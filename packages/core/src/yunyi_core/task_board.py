@@ -15,7 +15,7 @@ _BACKGROUND = {"运行中": "running", "完成": "completed", "失败": "failed"
                "已停止": "stopped", "中断": "interrupted"}
 
 
-def _chat_state(row, frames):
+def chat_task_state(row, frames):
     if row["status"] == "发送中":
         return "running" if frames.get(row["question"]) not in (None, "waiting_model") else "waiting"
     if row["status"] == "已取消" or row["state"] == "已取消":
@@ -47,7 +47,7 @@ def overview(db, frames, workbenches):
     """).fetchall()
     items = []
     for row in rows:
-        state = _chat_state(row, frames)
+        state = chat_task_state(row, frames)
         detail = _STAGE.get(frames.get(row["question"]), "") if state == "running" else ""
         if state in ("running", "waiting") and row["calls"]:
             detail = " · ".join(filter(None, (detail, f"{row['calls']} 次工具调用")))

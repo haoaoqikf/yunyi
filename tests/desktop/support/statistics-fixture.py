@@ -5,6 +5,7 @@ import importlib
 import json
 from pathlib import Path
 import sys
+import time
 
 from yunyi_core.storage import Store, message, save_setting
 
@@ -205,6 +206,7 @@ def main():
     parser.add_argument("--scroll-performance", action="store_true")
     parser.add_argument("--intent-workspace", action="store_true")
     parser.add_argument("--intent-composition", action="store_true")
+    parser.add_argument("--execution-scene", action="store_true")
     parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
     parser.add_argument("--solo-charts", choices=("cartesian", "distribution", "engineering"))
     parser.add_argument("--pairs", choices=("statistical", "mixed", "engineering"))
@@ -218,6 +220,8 @@ def main():
         from solo_chart_fixtures import build
         responses, manifest = build(args.solo_charts)
         (data / "solo-chart-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    elif args.execution_scene:
+        responses = []
     elif args.intent_composition:
         responses = [
             {"kind":"tool", "name":"present_workspace", "args":{"view":"compare_results"}},
@@ -262,9 +266,43 @@ def main():
             return {"kind": "text", "text": "[]"}
         return None
 
+    def work_scene_response(request):
+        if (background := background_response(request)) is not None:
+            return background
+        messages = request.get("messages", [])
+        last = messages[-1] if messages else {}
+        if last.get("role") == "tool":
+            return {"kind":"text", "text":"本轮成果已经登记。研究口径见 [示例资料](https://example.test/trusted-methods)。"}
+        question = str(next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), ""))
+        # Match the active JSON field instead of allowing history to consume a scripted reply.
+        import re
+        matches = re.findall(r'"问题"\s*:\s*"([^"]+)"', question)
+        current = matches[-1] if matches else question
+        if "短视频稿" in current:
+            assert "用户当前工作现场" in question, "续作不能在无关任务下执行"
+            return {"kind":"tool", "name":"create_text_artifact", "args":{
+                "name":"短视频稿-v2.md","content":"# 短视频稿\n\n第二版：保留出处，用具体案例解释。"}}
+        if "独立核对乙" in current:
+            return {"kind":"http_error","status":400}
+        if "独立核对甲" in current:
+            return {"kind":"text","text":"甲项已查完；保留它的结果。"}
+        if "晚餐" in current:
+            return {"kind":"text","text":"这条闲聊与原研究独立。"}
+        if "测试行业研究" in current:
+            def released(_index):
+                target = data / "finish-research"
+                until = time.monotonic() + 45
+                while not target.exists() and time.monotonic() < until:
+                    time.sleep(.025)
+                return target.exists()
+            payload = json.dumps({"name":"研究报告-v1.md","content":"# 行业研究\n\n第一版：样例证据。"},ensure_ascii=False)
+            return {"kind":"gated_tool","name":"create_text_artifact","fragments":[payload],"await_advance":released}
+        return {"kind":"text","text":"未预设的测试回合。"}
+
     steps = [{"kind": "text", "text": reply} if isinstance(reply, str) else reply for reply in responses]
     with FakeProvider("openai", steps,
-                      extra_response=background_response if args.matrix == "interaction" or args.scroll_performance or args.intent_workspace or args.intent_composition else None) as provider:
+                      extra_response=(work_scene_response if args.execution_scene else background_response
+                          if args.matrix == "interaction" or args.scroll_performance or args.intent_workspace or args.intent_composition else None)) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,

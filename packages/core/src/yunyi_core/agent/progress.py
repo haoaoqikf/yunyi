@@ -3,6 +3,7 @@
 import ast
 import json
 from collections import defaultdict, deque
+from itertools import groupby
 
 
 def _result_summary(title, detail):
@@ -60,16 +61,10 @@ def _result_summary(title, detail):
     return None
 
 
-def steps_for_run(db, run, *, summaries=True):
-    record = db.execute("SELECT state FROM agent_run WHERE id=?", (run,)).fetchone()
-    if record is None:
-        return []
+def _steps(rows, state, summaries):
     steps = []
     pending = defaultdict(deque)
-    fields = "seq,kind,title,state,call_id" + (",detail" if summaries else "")
-    for row in db.execute(
-        f"SELECT {fields} FROM agent_step WHERE run=? ORDER BY seq", (run,)
-    ):
+    for row in rows:
         key = (row["call_id"], None if row["call_id"] else row["title"])
         if row["kind"] == "result" and pending[key]:
             step = pending[key].popleft()
@@ -87,7 +82,6 @@ def steps_for_run(db, run, *, summaries=True):
                     step["summary"] = summary
             if row["kind"] == "tool":
                 pending[key].append(step)
-    state = record["state"]
     if state != "执行中":
         for queue in pending.values():
             for step in queue:
@@ -96,3 +90,25 @@ def steps_for_run(db, run, *, summaries=True):
                     (state == "失败" and step["title"] == "configure_background_task") else "待核实"
                 )
     return steps
+
+
+def steps_for_runs(db, runs, *, summaries=True):
+    """Project any number of run histories in two reads, with isolated pairing per run."""
+    ids = sorted(set(runs))
+    if not ids:
+        return {}
+    slots = ",".join("?" for _ in ids)
+    states = {row["id"]: row["state"] for row in db.execute(
+        f"SELECT id,state FROM agent_run WHERE id IN ({slots})", ids,
+    )}
+    result = {run: [] for run in states}
+    fields = "seq,kind,title,state,call_id" + (",detail" if summaries else "")
+    rows = db.execute(f"SELECT run,{fields} FROM agent_step WHERE run IN ({slots}) ORDER BY run,seq", ids)
+    for run, history in groupby(rows, key=lambda row: row["run"]):
+        if run in states:
+            result[run] = _steps(history, states[run], summaries)
+    return result
+
+
+def steps_for_run(db, run, *, summaries=True):
+    return steps_for_runs(db, (run,), summaries=summaries).get(run, [])

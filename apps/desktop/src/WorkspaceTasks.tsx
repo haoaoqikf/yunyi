@@ -24,10 +24,11 @@ export function taskBoardIntent(text: string) {
   return /^(?:请(?:帮我)?|帮我|给我)?\s*(?:(?:打开|显示|查看|看看|看一下)\s*(?:我的|当前的|当前)?\s*(?:任务面板|任务进度|任务列表|任务)|(?:看看|看一下|查看)?\s*(?:我)?(?:现在)?(?:还有|有)哪些任务(?:还)?在跑|(?:看(?:看|一下)?|查(?:看)?)(?:是否有|有没有)(?:任务|事项)需要(?:我)?处理)$/.test(words);
 }
 
-export function WorkspaceTasks({ online, delegations, onReconnect, onReply, onAnalysis, onDelegation }: {
+export function WorkspaceTasks({ online, delegations, onReconnect, onReply, onExecution, onAnalysis, onDelegation }: {
   online: boolean; onReconnect: () => void;
   delegations: Delegation[];
   onReply: (question: number) => void;
+  onExecution: (question: number) => void;
   onAnalysis: (id: number) => void;
   onDelegation: (id: number) => void;
 }) {
@@ -107,7 +108,7 @@ export function WorkspaceTasks({ online, delegations, onReconnect, onReply, onAn
   const problems = board.recent.filter(task => task.state === "failed" || task.state === "interrupted");
   const ready = online && fresh && loaded;
   function row(task: Task) {
-    const action = task.kind === "reply" ? () => onReply(task.question)
+    const action = task.kind === "reply" ? () => (task.state === "confirmation" ? onReply : onExecution)(task.question)
       : task.kind === "analysis" ? () => onAnalysis(task.analysis)
       : task.kind === "delegation" ? () => onDelegation(task.delegation) : null;
     return <li key={task.id} data-task-id={task.id}>
@@ -122,7 +123,7 @@ export function WorkspaceTasks({ online, delegations, onReconnect, onReply, onAn
         </Button>}
         {action && <Button variant={task.state === "confirmation" ? "default" : "quiet"}
           data-purpose={task.state === "confirmation" ? "commit" : undefined} onClick={action}>
-          {task.state === "confirmation" ? "查看待确认事项" : task.kind === "analysis" ? "打开分析" : "查看原问题"}
+          {task.state === "confirmation" ? "查看待确认事项" : task.kind === "analysis" ? "打开分析" : task.kind === "reply" ? "打开工作现场" : "查看原问题"}
         </Button>}
       </div>
     </li>;

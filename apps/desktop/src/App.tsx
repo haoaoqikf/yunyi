@@ -57,6 +57,7 @@ import { jumpToPdfPage } from "./viewState";
 import { workspaceIntent } from "./workspaceIntent";
 import { initialWorkspace, readPrimaryDocument, rememberPrimaryDocument } from "./workspaceStartup";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
+import { executionIntent, WorkspaceExecution } from "./WorkspaceExecution";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { backgroundBoardIntent, WorkspaceBackground } from "./WorkspaceBackground";
 import { WorkspaceLayout, InlineWorkspaceContext, WorkspaceProgressSummary, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
@@ -234,7 +235,7 @@ export default function App() {
   const [submittedIntent, setSubmittedIntent] = useState<SubmittedIntent>();
   const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
   const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; visit: number }
-    | { kind: "tasks" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
+    | { kind: "tasks" } | { kind:"execution"; question:number } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
   const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number; trigger?: HTMLElement } | null>(null);
   const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
@@ -767,6 +768,12 @@ export default function App() {
     setTranscript(next);
     requestAnimationFrame(() => (next ? thread.current : editor.current)?.focus({preventScroll:true}));
   }
+  function openExecution(question: number) {
+    setTranscript(false);
+    if (focusedPreview) contentHost.closeVisible?.();
+    openUtility({kind:"execution",question});
+    try { sessionStorage.setItem("yunyi.recent-execution", String(question)); } catch { /* transient view state */ }
+  }
   function closeUtility() { invalidateNavigation(); setShowUtilityResource(false); setUtility(null); }
   function leaveUtilityForResult() { utilityPosition.current = null; setShowUtilityResource(false); setUtility(null); }
   function jumpFromUtility(id: number) {
@@ -940,7 +947,7 @@ export default function App() {
       setFlowRetries(current => new Set([...current].filter(active => active !== id)));
     }
   }
-  function submitParallel(text: string) {
+  function submitParallel(text: string, workScene?:number) {
     const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (!/^并行处理[：:]$/.test(lines[0] ?? "")) return false;
     const jobs = lines.slice(1).map(line => /^[-•]\s+(.+)$/.exec(line)?.[1]?.trim());
@@ -965,7 +972,7 @@ export default function App() {
     setInput("");
     setNotice("");
     setInFlight(count => count + jobs.length);
-    void Promise.allSettled(jobs.map(job => call<ChatSendResult>("chat.send", { text: job })))
+    void Promise.allSettled(jobs.map(job => call<ChatSendResult>("chat.send", { text: job, ...(workScene ? {work_scene_id:workScene} : {}) })))
       .then(async outcomes => {
         const failures = outcomes.flatMap(outcome => outcome.status === "rejected"
           ? [errorText(outcome.reason)] : []);
@@ -1036,6 +1043,17 @@ export default function App() {
     }
   }
   function submit() {
+    if (!drafts.length && !decisionPending && executionIntent(input)) {
+      const last = foregroundQuestion(data.messages, submittedIntent)?.id;
+      let recent = 0;
+      try { recent = Number(sessionStorage.getItem("yunyi.recent-execution")); } catch { /* no saved scene */ }
+      const question = utility?.kind === "execution" ? utility.question : (Number.isSafeInteger(recent) && recent > 0 ? recent : last);
+      if (!question) { setNotice("还没有可打开的工作现场。先交办一件事。"); return; }
+      composerRevision.current++;
+      setInput("");
+      openExecution(question);
+      return;
+    }
     if (!drafts.length && !modals.length && (backgroundBoardIntent(input) || taskBoardIntent(input))) {
       const background = backgroundBoardIntent(input);
       composerRevision.current++;
@@ -1061,8 +1079,12 @@ export default function App() {
     if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
     setStandby(false);
     setStartupAttention(undefined);
-    if (utility) leaveUtilityForResult();
-    if (submitParallel(input.trim())) return;
+    const text = input.trim() || "请看这张图片。";
+    const explicitChat = !drafts.length && /^(?:先)?(?:闲聊一下|聊聊|换个话题)[：:\s、，]*/.test(text);
+    const activeExecution = utility?.kind === "execution" && !explicitChat && !drafts.some(draft => draft.kind === "analysis")
+      ? utility.question : undefined;
+    if (utility && !activeExecution) leaveUtilityForResult();
+    if (submitParallel(text,activeExecution)) return;
     if (drafts.some(draft => draft.kind === "analysis") && !input.trim()) {
       setNotice("请说明这些材料要用于什么分析。");
       return;
@@ -1071,8 +1093,6 @@ export default function App() {
     if (pageEnd.current !== null) keepHistory.current = false;
     pageEnd.current = null;
     setAnchor(null);
-    const text = input.trim() || "请看这张图片。";
-    const explicitChat = !drafts.length && /^(?:先)?(?:闲聊一下|聊聊)[：:\s、，]*/.test(text);
     if (explicitChat && !decisionPending) {
       if (focusedPreview) contentHost.closeVisible?.();
       if (rootWorkspace) exitAnalysisView();
@@ -1090,13 +1110,13 @@ export default function App() {
     const canPresent = () => latestSubmission.current === submission && workspaceTaskRevision.current === taskRevision
       && isPresentationCurrent(ticket) && !explicitChat;
     // An explicit message/component reference wins over ambient analysis context.
-    const selectedTask = !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
+    const selectedTask = !activeExecution && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
     const appendToWorkspace = taskStructured?.acceptsAppend && (taskStructured.domain === "csv"
       ? /^(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?$/i.test(text)
       : /新增|补充|追加|补拍/.test(text));
     const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
-    const selectedStructured = rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
-    if (!transcript && !explicitChat && rootWorkspace && !sending.length) {
+    const selectedStructured = !activeExecution && rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
+    if (!activeExecution && !transcript && !explicitChat && rootWorkspace && !sending.length) {
       setWorkspaceFollow({
         key: workspaceTaskKey({kind: rootWorkspace.kind, id: rootWorkspace.snapshot.id}),
         after: latestQuestion(data.messages)?.id ?? 0,
@@ -1122,6 +1142,7 @@ export default function App() {
     void call<ChatSendResult>("chat.send", {
       text,
       reference: focus,
+      ...(activeExecution ? { work_scene_id: activeExecution } : {}),
       ...(selectedTask ? { workbench_id: selectedTask,
         ...(rootWorkspace?.kind === "analysis" ? { workbench_version: rootWorkspace.snapshot.version } : {}),
       } : {}),
@@ -1192,7 +1213,7 @@ export default function App() {
         } else setNotice("当前没有可展示的工作台数据。");
       } else if (intent.kind === "panel") {
         if (snapshot) presentPanel(ticket, result, snapshot);
-      } else if (focusedPreview && snapshot) {
+      } else if (!activeExecution && focusedPreview && snapshot) {
         const answer = snapshot.messages.find(message => message.reply_to === result.id && message.role === "云仪");
         if (answer) setExpandedReply(answer.id);
       }
@@ -1385,6 +1406,8 @@ export default function App() {
   const followAnswerId = showFollowQuestion ? answerByQuestion.get(showFollowQuestion.id) : undefined;
   const followAnswer = followAnswerId !== undefined ? messages.find(m => m.id === followAnswerId) : undefined;
   const localAnalysisReply = followAnswer && Boolean(followAnswer.detail.structured || followAnswer.detail.workbench);
+  const foreground = foregroundQuestion(messages, submittedIntent);
+  const showExecutionShortcut = foreground && byMessage.get(foreground.id)?.some(surface => surface.kind === "run");
   const onThreadScroll = useThreadResize(thread, followTail, threadVisible);
   useEffect(() => { if (threadVisible) setExpandedReply(undefined); }, [threadVisible]);
   return (
@@ -1413,6 +1436,8 @@ export default function App() {
             : pausedScene && !decisionPending && <Button variant="quiet" className="workspace-root-exit" onClick={resumeScene}>
               {pausedScene === "work" ? "继续工作" : "继续查看"}
             </Button>}
+          {!transcript && !focusedPreview && !utility && !rootWorkspace && !decisionPending && showExecutionShortcut &&
+            <Button variant="quiet" className="workspace-root-exit" onClick={() => openExecution(foreground.id)}>工作现场</Button>}
           {!transcript && !focusedPreview && !utility && canArrange && !decisionPending &&
             <Button variant="quiet" className="workspace-root-exit" onClick={() => arrangeResults(displayArrangement === "compare" ? "flow" : "compare")}>
               {displayArrangement === "compare" ? "上下阅读" : "并排对照"}
@@ -1571,9 +1596,6 @@ export default function App() {
               onOpen={() => openModal(surface)} />
           ))}
           </section>
-          </ActiveResourcePreview.Provider>
-          </PanelExpandContext.Provider>
-        </PanelFocusContext.Provider>
         {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={!focusedPreview}>
         {utility.kind === "discovery" && <DiscoveryDetail
           item={data.discovery?.items.find(item => item.id === utility.item)}
@@ -1590,6 +1612,10 @@ export default function App() {
             closeUtility();
           }}
           onReply={jumpFromUtility} onReconnect={() => void connect(true)} onRefresh={refresh} />}
+        {utility.kind === "execution" && <WorkspaceExecution key={utility.question} question={utility.question}
+          online={online} visible={!focusedPreview} revision={data} stream={stream}
+          onOpen={resource => { setShowUtilityResource(true); contentHost.openResource(resource); }}
+          onLocate={jumpFromUtility} onStop={stopReply} />}
         {utility?.kind === "tasks" && <WorkspaceTasks online={online} delegations={data.tasks}
           onReconnect={() => void connect(true)}
           onDelegation={id => {
@@ -1601,10 +1627,10 @@ export default function App() {
               row?.scrollIntoView({ block: "center" }); row?.focus({ preventScroll: true });
             });
           }}
-          onReply={jumpFromUtility}
+          onReply={jumpFromUtility} onExecution={openExecution}
           onAnalysis={id => { leaveUtilityForResult(); void revealWorkbench(id); }} />}
         {utility?.kind === "history" && <WorkspaceHistory key={utility.visit}
-          initial={utility.query} direct={utility.direct} onTranscript={showTranscript}
+          initial={utility.query} direct={utility.direct} onTranscript={showTranscript} onExecution={openExecution}
           onJump={jumpFromUtility}
           onResume={(id, kind) => {
             leaveUtilityForResult();
@@ -1613,6 +1639,9 @@ export default function App() {
           }}
           onResource={resource => { setShowUtilityResource(true); contentHost.openResource(resource); }} />}
         </WorkspaceReveal>}
+          </ActiveResourcePreview.Provider>
+          </PanelExpandContext.Provider>
+        </PanelFocusContext.Provider>
         {focusedPreview && expandedReply != null && <div className="chat-notice" role="status">
           <span>对话中有一条新回答。</span>
           <Button variant="bare" className="quiet" onClick={() => {
@@ -1770,7 +1799,7 @@ export default function App() {
           <IconButton variant="primary" icon={submitting ? "more" : "up"} label="发送"
             title={submitting ? "正在提交消息" : undefined} type="submit"
             disabled={busy || (!online && (drafts.length > 0 || modals.length > 0 ||
-              !(backgroundBoardIntent(input) || taskBoardIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
+              !(backgroundBoardIntent(input) || taskBoardIntent(input) || executionIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
               (!input.trim() && !drafts.length)}
           />
         </form>

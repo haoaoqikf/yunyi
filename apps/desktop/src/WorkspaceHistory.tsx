@@ -21,13 +21,14 @@ export function historicalIntent(text: string): { query: string; direct: boolean
   return find?.[1]?.trim() ? { query: find[1].trim(), direct: false } : undefined;
 }
 
-export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource, onTranscript }: {
+export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource, onTranscript, onExecution }: {
   initial: string;
   direct: boolean;
   onJump: (id: number) => void;
   onResume: (id: number, kind: Entry["kind"]) => void;
   onResource: (ref: ResourceReference) => void;
   onTranscript: () => void;
+  onExecution: (question:number) => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const directPending = useRef(direct);
@@ -129,6 +130,7 @@ export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource
         <h3>{selected.filename || selected.title}</h3>
         <div className="utility-actions">
           {selected.reply && <Button variant="quiet" onClick={() => onJump(selected.reply!)}>回到原回答</Button>}
+          {selected.kind === "turn" && <Button variant="quiet" onClick={() => onExecution(selected.id)}>打开工作现场</Button>}
           {selected.kind !== "turn" && <Button variant="quiet" onClick={() => onResume(selected.id, selected.kind)}>继续此分析</Button>}
         </div>
       </header> : <div className="history-search">

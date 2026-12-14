@@ -12,6 +12,7 @@ from .agent.runtime import Runtime
 from .agent.progress import steps_for_run
 from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
+from . import work_scene
 from . import checkpoints, memory_learning, task_board, workspace_history
 from .config import Config
 from .conversation import Conversation, locate, timeline
@@ -118,6 +119,7 @@ class Service:
             "history.search": self.history_search,
             "history.inspect": self.history_inspect,
             "runs.overview": self.runs_overview,
+            "runs.inspect": self.runs_inspect,
             "background.stop_run": self.background.stop_run,
             "resource.get": self.resource_get,
             "browser.open": self.open_external,
@@ -695,7 +697,7 @@ class Service:
             self.poll_wake.set()
         return result
 
-    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None):
+    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None):
         if panel_change is not None:
             if attachments or structured_files is not None or reference is not None:
                 raise UserError("一次只能调整一张面板的一个参数。")
@@ -704,9 +706,13 @@ class Service:
             if attachments or not isinstance(text, str) or len(text.strip()) > 12000:
                 raise UserError("本地分析来源不能和其他附件混用，且需要有效的分析问题。")
             return self.supply_analyses.from_chat(text, id=structured_id, files=structured_files)
+        scene = None
+        if work_scene_id is not None:
+            with self.store.connect() as db:
+                scene = work_scene.resolve(db, work_scene_id)["id"]
         if attachments:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
-            return self.chat.send(text, item, reference, focus, attachments)
+            return self.chat.send(text, item, reference, focus, attachments, scene=scene)
         if not isinstance(text, str) or len(text.strip()) > 12000:
             return self.chat.send(text, item, reference, focus)
         intent = text.strip().rstrip("。！？?!")
@@ -739,6 +745,8 @@ class Service:
                 if clarification:
                     return self.chat.send(text, reference=reference, focus=focus)
             return self.chat.remember(text, preference, item)
+        if scene is not None:
+            return self.chat.send(text, item, reference, focus, scene=scene)
         if structured_id is not None or (item is None and reference is None and focus is None):
             if (analysis := self.supply_analyses.from_chat(text, structured_id, version=structured_version)) is not None:
                 return analysis
@@ -785,6 +793,14 @@ class Service:
         workbenches = self.workbenches.snapshot()
         with self.store.connect() as db:
             return task_board.overview(db, frames, workbenches)
+
+    def runs_inspect(self, question):
+        stages = self.chat.active_stages()
+        with self.store.connect() as db:
+            scene = work_scene.inspect(db, question, stages)
+        scene["streams"] = self.chat.snapshots({entry["question"] for entry in scene["progress"]
+                                                 if entry["state"] in ("running", "waiting")})
+        return {"workScene": scene}
 
     def history_search(self, query="", before=None):
         with self.store.connect() as db:
