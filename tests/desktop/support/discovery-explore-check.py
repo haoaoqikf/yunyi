@@ -17,7 +17,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/test
 from fixtures.fake_provider import FakeProvider
 
 from yunyi_core import discovery_explore
+from yunyi_core.agent import runtime
+if sys.platform != "win32":
+    from pydantic_ai.capabilities import LocalWorkspace
+    runtime.WindowsWorkspace = LocalWorkspace
 from yunyi_core.discovery import EXPLORATION, INBOX
+from yunyi_core.discovery_value import INTENT
 from yunyi_core.service import Service
 from yunyi_core.storage import message, save_setting, setting
 
@@ -25,6 +30,8 @@ URL = "https://engineering.example.org/structured-ui"
 PROOF = "Separate text deltas from typed interface events"
 FEED = "Public architecture handbook documents atomic state restoration"
 FEED_PROOF = "Restore focus and editor drafts together before reopening an inspector"
+FILING = "https://filings.example.org/nvda-quarter"
+FILING_PROOF = "Days sales outstanding increased from 60 to 64 days"
 FEED_URL = "https://engineering.example.org/state-restoration"
 EXTRA = [f"https://engineering.example.org/extra-{n}" for n in range(4)]
 MULTI = [
@@ -32,21 +39,26 @@ MULTI = [
     "architecture incremental rendering",
     "architecture client interface state",
 ]
-ranked = []
+ranked, intents = [], []
 calls, events = [], []
 
 
 async def fixture_search(query):
-    assert query in MULTI, query
+    assert query in MULTI + ["nvda quarterly earnings receivables"], query
     calls.append(query)
+    if query.startswith("nvda"):
+        return [{"href": FILING, "title": "NVIDIA quarterly earnings", "body": "Quarterly filing example."}]
     urls = EXTRA[:1] if query == MULTI[1] else EXTRA[1:] if query == MULTI[2] else [URL]
     return [{"href": url, "title": f"Streaming structured interface events {i}", "body": "Engineering guide."}
             for i, url in enumerate(urls)]
 
 
 async def fixture_fetch(url):
-    assert url == URL or url in EXTRA
+    assert url in (URL, FILING) or url in EXTRA
     calls.append(url)
+    if url == FILING:
+        return {"url": url, "title": "NVIDIA quarterly earnings",
+                "content": f"{FILING_PROOF}. Management attributes the move to shipment timing and longer terms."}
     return {"url": url, "title": ("Streaming structured interface events" if url == URL else
                                  f"Restoration handbook integration example {EXTRA.index(url)}"),
             "content": f"{PROOF}. Validate every event and publish only complete component events."}
@@ -54,14 +66,32 @@ async def fixture_fetch(url):
 
 def response(payload):
     content = next((m["content"] for m in payload["messages"] if m["role"] == "user"), "")
+    if isinstance(content, str) and content.startswith("你判断这段近期对话"):
+        data = json.loads(content.split("数据：\n", 1)[1])
+        intents.append(data)
+        assert "private.invalid" not in content
+        latest = data["turns"][-1]
+        action, task = "skip", ""
+        if "旧问题等证据" in latest:
+            intent_held.append(True)
+            deadline = monotonic() + 5
+            while not intent_release and monotonic() < deadline:
+                sleep(.02)
+            action, task = "explore", "旧问题等证据，需要核对公开的外部材料"
+        elif latest.startswith("它为什么") and any("英伟达" in x for x in data["turns"][:-1]):
+            action, task = "explore", "英伟达营业收入与应收账款增长的差异，需要核对财报披露"
+        elif latest.startswith("还是上一个差异") and data["previous_task"]:
+            action = "keep"
+        return {"kind": "text", "text": json.dumps({"action": action, "task": task}, ensure_ascii=False)}
     if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
         request = json.loads(content.split("数据：\n", 1)[1])
         rows = request["candidates"]
         ranked.append(rows)
         output = [{"id": row["id"], "value": 3 if row["title"] == FEED else 2,
-                   "evidence": (FEED_PROOF if row["title"] == FEED else PROOF),
+                   "evidence": (FEED_PROOF if row["title"] == FEED else
+                                FILING_PROOF if FILING_PROOF in row["summary"] else PROOF),
                    "next_step": "按已核对的原文设计关闭预览后的回归用例。"}
-                  for row in rows if row["title"] == FEED or PROOF in row["summary"]]
+                  for row in rows if row["title"] == FEED or any(p in row["summary"] for p in (PROOF, FILING_PROOF))]
         return {"kind": "text", "text": json.dumps(output, ensure_ascii=False)}
     if not payload.get("tools") and isinstance(content, str) and '"sources"' in content:
         sources = json.loads(content)["sources"]
@@ -74,6 +104,18 @@ def response(payload):
     assert "private-name-token" not in request["query_words"]
     assert "fixture-secret-path" not in content
     task = request["task"]
+    if "英伟达" in task:
+        tools = [m for m in payload["messages"] if m["role"] == "tool"]
+        if not tools:
+            return {"kind": "tool", "name": "search_public_web", "args": {
+                "ticker": "NVDA", "query": "quarterly earnings receivables private-name-token",
+            }}
+        assert json.loads(tools[0]["content"]), "已验证的公开代码应能搜到候选"
+        if len(tools) == 1:
+            return {"kind": "tool", "name": "read_public_source", "args": {"id": "web-1"}}
+        return {"kind": "text", "text": json.dumps([{
+            "id": "web-1", "evidence": FILING_PROOF, "next_step": "进一步核对出货时间与回款条款的解释。",
+        }], ensure_ascii=False)}
     if "没必要" in task:
         return {"kind": "text", "text": "[]"}
     tools = [m for m in payload["messages"] if m["role"] == "tool"]
@@ -131,13 +173,32 @@ def task(service, description):
     return result
 
 
-held, release = [], []
+def dialogue(service, text):
+    result = service.handlers["chat.send"](text=text)
+    service.discovery.ranking.tick()
+    service.discovery.ranking.worker.join(8)
+    with service.store.connect() as db:
+        outcome = setting(db, INTENT, {})
+    assert outcome.get("key", [0])[0] == result["id"], outcome
+    def complete():
+        with service.store.connect() as db:
+            return db.execute("SELECT status FROM message WHERE id=?", (result["id"],)).fetchone()[0] == "完成"
+    wait(complete)
+    return outcome
+
+
+async def fixture_companies():
+    return {"nvda": 1045810}
+
+
+held, release, intent_held, intent_release = [], [], [], []
 if __name__ == "__main__":
     for key in list(os.environ):
         if key.lower() in {"all_proxy", "http_proxy", "https_proxy", "no_proxy"}:
             os.environ.pop(key, None)
     discovery_explore.search_web = fixture_search
     discovery_explore.web_fetch = fixture_fetch
+    discovery_explore.public_companies = fixture_companies
     with TemporaryDirectory() as root, FakeProvider("openai", [], concurrent_steps=True,
                                                      extra_response=response) as model:
         vault = SimpleNamespace(get=lambda _: "fixture-not-a-secret")
@@ -189,8 +250,8 @@ if __name__ == "__main__":
             service.discovery.ranking.tick()
             service.discovery.ranking.worker.join(6)
             assert len(calls) == 4 and not panel(service)
+            assert not dialogue(service, "元素周期表是什么？")["task"]
             with service.store.connect() as db:
-                message(db, "用户", "随口聊聊，元素周期表是什么？")
                 save_setting(db, INBOX, {"due": (service.discovery.now() - timedelta(seconds=1)).isoformat()})
             n = len(model.requests)
             service.discovery.tick()
@@ -250,4 +311,42 @@ if __name__ == "__main__":
             print("PASS 跨通道同批精排、强订阅胜过弱搜索、三个查询四次取证、证据和日期区分、拒绝噪声")
         finally:
             reopened.close()
+        with TemporaryDirectory() as natural_root:
+            natural = Service(Path(natural_root), lambda *args: None, vault=vault,
+                              defer_polling=True, discovery_feeds=())
+            try:
+                with natural.store.connect() as db:
+                    db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
+                               ("test", "fixture", "openai", model.base_url,
+                                json.dumps([{"id": "fake", "context_window": 262144}])))
+                natural.handlers["provider.select"](id="test", model="fake")
+                n = len(calls)
+                assert not dialogue(natural, "英伟达的营收构成是什么？")["task"] and len(calls) == n
+                active = dialogue(natural, "它为什么还有更多没收回来的钱？我想核对最近两季度。")
+                assert "英伟达" in active["task"] and calls[n:] == ["nvda quarterly earnings receivables", FILING]
+                cards = panel(natural)
+                assert len(cards) == 1 and cards[0]["source"]["url"] == FILING
+                assert cards[0]["evidence"] == FILING_PROOF
+                natural.dismiss_discovery(all=True)
+                again = dialogue(natural, "还是上一个差异，口径没变。")
+                assert again["task"] == active["task"] and again["version"] == active["version"]
+                assert calls[n:] == ["nvda quarterly earnings receivables", FILING]
+                assert not dialogue(natural, "你觉得上海冬天适合跑步吗？")["task"]
+                assert not dialogue(natural, "访问 https://private.invalid/this-private-token")["task"]
+                assert calls[n:] == ["nvda quarterly earnings receivables", FILING] and not panel(natural)
+                natural.handlers["chat.send"](text="旧问题等证据的方向到底要怎么核对？")
+                natural.discovery.ranking.tick()
+                wait(lambda: intent_held)
+                natural.handlers["chat.send"](text="我先问个新话题，上海冬天适合跑步吗？")
+                intent_release.append(True)
+                natural.discovery.ranking.worker.join(6)
+                natural.discovery.ranking.tick()
+                natural.discovery.ranking.worker.join(6)
+                with natural.store.connect() as db:
+                    assert not setting(db, INTENT)["task"]
+                assert calls[n:] == ["nvda quarterly earnings receivables", FILING] and not panel(natural)
+            finally:
+                sleep(.5)
+                natural.close()
+        print("PASS 自然追问、代词、换题、无证据保持空栏、私密话题不搜索")
         print("主动探索核心端到端通过：默认运行、无模型回退、提供方切换、实际工具链、满栏补位、去重、隐私、假证据、过期结果、两小时复查与重启")

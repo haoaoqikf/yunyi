@@ -1,3 +1,4 @@
+import asyncio
 import json
 from threading import RLock
 from typing import Literal
@@ -203,7 +204,7 @@ class Providers:
                 raise UserError("请在供应商设置中配置 API 密钥。")
         return self._answer(prompt, row, model, key, id, on_text, usage)
 
-    def answer_discovery(self, prompt, focus, current):
+    def answer_discovery(self, prompt, focus, current, *, intent=False):
         from .discovery_value import provider_revision
 
         id, model = focus.model
@@ -214,7 +215,8 @@ class Providers:
             key = self.vault.get(id)
         if not key or not current():
             raise UserError("发现任务或模型已变化。")
-        return self._answer(prompt, row, model, key, id, None, None)
+        return self._answer(prompt, row, model, key, id, None, None,
+                            output_limit=1200 if intent else None, deadline=35 if intent else None)
 
     def explore_discovery(self, focus, public_items, current):
         import asyncio
@@ -255,7 +257,7 @@ class Providers:
                          id or str(uuid4()), None, None)
         return {"connected": True}
 
-    def _answer(self, prompt, row, model, key, id, on_text, usage):
+    def _answer(self, prompt, row, model, key, id, on_text, usage, *, output_limit=None, deadline=None):
         from pydantic_ai import Agent
 
         from .agent import models
@@ -267,11 +269,13 @@ class Providers:
         budget = ContextBudget(
             configuration["context_window"], configuration.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS),
         )
-        built = models.build(row["api"], row["base_url"], model, key, id, self.transport, max_tokens=budget.output)
-        agent = Agent(built, output_type=str, model_settings={"max_tokens": budget.output})
         try:
+            output = min(budget.output, output_limit) if output_limit else budget.output
+            built = models.build(row["api"], row["base_url"], model, key, id, self.transport, max_tokens=output)
+            agent = Agent(built, output_type=str, model_settings={"max_tokens": output})
             if on_text is None:
-                result = agent.run_sync(prompt)
+                result = (asyncio.run(asyncio.wait_for(agent.run(prompt), deadline))
+                          if deadline else agent.run_sync(prompt))
                 if usage is not None:
                     usage.update(input_tokens=result.usage.input_tokens,
                                  output_tokens=result.usage.output_tokens)

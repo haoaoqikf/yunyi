@@ -69,3 +69,24 @@ def score_fixture_cases(payload):
                                "next_step": f"核对这条 {keyword} 更新对当前任务的实际影响"})
                 break
     return {"kind": "text", "text": json.dumps(output, ensure_ascii=False)}
+
+
+def dialogue_fixture(payload):
+    content = payload["messages"][-1]["content"]
+    if not isinstance(content, str) or not content.startswith("你判断这段近期对话"):
+        return None
+    request = json.loads(content.split("数据：\n", 1)[1])
+    assert "fixture-private-phrase" not in content
+    latest = request["turns"][-1]
+    task = ""
+    if "恢复任务" in latest:
+        task = "CSS 侧栏关闭后恢复任务，需要找同类交互的回归证据"
+    elif "WebView" in latest and "修复侧栏" in latest:
+        task = "CSS 和 WebView 侧栏的滚动与焦点，需要核对修复"
+    elif any(x in latest.casefold() for x in ("incremental bundling", "browser isolation", "novafleet", "css")) and any(
+        x in latest for x in ("排查", "修复", "解决", "恢复", "研究", "工作", "分析", "在做")
+    ):
+        task = latest
+    return {"kind": "text", "text": json.dumps(
+        {"action": "explore" if task else "skip", "task": task[:120]}, ensure_ascii=False
+    )}

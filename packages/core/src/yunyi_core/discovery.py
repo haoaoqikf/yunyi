@@ -13,7 +13,7 @@ from uuid import uuid4
 
 from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, use_capability
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
-from .discovery_value import ValueRanking, article, current_focus
+from .discovery_value import INTENT, Focus, ValueRanking, article, current_focus, dialogue_input, infer_intent
 from .discovery_explore import public_url
 from .errors import UserError
 from .storage import message, save_setting, setting
@@ -267,7 +267,7 @@ def _local_relevance(row, turns):
     return False
 
 
-def _recent(messages, now):
+def _recent(messages, now, *, local_boundary=True):
     users = []
     for row in reversed(messages):
         if row["role"] != "用户":
@@ -280,7 +280,7 @@ def _recent(messages, now):
         if at < now - timedelta(days=4) or len(users) == 8:
             break
         users.append(row)
-        if _BOUNDARY.search(row["body"]):
+        if local_boundary and _BOUNDARY.search(row["body"]):
             break
     return users
 
@@ -338,7 +338,7 @@ def _signal_key(row):
 
 
 class Discovery:
-    def __init__(self, background, feeds=None, fetch=None, *, value_answer=None, explore=None):
+    def __init__(self, background, feeds=None, fetch=None, *, value_answer=None, intent_answer=None, explore=None):
         self.background = background
         self.store = background.store
         self.feeds = FEEDS if feeds is None else feeds
@@ -350,9 +350,9 @@ class Discovery:
         self.next_check = 0
         self.inbox_lock = Lock()
         self.capability_grace = None
-        self.explore = explore
+        self.explore, self.intent_answer = explore, intent_answer or value_answer
         self.ranking = ValueRanking(value_answer, self._ranking_input, background.emit,
-                                    self._explore if explore else None) if value_answer else None
+                                    self._explore if explore else None, prepare=self._prepare_focus) if value_answer else None
 
     def follow(self, project, repo, terms=None, installed="", urgent=False, source=None):
         if not self.background.trust.permits("background"):
@@ -553,7 +553,7 @@ class Discovery:
             users = _recent([dict(row) for row in db.execute(
                 "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
             )][::-1], now)
-            focus = current_focus(db, users)
+            focus = self._current_exploration_focus(db)
             if not focus or not focus.model:
                 return None, []
             hidden = {row["id"] for row in db.execute(
@@ -561,12 +561,43 @@ class Discovery:
             )}
             return focus, [article(key, row) for key, row in self._candidate_pool(db, focus, hidden, now, users)]
 
+    def _dialogue(self, db):
+        return _recent([dict(row) for row in db.execute(
+            "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 8"
+        )][::-1], self.now(), local_boundary=False)
+
     def _current_exploration_focus(self, db):
-        now = self.now()
-        users = _recent([dict(row) for row in db.execute(
-            "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
-        )][::-1], now)
-        return current_focus(db, users)
+        return current_focus(db, dialogue_input(db, self._dialogue(db)))
+
+    def _prepare_focus(self):
+        with self.store.connect() as db:
+            users = self._dialogue(db)
+            key, goal, fixed, model, revision = dialogue_input(db, users)
+            previous = setting(db, INTENT, {})
+        if not model or key[0] <= key[1] or previous.get("key") == key or self.stopping.is_set():
+            return
+        previous_key = previous.get("key", [])
+        prior = (previous.get("task", "") if previous_key[1:] == key[1:]
+                 and any(row["id"] == previous_key[0] for row in users[1:]) else "")
+        request = Focus(goal.get("text", ""), "", (key[1], key[0]), model, revision)
+
+        def current():
+            if self.stopping.is_set():
+                return False
+            with self.store.connect() as db:
+                return dialogue_input(db, self._dialogue(db))[0] == key
+
+        try:
+            task = infer_intent(self.intent_answer, users[:6], prior, request, current)
+        except (UserError, OSError, ValueError, TimeoutError):
+            task = ""
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if self.stopping.is_set() or dialogue_input(db, self._dialogue(db))[0] != key:
+                return
+            version = previous["version"] if task and task == prior else key[0]
+            save_setting(db, INTENT, {"key": key, "task": task, "version": version})
+        self.background.emit("timeline", {})
 
     @staticmethod
     def _exploration_key(focus):
@@ -651,7 +682,9 @@ class Discovery:
 
     def _pending_ids(self, db, messages, now):
         users = _recent(messages, now)
-        focus = current_focus(db, users)
+        focus = self._current_exploration_focus(db)
+        if not focus and setting(db, "model"):
+            users = users[:1]
         hidden = {row["id"] for row in db.execute(
             "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
         )}
@@ -723,12 +756,18 @@ class Discovery:
         hidden = {row["id"] for row in db.execute(
             "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
         )}
-        focus = current_focus(db, users)
-        selected = self._candidate_pool(db, focus, hidden, now, users)
+        context = dialogue_input(db, self._dialogue(db))
+        focus = current_focus(db, context)
+        key, _, _, model, _ = context
+        intent_pending = (model_ready and self.intent_answer and model and key[0] > key[1]
+                          and setting(db, INTENT, {}).get("key") != key)
+        # 若模型尚未确认跨轮任务，不用旧用户消息给新的话题补推荐。
+        relevant = users if focus or not setting(db, "model") else users[:1]
+        selected = self._candidate_pool(db, focus, hidden, now, relevant)
         ranking = self.ranking if focus and focus.model and model_ready else None
         records = {id: article(id, row) for id, row in selected}
         awaiting = ranking and (self._search_pending(db, focus) or ranking.pending(focus, list(records.values())))
-        if awaiting:
+        if awaiting or intent_pending:
             selected = []
         by_value = ranking.projection(focus, list(records.values())) if ranking and not awaiting else {}
         for key, row in selected:
@@ -788,7 +827,7 @@ class Discovery:
                                  LIMIT 100"""):
             used.add(background_capability(row["body"]))
         ranked = []
-        if model_ready and not awaiting:
+        if model_ready and not awaiting and not intent_pending:
             for id, (title, reason, draft, pattern, windows) in DISCOVERY_CAPABILITIES.items():
                 key = f"capability:{id}"
                 if id in used or key in hidden or (windows and os.name != "nt"):
@@ -911,7 +950,7 @@ class Discovery:
                 users = _recent([dict(row) for row in db.execute(
                     "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
                 )][::-1], now)
-                if not current_focus(db, users) and not _interests(users):
+                if not self._current_exploration_focus(db) and not _interests(users):
                     return
         self.next_scan = stamp + 60 * 60
         with self.worker_lock:

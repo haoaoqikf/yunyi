@@ -372,6 +372,12 @@ def main():
                                                  "next_step": "验证修复是否适用于当前滚动与焦点问题。"})
                     return {"kind": "text", "text": json.dumps(selected, ensure_ascii=False)}
                 return None
+        if args.discovery_value or args.discovery or args.global_surface or args.ceo_review:
+            intent = run_path(str(Path(__file__).with_name("discovery-value-model.py")))["dialogue_fixture"]
+            score = extra
+
+            def extra(payload):
+                return intent(payload) or (score(payload) if score else None)
         with FakeProvider("openai", steps, concurrent_steps=args.release_review or args.ceo_review or args.global_surface,
                           extra_response=extra) as model:
             with Store(data).connect() as db:

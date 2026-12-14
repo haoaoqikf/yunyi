@@ -23,7 +23,7 @@ from .execution_trust import ExecutionTrust
 from .high_impact import HighImpactActions
 from .background import BackgroundTasks
 from .discovery import CATALOG, REQUEST as DISCOVERY_REQUEST, Discovery
-from .discovery_value import COMMAND as DISCOVERY_VALUE_COMMAND, GOAL, TASK, is_task, local_summary
+from .discovery_value import COMMAND as DISCOVERY_VALUE_COMMAND, GOAL, TASK, local_summary
 from .providers import Providers, Vault
 from .storage import Store, message, save_setting, setting
 from .surfaces import ACTION_IDS, PENDING, Surfaces
@@ -78,6 +78,7 @@ class Service:
         self.background = BackgroundTasks(self.store, self.trust, vault, emit, self.poll_wake)
         self.discovery = Discovery(
             self.background, discovery_feeds, discovery_fetch, value_answer=self.providers.answer_discovery,
+            intent_answer=partial(self.providers.answer_discovery, intent=True),
             explore=self.providers.explore_discovery if discovery_explore is None else discovery_explore,
         )
         self.tasks = Delegations(
@@ -689,7 +690,7 @@ class Service:
 
     def send(self, text, *args, **kwargs):
         result = self._send(text, *args, **kwargs)
-        if is_task(text):
+        if result.get("id") is not None:
             self.discovery.changed()
             self.poll_wake.set()
         return result

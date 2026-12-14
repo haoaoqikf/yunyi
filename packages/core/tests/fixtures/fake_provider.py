@@ -272,6 +272,7 @@ class FakeProvider:
         self.steps = list(steps)
         self.fail_status = fail_status
         self.requests = []
+        self.discovery_intent_requests = []
         self._lock = threading.Lock()
         owner = self
 
@@ -295,12 +296,17 @@ class FakeProvider:
                         {"input_tokens": max(1, len(json.dumps(body, ensure_ascii=False)) // 3)},
                     )
                     return
+                content = next((m.get("content") for m in body.get("messages", []) if m.get("role") == "user"), None)
+                intent = isinstance(content, str) and content.startswith("你判断这段近期对话")
                 with owner._lock:
-                    owner.requests.append({"path": self.path, "headers": dict(self.headers), "body": body})
+                    requests = owner.discovery_intent_requests if intent else owner.requests
+                    requests.append({"path": self.path, "headers": dict(self.headers), "body": body})
                     if owner.fail_status:
                         self._send_json(owner.fail_status, {"error": {"message": "denied"}})
                         return
                     step = extra_response(body) if extra_response else None
+                    if step is None and intent:
+                        step = {"kind": "text", "text": '{"action":"skip","task":""}'}
                     if step is None:
                         step = owner.steps.pop(0) if owner.steps else {"kind": "text", "text": "完成"}
                     if callable(step) and not concurrent_steps:
