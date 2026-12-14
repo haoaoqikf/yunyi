@@ -13,8 +13,8 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const pane = title => page.getByRole("complementary", { name: title, exact: true });
   const show = (container, label) => container.getByRole("button", { name: label, exact: true });
   const noSide = async () => {
-    await page.locator("aside.resource-panel").waitFor({ state: "detached" });
-    assert.equal(await layout.getAttribute("data-preview-layout"), "closed");
+    await page.locator("aside.resource-panel:not([hidden])").waitFor({ state: "hidden" });
+    assert.equal(await layout.getAttribute("data-content-mode"), "inline");
   };
   const pdfCard = page.getByRole("button", { name: /three-pages\.pdf/ });
   const pdf = pane("three-pages.pdf 资源面板");
@@ -78,7 +78,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await selection.click();
   await previousFocus.waitFor(); // 主动再选同一点仍然是一次新的上下文选择。
 
-  const command = "把刚才的对比放右边";
+  const command = "展开刚才的对比图";
   const probe = holdResponse(r => r.method === "chat.send" && r.params.text === command);
   try {
     await send(command);
@@ -90,11 +90,10 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.equal(await page.getByRole("slider", { name: "试算年限", exact: true }).count(), 1);
   assert.equal(await slider(comparison).getAttribute("aria-valuetext"), "30 年");
   assert.equal(await comparison.locator(".panel-selection").innerText(), selectedText);
-  console.log("PASS 1 显式位置指令复用原面板，普通问题不自动分屏");
+  console.log("PASS 1 显式展开指令复用原面板，普通问题保持嵌入");
 
-  await page.getByRole("separator", { name: "调整对话与预览宽度" }).press("ArrowLeft");
+  await page.setViewportSize({width:1280,height:850});
   const recording = process.env.YUNYI_PREVIEW_RECORDING;
-  const baseline = process.env.YUNYI_PREVIEW_BASELINE === "1";
   const cast = recording ? await page.context().newCDPSession(page) : null;
   if (cast) {
     fs.mkdirSync(recording, {recursive:true});
@@ -109,35 +108,17 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     await cast.send("Page.startScreencast", {format:"jpeg",quality:86,maxWidth:1152,maxHeight:768});
     await page.waitForTimeout(350); // Record a steady lead-in; unrelated to correctness.
   }
-  if (!baseline) await comparison.locator('[data-preview-title-mode="split"]').waitFor();
-  await businessShot(page, "R01", "motion-preview-split");
+  await businessShot(page, "R01", "chart-expanded");
   const composerNode = await editor.elementHandle();
-  await page.evaluate(() => {
-    window.__previewMotion = [];
-    const until = performance.now() + 2500;
-    const capture = () => {
-      const title = document.querySelector('[data-preview-title-mode="full"]');
-      if (title) window.__previewMotion.push(getComputedStyle(title).transform);
-      if (performance.now() < until) requestAnimationFrame(capture);
-    };
-    requestAnimationFrame(capture);
-  });
-  await show(comparison, "全宽预览").click();
-  if (!baseline) await comparison.locator('[data-preview-title-mode="full"]').waitFor();
+  await page.setViewportSize({width:1380,height:900});
   assert.equal(await composerNode.evaluate(node => node === document.querySelector(".composer textarea")), true);
-  if (!baseline) await page.waitForFunction(() => window.__previewMotion.some(value => value !== "none"), undefined, {timeout: 2000});
-  if (!baseline) await page.waitForFunction(() => {
-    const title = document.querySelector('[data-preview-title-mode="full"]');
-    return title && getComputedStyle(title).transform === "none";
-  });
-  await businessShot(page, "R01", "motion-preview-full");
   assert.equal(await slider(comparison).getAttribute("aria-valuetext"), "30 年");
   if (cast) await page.waitForTimeout(500);
-  await show(comparison, "恢复分栏").click();
+
   if (cast) await page.waitForTimeout(350);
   const draft = "这段草稿来自打开确认之前";
   await editor.fill(draft);
-  await show(comparison, "关闭").click();
+  await show(comparison, "收起").click();
   await noSide();
   if (cast) {
     await page.waitForTimeout(350);
@@ -147,13 +128,13 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.equal(await editor.inputValue(), draft);
   assert.equal(await slider(inChat).getAttribute("aria-valuetext"), "30 年");
   assert.equal(await graph.locator(".panel-selection").innerText(), selectedText);
-  console.log("PASS 2 分栏、全宽和关闭保留参数、选中点与草稿");
+  console.log("PASS 2 展开及收起保留参数、选中点与草稿");
 
-  await send("不要放右边，就在对话里");
+  await send("不要展开图，就在对话里");
   await reply("按你的要求，这次留在对话里。");
   await noSide();
 
-  const explicitNew = "请对比两种交付趋势，把对比放右边";
+  const explicitNew = "请对比两种交付趋势，展开对比图";
   const stale = holdResponse(r => r.method === "chat.send" && r.params.text === explicitNew);
   try {
     await send(explicitNew);
@@ -162,13 +143,14 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     await pdfCard.click();
     await pdf.waitFor();
   } finally { stale.release(); }
-  await reply("交付趋势已经就绪。");
+  await page.getByText("交付趋势已经就绪。",{exact:true}).waitFor({state:"attached"});
   await editor.fill("等待发送可用");
   await enabled();
   await editor.clear();
   assert.equal(await pdf.isVisible(), true, "后到的模型结果不得取代 PDF");
   assert.equal(await pane("交付趋势对比 面板").count(), 0);
-  await show(pdf, "关闭").click();
+  await show(pdf, "收起").click();
+  await reply("交付趋势已经就绪。");
 
   await inChat.locator("[data-preview-trigger]").first().click();
   await comparison.waitFor();
@@ -177,7 +159,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   try {
     await send(command);
     assert.equal((await lateAfterClose.arrived).result?.presentation?.kind, "panel");
-    await show(comparison, "关闭").click();
+    await show(comparison, "收起").click();
     await noSide();
   } finally { lateAfterClose.release(); }
   await editor.fill("等待上一条命令结束");
@@ -233,7 +215,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert(fs.existsSync(trash("cancel.txt")));
   console.log("PASS 3 PDF、后台发现和可信确认撞车仍保留原页、草稿、焦点");
 
-  await show(pdf, "关闭").click();
+  await show(pdf, "收起").click();
   await page.getByRole("button", { name: "打开确认", exact: true }).click();
   await modal.waitFor();
   const decision = modal.getByRole("region", { name: "任务决策" });
@@ -394,11 +376,11 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.deepEqual(audit(), ["approve.txt"]);
   assert.equal(await modal.count(), 0);
   console.log("PASS 7 同次会话断线重连保持页码、草稿，不重放已批准操作");
-  await show(pdf,"全宽预览").click();
+
   await page.waitForFunction(() => localStorage.getItem("yunyi.primary-document") !== null);
   await page.reload();
   await pdf.getByText("3 / 3", {exact:true}).waitFor();
-  assert.equal(await layout.getAttribute("data-preview-layout"), "focus");
+  assert.equal(await layout.getAttribute("data-content-mode"), "expanded");
   assert(await editor.isVisible());
   assert.equal(await editor.inputValue(), draft);
   await businessShot(page,"W07","startup-restored-document");
@@ -409,7 +391,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await page.waitForFunction(() => document.querySelector(".layout").dataset.previewLayout === "focus");
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   assert(await pdf.locator("canvas").count());
-  await show(pdf, "关闭").focus();
+  await show(pdf, "收起").focus();
   await page.keyboard.press("Escape");
   await noSide();
   assert.equal(await editor.inputValue(), draft);

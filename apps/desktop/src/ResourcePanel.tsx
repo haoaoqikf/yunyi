@@ -8,7 +8,7 @@ import { WebLink } from "./webLink";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 import { useVideoPosition } from "./useVideoPosition";
-export function ResourceContent({ resource }: { resource: ResourceReference }) {
+export function ResourceContent({ resource, active = true }: { resource: ResourceReference; active?: boolean }) {
   const [attempt, setAttempt] = useState(0);
   const content = useRef<HTMLDivElement>(null);
   function retry() {
@@ -18,7 +18,7 @@ export function ResourceContent({ resource }: { resource: ResourceReference }) {
   }
   return (
     <div ref={content} className="resource-content" role="region" aria-label="资源预览内容" tabIndex={-1}>
-      <ResourceView key={attempt} resource={resource} onRetry={retry} />
+      <ResourceView key={attempt} resource={resource} onRetry={retry} active={active} />
     </div>
   );
 }
@@ -41,12 +41,13 @@ function Loading({ text }: { text: string }) {
   return <p className="resource-loading" role="status">{text}</p>;
 }
 
-function ResourceView({ resource, onRetry }: {
+function ResourceView({ resource, onRetry, active }: {
   resource: ResourceReference;
+  active: boolean;
   onRetry: () => void;
 }) {
   if (resource.kind === "image") return <ImageView resource={resource} onRetry={onRetry} />;
-  if (resource.kind === "video") return <VideoView resource={resource} onRetry={onRetry} />;
+  if (resource.kind === "video") return <VideoView resource={resource} onRetry={onRetry} active={active} />;
   if (resource.kind === "pdf") return <PdfView resource={resource} onRetry={onRetry} />;
   if (resource.kind === "document" && /\.xlsx$/i.test(resource.name)) return <WorkbookDownload resource={resource} onRetry={onRetry} />;
   if (resource.kind === "web") return <WebView resource={resource} onRetry={onRetry} />;
@@ -81,9 +82,16 @@ function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry
   );
 }
 
-function VideoView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
+function VideoView({ resource, onRetry, active }: { resource: ResourceReference; onRetry: () => void; active: boolean }) {
   const { url, error } = useResourceUrl(resource);
   const position = useVideoPosition(resource);
+  const wrapper = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const video = wrapper.current?.querySelector("video");
+    if (!video || active) return;
+    video.pause();
+    if (video.readyState > 0) saveViewState(resource, {time: video.currentTime});
+  }, [active, resource]);
   const [failedUrl, setFailedUrl] = useState("");
   if (error) return <Failure text={error} onRetry={onRetry} />;
   if (!url) return <Loading text="正在加载视频…" />;
@@ -91,7 +99,7 @@ function VideoView({ resource, onRetry }: { resource: ResourceReference; onRetry
     text="视频无法播放，文件可能损坏或编码不受支持。" onRetry={onRetry}
     alternative={<a href={url} download={resource.name}>下载视频</a>} />;
   return (
-    <video
+    <div ref={wrapper} className="resource-video-player"><video
       className="video-view"
       controls
       autoPlay={false}
@@ -104,7 +112,7 @@ function VideoView({ resource, onRetry }: { resource: ResourceReference; onRetry
           if (video !== event.currentTarget) video.pause();
         });
       }}
-    />
+    /></div>
   );
 }
 

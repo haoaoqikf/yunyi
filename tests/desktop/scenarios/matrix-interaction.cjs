@@ -5,9 +5,13 @@ async function run({page, ask, verify, shot, lastRequest}) {
   const figure = (reply, name) => reply.getByRole("figure",{name,exact:true});
   const slider = (reply, name) => reply.getByRole("slider",{name,exact:true});
   async function readChart(chart) {
-    await chart.getByLabel("图表选项",{exact:true}).click();
-    await chart.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
-    return chart.getByRole("table",{name:"图表数据",exact:true});
+    const table = chart.getByRole("table",{name:"图表数据",exact:true});
+    if (!await table.isVisible()) {
+      await chart.getByLabel("图表选项",{exact:true}).click();
+      await chart.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+    }
+    await table.waitFor();
+    return table;
   }
   async function finalValue(table, value) {
     await table.getByRole("row").last().getByRole("cell",{name:String(value),exact:true}).waitFor();
@@ -35,7 +39,7 @@ async function run({page, ask, verify, shot, lastRequest}) {
     Array.from(row.cells, cell => cell.textContent.trim()))),[["1","6"],["2","12"],["3","18"]]);
   assert(await production.getByRole("columnheader",{name:"周期"}).evaluate(el => getComputedStyle(el).textAlign === "end"));
   await verify("I01",single);
-  const launch = single.getByRole("button",{name:"在右侧打开",exact:true});
+  const launch = single.getByRole("button",{name:"展开",exact:true});
   await launch.click();
   const preview = page.getByRole("complementary",{name:"三天产量试算 面板",exact:true});
   assert.equal(await slider(preview,"日产量").getAttribute("aria-valuetext"),"6 件");
@@ -43,7 +47,7 @@ async function run({page, ask, verify, shot, lastRequest}) {
   assert.deepEqual(await splitData.getByRole("columnheader").allTextContents(),["周期","数量（件）"]);
   await finalValue(splitData,18);
   await shot("I01-split");
-  await preview.getByRole("button",{name:"关闭",exact:true}).click();
+  await preview.getByRole("button",{name:"收起",exact:true}).click();
   assert(await launch.evaluate(el => el === document.activeElement));
   assert.equal(await daily.getAttribute("aria-valuetext"),"6 件");
 
@@ -84,11 +88,10 @@ async function run({page, ask, verify, shot, lastRequest}) {
   await details.click();
   const side = page.getByRole("complementary",{name:"监测数据选点 面板"});
   const selectedInSide = side.getByRole("status",{name:/^已选：/});
+  await page.setViewportSize({width:1260,height:850});
   assert.equal(await selectedInSide.getAttribute("aria-label"),"已选：" + chartSelection);
-  await side.getByRole("button",{name:"全宽预览"}).click();
-  assert.equal(await selectedInSide.getAttribute("aria-label"),"已选：" + chartSelection);
-  await side.getByRole("button",{name:"恢复分栏"}).click();
-  await side.getByRole("button",{name:"关闭",exact:true}).click();
+
+  await side.getByRole("button",{name:"收起",exact:true}).click();
   assert.equal(await selected.getAttribute("aria-label"),"已选：" + chartSelection);
   assert(await details.evaluate(el => el === document.activeElement));
   await verify("I03",graph);

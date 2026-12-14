@@ -131,7 +131,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   assert.equal((await read(v1.id,v1.version)).state.deliverable,70);
   pass(100, "能够恢复基准，旧方案版本仍可读", "基准变回 70，仍能读取第 2 版的 90；未验同时并排", "partial");
 
-  await pdf.getByRole("button", {name:"关闭",exact:true}).click();
+  await pdf.getByRole("button", {name:"收起",exact:true}).click();
   await send("生成一页研究报告：NorthPulse 和 capacity plan");
   const report = ws.getByRole("region",{name:"一页研究报告",exact:true});
   const conclusion = report.getByText("结论：同口径最多交付 70，仍缺 30。",{exact:true});
@@ -156,7 +156,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
     return s.discovery.items.find(item=>item.title===noticeTitle);
   });
   const left=page.getByRole("complementary",{name:"发现",exact:true});
-  const evidencePane=page.getByRole("complementary",{name:"分析依据",exact:true});
+  const evidencePane=page.getByRole("region",{name:"分析依据",exact:true});
   await evidencePane.waitFor();
   assert.equal(await left.count(),0,"打开证据时发现不抢占阅读区域");
   await evidencePane.getByRole("button",{name:"关闭",exact:true}).click();

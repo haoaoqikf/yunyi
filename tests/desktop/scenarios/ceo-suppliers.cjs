@@ -14,7 +14,7 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
   await right.getByRole("cell", { name: "仅厂门交货", exact: true }).waitFor();
   record(52, "同价两份报价显示不同交付范围", "实际两行都是 180000，履约条款分别为逐批验收与厂门交货");
   await right.getByRole("button", { name: "核对", exact: true }).click();
-  const detail = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const detail = page.getByRole("region", { name: "分析依据", exact: true });
   await detail.locator("[data-slot=disclosure]").filter({ hasText: "CSV 第 3 行" }).locator(".disclosure-trigger").click();
   await detail.getByText(/来源：Q-2026-B 条款 8/).waitFor();
   record("supplier-clause-readout", "从差异行能看到对应条款编号", "右侧打开 CSV 第 3 行证据，显示 Q-2026-B 条款 8；正式合同 PDF 跳转未验", "partial");

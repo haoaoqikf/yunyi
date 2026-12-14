@@ -1,3 +1,4 @@
+import { ContentComparison } from "./design-system/components/ContentComparison";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./design-system/components/Table";
 import { WebLinkContext } from "./webLink";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -121,9 +122,9 @@ export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
   </div>;
 }
 
-export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onInspectRows }: {
+export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows }: {
   snapshot: WorkbenchSnapshot; update: WorkbenchUpdate;
-  rawVisible: boolean; inlineRows: boolean; onInspectRows: () => void;
+  rawVisible: boolean; onInspectRows: () => void;
 }) {
   const [notice, setNotice] = useState("");
   const [selectedYear, setSelectedYear] = useState(() => readWorkspaceYear(snapshot.id));
@@ -172,7 +173,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
   };
   const openWeb = useContext(WebLinkContext);
   const source = () => openWeb?.(`https://data.worldbank.org/indicator/${metrics[snapshot.metric][1]}`);
-  return <section className="bench-results" data-workbench-id={snapshot.id} data-workbench-version={snapshot.version}>
+  return <section className="bench-results" data-show-source={rawVisible || undefined} data-workbench-id={snapshot.id} data-workbench-version={snapshot.version}>
     <header className="bench-heading">
       <div>
         <h2>{snapshot.metric === "gdp" ? "人均 GDP" : title}</h2>
@@ -195,8 +196,8 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
       </div>
       </div>
     </header>
-    {inlineRows && <WorkbenchRows snapshot={snapshot} />}
-    {!inlineRows && <section className="bench-panel" aria-label="趋势与年度读数">
+    <ContentComparison detailVisible={rawVisible} detailLabel="原始数据" detail={<WorkbenchRows snapshot={snapshot} />}>
+    <section className="bench-panel" aria-label="趋势与年度读数">
       <div className="bench-segmented" role="group" aria-label="快速选择时间范围">
         {spans.map(({label,first}) => <Button variant="bare" key={label} type="button"
           aria-pressed={first === snapshot.start && endOfSource === snapshot.end}
@@ -244,7 +245,8 @@ export function WorkbenchResults({ snapshot, update, rawVisible, inlineRows, onI
           : latest !== undefined ? "数据已更新" : "这个年份范围没有可用数据"}
       </div>
       {snapshot.failures.length > 0 && <p className="bench-status">未取得：{snapshot.failures.map(c => names[c]).join("、")}</p>}
-    </section>}
+    </section>
+    </ContentComparison>
     {notice && <p role="alert">{notice}</p>}
     <footer className="bench-foot">
       <Button variant="bare" className="bench-source" type="button" onClick={source}>来源：世界银行</Button>

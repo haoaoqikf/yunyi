@@ -15,7 +15,7 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   const docA = namedReply("北区现场质检记录已登记。").getByRole("button", { name: /批次质检\.pdf/ });
   const docB = namedReply("北区复核质检记录已登记。").getByRole("button", { name: /批次质检\.pdf/ });
   const pdf = page.getByRole("complementary", { name: "批次质检.pdf 资源面板", exact: true });
-  const pdfClose = pdf.getByRole("button", { name: "关闭", exact: true });
+  const pdfClose = pdf.getByRole("button", { name: "收起", exact: true });
   const pixels = (rgb) => page.waitForFunction(expected => {
     const canvas = document.querySelector('aside[aria-label="批次质检.pdf 资源面板"] canvas');
     if (!canvas || !canvas.width || !canvas.height) return false;
@@ -62,12 +62,12 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   await assertContrast(pdfClose, true);
   await switchAppearance("system");
   await painted.dispose();
-  await pdf.getByRole("button", { name: "全宽预览", exact: true }).click();
+
   assert(await editor.isVisible());
   await editor.fill("全宽阅读时也能写草稿");
   assert.equal(await editor.inputValue(), "全宽阅读时也能写草稿");
   record(25, "全宽预览仍能输入", "PDF 第 3 页全宽时可编辑，未发消息");
-  await pdf.getByRole("button", { name: "恢复分栏", exact: true }).click();
+
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   assert.equal(await editor.inputValue(), "全宽阅读时也能写草稿");
   record("pdf-split-draft", "恢复分栏保留阅读位置", "页码和草稿保留，未同时核对分析选中行", "partial");
@@ -128,7 +128,7 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   } finally {
     await page.context().unroute("https://never-navigate.test/**", block);
   }
-  await preview.getByRole("button", { name: "关闭", exact: true }).click();
+  await preview.getByRole("button", { name: "收起", exact: true }).click();
   await namedReply("北区归档文件（损坏输入）。").getByRole("button", { name: /北区损坏档案\.pdf/ }).click();
   const bad = page.getByRole("complementary", { name: "北区损坏档案.pdf 资源面板", exact: true });
   await bad.getByText(/PDF 当前无法解析/).waitFor();
@@ -141,12 +141,12 @@ exports.reviewDocuments = async function reviewDocuments(page, {
   await page.getByText("已设定发现任务：核对 NOVAFLEET 北区交付复核手续。", { exact: true }).waitFor();
   await docA.click();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
-  await pdf.getByRole("button", { name: "全宽预览", exact: true }).click();
+
   fs.writeFileSync(path.join(data, "ceo-feed-next"), "");
   await restart();
   await pdf.getByText("3 / 3", { exact: true }).waitFor();
   await pixels([0, 255, 0]);
-  await pdf.getByRole("button", { name: "恢复分栏", exact: true }).waitFor();
+
   record(105, "全宽 PDF 重启恢复同文件第 3 页", "真实核心重启及页面重载后，同一资源和画布页面自动恢复");
   const pendingHeadline = "NOVAFLEET 复核组发布手续更新";
   let newItem = false;
@@ -194,7 +194,7 @@ exports.reviewStorageOriginal = async function reviewStorageOriginal(page, { ask
   });
   assert(calls.slice(count).some(call => call.method === "resource.get" && call.params.id === docs.storage_grid));
   assert(!calls.slice(count).some(call => call.method === "resource.get" && call.params.id === docs.storage_decoy));
-  await opened.getByRole("button", { name: "关闭", exact: true }).click();
+  await opened.getByRole("button", { name: "收起", exact: true }).click();
   if (await history.isVisible()) await ask("返回对话");
   record("grid-history", "从项目关键词找到正确的并网原件", "两个文件同名、先用项目名查历史，实际资源 ID 和 PDF 首屏均为东湾；未验证从地图直接打开并网文件", "partial");
 };
@@ -235,18 +235,18 @@ exports.reviewMapMaterials = async function reviewMapMaterials(page, { ask, docs
   assert(!reads.some(call => [docs.storage_grid, docs.storage_decoy].includes(call.params.id)));
   await opened.getByRole("button", {name: "下一页", exact: true}).click();
   await opened.getByText("2 / 3", {exact: true}).waitFor();
-  await opened.getByRole("button", {name: "全宽预览", exact: true}).click();
+
   const editor = page.getByRole("textbox", {name: "消息", exact: true});
   const originalDraft = "东湾并网材料待复核，暂不发送";
   await editor.fill(originalDraft);
-  await opened.getByRole("button", {name: "恢复分栏", exact: true}).click();
+
   await opened.getByText("2 / 3", {exact: true}).waitFor();
+  await opened.getByRole("button", {name: "收起", exact: true}).click();
   await east.waitFor();
   assert.equal(await east.getAttribute("aria-pressed"), "true");
   assert.equal(await editor.inputValue(), originalDraft);
   await editor.clear();
-  record(26, "恢复分栏保留证据行、页码及草稿", "PDF 全宽展开后再恢复分栏，仍在第 2 页，地图的东湾行保持选中，未发送草稿保持不变");
-  await opened.getByRole("button", {name: "关闭", exact: true}).click();
+  record(26, "收起 PDF 保留证据行、页码及草稿", "PDF 第 2 页收起后地图仍选中东湾行，未发送草稿保持不变");
   await west.click();
   assert.equal(await linked.count(), 0);
 
@@ -303,7 +303,7 @@ async function reviewPdfEvidence(page, { ask, docs, calls, rpc, tasks, summary, 
     const original = await rpc("resource.get", {id:pointer.resource.id, version:pointer.resource.version});
     assert(Buffer.from(original.content_base64, "base64").includes(Buffer.from("(" + entry.caption + ") Tj")));
 
-    await opened.getByRole("button", {name:"关闭",exact:true}).click();
+    await opened.getByRole("button", {name:"收起",exact:true}).click();
     record(entry.step, entry.expected, `从实际 CSV 行打开本批文件并自动定位第 ${entry.target} 页，核对资源 ID 和实际页画布；不以手工翻页代替`);
   }
 }

@@ -29,7 +29,7 @@ async function showWeb(page, expectedAfterInput) {
     await frame.locator("#result").filter({ hasText: /^25$/ }).waitFor();
   }
   await requireNoPermission(page);
-  await pane.getByRole("button", { name: "关闭" }).click();
+  await pane.getByRole("button", { name: "收起" }).click();
   await pane.waitFor({ state: "detached" });
 }
 async function send(page, text) {
@@ -99,7 +99,7 @@ async function delivery(page, ctx, { restarted = false } = {}) {
     await second.getByRole("button", { name: /delivery.pdf/ }).click();
     const pdf = page.getByRole("complementary", { name: "delivery.pdf 资源面板" });
     await pdf.getByText("1 / 1", { exact: true }).waitFor();
-    await pdf.getByRole("button", { name: "关闭" }).click();
+    await pdf.getByRole("button", { name: "收起" }).click();
     await pdf.waitFor({ state: "detached" });
     assert.deepEqual(fs.readdirSync(root).sort(), ["delivery (1).pdf", "delivery.pdf"]);
     assert.match(fs.readFileSync(path.join(root, "delivery.pdf"), "utf8"), /Fixture 1/);

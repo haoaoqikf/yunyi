@@ -2,9 +2,6 @@
 
 /* 按需工作区替换主阅读面。预览保持挂载，退出后继续同一资源。 */
 .workspace-reveal:not([hidden]) { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; }
-.layout[data-utility-workspace] :is(.resource-panel, .preview-separator, .discovery-panel, .preview-drag-shield) {
-  display: none;
-}
 .workspace-utility {
   @apply min-h-0 flex-1 overflow-auto overscroll-contain text-ui-ink;
   background: var(--canvas);

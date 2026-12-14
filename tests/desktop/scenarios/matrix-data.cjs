@@ -181,7 +181,7 @@ async function run({page, ask, verify, shot}) {
       assert.match(await recordList.locator("li").first().locator(".disclosure-trigger").innerText(),/备件\s*18/);
       await narrowAmount.press("Enter");
       await page.setViewportSize({width:1100,height:900});
-      const trigger = frame.getByRole("button",{name:"在右侧打开",exact:true});
+      const trigger = frame.getByRole("button",{name:"展开",exact:true});
       await trigger.click();
       const preview = page.getByRole("complementary",{name:"维修支出构成 面板",exact:true});
       const sideTable = preview.getByRole("table",{name:"分项支出"});
@@ -202,7 +202,7 @@ async function run({page, ask, verify, shot}) {
         assert(await record.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
       }
       await shot("D04-split-table",sideTable.or(sideRecords));
-      await preview.getByRole("button",{name:"关闭",exact:true}).click();
+      await preview.getByRole("button",{name:"收起",exact:true}).click();
       await trigger.waitFor();
       assert(await trigger.evaluate(el => document.activeElement === el),"分栏关闭后回到原入口");
     } finally {

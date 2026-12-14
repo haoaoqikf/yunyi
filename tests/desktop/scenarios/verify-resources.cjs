@@ -69,8 +69,8 @@ async function main() {
   shots.push(path.join(out, "resource-image.png"));
   await page.screenshot({ path: shots.at(-1) });
 
-  await panel.getByRole("button", { name: "关闭" }).click();
-  await panel.waitFor({ state: "detached" });
+  await panel.getByRole("button", { name: "收起" }).click();
+  await panel.waitFor({ state: "hidden" });
 
   const pdf = reply.locator(".resource-chip", { hasText: "sample.pdf" });
   await pdf.click();
@@ -94,7 +94,7 @@ async function main() {
   check(rendered, "PDF 首页在本地渲染器中显示");
   shots.push(path.join(out, "resource-pdf.png"));
   await page.screenshot({ path: shots.at(-1) });
-  await pdfPanel.getByRole("button", { name: "关闭" }).click();
+  await pdfPanel.getByRole("button", { name: "收起" }).click();
 
   const web = page.locator(".resource-chip", { hasText: "calculator.html" }).first();
   await web.click();
@@ -115,8 +115,8 @@ async function main() {
   const source = await webPanel.locator("pre").innerText();
   check(source.includes("复利计算器"), "生成网页可切换查看源码");
   await webPanel.getByText("查看页面").click();
-  await webPanel.getByRole("button", { name: "关闭" }).click();
-  await webPanel.waitFor({ state: "detached" });
+  await webPanel.getByRole("button", { name: "收起" }).click();
+  await webPanel.waitFor({ state: "hidden" });
   await web.click();
   await webPanel.waitFor();
   const reopened = webPanel.locator("iframe").contentFrame();
@@ -126,7 +126,7 @@ async function main() {
   check(restored === "20000", "重新打开生成网页接续已调整的参数");
   shots.push(path.join(out, "resource-web.png"));
   await page.screenshot({ path: shots.at(-1) });
-  await webPanel.getByRole("button", { name: "关闭" }).click();
+  await webPanel.getByRole("button", { name: "收起" }).click();
 
   const videoChip = page.locator(".resource-chip", { hasText: "sample.mp4" }).first();
   if (await videoChip.count()) {
@@ -145,7 +145,7 @@ async function main() {
     check(true, "视频在右侧面板可加载并播放");
     shots.push(path.join(out, "resource-video.png"));
     await page.screenshot({ path: shots.at(-1) });
-    await videoPanel.getByRole("button", { name: "关闭" }).click();
+    await videoPanel.getByRole("button", { name: "收起" }).click();
   }
 
   if (process.env.YUNYI_E2E_LIVE_WEB === "1") {
@@ -157,15 +157,9 @@ async function main() {
     check(await external.getByText("example.com", {exact:true}).isVisible(),
       "真实 WebView2 完成外部文档导航");
     check(await external.locator("iframe").count() === 0, "外部网站没有载入应用 iframe");
-    const expand = external.getByRole("button", {name:"全宽预览"});
-    if (await expand.count()) {
-      await expand.click();
-      await external.getByRole("button", {name:"恢复分栏"}).click();
-      check(await external.locator('[data-web-state="ready"]').count() === 1,
-        "切换分栏未重启原生网页");
-    }
-    await external.getByRole("button", {name:"关闭"}).click();
-    await external.waitFor({state:"detached"});
+
+    await external.getByRole("button", {name:"收起"}).click();
+    await external.waitFor({state:"hidden"});
     await page.waitForFunction(() => document.activeElement?.textContent === "项目说明页");
     check(await page.locator(".composer textarea").inputValue() === "预览期间保留的草稿",
       "关闭原生网页返回来源链接并保留对话草稿");

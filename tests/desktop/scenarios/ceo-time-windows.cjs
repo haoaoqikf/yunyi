@@ -85,7 +85,7 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
   assert.equal(after.version, before.version + 1);
   assert.equal(after.evidence[0].resource.id, before.evidence[0].resource.id);
   await restated.getByRole("button", { name: "核对", exact: true }).click();
-  const right = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const right = page.getByRole("region", { name: "分析依据", exact: true });
   for (const line of [2, 4, 6]) await right.getByText(new RegExp("CSV 第 " + line + " 行")).waitFor();
   assert.equal(await right.getByText(/CSV 第 3 行/).count(), 0);
   const original = (await rpc("structured.get", { id: before.id, version: before.version })).structuredAnalyses[0];
@@ -143,7 +143,7 @@ exports.reviewCurrencyUnits = async function reviewCurrencyUnits(page, { upload,
   assert.deepEqual(await readout.getByRole("row", { name: /乙/ }).getByRole("cell").allInnerTexts(), ["乙", "1.5", "2"]);
 
   await row.getByRole("button", { name: "核对", exact: true }).click();
-  const detail = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const detail = page.getByRole("region", { name: "分析依据", exact: true });
   await detail.locator("[data-slot=disclosure]").filter({ hasText: "CSV 第 2 行" }).locator(".disclosure-trigger").click();
   await detail.getByText(/预算（元）：180000/).waitFor();
   const after = (await rpc("timeline")).structuredAnalyses[0];

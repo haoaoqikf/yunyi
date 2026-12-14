@@ -34,7 +34,7 @@ async function coordinateVisual(page) {
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
   await periodic.getByText(/9 行 × 18 列/).waitFor();
   assert.equal(await table.count(),0);
-  await periodic.getByRole("button",{name:"打开预览",exact:true}).press("Enter");
+  await periodic.getByRole("button",{name:"展开",exact:true}).press("Enter");
   const preview = page.locator("aside.resource-panel");
   assert.equal(await preview.locator(".coordinate-matrix td[data-filled]").count(),118);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
@@ -55,7 +55,7 @@ async function coordinateVisual(page) {
   await link.click();
   const iframe = preview.frameLocator("iframe");
   await iframe.getByRole("heading", {name:"施工区跨格结果"}).waitFor();
-  await preview.getByRole("button", {name:"关闭",exact:true}).click();
+  await preview.getByRole("button", {name:"收起",exact:true}).click();
   await preview.waitFor({state:"detached"});
   const mixed = await send("给我画一下对照的场地布局，两张图。", "已有座位图可以照看。");
   await mixed.getByRole("button", {name: /跨格施工图\.html/}).waitFor();
@@ -149,7 +149,7 @@ async function coordinateVisual(page) {
   const fullPage = preview.frameLocator("iframe");
   await fullPage.getByRole("heading",{name:"园区完整架构"}).waitFor();
   assert.equal(await fullPage.getByRole("listitem").count(),25);
-  await preview.getByRole("button", {name:"关闭",exact:true}).click();
+  await preview.getByRole("button", {name:"收起",exact:true}).click();
   await preview.waitFor({state:"detached"});
 
   const noPage = await send("画一下这个园区的架构图，保留全部细节，不要网页。","禁止网页时按层分开。");

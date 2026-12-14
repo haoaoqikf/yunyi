@@ -1,12 +1,3 @@
-.resource-panel[data-workbench] { background: var(--canvas); }
-.resource-panel[data-workbench] > header {
-  border-bottom: 0;
-  min-height: 40px;
-  background: var(--canvas);
-}
-.resource-panel[data-workbench] .resource-body {
-  padding: 0 clamp(var(--space-4), 6cqi, var(--space-7)) var(--space-6);
-}
 .bench-results {
   width: min(100%, 880px);
   margin-inline: auto;
@@ -150,3 +141,5 @@
 }
 .bench-raw-data td[data-missing] { color: var(--muted); }
 .bench-raw-data caption { text-align: start; padding: var(--space-2); color: var(--muted); }
+
+.bench-results[data-show-source], .structured-workspace[data-show-source] { width: min(100%, 1280px); }

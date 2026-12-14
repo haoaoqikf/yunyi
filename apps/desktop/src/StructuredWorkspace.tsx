@@ -1,3 +1,4 @@
+import { ContentComparison } from "./design-system/components/ContentComparison";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./design-system/components/Table";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink } from "./webLink";
@@ -187,9 +188,9 @@ function CsvRevisionComparison({ snapshot, onOpen }: { snapshot: StructuredSnaps
   </Disclosure>;
 }
 
-export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenceRow, onOpen, action }: {
+export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, evidenceRow, onOpen, action }: {
   snapshot: StructuredSnapshot; inspect: (key?: string) => void;
-  inlineEvidence: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
+  evidenceVisible: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
 }) {
   const heading = useId();
   const lastComplete = useRef<{ id: number; version: number; summary: string } | undefined>(undefined);
@@ -204,11 +205,13 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
   const locationMaterial = snapshot.geography?.points.some(point => point.rowKey === evidenceRow)
     ? snapshot.rows.find(row => row.key === evidenceRow)?.evidence.find(item => item.resource?.kind === "pdf")
     : undefined;
-  return <section className="structured-workspace" aria-labelledby={heading}>
+  return <section className="structured-workspace" data-show-source={evidenceVisible || undefined} aria-labelledby={heading}>
     <header>
       <div><h2 id={heading}>{snapshot.title}</h2><p>第 {snapshot.version} 版</p></div>
-      <Button variant="quiet" onClick={() => inspect()}>查看原始依据</Button>
+      <Button variant="quiet" aria-pressed={evidenceVisible} onClick={() => inspect()}>{evidenceVisible ? "收起原始依据" : "查看原始依据"}</Button>
     </header>
+    <ContentComparison detailVisible={evidenceVisible} detailLabel="分析依据" selection={evidenceRow}
+      detail={<EvidenceDetails snapshot={snapshot} rowKey={evidenceRow} onOpen={onOpen} />}>
     {snapshot.summary && snapshot.status !== "loading" && <p className="structured-summary">{snapshot.summary}</p>}
     {!!snapshot.batchReminders?.length && <aside className="structured-batch-reminders" aria-label="相关提醒">
       <h3>相关提醒</h3>
@@ -298,6 +301,6 @@ export function StructuredWorkspace({ snapshot, inspect, inlineEvidence, evidenc
       <ul>{snapshot.drafts.items.map(draft => <li key={draft.key}>{draft.text}</li>)}</ul>
     </Disclosure>}
     {snapshot.export && (snapshot.status === "complete" || snapshot.status === "partial") && <DownloadResult resource={snapshot.export} />}
-    {inlineEvidence && <EvidenceDetails snapshot={snapshot} rowKey={evidenceRow} onOpen={onOpen} />}
+    </ContentComparison>
   </section>;
 }

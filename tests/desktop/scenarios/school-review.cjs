@@ -15,7 +15,7 @@ exports.schoolReview = async function schoolReview(page, { files, request, resta
   const editor = page.getByRole("textbox", { name: "消息", exact: true });
   const state = snapshot => snapshot.state ?? snapshot;
   const table = page.getByRole("table", { name: "分析结果", exact: true });
-  const panel = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const panel = page.getByRole("region", { name: "分析依据", exact: true });
   const rows = key => table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: new RegExp(`^${key} · `) }) });
   const cell = (key, name) => rows(key).getByRole("cell", { name, exact: true });
   const changes = page.getByRole("complementary", { name: "待处理的变更", exact: true });

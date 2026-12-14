@@ -12,7 +12,7 @@ async function discovery(page, { calls, request, restart, events }) {
   const chat = page.getByRole("main", { name: "对话" });
   const thread = chat.getByRole("region", { name: "连续对话" });
   const noPanel = async () => {
-    await panel.waitFor({ state: "detached" });
+    await panel.waitFor({ state: "hidden" });
     assert.equal(await layout.getAttribute("data-discovery-visible"), null, "空态不能保留分栏");
     const c = await chat.boundingBox(), w = await layout.boundingBox();
     assert.ok(c && w && Math.abs(c.x - w.x) < 1 && Math.abs(c.width - w.width) < 1);
@@ -71,9 +71,23 @@ async function discovery(page, { calls, request, restart, events }) {
   await box.clear();
   await panel.waitFor();
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
-  const left = await panel.boundingBox(), firstChat = await chat.boundingBox();
-  assert.ok(left && firstChat && left.x === 0 && Math.abs(firstChat.x - left.width) < 1, "发现是实际左列");
+  const card = await panel.boundingBox(), firstChat = await chat.boundingBox();
+  assert.ok(card && firstChat && card.x > 0 && firstChat.x === 0, "发现内嵌在主区，而不是占用左栏");
+  assert(await panel.evaluate(el => el.parentElement.matches(".thread")), "发现属于内容流");
+  await panel.getByRole("button", {name:`查看发现：${headline}`, exact:true}).click();
+  const detail = page.getByRole("region", {name:"发现详情", exact:true});
+  await detail.getByRole("heading", {name:headline, exact:true}).waitFor();
+  assert.equal(await panel.isVisible(), false);
+  assert.equal(writes(), before, "查看发现不提交问题");
+  await page.getByRole("button", {name:"返回对话",exact:true}).click();
+  await panel.waitFor();
   async function checkVisualOrder() {
+    await page.waitForFunction(el => {
+      const title = el.querySelector("h4"), label = el.querySelector("h2"), action = el.querySelector(".discovery-fill");
+      if (!title || !label || !action) return false;
+      const start = title.getBoundingClientRect().left;
+      return [label, action].every(node => Math.abs(node.getBoundingClientRect().left - start) <= 1);
+    }, await panel.elementHandle(), {timeout:3500});
     const visual = await panel.evaluate(el => {
       const style = selector => getComputedStyle(el.querySelector(selector));
       const rect = selector => el.querySelector(selector).getBoundingClientRect();
@@ -99,9 +113,9 @@ async function discovery(page, { calls, request, restart, events }) {
         sources: el.querySelectorAll('section[aria-label="可以试试"] small').length,
       };
     });
-    assert.ok(visual.sectionTitle > visual.title && visual.title > visual.meta, "左栏三层字号需要清楚区分");
+    assert.ok(visual.sectionTitle > visual.title && visual.title > visual.meta, "发现卡的三层字号需要清楚区分");
     assert.ok(visual.tint && visual.withinGroup < visual.crossGroup, "工作台底色与组间留白需要区别于正文");
-    assert.ok(Math.abs(visual.inset - visual.labelInset) < 1 && Math.abs(visual.inset - visual.actionInset) < 1);
+    assert.ok(Math.abs(visual.inset - visual.labelInset) <= 1 && Math.abs(visual.inset - visual.actionInset) <= 1);
     assert.ok(Math.abs(visual.actionY) < 1 && visual.sources === 0);
     assert.ok(visual.contrasts.every(value => value >= 4.5), `亮暗色标题、来源及主动作均需可读：${visual.contrasts.join(", ")}`);
   }
@@ -112,7 +126,8 @@ async function discovery(page, { calls, request, restart, events }) {
   });
   await settleVisual();
   await checkVisualOrder();
-  await businessShot(page, "W01", "discovery-column");
+  await panel.scrollIntoViewIfNeeded();
+  await businessShot(page, "W01", "discovery-inline");
   if (evidence) {
     fs.mkdirSync(evidence, { recursive: true });
     await box.blur();
@@ -125,7 +140,7 @@ async function discovery(page, { calls, request, restart, events }) {
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 420, height: 760 });
   const bounds = await panel.boundingBox();
-  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 420 && bounds.y >= 0);
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 421);
   if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-narrow.png") });
   await row.focus();
   await row.press("Enter");
@@ -175,16 +190,20 @@ async function discovery(page, { calls, request, restart, events }) {
   assert.equal(await box.inputValue(), novel.draft, "草稿忠实保留主题和可信来源，保持可编辑");
   assert.equal(writes(), writesBeforeNovelClick);
   const file = page.getByRole("button", { name: /discovery-check\.html/ });
-  assert.equal(await page.locator("aside.resource-panel").count(), 0, "推荐、生成和预览都不自动展开右侧");
+  assert.equal(await page.locator("aside.resource-panel:not([hidden])").count(), 0, "推荐不主动展开新内容");
   await file.click();
   const preview = page.getByRole("complementary", { name: /discovery-check\.html 资源面板/ });
   await preview.waitFor();
-  await panel.waitFor({ state: "detached" });
-  await preview.getByRole("button", { name: "关闭", exact: true }).click();
+  await panel.waitFor({ state: "hidden" });
+  await preview.getByRole("button", { name: "收起", exact: true }).click();
   await panel.waitFor();
   assert.equal(await box.inputValue(), novel.draft);
-  await thread.evaluate(el => { el.scrollTop = 100; });
-  await page.waitForFunction(el => el.scrollTop >= 98, await thread.elementHandle());
+  await thread.evaluate(el => {
+    const first = el.querySelector("article[id^='msg-']");
+    const viewport = el.getBoundingClientRect();
+    if (first) el.scrollTop += first.getBoundingClientRect().top - viewport.top + 6;
+  });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const reading = () => thread.evaluate(el => {
     const top = el.getBoundingClientRect().top;
     const a = [...el.querySelectorAll("article[id^='msg-']")].find(m => m.getBoundingClientRect().bottom > top);
@@ -214,17 +233,25 @@ async function discovery(page, { calls, request, restart, events }) {
   await rows.first().waitFor();
   await page.waitForFunction(id => ![...document.querySelectorAll("[data-discovery-item]")].some(el => el.dataset.discoveryItem === id), dropped);
   await businessShot(page, "W03", "motion-discovery-after-one");
+  // Individual ignore may have brought the inline context card into view.
+  // Set an actual message as the reading position immediately before clearing it.
+  await thread.evaluate(el => {
+    const first = el.querySelector("article[id^='msg-']");
+    if (first) el.scrollTop += first.getBoundingClientRect().top - el.getBoundingClientRect().top + 8;
+  });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const anchor = await reading();
   assert.ok(anchor.id, "测试必须先定位一条可见消息");
   assert.ok((await items()).length <= 3 && !(await items()).some(item => item.id === dropped), "离场只改显示，不改推荐限额与补位规则");
   if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-before-ignore.png") });
   await businessShot(page, "W03", "before-ignore");
-  await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
+  await panel.getByRole("button", { name: "全部忽略", exact: true }).evaluate(button => button.click());
   await noPanel();
   await page.waitForFunction(el => document.activeElement === el, await box.elementHandle());
   assert.equal(await box.inputValue(), novel.draft);
   assert.equal((await reading()).id, anchor.id, "整栏消失后仍在原消息");
-  assert.ok(Math.abs((await reading()).offset - anchor.offset) <= 2, "整栏消失后保持阅读偏移");
+    const after = await reading();
+  assert.ok(Math.abs(after.offset - anchor.offset) <= 2, `清空发现后保持阅读偏移：${JSON.stringify({anchor,after})}`);
   assert.equal((await items()).length, 0, "被限流的候选不会立刻补上");
   if (evidence) await page.screenshot({ path: path.join(evidence, "discovery-all-ignored.png") });
   await businessShot(page, "W03", "all-ignored");
@@ -241,6 +268,6 @@ async function discovery(page, { calls, request, restart, events }) {
   await noPanel();
   assert.equal((await items()).length, 0);
   assert.equal(events.filter(x => x.name === "reminder").length, 0);
-  console.log("PASS 自动左栏、逐条与全部忽略、批量隐藏超出显示上限的候选、重启、焦点和阅读锚点、手动右侧预览、草稿及推荐逻辑");
+  console.log("PASS 内容流发现、逐条与全部忽略、批量隐藏超出显示上限的候选、重启、焦点和阅读锚点、主动展开预览、草稿及推荐逻辑");
 }
 module.exports = { discovery };

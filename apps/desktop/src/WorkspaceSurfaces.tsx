@@ -1,17 +1,14 @@
-import { ClosingChrome, EnteringRail, PreviewTitle, SurfaceEntrance, type MotionTraceRect } from "./design-system/SurfaceMotion";
+import { ContentTransitionTrace, EnteringRail, SurfaceEntrance, type MotionRect, type SharedContentTrace } from "./design-system/SurfaceMotion";
 import { WebPreview } from "./WebPreview";
 import { webUrl } from "./webLink";
-import { EvidenceDetails, type StructuredSnapshot, type EvidenceLocation } from "./StructuredWorkspace";
 import type { WorkspaceProgress } from "./workspaceTask";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
 import type { ChatSendResult, DiscoveryItem, Panel, ResourceReference, TimelineData } from "./client";
-import { WorkbenchRows, type WorkbenchSnapshot } from "./DataWorkbench";
 import { Discovery } from "./Discovery";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { panelKey, type PanelPreview } from "./panel/expand";
-import { usePreviewLayout } from "./previewLayout";
 import { ResourceContent } from "./ResourcePanel";
 import { LazyPanelCard } from "./ReplyCard";
 import { KindIcon, resourceKindLabel } from "./Resources";
@@ -21,12 +18,16 @@ import { requiresDecision } from "./surfaceState";
 type Surface =
   | { kind: "web"; key: string; url: string }
   | { kind: "resource"; key: string; resource: ResourceReference }
-  | { kind: "panel"; key: string; panel: PanelPreview }
-  | { kind: "workbench"; key: string; id: number }
-  | { kind: "evidence"; key: string; id: number };
+  | { kind: "panel"; key: string; panel: PanelPreview };
 
-type Session = { id: number; view: Surface; automatic: boolean };
-type Parked = { session: Session; origin: Origin | null; focused: boolean };
+type Session = { id: number; view: Surface; automatic: boolean; entry?: MotionRect };
+
+function visibleRect(node: Element | null | undefined): MotionRect | undefined {
+  const r = node?.getBoundingClientRect();
+  return r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < window.innerHeight
+    ? {x:r.x, y:r.y, width:r.width, height:r.height} : undefined;
+}
+type Parked = { session: Session; origin: Origin | null };
 export type ReadingAnchor = { id: string; offset: number };
 
 export function readAnchor(thread: HTMLElement | null): ReadingAnchor | null {
@@ -43,6 +44,7 @@ interface Origin {
   messageId: string | null;
   keepTriggerVisible: boolean;
   key: string;
+  entry?: MotionRect;
 }
 
 export function restoreReadingAnchor(thread: HTMLElement, anchor: ReadingAnchor) {
@@ -64,8 +66,12 @@ export function useWorkspaceSurfaces({
   discoveryAllowed: boolean;
 }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [closing, setClosing] = useState<MotionTraceRect | null>(null);
-  const finishClosing = useCallback(() => setClosing(null), []);
+  const [recent, setRecent] = useState<Session[]>([]);
+  const cached = useRef<Session[]>([]);
+  const parents = useRef<Parked[]>([]);
+  const [returnTrace, setReturnTrace] = useState<SharedContentTrace | null>(null);
+  const clearReturnTrace = useCallback(() => setReturnTrace(null), []);
+  const [panelOutlet, setPanelOutlet] = useState<HTMLDivElement | null>(null);
   const current = useRef<Session | null>(null);
   const parkedRef = useRef<Parked | null>(null);
   const [parked, setParked] = useState<Session | null>(null);
@@ -79,68 +85,91 @@ export function useWorkspaceSurfaces({
   const captureLayoutAnchor = useCallback(() => {
     restoreScroll.current = readAnchor(thread.current) ?? restoreScroll.current;
   }, [restoreScroll, thread]);
-  const layout = usePreviewLayout(root, session !== null, captureLayoutAnchor,
-    session?.view.kind === "evidence" || session?.view.kind === "workbench");
-  const { show } = layout;
+  const remember = useCallback((frame: Session) => {
+    // Bounded live sessions; durable data and supported view state are stored separately.
+    if (frame.view.kind === "panel") return;
+    cached.current = [...cached.current.filter(item => item.view.key !== frame.view.key), frame].slice(-3);
+    setRecent(cached.current);
+  }, []);
 
-  const open = useCallback((view: Surface, focus = false, automatic = false) => {
+  const open = useCallback((view: Surface, automatic = false) => {
     const visible = current.current;
-    if (visible?.view.kind === view.kind && visible.view.key === view.key) {
-      if (focus) show(true);
-      return;
-    }
+    if (visible?.view.kind === view.kind && visible.view.key === view.key) return;
     const active = document.activeElement;
     const trigger = active instanceof HTMLElement && Boolean(root.current?.contains(active) && !active.closest(".resource-panel")) ? active : null;
+    const entry = !automatic && visibleRect(trigger) || undefined;
+    setReturnTrace(null);
     const messageId = trigger?.closest('article[id^="msg-"]')?.id ?? null;
     const scroll = thread.current;
+    if (!visible) parents.current = [];
     const bounds = !automatic && trigger && scroll?.contains(trigger) ? trigger.getBoundingClientRect() : null;
     const viewport = bounds && scroll?.getBoundingClientRect();
     const keepTriggerVisible = Boolean(bounds && viewport && bounds.height > 0
       && bounds.top >= viewport.top && bounds.bottom <= viewport.bottom);
     if (!visible) {
-      origin.current = { anchor: readAnchor(thread.current), trigger, messageId, keepTriggerVisible, key: view.key };
-    } else if (trigger && origin.current) {
-      // Replacements share the entry's reading anchor but can have a different trigger.
-      origin.current = { ...origin.current, trigger, messageId, keepTriggerVisible, key: view.key };
+      origin.current = { anchor: readAnchor(thread.current), trigger, messageId, keepTriggerVisible, key: view.key, entry };
+    } else {
+      remember(visible);
+      if (active instanceof HTMLElement && active.closest(".resource-panel:not([hidden])"))
+        parents.current = [...parents.current.filter(item => item.session.view.key !== view.key), {session:visible, origin:origin.current}].slice(-2);
+      else parents.current = [];
+      if (trigger && origin.current)
+        origin.current = { ...origin.current, trigger, messageId, keepTriggerVisible, key: view.key, entry };
     }
     returnTo.current = null;
-    setClosing(null);
-    show(focus);
-    const next = { id: ++sequence.current, view, automatic };
+    const reusable = cached.current.find(frame => frame.view.kind === view.kind && frame.view.key === view.key)
+      ?? (parkedRef.current?.session.view.key === view.key ? parkedRef.current.session : undefined);
+    const next = { id: reusable?.id ?? ++sequence.current, view, automatic, entry };
+    if (parkedRef.current?.session.id === next.id) {
+      parkedRef.current = null;
+      setParked(null);
+    }
     current.current = next;
     setSession(next);
-  }, [show, thread, root]);
+  }, [remember, root, thread]);
 
   const close = useCallback((expected: Session) => {
     if (current.current !== expected) return;
     invalidatePresentation();
-    const frame = root.current?.querySelector(".resource-panel:not([hidden]) > header");
-    const bounds = frame?.getBoundingClientRect();
-    if (bounds?.width && bounds.height && expected.view.kind !== "web") {
-      setClosing({top: bounds.top, left: bounds.left, width: bounds.width, height: bounds.height});
+    remember(expected);
+    const previous = parents.current.pop();
+    if (previous) {
+      origin.current = previous.origin;
+      current.current = previous.session;
+      setSession(previous.session);
+      return;
     }
+    const from = visibleRect(root.current?.querySelector(".resource-panel:not([hidden]) .resource-title"));
+    if (from && origin.current?.entry && expected.view.kind !== "web")
+      setReturnTrace({from, to: origin.current.entry, key: expected.id});
     captureLayoutAnchor();
     restoreScroll.current = origin.current?.anchor ?? restoreScroll.current;
     returnTo.current = origin.current;
     origin.current = null;
     current.current = null;
     setSession(null);
-  }, [captureLayoutAnchor, restoreScroll, invalidatePresentation, root]);
+  }, [captureLayoutAnchor, restoreScroll, invalidatePresentation, remember, root]);
 
   function pausePreview() {
     if (!current.current) return;
     invalidatePresentation();
     captureLayoutAnchor();
-    parkedRef.current = { session: current.current, origin: origin.current,
-      focused: layout.layout === "focus" && !layout.narrow };
+    restoreScroll.current = origin.current?.anchor ?? restoreScroll.current;
+    returnTo.current = origin.current;
+    parkedRef.current = { session: current.current, origin: origin.current };
     setParked(current.current);
     origin.current = null;
-    returnTo.current = null;
     current.current = null;
     setSession(null);
   }
 
+  function returnToStream() {
+    parents.current = [];
+    if (current.current) close(current.current);
+  }
+
   function discardParked() {
+    if (parkedRef.current) remember(parkedRef.current.session);
     parkedRef.current = null;
     setParked(null);
   }
@@ -149,11 +178,10 @@ export function useWorkspaceSurfaces({
     const pending = parkedRef.current;
     if (!pending) return;
     invalidatePresentation();
-    show(pending.focused);
+    if (current.current) remember(current.current);
     origin.current = pending.origin;
     returnTo.current = null;
     current.current = pending.session;
-    // Keep the original key so even embedded document controls are not remounted.
     setSession(pending.session);
     discardParked();
   }
@@ -228,9 +256,9 @@ export function useWorkspaceSurfaces({
     invalidatePresentation();
     open({ kind: "web", key: url, url });
   }, [open, invalidatePresentation]);
-  const openResource = useCallback((resource: ResourceReference, presentation?: "focus", automatic = false) => {
+  const openResource = useCallback((resource: ResourceReference, automatic = false) => {
     invalidatePresentation();
-    open({ kind: "resource", key: resourceKey(resource), resource }, presentation === "focus", automatic);
+    open({ kind: "resource", key: resourceKey(resource), resource }, automatic);
   }, [open, invalidatePresentation]);
   const openPanel = useCallback((part: Panel, messageId: number, block?: number) => {
     if (messageId <= 0) return;
@@ -249,47 +277,22 @@ export function useWorkspaceSurfaces({
     if (!part || part.title !== entry.title) return;
     invalidatePresentation();
     open({ kind: "panel", key: panelKey(entry.message, part.title, entry.block),
-      panel: { part, messageId: entry.message, block: entry.block } }, false, true);
+      panel: { part, messageId: entry.message, block: entry.block } }, true);
   }, [open, invalidatePresentation]);
-  const openWorkbench = useCallback((id: number, ticket?: number) => {
-    if (ticket !== undefined && (ticket !== intent.current
-        || (current.current && current.current.view.kind !== "workbench"))) return;
-    if (!Number.isSafeInteger(id) || id <= 0) return;
-    invalidatePresentation();
-    open({ kind: "workbench", key: `workbench-${id}`, id }, false, ticket !== undefined);
-  }, [open, invalidatePresentation]);
-  const openEvidence = useCallback((id: number) => {
-    if (!Number.isSafeInteger(id) || id < 1) return;
-    invalidatePresentation();
-    open({ kind: "evidence", key: `evidence-${id}`, id });
-  }, [open, invalidatePresentation]);
-  const toggle = useCallback(() => {
-    invalidatePresentation();
-    layout.toggle();
-  }, [invalidatePresentation, layout.toggle]);
   const panelPreview = useMemo(() => ({
     open: session?.view.kind === "panel" ? session.view.panel : null,
+    outlet: panelOutlet,
     show: openPanel,
-    narrow: layout.narrow,
-  }), [session, openPanel, layout.narrow]);
+  }), [session, panelOutlet, openPanel]);
   const closeVisible = useMemo(() => session ? () => close(session) : undefined, [close, session]);
-
   return {
-    layout,
-    session, parked, closing, finishClosing, pausePreview, resumePreview, discardParked,
+    session, parked, recent, returnTrace, clearReturnTrace, pausePreview, returnToStream, resumePreview, discardParked, setPanelOutlet,
     discoveryItems,
     discoveryVisible: discoveryAllowed && chatVisible && !session && discoveryItems.length > 0,
     panelPreview,
     resourcePreview: session?.view.kind === "resource" ? session.view.key : null,
     openResource, openWeb,
-    openWorkbench,
-    openEvidence,
-    evidenceId: session?.view.kind === "evidence" ? session.view.id : undefined,
-    workbenchId: session?.view.kind === "workbench" ? session.view.id : undefined,
-    invalidatePresentation, isPresentationCurrent,
-    presentPanel,
-    toggle,
-    closeVisible,
+    invalidatePresentation, isPresentationCurrent, presentPanel, closeVisible,
   };
 }
 
@@ -299,12 +302,12 @@ type WorkspaceLayoutProps = ComponentPropsWithoutRef<"div"> & {
   editor: RefObject<HTMLTextAreaElement | null>;
   showDiscovery: boolean;
   showProgress: boolean;
-  rightLayout: "closed" | "split" | "focus";
+  expanded: boolean;
   dialogOpen: boolean;
   followTail: RefObject<boolean>;
 };
 
-/** 在网格改变前保留阅读位置，不重建对话。右侧预览的定位由同一宿主的显式打开/关闭路径处理。 */
+/** 上下文卡片增减时保留阅读位置；展开与收起由内容宿主处理。 */
 export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
   private beforeDialog: HTMLElement | null = null;
 
@@ -315,7 +318,7 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
         ? focused : null;
     }
     if (previous.showDiscovery === this.props.showDiscovery && previous.showProgress === this.props.showProgress
-        || previous.rightLayout === "focus" || this.props.rightLayout === "focus") return null;
+        || previous.expanded || this.props.expanded) return null;
     const thread = this.props.thread.current;
     if (!thread || thread.closest("[hidden]")) return null;
     return {
@@ -327,11 +330,11 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
 
   componentDidUpdate(_previous: WorkspaceLayoutProps, _state: unknown,
     saved: ReturnType<WorkspaceLayout["getSnapshotBeforeUpdate"]>) {
-    const { thread, editor, dialogOpen, showDiscovery, showProgress, rightLayout, root } = this.props;
+    const { thread, editor, dialogOpen, showDiscovery, showProgress, expanded, root } = this.props;
     if (_previous.dialogOpen && !dialogOpen) {
       const prior = this.beforeDialog;
       this.beforeDialog = null;
-      const fallback = rightLayout === "focus" ? root.current?.querySelector<HTMLButtonElement>(".resource-panel button[aria-label='关闭']") : editor.current;
+      const fallback = expanded ? root.current?.querySelector<HTMLButtonElement>(".resource-panel:not([hidden]) button[aria-label='收起']") : editor.current;
       (prior?.isConnected && !prior.closest("[hidden]") ? prior : fallback)?.focus({ preventScroll: true });
     }
     if (!saved) return;
@@ -345,80 +348,54 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
   }
 
   render() {
-    const { root, thread, editor, showDiscovery, showProgress, rightLayout, dialogOpen, followTail, ...props } = this.props;
-    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-workspace-progress={showProgress || undefined} data-preview-layout={rightLayout} />;
+    const { root, thread, editor, showDiscovery, showProgress, expanded, dialogOpen, followTail, ...props } = this.props;
+    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-workspace-progress={showProgress || undefined} data-content-mode={expanded ? "expanded" : "inline"} />;
   }
 }
 
-export function WorkspaceRail({host, visible, discovery, progress}: {
+export function WorkspaceProgressSummary({ progress }: {progress: WorkspaceProgress[]}) {
+  if (!progress.length) return null;
+  return <EnteringRail className="workspace-progress" aria-label="任务进度">
+    <h2>任务进度</h2>
+    <ul>{progress.map(item => <li key={item.key} data-task-key={item.key} data-task-version={item.version}>
+      <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
+    </li>)}</ul>
+  </EnteringRail>;
+}
+
+export function InlineWorkspaceContext({host, progress, discovery}: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
-  visible: boolean;
   discovery: Omit<ComponentProps<typeof Discovery>, "items">;
   progress: WorkspaceProgress[];
 }) {
-  const pendingDismiss = useRef<{rect: MotionTraceRect; at: number} | null>(null);
-  const [closed, setClosed] = useState<MotionTraceRect | null>(null);
-  const finish = useCallback(() => setClosed(null), []);
-  useLayoutEffect(() => {
-    if (host.discoveryVisible) {
-      setClosed(null);
-    } else if (pendingDismiss.current) {
-      const {rect, at} = pendingDismiss.current;
-      pendingDismiss.current = null;
-      if (visible && !progress.length && !host.session && performance.now() - at < 1800) setClosed(rect);
-    }
-  }, [host.discoveryVisible, host.session, progress.length, visible]);
-  if (!visible) return null;
-  return progress.length > 0
-    ? <EnteringRail className="workspace-progress" aria-label="任务进度">
-        <h2>任务进度</h2>
-        <ul>{progress.map(item => <li key={item.key} data-task-key={item.key} data-task-version={item.version}>
-          <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
-        </li>)}</ul>
-      </EnteringRail>
-    : host.discoveryVisible ? <Discovery items={host.discoveryItems} {...discovery} onDismiss={id => {
-        if (id === undefined || host.discoveryItems.length === 1) {
-          const bounds = document.querySelector(".discovery-panel")?.getBoundingClientRect();
-          if (bounds?.width && bounds.height) pendingDismiss.current = {
-            rect: {top:bounds.top,left:bounds.left,width:bounds.width,height:bounds.height}, at:performance.now(),
-          };
-        }
-        discovery.onDismiss(id);
-      }} /> : closed ? <ClosingChrome rect={closed} edge="left" onDone={finish} /> : null;
-}
-
-export function WorkspaceSurfaces({ host, visible, enabled, workbench, structured, evidenceRow, onOpenEvidence, sourceMatches, onCloseSource }: {
-  host: ReturnType<typeof useWorkspaceSurfaces>;
-  visible: boolean;
-  enabled: boolean;
-  workbench: (id: number) => WorkbenchSnapshot | undefined;
-  structured: (id: number) => StructuredSnapshot | undefined;
-  evidenceRow?: string;
-  sourceMatches: boolean;
-  onCloseSource: () => void;
-  onOpenEvidence: (entry: EvidenceLocation) => void;
-}) {
-  const { session, parked, layout, closeVisible } = host;
   return <>
-    {visible && !session && host.closing && <ClosingChrome rect={host.closing} edge="right" onDone={host.finishClosing} />}
-    {[parked, session].flatMap(frame => {
-      if (!frame) return [];
-      const active = frame === session;
-      const rows = frame.view.kind === "workbench" ? workbench(frame.view.id) : undefined;
-      const evidence = frame.view.kind === "evidence" ? structured(frame.view.id) : undefined;
-      return <SurfaceFrame key={frame.id} id={frame.id} view={frame.view} hidden={!active || !visible}
-        enabled={active && enabled} focused={active && layout.layout === "focus"}
-        onClose={() => { if (active) { if (sourceMatches) onCloseSource(); else closeVisible?.(); } }}
-        automatic={frame.automatic} onToggle={active && !layout.narrow && frame.view.kind !== "workbench" && frame.view.kind !== "evidence" ? host.toggle : undefined}
-        workbenchView={evidence
-          ? <EvidenceDetails snapshot={evidence} rowKey={evidenceRow} onOpen={onOpenEvidence} />
-          : rows ? <WorkbenchRows snapshot={rows} /> : undefined}
-      />;
-    })}
+    <WorkspaceProgressSummary progress={progress} />
+    {host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}
   </>;
 }
 
-function describe(view: Surface): {
+export function WorkspaceSurfaces({ host, visible, enabled, panelInThread }: {
+  host: ReturnType<typeof useWorkspaceSurfaces>;
+  visible: boolean;
+  enabled: boolean;
+  panelInThread: boolean;
+}) {
+  const { session, parked, recent, closeVisible, setPanelOutlet } = host;
+  const frames = new Map<number, Session>();
+  for (const frame of [...recent, parked, session]) if (frame) frames.set(frame.id, frame);
+  return <>{!session && host.returnTrace && <ContentTransitionTrace key={host.returnTrace.key} trace={host.returnTrace} onDone={host.clearReturnTrace} />}{Array.from(frames.values()).sort((a, b) => a.id - b.id).map(frame => {
+    const active = frame === session && visible;
+    if (!active && frame.view.kind === "panel") return null;
+    return <SurfaceFrame key={frame.id} id={frame.id} view={frame.view}
+      hidden={!active} enabled={active && enabled}
+      onClose={() => { if (active) closeVisible?.(); }}
+      automatic={frame.automatic} entry={frame.entry}
+      panelOutlet={active && panelInThread ? setPanelOutlet : undefined}
+    />;
+  })}</>;
+}
+
+function describe(view: Surface, enabled: boolean): {
   name: string;
   title: string;
   glyph?: ReactNode;
@@ -430,17 +407,9 @@ function describe(view: Surface): {
     return {
       name: `${resource.name} 资源面板`, title: resource.name,
       glyph: <KindIcon kind={resource.kind} />, kind: resourceKindLabel(resource),
-      content: <ResourceContent resource={resource} />,
+      content: <ResourceContent resource={resource} active={enabled} />,
     };
   }
-  if (view.kind === "evidence") return {
-    name: "分析依据", title: "原始依据",
-    content: <p className="resource-loading" role="status">正在恢复依据…</p>,
-  };
-  if (view.kind === "workbench") return {
-    name: "数据原始记录", title: "原始数据",
-    content: <p className="resource-loading" role="status">正在恢复分析…</p>,
-  };
   if (view.kind === "web") return {
     name: "网页预览", title: "网页预览", content: null,
   };
@@ -455,28 +424,34 @@ function describe(view: Surface): {
   };
 }
 
-function SurfaceFrame({ id, view, enabled, hidden, focused, automatic, onClose, onToggle, workbenchView }: {
+function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, panelOutlet }: {
   id: number;
   view: Surface;
   enabled: boolean;
   hidden: boolean;
-  focused: boolean;
   automatic: boolean;
+  entry?: MotionRect;
   onClose: () => void;
-  onToggle?: () => void;
-  workbenchView?: ReactNode;
+  panelOutlet?: (node: HTMLDivElement | null) => void;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
-  const mounted = useRef(false);
+  const wasVisible = useRef(false);
+  const titleNode = useRef<HTMLDivElement>(null);
+  const lastEntry = useRef<MotionRect | undefined>(undefined);
+  const [entryTrace, setEntryTrace] = useState<SharedContentTrace | null>(null);
+  const clearEntryTrace = useCallback(() => setEntryTrace(null), []);
   useLayoutEffect(() => {
-    const initial = !mounted.current;
-    mounted.current = true;
-    if (!enabled) return;
-    const active = document.activeElement;
-    if ((initial && !automatic)
-        || (focused && (initial || active === document.body || active?.closest("[hidden]"))))
+    if (!enabled) { setEntryTrace(null); return; }
+    if (!entry || lastEntry.current === entry || view.kind === "web") return;
+    lastEntry.current = entry;
+    const to = visibleRect(titleNode.current);
+    if (to) setEntryTrace({from:entry, to, key:id});
+  }, [id, enabled, entry, view.kind]);
+  useLayoutEffect(() => {
+    if (enabled && !wasVisible.current && (!automatic || document.activeElement === document.body))
       closeButton.current?.focus({ preventScroll: true });
-  }, [automatic, enabled, focused]);
+    wasVisible.current = enabled;
+  }, [automatic, enabled]);
   useEffect(() => {
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
@@ -487,24 +462,22 @@ function SurfaceFrame({ id, view, enabled, hidden, focused, automatic, onClose, 
     return () => document.removeEventListener("keydown", onKey);
   }, [enabled, onClose]);
 
-  const { name, title, glyph, kind, content } = describe(view);
-  const label = focused ? "恢复分栏" : "全宽预览";
+  const { name, title, glyph, kind, content } = describe(view, enabled);
   return (
-    <aside className="resource-panel" hidden={hidden} aria-label={name} data-web={view.kind === "web" || undefined} data-figure={view.kind === "panel" || undefined} data-workbench={view.kind === "workbench" || undefined} data-evidence={view.kind === "evidence" || undefined} inert={view.kind === "workbench" && !enabled}>
+    <aside className="resource-panel" hidden={hidden} aria-label={name} data-web={view.kind === "web" || undefined} data-figure={view.kind === "panel" || undefined}>
       <SurfaceEntrance animateIn={!automatic && view.kind !== "web"}>
-        <PreviewTitle id={id} full={focused}>
+        <div className="resource-title" ref={titleNode}>
           {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
-        </PreviewTitle>
+        </div>
         <div className="resource-panel-actions">
-          {onToggle && <Button variant="quiet" onClick={onToggle} aria-label={label} title={label}>
-            <Icon name={focused ? "collapse" : "expand"} size="toolbar" /><span>{label}</span>
-          </Button>}
-          <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="关闭" title="关闭">
-            <Icon name="close" size="toolbar" /><span>关闭</span>
+          <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="收起" title="收起">
+            <Icon name="collapse" size="toolbar" /><span>收起</span>
           </Button>
         </div>
       </SurfaceEntrance>
-      <div className="resource-body">{view.kind === "web" ? <WebPreview id={id} url={view.url} enabled={enabled} /> : view.kind === "workbench" || view.kind === "evidence" ? workbenchView ?? content : content}</div>
+      {enabled && entryTrace && <ContentTransitionTrace key={entryTrace.key} trace={entryTrace} onDone={clearEntryTrace} />}
+      <div className="resource-body">{view.kind === "web" ? <WebPreview id={id} url={view.url} enabled={enabled} />
+        : view.kind === "panel" && panelOutlet ? <div className="preview-figure" ref={panelOutlet} /> : content}</div>
     </aside>
   );
 }

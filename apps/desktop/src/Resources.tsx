@@ -8,12 +8,12 @@ import "./resource-preview.css";
 
 const VisualWebView = lazy(() => import("./ResourcePanel").then(({ WebView }) => ({ default: WebView })));
 
-export type OpenResource = (resource: ResourceReference, presentation?: "focus") => void;
+export type OpenResource = (resource: ResourceReference) => void;
 export const ActiveResourcePreview = createContext<string | null>(null);
 
 function ResourcePreviewLink({resource, onOpen}: {resource: ResourceReference; onOpen: OpenResource}) {
   return <Button variant="bare" className="preview-link" type="button" onClick={() => onOpen(resource)}>
-    <KindIcon kind={resource.kind} /><span>{resource.name}</span><small>正在右侧查看</small>
+    <KindIcon kind={resource.kind} /><span>{resource.name}</span><small>已展开</small>
   </Button>;
 }
 
@@ -62,7 +62,7 @@ export function ResourceThumb({ resource, onOpen }: {
   return (
     <Button variant="bare" type="button" className={active ? "preview-link" : status ? "resource-chip" : "resource-thumb"}
       data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)} title={`打开${resource.name}`}>
-      {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>正在右侧查看</small></> :
+      {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>已展开</small></> :
        status ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>{status}</small></> :
        url ? <img src={url} alt={resource.name} onError={onError} /> : <span>
           <KindIcon kind={resource.kind} />加载中…
@@ -79,7 +79,7 @@ export function ResourceChip({ resource, onOpen, wide = false, paragraph }: {
 }) {
   return (
     <Button variant="bare" type="button" className="resource-chip" data-preview-trigger={resourceKey(resource)} title={`打开${resource.name}`}
-      onClick={() => wide ? onOpen(resource, "focus") : onOpen(resource)}>
+      onClick={() => onOpen(resource)}>
       <KindIcon kind={resource.kind} />
       <span>{resource.name}{paragraph ? ` · 第 ${paragraph} 段` : ""}</span>
       <small>{wide ? "打开完整预览" : resourceKindLabel(resource)}</small>
@@ -155,7 +155,7 @@ export function ResourceImage({ resource, alt, onOpen }: {
   const { url, status, onError } = useInlineImage(resource);
   return <Button variant="bare" type="button" className={active ? "preview-link" : status || !url ? "resource-chip" : "inline-image"}
     data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)} title={`打开${resource.name}`}>
-    {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>正在右侧查看</small></> :
+    {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>已展开</small></> :
       url && !status ? <img src={url} alt={alt || resource.name} onError={onError} /> :
       <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>{status ?? "正在加载图片…"}</small></>}
   </Button>;
@@ -198,7 +198,7 @@ function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: Op
         <span className="resource-loading">正在加载视频…</span>
       )}
       <figcaption>
-        <Button variant="bare" type="button" data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)}>在右侧播放</Button>
+        <Button variant="bare" type="button" data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)}>展开播放</Button>
       </figcaption>
     </figure>
   );
@@ -221,7 +221,7 @@ function WebMedia({resource, onOpen}: {resource: ResourceReference; onOpen: Open
         <VisualWebView key={attempt} resource={resource} inline onRetry={() => setAttempt(attempt + 1)}
           fallback={<ResourceChip resource={resource} onOpen={onOpen} wide />}
           expand={<Button variant="bare" className="visual-expand" data-preview-trigger={resourceKey(resource)} type="button" onClick={() => onOpen(resource)}
-            aria-label="在右侧放大" title="在右侧放大"><Maximize2 size={16} aria-hidden="true" /></Button>}
+            aria-label="展开演示" title="展开演示"><Maximize2 size={16} aria-hidden="true" /></Button>}
         />
       </Suspense>
     </section>

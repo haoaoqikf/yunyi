@@ -105,7 +105,7 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
   assert.deepEqual((await active(id)).rows.map(r=>r.key),base.rows.map(r=>r.key));
   record(7,"筛选一个区，返回仍是同一工作台的全市总览","东区一行，返回原有 12 行；同一工作台 ID");
   const trigger=row("东区").getByRole("button",{name:"核对",exact:true});
-  const evidence=page.getByRole("complementary",{name:"分析依据",exact:true});
+  const evidence=page.getByRole("region",{name:"分析依据",exact:true});
   await trigger.focus();
   await page.keyboard.press("Enter");
   await evidence.waitFor();
@@ -176,7 +176,7 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
   assert.equal(expected.state.occupied,300);
   record(56,"预计 900 不计入当前入住，缺口 200","真实控件显示仍入住 300，需求预计 900，缺口 200");
 
-  await pdf.getByRole("button",{name:"关闭",exact:true}).click();
+  await pdf.getByRole("button",{name:"收起",exact:true}).click();
   await trigger.click();
   const stockItem=evidence.locator("[data-slot=disclosure]").filter({hasText:"库存原始记录"});
   await stockItem.locator(".disclosure-trigger").click();

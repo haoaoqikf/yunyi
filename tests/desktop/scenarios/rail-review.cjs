@@ -53,7 +53,7 @@ exports.railReview = async function railReview(page, { files, request, restart }
   assert.deepEqual(await get(first.id), first);
 
   await row("P04").getByRole("button", { name: "核对" }).click();
-  const panel = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const panel = page.getByRole("region", { name: "分析依据", exact: true });
   const signed = panel.locator("[data-slot=disclosure]").filter({ hasText: "批准图纸" });
   await signed.locator(".disclosure-trigger").click();
   await signed.getByRole("button", { name: "打开对应原件" }).click();

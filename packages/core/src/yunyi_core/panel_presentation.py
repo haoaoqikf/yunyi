@@ -7,21 +7,15 @@ from dataclasses import dataclass
 from .components import current_detail
 from .panels import check_panel
 
-_PLACE = re.compile(
-    r"(?:请(?:帮我)?|帮我)?\s*"
-    r"(?:(?:把|将)\s*(?:(?:刚才|前面|之前|上一个|上一张|那张|这张|这个|那份|这份)的?\s*)?"
-    r"(?P<target>对比(?:图|表|面板|结果)?|比较(?:图|表|面板|结果)?|图表|图|面板|[「“][^」”\n]{1,120}[」”])\s*)?"
-    r"(?:放|移|打开|在右侧打开|在右边打开|显示|展示)(?:(?:到|在)?\s*右(?:边|侧)(?:面板|区域)?(?:显示|展示)?)?"
-)
-_DESTINATION = re.compile(r"右(?:边|侧)")
+_TARGET = r'(?P<target>对比(?:图|表|面板|结果)?|比较(?:图|表|面板|结果)?|图表|图|面板|[「“][^」”\n]{1,120}[」”])'
+_POINT = r"(?:刚才|前面|之前|上一个|上一张|那张|这张|这个|那份|这份)的?"
+_EXPAND = re.compile(rf"(?:请(?:帮我)?|帮我)?\s*(?:展开\s*(?:{_POINT}\s*)?{_TARGET}?|(?:把|将)\s*(?:{_POINT}\s*)?{_TARGET.replace('target>', 'after>')}\s*展开)")
 _GENERATE = re.compile(
     r"^(?:请(?:帮我)?|帮我)?\s*(?:再|先)?\s*"
     r"(?:对比|比较|做(?:个|一[个张份])?|画(?:个|一[个张])?|生成|绘制|制作|创建|给我(?:做|画|生成|对比|比较))"
 )
 _SEPARATE = re.compile(r"[,，。；;\n]+\s*")
-_NON_COMMAND = re.compile(
-    r"[?？`]|(?:不要|别|不必|不用|无需|不是要|能否|可不可以|为什么|是否)[^，,。；;\n]{0,30}(?:放|摆|移|打开|显示|展示)[^，,。；;\n]{0,10}右[侧边]"
-)
+_NON_COMMAND = re.compile(r"[?？`]|(?:不要|别|不必|不用|无需|不是要|能否|可不可以|为什么|是否)[^，,。；;\n]{0,20}展开")
 _COMPARE = re.compile(r"对比|比较|对照|\b(?:compare|comparing|comparisons?|comparative|vs)\b", re.I)
 
 
@@ -37,14 +31,14 @@ def requested_placement(text):
     text = text.strip().rstrip("。！! ")
     segments = _SEPARATE.split(text)
     command = segments[-1]
-    match = _PLACE.fullmatch(command)
-    if match is None or not _DESTINATION.search(command):
+    match = _EXPAND.fullmatch(command)
+    if match is None:
         return None
-    target = (match["target"] or "").strip()
+    target = (match["target"] or match["after"] or "").strip()
     if len(segments) == 1:
         return Placement(target) if target else None
     content = text[:len(text) - len(command)].rstrip("，,。；;\n ")
-    # 右侧后缀只负责位置。前段必须明显是在要求产出，而非转述命令、问格式或引用旧指令。
+    # 展开后缀只改变展示。生成指令仍须明确，且只可定位当前正式结果。
     if not content or not _GENERATE.match(content):
         return None
     if not target:

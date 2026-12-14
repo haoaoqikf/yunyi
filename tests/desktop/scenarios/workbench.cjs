@@ -12,7 +12,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   const controls = work.getByRole("region", { name: "数据筛选", exact: true });
   const filter = work.getByRole("button", { name: "筛选", exact: true });
   const progress = page.getByRole("complementary", { name: "任务进度", exact: true });
-  const raw = page.getByRole("complementary", { name: "数据原始记录", exact: true });
+  const raw = page.getByRole("region", { name: "原始数据", exact: true });
   const rawButton = work.getByRole("button", { name: "查看原始数据", exact: true });
   const table = page.getByRole("table", { name: "原始数据", exact: true });
   const history = page.getByRole("region", { name: "连续对话", exact: true });
@@ -68,14 +68,14 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await nextPage.click();
   await pdf.getByText("3 / 3",{exact:true}).waitFor();
   // Opening a system view is a temporary detour, not closing the source evidence.
-  await pdf.getByRole("button",{name:"全宽预览",exact:true}).click();
+
   await editor.waitFor();
   await send("打开设置");
   const preferences = page.getByRole("main",{name:"设置",exact:true});
   await preferences.getByRole("heading",{name:"设置",exact:true}).waitFor();
   await pdf.waitFor({state:"hidden"});
   assert.equal(await page.getByRole("separator",{name:"调整对话与预览宽度"}).count(), 0);
-  assert(!await page.locator(".layout").evaluate(node => node.dataset.previewLayout !== "closed"));
+  assert(!await page.locator(".layout").evaluate(node => node.dataset.contentMode !== "inline"));
   await preferences.getByRole("combobox",{name:"外观",exact:true}).selectOption("dark");
   await page.waitForFunction(() => document.activeElement?.closest("#preferences"));
   assert.equal(await page.locator("html").getAttribute("data-appearance"), "dark");
@@ -83,7 +83,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await page.getByRole("button",{name:"返回对话",exact:true}).click();
   await pdf.getByText("3 / 3",{exact:true}).waitFor();
   await businessShot(page, "W03", "full-width-reading-returned-from-settings");
-  await pdf.getByRole("button",{name:"恢复分栏",exact:true}).click();
+
   assert(await pdf.isVisible());
   await page.getByRole("button",{name:"设置",exact:true}).click();
   await preferences.getByRole("heading",{name:"设置",exact:true}).waitFor();
@@ -105,22 +105,13 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   assert((await answer.locator(".body").first().innerText()).trim(), "闲聊正常答复");
   assert.equal((await snapshot()).id, first.id, "闲聊没有更换活跃分析");
   await send("继续当前分析");
-  await pdf.getByText("3 / 3",{exact:true}).waitFor();
+  await work.waitFor();
   assert.equal((await snapshot()).id,first.id);
-  await businessShot(page,"W04","analysis-and-source-document");
-  await pdf.getByRole("button",{name:"关闭",exact:true}).click();
+  await businessShot(page,"W04","analysis-restored");
   await rawButton.click();
   await raw.waitFor();
   await table.getByRole("columnheader", { name: "日本" }).waitFor();
-  const separator = page.getByRole("separator", { name: "调整对话与预览宽度" });
-  const before = await separator.boundingBox();
-  assert(before);
-  await page.mouse.move(before.x + before.width / 2, before.y + 50);
-  await page.mouse.down();
-  await page.mouse.move(before.x + before.width / 2 + 35, before.y + 50);
-  await page.mouse.up();
-  const after = await separator.boundingBox();
-  assert(after && Math.abs(after.x - before.x - 35) < 3, "任务进度栏不应导致分隔线跳动");
+  assert.equal(await page.getByRole("separator").count(),0);
   assert(await table.evaluate(element => {
     const year = element.querySelector("tbody th[scope=row]");
     const missing = element.querySelector("td[data-missing]");
@@ -141,7 +132,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   });
   await plotFits();
   await progress.locator(`[data-task-key="analysis-${first.id}"][data-task-version="${first.version}"]`).waitFor();
-  await businessShot(page, "W04", "workspace-three-regions");
+  await businessShot(page, "W04", "workspace-comparison");
   await page.setViewportSize({ width: 1200, height: 900 });
   await plotFits();
   const readout = work.getByRole("combobox", { name: "读取年份", exact: true });
@@ -149,7 +140,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   assert.equal(await readout.inputValue(), "2022");
   assert(await work.getByText("12,200", { exact: true }).first().isVisible());
   await plotFits();
-  await businessShot(page, "W04", "workspace-three-regions-compact");
+  await businessShot(page, "W04", "workspace-comparison-compact");
   await readout.selectOption("2023");
   await page.setViewportSize({ width: 1440, height: 940 });
   await plotFits();
@@ -168,9 +159,9 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await table.getByRole("columnheader",{name:"日本"}).waitFor();
   assert.equal(await editor.inputValue(), "暂存草稿");
   assert.equal((await snapshot()).version, first.version);
-  console.log("PASS 工作现场切换：回到同一分析版本、原始数据分栏和草稿");
-  await raw.getByRole("button", { name: "关闭", exact: true }).click();
-  await raw.waitFor({ state: "detached" });
+  console.log("PASS 工作现场切换：回到同一分析版本、原始数据对照和草稿");
+  await work.getByRole("button", { name: "收起原始数据", exact: true }).click();
+  await raw.waitFor({ state: "hidden" });
   assert(await work.isVisible());
   const range20 = work.getByRole("button", { name: "20 年", exact: true });
   await range20.click();
@@ -227,9 +218,9 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   assert.equal(restored.id, first.id);
   assert.equal(await readout.inputValue(), "2015", "读数年份与原任务一起恢复");
   assert.equal(await raw.getByRole("region", { name: "原始数据滚动区" }).getAttribute("data-task-version"), String(restored.version));
-  await raw.getByRole("button", { name: "关闭", exact: true }).click();
-  await raw.waitFor({ state: "detached" });
-  console.log("PASS 重启恢复同一工作台的证据分栏，关闭分栏不改变分析版本");
+  await work.getByRole("button", { name: "收起原始数据", exact: true }).click();
+  await raw.waitFor({ state: "hidden" });
+  console.log("PASS 重启恢复同一工作台内的证据，关闭证据不改变分析版本");
   await page.setViewportSize({ width: 390, height: 820 });
   const tickLabels = work.locator(".annual-chart-ticks [data-year]");
   await tickLabels.first().waitFor();
@@ -246,9 +237,10 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await controls.getByRole("checkbox", { name: "中国" }).press("Escape");
   await rawButton.click();
   await table.waitFor();
-  assert.equal(await raw.count(), 0);
+  assert(await raw.isVisible());
+  assert(await page.getByRole("group", {name:"查看内容"}).isVisible());
   assert(await editor.isVisible());
-  assert.equal(await page.locator(".layout").getAttribute("data-preview-layout"), "closed");
+  assert.equal(await page.locator(".layout").getAttribute("data-content-mode"), "expanded");
   await businessShot(page, "W05", "workspace-narrow-data");
   await work.getByRole("button", { name: "收起原始数据" }).click();
   await table.waitFor({ state: "detached" });
@@ -284,7 +276,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await send("比较 2020 到 2023 年中国和韩国的人均 GDP");
   const second = await wait(async () => { const b = await snapshot(); return b.id !== first.id && b; });
   await work.locator(`[data-workbench-id="${second.id}"]`).waitFor();
-  await raw.waitFor({ state: "detached" });
+  await raw.waitFor({ state: "hidden" });
   assert.deepEqual((await benches()).find(b => b.id === first.id).countries, ["CHN"]);
   const historyDialog = page.getByRole("region", { name: "历史记录", exact: true });
   const search = historyDialog.getByRole("searchbox", { name: "搜索历史", exact: true });

@@ -122,8 +122,9 @@ async function main() {
           if (command === "plugin:event|listen") { events.set(args.event, args.handler); return ++callback; }
           if (command === "web_preview") {
             window.__webSteps.push(args);
+            if (window.__webUnavailable && ["open", "layout"].includes(args.action))
+              throw new Error("此执行环境没有 WebView2");
             if (args.action === "open") {
-              if (window.__webUnavailable) throw new Error("此执行环境没有 WebView2");
               window.__webEvent({ id: args.id, phase: "loading", url: args.url });
             }
             return;
@@ -138,17 +139,15 @@ async function main() {
     const url = `http://127.0.0.1:${server.address().port}/`;
     await page.goto(url);
     const editor = page.locator(".composer textarea");
-    const splitter = page.getByRole("separator", { name: "调整对话与预览宽度" });
-    const mode = () => page.locator("[data-preview-layout]").getAttribute("data-preview-layout");
-    const ratio = async () => Number(await splitter.getAttribute("aria-valuenow"));
+    const mode = () => page.locator("[data-content-mode]").getAttribute("data-content-mode");
     const chip = (name) => page.getByRole("button", { name, exact: false });
-    const panel = (name) => page.getByRole("complementary", { name: name + " 资源面板" });
+    const panel = (name) => page.getByRole("complementary", { name: name + " 资源面板", exact: true });
     const close = async (pane) => {
-      await pane.getByRole("button", { name: "关闭" }).click();
-      await pane.waitFor({ state: "detached" });
+      await pane.getByRole("button", { name: "收起", exact: true }).click();
+      await pane.waitFor({ state: "hidden" });
     };
     const pixels = (color) => page.waitForFunction(({ name, color }) => {
-      const canvas = document.querySelector(`canvas[aria-label="${name}"]`);
+      const canvas = document.querySelector(`aside:not([hidden]) canvas[aria-label="${name}"]`);
       if (!canvas) return false;
       const [r,g,b,a] = canvas.getContext("2d").getImageData(canvas.width/2, canvas.height/2, 1, 1).data;
       const expected = {red:[255,0,0], blue:[0,0,255], green:[0,255,0]}[color];
@@ -171,37 +170,21 @@ async function main() {
     await image.getByRole("button", { name: "放大图片" }).click();
     const imageZoom = image.getByRole("button", { name: "还原图片大小" });
     await imageZoom.waitFor();
-    await splitter.waitFor();
-    assert.equal(await mode(), "split");
-    assert(Math.abs(await ratio() - 44) <= 1, "双栏默认约为 44:56");
-    const grip = await splitter.boundingBox();
-    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(grip.x + grip.width / 2 - 100, grip.y + grip.height / 2, { steps: 7 });
-    await page.mouse.up();
-    assert(await ratio() < 42, "拖分隔条会改变双方宽度");
-    const dragged = await ratio();
-    await businessShot(page, "S05", "splitter-dragged");
-    await splitter.focus();
-    await splitter.press("ArrowRight");
-    const keyed = await ratio();
-    assert(keyed > dragged, "方向键可调整宽度");
-    await imageZoom.waitFor();
+    assert.equal(await mode(), "expanded");
+    assert.equal(await page.getByRole("separator").count(), 0);
+    assert.equal(await page.getByRole("region", {name:"连续对话"}).count(), 0);
     await businessShot(page, "R01", "zoomed");
     await close(image);
-    const scrollBefore = await page.locator(".thread").evaluate((el) => el.scrollTop);
+    const scrollBefore = await page.locator(".thread").evaluate(el => el.scrollTop);
     await inlineButton.click();
-    assert.equal(await ratio(), keyed, "重新打开仍保留拖动后的比例");
-    assert.equal(await page.evaluate(() => Math.round(Number(localStorage.getItem("yunyi.preview-split")) * 100)), Math.round(keyed));
-    await splitter.dblclick();
-    assert(Math.abs(await ratio() - 44) <= 1, "双击恢复默认分栏");
+    await imageZoom.waitFor();
     await editor.fill("保留这段验收草稿");
     await page.keyboard.press("Escape");
-    await image.waitFor({ state: "detached" });
+    await image.waitFor({ state: "hidden" });
     assert.equal(await editor.inputValue(), "保留这段验收草稿");
     assert.ok(Math.abs(await page.locator(".thread").evaluate((el) => el.scrollTop) - scrollBefore) <= 1);
     assert.equal(await inlineButton.evaluate((el) => document.activeElement === el), true);
-    pass("图片从单一入口放大；鼠标、键盘、双击与比例恢复，图片状态及草稿保留");
+    pass("图片从单一入口放大，收起后保留缩放状态、草稿、焦点和阅读位置");
 
     await page.setViewportSize({ width: 680, height: 780 });
     await inlineButton.click();
@@ -227,7 +210,7 @@ async function main() {
     const retryImage = missing.getByRole("button", { name: "重试" });
     await retryImage.focus();
     await retryImage.press("Enter");
-    await page.waitForFunction(() => document.querySelector('aside img[alt="temporarily-missing.png"]')?.naturalWidth === 12);
+    await page.waitForFunction(() => document.querySelector('aside:not([hidden]) img[alt="temporarily-missing.png"]')?.naturalWidth === 12);
     const recoveryRegion = missing.getByRole("region", { name: "资源预览内容" });
     assert.equal(await recoveryRegion.evaluate(el => el === document.activeElement), true,
       "键盘重试后焦点不能丢回文档根部");
@@ -259,8 +242,8 @@ async function main() {
     await page.setViewportSize({ width: 680, height: 780 });
     await chip("three-pages.pdf").click();
     const pdf = panel("three-pages.pdf");
-    assert.equal(await mode(), "focus");
-    assert.equal(await splitter.count(), 0);
+    assert.equal(await mode(), "expanded");
+    assert.equal(await page.getByRole("separator").count(), 0);
     assert(await editor.isVisible(), "窄窗文档预览仍保留意图输入");
     await pdf.getByText("1 / 3").waitFor();
     await pdf.getByText("100%", {exact: true}).waitFor();
@@ -275,7 +258,7 @@ async function main() {
     await pixels("green");
     assert.equal(await pdf.getByRole("button", { name: "下一页" }).isDisabled(), true);
     await pdf.getByRole("button", { name: "放大", exact: true }).click();
-    await page.waitForFunction((w) => document.querySelector("aside canvas")?.width > w, width);
+    await page.waitForFunction((w) => document.querySelector("aside:not([hidden]) canvas")?.width > w, width);
     await pdf.getByText("125%", {exact: true}).waitFor();
     await pixels("green");
     for (const name of ["上一页", "缩小", "下一页", "放大"]) {
@@ -287,17 +270,11 @@ async function main() {
     const activeCanvas = await pdf.locator("canvas").elementHandle();
     await businessShot(page, "R04", "narrow-page-three");
     await page.setViewportSize({ width: 1400, height: 900 });
-    await splitter.waitFor();
-    const pdfGrip = await splitter.boundingBox();
-    await page.mouse.move(pdfGrip.x + pdfGrip.width / 2, pdfGrip.y + 30);
-    await page.mouse.down();
-    await page.mouse.move(pdfGrip.x + 65, pdfGrip.y + 30, { steps: 6 });
-    await page.mouse.up();
-    await pdf.getByRole("button", { name: "全宽预览" }).click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
-    await businessShot(page, "S05", "full-width-pdf");
-    await pdf.getByRole("button", { name: "恢复分栏" }).click();
+    await businessShot(page, "R04", "expanded-page-three");
+    await close(pdf);
+    await chip("three-pages.pdf").click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
     assert.equal(await activeCanvas.evaluate(node => node.isConnected), true, "布局变化不得换掉原 PDF 视图");
@@ -311,11 +288,11 @@ async function main() {
     await page.setViewportSize({ width: 1400, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await chip("three-pages.pdf").click();
-    assert.equal(await mode(), "split");
+    assert.equal(await mode(), "expanded");
     await pdf.getByText("125%", {exact: true}).waitFor();
     await pixels("green");
     assert.equal(await pdf.evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(29, 31, 34)");
-    await businessShot(page, "R04", "dark-split");
+    await businessShot(page, "R04", "dark-expanded");
     assert.equal(await pdf.locator("canvas").evaluate((el) => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)");
     await close(pdf);
     await page.emulateMedia({ colorScheme: "light" });
@@ -334,13 +311,13 @@ async function main() {
     await reading;
     await close(brokenPdf);
     releaseRead();
-    assert.equal(await mode(), "closed");
-    assert.equal(await page.locator(".resource-panel").count(), 0);
+    assert.equal(await mode(), "inline");
+    assert.equal(await page.locator(".resource-panel:not([hidden])").count(), 0);
     assert.equal(await brokenTrigger.evaluate(el => document.activeElement === el), true);
     // 打开另一个已登记资源，确认上一条晚到响应没有占掉这一个位置。
     await chip("three-pages.pdf").click();
     await pdf.getByText("3 / 3").waitFor();
-    assert.equal(await page.locator(".resource-panel").count(), 1);
+    assert.equal(await page.locator(".resource-panel:not([hidden])").count(), 1);
     assert.equal(await brokenPdf.count(), 0);
     await close(pdf);
     await brokenTrigger.click();
@@ -359,7 +336,7 @@ async function main() {
     assert.equal(await brokenPdf.getByRole("link", { name: "下载 PDF" })
       .evaluate(el => el === document.activeElement), true);
     await close(brokenPdf);
-    pass("三页 PDF 实际绘制，拖拽与全宽保留第 3 页和同一视图；加载中关闭不会重新打开，坏文件可回退");
+    pass("三页 PDF 实际绘制，缩放视口及收起重开保留第 3 页和同一视图；加载中关闭不会重新打开，坏文件可回退");
 
     const oldCard = page.locator("article", { hasText: "旧版网页：" }).getByRole("button", { name: /calculator.html/ });
     const newCard = page.locator("article", { hasText: "新版网页卡片如下。" }).getByRole("button", { name: /calculator.html/ });
@@ -371,19 +348,14 @@ async function main() {
     await oldCard.click();
     assert.equal(await website.locator("iframe").getAttribute("sandbox"), "allow-scripts");
     await calculator.getByRole("heading", {name:"复利计算器", exact:true}).waitFor();
-    assert.equal(await mode(), "split");
+    assert.equal(await mode(), "expanded");
     const activeFrame = await website.locator("iframe").elementHandle();
-    await website.getByRole("button", {name:"全宽预览"}).click();
-    assert.equal(await mode(), "focus");
-    await website.getByRole("button", {name:"恢复分栏"}).click();
-    assert.equal(await mode(), "split");
-    assert.equal(await activeFrame.evaluate((el) => el.isConnected), true, "切换全宽不新建网页 iframe");
     await calculator.locator("#principal").fill("20000");
     await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();
-    await splitter.press("ArrowLeft");
-    assert.equal(await activeFrame.evaluate((el) => el.isConnected), true, "调整分栏不重建网页");
-    assert.equal(await calculator.locator("#principal").inputValue(), "20000", "调整分栏不重置已输入参数");
-    await businessShot(page, "R06", "interactive-split");
+    await page.setViewportSize({width:900,height:825});
+    assert.equal(await activeFrame.evaluate((el) => el.isConnected), true, "缩放窗口不重建网页");
+    assert.equal(await calculator.locator("#principal").inputValue(), "20000", "缩放窗口不重置已输入参数");
+    await businessShot(page, "R06", "interactive-expanded");
     await page.waitForFunction(() => Object.keys(localStorage).some((key) => key.startsWith("yunyi:resource:") && localStorage.getItem(key).includes("20000")));
     await website.getByRole("button", {name:"查看源码"}).click();
     assert.match(await website.locator("pre").innerText(), /复利计算器/);
@@ -398,7 +370,7 @@ async function main() {
     await businessShot(page, "R06", "version-two");
     await close(website);
     assert.equal(sourceRestored, "20000", "切源码再回来要保留参数");
-    pass("完整网页只在点击后加载；全宽与分栏切换不重载，源码切换和多版本状态独立");
+    pass("完整网页只在点击后加载；缩放窗口不重载，源码切换和多版本状态独立");
 
     const demoId = await page.locator("article").filter({ has: page.locator('iframe[title="inline-calculator.html"]') }).getAttribute("id");
     assert.match(demoId, /^msg-\d+$/);
@@ -416,7 +388,7 @@ async function main() {
     assert.notEqual(adjusted, "10000");
     assert.equal(await panel("inline-calculator.html").count(), 0, "操作内嵌滑杆不应打开预览");
     await businessShot(page, "R05", "inline-adjusted");
-    const expand = demoArticle.getByRole("button", {name: /放大查看|在右侧放大/});
+    const expand = demoArticle.getByRole("button", {name: /放大查看|展开演示/});
     await expand.focus();
     await expand.click();
     const expanded = panel("inline-calculator.html");
@@ -448,7 +420,7 @@ async function main() {
     await wideCard.click();
     const wide = panel("wide-demo.html");
     await wide.frameLocator("iframe").getByRole("heading", { name: "Wide demo" }).waitFor();
-    assert.equal(await mode(), "focus");
+    assert.equal(await mode(), "expanded");
     await close(wide);
     pass("小演示就地操作且放大保留参数；超宽演示安全降级为手动入口");
 
@@ -510,7 +482,7 @@ async function main() {
       });
       const inlineAt = await at(inlineVideo);
       assert(Math.abs(inlineAt.time-0.47)<.04, "对话内视频实际定位到首秒中的位置");
-      await preview.getByRole("button", { name: /右侧播放|放大|右侧/ }).click();
+      await preview.getByRole("button", { name: /展开播放|放大/ }).click();
       const videoPane = panel("sample.webm");
       const sideVideo = videoPane.locator("video");
       await sideVideo.waitFor();
@@ -522,7 +494,7 @@ async function main() {
       await businessShot(page, "R02", "side-playback");
       await sideVideo.evaluate(async (el) => { el.muted = true; el.playbackRate = 0.5; await el.play(); });
       await page.waitForFunction(() => document.querySelector("aside video")?.currentTime > 0.8);
-      await videoPane.getByRole("button", {name:"关闭",exact:true}).evaluate(button => {
+      await videoPane.getByRole("button", {name:"收起",exact:true}).evaluate(button => {
         button.addEventListener("click", () => {
           window.__videoPositionAtClose = button.closest("aside").querySelector("video").currentTime;
         }, {once:true, capture:true});
@@ -567,7 +539,7 @@ async function main() {
     await page.waitForFunction(() => window.__webSteps.some(step => step.action === "open"));
     const start = await page.evaluate(() => window.__webSteps.find(step => step.action === "open"));
     assert.equal(start.url, externalUrl);
-    assert.ok(start.bounds[0] > 0 && start.bounds[1] > 0 && start.bounds[2] > 0);
+    assert.ok(start.bounds[0] >= 0 && start.bounds[1] > 0 && start.bounds[2] > 0);
     assert.equal(await web.locator("iframe").count(), 0, "不把远程页面塞进本地 iframe");
     assert.equal(core.calls.filter(call => call.method === "browser.open").length, 0);
     assert.equal(context.pages().length, popupCount);
@@ -578,17 +550,15 @@ async function main() {
     await web.getByText("正在加载网页…").waitFor({state:"hidden"});
     await web.getByRole("button", {name:"返回", exact:true}).click();
     await page.waitForFunction(id => window.__webSteps.some(step => step.action === "back" && step.id === id), start.id);
-    await splitter.press("ArrowLeft");
-    await page.waitForFunction(bounds => window.__webSteps.some(
-      step => step.action === "layout" && step.bounds[2] !== bounds[2] && step.bounds[0] > 0
-    ), start.bounds);
-    await web.getByRole("button", {name:"全宽预览"}).click();
-    await page.waitForFunction(({id, bounds}) => window.__webSteps.some(
-      step => step.action === "layout" && step.id === id &&
-        step.bounds[0] < bounds[0] / 2 && step.bounds[2] > bounds[2] * 1.5
-    ), start);
-    await web.getByRole("button", {name:"恢复分栏"}).click();
+    await page.setViewportSize({width:950,height:810});
+    await page.waitForFunction(({id, bounds}) => window.__webSteps.some(step =>
+      step.action === "layout" && step.id === id && step.bounds[2] !== bounds[2]), start);
+    await close(web);
+    await page.waitForFunction(id => window.__webSteps.some(step => step.action === "hide" && step.id === id), start.id);
+    await external.click();
+    await web.getByRole("button", {name:"返回",exact:true}).waitFor();
     assert.equal(await page.evaluate(() => window.__webSteps.filter(step => step.action === "open").length), 1);
+    await businessShot(page, "R07", "web-expanded-frame");
     // Old callbacks must not replace the current address or create an external tab.
     await page.evaluate(id => {
       window.__webEvent({id:id + 100, phase:"ready", url:"https://stale.test/"});
@@ -605,9 +575,8 @@ async function main() {
     assert.deepEqual(JSON.parse(fs.readFileSync(handoff, "utf8")),
       { url: "https://example.test/next", new: 2 });
     await close(web);
-    await page.waitForFunction(id => window.__webSteps.some(step => step.action === "close" && step.id === id), start.id);
     await page.waitForFunction(() => document.activeElement?.textContent === "外部验收链接");
-    pass("外链默认在右侧；分栏、全宽、返回和失败重试均走同一原生接口，手动外开才调用真实核心");
+    pass("外链默认在同一主区展开；收起与恢复保留同一原生会话，历史和重试不外开，手动外开才调用真实核心");
 
     await page.evaluate(() => { window.__webUnavailable = true; });
     await page.setViewportSize({width: 720, height: 800});
@@ -629,7 +598,9 @@ async function main() {
       step.action === "open" && step.url === "https://example.test/note-source"));
     assert.equal(core.calls.filter(call => call.method === "browser.open").length, 1);
     await close(web);
-    pass("文档正文里的外链复用同一个网页预览，不代用户外开");
+    await docPreview.waitFor();
+    await close(docPreview);
+    pass("文档正文里的外链收起后回到原文档，不代用户外开");
 
     const previousCalls = core.calls;
     await core.close();

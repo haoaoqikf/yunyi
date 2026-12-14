@@ -17,7 +17,7 @@ exports.financeReview = async function financeReview(page, { files, request, res
     await editor.press("Enter");
   };
   const table = page.getByRole("table", { name: "分析结果", exact: true });
-  const panel = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const panel = page.getByRole("region", { name: "分析依据", exact: true });
   const row = name => table.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) });
   const at = async (name, difference) => {
     await row(name).getByRole("cell", { name: difference, exact: true }).first().waitFor();
@@ -45,7 +45,7 @@ exports.financeReview = async function financeReview(page, { files, request, res
   const pdf = page.getByRole("complementary", { name: "refund.pdf 资源面板" });
   await pdf.getByText("1 / 1", { exact: true }).waitFor();
   await pdf.locator("canvas").waitFor({ state: "visible" });
-  await pdf.getByRole("button", { name: "关闭", exact: true }).click();
+  await pdf.getByRole("button", { name: "收起", exact: true }).click();
   await row("BANK-B / REF-1").getByRole("button", { name: "核对", exact: true }).click();
 
   // The same workspace must update the open evidence pane to the new version.

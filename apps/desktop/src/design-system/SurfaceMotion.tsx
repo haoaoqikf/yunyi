@@ -37,29 +37,25 @@ export function SurfaceMotion({children}: {children: ReactNode}) {
 /** Do not animate reflow, a native WebView, or the lifetime of the document. */
 export function SurfaceEntrance({animateIn, children}: {animateIn: boolean; children: ReactNode}) {
   const { view } = useSurfaceTiming();
-  return <m.header initial={view && animateIn ? {opacity: 0.78, x: 8} : false}
-    animate={{opacity: 1, x: 0}} transition={{duration: view, ease}}>{children}</m.header>;
+  return <m.header initial={view && animateIn ? {opacity: 0.78} : false}
+    animate={{opacity: 1}} transition={{duration: view, ease}}>{children}</m.header>;
 }
 
-/** A position-only projection keeps glyphs/text crisp at both sizes. */
-export function PreviewTitle({id, full, children}: {id: number; full: boolean; children: ReactNode}) {
-  const { view } = useSurfaceTiming();
-  return <LayoutMotion id={`preview-${id}`}>
-    <m.div key={full ? "full" : "split"} layout={view ? "position" : false}
-      layoutId={view ? "title" : undefined} transition={{duration: view, ease}}
-      className="resource-title" data-preview-title-mode={full ? "full" : "split"}>{children}</m.div>
-  </LayoutMotion>;
-}
+export type MotionRect = {x: number; y: number; width: number; height: number};
+export type SharedContentTrace = {from: MotionRect; to: MotionRect; key: number};
 
-export type MotionTraceRect = {top: number; left: number; width: number; height: number};
-
-export function ClosingChrome({rect, edge, onDone}: {rect: MotionTraceRect; edge: "left" | "right"; onDone: () => void}) {
-  const { feedback } = useSurfaceTiming();
-  useEffect(() => { if (!feedback) onDone(); }, [feedback, onDone]);
-  if (!feedback) return null;
-  return <m.div className="surface-closing-chrome" data-edge={edge} aria-hidden="true" inert
-    style={rect} initial={{opacity: 0.56, x: 0}} animate={{opacity: 0, x: edge === "right" ? 9 : -9}}
-    transition={{duration: feedback, ease}} onAnimationComplete={onDone} />;
+/** Project only paint between the entry and title, never a native browser or document. */
+export function ContentTransitionTrace({ trace, onDone }: {trace: SharedContentTrace; onDone: () => void}) {
+  const {view} = useSurfaceTiming();
+  useEffect(() => { if (!view) onDone(); }, [onDone, view]);
+  if (!view) return null;
+  const {from, to} = trace;
+  return <m.div aria-hidden="true" inert className="surface-transition-trace"
+    style={{left: from.x, top: from.y, width: from.width, height: from.height}}
+    initial={{x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 0.29}}
+    animate={{x: to.x-from.x, y: to.y-from.y, scaleX: Math.max(16,to.width)/from.width,
+      scaleY: to.height/from.height, opacity: 0}}
+    transition={{duration: view, ease}} onAnimationComplete={onDone} />;
 }
 
 export function MotionChevron({expanded, children}: {expanded: boolean; children: ReactNode}) {

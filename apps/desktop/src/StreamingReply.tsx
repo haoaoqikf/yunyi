@@ -154,9 +154,9 @@ const components: Components = {
     const resource = findResource(resources, href ?? "");
     const paragraph = href ? parseResourceHref(href)?.paragraph : undefined;
     if (resource && paragraph && resource.kind === "document" && /\.txt$/i.test(resource.name)) {
-      return <ResourceChip resource={resource} paragraph={paragraph} onOpen={(ref, view) => {
+      return <ResourceChip resource={resource} paragraph={paragraph} onOpen={(ref) => {
         jumpToTextParagraph(ref, paragraph);
-        onOpen(ref, view);
+        onOpen(ref);
       }} />;
     }
     if (resource && !paragraph) return resource.kind === "image"

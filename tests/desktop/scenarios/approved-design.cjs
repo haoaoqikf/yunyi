@@ -62,7 +62,7 @@ async function approvedDesign(page) {
   await figure.getByRole("button",{name:"查看明细"}).click();
   const preview = page.locator("aside.resource-panel");
   await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
-  await reply.getByText("正在右侧查看",{exact:true}).waitFor();
+  await reply.getByText("已展开",{exact:true}).waitFor();
   assert.equal(await preview.locator(":scope > header strong").innerText(),"预览");
   assert.equal(await preview.getByRole("heading",{name:"资产增长明细",exact:true}).count(),1);
   assert.equal(await figure.count(),0,"左侧不重复绘制同一张图");
@@ -73,7 +73,7 @@ async function approvedDesign(page) {
   assert.equal(await preview.getByRole("slider",{name:"查看年份数据"}).count(),0);
   await preview.getByRole("tab",{name:"趋势",exact:true}).click();
   await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
-  await preview.getByRole("button",{name:"关闭",exact:true}).click();
+  await preview.getByRole("button",{name:"收起",exact:true}).click();
   await figure.waitFor();
   assert.equal(await figure.getByRole("button",{name:"查看明细"}).evaluate(el => el === document.activeElement),true);
   await page.setViewportSize({width:390,height:845});
@@ -114,13 +114,13 @@ async function approvedDesign(page) {
   await selectedRow.press("Enter");
   await reply.getByText(/已选：10 年/).waitFor();
   assert.match(await adjustable.locator(".trend-result").innerText(), /21 年后，相差/);
-  await reply.getByRole("button",{name:"在右侧打开"}).click();
+  await reply.getByRole("button",{name:"展开"}).click();
   const sideSlider = preview.getByRole("slider",{name:"投资年限",exact:true});
   await sideSlider.waitFor();
   assert.equal(await sideSlider.getAttribute("aria-valuetext"),"21 年");
   assert.equal(await adjustable.count(),0);
   await sideSlider.press("ArrowRight");
-  await preview.getByRole("button",{name:"关闭",exact:true}).click();
+  await preview.getByRole("button",{name:"收起",exact:true}).click();
   await slider.waitFor();
   assert.equal(await slider.getAttribute("aria-valuetext"),"22 年");
   await reply.getByText(/已选：10 年/).waitFor();

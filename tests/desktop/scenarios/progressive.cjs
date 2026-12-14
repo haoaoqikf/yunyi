@@ -193,8 +193,8 @@ async function progressive(page, { data, holdResponse }) {
   await bar.getByRole("button",{name:"查看明细",exact:true}).click();
   const side = page.locator("aside.resource-panel");
   await side.waitFor();
-  await page.locator('.layout[data-preview-layout="split"]').waitFor();
-  await reply.getByText("正在右侧查看",{exact:true}).waitFor();
+  await page.locator('.layout[data-content-mode="expanded"]').waitFor();
+  await reply.waitFor({state:"hidden"});
   assert.equal(await bar.locator(".panel-chart").count(),0,"分栏只绘制一次");
   assert(await side.evaluate((el) => {
     const lane = document.createElement("span");
@@ -207,21 +207,17 @@ async function progressive(page, { data, holdResponse }) {
   await expandedPlot.waitFor();
   assert.equal(await side.getByText("正在加载面板…").count(), 0);
   if (evidence) {
-    await page.screenshot({path: path.join(evidence, "chat-light-split.png")});
+    await page.screenshot({path: path.join(evidence, "chat-light-expanded.png")});
   }
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(22, 23, 25)");
   await checkContrast(side.locator(".resource-title strong"), side, "深色预览标题");
-  if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-split.png")});
-  await side.getByRole("button", {name: "全宽预览", exact: true}).click();
-  const reducedTitle = side.locator('[data-preview-title-mode="full"]');
-  await reducedTitle.waitFor();
-  assert.equal(await reducedTitle.evaluate(node => getComputedStyle(node).transform), "none",
-    "减少动效时不投影标题位置");
-  await side.getByRole("button", {name: "恢复分栏", exact: true}).click();
-  await side.getByRole("button", {name: "关闭", exact: true}).click();
+  if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-expanded.png")});
+
+  assert.equal(await side.locator("header").evaluate(node => getComputedStyle(node).transform), "none");
+  await side.getByRole("button", {name: "收起", exact: true}).click();
   await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "查看明细");
-  assert.equal(await page.locator(".surface-closing-chrome").count(), 0, "减少动效时没有离场轨迹");
+  assert.equal(await page.locator(".surface-transition-trace").count(), 0, "减少动效时没有离场轨迹");
   await page.getByRole("button", {name: "设置", exact: true}).click();
   const preferences = page.getByRole("main", {name: "设置"});
   const title = preferences.getByRole("heading", {name: "设置"});

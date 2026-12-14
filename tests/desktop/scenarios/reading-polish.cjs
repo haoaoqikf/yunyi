@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const path = require("node:path");
 
 async function readingPolish(page, calls) {
@@ -33,12 +34,20 @@ async function readingPolish(page, calls) {
   assert.equal(edges.contentWidth, 736);
   assert(Math.abs(edges.figure)<=1 && Math.abs(edges.input)<=1 && edges.page<=edges.view);
   await capture("02-normal-dialogue");
+  const originalFigure = await chart.elementHandle();
   await chart.getByRole("button",{name:"查看明细",exact:true}).click();
   const preview = page.locator(".resource-panel[data-figure]");
   await preview.waitFor();
-  assert.equal(await page.locator(".layout").getAttribute("data-preview-layout"),"split");
+  assert.equal(await page.locator(".layout").getAttribute("data-content-mode"),"expanded");
+  await originalFigure.waitForElementState("visible");
+  assert(await originalFigure.evaluate(el => Boolean(el.closest(".resource-panel:not([hidden])"))), "展开应移动同一图表实例");
+  assert(await input.isVisible());
+  assert.equal(await page.getByRole("region", {name:"连续对话"}).count(), 0);
   await capture("03-shared-preview");
-  await preview.getByRole("button",{name:"关闭",exact:true}).click();
+  await preview.getByRole("button",{name:"收起",exact:true}).click();
+  await chart.waitFor();
+  assert(await originalFigure.evaluate(el => Boolean(el.closest(".thread"))), "收起应把原图归还正文");
+  assert.equal(await page.locator(".layout").getAttribute("data-content-mode"),"inline");
   await ask("对比这几家供应商的报价和交付");
   const label = "项目报价对照";
   const table = page.getByRole("table",{name:label,exact:true});
@@ -110,5 +119,49 @@ async function readingPolish(page, calls) {
   await page.setViewportSize(wide);
   await atParagraph();
   console.log("PASS 窗口缩放保留最新答复底部、长回复中的阅读位置及临时无滚动条恢复");
+  const pdfScript = path.resolve(__dirname, "../support/seed-resources.py");
+  const pdfBytes = execFileSync(process.env.YUNYI_TEST_PYTHON || "python", ["-c",
+    "import runpy,sys; sys.stdout.buffer.write(runpy.run_path(sys.argv[1])['pdf_three_pages']())", pdfScript]);
+  await page.locator('input[type=file][accept*="csv"]').setInputFiles([
+    { name:"销售.csv", mimeType:"text/csv", buffer:Buffer.from("地区,销售额,关联材料,材料页码\n华东,120,凭证.pdf,2\n华北,80,凭证.pdf,1\n") },
+    { name:"凭证.pdf", mimeType:"application/pdf", buffer:pdfBytes },
+  ]);
+  await page.getByRole("button", {name:"移除 销售.csv"}).waitFor();
+  await ask("打开这份 CSV 的分析");
+  const work = page.getByRole("region", {name:"数据分析工作空间"});
+  await work.getByText(/销售.csv.*2 \/ 2 行/).first().waitFor();
+  await ask("筛选 地区=华东");
+  await work.getByText(/销售.csv.*1 \/ 2 行/).first().waitFor();
+  await work.getByRole("button", {name:"查看原始依据"}).click();
+  const proof = work.getByRole("region", {name:"分析依据",exact:true});
+  await proof.waitFor();
+  const compare = work.locator(".content-compare-grid");
+  assert.equal(await compare.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length), 2);
+  await proof.getByRole("button", {name:/凭证.pdf.*第 2 页/}).click();
+  await capture("06-csv-wide-comparison");
+  await input.fill("待发送的核对草稿");
+  await proof.getByRole("button", {name:"打开对应原件",exact:true}).click();
+  const pdf = page.getByRole("complementary", {name:"凭证.pdf 资源面板",exact:true});
+  await pdf.getByText("2 / 3",{exact:true}).waitFor();
+  assert.equal(await input.inputValue(), "待发送的核对草稿");
+  const pdfView = await pdf.locator(".resource-content").elementHandle();
+  await capture("07-csv-pdf-expanded");
+  await pdf.getByRole("button", {name:"收起",exact:true}).click();
+  await work.getByText(/销售.csv.*1 \/ 2 行/).first().waitFor();
+  assert.equal(await input.inputValue(), "待发送的核对草稿");
+  await page.setViewportSize(narrow);
+  await page.getByRole("group", {name:"查看内容"}).getByRole("button", {name:"分析依据",exact:true}).click();
+  await proof.getByRole("button", {name:"打开对应原件",exact:true}).waitFor();
+  await capture("08-csv-narrow-tabs");
+  await proof.getByRole("button", {name:"打开对应原件",exact:true}).click();
+  await pdf.getByText("2 / 3",{exact:true}).waitFor();
+  assert(await pdfView.evaluate(el => el.isConnected && !el.closest("[hidden]")), "再展开时应恢复同一个 PDF 实例");
+  const mode = page.locator(".layout");
+  assert.equal(await mode.getAttribute("data-content-mode"), "expanded");
+  await pdf.getByRole("button", {name:"收起",exact:true}).click();
+  await page.getByRole("group", {name:"查看内容"}).getByRole("button", {name:"分析结果",exact:true}).click();
+  await work.getByText(/销售.csv.*1 \/ 2 行/).first().waitFor();
+  console.log("PASS CSV 按地区筛选，宽窗内部双列、窄窗切换；PDF 页码、筛选、草稿和组件实例连续");
+
 }
 module.exports = {readingPolish};

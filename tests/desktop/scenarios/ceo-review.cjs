@@ -284,7 +284,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await tasks.getByRole("figure", { name: "分组汇总", exact: true }).locator(".common-chart svg, .plot canvas, .plot svg").first().waitFor();
   record(13, "从原始数据得到 960 / 1000 和 96%", "核心汇总和对照值呈现在工作台");
   record(14, "A 厂 540、B 厂 420，与早报合计一致", "二维柱图正常绘出，按厂表格分别 540、420");
-  const evidence = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const evidence = page.getByRole("region", { name: "分析依据", exact: true });
   const themeFigure = tasks.getByRole("figure", { name: "分组汇总", exact: true });
   const applied = controls.getByRole("button", { name: "应用", exact: true });
   const testWorkbenchTheme = async () => {
@@ -363,20 +363,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await figure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
   record(21, "图表数字可通过键盘定位原始行", "从图表数据读数选 A=540，右侧定位 CSV 第 2 行");
 
-  const divider = page.getByRole("separator", { name: "调整对话与预览宽度", exact: true });
-  const start = await divider.boundingBox();
-  assert(start);
-  await page.mouse.move(start.x + start.width / 2, start.y + 52);
-  await page.mouse.down();
-  await page.mouse.move(start.x + start.width / 2 + 70, start.y + 52, { steps: 5 });
-  await page.mouse.up();
-  const resized = await divider.boundingBox();
-  assert(resized && resized.x > start.x + 40);
+  await page.setViewportSize({width:1290,height:890});
   assert(await summary.isVisible());
   assert(await evidence.isVisible());
   assert(await fit());
-  record(112, "拖动分隔线后中央和右侧仍可读", "实际鼠标拖动改变分栏，工作台与原始依据可见，页面宽度正常");
-  await divider.dblclick();
+  record(112, "宽窗同一工作台内并排可读", "调整窗口后结果和证据仍在同一工作台，页面没有横向溢出");
   const turnToolbar = page.locator(".toolbar");
 
   await table.getByRole("row", { name: /A.*540/ }).getByRole("button", { name: "核对", exact: true }).click();
@@ -793,7 +784,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await brief.press("Enter");
   await preview.waitFor();
   await preview.frameLocator("iframe").getByRole("heading", { name: "今日交付摘要", exact: true }).waitFor();
-  const closeCompactPreview = preview.getByRole("button", { name: "关闭", exact: true });
+  const closeCompactPreview = preview.getByRole("button", { name: "收起", exact: true });
   await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "关闭"
     && Boolean(document.activeElement.closest(".resource-panel")));
   await assertReduced(preview);

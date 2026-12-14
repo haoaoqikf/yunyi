@@ -1,4 +1,3 @@
-import { SidebarGroup, SidebarGroupLabel } from "./design-system/components/ui/sidebar";
 import { m } from "motion/react";
 import { EnteringRail, RailGroup, RailItems, railRowMotion, useSurfaceTiming } from "./design-system/SurfaceMotion";
 import { useRef } from "react";
@@ -20,12 +19,13 @@ function dateLabel(value?: string) {
   return Number.isFinite(date.getTime()) ? sourceDate.format(date) : null;
 }
 
-export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
+export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onInspect }: {
   items: DiscoveryItem[];
   draftBlocked: boolean;
   busy: boolean;
   onChoose: (text: string) => void;
   onDismiss: (id?: string) => void;
+  onInspect: (id: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const { view } = useSurfaceTiming();
@@ -45,8 +45,8 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
         const group = items.filter(item => item.kind === kind);
         if (!group.length) return null;
         return <m.div key={kind} className="discovery-group" {...rowMotion}>
-          <SidebarGroup className="discovery-group-content" aria-label={label}>
-          <SidebarGroupLabel>{label}</SidebarGroupLabel>
+          <section className="discovery-group-content" aria-label={label}>
+          <h3>{label}</h3>
           <RailItems>{group.map(item => {
             const date = dateLabel(item.source?.time);
             const action = kind === "change" ? "深入研究" : "填入问题";
@@ -65,14 +65,43 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss }: {
                   aria-label={`${action}：${item.title}`} onClick={() => onChoose(item.draft)}>
                   {action} <Icon name="forward" size="small" />
                 </Button>
-                <Button variant="quiet" className="discovery-ignore" disabled={busy}
-                  aria-label={`忽略：${item.title}`} onClick={() => dismiss(item.id)}>忽略</Button>
+                <div className="discovery-secondary">
+                  <Button variant="quiet" className="discovery-ignore" aria-label={`查看发现：${item.title}`}
+                    onClick={() => onInspect(item.id)}>详情</Button>
+                  <Button variant="quiet" className="discovery-ignore" disabled={busy}
+                    aria-label={`忽略：${item.title}`} onClick={() => dismiss(item.id)}>忽略</Button>
+                </div>
               </div>
             </m.li>;
           })}</RailItems>
-          </SidebarGroup>
+          </section>
         </m.div>;
       })}</RailGroup>
     </EnteringRail>
   );
+}
+
+export function DiscoveryDetail({item, draftBlocked, onChoose, onSource}: {
+  item?: DiscoveryItem;
+  draftBlocked: boolean;
+  onChoose: (text: string) => void;
+  onSource: (url: string) => void;
+}) {
+  return <section className="workspace-utility" aria-label="发现详情">
+    <div className="utility-reading discovery-detail">
+      <p className="utility-kicker">发现</p>
+      <h2 className="history-title">{item?.title ?? "这条发现已不可用"}</h2>
+      {item && <>
+        <p>{item.reason}</p>
+        {item.evidence && <div className="discovery-detail-evidence"><h3>依据</h3><p>{item.evidence}</p></div>}
+        {item.source?.url && <Button variant="quiet" type="button" onClick={() => onSource(item.source!.url!)}>
+          查看来源 · {item.source.label}
+        </Button>}
+        <Button variant="quiet" type="button" disabled={draftBlocked} onClick={() => onChoose(item.draft)}>
+          {item.kind === "change" ? "深入研究" : "填入问题"}
+        </Button>
+        {draftBlocked && <p className="utility-kicker">已有草稿，清空后可填入建议。</p>}
+      </>}
+    </div>
+  </section>;
 }

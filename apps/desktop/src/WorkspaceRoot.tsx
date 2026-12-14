@@ -41,11 +41,10 @@ export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) 
   </ObjectivePopover>;
 }
 
-export function WorkspaceRoot({ workspace, update, rawVisible, inlineRows, onInspectRows, inspectEvidence, evidenceRow, openEvidence, structuredAction }: {
+export function WorkspaceRoot({ workspace, update, rawVisible, onInspectRows, inspectEvidence, evidenceRow, openEvidence, structuredAction }: {
   workspace: RootWorkspace;
   update: WorkbenchUpdate;
   rawVisible: boolean;
-  inlineRows: boolean;
   onInspectRows: () => void;
   inspectEvidence: (key?: string) => void;
   evidenceRow?: string;
@@ -56,8 +55,8 @@ export function WorkspaceRoot({ workspace, update, rawVisible, inlineRows, onIns
     data-workspace-kind={workspace.kind} data-task-key={`${workspace.kind}-${workspace.snapshot.id}`}
     data-task-version={workspace.snapshot.version}>
     {workspace.kind === "analysis" ? <WorkbenchResults key={workspace.snapshot.id} snapshot={workspace.snapshot} update={update}
-      rawVisible={rawVisible} inlineRows={inlineRows} onInspectRows={onInspectRows} />
+      rawVisible={rawVisible} onInspectRows={onInspectRows} />
       : <StructuredWorkspace key={workspace.snapshot.id} snapshot={workspace.snapshot}
-        inspect={inspectEvidence} inlineEvidence={inlineRows} evidenceRow={evidenceRow} onOpen={openEvidence} action={structuredAction} />}
+        inspect={inspectEvidence} evidenceVisible={rawVisible} evidenceRow={evidenceRow} onOpen={openEvidence} action={structuredAction} />}
   </section>;
 }

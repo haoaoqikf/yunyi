@@ -58,23 +58,23 @@ npm run test:e2e:desktop -- delivery
 
 ### 网页和本地目标分流
 - 真实模型工作流的 `workspace-web` 先走截图原句，再处理「官方网页 + 独立本地测试文件」；同时核对 SQLite 中成功的工具记录和临时文件随机标题，不能以模型自述替代。
-- 资源预览验收同时检查图表选中项、PDF 页码、分栏与全宽切换、关闭后焦点与草稿。原生 Windows 运行单独记录。
+- 资源预览验收同时检查图表选中项、PDF 页码、展开与收起、返回后的焦点与草稿。原生 Windows 运行单独记录。
 
 ### 动态发现与原生品牌
-- `node tests/desktop/run.cjs browser discovery-value` 用原左栏、真实 Python 核心和受控 RSS/HTTP 模型对照同一批候选：默认发现无关键词内容，不依赖执行授权，校验缓存、晚到结果、空判断、供应商错误时不推普通资讯、忽略和重启。未使用真实外部模型。
+- `node tests/desktop/run.cjs browser discovery-value` 用实际发现卡、真实 Python 核心和受控 RSS/HTTP 模型对照同一批候选：默认发现无关键词内容，不依赖执行授权，校验缓存、晚到结果、空判断、供应商错误时不推普通资讯、忽略和重启。未使用真实外部模型。
 - `PYTHONPATH=packages/core/src python tests/desktop/support/discovery-explore-check.py` 用真实核心和 Pydantic AI 工具回合验收主动探索。模型 HTTP 与公网响应受控，覆盖未选模型的本地回退、自动探索、模型切换、满栏暂存、逐条补位、去重、隐私、拒绝编造证据、切题、两小时兜底和重启。
-- `node tests/desktop/run.cjs browser discovery` 用独立数据库、生产前端、真实核心、受控 RSS 与模型响应，校验非仓库变化、泛词不误触发、主题切换、来源去重、左栏归零与焦点、无通知、草稿保护、失败不计使用、成功后重启不再推荐。设置 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可保存正常与窄窗截图。
+- `node tests/desktop/run.cjs browser discovery` 用独立数据库、生产前端、真实核心、受控 RSS 与模型响应，校验非仓库变化、泛词不误触发、主题切换、来源去重、发现清空与焦点、无通知、草稿保护、失败不计使用、成功后重启不再推荐。设置 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可保存正常与窄窗截图。
 - 安装版仍要核对 Windows 标题只出现一次，以及最小化、最大化、拖动、贴靠、托盘和任务栏的真实呈现。普通发现只出现在入口；已明确启用的观察，另用原生环境检查通知和返回同一消息。
 
 ### 流程图与复制样板
-- `npm run test:e2e -- browser flow-design`：与同一份中文分支流程对照，检查布局稳定性、文字和走线、窄窗、深色与右侧展开。设 `YUNYI_CHAT_LAYOUT_EVIDENCE` 保存截图。
+- `npm run test:e2e -- browser flow-design`：与同一份中文分支流程对照，检查布局稳定性、文字和走线、窄窗、深色与主区展开。设 `YUNYI_CHAT_LAYOUT_EVIDENCE` 保存截图。
 - `npm run test:e2e -- browser clipboard`：真实 Chromium 剪贴板复制后粘贴核对，覆盖右键菜单、两种消息、快捷键及复制成功时提问时间不移位。
 - `npm run test:e2e -- browser reading-polish`：用长回答来回缩放视口，检查最新答复贴底、历史段落不跳位。原生最大化和还原仍须由 Windows 安装版验收。
 - Windows 安装版交付验收已把复制并入 `delivery`，另有 `npm run test:e2e:desktop -- flow-design`。需要原生 WebView2；浏览器分组不能替代原生菜单验收。
 
 ### 全局界面调度
 - `npm run test:e2e -- browser global-surface` 走生产前端、真实 Python 核心与隔离 SQLite，用受控模型和 RSS 覆盖八类业务场景：显式位置、预览状态、确认与发现冲突、迟到响应、发现去重、批准边界、重连和窄窗键盘。
-- `npm run test:e2e:desktop -- global-surface` 在 Windows 测试安装版复验 PDF、可信确认和窄窗焦点；独立的 `surface-right` 真模型组用两种自然问题检查实际生成与右侧位置。两组必须分别记录实跑结果。
+- `npm run test:e2e:desktop -- global-surface` 在 Windows 测试安装版复验 PDF、可信确认和窄窗焦点；独立的 `surface-expand` 真模型组用两种自然问题检查实际生成与主区展开。两组必须分别记录实跑结果。
 
 ### 并发回答与临时工作台
 - `npm run test:e2e -- browser parallel-chat` 以受控 HTTP 模型验证两个独立任务产生真实流、断线恢复、单条停止与部分结果。
@@ -89,8 +89,8 @@ npm run test:e2e:desktop -- delivery
 
 ### 外部网页预览的验收边界
 
-- 本地 `npm run test:e2e:browser -- resources`：真实生产界面和 Python 核心，原生 WebView2 命令与系统浏览器启动边界由夹具代替。检查点击、分栏/全宽、地址回调、加载失败、手动外开、关闭恢复焦点与草稿。
-- Windows 原生自动检查：设置 `YUNYI_E2E_LIVE_WEB=1` 后运行桌面 `resources` 场景，以 https://example.com/ 检查真实 WebView2 的加载、分栏和关闭。
+- 本地 `npm run test:e2e:browser -- resources`：真实生产界面和 Python 核心，原生 WebView2 命令与系统浏览器启动边界由夹具代替。检查点击、展开与收起、地址回调、加载失败、手动外开、关闭恢复焦点与草稿。
+- Windows 原生自动检查：设置 `YUNYI_E2E_LIVE_WEB=1` 后运行桌面 `resources` 场景，以 https://example.com/ 检查真实 WebView2 的加载、收起和同一实例恢复。
 - Windows 安装版验收：打开对话里的公共项目文档链接，确认网页真正加载且没有弹出系统浏览器；在网页内顺序点两个同窗口链接再用工具栏返回。分别在 100% 与 125% 显示缩放拖分隔线、切全宽、缩放窗口、切换应用页面、关闭预览。网页不可盖住导航和输入区，也不能在重新布局时返回首页。另试离线失败和手动外开。只有实际运行 WebView2 才能签收这一项。
 
 复跑桑基图交叉流带：在本地浏览器环境设置 `YUNYI_PAIR_CROSSING_SANKEY=1`、`YUNYI_PAIR_OFFSET=26`、`YUNYI_PAIR_LIMIT=1`，运行 `npm run test:e2e:browser -- pairs-statistical`。该样例独立检查真实绘制的边线、四条起讫点和流量，以及键盘选中，不替换默认的组合数据。
@@ -99,3 +99,5 @@ npm run test:e2e:desktop -- delivery
 `discovery-value` 默认验证有任务即自动使用所选模型；设置 `YUNYI_DISCOVERY_FIXTURE=fresh` 或 `upgrade`，可用同一浏览器入口分别验证无执行授权的新装、以及带有原全局授权和已下线确认卡的升级。测试供应商和公开源响应是隔离夹具。
 
 全局界面的授权场景还覆盖连续只读查询、幂等定位、关机期间确认过期、拒绝旧按钮及重新授予。
+
+- 统一内容呈现重点验收：`browser reading-polish` 使用真实 CSV 筛选并联查同批 PDF，同时检查宽窗对照、窄窗切换、保留第 2 页和草稿；`browser composition` 核验同一组合面板参数与焦点。
