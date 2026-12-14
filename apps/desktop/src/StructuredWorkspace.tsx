@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ContentComparison } from "./design-system/components/ContentComparison";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./design-system/components/Table";
 import { Disclosure } from "./design-system/components/Disclosure";
@@ -188,8 +189,9 @@ function CsvRevisionComparison({ snapshot, onOpen }: { snapshot: StructuredSnaps
   </Disclosure>;
 }
 
-export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, evidenceRow, onOpen, action }: {
+export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, evidenceRow, onOpen, action, response }: {
   snapshot: StructuredSnapshot; inspect: (key?: string) => void;
+  response?: ReactNode;
   evidenceVisible: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
 }) {
   const heading = useId();
@@ -213,6 +215,7 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
     <ContentComparison detailVisible={evidenceVisible} detailLabel="分析依据" selection={evidenceRow}
       detail={<EvidenceDetails snapshot={snapshot} rowKey={evidenceRow} onOpen={onOpen} />}>
     {snapshot.summary && snapshot.status !== "loading" && <p className="structured-summary">{snapshot.summary}</p>}
+    {response}
     {!!snapshot.batchReminders?.length && <aside className="structured-batch-reminders" aria-label="相关提醒">
       <h3>相关提醒</h3>
       <ul>

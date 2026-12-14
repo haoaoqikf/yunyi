@@ -69,6 +69,7 @@ npm run test:e2e:desktop -- delivery
 ### 流程图与复制样板
 - `npm run test:e2e -- browser flow-design`：与同一份中文分支流程对照，检查布局稳定性、文字和走线、窄窗、深色与主区展开。设 `YUNYI_CHAT_LAYOUT_EVIDENCE` 保存截图。
 - `npm run test:e2e -- browser clipboard`：真实 Chromium 剪贴板复制后粘贴核对，覆盖右键菜单、两种消息、快捷键及复制成功时提问时间不移位。
+- `npm run test:e2e -- browser intent-workspace`：比较当前读屏、连续记录、CSV 原位更新、自然语义查看证据、PDF 返回和迟到结果。输出各关键路径耗时；同一受控夹具可用基准生产构建对照。
 - `npm run test:e2e -- browser scroll-performance`：隔离数据库的百条历史、内嵌图表和真实流式事件结合，检查滚动测量次数、无字行命中及防止自动贴底；计数不是 Windows 实机帧率。
 - `npm run test:e2e -- browser reading-polish`：用长回答来回缩放视口，检查最新答复贴底、历史段落不跳位。原生最大化和还原仍须由 Windows 安装版验收。
 - Windows 安装版交付验收已把复制并入 `delivery`，另有 `npm run test:e2e:desktop -- flow-design`。需要原生 WebView2；浏览器分组不能替代原生菜单验收。

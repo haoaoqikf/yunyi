@@ -639,7 +639,7 @@ class SupplyAnalyses:
                            (f"{payload['title']} · 第 {version} 版。{payload['summary']}{details}", reply))
         self.emit("timeline", {})
 
-    def from_chat(self, text, id=None, files=None):
+    def from_chat(self, text, id=None, files=None, *, version=None):
         is_supply = bool(re.search(r"缺料|物料短缺|shortage", text, re.I))
         path_supplied = bool(_paths(text))
         matched = [kind for kind, domain in self.domains.items() if kind != "csv" and domain.matches(text)] if files is not None or path_supplied else []
@@ -681,7 +681,7 @@ class SupplyAnalyses:
                 row = db.execute("SELECT v.selection FROM supply_analysis a JOIN supply_analysis_version v "
                                  "ON v.id=a.id AND v.version=a.version WHERE a.id=?", (id,)).fetchone()
             if row and json.loads(row["selection"]).get("_kind") in self.domains:
-                return self._revise_domain(id, text)
+                return self._revise_domain(id, text, expected=version)
             return self._followup(id, text)
         return None
 
@@ -740,7 +740,7 @@ class SupplyAnalyses:
             domain = self.domains.get(kind)
             if domain is None:
                 return None
-            if expected is not None and row["version"] != expected:
+            if action and expected is not None and row["version"] != expected:
                 raise UserError("工作台已更新，请查看最新版本后重试。")
             old = json.loads(row["payload"])
             sources = json.loads(row["sources"])
@@ -781,8 +781,12 @@ class SupplyAnalyses:
                 selection = {**previous}
             else:
                 selection = domain.followup(text, previous, {**old.get("state", {}), **old})
+                if selection is None and kind == "csv" and old["status"] in {"complete", "partial"}:
+                    selection = csv_workspace.exact_value_followup(text, previous, sources, self._read)
                 if selection is None:
                     return None
+                if expected is not None and row["version"] != expected:
+                    raise UserError("工作台已更新，请查看最新版本后重试。")
                 if selection == previous:
                     return {"structured": id, "unchanged": True}
             selection = {**selection, "_kind": kind}

@@ -1047,7 +1047,7 @@ class Conversation:
         self.emit("timeline", {})
         return {"id": question, "panel_change": update}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None):
         if not isinstance(text, str) or not 0 < len(text.strip()) <= 12000:
             raise UserError("请输入 1 至 12000 字的问题。")
         attachments = self._attachments(attachments)
@@ -1074,6 +1074,8 @@ class Conversation:
                         clean = panels.validate_focus(db, focus)
                         if clean is not None:
                             detail = {"focus": clean}
+                    if workspace is not None and not clarification:
+                        detail = {**(detail or {}), "workspace": workspace}
                     if analysis_basis is not None and not clarification:
                         detail = {**(detail or {}), "analysis_basis": analysis_basis}
                     mid = message(db, "用户", text.strip(), item,

@@ -3,7 +3,7 @@ const { businessShot } = require("../support/business-evidence.cjs");
 
 async function startupScene(page, { calls }) {
   const editor = page.getByRole("textbox", {name:"消息",exact:true});
-  const conversation = page.getByRole("region", {name:"连续对话",exact:true});
+  const conversation = page.getByRole("region", {name:"当前回答",exact:true});
   const standby = page.getByRole("heading", {name:"今天想做什么？",exact:true});
   async function send(text) {
     await editor.fill(text);
@@ -30,8 +30,9 @@ async function startupScene(page, { calls }) {
   await history.getByRole("button", {name:/一周前的历史/}).waitFor();
   await page.getByRole("button", {name:"返回对话",exact:true}).click();
   await standby.waitFor();
-  await send("返回对话");
-  await conversation.getByText("旧对话的答复。", {exact:true}).waitFor();
+  await send("打开历史");
+  await history.getByRole("button",{name:"查看连续对话",exact:true}).click();
+  await page.getByRole("region", {name:"连续对话",exact:true}).getByText("旧对话的答复。", {exact:true}).waitFor();
   await send("简单打个招呼");
   await conversation.getByText("新的对话仍会保留。", {exact:true}).waitFor();
   await editor.fill("还没发出的内容");

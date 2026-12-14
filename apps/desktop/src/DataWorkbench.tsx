@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ContentComparison } from "./design-system/components/ContentComparison";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "./design-system/components/Table";
 import { WebLinkContext } from "./webLink";
@@ -122,9 +123,10 @@ export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
   </div>;
 }
 
-export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows }: {
+export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, response }: {
   snapshot: WorkbenchSnapshot; update: WorkbenchUpdate;
   rawVisible: boolean; onInspectRows: () => void;
+  response?: ReactNode;
 }) {
   const [notice, setNotice] = useState("");
   const [selectedYear, setSelectedYear] = useState(() => readWorkspaceYear(snapshot.id));
@@ -197,6 +199,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows }
       </div>
     </header>
     <ContentComparison detailVisible={rawVisible} detailLabel="原始数据" detail={<WorkbenchRows snapshot={snapshot} />}>
+      {response}
     <section className="bench-panel" aria-label="趋势与年度读数">
       <div className="bench-segmented" role="group" aria-label="快速选择时间范围">
         {spans.map(({label,first}) => <Button variant="bare" key={label} type="button"

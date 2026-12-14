@@ -1,6 +1,8 @@
 /** Closed navigation vocabulary. Arbitrary model text cannot route the shell. */
 export function workspaceIntent(input: string) {
   const text = input.trim().replace(/[。！？!?]+$/, "");
+  if (/^(?:请(?:帮我)?|帮我)?\s*(?:打开|查看|显示|回看)(?:连续对话|对话记录|聊天记录)$/.test(text))
+    return { kind: "transcript" } as const;
   if (/^(?:请(?:帮我)?|帮我)?\s*(?:打开|查看|进入)(?:云仪)?(?:设置|偏好设置)$/.test(text))
     return { kind: "settings" } as const;
   if (/^(?:请(?:帮我)?|帮我)?\s*(?:返回对话|回到对话|切回对话|收起(?:当前)?(?:内容|界面|预览|工作台)?)$|^(?:先)?(?:闲聊|聊聊)$/.test(text))

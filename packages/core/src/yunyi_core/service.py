@@ -695,7 +695,7 @@ class Service:
             self.poll_wake.set()
         return result
 
-    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None):
+    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None):
         if panel_change is not None:
             if attachments or structured_files is not None or reference is not None:
                 raise UserError("一次只能调整一张面板的一个参数。")
@@ -740,7 +740,7 @@ class Service:
                     return self.chat.send(text, reference=reference, focus=focus)
             return self.chat.remember(text, preference, item)
         if structured_id is not None or (item is None and reference is None and focus is None):
-            if (analysis := self.supply_analyses.from_chat(text, structured_id)) is not None:
+            if (analysis := self.supply_analyses.from_chat(text, structured_id, version=structured_version)) is not None:
                 return analysis
         if workbench_id is not None or (item is None and reference is None and focus is None):
             if (workbench := self.workbenches.from_chat(text, workbench_id)) is not None:
@@ -752,7 +752,18 @@ class Service:
                 raise UserError("这版分析没有已完成的结果，暂不能用作推演依据。")
             basis = {"id": snapshot["id"], "version": snapshot["version"], "title": snapshot["title"],
                      "summary": snapshot["summary"][:1200], "resource": snapshot["export"]}
-        return self.chat.send(text, item, reference, focus, analysis_basis=basis)
+        workspace = None
+        if type(structured_id) is int and type(structured_version) is int:
+            with self.store.connect() as db:
+                active = db.execute("SELECT version FROM supply_analysis WHERE id=?", (structured_id,)).fetchone()
+            if active and active["version"] == structured_version:
+                workspace = {"kind": "structured", "id": structured_id, "version": structured_version}
+        elif type(workbench_id) is int and type(workbench_version) is int:
+            with self.store.connect() as db:
+                active = db.execute("SELECT version FROM data_workbench WHERE id=?", (workbench_id,)).fetchone()
+            if active and active["version"] == workbench_version:
+                workspace = {"kind": "analysis", "id": workbench_id, "version": workbench_version}
+        return self.chat.send(text, item, reference, focus, analysis_basis=basis, workspace=workspace)
 
     def _discovery_model_ready(self, db):
         try:

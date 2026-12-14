@@ -203,6 +203,7 @@ def main():
     parser.add_argument("--bars", action="store_true")
     parser.add_argument("--reading-polish", action="store_true")
     parser.add_argument("--scroll-performance", action="store_true")
+    parser.add_argument("--intent-workspace", action="store_true")
     parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
     parser.add_argument("--solo-charts", choices=("cartesian", "distribution", "engineering"))
     parser.add_argument("--pairs", choices=("statistical", "mixed", "engineering"))
@@ -216,6 +217,16 @@ def main():
         from solo_chart_fixtures import build
         responses, manifest = build(args.solo_charts)
         (data / "solo-chart-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    elif args.intent_workspace:
+        responses = [
+            {"kind":"text", "text":"同比是和去年同期比较。", "delay":0.9},
+            "环比是和上一个统计周期比较。",
+            "口径要用同样的区间，不能把单月和季度放在一起。",
+            {"kind":"tool", "name":"present_workspace", "args":{"view":"sources"}},
+            "可以核对当前视图的记录。",
+            {"kind":"tool", "name":"present_workspace", "args":{"view":"sources"}},
+            "这条数据的出处可以在当前工作台核对。",
+        ]
     elif args.scroll_performance:
         responses = [reading_polish()[0], {"kind": "text", "text": "正在输出滚动验收回复。", "delay": 3}]
     elif args.reading_polish:
@@ -243,7 +254,7 @@ def main():
 
     steps = [{"kind": "text", "text": reply} if isinstance(reply, str) else reply for reply in responses]
     with FakeProvider("openai", steps,
-                      extra_response=background_response if args.matrix == "interaction" or args.scroll_performance else None) as provider:
+                      extra_response=background_response if args.matrix == "interaction" or args.scroll_performance or args.intent_workspace else None) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,

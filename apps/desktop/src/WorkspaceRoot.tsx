@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ObjectivePopover } from "./design-system/components/ObjectivePopover";
 import { WorkbenchResults, type WorkbenchSnapshot, type WorkbenchUpdate } from "./DataWorkbench";
 import { StructuredWorkspace, type StructuredSnapshot, type EvidenceLocation, type StructuredAction } from "./StructuredWorkspace";
@@ -41,7 +42,7 @@ export function WorkspaceObjective({ workspace }: { workspace: RootWorkspace }) 
   </ObjectivePopover>;
 }
 
-export function WorkspaceRoot({ workspace, update, rawVisible, onInspectRows, inspectEvidence, evidenceRow, openEvidence, structuredAction }: {
+export function WorkspaceRoot({ workspace, update, rawVisible, onInspectRows, inspectEvidence, evidenceRow, openEvidence, structuredAction, response }: {
   workspace: RootWorkspace;
   update: WorkbenchUpdate;
   rawVisible: boolean;
@@ -50,13 +51,14 @@ export function WorkspaceRoot({ workspace, update, rawVisible, onInspectRows, in
   evidenceRow?: string;
   openEvidence: (entry: EvidenceLocation) => void;
   structuredAction: StructuredAction;
+  response?: ReactNode;
 }) {
   return <section className="workspace-root-view" aria-label="数据分析工作空间"
     data-workspace-kind={workspace.kind} data-task-key={`${workspace.kind}-${workspace.snapshot.id}`}
     data-task-version={workspace.snapshot.version}>
     {workspace.kind === "analysis" ? <WorkbenchResults key={workspace.snapshot.id} snapshot={workspace.snapshot} update={update}
-      rawVisible={rawVisible} onInspectRows={onInspectRows} />
+      rawVisible={rawVisible} onInspectRows={onInspectRows} response={response} />
       : <StructuredWorkspace key={workspace.snapshot.id} snapshot={workspace.snapshot}
-        inspect={inspectEvidence} evidenceVisible={rawVisible} evidenceRow={evidenceRow} onOpen={openEvidence} action={structuredAction} />}
+        inspect={inspectEvidence} evidenceVisible={rawVisible} evidenceRow={evidenceRow} onOpen={openEvidence} action={structuredAction} response={response} />}
   </section>;
 }

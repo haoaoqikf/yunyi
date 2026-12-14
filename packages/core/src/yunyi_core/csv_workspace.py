@@ -134,6 +134,24 @@ def followup(text, previous, state):
     return _options(next_selection, state.get("csv", {}).get("columns", []))
 
 
+
+def exact_value_followup(text, previous, sources, read):
+    """Use an unambiguous value in checked local data, not a hard-coded list of regions."""
+    match = re.fullmatch(r"(?:请\s*)?(?:只(?:看|保留|展示)|仅(?:看|保留|展示)|限定为)\s*(.{1,120}?)\s*[。！!]?", text.strip())
+    if not match:
+        return None
+    value = match[1].strip().strip("「」“”")
+    if not value or any(char in value for char in "，,；;？?"):
+        return None
+    headers, rows = _read(read(active_sources(sources)[0]["resource"]))
+    indices = {index for _, cells in rows for index, cell in enumerate(cells) if cell == value}
+    if len(indices) != 1:
+        return None
+    selection = {k: previous.get(k, "") for k in _FIELDS}
+    selection.update(filter=headers[indices.pop()], equals=value)
+    return _options(selection, headers)
+
+
 def _format(value):
     if value == 0:
         return "0"

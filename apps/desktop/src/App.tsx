@@ -1,3 +1,4 @@
+import { decidePresentation, foregroundQuestion, latestQuestion, readingMessages, type SubmittedIntent } from "./intentPresentation";
 import { DiscoveryDetail } from "./Discovery";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
@@ -155,6 +156,7 @@ function readDraft(file: File, kind: ComposerDraft["kind"]): Promise<ComposerDra
     reader.readAsDataURL(file);
   });
 }
+const ignoreGrowth = () => {};
 const firstSampleLabels: Record<string, string> = {
   待采样: "等待首次采样",
   运行中: "正在首次采样",
@@ -226,6 +228,10 @@ export default function App() {
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
   const [expandedReply, setExpandedReply] = useState<number>();
+  const [transcript, setTranscript] = useState(false);
+  const [relatedReading, setRelatedReading] = useState<number>();
+  const [submittedIntent, setSubmittedIntent] = useState<SubmittedIntent>();
+  const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
   const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; visit: number }
     | { kind: "tasks" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
   const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number; trigger?: HTMLElement } | null>(null);
@@ -618,6 +624,7 @@ export default function App() {
           setStandby(false);
           restoreScroll.current = null;
           setPanel("对话");
+          setTranscript(true);
           setFocus(e.payload.item);
           keepHistory.current = false;
           pageEnd.current = e.payload.message;
@@ -669,7 +676,7 @@ export default function App() {
     const saved = restoreScroll.current;
     restoreScroll.current = null;
     if (!saved || !restoreReadingAnchor(thread.current, saved)) followOutput();
-  }, [data.messages, lastMessage?.status, followOutput, panel, focusedPreview, analysisView, utility]);
+  }, [data.messages, lastMessage?.status, followOutput, panel, focusedPreview, analysisView, utility, transcript]);
 
   async function addFiles(files: File[]) {
     if (!files.length) return;
@@ -730,6 +737,18 @@ export default function App() {
     setShowUtilityResource(false);
     setUtility(view);
   }
+  function showTranscript(next = true) {
+    invalidateNavigation();
+    if (focusedPreview) contentHost.closeVisible?.();
+    if (utility) leaveUtilityForResult();
+    setStandby(false);
+    setAnchor(null);
+    followTail.current = true;
+    if (pageEnd.current !== null) page(null);
+    if (!next && keepHistory.current) page(null);
+    setTranscript(next);
+    requestAnimationFrame(() => (next ? thread.current : editor.current)?.focus({preventScroll:true}));
+  }
   function closeUtility() { invalidateNavigation(); setShowUtilityResource(false); setUtility(null); }
   function leaveUtilityForResult() { utilityPosition.current = null; setShowUtilityResource(false); setUtility(null); }
   function jumpFromUtility(id: number) {
@@ -780,6 +799,7 @@ export default function App() {
   }
 
   function locate(id: number) {
+    setTranscript(true);
     setStandby(false);
     setStartupAttention(undefined);
     if (analysisView) dismissWorkspaceForNavigation();
@@ -1002,6 +1022,12 @@ export default function App() {
       return;
     }
     const navigation = !drafts.length && !decisionPending ? workspaceIntent(input) : null;
+    if (navigation?.kind === "transcript") {
+      composerRevision.current++;
+      setInput("");
+      if (!transcript) showTranscript();
+      return;
+    }
     if (navigation) { handleWorkspaceIntent(navigation); return; }
     const historicalQuery = !drafts.length ? historicalIntent(input) : undefined;
     if (historicalQuery && !decisionPending) {
@@ -1039,13 +1065,31 @@ export default function App() {
     const submission = ++latestSubmission.current;
     const composerAtSubmit = composerRevision.current;
     const taskRevision = workspaceTaskRevision.current;
+    const canPresent = () => latestSubmission.current === submission && workspaceTaskRevision.current === taskRevision
+      && isPresentationCurrent(ticket) && !explicitChat;
     // An explicit message/component reference wins over ambient analysis context.
-    const selectedTask = !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
+    const selectedTask = rootWorkspace?.kind === "analysis" && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
     const appendToWorkspace = taskStructured?.acceptsAppend && (taskStructured.domain === "csv"
       ? /^(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?$/i.test(text)
       : /新增|补充|追加|补拍/.test(text));
     const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
-    const selectedStructured = !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
+    const selectedStructured = rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
+    if (!transcript && !explicitChat && rootWorkspace && !sending.length) {
+      setWorkspaceFollow({
+        key: workspaceTaskKey({kind: rootWorkspace.kind, id: rootWorkspace.snapshot.id}),
+        after: latestQuestion(data.messages)?.id ?? 0,
+      });
+    }
+    if (transcript) {
+      setTranscript(false);
+      if (rootWorkspace) exitAnalysisView();
+    }
+    setSubmittedIntent({
+      text,
+      after: latestQuestion(data.messages)?.id ?? 0,
+      previous: foregroundQuestion(data.messages, submittedIntent)?.id,
+    });
+    setRelatedReading(panelFocus?.message);
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -1056,7 +1100,7 @@ export default function App() {
     void call<ChatSendResult>("chat.send", {
       text,
       reference: focus,
-      ...(selectedTask ? { workbench_id: selectedTask } : {}),
+      ...(selectedTask ? { workbench_id: selectedTask, workbench_version: taskWorkbench?.version } : {}),
       ...(selectedStructured ? { structured_id: selectedStructured, structured_version: taskStructured?.version } : {}),
       ...(change?.target ? { panel_change: change.target } : panelFocus ? { focus: panelFocus } : {}),
       ...(structuredSubmission ? {
@@ -1080,45 +1124,41 @@ export default function App() {
         await refresh();
         return;
       }
+      const intent = decidePresentation(result, { structured: selectedStructured, analysis: selectedTask });
+      if (intent.kind === "workspace" && canPresent()) {
+        // A core-validated new task can claim the visible space immediately.
+        // Fetch its data in parallel instead of awaiting a full timeline first.
+        resetPausedScene();
+        analysisOrigin.current = readAnchor(thread.current);
+        contentHost.closeVisible?.();
+        setTranscript(false);
+        setWorkspaceFollow(undefined);
+        focusWorkspaceTask(intent.task);
+        setAnalysisView(true);
+        await refresh();
+        return;
+      }
       const snapshot = await refresh() ??
         (result.workspace_view ? await call<TimelineData>("timeline", { at: pageEnd.current }) : undefined);
-      if (latestSubmission.current !== submission || workspaceTaskRevision.current !== taskRevision
-          || !isPresentationCurrent(ticket) || explicitChat) return;
-      if (result.locate_message !== undefined) {
-        locate(result.locate_message);
-        return;
-      }
-      if (result.workspace_view) {
-        if (!snapshot || snapshot.newer || snapshot.messages.filter(message => message.role === "用户").at(-1)?.id !== result.id
+      if (!canPresent()) return;
+      if (intent.kind === "locate") {
+        locate(intent.id);
+      } else if (intent.kind === "utility") {
+        if (!snapshot || snapshot.newer || !snapshot.messages.some(message => message.role === "用户" && message.id === result.id)
             || (snapshot.surfaces ?? []).some(requiresDecision)) return;
-        if (result.workspace_view === "tasks") openUtility({ kind: "tasks" });
-        else if (result.workspace_view === "history") {
+        if (intent.view === "tasks") openUtility({ kind: "tasks" });
+        else if (intent.view === "history") {
           openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
-        } else if (result.workspace_view === "sources") {
-          if (rootWorkspace) setTaskSourceVisible(true);
-          else setNotice("当前没有可展示的工作台原始数据。");
-        }
-        return;
-      }
-      if (result.presentation) {
-        presentPanel(ticket, result, snapshot ?? await refresh());
-        return;
-      }
-      if (result.structured && result.structured !== selectedStructured) {
-        resetPausedScene();
-        analysisOrigin.current = readAnchor(thread.current);
-        contentHost.closeVisible?.();
-        focusWorkspaceTask({ kind: "structured", id: result.structured });
-        setAnalysisView(true);
-      } else if (result.workbench && result.workbench !== selectedTask) {
-        resetPausedScene();
-        analysisOrigin.current = readAnchor(thread.current);
-        contentHost.closeVisible?.();
-        focusWorkspaceTask({ kind: "analysis", id: result.workbench });
-        setAnalysisView(true);
-      } else if (!result.workbench && !result.structured && analysisView && !focusedPreview) {
-        // An ordinary answer must stay visible without discarding the saved analysis.
-        exitAnalysisView();
+        } else if (rootWorkspace) {
+          const matchesVersion = rootWorkspace.kind === "structured"
+            ? snapshot.structuredAnalyses?.some(item => item.id === rootWorkspace.snapshot.id
+              && item.version === rootWorkspace.snapshot.version)
+            : snapshot.workbenches?.some(item => item.id === rootWorkspace.snapshot.id
+              && item.version === rootWorkspace.snapshot.version);
+          if (matchesVersion) setTaskSourceVisible(true);
+        } else setNotice("当前没有可展示的工作台原始数据。");
+      } else if (intent.kind === "panel") {
+        if (snapshot) presentPanel(ticket, result, snapshot);
       } else if (focusedPreview && snapshot) {
         const answer = snapshot.messages.find(message => message.reply_to === result.id && message.role === "云仪");
         if (answer) setExpandedReply(answer.id);
@@ -1212,6 +1252,7 @@ export default function App() {
   }
   const byMessage = useMemo(() => indexSurfaces(data.surfaces ?? []), [data.surfaces]);
   const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
+  const reading = useMemo(() => transcript ? messages : readingMessages(messages, relatedReading, submittedIntent), [messages, transcript, relatedReading, submittedIntent]);
   const answerByQuestion = useMemo(() => new Map(messages.flatMap((m) =>
     m.role === "云仪" && m.reply_to != null ? [[m.reply_to, m.id] as const] : [])), [messages]);
   function movesToAnswer(surface: Surface, attached: Surface[]) {
@@ -1267,7 +1308,7 @@ export default function App() {
       active = false;
       observer.disconnect();
     };
-  }, [data.surfaces, messages, panel]);
+  }, [data.surfaces, reading, panel, transcript, analysisView, focusedPreview, utility]);
 
   useEffect(() => {
     if (pendingDestination === null || panel !== "对话") return;
@@ -1285,16 +1326,25 @@ export default function App() {
     ? data.surfaces?.find(surface => surface.id === startupAttention && requiresDecision(surface))
     : undefined;
   const welcome = !focusedPreview && !utility && !rootWorkspace && !startupDecision && loaded && online
-    && (standby || (messages.length === 0 && !data.older && !data.newer))
+    && !transcript && (standby || (messages.length === 0 && !data.older && !data.newer))
     && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending && !contentHost.discoveryVisible;
 
   const submitting = sendingQuestion && !input.trim() && !drafts.length && !data.streams?.length;
   const nativeCaption = isTauri();
-  const threadVisible = panel === "对话" && !utility && !focusedPreview && !welcome && !rootWorkspace;
-  const expanded = Boolean(focusedPreview || utility || rootWorkspace);
+  const workspacePending = analysisView && Boolean(workspaceTask) && !selectedWorkspace && loaded
+    && (workspaceTask?.kind !== missingWorkspace?.kind || workspaceTask?.id !== missingWorkspace?.id);
+  const threadVisible = panel === "对话" && !utility && !focusedPreview && !welcome && (!(rootWorkspace || workspacePending) || transcript);
+  const expanded = Boolean(focusedPreview || utility || ((rootWorkspace || workspacePending) && !transcript));
   const activePanel = contentHost.panelPreview.open;
-  const panelInThread = Boolean(activePanel && messages.some(message => message.id === activePanel.messageId
+  const panelInThread = Boolean(activePanel && reading.some(message => message.id === activePanel.messageId
     && message.detail.components?.[activePanel.block ?? 0]?.title === activePanel.part.title));
+  const followQuestion = rootWorkspace && workspaceFollow?.key === workspaceTaskKey({
+    kind: rootWorkspace.kind, id: rootWorkspace.snapshot.id,
+  }) ? foregroundQuestion(messages, submittedIntent) : undefined;
+  const showFollowQuestion = followQuestion && followQuestion.id > (workspaceFollow?.after ?? 0) ? followQuestion : undefined;
+  const followAnswerId = showFollowQuestion ? answerByQuestion.get(showFollowQuestion.id) : undefined;
+  const followAnswer = followAnswerId !== undefined ? messages.find(m => m.id === followAnswerId) : undefined;
+  const localAnalysisReply = followAnswer && Boolean(followAnswer.detail.structured || followAnswer.detail.workbench);
   const onThreadScroll = useThreadResize(thread, followTail, threadVisible);
   useEffect(() => { if (threadVisible) setExpandedReply(undefined); }, [threadVisible]);
   return (
@@ -1312,14 +1362,20 @@ export default function App() {
       <CopyContextMenu />
       <header className="toolbar" data-native-caption={nativeCaption || undefined} ref={toolbar}>
         {!nativeCaption && <div className="brand"><BrandMark />云仪</div>}
-        {!focusedPreview && !utility && rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
+        {!focusedPreview && !utility && !transcript && rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
         {panel === "对话" ? <div className="toolbar-actions">
           {focusedPreview ? null : utility ? <Button variant="quiet" className="workspace-root-exit" onClick={closeUtility}>
             <Icon name="back" size="toolbar" />返回对话
+          </Button> : transcript ? <Button variant="quiet" className="workspace-root-exit" onClick={() => showTranscript(false)}>
+            <Icon name="back" size="toolbar" />返回现场
           </Button> : rootWorkspace
             ? <Button variant="quiet" className="workspace-root-exit" onClick={exitAnalysisView}>返回对话</Button>
             : pausedScene && !decisionPending && <Button variant="quiet" className="workspace-root-exit" onClick={resumeScene}>
               {pausedScene === "work" ? "继续工作" : "继续查看"}
+            </Button>}
+          {!transcript && !focusedPreview && !decisionPending && messages.length > 0 &&
+            <Button variant="quiet" className="toolbar-icon" aria-label="对话记录" title="对话记录" onClick={() => showTranscript()}>
+              <Icon name="history" size="toolbar" />
             </Button>}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
@@ -1329,22 +1385,36 @@ export default function App() {
         </Button>}
       </header>
       <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined}
-        data-workspace-layout={!utility && !focusedPreview ? rootWorkspace?.kind : undefined}
+        data-workspace-layout={!utility && !focusedPreview && !transcript ? rootWorkspace?.kind : undefined}
+        data-intent-view={transcript ? "transcript" : rootWorkspace ? "analysis" : "reading"}
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
         <WorkspaceSurfaces host={contentHost} visible={panel === "对话" && focusedPreview}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
-        {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <WorkspaceReveal key={selectedWorkspace.snapshot.id} animateIn={startupResolved}
-          visible={!focusedPreview && !utility && Boolean(rootWorkspace)}>
-          {rootWorkspace && showWorkspaceProgress && <WorkspaceProgressSummary progress={workspaceProgress} />}
-          <WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
-          rawVisible={rawVisible} onInspectRows={inspectRaw}
-          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction} /></WorkspaceReveal>}
         <PanelFocusContext.Provider value={setPanelFocus}>
           <PanelExpandContext.Provider value={contentHost.panelPreview}>
           <ActiveResourcePreview.Provider value={contentHost.resourcePreview}>
+        {!focusedPreview && !utility && !transcript && workspacePending &&
+          <section className="workspace-root-view" aria-label="准备数据分析">
+            <p className="workspace-loading" role="status">正在打开数据分析…</p>
+          </section>}
+        {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <WorkspaceReveal key={selectedWorkspace.snapshot.id} animateIn={startupResolved}
+          visible={!focusedPreview && !utility && !transcript && Boolean(rootWorkspace)}>
+          {rootWorkspace && showWorkspaceProgress && <WorkspaceProgressSummary progress={workspaceProgress} />}
+          <WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
+          rawVisible={rawVisible} onInspectRows={inspectRaw}
+          inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction}
+          response={showFollowQuestion && !localAnalysisReply && <section className="workspace-follow-answer" aria-label="当前追问">
+            <h3>{showFollowQuestion.body}</h3>
+            {followAnswer ? <MessageContent message={followAnswer} stream={stream} onGrow={ignoreGrowth}
+              visible={!transcript && !focusedPreview && !utility && panel === "对话"} resources={followAnswer.resources}
+              onOpen={contentHost.openResource} onStop={stopReply} />
+              : showFollowQuestion.status === "失败" ? <p role="status">{showFollowQuestion.detail.error || "回答未完成，可从对话记录重试。"}</p>
+              : <p role="status">正在准备回答…</p>}
+          </section>} /></WorkspaceReveal>}
           <section
             className="thread" hidden={!threadVisible}
-            aria-label="连续对话"
+            aria-label={transcript ? "连续对话" : "当前回答"}
+            tabIndex={transcript ? -1 : undefined}
             ref={thread}
             onScroll={onThreadScroll}
           >
@@ -1356,15 +1426,15 @@ export default function App() {
               onInspect: item => openUtility({kind:"discovery", item}),
               onDismiss: id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id })),
             }} />
-          {data.older && (
+          {transcript && data.older && (
             <Button variant="bare" disabled={loadingEarlier} onClick={loadEarlier}>
               更早的记录
             </Button>
           )}
-          {data.newer && (
+          {transcript && data.newer && (
             <Button variant="bare" onClick={() => page(null)}>返回最新记录</Button>
           )}
-          {messages.map((m) => {
+          {reading.map((m) => {
             const runs = answerRuns(m);
             // 这两处在同一个正在流式回答的问题上指向同一次执行。
             // 等待确认时没有流式回答，原位置的任务停止并不下移。
@@ -1480,6 +1550,7 @@ export default function App() {
           onDelegation={id => {
             leaveUtilityForResult();
             if (analysisView) dismissWorkspaceForNavigation();
+            setTranscript(true);
             requestAnimationFrame(() => {
               const row = document.getElementById(`delegation-${id}`);
               row?.scrollIntoView({ block: "center" }); row?.focus({ preventScroll: true });
@@ -1488,7 +1559,7 @@ export default function App() {
           onReply={jumpFromUtility}
           onAnalysis={id => { leaveUtilityForResult(); void revealWorkbench(id); }} />}
         {utility?.kind === "history" && <WorkspaceHistory key={utility.visit}
-          initial={utility.query} direct={utility.direct}
+          initial={utility.query} direct={utility.direct} onTranscript={showTranscript}
           onJump={jumpFromUtility}
           onResume={(id, kind) => {
             leaveUtilityForResult();

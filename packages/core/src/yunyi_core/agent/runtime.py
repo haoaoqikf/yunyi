@@ -482,7 +482,7 @@ class Runtime:
                                      diagram_web_allowed=diagram_web_allowed)
 
         if not (inquiry or compact or visual or audio_task):
-            register_workspace_view(agent, ctx, requested)
+            register_workspace_view(agent, ctx, requested, self.store)
         if not inquiry and not visual and not LITERAL_REQUEST.search(requested):
             kinds = (
                 ("chart", ("折线图", "曲线", "柱状图", "散点图", "瀑布图", "漏斗图", "桑基图", "关系图", "热力图", "箱线图")),

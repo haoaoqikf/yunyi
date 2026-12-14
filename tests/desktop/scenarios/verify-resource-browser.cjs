@@ -138,6 +138,8 @@ async function main() {
     });
     const url = `http://127.0.0.1:${server.address().port}/`;
     await page.goto(url);
+    const transcript = () => page.getByRole("button", {name:"对话记录",exact:true}).click();
+    await transcript();
     const editor = page.locator(".composer textarea");
     const mode = () => page.locator("[data-content-mode]").getAttribute("data-content-mode");
     const chip = (name) => page.getByRole("button", { name, exact: false });
@@ -607,6 +609,7 @@ async function main() {
     core = startCore(data);
     await page.reload();
     await page.getByText("本地核心已连接", { exact: true }).waitFor({timeout:24000});
+    await transcript();
     await oldCard.click();
     await calculator.locator("#principal").waitFor();
     await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();

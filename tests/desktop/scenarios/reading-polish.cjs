@@ -42,7 +42,7 @@ async function readingPolish(page, calls) {
   await originalFigure.waitForElementState("visible");
   assert(await originalFigure.evaluate(el => Boolean(el.closest(".resource-panel:not([hidden])"))), "展开应移动同一图表实例");
   assert(await input.isVisible());
-  assert.equal(await page.getByRole("region", {name:"连续对话"}).count(), 0);
+  assert.equal(await page.getByRole("region", {name:"当前回答"}).count(), 0);
   await capture("03-shared-preview");
   await preview.getByRole("button",{name:"收起",exact:true}).click();
   await chart.waitFor();
@@ -209,6 +209,8 @@ async function scrollPerformance(page) {
   const streaming = timeline.locator('article[data-status="生成中"]')
     .filter({hasText:"正在输出滚动验收回复。"}).first();
   // The fixture holds the end frame, so these measurements include a live answer.
+  await streaming.waitFor();
+  await page.getByRole("button",{name:"对话记录",exact:true}).click();
   await streaming.waitFor();
   const cost = await timeline.evaluate(async el => {
     const articles = el.querySelectorAll(":scope > article");

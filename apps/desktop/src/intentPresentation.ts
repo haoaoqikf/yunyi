@@ -1,0 +1,46 @@
+import type { ChatMessage, ChatSendResult } from "./client";
+
+export function latestQuestion(messages: ChatMessage[], after = 0) {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.id > after && message.role === "用户") return message;
+  }
+  return undefined;
+}
+
+// Both reading and transcript use the same message renderer and records.
+// Bound the live reading scene to the current turn and independently streaming turns.
+export type SubmittedIntent = { text: string; after: number; previous?: number };
+
+export function foregroundQuestion(messages: ChatMessage[], submitted?: SubmittedIntent) {
+  if (!submitted) return latestQuestion(messages);
+  return messages.find(m => m.role === "用户" && m.id > submitted.after && m.body === submitted.text)
+    ?? messages.find(m => m.role === "用户" && m.id === submitted.previous);
+}
+
+export function readingMessages(messages: ChatMessage[], contextMessage?: number, intent?: SubmittedIntent) {
+  const latest = foregroundQuestion(messages, intent);
+  if (!latest) return messages.slice(-1);
+  const ids = new Set([latest.id]);
+  if (contextMessage !== undefined) {
+    const associated = messages.find(message => message.id === contextMessage);
+    if (associated) ids.add(associated.reply_to ?? associated.id);
+  }
+  for (const message of messages) {
+    if (message.role === "用户" && message.status === "发送中") ids.add(message.id);
+  }
+  return messages.filter(message => ids.has(message.reply_to ?? message.id)
+    || (message.role !== "用户" && message.reply_to == null && message.id > latest.id));
+}
+
+export function decidePresentation(result: ChatSendResult, current: { structured?: number; analysis?: number }) {
+  if (result.locate_message !== undefined) return { kind: "locate", id: result.locate_message } as const;
+  if (result.workspace_view) return { kind: "utility", view: result.workspace_view } as const;
+  if (result.presentation) return { kind: "panel" } as const;
+  if (result.structured && result.structured !== current.structured)
+    return { kind: "workspace", task: { kind: "structured", id: result.structured } } as const;
+  if (result.workbench && result.workbench !== current.analysis)
+    return { kind: "workspace", task: { kind: "analysis", id: result.workbench } } as const;
+  // Applied changes and ordinary answers are in-place by default.
+  return { kind: "keep" } as const;
+}

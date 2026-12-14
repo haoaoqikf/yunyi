@@ -21,12 +21,13 @@ export function historicalIntent(text: string): { query: string; direct: boolean
   return find?.[1]?.trim() ? { query: find[1].trim(), direct: false } : undefined;
 }
 
-export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource }: {
+export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource, onTranscript }: {
   initial: string;
   direct: boolean;
   onJump: (id: number) => void;
   onResume: (id: number, kind: Entry["kind"]) => void;
   onResource: (ref: ResourceReference) => void;
+  onTranscript: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   const directPending = useRef(direct);
@@ -136,6 +137,7 @@ export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource
             directPending.current = false;
             request.current++; listQuery.current = null; setResults(empty); setLoading(true); setQuery(event.target.value);
           }} />
+        <Button variant="quiet" onClick={() => onTranscript()}>查看连续对话</Button>
       </div>}
       <div className="history-content" aria-busy={loading}>
         {selected ? <ol className="history-turns">{detail.items.map(item => <li key={item.id}>

@@ -122,6 +122,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
 
   await back.click();
   await pending(first.id).waitFor({ state: "detached" });
+  await page.getByRole("button", {name:"对话记录",exact:true}).click();
   const stopped = page.locator(`#reply-in-progress-${first.id}[data-status='回答中断']`);
   await stopped.getByText(firstText, { exact: true }).waitFor();
   assert.equal(await stopped.getByRole("button", { name: "停止回答", exact: true }).count(), 0);
@@ -139,6 +140,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   assert.deepEqual(calls.filter(call => call.method === "chat.stop").map(call => call.params.question), [first.id]);
   await rail.waitFor({ state: "detached" });
   await businessShot(page, "T02", "one-stopped-one-finished");
+  await page.getByRole("button", {name:"返回现场",exact:true}).click();
   assert.equal(calls.filter(call => call.method === "chat.send").length, 3);
   console.log("PASS 两条独立任务真实并发，断线恢复各自快照，只停止甲、乙完成并回到各自原问题");
 
