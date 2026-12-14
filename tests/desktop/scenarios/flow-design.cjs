@@ -75,7 +75,7 @@ async function flowDesign(page, { evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDE
   await figure.locator("[aria-label=图形选项]").click();
   await figure.getByRole("button", {name:"查看明细"}).click();
   await page.locator(".resource-panel").locator('[data-flow-layout="elk"]').waitFor();
-  await page.getByRole("button", {name:"关闭", exact:true}).click();
+  await page.locator(".resource-panel").getByRole("button", {name:"收起", exact:true}).click();
   if (!native) await page.setViewportSize({width: 420, height: 790});
   await figure.locator('[data-flow-layout="elk"]').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), await page.evaluate(() => innerWidth));
@@ -87,7 +87,7 @@ async function flowDesign(page, { evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDE
   await page.reload();
   await figure.locator('[data-flow-layout="elk"]').waitFor();
   assert.equal(await figure.locator("[data-diagram-node]").count(), 7);
-  console.log("PASS 正式视图：中文长标签、七节点分支回路、文字结构、右栏、窄窗及重开");
+  console.log("PASS 正式视图：中文长标签、七节点分支回路、文字结构、展开、窄窗及重开");
 }
 
 module.exports = { flowDesign };

@@ -5,6 +5,7 @@ import {
   type Edge, type EdgeProps, type Node, type NodeProps,
 } from "@xyflow/react";
 import { Icon } from "../design-system/icons/Icon";
+import { keepWheelPassive } from "../design-system/charts/nativeWheel";
 import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import type { DiagramNode } from "./DiagramNode";
@@ -51,6 +52,12 @@ const a11y = {
 };
 const viewport = {x: 0, y: 0, zoom: 1};
 const branding = {hideAttribution: true};
+
+function prepareFlowRenderer(flow: HTMLDivElement | null) {
+  // The ref runs before React Flow binds D3 listeners in its effects.
+  const renderer = flow?.querySelector<HTMLElement>(".react-flow__renderer");
+  if (renderer) return keepWheelPassive(renderer);
+}
 
 export default function FlowDiagram({node}: {node: DiagramNode}) {
   const active = useContext(DiagramProgress);
@@ -123,10 +130,12 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
     <DiagramViewport label={label} flow={{layout:geometry.engine, streaming:active}}>
       <div className="flow-canvas" style={{width: geometry.width, height: geometry.height}}>
         {nodes.length > 0 && <ReactFlow<PointNode, Link>
+          ref={prepareFlowRenderer}
           nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
           defaultViewport={viewport} minZoom={1} maxZoom={1}
           nodesDraggable={false} nodesConnectable={false} elementsSelectable={false}
           panOnDrag={false} panOnScroll={false} zoomOnScroll={false} zoomOnPinch={false}
+          zoomActivationKeyCode={null} panActivationKeyCode={null}
           zoomOnDoubleClick={false} selectionOnDrag={false} preventScrolling={false}
           autoPanOnNodeFocus={false} edgesFocusable={false}
           ariaLabelConfig={a11y} proOptions={branding} />}

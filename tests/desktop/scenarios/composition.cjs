@@ -36,6 +36,28 @@ async function composition(page) {
   await shot(experiment,"03-参数和图表");
 
   await diagram.locator(".diagram-viewport").getByText("核对口径",{exact:true}).waitFor();
+  for (const target of [orders.locator(".plot"), mix.locator(".plot"), diagram.locator(".react-flow__pane")]) {
+    await target.evaluate(element => element.scrollIntoView({ block: "center" }));
+    await target.hover();
+    const thread = page.locator(".thread");
+    const start = await thread.evaluate(element => element.scrollTop);
+    const delta = start >= 80 ? -64 : 64;
+    await target.evaluate(element => {
+      window.addEventListener("wheel", event => {
+        element.dataset.wheelCanBlock = String(event.cancelable);
+        element.dataset.wheelOverTarget = String(event.composedPath().includes(element));
+      }, { capture: true, once: true, passive: true });
+    });
+    await page.mouse.wheel(0, delta);
+    await page.waitForFunction(element => element.dataset.wheelCanBlock !== undefined, await target.elementHandle());
+    assert.equal(await target.getAttribute("data-wheel-over-target"), "true", "滚轮命中原消息里的图形");
+    assert.equal(await target.getAttribute("data-wheel-can-block"), "false", "图形不阻塞原生滚动");
+    await page.waitForFunction(({ start, delta }) =>
+      (document.querySelector(".thread").scrollTop - start) * Math.sign(delta) >= 16, { start, delta });
+  }
+  await diagram.getByRole("button", { name: "核对口径", exact: true }).click();
+  await diagram.getByRole("region", { name: "后续影响" }).getByRole("heading", { name: "核对口径 · 后续影响" }).waitFor();
+  console.log("PASS SVG、Canvas 和流程图上方的滚轮直接滚动对话");
   const blocks = await reply.locator(".body, section.panel").evaluateAll(items =>
     items.map(el => el.getAttribute("aria-label") || el.textContent.trim()));
   assert.match(blocks.join("|"), /四月营业额达.*\|门店经营复盘\|接下来只改变每月净增.*\|收入敏感性试算\|这里只演示净增变化/);
