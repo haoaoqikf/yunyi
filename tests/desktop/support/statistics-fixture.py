@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sys
 
-from yunyi_core.storage import Store, save_setting
+from yunyi_core.storage import Store, message, save_setting
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "packages/core/tests"))
@@ -202,6 +202,7 @@ def main():
     parser.add_argument("--composition", action="store_true")
     parser.add_argument("--bars", action="store_true")
     parser.add_argument("--reading-polish", action="store_true")
+    parser.add_argument("--scroll-performance", action="store_true")
     parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
     parser.add_argument("--solo-charts", choices=("cartesian", "distribution", "engineering"))
     parser.add_argument("--pairs", choices=("statistical", "mixed", "engineering"))
@@ -215,6 +216,8 @@ def main():
         from solo_chart_fixtures import build
         responses, manifest = build(args.solo_charts)
         (data / "solo-chart-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    elif args.scroll_performance:
+        responses = [reading_polish()[0], {"kind": "text", "text": "正在输出滚动验收回复。", "delay": 3}]
     elif args.reading_polish:
         responses = reading_polish()
     elif args.bars:
@@ -240,13 +243,18 @@ def main():
 
     steps = [{"kind": "text", "text": reply} if isinstance(reply, str) else reply for reply in responses]
     with FakeProvider("openai", steps,
-                      extra_response=background_response if args.matrix == "interaction" else None) as provider:
+                      extra_response=background_response if args.matrix == "interaction" or args.scroll_performance else None) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,
                         json.dumps([{"id": "fake", "context_window": 262144}])))
             save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
             save_setting(db, "vault", "delivery-fixture")
+            if args.scroll_performance:
+                for index in range(1, 50):
+                    question = message(db, "用户", f"滚动验收问答 {index}")
+                    message(db, "云仪", f"滚动验收记录 {index}。"
+                            + "\n\n".join(["普通长对话的历史段落。" * 10] * 4), reply_to=question)
             if not args.composition:
                 # 第二问也走真实对话；本组不让异步记忆抽取消耗顺序固定的 HTTP 回答。
                 save_setting(db, "memory_learning_cursor", 2**53 - 1)

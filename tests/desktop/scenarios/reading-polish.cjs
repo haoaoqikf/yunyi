@@ -118,6 +118,38 @@ async function readingPolish(page, calls) {
   await settled();
   await page.setViewportSize(wide);
   await atParagraph();
+  // Stop inside a paragraph, not merely at its heading. Preserve the same
+  // character through a width change that moves it to a different line.
+  await page.setViewportSize(narrow);
+  await atParagraph();
+  const line = await paragraph.evaluateHandle(async p => {
+    const el = p.closest(".thread");
+    const hit = document.caretRangeFromPoint;
+    if (!hit) throw Error("验收需要 Chromium 的字行命中接口");
+    return await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        document.caretRangeFromPoint = hit;
+        reject(new Error("滚动停稳后未定位当前正文行"));
+      }, 3000);
+      document.caretRangeFromPoint = function (...args) {
+        const range = hit.apply(this, args);
+        const box = range?.getBoundingClientRect();
+        if (box?.height && p.contains(range.startContainer) && box.top <= args[1] && box.bottom >= args[1]) {
+          clearTimeout(timeout);
+          document.caretRangeFromPoint = hit;
+          resolve({range, offset:box.top - el.getBoundingClientRect().top});
+        }
+        return range;
+      };
+      const height = parseFloat(getComputedStyle(p).lineHeight);
+      el.scrollTop += p.getBoundingClientRect().top - el.getBoundingClientRect().top + height * 4 + 2;
+    });
+  });
+  await page.setViewportSize(wide);
+  await page.waitForFunction(saved => Math.abs(saved.range.getBoundingClientRect().top
+    - document.querySelector(".thread").getBoundingClientRect().top - saved.offset) <= 2, line,
+    {timeout:3500});
+  await line.dispose();
   console.log("PASS 窗口缩放保留最新答复底部、长回复中的阅读位置及临时无滚动条恢复");
   const pdfScript = path.resolve(__dirname, "../support/seed-resources.py");
   const pdfBytes = execFileSync(process.env.YUNYI_TEST_PYTHON || "python", ["-c",
@@ -164,4 +196,59 @@ async function readingPolish(page, calls) {
   console.log("PASS CSV 按地区筛选，宽窗内部双列、窄窗切换；PDF 页码、筛选、草稿和组件实例连续");
 
 }
-module.exports = {readingPolish};
+async function scrollPerformance(page) {
+  await page.setViewportSize({width:1440,height:960});
+  await page.emulateMedia({reducedMotion:"reduce"});
+  await page.getByText("本地核心已连接",{exact:true}).waitFor();
+  const editor = page.getByRole("textbox",{name:"消息"});
+  const timeline = page.locator(".thread");
+  const ask = async (text) => { await editor.fill(text); await editor.press("Enter"); };
+  await ask("帮我看看这周的专注时间");
+  await timeline.getByRole("figure", {name:"专注时间",exact:true}).locator(".plot svg").waitFor();
+  await ask("检查生成中向上滚动");
+  const streaming = timeline.locator('article[data-status="生成中"]')
+    .filter({hasText:"正在输出滚动验收回复。"}).first();
+  // The fixture holds the end frame, so these measurements include a live answer.
+  await streaming.waitFor();
+  const cost = await timeline.evaluate(async el => {
+    const articles = el.querySelectorAll(":scope > article");
+    const target = articles[80];
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const original = Element.prototype.getBoundingClientRect;
+    const hit = document.caretRangeFromPoint;
+    let layouts = 0, carets = 0;
+    Element.prototype.getBoundingClientRect = function () {
+      if (this === el || this.closest(".thread") === el) layouts++;
+      return original.call(this);
+    };
+    if (hit) document.caretRangeFromPoint = function (...args) {
+      carets++;
+      return hit.apply(this, args);
+    };
+    try {
+      el.scrollTop += original.call(target).top - original.call(el).top + 50;
+      await nextFrame();
+      let max = 0, moved = 0, unexpected = 0;
+      for (let i = 0; i < 24; i++) {
+        layouts = 0;
+        const top = el.scrollTop + 17;
+        el.scrollTop = top;
+        await nextFrame();
+        max = Math.max(max, layouts);
+        if (el.scrollTop === top) moved++;
+        else unexpected++;
+      }
+      return { count: articles.length, max, moved, unexpected, carets };
+    } finally {
+      Element.prototype.getBoundingClientRect = original;
+      if (hit) document.caretRangeFromPoint = hit;
+    }
+  });
+  assert(cost.count >= 100 && cost.moved >= 23 && cost.unexpected <= 1, JSON.stringify(cost));
+  assert(cost.max > 0 && cost.max <= 25 && cost.carets === 0, "活动滚动要测量有界且不查字行：" + JSON.stringify(cost));
+  await streaming.waitFor({state:"detached"});
+  assert(await timeline.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight > 1000),
+    "输出结束时不能将正在读历史的用户拉回底部");
+  console.log("PASS 100+ 条含图表对话，流式输出期间历史滚动：" + JSON.stringify(cost));
+}
+module.exports = {readingPolish, scrollPerformance};
