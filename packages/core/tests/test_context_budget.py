@@ -98,6 +98,24 @@ def test_default_window_and_utf8_estimate():
     assert estimate_tokens("A云") == 4
 
 
+@pytest.mark.parametrize("base_url", [
+    "https://opencode.ai/inference/go/openai/v1",
+    "https://opencode.ai/zen/go/v1",
+])
+def test_opencode_gateway_reads_repeated_stream_usage_as_cumulative(base_url):
+    from yunyi_core.agent.models import build
+
+    model = build("openai", base_url, "deepseek-v4.1-flash", "key")
+    assert model.profile["openai_chat_streaming_repeats_usage_totals"] is True
+
+
+def test_direct_provider_keeps_incremental_stream_usage():
+    from yunyi_core.agent.models import build
+
+    model = build("openai", "https://api.deepseek.com/v1", "m1", "key")
+    assert model.profile["openai_chat_streaming_repeats_usage_totals"] is False
+
+
 def test_request_count_prefers_provider_and_falls_back_locally(monkeypatch):
     import asyncio
 

@@ -150,7 +150,11 @@ def build(api, base_url, model, key, provider_id="", transport=None, *,
                 extra["thinking"] = {"type": "disabled"}
             if native_panel:
                 extra["response_format"] = {"type": "json_object"}
-        return OpenAIChatModel(model, provider=provider, settings={"extra_body": extra} if extra else None)
+        # Go 网关会在每个流式分片重复累计用量总数。按累计值解释，否则逐片相加
+        # 会把用量和上下文预算检查一起放大，正常请求也会被误报为窗口不足。
+        profile = {"openai_chat_streaming_repeats_usage_totals": True} if go else None
+        return OpenAIChatModel(model, provider=provider,
+                               settings={"extra_body": extra} if extra else None, profile=profile)
 
 
 def selected(store, vault, id=None, model=None, *, visual=False, native_panel=False):
