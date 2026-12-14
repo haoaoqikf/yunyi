@@ -10,26 +10,24 @@ import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import type { DiagramNode } from "./DiagramNode";
 import { DiagramProgress, FigureActions, FigureTitleContext } from "./figureActions";
-import { edgeId, isCompactDecision, layoutFlow, logicalReturns, staging, type FlowRoute, type Geometry } from "./flowLayout";
+import { edgeId, layoutFlow, logicalReturns, staging, type FlowRoute, type Geometry } from "./flowLayout";
 
 type PointNode = Node<{
   label: string; detail?: string; shape: string; horizontal: boolean;
-  inspect?: () => void; active: boolean; detailsId: string;
+  inspect?: () => void; active: boolean; detailsId: string; terminalIcon: "inbox" | "forward";
 }, "flow-card">;
 type Link = Edge<{ route: FlowRoute; returning: boolean }, "flow-link">;
 
 function Step({id, data}: NodeProps<PointNode>) {
-  const isDecision = data.shape === "decision";
-  const diamond = isCompactDecision(data.shape,data.label);
+  const glyph = data.shape === "decision" ? "tasks"
+    : data.shape === "initial" ? "inbox" : data.shape === "final" ? "forward"
+    : data.shape === "terminal" ? data.terminalIcon : "file";
   const words = <>
-    {isDecision && !diamond && <Icon name="help" size="small" />}
-    <span title={[data.label, data.detail].filter(Boolean).join(" · ")}>{data.label}</span>
+    <span className="flow-node-icon" aria-hidden="true"><Icon name={glyph} size="small" /></span>
+    <span className="flow-node-label" title={[data.label, data.detail].filter(Boolean).join(" · ")}>{data.label}</span>
   </>;
-  return <div className="flow-node" data-kind={data.shape} data-diamond={diamond || undefined} data-diagram-node={id} data-inspected={data.active || undefined}>
+  return <div className="flow-node" data-kind={data.shape} data-diagram-node={id} data-inspected={data.active || undefined}>
     <Handle id="in" className="flow-hidden-handle" type="target" position={data.horizontal ? Position.Left : Position.Top} isConnectable={false} />
-    {diamond && <svg className="flow-decision-shape" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-      <polygon points="50,1 99,50 50,99 1,50" vectorEffect="non-scaling-stroke" />
-    </svg>}
     {data.inspect ? <button type="button" className="flow-node-action nodrag nopan"
       onClick={data.inspect} aria-pressed={data.active} aria-controls={data.detailsId}>{words}</button> : words}
     <Handle id="out" className="flow-hidden-handle" type="source" position={data.horizontal ? Position.Right : Position.Bottom} isConnectable={false} />
@@ -103,6 +101,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
     }
   }
 
+  const first = node.nodes[0]?.id;
   const nodes: PointNode[] = node.nodes.flatMap(item => {
     const box = geometry.boxes.get(item.id);
     // ELK or the staged layout already knows the node bounds. Seed the
@@ -117,7 +116,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
       ],
       position: {x: box.x, y: box.y}, data: {
         label: item.label, detail: item.detail, shape: item.shape ?? "process", horizontal, detailsId,
-        active: selectedNode?.id === item.id,
+        active: selectedNode?.id === item.id, terminalIcon:item.id === first ? "inbox" : "forward",
         inspect: active ? undefined : () => setSelected(current => current === item.id ? undefined : item.id),
       },
       draggable: false, selectable: false, connectable: false, focusable: false}] : [];

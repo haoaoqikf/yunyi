@@ -84,8 +84,8 @@ async function bars(page) {
     const figure = await before("预算增减",4);
     const [first, second, third, fourth] = (await geometry(figure)).sort((a,b)=>a.x-b.x);
     assert(Math.abs(first.y+first.height-second.y)<1 && Math.abs(third.y+third.height-fourth.y)<1);
-    await figure.locator(".plot svg").getByText("+4",{exact:true}).waitFor();
-    await figure.locator(".plot svg").getByText("-4",{exact:true}).waitFor();
+    await figure.locator(".plot svg").getByText("+4",{exact:true}).first().waitFor();
+    await figure.locator(".plot svg").getByText("-4",{exact:true}).first().waitFor();
     await shot("B05-signed",figure);
   }
   {
@@ -139,5 +139,48 @@ async function bars(page) {
     assert.equal(await figure.locator(".plot").count(),0);
     await shot("B07-empty",figure);
   }
+  {
+    const chart = await before("各仓发货量",4);
+    const columns = await geometry(chart);
+    assert.deepEqual([...new Set(columns.map(item=>item.fill.toLowerCase()))].sort(),["rgb(102, 85, 217)","rgb(206, 197, 247)"]);
+    await chart.getByText("东区",{exact:true}).first().waitFor();
+    await shot("V2-bar",chart);
+    await editor.fill("画一个饼图展示维修支出构成");
+    await editor.press("Enter");
+    const pie = page.getByRole("figure",{name:"维修支出构成",exact:true});
+    await pie.locator(".circular-plot svg").first().waitFor();
+    const details = pie.locator(".circular-details");
+    assert.deepEqual(await details.locator(".circular-amount").allTextContents(),["18 万元","12 万元","6 万元"]);
+    assert.deepEqual(await details.locator(".circular-share").allTextContents(),["50%","33.3%","16.7%"]);
+    assert.deepEqual(await details.locator("i").evaluateAll(dots=>dots.map(dot=>dot.style.backgroundColor)),
+      ["rgb(120, 104, 222)","rgb(121, 205, 173)","rgb(246, 184, 135)"]);
+    const wedges = pie.locator('.circular-plot svg path[fill]:not([fill="transparent"], [fill="none"])');
+    await wedges.nth(2).waitFor();
+    assert.deepEqual((await wedges.evaluateAll(paths=>paths.map(path=>getComputedStyle(path).fill))).sort(),
+      ["rgb(120, 104, 222)","rgb(121, 205, 173)","rgb(246, 184, 135)"].sort());
+    assert((await details.boundingBox()).x > (await pie.locator(".circular-plot").boundingBox()).x);
+    await shot("V2-pie",pie);
+    await page.setViewportSize({width:390,height:845});
+    await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
+    assert((await details.boundingBox()).y >= (await pie.locator(".circular-plot").boundingBox()).y + (await pie.locator(".circular-plot").boundingBox()).height);
+    await shot("V2-pie-dark-narrow",pie);
+    await page.setViewportSize({width:1440,height:960});
+    await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
+    await editor.fill("画一个流程图：工单分派");
+    await editor.press("Enter");
+    const flow = page.getByRole("figure",{name:"工单分派流程",exact:true});
+    await flow.locator('[data-flow-layout="lanes"]').waitFor();
+    assert.equal(await flow.locator(".flow-node-icon").count(),4);
+    const centerOf = async id => {
+      const box = await flow.locator(`[data-diagram-node="${id}"]`).boundingBox();
+      return {x:box.x+box.width/2,y:box.y+box.height/2};
+    };
+    const [start,check,dispatch,fill] = await Promise.all(["submit","check","dispatch","fill"].map(centerOf));
+    assert(Math.abs(start.x-check.x)<1 && Math.abs(dispatch.x-check.x)<1 && fill.x>check.x && Math.abs(fill.y-check.y)<1);
+
+    await flow.locator('[data-diagram-edge="fill/check"].flow-link-return').waitFor({state:"attached"});
+    await shot("V2-flow",flow);
+  }
+
 }
 module.exports = {bars};

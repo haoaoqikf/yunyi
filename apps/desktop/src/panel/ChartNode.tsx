@@ -11,7 +11,7 @@ import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
 import { CommonChart } from "../design-system/charts/CommonChart";
 import AnnualTrendChart from "../design-system/charts/AnnualTrendChart";
-import { CircularLegend, circularDiameter, PiePlot } from "../design-system/charts/CircularChart";
+import { CircularComposition, CircularLegend, circularDiameter, PiePlot } from "../design-system/charts/CircularChart";
 import { commonChartData, distinctLabels } from "./commonChartData";
 import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
@@ -190,7 +190,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
     const unit = valueUnit(node);
     return {
       animation: false,
-      color: palette,
+      color: colors.circular,
       tooltip: { trigger: "item", ...tooltip, renderMode: "html",
         formatter: ({ dataIndex }: { dataIndex: number }) => {
           const entry = entries[dataIndex];
@@ -204,7 +204,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         data: entries.map(({ value }, index) => ({
           name: names[index],
           value: hiddenSlices.has(names[index]) ? 0 : value,
-          itemStyle: { color: color(index) },
+          itemStyle: { color: colors.circular[index % colors.circular.length] },
         })),
       }],
     };
@@ -763,10 +763,11 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     ? data.slices.filter(({ value }) => value !== null) : [];
   const names = distinctLabels(entries.map(({ name }) => name));
   const slices = entries.map(({ value }, index) => ({
-    label: names[index], value: value!, color: colors.series[index % colors.series.length]!, index,
+    label: names[index], value: value!, color: colors.circular[index % colors.circular.length]!, index,
   }));
   const circularLegend = (node.legend ?? true) && slices.length > 0 && (
     <CircularLegend label={`${labels[node.kind]}图例`} slices={slices} hidden={hiddenSlices}
+      unit={valueUnit(node)}
       onToggle={(name) => setHiddenSlices(previous => {
         const next = new Set(previous);
         if (next.delete(name)) return next;
@@ -848,11 +849,10 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
               if (dataIndex !== undefined && dataIndex >= 0) selectPoint({ dataIndex, seriesIndex });
             }} />
         </div>
-      ) : pie ? <>
+      ) : pie ? <CircularComposition legend={circularLegend}>
         <PiePlot slices={slices} hidden={hiddenSlices} label={plotLabel}
           onPick={(dataIndex) => selectPoint({ dataIndex })} />
-        {circularLegend}
-      </> : common ? (
+      </CircularComposition> : common ? (
         <CommonChart chart={common} label={plotLabel} colors={colors.series}
           xLabel={node.x.label === "类别" && !node.x.unit ? "" : axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
           legend={node.legend ?? (node.series.length > 1)}
@@ -868,7 +868,11 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
           : <p role="status" className="panel-note bar-empty">暂无可绘制的数据</p>}
         {barHasValues && data.series.some(item => item.values.some(value => value === null)) &&
           <p className="panel-note">— 表示缺失数据，不是 0。</p>}
-      </> : options && <>
+      </> : node.kind === "ring" && options ? (
+        <CircularComposition legend={circularLegend}>
+          <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
+        </CircularComposition>
+      ) : options && <>
         {data.mode === "heatmap" ? <div className="panel-chart-meta">
           <span className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</span>
           <HeatScale node={node} data={data} />
@@ -880,7 +884,6 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         </div> : "yAxis" in options && <div className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</div>}
         <ChartView options={options} onPointClick={selectPoint} label={plotLabel}
           cartesianFrame={cartesianFrame} />
-        {circularLegend}
       </>}
       {data.truncated && <p className="panel-note">数据点过多，只显示前 120 项。</p>}
       {!bar && activeSelection && <output className="panel-selection">已选：{activeSelection.label}</output>}

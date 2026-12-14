@@ -1,8 +1,6 @@
 /* 流程图与答案同列，独立视口只滚动，不缩小阅读字号。 */
 .flow-figure {
   --flow-wire: color-mix(in srgb, var(--ink) 58%, var(--canvas));
-  --flow-decision: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  --flow-fill: color-mix(in srgb, var(--surface), var(--fill) 58%);
 }
 .flow-viewport {
   position: relative;
@@ -20,82 +18,49 @@
   pointer-events: none;
 }
 .flow-node {
+  --flow-icon-surface: var(--data-flow-apricot);
   box-sizing: border-box;
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: var(--space-2);
-  padding: 12px 14px;
+  padding: 8px 12px;
   color: var(--ink);
-  background: var(--flow-fill);
+  background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-1);
-  font: 500 14px/21px var(--font-ui);
-  text-align: center;
+  border-radius: 12px;
+  font: 550 14px/21px var(--font-ui);
+  text-align: start;
 }
-.flow-node > span, .flow-node-action > span {
+.flow-node-icon {
+  display: grid; place-items: center; flex: 0 0 28px;
+  inline-size: 28px; block-size: 28px;
+  border-radius: 8px;
+  background: var(--flow-icon-surface);
+}
+.flow-node[data-kind=decision] { --flow-icon-surface: var(--data-flow-mint); font-weight: 610; }
+.flow-node:is([data-kind=terminal], [data-kind=initial], [data-kind=final]) {
+  --flow-icon-surface: var(--data-flow-iris); font-weight: 610;
+}
+.flow-node-label {
   min-inline-size: 0;
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
-.flow-node > svg, .flow-node-action > svg { flex: none; color: var(--muted); }
 .flow-node-action {
   appearance: none; align-self: stretch; inline-size: 100%; min-inline-size: 0; border: 0;
-  display: flex; align-items: center; justify-content: center; gap: var(--space-2);
+  display: flex; align-items: center; gap: var(--space-2);
   font: inherit; color: inherit; background: none; cursor: pointer; text-align: inherit; pointer-events: auto;
+  padding: 8px 12px;
 }
 .flow-node:has(.flow-node-action) { padding: 0; }
-.flow-node-action { padding: 12px 14px; }
-.flow-node[data-kind=decision] .flow-node-action {
-  display: grid; justify-items: center; align-content: center; gap: 3px; padding-block: 7px;
-}
 .flow-node-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: inherit; }
 .flow-node[data-inspected] { border-color: var(--accent); }
 .flow-impact { margin-block-start: var(--space-3); padding-inline-start: var(--space-3); border-inline-start: 1px solid var(--line); }
 .flow-impact h4 { margin: 0 0 var(--space-1); font: var(--text-ui) var(--font-ui); font-weight: 600; }
 .flow-impact p, .flow-impact ul { margin-block: var(--space-1); }
 .flow-impact p { color: var(--muted); }
-.flow-node[data-kind=decision] {
-  display: grid;
-  align-content: center;
-  justify-items: center;
-  grid-template-columns: 1fr;
-  gap: 3px;
-  padding-block: 7px;
-  background: var(--flow-decision);
-  border-color: var(--control-line);
-  border-radius: var(--radius-2);
-  font-weight: 610;
-}
-.flow-node[data-diamond] {
-  position: relative;
-  isolation: isolate;
-  padding-inline: 19%;
-  background: none;
-  border-color: transparent;
-}
-.flow-node[data-diamond] > .flow-decision-shape {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  fill: var(--flow-decision);
-  stroke: var(--control-line);
-  stroke-width: 1.25px;
-  pointer-events: none;
-}
-.flow-node[data-diamond][data-inspected] > .flow-decision-shape { stroke: var(--accent); stroke-width: 2px; }
-.flow-node[data-diamond] > span { white-space: normal; }
-.flow-node[data-diamond]:has(.flow-node-action) { padding: 0; }
-.flow-node[data-diamond] .flow-node-action { padding-inline: 18%; }
-.flow-node[data-kind=terminal] {
-  border-radius: 999px;
-  background: var(--surface);
-  font-weight: 610;
-}
 .flow-link .react-flow__edge-path {
   fill: none;
   stroke: var(--flow-wire);
@@ -120,7 +85,6 @@
 }
 @media (forced-colors: active) {
   .flow-node { border-color: CanvasText; }
-  .flow-node[data-diamond] { border-color: transparent; }
-  .flow-node[data-diamond] > .flow-decision-shape { fill: Canvas; stroke: CanvasText; }
+  .flow-node-icon { outline: 1px solid CanvasText; }
   .flow-link .react-flow__edge-path { stroke: CanvasText; }
 }

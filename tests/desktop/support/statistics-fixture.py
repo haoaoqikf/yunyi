@@ -162,6 +162,7 @@ def bars():
         ("采样完成数", ["一", "二", "三", "四"], [("已完成", [4, 0, None, 6])], {"palette": "orange", "unit": "项"}),
         ("专注记录", ["周一", "周二", "周三"], [("专注", [2, 6, 4])], {"palette": "orange", "unit": "小时", "select": "point"}),
         ("暂无观测", ["周一", "周二"], [("次数", [None, None])], {}),
+        ("各仓发货量", ["北区", "东区", "南区", "西区"], [("本周发货", [480, 720, 360, 600])], {"unit": "件", "highlight": 1}),
     ]
     return [
         {"kind": "tool", "name": "deliver_bar_chart", "args": {
@@ -170,7 +171,22 @@ def bars():
             "series": [{"label": key, "values": values} for key, values in series], **fields,
         }}
         for title, categories, series, fields in cases
+    ] + [
+        json.dumps({"body":"本月维修支出合计 36 万元。", "component":{"type":"panel", "title":"支出构成", "layout":
+            chart("pie", "维修支出构成", "分类", [{"label":"支出", "values":[18, 12, 6]}],
+                  y={"label":"支出", "unit":"万元"}, categories=["备件", "人工", "运输"])}}, ensure_ascii=False),
+        {"kind": "tool", "name": "deliver_flowchart", "args": {
+            "body": "资料齐备就分派，否则补充后复核。", "title": "工单分派流程", "lanes": 2,
+            "nodes": [{"id": "submit", "label": "提交工单", "rank":0, "lane":0, "shape": "terminal"},
+                      {"id": "check", "label": "资料齐全？", "rank":1, "lane":0, "shape": "decision"},
+                      {"id": "dispatch", "label": "分派处理", "rank":2, "lane":0, "shape": "terminal"},
+                      {"id": "fill", "label": "补充资料", "rank":1, "lane":1, "shape": "process"}],
+            "edges": [{"source": "submit", "target": "check"}, {"source": "check", "target": "dispatch", "label": "是"},
+                      {"source": "check", "target": "fill", "label": "否"}, {"source": "fill", "target": "check", "label": "复核"}],
+            "tail": "",
+        }},
     ]
+
 
 
 def reading_polish():

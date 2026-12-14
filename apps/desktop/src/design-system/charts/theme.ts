@@ -33,7 +33,7 @@ function readChartTheme() {
     return {
       bars: Object.fromEntries((["blue", "orange", "teal", "purple"] as const).map(name => [name, {
         strong: color(`--data-bar-${name}`),
-        quiet: resolve(`color-mix(in srgb, var(--data-bar-${name}) var(--data-bar-quiet-weight), var(--figure-surface))`),
+        quiet: name === "purple" ? color("--data-bar-purple-quiet") : resolve(`color-mix(in srgb, var(--data-bar-${name}) var(--data-bar-quiet-weight), var(--figure-surface))`),
       }])) as Record<"blue" | "orange" | "teal" | "purple", { strong: string; quiet: string }>,
       line: color("--data-primary"),
       caption: color("--muted"),
@@ -43,6 +43,7 @@ function readChartTheme() {
       ink: color("--ink"),
       fontFamily: getComputedStyle(probe).fontFamily,
       series: series.map(color),
+      circular: ["--data-pie-iris", "--data-pie-mint", "--data-pie-apricot", "--data-pie-periwinkle"].map(color),
       mixedBar: series.map(variable => resolve(
         `color-mix(in srgb, var(${variable}) var(--data-mixed-fill-weight), var(--figure-surface))`)),
       // Color groups the tiles; large fills should not overpower a neighboring chart.

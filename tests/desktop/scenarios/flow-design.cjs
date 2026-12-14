@@ -22,28 +22,27 @@ async function flowDesign(page, { evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDE
   assert.equal(await figure.locator("[data-diagram-edge]").count(), 7);
   const decisions = figure.locator(".flow-node[data-kind=decision]");
   assert(await decisions.count() > 0);
-  const diamond = figure.locator(".flow-node[data-diamond] .flow-decision-shape polygon").first();
-  await diamond.waitFor();
-  assert(await diamond.evaluate(node => getComputedStyle(node).fill !== "none" &&
-    getComputedStyle(node).stroke !== "none"));
-  const gaps = await figure.evaluate(root => {
-    const diamond = root.querySelector(".flow-node[data-diamond]");
-    const box = diamond.getBoundingClientRect();
-    const x = box.x + box.width / 2, y = box.y + box.height / 2;
-    return [...root.querySelectorAll("[data-diagram-edge]")].flatMap(edge => {
+  assert.equal(await figure.locator(".flow-node .flow-node-icon").count(),7);
+  await decisions.first().locator(".flow-node-icon svg").waitFor();
+  const edgesMeetCards = await figure.evaluate(root => {
+    const nodes = new Map([...root.querySelectorAll("[data-diagram-node]")].map(el => [el.dataset.diagramNode,el.getBoundingClientRect()]));
+    return [...root.querySelectorAll("[data-diagram-edge]")].map(edge => {
       const [from,to] = edge.dataset.diagramEdge.split("/");
-      if (from !== diamond.dataset.diagramNode && to !== diamond.dataset.diagramNode) return [];
-      const path = edge.querySelector("path");
-      const end = path.getPointAtLength(from === diamond.dataset.diagramNode ? 0 : path.getTotalLength()).matrixTransform(path.getScreenCTM());
-      return [Math.abs(Math.abs(end.x-x)/(box.width/2) + Math.abs(end.y-y)/(box.height/2) - 1)];
+      const wire = edge.querySelector("path"), end = wire.getTotalLength();
+      return [[from,0],[to,end]].every(([id,distance])=>{
+        const rect = nodes.get(id);
+        const p = wire.getPointAtLength(distance).matrixTransform(wire.getScreenCTM());
+        return p.x >= rect.left-2 && p.x <= rect.right+2 && p.y >= rect.top-2 && p.y <= rect.bottom+2
+          && Math.min(Math.abs(p.x-rect.left),Math.abs(p.x-rect.right),Math.abs(p.y-rect.top),Math.abs(p.y-rect.bottom)) <= 2;
+      });
     });
   });
-  assert(gaps.length >= 3 && gaps.every(delta => delta < .09),"菱形判断的连线必须贴到轮廓，多出口不能悬空");
+  assert(edgesMeetCards.every(Boolean),"连线必须贴到卡片边缘，不得悬空");
   assert.equal(await figure.locator("[data-diagram-edge].flow-link-return").getAttribute("data-diagram-edge"), "fill/data");
   assert.ok((await figure.locator('[data-diagram-node="deliver"]').boundingBox()).y >
             (await figure.locator('[data-diagram-node="needs"]').boundingBox()).y);
-  const clipping = await figure.locator(".flow-node > span").evaluateAll(labels => labels.some(node => {
-    const label = node.getBoundingClientRect(), card = node.parentElement.getBoundingClientRect();
+  const clipping = await figure.locator(".flow-node-label").evaluateAll(labels => labels.some(node => {
+    const label = node.getBoundingClientRect(), card = node.closest(".flow-node").getBoundingClientRect();
     return label.left < card.left || label.right > card.right || label.top < card.top || label.bottom > card.bottom
       || node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1;
   }));

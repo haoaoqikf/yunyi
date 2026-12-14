@@ -4,7 +4,7 @@ import type { DiagramEdge, DiagramItem, DiagramNode } from "./DiagramNode";
 export type XY = { x: number; y: number };
 export type Box = XY & { width: number; height: number };
 export type FlowRoute = { path: string; label?: XY; source: XY; target: XY };
-export type Geometry = { width: number; height: number; boxes: Map<string, Box>; routes: Map<string, FlowRoute>; engine: "staged" | "elk" };
+export type Geometry = { width: number; height: number; boxes: Map<string, Box>; routes: Map<string, FlowRoute>; engine: "staged" | "lanes" | "elk" };
 export const edgeId = ({ from, to }: DiagramEdge) => from + "/" + to;
 
 // The same model-order depth-first walk supplies feedback edges for ranking
@@ -39,16 +39,9 @@ function width(text: string, weight = 500): number {
   canvas.font = `${weight} ${LABEL_PX}px ${family}`;
   return canvas.measureText(text).width;
 }
-export function isCompactDecision(shape: string, label: string) {
-  return shape === "decision" && !label.includes("\n") && width(label, 610) <= 124;
-}
 function size(item: DiagramItem) {
-  if (isCompactDecision(item.shape ?? "", item.label)) return {
-    width: Math.min(WIDTH_MAX, Math.max(182, Math.ceil(width(item.label, 610) * 1.64 + 20))),
-    height: 76,
-  };
   const emphasis = item.shape === "decision" || item.shape === "terminal" ? 610 : 500;
-  const available = WIDTH_MAX - 34;
+  const available = WIDTH_MAX - 64;
   let used = 0, lines = 1;
   const tokens = item.label.match(/[A-Za-z0-9_.:-]+|\r?\n|[^\r\n]/gu) ?? [];
   for (const token of tokens) {
@@ -63,10 +56,10 @@ function size(item: DiagramItem) {
       ++lines; used = measured;
     } else used += measured;
   }
-  const min = item.shape === "terminal" ? 116 : item.shape === "decision" ? 176 : 144;
+  const min = 144;
   return {
-    width: Math.min(WIDTH_MAX, Math.max(min, Math.ceil(width(item.label, emphasis) + 38))),
-    height: Math.max(48, lines * LINE + 28 + (item.shape === "decision" ? 6 : 0)),
+    width: Math.min(WIDTH_MAX, Math.max(min, Math.ceil(width(item.label, emphasis) + 64))),
+    height: Math.max(48, lines * LINE + 24),
   };
 }
 const has = (boxes: Map<string, Box>, { from, to }: DiagramEdge) => boxes.has(from) && boxes.has(to);
@@ -103,24 +96,66 @@ export function staging(node: DiagramNode): Geometry {
   return { width: Math.max(270, farX + PAD), height: Math.max(104, farY + PAD), boxes, routes, engine: "staged" };
 }
 
-/** ELK uses rectangular bounds. Extend an offset port to the visible decision
- * outline so a multi-edge diamond never appears disconnected. */
-function decisionAnchor(item: DiagramItem | undefined, box: Box | undefined, port: XY): XY {
-  if (!item || !box || !isCompactDecision(item.shape ?? "", item.label)) return port;
-  const cx = box.x + box.width / 2;
-  const cy = box.y + box.height / 2;
-  const rx = box.width / 2, ry = box.height / 2;
-  const nx = Math.abs(port.x - cx) / rx;
-  const ny = Math.abs(port.y - cy) / ry;
-  if (ny >= nx) {
-    return {x:port.x, y:cy + Math.sign(port.y - cy) * ry * Math.max(0, 1 - nx) * .98};
+/**
+ * Preserve an authored straight lane when a simple branch steps out and back.
+ * More general graphs still use ELK, including multiple detours or cross-lane edges.
+ */
+export function detourLayout(node: DiagramNode): Geometry | undefined {
+  if (node.direction === "right" || node.flowLanes !== 2 || node.nodes.length > 8) return;
+  if (node.nodes.some(n => n.rank === undefined || n.lane === undefined || n.lane < 0 || n.lane > 1)) return;
+  const main = node.nodes.filter(n => n.lane === 0).sort((a,b) => a.rank! - b.rank!);
+  const side = node.nodes.filter(n => n.lane === 1);
+  if (main.length < 3 || side.length !== 1 || new Set(main.map(n=>n.rank)).size !== main.length) return;
+  const [detour] = side;
+  const junction = main.find(n => n.rank === detour!.rank && n.shape === "decision");
+  if (!junction || junction === main[0] || junction === main.at(-1)) return;
+  const out = node.edges.find(e => e.from === junction.id && e.to === detour!.id);
+  const back = node.edges.find(e => e.from === detour!.id && e.to === junction.id);
+  if (!out || !back || node.edges.length !== main.length + 1
+      || !main.slice(1).every((n,i)=>node.edges.some(e=>e.from===main[i]!.id && e.to===n.id))) return;
+  const boxes = new Map<string,Box>();
+  const widths = node.nodes.map(size);
+  const laneWidth = Math.max(...widths.map(m=>m.width));
+  const dimensions = new Map(node.nodes.map((n,i)=>[n.id,widths[i]!]));
+  const center = PAD + laneWidth / 2;
+  let y = PAD;
+  for (const n of main) {
+    const {width,height} = dimensions.get(n.id)!;
+    boxes.set(n.id,{x:center-width/2,y,width,height});
+    y += height + 58;
   }
-  return {x:cx + Math.sign(port.x - cx) * rx * Math.max(0, 1 - ny) * .98, y:port.y};
+  const a = boxes.get(junction.id)!;
+  const {width,height} = dimensions.get(detour!.id)!;
+  const b = {x:PAD+laneWidth+88+(laneWidth-width)/2,y:a.y+a.height/2-height/2,width,height};
+  boxes.set(detour!.id,b);
+  const routes = new Map<string,FlowRoute>();
+  for (const e of node.edges) {
+    const from = boxes.get(e.from)!, to = boxes.get(e.to)!;
+    let points:XY[], label:XY;
+    if (e === out) {
+      points = [{x:a.x+a.width,y:a.y+a.height/2},{x:b.x,y:b.y+b.height/2}];
+      label = {x:(points[0]!.x+points[1]!.x)/2,y:points[0]!.y-13};
+    } else if (e === back) {
+      const right = {x:b.x+b.width/2,y:b.y};
+      const left = {x:a.x+a.width*.80,y:a.y};
+      const top = Math.min(a.y,b.y)-20;
+      points = [right,{x:right.x,y:top},{x:left.x,y:top},left];
+      label = {x:(right.x+left.x)/2,y:top-12};
+    } else {
+      points = [{x:center,y:from.y+from.height},{x:center,y:to.y}];
+      label = {x:center+18,y:(points[0]!.y+points[1]!.y)/2};
+    }
+    routes.set(edgeId(e),{source:points[0]!,target:points.at(-1)!,label:e.label?label:undefined,
+      path:points.map((point,i)=>(i?"L ":"M ")+fmt(point)).join(" ")});
+  }
+  return {boxes,routes,width:PAD*2+laneWidth*2+88,height:y-58+PAD,engine:"lanes"};
 }
 
 let elkPromise: Promise<import("elkjs/lib/elk-api").ELK> | undefined;
 const recent = new Map<string, Promise<Geometry>>();
 async function arranged(node: DiagramNode): Promise<Geometry> {
+  const compact = detourLayout(node);
+  if (compact) return compact;
   const output = staging(node);
   const rank = new Map(node.nodes.map(item => [item.id, item.rank]));
   const graph: ElkNode = {
@@ -154,21 +189,14 @@ async function arranged(node: DiagramNode): Promise<Geometry> {
     x: child.x ?? 0, y: child.y ?? 0, width: child.width!, height: child.height!,
   }]));
   const routes = new Map<string, FlowRoute>();
-  const byId = new Map(node.nodes.map(item => [item.id, item]));
   for (const edge of done.edges ?? []) {
     const segments = edge.sections ?? [];
     const start = segments[0], end = segments.at(-1);
     if (!start || !end) continue;
     const label = edge.labels?.[0];
-    const from = edge.sources[0]!, to = edge.targets[0]!;
-    const source = decisionAnchor(byId.get(from), boxes.get(from), start.startPoint);
-    const target = decisionAnchor(byId.get(to), boxes.get(to), end.endPoint);
+    const source = start.startPoint, target = end.endPoint;
     routes.set(edge.id!, {
-      path: segments.map((section, index) => [
-        ...(index === 0 && source !== start.startPoint ? [source] : []),
-        section.startPoint, ...(section.bendPoints ?? []), section.endPoint,
-        ...(index === segments.length - 1 && target !== end.endPoint ? [target] : []),
-      ].map((point, i) => (i ? "L " : "M ") + fmt(point)).join(" ")).join(" "),
+      path: segments.map(section => [section.startPoint, ...(section.bendPoints ?? []), section.endPoint].map((point, i) => (i ? "L " : "M ") + fmt(point)).join(" ")).join(" "),
       source, target,
       label: label && { x: (label.x ?? 0) + label.width! / 2, y: (label.y ?? 0) + label.height! / 2 },
     });

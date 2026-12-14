@@ -1658,17 +1658,19 @@ th button {
 }
 .panel-chart .plot[data-cartesian-frame="legend"] { --legend-footer: 22px; }
 .panel-chart[data-chart-kind="bar"] .bar-readout {
-  display: grid;
-  gap: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
   color: var(--muted);
   font: var(--text-secondary) var(--font-ui);
 }
 .bar-readout strong {
   color: var(--ink);
-  font-size: 2rem;
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -.035em;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: normal;
   font-variant-numeric: tabular-nums;
 }
 .bar-readout small {
@@ -1690,12 +1692,6 @@ th button {
   height: min(100cqi, clamp(152px, 50cqi, 192px));
 }
 .panel-chart .circular-plot { display: grid; place-items: center; min-width: 0; }
-.circular-legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-1) var(--space-2);
-}
 .circular-legend .ds-button.quiet {
   background: transparent;
   gap: var(--space-1);
@@ -2023,4 +2019,29 @@ tr.selectable:focus-visible {
   transform-origin: top left;
   border-radius: var(--radius-1);
   background: var(--muted);
+}
+
+/* Circular detail stays adjacent at desktop widths, and wraps below the wheel in a narrow Surface. */
+.circular-composition { display: grid; min-inline-size: 0; align-items: center; }
+.circular-composition .circular-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.circular-details .ds-button.quiet {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto minmax(3.5em, auto);
+  justify-content: stretch;
+  inline-size: 100%;
+  min-block-size: 36px;
+  column-gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+.circular-details .ds-button.quiet + .ds-button.quiet { border-block-start: 1px solid var(--line); }
+.circular-details .circular-category { color: var(--ink); }
+.circular-details .circular-amount, .circular-details .circular-share {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+@container (min-width: 480px) {
+  .circular-composition[data-with-details] {
+    grid-template-columns: minmax(0, 1fr) minmax(208px, 1fr);
+    column-gap: var(--space-5);
+  }
 }

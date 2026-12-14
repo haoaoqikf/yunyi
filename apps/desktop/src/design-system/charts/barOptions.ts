@@ -18,9 +18,10 @@ type BarOptions = {
 export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOption {
   const { categories, series, horizontal, stacked, selected } = spec;
   const single = series.length === 1;
+  const annotate = single && !horizontal && categories.length <= 6;
   const dense = categories.length > 9;
   const signed = series.some(item => item.values.some(value => value != null && value < 0));
-  const primary = colors.bars[spec.palette ?? "blue"] ?? colors.bars.blue;
+  const primary = colors.bars[spec.palette ?? "purple"];
   const alternative = spec.palette === "orange" ? colors.bars.blue : colors.bars.orange;
   const seriesColors = series.length === 2 && !stacked
     ? [primary.quiet, primary.strong]
@@ -45,7 +46,7 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
     return signed && value > 0 ? `+${number}` : number;
   };
   const valueAxis = {
-    type: "value", position: horizontal ? "bottom" : "right", splitNumber: dense ? 3 : 4,
+    type: "value", position: horizontal ? "bottom" : "left", splitNumber: dense ? 3 : 4,
     axisLine: { show: false }, axisTick: { show: false },
     axisLabel: { ...text, hideOverlap: true, overflow: "truncate", width: 68, showMinLabel: true, showMaxLabel: true,
       formatter: tick },
@@ -55,10 +56,10 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
     ? { xAxis: valueAxis, yAxis: categoryAxis }
     : { xAxis: categoryAxis, yAxis: valueAxis };
   // Categorized columns have no separate x-axis title but share the tick row with adjacent plots.
-  const grid = { left: horizontal ? rankLabelWidth + 12 : 8, right: horizontal ? 16 : 63,
-    top: spec.legend ? 40 : 14, bottom: horizontal ? 32 : 42 };
+  const grid = { left: horizontal ? rankLabelWidth + 12 : 55, right: horizontal ? 16 : 10,
+    top: spec.legend ? 40 : annotate ? 24 : 14, bottom: horizontal ? 32 : 42 };
   const media = [{ query: { maxWidth: 420 }, option: {
-    grid: { ...grid, left: horizontal ? 95 : 6, right: horizontal ? 12 : 55 },
+    grid: { ...grid, left: horizontal ? 95 : 46, right: horizontal ? 12 : 8 },
     ...(horizontal
       ? { yAxis: { axisLabel: { width: 82 } } }
       : shortTicks ? {} : { xAxis: { axisLabel: { width: dense ? 34 : 54 } } }),
@@ -98,7 +99,13 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
           ? negative ? [5, 0, 0, 5] : [0, 5, 5, 0]
           : negative ? [0, 0, 5, 5] : [5, 5, 0, 0];
         const shade = single && negative ? alternative : primary;
-        return { value, itemStyle: { borderRadius: radius,
+        return { value,
+          ...(annotate && value !== 0 ? {label: {
+            show: true, position: negative ? "bottom" : "top", distance: 5,
+            ...chartText(colors, isSelected ? primary.strong : colors.caption),
+            fontWeight: isSelected ? 650 : 450, formatter: () => tick(value),
+          }} : {}),
+          itemStyle: { borderRadius: radius,
           color: single ? selected && !isSelected ? shade.quiet : shade.strong : seriesColors[index],
           ...(isSelected && !single ? { borderColor: colors.ink, borderWidth: 2 } : {}),
         } };
