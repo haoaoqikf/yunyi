@@ -222,7 +222,7 @@ class Providers:
         import asyncio
 
         from .agent import models
-        from .discovery_explore import explore
+        from .discovery_explore import ExplorationFailed, explore
         from .discovery_value import provider_revision
 
         id, model = focus.model
@@ -231,16 +231,20 @@ class Providers:
             if provider_revision(row) != focus.provider_revision:
                 return []
             key = self.vault.get(id)
-        if not key or not current():
+        if not current():
             return []
+        if not key:
+            raise ExplorationFailed("missing-credential")
         config = next(entry for entry in json.loads(row["models"]) if entry["id"] == model)
         limit = min(1600, config.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS))
         try:
             built = models.build(row["api"], row["base_url"], model, key, id, self.transport,
                                  max_tokens=limit)
             return asyncio.run(explore(built, focus, public_items, current, output_limit=limit))
-        except Exception as exc:  # 无效结果或网络失败不影响聊天与本地订阅。
-            raise models.translate(exc) or UserError("本轮未找到可核对的公开资料。") from None
+        except ExplorationFailed:
+            raise
+        except Exception:  # 不透传供应商响应或凭据；故障不能写成查无结果。
+            raise ExplorationFailed("provider") from None
 
     def test(self, id=None, model=None, config=None, key=None):
         if config is None:

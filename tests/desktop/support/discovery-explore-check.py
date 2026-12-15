@@ -40,6 +40,8 @@ MULTI = [
     "architecture client interface state",
 ]
 ranked, intents = [], []
+search_timeouts = []
+SUSTAINED = "英伟达、谷歌和微软的营收比较，需要核对新财报的分部收入及云业务增长"
 calls, events = [], []
 
 
@@ -47,6 +49,9 @@ async def fixture_search(query):
     assert query in MULTI + ["nvda quarterly earnings receivables"], query
     calls.append(query)
     if query.startswith("nvda"):
+        if search_timeouts:
+            search_timeouts.pop()
+            raise TimeoutError
         return [{"href": FILING, "title": "NVIDIA quarterly earnings", "body": "Quarterly filing example."}]
     urls = EXTRA[:1] if query == MULTI[1] else EXTRA[1:] if query == MULTI[2] else [URL]
     return [{"href": url, "title": f"Streaming structured interface events {i}", "body": "Engineering guide."}
@@ -71,7 +76,7 @@ def response(payload):
         intents.append(data)
         assert "private.invalid" not in content
         latest = data["turns"][-1]
-        action, task = "skip", ""
+        action, task, interest = "skip", "", ""
         if "旧问题等证据" in latest:
             intent_held.append(True)
             deadline = monotonic() + 5
@@ -82,7 +87,17 @@ def response(payload):
             action, task = "explore", "英伟达营业收入与应收账款增长的差异，需要核对财报披露"
         elif latest.startswith("还是上一个差异") and data["previous_task"]:
             action = "keep"
-        return {"kind": "text", "text": json.dumps({"action": action, "task": task}, ensure_ascii=False)}
+        elif latest == "三家的云业务为什么都在增长":
+            assert {"英伟达的营收构成", "谷歌的营收构成", "微软的营收构成"} <= set(data["turns"])
+            interest = SUSTAINED
+        elif latest == "护城河理论":
+            assert data["interest"] == SUSTAINED
+        elif latest == "先别替我搜了":
+            action = "pause"
+        elif latest == "不用再关注这三家公司":
+            action = "clear"
+        return {"kind": "text", "text": json.dumps(
+            {"action": action, "task": task, "interest": interest}, ensure_ascii=False)}
     if isinstance(content, str) and content.startswith("你是无工具的公开资讯筛选器。"):
         request = json.loads(content.split("数据：\n", 1)[1])
         rows = request["candidates"]
@@ -110,7 +125,8 @@ def response(payload):
             return {"kind": "tool", "name": "search_public_web", "args": {
                 "ticker": "NVDA", "query": "quarterly earnings receivables private-name-token",
             }}
-        assert json.loads(tools[0]["content"]), "已验证的公开代码应能搜到候选"
+        if not json.loads(tools[0]["content"] or "[]"):
+            return {"kind": "text", "text": "[]"}
         if len(tools) == 1:
             return {"kind": "tool", "name": "read_public_source", "args": {"id": "web-1"}}
         return {"kind": "text", "text": json.dumps([{
@@ -140,7 +156,7 @@ def response(payload):
     if len(tools) == 1 and "私密" not in task:
         return {"kind": "tool", "name": "read_public_source", "args": {"id": "web-1"}}
     if "私密" in task:
-        assert json.loads(tools[0]["content"]) == []
+        assert json.loads(tools[0]["content"] or "[]") == []
     if "兼容网关" in task:
         return {"kind": "text", "text": "<DSML>unexpected tool markup</DSML>"}
     return {"kind": "text", "text": json.dumps([{
@@ -350,3 +366,81 @@ if __name__ == "__main__":
                 natural.close()
         print("PASS 自然追问、代词、换题、无证据保持空栏、私密话题不搜索")
         print("主动探索核心端到端通过：默认运行、无模型回退、提供方切换、实际工具链、满栏补位、去重、隐私、假证据、过期结果、两小时复查与重启")
+
+        with TemporaryDirectory() as root:
+            clock = [natural.discovery.now()]
+            data = Path(root)
+
+            def start():
+                instance = Service(data, lambda *args: None, vault=vault, defer_polling=True, discovery_feeds=())
+                instance.discovery.now = lambda: clock[0]
+                return instance
+
+            new = start()
+            try:
+                with new.store.connect() as db:
+                    db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
+                               ("test", "fixture", "openai", model.base_url,
+                                json.dumps([{"id": "fake", "context_window": 262144}])))
+                new.handlers["provider.select"](id="test", model="fake")
+                n = len(calls)
+                dialogue(new, "元素周期表是什么？")
+                assert not panel(new) and len(calls) == n, "单次知识问答不触发搜索"
+                for body in ("英伟达的营收构成", "谷歌的营收构成", "微软的营收构成"):
+                    dialogue(new, body)
+                assert not panel(new) and len(calls) == n
+                search_timeouts.append(True)
+                first = dialogue(new, "三家的云业务为什么都在增长？")
+                assert first["interest"] == SUSTAINED and not first["task"]
+                assert len(calls) == n + 1
+                assert not panel(new)
+                failure = next(iter(states(new).values()))
+                assert failure["status"] == "failed" and failure["retry"]["reason"] == "search", failure
+                after = dialogue(new, "护城河理论")
+                assert not after["task"] and after["interest"] == SUSTAINED
+                assert first["interest_until"] == after["interest_until"] and len(calls) == n + 1
+            finally:
+                sleep(.5)
+                new.close()
+
+            new = start()
+            try:
+                new.discovery.ranking.tick()
+                new.discovery.ranking.worker.join(6)
+                assert len(calls) == n + 1 and not panel(new), "重启不绕过退避"
+                clock[0] += timedelta(seconds=61)
+                new.discovery.tick()
+                new.discovery.ranking.tick()
+                new.discovery.ranking.worker.join(10)
+                assert calls[n:] == ["nvda quarterly earnings receivables",
+                                      "nvda quarterly earnings receivables", FILING], calls[n:]
+                cards = panel(new)
+                assert len(cards) == 1 and cards[0]["source"]["url"] == FILING
+                assert cards[0]["evidence"] == FILING_PROOF
+                assert next(iter(states(new).values()))["status"] == "evidence"
+                now = clock[0]
+                clock[0] += timedelta(days=5)
+                with new.store.connect() as db:
+                    assert not new.discovery._dialogue(db)
+                    assert new.discovery._current_exploration_focus(db).task == SUSTAINED
+                clock[0] += timedelta(days=3)
+                with new.store.connect() as db:
+                    assert new.discovery._current_exploration_focus(db) is None
+                clock[0] = now
+                dialogue(new, "先别替我搜了")
+                with new.store.connect() as db:
+                    assert new.discovery._current_exploration_focus(db) is None
+                    assert setting(db, INTENT)["interest"] == SUSTAINED
+                dialogue(new, "不用再关注这三家公司")
+                assert len(calls) == n + 3
+                with new.store.connect() as db:
+                    assert "interest" not in setting(db, INTENT)
+            finally:
+                sleep(.5)
+                new.close()
+        from yunyi_core.discovery import _article_topics, _topic_candidates
+        assert all(entity in _topic_candidates(entity + "的营收组成") for entity in ("英伟达", "谷歌", "微软"))
+        mixed = _topic_candidates("我想了解一下生成式UI")
+        assert "生成式 ui" in mixed
+        assert _article_topics("生成式UI的实际案例", {"生成式 ui": {"生成式 UI"}})
+        print("PASS 反复关注后换题仍保留方向；单次问答保持安静；搜索超时后重启退避、下次轮询恢复并真实入栏；暂停与清除；中文和中英混合召回")

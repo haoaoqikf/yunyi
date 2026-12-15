@@ -13,8 +13,9 @@ from uuid import uuid4
 
 from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, use_capability
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
-from .discovery_value import INTENT, Focus, ValueRanking, article, current_focus, dialogue_input, infer_intent
-from .discovery_explore import public_url
+from .discovery_value import (INTENT, INTEREST_LIFETIME, Focus, ValueRanking, article, current_focus,
+                              diagnostic, dialogue_input, infer_intent, retained_interest, retry_delay)
+from .discovery_explore import ExplorationFailed, public_url
 from .errors import UserError
 from .storage import message, save_setting, setting
 
@@ -130,6 +131,7 @@ def clean(value):
 # 只在本机提取证据。普通孤立词（包括 first）不能成为兴趣主体。
 _WORD = re.compile(r"(?<![a-z0-9])(?:[a-z][a-z0-9+#]*(?:[./_-][a-z0-9][a-z0-9+#]*)*)(?![a-z0-9])", re.I | re.ASCII)
 _HAN = re.compile(r"[\u3400-\u9fff]+")
+_MIXED = re.compile(r"([\u3400-\u9fff]{2,16})\s*([A-Z][A-Z0-9]{1,7})(?![a-zA-Z0-9])")
 _COMMON = set("""
 ai the and with for can from this that how what who which where when why then than
 are was were not all some your our their into over about very more less many
@@ -192,9 +194,15 @@ def _topic_candidates(text):
                     and re.fullmatch(r"[ \t-]+", text[m.end():following.start()])):
                 label = text[m.start():following.end()]
                 topics[_key_phrase(label)] = (label, 4)
+    for m in _MIXED.finditer(text):
+        label = _SPLIT_CN.split(m[1])[-1]
+        if len(label) >= 2:
+            label += " " + m[2]
+            topics[_key_phrase(label)] = (label, 4)
+    # 短中文实体允许进入召回，并不单独满足无模型入栏条件。
     for run in _HAN.findall(text):
         for label in _SPLIT_CN.split(run):
-            if 4 <= len(label) <= 18 and label not in _COMMON_CN:
+            if 2 <= len(label) <= 18 and label not in _COMMON_CN:
                 topics.setdefault(label, (label, 3))
     # 限制每轮主题数，长文本也不会占用实时消息投影。
     return dict(sorted(topics.items(), key=lambda entry: -entry[1][1])[:16])
@@ -214,7 +222,8 @@ def _article_topics(text, interests):
         if _HAN.fullmatch(topic):
             found = topic in text
         elif " " in topic:
-            found = bool(re.search(r"(?<![a-z0-9])" + re.escape(topic) + r"(?![a-z0-9])", text))
+            pattern = re.escape(topic).replace(r"\ ", r"\s*" if _HAN.match(topic) else " ")
+            found = bool(re.search(r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])", text))
         else:
             # 例如 PLAN 和标题里的普通 Plan 不是同一项技术。
             found = topic in folded_tokens if any(not word.isalpha() or not word.isupper() for word in spellings) else bool(tokens & spellings)
@@ -549,7 +558,7 @@ class Discovery:
 
     def _ranking_input(self):
         with self.store.connect() as db:
-            now = datetime.now(timezone.utc)
+            now = self.now()
             users = _recent([dict(row) for row in db.execute(
                 "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
             )][::-1], now)
@@ -567,14 +576,16 @@ class Discovery:
         )][::-1], self.now(), local_boundary=False)
 
     def _current_exploration_focus(self, db):
-        return current_focus(db, dialogue_input(db, self._dialogue(db)))
+        return current_focus(db, dialogue_input(db, self._dialogue(db)), self.now())
 
     def _prepare_focus(self):
         with self.store.connect() as db:
             users = self._dialogue(db)
             key, goal, fixed, model, revision = dialogue_input(db, users)
             previous = setting(db, INTENT, {})
-        if not model or key[0] <= key[1] or previous.get("key") == key or self.stopping.is_set():
+        if not model or key[0] <= key[1] or self.stopping.is_set():
+            return
+        if previous.get("key") == key and (not previous.get("retry") or not self._is_retry_due(previous["retry"])):
             return
         previous_key = previous.get("key", [])
         prior = (previous.get("task", "") if previous_key[1:] == key[1:]
@@ -587,35 +598,54 @@ class Discovery:
             with self.store.connect() as db:
                 return dialogue_input(db, self._dialogue(db))[0] == key
 
+        now = self.now()
+        interest = retained_interest(previous, now) if previous_key[1:] == key[1:] else ""
         try:
-            task = infer_intent(self.intent_answer, users[:6], prior, request, current)
-        except (UserError, OSError, ValueError, TimeoutError):
-            task = ""
+            task, found, action = infer_intent(self.intent_answer, users, prior, interest, request, current)
+            outcome = {"key": key, "task": task,
+                       "version": previous["version"] if task and task == prior else key[0]}
+            if action == "pause":
+                outcome["paused"] = True
+            if action == "clear":
+                interest = ""
+            if found and found != interest:
+                outcome.update(interest=found, interest_until=(now + INTEREST_LIFETIME).isoformat())
+            elif interest:
+                outcome.update(interest=interest, interest_until=previous["interest_until"])
+        except (UserError, OSError, ValueError, TimeoutError) as exc:
+            diagnostic("intent", type(exc).__name__)
+            outcome = {"key": key, "task": "", "version": key[0], "paused": True,
+                       "retry": self._failure(previous.get("retry") if previous_key == key else None,
+                                              type(exc).__name__)}
+            if interest:
+                outcome.update(interest=interest, interest_until=previous["interest_until"])
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if self.stopping.is_set() or dialogue_input(db, self._dialogue(db))[0] != key:
                 return
-            version = previous["version"] if task and task == prior else key[0]
-            save_setting(db, INTENT, {"key": key, "task": task, "version": version})
+            save_setting(db, INTENT, outcome)
         self.background.emit("timeline", {})
-
-    @staticmethod
-    def _exploration_key(focus):
-        return hashlib.sha256(json.dumps([focus.version, focus.cache_basis],
-                                         ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
     @staticmethod
     def _exploration_basis(focus):
         return hashlib.sha256(json.dumps(focus.cache_basis, ensure_ascii=False).encode()).hexdigest()
 
+    def _is_retry_due(self, retry):
+        return bool(retry and retry["at"] <= self.now().isoformat())
+
+    def _failure(self, prior, reason):
+        attempt = (prior or {}).get("attempt", 0) + 1
+        return {"reason": reason, "attempt": attempt,
+                "at": (self.now() + timedelta(seconds=retry_delay(attempt))).isoformat()}
+
     def _search_pending(self, db, focus):
         if not self.explore or not self.ranking or not focus or not focus.model:
             return False
-        basis = self._exploration_basis(focus)
-        return not any(entry.get("basis") == basis for entry in setting(db, EXPLORATION, {}).values())
+        entry = setting(db, EXPLORATION, {}).get(self._exploration_basis(focus), {})
+        # 未知的旧空结果不是成功。失败不阻塞订阅池的同轮排序。
+        return entry.get("status") not in ("evidence", "empty", "failed")
 
     def _explore(self, focus):
-        key = self._exploration_key(focus)
         basis = self._exploration_basis(focus)
 
         def current():
@@ -627,29 +657,35 @@ class Discovery:
         with self.store.connect() as db:
             if self._current_exploration_focus(db) != focus:
                 return
-            state = setting(db, EXPLORATION, {})
-            # 同一目标和卡点的不变输入不重搜，包括刷新、忽略、重启和两小时兜底。
-            if key in state or any(entry.get("basis") == basis for entry in state.values()):
+            entry = setting(db, EXPLORATION, {}).get(basis, {})
+            if entry.get("status") in ("evidence", "empty") or entry.get("retry") and not self._is_retry_due(entry["retry"]):
                 return
             sources = [dict(row) for row in self._public_signals(db, self.now()) if not _batch(row)[0]][:80]
             public = [{**article("", row), "url": row["url"]} for row in sources]
         try:
             rows = self.explore(focus, public, current)
-        except (UserError, OSError, ValueError, TimeoutError):
-            rows = []
+            result = {"basis": basis, "found": self.now().isoformat(), "rows": rows,
+                      "status": "evidence" if rows else "empty"}
+        except (ExplorationFailed, UserError, OSError, ValueError, TimeoutError) as exc:
+            reason = exc.reason if isinstance(exc, ExplorationFailed) else type(exc).__name__
+            result = {"basis": basis, "rows": [], "status": "failed",
+                      "retry": self._failure(entry.get("retry"), reason)}
         with self.inbox_lock, self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if self.stopping.is_set() or self._current_exploration_focus(db) != focus:
                 return
             state = setting(db, EXPLORATION, {})
-            state[key] = {"basis": basis, "found": self.now().isoformat(), "rows": rows}
+            state.pop(basis, None)
+            state[basis] = result
             save_setting(db, EXPLORATION, dict(list(state.items())[-32:]))
+        if result["status"] == "failed":
+            diagnostic("exploration", result["retry"]["reason"])
         return True
 
     def _explored_rows(self, db, focus, hidden, now):
         if not focus or not focus.model:
             return []
-        entry = setting(db, EXPLORATION, {}).get(self._exploration_key(focus), {})
+        entry = setting(db, EXPLORATION, {}).get(self._exploration_basis(focus), {})
         stamp = entry.get("found", "")
         if stamp <= (now - timedelta(days=2)).isoformat():
             return []
@@ -757,13 +793,11 @@ class Discovery:
             "SELECT id FROM discovery_dismissal WHERE until>?", (now.isoformat(),)
         )}
         context = dialogue_input(db, self._dialogue(db))
-        focus = current_focus(db, context)
+        focus = current_focus(db, context, now)
         key, _, _, model, _ = context
         intent_pending = (model_ready and self.intent_answer and model and key[0] > key[1]
                           and setting(db, INTENT, {}).get("key") != key)
-        # 若模型尚未确认跨轮任务，不用旧用户消息给新的话题补推荐。
-        relevant = users if focus or not setting(db, "model") else users[:1]
-        selected = self._candidate_pool(db, focus, hidden, now, relevant)
+        selected = self._candidate_pool(db, focus, hidden, now, users)
         ranking = self.ranking if focus and focus.model and model_ready else None
         records = {id: article(id, row) for id, row in selected}
         awaiting = ranking and (self._search_pending(db, focus) or ranking.pending(focus, list(records.values())))
@@ -923,6 +957,20 @@ class Discovery:
             save_setting(db, INBOX, {**inbox, "items": remaining,
                                      "vacancies": inbox.get("vacancies", 0) + len(shown) - len(remaining)})
 
+    def _wake_retry(self, db):
+        if not self.ranking or self.ranking.worker and self.ranking.worker.is_alive():
+            return
+        intent = setting(db, INTENT, {})
+        if self._is_retry_due(intent.get("retry")):
+            if intent["key"] == dialogue_input(db, self._dialogue(db))[0]:
+                self.changed()
+                return
+        state = setting(db, EXPLORATION, {})
+        if any(self._is_retry_due(entry.get("retry")) for entry in state.values()):
+            focus = self._current_exploration_focus(db)
+            if focus and self._is_retry_due(state.get(self._exploration_basis(focus), {}).get("retry")):
+                self.changed()
+
     def tick(self):
         """同本机任务轮询启动有界的后台读操作，不阻塞任务执行或会话请求。"""
         if self.stopping.is_set():
@@ -939,6 +987,7 @@ class Discovery:
         self.next_check = stamp + 2
         now = self.now()
         with self.inbox_lock, self.store.connect() as db:
+            self._wake_retry(db)
             inbox = setting(db, INBOX, {})
             due = inbox.get("due")
             forced = not inbox.get("items") and bool(due and due <= now.isoformat())
