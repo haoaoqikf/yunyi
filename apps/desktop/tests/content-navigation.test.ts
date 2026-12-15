@@ -1,0 +1,34 @@
+import {describe,expect,it} from "vitest";
+import {contentCommand, contextualTarget, editLayout, initialLayout, layoutCommand, needsLayoutPlanner} from "../src/contentNavigation";
+import type {ChatMessage} from "../src/client";
+
+const answer = {id:10, role:"云仪", status:"完成", reply_to:null, item:null, detail:{},
+  created:"2026-12-15 09:00:00",body:"财报见 [来源](https://example.org/filing)。"} satisfies ChatMessage;
+
+describe("in-app content navigation",()=>{
+  it("opens clearly referenced generated pages and checks stored link provenance",()=>{
+    const command = contentCommand("打开刚才生成的网页");
+    expect(command?.recent).toBe(true);
+    expect(command?.placement).toBe("temporary");
+    expect(contextualTarget(command!,[answer])).toEqual({kind:"web",url:"https://example.org/filing",source:10});
+    const ref = {id:"test",kind:"web",version:1,name:"分析.html"} as const;
+    expect(contextualTarget(contentCommand("打开分析.html 并排看")!,[{...answer,resources:[ref]}]))
+      .toEqual({kind:"resource",id:"test",version:1});
+  });
+  it("does not convert generation, exporting, or instruction examples into read-only navigation",()=>{
+    for (const text of ["重新生成一个网页", "如何在云仪打开网页", "打开网页并导出", "不要打开网页"]) {
+      expect(contentCommand(text)).toBeNull();
+    }
+    expect(contentCommand("打开 https://example.org/filing 顺便对照")).toMatchObject({placement:"compare"});
+    expect(contentCommand("先不看这个，打开 https://example.org/filing")).toMatchObject({placement:"switch"});
+  });
+  it("adjusts only layout, with bounded widths and a separate undo action",()=>{
+    expect(layoutCommand("网页宽一点")).toBe("wider");
+    expect(layoutCommand("原文移到图表下面")).toBe("stack");
+    expect(layoutCommand("恢复刚才的布局")).toBe("undo");
+    expect(layoutCommand("只看最近五年")).toBeUndefined();
+    expect(needsLayoutPlanner("把这两块布局重新整理一下")).toBe(true);
+    expect(editLayout(initialLayout,"wider")).toEqual({placement:"compare",share:56});
+    expect(editLayout({placement:"stack",share:65},"wider")).toEqual({placement:"stack",share:66});
+  });
+});

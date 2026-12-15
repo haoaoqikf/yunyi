@@ -261,7 +261,8 @@ export interface ChatMessage {
     workbench?: number;
     structured?: number;
     retry_flowchart?: true;
-    navigation?: "table";
+    navigation?: "table" | "content";
+    content_url?: string;
     table_panel?: {id: number; block: number; title: string};
     work_scene?: number;
     permission?: string;

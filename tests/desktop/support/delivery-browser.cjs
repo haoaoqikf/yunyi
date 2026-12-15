@@ -38,6 +38,7 @@ const runComposition = process.argv[2] === "composition";
 const matrixGroup = /^matrix-(data|engineering|interaction)$/.exec(process.argv[2])?.[1];
 const soloGroup = /^solo-charts-(cartesian|distribution|engineering)$/.exec(process.argv[2])?.[1];
 const pairGroup = /^pairs-(statistical|mixed|engineering)$/.exec(process.argv[2])?.[1];
+const runOrchestration = process.argv[2] === "surface-orchestration";
 const runExecutionScene = process.argv[2] === "execution-scene";
 const runIntentComposition = process.argv[2] === "intent-composition";
 const runIntentWorkspace = process.argv[2] === "intent-workspace";
@@ -77,6 +78,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     ...(runApprovedDesign && script === "structured-fixture.py" ? ["--approved-design"] : []),
     ...(runProgressive && script === "structured-fixture.py" ? ["--progressive"] : []),
     ...(runComposition && script === "statistics-fixture.py" ? ["--composition"] : []),
+    ...(runOrchestration && script === "statistics-fixture.py" ? ["--surface-orchestration"] : []),
     ...(runExecutionScene && script === "statistics-fixture.py" ? ["--execution-scene"] : []),
     ...(runIntentComposition && script === "statistics-fixture.py" ? ["--intent-composition"] : []),
     ...(runIntentWorkspace && script === "statistics-fixture.py" ? ["--intent-workspace"] : []),
@@ -195,7 +197,7 @@ async function main() {
       assert.equal(supplyFiles.length, 6);
     }
     if (!runVisualLive && !runSupplyReview && !roles) {
-      provider = start((runExecutionScene || runIntentComposition || runIntentWorkspace || runScrollPerformance || runReadingPolish || runBars || runCoordinateVisual || runStatistics || runComposition || matrixGroup || pairGroup || soloGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start((runOrchestration || runExecutionScene || runIntentComposition || runIntentWorkspace || runScrollPerformance || runReadingPolish || runBars || runCoordinateVisual || runStatistics || runComposition || matrixGroup || pairGroup || soloGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
@@ -220,7 +222,7 @@ async function main() {
     }
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell || runIntentWorkspace || runExecutionScene) calls.push(request);
+      if (runOrchestration || roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell || runIntentWorkspace || runExecutionScene) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -245,8 +247,9 @@ async function main() {
         }
       }
     });
-    await page.addInitScript(() => {
+    await page.addInitScript(({orchestrate}) => {
       if (window !== window.top) return;
+      window.__nativePreviewOps = [];
       let callback = 0;
       const callbacks = new Map(), listeners = new Map();
       window.__deliveryDispatch = (payload, name = "core-event") => {
@@ -259,13 +262,18 @@ async function main() {
         invoke: async (cmd, args) => {
           if (cmd === "core_request") return window.__deliveryCoreRequest(args.request);
           if (cmd === "plugin:event|listen") { listeners.set(++callback, args); return callback; }
+          if (cmd === "web_preview" && orchestrate) {
+            window.__nativePreviewOps.push(args);
+            if (args.action === "open") window.__deliveryDispatch({id:args.id,phase:"ready",url:args.url},"web-preview-navigation");
+            return;
+          }
           if (cmd === "startup_snapshot") return null;
           if (["reconnect", "sync_titlebar", "plugin:event|unlisten"].includes(cmd)) return;
           throw new Error("未声明的宿主命令：" + cmd);
         },
       };
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
-    });
+    }, {orchestrate:runOrchestration});
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
       if (roles) {
@@ -453,6 +461,8 @@ async function main() {
         }});
       } else if (runIntentComposition) {
         await require("../scenarios/intent-composition.cjs").intentComposition(page, holdResponse);
+      } else if (runOrchestration) {
+        await require("../scenarios/surface-orchestration.cjs").verifyOrchestration(page, {calls,holdResponse,data});
       } else if (runIntentWorkspace) {
         await require("../scenarios/intent-workspace.cjs").intentWorkspace(page, holdResponse, calls);
       } else if (runScrollPerformance) {

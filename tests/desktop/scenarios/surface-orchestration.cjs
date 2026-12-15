@@ -1,0 +1,141 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {execFileSync} = require("node:child_process");
+
+async function verifyOrchestration(page, {calls,holdResponse,data}) {
+  const editor = page.getByRole("textbox",{name:"消息",exact:true});
+  const ask = async text=>{await editor.fill(text);await editor.press("Enter");};
+  const now=()=>Number(process.hrtime.bigint()/1000000n);
+  const timings={};
+  const grid=page.locator(".scene-grid");
+  const html=page.getByRole("complementary",{name:"护城河五类壁垒.html 资源面板",exact:true});
+  const sandbox=html.frameLocator("iframe");
+  const base=page.getByRole("region",{name:"数据分析工作空间"});
+  const close = async pane=>{await pane.getByRole("button",{name:"收起",exact:true}).click();await pane.waitFor({state:"hidden"});};
+  const shot = async name=>{
+    if (!process.env.YUNYI_ORCHESTRATION_EVIDENCE) return;
+    fs.mkdirSync(process.env.YUNYI_ORCHESTRATION_EVIDENCE,{recursive:true});
+    await page.screenshot({path:path.join(process.env.YUNYI_ORCHESTRATION_EVIDENCE,name+".png"),animations:"disabled"});
+  };
+  await page.setViewportSize({width:1440,height:960});
+  await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
+  await page.getByText("本地核心已连接",{exact:true}).waitFor();
+  let start=now();
+  await ask("打开这个网页");
+  await sandbox.getByRole("heading",{name:"护城河五类壁垒"}).waitFor();
+  timings.openArtifact=now()-start;
+  assert.equal(calls.filter(c=>c.method==="chat.send").length,0);
+  assert.equal(await html.locator("iframe").getAttribute("sandbox"),"allow-scripts");
+  assert.equal(await page.evaluate(()=>window.__nativePreviewOps.length),0);
+  await sandbox.getByRole("textbox",{name:"研究笔记"}).fill("保留这段输入");
+  const frame=await html.locator("iframe").elementHandle();
+  await close(html);
+  await page.locator('input[type=file][accept*="csv"]').setInputFiles({
+    name:"营收示例.csv",mimeType:"text/csv",buffer:Buffer.from("地区,销售额,月份\n华东,120,2026-10\n华北,80,2026-11\n华东,150,2026-12\n"),
+  });
+  await ask("分析这份销售数据");
+  await base.getByText(/营收示例.csv.*3 \/ 3 行/).first().waitFor();
+  await ask("只保留华东");
+  await base.getByText(/营收示例.csv.*2 \/ 3 行.*华东/).first().waitFor();
+  await ask("按月份分组，汇总销售额");
+  const visual = base.locator('[data-result-block="visual"]').locator("svg, canvas").first();
+  await visual.waitFor();
+  const chartNode = await visual.elementHandle();
+
+  await ask("打开昨天做的那个护城河演示网页，我想并排对照");
+  await html.waitFor();
+  await base.waitFor();
+  assert.equal(await grid.getAttribute("data-placement"),"compare");
+  assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"保留这段输入");
+  await shot("01-工作台与网页并排");
+
+  const sameFrame=async()=>assert(await frame.evaluate(el=>el.isConnected && el===document.querySelector('.resource-panel:not([hidden]) iframe')));
+  await sameFrame();
+  const divider=page.getByRole("separator",{name:"调整预览大小"});
+  const beforeDrag=Number(await divider.getAttribute("aria-valuenow"));
+  const grip=await divider.boundingBox();
+  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x+grip.width/2-110,grip.y+grip.height/2,{steps:5});
+  await page.mouse.up();
+  assert(Number(await divider.getAttribute("aria-valuenow"))>beforeDrag);
+  await ask("恢复刚才的布局");
+  assert.equal(Number(await divider.getAttribute("aria-valuenow")),beforeDrag);
+  await sameFrame();
+  const width=async()=> (await html.boundingBox()).width;
+  const prior=await width();
+  start=now();
+  await ask("网页宽一点");
+  await page.waitForFunction(before => document.querySelector(".resource-panel:not([hidden])")?.getBoundingClientRect().width > before + 20,prior);
+  timings.resize=now()-start;
+  await sameFrame();
+  await ask("恢复刚才的布局");
+  assert(Math.abs(await width()-prior)<2);
+
+  await ask("原文移到图表下面");
+  assert.equal(await grid.getAttribute("data-placement"),"stack");
+  await sameFrame();
+  await ask("恢复刚才的布局");
+  await ask("把这两块布局重新整理一下");
+  await page.waitForFunction(()=>document.querySelector(".scene-grid")?.dataset.placement==="stack");
+  assert(calls.some(c=>c.method==="workspace.plan_layout"));
+  await sameFrame();
+  await ask("并排看");
+  await page.setViewportSize({width:560,height:870});
+  const tabs=page.getByRole("navigation",{name:"切换工作区内容"});
+  await tabs.getByRole("button",{name:"工作内容"}).click();
+  await base.getByText(/营收示例.csv.*2 \/ 3 行.*华东/).first().waitFor();
+  await tabs.getByRole("button",{name:"预览内容"}).click();
+  await sandbox.getByRole("textbox",{name:"研究笔记"}).waitFor();
+  assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"保留这段输入");
+  await shot("02-窄窗用页签保留网页");
+  await page.setViewportSize({width:1440,height:960});
+  await ask("只看网页");
+  assert.equal(await base.isVisible(),false);
+  await sameFrame();
+  await ask("恢复刚才的布局");
+  await base.waitFor();
+  assert(await chartNode.evaluate(el=>el.isConnected), "只改布局，不重挂图表");
+  await ask("只保留华北");
+  await base.getByText(/营收示例.csv.*1 \/ 3 行.*华北/).first().waitFor();
+  await sameFrame();
+
+  await ask("打开 https://example.org/filing 看一下");
+  const remote=page.getByRole("complementary",{name:/网页预览/});
+  await remote.waitFor();
+  await page.waitForFunction(()=>window.__nativePreviewOps.some(item=>item.action==="open"&&item.url==="https://example.org/filing"));
+  const opened = await page.evaluate(()=>window.__nativePreviewOps.filter(item=>item.action==="open").map(item=>item.id));
+  assert.equal(await base.isVisible(),false);
+  await ask("并排看");
+  await base.waitFor();
+  await page.waitForFunction(id=>window.__nativePreviewOps.some(item=>item.action==="layout"&&item.id===id),opened[0]);
+  assert.deepEqual(await page.evaluate(()=>window.__nativePreviewOps.filter(item=>item.action==="open").map(item=>item.id)),opened);
+  await close(remote);
+  await sameFrame();
+  await base.getByText(/营收示例.csv.*1 \/ 3 行.*华北/).first().waitFor();
+  assert.equal(calls.filter(c=>c.method==="browser.open").length,0);
+  await ask("先不看这个，打开 https://example.org/other");
+  await remote.waitFor();
+  assert.equal(await base.isVisible(),false);
+  await close(remote);
+  await sameFrame();
+  await base.waitFor();
+
+  const hold = holdResponse(c=>c.method==="workspace.open_content" && c.params.text==="打开昨天做的护城河网页");
+  await ask("打开昨天做的护城河网页");
+  await hold.arrived;
+  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  await page.getByRole("region",{name:"连续对话"}).waitFor();
+  hold.release();
+  assert.equal(await html.isVisible(),false);
+  await page.getByRole("button",{name:"返回现场",exact:true}).click();
+  await base.waitFor();
+
+  const rows=execFileSync(process.env.YUNYI_TEST_PYTHON || "python",["-c",
+    "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute(\"select count(*) from agent_step where title in ('export_resource','start_command','shell')\").fetchone()[0])",
+    path.join(data,"yunyi.sqlite3")],{encoding:"utf8"}).trim();
+  assert.equal(rows,"0");
+  console.log("PASS 已有网页直开、模型找历史、只读布局、窄窗页签、原状态返回和迟到拦截 "+JSON.stringify(timings));
+}
+module.exports={verifyOrchestration};

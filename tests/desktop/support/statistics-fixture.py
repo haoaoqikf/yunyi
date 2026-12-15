@@ -222,6 +222,7 @@ def main():
     parser.add_argument("--scroll-performance", action="store_true")
     parser.add_argument("--intent-workspace", action="store_true")
     parser.add_argument("--intent-composition", action="store_true")
+    parser.add_argument("--surface-orchestration", action="store_true")
     parser.add_argument("--execution-scene", action="store_true")
     parser.add_argument("--matrix", choices=("data", "engineering", "interaction"))
     parser.add_argument("--solo-charts", choices=("cartesian", "distribution", "engineering"))
@@ -236,7 +237,7 @@ def main():
         from solo_chart_fixtures import build
         responses, manifest = build(args.solo_charts)
         (data / "solo-chart-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-    elif args.execution_scene:
+    elif args.execution_scene or args.surface_orchestration:
         responses = []
     elif args.intent_composition:
         responses = [
@@ -284,6 +285,16 @@ def main():
             return {"kind": "text", "text": "[]"}
         return None
 
+    def orchestration_response(request):
+        content = str(request["messages"][-1].get("content", ""))
+        if content.startswith("你只选择云仪内"):
+            data = json.loads(content[content.index("{\"request\""):])
+            index = next(row["index"] for row in data["candidates"] if "护城河" in row["title"])
+            return {"kind": "text", "text": json.dumps({"index":index,"placement":"compare"})}
+        if content.startswith("你只调整工作内容"):
+            return {"kind": "text", "text": "stack"}
+        return background_response(request)
+
     def work_scene_response(request):
         if (background := background_response(request)) is not None:
             return background
@@ -319,7 +330,7 @@ def main():
 
     steps = [{"kind": "text", "text": reply} if isinstance(reply, str) else reply for reply in responses]
     with FakeProvider("openai", steps,
-                      extra_response=(work_scene_response if args.execution_scene else background_response
+                      extra_response=(orchestration_response if args.surface_orchestration else work_scene_response if args.execution_scene else background_response
                           if args.matrix == "interaction" or args.scroll_performance or args.intent_workspace or args.intent_composition else None)) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
@@ -335,6 +346,20 @@ def main():
             if not args.composition:
                 # 第二问也走真实对话；本组不让异步记忆抽取消耗顺序固定的 HTTP 回答。
                 save_setting(db, "memory_learning_cursor", 2**53 - 1)
+        if args.surface_orchestration:
+            import runpy
+            from yunyi_core.resources import Resources
+            store = Store(data)
+            resources = Resources(store)
+            with store.connect() as db:
+                root = message(db, "用户", "做一个护城河五类壁垒网页")
+                reply_id = message(db, "云仪", "分析材料已备好。", reply_to=root)
+            resources.register_for_message(reply_id, (
+                '<!doctype html><title>护城河五类壁垒</title><h1>护城河五类壁垒</h1>'
+                '<label>研究笔记<input aria-label="研究笔记"></label><div style="height:900px">案例</div>'
+            ).encode(), "护城河五类壁垒.html", source="assistant")
+            pdf = runpy.run_path(str(Path(__file__).with_name("seed-resources.py")))["pdf_three_pages"]()
+            resources.register_for_message(reply_id, pdf, "研究原文.pdf", source="assistant")
         # 通用浏览器核心入口要求该记录，统计场景不下载 PDF。
         origin = provider.base_url.removesuffix("/v1")
         (data / "delivery-fixture.json").write_text(json.dumps({"pdf": origin + "/delivery.pdf"}), encoding="utf-8")

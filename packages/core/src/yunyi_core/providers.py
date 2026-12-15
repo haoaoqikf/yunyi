@@ -204,6 +204,19 @@ class Providers:
                 raise UserError("请在供应商设置中配置 API 密钥。")
         return self._answer(prompt, row, model, key, id, on_text, usage)
 
+    def answer_navigation(self, prompt):
+        """The layout/target selector is a short model call with no tools."""
+        with self.lock, self.store.connect() as db:
+            choice = setting(db, "model")
+            if not choice:
+                raise UserError("尚未选择模型，可以直接选择已有内容。")
+            id, model = choice["id"], choice["model"]
+            row = self._selected(db, id, model)
+            key = self.vault.get(id)
+        if not key:
+            raise UserError("尚未设置模型凭据，可以直接选择已有内容。")
+        return self._answer(prompt, row, model, key, id, None, None, output_limit=256, deadline=16)
+
     def answer_discovery(self, prompt, focus, current, *, intent=False):
         from .discovery_value import provider_revision
 

@@ -1,6 +1,7 @@
 import { ContentTransitionTrace, EnteringRail, SurfaceEntrance, type MotionRect, type SharedContentTrace } from "./design-system/SurfaceMotion";
 import { WebPreview } from "./WebPreview";
 import { webUrl } from "./webLink";
+import {boundedShare, editLayout, initialLayout, type ContentTarget, type LayoutEdit, type Placement, type PreviewLayout} from "./contentNavigation";
 import type { WorkspaceProgress } from "./workspaceTask";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
@@ -66,6 +67,8 @@ export function useWorkspaceSurfaces({
   discoveryAllowed: boolean;
 }) {
   const [session, setSession] = useState<Session | null>(null);
+  const [layouts, setLayouts] = useState<ReadonlyMap<number, {now:PreviewLayout; past:PreviewLayout[]}>>(new Map());
+  const layout = session ? layouts.get(session.id)?.now ?? initialLayout : initialLayout;
   const [recent, setRecent] = useState<Session[]>([]);
   const cached = useRef<Session[]>([]);
   const parents = useRef<Parked[]>([]);
@@ -92,9 +95,16 @@ export function useWorkspaceSurfaces({
     setRecent(cached.current);
   }, []);
 
-  const open = useCallback((view: Surface, automatic = false) => {
+  const open = useCallback((view: Surface, automatic = false, placement?:Placement, retainCurrent=false) => {
     const visible = current.current;
-    if (visible?.view.kind === view.kind && visible.view.key === view.key) return;
+    if (visible?.view.kind === view.kind && visible.view.key === view.key) {
+      if (placement) setLayouts(previous => {
+        const before = previous.get(visible.id) ?? {now:initialLayout,past:[]};
+        if (before.now.placement === placement) return previous;
+        return new Map(previous).set(visible.id,{now:{...before.now,placement},past:[...before.past,before.now].slice(-12)});
+      });
+      return;
+    }
     const active = document.activeElement;
     const trigger = active instanceof HTMLElement && Boolean(root.current?.contains(active) && !active.closest(".resource-panel")) ? active : null;
     const entry = !automatic && visibleRect(trigger) || undefined;
@@ -110,7 +120,7 @@ export function useWorkspaceSurfaces({
       origin.current = { anchor: readAnchor(thread.current), trigger, messageId, keepTriggerVisible, key: view.key, entry };
     } else {
       remember(visible);
-      if (active instanceof HTMLElement && active.closest(".resource-panel:not([hidden])"))
+      if (retainCurrent || active instanceof HTMLElement && active.closest(".resource-panel:not([hidden])"))
         parents.current = [...parents.current.filter(item => item.session.view.key !== view.key), {session:visible, origin:origin.current}].slice(-2);
       else parents.current = [];
       if (trigger && origin.current)
@@ -125,6 +135,12 @@ export function useWorkspaceSurfaces({
       setParked(null);
     }
     current.current = next;
+    if (placement) setLayouts(previous => {
+      const before = previous.get(next.id);
+      const bounded = new Map([...previous].slice(-7));
+      return bounded.set(next.id,{now:{...(before?.now ?? initialLayout),placement},
+        past:before ? [...before.past,before.now].slice(-12) : []});
+    });
     setSession(next);
   }, [remember, root, thread]);
 
@@ -250,16 +266,33 @@ export function useWorkspaceSurfaces({
     return cleanup;
   }, [chatVisible, editor, session, thread]);
 
-  const openWeb = useCallback((href: string) => {
-    const url = webUrl(href);
-    if (!url) return;
+  const openContent = useCallback((target:ContentTarget, placement?:Placement, automatic = false, retainCurrent = false) => {
+    if (target.kind === "web") {
+      const url = webUrl(target.url);
+      if (!url) return;
+      invalidatePresentation();
+      open({kind:"web",key:url,url},automatic,placement,retainCurrent);
+    } else {
+      invalidatePresentation();
+      open({kind:"resource",key:resourceKey(target.resource),resource:target.resource},automatic,placement,retainCurrent);
+    }
+  }, [invalidatePresentation, open]);
+  const openWeb = useCallback((url:string) => openContent({kind:"web",url},"temporary"), [openContent]);
+  const openResource = useCallback((resource:ResourceReference,automatic = false) =>
+    openContent({kind:"resource",resource},"temporary",automatic),[openContent]);
+  const changeLayout = useCallback((edit:LayoutEdit | number) => {
+    const active = current.current;
+    if (!active) return;
     invalidatePresentation();
-    open({ kind: "web", key: url, url });
-  }, [open, invalidatePresentation]);
-  const openResource = useCallback((resource: ResourceReference, automatic = false) => {
-    invalidatePresentation();
-    open({ kind: "resource", key: resourceKey(resource), resource }, automatic);
-  }, [open, invalidatePresentation]);
+    setLayouts(previous => {
+      const before = previous.get(active.id) ?? {now:initialLayout,past:[]};
+      const now = typeof edit === "number" ? {...before.now,share:boundedShare(edit)}
+        : edit === "undo" ? before.past.at(-1) : editLayout(before.now,edit);
+      if (!now || now.placement === before.now.placement && now.share === before.now.share) return previous;
+      return new Map(previous).set(active.id,{now,past:edit === "undo" ? before.past.slice(0,-1)
+        : [...before.past,before.now].slice(-12)});
+    });
+  }, [invalidatePresentation]);
   const openPanel = useCallback((part: Panel, messageId: number, block?: number) => {
     if (messageId <= 0) return;
     invalidatePresentation();
@@ -291,7 +324,7 @@ export function useWorkspaceSurfaces({
     discoveryVisible: discoveryAllowed && chatVisible && !session && discoveryItems.length > 0,
     panelPreview,
     resourcePreview: session?.view.kind === "resource" ? session.view.key : null,
-    openResource, openWeb,
+    openResource, openWeb, openContent, layout, changeLayout,
     invalidatePresentation, isPresentationCurrent, presentPanel, closeVisible,
   };
 }
@@ -374,11 +407,14 @@ export function InlineWorkspaceContext({host, progress, discovery}: {
   </>;
 }
 
-export function WorkspaceSurfaces({ host, visible, enabled, panelInThread, tableMonths, response }: {
+export function WorkspaceSurfaces({ host, visible, enabled, panelInThread, tableMonths, response, canArrange, onLayout, onDismiss }: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
   visible: boolean;
   enabled: boolean;
   panelInThread: boolean;
+  canArrange?: boolean;
+  onLayout?: (edit:LayoutEdit)=>void;
+  onDismiss?: ()=>void;
   tableMonths?: ReadonlyMap<string,number>;
   response?: ReactNode;
 }) {
@@ -391,7 +427,8 @@ export function WorkspaceSurfaces({ host, visible, enabled, panelInThread, table
     return <SurfaceFrame key={frame.id} id={frame.id} view={frame.view}
       hidden={!active} enabled={active && enabled}
       tableMonths={tableMonths?.get(frame.view.key)} response={active ? response : null}
-      onClose={() => { if (active) closeVisible?.(); }}
+      onClose={() => { if (active) (onDismiss ?? closeVisible)?.(); }}
+      onLayout={active && canArrange ? onLayout : undefined}
       automatic={frame.automatic} entry={frame.entry}
       panelOutlet={active && panelInThread ? setPanelOutlet : undefined}
     />;
@@ -427,7 +464,7 @@ function describe(view: Surface, enabled: boolean, tableMonths?: number): {
   };
 }
 
-function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, panelOutlet, tableMonths, response }: {
+function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, panelOutlet, tableMonths, response, onLayout }: {
   id: number;
   view: Surface;
   enabled: boolean;
@@ -435,6 +472,7 @@ function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, pa
   automatic: boolean;
   entry?: MotionRect;
   onClose: () => void;
+  onLayout?: (edit:LayoutEdit)=>void;
   panelOutlet?: (node: HTMLDivElement | null) => void;
   tableMonths?: number;
   response?: ReactNode;
@@ -475,6 +513,12 @@ function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, pa
           {glyph}<strong title={title}>{title}</strong>{kind && <small>{kind}</small>}
         </div>
         <div className="resource-panel-actions">
+          {onLayout && <div className="preview-layout-actions" aria-label="预览布局">
+            <Button variant="quiet" onClick={() => onLayout("compare")}>并排</Button>
+            <Button variant="quiet" onClick={() => onLayout("stack")}>上下</Button>
+            <Button variant="quiet" onClick={() => onLayout("temporary")}>只看预览</Button>
+            <Button variant="quiet" onClick={() => onLayout("undo")}>恢复布局</Button>
+          </div>}
           <Button ref={closeButton} variant="quiet" onClick={onClose} aria-label="收起" title="收起">
             <Icon name="collapse" size="toolbar" /><span>收起</span>
           </Button>

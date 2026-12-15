@@ -15,13 +15,13 @@ def test_open_registered_table_keeps_the_exact_bytes_and_adds_only_navigation(tm
         raw = "月份,营收\n2026-08,25\n2026-09,30\n2026-12,44\n".encode()
         ref = app.resources.register(raw, "营收.csv")
         with pytest.raises(UserError, match="尚未关联"):
-            app.handlers["resource.open_table"](id=ref["id"], version=1, text="打开这个表格")
+            app.handlers["workspace.open_content"](target={"kind":"resource","id":ref["id"],"version":1}, kind="table", text="打开这个表格")
         with app.store.connect() as db:
             old = message(db, "云仪", "已有结果")
         app.resources.attach(old, ref["id"])
         where = app.resources.root / app.resources.metadata(ref["id"])["path"]
         before = where.stat().st_mtime_ns
-        opened = app.handlers["resource.open_table"](id=ref["id"], version=1, text="打开这个表格")
+        opened = app.handlers["workspace.open_content"](target={"kind":"resource","id":ref["id"],"version":1}, kind="table", text="打开这个表格")
         answer = app.handlers["resource.preview_table"](id=ref["id"], version=1, months=3)
         assert answer["rows"] == [["2026-12", "44"]]
         assert answer["filter_note"].startswith("2026-10 至 2026-12")

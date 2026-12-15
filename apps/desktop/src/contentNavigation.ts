@@ -1,0 +1,102 @@
+import type { ChatMessage, ResourceReference } from "./client";
+import { webUrl } from "./webLink";
+
+export type Placement = "temporary" | "compare" | "stack" | "switch";
+export type ContentTarget = {kind:"web";url:string} | {kind:"resource";resource:ResourceReference};
+export type TargetRequest = {kind:"web";url:string;source?:number} | {kind:"resource";id:string;version:number};
+
+const opening = /(?:打开|展开|查看|显示|调出|看看)/;
+const compare = /并排|对照|对比|放在(?:旁边|右边)|一边.*一边|一起看|同时看/;
+const below = /(?:放|挪|移)(?:到|在)?(?:图表|工作台|当前(?:结果|分析))?的?下面|上下阅读/;
+const switching = /先不看|切换到|换个任务|离开(?:这|当前)|看看另一个项目/;
+export function requestedPlacement(text: string): Placement {
+  return below.test(text) ? "stack" : compare.test(text) ? "compare" : switching.test(text) ? "switch" : "temporary";
+}
+
+export function contentCommand(input:string) {
+  const text = input.trim();
+  // Reject quotes, examples, questions about mechanics, and commands with a
+  // business write verb. Only navigation is routed to the read-only selector.
+  if (!opening.test(text)
+      || /^(?:请(?:帮我)?|帮我)?\s*(?:[「“`]|怎么|如何|能否|可不可以|举例|假设|不要|别打开|下载|导出|写入|生成|创建|重新做|覆盖)/.test(text)
+      || /(?:然后|并且|并|顺便|再)(?:帮我|把它)?\s*(?:下载|导出|写入|生成|创建|覆盖|执行)/.test(text))
+    return null;
+  if (/外部浏览器|系统浏览器/.test(text)) return null; // Existing explicit toolbar action remains available.
+  const urls = [...text.matchAll(/https?:\/\/[^\s<>“”"。，！？」]+/gi)]
+    .map(entry => entry[0].replace(/[).\]]+$/, "")).filter(value => webUrl(value));
+  if (urls.length > 1) return null;
+  const url = urls[0];
+  const kind = url || /网页|网站|链接|\.html?\b/i.test(text) ? "web"
+    : /文档|原文|PDF|文件|\.(?:md|txt|pdf)\b/i.test(text) ? "document" : null;
+  if (!kind) return null;
+  return {text,kind, placement: requestedPlacement(text), url,
+    recent: /^(?:请(?:帮我)?|帮我)?\s*(?:把|将)?\s*(?:打开|查看|显示|展开)?(?:这|那|刚才)(?:个|张|份|一份|的|生成的|做的|保存的)?(?:网页|网站|链接|文档|PDF|文件|原文)|^(?:打开|查看|显示)(?:网页|原文)$/.test(text)};
+}
+
+function matches(ref: ResourceReference, kind: string) {
+  if (kind === "web") return ref.kind === "web";
+  return ["document","code","pdf"].includes(ref.kind) && !/\.(?:csv|xlsx)$/i.test(ref.name);
+}
+export function contextualTarget(command: NonNullable<ReturnType<typeof contentCommand>>, messages: ChatMessage[],
+                                 current?: ContentTarget, selected?: number): TargetRequest | undefined {
+  if (command.url) return {kind:"web",url:command.url};
+  const recent = selected !== undefined ? messages.find(m=>m.id===selected)
+    : [...messages].reverse().find(m=>m.role==="云仪" && m.status==="完成");
+  const refs = [...(recent?.resources ?? []), ...(messages.find(m=>m.id === recent?.reply_to)?.resources ?? [])];
+  if (command.recent && current?.kind === "resource" && matches(current.resource,command.kind))
+    return {kind:"resource",id:current.resource.id,version:current.resource.version};
+  const named = [...new Map(messages.flatMap(message=>message.resources ?? [])
+    .filter(ref=>matches(ref,command.kind) && command.text.toLocaleLowerCase().includes(ref.name.toLocaleLowerCase()))
+    .map(ref=>[ref.id+"/"+ref.version,ref])).values()];
+  if (named.length === 1) return {kind:"resource",id:named[0].id,version:named[0].version};
+  if (named.length > 1 || !command.recent) return undefined;
+  const targets = [...new Map(refs.filter(r=>matches(r,command.kind)).map(r=>[r.id+"/"+r.version,r])).values()];
+  const urls = command.kind === "web" && !targets.length
+    ? [...new Set(recent?.body.match(/https?:\/\/[^\s<>“”"。，！？」)\]]+/gi) ?? [])].filter(value=>webUrl(value)) : [];
+  if (targets.length === 1) return {kind:"resource",id:targets[0].id,version:targets[0].version};
+  if (urls.length === 1 && recent && !targets.length) return {kind:"web",url:urls[0],source:recent.id};
+  return undefined;
+}
+
+export type LayoutEdit = "wider" | "narrower" | "primary_wider" | "primary_narrower" | "compare" | "stack" | "temporary" | "undo";
+export type PreviewLayout = {placement:Placement; share:number};
+export const initialLayout: PreviewLayout = {placement:"temporary",share:48};
+
+export function layoutCommand(text:string): LayoutEdit | undefined {
+  text = text.trim().replace(/[。！!]$/, "");
+  if (!text || /^(?:为什么|怎么|如何|假如|能否|不要|例子|比如)|(?:打开|查看|调出).*?(?:网页|文件|表格)/.test(text)) return;
+  if (/恢复(?:刚才|之前|上次)?(?:的)?布局|撤销(?:刚才的)?布局(?:调整)?/.test(text)) return "undo";
+  if (/只看(?:这个|该)?(?:网页|预览|原文)|(?:网页|预览|原文)(?:用|改为|改成)?全(?:宽|屏)/.test(text)) return "temporary";
+  if (below.test(text) || /(?:放|挪|移)到下面|上下(?:排列|排布)/.test(text)) return "stack";
+  if (compare.test(text) && !/\?|？/.test(text)) return "compare";
+  const delta = /(?:大|宽|高|放大|拉宽|拉高)(?:一?点|一些)?$/.test(text) ? "wider"
+    : /(?:小|窄|矮|缩小|缩窄|收窄)(?:一?点|一些)?$/.test(text) ? "narrower" : undefined;
+  if (!delta) return;
+  if (/图表|工作台|主内容/.test(text)) return delta === "wider" ? "primary_wider" : "primary_narrower";
+  return /网页|预览|原文|文档|^(?:再)?(?:放大|缩小|大|小|宽|窄)/.test(text) ? delta : undefined;
+}
+
+export function editLayout(current:PreviewLayout, edit: Exclude<LayoutEdit,"undo">):PreviewLayout {
+  if (edit === "compare" || edit === "stack" || edit === "temporary") return {...current,placement:edit};
+  const placement = current.placement === "stack" || current.placement === "compare" ? current.placement : "compare";
+  return {placement,share:boundedShare(current.share + (edit === "wider" || edit === "primary_narrower" ? 8 : -8))};
+}
+
+const edits = new Set<LayoutEdit>(["wider","narrower","primary_wider","primary_narrower","compare","stack","temporary","undo"]);
+export function isLayoutEdit(value: unknown): value is LayoutEdit {
+  return typeof value === "string" && edits.has(value as LayoutEdit);
+}
+export function needsLayoutPlanner(text:string) {
+  return !/[?？]|^(?:不要|不要再|怎么|为什么|假如)|生成|导出|删除|筛选|统计/.test(text)
+    && /(?:重新|再|调整|整理|优化|改一改).{0,8}(?:布局|摆放|排版|空间)|(?:布局|摆放|排版).{0,8}(?:重新|调整|整理|优化)|(?:两块|两边|窗口|网页).{0,8}(?:有点挤|看不下|不够宽)/.test(text);
+}
+
+export function externalContentCommand(text:string) {
+  if (!/^(?:请(?:帮我)?|帮我)?\s*(?:(?:用|在)(?:系统|默认|外部)浏览器(?:中)?\s*打开|打开.+(?:在|用)(?:系统|默认|外部)浏览器)/.test(text.trim())) return null;
+  const urls = (text.match(/https?:\/\/[^\s<>“”"。，！？」)\]]+/gi) ?? []).filter(value=>webUrl(value));
+  return {url:urls.length === 1 ? urls[0] : undefined,ambiguous:urls.length > 1};
+}
+
+export function boundedShare(value:number) {
+  return Math.round(Math.min(66,Math.max(34,value)));
+}

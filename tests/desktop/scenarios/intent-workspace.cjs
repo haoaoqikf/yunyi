@@ -121,7 +121,7 @@ async function intentWorkspace(page, holdResponse, calls) {
   timings.tableOpen = now()-start;
   assert.equal(await table.getByRole("row").count(),4);
   assert.equal(calls.filter(call=>call.method==="chat.send").length,before,"打开表格不请求模型");
-  assert(calls.some(call=>call.method==="resource.open_table"));
+  assert(calls.some(call=>call.method==="workspace.open_content"));
   const readerElement = await table.elementHandle();
   start = now();
   await sent("只看最近三个月")();

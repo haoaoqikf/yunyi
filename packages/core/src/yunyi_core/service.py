@@ -121,7 +121,8 @@ class Service:
             "runs.inspect": self.runs_inspect,
             "background.stop_run": self.background.stop_run,
             "resource.get": self.resource_get,
-            "resource.open_table": self.open_registered_table,
+            "workspace.open_content": self.open_workspace_content,
+            "workspace.plan_layout": self.plan_workspace_layout,
             "panel.open_table": self.open_table_panel,
             "resource.preview_table": self.preview_registered_table,
             "browser.open": self.open_external,
@@ -860,19 +861,61 @@ class Service:
             raise UserError("此资源不是可预览的 CSV 或 Excel 工作簿。")
         return table
 
-    def open_registered_table(self, id, version, text):
-        if not isinstance(text, str) or not 0 < len(text.strip()) <= 300:
-            raise UserError("请输入有效的查看指令。")
-        table = self._registered_table(id, version)
-        # Keep the instruction and its immutable file reference in history, not an
-        # artificial assistant acknowledgement. Nothing writes or regenerates the file.
+    def open_workspace_content(self, text, target=None, kind="any", placement="temporary", assist=False):
+        from .content_navigation import KINDS, PLACEMENTS, URL, category, http_url, known_targets, record, resource_view
+
+        if (not isinstance(text, str) or not 0 < len(text.strip()) <= 2048 or not isinstance(kind, str)
+                or kind not in KINDS or not isinstance(placement, str) or placement not in PLACEMENTS):
+            raise UserError("查看指令无效。")
+        text = text.strip()
+        if target is not None:
+            if not isinstance(target, dict):
+                raise UserError("打开目标无效。")
+            if target.get("kind") == "web" and set(target) in ({"kind", "url"}, {"kind", "url", "source"}):
+                url = http_url(target["url"])
+                evidence = text
+                if "source" in target:
+                    if type(target["source"]) is not int or target["source"] <= 0:
+                        raise UserError("网页出处无效。")
+                    with self.store.connect() as db:
+                        row = db.execute("SELECT body FROM message WHERE id=? AND status='完成' AND role IN ('用户','云仪')",
+                                         (target["source"],)).fetchone()
+                    evidence = row["body"] if row else ""
+                if not url or url not in [m[0].rstrip(").]，。！？") for m in URL.finditer(evidence[:16000])]:
+                    raise UserError("只能打开指令或已保存对话中明确出现的链接。")
+                selected = {"kind": "web", "url": url}
+            elif target.get("kind") == "resource" and set(target) == {"kind", "id", "version"}:
+                if not self.resources.allowed(target["id"], target["version"]):
+                    raise UserError("该文件尚未关联到对话。")
+                selected = resource_view(self.resources.metadata(target["id"], target["version"]))
+            else:
+                raise UserError("打开目标无效。")
+            if kind not in ("any", category(selected)):
+                raise UserError("目标类型与指令不符。")
+        else:
+            from .content_navigation import select
+
+            with self.store.connect() as db:
+                candidates = known_targets(db, kind)
+            if not candidates:
+                return {"choices": [], "notice": "没有找到已有内容。可以输入链接，或从历史里选一个文件。"}
+            if not assist:
+                return {"choices": [{"target": view, "label": label, "source": source} for view, label, source, _created in candidates[:8]]}
+            try:
+                selected, placement = select(self.providers.answer_navigation, text, candidates, placement)
+            except (UserError, ValueError, OSError):
+                selected = None
+            if not selected:
+                return {"choices": [{"target": view, "label": label, "source": source} for view, label, source, _created in candidates[:8]]}
         with self.store.connect() as db:
-            question = message(db, "用户", text.strip(), detail={"navigation": "table"})
-            db.execute("INSERT INTO message_resource(message,resource,version,position) VALUES (?,?,?,?)",
-                       (question, table["id"], table["version"], 0))
+            opened = record(db, text, selected)
         self.emit("timeline", {})
-        return {"id": question, "resource": {key: table[key]
-                for key in ("id", "version", "kind", "name", "media_type", "size")}}
+        return {"id": opened, "target": selected, "placement": placement}
+
+    def plan_workspace_layout(self, text, placement):
+        from .content_navigation import plan_layout
+
+        return plan_layout(self.providers.answer_navigation, text, placement)
 
     def open_table_panel(self, id, block, text=None):
         from .components import current_detail
@@ -929,7 +972,7 @@ class Service:
         }
 
     def open_external(self, url):
-        """只打开用户点击的普通网页链接；本地文件与脚本地址不走系统浏览器。"""
+        """只处理用户明确选择外开的普通链接；本地文件与脚本地址不外开。"""
         if not isinstance(url, str) or len(url) > 2048:
             raise UserError("链接无效。")
         from urllib.parse import urlsplit

@@ -3,7 +3,8 @@ import { Discovery, DiscoveryDetail } from "./Discovery";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
 import { Disclosure } from "./design-system/components/Disclosure";
-import { WebLinkContext } from "./webLink";
+import { WebLink, WebLinkContext } from "./webLink";
+import { boundedShare, contentCommand, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
 import type { ReactNode } from "react";
 import {
   lazy,
@@ -20,6 +21,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   call,
   errorText,
+  openExternal,
   validEnvelope,
   type ChatSendResult,
   type TimelineData,
@@ -266,6 +268,26 @@ export default function App() {
       && loaded && online && !decisionPending && anchor === null && !data.newer,
   });
   const [showUtilityResource, setShowUtilityResource] = useState(false);
+  const [contentChoices,setContentChoices] = useState<{text:string;kind:string;placement:Placement;
+    items:{target:ContentTarget;label:string;source:number}[]} | null>(null);
+  const [sceneWidth,setSceneWidth] = useState(1400);
+  const [sceneHeight,setSceneHeight] = useState(800);
+  const [visiblePane,setVisiblePane] = useState<"content"|"preview">("preview");
+  const switchOrigin = useRef<{analysis:boolean; preview:boolean; utility:typeof utility} | undefined>(undefined);
+  const sceneGrid = useRef<HTMLDivElement>(null);
+  const [dragShare,setDragShare] = useState<number>();
+  const drag = useRef<{id:number;share:number} | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = sceneGrid.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      setSceneWidth(Math.round(entry.contentRect.width));
+      setSceneHeight(Math.round(entry.contentRect.height));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  },[]);
   const focusedPreview = Boolean(contentHost.session && (!utility || showUtilityResource));
   const { invalidatePresentation, isPresentationCurrent, presentPanel } = contentHost;
   const workspaceTaskRevision = useRef(0);
@@ -1182,27 +1204,78 @@ export default function App() {
     }
     const [target] = matches;
     const text = input.trim();
-    if (utility) leaveUtilityForResult();
+    openContentRequest(input.trim(), "table", "temporary", {kind:"resource",id:target.id,version:target.version});
+  }
+  function placeContent(target:ContentTarget, placement:Placement) {
+    // Result-in-place, temporary reading, and explicit task switches share the
+    // same host. The actual renderer depends on target, never on placement.
+    if (utility && placement !== "switch") setShowUtilityResource(true);
+    if (placement === "switch") {
+      if (!switchOrigin.current) {
+        switchOrigin.current = {analysis:analysisView,preview:Boolean(contentHost.session),utility};
+        if (contentHost.session) contentHost.pausePreview();
+      }
+      if (utility) leaveUtilityForResult();
+      if (analysisView) {
+        setAnalysisView(false);
+        setPausedScene(selectedWorkspace ? "work" : null);
+      }
+    }
+    setVisiblePane("preview");
+    contentHost.openContent(target,placement,false,placement === "temporary");
+  }
+  function openContentRequest(text:string,kind:string,placement:Placement,target?:TargetRequest,assist=false) {
     const ticket = invalidatePresentation();
-    composerRevision.current++;
-    const at = composerRevision.current;
+    const revision = ++composerRevision.current;
     setInput("");
     setNotice("");
-    setStandby(false);
-    setTranscript(false);
-    setInFlight(count => count + 1);
-    void call<{id: number; resource: ResourceReference}>("resource.open_table", {
-      id: target.id, version: target.version, text,
-    }).then(({resource}) => {
-      if (isPresentationCurrent(ticket)) contentHost.openResource(resource);
-    }).catch(error => {
+    setContentChoices(null);
+    setInFlight(count=>count+1);
+    void call<{id?:number;target?:ContentTarget;placement?:Placement;choices?:{target:ContentTarget;label:string;source:number}[];notice?:string}>(
+      "workspace.open_content",{text,kind,placement,target,assist},
+    ).then(result=>{
+      if (!isPresentationCurrent(ticket)) return;
+      if (result.target) {
+        setStandby(false);
+        setTranscript(false);
+        placeContent(result.target,result.placement ?? placement);
+      } else {
+        setContentChoices(result.choices?.length ? {text,kind,placement,items:result.choices} : null);
+        setNotice(result.notice || "找到多个可能目标，选一个在云仪里打开。");
+      }
+    }).catch(error=>{
       if (isPresentationCurrent(ticket)) {
-        if (composerRevision.current === at) setInput(previous => previous || text);
+        if (composerRevision.current === revision) setInput(previous=>previous || text);
         setNotice(errorText(error));
       }
-    }).finally(() => setInFlight(count => count - 1));
+    }).finally(()=>setInFlight(count=>count-1));
   }
+  function dismissContent() {
+    const origin = switchOrigin.current;
+    if (origin) {
+      switchOrigin.current = undefined;
+      contentHost.closeVisible?.();
+      if (origin.preview) contentHost.resumePreview();
+      if (origin.analysis) setAnalysisView(true);
+      if (origin.utility) {
+        openUtility(origin.utility);
+        if (origin.preview) setShowUtilityResource(true);
+      }
+      setPausedScene(null);
+    } else contentHost.closeVisible?.();
+  }
+  function changeContentLayout(edit:LayoutEdit) {
+    if (!focusedPreview) return;
+    if ((edit !== "temporary" && edit !== "undo") && !canKeepBase) {
+      setNotice("目前只有一份内容。打开工作台后可以对照排列。");
+      return;
+    }
+    setVisiblePane("preview");
+    contentHost.changeLayout(edit);
+  }
+
   function submit() {
+    setContentChoices(null);
     if (!drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
       const recent = readExecutionLocation()?.question;
@@ -1230,7 +1303,7 @@ export default function App() {
       setInput("");
       setNotice("");
       setInFlight(count => count + 1);
-      void call("resource.open_table", {id: resource.id, version: resource.version, text})
+      void call("workspace.open_content", {kind:"table", target:{kind:"resource",id:resource.id,version:resource.version}, text})
         .then(() => {
           if (!isPresentationCurrent(ticket)) return;
           setTableMonths(previous => new Map(previous).set(key, months));
@@ -1245,6 +1318,58 @@ export default function App() {
     const table = !drafts.length && !decisionPending && online ? tableIntent(input) : null;
     if (table) { openTable(table); return; }
     const navigation = !drafts.length && !decisionPending ? workspaceIntent(input) : null;
+    const external = !drafts.length ? externalContentCommand(input) : null;
+    if (external) {
+      const url = external.url;
+      if (decisionPending || !online || external.ambiguous || !url) {
+        setNotice("请给出要外开的网页链接，或点网页预览里的「在浏览器中打开」。");
+        return;
+      }
+      setInput("");
+      setNotice("");
+      void openExternal(url).catch(error=>setNotice(errorText(error)));
+      return;
+    }
+    const open = !drafts.length ? contentCommand(input) : null;
+    if (open && decisionPending) { setNotice("请先处理当前待确认事项。"); return; }
+    if (open && navigation?.kind !== "source") {
+      if (!online) { setNotice("连接本地核心后才能打开内容。"); return; }
+      const view = contentHost.session?.view;
+      const current = view?.kind === "resource" ? {kind:"resource" as const,resource:view.resource}
+        : view?.kind === "web" ? {kind:"web" as const,url:view.url} : undefined;
+      if (!open.url && open.recent && current?.kind === "web" && open.kind === "web") {
+        setInput("");
+        if (open.placement === "compare" || open.placement === "stack") changeContentLayout(open.placement);
+        return;
+      }
+      const explicit = contextualTarget(open, data.messages, current, anchor ?? undefined);
+      openContentRequest(input.trim(),open.kind,open.placement,explicit,!open.recent);
+      return;
+    }
+    const edit = !drafts.length && !decisionPending && focusedPreview ? layoutCommand(input) : undefined;
+    if (edit) { setInput(""); setNotice(""); changeContentLayout(edit); return; }
+    if (focusedPreview && !drafts.length && !decisionPending && needsLayoutPlanner(input)) {
+      if (!online) { setNotice("连接本地核心后才能判断布局。"); return; }
+      const text = input.trim();
+      const ticket = invalidatePresentation();
+      const revision = ++composerRevision.current;
+      setInput("");
+      setNotice("");
+      setInFlight(count=>count+1);
+      void call<{edit:unknown}>("workspace.plan_layout",{text,placement:contentHost.layout.placement})
+        .then(({edit:hint})=>{
+          if (!isPresentationCurrent(ticket)) return;
+          if (isLayoutEdit(hint)) changeContentLayout(hint);
+          else setNotice("还不能确定要怎么排，可以说「并排」「移到下面」或「网页宽一点」。");
+        }).catch(error=>{
+          if (isPresentationCurrent(ticket)) {
+            if (composerRevision.current === revision) setInput(previous=>previous || text);
+            setNotice(errorText(error));
+          }
+        }).finally(()=>setInFlight(count=>count-1));
+      return;
+    }
+
     if (navigation?.kind === "transcript") {
       composerRevision.current++;
       setInput("");
@@ -1287,10 +1412,11 @@ export default function App() {
       setNotice(change.error);
       return;
     }
+    const keepJoinedWork = joined && Boolean(rootWorkspace) && !explicitChat;
     const tableContext = viewedTable && !explicitChat && referencesOpenTable(text) ? viewedTable : undefined;
     if (tableContext) {
       setTableFollow({key: tableContext.key, text, after: latestQuestion(data.messages)?.id ?? 0});
-    } else if (focusedPreview && !decisionPending && !explicitChat && !panelFocus) {
+    } else if (focusedPreview && !keepJoinedWork && !decisionPending && !explicitChat && !panelFocus) {
       contentHost.pausePreview();
       setPausedScene("preview");
       if (analysisView) setAnalysisView(false);
@@ -1302,13 +1428,13 @@ export default function App() {
     const canPresent = () => latestSubmission.current === submission && workspaceTaskRevision.current === taskRevision
       && isPresentationCurrent(ticket) && !explicitChat;
     // An explicit message/component reference wins over ambient analysis context.
-    const selectedTask = !focusedPreview && !activeExecution && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
+    const selectedTask = (!focusedPreview || keepJoinedWork) && !activeExecution && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
     const appendToWorkspace = taskStructured?.acceptsAppend && (taskStructured.domain === "csv"
       ? /^(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?$/i.test(text)
       : /新增|补充|追加|补拍/.test(text));
     const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
-    const selectedStructured = !focusedPreview && !activeExecution && rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
-    if (!focusedPreview && !activeExecution && !transcript && !explicitChat && rootWorkspace && !sending.length) {
+    const selectedStructured = (!focusedPreview || keepJoinedWork) && !activeExecution && rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
+    if ((!focusedPreview || keepJoinedWork) && !activeExecution && !transcript && !explicitChat && rootWorkspace && !sending.length) {
       setWorkspaceFollow({
         key: workspaceTaskKey({kind: rootWorkspace.kind, id: rootWorkspace.snapshot.id}),
         after: latestQuestion(data.messages)?.id ?? 0,
@@ -1597,7 +1723,13 @@ export default function App() {
   const nativeCaption = isTauri();
   const workspacePending = analysisView && Boolean(workspaceTask) && !selectedWorkspace && loaded
     && (workspaceTask?.kind !== missingWorkspace?.kind || workspaceTask?.id !== missingWorkspace?.id);
-  const threadVisible = panel === "对话" && !utility && !focusedPreview && !welcome && (!(rootWorkspace || workspacePending) || transcript);
+  const canKeepBase = Boolean(utility || rootWorkspace || workspacePending || messages.some(message=>message.role==="云仪"));
+  const place = contentHost.layout.placement;
+  const joined = focusedPreview && canKeepBase && (place === "compare" || place === "stack");
+  const compactPair = joined && (sceneWidth < 900 || place === "stack" && sceneHeight < 600);
+  const baseVisible = !focusedPreview || joined && (!compactPair || visiblePane === "content");
+  const previewVisible = focusedPreview && (!compactPair || visiblePane === "preview");
+  const threadVisible = panel === "对话" && !utility && baseVisible && !welcome && (!(rootWorkspace || workspacePending) || transcript);
   const expanded = Boolean(focusedPreview || utility || ((rootWorkspace || workspacePending) && !transcript));
   const arrangement = workspaceTask ? arrangements.get(workspaceTaskKey(workspaceTask)) : undefined;
   const canArrange = rootWorkspace?.kind === "analysis" || Boolean(rootWorkspace?.kind === "structured"
@@ -1675,7 +1807,50 @@ export default function App() {
         data-workspace-layout={!utility && !focusedPreview && !transcript ? rootWorkspace?.kind : undefined}
         data-intent-view={transcript ? "transcript" : rootWorkspace ? "analysis" : "reading"}
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
-        <WorkspaceSurfaces host={contentHost} visible={panel === "对话" && focusedPreview}
+        {compactPair && <nav className="scene-panes" aria-label="切换工作区内容">
+          <Button variant="quiet" aria-pressed={visiblePane === "content"} onClick={() => setVisiblePane("content")}>工作内容</Button>
+          <Button variant="quiet" aria-pressed={visiblePane === "preview"} onClick={() => setVisiblePane("preview")}>预览内容</Button>
+        </nav>}
+        <div ref={sceneGrid} className="scene-grid" data-placement={joined && !compactPair ? place : undefined}
+          data-preview={previewVisible || undefined}
+          style={{"--preview-share":(dragShare ?? contentHost.layout.share) + "%"} as import("react").CSSProperties}>
+        {joined && !compactPair && <div className="scene-divider" role="separator" tabIndex={0}
+          aria-label="调整预览大小" aria-orientation={place === "stack" ? "horizontal" : "vertical"}
+          aria-valuemin={34} aria-valuemax={66} aria-valuenow={dragShare ?? contentHost.layout.share}
+          onPointerDown={event=>{
+            if (event.button !== 0) return;
+            invalidatePresentation();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = {id:contentHost.session!.id,share:contentHost.layout.share};
+          }}
+          onPointerMove={event=>{
+            const current = drag.current;
+            const bounds = sceneGrid.current?.getBoundingClientRect();
+            if (!current || !bounds || current.id !== contentHost.session?.id
+                || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            const fraction = place === "stack" ? (bounds.bottom-event.clientY)/bounds.height
+              : (bounds.right-event.clientX)/bounds.width;
+            current.share = boundedShare(fraction*100);
+            setDragShare(current.share);
+          }}
+          onPointerUp={event=>{
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+            const current = drag.current;
+            drag.current = undefined;
+            setDragShare(undefined);
+            if (current?.id === contentHost.session?.id && current) contentHost.changeLayout(current.share);
+          }}
+          onLostPointerCapture={()=>{drag.current=undefined;setDragShare(undefined);}}
+          onKeyDown={event=>{
+            const wider = place === "stack" ? "ArrowUp" : "ArrowLeft";
+            const smaller = place === "stack" ? "ArrowDown" : "ArrowRight";
+            const next = event.key === "Home" ? 34 : event.key === "End" ? 66
+              : event.key === wider ? contentHost.layout.share+4 : event.key === smaller ? contentHost.layout.share-4 : undefined;
+            if (next !== undefined) {event.preventDefault();contentHost.changeLayout(next);}
+          }} />}
+
+        <WorkspaceSurfaces host={contentHost} visible={panel === "对话" && previewVisible}
+          canArrange={canKeepBase && previewVisible} onLayout={changeContentLayout} onDismiss={dismissContent}
           tableMonths={tableMonths}
           response={tableQuestion && <section className="table-reading-answer" aria-label="表格分析">
             <h2>表格分析</h2>
@@ -1685,6 +1860,7 @@ export default function App() {
               : tableQuestion.status === "失败" && <p role="status">{tableQuestion.detail.error || "分析未完成，可从对话记录重试。"}</p>}
           </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
+        <div className="scene-base" hidden={!baseVisible}>
         <PanelFocusContext.Provider value={setPanelFocus}>
           <PanelExpandContext.Provider value={contentHost.panelPreview}>
           <ActiveResourcePreview.Provider value={contentHost.resourcePreview}>
@@ -1693,7 +1869,7 @@ export default function App() {
             <p className="workspace-loading" role="status">正在打开数据分析…</p>
           </section>}
         {selectedWorkspace && (rootWorkspace || pausedScene === "work") && <WorkspaceReveal key={selectedWorkspace.snapshot.id} animateIn={startupResolved}
-          visible={!focusedPreview && !utility && !transcript && Boolean(rootWorkspace)}>
+          visible={baseVisible && !utility && !transcript && Boolean(rootWorkspace)}>
           {rootWorkspace && showWorkspaceProgress && <WorkspaceProgressSummary progress={workspaceProgress} />}
           <WorkspaceRoot workspace={selectedWorkspace} update={updateWorkbench}
           rawVisible={rawVisible} onInspectRows={inspectRaw}
@@ -1773,6 +1949,7 @@ export default function App() {
                 body={m.body}
                 onOpen={contentHost.openResource}
               />}
+              {transcript && m.detail.content_url && <p><WebLink href={m.detail.content_url}>重新打开网页</WebLink></p>}
               {transcript && m.detail.table_panel && <Button variant="quiet"
                 onClick={() => openTablePanel(m.detail.table_panel!.id, m.detail.table_panel!.block)}>
                 打开表格：{m.detail.table_panel.title}
@@ -1827,7 +2004,7 @@ export default function App() {
               onOpen={() => openModal(surface)} />
           ))}
           </section>
-        {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={!focusedPreview}>
+        {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={baseVisible}>
         {utility.kind === "discoveries" && <section className="workspace-utility" aria-label="发现列表">
           <div className="utility-reading">
             <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
@@ -1882,6 +2059,15 @@ export default function App() {
           </ActiveResourcePreview.Provider>
           </PanelExpandContext.Provider>
         </PanelFocusContext.Provider>
+        </div>
+        </div>
+        {contentChoices && <section className="chat-notice" aria-label="选择要打开的内容">
+          {contentChoices.items.map(({target,label,source},index) => <Button key={index} variant="quiet" onClick={() => {
+            if (decisionPending || !online) return;
+            openContentRequest(contentChoices.text, contentChoices.kind, contentChoices.placement, target.kind === "web"
+              ? {kind:"web",url:target.url,source} : {kind:"resource",id:target.resource.id,version:target.resource.version});
+          }}>{label}</Button>)}
+        </section>}
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
             <span>{notice || "暂时无法连接云仪。"}</span>
@@ -1890,7 +2076,7 @@ export default function App() {
                 重新连接
               </Button>
             )}
-            {notice && <Button variant="bare" type="button" className="quiet" onClick={() => setNotice("")}>关闭提示</Button>}
+            {notice && <Button variant="bare" type="button" className="quiet" onClick={() => {setNotice("");setContentChoices(null);}}>关闭提示</Button>}
           </div>
         )}
         {online && <span className="sr-only">本地核心已连接</span>}
