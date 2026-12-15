@@ -31,11 +31,12 @@ import {
   type ResourceReference,
   type Surface,
   type PanelFocus,
+  type Panel,
 } from "./client";
 import { readAnalysisView, readWorkspaceTask, saveAnalysisView, saveWorkspaceTask, readWorkspaceSources, saveWorkspaceSources, workspaceTaskKey, type WorkspaceProgress, type WorkspaceTask } from "./workspaceTask";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
-import { runNumber } from "./RunSurface";
+import { runNumber, toolLabel } from "./RunSurface";
 import { ModalHost } from "./ModalHost";
 import { panelCommand } from "./panel/command";
 import { PanelFocusContext } from "./panel/focus";
@@ -53,8 +54,8 @@ import { PanelExpandContext } from "./panel/expand";
 import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./WorkspaceRoot";
 import type { EvidenceLocation, StructuredSnapshot } from "./StructuredWorkspace";
-import { jumpToPdfPage } from "./viewState";
-import { workspaceIntent } from "./workspaceIntent";
+import { jumpToPdfPage, readViewState } from "./viewState";
+import { referencesOpenTable, tableIntent, tableMonthIntent, workspaceIntent } from "./workspaceIntent";
 import { forgetExecutionLocation, initialWorkspace, readExecutionLocation, readPrimaryDocument, rememberExecutionLocation, rememberPrimaryDocument } from "./workspaceStartup";
 import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
 import { executionIntent, WorkspaceExecution, type WorkScene } from "./WorkspaceExecution";
@@ -232,10 +233,12 @@ export default function App() {
   const thread = useRef<HTMLElement>(null);
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
-  const [expandedReply, setExpandedReply] = useState<number>();
   const [transcript, setTranscript] = useState(false);
+  const transcriptFromPreview = useRef(false);
   const [relatedReading, setRelatedReading] = useState<number>();
   const [submittedIntent, setSubmittedIntent] = useState<SubmittedIntent>();
+  const [tableMonths, setTableMonths] = useState<ReadonlyMap<string, number>>(new Map());
+  const [tableFollow, setTableFollow] = useState<{key: string; text: string; after: number}>();
   const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
   const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; visit: number }
     | { kind: "tasks" } | { kind:"execution"; question:number } | { kind:"discoveries" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
@@ -453,12 +456,12 @@ export default function App() {
       void refresh();
     }
   }
-  // 单条普通请求由原消息负责。并行的后台执行才需要额外的扫视入口。
-  const parallelRuns = (data.streams ?? []).flatMap((stream): WorkspaceProgress[] => {
+  // Multiple running jobs get a compact summary; their full input stays in the task board/history.
+  const parallelRuns = (data.streams ?? []).flatMap((stream, index): WorkspaceProgress[] => {
     if (stream.run === undefined) return [];
     const question = data.messages.find(message => message.id === stream.question);
     if (!question) return [];
-    return [{ key: `run-${stream.question}`, title: question.body,
+    return [{ key: `run-${stream.question}`, title: `并行任务 ${index + 1}`,
       detail: stream.stage === "waiting_model" ? "等待模型" : "执行中" }];
   });
   const workspaceProgress: WorkspaceProgress[] = [
@@ -793,7 +796,10 @@ export default function App() {
   }
   function showTranscript(next = true) {
     invalidateNavigation();
-    if (focusedPreview) contentHost.closeVisible?.();
+    if (next && focusedPreview) {
+      transcriptFromPreview.current = true;
+      contentHost.pausePreview();
+    }
     if (utility) leaveUtilityForResult();
     setStandby(false);
     setAnchor(null);
@@ -801,6 +807,10 @@ export default function App() {
     if (pageEnd.current !== null) page(null);
     if (!next && keepHistory.current) page(null);
     setTranscript(next);
+    if (!next && transcriptFromPreview.current) {
+      transcriptFromPreview.current = false;
+      contentHost.resumePreview();
+    }
     requestAnimationFrame(() => (next ? thread.current : editor.current)?.focus({preventScroll:true}));
   }
   function openExecution(question: number) {
@@ -888,6 +898,7 @@ export default function App() {
   }
 
   function locate(id: number) {
+    transcriptFromPreview.current = false;
     setTranscript(true);
     setStandby(false);
     setStartupAttention(undefined);
@@ -1112,6 +1123,85 @@ export default function App() {
         : "当前没有可直接打开的原文。可以在历史里按文件名查找。");
     }
   }
+  function activeTable() {
+    const view = contentHost.session?.view;
+    return view?.kind === "resource" && /\.(csv|xlsx)$/i.test(view.resource.name)
+      ? {key: view.key, resource: view.resource} : undefined;
+  }
+  function openTablePanel(id: number, block: number, text?: string) {
+    if (utility) leaveUtilityForResult();
+    const ticket = invalidatePresentation();
+    const revision = ++composerRevision.current;
+    if (text) setInput("");
+    setNotice("");
+    setInFlight(count => count + 1);
+    void call<{part: Panel}>("panel.open_table", {id, block, ...(text ? {text} : {})}).then(({part}) => {
+      if (!isPresentationCurrent(ticket)) return;
+      setStandby(false);
+      if (text) setTranscript(false);
+      contentHost.panelPreview.show(part, id, block);
+    }).catch(error => {
+      if (isPresentationCurrent(ticket)) {
+        if (text && composerRevision.current === revision) setInput(value => value || text);
+        setNotice(errorText(error));
+      }
+    }).finally(() => setInFlight(count => count - 1));
+  }
+  function openTable(command: NonNullable<ReturnType<typeof tableIntent>>) {
+    const isTable = (ref: ResourceReference) => ref.kind === "document" && /\.(?:csv|xlsx)$/i.test(ref.name);
+    const current = contentHost.session?.view;
+    const active = current?.kind === "resource" && isTable(current.resource) ? current.resource : undefined;
+    const selected = anchor === null ? undefined : data.messages.find(message => message.id === anchor);
+    const inAnalysis = rootWorkspace?.kind === "structured"
+      ? [...(rootWorkspace.snapshot.evidence ?? []), ...rootWorkspace.snapshot.rows.flatMap(row => row.evidence)]
+          .flatMap(item => item.resource ? [item.resource] : []).filter(isTable) : [];
+    const refs = (mt?: ChatMessage) => mt?.resources?.filter(isTable) ?? [];
+    const available = data.messages.flatMap(m => refs(m));
+    const currentAnswer = selected?.role === "云仪" ? selected
+      : [...data.messages].reverse().find(message => message.role === "云仪");
+    const currentRefs = [...refs(currentAnswer), ...refs(selected),
+      ...refs(data.messages.find(message => message.id === currentAnswer?.reply_to))];
+    const containsTable = (node: Panel["layout"]): boolean => node.type === "table"
+      || ("children" in node && node.children.some(containsTable));
+    const panelTables = (currentAnswer?.detail.components ?? []).flatMap((part, block) =>
+      containsTable(part.layout) ? [block] : []);
+    if (!command.name && !active && !inAnalysis.length && !currentRefs.length && currentAnswer && panelTables.length) {
+      if (panelTables.length === 1) openTablePanel(currentAnswer.id, panelTables[0], input.trim());
+      else setNotice("当前结果有多个表格，请点选要打开的那一个。");
+      return;
+    }
+    const group = command.name
+      ? available.filter(ref => ref.name.toLocaleLowerCase() === command.name.toLocaleLowerCase())
+      : active ? [active] : inAnalysis.length ? inAnalysis
+        : currentRefs;
+    const matches = [...new Map(group.map(ref => [ref.id + "/" + ref.version, ref])).values()];
+    if (matches.length !== 1) {
+      setNotice(matches.length ? "有多份表格符合，请从结果或对话记录点选一份。"
+        : "没有找到已登记的表格。可以先选择文件，或从对话记录打开已有表格。");
+      return;
+    }
+    const [target] = matches;
+    const text = input.trim();
+    if (utility) leaveUtilityForResult();
+    const ticket = invalidatePresentation();
+    composerRevision.current++;
+    const at = composerRevision.current;
+    setInput("");
+    setNotice("");
+    setStandby(false);
+    setTranscript(false);
+    setInFlight(count => count + 1);
+    void call<{id: number; resource: ResourceReference}>("resource.open_table", {
+      id: target.id, version: target.version, text,
+    }).then(({resource}) => {
+      if (isPresentationCurrent(ticket)) contentHost.openResource(resource);
+    }).catch(error => {
+      if (isPresentationCurrent(ticket)) {
+        if (composerRevision.current === at) setInput(previous => previous || text);
+        setNotice(errorText(error));
+      }
+    }).finally(() => setInFlight(count => count - 1));
+  }
   function submit() {
     if (!drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
@@ -1130,6 +1220,30 @@ export default function App() {
       openUtility(background ? { kind: "background", visit: ++utilityVisit.current } : { kind: "tasks" });
       return;
     }
+    const viewedTable = !drafts.length && !decisionPending && online ? activeTable() : undefined;
+    const months = viewedTable ? tableMonthIntent(input) : undefined;
+    if (viewedTable && months !== undefined) {
+      const {key, resource} = viewedTable;
+      const text = input.trim();
+      const ticket = invalidatePresentation();
+      const revision = ++composerRevision.current;
+      setInput("");
+      setNotice("");
+      setInFlight(count => count + 1);
+      void call("resource.open_table", {id: resource.id, version: resource.version, text})
+        .then(() => {
+          if (!isPresentationCurrent(ticket)) return;
+          setTableMonths(previous => new Map(previous).set(key, months));
+          setTableFollow(undefined);
+        }).catch(error => {
+          if (!isPresentationCurrent(ticket)) return;
+          if (composerRevision.current === revision) setInput(draft => draft || text);
+          setNotice(errorText(error));
+        }).finally(() => setInFlight(count => count - 1));
+      return;
+    }
+    const table = !drafts.length && !decisionPending && online ? tableIntent(input) : null;
+    if (table) { openTable(table); return; }
     const navigation = !drafts.length && !decisionPending ? workspaceIntent(input) : null;
     if (navigation?.kind === "transcript") {
       composerRevision.current++;
@@ -1173,6 +1287,14 @@ export default function App() {
       setNotice(change.error);
       return;
     }
+    const tableContext = viewedTable && !explicitChat && referencesOpenTable(text) ? viewedTable : undefined;
+    if (tableContext) {
+      setTableFollow({key: tableContext.key, text, after: latestQuestion(data.messages)?.id ?? 0});
+    } else if (focusedPreview && !decisionPending && !explicitChat && !panelFocus) {
+      contentHost.pausePreview();
+      setPausedScene("preview");
+      if (analysisView) setAnalysisView(false);
+    }
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
     const composerAtSubmit = composerRevision.current;
@@ -1180,13 +1302,13 @@ export default function App() {
     const canPresent = () => latestSubmission.current === submission && workspaceTaskRevision.current === taskRevision
       && isPresentationCurrent(ticket) && !explicitChat;
     // An explicit message/component reference wins over ambient analysis context.
-    const selectedTask = !activeExecution && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
+    const selectedTask = !focusedPreview && !activeExecution && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
     const appendToWorkspace = taskStructured?.acceptsAppend && (taskStructured.domain === "csv"
       ? /^(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?$/i.test(text)
       : /新增|补充|追加|补拍/.test(text));
     const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
-    const selectedStructured = !activeExecution && rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
-    if (!activeExecution && !transcript && !explicitChat && rootWorkspace && !sending.length) {
+    const selectedStructured = !focusedPreview && !activeExecution && rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
+    if (!focusedPreview && !activeExecution && !transcript && !explicitChat && rootWorkspace && !sending.length) {
       setWorkspaceFollow({
         key: workspaceTaskKey({kind: rootWorkspace.kind, id: rootWorkspace.snapshot.id}),
         after: latestQuestion(data.messages)?.id ?? 0,
@@ -1201,7 +1323,10 @@ export default function App() {
       after: latestQuestion(data.messages)?.id ?? 0,
       previous: foregroundQuestion(data.messages, submittedIntent)?.id,
     });
-    setRelatedReading(panelFocus?.message);
+    const continuation = /^(?:继续(?:讲|说|解释|展开)|(?:再)?举(?:个|一[个些])例子|能(?:再)?详细(?:讲|说)不?)/.test(text);
+    const previousReading = continuation
+      ? [...data.messages].reverse().find(message => message.role === "云仪")?.id : undefined;
+    setRelatedReading(panelFocus?.message ?? previousReading);
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -1209,9 +1334,12 @@ export default function App() {
     setInFlight(count => count + 1);
     setNotice("");
     editor.current?.focus();
+    const tableView = tableContext ? readViewState(tableContext.resource) : undefined;
     void call<ChatSendResult>("chat.send", {
       text,
       reference: focus,
+      ...(tableContext ? {table_context: {id: tableContext.resource.id, version: tableContext.resource.version,
+        sheet: tableView?.sheet ?? 0, months: tableView?.months ?? 0}} : {}),
       ...(activeExecution ? { work_scene_id: activeExecution } : {}),
       ...(selectedTask ? { workbench_id: selectedTask,
         ...(rootWorkspace?.kind === "analysis" ? { workbench_version: rootWorkspace.snapshot.version } : {}),
@@ -1287,9 +1415,6 @@ export default function App() {
         } else setNotice("当前没有可展示的工作台数据。");
       } else if (intent.kind === "panel") {
         if (snapshot) presentPanel(ticket, result, snapshot);
-      } else if (!activeExecution && focusedPreview && snapshot) {
-        const answer = snapshot.messages.find(message => message.reply_to === result.id && message.role === "云仪");
-        if (answer) setExpandedReply(answer.id);
       }
     }).catch(error => setNotice(errorText(error)))
       .finally(() => setInFlight(count => count - 1));
@@ -1385,38 +1510,47 @@ export default function App() {
   const reading = useMemo(() => transcript ? messages : readingMessages(messages, relatedReading, submittedIntent), [messages, transcript, relatedReading, submittedIntent]);
   const answerByQuestion = useMemo(() => new Map(messages.flatMap((m) =>
     m.role === "云仪" && m.reply_to != null ? [[m.reply_to, m.id] as const] : [])), [messages]);
-  function movesToAnswer(surface: Surface, attached: Surface[]) {
-    return surface.kind === "run" && surface.message !== null && answerByQuestion.has(surface.message)
-      && !attached.some((item) => item.kind !== "run" && item.phase === "pending" && item.run === runNumber(surface));
-  }
-  function slot(surface: Surface, children?: ReactNode, hideInlineRunStop?: boolean) {
-    return <SurfaceSlot key={surface.id} surface={surface} busy={busy} hideInlineRunStop={hideInlineRunStop}
+  function slot(surface: Surface, children?: ReactNode) {
+    return <SurfaceSlot key={surface.id} surface={surface} busy={busy}
       pendingAction={pendingSurfaceAction?.id === surface.id ? pendingSurfaceAction.action : undefined}
       act={(action, extra) => act(surface, action, extra)} onOpen={() => openModal(surface)}
       error={surfaceError?.id === surface.id ? surfaceError.text : undefined}>
       {children}
     </SurfaceSlot>;
   }
-  function answerRuns(m: ChatMessage) {
-    if (m.role !== "云仪" || m.reply_to == null || answerByQuestion.get(m.reply_to) !== m.id) return [];
-    const attached = byMessage.get(m.reply_to) ?? [];
-    return attached.filter((surface) => movesToAnswer(surface, attached));
-  }
   function messageSurfaces(message: number) {
     const attached = byMessage.get(message) ?? [];
     const runs = new Set(attached.filter((surface) => surface.kind === "run").map(runNumber));
     return attached.map((surface) => {
       if (surface.kind === "run") {
-        if (movesToAnswer(surface, attached)) return null;
+        if (surface.phase === "settled" || transcript) return null;
         const run = runNumber(surface);
-        return slot(surface, attached.filter(
-          (item) => item.kind !== "run" && item.run === run && item.phase === "pending",
-        ).map((item) => slot(item)));
+        const decisions = attached.filter(item => item.kind !== "run" && item.run === run && item.phase === "pending");
+        if (answerByQuestion.has(message) && !decisions.length) return null;
+        return slot(surface, decisions.map(item => slot(item)));
       }
-      if (surface.phase === "pending" && surface.run !== undefined && runs.has(surface.run)) return null;
+      if (!transcript && surface.phase === "pending" && surface.run !== undefined && runs.has(surface.run)) return null;
       return slot(surface);
     });
   }
+  function activeStep(question?: number | null) {
+    if (question == null) return undefined;
+    const active = byMessage.get(question)?.find(surface => surface.kind === "run"
+      && surface.payload.state === "执行中");
+    return active?.payload.step ? toolLabel(active.payload.step) : undefined;
+  }
+  // Only this work's message/run revisions can invalidate an already loaded scene.
+  // Feed arrivals, discovery and unrelated messages must not refetch it.
+  const executionRevision = useMemo(() => {
+    if (utility?.kind !== "execution") return "";
+    const ids = new Set(data.messages.flatMap(m => m.role === "用户"
+      && (m.id === utility.question || m.detail.work_scene === utility.question) ? [m.id] : []));
+    return JSON.stringify([
+      data.messages.filter(m => ids.has(m.reply_to ?? m.id)).map(m => [m.id, m.status]),
+      (data.surfaces ?? []).filter(surface => surface.message != null && ids.has(surface.message))
+        .map(surface => [surface.id, surface.revision]),
+    ]);
+  }, [utility, data.messages, data.surfaces]);
   const [visiblePending, setVisiblePending] = useState<ReadonlySet<string>>(new Set());
   const [waitingOpen, setWaitingOpen] = useState(false);
   const [pendingDestination, setPendingDestination] = useState<string | null>(null);
@@ -1481,6 +1615,10 @@ export default function App() {
   const followAnswer = followAnswerId !== undefined ? messages.find(m => m.id === followAnswerId) : undefined;
   const localAnalysisReply = followAnswer && Boolean(followAnswer.detail.structured || followAnswer.detail.workbench);
   const foreground = foregroundQuestion(messages, submittedIntent);
+  const tableQuestion = tableFollow && tableFollow.key === activeTable()?.key
+    ? messages.find(message => message.role === "用户" && message.id > tableFollow.after && message.body === tableFollow.text)
+    : undefined;
+  const tableAnswer = tableQuestion && messages.find(m => m.id === answerByQuestion.get(tableQuestion.id));
   const discoveryItems = data.discovery?.items ?? [];
   const discoveryAsAction = loaded && online && !decisionPending && !focusedPreview && !transcript
     && !threadVisible && !data.newer && utility?.kind !== "discoveries" && utility?.kind !== "discovery" && discoveryItems.length > 0;
@@ -1489,7 +1627,6 @@ export default function App() {
   }, [utility, discoveryItems.length, busy]);
   const showExecutionShortcut = foreground && byMessage.get(foreground.id)?.some(surface => surface.kind === "run");
   const onThreadScroll = useThreadResize(thread, followTail, threadVisible);
-  useEffect(() => { if (threadVisible) setExpandedReply(undefined); }, [threadVisible]);
   return (
     <WebLinkContext.Provider value={contentHost.openWeb}>
     <WorkspaceLayout
@@ -1523,7 +1660,7 @@ export default function App() {
             <Button variant="quiet" className="workspace-root-exit" onClick={() => arrangeResults(displayArrangement === "compare" ? "flow" : "compare")}>
               {displayArrangement === "compare" ? "上下阅读" : "并排对照"}
             </Button>}
-          {!transcript && !focusedPreview && !decisionPending && messages.length > 0 &&
+          {!transcript && !decisionPending && messages.length > 0 &&
             <Button variant="quiet" className="toolbar-icon" aria-label="对话记录" title="对话记录" onClick={() => showTranscript()}>
               <Icon name="history" size="toolbar" />
             </Button>}
@@ -1539,6 +1676,14 @@ export default function App() {
         data-intent-view={transcript ? "transcript" : rootWorkspace ? "analysis" : "reading"}
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
         <WorkspaceSurfaces host={contentHost} visible={panel === "对话" && focusedPreview}
+          tableMonths={tableMonths}
+          response={tableQuestion && <section className="table-reading-answer" aria-label="表格分析">
+            <h2>表格分析</h2>
+            {tableAnswer ? <MessageContent message={tableAnswer} stream={stream} onGrow={ignoreGrowth}
+              visible={focusedPreview} resources={tableAnswer.resources} onOpen={contentHost.openResource}
+              onStop={stopReply} activeStep={activeStep(tableQuestion.id)} />
+              : tableQuestion.status === "失败" && <p role="status">{tableQuestion.detail.error || "分析未完成，可从对话记录重试。"}</p>}
+          </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
         <PanelFocusContext.Provider value={setPanelFocus}>
           <PanelExpandContext.Provider value={contentHost.panelPreview}>
@@ -1555,15 +1700,14 @@ export default function App() {
           inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction}
           arrangement={arrangement}
           response={showFollowQuestion && !localAnalysisReply && <section className="workspace-follow-answer" aria-label="当前追问">
-            <h3>{showFollowQuestion.body}</h3>
             {followAnswer ? <MessageContent message={followAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={!transcript && !focusedPreview && !utility && panel === "对话"} resources={followAnswer.resources}
-              onOpen={contentHost.openResource} onStop={stopReply} />
+              onOpen={contentHost.openResource} onStop={stopReply} activeStep={activeStep(showFollowQuestion.id)} />
               : showFollowQuestion.status === "失败" ? <p role="status">{showFollowQuestion.detail.error || "回答未完成，可从对话记录重试。"}</p>
               : <p role="status">正在准备回答…</p>}
           </section>} /></WorkspaceReveal>}
           <section
-            className="thread" hidden={!threadVisible}
+            className="thread" data-transcript={transcript || undefined} hidden={!threadVisible}
             aria-label={transcript ? "连续对话" : "当前回答"}
             tabIndex={transcript ? -1 : undefined}
             ref={thread}
@@ -1586,12 +1730,11 @@ export default function App() {
             <Button variant="bare" onClick={() => page(null)}>返回最新记录</Button>
           )}
           {reading.map((m) => {
-            const runs = answerRuns(m);
-            // 这两处在同一个正在流式回答的问题上指向同一次执行。
-            // 等待确认时没有流式回答，原位置的任务停止并不下移。
-            const shareStop = (surface: Surface) => m.status === "生成中"
-              && surface.payload.state === "执行中" && surface.actions.some(action => action.id === "stop");
             const userMessage = m.role === "用户";
+            const actions = messageSurfaces(m.id);
+            const controlsOnly = userMessage && !transcript;
+            const hasActions = actions.some(Boolean);
+            if (controlsOnly && !hasActions && m.status !== "失败") return null;
             const copyable = (userMessage || m.role === "云仪") && m.status !== "生成中" && m.body.trim();
             const messageMeta = <div className="meta">
               {!userMessage && <BrandMark />}
@@ -1606,13 +1749,15 @@ export default function App() {
                 m.role === "云仪" && m.reply_to ? "reply-" + m.reply_to : m.id
               }
               id={m.id < 0 ? "reply-in-progress-" + m.reply_to : "msg-" + m.id}
-              data-author={m.role === "用户" ? "user" : "assistant"}
+              data-author={controlsOnly ? undefined : userMessage ? "user" : "assistant"}
+              data-result={transcript ? undefined : controlsOnly ? "action" : "answer"}
               data-status={m.status}
               className={anchor === m.id ? "highlight" : ""}
             >
-              {m.role !== "用户" && messageMeta}
-              {runs.map(surface => slot(surface, undefined, shareStop(surface)))}
-              <MessageContent
+              {transcript && !userMessage && messageMeta}
+              {!transcript && (m.status === "回答中断" || m.status === "已停止") &&
+                <p className="reply-progress" role="status">{m.status}</p>}
+              {!controlsOnly && <MessageContent
                 message={m}
                 stream={stream}
                 onGrow={followOutput}
@@ -1620,13 +1765,18 @@ export default function App() {
                 resources={m.resources}
                 onOpen={contentHost.openResource}
                 onStop={stopReply}
-                showStopImmediately={runs.some(shareStop)}
-              />
-              {m.role !== "云仪" && <MessageResources
+                activeStep={activeStep(m.reply_to)}
+                showProgress={!transcript}
+              />}
+              {!controlsOnly && m.role !== "云仪" && <MessageResources
                 resources={m.resources}
                 body={m.body}
                 onOpen={contentHost.openResource}
               />}
+              {transcript && m.detail.table_panel && <Button variant="quiet"
+                onClick={() => openTablePanel(m.detail.table_panel!.id, m.detail.table_panel!.block)}>
+                打开表格：{m.detail.table_panel.title}
+              </Button>}
               {m.detail.retry_flowchart && <Button variant="quiet" disabled={!online || flowRetries.has(m.id)}
                 onClick={() => void retryFlowchart(m.id)}>{flowRetries.has(m.id) ? "正在重试流程图…" : "重试流程图"}</Button>}
               {m.detail.structured && <Button variant="quiet" onClick={() => revealStructured(m.detail.structured!)}>打开结构化分析</Button>}
@@ -1660,8 +1810,8 @@ export default function App() {
                 </div>
               ))}
               {!userMessage && Boolean(copyable) && <MessageCopy author="assistant" />}
-              {messageSurfaces(m.id)}
-              {userMessage && <div className="user-message-footer">
+              {actions}
+              {userMessage && transcript && <div className="user-message-footer">
                 {messageMeta}
                 {Boolean(copyable) && <MessageCopy author="user" />}
               </div>}
@@ -1702,7 +1852,7 @@ export default function App() {
           }}
           onReply={jumpFromUtility} onReconnect={() => void connect(true)} onRefresh={refresh} />}
         {utility.kind === "execution" && <WorkspaceExecution key={utility.question} question={utility.question}
-          online={online} visible={!focusedPreview} revision={data} stream={stream}
+          online={online} visible={!focusedPreview} revision={executionRevision} stream={stream}
           initial={restoredExecution?.root === utility.question ? restoredExecution : undefined}
           onOpen={resource => { setShowUtilityResource(true); contentHost.openResource(resource); }}
           onLocate={jumpFromUtility} onStop={stopReply} />}
@@ -1732,15 +1882,6 @@ export default function App() {
           </ActiveResourcePreview.Provider>
           </PanelExpandContext.Provider>
         </PanelFocusContext.Provider>
-        {focusedPreview && expandedReply != null && <div className="chat-notice" role="status">
-          <span>对话中有一条新回答。</span>
-          <Button variant="bare" className="quiet" onClick={() => {
-            contentHost.returnToStream();
-            if (utility) leaveUtilityForResult();
-            locate(expandedReply);
-            setExpandedReply(undefined);
-          }}>查看回答</Button>
-        </div>}
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
             <span>{notice || "暂时无法连接云仪。"}</span>
@@ -1883,7 +2024,7 @@ export default function App() {
             maxLength={12000}
             value={input}
             onChange={(e) => { composerRevision.current++; setInput(e.target.value); }}
-            placeholder={!utility && rootWorkspace ? "继续调整这项分析…" : "给云仪发消息…"}
+            placeholder={activeTable() ? "筛选或询问这份表格…" : !utility && !focusedPreview && rootWorkspace ? "继续调整这项分析…" : "输入指令或提问…"}
           />
           {submitting && <span className="sr-only" role="status">正在提交消息</span>}
           <IconButton variant="primary" icon={submitting ? "more" : "up"} label="发送"

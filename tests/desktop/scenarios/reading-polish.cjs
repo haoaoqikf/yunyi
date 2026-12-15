@@ -24,7 +24,7 @@ async function readingPolish(page, calls) {
   const chart = report.getByRole("figure",{name:"专注时间",exact:true});
   await chart.locator(".plot svg").waitFor();
   await report.getByRole("heading",{name:"周五专注时间最长"}).waitFor();
-  await report.locator(".meta time").waitFor();
+  assert.equal(await report.locator(".meta time").count(), 0);
   const edges = await report.evaluate(article => {
     const b = article.querySelector(".body").getBoundingClientRect();
     const f = article.querySelector("figure").getBoundingClientRect();
@@ -52,6 +52,22 @@ async function readingPolish(page, calls) {
   const label = "项目报价对照";
   const table = page.getByRole("table",{name:label,exact:true});
   await table.waitFor();
+  if (process.env.YUNYI_VERIFY_INLINE_TABLE === "1") {
+    const modelCalls = calls.filter(call=>call.method==="chat.send").length;
+    await ask("打开这个表格");
+    const expandedTable = page.locator('.resource-panel[data-figure]:visible');
+    await expandedTable.getByRole("table",{name:label,exact:true}).waitFor();
+    assert.equal(calls.filter(call=>call.method==="chat.send").length,modelCalls);
+    assert(calls.some(call=>call.method==="panel.open_table"));
+    await expandedTable.getByRole("button",{name:"收起",exact:true}).click();
+    await table.waitFor();
+    await page.getByRole("button",{name:"对话记录",exact:true}).click();
+    await page.getByRole("button",{name:/打开表格：报价对照/}).click();
+    await expandedTable.getByRole("table",{name:label,exact:true}).waitFor();
+    assert.equal(calls.filter(call=>call.method==="chat.send").length,modelCalls);
+    console.log("PASS 直开展开已登记内置表格，历史可回看，不重生成");
+    return;
+  }
   await table.getByRole("button",{name:"报价（万元）",exact:true}).click();
   await table.getByRole("button",{name:"报价（万元）",exact:true}).click();
   assert.match(await table.getByRole("row").nth(1).innerText(),/西湖运维/);

@@ -463,7 +463,7 @@ button:disabled {
 }
 .thread > article[data-author="user"] { padding-block: 0; }
 .thread > article[data-author="assistant"] { padding-block: var(--space-2) var(--reading-group-gap); }
-.thread > article[data-author="user"] > .body {
+.thread[data-transcript] > article[data-author="user"] > .body {
   display: inline-block;
   max-width: min(88%, 560px);
   padding: var(--space-3) var(--space-4);
@@ -567,12 +567,9 @@ article[data-author="user"] {
 article:hover > .user-message-footer time,
 article:focus-within > .user-message-footer time { opacity: 1; }
 @media (hover: none) { .user-message-footer time { opacity: 1; } }
-/* Identity and time anchor both plain and tool-assisted replies. */
+/* Authorship and timestamps belong to the optional transcript. */
 .thread > article[data-author="assistant"] > .meta { min-block-size: 22px; }
 .thread > article[data-author="assistant"] > .meta + .body { margin-block-start: var(--space-3); }
-.thread > article[data-author="assistant"] > .surface-run + .body {
-  margin-block-start: var(--space-4);
-}
 /* 跳转标记跟随消息内容；保留独立的键盘焦点样式。 */
 .thread > article[data-author="user"].highlight > .body {
   outline: 1px solid var(--blue);
@@ -1139,54 +1136,9 @@ th button {
   font-size: 13px;
   color: var(--muted);
 }
-.surface-run {
-  align-self: stretch;
-  min-width: 0;
-  margin-block: var(--space-1) var(--space-2);
-  color: var(--muted);
-  font: var(--text-secondary) var(--font-ui);
-}
-.run-heading {
-  @apply flex flex-wrap items-center;
-  gap: 0 var(--space-2);
-}
-.run-heading .run-toggle {
-  gap: var(--space-2);
-  min-height: 32px;
-  padding: 0 var(--space-2) 0 var(--space-1);
-  margin-inline-start: calc(-1 * var(--space-1));
-  border-radius: var(--radius-1);
-  font: var(--text-meta) var(--font-ui);
-  color: var(--muted);
-}
-.thread > article[data-author="user"] .run-heading .run-toggle { margin-inline-start: 0; }
-.run-count, .run-step-number { font-variant-numeric: tabular-nums; }
-.run-status { font-weight: 570; color: var(--ink); }
-.run-current { font-weight: 400; color: var(--muted); }
-.surface-run[data-error="true"] .run-status { color: var(--warning); }
-.run-history {
-  margin-block: var(--space-1) var(--space-3);
-  border-inline-start: 1px solid var(--group-divider);
-  padding-inline-start: var(--space-3);
-}
-.run-detail, .run-steps, .run-step-summary { margin: 0; padding: 0; }
-.run-steps { display: grid; gap: var(--space-2); list-style: none; }
-.run-steps li {
-  display: grid;
-  grid-template-columns: minmax(2ch, max-content) minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--space-2);
-}
-.run-step-title {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 0 var(--space-2);
-  font-weight: 600;
-  color: var(--ink);
-}
-.run-step-title small { color: var(--warning); font: inherit; font-weight: 400; }
-.run-step-summary { margin-block-start: 2px; color: var(--muted); overflow-wrap: anywhere; }
+.task-status { min-inline-size: 0; margin-block: var(--space-2); }
+.thread > article[data-result="action"] { padding-block: 0; }
+.thread > article[data-result="answer"] { padding-block-start: var(--space-4); }
 
 .surface-placeholder {
   border-block-start: 1px solid var(--group-divider);

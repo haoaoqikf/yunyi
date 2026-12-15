@@ -39,12 +39,12 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   assert.equal(active.streams.find(frame => frame.question === first.id).body, firstText);
   assert.equal(active.streams.find(frame => frame.question === second.id).body, secondText);
   assert(fs.existsSync(path.join(data, "parallel-a")) && fs.existsSync(path.join(data, "parallel-b")));
-  await pending(first.id).getByText(firstText, { exact: true }).waitFor();
+  assert.equal(await pending(first.id).count(),0,"主区只保留当前结果，其他运行可从任务面板管理");
   await pending(second.id).getByText(secondText, { exact: true }).waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
   const rail = page.getByRole("complementary", { name: "任务进度", exact: true });
-  await rail.getByText(firstQuestion, { exact: true }).waitFor();
-  await rail.getByText(secondQuestion, { exact: true }).waitFor();
+  await rail.getByText("并行任务 1", { exact: true }).waitFor();
+  await rail.getByText("并行任务 2", { exact: true }).waitFor();
   await businessShot(page, "T02", "concurrent-replies");
   assert.equal(await page.getByRole("button", { name: "打开任务面板", exact: true }).count(), 0);
   const board = page.getByRole("region", { name: "任务", exact: true });
@@ -61,7 +61,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   await row("当前任务", secondQuestion).waitFor();
   await businessShot(page, "T02", "task-board");
   await back.click();
-  await pending(first.id).getByText(firstText, { exact: true }).waitFor();
+  assert.equal(await pending(first.id).count(),0,"主区只保留当前结果，其他运行可从任务面板管理");
 
 
   await openBoard();
@@ -76,7 +76,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   await row("当前任务", firstQuestion).getByRole("button", { name: "停止", exact: true }).waitFor();
   await back.click();
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
-  await pending(first.id).getByText(firstText, { exact: true }).waitFor();
+  assert.equal(await pending(first.id).count(),0,"主区只保留当前结果，其他运行可从任务面板管理");
   await pending(second.id).getByText(secondText, { exact: true }).waitFor();
   assert.equal(await editor.inputValue(), draft);
 
@@ -146,8 +146,8 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
 
   const retryPrompt = "验证原问题重试";
   await send(retryPrompt);
-  const retryQuestion = page.locator("article[data-author='user']").filter({
-    has: page.getByText(retryPrompt, {exact:true}),
+  const retryQuestion = page.locator('article[data-result="action"][data-status="失败"]').filter({
+    has: page.getByRole("button",{name:"重试",exact:true}),
   });
   const retryButton = retryQuestion.getByRole("button", {name:"重试", exact:true});
   await retryButton.waitFor();
@@ -156,8 +156,10 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   await retryButton.click();
   const recovered = inbox.getByText("同一个问题已重新回答。", {exact:true});
   await recovered.waitFor();
-  assert.equal(await retryQuestion.count(), 1, "重试不得新增第二条原问题");
-  assert.equal(await recovered.evaluate(node => node.closest("article").previousElementSibling.id), originalId);
+  assert.equal((await timeline()).messages.filter(message=>message.body===retryPrompt).length,1,
+    "重试不得新增第二条原问题");
+  assert.equal((await timeline()).messages.find(message=>message.body==="同一个问题已重新回答。").reply_to,
+    Number(originalId.slice(4)));
   assert.equal(await retryButton.count(), 0);
   assert.equal(calls.filter(call => call.method === "chat.retry").at(-1).params.id, Number(originalId.slice(4)));
   await businessShot(page, "A06", "successful-retry-original-question");

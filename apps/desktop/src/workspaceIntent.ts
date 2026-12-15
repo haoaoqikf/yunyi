@@ -13,3 +13,27 @@ export function workspaceIntent(input: string) {
     return { kind: "source" } as const;
   return null;
 }
+
+/** Only unambiguous viewer commands use the no-model route. */
+export function tableIntent(input: string) {
+  const text = input.trim().replace(/[。！!]+$/, "");
+  if (/^(?:请(?:帮我)?|帮我)?\s*(?:打开|查看|显示)(?:(?:这|那)(?:个|张|份)|当前|刚才的)?(?:表格|工作簿|CSV|Excel)$/i.test(text))
+    return { name: "" };
+  const named = /^(?:请(?:帮我)?|帮我)?\s*(?:打开|查看|显示)\s*[「“"]?([^「」“”"\\/:*?<>|\n]+\.(?:csv|xlsx))[」”"]?$/i.exec(text);
+  return named ? { name: named[1].trim() } : null;
+}
+
+export function tableMonthIntent(input: string) {
+  const match = /^(?:只看|仅看|筛选|保留)(?:表里)?(?:最近|近)([一二两三四五六七八九十]|1[0-2]|[1-9])个?月[。！!]?\s*$/.exec(input.trim());
+  if (!match) return /^(?:清除筛选|查看全部|显示全部)[。！!]?\s*$/.test(input.trim()) ? 0 : undefined;
+  const months: Record<string, number> = {一:1,二:2,两:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};
+  return months[match[1]] ?? Number(match[1]);
+}
+
+export function referencesOpenTable(input: string) {
+  // Changes to files and open-ended unrelated questions do not enter this
+  // read-only analysis path. Explicit references are intentionally conservative.
+  return /(?:这(?:张|份|个)表|表(?:格)?里|表中|这些数据|这几个月|这列|这一行)/.test(input)
+    && /(?:为什么|为何|解释|分析|对比|比较|原因|是多少|多少)/.test(input)
+    && !/写入|覆盖|删除|保存|修改文件/.test(input);
+}

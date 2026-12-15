@@ -3,7 +3,7 @@ const { execFileSync } = require("node:child_process");
 const { mkdirSync } = require("node:fs");
 const path = require("node:path");
 
-async function intentWorkspace(page, holdResponse) {
+async function intentWorkspace(page, holdResponse, calls) {
   const baseline = process.env.YUNYI_INTENT_BASELINE === "1";
   const evidence = process.env.YUNYI_INTENT_EVIDENCE;
   const timings = {};
@@ -48,7 +48,7 @@ async function intentWorkspace(page, holdResponse) {
   const pdf = execFileSync(process.env.YUNYI_TEST_PYTHON || "python", ["-c",
     "import runpy,sys; sys.stdout.buffer.write(runpy.run_path(sys.argv[1])['pdf_three_pages']())", pdfScript]);
   await page.locator('input[type=file][accept*="csv"]').setInputFiles([
-    {name:"销售样本.csv", mimeType:"text/csv", buffer:Buffer.from("地区,销售额,关联材料,材料页码\n华东,120,凭证.pdf,2\n华北,80,凭证.pdf,1\n华东,150,凭证.pdf,2\n")},
+    {name:"销售样本.csv", mimeType:"text/csv", buffer:Buffer.from("地区,销售额,关联材料,材料页码,月份\n华东,120,凭证.pdf,2,2026-09\n华北,80,凭证.pdf,1,2026-07\n华东,150,凭证.pdf,2,2026-12\n")},
     {name:"凭证.pdf", mimeType:"application/pdf", buffer:pdf},
   ]);
   await page.getByRole("button",{name:"移除 销售样本.csv"}).waitFor();
@@ -111,6 +111,42 @@ async function intentWorkspace(page, holdResponse) {
   await page.waitForTimeout(220);
   assert(await analysis.evaluate(el => el.isConnected && !el.closest("[hidden]")));
   assert.equal(await proof.isVisible(),false,"迟到建议不能改变返回后的证据状态");
+  assert.equal(await thread.locator('[data-author="user"]').count(),0);
+  const before = calls.filter(call=>call.method === "chat.send").length;
+  start = now();
+  await sent("打开这个表格")();
+  const tableView = page.getByRole("complementary",{name:"销售样本.csv 资源面板",exact:true});
+  const table = tableView.getByRole("table",{name:"数据",exact:true});
+  await table.getByText("2026-12",{exact:true}).waitFor();
+  timings.tableOpen = now()-start;
+  assert.equal(await table.getByRole("row").count(),4);
+  assert.equal(calls.filter(call=>call.method==="chat.send").length,before,"打开表格不请求模型");
+  assert(calls.some(call=>call.method==="resource.open_table"));
+  const readerElement = await table.elementHandle();
+  start = now();
+  await sent("只看最近三个月")();
+  await tableView.getByLabel("日期筛选").getByText(/2026-10 至 2026-12/).waitFor();
+  timings.tableFilter = now()-start;
+  assert.equal(await table.getByRole("row").count(),2);
+  assert(await readerElement.evaluate(el=>el.isConnected),"筛选不重新挂载表格");
+  assert.equal(calls.filter(call=>call.method==="chat.send").length,before);
+  await capture("05-table-filter");
+  await sent("解释这张表里当前月份的数据")();
+  await tableView.getByRole("region",{name:"表格分析"}).getByText("十二月的原表金额为 150。").waitFor();
+  assert(await readerElement.evaluate(el=>el.isConnected),"同一张表的解释不重挂表格");
+  assert.equal(calls.findLast(call=>call.method==="chat.send").params.table_context.months,3);
+  await capture("06-table-with-analysis");
+  await sent("护城河是什么意思？")();
+  await thread.getByText("护城河是企业抵抗竞争的能力。").waitFor();
+  assert.equal(await tableView.isVisible(),false);
+  await page.getByRole("button",{name:"继续查看",exact:true}).click();
+  await tableView.getByLabel("日期筛选").getByText(/2026-10 至 2026-12/).waitFor();
+  assert(await readerElement.evaluate(el=>el.isConnected),"返回应恢复同一预览");
+  await tableView.getByRole("button",{name:"收起",exact:true}).click();
+  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  await thread.getByText("打开这个表格",{exact:true}).waitFor();
+  assert.equal(await thread.getByText("只看最近三个月",{exact:true}).count(),1);
+  assert.equal(await thread.getByText("正在准备结果…",{exact:true}).count(),0);
   console.log("INTENT_TIMINGS "+JSON.stringify(timings));
 }
 module.exports = {intentWorkspace};

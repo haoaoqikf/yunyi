@@ -1,9 +1,9 @@
 import type { ChatMessage, ChatSendResult } from "./client";
 
-export function latestQuestion(messages: ChatMessage[], after = 0) {
+export function latestQuestion(messages: ChatMessage[], after = 0, includeNavigation = true) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
-    if (message.id > after && message.role === "用户") return message;
+    if (message.id > after && message.role === "用户" && (includeNavigation || !message.detail.navigation)) return message;
   }
   return undefined;
 }
@@ -13,21 +13,18 @@ export function latestQuestion(messages: ChatMessage[], after = 0) {
 export type SubmittedIntent = { text: string; after: number; previous?: number };
 
 export function foregroundQuestion(messages: ChatMessage[], submitted?: SubmittedIntent) {
-  if (!submitted) return latestQuestion(messages);
+  if (!submitted) return latestQuestion(messages, 0, false);
   return messages.find(m => m.role === "用户" && m.id > submitted.after && m.body === submitted.text)
     ?? messages.find(m => m.role === "用户" && m.id === submitted.previous);
 }
 
 export function readingMessages(messages: ChatMessage[], contextMessage?: number, intent?: SubmittedIntent) {
   const latest = foregroundQuestion(messages, intent);
-  if (!latest) return messages.slice(-1);
+  if (!latest) return messages.filter(message => message.role !== "用户").slice(-1);
   const ids = new Set([latest.id]);
   if (contextMessage !== undefined) {
     const associated = messages.find(message => message.id === contextMessage);
     if (associated) ids.add(associated.reply_to ?? associated.id);
-  }
-  for (const message of messages) {
-    if (message.role === "用户" && message.status === "发送中") ids.add(message.id);
   }
   return messages.filter(message => ids.has(message.reply_to ?? message.id)
     || (message.role !== "用户" && message.reply_to == null && message.id > latest.id));

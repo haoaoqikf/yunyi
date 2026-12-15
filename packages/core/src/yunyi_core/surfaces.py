@@ -69,7 +69,6 @@ class Run(BaseModel):
 
     state: str
     calls: int = 0
-    step_count: int = 0
     step: str = ""
     workdir: str = ""
 

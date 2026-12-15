@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
+const TableResource = lazy(() => import("./TableResource").then(module => ({default: module.TableResource})));
 const Markdown = lazy(() => import("react-markdown"));
 import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
@@ -8,7 +9,7 @@ import { WebLink } from "./webLink";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 import { useVideoPosition } from "./useVideoPosition";
-export function ResourceContent({ resource, active = true }: { resource: ResourceReference; active?: boolean }) {
+export function ResourceContent({ resource, active = true, tableMonths }: { resource: ResourceReference; active?: boolean; tableMonths?: number }) {
   const [attempt, setAttempt] = useState(0);
   const content = useRef<HTMLDivElement>(null);
   function retry() {
@@ -18,7 +19,7 @@ export function ResourceContent({ resource, active = true }: { resource: Resourc
   }
   return (
     <div ref={content} className="resource-content" role="region" aria-label="资源预览内容" tabIndex={-1}>
-      <ResourceView key={attempt} resource={resource} onRetry={retry} active={active} />
+      <ResourceView key={attempt} resource={resource} onRetry={retry} active={active} tableMonths={tableMonths} />
     </div>
   );
 }
@@ -41,27 +42,20 @@ function Loading({ text }: { text: string }) {
   return <p className="resource-loading" role="status">{text}</p>;
 }
 
-function ResourceView({ resource, onRetry, active }: {
+function ResourceView({ resource, onRetry, active, tableMonths }: {
   resource: ResourceReference;
   active: boolean;
+  tableMonths?: number;
   onRetry: () => void;
 }) {
   if (resource.kind === "image") return <ImageView resource={resource} onRetry={onRetry} />;
   if (resource.kind === "video") return <VideoView resource={resource} onRetry={onRetry} active={active} />;
   if (resource.kind === "pdf") return <PdfView resource={resource} onRetry={onRetry} />;
-  if (resource.kind === "document" && /\.xlsx$/i.test(resource.name)) return <WorkbookDownload resource={resource} onRetry={onRetry} />;
+  if (resource.kind === "document" && /\.(?:csv|xlsx)$/i.test(resource.name)) return <Suspense fallback={<Loading text="正在读取表格…" />}>
+    <TableResource key={resource.id + "/" + resource.version} resource={resource} months={tableMonths} />
+  </Suspense>;
   if (resource.kind === "web") return <WebView resource={resource} onRetry={onRetry} />;
   return <TextView resource={resource} onRetry={onRetry} markdown={resource.kind === "document" && /\.(md|markdown)$/i.test(resource.name)} />;
-}
-
-function WorkbookDownload({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
-  const { url, error } = useResourceUrl(resource);
-  if (error) return <Failure text={error} onRetry={onRetry} />;
-  if (!url) return <Loading text="正在读取工作簿…" />;
-  return <section className="resource-failure" aria-label="原始工作簿">
-    <p>工作簿不在此处展开。分析依据中保留了工作表、行号和对应摘录。</p>
-    <a href={url} download={resource.name}>下载原始工作簿</a>
-  </section>;
 }
 
 function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {

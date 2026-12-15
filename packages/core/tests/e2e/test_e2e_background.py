@@ -285,7 +285,6 @@ function Get-CimInstance {
             assert task["runs"][0]["diagnostic"] == "脚本报告采集失败。"
             visible = next(item for item in h.timeline()["background"] if item["id"] == task["id"])
             assert visible["first_sample"] == {"state": "失败", "reason": "脚本报告采集失败。"}
-            agent_run = h.rows("SELECT id FROM agent_run WHERE question=?", unavailable["id"])[0]["id"]
-            steps = h.core.request("agent.steps", {"run": agent_run})["steps"]
+            steps = h.core.request("runs.inspect", {"question": unavailable["id"]})["workScene"]["progress"][0]["steps"]
             assert any(step.get("summary") == "任务已登记，首次采样失败。" for step in steps)
             assert len(h.core.named("reminder")) == 2

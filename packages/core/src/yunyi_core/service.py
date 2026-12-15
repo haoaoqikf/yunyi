@@ -9,7 +9,6 @@ from threading import Event, Lock, Thread
 from uuid import uuid4
 
 from .agent.runtime import Runtime
-from .agent.progress import steps_for_run
 from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
 from . import work_scene
@@ -122,6 +121,9 @@ class Service:
             "runs.inspect": self.runs_inspect,
             "background.stop_run": self.background.stop_run,
             "resource.get": self.resource_get,
+            "resource.open_table": self.open_registered_table,
+            "panel.open_table": self.open_table_panel,
+            "resource.preview_table": self.preview_registered_table,
             "browser.open": self.open_external,
             "settings": self.settings,
             "provider.save": partial(self._change_provider, self.providers.save),
@@ -148,7 +150,6 @@ class Service:
             "config.history": lambda limit=20: {"items": self.config.history(limit)},
             "surface.act": self.act,
             "agent.cancel": self.cancel,
-            "agent.steps": self.agent_steps,
             "trust.emergency_stop": self.emergency_stop,
             "adapter.configure": self.tasks.configure,
             "task.prepare": self.tasks.prepare,
@@ -184,7 +185,6 @@ class Service:
             calls = db.execute(
                 "SELECT COUNT(*) FROM agent_step WHERE run=? AND kind='result'", (run,)
             ).fetchone()[0]
-            step_count = len(steps_for_run(db, run, summaries=False))
             step = db.execute(
                 "SELECT title FROM agent_step WHERE run=? AND kind='tool' ORDER BY seq DESC LIMIT 1",
                 (run,),
@@ -192,7 +192,6 @@ class Service:
         return {
             "state": row["state"],
             "calls": calls,
-            "step_count": step_count,
             "step": step["title"] if step else "",
             "workdir": row["workdir"] or "",
         }
@@ -610,10 +609,6 @@ class Service:
             return f"已清除{item.label}。"
         return f"已设置{item.label}：{result['value']}。"
 
-    def agent_steps(self, run):
-        with self.store.connect() as db:
-            return {"steps": steps_for_run(db, run)}
-
     def cancel(self, run):
         self.runtime.cancel(run)
         self.emit("timeline", {})
@@ -697,7 +692,22 @@ class Service:
             self.poll_wake.set()
         return result
 
-    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None):
+    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None, table_context=None):
+        if table_context is not None:
+            if attachments or structured_files is not None or panel_change is not None or not isinstance(table_context, dict):
+                raise UserError("请单独发送当前表格的分析请求。")
+            if set(table_context) != {"id", "version", "sheet", "months"}:
+                raise UserError("表格上下文无效。")
+            table = self._registered_table(table_context["id"], table_context["version"])
+            shown = self.preview_registered_table(**table_context)
+            return self.chat.send(text, item, reference, focus, table_context={
+                "resource": {"id": table["id"], "version": table["version"]},
+                "name": table["name"], "sheet": shown["sheets"][shown["sheet"]],
+                "columns": [name[:60] for name in shown["columns"][:12]], "filter": shown["filter_note"],
+                "sample": [[value[:48] for value in row[:12]] for row in shown["rows"][:16]],
+                "partial": shown["truncated"] or len(shown["rows"]) > 16 or len(shown["columns"]) > 12
+                or any(len(value) > 48 for row in shown["rows"][:16] for value in row[:12]),
+            })
         if panel_change is not None:
             if attachments or structured_files is not None or reference is not None:
                 raise UserError("一次只能调整一张面板的一个参数。")
@@ -838,6 +848,65 @@ class Service:
         result["workbenches"] = self.workbenches.snapshot()
         result["structuredAnalyses"] = analyses
         return result
+
+    def _registered_table(self, id, version):
+        from pathlib import PurePath
+        from .table_preview import SUFFIXES
+
+        if not self.resources.allowed(id, version):
+            raise UserError("这份表格尚未关联到对话。")
+        table = self.resources.metadata(id, version)
+        if PurePath(table["name"]).suffix.lower() not in SUFFIXES or table["kind"] != "document":
+            raise UserError("此资源不是可预览的 CSV 或 Excel 工作簿。")
+        return table
+
+    def open_registered_table(self, id, version, text):
+        if not isinstance(text, str) or not 0 < len(text.strip()) <= 300:
+            raise UserError("请输入有效的查看指令。")
+        table = self._registered_table(id, version)
+        # Keep the instruction and its immutable file reference in history, not an
+        # artificial assistant acknowledgement. Nothing writes or regenerates the file.
+        with self.store.connect() as db:
+            question = message(db, "用户", text.strip(), detail={"navigation": "table"})
+            db.execute("INSERT INTO message_resource(message,resource,version,position) VALUES (?,?,?,?)",
+                       (question, table["id"], table["version"], 0))
+        self.emit("timeline", {})
+        return {"id": question, "resource": {key: table[key]
+                for key in ("id", "version", "kind", "name", "media_type", "size")}}
+
+    def open_table_panel(self, id, block, text=None):
+        from .components import current_detail
+        from .panels import check_panel
+
+        if type(id) is not int or type(block) is not int or block < 0:
+            raise UserError("表格位置无效。")
+        if text is not None and (not isinstance(text, str) or not 0 < len(text.strip()) <= 300):
+            raise UserError("请输入有效的查看指令。")
+
+        def contains_table(node):
+            return node.get("type") == "table" or any(contains_table(child) for child in node.get("children", []))
+
+        with self.store.connect() as db:
+            row = db.execute("SELECT detail FROM message WHERE id=? AND role='云仪' AND status='完成'",
+                             (id,)).fetchone()
+            panels = current_detail(json.loads(row["detail"] or "{}")).get("components", []) if row else []
+            if block >= len(panels) or not check_panel(panels[block]) or not contains_table(panels[block]["layout"]):
+                raise UserError("找不到已保存的有效表格。")
+            part = panels[block]
+            if text is not None:
+                message(db, "用户", text.strip(), detail={
+                    "navigation": "table", "table_panel": {"id": id, "block": block, "title": part["title"]}})
+        if text is not None:
+            self.emit("timeline", {})
+        return {"part": part}
+
+    def preview_registered_table(self, id, version, sheet=0, months=0):
+        from .table_preview import MAX_BYTES, preview
+
+        table = self._registered_table(id, version)
+        if table["size"] > MAX_BYTES:
+            raise UserError("表格超过 8 MB 预览上限，可下载原文件。")
+        return preview(table["name"], self.resources.read(id, version, length=MAX_BYTES), sheet, months)
 
     def resource_get(self, id, version=1, start=0, length=1024 * 1024):
         import base64

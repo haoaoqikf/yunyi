@@ -1,0 +1,53 @@
+import { useEffect, useState } from "react";
+import { call, errorText, type ResourceReference } from "./client";
+import { Button } from "./design-system/components/Button";
+import { useResourceUrl } from "./resource";
+import {readViewState, saveViewState} from "./viewState";
+import { SortableTable } from "./Table";
+
+type Sheet = { sheet: number; sheets: string[]; columns: string[]; rows: string[][]; truncated: boolean; filter_note: string };
+
+export function TableResource({resource, months: changedMonths}: {resource: ResourceReference; months?: number}) {
+  const [sheet, setSheet] = useState(() => readViewState(resource).sheet ?? 0);
+  const months = changedMonths ?? readViewState(resource).months ?? 0;
+  const [page, setPage] = useState<Sheet>();
+  const [failure, setFailure] = useState("");
+  const [retry, setRetry] = useState(0);
+  const [download, setDownload] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setFailure("");
+    void call<Sheet>("resource.preview_table", {id: resource.id, version: resource.version, sheet, months})
+      .then(value => { if (current) { setPage(value); saveViewState(resource, {sheet, months}); } },
+        error => { if (current) setFailure(errorText(error)); });
+    return () => { current = false; };
+  }, [resource.id, resource.version, sheet, months, retry]);
+  return <section className="table-reader" aria-label="只读表格">
+    <div className="table-reader-tools">
+      {page && page.sheets.length > 1 && <label>工作表 <select value={sheet}
+        onChange={event => {
+          const next = Number(event.target.value);
+          saveViewState(resource, {sheet: next});
+          setSheet(next);
+        }}>
+        {page.sheets.map((name, index) => <option key={index} value={index}>{name}</option>)}
+      </select></label>}
+      {!download ? <Button variant="quiet" onClick={() => setDownload(true)}>下载原表</Button>
+        : <TableDownload resource={resource} />}
+    </div>
+    {!failure && page?.filter_note && <p className="table-reader-note" aria-label="日期筛选">{page.filter_note}</p>}
+    {failure && page && <p className="table-reader-note">仍显示上次可用结果。</p>}
+    {failure ? <p role="status">{failure} <Button variant="bare" onClick={() => setRetry(n => n + 1)}>重试</Button></p>
+      : !page || page.sheet !== sheet ? <p role="status">正在读取表格…</p> : null}
+    {page && (page.columns.length ? <SortableTable key={page.sheet} label={page.sheets[page.sheet]} columns={page.columns} rows={page.rows} />
+      : <p>这张表没有内容。</p>)}
+    {!failure && page?.sheet === sheet && page.truncated && <p className="table-reader-note">仅预览前 120 条数据和 20 列；可下载原表查看全部。</p>}
+  </section>;
+}
+
+function TableDownload({resource}: {resource: ResourceReference}) {
+  const {url, error} = useResourceUrl(resource);
+  return error ? <span role="status">{error}</span>
+    : url ? <a href={url} download={resource.name}>保存原表</a>
+    : <span role="status">正在读取原文件…</span>;
+}

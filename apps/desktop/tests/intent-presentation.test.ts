@@ -6,10 +6,10 @@ const message = (id: number, role: string, status = "完成", reply_to: number |
   ({id, role, status, reply_to, body: String(id), detail:{}, item:null, created:"2026-12-14T00:00:00Z"});
 
 describe("intent presentation", () => {
-  it("keeps only the current and in-flight turns in reading mode", () => {
+  it("keeps only the foreground result in reading mode", () => {
     const history = [message(1,"用户"), message(2,"云仪","完成",1), message(3,"用户","发送中"),
       message(-3,"云仪","生成中",3), message(4,"用户"), message(5,"云仪","完成",4)];
-    expect(readingMessages(history).map(m => m.id)).toEqual([3,-3,4,5]);
+    expect(readingMessages(history).map(m => m.id)).toEqual([4,5]);
     expect(history).toHaveLength(6);
   });
   it("keeps foreground after background activity adds a newer record", () => {

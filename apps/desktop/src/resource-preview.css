@@ -48,3 +48,14 @@
 @media (hover: none) {
   .visual-expand { opacity: 1; pointer-events: auto; }
 }
+
+.table-reader { display: grid; gap: var(--space-3); padding: var(--space-4); min-inline-size: 0; }
+.table-reader-tools { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.table-reader-tools select { margin-inline-start: var(--space-2); }
+.table-reader-note { color: var(--muted); font: var(--text-meta) var(--font-ui); }
+.table-reading-results { container-type: inline-size; }
+.table-reading-answer { margin: var(--space-4); min-width: 0; }
+.table-reading-answer h2 { font: var(--text-heading) var(--font-ui); margin: 0 0 var(--space-2); }
+@media (min-width: 1100px) {
+  .table-reading-results[data-combined] { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); align-items: start; }
+}

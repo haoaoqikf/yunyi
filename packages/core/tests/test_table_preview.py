@@ -1,0 +1,77 @@
+from io import BytesIO
+
+import pytest
+from openpyxl import Workbook
+
+from support import harness
+from yunyi_core.components import normalized_component
+from yunyi_core.errors import UserError
+from yunyi_core.storage import message
+from yunyi_core.table_preview import preview
+
+
+def test_open_registered_table_keeps_the_exact_bytes_and_adds_only_navigation(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        raw = "月份,营收\n2026-08,25\n2026-09,30\n2026-12,44\n".encode()
+        ref = app.resources.register(raw, "营收.csv")
+        with pytest.raises(UserError, match="尚未关联"):
+            app.handlers["resource.open_table"](id=ref["id"], version=1, text="打开这个表格")
+        with app.store.connect() as db:
+            old = message(db, "云仪", "已有结果")
+        app.resources.attach(old, ref["id"])
+        where = app.resources.root / app.resources.metadata(ref["id"])["path"]
+        before = where.stat().st_mtime_ns
+        opened = app.handlers["resource.open_table"](id=ref["id"], version=1, text="打开这个表格")
+        answer = app.handlers["resource.preview_table"](id=ref["id"], version=1, months=3)
+        assert answer["rows"] == [["2026-12", "44"]]
+        assert answer["filter_note"].startswith("2026-10 至 2026-12")
+        assert (where.read_bytes(), where.stat().st_mtime_ns) == (raw, before)
+        assert not provider.requests
+        with app.store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM agent_run").fetchone()[0] == 0
+            assert db.execute("SELECT COUNT(*) FROM resource_version").fetchone()[0] == 1
+            assert db.execute("SELECT COUNT(*) FROM message WHERE reply_to=?", (opened["id"],)).fetchone()[0] == 0
+        assert app.resources.for_message(opened["id"])[0]["id"] == ref["id"]
+
+
+def test_reopens_saved_inline_table_without_recreating_it(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        table = normalized_component({"type": "panel", "title": "营收明细",
+                                      "layout": {"type": "vstack", "children": [
+                                          {"type": "table", "title": "分月", "columns": ["月", "金额"],
+                                           "rows": [["十一月", "32"], ["十二月", "44"]]}]}})
+        assert table is not None
+        with app.store.connect() as db:
+            old = message(db, "云仪", "已有明细", detail={"components": [table]})
+        result = app.handlers["panel.open_table"](id=old, block=0, text="打开这个表格")
+        assert result["part"] == table and not provider.requests
+        recent = app.timeline()["messages"][-1]
+        assert recent["detail"]["table_panel"] == {"id": old, "block": 0, "title": "营收明细"}
+        assert app.handlers["panel.open_table"](id=old, block=0)["part"] == table
+        assert app.timeline()["messages"][-1]["id"] == recent["id"]
+        with pytest.raises(UserError, match="找不到已保存"):
+            app.handlers["panel.open_table"](id=old, block=1)
+
+
+def test_workbook_reads_only_visible_sheet_values():
+    book = Workbook()
+    first = book.active
+    first.title = "月份数据"
+    first.append(("月份", "金额", "公式"))
+    first.append(("2026-12", 150, "=1+9"))
+    book.create_sheet("不读取").sheet_state = "hidden"
+    out = BytesIO()
+    book.save(out)
+    doc = preview("源表.xlsx", out.getvalue())
+    assert doc["rows"] == [["2026-12", "150", ""]]
+    assert doc["sheets"] == ["月份数据"]
+    with pytest.raises(UserError):
+        preview("源表.xlsx", out.getvalue(), sheet=1)
+
+
+def test_filter_refuses_to_guess_date_column_and_discloses_preview_bounds():
+    with pytest.raises(UserError, match="唯一明确"):
+        preview("表.csv", "说明,金额\n年末,100\n".encode(), months=3)
+    raw = ("日期,金额\n" + "2026-12,10\n" * 125).encode()
+    result = preview("表.csv", raw)
+    assert result["truncated"] and len(result["rows"]) == 120

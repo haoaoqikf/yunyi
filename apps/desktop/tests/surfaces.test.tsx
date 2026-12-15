@@ -111,6 +111,6 @@ it("执行进度视图只显示可核对的事实", () => {
       busy={false}
     />,
   );
-  expect(screen.getByRole("status").textContent).toBe("执行中 · 写入文件");
+  expect(screen.getByRole("status").textContent).toBe("写入文件…");
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });

@@ -454,7 +454,7 @@ async function main() {
       } else if (runIntentComposition) {
         await require("../scenarios/intent-composition.cjs").intentComposition(page, holdResponse);
       } else if (runIntentWorkspace) {
-        await require("../scenarios/intent-workspace.cjs").intentWorkspace(page, holdResponse);
+        await require("../scenarios/intent-workspace.cjs").intentWorkspace(page, holdResponse, calls);
       } else if (runScrollPerformance) {
         await require("../scenarios/reading-polish.cjs").scrollPerformance(page);
       } else if (runReadingPolish) {

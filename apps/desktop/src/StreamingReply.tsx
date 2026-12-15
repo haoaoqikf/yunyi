@@ -268,7 +268,8 @@ type Props = {
   resources?: ResourceReference[];
   onOpen: OpenResource;
   onStop?: (question: number) => Promise<void>;
-  showStopImmediately?: boolean;
+  activeStep?: string;
+  showProgress?: boolean;
 };
 
 const noSubscription = () => () => {};
@@ -280,7 +281,8 @@ export const MessageContent = memo(function MessageContent({
   resources,
   onOpen,
   onStop,
-  showStopImmediately,
+  activeStep,
+  showProgress = true,
 }: Props) {
   const pending = message.status === "生成中";
   const question = message.reply_to;
@@ -310,33 +312,25 @@ export const MessageContent = memo(function MessageContent({
         resources={shownResources}
         onOpen={onOpen}
       />
-      {pending && (
+      {pending && showProgress && (
         <ReplyProgress
           snapshot={snapshot}
           hasContent={Boolean(body.trim() || parts.length || shownResources?.length)}
           question={question}
           onStop={onStop}
-          showStopImmediately={showStopImmediately}
+          activeStep={activeStep}
         />
       )}
     </>
   );
 });
 
-const progressLabel: Record<NonNullable<ReplySnapshot["stage"]>, string> = {
-  waiting_model: "等待模型响应",
-  thinking: "正在思考",
-  generating_web: "正在生成网页",
-  preview_ready: "预览已保存",
-  responding: "正在回答",
-};
-
-function ReplyProgress({ snapshot, hasContent, question, onStop, showStopImmediately }: {
+function ReplyProgress({ snapshot, hasContent, question, onStop, activeStep }: {
   snapshot: ReplySnapshot | null;
   hasContent: boolean;
   question?: number | null;
   onStop: Props["onStop"];
-  showStopImmediately?: boolean;
+  activeStep?: string;
 }) {
   const started = useRef(Date.now());
   const lastUpdate = useRef(started.current);
@@ -359,9 +353,11 @@ function ReplyProgress({ snapshot, hasContent, question, onStop, showStopImmedia
   const silence = now - lastUpdate.current;
   const stalled = silence >= 15_000;
   const stage = snapshot?.stage ?? "waiting_model";
-  const showLabel = stalled || !hasContent || stage === "generating_web" || stage === "thinking";
-  if (hasContent && elapsed < 700 && !showStopImmediately && !showLabel) return null;
-  if (!showLabel && (question == null || !onStop)) return null;
+  if (elapsed < 700 && !activeStep) return null;
+  const status = stalled ? "暂未收到新内容" : activeStep ? activeStep + "…"
+    : stage === "generating_web" ? "正在生成网页…"
+    : stage === "preview_ready" ? "正在准备预览…"
+    : hasContent ? "正在继续…" : "正在准备结果…";
   async function stop(question: number) {
     setStopping(true);
     try {
@@ -372,13 +368,10 @@ function ReplyProgress({ snapshot, hasContent, question, onStop, showStopImmedia
   }
   return (
     <div className="reply-progress">
-      {showLabel && (
-        <span className="reply-progress-label" role="status">
-          {!stalled && <ProgressPulse />}
-          <FeedbackLabel value={stalled ? "暂未收到新内容" : progressLabel[stage]} />
-        </span>
-      )}
-      {stalled && <span>· 已等待 {Math.floor(silence / 1_000)} 秒</span>}
+      <span className="reply-progress-label" role="status">
+        {!stalled && <ProgressPulse />}
+        <FeedbackLabel value={status} />
+      </span>
       {question != null && onStop && (
         <button className="quiet" type="button" disabled={stopping} onClick={() => void stop(question)}>
           {stopping ? "正在停止" : "停止回答"}

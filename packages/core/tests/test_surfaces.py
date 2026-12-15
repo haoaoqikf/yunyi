@@ -235,7 +235,7 @@ def test_run_surface_reports_evidence_and_settles(tmp_path, vault):
         assert run["message"] == data["messages"][0]["id"]
         assert run["payload"]["calls"] == 2
         assert "budget" not in run["payload"]
-        steps = app.handlers["agent.steps"](run=run["run"])["steps"]
+        steps = app.handlers["runs.inspect"](question=run["message"])["workScene"]["progress"][0]["steps"]
         assert [(step["title"], step["state"]) for step in steps] == [("list_items", "完成")] * 2
         assert run["payload"]["step"] == "list_items"
         assert run["phase"] == "settled"
@@ -265,7 +265,7 @@ def test_steps_match_parallel_calls_by_id_and_preserve_old_records(tmp_path, vau
                     (run, 6, "result", "search_web", "完成", "a"),
                 ],
             )
-        steps = app.handlers["agent.steps"](run=run)["steps"]
+        steps = app.handlers["runs.inspect"](question=question)["workScene"]["progress"][0]["steps"]
         assert [(step["seq"], step["state"]) for step in steps] == [
             (1, "完成"), (3, "完成"), (4, "待核实"),
         ]

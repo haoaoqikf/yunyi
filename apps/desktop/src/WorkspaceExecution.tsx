@@ -108,9 +108,8 @@ export function WorkspaceExecution({question, online, visible, revision, stream,
   const answer = selected ? projected.find(m => m.reply_to === selected.id) : undefined;
   const page = <section className="execution-results" aria-label="当前成果">
     <header><h2>当前成果</h2>{selected && selected.id !== latest?.id && <span className="execution-version-label">{selection ? "历史轮次" : "保留上一份可用成果"}</span>}</header>
-    {selected && selected.id !== scene?.root && <p className="execution-subtitle">{selected.body}</p>}
     {answer ? <MessageContent key={selected?.id} message={answer} stream={stream} onGrow={ignore}
-      visible={visible} resources={answer.resources} onOpen={onOpen} />
+      visible={visible} resources={answer.resources} onOpen={onOpen} showProgress={false} />
       : <p className="execution-subtitle" role="status">{selected?.detail.error || "成果准备好后会显示在这里。"}</p>}
     {sources.length > 0 && <section className="execution-sources" aria-label="已登记材料">
       <h3>已登记材料</h3><ul>{sources.map(ref => <li key={ref.id+"/"+ref.version}>
@@ -149,7 +148,7 @@ export function WorkspaceExecution({question, online, visible, revision, stream,
   return <section className="workspace-root-view execution-scene" aria-label="工作现场" data-execution-root={root}
     aria-busy={online && !scene && !failure}>
     <header className="execution-heading"><div>
-      <p>工作现场</p><h1 ref={title} tabIndex={-1}>{scene?.title || "正在读取任务"}</h1>
+      <p>工作现场</p><h1 ref={title} tabIndex={-1}>{scene ? "任务执行" : "正在读取任务"}</h1>
     </div>{scene && <Button variant="quiet" onClick={()=>onLocate(selected?.id ?? scene.root)}>查看原问题</Button>}</header>
     {!online && <p role="status">已保留工作现场。重新连接后刷新进度。</p>}
     {failure && <p role="status">{failure} <Button variant="quiet" onClick={()=>void load()}>重试</Button></p>}

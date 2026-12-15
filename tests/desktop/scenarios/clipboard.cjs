@@ -76,6 +76,7 @@ async function clipboard(page, { alreadyDelivered = false } = {}) {
   await paste("网页");
   console.log("PASS 选区右键只有复制，实际粘贴文本正确；Ctrl+C / Ctrl+V 保持正常");
 
+  await page.getByRole("button", {name:"对话记录",exact:true}).click();
   const userCopy = user.getByRole("button", { name: "复制提问", exact: true });
   await userCopy.focus();
   assert.equal(await userCopy.evaluate(node => getComputedStyle(node.parentElement).opacity), "1");

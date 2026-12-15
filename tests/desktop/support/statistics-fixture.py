@@ -256,6 +256,8 @@ def main():
             "可以核对当前视图的记录。",
             {"kind":"tool", "name":"present_workspace", "args":{"view":"sources"}},
             "这条数据的出处可以在当前工作台核对。",
+            "十二月的原表金额为 150。",
+            "护城河是企业抵抗竞争的能力。",
         ]
     elif args.scroll_performance:
         responses = [reading_polish()[0], {"kind": "text", "text": "正在输出滚动验收回复。", "delay": 3}]

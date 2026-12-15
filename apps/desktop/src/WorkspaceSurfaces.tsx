@@ -374,11 +374,13 @@ export function InlineWorkspaceContext({host, progress, discovery}: {
   </>;
 }
 
-export function WorkspaceSurfaces({ host, visible, enabled, panelInThread }: {
+export function WorkspaceSurfaces({ host, visible, enabled, panelInThread, tableMonths, response }: {
   host: ReturnType<typeof useWorkspaceSurfaces>;
   visible: boolean;
   enabled: boolean;
   panelInThread: boolean;
+  tableMonths?: ReadonlyMap<string,number>;
+  response?: ReactNode;
 }) {
   const { session, parked, recent, closeVisible, setPanelOutlet } = host;
   const frames = new Map<number, Session>();
@@ -388,6 +390,7 @@ export function WorkspaceSurfaces({ host, visible, enabled, panelInThread }: {
     if (!active && frame.view.kind === "panel") return null;
     return <SurfaceFrame key={frame.id} id={frame.id} view={frame.view}
       hidden={!active} enabled={active && enabled}
+      tableMonths={tableMonths?.get(frame.view.key)} response={active ? response : null}
       onClose={() => { if (active) closeVisible?.(); }}
       automatic={frame.automatic} entry={frame.entry}
       panelOutlet={active && panelInThread ? setPanelOutlet : undefined}
@@ -395,7 +398,7 @@ export function WorkspaceSurfaces({ host, visible, enabled, panelInThread }: {
   })}</>;
 }
 
-function describe(view: Surface, enabled: boolean): {
+function describe(view: Surface, enabled: boolean, tableMonths?: number): {
   name: string;
   title: string;
   glyph?: ReactNode;
@@ -407,7 +410,7 @@ function describe(view: Surface, enabled: boolean): {
     return {
       name: `${resource.name} 资源面板`, title: resource.name,
       glyph: <KindIcon kind={resource.kind} />, kind: resourceKindLabel(resource),
-      content: <ResourceContent resource={resource} active={enabled} />,
+      content: <ResourceContent resource={resource} active={enabled} tableMonths={tableMonths} />,
     };
   }
   if (view.kind === "web") return {
@@ -424,7 +427,7 @@ function describe(view: Surface, enabled: boolean): {
   };
 }
 
-function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, panelOutlet }: {
+function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, panelOutlet, tableMonths, response }: {
   id: number;
   view: Surface;
   enabled: boolean;
@@ -433,6 +436,8 @@ function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, pa
   entry?: MotionRect;
   onClose: () => void;
   panelOutlet?: (node: HTMLDivElement | null) => void;
+  tableMonths?: number;
+  response?: ReactNode;
 }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const wasVisible = useRef(false);
@@ -462,7 +467,7 @@ function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, pa
     return () => document.removeEventListener("keydown", onKey);
   }, [enabled, onClose]);
 
-  const { name, title, glyph, kind, content } = describe(view, enabled);
+  const { name, title, glyph, kind, content } = describe(view, enabled, tableMonths);
   return (
     <aside className="resource-panel" hidden={hidden} aria-label={name} data-web={view.kind === "web" || undefined} data-figure={view.kind === "panel" || undefined}>
       <SurfaceEntrance animateIn={!automatic && view.kind !== "web"}>
@@ -477,7 +482,9 @@ function SurfaceFrame({ id, view, enabled, hidden, automatic, entry, onClose, pa
       </SurfaceEntrance>
       {enabled && entryTrace && <ContentTransitionTrace key={entryTrace.key} trace={entryTrace} onDone={clearEntryTrace} />}
       <div className="resource-body">{view.kind === "web" ? <WebPreview id={id} url={view.url} enabled={enabled} />
-        : view.kind === "panel" && panelOutlet ? <div className="preview-figure" ref={panelOutlet} /> : content}</div>
+        : view.kind === "panel" && panelOutlet ? <div className="preview-figure" ref={panelOutlet} />
+        : view.kind === "resource" && /\.(csv|xlsx)$/i.test(view.resource.name)
+          ? <div className="table-reading-results" data-combined={Boolean(response) || undefined}>{content}{response}</div> : content}</div>
     </aside>
   );
 }

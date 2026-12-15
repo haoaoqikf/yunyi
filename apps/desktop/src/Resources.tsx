@@ -28,7 +28,7 @@ const labels: Record<ResourceReference["kind"], string> = {
 };
 
 export function resourceKindLabel(ref: ResourceReference) {
-  return labels[ref.kind] ?? "资源";
+  return ref.kind === "document" && /\.(csv|xlsx)$/i.test(ref.name) ? "表格" : labels[ref.kind] ?? "资源";
 }
 
 export function KindIcon({ kind }: { kind: ResourceReference["kind"] }) {

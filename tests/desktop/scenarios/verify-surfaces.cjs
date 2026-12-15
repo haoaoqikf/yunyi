@@ -1,5 +1,5 @@
 /**
- * 桌面验收：授权卡与执行进度挂载在触发它的消息下；授权后显示结果与执行步骤；
+ * 桌面验收：授权卡和实时状态在当前结果区可达；完成后从工作现场看步骤；
  * 重开后记录仍可回看但不再可操作。
  *
  * 前置：以 `--remote-debugging-port=39333` 启动的桌面应用，数据目录由
@@ -77,41 +77,37 @@ async function main() {
   );
   await page.press("textarea", "Enter");
 
-  const article = page.locator("article", { hasText: "把结论写到 验收.md" }).first();
+  const article = page.locator('article[data-result="action"]').first();
   const trust = article.locator('section[aria-label="授权云仪使用全部功能"]');
   await trust.waitFor();
   check(
     (await article.locator('section[aria-label="授权云仪使用全部功能"]').count()) === 1,
-    "授权卡出现在触发它的那条消息下，而不是对话末尾",
+    "授权卡独立显示，不重复呈现输入指令",
   );
   const scope = await trust.innerText();
   check(scope.includes("本地文件") && scope.includes("PowerShell"), "授权卡列出完整范围");
 
-  const run = article.locator(".surface-run");
+  const run = article.locator(".task-status");
   await run.waitFor();
   check((await run.innerText()).includes("等待你的确认"), "进度卡显示等待授权");
   await shot("trust-before");
 
   await trust.getByRole("button", { name: "永久授权全部功能" }).click();
-  const result = article.locator('xpath=following-sibling::article[1][@data-author="assistant"]');
-  const completed = result.getByRole("button", { name: "执行过程", exact: true });
-  await completed.waitFor({ timeout: 45000 });
+  await page.getByRole("button", { name: "工作现场", exact: true }).waitFor({timeout:45000});
   check(fs.readFileSync(target, "utf8") === "界面验收写入。", "授权后写入生效");
-  await completed.click();
-  await result.locator(".run-steps").getByText("写入文件", { exact: true }).waitFor();
-  check(true, "展开后可查看已执行的写入步骤");
-  check(
-    (await trust.innerText()).includes("已永久授权全部功能"),
-    "授权结果留在同一张卡上",
-  );
   check((await trust.getByRole("button").count()) === 0, "决定后不再可操作");
+  await page.getByRole("button", {name:"工作现场",exact:true}).click();
+  const scene = page.getByRole("region",{name:"工作现场",exact:true});
+  await scene.getByRole("button",{name:/查看执行步骤/}).first().click();
+  await scene.getByText(/写入文件/).waitFor();
+  await page.getByRole("button",{name:"返回对话",exact:true}).click();
   await shot("trust-after");
 
   // 重开后记录仍可回看，但已决定的实例没有动作。
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector("textarea");
   await page.waitForSelector('section[aria-label="授权云仪使用全部功能"]');
-  check((await page.locator(".surface-run").count()) >= 1, "重开后仍可回看执行进度");
+  check((await page.locator(".task-status").count()) === 0, "重开后不重放已完成的进度");
   check(
     (await page.locator('section[aria-label="授权云仪使用全部功能"] button').count()) === 0,
     "重开后已决定的记录不可操作",

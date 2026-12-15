@@ -130,8 +130,8 @@ def test_task_continues_past_previous_request_and_tool_limits(tmp_path):
         sent = h.chat("整理我关注的事项")
         assert h.reply_to(sent["id"])["body"] == "事项整理完毕。"
         run = h.surface("run", pending=False)
-        assert run["payload"]["calls"] == run["payload"]["step_count"] == 13
-        steps = h.core.request("agent.steps", {"run": run["run"]})["steps"]
+        assert run["payload"]["calls"] == 13
+        steps = h.core.request("runs.inspect", {"question": run["message"]})["workScene"]["progress"][0]["steps"]
         assert [step["summary"] for step in steps] == ["没有已登记的关注事项。"] * 13
         assert len(h.provider.requests) >= 14
         assert not run["actions"]
@@ -161,6 +161,6 @@ def test_stop_prevents_next_tool_call(tmp_path):
         settled = h.surface("run", pending=False)
         assert settled["payload"]["state"] == "已取消"
         assert not settled["actions"]
-        steps = h.core.request("agent.steps", {"run": run["run"]})["steps"]
+        steps = h.core.request("runs.inspect", {"question": run["message"]})["workScene"]["progress"][0]["steps"]
         assert len(steps) == 1
         assert steps[0]["state"] == "完成"

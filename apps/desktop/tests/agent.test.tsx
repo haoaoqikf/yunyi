@@ -22,24 +22,18 @@ const running: Surface = {
   created: "今天", decided: null,
 };
 
-it("按需读取过程，停止动作可在生成期间使用，完成后自动收起", async () => {
-  vi.mocked(call).mockResolvedValue({ steps: [{ seq: 1, title: "search_web", state: "完成" }] });
+it("只显示当前步骤和停止；完成后不留下旧步骤入口", async () => {
   const act = vi.fn(async () => {});
-  const { rerender } = render(<RunSurface surface={running} act={act} busy />);
+  const {rerender} = render(<RunSurface surface={running} act={act} busy={false} />);
+  expect(screen.getByRole("status").textContent).toBe("搜索网页…");
   expect(call).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "执行过程" }));
-  expect((await screen.findByRole("listitem")).textContent).toContain("搜索网页");
-  expect(call).toHaveBeenCalledWith("agent.steps", { run: 3 });
-  fireEvent.click(screen.getByRole("button", { name: "停止" }));
+  fireEvent.click(screen.getByRole("button", {name:"停止", exact:true}));
   expect(act).toHaveBeenCalledWith("stop");
 
   rerender(<RunSurface
-    surface={{ ...running, phase: "settled", actions: [], payload: { state: "完成" } }}
-    act={act}
-    busy={false}
-  />);
-  expect(screen.queryByRole("listitem")).toBeNull();
-  expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "执行过程" }));
-  expect(await screen.findByRole("listitem")).toBeTruthy();
+    surface={{...running, phase:"settled", actions:[], payload:{state:"完成"}}}
+    act={act} busy={false} />);
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("button", {name:"停止"})).toBeNull();
+  expect(screen.queryByRole("button", {name:"执行过程"})).toBeNull();
 });

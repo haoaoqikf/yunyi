@@ -112,3 +112,5 @@ npm run test:e2e:desktop -- delivery
 - 统一内容呈现重点验收：`browser reading-polish` 使用真实 CSV 筛选并联查同批 PDF，同时检查宽窗对照、窄窗切换、保留第 2 页和草稿；`browser composition` 核验同一组合面板参数与焦点。
 
 - `npm run test:e2e -- browser execution-scene`：真实核心和受控模型测试任务进度、普通聊天往返、Markdown 成果版本、独立并发局部失败、窄窗、重启自动恢复、发现按需打开、迟到导航与失效数据。设置 `YUNYI_SCENE_EVIDENCE` 可保存现场截图；计时基于本地隔离场景。
+
+- 主区直开已登记 CSV/XLSX 或内置表格：运行 `browser intent-workspace` 核对切换、原表、日期筛选与查看状态；设置 `YUNYI_VERIFY_INLINE_TABLE=1` 后运行 `browser reading-polish` 核对已有内置表格演进到主区及对话记录恢复。两个直开动作都不得发新模型请求。详细步骤从「工作现场」检查，旧消息旁不再有执行折叠。

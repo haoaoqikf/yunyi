@@ -7,6 +7,8 @@ export interface ResourceViewState {
   page?: number;
   zoom?: number;
   webParams?: WebParams;
+  sheet?: number;
+  months?: number;
 }
 
 type WebParams = Record<string, string | number | boolean>;

@@ -41,6 +41,7 @@ def current_detail(detail):
     result = {**detail}
     result.pop("component", None)
     result.pop("chart", None)
+    result.pop("table_context", None)  # bounded model context is not a view payload
     if "components" in detail:
         records = detail["components"]
         result["components"] = [

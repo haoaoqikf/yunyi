@@ -116,7 +116,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await businessShot(page, "W01", "ceo-delivery-discovery");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await ask("先给我看今天最重要的三件事");
-  const waiting = page.locator(".reply-progress-label").filter({ hasText: "等待模型响应" });
+  const waiting = page.locator(".reply-progress-label").filter({ hasText: "正在准备结果…" });
   await waiting.waitFor();
   const dot = waiting.locator("[data-motion]");
   assert(await dot.isVisible(), "静止状态仍有可见等待标识");
@@ -171,60 +171,32 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await brief.waitFor();
   const briefReply = page.locator('article[data-author="assistant"][data-status="完成"]').filter({ has: brief });
   await briefReply.getByText("交付摘要已生成，是模拟资料。", { exact: true }).waitFor();
-  const process = page.getByRole("button", { name: "执行过程", exact: true }).last();
-  await process.click();
-  const steps = page.locator(".run-steps li");
-  await steps.first().waitFor();
-  const lastRunEvent = events.filter(packet => packet.name === "surface.updated"
-    && packet.data?.surface?.kind === "run").at(-1);
-  assert(lastRunEvent, "process view must have emitted a real surface event");
-  const visibleSteps = await steps.count();
-  await page.evaluate(event => {
-    window.__deliveryDispatch(event);
-    window.__deliveryDispatch(event);
-  }, lastRunEvent);
-  assert.equal(await steps.count(), visibleSteps);
-  assert.equal(await page.getByRole("button", { name: "执行过程", exact: true }).count(), 1);
-  record(104, "相同执行状态重投不重复渲染", "实际核心的同一进度事件重放两次，单个运行卡和步骤数不膨胀");
-  assert.deepEqual(await steps.locator(".run-step-title span").allTextContents(),
-    ["搜索对话历史", "生成网页", "生成网页"]);
-  assert.deepEqual(await steps.locator(".run-step-title small").allTextContents(), ["执行失败"]);
-  assert.equal(await steps.nth(1).locator(".run-step-title small").innerText(), "执行失败");
-  assert.equal(await steps.nth(2).locator(".run-step-summary").innerText(), "网页已保存，可在回答中打开。");
-  assert.equal(await briefReply.getByRole("button", { name: /never-saved-brief/ }).count(), 0);
-  assert.doesNotMatch(await steps.allInnerTexts().then(rows => rows.join("\n")),
-    /search_history|create_web_artifact|never-saved-brief|resource:|\{"/);
-  record(8, "执行过程如实展示多工具、失败与恢复，不露原始协议",
-    "同一回答先查历史，再生成空网页失败，随后成功保存；步骤按实际顺序显示，失败不生成入口、参数不外露");
-  await process.click();
-  await steps.first().waitFor({ state: "hidden" });
-  // Test an interior reading anchor, not the tail clamp when there is no content below the trigger.
+  assert.equal(await briefReply.locator(".reply-progress").count(), 0);
+  await page.getByRole("button", {name:"工作现场",exact:true}).click();
+  const workScene = page.getByRole("region",{name:"工作现场",exact:true});
+  const stepControl = workScene.getByRole("button",{name:/查看执行步骤/}).first();
+  await stepControl.focus();
+  await stepControl.press("Enter");
+  const visibleSteps = workScene.getByRole("region",{name:"工作进度"}).locator("ol li");
+  await visibleSteps.nth(2).waitFor();
+  assert.match(await visibleSteps.nth(0).innerText(), /搜索对话历史/);
+  assert.match(await visibleSteps.nth(1).innerText(), /生成网页.*失败/s);
+  assert.match(await visibleSteps.nth(2).innerText(), /网页已保存/);
+  const event = events.filter(packet=>packet.name==="surface.updated" && packet.data?.surface?.kind==="run").at(-1);
+  assert(event);
+  await page.evaluate(packet=>{window.__deliveryDispatch(packet);window.__deliveryDispatch(packet);},event);
+  assert.equal(await visibleSteps.count(),3);
+  record(104, "重投执行事件不重复步骤", "真实核心事件重复到达，工作现场仍只展示三步。");
+  assert.doesNotMatch(await visibleSteps.allInnerTexts().then(rows=>rows.join("\n")), /search_history|create_web_artifact|resource:/);
+  record(8, "工作现场保留实际步骤", "按顺序展示历史、失败和已保存的网页；主结果不嵌入步骤。");
+  await stepControl.press("Enter");
+  await visibleSteps.first().waitFor({state:"hidden"});
+  assert(await stepControl.evaluate(el=>el===document.activeElement));
+  await page.getByRole("button",{name:"返回对话",exact:true}).click();
+  await briefReply.waitFor();
   await ask("补充核对各批次的档案说明");
-  const appendix = page.locator('article[data-author="assistant"][data-status="完成"]')
-    .getByText(/附录第 12 条/);
-  await appendix.waitFor();
-  await process.evaluate(el => el.scrollIntoView({block: "center", behavior: "instant"}));
-  await process.click();
-  await steps.first().waitFor();
-  await process.scrollIntoViewIfNeeded();
-  const top = (await process.boundingBox()).y;
-  await process.click();
-  await steps.first().waitFor({ state: "hidden" });
-  await page.waitForFunction(() => document.querySelectorAll(".run-steps li").length === 0);
-  const endTop = (await process.boundingBox()).y;
-  assert.ok(Math.abs(top - endTop) <= 4, `折叠后触发位置偏移 ${endTop - top}px`);
-  await appendix.waitFor({state: "attached"});
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const duration = await process.locator("svg").evaluate(el => getComputedStyle(el).transitionDuration);
-  assert(Number.parseFloat(duration) <= 0.001, "reduced motion transition must be effectively disabled");
-  await process.press("Enter");
-  await steps.first().waitFor();
-  await assertReduced(process);
-  await process.press("Escape");
-  assert(await process.evaluate(el => el === document.activeElement));
-  await steps.first().waitFor({ state: "hidden" });
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  record(9, "折叠不跳到另一段消息", "长晨报后同一折叠触发位置偏移不超过 4px");
+  await page.getByText(/附录第 12 条/).waitFor();
+  record(9, "步骤收起保留焦点", "在工作现场按键展开和收起，返回后仍可继续原结果。");
   const layout = page.locator(".layout");
   assert.equal(await layout.getAttribute("data-discovery-visible"), "true");
   await discovery.getByRole("button", { name: "全部忽略", exact: true }).click();
@@ -757,6 +729,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(95, "无匹配提示明确，清除能返回列表", "历史搜索没有结果；清除后晨间问答重新可见");
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button",{name:"对话记录",exact:true}).click();
   const answer = page.locator('article[data-author="assistant"]').filter({ hasText: "交付摘要已生成，是模拟资料。" });
   const copy = answer.getByRole("button", { name: "复制回答", exact: true });
   await copy.focus();
@@ -767,12 +740,6 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     await assertContrast(answer.getByText("交付摘要已生成，是模拟资料。", { exact: true }));
     await copy.press("Shift");
     await assertContrast(copy, true);
-    await process.press("Enter");
-    await steps.first().waitFor();
-    await assertContrast(process, true);
-    await assertContrast(steps.nth(1).locator(".run-step-title small"));
-    await process.press("Escape");
-    await steps.first().waitFor({ state: "hidden" });
   }
   await switchAppearance("system");
   await editor.fill("");
@@ -928,7 +895,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await activeDelay.click();
   await downstream.waitFor({ state: "hidden" });
   record(68, "减少动效时反馈仍可读，交互与焦点不断",
-    "Chromium reduce 下等待指示静止且可见；执行过程可键盘展开关闭并保留焦点，窄窗预览可键盘开关并回到对话，仍可逐步看到流程节点并操作下游");
+    "Chromium reduce 下等待指示静止且可见；工作现场的步骤可键盘展开关闭并保留焦点，窄窗预览可键盘开关并回到对话，仍可逐步看到流程节点并操作下游");
   record(37, "键盘和点击可打开或收起延误下游", "从图上选审批延误，只列设备联调而不列其上游安装；再次选择可收起");
   await ask("打开历史");
   await search.fill("今日交付.csv");
@@ -995,7 +962,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   }
   await switchAppearance("system");
   record(67, "真实外观切换后组件可读、可操作，工作现场不丢",
-    "从设置分别切到浅色和深色；实测对话与执行过程、PDF 同一页画布、CSV 表头及表单、统计图重新着色、图表浮层还焦与情景滑块，使用实际焦点与色彩");
+    "从设置分别切到浅色和深色；实测结果、工作现场、PDF 同一页画布、CSV 表头及表单、统计图重新着色、图表浮层还焦与情景滑块，使用实际焦点与色彩");
   await scenarioSlider.focus();
   const old = (await snapshot()).version;
   for (let i = 0; i < 20; i++) await scenarioSlider.press("ArrowRight");
@@ -1108,7 +1075,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(120, "待命普通问答不自动启动工作台", "待命直接提问收到自然回复，没有附加工作台或预览");
   await ask("核对供应侧记录的缺字段问题，只说明结论。");
   const explanatoryText = "报表说明：供应侧有缺失字段，不能拿缺值计算。";
-  const invalidQuery = page.locator('article[data-author="user"]').filter({ hasText: "核对供应侧记录的缺字段问题" });
+  const invalidQuery = page.locator('article[data-result="action"]').filter({has:page.getByRole("button",{name:"重试",exact:true})});
   const badResult = page.getByText(explanatoryText, { exact: true });
   const failedHint = invalidQuery.getByRole("button", { name: "重试", exact: true });
   const detailPreserved = await Promise.race([

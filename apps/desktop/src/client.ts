@@ -261,6 +261,9 @@ export interface ChatMessage {
     workbench?: number;
     structured?: number;
     retry_flowchart?: true;
+    navigation?: "table";
+    table_panel?: {id: number; block: number; title: string};
+    work_scene?: number;
     permission?: string;
     resolved?: string;
     target?: string[];
@@ -327,7 +330,6 @@ export interface Surface {
     note?: string;
     state?: string;
     calls?: number;
-    step_count?: number;
     step?: string;
     workdir?: string;
     items?: {

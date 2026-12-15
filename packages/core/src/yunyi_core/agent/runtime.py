@@ -753,11 +753,13 @@ class Runtime:
         if token.cancelled:
             return Outcome(cancelled=True)
         with self.store.connect() as db:
-            body = db.execute("SELECT body FROM message WHERE id=?", (question,)).fetchone()["body"]
+            source = db.execute("SELECT body,detail FROM message WHERE id=?", (question,)).fetchone()
+        body = source["body"]
+        table_read_only = bool(json.loads(source["detail"] or "{}").get("table_context"))
         inquiry = capability_state.question_kind(body) is not None
         default_workspace = self._workspace()
         former_request = workspace_followup_request(self.store, item, question, body)
-        read_policy = explicit_read_only(body) or explicit_read_only(former_request)
+        read_policy = table_read_only or explicit_read_only(body) or explicit_read_only(former_request)
         writable = not read_policy
         run = self._create_run(question, item, workdir or "")
         if token.cancelled:
@@ -1179,7 +1181,8 @@ class Runtime:
             question = row["question"]
             message = db.execute("SELECT body,detail FROM message WHERE id=?", (question,)).fetchone()
             body = message["body"]
-            read_target = json.loads(message["detail"] or "{}").get("workspace_read_target")
+            detail = json.loads(message["detail"] or "{}")
+            read_target = detail.get("workspace_read_target")
         results = DeferredToolResults()
         response = next((entry for entry in reversed(conversation.messages) if isinstance(entry, ModelResponse)), None)
         call_ids = {part.tool_call_id for part in response.parts if isinstance(part, ToolCallPart)} if response else set()
@@ -1195,7 +1198,7 @@ class Runtime:
                 if "fingerprint" in decision:
                     results.metadata[call_id]["decision_fingerprint"] = decision["fingerprint"]
         ctx = self._context(item, workdir, question, run)
-        read_policy = read_target is not None or explicit_read_only(body)
+        read_policy = bool(detail.get("table_context")) or read_target is not None or explicit_read_only(body)
         writable = not read_policy
         finished_scope = WorkspaceChoice(workdir, read_only=read_target is not None, read_target=read_target or "")
         dispatch = WorkspaceDispatch(

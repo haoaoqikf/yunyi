@@ -21,7 +21,6 @@ export interface SurfaceBodyProps {
   act: Act;
   busy: boolean;
   pendingAction?: string;
-  hideInlineRunStop?: boolean;
   children?: ReactNode;
 }
 
@@ -65,7 +64,6 @@ export function SurfaceSlot({
   busy,
   onOpen,
   error,
-  hideInlineRunStop,
   pendingAction,
   children,
 }: SurfaceBodyProps & { onOpen: () => void; error?: string }) {
@@ -79,7 +77,7 @@ export function SurfaceSlot({
     </section>
   ) : (
     <>
-      <SurfaceHost surface={surface} act={act} busy={busy} pendingAction={pendingAction} hideInlineRunStop={hideInlineRunStop}>{children}</SurfaceHost>
+      <SurfaceHost surface={surface} act={act} busy={busy} pendingAction={pendingAction}>{children}</SurfaceHost>
       {error && <p role="alert">{error}</p>}
     </>
   );
