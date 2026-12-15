@@ -27,7 +27,7 @@ it("只显示当前步骤和停止；完成后不留下旧步骤入口", async (
   const {rerender} = render(<RunSurface surface={running} act={act} busy={false} />);
   expect(screen.getByRole("status").textContent).toBe("搜索网页…");
   expect(call).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", {name:"停止", exact:true}));
+  fireEvent.click(screen.getByRole("button", {name:"停止"}));
   expect(act).toHaveBeenCalledWith("stop");
 
   rerender(<RunSurface
