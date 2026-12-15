@@ -26,7 +26,10 @@ describe("in-app content navigation",()=>{
     expect(layoutCommand("网页宽一点")).toBe("wider");
     expect(layoutCommand("原文移到图表下面")).toBe("stack");
     expect(layoutCommand("恢复刚才的布局")).toBe("undo");
-    expect(layoutCommand("只看最近五年")).toBeUndefined();
+    expect(layoutCommand("并排看")).toBe("compare");
+    for (const command of ["只看最近五年", "展开刚才的对比图", "请对比两种交付趋势，展开对比图"]) {
+      expect(layoutCommand(command)).toBeUndefined();
+    }
     expect(needsLayoutPlanner("把这两块布局重新整理一下")).toBe(true);
     expect(editLayout(initialLayout,"wider")).toEqual({placement:"compare",share:56});
     expect(editLayout({placement:"stack",share:65},"wider")).toEqual({placement:"stack",share:66});

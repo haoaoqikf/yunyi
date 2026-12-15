@@ -68,7 +68,9 @@ export function layoutCommand(text:string): LayoutEdit | undefined {
   if (/恢复(?:刚才|之前|上次)?(?:的)?布局|撤销(?:刚才的)?布局(?:调整)?/.test(text)) return "undo";
   if (/只看(?:这个|该)?(?:网页|预览|原文)|(?:网页|预览|原文)(?:用|改为|改成)?全(?:宽|屏)/.test(text)) return "temporary";
   if (below.test(text) || /(?:放|挪|移)到下面|上下(?:排列|排布)/.test(text)) return "stack";
-  if (compare.test(text) && !/\?|？/.test(text)) return "compare";
+  // A request to compare data or open a comparison chart is not a layout edit.
+  if (!/[?？]/.test(text) && !/^(?:请(?:帮我)?|帮我)?\s*(?:展开|打开|查看|生成|绘制|分析|比较|对比)/.test(text)
+      && /并排|放在(?:旁边|右边)|一边.*一边|^(?:一起|同时|对照)看$/.test(text)) return "compare";
   const delta = /(?:大|宽|高|放大|拉宽|拉高)(?:一?点|一些)?$/.test(text) ? "wider"
     : /(?:小|窄|矮|缩小|缩窄|收窄)(?:一?点|一些)?$/.test(text) ? "narrower" : undefined;
   if (!delta) return;
