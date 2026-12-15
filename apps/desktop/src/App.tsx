@@ -4,7 +4,7 @@ import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink, WebLinkContext } from "./webLink";
-import { boundedShare, contentCommand, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
+import { boundedShare, contentCommand, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, opensChart, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
 import type { ReactNode } from "react";
 import {
   lazy,
@@ -1413,10 +1413,11 @@ export default function App() {
       return;
     }
     const keepJoinedWork = joined && Boolean(rootWorkspace) && !explicitChat;
+    const keepPreviewUntilResult = focusedPreview && !sending.length && opensChart(text);
     const tableContext = viewedTable && !explicitChat && referencesOpenTable(text) ? viewedTable : undefined;
     if (tableContext) {
       setTableFollow({key: tableContext.key, text, after: latestQuestion(data.messages)?.id ?? 0});
-    } else if (focusedPreview && !keepJoinedWork && !decisionPending && !explicitChat && !panelFocus) {
+    } else if (focusedPreview && !keepJoinedWork && !keepPreviewUntilResult && !decisionPending && !explicitChat && !panelFocus) {
       contentHost.pausePreview();
       setPausedScene("preview");
       if (analysisView) setAnalysisView(false);

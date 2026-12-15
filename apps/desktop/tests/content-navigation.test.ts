@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {contentCommand, contextualTarget, editLayout, initialLayout, layoutCommand, needsLayoutPlanner} from "../src/contentNavigation";
+import {contentCommand, contextualTarget, editLayout, initialLayout, layoutCommand, needsLayoutPlanner, opensChart} from "../src/contentNavigation";
 import type {ChatMessage} from "../src/client";
 
 const answer = {id:10, role:"云仪", status:"完成", reply_to:null, item:null, detail:{},
@@ -27,6 +27,8 @@ describe("in-app content navigation",()=>{
     expect(layoutCommand("原文移到图表下面")).toBe("stack");
     expect(layoutCommand("恢复刚才的布局")).toBe("undo");
     expect(layoutCommand("并排看")).toBe("compare");
+    expect(opensChart("展开刚才的对比图")).toBe(true);
+    expect(opensChart("展开这个图，然后按地区重新统计")).toBe(false);
     for (const command of ["只看最近五年", "展开刚才的对比图", "请对比两种交付趋势，展开对比图"]) {
       expect(layoutCommand(command)).toBeUndefined();
     }

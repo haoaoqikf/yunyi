@@ -9,6 +9,9 @@ const opening = /(?:打开|展开|查看|显示|调出|看看)/;
 const compare = /并排|对照|对比|放在(?:旁边|右边)|一边.*一边|一起看|同时看/;
 const below = /(?:放|挪|移)(?:到|在)?(?:图表|工作台|当前(?:结果|分析))?的?下面|上下阅读/;
 const switching = /先不看|切换到|换个任务|离开(?:这|当前)|看看另一个项目/;
+export function opensChart(input: string) {
+  return /^(?:请(?:帮我)?|帮我)?\s*(?:打开|展开|查看|调出)(?:刚才|当前|这个|那个|的|\s)*[^，。！？?!\n]{0,18}(?:图表|图|面板)[。！!]?$/u.test(input.trim());
+}
 export function requestedPlacement(text: string): Placement {
   return below.test(text) ? "stack" : compare.test(text) ? "compare" : switching.test(text) ? "switch" : "temporary";
 }
