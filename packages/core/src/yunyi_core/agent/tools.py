@@ -506,15 +506,22 @@ def register(agent, ctx, *, history_only=False):
         rule = rule.strip()
         if not rule:
             return "偏好内容为空。"
-        ctx.remember(rule)
-        return f"已保存偏好：{rule}"
+        try:
+            ctx.remember(rule)
+        except UserError as exc:
+            return str(exc)
+        return f"已保存基础记忆：{rule}"
 
     @agent.tool_plain
-    def list_memories() -> str:
-        """列出当前保存的偏好与提醒规则，含适用范围和来源消息编号。"""
+    def list_memories(after_id: int = 0, include_inactive: bool = False) -> dict:
+        """按编号列出当前基础记忆，含来源与适用范围；需要后续条目用 next_after。旧版本只在用户要求时查。"""
         if ctx.memories is None:
-            return "当前无法读取偏好。"
-        return _limit(ctx.memories(), 1500)
+            return {"error": "当前无法读取基础记忆。"}
+        eligible = sorted((row for row in ctx.memories()
+                           if row["id"] > after_id and (row["enabled"] or include_inactive)
+                           and row["item"] in (None, ctx.item)), key=lambda row: row["id"])
+        result = eligible[:12]
+        return {"items": result, "next_after": result[-1]["id"] if len(eligible) > len(result) else None}
 
     @agent.tool_plain(requires_approval=True)
     def revise_memory(id: int, rule: str) -> str:

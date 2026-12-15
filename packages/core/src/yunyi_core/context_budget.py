@@ -28,10 +28,6 @@ class ContextBudget:
         return self.window - self.output - self.tools
 
     @property
-    def memory(self) -> int:
-        return min(4000, self.input // 10)
-
-    @property
     def tool_definitions(self) -> int:
         """每次请求都会发送的工具定义。紧凑模式只注册历史工具。
 

@@ -13,10 +13,9 @@ from . import work_scene
 from .workspace_views import LAYOUT_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
 from .errors import UserError
 from .context_budget import estimate_tokens
-from . import checkpoints
+from . import basic_memory, checkpoints
 from .memory_context import (
-    MEMORY_GUIDANCE, active_preferences, history_filter, memory_dependencies,
-    normalize_rule, project_memory,
+    MEMORY_GUIDANCE, history_filter, memory_dependencies, normalize_rule,
 )
 from . import panels
 from .panel_presentation import requested_placement, target_panel
@@ -24,7 +23,7 @@ from .components import MAX_COMPONENTS, current_detail
 from .replies import map_text, parse_reply, presentation_for, references_controls
 from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind
 from .resources import Resources, infer_kind
-from .storage import message
+from .storage import message, setting
 from .streaming_reply import ReplyPreview
 from .surfaces import page as surface_page
 
@@ -355,10 +354,9 @@ def _listed_sources(db, question, where, args):
 HISTORY_BUDGET = 24000
 
 
-def authoritative_facts(db, item, question, *, include_preferences=True):
+def authoritative_facts(db, item):
     """事项、提醒与启用偏好等权威状态；它们先于摘要和历史进入上下文。"""
-    terms = _query_terms(question)
-    facts = active_preferences(db, item, terms) if include_preferences else []
+    facts = []
     if item:
         row = db.execute("SELECT reason,state FROM item WHERE id=?", (item,)).fetchone()
         if row:
@@ -469,10 +467,10 @@ def history_sources(db, item, mid, question, limit=HISTORY_BUDGET):
     return sources
 
 
-def context(db, item, mid, question, *, include_preferences=True, budget=None):
-    """兼容入口：权威状态与按额度裁剪的历史原文。"""
+def context(db, item, mid, question, *, budget=None):
+    """返回当前权威状态和按历史额度选择的原文。"""
     return (
-        authoritative_facts(db, item, question, include_preferences=include_preferences),
+        authoritative_facts(db, item) + basic_memory.enabled_rows(db, item=item),
         history_sources(db, item, mid, question,
                         HISTORY_BUDGET if budget is None else budget),
     )
@@ -803,25 +801,23 @@ class Conversation:
             scene = detail.get("work_scene") if isinstance(detail, dict) else None
             selected_scene = work_scene.context(db, mid, scene) if type(scene) is int else None
             budget = self.providers.context_budget(db) if hasattr(self.providers, "context_budget") else None
-            facts = authoritative_facts(db, item, text, include_preferences=budget is None)
+            facts = authoritative_facts(db, item)
             sources = history_sources(db, item, mid, text) if budget is None else []
             attachments = (
                 self.resources.for_message(mid) if self.resources is not None else []
             )
-            memory_document = None
-            if budget is not None:
-                memory_document, selected_memory = project_memory(
-                    db, item, _query_terms(text), budget.memory,
-                )
-                facts.extend(selected_memory)
-        data = {"事项与启用偏好": facts, "引用原文": sources, "问题": text}
+            all_memory = basic_memory.enabled_rows(db)
+            if not basic_memory.fits(all_memory):
+                raise UserError("基础记忆正在整理容量；请稍后重试，或停用不再需要的旧记忆。")
+            # Scope is an authorization boundary, not relevance ranking.
+            selected_memory = [row for row in all_memory if row["item"] in (None, item)]
+            facts.extend(selected_memory)
+        data = {"事项": [fact for fact in facts if "rule" not in fact],
+                "基础记忆": basic_memory.memory_document(selected_memory), "引用原文": sources, "问题": text}
         if attachments:
             data["本轮附件"] = [
                 {"名称": item["name"], "类型": item["kind"]} for item in attachments[:16]
             ]
-        if memory_document is not None:
-            data["事项与启用偏好"] = [fact for fact in facts if "rule" not in fact]
-            data["基础记忆"] = memory_document
         if focus:
             data["界面焦点"] = focus
         if selected_scene:
@@ -905,7 +901,7 @@ class Conversation:
                 sources = recall(budget.input - size())
                 data["引用原文"] = sources
             if size() > budget.input:
-                raise UserError("当前问题和必要信息超出模型窗口，请缩短问题或调整模型容量后重试。")
+                raise UserError("完整基础记忆和本轮必要信息超出模型窗口，请缩短问题或换用较大窗口的模型。")
         prompt += json.dumps(data, ensure_ascii=False)
         images = []
         for attachment in attachments:
@@ -930,103 +926,95 @@ class Conversation:
         return self._save_memory(rule, item, id, enabled, kind)
 
     def remember(self, text, rule, item):
-        with self.lock:
-            return self._save_memory(rule, item, None, True, None, original=text)
+        return self._save_memory(rule, item, None, True, None, original=text)
 
-    def _save_memory(self, rule, item, id, enabled, kind=None, original=None):
-        if (
-            not isinstance(rule, str)
-            or not rule.strip()
-            or len(rule) > 500
-            or type(enabled) is not bool
-        ):
+    def _save_memory(self, rule, item, id, enabled, kind=None, original=None, question=None):
+        if (not isinstance(rule, str) or not rule.strip() or len(rule) > 500 or type(enabled) is not bool):
             raise UserError("请输入不超过 500 字的明确偏好。")
-        rule = rule.strip()
-        with self.store.connect() as db:
-            db.execute("BEGIN IMMEDIATE")
-            if original is not None:
-                same = db.execute(
-                    "SELECT id FROM memory WHERE item IS ? AND rule=? ORDER BY enabled DESC,id DESC LIMIT 1",
-                    (item, rule),
-                ).fetchone()
-                if same is None:
-                    # 只差句末标点的重复表达仍指向首次记录，并保留首次写法。
-                    for row in db.execute(
-                        "SELECT id,rule FROM memory WHERE item IS ? ORDER BY enabled DESC,id DESC",
-                        (item,),
-                    ):
-                        if normalize_rule(row["rule"]) == normalize_rule(rule):
-                            same, rule = row, row["rule"]
-                            break
-                id = same["id"] if same else None
-            unchanged = False
+        rule = basic_memory.proposed_rule(rule)
+        if enabled and basic_memory.sensitive(rule):
+            raise UserError("这段内容可能包含敏感信息，不保存为每轮都会使用的基础记忆。")
+        for _ in range(3):
+            with self.store.connect() as db:
+                revision = basic_memory.version(db)
+                records = basic_memory.enabled_rows(db, include_disabled=True)
+                choice = setting(db, "model")
+                if item and not db.execute("SELECT 1 FROM item WHERE id=?", (item,)).fetchone():
+                    raise UserError("事项不存在。")
             if id is not None:
-                old = db.execute(
-                    "SELECT item,kind,rule,enabled FROM memory WHERE id=?", (id,)
-                ).fetchone()
+                old = next((row for row in records if row["id"] == id), None)
                 if old is None:
                     raise UserError("记忆不存在。")
-                item, previous_kind, previous_rule, was_enabled = old
-                unchanged = (
-                    rule == previous_rule
-                    and enabled == bool(was_enabled)
-                    and kind in (None, previous_kind)
-                )
-                if unchanged and original is None:
-                    return {"id": id}
-                if kind is None and (rule == previous_rule or previous_kind in ("reminder", "mute")):
-                    kind = previous_kind
-                if previous_rule != rule or not enabled:
-                    db.execute(
-                        "INSERT OR IGNORE INTO retired_rule VALUES (?,?,?)",
-                        (id, item, previous_rule),
-                    )
-            if kind is None:
-                kind = "reminder" if re.search("提醒|通知", rule) else "preference"
-            if kind in ("reminder", "mute"):
-                kind = (
-                    "mute"
-                    if re.search(
-                        "(?:不要|不用|不必|无需|别|停止|关闭|取消|不再).{0,8}(?:提醒|通知)",
-                        rule,
-                    )
-                    else "reminder"
-                )
-            if kind not in ("background", "preference", "goal", "habit", "reminder", "mute"):
+            else:
+                old = next((row for row in reversed(records)
+                            if row["item"] == item and normalize_rule(row["rule"]) == normalize_rule(rule)), None)
+            if old is None and id is None and enabled and (original is not None or question is not None):
+                slot = basic_memory.explicit_slot(rule)
+                if slot:
+                    matches = [row for row in records if row["enabled"] and row["item"] == item
+                               and row["kind"] == "preference" and basic_memory.explicit_slot(row["rule"]) == slot]
+                    if len(matches) == 1:
+                        old = matches[0]
+            scope = old["item"] if old else item
+            new_rule = old["rule"] if old and normalize_rule(old["rule"]) == normalize_rule(rule) else rule
+            category = kind or (old["kind"] if old and (old["rule"] == new_rule or old["kind"] in ("reminder", "mute"))
+                                else "reminder" if re.search("提醒|通知", new_rule) else "preference")
+            if category in ("reminder", "mute"):
+                category = "mute" if re.search(
+                    "(?:不要|不用|不必|无需|别|停止|关闭|取消|不再).{0,8}(?:提醒|通知)", new_rule,
+                ) else "reminder"
+            if category not in basic_memory.KINDS:
                 raise UserError("未知的偏好类型。")
-            if (
-                item
-                and not db.execute("SELECT 1 FROM item WHERE id=?", (item,)).fetchone()
-            ):
-                raise UserError("事项不存在。")
-            source = message(
-                db,
-                "用户",
-                original if original is not None else ("确认偏好：" if enabled else "停用偏好：") + rule,
-                item,
-                detail={"memory": True},
-            )
-            if id is None:
-                id = db.execute(
-                    "INSERT INTO memory(item,rule,enabled,source,kind) VALUES (?,?,?,?,?)",
-                    (item, rule, int(enabled), source, kind),
-                ).lastrowid
-            elif not unchanged:
-                db.execute(
-                    "UPDATE memory SET rule=?,enabled=?,source=?,kind=?,updated=CURRENT_TIMESTAMP WHERE id=?",
-                    (rule, int(enabled), source, kind, id),
+            unchanged = bool(old and old["rule"] == new_rule and bool(old["enabled"]) == enabled
+                             and old["kind"] == category and (not enabled or old["origin"] == "explicit"))
+            if unchanged and original is None and question is None:
+                return {"id": old["id"]}
+            projected = [row for row in records if row["enabled"] and (not old or row["id"] != old["id"])]
+            if enabled:
+                # Reserve up to SQLite's full positive integer width for a new source ID.
+                projected.append({"id": old["id"] if old else -1, "item": scope, "rule": new_rule,
+                                  "kind": category, "origin": "explicit",
+                                  "source": old["source"] if unchanged else 9223372036854775807})
+            capacity = (basic_memory.fit_changes(projected, {old["id"] if old else -1}, self.providers, choice)
+                        if enabled and not unchanged else ([], {}))
+            with self.store.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if basic_memory.version(db) != revision or setting(db, "model") != choice:
+                    continue
+                basic_memory.apply_capacity(db, records, capacity)
+                source = question if question is not None else message(
+                    db, "用户", original if original is not None else ("确认偏好：" if enabled else "停用偏好：") + new_rule,
+                    scope, detail={"memory": True},
                 )
-            if not enabled:
-                db.execute(
-                    "INSERT OR IGNORE INTO retired_rule VALUES (?,?,?)", (id, item, rule)
-                )
-            if original is not None:
-                message(
-                    db, "云仪", ("已保存过这条偏好：" if unchanged else "已记住：") + rule,
-                    item, reply_to=source, detail={"memory": True, "sources": [source]},
-                )
-        self.emit("timeline", {})
-        return {"id": source if original is not None else id}
+                if old is None:
+                    memory_id = db.execute(
+                        "INSERT INTO memory(item,rule,enabled,source,kind) VALUES (?,?,?,?,?)",
+                        (scope, new_rule, int(enabled), source, category),
+                    ).lastrowid
+                else:
+                    memory_id = old["id"]
+                    if not unchanged:
+                        if old["rule"] != new_rule or not enabled:
+                            db.execute("INSERT OR IGNORE INTO retired_rule VALUES (?,?,?)",
+                                       (memory_id, scope, old["rule"]))
+                        # A tool may revise the same record again inside a turn.
+                        if old["source"] == source:
+                            source = message(db, "云仪", "修订基础记忆", scope,
+                                             detail={"memory": True, "sources": [source]})
+                        db.execute(
+                            """UPDATE memory SET rule=?,enabled=?,source=?,kind=?,origin='explicit',
+                               updated=CURRENT_TIMESTAMP WHERE id=?""",
+                            (new_rule, int(enabled), source, category, memory_id),
+                        )
+                if enabled and not unchanged and not basic_memory.fits(basic_memory.enabled_rows(db)):
+                    raise UserError("基础记忆容量检查失败，未保存任何变更。")
+                if original is not None or question is not None:
+                    reply_to = question if question is not None else source
+                    message(db, "云仪", ("已保存过这条偏好：" if unchanged else "已记住：") + new_rule,
+                            scope, reply_to=reply_to, detail={"memory": True, "sources": [reply_to]})
+            self.emit("timeline", {})
+            return {"id": source if original is not None else memory_id}
+        raise UserError("基础记忆刚刚有更新，这次未覆盖，请重试。")
 
     @staticmethod
     def _attachments(payload):
@@ -1319,18 +1307,4 @@ class Conversation:
         return self._save_memory(row["rule"], row["item"], id, False)
 
     def remember_tool(self, rule, item, question):
-        rule = rule.strip()
-        if not rule or len(rule) > 500:
-            raise UserError("请输入不超过 500 字的明确偏好。")
-        kind = "reminder" if re.search("提醒|通知", rule) else "preference"
-        with self.store.connect() as db:
-            id = db.execute(
-                "INSERT INTO memory(item,rule,enabled,source,kind) VALUES (?,?,?,?,?)",
-                (item, rule, 1, question, kind),
-            ).lastrowid
-            message(
-                db, "云仪", "已记住：" + rule, item, reply_to=question,
-                detail={"memory": True, "sources": [question]},
-            )
-        self.emit("timeline", {})
-        return {"id": id}
+        return self._save_memory(rule, item, None, True, question=question)

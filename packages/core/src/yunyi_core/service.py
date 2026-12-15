@@ -12,7 +12,7 @@ from .agent.runtime import Runtime
 from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
 from . import work_scene
-from . import checkpoints, memory_learning, task_board, workspace_history
+from . import basic_memory, checkpoints, memory_learning, task_board, workspace_history
 from .config import Config
 from .conversation import Conversation, locate, timeline
 from .delegation import Delegations
@@ -35,9 +35,17 @@ def explicit_preference(text):
     match = re.fullmatch(
         r"(?:请(?:你)?(?:帮我)?|帮我)?记住\s*[：:，,]?\s*(.+)", text.strip(), re.S
     )
-    if not match:
-        return None
-    rule = match[1].strip()
+    if match:
+        rule = match[1].strip()
+    else:
+        # Standing presentation requests can be spoken as naturally as a preference.
+        # One-off instructions and requests for background work remain ordinary chat.
+        rule = text.strip()
+        if (not re.match(r"^(?:请)?(?:以后|今后|从现在起|默认)", rule)
+                or not re.search(r"回答|回复|解释|总结|周报|汇报|讲解|技术问题|先给例子|先举例", rule)
+                or not re.search(r"简短|精简|简洁|详细|深入|通俗|简单|大白话|先讲|先给|先举|举例|中英文|中文|英文|ELI5", rule, re.I)
+                or re.search(r"定时|提醒|跟踪|监控|每[天日周月]|自动|发送|上传|写入|删除|执行", rule)):
+            return None
     if (
         not rule
         or rule[0] in "了的过着吗：:，,"
@@ -744,11 +752,6 @@ class Service:
         if intent in {"取消移入回收站的强制确认", "移入回收站前不必再确认"}:
             return self._set_trash_confirmation(text, False)
         preference = explicit_preference(text)
-        if not preference and re.fullmatch(
-            r"(?:以后|今后)(?:的)?(?:技术|新闻|工作|学习)?(?:回答|总结|周报|回复)(?:都|请|要|尽量)?"
-            r"(?:简短|简洁|详细|精简)(?:一点|一些)?", intent,
-        ):
-            preference = intent
         if preference:
             if reference and not item:
                 with self.store.connect() as db:
@@ -1033,8 +1036,9 @@ class Service:
             checkpoints.compact(self.store, self.providers, row["item"], row["last"] + 1,
                                 stopping=self.stop)
         if not self.stop.is_set():
-            memory_learning.learn(self.store, self.providers, self.emit, self.surfaces,
-                                  stopping=self.stop)
+            if basic_memory.reconcile_capacity(self.store, self.providers):
+                self.emit("timeline", {})
+            memory_learning.learn(self.store, self.providers, self.emit, stopping=self.stop)
 
     def close(self):
         if getattr(self, "_closed", False):

@@ -90,7 +90,6 @@ def test_mid_window_full_tools_with_long_history_reaches_provider(tmp_path, vaul
 def test_context_budget(window, expected):
     budget = ContextBudget(window)
     assert (budget.output, budget.tools, budget.input) == expected
-    assert budget.memory == min(4000, budget.input // 10)
 
 
 def test_default_window_and_utf8_estimate():
@@ -213,10 +212,8 @@ def test_compaction_persists_usage_and_survives_bad_model_output(store):
         assert checkpoints.latest(db, None, second + 1)["id"] == head["id"]
 
 
-def test_memory_projection_prefers_matching_category_and_preserves_revision(store):
-    import json
-
-    from yunyi_core.memory_context import project_memory
+def test_full_memory_document_preserves_revision(store):
+    from yunyi_core.basic_memory import enabled_rows, memory_document, version
     from yunyi_core.storage import message
 
     with store.connect() as db:
@@ -225,9 +222,7 @@ def test_memory_projection_prefers_matching_category_and_preserves_revision(stor
         db.execute("INSERT INTO memory(rule,enabled,source,kind) VALUES ('周报目标',1,?,'goal')",
                    (first,))
         db.execute("UPDATE memory SET rule='周报简短',source=? WHERE source=?", (latest, first))
-        document, chosen = project_memory(db, None, ["周报"], 68)
-        assert document == {"goal": [{"rule": "周报简短", "source": latest}]}
-        assert chosen[0]["source"] == latest
-        assert estimate_tokens(json.dumps(document, ensure_ascii=False)) <= 68
+        assert memory_document(enabled_rows(db)) == {"goal": [[latest, "周报简短"]]}
+        assert version(db) == 2
         revision = db.execute("SELECT source,rule FROM memory_revision").fetchone()
         assert tuple(revision) == (first, "周报目标")
