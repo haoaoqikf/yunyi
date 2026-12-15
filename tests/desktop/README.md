@@ -116,3 +116,5 @@ npm run test:e2e:desktop -- delivery
 - 主区直开已登记 CSV/XLSX 或内置表格：运行 `browser intent-workspace` 核对切换、原表、日期筛选与查看状态；设置 `YUNYI_VERIFY_INLINE_TABLE=1` 后运行 `browser reading-polish` 核对已有内置表格演进到主区及对话记录恢复。两个直开动作都不得发新模型请求。详细步骤从「工作现场」检查，旧消息旁不再有执行折叠。
 
 - `browser surface-orchestration` 验证生成网页原位直开、语义查找、工作区对照、原状态保留及迟到拦截。使用现有隔离 iframe；外站在 Chromium 下仅验证 WebView2 宿主命令，不访问公网、不发系统外开。设置 `YUNYI_ORCHESTRATION_EVIDENCE` 可留浏览器证据。
+
+用 `npm run test:e2e:browser -- progress` 核对指令反馈、流式预览、窄窗与停止；用 `-- surface-orchestration` 核对等待打开网页时保留现场，停止后迟到响应不覆盖现场。

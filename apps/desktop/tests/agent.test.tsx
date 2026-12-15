@@ -1,39 +1,33 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { RunSurface } from "../src/RunSurface";
-import { call, type Surface } from "../src/client";
+import { CommandStatus } from "../src/CommandStatus";
+import { ReplyStream } from "../src/StreamingReply";
+afterEach(cleanup);
 
-vi.mock("../src/client", async (original) => ({
-  ...(await original<typeof import("../src/client")>()),
-  call: vi.fn(),
-}));
-
-afterEach(() => {
-  cleanup();
-  vi.resetAllMocks();
+it("在输入状态区显示实际步骤，按确切编号停止，完成即移除入口", async () => {
+  const onStop=vi.fn(async ()=>true), onTasks=vi.fn(), onBackground=vi.fn();
+  const stream=new ReplyStream();
+  const props={stream,onStop,onTasks,onBackground,online:true,question:7,sending:true,count:1,waiting:false};
+  const {rerender} = render(<CommandStatus {...props} step="搜索网页"/>);
+  expect(screen.getByRole("status").textContent).toBe("正在搜索网页");
+  fireEvent.click(screen.getByRole("button",{name:"停止"}));
+  expect(onStop).toHaveBeenCalledWith(7);
+  expect(screen.getByRole<HTMLButtonElement>("button",{name:"停止"}).disabled).toBe(true);
+  rerender(<CommandStatus {...props} question={undefined} count={0} sending={false} />);
+  expect(screen.getByRole("status").textContent).toBe("");
+  expect(screen.queryByRole("button",{name:"停止"})).toBeNull();
+  rerender(<CommandStatus {...props} question={undefined} count={0} sending={false} background="task:demo" />);
+  expect(await screen.findByText("已交给后台")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"查看进度"}));
+  expect(onBackground).toHaveBeenCalledWith("task:demo");
 });
 
-const running: Surface = {
-  id: "run:3", run: 3, message: 7, kind: "run", origin: "client",
-  container: "inline", payload: { state: "执行中", step: "search_web" },
-  phase: "pending", state: "待确认", outcome: null,
-  actions: [{ id: "stop", style: "primary" }], revision: 1,
-  created: "今天", decided: null,
-};
-
-it("只显示当前步骤和停止；完成后不留下旧步骤入口", async () => {
-  const act = vi.fn(async () => {});
-  const {rerender} = render(<RunSurface surface={running} act={act} busy={false} />);
-  expect(screen.getByRole("status").textContent).toBe("搜索网页…");
-  expect(call).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", {name:"停止"}));
-  expect(act).toHaveBeenCalledWith("stop");
-
-  rerender(<RunSurface
-    surface={{...running, phase:"settled", actions:[], payload:{state:"完成"}}}
-    act={act} busy={false} />);
-  expect(screen.queryByRole("status")).toBeNull();
-  expect(screen.queryByRole("button", {name:"停止"})).toBeNull();
-  expect(screen.queryByRole("button", {name:"执行过程"})).toBeNull();
+it("并行有任务入口；到达网页预览阶段时只更新底部状态",()=>{
+  const stream=new ReplyStream(), onTasks=vi.fn(), onStop=vi.fn(async()=>true), onBackground=vi.fn();
+  render(<CommandStatus stream={stream} question={9} count={2} online sending={false} waiting={false} {...{onTasks,onStop,onBackground}} />);
+  fireEvent.click(screen.getByRole("button",{name:"查看任务"}));
+  expect(onTasks).toHaveBeenCalledOnce();
+  act(()=>stream.receive({question:9,seq:1,body:"文字",components:[],stage:"preview_ready"}));
+  expect(screen.getByRole("status").textContent).toBe("2 项正在处理");
 });

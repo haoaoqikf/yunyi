@@ -19,6 +19,10 @@ def test_conversation_registers_external_script_and_controls_it():
         sent = h.chat("请建立后台任务，每分钟运行一次并通知我。")
         assert h.act(h.surface("execution_trust"), "grant_all")["applied"]
         task_id = f"task-{sent['id']}"
+        h.wait_status(sent["id"], "完成")
+        handoff = next(message for message in h.timeline()["messages"]
+                       if message["role"] == "云仪" and message.get("reply_to") == sent["id"])
+        assert handoff["detail"]["background_task"] == task_id
         task = h.core.request("background.get", {"id": task_id})
         assert task["runs"] == []
         assert task["source"] == sent["id"]

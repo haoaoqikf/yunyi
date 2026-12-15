@@ -2,7 +2,6 @@ import type { ComponentType, ReactNode } from "react";
 import { Button } from "./design-system/components/Button";
 import { ApprovalSurface } from "./ApprovalSurface";
 import { ConfigSurface } from "./ConfigSurface";
-import { RunSurface } from "./RunSurface";
 import { TasksSurface } from "./TasksSurface";
 import { TableSurface } from "./TableSurface";
 import { FileSurface } from "./FileSurface";
@@ -31,7 +30,7 @@ export interface SurfaceBodyProps {
 export const SURFACE_VIEWS: Record<string, ComponentType<SurfaceBodyProps>> = {
   approval: ApprovalSurface,
   config: ConfigSurface,
-  run: RunSurface,
+  run: ({children}) => <>{children}</>,
   tasks: TasksSurface,
   table: TableSurface,
   file: FileSurface,

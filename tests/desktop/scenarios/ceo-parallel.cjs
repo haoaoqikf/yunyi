@@ -33,10 +33,10 @@ exports.reviewParallel = async function reviewParallel(page, {
   assert((await rpc("timeline")).streams.some(frame => frame.question === firstQuestion));
   record(118, "关预览不终止后台任务", "关闭复核预览后，首条原 question ID 仍然在流");
   await completed(queueText).waitFor();
-  await stream(firstQuestion).getByRole("button", { name: "停止回答", exact: true }).waitFor();
+  await page.locator(".command-status").getByRole("button", {name:"停止",exact:true}).waitFor();
   assert.equal(await completed(queueText).evaluate(el => el.closest("article").previousElementSibling?.id), "msg-" + secondQuestion);
   record(44, "后发请求可以先结束且落在自己的问题下", "排队 3 项已完成，而利用率仍有停止按钮");
-  await stream(firstQuestion).getByRole("button", { name: "停止回答", exact: true }).click();
+  await page.locator(".command-status").getByRole("button", {name:"停止",exact:true}).click();
   await stream(firstQuestion).getByText("回答中断", { exact: true }).waitFor();
   assert(await completed(queueText).isVisible());
   assert.equal(calls.filter(call => call.method === "chat.stop").at(-1)?.params.question, firstQuestion);
@@ -46,7 +46,7 @@ exports.reviewParallel = async function reviewParallel(page, {
   assert(oldFrame, "must replay an actual pre-cancellation frame");
   await page.evaluate(packet => window.__deliveryDispatch(packet), oldFrame);
   await stream(firstQuestion).getByText("回答中断", { exact: true }).waitFor();
-  assert.equal(await stream(firstQuestion).getByRole("button", { name: "停止回答", exact: true }).count(), 0);
+  assert.equal(await stream(firstQuestion).getByRole("button", { name: "停止", exact: true }).count(), 0);
   assert((await rpc("timeline")).streams.every(frame => frame.question !== firstQuestion));
   record(46, "旧流帧在取消后到界面，不恢复渲染", "重放真实取消前的事件，仍显示中断、无停止按钮也无运行流");
 
@@ -57,7 +57,7 @@ exports.reviewParallel = async function reviewParallel(page, {
   const replacement = await questionIn(retryUtilization);
   assert(replacement > secondQuestion);
   await stream(firstQuestion).getByText(slowText, { exact: true }).waitFor();
-  assert.equal(await stream(firstQuestion).getByRole("button", { name: "停止回答", exact: true }).count(), 0);
+  assert.equal(await stream(firstQuestion).getByRole("button", { name: "停止", exact: true }).count(), 0);
   record("compute-text-time", "新查询有独立记录和采样频率", "重新问得到独立编号，注明每 5 分钟；未验真实采样时间字段", "partial");
   record("compute-text-trend", "可查看算力走势的采样口径", "答复保留三点数据及 5 分钟口径，尚未验趋势图或图表口径控件", "partial");
   const failedQuestion = "再查供应侧的独立队列。";
@@ -105,7 +105,7 @@ exports.reviewParallel = async function reviewParallel(page, {
   await cutoffTurn.getByRole("button", { name: "重试", exact: true }).waitFor();
   await stream(cutoffId).getByText("回答中断", { exact: true }).waitFor();
   await stream(cutoffId).getByText(cutoffText, { exact: true }).waitFor();
-  assert.equal(await stream(cutoffId).getByRole("button", { name: "停止回答", exact: true }).count(), 0);
+  assert.equal(await stream(cutoffId).getByRole("button", { name: "停止", exact: true }).count(), 0);
   assert.equal(await completed(cutoffText).count(), 0);
   assert.equal(await page.getByText("本地核心已断开。", { exact: true }).count(), 0);
   await completed(independentText).waitFor();

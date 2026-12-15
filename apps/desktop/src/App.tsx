@@ -1,4 +1,5 @@
 import { decidePresentation, foregroundQuestion, latestQuestion, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
+import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail } from "./Discovery";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
@@ -38,7 +39,7 @@ import {
 import { readAnalysisView, readWorkspaceTask, saveAnalysisView, saveWorkspaceTask, readWorkspaceSources, saveWorkspaceSources, workspaceTaskKey, type WorkspaceProgress, type WorkspaceTask } from "./workspaceTask";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
-import { runNumber, toolLabel } from "./RunSurface";
+import { toolLabel } from "./runLabels";
 import { ModalHost } from "./ModalHost";
 import { panelCommand } from "./panel/command";
 import { PanelFocusContext } from "./panel/focus";
@@ -49,6 +50,7 @@ import { BrandMark } from "./design-system/icons/BrandMark";
 import {
   MessageContent,
   ReplyStream,
+  useReplyReady,
   withPendingReplies,
 } from "./StreamingReply";
 import { MessageResources, ActiveResourcePreview } from "./Resources";
@@ -176,6 +178,9 @@ const firstSampleLabels: Record<string, string> = {
 export default function App() {
   const latestSubmission = useRef(0);
   const [inFlight, setInFlight] = useState(0);
+  const [presentationWait, setPresentationWait] = useState<{ticket:number; label:string; cancelled?:boolean}>();
+  const [retainUntilResult, setRetainUntilResult] = useState<{ticket:number; submission:number}>();
+  const suppressedReplies = useRef(new Set<number>());
   const sendingQuestion = inFlight > 0;
   const [data, setData] = useState(empty);
   const [stream] = useState(() => new ReplyStream());
@@ -479,13 +484,6 @@ export default function App() {
     }
   }
   // Multiple running jobs get a compact summary; their full input stays in the task board/history.
-  const parallelRuns = (data.streams ?? []).flatMap((stream, index): WorkspaceProgress[] => {
-    if (stream.run === undefined) return [];
-    const question = data.messages.find(message => message.id === stream.question);
-    if (!question) return [];
-    return [{ key: `run-${stream.question}`, title: `并行任务 ${index + 1}`,
-      detail: stream.stage === "waiting_model" ? "等待模型" : "执行中" }];
-  });
   const workspaceProgress: WorkspaceProgress[] = [
     ...(taskStructured?.status === "loading" ? [{
       key: workspaceTaskKey({ kind: "structured", id: taskStructured.id }), version: taskStructured.version, title: taskStructured.title, detail: `第 ${taskStructured.version} 版 · 正在核对材料`,
@@ -494,7 +492,6 @@ export default function App() {
       key: workspaceTaskKey({ kind: "analysis", id: taskWorkbench.id }), version: taskWorkbench.version, title: "数据分析",
       detail: `已取回 ${Object.keys(taskWorkbench.series).length} / ${taskWorkbench.countries.length} 个序列`,
     }] : []),
-    ...(parallelRuns.length >= 2 ? parallelRuns : []),
   ];
   const showWorkspaceProgress = panel === "对话" && loaded && online && !decisionPending
     && anchor === null && !data.newer && !focusedPreview && workspaceProgress.length > 0;
@@ -1001,11 +998,20 @@ export default function App() {
     }
   }
   const stopReply = useCallback(async (question: number) => {
+    // A stopped turn no longer has permission to replace the current scene.
+    if (suppressedReplies.current.size >= 96) {
+      const oldest = suppressedReplies.current.values().next().value;
+      if (oldest !== undefined) suppressedReplies.current.delete(oldest);
+    }
+    suppressedReplies.current.add(question);
     try {
-      await call("chat.stop", { question });
+      const result = await call<{requested:boolean}>("chat.stop", { question });
       await refresh();
+      return result.requested;
     } catch (e) {
+      suppressedReplies.current.delete(question);
       setNotice(errorText(e));
+      return false;
     }
   }, [refresh]);
   async function retry(question: number) {
@@ -1063,7 +1069,6 @@ export default function App() {
     invalidatePresentation();
     latestSubmission.current++;
     workspaceTaskRevision.current++;
-    if (analysisView) setAnalysisView(false);
     setTranscript(false);
     setSubmittedIntent(undefined);
     setInput("");
@@ -1231,6 +1236,7 @@ export default function App() {
     setNotice("");
     setContentChoices(null);
     setInFlight(count=>count+1);
+    setPresentationWait({ticket,label:kind === "web" ? "正在打开网页" : kind === "table" ? "正在打开表格" : "正在打开原文"});
     void call<{id?:number;target?:ContentTarget;placement?:Placement;choices?:{target:ContentTarget;label:string;source:number}[];notice?:string}>(
       "workspace.open_content",{text,kind,placement,target,assist},
     ).then(result=>{
@@ -1248,7 +1254,10 @@ export default function App() {
         if (composerRevision.current === revision) setInput(previous=>previous || text);
         setNotice(errorText(error));
       }
-    }).finally(()=>setInFlight(count=>count-1));
+    }).finally(()=>{
+      setInFlight(count=>count-1);
+      setPresentationWait(current=>current?.ticket===ticket ? undefined : current);
+    });
   }
   function dismissContent() {
     const origin = switchOrigin.current;
@@ -1356,6 +1365,7 @@ export default function App() {
       setInput("");
       setNotice("");
       setInFlight(count=>count+1);
+      setPresentationWait({ticket,label:"正在调整布局"});
       void call<{edit:unknown}>("workspace.plan_layout",{text,placement:contentHost.layout.placement})
         .then(({edit:hint})=>{
           if (!isPresentationCurrent(ticket)) return;
@@ -1366,7 +1376,10 @@ export default function App() {
             if (composerRevision.current === revision) setInput(previous=>previous || text);
             setNotice(errorText(error));
           }
-        }).finally(()=>setInFlight(count=>count-1));
+        }).finally(()=>{
+          setInFlight(count=>count-1);
+          setPresentationWait(current=>current?.ticket===ticket ? undefined : current);
+        });
       return;
     }
 
@@ -1413,17 +1426,15 @@ export default function App() {
       return;
     }
     const keepJoinedWork = joined && Boolean(rootWorkspace) && !explicitChat;
-    const keepPreviewUntilResult = focusedPreview && !sending.length && opensChart(text);
+    const leavePreviewOnResult = focusedPreview && !keepJoinedWork && !decisionPending && !explicitChat
+      && !panelFocus && !(sending.length === 0 && opensChart(text));
     const tableContext = viewedTable && !explicitChat && referencesOpenTable(text) ? viewedTable : undefined;
     if (tableContext) {
       setTableFollow({key: tableContext.key, text, after: latestQuestion(data.messages)?.id ?? 0});
-    } else if (focusedPreview && !keepJoinedWork && !keepPreviewUntilResult && !decisionPending && !explicitChat && !panelFocus) {
-      contentHost.pausePreview();
-      setPausedScene("preview");
-      if (analysisView) setAnalysisView(false);
     }
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
+    setRetainUntilResult(leavePreviewOnResult && !tableContext ? {ticket,submission} : undefined);
     const composerAtSubmit = composerRevision.current;
     const taskRevision = workspaceTaskRevision.current;
     const canPresent = () => latestSubmission.current === submission && workspaceTaskRevision.current === taskRevision
@@ -1486,6 +1497,7 @@ export default function App() {
       }
       throw error;
     }).then(async result => {
+      if (suppressedReplies.current.has(result.id)) return;
       if (change?.target) {
         const update = result.panel_change;
         const applied = update && update.revision === change.target.revision &&
@@ -1504,8 +1516,9 @@ export default function App() {
         return;
       }
       if (intent.kind === "workspace" && canPresent()) {
-        // A core-validated new task can claim the visible space immediately.
-        // Fetch its data in parallel instead of awaiting a full timeline first.
+        // Do not take down a usable workbench just to show an empty new one.
+        await refresh();
+        if (!canPresent() || suppressedReplies.current.has(result.id)) return;
         resetPausedScene();
         analysisOrigin.current = readAnchor(thread.current);
         contentHost.closeVisible?.();
@@ -1513,7 +1526,6 @@ export default function App() {
         setWorkspaceFollow(undefined);
         focusWorkspaceTask(intent.task);
         setAnalysisView(true);
-        await refresh();
         return;
       }
       // A simultaneous stream/Surface event can supersede refresh without
@@ -1522,7 +1534,7 @@ export default function App() {
       const refreshed = await refresh();
       const snapshot = refreshed ?? (canPresent() && (intent.kind === "panel" || intent.kind === "utility")
         ? await call<TimelineData>("timeline", {at:pageEnd.current}) : undefined);
-      if (!canPresent()) return;
+      if (!canPresent() || suppressedReplies.current.has(result.id)) return;
       if (intent.kind === "locate") {
         locate(intent.id);
       } else if (intent.kind === "utility") {
@@ -1634,9 +1646,37 @@ export default function App() {
   }
   const byMessage = useMemo(() => indexSurfaces(data.surfaces ?? []), [data.surfaces]);
   const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
-  const reading = useMemo(() => transcript ? messages : readingMessages(messages, relatedReading, submittedIntent), [messages, transcript, relatedReading, submittedIntent]);
+  const foreground = foregroundQuestion(messages, submittedIntent);
+  const candidate = submittedIntent
+    ? (foreground && foreground.id > submittedIntent.after ? foreground : undefined)
+    : foreground;
   const answerByQuestion = useMemo(() => new Map(messages.flatMap((m) =>
     m.role === "云仪" && m.reply_to != null ? [[m.reply_to, m.id] as const] : [])), [messages]);
+  const resultCandidate = candidate && messages.find(message=>message.id === answerByQuestion.get(candidate.id));
+  const hasLiveResult = useReplyReady(stream,candidate?.id);
+  const displayCandidate = presentableReply(resultCandidate) || (hasLiveResult && Boolean(candidate && !suppressedReplies.current.has(candidate.id)));
+  const reading = useMemo(() => {
+    if (transcript) return messages;
+    if (!candidate || displayCandidate || (candidate.status !== "发送中" && candidate.status !== "已取消")) {
+      return readingMessages(messages, relatedReading, submittedIntent);
+    }
+    const previous = submittedIntent?.previous ?? [...messages].reverse().find(message =>
+      message.role === "云仪" && message.reply_to != null && message.reply_to < candidate.id && presentableReply(message))?.reply_to;
+    const kept = previous ? readingMessages(messages,relatedReading,{text:"",after:candidate.id,previous}) : [];
+    // A waiting approval must still be available, without inserting an empty reply.
+    return [...kept,candidate];
+  }, [messages, transcript, relatedReading, submittedIntent,candidate,displayCandidate]);
+  useEffect(()=>{
+    if (!retainUntilResult || !candidate || !displayCandidate) return;
+    if (retainUntilResult.submission !== latestSubmission.current || !isPresentationCurrent(retainUntilResult.ticket)
+        || suppressedReplies.current.has(candidate.id)) return;
+    // Keep special presentation decisions in control of their own approved layouts.
+    if (candidate.status === "已取消" || candidate.status === "失败" || !focusedPreview) return;
+    contentHost.pausePreview();
+    setPausedScene("preview");
+    if (analysisView) setAnalysisView(false);
+    setRetainUntilResult(undefined);
+  },[retainUntilResult,candidate,displayCandidate,isPresentationCurrent,focusedPreview,contentHost,analysisView]);
   function slot(surface: Surface, children?: ReactNode) {
     return <SurfaceSlot key={surface.id} surface={surface} busy={busy}
       pendingAction={pendingSurfaceAction?.id === surface.id ? pendingSurfaceAction.action : undefined}
@@ -1647,18 +1687,7 @@ export default function App() {
   }
   function messageSurfaces(message: number) {
     const attached = byMessage.get(message) ?? [];
-    const runs = new Set(attached.filter((surface) => surface.kind === "run").map(runNumber));
-    return attached.map((surface) => {
-      if (surface.kind === "run") {
-        if (surface.phase === "settled" || transcript) return null;
-        const run = runNumber(surface);
-        const decisions = attached.filter(item => item.kind !== "run" && item.run === run && item.phase === "pending");
-        if (answerByQuestion.has(message) && !decisions.length) return null;
-        return slot(surface, decisions.map(item => slot(item)));
-      }
-      if (!transcript && surface.phase === "pending" && surface.run !== undefined && runs.has(surface.run)) return null;
-      return slot(surface);
-    });
+    return attached.map(surface => surface.kind === "run" ? null : slot(surface));
   }
   function activeStep(question?: number | null) {
     if (question == null) return undefined;
@@ -1720,7 +1749,6 @@ export default function App() {
     && !transcript && (standby || (messages.length === 0 && !data.older && !data.newer))
     && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending && !contentHost.discoveryVisible;
 
-  const submitting = sendingQuestion && !input.trim() && !drafts.length && !data.streams?.length;
   const nativeCaption = isTauri();
   const workspacePending = analysisView && Boolean(workspaceTask) && !selectedWorkspace && loaded
     && (workspaceTask?.kind !== missingWorkspace?.kind || workspaceTask?.id !== missingWorkspace?.id);
@@ -1747,7 +1775,17 @@ export default function App() {
   const followAnswerId = showFollowQuestion ? answerByQuestion.get(showFollowQuestion.id) : undefined;
   const followAnswer = followAnswerId !== undefined ? messages.find(m => m.id === followAnswerId) : undefined;
   const localAnalysisReply = followAnswer && Boolean(followAnswer.detail.structured || followAnswer.detail.workbench);
-  const foreground = foregroundQuestion(messages, submittedIntent);
+  const activeCommands = [...new Set([
+    ...(data.streams ?? []).map(frame=>frame.question),
+    ...data.messages.filter(message=>message.role==="用户" && message.status==="发送中").map(message=>message.id),
+  ])].filter(id=>!data.messages.some(message=>message.id===id && message.status!=="发送中"));
+  const foregroundWaiting = foreground?.status === "等待授权" || Boolean(foreground
+    && byMessage.get(foreground.id)?.some(requiresDecision));
+  const activeCommand = utility?.kind === "execution" || utility?.kind === "tasks" ? undefined
+    : candidate && activeCommands.includes(candidate.id) ? candidate.id
+    : activeCommands.length === 1 ? activeCommands[0] : undefined;
+  const backgroundHandoff = submittedIntent && candidate && resultCandidate?.status === "完成" && resultCandidate.detail.background_task
+    ? candidate.id+":"+resultCandidate.detail.background_task : undefined;
   const tableQuestion = tableFollow && tableFollow.key === activeTable()?.key
     ? messages.find(message => message.role === "用户" && message.id > tableFollow.after && message.body === tableFollow.text)
     : undefined;
@@ -1853,11 +1891,11 @@ export default function App() {
         <WorkspaceSurfaces host={contentHost} visible={panel === "对话" && previewVisible}
           canArrange={canKeepBase && previewVisible} onLayout={changeContentLayout} onDismiss={dismissContent}
           tableMonths={tableMonths}
-          response={tableQuestion && <section className="table-reading-answer" aria-label="表格分析">
+          response={tableQuestion && (presentableReply(tableAnswer) || hasLiveResult || tableQuestion.status === "失败") && <section className="table-reading-answer" aria-label="表格分析">
             <h2>表格分析</h2>
             {tableAnswer ? <MessageContent message={tableAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={focusedPreview} resources={tableAnswer.resources} onOpen={contentHost.openResource}
-              onStop={stopReply} activeStep={activeStep(tableQuestion.id)} />
+              />
               : tableQuestion.status === "失败" && <p role="status">{tableQuestion.detail.error || "分析未完成，可从对话记录重试。"}</p>}
           </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
@@ -1876,12 +1914,12 @@ export default function App() {
           rawVisible={rawVisible} onInspectRows={inspectRaw}
           inspectEvidence={inspectEvidence} evidenceRow={evidenceRow} openEvidence={openEvidenceResource} structuredAction={structuredAction}
           arrangement={arrangement}
-          response={showFollowQuestion && !localAnalysisReply && <section className="workspace-follow-answer" aria-label="当前追问">
+          response={showFollowQuestion && !localAnalysisReply && (presentableReply(followAnswer) || hasLiveResult || showFollowQuestion.status === "失败") && <section className="workspace-follow-answer" aria-label="当前追问">
             {followAnswer ? <MessageContent message={followAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={!transcript && !focusedPreview && !utility && panel === "对话"} resources={followAnswer.resources}
-              onOpen={contentHost.openResource} onStop={stopReply} activeStep={activeStep(showFollowQuestion.id)} />
+              onOpen={contentHost.openResource} />
               : showFollowQuestion.status === "失败" ? <p role="status">{showFollowQuestion.detail.error || "回答未完成，可从对话记录重试。"}</p>
-              : <p role="status">正在准备回答…</p>}
+              : null}
           </section>} /></WorkspaceReveal>}
           <section
             className="thread" data-transcript={transcript || undefined} hidden={!threadVisible}
@@ -1912,6 +1950,8 @@ export default function App() {
             const controlsOnly = userMessage && !transcript;
             const hasActions = actions.some(Boolean);
             if (controlsOnly && !hasActions && m.status !== "失败") return null;
+            if (!transcript && m.role === "云仪" && m.status === "生成中" && !presentableReply(m)
+                && !(m.reply_to === candidate?.id && hasLiveResult)) return null;
             const copyable = (userMessage || m.role === "云仪") && m.status !== "生成中" && m.body.trim();
             const messageMeta = <div className="meta">
               {!userMessage && <BrandMark />}
@@ -1933,7 +1973,7 @@ export default function App() {
             >
               {transcript && !userMessage && messageMeta}
               {!transcript && (m.status === "回答中断" || m.status === "已停止") &&
-                <p className="reply-progress" role="status">{m.status}</p>}
+                <p className="reply-terminal" role="status">{m.status}</p>}
               {!controlsOnly && <MessageContent
                 message={m}
                 stream={stream}
@@ -1941,9 +1981,6 @@ export default function App() {
                 visible={panel === "对话"}
                 resources={m.resources}
                 onOpen={contentHost.openResource}
-                onStop={stopReply}
-                activeStep={activeStep(m.reply_to)}
-                showProgress={!transcript}
               />}
               {!controlsOnly && m.role !== "云仪" && <MessageResources
                 resources={m.resources}
@@ -2116,8 +2153,26 @@ export default function App() {
           <h1>今天想做什么？</h1>
           <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
         </div>}
+        <CommandStatus stream={stream} online={online} sending={(presentationWait ? inFlight > 1 : sendingQuestion) || workspacePending || foregroundWaiting}
+          local={presentationWait && !presentationWait.cancelled && isPresentationCurrent(presentationWait.ticket) ? {
+            label:presentationWait.label,cancel:()=>{
+              invalidatePresentation();
+              setPresentationWait(current=>current ? {...current,cancelled:true} : current);
+              editor.current?.focus({preventScroll:true});
+            },
+          } : undefined}
+          question={activeCommand} step={activeStep(activeCommand)}
+          waiting={foregroundWaiting} count={activeCommands.length}
+          background={backgroundHandoff}
+          onStop={async id=>{
+            const confirmed=await stopReply(id);
+            editor.current?.focus({preventScroll:true});
+            return confirmed;
+          }}
+          onTasks={()=>openUtility({kind:"tasks"})}
+          onBackground={key=>openUtility({kind:"background",task:key.slice(key.indexOf(":")+1),visit:++utilityVisit.current})} />
         <form
-          className="composer" data-submitting={submitting || undefined}
+          className="composer"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -2213,9 +2268,8 @@ export default function App() {
             onChange={(e) => { composerRevision.current++; setInput(e.target.value); }}
             placeholder={activeTable() ? "筛选或询问这份表格…" : !utility && !focusedPreview && rootWorkspace ? "继续调整这项分析…" : "输入指令或提问…"}
           />
-          {submitting && <span className="sr-only" role="status">正在提交消息</span>}
-          <IconButton variant="primary" icon={submitting ? "more" : "up"} label="发送"
-            title={submitting ? "正在提交消息" : undefined} type="submit"
+          <IconButton variant="primary" icon="up" label="发送"
+            type="submit"
             disabled={busy || (!online && (drafts.length > 0 || modals.length > 0 ||
               !(backgroundBoardIntent(input) || taskBoardIntent(input) || executionIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
               (!input.trim() && !drafts.length)}

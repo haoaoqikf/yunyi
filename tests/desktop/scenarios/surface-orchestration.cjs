@@ -132,6 +132,24 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   await page.getByRole("button",{name:"返回现场",exact:true}).click();
   await base.waitFor();
 
+  const nativeBefore = await page.evaluate(()=>window.__nativePreviewOps.filter(op=>op.action==="open").length);
+  const local = holdResponse(c=>c.method==="workspace.open_content" && c.params.text.includes("cancel-test"));
+  await ask("打开 https://example.org/cancel-test");
+  await local.arrived;
+  const footer=page.locator(".command-status");
+  await footer.getByText("正在打开网页",{exact:true}).waitFor();
+  assert(await base.isVisible(),"查找网页期间保留当前工作台");
+  await shot("03-等待打开网页保留工作台");
+  const stop=footer.getByRole("button",{name:"停止",exact:true});
+  await stop.click();
+  await stop.waitFor({state:"detached"});
+  local.release();
+  await editor.fill("保留这段草稿");
+  await base.waitFor();
+  assert.equal(await page.evaluate(()=>window.__nativePreviewOps.filter(op=>op.action==="open").length),nativeBefore,
+    "停止后迟到的网页不得覆盖界面");
+  assert.equal(await editor.inputValue(),"保留这段草稿");
+
   const rows=execFileSync(process.env.YUNYI_TEST_PYTHON || "python",["-c",
     "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute(\"select count(*) from agent_step where title in ('export_resource','start_command','shell')\").fetchone()[0])",
     path.join(data,"yunyi.sqlite3")],{encoding:"utf8"}).trim();

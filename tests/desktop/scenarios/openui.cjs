@@ -12,7 +12,7 @@ async function openUI(page, { data, core }) {
     console.error((await page.locator("body").innerText()).slice(0, 1200));
     throw error;
   });
-  const cancel = page.getByRole("button", { name: "停止回答", exact: true });
+  const cancel = page.getByRole("button", { name: "停止", exact: true });
   await cancel.click();
   const timeline = () => core.request({
     version: 1, kind: "request", id: "openui-check-" + Math.random(), method: "timeline", params: {},
@@ -100,7 +100,7 @@ async function openUI(page, { data, core }) {
   await stoppedFigure.waitFor();
   advance(1);
   await waitCount(stoppedFigure.locator("[data-diagram-node]"), 1);
-  await page.getByRole("button", { name: "停止回答", exact: true }).click();
+  await page.getByRole("button", { name: "停止", exact: true }).click();
   for (let tries = 0; tries < 120; tries++) {
     rows = (await timeline()).result.messages;
     if (rows.some((m) => m.body === cancelFlow && m.status === "已取消")) break;

@@ -146,7 +146,7 @@ async function intentWorkspace(page, holdResponse, calls) {
   await page.getByRole("button",{name:"对话记录",exact:true}).click();
   await thread.getByText("打开这个表格",{exact:true}).waitFor();
   assert.equal(await thread.getByText("只看最近三个月",{exact:true}).count(),1);
-  assert.equal(await thread.getByText("正在准备结果…",{exact:true}).count(),0);
+  assert.equal(await thread.locator(".command-status").count(),0);
   console.log("INTENT_TIMINGS "+JSON.stringify(timings));
 }
 module.exports = {intentWorkspace};

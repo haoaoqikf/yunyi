@@ -89,7 +89,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     ...(matrixGroup && script === "statistics-fixture.py" ? ["--matrix", matrixGroup] : []),
     ...(soloGroup && script === "statistics-fixture.py" ? ["--solo-charts", soloGroup] : []),
     ...(pairGroup && script === "statistics-fixture.py" ? ["--pairs", pairGroup] : []),
-    ...(runProgress && script === "delivery-fixture.py" ? ["--progress"] : []),
+    ...(runProgress && ["delivery-fixture.py","delivery-core.py"].includes(script) ? ["--progress"] : []),
     ...(runBusinessShell && script === "delivery-fixture.py" ? ["--business-shell"] : []), ...extra],
     { env });
   const pending = new Map();

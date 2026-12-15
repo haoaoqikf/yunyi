@@ -1,15 +1,11 @@
 import { Disclosure } from "./design-system/components/Disclosure";
-import { FeedbackLabel, ProgressPulse } from "./design-system/SurfaceMotion";
 import {
   createContext,
   memo,
   useCallback,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
-  useState,
   useSyncExternalStore,
 } from "react";
 import { ReplyCard } from "./ReplyCard";
@@ -267,9 +263,6 @@ type Props = {
   visible: boolean;
   resources?: ResourceReference[];
   onOpen: OpenResource;
-  onStop?: (question: number) => Promise<void>;
-  activeStep?: string;
-  showProgress?: boolean;
 };
 
 const noSubscription = () => () => {};
@@ -280,9 +273,6 @@ export const MessageContent = memo(function MessageContent({
   visible,
   resources,
   onOpen,
-  onStop,
-  activeStep,
-  showProgress = true,
 }: Props) {
   const pending = message.status === "生成中";
   const question = message.reply_to;
@@ -312,71 +302,18 @@ export const MessageContent = memo(function MessageContent({
         resources={shownResources}
         onOpen={onOpen}
       />
-      {pending && showProgress && (
-        <ReplyProgress
-          snapshot={snapshot}
-          hasContent={Boolean(body.trim() || parts.length || shownResources?.length)}
-          question={question}
-          onStop={onStop}
-          activeStep={activeStep}
-        />
-      )}
     </>
   );
 });
 
-function ReplyProgress({ snapshot, hasContent, question, onStop, activeStep }: {
-  snapshot: ReplySnapshot | null;
-  hasContent: boolean;
-  question?: number | null;
-  onStop: Props["onStop"];
-  activeStep?: string;
-}) {
-  const started = useRef(Date.now());
-  const lastUpdate = useRef(started.current);
-  const [now, setNow] = useState(started.current);
-  const [stopping, setStopping] = useState(false);
-  useEffect(() => {
-    lastUpdate.current = Date.now();
-    setNow(lastUpdate.current);
-  }, [snapshot]);
-  useEffect(() => {
-    const initial = window.setTimeout(() => setNow(Date.now()), 700);
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => {
-      window.clearTimeout(initial);
-      window.clearInterval(timer);
-    };
-  }, []);
+export function replyHasContent(value?: {body?:string; components?:ReplyComponent[]; resources?:ResourceReference[]} | null) {
+  return Boolean(value && (value.body?.trim() || value.components?.length || value.resources?.length));
+}
 
-  const elapsed = now - started.current;
-  const silence = now - lastUpdate.current;
-  const stalled = silence >= 15_000;
-  const stage = snapshot?.stage ?? "waiting_model";
-  if (elapsed < 700 && !activeStep) return null;
-  const status = stalled ? "暂未收到新内容" : activeStep ? activeStep + "…"
-    : stage === "generating_web" ? "正在生成网页…"
-    : stage === "preview_ready" ? "正在准备预览…"
-    : hasContent ? "正在继续…" : "正在准备结果…";
-  async function stop(question: number) {
-    setStopping(true);
-    try {
-      await onStop?.(question);
-    } finally {
-      setStopping(false);
-    }
-  }
-  return (
-    <div className="reply-progress">
-      <span className="reply-progress-label" role="status">
-        {!stalled && <ProgressPulse />}
-        <FeedbackLabel value={status} />
-      </span>
-      {question != null && onStop && (
-        <button className="quiet" type="button" disabled={stopping} onClick={() => void stop(question)}>
-          {stopping ? "正在停止" : "停止回答"}
-        </button>
-      )}
-    </div>
+// Recompute the outer layout only at the first usable frame, not on every token.
+export function useReplyReady(stream:ReplyStream, question?:number) {
+  return useSyncExternalStore(
+    useCallback((notify:()=>void)=> question === undefined ? noSubscription() : stream.subscribe(question,notify),[stream,question]),
+    useCallback(()=> question !== undefined && replyHasContent(stream.read(question)),[stream,question]),
   );
 }

@@ -41,6 +41,7 @@ if __name__ == "__main__":
     parser.add_argument("--ceo-review", action="store_true")
     parser.add_argument("--workbench", action="store_true")
     parser.add_argument("--parallel-chat", action="store_true")
+    parser.add_argument("--progress", action="store_true")
     parser.add_argument("--suggestions", action="store_true")
     args = parser.parse_args()
     data = args.data_dir.resolve(strict=True)
@@ -82,6 +83,14 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
+        if args.progress:
+            from yunyi_core import background
+
+            def check_progress_fixture(code):
+                # Linux checks only the fixture; the hourly script is not executed.
+                assert code.strip() == """Write-Output '{"kind":"silent"}'"""
+
+            background.check_script = check_progress_fixture
     if args.global_surface:
         from shutil import move
 

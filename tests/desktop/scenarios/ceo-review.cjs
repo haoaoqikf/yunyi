@@ -116,7 +116,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await businessShot(page, "W01", "ceo-delivery-discovery");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await ask("先给我看今天最重要的三件事");
-  const waiting = page.locator(".reply-progress-label").filter({ hasText: "正在准备结果…" });
+  const waiting = page.locator(".command-status-label").filter({ hasText: "正在处理" });
   await waiting.waitFor();
   const dot = waiting.locator("[data-motion]");
   assert(await dot.isVisible(), "静止状态仍有可见等待标识");
@@ -171,7 +171,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await brief.waitFor();
   const briefReply = page.locator('article[data-author="assistant"][data-status="完成"]').filter({ has: brief });
   await briefReply.getByText("交付摘要已生成，是模拟资料。", { exact: true }).waitFor();
-  assert.equal(await briefReply.locator(".reply-progress").count(), 0);
+  assert.equal(await briefReply.locator(".command-status").count(), 0);
   await page.getByRole("button", {name:"工作现场",exact:true}).click();
   const workScene = page.getByRole("region",{name:"工作现场",exact:true});
   const stepControl = workScene.getByRole("button",{name:/查看执行步骤/}).first();

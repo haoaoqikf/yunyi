@@ -127,6 +127,12 @@ def main():
                 }},
                 # 保存网页后故意暂停增量流，确认用户可以在预览中操作并停止模型。
                 {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
+
+                {"kind": "tool", "name": "configure_background_task", "args": {
+                    "name": "每小时查验", "code": """Write-Output '{"kind":"silent"}'""",
+                    "schedule": {"kind": "interval", "seconds": 3600}, "delivery": "silent",
+                }},
+                {"kind": "text", "text": "已登记每小时查验。"},
             ]
         discovery_mode = os.environ.get("YUNYI_DISCOVERY_FIXTURE", "default") if args.discovery_value else None
         if discovery_mode in {"fresh", "upgrade", "lifecycle"}:

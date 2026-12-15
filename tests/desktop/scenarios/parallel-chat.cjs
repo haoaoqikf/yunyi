@@ -42,9 +42,11 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   assert.equal(await pending(first.id).count(),0,"主区只保留当前结果，其他运行可从任务面板管理");
   await pending(second.id).getByText(secondText, { exact: true }).waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
-  const rail = page.getByRole("complementary", { name: "任务进度", exact: true });
-  await rail.getByText("并行任务 1", { exact: true }).waitFor();
-  await rail.getByText("并行任务 2", { exact: true }).waitFor();
+  const footer=page.locator(".command-status");
+  const inspect = footer.getByRole("button",{name:"查看任务",exact:true});
+  await footer.getByText("2 项正在处理",{exact:true}).waitFor();
+  await inspect.waitFor();
+  assert.equal(await page.locator(".thread .command-status").count(),0);
   await businessShot(page, "T02", "concurrent-replies");
   assert.equal(await page.getByRole("button", { name: "打开任务面板", exact: true }).count(), 0);
   const board = page.getByRole("region", { name: "任务", exact: true });
@@ -56,7 +58,8 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   };
   const boardSection = title => board.getByRole("region", { name: title, exact: true });
   const row = (title, prompt) => boardSection(title).getByRole("listitem").filter({ hasText: prompt });
-  await openBoard();
+  await inspect.click();
+  await board.waitFor();
   await row("当前任务", firstQuestion).waitFor();
   await row("当前任务", secondQuestion).waitFor();
   await businessShot(page, "T02", "task-board");
@@ -125,7 +128,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   await page.getByRole("button", {name:"对话记录",exact:true}).click();
   const stopped = page.locator(`#reply-in-progress-${first.id}[data-status='回答中断']`);
   await stopped.getByText(firstText, { exact: true }).waitFor();
-  assert.equal(await stopped.getByRole("button", { name: "停止回答", exact: true }).count(), 0);
+  assert.equal(await stopped.getByRole("button", { name: "停止", exact: true }).count(), 0);
   const finished = page.locator("article[data-author='assistant'][data-status='完成']").filter({ has: page.getByText(secondText, { exact: true }) });
   await finished.waitFor();
   assert.equal(await finished.evaluate(node => node.previousElementSibling?.id), "msg-" + second.id);
@@ -138,7 +141,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   assert.equal(await editor.inputValue(), draft);
   assert.equal((await timeline()).streams.length, 0);
   assert.deepEqual(calls.filter(call => call.method === "chat.stop").map(call => call.params.question), [first.id]);
-  await rail.waitFor({ state: "detached" });
+  await inspect.waitFor({ state: "detached" });
   await businessShot(page, "T02", "one-stopped-one-finished");
   await page.getByRole("button", {name:"返回现场",exact:true}).click();
   assert.equal(calls.filter(call => call.method === "chat.send").length, 3);

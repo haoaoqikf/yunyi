@@ -87,9 +87,9 @@ async function main() {
   const scope = await trust.innerText();
   check(scope.includes("本地文件") && scope.includes("PowerShell"), "授权卡列出完整范围");
 
-  const run = article.locator(".task-status");
+  const run = page.locator(".command-status[data-active]");
   await run.waitFor();
-  check((await run.innerText()).includes("等待你的确认"), "进度卡显示等待授权");
+  check((await run.innerText()).includes("等待确认"), "进度卡显示等待授权");
   await shot("trust-before");
 
   await trust.getByRole("button", { name: "永久授权全部功能" }).click();
@@ -107,7 +107,7 @@ async function main() {
   await page.reload({ waitUntil: "load" });
   await page.waitForSelector("textarea");
   await page.waitForSelector('section[aria-label="授权云仪使用全部功能"]');
-  check((await page.locator(".task-status").count()) === 0, "重开后不重放已完成的进度");
+  check((await page.locator(".command-status[data-active]").count()) === 0, "重开后不重放已完成的进度");
   check(
     (await page.locator('section[aria-label="授权云仪使用全部功能"] button').count()) === 0,
     "重开后已决定的记录不可操作",

@@ -739,6 +739,12 @@ class Conversation:
             body, components = map_text(answer, components, lambda text: self.resources.link_body(text, mid))
         with self.store.connect() as db:
             detail = {"sources": [r["id"] for r in sources]}
+            # The registered task, not model wording, authorizes a handoff link.
+            setup = db.execute(
+                "SELECT task FROM background_setup WHERE source=? AND revision=1", (mid,),
+            ).fetchone()
+            if setup is not None:
+                detail["background_task"] = setup["task"]
             if outcome.workspace_view:
                 detail["workspace_view"] = outcome.workspace_view
             question = db.execute("SELECT detail FROM message WHERE id=?", (mid,)).fetchone()

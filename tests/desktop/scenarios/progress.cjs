@@ -8,10 +8,17 @@ async function progress(page) {
     await input.fill(text);
     await input.press("Enter");
   }
+  const status = page.locator(".command-status");
+  const stop = status.getByRole("button", {name:"停止",exact:true});
   const pending = page.locator("article[id^='reply-in-progress-']");
   await businessShot(page, "A01", "empty");
+  const started = Date.now();
   await send("给我一句简单的回答");
-  await pending.getByText("正在准备结果…", { exact: true }).waitFor();
+  await status.getByText("正在处理", { exact: true }).waitFor();
+  const immediate = Date.now()-started;
+  assert(immediate < 900, "操作反馈应先于模型输出");
+  assert.equal(await pending.count(),0,"等待时不插入空回答");
+  await stop.waitFor();
   await businessShot(page, "A01", "first-send-feedback");
   assert.equal(await pending.getByText("正在思考", { exact: true }).count(), 0);
   await pending.getByText("收到首段正文。", { exact: true }).waitFor();
@@ -20,10 +27,12 @@ async function progress(page) {
   const simple = answers.filter({hasText:"收到首段正文。"});
   assert.equal(await simple.getByRole("button", {name:"执行过程",exact:true}).count(),0);
   await send("先查历史、后台任务和关注事项，最后做一页汇总网页。");
+  await status.locator('[role="status"]').filter({hasText:/处理|搜索|查看|生成|准备/}).waitFor();
+  assert(await simple.isVisible(),"前一份结果应一直保留到新结果就绪");
   const answer = answers.filter({hasText:"已核对历史、后台任务和关注事项"});
   await answer.getByText(/已核对历史、后台任务和关注事项/).waitFor();
   assert.equal(await page.locator(".thread [data-author=user]").count(),0);
-  assert.equal(await answer.locator(".reply-progress").count(),0);
+  assert.equal(await answer.getByRole("button",{name:"停止",exact:true}).count(),0);
   assert.equal(await answer.getByRole("button",{name:"执行过程",exact:true}).count(),0);
   await page.getByRole("button",{name:"工作现场",exact:true}).click();
   const work = page.getByRole("region",{name:"工作现场",exact:true});
@@ -44,8 +53,8 @@ async function progress(page) {
   assert(await artifact.evaluate(el=>el===document.activeElement),"关闭预览后归还原链接的焦点");
   const submit = page.getByRole("button", { name: "发送", exact: true });
   const readColumn = () => page.locator(".composer").evaluate(el => {
-    const { x, width } = el.getBoundingClientRect();
-    return [x, width];
+    const { x, width, bottom } = el.getBoundingClientRect();
+    return [x, width, bottom];
   });
   const before = await readColumn();
   await input.fill("在原对话用可操作的图解释电压变化");
@@ -65,22 +74,32 @@ async function progress(page) {
   });
   assert(dock.scrollY === 0 && dock.spare <= 1 && dock.gap >= 0 && dock.gap <= 32,
     "等待模型和内嵌网页生成时，输入框仍应停在窗口底部：" + JSON.stringify(dock));
-  await pending.getByText("暂未收到新内容", { exact: true }).waitFor({ timeout: 20_000 });
+  await page.setViewportSize({width:620,height:810});
+  await stop.waitFor();
+  const narrow = await readColumn();
+  assert(narrow[0]>=0 && narrow[0]+narrow[1]<=620,"窄窗输入和操作不横向溢出");
+  assert.equal(await page.getByRole("button",{name:"停止",exact:true}).count(),1);
+  await businessShot(page,"A04","command-status-narrow");
+  await page.setViewportSize({width:1360,height:900});
   await businessShot(page, "A04", "stream-with-preview");
-  assert.equal(await pending.getByRole("button", { name: "停止回答",exact:true }).count(),1);
+  assert.equal(await pending.getByRole("button", { name: "停止",exact:true }).count(),0);
   assert.equal(await pending.getByRole("button",{name:"执行过程",exact:true}).count(),0);
   assert.equal(await slider.inputValue(), "3");
-  await pending.getByRole("button", { name: "停止回答" }).click();
+  await stop.click();
   await pending.getByText("回答中断", { exact: true }).waitFor();
-  assert.equal(await slider.inputValue(), "3", "停止回答不得重新挂载或清除已保存的预览");
-  assert.equal(await pending.getByRole("button", { name: "停止回答" }).count(), 0);
+  assert.equal(await slider.inputValue(), "3", "停止指令不得重新挂载或清除已保存的预览");
+  assert.equal(await stop.count(), 0);
   await businessShot(page, "A04", "stopped-preserving-preview");
   await page.reload();
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   await pending.getByText("回答中断", { exact: true }).waitFor();
   await slider.waitFor();
-  assert.equal(await pending.locator(".reply-progress button").count(),0);
-  console.log("PASS 等待提示、正文先出现、网页先可操作，停住后保留产物并可重连");
+  assert.equal(await stop.count(),0);
+  await send("建立后台任务，每小时查验，不需要通知");
+  await status.getByText("已交给后台",{exact:true}).waitFor();
+  await status.getByRole("button",{name:"查看进度",exact:true}).click();
+  await page.getByText("每小时查验",{exact:true}).first().waitFor();
+  console.log("PASS 等待提示、正文先出现、网页先可操作，停住后保留产物并可重连，首个状态 "+immediate+"ms");
 }
 
 module.exports = { progress };

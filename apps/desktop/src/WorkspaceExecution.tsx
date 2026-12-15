@@ -4,7 +4,7 @@ import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { ResultBlocks } from "./design-system/components/ResultBlocks";
 import { MessageContent, ReplyStream, withPendingReplies } from "./StreamingReply";
-import { toolLabel } from "./RunSurface";
+import { toolLabel } from "./runLabels";
 import { readExecutionLocation, rememberExecutionLocation } from "./workspaceStartup";
 import "./workspace-execution.css";
 
@@ -109,7 +109,7 @@ export function WorkspaceExecution({question, online, visible, revision, stream,
   const page = <section className="execution-results" aria-label="当前成果">
     <header><h2>当前成果</h2>{selected && selected.id !== latest?.id && <span className="execution-version-label">{selection ? "历史轮次" : "保留上一份可用成果"}</span>}</header>
     {answer ? <MessageContent key={selected?.id} message={answer} stream={stream} onGrow={ignore}
-      visible={visible} resources={answer.resources} onOpen={onOpen} showProgress={false} />
+      visible={visible} resources={answer.resources} onOpen={onOpen} />
       : <p className="execution-subtitle" role="status">{selected?.detail.error || "成果准备好后会显示在这里。"}</p>}
     {sources.length > 0 && <section className="execution-sources" aria-label="已登记材料">
       <h3>已登记材料</h3><ul>{sources.map(ref => <li key={ref.id+"/"+ref.version}>
