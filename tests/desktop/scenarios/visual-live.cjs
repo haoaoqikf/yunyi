@@ -130,6 +130,17 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       await page.locator('button[aria-label="发送"]:enabled').waitFor({ timeout });
       await editor.press("Enter");
       const visual = previous.nth(index);
+      if (id === "short-chat") {
+        // 阅读界面只展示当前结果，不要求把用户指令再渲染成气泡。
+        const reply = page.getByRole("region", { name: "当前回答", exact: true })
+          .locator('article[data-author="assistant"][id^="msg-"]');
+        const body = reply.locator(".body").first();
+        await body.waitFor({ timeout });
+        assert((await body.innerText()).trim().length > 3, "缺少回答正文");
+        assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash: 普通问答返回正文");
+        continue;
+      }
       const question = page.locator("article[data-author=user]").filter({
         has: page.getByText(prompt, {exact: true}),
       });
@@ -251,49 +262,45 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "完整网页只在点击后进入沙箱预览");
         continue;
       }
-      if (["short-chat", "mixed-panel", "compound"].includes(id)) {
+      if (["mixed-panel", "compound"].includes(id)) {
         // 真实模型验收形态；流的精确先后和保持控件状态由可控节奏的浏览器回归验证。
         const reply = await finalReply();
         assert.equal(await failed.count(), 0);
         const text = reply.locator(".body").first();
         await text.waitFor();
         assert((await text.innerText()).trim().length > 3, "缺少回答正文");
-        if (id !== "short-chat") {
-          const panel = reply.locator(".panel").first();
-          const slider = panel.getByRole("slider").first();
-          const plot = panel.locator("canvas, .common-chart svg[role=img], .plot svg, .trend-reader svg[role=img]").first();
-          await panel.waitFor({timeout: 6000}).catch(() => {
-            throw new Error("最终回答缺少结构化面板");
-          });
-          await plot.waitFor({timeout: 6000}).catch(() => {
-            throw new Error("面板缺少可绘制的图");
-          });
-          await slider.waitFor({timeout: 6000}).catch(() => {
-            throw new Error("面板缺少可操作的滑杆");
-          });
-          const metric = panel.locator(".panel-metric-value").first();
-          const beforeMetric = await metric.innerText();
-          const priorValue = await slider.getAttribute("aria-valuenow");
-          const priorPlot = await plot.screenshot();
-          await slider.press("ArrowRight");
-          if (priorValue === await slider.getAttribute("aria-valuenow")) await slider.press("ArrowLeft");
-          assert.notEqual(await slider.getAttribute("aria-valuenow"), priorValue, "无法在原回复使用滑杆");
-          assert(await graphicChanges(plot, priorPlot), "调速没有改变图形");
-          assert.notEqual(await metric.innerText(), beforeMetric, "调速没有改变距离读数");
-          if (id === "mixed-panel") {
-            const notes = panel.locator(".panel-note");
-            await notes.waitFor();
-            assert.equal(await notes.getAttribute("data-state"), "closed");
-          }
-          assert.equal(await reply.locator(".visual-reply").count(), 0, "应使用内置面板而非网页");
-          if (evidence) {
-            fs.mkdirSync(evidence, {recursive: true});
-            await reply.screenshot({path: path.join(evidence, id + ".png")});
-          }
+        const panel = reply.locator(".panel").first();
+        const slider = panel.getByRole("slider").first();
+        const plot = panel.locator("canvas, .common-chart svg[role=img], .plot svg, .trend-reader svg[role=img]").first();
+        await panel.waitFor({timeout: 6000}).catch(() => {
+          throw new Error("最终回答缺少结构化面板");
+        });
+        await plot.waitFor({timeout: 6000}).catch(() => {
+          throw new Error("面板缺少可绘制的图");
+        });
+        await slider.waitFor({timeout: 6000}).catch(() => {
+          throw new Error("面板缺少可操作的滑杆");
+        });
+        const metric = panel.locator(".panel-metric-value").first();
+        const beforeMetric = await metric.innerText();
+        const priorValue = await slider.getAttribute("aria-valuenow");
+        const priorPlot = await plot.screenshot();
+        await slider.press("ArrowRight");
+        if (priorValue === await slider.getAttribute("aria-valuenow")) await slider.press("ArrowLeft");
+        assert.notEqual(await slider.getAttribute("aria-valuenow"), priorValue, "无法在原回复使用滑杆");
+        assert(await graphicChanges(plot, priorPlot), "调速没有改变图形");
+        assert.notEqual(await metric.innerText(), beforeMetric, "调速没有改变距离读数");
+        if (id === "mixed-panel") {
+          const notes = panel.locator(".panel-note");
+          await notes.waitFor();
+          assert.equal(await notes.getAttribute("data-state"), "closed");
         }
-        if (id === "short-chat") assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
-        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id,
-          id !== "short-chat" ? "同条回复有正文、图和有效联动的滑杆" : "普通问答返回正文");
+        assert.equal(await reply.locator(".visual-reply").count(), 0, "应使用内置面板而非网页");
+        if (evidence) {
+          fs.mkdirSync(evidence, {recursive: true});
+          await reply.screenshot({path: path.join(evidence, id + ".png")});
+        }
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "同条回复有正文、图和有效联动的滑杆");
         continue;
       }
       if (id === "matrix-native-data" || id === "matrix-native-engineering") {

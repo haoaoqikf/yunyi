@@ -19,6 +19,7 @@ from fixtures.fake_provider import FakeProvider
 
 from yunyi_core import discovery_explore
 from yunyi_core.agent import runtime
+from yunyi_core.agent.web import PublicFetchFailed
 if sys.platform != "win32":
     from pydantic_ai.capabilities import LocalWorkspace
     runtime.WindowsWorkspace = LocalWorkspace
@@ -34,7 +35,9 @@ FEED_PROOF = "Restore focus and editor drafts together before reopening an inspe
 FILING = "https://filings.example.org/nvda-quarter"
 FILING_PROOF = "Days sales outstanding increased from 60 to 64 days"
 GDP_QUERY = "China US GDP comparison 2005 2024 IMF World Bank data"
+GDP_DENIED = "https://data.worldbank.org/indicator/NY.GDP.MKTP.CD"
 GDP_URL = "https://economy.example.org/gdp"
+GDP_OBSERVATION = "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2024: 123.4"
 GDP_PROOF = "The GDP comparison uses the same current US dollar series across both countries"
 FEED_URL = "https://engineering.example.org/state-restoration"
 EXTRA = [f"https://engineering.example.org/extra-{n}" for n in range(4)]
@@ -53,7 +56,8 @@ async def fixture_search(query):
     assert query in MULTI + ["NVIDIA NVDA quarterly earnings receivables 2026", GDP_QUERY], query
     calls.append(query)
     if query == GDP_QUERY:
-        return [{"href": GDP_URL, "title": "GDP comparison source", "body": "Published series methods."}]
+        return [{"href": GDP_DENIED, "title": "World Bank GDP indicator", "body": "Official data page."},
+                {"href": GDP_URL, "title": "GDP comparison source", "body": "Published series methods."}]
     if query.startswith("NVIDIA NVDA"):
         if search_timeouts:
             search_timeouts.pop()
@@ -64,8 +68,17 @@ async def fixture_search(query):
             for i, url in enumerate(urls)]
 
 
+async def fixture_data(indicator, countries, start, end, current):
+    assert (indicator, countries, start, end, current()) == ("NY.GDP.MKTP.CD", ("CHN",), 2024, 2024, True)
+    calls.append("dataset")
+    return [GDP_OBSERVATION]
+
+
 async def fixture_fetch(url):
-    assert url in (URL, FILING, GDP_URL) or url in EXTRA
+    assert url in (URL, FILING, GDP_URL, GDP_DENIED) or url in EXTRA
+    if url == GDP_DENIED:
+        calls.append(url)
+        raise PublicFetchFailed("403", "denied")
     if url == GDP_URL:
         calls.append(url)
         return {"url": url, "title": "GDP comparison source", "content": GDP_PROOF + ". Historical definitions follow."}
@@ -113,10 +126,11 @@ def response(payload):
         ranked.append(rows)
         output = [{"id": row["id"], "value": 3 if row["title"] == FEED else 2,
                    "evidence": (FEED_PROOF if row["title"] == FEED else
+                                GDP_OBSERVATION if row["summary"] == GDP_OBSERVATION else
                                 GDP_PROOF if GDP_PROOF in row["summary"] else
                                 FILING_PROOF if FILING_PROOF in row["summary"] else PROOF),
                    "next_step": "按已核对的原文设计关闭预览后的回归用例。"}
-                  for row in rows if row["title"] == FEED or any(p in row["summary"] for p in (PROOF, FILING_PROOF, GDP_PROOF))]
+                  for row in rows if row["title"] == FEED or any(p in row["summary"] for p in (PROOF, FILING_PROOF, GDP_PROOF, GDP_OBSERVATION))]
         return {"kind": "text", "text": json.dumps(output, ensure_ascii=False)}
     if not payload.get("tools") and isinstance(content, str) and '"public_query_review"' in content:
         query = json.loads(content)["public_query_review"]
@@ -136,13 +150,21 @@ def response(payload):
         tools = [m for m in payload["messages"] if m["role"] == "tool"]
         if not tools:
             return {"kind": "tool", "name": "search_public_web", "args": {"query": GDP_QUERY}}
+        first = json.loads(tools[0]["content"])["results"][0]["id"]
+        use_dataset = "官方序列" in task
         if len(tools) == 1:
-            return {"kind": "tool", "name": "read_public_source", "args": {
-                "id": json.loads(tools[0]["content"])["results"][0]["id"],
-            }}
+            if use_dataset:
+                return {"kind": "tool", "name": "read_official_data", "args": {
+                    "id": first, "countries": ["CHN"], "start": 2024, "end": 2024,
+                }}
+            return {"kind": "tool", "name": "read_public_source", "args": {"id": first}}
         source = json.loads(tools[-1]["content"])
+        if use_dataset:
+            assert source["kind"] == "official-data"
+        else:
+            assert source["failures"] == [{"id": first, "reason": "denied"}]
         return {"kind": "text", "text": json.dumps([{
-            "id": source["id"], "evidence": GDP_PROOF, "next_step": "按同一价格和货币口径核对两国历史数据。",
+            "id": source["id"], "evidence": GDP_OBSERVATION if use_dataset else GDP_PROOF, "next_step": "按同一价格和货币口径核对两国历史数据。",
         }], ensure_ascii=False)}
     if "英伟达" in task:
         tools = [m for m in payload["messages"] if m["role"] == "tool"]
@@ -236,6 +258,7 @@ if __name__ == "__main__":
             os.environ.pop(key, None)
     discovery_explore.search_web = fixture_search
     discovery_explore.web_fetch = fixture_fetch
+    discovery_explore.fetch_world_bank = fixture_data
     with TemporaryDirectory() as root, FakeProvider("openai", [], concurrent_steps=True,
                                                      extra_response=response) as model:
         vault = SimpleNamespace(get=lambda _: "fixture-not-a-secret")
@@ -486,11 +509,22 @@ if __name__ == "__main__":
                 n = len(calls)
                 macro.discovery.ranking.tick()
                 macro.discovery.ranking.worker.join(8)
-                assert calls[n:] == [GDP_QUERY, GDP_URL], calls[n:]
+                assert calls[n] == GDP_QUERY and sorted(calls[n+1:]) == sorted([GDP_DENIED, GDP_URL]), calls[n:]
                 current = states(macro)
                 assert current[legacy]["status"] == "empty"
                 assert current[macro.discovery._exploration_basis(focus)]["status"] == "evidence"
                 assert any(card.get("source", {}).get("url") == GDP_URL for card in panel(macro))
-                print("PASS 旧空缓存不覆盖新查询，中美 GDP 实体和年份完整到达搜索，查证并通过排序")
+                print("PASS 旧空缓存不覆盖新查询，中美 GDP 实体和年份完整到达搜索，官方页 403 后同轮换源查证并通过排序")
+                macro.dismiss_discovery(all=True)
+                with macro.store.connect() as db:
+                    save_setting(db, TASK, {"text": "对比中美GDP并核对官方序列", "version": 2})
+                n = len(calls)
+                macro.discovery.changed()
+                macro.discovery.ranking.tick()
+                macro.discovery.ranking.worker.join(8)
+                assert calls[n:] == [GDP_QUERY, "dataset"], calls[n:]
+                assert any(card.get("source", {}).get("url") == GDP_DENIED and card["evidence"] == GDP_OBSERVATION
+                           for card in panel(macro)), (panel(macro), states(macro))
+                print("PASS 官方数据从受控接口经探索、SQLite 和精排完整进入发现")
             finally:
                 macro.close()

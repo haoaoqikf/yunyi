@@ -1,6 +1,7 @@
 """真实供应商的浏览器验收入口：仅替换凭据取得方式，不替换模型和工具。"""
 
 import argparse
+import json
 import logging
 import re
 import os
@@ -44,6 +45,10 @@ def report_error(error):
 
 class SafeDiagnostics(logging.Handler):
     def emit(self, record):
+        if record.name == "yunyi_core.discovery_value" and re.fullmatch(
+            r"discovery (?:exploration|intent|rank): [A-Za-z0-9,:-]+", record.getMessage(),
+        ):
+            print("DISCOVERY_LIVE " + record.getMessage(), file=sys.stderr, flush=True)
         if record.name == "yunyi_core.panel_output":
             message = record.getMessage()
             if re.fullmatch(r"native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+", message):
@@ -110,10 +115,36 @@ def trace_model():
     runtime.models.http_client = client
 
 
+def trace_discovery_tools():
+    from yunyi_core import discovery_explore
+
+    def wrap(name):
+        operation = getattr(discovery_explore, name)
+
+        async def traced(*args):
+            print(f"DISCOVERY_LIVE tool={name} stage=start", file=sys.stderr, flush=True)
+            try:
+                result = await operation(*args)
+            except Exception as exc:
+                # Class only; exception messages may include arbitrary client data.
+                kind = type(exc).__name__
+                if re.fullmatch(r"[A-Za-z]+", kind):
+                    print(f"DISCOVERY_LIVE tool={name} stage={kind}", file=sys.stderr, flush=True)
+                raise
+            print(f"DISCOVERY_LIVE tool={name} stage=returned", file=sys.stderr, flush=True)
+            return result
+
+        setattr(discovery_explore, name, traced)
+
+    for tool in ("search_web", "web_fetch", "fetch_world_bank"):
+        wrap(tool)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", required=True, type=Path)
     parser.add_argument("--report", action="store_true")
+    parser.add_argument("--report-discovery", action="store_true")
     parser.add_argument("--verify-read", type=Path)
     parser.add_argument("--require-file", action="append", default=[])
     parser.add_argument("--verify-web")
@@ -151,6 +182,17 @@ if __name__ == "__main__":
                 if not read:
                     raise SystemExit("未通过 read_file 读取全部指定原件")
         raise SystemExit(0)
+    if args.report_discovery:
+        with closing(sqlite3.connect((data / "yunyi.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
+            row = db.execute("SELECT value FROM settings WHERE name='discovery_exploration'").fetchone()
+            last = next(reversed(json.loads(row[0]).values()), {}) if row else {}
+            state = {"status": last.get("status", "pending"),
+                     "reason": last.get("reason") or last.get("retry", {}).get("reason")}
+            # 只与本次隔离浏览器在内存中对照；不向终端输出核验正文。
+            state["verified"] = [{"url": x["url"], "evidence": x["evidence"],
+                                  "evidence_kind": x.get("evidence_kind")} for x in last.get("rows", [])]
+            print(json.dumps(state, ensure_ascii=False))
+        raise SystemExit(0)
     if args.report:
         report_state(data)
         raise SystemExit(0)
@@ -161,6 +203,9 @@ if __name__ == "__main__":
     logging.getLogger().handlers[:] = [SafeDiagnostics()]
     logging.getLogger().setLevel(logging.ERROR)
     logging.getLogger("yunyi_core.panel_output").setLevel(logging.WARNING)
+    if os.environ.get("YUNYI_VISUAL_CASE") == "discovery-live":
+        logging.getLogger("yunyi_core.discovery_value").setLevel(logging.WARNING)
+        trace_discovery_tools()
 
     class LiveVault:
         def __init__(self, _namespace):
@@ -175,8 +220,6 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
-    import json
-
     with Store(data).connect() as db:
         db.execute(
             "INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",

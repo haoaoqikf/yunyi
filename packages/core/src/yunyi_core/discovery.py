@@ -633,10 +633,10 @@ class Discovery:
     def _is_retry_due(self, retry):
         return bool(retry and retry["at"] <= self.now().isoformat())
 
-    def _failure(self, prior, reason):
+    def _failure(self, prior, reason, retry_after=0):
         attempt = (prior or {}).get("attempt", 0) + 1
         return {"reason": reason, "attempt": attempt,
-                "at": (self.now() + timedelta(seconds=retry_delay(attempt))).isoformat()}
+                "at": (self.now() + timedelta(seconds=max(retry_delay(attempt), retry_after))).isoformat()}
 
     def _search_pending(self, db, focus):
         if not self.explore or not self.ranking or not focus or not focus.model:
@@ -672,7 +672,8 @@ class Discovery:
                 result = {"basis": basis, "rows": [], "status": "blocked", "reason": reason}
             else:
                 result = {"basis": basis, "rows": [], "status": "failed",
-                          "retry": self._failure(entry.get("retry"), reason)}
+                          "retry": self._failure(entry.get("retry"), reason,
+                                                 exc.retry_after if isinstance(exc, ExplorationFailed) else 0)}
         with self.inbox_lock, self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if self.stopping.is_set() or self._current_exploration_focus(db) != focus:
@@ -701,6 +702,8 @@ class Discovery:
                 continue
             row = {"url": url, "title": title[:140], "summary": evidence,
                    "feed": urlsplit(url).hostname, "published": None, "local_value": False}
+            if found.get("evidence_kind") == "official-data":
+                row["evidence_kind"] = "official-data"
             id = _signal_key(row)
             if id not in hidden and _key(row["title"]) not in hidden and _url_key(url) not in hidden and scope + id not in hidden:
                 rows.append(row)

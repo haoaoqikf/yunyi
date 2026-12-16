@@ -2,6 +2,8 @@
 
 import logging
 import os
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from functools import partial
 from urllib.request import getproxies
 
@@ -13,6 +15,36 @@ from pydantic_ai.common_tools.web_fetch import WebFetchLocalTool, WebFetchResult
 from pydantic_ai.exceptions import ModelRetry, ToolFailed
 from pydantic_ai.messages import BinaryContent
 from pydantic_ai.tools import Tool
+
+
+class PublicFetchFailed(ToolFailed):
+    """保留公开读取的失败类别，不把异常文字或 URL 交给探索模型。"""
+
+    def __init__(self, message, reason="unavailable", retry_after=0):
+        super().__init__(message)
+        self.reason, self.retry_after = reason, retry_after
+
+
+def public_fetch_failure(exc, message="公开来源读取失败。"):
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if status == 429:
+        retry_after = 0
+        delay = response.headers.get("Retry-After", "")
+        try:
+            retry_after = int(delay) if delay.isdecimal() else int(
+                (parsedate_to_datetime(delay).astimezone(timezone.utc) - datetime.now(timezone.utc)).total_seconds()
+            )
+        except (ValueError, OverflowError, TypeError):
+            pass
+        return PublicFetchFailed(message, "rate-limited", max(0, min(retry_after, 604800)))
+    if status in (401, 403, 451):
+        return PublicFetchFailed(message, "denied")
+    if isinstance(exc, TimeoutError) or type(exc).__name__ in (
+        "TimeoutException", "ConnectTimeout", "ReadTimeout", "WriteTimeout", "PoolTimeout",
+    ):
+        return PublicFetchFailed(message, "timeout")
+    return PublicFetchFailed(message)
 
 
 async def search_web(query: str) -> list[dict[str, str]]:
@@ -44,7 +76,7 @@ async def web_fetch(url: str) -> WebFetchResult | BinaryContent:
         )(url)
     except ModelRetry as exc:
         # 下载失败属于本次工具结果，重复调用不应耗尽 Agent 的重试预算。
-        raise ToolFailed(exc.message) from None
+        raise public_fetch_failure(exc.__cause__, exc.message) from None
 
 
 def web_capabilities():

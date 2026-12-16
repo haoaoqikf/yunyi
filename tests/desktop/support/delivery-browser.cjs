@@ -48,6 +48,7 @@ const runBars = process.argv[2] === "bars";
 const runCoordinateVisual = process.argv[2] === "coordinate-visual";
 const runStatistics = process.argv[2] === "statistics";
 const runVisualLive = process.argv[2] === "visual-live";
+const runDiscoveryLive = runVisualLive && process.env.YUNYI_VISUAL_CASE === "discovery-live";
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
 if (runVisualLive && !liveKey) throw new Error("缺少 OPENCODE_GO_API_KEY，未运行真实模型");
 delete process.env.OPENCODE_GO_API_KEY;
@@ -98,6 +99,8 @@ function start(script, data, onEvent = () => {}, extra = []) {
   else readline.createInterface({ input: child.stderr }).on("line", (line) => {
     if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
       || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line)
+      || /^DISCOVERY_LIVE tool=(?:search_web|web_fetch|fetch_world_bank) stage=[A-Za-z]+$/.test(line)
+      || /^DISCOVERY_LIVE discovery (?:exploration|intent|rank): [A-Za-z0-9,:-]+$/.test(line)
       || /^VISUAL_PANEL native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+$/.test(line))
       console.error(line);
   });
@@ -273,7 +276,7 @@ async function main() {
         },
       };
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
-    }, {orchestrate:runOrchestration});
+    }, {orchestrate:runOrchestration || runDiscoveryLive});
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
       if (roles) {
@@ -400,6 +403,17 @@ async function main() {
         await require("../scenarios/flow-design.cjs").flowDesign(page);
       } else if (runOpenUI) {
         await require("../scenarios/openui.cjs").openUI(page, { data, core });
+      } else if (runDiscoveryLive) {
+        await require("../scenarios/discovery-live.cjs").discoveryLive(page, {
+          request: packet => core.request(packet),
+          evidence: process.env.YUNYI_VISUAL_EVIDENCE,
+          state() {
+            const result = spawnSync(python, ["-X", "utf8", path.join(__dirname, "visual-live-core.py"),
+              "--data-dir", data, "--report-discovery"], { encoding: "utf8", timeout: 6000 });
+            assert.equal(result.status, 0, "无法读取本次隔离验收的探索状态");
+            return JSON.parse(result.stdout);
+          },
+        });
       } else if (runVisualLive) {
         await require("../scenarios/visual-live.cjs").visualLive(page, {
           evidence: process.env.YUNYI_VISUAL_EVIDENCE,

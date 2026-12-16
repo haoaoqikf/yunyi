@@ -18,6 +18,10 @@
 
 ## 真实模型视觉验收
 
+云仪改动验收须区分本地夹具、实际模型链路和原生客户端。用已经保存的供应商凭据通过安全入口运行相关真实模型用例；不用 GitHub Actions，不在终端输出或临时明文文件保存密钥。只调用接口成功不算端到端通过。受影响的原生客户端也应复测；未接入的设备明确列为未验证，不用 Chromium 窗口尺寸替代 Windows WebView2。
+
+设置 `YUNYI_VISUAL_CASE=discovery-live` 可从生产构建的输入框提交公开研究问题，走真实 DeepSeek、真实公网搜索与取证、精排、SQLite 和发现面板。测试要求卡片证据能和本次探索结果对应，宽窄窗口都能查看，并验证应用发出打开原始来源的宿主请求。真实公网无结果、网络故障或排序未交付证据均不判通过。该用例用 Chromium，宿主请求走测试桥接，不代表 Windows 原生 WebView2 已复测。
+
 `npm run test:e2e:visual:live` 使用真实的 OpenCode Go（`deepseek-v4.1-flash`）、真实核心、生产构建与 Chromium；仅替换桌面宿主传输及测试凭据来源。需要 `OPENCODE_GO_API_KEY`；无密钥直接失败，不回落到假模型。设置 `YUNYI_VISUAL_EVIDENCE` 可在本地保存各题目的截图。天气使用固定预报，不访问天气网站；复利检查滑杆同时改变图形和读数；明确路径场景用两种自然问法读取隔离目录中的随机项目名，并通过工具记录确认真正执行了读取。
 
 ## Windows 安装版验收
@@ -62,7 +66,7 @@ npm run test:e2e:desktop -- delivery
 
 ### 动态发现与原生品牌
 - `node tests/desktop/run.cjs browser discovery-value` 用实际发现卡、真实 Python 核心和受控 RSS/HTTP 模型对照同一批候选：默认发现无关键词内容，不依赖执行授权，校验缓存、晚到结果、空判断、供应商错误时不推普通资讯、忽略和重启。未使用真实外部模型。
-- `PYTHONPATH=packages/core/src python tests/desktop/support/discovery-explore-check.py` 用真实核心和 Pydantic AI 工具回合验收主动探索。模型 HTTP 与公网响应受控，覆盖未选模型的本地回退、自动探索、模型切换、满栏暂存、逐条补位、去重、隐私、拒绝编造证据、切题、两小时兜底和重启；同时检查持续兴趣跨普通换题的保留和过期、单次问答不触发探索、搜索超时后退避并恢复入栏。 含 GDP 查询完整出站、旧空缓存不生效、查询被拦截不发公网请求。
+- `PYTHONPATH=packages/core/src python tests/desktop/support/discovery-explore-check.py` 用真实核心和 Pydantic AI 工具回合验收主动探索。模型 HTTP 与公网响应受控，覆盖未选模型的本地回退、自动探索、模型切换、满栏暂存、逐条补位、去重、隐私、拒绝编造证据、切题、两小时兜底和重启；同时检查持续兴趣跨普通换题的保留和过期、单次问答不触发探索、搜索超时后退避并恢复入栏。 含 GDP 查询完整出站、旧空缓存不生效、查询被拦截不发公网请求、官方页 403 后同轮换源以及带完整证据的官方数据入栏。
 - `node tests/desktop/run.cjs browser discovery` 用独立数据库、生产前端、真实核心、受控 RSS 与模型响应，校验非仓库变化、泛词不误触发、主题切换、来源去重、发现清空与焦点、无通知、草稿保护、失败不计使用、成功后重启不再推荐。设置 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可保存正常与窄窗截图。
 - 安装版仍要核对 Windows 标题只出现一次，以及最小化、最大化、拖动、贴靠、托盘和任务栏的真实呈现。普通发现只出现在入口；已明确启用的观察，另用原生环境检查通知和返回同一消息。
 

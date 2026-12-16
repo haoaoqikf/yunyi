@@ -1,0 +1,212 @@
+import asyncio
+import json
+from decimal import Decimal
+
+import httpx
+import pytest
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.models.function import FunctionModel
+
+from yunyi_core.agent.web import PublicFetchFailed, public_fetch_failure
+from yunyi_core.discovery_datasets import observations, valid_range, world_bank_indicator
+from yunyi_core.discovery_explore import ExplorationFailed, explore
+from yunyi_core.discovery_value import Focus, article, evaluate
+
+
+BANK = "https://data.worldbank.org/indicator/NY.GDP.MKTP.CD"
+PEER = "https://ourworldindata.org/economic-growth"
+OTHER = "https://www.data.worldbank.org/indicator/NY.GDP.PCAP.CD"
+PROOF = "The public dataset identifies historical GDP observations and documents the reported measurement."
+FOCUS = Focus("", "用公开数据核对中美 GDP", (1,), ("test", "test"), "r1")
+OBS = "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2024: 123.4"
+
+
+async def fixture(fetch, *, use_data=False, fetch_data=None, output=None, urls=(BANK, OTHER, PEER), stale=None):
+    received = []
+
+    def respond(history, _):
+        req = json.loads(next(p.content for m in history for p in m.parts if isinstance(p, UserPromptPart)))
+        if "public_query_review" in req:
+            return ModelResponse(parts=[TextPart("ALLOW")])
+        returned = [p for m in history for p in m.parts if isinstance(p, ToolReturnPart)]
+        if not returned:
+            return ModelResponse(parts=[ToolCallPart("search_public_web", {"query": "World Bank China US GDP 2024"}, "s")])
+        if len(returned) == 1 and use_data:
+            return ModelResponse(parts=[ToolCallPart("read_official_data", {
+                "id": "web-1", "countries": ["CHN"], "start": 2024, "end": 2024,
+            }, "d")])
+        if len(returned) == 1 or use_data and len(returned) == 2 and returned[-1].content["status"] != "read":
+            return ModelResponse(parts=[ToolCallPart("read_public_source", {"id": "web-1"}, "r")])
+        received.append(returned[-1].content)
+        source = received[-1]
+        proof = output or (OBS if source.get("kind") == "official-data" else PROOF)
+        return ModelResponse(parts=[TextPart(json.dumps([{
+            "id": source["id"], "evidence": proof, "next_step": "核对同一口径下的历年指标数据",
+        }] if source.get("id") else []))])
+
+    async def search(_query):
+        return [{"href": url, "title": "GDP source"} for url in urls]
+
+    model = FunctionModel(respond)
+    try:
+        result = await explore(model, FOCUS, [], stale or (lambda: True),
+                               search=search, fetch=fetch, fetch_data=fetch_data)
+    except ExplorationFailed as exc:
+        result = exc
+    return result, received
+
+
+def test_denied_source_recovers_in_same_parallel_read_and_skips_same_host():
+    entered = set()
+    both = asyncio.Event()
+
+    async def fetch(url):
+        entered.add(url)
+        if len(entered) == 2:
+            both.set()
+        await asyncio.wait_for(both.wait(), 1)
+        if url == BANK:
+            raise PublicFetchFailed("403", "denied")
+        return {"url": url, "content": PROOF}
+
+    result, [reply] = asyncio.run(fixture(fetch))
+    assert entered == {BANK, PEER}
+    assert reply["id"] == "web-3" and reply["failures"] == [{"id": "web-1", "reason": "denied"}]
+    assert result == [{"url": PEER, "title": "GDP source", "evidence": PROOF}]
+
+
+def test_rate_limit_and_timeout_are_not_empty_and_preserve_retry_delay():
+    async def fetch(url):
+        if url == BANK:
+            response = httpx.Response(429, headers={"Retry-After": "1200"})
+            raise public_fetch_failure(httpx.HTTPStatusError("limit", request=httpx.Request("GET", url), response=response))
+        raise TimeoutError
+
+    result, [reply] = asyncio.run(fixture(fetch))
+    assert result.reason == "fetch:rate-limited,timeout" and result.retry_after == 1200
+    assert reply["status"] == "unavailable" and len(reply["failures"]) == 2
+
+
+@pytest.mark.parametrize("kind,reason", [("redirect", "different-source"), ("summary", "insufficient-text"),
+                                         ("binary", "unsupported-content")])
+def test_bad_web_evidence_cannot_be_used(kind, reason):
+    async def fetch(url):
+        if kind == "binary":
+            return None
+        return {"url": PEER if kind == "redirect" else url, "content": PROOF if kind == "redirect" else "short"}
+
+    result, [reply] = asyncio.run(fixture(fetch, urls=(BANK,)))
+    assert result.reason == "fetch:" + reason
+    assert reply["status"] == "unavailable"
+
+
+@pytest.mark.parametrize("proof,true_evidence", [(OBS, True), ("CHN 2024: 123", False), (OBS[:-1] + "9", False)])
+def test_official_evidence_must_match_an_entire_observation(proof, true_evidence):
+    async def fetch(_url):
+        pytest.fail("structured API should not call webpage reader")
+
+    async def data(indicator, countries, start, end, current):
+        assert (indicator, countries, start, end, current()) == ("NY.GDP.MKTP.CD", ("CHN",), 2024, 2024, True)
+        return [OBS]
+
+    result, [reply] = asyncio.run(fixture(fetch, use_data=True, fetch_data=data, output=proof))
+    assert reply["kind"] == "official-data"
+    if true_evidence:
+        assert result == [{"url": BANK, "title": "GDP source", "evidence": OBS, "evidence_kind": "official-data"}]
+    else:
+        assert result.reason == "evidence"
+
+
+def test_api_timeout_does_not_block_web_fallback():
+    async def fetch(url):
+        if url == BANK:
+            raise PublicFetchFailed("403", "denied")
+        return {"url": url, "content": PROOF}
+
+    async def data(*_):
+        raise TimeoutError
+
+    result, _ = asyncio.run(fixture(fetch, use_data=True, fetch_data=data))
+    assert result[0]["url"] == PEER
+
+
+def test_validates_indicator_country_year_numeric_and_does_not_invent_missing_values():
+    row = {"indicator": {"id": "NY.GDP.MKTP.CD", "value": "GDP (current US$)"}, "countryiso3code": "CHN",
+           "date": "2024", "value": Decimal("123.4")}
+    def parse(entry):
+        return observations([{"pages": 1, "total": 1}, [entry]], "NY.GDP.MKTP.CD", "CHN", 2024, 2024)
+    assert parse(row) == [OBS]
+    assert parse({**row, "value": None}) == []
+    for changes in ({"date": "2023"}, {"countryiso3code": "USA"}, {"value": "123.4"}, {"value": True},
+                    {"indicator": {"id": "NY.GDP.PCAP.CD", "value": "GDP per capita"}}):
+        with pytest.raises(ValueError):
+            parse({**row, **changes})
+    assert world_bank_indicator(BANK) == "NY.GDP.MKTP.CD"
+    assert world_bank_indicator(PEER) is None
+    assert not valid_range(["not-a-country"], 2024, 2024)
+    assert not valid_range(["CHN"], 1980, 2024)
+
+
+def test_switching_task_while_sources_are_reading_drops_all_late_evidence():
+    current = True
+    async def fetch(url):
+        nonlocal current
+        current = False
+        return {"url": url, "content": PROOF}
+    assert asyncio.run(fixture(fetch, stale=lambda: current))[0] == []
+
+
+def test_ranking_cannot_trim_an_official_observation():
+    item = article("public", {"title": "Official data", "summary": OBS, "feed": "World Bank",
+                              "evidence_kind": "official-data"})
+
+    def answer(proof):
+        return lambda *_: json.dumps([{
+            "id": "public", "value": 2, "evidence": proof, "next_step": "核对同一口径下的历年指标数据",
+        }])
+
+    assert evaluate(answer(OBS), FOCUS, [item], lambda: True)["public"][2] == OBS
+    with pytest.raises(ValueError):
+        evaluate(answer(OBS[:-2]), FOCUS, [item], lambda: True)
+
+
+def test_adapter_calls_only_official_endpoint_with_small_requests(monkeypatch):
+    from yunyi_core import discovery_datasets
+    requested = []
+    client = httpx.AsyncClient
+
+    def handle(request):
+        requested.append(request.url)
+        country = request.url.path.split("/")[3]
+        return httpx.Response(200, json=[{"pages": 1, "total": 1}, [{
+            "indicator": {"id": "NY.GDP.MKTP.CD", "value": "GDP (current US$)"},
+            "countryiso3code": country, "date": "2024", "value": 123.4,
+        }]])
+
+    monkeypatch.setattr(discovery_datasets.httpx, "AsyncClient", lambda **kw:
+                        client(transport=httpx.MockTransport(handle), **kw))
+    lines = asyncio.run(discovery_datasets.fetch_world_bank(
+        "NY.GDP.MKTP.CD", ("CHN", "USA"), 2024, 2024, lambda: True))
+    assert lines == [OBS, OBS.replace("CHN", "USA")]
+    assert len(requested) == 2
+    for url in requested:
+        assert url.scheme == "https" and url.host == "api.worldbank.org"
+        assert dict(url.params) == {"date": "2024:2024", "format": "json", "per_page": "25", "source": "2"}
+
+
+def test_official_429_stops_next_batch_and_reads_retry_after(monkeypatch):
+    from yunyi_core import discovery_datasets
+    requested = []
+    client = httpx.AsyncClient
+
+    def limit(request):
+        requested.append(request.url)
+        return httpx.Response(429, headers={"Retry-After": "1800"})
+
+    monkeypatch.setattr(discovery_datasets.httpx, "AsyncClient", lambda **kw:
+                        client(transport=httpx.MockTransport(limit), **kw))
+    with pytest.raises(PublicFetchFailed) as failure:
+        asyncio.run(discovery_datasets.fetch_world_bank(
+            "NY.GDP.MKTP.CD", ("CHN", "JPN", "KOR", "USA"), 2005, 2024, lambda: True))
+    assert failure.value.reason == "rate-limited" and failure.value.retry_after == 1800
+    assert len(requested) == 2
