@@ -1,5 +1,6 @@
 """以服务入口验收发现：真实 Agent/HTTP 协议与 SQLite，独立模型和公开网络夹具。"""
 
+import hashlib
 import json
 import os
 import sys
@@ -22,7 +23,7 @@ if sys.platform != "win32":
     from pydantic_ai.capabilities import LocalWorkspace
     runtime.WindowsWorkspace = LocalWorkspace
 from yunyi_core.discovery import EXPLORATION, INBOX
-from yunyi_core.discovery_value import INTENT
+from yunyi_core.discovery_value import INTENT, TASK
 from yunyi_core.service import Service
 from yunyi_core.storage import message, save_setting, setting
 
@@ -32,6 +33,9 @@ FEED = "Public architecture handbook documents atomic state restoration"
 FEED_PROOF = "Restore focus and editor drafts together before reopening an inspector"
 FILING = "https://filings.example.org/nvda-quarter"
 FILING_PROOF = "Days sales outstanding increased from 60 to 64 days"
+GDP_QUERY = "China US GDP comparison 2005 2024 IMF World Bank data"
+GDP_URL = "https://economy.example.org/gdp"
+GDP_PROOF = "The GDP comparison uses the same current US dollar series across both countries"
 FEED_URL = "https://engineering.example.org/state-restoration"
 EXTRA = [f"https://engineering.example.org/extra-{n}" for n in range(4)]
 MULTI = [
@@ -46,9 +50,11 @@ calls, events = [], []
 
 
 async def fixture_search(query):
-    assert query in MULTI + ["nvda quarterly earnings receivables"], query
+    assert query in MULTI + ["NVIDIA NVDA quarterly earnings receivables 2026", GDP_QUERY], query
     calls.append(query)
-    if query.startswith("nvda"):
+    if query == GDP_QUERY:
+        return [{"href": GDP_URL, "title": "GDP comparison source", "body": "Published series methods."}]
+    if query.startswith("NVIDIA NVDA"):
         if search_timeouts:
             search_timeouts.pop()
             raise TimeoutError
@@ -59,7 +65,10 @@ async def fixture_search(query):
 
 
 async def fixture_fetch(url):
-    assert url in (URL, FILING) or url in EXTRA
+    assert url in (URL, FILING, GDP_URL) or url in EXTRA
+    if url == GDP_URL:
+        calls.append(url)
+        return {"url": url, "title": "GDP comparison source", "content": GDP_PROOF + ". Historical definitions follow."}
     calls.append(url)
     if url == FILING:
         return {"url": url, "title": "NVIDIA quarterly earnings",
@@ -104,28 +113,44 @@ def response(payload):
         ranked.append(rows)
         output = [{"id": row["id"], "value": 3 if row["title"] == FEED else 2,
                    "evidence": (FEED_PROOF if row["title"] == FEED else
+                                GDP_PROOF if GDP_PROOF in row["summary"] else
                                 FILING_PROOF if FILING_PROOF in row["summary"] else PROOF),
                    "next_step": "按已核对的原文设计关闭预览后的回归用例。"}
-                  for row in rows if row["title"] == FEED or any(p in row["summary"] for p in (PROOF, FILING_PROOF))]
+                  for row in rows if row["title"] == FEED or any(p in row["summary"] for p in (PROOF, FILING_PROOF, GDP_PROOF))]
         return {"kind": "text", "text": json.dumps(output, ensure_ascii=False)}
+    if not payload.get("tools") and isinstance(content, str) and '"public_query_review"' in content:
+        query = json.loads(content)["public_query_review"]
+        return {"kind": "text", "text": "BLOCK" if "private-name-token" in query else "ALLOW"}
     if not payload.get("tools") and isinstance(content, str) and '"sources"' in content:
         sources = json.loads(content)["sources"]
         assert sources and PROOF in sources[0]["content"]
         return {"kind": "text", "text": json.dumps([{"id": sources[0]["id"], "evidence": PROOF,
                 "next_step": "对照原文将文字流与界面事件分开验证。"}], ensure_ascii=False)}
-    if not isinstance(content, str) or '"query_words"' not in content:
+    if not isinstance(content, str) or '"known_sources"' not in content:
         return {"kind": "text", "text": "继续处理原对话。"}
     request = json.loads(content)
-    assert "private-name-token" not in request["query_words"]
+    assert "query_words" not in request
     assert "fixture-secret-path" not in content
     task = request["task"]
+    if "中美GDP" in task:
+        tools = [m for m in payload["messages"] if m["role"] == "tool"]
+        if not tools:
+            return {"kind": "tool", "name": "search_public_web", "args": {"query": GDP_QUERY}}
+        if len(tools) == 1:
+            return {"kind": "tool", "name": "read_public_source", "args": {
+                "id": json.loads(tools[0]["content"])["results"][0]["id"],
+            }}
+        source = json.loads(tools[-1]["content"])
+        return {"kind": "text", "text": json.dumps([{
+            "id": source["id"], "evidence": GDP_PROOF, "next_step": "按同一价格和货币口径核对两国历史数据。",
+        }], ensure_ascii=False)}
     if "英伟达" in task:
         tools = [m for m in payload["messages"] if m["role"] == "tool"]
         if not tools:
             return {"kind": "tool", "name": "search_public_web", "args": {
-                "ticker": "NVDA", "query": "quarterly earnings receivables private-name-token",
+                "query": "NVIDIA NVDA quarterly earnings receivables 2026",
             }}
-        if not json.loads(tools[0]["content"] or "[]"):
+        if not json.loads(tools[0]["content"])["results"]:
             return {"kind": "text", "text": "[]"}
         if len(tools) == 1:
             return {"kind": "tool", "name": "read_public_source", "args": {"id": "web-1"}}
@@ -143,7 +168,7 @@ def response(payload):
     if "联合排序" in task:
         if len(tools) < 3:
             return {"kind": "tool", "name": "search_public_web", "args": {"query": MULTI[len(tools)]}}
-        ids = [row["id"] for hit in tools[:3] for row in json.loads(hit["content"])]
+        ids = [row["id"] for hit in tools[:3] for row in json.loads(hit["content"])["results"]]
         if len(tools) < 7:
             return {"kind": "tool", "name": "read_public_source", "args": {"id": ids[len(tools) - 3]}}
         return {"kind": "text", "text": json.dumps([{
@@ -156,7 +181,8 @@ def response(payload):
     if len(tools) == 1 and "私密" not in task:
         return {"kind": "tool", "name": "read_public_source", "args": {"id": "web-1"}}
     if "私密" in task:
-        assert json.loads(tools[0]["content"] or "[]") == []
+        assert json.loads(tools[0]["content"]) == {"status": "blocked", "results": []}
+        return {"kind": "text", "text": "[]"}
     if "兼容网关" in task:
         return {"kind": "text", "text": "<DSML>unexpected tool markup</DSML>"}
     return {"kind": "text", "text": json.dumps([{
@@ -203,10 +229,6 @@ def dialogue(service, text):
     return outcome
 
 
-async def fixture_companies():
-    return {"nvda": 1045810}
-
-
 held, release, intent_held, intent_release = [], [], [], []
 if __name__ == "__main__":
     for key in list(os.environ):
@@ -214,7 +236,6 @@ if __name__ == "__main__":
             os.environ.pop(key, None)
     discovery_explore.search_web = fixture_search
     discovery_explore.web_fetch = fixture_fetch
-    discovery_explore.public_companies = fixture_companies
     with TemporaryDirectory() as root, FakeProvider("openai", [], concurrent_steps=True,
                                                      extra_response=response) as model:
         vault = SimpleNamespace(get=lambda _: "fixture-not-a-secret")
@@ -253,6 +274,7 @@ if __name__ == "__main__":
             previous = len(states(service))
             task(service, "研究私密项目 private-name-token 展示问题")
             wait(lambda: len(states(service)) > previous)
+            assert next(reversed(states(service).values()))["status"] == "blocked"
             assert len(calls) == 2 and not panel(service)
             previous = len(states(service))
             task(service, "排查假引用是否被错误接收")
@@ -339,17 +361,17 @@ if __name__ == "__main__":
                 n = len(calls)
                 assert not dialogue(natural, "英伟达的营收构成是什么？")["task"] and len(calls) == n
                 active = dialogue(natural, "它为什么还有更多没收回来的钱？我想核对最近两季度。")
-                assert "英伟达" in active["task"] and calls[n:] == ["nvda quarterly earnings receivables", FILING]
+                assert "英伟达" in active["task"] and calls[n:] == ["NVIDIA NVDA quarterly earnings receivables 2026", FILING]
                 cards = panel(natural)
                 assert len(cards) == 1 and cards[0]["source"]["url"] == FILING
                 assert cards[0]["evidence"] == FILING_PROOF
                 natural.dismiss_discovery(all=True)
                 again = dialogue(natural, "还是上一个差异，口径没变。")
                 assert again["task"] == active["task"] and again["version"] == active["version"]
-                assert calls[n:] == ["nvda quarterly earnings receivables", FILING]
+                assert calls[n:] == ["NVIDIA NVDA quarterly earnings receivables 2026", FILING]
                 assert not dialogue(natural, "你觉得上海冬天适合跑步吗？")["task"]
                 assert not dialogue(natural, "访问 https://private.invalid/this-private-token")["task"]
-                assert calls[n:] == ["nvda quarterly earnings receivables", FILING] and not panel(natural)
+                assert calls[n:] == ["NVIDIA NVDA quarterly earnings receivables 2026", FILING] and not panel(natural)
                 natural.handlers["chat.send"](text="旧问题等证据的方向到底要怎么核对？")
                 natural.discovery.ranking.tick()
                 wait(lambda: intent_held)
@@ -360,7 +382,7 @@ if __name__ == "__main__":
                 natural.discovery.ranking.worker.join(6)
                 with natural.store.connect() as db:
                     assert not setting(db, INTENT)["task"]
-                assert calls[n:] == ["nvda quarterly earnings receivables", FILING] and not panel(natural)
+                assert calls[n:] == ["NVIDIA NVDA quarterly earnings receivables 2026", FILING] and not panel(natural)
             finally:
                 sleep(.5)
                 natural.close()
@@ -412,8 +434,8 @@ if __name__ == "__main__":
                 new.discovery.tick()
                 new.discovery.ranking.tick()
                 new.discovery.ranking.worker.join(10)
-                assert calls[n:] == ["nvda quarterly earnings receivables",
-                                      "nvda quarterly earnings receivables", FILING], calls[n:]
+                assert calls[n:] == ["NVIDIA NVDA quarterly earnings receivables 2026",
+                                      "NVIDIA NVDA quarterly earnings receivables 2026", FILING], calls[n:]
                 cards = panel(new)
                 assert len(cards) == 1 and cards[0]["source"]["url"] == FILING
                 assert cards[0]["evidence"] == FILING_PROOF
@@ -444,3 +466,31 @@ if __name__ == "__main__":
         assert "生成式 ui" in mixed
         assert _article_topics("生成式UI的实际案例", {"生成式 ui": {"生成式 UI"}})
         print("PASS 反复关注后换题仍保留方向；单次问答保持安静；搜索超时后重启退避、下次轮询恢复并真实入栏；暂停与清除；中文和中英混合召回")
+
+        with TemporaryDirectory() as root:
+            macro = Service(Path(root), lambda *args: None, vault=vault, defer_polling=True, discovery_feeds=())
+            try:
+                with macro.store.connect() as db:
+                    db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
+                               ("test", "fixture", "openai", model.base_url,
+                                json.dumps([{"id": "fake", "context_window": 262144}])))
+                macro.handlers["provider.select"](id="test", model="fake")
+                with macro.store.connect() as db:
+                    save_setting(db, TASK, {"text": "对比近20年中美GDP，核对国际机构的历史序列", "version": 1})
+                    # 一条与宏观主题无关的技术订阅，不应再限制出站词汇。
+                    db.execute("INSERT INTO discovery_signal(url,feed,title,summary,published) VALUES (?,?,?,?,?)",
+                               (FEED_URL, "技术手册", FEED, FEED_PROOF, macro.discovery.now().isoformat()))
+                    focus = macro.discovery._current_exploration_focus(db)
+                    legacy = hashlib.sha256(json.dumps(focus.cache_basis, ensure_ascii=False).encode()).hexdigest()
+                    save_setting(db, EXPLORATION, {legacy: {"status": "empty", "rows": []}})
+                n = len(calls)
+                macro.discovery.ranking.tick()
+                macro.discovery.ranking.worker.join(8)
+                assert calls[n:] == [GDP_QUERY, GDP_URL], calls[n:]
+                current = states(macro)
+                assert current[legacy]["status"] == "empty"
+                assert current[macro.discovery._exploration_basis(focus)]["status"] == "evidence"
+                assert any(card.get("source", {}).get("url") == GDP_URL for card in panel(macro))
+                print("PASS 旧空缓存不覆盖新查询，中美 GDP 实体和年份完整到达搜索，查证并通过排序")
+            finally:
+                macro.close()

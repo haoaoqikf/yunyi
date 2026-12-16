@@ -15,7 +15,7 @@ from .agent.capabilities import DISCOVERY_CAPABILITIES, background_capability, u
 from .discovery_feeds import FEEDS, FRESH, fetch_feed, parse_feed
 from .discovery_value import (INTENT, INTEREST_LIFETIME, Focus, ValueRanking, article, current_focus,
                               diagnostic, dialogue_input, infer_intent, retained_interest, retry_delay)
-from .discovery_explore import ExplorationFailed, public_url
+from .discovery_explore import QUERY_POLICY, ExplorationFailed, public_url
 from .errors import UserError
 from .storage import message, save_setting, setting
 
@@ -628,7 +628,7 @@ class Discovery:
 
     @staticmethod
     def _exploration_basis(focus):
-        return hashlib.sha256(json.dumps(focus.cache_basis, ensure_ascii=False).encode()).hexdigest()
+        return hashlib.sha256(json.dumps((QUERY_POLICY, *focus.cache_basis), ensure_ascii=False).encode()).hexdigest()
 
     def _is_retry_due(self, retry):
         return bool(retry and retry["at"] <= self.now().isoformat())
@@ -643,7 +643,7 @@ class Discovery:
             return False
         entry = setting(db, EXPLORATION, {}).get(self._exploration_basis(focus), {})
         # 未知的旧空结果不是成功。失败不阻塞订阅池的同轮排序。
-        return entry.get("status") not in ("evidence", "empty", "failed")
+        return entry.get("status") not in ("evidence", "empty", "blocked", "failed")
 
     def _explore(self, focus):
         basis = self._exploration_basis(focus)
@@ -658,7 +658,7 @@ class Discovery:
             if self._current_exploration_focus(db) != focus:
                 return
             entry = setting(db, EXPLORATION, {}).get(basis, {})
-            if entry.get("status") in ("evidence", "empty") or entry.get("retry") and not self._is_retry_due(entry["retry"]):
+            if entry.get("status") in ("evidence", "empty", "blocked") or entry.get("retry") and not self._is_retry_due(entry["retry"]):
                 return
             sources = [dict(row) for row in self._public_signals(db, self.now()) if not _batch(row)[0]][:80]
             public = [{**article("", row), "url": row["url"]} for row in sources]
@@ -668,8 +668,11 @@ class Discovery:
                       "status": "evidence" if rows else "empty"}
         except (ExplorationFailed, UserError, OSError, ValueError, TimeoutError) as exc:
             reason = exc.reason if isinstance(exc, ExplorationFailed) else type(exc).__name__
-            result = {"basis": basis, "rows": [], "status": "failed",
-                      "retry": self._failure(entry.get("retry"), reason)}
+            if reason == "query-blocked":
+                result = {"basis": basis, "rows": [], "status": "blocked", "reason": reason}
+            else:
+                result = {"basis": basis, "rows": [], "status": "failed",
+                          "retry": self._failure(entry.get("retry"), reason)}
         with self.inbox_lock, self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if self.stopping.is_set() or self._current_exploration_focus(db) != focus:
@@ -678,8 +681,8 @@ class Discovery:
             state.pop(basis, None)
             state[basis] = result
             save_setting(db, EXPLORATION, dict(list(state.items())[-32:]))
-        if result["status"] == "failed":
-            diagnostic("exploration", result["retry"]["reason"])
+        if result["status"] in ("blocked", "failed"):
+            diagnostic("exploration", reason)
         return True
 
     def _explored_rows(self, db, focus, hidden, now):
