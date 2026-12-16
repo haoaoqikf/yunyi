@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { render } from "./render";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { ModalHost } from "../src/ModalHost";
 import { SurfaceSlot } from "../src/SurfaceHost";
@@ -61,9 +62,7 @@ it("Esc 只关闭，不产生决定", () => {
     <ModalHost surface={secret} act={act} busy={false} onClose={onClose} />,
   );
   const dialog = screen.getByRole("dialog");
-  const event = new Event("cancel", { bubbles: false, cancelable: true });
-  fireEvent(dialog, event);
-  expect(event.defaultPrevented).toBe(true);
+  fireEvent.keyDown(dialog, { key: "Escape" });
   expect(onClose).toHaveBeenCalled();
   expect(act).not.toHaveBeenCalled();
 });

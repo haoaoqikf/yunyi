@@ -5,10 +5,10 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { call, type ChatMessage } from "../src/client";
@@ -34,7 +34,7 @@ const saved: ChatMessage = {
   body: "预览文字",
   created: "2026-12-01 00:00:00",
   status: "完成",
-  role: "用户",
+  role: "云仪",
   item: null,
 
 
@@ -79,7 +79,7 @@ it("先允许输入并恢复快照，核心就绪后对齐原消息并延迟读�
   expect((await screen.findByText("数据库全文")).closest("article")).toBe(
     article,
   );
-  expect(send.disabled).toBe(false);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "发送" }).disabled).toBe(false));
   expect(screen.getAllByRole("button", { name: "设置" })).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "设置" }));
   fireEvent.change(await screen.findByRole("combobox", { name: "外观" }), {
@@ -210,11 +210,11 @@ it("视野外的待确认配置可定位，进入视野后收起入口", async (
     return {};
   });
   render(<App />);
-  expect(await screen.findByText("1 项等待你的确认")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "1 项等待你的确认" }));
   const destination = document.getElementById("pending-config:1")!;
   destination.scrollIntoView = vi.fn();
   fireEvent.click(screen.getByRole("button", { name: "GitHub 只读凭据" }));
-  expect(destination.scrollIntoView).toHaveBeenCalled();
+  await waitFor(() => expect(destination.scrollIntoView).toHaveBeenCalled());
   expect(document.activeElement).toBe(destination);
   const bounds = destination.getBoundingClientRect();
   act(() => observe([{
@@ -225,7 +225,7 @@ it("视野外的待确认配置可定位，进入视野后收起入口", async (
 });
 
 it("动作响应直接替换实例，不重新读取整页时间线", async () => {
-  const question = { ...saved, body: "写一个文件", status: "等待授权" };
+  const question = { ...saved, role: "用户", body: "写一个文件", status: "等待授权" };
   const pendingSurface = {
     id: "approval:1:call_1",
     kind: "approval",
@@ -274,7 +274,7 @@ it("动作响应直接替换实例，不重新读取整页时间线", async () =
 });
 
 it("执行进度事件只更新已知实例，不重新读取整页时间线", async () => {
-  const question = { ...saved, body: "看看事项", status: "完成" };
+  const question = { ...saved, role: "用户", body: "看看事项", status: "完成" };
   const run = {
     id: "run:3",
     kind: "run",
@@ -290,14 +290,20 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
     created: "今天",
     decided: null,
   };
+  let steps: Array<{ seq: number; title: string; state: string }> = [];
   vi.mocked(invoke).mockResolvedValue(null);
   vi.mocked(call).mockImplementation(async (method) => {
     if (method === "timeline")
       return { ...empty, messages: [question], surfaces: [run] };
+    if (method === "runs.inspect")
+      return {workScene: {root: question.id, title: "看看事项", messages: [question],
+        progress: [{question: question.id, state: "running", steps}], streams: []}};
     return {};
   });
   render(<App />);
-  expect(await screen.findByRole("button", { name: "执行过程" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "工作现场" }));
+  expect(await screen.findByRole("heading", { name: "任务执行" })).toBeTruthy();
+  steps = [{seq: 1, title: "list_items", state: "完成"}];
 
   const handler = vi
     .mocked(listen)
@@ -320,6 +326,7 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
       },
     }),
   );
+  fireEvent.click(await screen.findByRole("button", { name: "查看执行步骤（1）" }));
   expect(await screen.findByText(/查看关注事项/)).toBeTruthy();
 
   // 未知实例直接丢弃：翻走的历史实例不该被事件吸回屏幕。
@@ -333,7 +340,10 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
       },
     }),
   );
-  expect(screen.queryAllByLabelText("任务执行")).toHaveLength(1);
+  // Give the work scene’s refresh debounce time to catch an unintended invalidation.
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+  expect(screen.queryAllByRole("heading", { name: "任务执行" })).toHaveLength(1);
+  expect(vi.mocked(call).mock.calls.filter(([method]) => method === "runs.inspect")).toHaveLength(2);
   const timelineCalls = vi
     .mocked(call)
     .mock.calls.filter(([method]) => method === "timeline");
@@ -347,7 +357,7 @@ it("弹窗按到达顺序排队，重开时不在快照里自动弹出", async (
   HTMLDialogElement.prototype.close = function close() {
     this.removeAttribute("open");
   };
-  const question = { ...saved, body: "配置凭据", status: "完成" };
+  const question = { ...saved, role: "用户", body: "配置凭据", status: "完成" };
   const modal = (id: string, label: string) => ({
     id,
     kind: "config",

@@ -6,7 +6,21 @@ yunyi 是一个以主动感知为核心的个人 AI 助理。它持续感知用�
 
 项目中文名「云仪」（yún yí）取自道教典籍《云笈七签》卷五十记载的一位耳神。这个名字借用聆听与感知的意象，寓意安静地感知变化、理解用户，并在恰当时机提醒。[古籍原文](https://www.shidianguji.com/book/HY1734/chapter/1knx0s5ltqbz9)
 
-Windows 首版正在实施。桌面应用、Python 核心和共享协议已建立。
+**当前为 Windows x64 早期预览。** 功能和数据结构仍在演进，不建议将云仪作为重要文件或工作记录的唯一存放位置。
+
+- **问答和分析：** 在同一个界面看文字、图表和资料，也可以上传 CSV 做筛选和汇总。
+- **值得关注的变化：**「发现」会结合公开资料和当前关注点筛选线索；明确交办的后台任务有独立的运行状态。
+- **本地协助：** 云仪可在获得授权后读写文件、调用 PowerShell 或运行后台任务；普通问答不需要授予这些权限。
+
+## 第一次使用
+
+1. 如果 [GitHub Releases](https://github.com/haoaoqikf/yunyi/releases) 已提供 Windows x64 安装包，请从对应发布页下载；如果尚未提供，可以按下文从源码启动。
+2. 打开「设置」，在「供应商管理」里点「添加供应商」，填入**你自己的模型 API 密钥**并测试连接；保存后在「当前问答」选定供应商和默认模型。普通联网问答需要可用的模型服务，费用与数据处理以所选服务为准。
+3. 先试一句「解释什么是复利，举一个例子」。想试交互图表，可以继续说「把本金 1 万元、年化 5% 的 10 年增长画成折线图」。不需要为这两类操作开启文件或终端权限。
+
+**使用前请了解：** 云仪将会话和工作数据保存在本机；调用模型或使用联网功能时，必要内容会发送到相应服务。点击「永久授权全部功能」后，云仪可用当前 Windows 用户的权限运行命令，不会对每个目录再次确认。参见[数据与权限说明](docs/PRIVACY.md)。
+
+## 开发文档
 
 - [架构文档](ARCHITECTURE.md)记录运行时分层、模块职责、跨进程通信和共享协议。
 - [前端规范](docs/FRONTEND.md)记录桌面界面的设计、布局、视觉、交互与工程约定。
@@ -16,7 +30,7 @@ Windows 首版正在实施。桌面应用、Python 核心和共享协议已建�
 
 ## 在 Windows 开发机启动
 
-准备 x64 Windows、Node.js 22.12 或更高版本、Python 3.12、Rust、Microsoft C++ Build Tools 和 Windows SDK。在仓库根目录运行以下 PowerShell 命令。核心与图标在本地生成，随 Tauri 安装包分发。[Tauri 构建环境](https://v2.tauri.app/start/prerequisites/)
+准备 x64 Windows、WebView2 Runtime、Node.js 22.12 或更高版本、Python 3.12、Rust、Microsoft C++ Build Tools 和 Windows SDK。在仓库根目录运行以下 PowerShell 命令。核心与图标在本地生成，随 Tauri 安装包分发。[Tauri 构建环境](https://v2.tauri.app/start/prerequisites/)
 
 ```powershell
 python -m venv .venv
@@ -26,7 +40,7 @@ npm ci
 npm run desktop
 ```
 
-`npm run dev` 可单独开发界面，`.venv/Scripts/python -m yunyi_core --data-dir <目录>` 可单独启动逐行 JSON 核心。`npm run bundle` 构建 Windows NSIS 安装包。退出窗口后从托盘打开，选择托盘菜单中的「退出」可结束核心进程。
+`npm run dev` 可单独开发界面，`.venv/Scripts/python -m yunyi_core --data-dir <目录>` 可单独启动逐行 JSON 核心。准备好伴随核心和图标后，使用 `npm run bundle` 构建 Windows NSIS 安装包。退出窗口后从托盘打开，选择托盘菜单中的「退出」可结束核心进程。
 
 ## 配置和使用
 
@@ -74,3 +88,11 @@ openspec validate --all --strict
 ```
 
 在 Codex 中打开本仓库后，可用 `$openspec-propose` 起草变更提案。`openspec/changes/` 保存提案、设计和任务，`openspec/specs/` 保存归档后生效的规格。
+
+## 第三方组件
+
+组件来源、已收录的许可证和安装包分发边界见[第三方组件说明](docs/THIRD-PARTY.md)。
+
+## 许可证
+
+云仪自身源码使用 [MIT](LICENSE) 许可。第三方依赖和引入的组件保留各自的许可，见[第三方组件说明](docs/THIRD-PARTY.md)。

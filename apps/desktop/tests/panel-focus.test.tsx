@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { call, type ChatMessage, type Panel } from "../src/client";
@@ -12,27 +13,6 @@ vi.mock("../src/client", async (original) => ({
   ...(await original<typeof import("../src/client")>()),
   call: vi.fn(),
 }));
-vi.mock("echarts/core", () => ({
-  use: vi.fn(),
-  init: () => ({ setOption: vi.fn(), on: vi.fn(), resize: vi.fn(), dispose: vi.fn() }),
-}));
-vi.mock("echarts/charts", () => ({
-  BarChart: {},
-  LineChart: {},
-  HeatmapChart: {},
-  BoxplotChart: {},
-  FunnelChart: {},
-  SankeyChart: {},
-  GraphChart: {},
-  TreemapChart: {},
-}));
-vi.mock("echarts/components", () => ({
-  GridComponent: {},
-  LegendComponent: {},
-  TooltipComponent: {},
-  VisualMapComponent: {},
-}));
-vi.mock("echarts/renderers", () => ({ CanvasRenderer: {} }));
 vi.stubGlobal(
   "ResizeObserver",
   class {
@@ -81,7 +61,7 @@ const panel: Panel = {
 const user: ChatMessage = {
   id: 1,
   body: "算一下复利",
-  created: "2026-12-01 00:00:00",
+  created: new Date().toISOString(),
   status: "完成",
   role: "用户",
   item: null,
@@ -124,7 +104,7 @@ it("操作面板后带上焦点提问，并在发送后清空", async () => {
   expect(chip.textContent).toContain("每月投入");
 
   const editor = screen.getByRole("textbox", { name: "消息" });
-  fireEvent.change(editor, { target: { value: "如果改成 5 年呢" } });
+  fireEvent.change(editor, { target: { value: "这个本金是怎么算出来的？" } });
   fireEvent.click(screen.getByRole("button", { name: "发送" }));
 
   await waitFor(

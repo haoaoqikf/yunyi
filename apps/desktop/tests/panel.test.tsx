@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Panel, PanelNode } from "../src/client";
 import { PanelCard } from "../src/Panel";
@@ -17,24 +18,9 @@ const plot = vi.hoisted(() => ({
   resize: vi.fn(),
   dispose: vi.fn(),
 }));
-vi.mock("echarts/core", () => ({ use: vi.fn(), init: () => plot }));
-vi.mock("echarts/charts", () => ({
-  BarChart: {},
-  LineChart: {},
-  HeatmapChart: {},
-  BoxplotChart: {},
-  FunnelChart: {},
-  SankeyChart: {},
-  GraphChart: {},
-  TreemapChart: {},
+vi.mock("echarts/core", async (original) => ({
+  ...(await original<typeof import("echarts/core")>()), use: vi.fn(), init: () => plot,
 }));
-vi.mock("echarts/components", () => ({
-  GridComponent: {},
-  LegendComponent: {},
-  TooltipComponent: {},
-  VisualMapComponent: {},
-}));
-vi.mock("echarts/renderers", () => ({ CanvasRenderer: {} }));
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -123,8 +109,10 @@ it("渲染面板外壳、指标与脚注", () => {
   expect(card).toBeTruthy();
   expect(screen.getByText("累计本金")).toBeTruthy();
   expect(screen.getByText("¥1,200,000")).toBeTruthy();
-  expect(screen.getByText("月末投入、按月复利估算。")).toBeTruthy();
   expect(screen.getByText("说明")).toBeTruthy();
+  expect(screen.queryByText("月末投入、按月复利估算。")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "查看说明" }));
+  expect(screen.getByText("月末投入、按月复利估算。")).toBeTruthy();
 });
 
 it("数值超出声明范围时不改状态", () => {
@@ -213,7 +201,8 @@ it("序列边界 AST 随参数扩展数据并在重置时还原", async () => {
   render(<PanelCard part={sequencePanel} />);
   const chart = await screen.findByRole("group", { name: "逐年读数（折线图）" }, { timeout: 3000 });
   const figure = chart.closest("figure")!;
-  fireEvent.click(within(figure).getByText("数据"));
+  fireEvent.keyDown(within(figure).getByRole("button", { name: "图表选项" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "数据" }));
   await waitFor(() => expect(within(figure).getAllByRole("row")).toHaveLength(21));
   const input = screen.getByRole("spinbutton", { name: "年限" });
   fireEvent.change(input, { target: { value: "21" } });

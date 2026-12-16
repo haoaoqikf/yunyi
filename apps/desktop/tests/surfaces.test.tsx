@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApprovalSurface } from "../src/ApprovalSurface";
 import { SurfaceHost } from "../src/SurfaceHost";
@@ -93,7 +94,7 @@ it("同一视图在消息内与独立挂载下表现一致", () => {
   expect(act).toHaveBeenCalledWith("allow");
 });
 
-it("执行进度视图只显示可核对的事实", () => {
+it("旧消息槽不重复显示执行进度或停止入口", () => {
   render(
     <SurfaceHost
       surface={{
@@ -111,6 +112,6 @@ it("执行进度视图只显示可核对的事实", () => {
       busy={false}
     />,
   );
-  expect(screen.getByRole("status").textContent).toBe("写入文件…");
+  expect(screen.queryByRole("status")).toBeNull();
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });
