@@ -99,7 +99,13 @@ def trace_model():
             report_error(error)
         return mapped
 
-    async def request_started(_request):
+    async def request_started(request):
+        if os.environ.get("YUNYI_VISUAL_CASE") in ("multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live"):
+            body = json.loads(request.content)
+            thinking = body.get("thinking") == {"type": "enabled"}
+            explicit_cap = "max_tokens" in body or "max_completion_tokens" in body
+            print(f"VISUAL_POLICY thinking={thinking} explicit_cap={explicit_cap} stream={bool(body.get('stream'))}",
+                  file=sys.stderr, flush=True)
         print("VISUAL_HTTP request", file=sys.stderr, flush=True)
 
     async def response_headers(response):
@@ -114,6 +120,75 @@ def trace_model():
     runtime.models.translate = translate
     runtime.models.http_client = client
 
+
+
+def install_compact_visual_probe():
+    """隔离实验：只替换合成样例的规划步骤，仍走真实 DeepSeek、核心存储和界面渲染。"""
+    from pydantic_ai import Agent, ModelRetry
+    from pydantic_ai.capabilities import AbstractCapability
+    from pydantic_ai.messages import ModelRequest, UserPromptPart
+    from yunyi_core.components import normalized_component
+    from yunyi_core.replies import wire_with_components
+
+    facts = {
+        "revenue": ("营收", [100, 124, 150], [88, 99, 115]),
+        "profit": ("净利润", [12, 16, 21], [8, 11, 14]),
+        "cash_flow": ("经营现金流", [15, 19, 26], [10, 13, 17]),
+    }
+    question = "把两家公司的各种财务信息铺满到整个界面上，主要以图表的形式。"
+    original = runtime.Runtime._agent
+
+    class ShortInput(AbstractCapability):
+        async def before_model_request(self, ctx, request_context):
+            request_context.messages = [
+                ModelRequest(parts=[UserPromptPart(question)]),
+                *request_context.messages[1:],
+            ]
+            return request_context
+
+    def agent_for(self, model, ctx, workdir, run, **kwargs):
+        if ctx is None or runtime.question_text(self.store, ctx.question) != question:
+            return original(self, model, ctx, workdir, run, **kwargs)
+        agent = Agent(model, output_type=str, retries=1, capabilities=[ShortInput()], instructions=(
+            "选择用于比较两家公司的界面布局。已核验数据有三个指标：revenue 营收、profit 净利润、"
+            "cash_flow 经营现金流，每个指标都是两家公司三年同期的同单位序列。"
+            '只返回 JSON 格式 {"charts":[{"id":"revenue","kind":"line"}, ...]}。'
+            "选择需要的指标并按重要性排序。kind 只允许 line 或 bar。不要重复指标，不要输出数字或正文。"
+        ))
+
+        @agent.output_validator
+        def render_verified_plan(text):
+            try:
+                plan = json.loads(text.strip().removeprefix("```json").removesuffix("```").strip())
+                choices = plan["charts"]
+                if not isinstance(choices, list) or not 1 <= len(choices) <= 3:
+                    raise ValueError
+                seen = set()
+                cards = []
+                for entry in choices:
+                    metric, kind = entry["id"], entry["kind"]
+                    if metric in seen or kind not in ("line", "bar"):
+                        raise ValueError
+                    seen.add(metric)
+                    label, first, second = facts[metric]
+                    card = normalized_component({
+                        "type": "panel", "title": label, "layout": {
+                            "type": "chart", "kind": kind, "title": label,
+                            "x": {"label": "年份"}, "y": {"label": label, "unit": "亿元"},
+                            "categories": ["2023", "2024", "2025"],
+                            "series": [{"label": "甲公司", "values": first}, {"label": "乙公司", "values": second}],
+                        },
+                    })
+                    if card is None:
+                        raise ValueError
+                    cards.append({**card, "after": 0})
+            except (IndexError, KeyError, TypeError, ValueError):
+                raise ModelRetry("只返回含已核验指标 ID 和 line/bar 图形类型的合法 JSON。") from None
+            return wire_with_components("两家公司同期数据对比", cards, [])
+
+        return agent
+
+    runtime.Runtime._agent = agent_for
 
 def trace_discovery_tools():
     from yunyi_core import discovery_explore
@@ -149,6 +224,7 @@ if __name__ == "__main__":
     parser.add_argument("--require-file", action="append", default=[])
     parser.add_argument("--verify-web")
     parser.add_argument("--no-workspace", action="store_true")
+    parser.add_argument("--report-workspace-online", action="store_true")
     args = parser.parse_args()
     data = args.data_dir.resolve()
     if not data.parent.name.startswith("yunyi-visual-live-"):
@@ -181,6 +257,18 @@ if __name__ == "__main__":
                 ).fetchone()
                 if not read:
                     raise SystemExit("未通过 read_file 读取全部指定原件")
+        raise SystemExit(0)
+    if args.report_workspace_online:
+        with closing(sqlite3.connect((data / "yunyi.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
+            rows = list(db.execute("""SELECT title,kind,state,detail FROM agent_step
+                                    WHERE run=(SELECT max(id) FROM agent_run)
+                                    AND title IN ('web_fetch','fetch_world_bank','search_web') ORDER BY id"""))
+            target = "api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD"
+            found = any(title == "web_fetch" and kind == "tool" and target in detail
+                        for title,kind,state,detail in rows)
+            verified = any(title == "web_fetch" and kind == "result" and state == "完成"
+                           and "18316765021690" in detail for title,kind,state,detail in rows)
+            print(json.dumps({"ok": found and verified, "state": ";".join(f"{t}:{k}:{s}" for t,k,s,_ in rows)}))
         raise SystemExit(0)
     if args.report_discovery:
         with closing(sqlite3.connect((data / "yunyi.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
@@ -217,6 +305,8 @@ if __name__ == "__main__":
     # 固定目标，不接受运行时输入覆盖，防止带凭据访问其它主机。
     service.Vault = LiveVault
     trace_model()
+    if os.environ.get("YUNYI_VISUAL_CASE") == "multi-chart-plan-probe":
+        install_compact_visual_probe()
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
@@ -224,9 +314,36 @@ if __name__ == "__main__":
         db.execute(
             "INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
             (PROVIDER, "OpenCode Go", "openai", "https://opencode.ai/inference/go/openai/v1",
-             json.dumps([{"id": MODEL, "context_window": 262144}])),
+             json.dumps([{"id": MODEL, "context_window": 1000000 if os.environ.get("YUNYI_VISUAL_CASE") in ("multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live") else 262144}])),
         )
         save_setting(db, "model", {"id": PROVIDER, "model": MODEL})
+        if os.environ.get("YUNYI_VISUAL_CASE") == "workspace-numeric-live":
+            from yunyi_core.storage import message
+
+            source = message(db, "用户", "以下为两家虚构公司的已给定数据，单位亿元。"
+                             "2023/2024/2025 年，甲公司营收 100/124/150，净利润 12/16/21，"
+                             "经营现金流 15/19/26；乙公司营收 88/99/115，净利润 8/11/14，经营现金流 10/13/17。")
+            message(db, "云仪", "已收到这两家公司的数据。", reply_to=source)
+        if os.environ.get("YUNYI_VISUAL_CASE") == "workspace-reuse-live":
+            from yunyi_core.components import normalized_component
+            from yunyi_core.storage import message
+
+            source = message(db, "用户", "对比两家公司 2023 到 2025 年财务信息。")
+            cards = []
+            for title, left, right in (
+                ("营收", [100, 124, 150], [88, 99, 115]),
+                ("净利润", [12, 16, 21], [8, 11, 14]),
+                ("经营现金流", [15, 19, 26], [10, 13, 17]),
+            ):
+                cards.append(normalized_component({
+                    "type": "panel", "title": title, "layout": {
+                        "type": "chart", "kind": "bar", "title": title, "x": {"label": "年份"},
+                        "y": {"label": title, "unit": "亿元"}, "categories": ["2023", "2024", "2025"],
+                        "series": [{"label": "甲公司", "values": left}, {"label": "乙公司", "values": right}],
+                    },
+                }))
+            assert all(cards)
+            message(db, "云仪", "三项数据均已核对。", reply_to=source, detail={"components": cards})
         if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read", "workspace-web", "supplier-facts-live"):
             # 仅对一次性测试数据库预置全局能力，覆盖用户实际遇到的已授权情形。
             save_setting(db, "execution_trust", {

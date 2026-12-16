@@ -22,15 +22,51 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
   await page.getByText("本地核心已连接",{exact:true}).waitFor();
   let start=now();
+  const plainBeforeOpen = calls.filter(c=>c.method==="chat.send").length;
+  start=now();
   await ask("打开这个网页");
   await sandbox.getByRole("heading",{name:"护城河五类壁垒"}).waitFor();
   timings.openArtifact=now()-start;
-  assert.equal(calls.filter(c=>c.method==="chat.send").length,0);
+  assert.equal(calls.filter(c=>c.method==="chat.send").length,plainBeforeOpen);
   assert.equal(await html.locator("iframe").getAttribute("sandbox"),"allow-scripts");
   assert.equal(await page.evaluate(()=>window.__nativePreviewOps.length),0);
   await sandbox.getByRole("textbox",{name:"研究笔记"}).fill("保留这段输入");
   const frame=await html.locator("iframe").elementHandle();
   await close(html);
+  start=now();
+  await ask("什么是转换成本？");
+  await page.getByText("换供应商要付出的代价就是转换成本。",{exact:true}).waitFor();
+  timings.firstAnswer=now()-start;
+  if (process.env.YUNYI_ORCHESTRATION_TIMING_ONLY === "1") {
+    console.log("ORCHESTRATION_TIMING "+JSON.stringify(timings));
+    return;
+  }
+  const beforeCompound = calls.filter(c=>c.method==="workspace.open_content").length;
+  const beforeCompoundChat = calls.filter(c=>c.method==="chat.send").length;
+  start=now();
+  await ask("说明转换成本，旁边打开护城河五类壁垒.html 网页，一起对照。");
+  await page.getByText("对照结论：转换成本越高，客户越不愿迁移。",{exact:true}).waitFor();
+  timings.compoundAnswer=now()-start;
+  await sandbox.getByRole("heading",{name:"护城河五类壁垒"}).waitFor();
+  assert.equal(await grid.getAttribute("data-placement"),"compare");
+  timings.compoundWorkspace=now()-start;
+  assert.equal(calls.filter(c=>c.method==="workspace.open_content").length,beforeCompound);
+  assert.equal(calls.filter(c=>c.method==="chat.send").length,beforeCompoundChat+1);
+  await shot("00-回答与资料一轮呈现");
+  const firstFrame = await html.locator("iframe").elementHandle();
+  assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"保留这段输入");
+  await sandbox.getByRole("textbox",{name:"研究笔记"}).fill("跨任务保存");
+  await ask("查看后台任务");
+  await page.getByRole("region",{name:"后台任务",exact:true}).waitFor();
+  assert.equal(await html.isVisible(),false);
+  start=now();
+  await page.getByRole("button",{name:"返回对话",exact:true}).click();
+  await html.waitFor();
+  assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"跨任务保存");
+  assert(await firstFrame.evaluate(el=>el.isConnected));
+  timings.restoreFromTasks=now()-start;
+  await close(html);
+
   await page.locator('input[type=file][accept*="csv"]').setInputFiles({
     name:"营收示例.csv",mimeType:"text/csv",buffer:Buffer.from("地区,销售额,月份\n华东,120,2026-10\n华北,80,2026-11\n华东,150,2026-12\n"),
   });
@@ -47,7 +83,7 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   await html.waitFor();
   await base.waitFor();
   assert.equal(await grid.getAttribute("data-placement"),"compare");
-  assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"保留这段输入");
+  assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"跨任务保存");
   await shot("01-工作台与网页并排");
 
   const sameFrame=async()=>assert(await frame.evaluate(el=>el.isConnected && el===document.querySelector('.resource-panel:not([hidden]) iframe')));
@@ -88,7 +124,7 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   await base.getByText(/营收示例.csv.*2 \/ 3 行.*华东/).first().waitFor();
   await tabs.getByRole("button",{name:"预览内容"}).click();
   await sandbox.getByRole("textbox",{name:"研究笔记"}).waitFor();
-  assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"保留这段输入");
+  assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"跨任务保存");
   await shot("02-窄窗用页签保留网页");
   await page.setViewportSize({width:1440,height:960});
   await ask("只看网页");

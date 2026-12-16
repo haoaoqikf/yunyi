@@ -10,7 +10,8 @@ async function discovery(page, { calls, request, restart, events }) {
   const panel = page.getByRole("complementary", { name: "发现", exact: true });
   const layout = page.locator(".layout");
   const chat = page.getByRole("main", { name: "对话" });
-  const thread = chat.getByRole("region", { name: "连续对话" });
+  const history = chat.getByRole("region", { name: "连续对话" });
+  const thread = chat.getByRole("region", { name: "当前回答" });
   const noPanel = async () => {
     await panel.waitFor({ state: "hidden" });
     assert.equal(await layout.getAttribute("data-discovery-visible"), null, "空态不能保留分栏");
@@ -197,6 +198,11 @@ async function discovery(page, { calls, request, restart, events }) {
   await preview.waitFor();
   await panel.waitFor({ state: "hidden" });
   await preview.getByRole("button", { name: "收起", exact: true }).click();
+  await history.waitFor();
+  assert.equal(await panel.isVisible(), false, "历史记录不嵌入发现卡");
+  assert.equal(await box.inputValue(), novel.draft);
+  await page.getByRole("button", {name:"返回现场",exact:true}).click();
+  await thread.waitFor();
   await panel.waitFor();
   assert.equal(await box.inputValue(), novel.draft);
   await thread.evaluate(el => {
@@ -263,7 +269,7 @@ async function discovery(page, { calls, request, restart, events }) {
   await box.fill(freshTopic);
   await page.locator('button[aria-label="发送"]:enabled').waitFor();
   await box.press("Enter");
-  await page.getByRole("main", { name: "对话", exact: true }).getByText(freshTopic, { exact: true }).waitFor();
+  await thread.getByText("浏览器隔离适合分开不互信的内容。", { exact: true }).waitFor();
   const singleton = await wait(async () => (await items()).find(item => item.title.startsWith("Browser isolation")));
   await panel.getByRole("button", { name: `忽略：${singleton.title}`, exact: true }).click();
   await noPanel();

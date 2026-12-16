@@ -16,12 +16,21 @@ export function requestedPlacement(text: string): Placement {
   return below.test(text) ? "stack" : compare.test(text) ? "compare" : switching.test(text) ? "switch" : "temporary";
 }
 
+// A compound instruction belongs to the answering agent, not the local
+// “open an existing thing” shortcut. The primary clause must request work;
+// “看一下，打开网页” and “打开网页，我想并排对照” remain direct opens.
+export function asksForAnswerAndSource(text:string) {
+  return /^(?:(?:请|帮我|再|顺便|一边)\s*)*(?:解释|分析|比较|对比|总结|梳理|说明|说说|给我(?:讲|分析|比较|解释)|给出|整理|研究|列出|画|生成|制作|做|把[^。；;\n]{1,36}(?:画|做|改))/.test(text.trim())
+    && /[，,；;。]|(?:并|再|同时|顺便|然后)(?:把|打开|放|展示)|一边.*一边/.test(text)
+    && /打开|放在|放到|一起看|一起对照|同屏|并排/.test(text);
+}
+
 export function contentCommand(input:string) {
   const text = input.trim();
   // Reject quotes, examples, questions about mechanics, and commands with a
   // business write verb. Only navigation is routed to the read-only selector.
-  if (!opening.test(text)
-      || /^(?:请(?:帮我)?|帮我)?\s*(?:[「“`]|怎么|如何|能否|可不可以|举例|假设|不要|别打开|下载|导出|写入|生成|创建|重新做|覆盖)/.test(text)
+  if (asksForAnswerAndSource(text) || !opening.test(text)
+      || /^(?:(?:请|帮我|替我|给我|麻烦|直接|试着|尝试|试试|先|再)\s*)*(?:[「“`]|怎么|如何|能否|可不可以|举例|假设|不要|别打开|下载|导出|写入|生成|创建|制作|重新(?:做|生成|创建)|覆盖)/.test(text)
       || /(?:然后|并且|并|顺便|再)(?:帮我|把它)?\s*(?:下载|导出|写入|生成|创建|覆盖|执行)/.test(text))
     return null;
   if (/外部浏览器|系统浏览器/.test(text)) return null; // Existing explicit toolbar action remains available.

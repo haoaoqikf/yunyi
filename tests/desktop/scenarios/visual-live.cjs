@@ -74,7 +74,7 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
   assert(lane.before.width <= 961 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
 }
 
-async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead }) {
+async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead, verifyOnlineWorkspace }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   if (process.env.YUNYI_VISUAL_CASE === "release-live") return require("./release-live.cjs").releaseLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "supplier-facts-live") {
@@ -82,6 +82,109 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
   }
   if (process.env.YUNYI_VISUAL_CASE === "parallel-live") return require("./parallel-live.cjs").parallelLive(page, timeout);
   const editor = page.getByRole("textbox", { name: "消息" });
+  if (process.env.YUNYI_VISUAL_CASE === "workspace-online-live") {
+    const url = "https://api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD?date=2020:2022&format=json";
+    const final = page.getByRole("region", {name:"当前回答", exact:true})
+      .locator('article[data-author="assistant"][id^="msg-"]');
+    const wsPrompt = "先真实联网读取世界银行公开数据（下面是实际 JSON 地址），只用这次读取到的记录，不根据记忆补值。"
+      + "给我两张内置图：第一张是中国2020至2022年名义GDP总量，统一按万亿美元四舍五入到两位；"
+      + "第二张是基于同一组原始值的2021和2022同比增长率，单位%，四舍五入到两位。"
+      + "在正文给出本次读取的原始地址。不要生成网页文件；源没有读到就说明失败，不生成图。\n" + url;
+    await editor.fill(wsPrompt);
+    const sent = Date.now();
+    await editor.press("Enter");
+    const first = await Promise.race([
+      page.locator(".panel-chart").first().waitFor({timeout}).then(() => "chart"),
+      final.waitFor({timeout}).then(() => "final"),
+      page.getByRole("button", {name:"重试", exact:true}).first().waitFor({timeout}).then(() => "failed"),
+    ]);
+    assert.notEqual(first, "failed", "本次实际联网模型请求失败");
+    await final.waitFor({timeout});
+    const readings = verifyOnlineWorkspace();
+    if (!readings.ok) throw new Error("本次没有成功读取官方原始数据：" + readings.state);
+    const figures = final.locator(".panel-chart");
+    assert.equal(await figures.count(), 2, "真实联网后应交付总量和同比两张图");
+    const facts = [[/GDP|总量/i, ["15", "18.20", "18.32"]], [/同比|增长率/, ["21.37", "0.63"]]];
+    for (const [metric, values] of facts) {
+      const fig = figures.filter({hasText: metric}).first();
+      await openChartData(fig);
+      const numbers = (await fig.getByRole("table").getByRole("cell").allTextContents())
+        .map(cell => Number(cell.trim().replace(/[,，%]/g, ""))).filter(Number.isFinite);
+      for (const value of values) assert(numbers.some(n => Math.abs(n - Number(value)) < 0.013), "图表与官方数值不符：" + metric + " " + value);
+    }
+    const hrefs = await final.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href")));
+    assert(hrefs.some(link => link === url || link?.includes("api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD")), "正式回答应带核验的官方数据地址");
+    console.log("PASS workspace-online-live", Date.now() - sent, "ms");
+    return;
+  }
+  if (process.env.YUNYI_VISUAL_CASE === "workspace-reuse-live") {
+    const question = "把两家公司的各种财务信息铺满到整个界面上，主要以图表的形式。";
+    await page.setViewportSize({width: 1440, height: 960});
+    await editor.fill(question);
+    const sent = Date.now();
+    await editor.press("Enter");
+    const grid = page.getByRole("region", {name: "当前回答", exact: true}).locator(".reply-visual-workspace");
+    await grid.locator(".panel-chart").first().waitFor({timeout: 10000});
+    const first = Date.now() - sent;
+    assert.equal(await grid.locator(".panel-chart").count(), 3);
+    const wide = await grid.boundingBox();
+    assert(wide?.width > 850, "已有图表应使用主区宽度，不挤在阅读列");
+    await page.setViewportSize({width: 700, height: 900});
+    assert.equal(await grid.locator(".panel-chart").count(), 3);
+    assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1), "窄窗图表不能横向溢出");
+    const firstChart = grid.locator(".panel-chart").first();
+    await openChartData(firstChart);
+    assert((await firstChart.getByRole("cell", {name:"150", exact:true}).count()) > 0, "重排后数据保持不变");
+    assert.equal(await grid.locator(".reply-chart-placeholder").count(), 0, "已有数据不应先画骨架");
+    await editor.fill("什么是自由现金流？请一句话说明，不联网、不画图。");
+    await editor.press("Enter");
+    await page.getByRole("region", { name: "当前回答", exact: true })
+      .locator('article[data-author="assistant"][id^="msg-"] .body').filter({hasText:"自由现金流"}).last().waitFor({timeout});
+    await grid.waitFor({state:"detached", timeout});
+    console.log("PASS workspace-reuse-live first_chart_ms=" + first);
+    return;
+  }
+  if (["multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live"].includes(process.env.YUNYI_VISUAL_CASE)) {
+    const start = Date.now();
+    const basis = "下面是两家虚构公司的财务数据，单位亿元，只用这些数据，不联网。2023/2024/2025 年，甲公司营收 100/124/150，净利润 12/16/21，经营现金流 15/19/26；乙公司营收 88/99/115，净利润 8/11/14，经营现金流 10/13/17。请用一句话确认收到，不出图。";
+    const replies = page.locator('article[data-author="assistant"][id^="msg-"]');
+    if (process.env.YUNYI_VISUAL_CASE !== "workspace-numeric-live") {
+      await editor.fill(basis);
+      await editor.press("Enter");
+      await replies.last().waitFor({timeout});
+    }
+    assert.equal(await replies.locator(".panel-chart").count(), 0, "首轮只是登记数据");
+    await editor.fill("把两家公司的各种财务信息铺满到整个界面上，主要以图表的形式。");
+    const sent = Date.now();
+    await editor.press("Enter");
+    const firstChart = await Promise.race([
+      page.locator(".panel-chart").first().waitFor({timeout}).then(() => true),
+      page.getByRole("button", {name: "重试", exact: true}).first().waitFor({timeout}).then(() => false),
+    ]);
+    assert(firstChart, "整页图表在首图之前失败");
+    console.log("FIRST_CHART_MS", Date.now() - sent);
+    await page.waitForFunction(() => document.querySelectorAll('article[data-author="assistant"][id^="msg-"] .panel-chart').length >= 3, null, {timeout});
+    const figures = replies.last().locator(".panel-chart");
+    const charts = await figures.count();
+    assert(charts >= 3, "应为营收、净利润、经营现金流生成独立图表");
+    const facts = [
+      [/营收|营业收入/, ["100", "124", "150", "88", "99", "115"]],
+      [/净利润|净利/, ["12", "16", "21", "8", "11", "14"]],
+      [/经营.*现金流/, ["15", "19", "26", "10", "13", "17"]],
+    ];
+    for (const [metric, values] of facts) {
+      const figure = figures.filter({hasText: metric}).first();
+      await figure.waitFor({timeout});
+      await openChartData(figure);
+      const cells = (await figure.getByRole("table").getByRole("cell").allTextContents())
+        .map(value => value.trim().replace(/[,，]/g, ""));
+      for (const expected of values) {
+        assert(cells.some(value => value === expected || value.startsWith(expected + " ")), "核对图表数值：" + metric + " " + expected);
+      }
+    }
+    console.log("PASS", process.env.YUNYI_VISUAL_CASE, charts, "charts", Date.now() - start, "ms");
+    return;
+  }
   const failures = [];
   const extended = [...cases,
     ["weather", "根据这些已知预报说明上海未来几天穿衣和出行，不要联网。12 月 5—10 日最高气温依次为 25、26、18、12、12、11℃，最低依次为 18、15、12、11、7、7℃，7—9 日有小雨。先用 Markdown 二级标题和加粗说明降温，再用内置折线图比较两组数据，图后补出行建议。不要生成网页。"],
@@ -139,6 +242,19 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         assert((await body.innerText()).trim().length > 3, "缺少回答正文");
         assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
         console.log("PASS OpenCode Go / deepseek-v4.1-flash: 普通问答返回正文");
+        continue;
+      }
+      if (id === "native-funnel") {
+        const reply = page.getByRole("region", { name: "当前回答", exact: true })
+          .locator('article[data-author="assistant"][id^="msg-"]');
+        const figure = reply.locator('figure[data-chart-kind="funnel"]');
+        await figure.waitFor({timeout});
+        await openChartData(figure);
+        const rows = (await figure.getByRole("table").getByRole("row").allTextContents()).join(" ");
+        for (const value of ["1000", "260", "80", "50"]) {
+          assert.match(rows.replace(/[,，\s]/g, ""), new RegExp(value), "漏斗明细应包含给定规模");
+        }
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash: 漏斗图实际渲染且数据明细一致");
         continue;
       }
       const question = page.locator("article[data-author=user]").filter({
@@ -443,7 +559,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "带符号值、零与缺失、数据重点、键盘点选");
         continue;
       }
-      if (["native-flow", "native-trend", "native-funnel", "openui-trend"].includes(id)) {
+      if (["native-flow", "native-trend", "openui-trend"].includes(id)) {
         const reply = await finalReply();
         const visualBlock = reply.locator(id === "native-flow" ? "section.panel .panel-diagram" : "section.panel .panel-chart").first();
         await visualBlock.waitFor({timeout: 7000});
@@ -462,15 +578,14 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           assert.match(await readable.innerText(), /默认.*目录/);
         } else {
           await visualBlock.locator("canvas, .common-chart svg[role=img], .trend-reader svg[role=img]").waitFor();
-          const funnel = id === "native-funnel";
           // The vendor SVG can use English accessibility strings. The production
           // figure carries the actual typed selected chart independent of renderer.
-          assert.equal(await visualBlock.getAttribute("data-chart-kind"), funnel ? "funnel" : "line");
+          assert.equal(await visualBlock.getAttribute("data-chart-kind"), "line");
           await visualBlock.getByRole("img").first().waitFor();
           await openChartData(visualBlock);
           const table = visualBlock.getByRole("table");
           const rows = await table.getByRole("row").allTextContents();
-          const expected = funnel ? ["1000", "260", "80", "50"] : ["20", "35", "27", "51", "49"];
+          const expected = ["20", "35", "27", "51", "49"];
           assert.equal(rows.length, expected.length + 1);
           for (const [index, value] of expected.entries()) {
             const values = (await table.getByRole("row").nth(index + 1).getByRole("cell").last().innerText()).trim();
@@ -484,7 +599,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           fs.mkdirSync(evidence, {recursive: true});
           await reply.screenshot({path: path.join(evidence, id + ".png")});
         }
-        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, id === "native-funnel" ? "按要求插入漏斗图，明细与输入一致" : "未提示画图，模型在正文之间主动插入有效内置图");
+        console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "未提示画图，模型在正文之间主动插入有效内置图");
         continue;
       }
       const outcome = await Promise.race([

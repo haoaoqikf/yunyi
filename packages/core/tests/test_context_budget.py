@@ -13,24 +13,65 @@ def test_small_window_ordinary_chat_reaches_provider(tmp_path, vault):
 
 
 @pytest.mark.parametrize("api", ["openai", "anthropic"])
-@pytest.mark.parametrize(("maximum", "expected"), [(10000, 6553), (6000, 6000)])
+@pytest.mark.parametrize(("maximum", "expected"), [(10000, 10000), (6000, 6000)])
 def test_output_budget_reaches_provider(tmp_path, vault, api, maximum, expected):
     with harness(tmp_path, vault, api=api, steps=[{"kind": "text", "text": "收到。"}],
-                 context_window=32768, max_output_tokens=maximum) as (app, provider):
+                 context_window=262144, max_output_tokens=maximum) as (app, provider):
         app.send("你好")
-        assert app.timeline()["messages"][-1]["body"] == "收到。"
         request = next(entry["body"] for entry in provider.requests if entry["body"].get("stream"))
         assert request.get("max_completion_tokens", request.get("max_tokens")) == expected
 
 
 def test_output_exhaustion_reports_limit_on_original_question(tmp_path, vault):
     step = {"kind": "text", "text": "", "finish_reason": "length"}
-    with harness(tmp_path, vault, steps=[step]) as (app, provider):
+    with harness(tmp_path, vault, steps=[step, step]) as (app, provider):
         app.send("演示地球自转")
         question = app.timeline()["messages"][0]
         assert question["status"] == "失败"
         assert "模型达到单次输出上限" in str(question["detail"])
-        assert sum(bool(entry["body"].get("stream")) for entry in provider.requests) == 1
+        assert sum(bool(entry["body"].get("stream")) for entry in provider.requests) == 2
+
+
+def test_later_truncation_preserves_the_delivered_chart(tmp_path, vault):
+    first = {"kind": "tool", "name": "deliver_visual", "args": {
+        "title": "营收",
+        "layout": {"type": "chart", "kind": "bar", "title": "营收", "x": {"label": "年份"},
+                   "y": {"label": "营收", "unit": "亿元"}, "categories": ["2024", "2025"],
+                   "series": [{"label": "甲", "values": [10, 15]}]},
+    }}
+    limit = {"kind": "text", "text": "", "finish_reason": "length"}
+    with harness(tmp_path, vault, steps=[first, limit, limit]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send("把两家公司的各种财务信息铺满到整个界面上，主要以图表的形式。")
+        reply = app.timeline()["messages"][-1]
+        assert "已保留完成的图表" in reply["body"], reply
+        assert [part["title"] for part in reply["detail"]["components"]] == ["营收"]
+        requests = [entry["body"] for entry in provider.requests if entry["body"].get("stream")]
+        assert len(requests) == 3
+        with app.store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM agent_step WHERE title='deliver_visual' AND kind='tool'").fetchone()[0] == 1
+
+
+def test_shared_comparison_data_validates_each_chart(tmp_path, vault):
+    charts = [
+        {"title": "营收", "kind": "bar", "unit": "亿元", "series": [{"label": "甲", "values": [5, None, 9]}]},
+        {"title": "净利润", "kind": "line", "unit": "亿元", "series": [{"label": "甲", "values": [1, 2]}]},
+        {"title": "经营现金流", "kind": "line", "unit": "亿元", "series": [{"label": "甲", "values": [1, 3, 4]}]},
+    ]
+    steps = [
+        {"kind": "tool", "name": "deliver_visual", "args": {"title": "财务对照", "comparison": {
+            "axis": "年份", "categories": ["2023", "2024", "2025"], "charts": charts,
+        }}},
+        {"kind": "text", "text": "按已核验的口径展示。"},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _):
+        app.discovery.changed = lambda: None
+        app.send("把两家公司的各种财务信息铺满到整个界面上，主要以图表的形式。")
+        reply = app.timeline()["messages"][-1]
+        pieces = reply["detail"]["components"]
+        assert [part["title"] for part in pieces] == ["营收", "经营现金流"]
+        assert pieces[0]["layout"]["series"][0]["values"] == [5, None, 9]
+        assert "未能生成：净利润" in reply["body"]
 
 
 def test_small_window_recall_keeps_evidence_and_reaches_provider(tmp_path, vault):
@@ -82,14 +123,32 @@ def test_mid_window_full_tools_with_long_history_reaches_provider(tmp_path, vaul
                    for request in provider.requests)
 
 
-@pytest.mark.parametrize(
-    ("window", "expected"),
-    [(8192, (4096, 819, 3277)), (262144, (16384, 26214, 219546)),
-     (1048576, (16384, 104857, 927335))],
-)
-def test_context_budget(window, expected):
-    budget = ContextBudget(window)
-    assert (budget.output, budget.tools, budget.input) == expected
+@pytest.mark.parametrize("window", [8192, 262144, 1048576])
+def test_context_budget(window):
+    default = ContextBudget(window)
+    assert default.request_settings == {}
+    assert default.input == window - 1024
+    explicit = ContextBudget(window, 500)
+    assert explicit.request_settings == {"max_tokens": 500}
+    assert explicit.input == window - 500
+
+
+def test_empty_output_setting_omits_limits_on_openai_wire(tmp_path, vault):
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": "收到。"}]) as (app, provider):
+        app.send("你好")
+        assert app.timeline()["messages"][-1]["body"] == "收到。"
+        request = next(entry["body"] for entry in provider.requests if entry["body"].get("stream"))
+        assert "max_tokens" not in request and "max_completion_tokens" not in request
+
+
+def test_empty_truncation_recovers_in_original_run(tmp_path, vault):
+    truncated = {"kind": "text", "text": "", "finish_reason": "length"}
+    with harness(tmp_path, vault, steps=[truncated, {"kind": "text", "text": "先展示核心结果。"}]) as (app, provider):
+        app.send("把两家公司的财务信息铺满界面。")
+        assert app.timeline()["messages"][-1]["body"] == "先展示核心结果。"
+        streamed = [entry["body"] for entry in provider.requests if entry["body"].get("stream")]
+        assert len(streamed) == 2
+        assert "先交付最重要的一个可用结果" in str(streamed[1]["messages"])
 
 
 def test_default_window_and_utf8_estimate():
@@ -106,6 +165,11 @@ def test_opencode_gateway_reads_repeated_stream_usage_as_cumulative(base_url):
 
     model = build("openai", base_url, "deepseek-v4.1-flash", "key")
     assert model.profile["openai_chat_streaming_repeats_usage_totals"] is True
+    assert model.settings["extra_body"]["thinking"] == {"type": "enabled"}
+    panel = build("openai", base_url, "deepseek-v4.1-flash", "key", native_panel=True)
+    assert panel.settings["extra_body"] == {
+        "thinking": {"type": "enabled"}, "response_format": {"type": "json_object"},
+    }
 
 
 def test_direct_provider_keeps_incremental_stream_usage():
@@ -201,7 +265,7 @@ def test_compaction_persists_usage_and_survives_bad_model_output(store):
         return json.dumps({"summary": "保留条件", "sources": [first]})
 
     providers = SimpleNamespace(context_budget=lambda db: ContextBudget(8192), answer=answer)
-    assert checkpoints.compact(store, providers, None, first + 1)
+    assert checkpoints.compact(store, providers, None, first + 1, force=True)
     with store.connect() as db:
         head = checkpoints.latest(db, None, first + 1)
         assert (head["input_tokens"], head["output_tokens"]) == (100, 30)

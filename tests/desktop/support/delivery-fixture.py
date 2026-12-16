@@ -392,6 +392,9 @@ def main():
                             json.dumps([{"id": "fake", "context_window": 262144, **({"image_input": "supported"} if args.business_shell else {})}])))
                 save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
                 save_setting(db, "vault", "delivery-fixture")
+                if args.discovery:
+                    # 发现回归不测试记忆提炼，避免后台任务消耗顺序固定的前台答复。
+                    save_setting(db, "memory_learning_cursor", 2**53 - 1)
                 if discovery_mode in {None, "upgrade"}:
                     scope = {key: spec[0] for key, spec in CAPABILITIES.items()}
                     save_setting(db, "execution_trust", {"revision": 1, "granted": scope})

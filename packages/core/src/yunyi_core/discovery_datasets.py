@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 import json
 import re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -80,26 +80,70 @@ def observations(payload, indicator, country, start, end):
     return sorted(lines)
 
 
+def world_bank_observations_request(url):
+    """Only the public HTTPS indicator route; don't send arbitrary URL parameters."""
+    try:
+        part = urlsplit(url)
+        if (part.scheme != "https" or part.netloc.lower() != "api.worldbank.org"
+                or part.fragment or len(part.query) > 160):
+            return None
+        match = re.fullmatch(r"/v2/country/([A-Z]{3})/indicator/([A-Z][A-Z0-9]*(?:\.[A-Z0-9]+){1,8})/?", part.path)
+        if not match or len(match[2]) > 40:
+            return None
+        query = parse_qs(part.query, strict_parsing=True, keep_blank_values=True, max_num_fields=2)
+        if set(query) != {"date", "format"} or query["format"] != ["json"] or len(query["date"]) != 1:
+            return None
+        period = re.fullmatch(r"(\d{4}):(\d{4})", query["date"][0], flags=re.ASCII)
+        if not period:
+            return None
+        country, indicator = match.groups()
+        start, end = map(int, period.groups())
+        return (indicator, country, start, end) if valid_range([country], start, end) else None
+    except ValueError:
+        return None
+
+
+async def read_world_bank_observations(client, indicator, country, start, end, *, timeout, discovery=False):
+    # Rebuild the complete URL. No user host, credentials, parameter name or redirect is followed.
+    root = f"https://api.worldbank.org/v2/country/{country}/indicator/{indicator}"
+    url = root if discovery else f"{root}?date={start}:{end}&format=json"
+    params = {"date": f"{start}:{end}", "format": "json", "per_page": 25, "source": 2} if discovery else None
+    try:
+        async with asyncio.timeout(timeout), client.stream("GET", url, params=params) as response:
+            response.raise_for_status()
+            payload = bytearray()
+            async for chunk in response.aiter_bytes():
+                if len(payload) + len(chunk) > MAX_BYTES:
+                    raise ValueError("dataset too large")
+                payload.extend(chunk)
+            data = json.loads(payload, parse_float=Decimal)
+            return observations(data, indicator, country, start, end)
+    except (httpx.HTTPError, TimeoutError) as exc:
+        raise public_fetch_failure(exc) from None
+
+
+async def read_public_indicator(url):
+    request = world_bank_observations_request(url)
+    if request is None:
+        return None
+    async with httpx.AsyncClient(timeout=32, follow_redirects=False) as client:
+        try:
+            lines = await read_world_bank_observations(client, *request, timeout=32)
+        except ValueError:
+            raise PublicFetchFailed("世界银行观测格式无法核验。", "unsupported") from None
+    if not lines:
+        raise PublicFetchFailed("世界银行没有返回有效观测。", "insufficient")
+    return {"url": url, "title": "世界银行公开原始观测", "content": "\n".join(lines)}
+
+
 async def fetch_world_bank(indicator, countries, start, end, current):
     async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
         async def fetch(code):
             if not current():
                 return []
-            # 地址、参数名和数据源固定；日期仅由已通过校验的年份生成。
-            url = f"https://api.worldbank.org/v2/country/{code}/indicator/{indicator}"
-            try:
-                async with asyncio.timeout(6), client.stream("GET", url, params={
-                    "date": f"{start}:{end}", "format": "json", "per_page": 25, "source": 2,
-                }) as response:
-                    response.raise_for_status()
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        if len(body) + len(chunk) > MAX_BYTES:
-                            raise ValueError("dataset too large")
-                        body.extend(chunk)
-                    return observations(json.loads(body, parse_float=Decimal), indicator, code, start, end)
-            except (httpx.HTTPError, TimeoutError) as exc:
-                raise public_fetch_failure(exc) from None
+            return await read_world_bank_observations(
+                client, indicator, code, start, end, timeout=6, discovery=True,
+            )
 
         result, failure = [], None
         # 小批次按国家请求；收到限流不启动后续批次。

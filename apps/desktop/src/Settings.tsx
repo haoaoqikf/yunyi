@@ -235,7 +235,7 @@ function ProviderEditor({ provider, close, saved }: {
               const tokens = m.size ? Math.round(Number(m.size) * units[m.unit]) : 262144;
               changeModel(i, { unit, size: String(tokens / units[unit]) });
             }}><option>K</option><option>M</option></Select></label>
-            <label>最大输出（Token）<NumberInput {...errorProps(i, "output")} aria-label="最大输出（Token）" min="1" placeholder="16384" value={m.output}
+            <label>最大输出（Token）<NumberInput {...errorProps(i, "output")} aria-label="最大输出（Token）" min="1" placeholder="留空使用供应商默认" value={m.output}
               onChange={(e) => changeModel(i, { output: e.target.value })} />{inlineError(i, "output")}</label>
             <label>图片输入<Select value={m.image_input} onChange={(e) =>
               changeModel(i, { image_input: e.target.value as ImageInput })}>

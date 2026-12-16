@@ -13,6 +13,7 @@ from pydantic_ai.exceptions import (
     ModelAPIError,
     OutputTokenLimitExceeded,
     ModelAuthenticationError,
+    ModelContextWindowExceededError,
     ModelConnectionError,
     ModelEmptyResponseError,
     ModelHTTPError,
@@ -21,7 +22,7 @@ from pydantic_ai.exceptions import (
     UsageLimitExceeded,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, ModelResponse, UserPromptPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, UserPromptPart
 from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.models.wrapper import WrapperModel
@@ -29,7 +30,7 @@ from pydantic_ai.usage import RequestUsage
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from ..context_budget import ContextBudget, DEFAULT_MAX_OUTPUT_TOKENS, estimate_tokens
+from ..context_budget import ContextBudget, estimate_tokens
 from ..background_samples import BackgroundSetupError
 from ..errors import UserError
 from ..storage import setting
@@ -50,10 +51,7 @@ class BudgetedModel(WrapperModel):
 
     async def count_tokens(self, messages, model_settings, model_request_parameters):
         counted = await self._count(messages, model_settings, model_request_parameters)
-        limit = self.budget.input
-        if any(isinstance(message, ModelResponse) for message in messages):
-            limit += self.budget.tools
-        if counted.input_tokens > limit:
+        if counted.input_tokens > self.budget.input:
             raise UsageLimitExceeded("当前模型请求超过上下文预算。")
         return counted
 
@@ -128,7 +126,7 @@ def http_client(api, key, provider_id, base_url, transport=None):
 
 
 def build(api, base_url, model, key, provider_id="", transport=None, *,
-          max_tokens=DEFAULT_MAX_OUTPUT_TOKENS, visual=False, native_panel=False):
+          max_tokens=None, native_panel=False):
     """构造一次请求使用的模型。调用方在每次请求前重新调用。"""
     with isolated_environment():
         client = http_client(api, key, provider_id, base_url, transport)
@@ -137,27 +135,29 @@ def build(api, base_url, model, key, provider_id="", transport=None, *,
                 api_key=key, base_url=base_url, http_client=client
             )
             return AnthropicModel(
-                model, provider=provider, settings=AnthropicModelSettings(max_tokens=max_tokens)
+                model, provider=provider, settings=AnthropicModelSettings(max_tokens=max_tokens) if max_tokens is not None else None
             )
         provider = OpenAIProvider(api_key=key, base_url=base_url, http_client=client)
         url = urlsplit(base_url)
-        # DeepSeek 在 Go 默认启用思考，推理与 HTML 共用单次输出额度。
-        # 仅对明确的视觉讲解使用短生成路径；普通推理和其它网关不变。
+        # DeepSeek 思考与展示方式互相独立；仅内置面板需要 JSON 输出约束。
         go = url.hostname == "opencode.ai" and url.path.startswith(("/inference/go/", "/zen/go/"))
         extra = {}
         if model.startswith("deepseek-v4") and (go or url.hostname == "api.deepseek.com"):
-            if visual or native_panel:
-                extra["thinking"] = {"type": "disabled"}
+            extra["thinking"] = {"type": "enabled"}
             if native_panel:
                 extra["response_format"] = {"type": "json_object"}
         # Go 网关会在每个流式分片重复累计用量总数。按累计值解释，否则逐片相加
         # 会把用量和上下文预算检查一起放大，正常请求也会被误报为窗口不足。
-        profile = {"openai_chat_streaming_repeats_usage_totals": True} if go else None
+        profile = {"openai_chat_streaming_repeats_usage_totals": True} if go else {}
+        if "thinking" in extra:
+            profile.update(openai_chat_send_back_thinking_parts="field",
+                           openai_chat_thinking_field="reasoning_content",
+                           openai_chat_thinking_requires_field_on_tool_calls=True)
         return OpenAIChatModel(model, provider=provider,
-                               settings={"extra_body": extra} if extra else None, profile=profile)
+                               settings={"extra_body": extra} if extra else None, profile=profile or None)
 
 
-def selected(store, vault, id=None, model=None, *, visual=False, native_panel=False):
+def selected(store, vault, id=None, model=None, *, native_panel=False):
     """读取当前选择并构造模型，缺失配置时给出可操作提示。"""
     with store.connect() as db:
         if id is None:
@@ -175,11 +175,10 @@ def selected(store, vault, id=None, model=None, *, visual=False, native_panel=Fa
     if not key:
         raise UserError("请在供应商设置中配置 API 密钥。")
     budget = ContextBudget(
-        configuration["context_window"], configuration.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS),
+        configuration["context_window"], configuration.get("max_output_tokens"),
     )
     return BudgetedModel(
-        build(row["api"], row["base_url"], model, key, id, visual=visual and not budget.compact,
-              native_panel=native_panel and not budget.compact), budget,
+        build(row["api"], row["base_url"], model, key, id, native_panel=native_panel and not budget.compact), budget,
     ), budget
 
 
@@ -188,13 +187,15 @@ def translate(exc):
     if isinstance(exc, BackgroundSetupError):
         return exc
     if isinstance(exc, IncompleteToolCall):
-        return UserError("模型生成的工具参数被截断。请缩小本次生成范围后重试。")
+        return UserError("供应商截断了生成中的操作参数；未完成的操作没有执行。")
     if isinstance(exc, OutputTokenLimitExceeded):
-        return UserError("模型达到单次输出上限。请缩短要求，或按模型支持的额度调整最大输出后重试。")
+        return UserError("模型达到单次输出上限，未能生成可交付的结果。")
     if isinstance(exc, ContentFilterError):
         return UserError("供应商的内容过滤中断了回复。")
     if isinstance(exc, ModelAuthenticationError):
         return UserError("供应商拒绝认证，请检查密钥及模型权限。")
+    if isinstance(exc, ModelContextWindowExceededError):
+        return UserError("供应商拒绝了当前请求的上下文长度，请核对该模型的实际窗口与配置。")
     if isinstance(exc, ModelHTTPError):
         if exc.status_code in (401, 403):
             return UserError("供应商拒绝认证，请检查密钥及模型权限。")

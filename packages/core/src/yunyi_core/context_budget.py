@@ -3,38 +3,34 @@
 from dataclasses import dataclass
 
 DEFAULT_CONTEXT_WINDOW = 262144
-DEFAULT_MAX_OUTPUT_TOKENS = 16384
+MIN_COMPLETION_ROOM = 1024
 
 
 @dataclass(frozen=True)
 class ContextBudget:
     window: int = DEFAULT_CONTEXT_WINDOW
-    max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
+    max_output_tokens: int | None = None
 
     @property
     def compact(self) -> bool:
-        return self.input < 8192
+        return self.input < 24000
 
     @property
-    def output(self) -> int:
-        return min(self.max_output_tokens, max(4096, self.window // 5))
-
-    @property
-    def tools(self) -> int:
-        return self.window // 10
+    def request_settings(self) -> dict:
+        return {"max_tokens": self.max_output_tokens} if self.max_output_tokens is not None else {}
 
     @property
     def input(self) -> int:
-        return self.window - self.output - self.tools
+        return self.window - min(self.max_output_tokens or MIN_COMPLETION_ROOM, MIN_COMPLETION_ROOM)
 
     @property
-    def tool_definitions(self) -> int:
+    def initial_tool_estimate(self) -> int:
         """每次请求都会发送的工具定义。紧凑模式只注册历史工具。
 
         数值依据实际请求校准，完整模式包含网页和后台任务工具，并保留余量；
         工具登记变化时由小窗口请求测试暴露偏差。
         """
-        return 900 if self.compact else 15000
+        return 4200 if self.compact else 22500
 
 
 def estimate_tokens(text: str) -> int:

@@ -1,3 +1,4 @@
+import type { Placement } from "./contentNavigation";
 import type { ChatMessage, ChatSendResult } from "./client";
 
 export function latestQuestion(messages: ChatMessage[], after = 0, includeNavigation = true) {
@@ -47,4 +48,20 @@ export function decidePresentation(result: ChatSendResult, current: { structured
 export function sameWorkspaceScope(current: ChatSendResult["workspace_scope"], suggestion: ChatSendResult["workspace_scope"]) {
   return Boolean(current && suggestion && current.kind === suggestion.kind
     && current.id === suggestion.id && current.version === suggestion.version);
+}
+
+
+// One viewport policy for reading, analysis, task and utility content. Layout
+// controls visibility, never the lifetime or identity of a component.
+export function projectWorkspace(input: {
+  base: "reading" | "workspace" | "utility" | "standby";
+  hasContent: boolean; preview: boolean; placement: Placement;
+  width: number; height: number; pane: "content" | "preview";
+}) {
+  const joined = input.preview && input.hasContent && (input.placement === "compare" || input.placement === "stack");
+  const compactPair = joined && (input.width < 900 || input.placement === "stack" && input.height < 600);
+  const baseVisible = !input.preview || joined && (!compactPair || input.pane === "content");
+  const previewVisible = input.preview && (!compactPair || input.pane === "preview");
+  return { joined, compactPair, baseVisible, previewVisible, readingVisible:baseVisible && input.base === "reading",
+    expanded:input.preview || input.base === "workspace" || input.base === "utility" };
 }

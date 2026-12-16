@@ -67,6 +67,13 @@ async def search_web(query: str) -> list[dict[str, str]]:
 
 async def web_fetch(url: str) -> WebFetchResult | BinaryContent:
     """读取指定的公开网页并返回页面内容和来源。"""
+    # A supported official structured read has a fixed destination and strict
+    # observation validation. All other URLs still use the DNS/SSRF-safe reader.
+    from ..discovery_datasets import read_public_indicator
+
+    structured = await read_public_indicator(url)
+    if structured is not None:
+        return structured
     try:
         return await WebFetchLocalTool(
             max_content_length=20_000,

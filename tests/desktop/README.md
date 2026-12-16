@@ -10,7 +10,7 @@
 
 ## 浏览器验证
 
-先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。观察场景从对话查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用受控内存读数，Linux 以夹具替代 Windows PowerShell。在本地 Windows 用 `npm run test:e2e:core` 验证实际 PowerShell 和核心协议，不依赖 WebView2。
+先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。观察场景从对话查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用受控内存读数，Linux 以夹具替代 Windows PowerShell。若系统 Chromium 只有启动脚本，先用真实可执行文件运行 `--version` 核对，再用 `YUNYI_TEST_CHROMIUM` 指向该文件，不需要改系统安装。 在本地 Windows 用 `npm run test:e2e:core` 验证实际 PowerShell 和核心协议，不依赖 WebView2。
 
 柱状图设计验证：`npm run test:e2e -- browser bars` 检查八种场景，单独检查全缺失空态。真实对话管道与核心处理受控工具输出，Chromium 读取实际绘制后的标记、图表明细和键盘反馈。设置 `YUNYI_BAR_EVIDENCE` 可逐场景保存截图。将本地环境变量 `YUNYI_VISUAL_CASE` 设为 `native-bar` 可单独复验真实模型；截图不替代 Windows WebView2 验收。
 
@@ -18,7 +18,7 @@
 
 ## 真实模型视觉验收
 
-云仪改动验收须区分本地夹具、实际模型链路和原生客户端。用已经保存的供应商凭据通过安全入口运行相关真实模型用例；不用 GitHub Actions，不在终端输出或临时明文文件保存密钥。只调用接口成功不算端到端通过。受影响的原生客户端也应复测；未接入的设备明确列为未验证，不用 Chromium 窗口尺寸替代 Windows WebView2。
+云仪改动验收须区分本地夹具、实际模型链路和原生客户端。用已经保存的供应商凭据通过安全入口运行相关真实模型用例；不用 GitHub Actions，不在终端输出或临时明文文件保存密钥。只调用接口成功不算端到端通过。本轮适用的本地回归与真实模型端到端验收全部通过后直接推送，不另等确认。Windows 实机或安装版单独记录，未验证不阻塞推送；不能用 Chromium 窗口尺寸替代 Windows WebView2。其余适用的本地测试有阻塞、失败或未运行时不推送。
 
 设置 `YUNYI_VISUAL_CASE=discovery-live` 可从生产构建的输入框提交公开研究问题，走真实 DeepSeek、真实公网搜索与取证、精排、SQLite 和发现面板。测试要求卡片证据能和本次探索结果对应，宽窄窗口都能查看，并验证应用发出打开原始来源的宿主请求。真实公网无结果、网络故障或排序未交付证据均不判通过。该用例用 Chromium，宿主请求走测试桥接，不代表 Windows 原生 WebView2 已复测。
 
@@ -119,6 +119,8 @@ npm run test:e2e:desktop -- delivery
 
 - 主区直开已登记 CSV/XLSX 或内置表格：运行 `browser intent-workspace` 核对切换、原表、日期筛选与查看状态；设置 `YUNYI_VERIFY_INLINE_TABLE=1` 后运行 `browser reading-polish` 核对已有内置表格演进到主区及对话记录恢复。两个直开动作都不得发新模型请求。详细步骤从「工作现场」检查，旧消息旁不再有执行折叠。
 
-- `browser surface-orchestration` 验证生成网页原位直开、语义查找、工作区对照、原状态保留及迟到拦截。使用现有隔离 iframe；外站在 Chromium 下仅验证 WebView2 宿主命令，不访问公网、不发系统外开。设置 `YUNYI_ORCHESTRATION_EVIDENCE` 可留浏览器证据。
+- `browser surface-orchestration` 验证生成网页原位直开、语义查找、工作区对照、原状态保留及迟到拦截。使用现有隔离 iframe；外站在 Chromium 下仅验证 WebView2 宿主命令，不访问公网、不发系统外开。设置 `YUNYI_ORCHESTRATION_EVIDENCE` 可留浏览器证据。完整场景打印普通问答、回答与资料同屏、返回现场、预览大小调整的耗时。仅对照改前已有的路径时，`YUNYI_ORCHESTRATION_TIMING_ONLY=1` 只运行直开和普通问答；前后保持相同浏览器和受控 HTTP 夹具，分别用 `YUNYI_E2E_DIST` 和 `PYTHONPATH` 指向对应构建产物及核心代码，多轮交替执行。
 
 用 `npm run test:e2e:browser -- progress` 核对指令反馈、流式预览、窄窗与停止；用 `-- surface-orchestration` 核对等待打开网页时保留现场，停止后迟到响应不覆盖现场。
+
+`YUNYI_VISUAL_CASE=workspace-online-live` 从空白现场要求读取世界银行公开的中国名义 GDP 原始观测，展示总量和同比两图。用本次真实读取结果、图表数值和来源一起验收；仅显示链接、只靠模型预训练资料或未取到原始记录均不算通过。

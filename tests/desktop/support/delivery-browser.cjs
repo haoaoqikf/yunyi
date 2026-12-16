@@ -47,6 +47,7 @@ const runReadingPolish = process.argv[2] === "reading-polish";
 const runBars = process.argv[2] === "bars";
 const runCoordinateVisual = process.argv[2] === "coordinate-visual";
 const runStatistics = process.argv[2] === "statistics";
+const runVisualWorkspace = process.argv[2] === "visual-workspace";
 const runVisualLive = process.argv[2] === "visual-live";
 const runDiscoveryLive = runVisualLive && process.env.YUNYI_VISUAL_CASE === "discovery-live";
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
@@ -99,6 +100,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
   else readline.createInterface({ input: child.stderr }).on("line", (line) => {
     if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
       || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line)
+      || /^VISUAL_POLICY thinking=(?:True|False) explicit_cap=(?:True|False) stream=(?:True|False)$/.test(line)
       || /^DISCOVERY_LIVE tool=(?:search_web|web_fetch|fetch_world_bank) stage=[A-Za-z]+$/.test(line)
       || /^DISCOVERY_LIVE discovery (?:exploration|intent|rank): [A-Za-z0-9,:-]+$/.test(line)
       || /^VISUAL_PANEL native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+$/.test(line))
@@ -199,11 +201,11 @@ async function main() {
       supplyFiles = generated.stdout.trim().split(/\r?\n/);
       assert.equal(supplyFiles.length, 6);
     }
-    if (!runVisualLive && !runSupplyReview && !roles) {
+    if (!runVisualLive && !runVisualWorkspace && !runSupplyReview && !roles) {
       provider = start((runOrchestration || runExecutionScene || runIntentComposition || runIntentWorkspace || runScrollPerformance || runReadingPolish || runBars || runCoordinateVisual || runStatistics || runComposition || matrixGroup || pairGroup || soloGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
-    core = start(runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
+    core = start(runVisualWorkspace ? "visual-workspace-core.py" : runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
@@ -403,6 +405,8 @@ async function main() {
         await require("../scenarios/flow-design.cjs").flowDesign(page);
       } else if (runOpenUI) {
         await require("../scenarios/openui.cjs").openUI(page, { data, core });
+      } else if (runVisualWorkspace) {
+        await require("../scenarios/visual-workspace.cjs").visualWorkspace(page, data);
       } else if (runDiscoveryLive) {
         await require("../scenarios/discovery-live.cjs").discoveryLive(page, {
           request: packet => core.request(packet),
@@ -418,6 +422,12 @@ async function main() {
         await require("../scenarios/visual-live.cjs").visualLive(page, {
           evidence: process.env.YUNYI_VISUAL_EVIDENCE,
           workspaceRoot: run,
+          verifyOnlineWorkspace() {
+            const probe = spawnSync(python, ["-X", "utf8", path.join(__dirname, "visual-live-core.py"),
+              "--data-dir", data, "--report-workspace-online"], {encoding:"utf8", timeout:10000});
+            assert.equal(probe.status, 0, "真实联网读取不能验证");
+            return JSON.parse(probe.stdout);
+          },
           verifyWebRead(url, webOnly) {
             const result = spawnSync(python, [
               "-X", "utf8", path.join(__dirname, "visual-live-core.py"), "--data-dir", data,

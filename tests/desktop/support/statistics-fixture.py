@@ -287,6 +287,19 @@ def main():
 
     def orchestration_response(request):
         content = str(request["messages"][-1].get("content", ""))
+        if request.get("stream"):
+            last = request["messages"][-1]
+            if last.get("role") == "tool" and "已登记对照材料" in content:
+                return {"kind": "text", "text": "对照结论：转换成本越高，客户越不愿迁移。"}
+            if "说明转换成本" in content:
+                tool = next(item["function"] for item in request["tools"] if item["function"]["name"] == "present_companion")
+                assert "护城河五类壁垒.html" in tool["description"]
+                import re
+                index = int(re.search(r'"index": (\d+), "title": "护城河五类壁垒.html"', tool["description"])[1])
+                return {"kind": "tool", "name": "present_companion", "args": {"index": index, "placement": "compare"}}
+            if "什么是转换成本" in content:
+                assert all(item["function"]["name"] != "present_companion" for item in request.get("tools", []))
+                return {"kind": "text", "text": "换供应商要付出的代价就是转换成本。"}
         if content.startswith("你只选择云仪内"):
             data = json.loads(content[content.index("{\"request\""):])
             index = next(row["index"] for row in data["candidates"] if "护城河" in row["title"])

@@ -16,9 +16,11 @@ describe("in-app content navigation",()=>{
       .toEqual({kind:"resource",id:"test",version:1});
   });
   it("does not convert generation, exporting, or instruction examples into read-only navigation",()=>{
-    for (const text of ["重新生成一个网页", "如何在云仪打开网页", "打开网页并导出", "不要打开网页"]) {
+    for (const text of ["重新生成一个网页", "如何在云仪打开网页", "打开网页并导出", "不要打开网页", "试着生成这个网页，看看能不能保存。",
+      "直接帮我生成一个网页，打开看看", "请先制作网页，再打开看看"]) {
       expect(contentCommand(text)).toBeNull();
     }
+    expect(contentCommand("分析营收变化，旁边打开研究原文.pdf")).toBeNull();
     expect(contentCommand("打开 https://example.org/filing 顺便对照")).toMatchObject({placement:"compare"});
     expect(contentCommand("先不看这个，打开 https://example.org/filing")).toMatchObject({placement:"switch"});
   });

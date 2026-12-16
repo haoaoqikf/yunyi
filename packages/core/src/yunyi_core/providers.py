@@ -8,7 +8,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .errors import UserError
-from .context_budget import ContextBudget, DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_OUTPUT_TOKENS
+from .context_budget import ContextBudget, DEFAULT_CONTEXT_WINDOW
 from .storage import save_setting, setting
 
 
@@ -16,7 +16,7 @@ class ModelConfig(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     id: str = Field(min_length=1, max_length=256)
     context_window: int = Field(default=DEFAULT_CONTEXT_WINDOW, ge=8192, strict=True)
-    max_output_tokens: int = Field(default=DEFAULT_MAX_OUTPUT_TOKENS, ge=1, strict=True)
+    max_output_tokens: int | None = Field(default=None, ge=1, strict=True)
     image_input: Literal["supported", "unsupported", "unknown"] = "unknown"
 
 
@@ -87,7 +87,7 @@ class Providers:
         row = self._selected(db, choice["id"], choice["model"])
         model = next(entry for entry in json.loads(row["models"])
                      if entry["id"] == choice["model"])
-        return ContextBudget(model["context_window"], model.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS))
+        return ContextBudget(model["context_window"], model.get("max_output_tokens"))
 
     def image_capability(self):
         """当前模型是否接收图片输入；配置缺失时留给请求阶段报告。"""
@@ -137,7 +137,7 @@ class Providers:
                     provider.name,
                     provider.api,
                     provider.base_url,
-                    json.dumps(provider.model_dump()["models"]),
+                    json.dumps(provider.model_dump(exclude_none=True)["models"]),
                 ),
             )
             default = setting(db, "model")
@@ -249,7 +249,7 @@ class Providers:
         if not key:
             raise ExplorationFailed("missing-credential")
         config = next(entry for entry in json.loads(row["models"]) if entry["id"] == model)
-        limit = min(1600, config.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS))
+        limit = min(1600, config.get("max_output_tokens") or 1600)
         try:
             built = models.build(row["api"], row["base_url"], model, key, id, self.transport,
                                  max_tokens=limit)
@@ -284,12 +284,14 @@ class Providers:
             configurations = json.loads(configurations)
         configuration = next(entry for entry in configurations if entry["id"] == model)
         budget = ContextBudget(
-            configuration["context_window"], configuration.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS),
+            configuration["context_window"], configuration.get("max_output_tokens"),
         )
         try:
-            output = min(budget.output, output_limit) if output_limit else budget.output
+            output = budget.max_output_tokens
+            if output_limit is not None:
+                output = min(output or output_limit, output_limit)
             built = models.build(row["api"], row["base_url"], model, key, id, self.transport, max_tokens=output)
-            agent = Agent(built, output_type=str, model_settings={"max_tokens": output})
+            agent = Agent(built, output_type=str, model_settings={"max_tokens": output} if output is not None else None)
             if on_text is None:
                 result = (asyncio.run(asyncio.wait_for(agent.run(prompt), deadline))
                           if deadline else agent.run_sync(prompt))

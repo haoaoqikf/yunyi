@@ -25,6 +25,7 @@ from .agent.prompt import requested_native_visuals, typed_calculation_kind, type
 from .resources import Resources, infer_kind
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
+from .visual_workspace import existing_visual_workspace, previous_numeric_evidence
 from .surfaces import page as surface_page
 
 
@@ -567,8 +568,10 @@ class Conversation:
             self._resources_cache[mid] = (now, resources)
         return resources
 
-    def _publish(self, mid, body, components, *, stage=None, run=None):
+    def _publish(self, mid, body, components, *, stage=None, run=None, visual_plan=None):
         frame = {"question": mid, "body": body, "components": components}
+        if visual_plan:
+            frame["visual_plan"] = visual_plan
         if stage is not None:
             frame["stage"] = stage
         if run is not None:
@@ -591,7 +594,7 @@ class Conversation:
 
     def _agent_answer(self, mid, question, prompt, item, token, *, resume=None, images=()):
         preview = ReplyPreview(question)
-        visual_preview = None
+        visual_preview, progressive_cards, visual_plan, opening = None, [], [], ""
         next_frame = next_save = 0
         frame_timer = None
         frame_lock = Lock()
@@ -611,6 +614,17 @@ class Conversation:
                     )
                 next_save = now + 2
 
+        def composed():
+            if visual_preview is not None:
+                return visual_preview
+            body, parts = preview.snapshot()
+            if not body and opening:
+                body = opening
+            seen = {part.get("title") for part in parts}
+            return body, [*parts, *(
+                {**part, "after": len(body)} for part in progressive_cards if part.get("title") not in seen
+            )][:MAX_COMPONENTS]
+
         def flush(force=False, *, finish=False):
             nonlocal next_frame, frame_timer, closed
             with frame_lock:
@@ -622,14 +636,15 @@ class Conversation:
                     frame_timer.cancel()
                     frame_timer = None
                 now = monotonic()
-                body, parts = visual_preview if visual_preview is not None else preview.snapshot()
+                body, parts = composed()
                 current = self._stream(mid)
                 if current is None and not (body or parts):
                     return
                 same_parts = current is not None and parts == current["components"]
-                if same_parts and body == current["body"]:
+                same_plan = current is not None and visual_plan == current.get("visual_plan", [])
+                if same_parts and same_plan and body == current["body"]:
                     return
-                if same_parts and not force and now < next_frame:
+                if same_parts and same_plan and not force and now < next_frame:
                     # 节流不能丢掉停顿前的最后一个增量；即使供应商暂时不再发包，也按时显示。
                     if frame_timer is None:
                         try:
@@ -644,7 +659,7 @@ class Conversation:
                     frame_timer.cancel()
                     frame_timer = None
                 next_frame = now + 0.04
-                self._publish(mid, body, parts, stage=stage, run=run)
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
                 save_partial(now)
 
         def on_text(delta):
@@ -661,18 +676,28 @@ class Conversation:
             nonlocal preview
             if stage != "generating_web":
                 preview = ReplyPreview(question)
-                self._publish(mid, "", [], stage=stage, run=run)
+                body, parts = composed()
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
 
         def on_activity(data):
-            nonlocal stage, run
+            nonlocal stage, run, visual_plan, opening, progressive_cards
+            if "visual_plan" in data:
+                visual_plan = data["visual_plan"]
+                opening = data.get("opening", "")
+                flush(force=True)
+                return
+            if "visual_cards" in data:
+                progressive_cards = data["visual_cards"]
+                flush(force=True)
+                return
             if "stage" in data:
                 stage, run = data["stage"], data["run"]
                 # 生成结束不能等下一段正文才能显示产物。
                 if stage == "preview_ready":
                     with self.lock:
                         self._resources_cache.pop(mid, None)
-                body, parts = visual_preview if visual_preview is not None else preview.snapshot()
-                self._publish(mid, body, parts, stage=stage, run=run)
+                body, parts = composed()
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
                 if stage == "preview_ready":
                     save_partial(monotonic(), immediate=True)
                 if resume is not None and stage == "waiting_model":
@@ -745,6 +770,8 @@ class Conversation:
                 detail["background_task"] = setup["task"]
             if outcome.workspace_view:
                 detail["workspace_view"] = outcome.workspace_view
+            if outcome.workspace_companion:
+                detail["workspace_companion"] = outcome.workspace_companion
             question = db.execute("SELECT detail FROM message WHERE id=?", (mid,)).fetchone()
             basis = json.loads(question["detail"] or "{}").get("analysis_basis") if question else None
             if basis and self.resources is not None:
@@ -757,6 +784,8 @@ class Conversation:
                 detail["memory_sources"] = dependencies
             if components:
                 detail["components"] = components
+            if outcome.visual_plan:
+                detail["visual_plan"] = outcome.visual_plan
             if body and outcome.presentation is None and _missing_static_flow(text, body, components):
                 detail["retry_flowchart"] = True
             reply_id = message(db, "云仪", body, item, reply_to=mid, detail=detail)
@@ -869,7 +898,7 @@ class Conversation:
             def size():
                 # 与请求计数同口径：消息按角色序列化后再估算，并计入工具定义。
                 body = prompt + json.dumps(data, ensure_ascii=False)
-                return initial_message_bytes(instructions, body) + budget.tool_definitions
+                return initial_message_bytes(instructions, body) + budget.initial_tool_estimate
 
             def recall(room):
                 with self.store.connect() as db:
@@ -891,15 +920,28 @@ class Conversation:
                         checkpoint = checkpoints.latest(db, item, mid)
             if checkpoint is not None:
                 data["滚动摘要（历史资料）"] = json.loads(checkpoints.summary_input(checkpoint))
-            data["引用原文"] = []
-            sources = recall(budget.input - size())
-            data["引用原文"] = sources
-            if size() > budget.input and "滚动摘要（历史资料）" in data:
-                # 摘要自身放不下时退回权威状态与必要历史，仍保留命中的旧证据。
-                data.pop("滚动摘要（历史资料）", None)
+            def fit_history():
                 data["引用原文"] = []
-                sources = recall(budget.input - size())
-                data["引用原文"] = sources
+                room = budget.input - size()
+                if room <= 0:
+                    return []
+                for _ in range(4):
+                    selected = recall(room)
+                    data["引用原文"] = selected
+                    overflow = size() - budget.input
+                    if overflow <= 0:
+                        return selected
+                    # Serialized history is itself a prompt string: escaping and
+                    # provenance may cost more than the retrieval estimate.
+                    room -= max(overflow + 64, room // 8)
+                    if room <= 0:
+                        break
+                data["引用原文"] = []
+                return []
+
+            if size() > budget.input and "滚动摘要（历史资料）" in data:
+                data.pop("滚动摘要（历史资料）", None)
+            sources = fit_history()
             if size() > budget.input:
                 raise UserError("完整基础记忆和本轮必要信息超出模型窗口，请缩短问题或换用较大窗口的模型。")
         prompt += json.dumps(data, ensure_ascii=False)
@@ -1121,6 +1163,13 @@ class Conversation:
                     target = target_panel(db, item, placement.target, reply=reply)
                     if target is not None:
                         result["presentation"] = target
+                # View hints are issued only on a successful, live submission.
+                # History and retry never apply a saved layout or navigate.
+                companion = db.execute(
+                    "SELECT json_extract(detail,'$.workspace_companion') FROM message WHERE id=? AND status='完成'", (reply,),
+                ).fetchone()
+                if companion and companion[0]:
+                    result["workspace_companion"] = json.loads(companion[0])
                 # A completed tool call is a one-shot navigation hint, never replayed by history or retry.
                 if "presentation" not in result:
                     row = db.execute("SELECT json_extract(detail,'$.workspace_view') FROM message WHERE id=?", (reply,)).fetchone()
@@ -1200,6 +1249,31 @@ class Conversation:
             if token.cancelled:
                 self._save_cancelled(mid)
             else:
+                # A local re-layout needs neither a provider nor fresh model data.
+                with self.store.connect() as db:
+                    reused = existing_visual_workspace(db, mid)
+                if reused and not token.cancelled:
+                    text, item, source, cards = reused
+                    body = "已展开上一轮的图表，数据和统计口径不变。"
+                    parts = [{**part, "after": len(body)} for part in cards]
+                    plan = [part["title"] for part in parts]
+                    self._publish(mid, body, parts, stage="responding", visual_plan=plan)
+                    if token.cancelled:
+                        self._save_cancelled(mid)
+                        return None
+                    from .agent.runtime import Outcome
+                    return self._settle(mid, text, item, [],
+                                        [{"id": source, "body": ""}],
+                                        Outcome(presentation=(body, parts), visual_plan=plan))
+                if hasattr(self.runtime, "numeric_workspace") and not token.cancelled:
+                    with self.store.connect() as db:
+                        evidence = previous_numeric_evidence(db, mid)
+                        current = db.execute("SELECT body,item FROM message WHERE id=?", (mid,)).fetchone()
+                    if evidence and (planned := self.runtime.numeric_workspace(current["body"], evidence, token)):
+                        body, parts = planned.presentation
+                        self._publish(mid, body, parts, stage="responding", visual_plan=planned.visual_plan)
+                        return self._settle(mid, current["body"], current["item"], [],
+                                            [{"id": evidence["message"], "body": ""}], planned)
                 text, item, facts, sources, prompt, images = self._prepare(mid)
                 if token.cancelled:
                     self._save_cancelled(mid)
@@ -1234,7 +1308,7 @@ class Conversation:
                 _record_failure(self.store, mid, warning, self._partial(self._stream(mid)))
         finally:
             self._release(mid)
-        self.emit("timeline", {})
+            self.emit("timeline", {})
         return reply_id
 
     def resume(self, run, tool_call_id, allow):

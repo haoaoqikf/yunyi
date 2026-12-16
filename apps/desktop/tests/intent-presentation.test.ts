@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decidePresentation, readingMessages, sameWorkspaceScope } from "../src/intentPresentation";
+import { decidePresentation, projectWorkspace, readingMessages, sameWorkspaceScope } from "../src/intentPresentation";
 import type { ChatMessage } from "../src/client";
 
 const message = (id: number, role: string, status = "完成", reply_to: number | null = null): ChatMessage =>
@@ -32,4 +32,14 @@ describe("intent presentation", () => {
     expect(sameWorkspaceScope(scope,{...scope,version:1})).toBe(false);
   });
 
+  it("shares the same wide/compact rules across answer, workspace, and utilities", () => {
+    for (const base of ["reading","workspace","utility"] as const) {
+      const input = {base, hasContent:true, preview:true, placement:"compare", width:1400, height:900, pane:"preview"} as const;
+      expect(projectWorkspace(input)).toMatchObject({joined:true,baseVisible:true,previewVisible:true,compactPair:false});
+      expect(projectWorkspace({...input,width:430})).toMatchObject({joined:true,baseVisible:false,previewVisible:true,compactPair:true});
+      expect(projectWorkspace({...input,width:430,pane:"content"})).toMatchObject({baseVisible:true,previewVisible:false});
+    }
+    expect(projectWorkspace({base:"reading",hasContent:true,preview:false,placement:"temporary",width:800,height:800,pane:"preview"}))
+      .toMatchObject({readingVisible:true,expanded:false,previewVisible:false});
+  });
 });

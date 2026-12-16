@@ -1755,6 +1755,13 @@
         }
       ]
     },
+    "visualPlan": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 4,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 60 }
+    },
     "streamSnapshot": {
       "type": "object",
       "required": [
@@ -1778,6 +1785,9 @@
         },
         "components": {
           "$ref": "#/definitions/components"
+        },
+        "visual_plan": {
+          "$ref": "#/definitions/visualPlan"
         },
         "stage": {
           "enum": ["waiting_model", "thinking", "generating_web", "preview_ready", "responding"]
@@ -2083,6 +2093,9 @@
         "detail": {
           "type": "object",
           "properties": {
+            "visual_plan": {
+              "$ref": "#/definitions/visualPlan"
+            },
             "partial": {
               "type": "object",
               "required": [
@@ -2413,8 +2426,7 @@
           },
           "max_output_tokens": {
             "type": "integer",
-            "minimum": 1,
-            "default": 16384
+            "minimum": 1
           },
           "image_input": {
             "enum": [

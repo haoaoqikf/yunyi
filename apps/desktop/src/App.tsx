@@ -1,4 +1,4 @@
-import { decidePresentation, foregroundQuestion, latestQuestion, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
+import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail } from "./Discovery";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
@@ -65,7 +65,7 @@ import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
 import { executionIntent, WorkspaceExecution, type WorkScene } from "./WorkspaceExecution";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { backgroundBoardIntent, WorkspaceBackground } from "./WorkspaceBackground";
-import { WorkspaceLayout, InlineWorkspaceContext, WorkspaceProgressSummary, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
+import { WorkspaceLayout, WorkspaceProgressSummary, WorkspaceSurfaces, readAnchor, restoreReadingAnchor, useWorkspaceSurfaces, type ReadingAnchor } from "./WorkspaceSurfaces";
 import { Button } from "./design-system/components/Button";
 import type { ResultArrangement } from "./design-system/components/ResultBlocks";
 import { IconButton } from "./design-system/components/IconButton";
@@ -268,9 +268,6 @@ export default function App() {
   const [workspaceTask, setWorkspaceTask] = useState<WorkspaceTask | null>(readWorkspaceTask);
   const contentHost = useWorkspaceSurfaces({
     root: layoutRoot, thread, editor, restoreScroll, chatVisible: panel === "对话",
-    discoveryItems: data.discovery?.items ?? [],
-    discoveryAllowed: (!analysisView || workspaceTask?.kind === "structured")
-      && loaded && online && !decisionPending && anchor === null && !data.newer,
   });
   const [showUtilityResource, setShowUtilityResource] = useState(false);
   const [contentChoices,setContentChoices] = useState<{text:string;kind:string;placement:Placement;
@@ -807,7 +804,7 @@ export default function App() {
     invalidateNavigation();
     if (!utility) utilityPosition.current = {
       anchor: readAnchor(thread.current), top: thread.current?.scrollTop ?? 0,
-      trigger: document.activeElement instanceof HTMLElement && thread.current?.contains(document.activeElement)
+      trigger: document.activeElement instanceof HTMLElement && layoutRoot.current?.contains(document.activeElement)
         ? document.activeElement : undefined,
     };
     setShowUtilityResource(false);
@@ -834,13 +831,13 @@ export default function App() {
   }
   function openExecution(question: number) {
     setTranscript(false);
-    if (focusedPreview) contentHost.closeVisible?.();
     openUtility({kind:"execution",question});
     const location = readExecutionLocation();
     rememberExecutionLocation(question,true,location?.question === question ? location.selection : undefined);
     setRestoredExecution(undefined);
   }
   function showDiscoveries() {
+    if (utility?.kind === "discoveries" || utility?.kind === "discovery" && discoveryFromList.current) return;
     beforeDiscoveries.current = utility;
     setRestoredExecution(undefined);
     openUtility({kind:"discoveries"});
@@ -1093,6 +1090,11 @@ export default function App() {
       openSettings();
       return;
     }
+    if (intent.kind === "discoveries") {
+      if (data.discovery?.items.length) showDiscoveries();
+      else setNotice("眼下没有新的发现。");
+      return;
+    }
     if (intent.kind === "conversation") {
       setStandby(false);
       setStartupAttention(undefined);
@@ -1211,7 +1213,7 @@ export default function App() {
     const text = input.trim();
     openContentRequest(input.trim(), "table", "temporary", {kind:"resource",id:target.id,version:target.version});
   }
-  function placeContent(target:ContentTarget, placement:Placement) {
+  function placeContent(target:ContentTarget, placement:Placement, automatic = false) {
     // Result-in-place, temporary reading, and explicit task switches share the
     // same host. The actual renderer depends on target, never on placement.
     if (utility && placement !== "switch") setShowUtilityResource(true);
@@ -1226,8 +1228,8 @@ export default function App() {
         setPausedScene(selectedWorkspace ? "work" : null);
       }
     }
-    setVisiblePane("preview");
-    contentHost.openContent(target,placement,false,placement === "temporary");
+    if (!automatic || !focusedPreview) setVisiblePane(automatic ? "content" : "preview");
+    contentHost.openContent(target,placement,automatic,placement === "temporary");
   }
   function openContentRequest(text:string,kind:string,placement:Placement,target?:TargetRequest,assist=false) {
     const ticket = invalidatePresentation();
@@ -1295,7 +1297,7 @@ export default function App() {
       openExecution(question);
       return;
     }
-    if (!drafts.length && !modals.length && (backgroundBoardIntent(input) || taskBoardIntent(input))) {
+    if (!drafts.length && !decisionPending && (backgroundBoardIntent(input) || taskBoardIntent(input))) {
       const background = backgroundBoardIntent(input);
       composerRevision.current++;
       setInput("");
@@ -1425,8 +1427,8 @@ export default function App() {
       setNotice(change.error);
       return;
     }
-    const keepJoinedWork = joined && Boolean(rootWorkspace) && !explicitChat;
-    const leavePreviewOnResult = focusedPreview && !keepJoinedWork && !decisionPending && !explicitChat
+    const keepJoinedContent = joined && !explicitChat;
+    const leavePreviewOnResult = focusedPreview && !keepJoinedContent && !decisionPending && !explicitChat
       && !panelFocus && !(sending.length === 0 && opensChart(text));
     const tableContext = viewedTable && !explicitChat && referencesOpenTable(text) ? viewedTable : undefined;
     if (tableContext) {
@@ -1440,13 +1442,13 @@ export default function App() {
     const canPresent = () => latestSubmission.current === submission && workspaceTaskRevision.current === taskRevision
       && isPresentationCurrent(ticket) && !explicitChat;
     // An explicit message/component reference wins over ambient analysis context.
-    const selectedTask = (!focusedPreview || keepJoinedWork) && !activeExecution && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
+    const selectedTask = (!focusedPreview || keepJoinedContent) && !activeExecution && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
     const appendToWorkspace = taskStructured?.acceptsAppend && (taskStructured.domain === "csv"
       ? /^(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?$/i.test(text)
       : /新增|补充|追加|补拍/.test(text));
     const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
-    const selectedStructured = (!focusedPreview || keepJoinedWork) && !activeExecution && rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
-    if ((!focusedPreview || keepJoinedWork) && !activeExecution && !transcript && !explicitChat && rootWorkspace && !sending.length) {
+    const selectedStructured = (!focusedPreview || keepJoinedContent) && !activeExecution && rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
+    if ((!focusedPreview || keepJoinedContent) && !activeExecution && !transcript && !explicitChat && rootWorkspace && !sending.length) {
       setWorkspaceFollow({
         key: workspaceTaskKey({kind: rootWorkspace.kind, id: rootWorkspace.snapshot.id}),
         after: latestQuestion(data.messages)?.id ?? 0,
@@ -1507,6 +1509,12 @@ export default function App() {
         return;
       }
       const intent = decidePresentation(result, { structured: selectedStructured, analysis: selectedTask });
+      const companion = result.workspace_companion;
+      const presentCompanion = () => {
+        if (companion && (companion.placement === "compare" || companion.placement === "stack")) {
+          placeContent(companion.target, companion.placement, true);
+        }
+      };
       if (intent.kind === "composition") {
         if (canPresent() && sameWorkspaceScope(visibleWorkspace.current, intent.scope)) {
           arrangeResults(intent.arrangement);
@@ -1526,13 +1534,14 @@ export default function App() {
         setWorkspaceFollow(undefined);
         focusWorkspaceTask(intent.task);
         setAnalysisView(true);
+        presentCompanion();
         return;
       }
       // A simultaneous stream/Surface event can supersede refresh without
       // superseding this explicit user intent. Resolve its authoritative
       // target once without republishing the timeline or overwriting a newer view.
       const refreshed = await refresh();
-      const snapshot = refreshed ?? (canPresent() && (intent.kind === "panel" || intent.kind === "utility")
+      const snapshot = refreshed ?? (canPresent() && (intent.kind === "panel" || intent.kind === "utility" || companion)
         ? await call<TimelineData>("timeline", {at:pageEnd.current}) : undefined);
       if (!canPresent() || suppressedReplies.current.has(result.id)) return;
       if (intent.kind === "locate") {
@@ -1541,6 +1550,11 @@ export default function App() {
         if (!snapshot || snapshot.newer || !snapshot.messages.some(message => message.role === "用户" && message.id === result.id)
             || (snapshot.surfaces ?? []).some(requiresDecision)) return;
         if (intent.view === "tasks") openUtility({ kind: "tasks" });
+        else if (intent.view === "background") openUtility({kind:"background",visit:++utilityVisit.current});
+        else if (intent.view === "discoveries") {
+          if (snapshot.discovery?.items.length) showDiscoveries();
+          else setNotice("眼下没有新的发现。");
+        }
         else if (intent.view === "history") {
           openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
         } else if (rootWorkspace) {
@@ -1552,6 +1566,11 @@ export default function App() {
           if (!matchesVersion) return;
           setTaskSourceVisible(true);
         } else setNotice("当前没有可展示的工作台数据。");
+      } else if (companion) {
+        // The verified target is independent of the answer's text/inline chart.
+        // Keep the host position without opening a second standalone page.
+        const completed = snapshot?.messages.some(message => message.reply_to === result.id && message.role === "云仪" && message.status === "完成");
+        if (completed && !snapshot?.newer && !(snapshot?.surfaces ?? []).some(requiresDecision)) presentCompanion();
       } else if (intent.kind === "panel") {
         if (snapshot) presentPanel(ticket, result, snapshot);
       }
@@ -1654,10 +1673,12 @@ export default function App() {
     m.role === "云仪" && m.reply_to != null ? [[m.reply_to, m.id] as const] : [])), [messages]);
   const resultCandidate = candidate && messages.find(message=>message.id === answerByQuestion.get(candidate.id));
   const hasLiveResult = useReplyReady(stream,candidate?.id);
+  const liveFrame = useReplyReady(stream,candidate?.id,true);
+  const hasLiveFrame = liveFrame && Boolean(candidate && !suppressedReplies.current.has(candidate.id));
   const displayCandidate = presentableReply(resultCandidate) || (hasLiveResult && Boolean(candidate && !suppressedReplies.current.has(candidate.id)));
   const reading = useMemo(() => {
     if (transcript) return messages;
-    if (!candidate || displayCandidate || (candidate.status !== "发送中" && candidate.status !== "已取消")) {
+    if (!candidate || displayCandidate || hasLiveFrame || (candidate.status !== "发送中" && candidate.status !== "已取消")) {
       return readingMessages(messages, relatedReading, submittedIntent);
     }
     const previous = submittedIntent?.previous ?? [...messages].reverse().find(message =>
@@ -1665,7 +1686,7 @@ export default function App() {
     const kept = previous ? readingMessages(messages,relatedReading,{text:"",after:candidate.id,previous}) : [];
     // A waiting approval must still be available, without inserting an empty reply.
     return [...kept,candidate];
-  }, [messages, transcript, relatedReading, submittedIntent,candidate,displayCandidate]);
+  }, [messages, transcript, relatedReading, submittedIntent,candidate,displayCandidate,hasLiveFrame]);
   useEffect(()=>{
     if (!retainUntilResult || !candidate || !displayCandidate) return;
     if (retainUntilResult.submission !== latestSubmission.current || !isPresentationCurrent(retainUntilResult.ticket)
@@ -1745,21 +1766,24 @@ export default function App() {
   const startupDecision = online && !utility && !modals.length && startupAttention
     ? data.surfaces?.find(surface => surface.id === startupAttention && requiresDecision(surface))
     : undefined;
+  const discoveryItems = data.discovery?.items ?? [];
+  const discoveryEligible = loaded && online && !decisionPending && !data.newer && !transcript && discoveryItems.length > 0;
+  const inlineDiscovery = discoveryEligible && !utility && !focusedPreview && !rootWorkspace && anchor === null;
   const welcome = !focusedPreview && !utility && !rootWorkspace && !startupDecision && loaded && online
     && !transcript && (standby || (messages.length === 0 && !data.older && !data.newer))
-    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending && !contentHost.discoveryVisible;
+    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending && !inlineDiscovery;
 
   const nativeCaption = isTauri();
   const workspacePending = analysisView && Boolean(workspaceTask) && !selectedWorkspace && loaded
     && (workspaceTask?.kind !== missingWorkspace?.kind || workspaceTask?.id !== missingWorkspace?.id);
   const canKeepBase = Boolean(utility || rootWorkspace || workspacePending || messages.some(message=>message.role==="云仪"));
   const place = contentHost.layout.placement;
-  const joined = focusedPreview && canKeepBase && (place === "compare" || place === "stack");
-  const compactPair = joined && (sceneWidth < 900 || place === "stack" && sceneHeight < 600);
-  const baseVisible = !focusedPreview || joined && (!compactPair || visiblePane === "content");
-  const previewVisible = focusedPreview && (!compactPair || visiblePane === "preview");
-  const threadVisible = panel === "对话" && !utility && baseVisible && !welcome && (!(rootWorkspace || workspacePending) || transcript);
-  const expanded = Boolean(focusedPreview || utility || ((rootWorkspace || workspacePending) && !transcript));
+  const scene = projectWorkspace({
+    base: utility ? "utility" : welcome ? "standby" : (rootWorkspace || workspacePending) && !transcript ? "workspace" : "reading",
+    hasContent:canKeepBase, preview:focusedPreview, placement:place, width:sceneWidth, height:sceneHeight, pane:visiblePane,
+  });
+  const {joined, compactPair, baseVisible, previewVisible, expanded} = scene;
+  const threadVisible = panel === "对话" && scene.readingVisible;
   const arrangement = workspaceTask ? arrangements.get(workspaceTaskKey(workspaceTask)) : undefined;
   const canArrange = rootWorkspace?.kind === "analysis" || Boolean(rootWorkspace?.kind === "structured"
     && rootWorkspace.snapshot.visual && rootWorkspace.snapshot.rows.length);
@@ -1790,9 +1814,8 @@ export default function App() {
     ? messages.find(message => message.role === "用户" && message.id > tableFollow.after && message.body === tableFollow.text)
     : undefined;
   const tableAnswer = tableQuestion && messages.find(m => m.id === answerByQuestion.get(tableQuestion.id));
-  const discoveryItems = data.discovery?.items ?? [];
-  const discoveryAsAction = loaded && online && !decisionPending && !focusedPreview && !transcript
-    && !threadVisible && !data.newer && utility?.kind !== "discoveries" && utility?.kind !== "discovery" && discoveryItems.length > 0;
+  const discoveryAsAction = discoveryEligible && !(threadVisible && inlineDiscovery)
+    && utility?.kind !== "discoveries" && utility?.kind !== "discovery";
   useEffect(() => {
     if (utility?.kind === "discoveries" && discoveryItems.length === 0 && !busy) leaveDiscoveries();
   }, [utility, discoveryItems.length, busy]);
@@ -1803,7 +1826,7 @@ export default function App() {
     <WorkspaceLayout
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
-      showDiscovery={threadVisible && contentHost.discoveryVisible}
+      showDiscovery={threadVisible && inlineDiscovery}
       expanded={panel === "对话" && expanded}
       showProgress={threadVisible && showWorkspaceProgress}
       data-utility-workspace={utility?.kind}
@@ -1928,14 +1951,13 @@ export default function App() {
             ref={thread}
             onScroll={onThreadScroll}
           >
-          <InlineWorkspaceContext host={contentHost}
-            progress={showWorkspaceProgress ? workspaceProgress : []}
-            discovery={{
-              draftBlocked: Boolean(input || drafts.length || focus || panelFocus), busy,
-              onChoose: chooseSuggestion,
-              onInspect: item => openUtility({kind:"discovery", item}),
-              onDismiss: id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id })),
-            }} />
+          <WorkspaceProgressSummary progress={showWorkspaceProgress ? workspaceProgress : []} />
+          {inlineDiscovery && <Discovery items={discoveryItems}
+              draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
+              onChoose={chooseSuggestion}
+              onInspect={item => openUtility({kind:"discovery", item})}
+              onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id }))}
+            />}
           {transcript && data.older && (
             <Button variant="bare" disabled={loadingEarlier} onClick={loadEarlier}>
               更早的记录
@@ -1951,7 +1973,7 @@ export default function App() {
             const hasActions = actions.some(Boolean);
             if (controlsOnly && !hasActions && m.status !== "失败") return null;
             if (!transcript && m.role === "云仪" && m.status === "生成中" && !presentableReply(m)
-                && !(m.reply_to === candidate?.id && hasLiveResult)) return null;
+                && !(m.reply_to === candidate?.id && hasLiveFrame)) return null;
             const copyable = (userMessage || m.role === "云仪") && m.status !== "生成中" && m.body.trim();
             const messageMeta = <div className="meta">
               {!userMessage && <BrandMark />}
@@ -1979,6 +2001,7 @@ export default function App() {
                 stream={stream}
                 onGrow={followOutput}
                 visible={panel === "对话"}
+                mainWorkspace={!transcript}
                 resources={m.resources}
                 onOpen={contentHost.openResource}
               />}

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from pydantic_ai import Agent, RunCancelled, RunContext, StructuredDict, ToolOutput, ToolReturn
 from pydantic_ai.messages import ToolReturnPart
@@ -102,9 +102,9 @@ async def _web_replacement(ctx: RunContext, resources, run, request, *, body, ca
             payload = json.dumps({"request":request[:1800], "title":title, "reply":body[:5000],
                                   "rejected":json.dumps(candidate, ensure_ascii=False)[:14000]}, ensure_ascii=False)
             result = await agent.run(
-                payload, model_settings={"max_tokens":budget.output, "request_timeout":90},
+                payload, model_settings={**budget.request_settings, "request_timeout":90},
                 usage=ctx.usage, usage_limits=UsageLimits(request_limit=None,
-                    count_tokens_before_request=True, per_request_input_tokens_limit=budget.input+budget.tools),
+                    count_tokens_before_request=True, per_request_input_tokens_limit=budget.input),
                 cancellation_token=token, timeout=95,
             )
             html = result.output.strip()
@@ -186,9 +186,9 @@ async def repair_diagram(ctx, resources, run, request, *, body, candidate, issue
         result = await repair.run(
             json.dumps({"request": request[:2000], "facts": body[:7000], "rejected": layout,
                         "validation": list(dict.fromkeys(issues))[:12]}, ensure_ascii=False)[:20000],
-            model_settings={"max_tokens": budget.output, "request_timeout": 90}, usage=ctx.usage,
+            model_settings={**budget.request_settings, "request_timeout": 90}, usage=ctx.usage,
             usage_limits=UsageLimits(request_limit=None, count_tokens_before_request=True,
-                                     per_request_input_tokens_limit=budget.input+budget.tools),
+                                     per_request_input_tokens_limit=budget.input),
             cancellation_token=token, timeout=95,
         )
     except RunCancelled:
@@ -220,9 +220,32 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "\n你有 deliver_visual 工具。是否出图由问题含义和近期问答决定，不靠图名关键词。"
     "当用户说“画一个”“照刚才的形式做”“拿这个例子演示一下”等，结合所指主题确定图种，"
     "用 deliver_visual 真正交付；没有要求看图、只问含义或明确只要文字时，不强行出图。"
+    "如果用户要用多张图组织一个完整界面，先简短确定数据范围和各区块，再按重要性调用工具，"
+    "每个模型步骤只提交一个独立的图形工具调用；先给最重要的图，之后再补其余图。缺失数据标明，不要猜。"
+    "多张图共享日期、组名或类别时，优先调用 deliver_visual 的 comparison：只交一次类别和各图数值，不生成大段布局 JSON。"
     "模型只交数据和布局，工具会校验。收到已交付后不要重复输出相同面板或链接。"
     "只有工具确认已交付，才说图已展示。示例数据须标明是示例。"
 )
+
+# 只描述数据，不让模型为同一横轴复制图表配置。最终每张图仍经过相同验证。
+class ComparisonSeries(BaseModel):
+    label: Annotated[str, StringConstraints(min_length=1, max_length=60)]
+    values: Annotated[list[float | None], Field(min_length=2, max_length=24)]
+
+
+class ComparisonChart(BaseModel):
+    title: Annotated[str, StringConstraints(min_length=1, max_length=60)]
+    kind: Literal["line", "bar"]
+    unit: Annotated[str, StringConstraints(max_length=24)]
+    series: Annotated[list[ComparisonSeries], Field(min_length=1, max_length=6)]
+
+
+class VisualComparison(BaseModel):
+    axis: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+    categories: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=40)]],
+                          Field(min_length=2, max_length=24)]
+    charts: Annotated[list[ComparisonChart], Field(min_length=1, max_length=4)]
+
 
 VisualReason = Literal["fixed_layout", "spanning", "capacity", "custom_visual"]
 
@@ -241,14 +264,18 @@ class VisualTurn:
     links: list = field(default_factory=list)
     failures: dict = field(default_factory=dict)
     web_attempted: bool = False
+    plan: list[str] = field(default_factory=list)
 
     def restore(self, conversation):
         for message in conversation.messages:
             for part in message.parts:
-                if not isinstance(part, ToolReturnPart) or part.tool_name != "deliver_visual":
+                if not isinstance(part, ToolReturnPart) or not isinstance(part.metadata, dict):
                     continue
                 data = part.metadata
-                if not isinstance(data, dict):
+                if part.tool_name == "plan_visual_workspace":
+                    self.plan = data.get("visual_plan", self.plan)
+                    continue
+                if part.tool_name != "deliver_visual":
                     continue
                 raw_cards = data.get("visual_cards")
                 if not isinstance(raw_cards, list):
@@ -261,6 +288,12 @@ class VisualTurn:
                     self.links.append(data["visual_link"])
                 if data.get("visual_web_attempt"):
                     self.web_attempted = True
+                for failed in data.get("visual_failures", []):
+                    if isinstance(failed, str):
+                        self.failures[failed] = min(2, self.failures.get(failed, 0) + 1)
+                for raw in raw_cards:
+                    if isinstance(raw, dict):
+                        self.failures.pop(raw.get("title"), None)
                 if isinstance(data.get("visual_failure"), str):
                     title = data["visual_failure"]
                     self.failures[title] = min(2, self.failures.get(title, 0) + 1)
@@ -270,6 +303,11 @@ class VisualTurn:
     def merge(self, body, parts):
         out = list(parts)
         for card in self.cards:
+            if card["title"] in self.plan:
+                prior = next((i for i, part in enumerate(out) if part.get("title") == card["title"]), None)
+                if prior is not None:
+                    out[prior] = {**card, "after": out[prior].get("after", len(body))}
+                    continue
             if len(out) >= MAX_COMPONENTS:
                 break
             if not any(card == {k:v for k,v in part.items() if k != "after"} for part in out):
@@ -295,15 +333,33 @@ class VisualTurn:
         return bool(self.cards or self.links or self.failures)
 
 
+def register_visual_workspace(agent, turn, request):
+    @agent.tool_plain
+    def plan_visual_workspace(titles: Annotated[list[str], Field(min_length=2, max_length=4)], opening: str = "") -> ToolReturn[str]:
+        """只有用户确实需要多块视觉内容一起回答时才调用。先提交 2 至 4 个图块标题及已有证据的简短结论，
+        然后分别用 deliver_visual 交付，标题保持一致。确实还不知道结论时 opening 留空。不要给骨架填预测值。
+        """
+        clean = list(dict.fromkeys(title.strip() for title in titles if 1 <= len(title.strip()) <= 60))
+        if no_visual_requested(request) or turn.plan or len(clean) < 2:
+            return ToolReturn("无法重复或无依据地建立图形布局；普通问答直接回答。",
+                              metadata={"yunyi_tool_failed": True})
+        turn.plan = clean
+        return ToolReturn("已安排图块，使用核验数据按块交付；不要重复开场结论。",
+                          metadata={"visual_plan": clean, "visual_opening": opening.strip()[:300]})
+
+
 def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, targets=(),
                              diagram_web_allowed=True):
     @agent.tool
     async def deliver_visual(
         ctx: RunContext, title: str, layout: dict | None = None,
-        web_reason: VisualReason | None = None, brief: str = "",
+        web_reason: VisualReason | None = None, brief: str = "", comparison: VisualComparison | None = None,
     ) -> ToolReturn[str]:
         """交付一张图或位置矩阵。根据本轮及近期问答选择图种，不依赖固定说法。
-        layout 用与原生面板相同的 chart/diagram/matrix/table 字段。
+        layout 用与原生面板相同的 chart/diagram/matrix/table 字段。柱图和线图需要 x、y、categories、series；
+        x 和 y 各有 label，series 的每项有 label 和 values。
+        比较多项指标时，也可在 comparison 传共享 axis、categories 和 charts，核心逐图校验、编排并展示。
+        comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。
         """
         clean_title = re.sub(r"[^\w\u3400-\u9fff -]", "", title)[:60].strip() or "图形"
@@ -311,6 +367,40 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
             return ToolReturn("本轮只要文字，不交付图形。", metadata={"yunyi_tool_failed":True})
         if len(turn.cards) + len(turn.links) >= MAX_COMPONENTS:
             return ToolReturn("已达到本轮图形交付上限，请使用已交付的图。", metadata={"yunyi_tool_failed":True})
+        if comparison is not None:
+            if layout is not None or web_reason is not None:
+                return ToolReturn("统计对照只提交 comparison，不同时提交布局或网页。", metadata={"yunyi_tool_failed": True})
+            verified, rejected = [], []
+            for chart in comparison.charts:
+                if turn.failures.get(chart.title, 0) >= 2:
+                    rejected.append(chart.title)
+                    continue
+                node = {
+                    "type": "chart", "kind": chart.kind, "title": chart.title,
+                    "x": {"label": comparison.axis}, "y": {"label": chart.title, "unit": chart.unit},
+                    "categories": comparison.categories, "series": [series.model_dump() for series in chart.series],
+                }
+                card = normalized_component({"type": "panel", "title": chart.title, "layout": node})
+                if card is None or (targets and ("chart", chart.kind) not in targets):
+                    turn.failures[chart.title] = turn.failures.get(chart.title, 0) + 1
+                    rejected.append(chart.title)
+                    continue
+                if card in turn.cards:
+                    continue
+                if len(turn.cards) + len(turn.links) >= MAX_COMPONENTS:
+                    turn.failures[chart.title] = 2
+                    rejected.append(chart.title)
+                    continue
+                turn.cards.append(card)
+                verified.append(card)
+                turn.failures.pop(chart.title, None)
+            note = f"本次新增 {len(verified)} 张已校验图，已有图不要重复提交。"
+            if rejected:
+                note += "未交付：" + "、".join(rejected) + "。只补可核验且未达上限的图。"
+            return ToolReturn(note, metadata={
+                "visual_cards": verified, "visual_failures": rejected,
+                **({"yunyi_tool_failed": True} if not verified and rejected else {}),
+            })
         if turn.failures.get(clean_title, 0) >= 2:
             return ToolReturn("此图修正仍失败，停止重试并说明未交付。", metadata={"yunyi_tool_failed":True})
         issue = []

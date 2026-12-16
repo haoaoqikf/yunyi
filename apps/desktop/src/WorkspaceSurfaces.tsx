@@ -4,9 +4,8 @@ import { webUrl } from "./webLink";
 import {boundedShare, editLayout, initialLayout, type ContentTarget, type LayoutEdit, type Placement, type PreviewLayout} from "./contentNavigation";
 import type { WorkspaceProgress } from "./workspaceTask";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ComponentProps, ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
-import type { ChatSendResult, DiscoveryItem, Panel, ResourceReference, TimelineData } from "./client";
-import { Discovery } from "./Discovery";
+import type { ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
+import type { ChatSendResult, Panel, ResourceReference, TimelineData } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { panelKey, type PanelPreview } from "./panel/expand";
@@ -56,15 +55,13 @@ export function restoreReadingAnchor(thread: HTMLElement, anchor: ReadingAnchor)
 }
 
 export function useWorkspaceSurfaces({
-  root, thread, editor, restoreScroll, chatVisible, discoveryItems, discoveryAllowed,
+  root, thread, editor, restoreScroll, chatVisible,
 }: {
   root: RefObject<HTMLDivElement | null>;
   thread: RefObject<HTMLElement | null>;
   editor: RefObject<HTMLTextAreaElement | null>;
   restoreScroll: RefObject<ReadingAnchor | null>;
   chatVisible: boolean;
-  discoveryItems: DiscoveryItem[];
-  discoveryAllowed: boolean;
 }) {
   const [session, setSession] = useState<Session | null>(null);
   const [layouts, setLayouts] = useState<ReadonlyMap<number, {now:PreviewLayout; past:PreviewLayout[]}>>(new Map());
@@ -98,7 +95,7 @@ export function useWorkspaceSurfaces({
   const open = useCallback((view: Surface, automatic = false, placement?:Placement, retainCurrent=false) => {
     const visible = current.current;
     if (visible?.view.kind === view.kind && visible.view.key === view.key) {
-      if (placement) setLayouts(previous => {
+      if (placement && !automatic) setLayouts(previous => {
         const before = previous.get(visible.id) ?? {now:initialLayout,past:[]};
         if (before.now.placement === placement) return previous;
         return new Map(previous).set(visible.id,{now:{...before.now,placement},past:[...before.past,before.now].slice(-12)});
@@ -320,8 +317,6 @@ export function useWorkspaceSurfaces({
   const closeVisible = useMemo(() => session ? () => close(session) : undefined, [close, session]);
   return {
     session, parked, recent, returnTrace, clearReturnTrace, pausePreview, returnToStream, resumePreview, discardParked, setPanelOutlet,
-    discoveryItems,
-    discoveryVisible: discoveryAllowed && chatVisible && !session && discoveryItems.length > 0,
     panelPreview,
     resourcePreview: session?.view.kind === "resource" ? session.view.key : null,
     openResource, openWeb, openContent, layout, changeLayout,
@@ -394,17 +389,6 @@ export function WorkspaceProgressSummary({ progress }: {progress: WorkspaceProgr
       <strong title={item.title}>{item.title}</strong><small>{item.detail}</small>
     </li>)}</ul>
   </EnteringRail>;
-}
-
-export function InlineWorkspaceContext({host, progress, discovery}: {
-  host: ReturnType<typeof useWorkspaceSurfaces>;
-  discovery: Omit<ComponentProps<typeof Discovery>, "items">;
-  progress: WorkspaceProgress[];
-}) {
-  return <>
-    <WorkspaceProgressSummary progress={progress} />
-    {host.discoveryVisible && <Discovery items={host.discoveryItems} {...discovery} />}
-  </>;
 }
 
 export function WorkspaceSurfaces({ host, visible, enabled, panelInThread, tableMonths, response, canArrange, onLayout, onDismiss }: {

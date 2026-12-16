@@ -210,3 +210,58 @@ def test_official_429_stops_next_batch_and_reads_retry_after(monkeypatch):
             "NY.GDP.MKTP.CD", ("CHN", "JPN", "KOR", "USA"), 2005, 2024, lambda: True))
     assert failure.value.reason == "rate-limited" and failure.value.retry_after == 1800
     assert len(requested) == 2
+
+
+def test_foreground_indicator_route_rejects_untrusted_url_shapes():
+    from yunyi_core.discovery_datasets import world_bank_observations_request
+
+    origin = "https://api.worldbank.org"
+    path = "/v2/country/CHN/indicator/NY.GDP.MKTP.CD"
+    query = "?date=2020:2022&format=json"
+    assert world_bank_observations_request(origin + path + query) == ("NY.GDP.MKTP.CD", "CHN", 2020, 2022)
+    for url in (
+        "http://api.worldbank.org" + path + query,
+        "https://api.worldbank.org.evil.example" + path + query,
+        "https://api.worldbank.org@127.0.0.1" + path + query,
+        "https://api.worldbank.org:444" + path + query,
+        origin + path + query + "&redirect=http://127.0.0.1",
+        origin + path + query + "&format=json",
+        origin + path.replace("CHN", "ZZZ") + query,
+        origin + path + "?date=1960:2026&format=json",
+    ):
+        assert world_bank_observations_request(url) is None
+
+
+def test_foreground_tool_verifies_official_rows_without_redirects(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from yunyi_core.agent.web import web_fetch
+    from yunyi_core import discovery_datasets
+
+    url = "https://api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD?date=2020:2022&format=json"
+    original = httpx.AsyncClient
+    checked = []
+    payload = [{"total": 1, "pages": 1}, [{
+        "countryiso3code": "CHN", "date": "2020", "value": 14996414166715.1,
+        "indicator": {"id": "NY.GDP.MKTP.CD", "value": "GDP (current US$)"},
+    }]]
+
+    def handle(request):
+        checked.append(str(request.url))
+        return httpx.Response(200, json=payload)
+
+    def client(**kwargs):
+        assert kwargs["follow_redirects"] is False
+        return original(transport=httpx.MockTransport(handle), **kwargs)
+
+    monkeypatch.setattr(discovery_datasets.httpx, "AsyncClient", client)
+    result = asyncio.run(web_fetch(url))
+    assert checked == [url]
+    assert result["url"] == url
+    assert "CHN 2020: 14996414166715.1" in result["content"]
+
+    payload[1][0]["countryiso3code"] = "USA"
+    with pytest.raises(discovery_datasets.PublicFetchFailed, match="无法核验"):
+        asyncio.run(web_fetch(url))

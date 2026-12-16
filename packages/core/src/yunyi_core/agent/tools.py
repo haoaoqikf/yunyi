@@ -22,6 +22,7 @@ from .computer_specs import query_computer_specs
 from .audio import AudioAction, Volume, output_audio
 from .workspaces import audio_only, question_text, setting_intent, user_paths
 from .prompt import web_display_hint, web_generation_forbidden
+from ..visual_workspace import visual_layout_only
 
 
 WORKSPACE_CONTINUATION = "local-workspace-continuation"
@@ -44,6 +45,7 @@ class ToolContext:
     disable_memory: object = None
     resources: object = None
     workspace_view: str | None = None
+    workspace_companion: dict | None = None
 
 
 def _limit(value, size=600):
@@ -256,7 +258,10 @@ def register(agent, ctx, *, history_only=False):
         record_capability(ctx.store, "text-artifact")
         return f"已创建对话产物。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})"
 
-    @agent.tool_plain
+    async def prepare_web_artifact(_run, definition):
+        return None if visual_layout_only(question_text(ctx.store, ctx.question)) else definition
+
+    @agent.tool_plain(prepare=prepare_web_artifact)
     def create_web_artifact(
         name: str, html: str, previous_id: str | None = None, previous_version: int = 1,
         assets: dict[str, str] | None = None,
@@ -271,6 +276,8 @@ def register(agent, ctx, *, history_only=False):
             return ToolReturn("当前无法创建网页产物。", metadata={"yunyi_tool_failed": True})
         try:
             requested = question_text(ctx.store, ctx.question)
+            if visual_layout_only(requested):
+                raise UserError("本轮是重排应用内界面，请用已登记的图形组件，不创建网页文件。")
             if web_generation_forbidden(requested):
                 raise UserError("用户本轮不允许生成网页。")
             preference = web_display_hint(requested)

@@ -220,7 +220,8 @@ export interface ChatSendResult {
   locate_message?: number;
   workbench?: number;
   structured?: number;
-  workspace_view?: "tasks" | "history" | "sources" | "compare_results" | "stack_results";
+  workspace_view?: "tasks" | "background" | "history" | "discoveries" | "sources" | "compare_results" | "stack_results";
+  workspace_companion?: { target: import("./contentNavigation").ContentTarget; placement: "compare" | "stack" };
   workspace_scope?: {kind:"analysis" | "structured"; id:number; version:number};
   panel_change?: { value: number; revision: number; label: string; display: string };
   presentation?: { kind: "panel"; message: number; block: number; title: string };
@@ -236,6 +237,7 @@ export interface ReplySnapshot extends ReplyContent {
   seq: number;
   stage?: ReplyStage;
   run?: number;
+  visual_plan?: string[];
   resources?: ResourceReference[];
 }
 
@@ -256,6 +258,7 @@ export interface ChatMessage {
     partial?: ReplyContent & { resources?: ResourceReference[] };
     error?: string;
     components?: ReplyComponent[];
+    visual_plan?: string[];
     sources?: number[];
     task?: number;
     workbench?: number;

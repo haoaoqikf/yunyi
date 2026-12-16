@@ -24,7 +24,10 @@ async function executionScene(page, {data,calls,restart,holdResponse}) {
   await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
   await page.getByText("本地核心已连接",{exact:true}).waitFor();
   await ask(goal);
-  await page.locator('.thread article[data-status="生成中"]').waitFor();
+  const active = baseline
+    ? page.locator('.thread article[data-status="生成中"]')
+    : page.locator(".command-status").getByRole("button",{name:"停止",exact:true});
+  await active.waitFor();
   await ask("打开任务面板");
   const row = taskBoard.getByRole("listitem").filter({hasText:goal});
   await row.waitFor();

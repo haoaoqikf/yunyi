@@ -200,11 +200,12 @@ const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false,
   );
 });
 
-function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished }: {
+function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, plan }: {
   body: string;
   parts: ReplyComponent[];
   assistant: boolean;
   unfinished: boolean;
+  plan?: string[];
   messageId?: number;
   resources?: ResourceReference[];
   onOpen: OpenResource;
@@ -225,6 +226,26 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         unfinished={isTail && unfinished && partIndex === blocks.length - 1} resources={resources} onOpen={onOpen} /> : null;
     });
   };
+  if (assistant && !visual && plan?.length) {
+    const slots = new Set(plan);
+    const chartSlots = plan.map(title => {
+      const index = parts.findIndex(part => part.title === title);
+      return <section key={title} className="reply-chart-slot" data-chart-slot={title}>
+        {index >= 0 ? <Card part={parts[index]} messageId={messageId} block={index} inProgress={unfinished} />
+          : <div className="reply-chart-placeholder">
+            <span>{title}</span>
+            <small>{unfinished ? "等待数据" : "未生成"}</small>
+          </div>}
+      </section>;
+    });
+    return <>
+      {renderText(content, 0, true)}
+      <div className="reply-visual-workspace" aria-label="图表工作区">{chartSlots}</div>
+      {parts.map((part, index) => slots.has(part.title) ? null : <Card key={`visual-${index}`}
+        part={part} messageId={messageId} block={index} inProgress={unfinished} />)}
+      {others}
+    </>;
+  }
   let cursor = 0;
   const points = parts.some((part) => part.after !== undefined) ? Array.from(body) : [];
   const mixed = parts.flatMap((part, index) => {
@@ -261,6 +282,7 @@ type Props = {
   stream: ReplyStream;
   onGrow: () => void;
   visible: boolean;
+  mainWorkspace?: boolean;
   resources?: ResourceReference[];
   onOpen: OpenResource;
 };
@@ -271,6 +293,7 @@ export const MessageContent = memo(function MessageContent({
   stream,
   onGrow,
   visible,
+  mainWorkspace,
   resources,
   onOpen,
 }: Props) {
@@ -287,15 +310,17 @@ export const MessageContent = memo(function MessageContent({
   const body = snapshot?.body ?? message.body;
   const parts = snapshot?.components ?? message.detail.components ?? emptyParts;
   const shownResources = snapshot?.resources ?? resources;
+  const plan = mainWorkspace ? snapshot?.visual_plan ?? message.detail.visual_plan : undefined;
   const assistant = message.role === "云仪";
   useLayoutEffect(() => {
     if (visible && pending) onGrow();
-  }, [visible, pending, body, parts, shownResources, onGrow]);
+  }, [visible, pending, body, parts, plan, shownResources, onGrow]);
   return (
     <>
       <Content
         body={body}
         parts={parts}
+        plan={plan}
         assistant={assistant}
         unfinished={pending || message.status === "回答中断" || message.status === "已停止"}
         messageId={message.id > 0 ? message.id : undefined}
@@ -311,9 +336,10 @@ export function replyHasContent(value?: {body?:string; components?:ReplyComponen
 }
 
 // Recompute the outer layout only at the first usable frame, not on every token.
-export function useReplyReady(stream:ReplyStream, question?:number) {
+export function useReplyReady(stream:ReplyStream, question?:number, includePlan = false) {
   return useSyncExternalStore(
     useCallback((notify:()=>void)=> question === undefined ? noSubscription() : stream.subscribe(question,notify),[stream,question]),
-    useCallback(()=> question !== undefined && replyHasContent(stream.read(question)),[stream,question]),
+    useCallback(()=> question !== undefined && (replyHasContent(stream.read(question))
+      || includePlan && Boolean(stream.read(question)?.visual_plan?.length)),[stream,question,includePlan]),
   );
 }
