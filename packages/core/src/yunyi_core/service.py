@@ -358,14 +358,14 @@ class Service:
             return self._act_executor(row, action, revision)
         if action not in ACTION_IDS.get(row["kind"], ()):
             raise UserError("这个操作无法在这里处理。")
-        if row["state"] != PENDING:
-            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
         payload = json.loads(row["payload"] or "{}")
         if row["kind"] == "file":
             if revision != row["revision"] or not self.surfaces.actions(row):
                 return {"applied": False, "surface": self.surfaces.project(row)}
             self._reveal_delivery(payload["path"])
             return {"applied": True, "surface": self.surfaces.project(row)}
+        if row["state"] != PENDING:
+            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
         if row["kind"] == "decision" and row["origin"] == "high-impact":
             return self._act_high_impact(id, action, revision)
         if row["kind"] == "decision":

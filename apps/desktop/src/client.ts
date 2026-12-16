@@ -350,6 +350,7 @@ export interface Surface {
     name?: string;
     path?: string;
     size?: number;
+    reveal?: boolean;
   };
   state: string;
   outcome?: string | null;

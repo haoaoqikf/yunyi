@@ -334,7 +334,7 @@ def register(agent, ctx, *, history_only=False):
         ctx.surfaces.open(
             f"delivered:{ctx.question}:{uuid4().hex}", "file", "file-delivery", ctx.question,
             {"name": path.name, "path": str(path), "size": len(data), "state": "已保存", "reveal": True},
-            ref=f"{ref['id']}/{ref['version']}",
+            ref=f"{ref['id']}/{ref['version']}", state="已完成",
         )
         return f"已保存到 {path}。请在回答中保留原样链接：{link}"
 

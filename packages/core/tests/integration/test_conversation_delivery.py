@@ -86,6 +86,8 @@ def test_download_location_collision_and_reveal(tmp_path, vault, monkeypatch):
             assert reply["resources"][0]["kind"] == "pdf"
             file = next(card for card in surfaces if card["kind"] == "file")
             assert file["payload"]["path"] == str(root / expected)
+            assert file["state"] == "已完成" and file["phase"] == "settled"
+            assert file["actions"] == [{"id": "reveal", "style": "primary"}]
             assert (root / expected).read_bytes() == data
             assert app.handlers["surface.act"](id=file["id"], action="reveal", revision=file["revision"])["applied"]
             assert revealed[-1] == str(root / expected)
