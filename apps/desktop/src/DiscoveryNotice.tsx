@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { DiscoveryItem } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
-import { DISCOVERY_NOTICE_MS } from "./discoveryNotice";
+import { DISCOVERY_NOTICE_MS } from "./useDiscoveryNotice";
 
 export function DiscoveryNotice({ items, count, onClose, onOpen }: {
   items: readonly DiscoveryItem[];

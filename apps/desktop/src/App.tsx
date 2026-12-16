@@ -2,7 +2,7 @@ import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspac
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail } from "./Discovery";
 import { DiscoveryNotice } from "./DiscoveryNotice";
-import { useDiscoveryNotice } from "./discoveryNotice";
+import { useDiscoveryNotice } from "./useDiscoveryNotice";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
 import { Disclosure } from "./design-system/components/Disclosure";
