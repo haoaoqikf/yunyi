@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
 
-async function discovery(page, { calls, request, restart, events }) {
+async function discovery(page, { calls, request, restart, events, deliverDiscovery }) {
   page.setDefaultTimeout(15000);
   const box = page.getByRole("textbox", { name: "消息" });
   const panel = page.getByRole("complementary", { name: "发现", exact: true });
@@ -52,6 +52,51 @@ async function discovery(page, { calls, request, restart, events }) {
   assert.equal((await timeline()).background?.length ?? 0, 0, "推断兴趣不登记长期任务");
   assert.equal(events.filter(x => x.name === "reminder").length, 0);
 
+  const notice = page.getByRole("region", { name: "新发现", exact: true });
+  assert.equal(await notice.isVisible(), false, "交付推荐前不出现浮卡");
+  // Build a long reading surface without relying on the model or changing the fixture's recommendation.
+  const originalHeight = await thread.evaluate(el => {
+    const article = el.querySelector("article[data-result='answer']");
+    const height = article.style.minHeight;
+    article.style.minHeight = `${el.clientHeight * 4}px`;
+    el.scrollTop = el.scrollHeight;
+    return height;
+  });
+  await box.fill("浮卡验收：原草稿");
+  const bottomOffset = () => thread.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const beforeArrival = await bottomOffset();
+  await deliverDiscovery();
+  await notice.getByText(headline, { exact: true }).waitFor();
+  assert.equal(await notice.getByRole("button", { name: /^查看 \d+ 条发现$/ }).count(), 1);
+  assert.equal(await page.getByRole("dialog").count(), 0, "发现提醒不是确认弹窗");
+  await page.waitForFunction(el => el.scrollHeight - el.scrollTop - el.clientHeight <= 2, await thread.elementHandle());
+  assert.ok(Math.abs(await bottomOffset() - beforeArrival) <= 2, "推荐抵达后留在原阅读位置");
+  assert.ok(await thread.evaluate(el => el.scrollTop) > 100);
+  const toolbarBounds = await page.locator(".toolbar").boundingBox();
+  const noticeBounds = await notice.boundingBox();
+  const composerBounds = await box.boundingBox();
+  assert.ok(toolbarBounds && noticeBounds && composerBounds);
+  assert.ok(noticeBounds.y >= toolbarBounds.y + toolbarBounds.height - 2 &&
+    noticeBounds.y + noticeBounds.height < composerBounds.y,
+    "长回答底部仍可看见浮卡，浮卡不进入工具栏或输入区");
+  assert.ok(await box.evaluate(el => document.activeElement === el), "浮卡不抢输入焦点");
+  const wide = page.viewportSize();
+  await page.setViewportSize({width: 420, height: 760});
+  const narrow = await notice.boundingBox();
+  assert.ok(narrow && narrow.x >= 8 && narrow.x + narrow.width <= 412, "窄窗浮卡两侧仍留空");
+  await page.setViewportSize(wide);
+  const scrollBefore = await thread.evaluate(el => el.scrollTop);
+  await notice.getByRole("button", { name: "关闭发现提示", exact: true }).click();
+  await notice.waitFor({ state: "hidden" });
+  assert.ok(Math.abs(await thread.evaluate(el => el.scrollTop) - scrollBefore) <= 2, "收起不改变阅读位置");
+  assert.equal(await box.inputValue(), "浮卡验收：原草稿");
+  await page.getByRole("button", { name: /^发现 \d+$/ }).waitFor();
+  assert.ok((await items()).some(item => item.id === change.id), "收起浮卡不等于忽略");
+  await thread.evaluate((el, height) => {
+    el.querySelector("article[data-result='answer']").style.minHeight = height;
+  }, originalHeight);
+  await box.clear();
+
   const before = writes();
   await box.fill("查看后台任务");
   await box.press("Enter");
@@ -62,6 +107,7 @@ async function discovery(page, { calls, request, restart, events }) {
   await page.getByRole("button", { name: "返回对话", exact: true }).first().click();
   await panel.waitFor();
   assert.ok((await items()).some(x => x.id === change.id), "工作台开合不忽略发现");
+  assert.equal(await notice.isVisible(), false, "切换工作台后不会重新弹出同一批发现");
   await box.fill("正在编辑的内容");
   await panel.waitFor();
   const row = panel.getByRole("button", { name: `深入研究：${headline}`, exact: true });

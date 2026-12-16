@@ -2025,3 +2025,64 @@ tr.selectable:focus-visible {
   background: var(--composer-surface);
 }
 .reply-chart-placeholder small { color: var(--muted); }
+
+/* The transient Discovery card is a sibling of the scroller, not a layout row. */
+.chat-view { position: relative; }
+.discovery-notice {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-end: var(--gutter);
+  z-index: 5;
+  inline-size: min(340px, calc(100% - 2 * var(--gutter)));
+  max-block-size: calc(100% - 2 * var(--space-3));
+  overflow: auto;
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 28px var(--shadow);
+}
+.discovery-notice-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--muted);
+  font: var(--text-meta) var(--font-ui);
+}
+.discovery-notice .ds-button.discovery-notice-close {
+  padding: 0;
+  inline-size: 32px;
+  min-block-size: 32px;
+  margin-inline-end: calc(-1 * var(--space-1));
+}
+.discovery-notice-copy :is(h2, p) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.discovery-notice-copy h2 { font: var(--text-heading) var(--font-ui); font-weight: 620; }
+.discovery-notice-copy p { margin-block-start: var(--space-1); color: var(--muted); font: var(--text-ui) var(--font-ui); }
+.discovery-notice .ds-button.discovery-notice-action {
+  color: var(--blue);
+  margin-block-start: var(--space-2);
+  margin-inline-start: calc(-1 * var(--space-2));
+}
+@media (max-width: 500px) {
+  .discovery-notice { inset-inline: var(--gutter); inline-size: auto; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .discovery-notice { animation: discovery-notice-enter var(--motion-feedback) ease-out both; }
+  @keyframes discovery-notice-enter {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+@media (forced-colors: active) {
+  .discovery-notice { border-color: CanvasText; }
+  .discovery-notice .ds-button.discovery-notice-action { color: LinkText; }
+}

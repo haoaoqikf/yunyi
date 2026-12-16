@@ -31,7 +31,12 @@ async function discoveryLive(page, { request, state, evidence }) {
   }
   assert(item, "真实链路没有交付可验证的发现：" + JSON.stringify({status:observed.status, reason:observed.reason}));
   await panel.waitFor({ timeout: 10000 });
-  await panel.getByRole("button", { name: `查看发现：${item.title}`, exact: true }).click();
+  const notice = page.getByRole("region", { name: "新发现", exact: true });
+  await notice.getByText(item.title, { exact: true }).waitFor({ timeout: 9000 });
+  assert.equal(await page.getByRole("dialog").count(), 0, "真实发现浮卡不抢占确认层");
+  await notice.getByRole("button", {name: /^查看 \d+ 条发现$/}).click();
+  const review = page.getByRole("region", { name: "发现列表", exact: true });
+  await review.getByRole("button", { name: `查看发现：${item.title}`, exact: true }).click();
   const detail = page.getByRole("region", { name: "发现详情", exact: true });
   await detail.getByText(item.evidence, { exact: true }).waitFor();
   if (evidence) {
@@ -44,6 +49,6 @@ async function discoveryLive(page, { request, state, evidence }) {
   await detail.getByRole("button", { name: /^查看来源/ }).click();
   await page.waitForFunction(url => window.__nativePreviewOps.some(op => op.action === "open" && op.url === url),
     item.source.url);
-  console.log("PASS 真实 DeepSeek、公开来源、核验后出卡、宽窄窗口详情与打开来源的宿主调用");
+  console.log("PASS 真实 DeepSeek、公开来源、核验后浮卡、宽窄窗口详情与打开来源的宿主调用");
 }
 module.exports = { discoveryLive };

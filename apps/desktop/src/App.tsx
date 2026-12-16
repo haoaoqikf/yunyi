@@ -1,6 +1,8 @@
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail } from "./Discovery";
+import { DiscoveryNotice } from "./DiscoveryNotice";
+import { useDiscoveryNotice } from "./discoveryNotice";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
 import { Disclosure } from "./design-system/components/Disclosure";
@@ -1814,8 +1816,11 @@ export default function App() {
     ? messages.find(message => message.role === "用户" && message.id > tableFollow.after && message.body === tableFollow.text)
     : undefined;
   const tableAnswer = tableQuestion && messages.find(m => m.id === answerByQuestion.get(tableQuestion.id));
-  const discoveryAsAction = discoveryEligible && !(threadVisible && inlineDiscovery)
-    && utility?.kind !== "discoveries" && utility?.kind !== "discovery";
+  const reviewingDiscovery = utility?.kind === "discoveries" || utility?.kind === "discovery";
+  const discoveryAsAction = discoveryEligible && !reviewingDiscovery;
+  const discoveryNotice = useDiscoveryNotice(discoveryItems,
+    discoveryAsAction && panel === "对话" && !(nativeCaption && focusedPreview && contentHost.session?.view.kind === "web"),
+    Boolean(reviewingDiscovery && online && !decisionPending));
   useEffect(() => {
     if (utility?.kind === "discoveries" && discoveryItems.length === 0 && !busy) leaveDiscoveries();
   }, [utility, discoveryItems.length, busy]);
@@ -1869,6 +1874,8 @@ export default function App() {
         data-workspace-layout={!utility && !focusedPreview && !transcript ? rootWorkspace?.kind : undefined}
         data-intent-view={transcript ? "transcript" : rootWorkspace ? "analysis" : "reading"}
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
+        {discoveryNotice.items.length > 0 && <DiscoveryNotice items={discoveryNotice.items} count={discoveryItems.length}
+          onClose={discoveryNotice.close} onOpen={showDiscoveries} />}
         {compactPair && <nav className="scene-panes" aria-label="切换工作区内容">
           <Button variant="quiet" aria-pressed={visiblePane === "content"} onClick={() => setVisiblePane("content")}>工作内容</Button>
           <Button variant="quiet" aria-pressed={visiblePane === "preview"} onClick={() => setVisiblePane("preview")}>预览内容</Button>

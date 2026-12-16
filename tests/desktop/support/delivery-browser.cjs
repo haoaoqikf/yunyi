@@ -216,7 +216,7 @@ async function main() {
     const errors = [];
     const calls = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    let hold = null, connected = true;
+    let hold = null, connected = true, holdDiscovery = runDiscovery;
     function holdResponse(predicate, { holdEvents = false } = {}) {
       assert.equal(hold, null);
       let arrive, release;
@@ -242,6 +242,9 @@ async function main() {
         if (latch) {
           latch.arrive(response);
           await latch.release;
+        }
+        if (holdDiscovery && request.method === "timeline" && response.result?.discovery) {
+          return { ...response, result: { ...response.result, discovery: { items: [] } } };
         }
         return response;
       } finally {
@@ -394,6 +397,10 @@ async function main() {
         await require("../scenarios/discovery.cjs").discovery(page, {
           calls, data, events,
           request: (packet) => core.request(packet),
+          async deliverDiscovery() {
+            holdDiscovery = false;
+            await page.evaluate(() => window.__deliveryDispatch({version: 1, kind: "event", name: "timeline", data: {}}));
+          },
           async restart() {
             await core.close();
             core = start("delivery-core.py", data, forward);

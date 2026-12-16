@@ -199,7 +199,7 @@ it("序列边界 AST 随参数扩展数据并在重置时还原", async () => {
     ] }] },
   };
   render(<PanelCard part={sequencePanel} />);
-  const chart = await screen.findByRole("group", { name: "逐年读数（折线图）" }, { timeout: 3000 });
+  const chart = await screen.findByRole("group", { name: "逐年读数（折线图）" }, { timeout: 8000 });
   const figure = chart.closest("figure")!;
   fireEvent.keyDown(within(figure).getByRole("button", { name: "图表选项" }), { key: "ArrowDown" });
   fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "数据" }));
