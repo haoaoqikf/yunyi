@@ -121,6 +121,7 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
   const canvas = useRef<HTMLCanvasElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => readViewState(resource).page ?? 1);
+  const [renderedPage, setRenderedPage] = useState<number | null>(null);
   useEffect(() => subscribePdfPage(resource, target => {
     setPage(document ? Math.min(target, document.numPages) : target);
   }), [resource, document]);
@@ -187,6 +188,7 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
       visible.height = next.height;
       visible.style.width = `${Math.floor(viewport.width / ratio)}px`;
       visible.getContext("2d")!.drawImage(next, 0, 0);
+      setRenderedPage(target);
     }).catch(() => {
       if (active) setFailure("这一页无法显示。");
     });
@@ -211,17 +213,22 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
       </div>
     );
   }
+  // The page selector can advance before the worker supplies its image. Never
+  // show pixels from the previous page together with the new page's identity.
+  const loadingPage = renderedPage !== page;
   return (
     <div className="pdf-view">
-      <div className="pdf-canvas">
-        <canvas ref={canvas} aria-label={resource.name} />
+      <div className="pdf-canvas" aria-busy={loadingPage}>
+        <canvas ref={canvas} aria-label={resource.name} aria-hidden={loadingPage}
+          style={{ visibility: loadingPage ? "hidden" : undefined }} />
       </div>
       <div className="pdf-toolbar">
         <Button variant="bare" type="button" className="quiet" aria-label="上一页" disabled={page <= 1}
           onClick={() => setPage((value) => Math.max(1, value - 1))}>
           <ChevronLeft size={16} aria-hidden="true" />
         </Button>
-        <span>{document ? `${page} / ${document.numPages}` : "加载中…"}</span>
+        <span role="status">{!document ? "加载中…" : loadingPage
+          ? `正在加载第 ${page} 页…` : `${page} / ${document.numPages}`}</span>
         <Button variant="bare" type="button" className="quiet" aria-label="下一页" disabled={!document || page >= document.numPages}
           onClick={() => setPage((value) => Math.min(document?.numPages ?? value, value + 1))}>
           <ChevronRight size={16} aria-hidden="true" />

@@ -175,3 +175,38 @@ def test_draft_connection_does_not_save_and_does_not_forward_old_key(store, vaul
     with pytest.raises(UserError, match="重新填写"):
         manager.save(draft, id=pid)
     assert vault.get(pid) == "stored-key"
+
+
+def test_pasted_api_key_is_cleaned_for_draft_and_saved_model(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.extend([
+            {"kind": "text", "text": "OK"},
+            {"kind": "text", "text": "OK"},
+        ])
+        config = {**CONFIG, "base_url": provider.base_url}
+        pasted = " \tfixture-pasted-key\r\n"
+        before = app.providers.settings()
+
+        assert app.handlers["provider.test"](config=config, key=pasted) == {"connected": True}
+        assert app.providers.settings() == before
+        saved = app.handlers["provider.save"](config=config, key=pasted, active_model="m1")["id"]
+        assert app.handlers["provider.test"]() == {"connected": True}
+        assert vault.get(saved) == "fixture-pasted-key"
+        for request in provider.requests:
+            headers = {name.lower(): value for name, value in request["headers"].items()}
+            assert headers["authorization"] == "Bearer fixture-pasted-key"
+
+
+@pytest.mark.parametrize("via", ["provider.test", "provider.save"])
+def test_blank_pasted_key_does_not_activate_or_clear_provider(tmp_path, vault, via):
+    with harness(tmp_path, vault) as (app, provider):
+        config = {**CONFIG, "base_url": provider.base_url}
+        before = app.providers.settings()
+        active = before["default"]["id"]
+        existing = vault.get(active)
+
+        with pytest.raises(UserError, match="请填写 API 密钥"):
+            app.handlers[via](config=config, id=active, key=" \r\n\t ")
+        assert not provider.requests
+        assert app.providers.settings() == before
+        assert vault.get(active) == existing

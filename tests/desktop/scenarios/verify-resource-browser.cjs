@@ -108,6 +108,18 @@ async function main(cachePressure = false) {
     });
     await page.addInitScript(() => {
       if (window !== window.top) return;
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (window.__yunyiHoldPdfPage === message?.data?.pageIndex + 1 && message.action === "GetPage") {
+          window.__yunyiHoldPdfPage = null;
+          window.__yunyiReleasePdfPage = () => {
+            window.__yunyiReleasePdfPage = null;
+            post.call(this, message, ...args);
+          };
+          return;
+        }
+        return post.call(this, message, ...args);
+      };
       let callback = 0;
       const callbacks = new Map();
       const events = new Map();
@@ -295,8 +307,18 @@ async function main(cachePressure = false) {
     await pdf.getByText("100%", {exact: true}).waitFor();
     await pixels("red");
     assert.equal(await pdf.getByRole("button", { name: "上一页" }).isDisabled(), true);
-    const width = await pdf.locator("canvas").evaluate((el) => el.width);
+    const pdfCanvas = pdf.locator("canvas");
+    const width = await pdfCanvas.evaluate((el) => el.width);
+    await page.evaluate(() => { window.__yunyiHoldPdfPage = 2; });
     await pdf.getByRole("button", { name: "下一页" }).click();
+    await page.waitForFunction(() => typeof window.__yunyiReleasePdfPage === "function");
+    try {
+      assert.equal(await pdfCanvas.isVisible(), false, "第 2 页准备时不能继续展示第 1 页的内容");
+      assert.equal(await pdf.getByRole("status").filter({ hasText: "正在加载第 2 页…" }).count(), 1);
+      assert.equal(await pdf.getByText("2 / 3", { exact: true }).count(), 0, "完成绘制后才显示页码");
+    } finally {
+      await page.evaluate(() => window.__yunyiReleasePdfPage?.());
+    }
     await pdf.getByText("2 / 3").waitFor();
     await pixels("blue");
     await pdf.getByRole("button", { name: "下一页" }).click();

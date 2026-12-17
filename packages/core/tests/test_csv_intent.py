@@ -80,10 +80,21 @@ def test_csv_evidence_covers_both_actual_and_target_when_either_is_sparse():
     assert "实际：0" in result["rows"][1]["evidence"][-1]["excerpt"]
 
 
+def _wait_for_workspace(service, workspace_id, status="complete"):
+    from time import monotonic, sleep
+
+    deadline = monotonic() + 5
+    while True:
+        snapshot = service.get(workspace_id)["structuredAnalyses"][0]
+        if snapshot["status"] != "loading" or monotonic() >= deadline:
+            assert snapshot["status"] == status, snapshot["summary"]
+            return snapshot
+        sleep(0.01)
+
+
 def test_csv_upload_action_and_saved_snapshot_keep_auditable_aggregate(store):
     from base64 import b64encode
     from hashlib import sha256
-    from time import monotonic, sleep
     from yunyi_core.execution_trust import ExecutionTrust
     from yunyi_core.resources import Resources
     from yunyi_core.supply_analysis import SupplyAnalyses
@@ -91,26 +102,66 @@ def test_csv_upload_action_and_saved_snapshot_keep_auditable_aggregate(store):
     service = SupplyAnalyses(store, Resources(store), ExecutionTrust(store), lambda *_: None)
     raw = ("组,数额\n" + "A,\n" * 20 + "A,75\n").encode()
 
-    def completed(workspace_id):
-        deadline = monotonic() + 5
-        while True:
-            snapshot = service.get(workspace_id)["structuredAnalyses"][0]
-            if snapshot["status"] != "loading" or monotonic() >= deadline:
-                assert snapshot["status"] == "complete", snapshot["summary"]
-                return snapshot
-            sleep(0.01)
-
     try:
         opened = service.from_chat("打开 CSV 工作台", files=[
             {"name": "样本.csv", "content_base64": b64encode(raw).decode()}])
-        panel = completed(opened["structured"])
+        panel = _wait_for_workspace(service, opened["structured"])
         options = {**initial_selection(""), "group": "组", "value": "数额"}
         service.action(panel["id"], panel["version"], "csv_view", options)
-        result = completed(panel["id"])
+        result = _wait_for_workspace(service, panel["id"])
         assert result["version"] == panel["version"] + 1
         row = result["rows"][0]
         assert row["values"]["value"] == "75"
         assert [item["locator"] for item in row["evidence"]] == ["CSV 第 22 行"]
         assert row["evidence"][0]["sha256"] == sha256(raw).hexdigest()
+    finally:
+        service.close()
+
+
+@pytest.mark.parametrize("invalid_offset", ["+00:99", "+01:60", "-00:99"])
+def test_csv_time_buckets_reject_invalid_timezone_minutes_before_grouping(invalid_offset):
+    ref = {"id": "sample", "version": 1, "name": "时间采样.csv"}
+    batch = [{"suffix": ".csv", "resource": ref, "sha256": "0" * 64}]
+    raw = ("时间,读数\n2026-01-01T00:00:00Z,10\n"
+           f"2026-01-01T02:15:00{invalid_offset},90\n").encode()
+    result = project(batch, {"group": "时间", "value": "读数", "bucket": "60"}, lambda _: raw)
+    assert result["status"] == "failed"
+    assert result["rows"] == []
+    assert "第 3 行「时间」" in result["summary"]
+    assert "timeCoverage" not in result
+
+
+def test_csv_time_buckets_accept_valid_fractional_hour_offsets():
+    ref = {"id": "sample", "version": 1, "name": "时间采样.csv"}
+    batch = [{"suffix": ".csv", "resource": ref, "sha256": "0" * 64}]
+    raw = ("时间,读数\n2026-01-01T08:45:00+05:45,10\n"
+           "2025-12-31T23:30:00-03:30,30\n2026-01-01T03:00:00Z,20\n").encode()
+    result = project(batch, {"group": "时间", "value": "读数", "bucket": "60"}, lambda _: raw)
+    assert [row["values"] for row in result["rows"]] == [
+        {"group": "2026-01-01 03:00Z", "value": "20", "count": "3"},
+    ]
+    assert result["timeCoverage"]["start"] == result["timeCoverage"]["end"] == "2026-01-01T03:00:00Z"
+
+
+def test_csv_workbench_saves_row_specific_timestamp_error_instead_of_wrong_chart(store):
+    from base64 import b64encode
+    from yunyi_core.execution_trust import ExecutionTrust
+    from yunyi_core.resources import Resources
+    from yunyi_core.supply_analysis import SupplyAnalyses
+
+    service = SupplyAnalyses(store, Resources(store), ExecutionTrust(store), lambda *_: None)
+    raw = "时间,读数\n2026-01-01T00:00:00Z,10\n2026-01-01T02:15:00+00:99,90\n".encode()
+    try:
+        opened = service.from_chat("打开 CSV 工作台", files=[
+            {"name": "时间采样.csv", "content_base64": b64encode(raw).decode()}])
+        panel = _wait_for_workspace(service, opened["structured"])
+        assert panel["rows"][1]["values"]["c0"] == "2026-01-01T02:15:00+00:99"
+        service.action(panel["id"], panel["version"], "csv_view", {
+            **initial_selection(""), "group": "时间", "value": "读数", "bucket": "60",
+        })
+        failed = _wait_for_workspace(service, panel["id"], "failed")
+        assert failed["version"] == panel["version"] + 1
+        assert "第 3 行「时间」" in failed["summary"]
+        assert not failed["rows"] and not failed.get("visual")
     finally:
         service.close()

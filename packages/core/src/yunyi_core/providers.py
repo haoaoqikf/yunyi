@@ -73,6 +73,15 @@ class Vault:
             self.backend.delete_password(self.namespace + "/" + key, "token")
 
 
+def _normalize_key(value):
+    # None 保留现有密钥，显式空串才表示移除；纯空白不是移除指令。
+    if value is None or value == "":
+        return value
+    if not isinstance(value, str) or not (key := value.strip()):
+        raise UserError("请填写 API 密钥。")
+    return key
+
+
 class Providers:
     def __init__(self, store, vault, transport=None):
         self.store = store
@@ -119,6 +128,7 @@ class Providers:
 
     def save(self, config, id=None, key=None, active_model=None):
         provider = Provider.model_validate(config)
+        key = _normalize_key(key)
         model_ids = {entry.id for entry in provider.models}
         if active_model is not None and (not isinstance(active_model, str) or active_model not in model_ids):
             raise UserError("请选择供应商配置中的模型。")
@@ -271,6 +281,7 @@ class Providers:
             self.answer("请回复 OK。", id, model)
         else:
             provider = Provider.model_validate(config)
+            key = _normalize_key(key)
             if key is None and id:
                 with self.lock:
                     with self.store.connect() as db:
