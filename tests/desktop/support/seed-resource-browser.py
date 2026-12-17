@@ -40,6 +40,13 @@ if "--cache-pressure" in sys.argv:
     sys.exit(0)
 
 
+if "--history-pagination" in sys.argv:
+    for number in range(1, 53):
+        reply("分页验收正文。", goal=f"分页验收记录 {number:02d}")
+    print(json.dumps({"historyPagination": True}))
+    sys.exit(0)
+
+
 image = resources.register(png_bytes(), "sample.png", kind="image")
 reply(f"同一张图 ![正文图片](resource:{image['id']}/1)", (image,))
 reply("图片卡片如下。", (image,))

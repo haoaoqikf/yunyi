@@ -46,3 +46,18 @@ def test_per_capita_does_not_authorize_other_unverified_transforms():
     assert verified_chart_values(REQUEST, d, [node("GDP 人均", "美元", years, [0, 0, 0])])
     for title in ("GDP 人均平均值", "GDP 人均差额", "GDP 人均预测", "GDP 总量"):
         assert verified_chart_values(REQUEST, d, [node(title, "美元", years, [0, 0, 0])]) is None
+
+
+def test_public_chart_keeps_official_annual_growth_rates_without_deriving_again():
+    d = evidence()
+    d["url"] = URL.replace("NY.GDP.MKTP.CD", "NY.GDP.MKTP.KD.ZG")
+    d["content"] = "\n".join(
+        f"GDP growth (annual %) [NY.GDP.MKTP.KD.ZG] | CHN {year}: {value}"
+        for year, value in [(2020, "2.24"), (2021, "8.45"), (2022, "-0.5")]
+    )
+    form = node("GDP 同比增长率", "%", ["2020", "2021", "2022"], [10, 10, 10])
+    cards = verified_chart_values("按官方增长率绘图，保留两位。", d, [form])
+    assert cards[0]["series"][0]["values"] == [2.24, 8.45, -0.5]
+    trend = verified_chart_values("看看官方增长率变化趋势。", d, [form])
+    assert trend[0]["series"][0]["values"] == [2.24, 8.45, -0.5]
+    assert verified_chart_values("计算增长率的同比变化。", d, [form]) is None

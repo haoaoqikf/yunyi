@@ -317,6 +317,7 @@ class BackgroundTasks:
                 key: row[f"latest_{key}"] for key in ("state", "started", "finished")
             }}
         return {**view, "schedule": json.loads(row["schedule"]),
+                "due": row["due"] if row["state"] == "启用" else None,
                 "blocked": blocked, "first_sample": first_sample,
                 "error": self.failures.get(row["id"], (None, None))[1]}
 
@@ -332,11 +333,20 @@ class BackgroundTasks:
             elif action in {"pause", "resume", "stop"}:
                 state = {"pause": "暂停", "resume": "启用", "stop": "已停止"}[action]
                 due = None
-                if action == "resume":
-                    stamp = now()
-                    schedule = row["schedule"]
-                    due = schedule.get("at") if schedule["kind"] == "once" else next_time(schedule, stamp).isoformat()
                 with self.store.connect() as db:
+                    schedule = row["schedule"]
+                    if schedule["kind"] == "once" and action != "stop":
+                        # 暂停不清除尚未执行的一次性时刻；展示层仍隐藏暂停任务的下次时间。
+                        due = db.execute("SELECT due FROM background_task WHERE id=?", (id,)).fetchone()["due"]
+                        if action == "resume" and due is None:
+                            # 旧版本暂停时清除了 due，使用已登记的调度运行区分是否已执行。
+                            at = schedule["at"]
+                            if not db.execute(
+                                "SELECT 1 FROM background_run WHERE task=? AND scheduled=? LIMIT 1", (id, at),
+                            ).fetchone():
+                                due = at
+                    elif action == "resume":
+                        due = next_time(schedule, now()).isoformat()
                     db.execute("UPDATE background_task SET state=?,due=?,revision=revision+1 WHERE id=?", (state, due, id))
                 if action != "resume" and id in self.running:
                     self.running[id][1]()

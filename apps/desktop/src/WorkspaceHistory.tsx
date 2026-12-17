@@ -54,7 +54,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   const [results, setResults] = useState<Page<Entry>>(empty);
   const [detail, setDetail] = useState<Page<Turn>>(empty);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<{ text: string; before: number | null } | null>(null);
   const historicalQuestions = useHistoryQuestionBodies();
   const focusBack = useRef(false);
   useLayoutEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
@@ -67,7 +67,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   }, [selected]);
 
   async function load(before: number | null, ticket: number) {
-    setNotice(""); setLoading(true);
+    setNotice(null); setLoading(true);
     if (before === null) {
       if (selected) setDetail(empty);
       else setResults(empty);
@@ -108,7 +108,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
         }
       }
     } catch (error) {
-      if (request.current === ticket) setNotice(errorText(error));
+      if (request.current === ticket) setNotice({ text: errorText(error), before });
     } finally {
       if (request.current === ticket) setLoading(false);
     }
@@ -116,7 +116,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
 
   useEffect(() => {
     const ticket = ++request.current;
-    if (!selected && listQuery.current === query) { setNotice(""); setLoading(false); return; }
+    if (!selected && listQuery.current === query) { setNotice(null); setLoading(false); return; }
     const timer = window.setTimeout(() => void load(null, ticket), selected ? 0 : 180);
     return () => { window.clearTimeout(timer); request.current++; };
   }, [query, selected]);
@@ -125,7 +125,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   const [best, ...others] = results.items;
   const featured = query.trim() && best;
   function choose(row: Entry, trigger: HTMLButtonElement) {
-    request.current++; lastEntry.current = trigger; setDetail(empty); setLoading(true); setSelected(row);
+    request.current++; lastEntry.current = trigger; setDetail(empty); setNotice(null); setLoading(true); setSelected(row);
   }
   function rows(items: Entry[]) {
     return <ul className="history-items">{items.map(row => <li key={row.kind + row.id}>
@@ -143,7 +143,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
       <h2 ref={title} tabIndex={-1} className="history-title">历史记录</h2>
       {selected ? <header className="history-selection">
         <Button variant="quiet" ref={back} onClick={() => {
-          request.current++; focusBack.current = true; setSelected(null);
+          request.current++; focusBack.current = true; setNotice(null); setSelected(null);
         }}>返回列表</Button>
         <h3>{selected.filename || selected.title}</h3>
         <div className="utility-actions">
@@ -154,7 +154,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
         <Input ref={search} type="search" aria-label="搜索历史" placeholder="搜索问题、回答或文件名"
           maxLength={120} value={query} onChange={event => {
             autoOpen.current = false;
-            request.current++; listQuery.current = null; setResults(empty); setLoading(true); setQuery(event.target.value);
+            request.current++; listQuery.current = null; setResults(empty); setNotice(null); setLoading(true); setQuery(event.target.value);
           }} />
         <Button variant="quiet" onClick={() => onTranscript()}>查看连续对话</Button>
       </div>}
@@ -188,7 +188,8 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
           </section>}
         </> : rows(results.items)}
         {loading && <p role="status">正在读取本地历史…</p>}
-        {notice && <p role="alert">{notice} <Button variant="quiet" onClick={() => void load(null, ++request.current)}>重试</Button></p>}
+        {notice && <p role="alert">{notice.text} <Button variant="quiet"
+          onClick={() => void load(notice.before, ++request.current)}>重试</Button></p>}
         {!loading && !notice && !(selected ? detail.items : results.items).length && <p>没有找到历史记录。</p>}
         {before !== null && !loading && !notice && <Button variant="quiet" onClick={() => void load(before, ++request.current)}>加载更早的记录</Button>}
       </div>

@@ -65,10 +65,10 @@ function startCore(data) {
   };
 }
 
-async function main(cachePressure = false) {
+async function main(fixture = "") {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "yunyi-resource-e2e-"));
   const seed = JSON.parse(execFileSync(python, [path.join(__dirname, "../support", "seed-resource-browser.py"),
-    data, ...(cachePressure ? ["--cache-pressure"] : [])], { encoding: "utf8" }));
+    data, ...(fixture ? [fixture] : [])], { encoding: "utf8" }));
   let core = startCore(data);
   const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
@@ -95,9 +95,14 @@ async function main(cachePressure = false) {
     page.setDefaultTimeout(16000);
     page.on("pageerror", (error) => pageErrors.push(error.message));
     let pendingPdf;
+    let olderHistoryRequests = 0;
     await page.exposeBinding("__yunyiTestRequest", async ({ frame }, request) => {
       if (frame !== page.mainFrame()) throw new Error("only the application may use the bridge");
       const result = await core.request(request);
+      if (seed.historyPagination && request.method === "history.search" && request.params.before &&
+          [2, 4].includes(++olderHistoryRequests)) return {
+        kind: result.kind, version: result.version, id: result.id, error: "历史分页暂时不可用。",
+      };
       if (pendingPdf && request.method === "resource.get" && request.params.id === seed.broken_pdf) {
         const gate = pendingPdf;
         pendingPdf = null;
@@ -151,6 +156,52 @@ async function main(cachePressure = false) {
     });
     const url = `http://127.0.0.1:${server.address().port}/`;
     await page.goto(url);
+    if (seed.historyPagination) {
+      await page.setViewportSize({ width: 690, height: 800 });
+      await page.getByText("本地核心已连接", { exact: true }).waitFor({ state: "attached" });
+      const input = page.getByRole("textbox", { name: "消息" });
+      await input.fill("打开历史");
+      await input.press("Enter");
+      const history = page.getByRole("region", { name: "历史记录" });
+      await history.getByRole("searchbox", { name: "搜索历史" }).fill("分页验收");
+      const row = (n) => history.getByText(`分页验收记录 ${n}`, { exact: true });
+      const older = history.getByRole("button", { name: "加载更早的记录" });
+      await row(52).waitFor();
+      await older.click();
+      await row("05").waitFor();
+      const retained = await row("05").elementHandle();
+      await older.click();
+      await history.getByRole("alert").getByText("历史分页暂时不可用。").waitFor();
+      const searches = () => core.calls.filter(call => call.method === "history.search");
+      const failed = searches().at(-1);
+      assert.ok(failed.params.before);
+      const beforeRetry = searches().length;
+      await history.getByRole("button", { name: "重试" }).click();
+      // Wait for retry completion without depending on which page the old UI chose.
+      await history.locator('[aria-busy="false"]').waitFor();
+      assert.equal(searches().length, beforeRetry + 1);
+      assert.deepEqual(searches().at(-1).params, failed.params, "重试必须保留同一查询和同一游标");
+      assert.equal(await retained.evaluate(node => node.isConnected), true, "保留此前已经加载的记录");
+      await row("01").waitFor();
+      assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(), 52);
+      assert.equal(await older.count(), 0);
+
+      // A fresh query must never inherit the old query's retry cursor.
+      const search = history.getByRole("searchbox", { name: "搜索历史" });
+      await search.fill("记录");
+      await row(52).waitFor();
+      await older.click();
+      await history.getByRole("alert").waitFor();
+      await search.fill("分页验收记录 01");
+      assert.equal(await history.getByRole("alert").count(), 0);
+      assert.equal(await history.getByRole("button", { name: "重试" }).count(), 0);
+      await row("01").waitFor();
+      assert.deepEqual(searches().at(-1).params, { query: "分页验收记录 01" });
+      assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(), 1);
+      assert.deepEqual(pageErrors, []);
+      pass("窄窗历史分页重试保留已加载的 52 条；切换搜索不沿用旧游标");
+      return;
+    }
     const transcript = async () => { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); };
     await transcript();
     const editor = page.locator(".composer textarea");
@@ -698,8 +749,9 @@ async function main(cachePressure = false) {
     fs.rmSync(data, { recursive: true, force: true });
   }
 }
-const cachePressureOnly = process.argv.includes("--cache-pressure");
-Promise.resolve()
-  .then(() => cachePressureOnly ? undefined : main())
-  .then(() => main(true))
-  .catch((error) => { console.error(error); process.exitCode = 1; });
+const stressFixtures = ["--cache-pressure", "--history-pagination"];
+const selectedFixture = stressFixtures.find(flag => process.argv.includes(flag));
+async function runScenarios() {
+  for (const fixture of selectedFixture ? [selectedFixture] : ["", ...stressFixtures]) await main(fixture);
+}
+runScenarios().catch((error) => { console.error(error); process.exitCode = 1; });

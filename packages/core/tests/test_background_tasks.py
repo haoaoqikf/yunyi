@@ -266,3 +266,76 @@ def test_inactive_plan_cannot_start_script_even_with_current_revision(
             """).fetchone()[0] == 0
     finally:
         tasks.close()
+
+
+@pytest.mark.parametrize("prior", ["scheduled", "rescheduled", "manual", "manual-at-due", "none", "legacy-paused"])
+def test_resuming_once_plan_only_restores_unconsumed_schedule(
+    external_store, vault, monkeypatch, prior,
+):
+    from functools import partial
+
+    at = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
+    monkeypatch.setattr(background, "now", lambda: at - timedelta(minutes=10))
+    trust = ExecutionTrust(external_store)
+    trust.grant(0, {item["id"]: item["version"] for item in trust.snapshot()["capabilities"]})
+    make_tasks = partial(BackgroundTasks, external_store, trust, vault, lambda *_: None, Event())
+    tasks = make_tasks()
+    folder = tasks.directory("once")
+    folder.mkdir(parents=True)
+    (folder / "v1.ps1").write_text("# test fixture", encoding="utf-8")
+    marker = folder / "started"
+    script = (
+        "import json\n"
+        "with open('started','a') as marker: marker.write('run\\n')\n"
+        "print(json.dumps({'kind': 'silent'}))"
+    )
+    launch = background.subprocess.Popen
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable)
+    monkeypatch.setattr(background.subprocess, "Popen", lambda args, **kwargs: launch(
+        [args[0], "-c", script],
+        **kwargs,
+    ))
+
+    def wait_running(tasks):
+        active = tasks.running.get("once")
+        if active:
+            active[0].join(5)
+            assert not active[0].is_alive()
+
+    task = tasks.save("once", "仅一次", "v1.ps1", {"kind": "once", "at": at.isoformat()})
+    try:
+        if prior.startswith("manual"):
+            if prior == "manual-at-due":
+                monkeypatch.setattr(background, "now", lambda: at)
+            tasks.action("once", "run", task["revision"])
+            wait_running(tasks)
+        elif prior in ("scheduled", "rescheduled"):
+            monkeypatch.setattr(background, "now", lambda: at)
+            tasks.tick()
+            wait_running(tasks)
+            assert tasks.get("once")["due"] is None
+            if prior == "rescheduled":
+                task = tasks.save("once", "明确重新排程", "v1.ps1", task["schedule"],
+                                  revision=task["revision"])
+        paused = tasks.action("once", "pause", task["revision"])
+        assert paused["due"] is None
+        if prior == "legacy-paused":
+            with external_store.connect() as db:
+                db.execute("UPDATE background_task SET due=NULL WHERE id='once'")
+        tasks.close()
+
+        tasks = make_tasks()
+        monkeypatch.setattr(background, "now", lambda: at + timedelta(minutes=10))
+        resumed = tasks.action("once", "resume", paused["revision"])
+        tasks.tick()
+        wait_running(tasks)
+        expected_runs = 2 if prior.startswith("manual") or prior == "rescheduled" else 1
+        assert marker.read_text().splitlines() == ["run"] * expected_runs
+        assert resumed["due"] == (None if prior == "scheduled" else at.isoformat())
+        runs = tasks.get("once")["runs"]
+        assert len(runs) == expected_runs
+        assert all(run["state"] == "完成" for run in runs)
+        assert tasks.get("once")["due"] is None
+    finally:
+        tasks.close()
