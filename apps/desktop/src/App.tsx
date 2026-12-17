@@ -322,6 +322,9 @@ export default function App() {
   const [visiblePane,setVisiblePane] = useState<"content"|"preview">("preview");
   const switchOrigin = useRef<{analysis:boolean; preview:boolean; utility:typeof utility} | undefined>(undefined);
   const sceneGrid = useRef<HTMLDivElement>(null);
+  const sceneDivider = useRef<HTMLDivElement>(null);
+  const scenePanes = useRef<HTMLElement>(null);
+  const resizingFocus = useRef<HTMLElement | null>(null);
   const [dragShare,setDragShare] = useState<number>();
   const drag = useRef<{id:number;share:number} | undefined>(undefined);
   useLayoutEffect(() => {
@@ -329,6 +332,9 @@ export default function App() {
     if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
+      const focused = document.activeElement;
+      resizingFocus.current = focused instanceof HTMLElement &&
+        (focused === sceneDivider.current || scenePanes.current?.contains(focused)) ? focused : null;
       setSceneWidth(Math.round(entry.contentRect.width));
       setSceneHeight(Math.round(entry.contentRect.height));
     });
@@ -1960,6 +1966,17 @@ export default function App() {
     hasContent:canKeepBase, preview:focusedPreview, placement:place, width:sceneWidth, height:sceneHeight, pane:visiblePane,
   });
   const {joined, compactPair, baseVisible, previewVisible, expanded} = scene;
+  useLayoutEffect(() => {
+    const previous = resizingFocus.current;
+    resizingFocus.current = null;
+    // The compact selector and the wide divider replace one another on resize.
+    // Only recover focus lost with that control, never interrupt other input.
+    if (!previous || previous.isConnected || document.activeElement !== document.body) return;
+    const replacement = compactPair
+      ? scenePanes.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+      : sceneDivider.current;
+    replacement?.focus({ preventScroll: true });
+  }, [sceneWidth, sceneHeight, compactPair]);
   const threadVisible = panel === "对话" && scene.readingVisible;
   const arrangement = workspaceTask ? arrangements.get(workspaceTaskKey(workspaceTask)) : undefined;
   const canArrange = rootWorkspace?.kind === "analysis" || Boolean(rootWorkspace?.kind === "structured"
@@ -2048,14 +2065,14 @@ export default function App() {
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
         {discoveryNotice.items.length > 0 && <DiscoveryNotice items={discoveryNotice.items} count={discoveryItems.length}
           onClose={discoveryNotice.close} onOpen={showDiscoveries} />}
-        {compactPair && <nav className="scene-panes" aria-label="切换工作区内容">
+        {compactPair && <nav ref={scenePanes} className="scene-panes" aria-label="切换工作区内容">
           <Button variant="quiet" aria-pressed={visiblePane === "content"} onClick={() => setVisiblePane("content")}>工作内容</Button>
           <Button variant="quiet" aria-pressed={visiblePane === "preview"} onClick={() => setVisiblePane("preview")}>预览内容</Button>
         </nav>}
         <div ref={sceneGrid} className="scene-grid" data-placement={joined && !compactPair ? place : undefined}
           data-preview={previewVisible || undefined}
           style={{"--preview-share":(dragShare ?? contentHost.layout.share) + "%"} as import("react").CSSProperties}>
-        {joined && !compactPair && <div className="scene-divider" role="separator" tabIndex={0}
+        {joined && !compactPair && <div ref={sceneDivider} className="scene-divider" role="separator" tabIndex={0}
           aria-label="调整预览大小" aria-orientation={place === "stack" ? "horizontal" : "vertical"}
           aria-valuemin={34} aria-valuemax={66} aria-valuenow={dragShare ?? contentHost.layout.share}
           onPointerDown={event=>{

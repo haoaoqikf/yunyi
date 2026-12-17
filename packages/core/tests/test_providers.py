@@ -6,7 +6,7 @@ import pytest
 from fixtures.fake_provider import FakeProvider
 from support import harness
 from yunyi_core.errors import UserError
-from yunyi_core.providers import Providers, Vault
+from yunyi_core.providers import Provider, Providers, Vault
 
 CONFIG = {
     "name": "兼容网关",
@@ -210,3 +210,41 @@ def test_blank_pasted_key_does_not_activate_or_clear_provider(tmp_path, vault, v
         assert not provider.requests
         assert app.providers.settings() == before
         assert vault.get(active) == existing
+
+
+@pytest.mark.parametrize("port", ["65536", "letters", "0", ""])
+def test_invalid_api_port_preserves_active_provider_and_credential(tmp_path, vault, port):
+    with harness(tmp_path, vault) as (app, provider):
+        before = app.providers.settings()
+        active = before["default"]["id"]
+        existing = vault.get(active)
+        config = {**CONFIG, "models": [{"id": "fake"}], "base_url": f"http://127.0.0.1:{port}/v1"}
+
+        with pytest.raises(UserError, match="API 地址的端口"):
+            app.handlers["provider.save"](id=active, config=config, key="fixture-new-key", active_model="fake")
+        with pytest.raises(UserError, match="API 地址的端口"):
+            app.handlers["provider.test"](id=active, config=config, key="fixture-new-key")
+        assert app.providers.settings() == before
+        assert vault.get(active) == existing
+        assert provider.requests == []
+
+
+def test_corrected_api_port_can_be_tested_and_saved(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.extend([{"kind": "text", "text": "OK"}, {"kind": "text", "text": "正常回答"}])
+        config = {**CONFIG, "base_url": provider.base_url, "models": [{"id": "m1"}]}
+        assert app.handlers["provider.test"](config=config, key="fixture-new-key") == {"connected": True}
+        added = app.handlers["provider.save"](config=config, key="fixture-new-key", active_model="m1")
+        assert app.providers.settings()["default"] == {"id": added["id"], "model": "m1"}
+        received = app.handlers["chat.send"](text="用简短中文回答：连接是否正常？")
+        reply = next(row for row in app.handlers["timeline"]()["messages"] if row.get("reply_to") == received["id"])
+        assert reply["body"] == "正常回答"
+        assert len(provider.requests) == 2
+
+
+
+@pytest.mark.parametrize("address", [
+    "https://example.test/v1", "http://[::1]/v1", "http://[::1]:12345/v1",
+])
+def test_optional_api_port_and_loopback_ipv6_remain_valid(address):
+    assert Provider.model_validate({**CONFIG, "base_url": address}).base_url == address

@@ -46,6 +46,12 @@ class Provider(BaseModel):
             )
         ):
             raise ValueError("请输入 HTTPS 地址或本机 HTTP 地址")
+        try:
+            port = parts.port
+        except ValueError:
+            raise UserError("API 地址的端口必须是 1 到 65535 的整数，或省略端口。") from None
+        if port == 0 or parts.netloc.endswith(":"):
+            raise UserError("API 地址的端口必须是 1 到 65535 的整数，或省略端口。")
         return value.rstrip("/")
 
     @field_validator("models")

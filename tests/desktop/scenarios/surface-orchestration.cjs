@@ -118,15 +118,31 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   assert(calls.some(c=>c.method==="workspace.plan_layout"));
   await sameFrame();
   await ask("并排看");
+  await divider.focus();
   await page.setViewportSize({width:560,height:870});
   const tabs=page.getByRole("navigation",{name:"切换工作区内容"});
+  const previewTab=tabs.getByRole("button",{name:"预览内容"});
+  await previewTab.waitFor();
+  assert.equal(await previewTab.evaluate(button => document.activeElement === button), true,
+    "窄窗以页签替换分隔条时，键盘焦点应接到当前页签");
   await tabs.getByRole("button",{name:"工作内容"}).click();
   await base.getByText(/营收示例.csv.*2 \/ 3 行.*华东/).first().waitFor();
-  await tabs.getByRole("button",{name:"预览内容"}).click();
+  await previewTab.click();
   await sandbox.getByRole("textbox",{name:"研究笔记"}).waitFor();
   assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"跨任务保存");
   await shot("02-窄窗用页签保留网页");
+  await previewTab.focus();
   await page.setViewportSize({width:1440,height:960});
+  await divider.waitFor();
+  assert.equal(await divider.evaluate(separator => document.activeElement === separator), true,
+    "放宽窗口后，应把原页签焦点交回尺寸分隔条");
+  await editor.focus();
+  await page.setViewportSize({width:560,height:870});
+  await previewTab.waitFor();
+  assert.equal(await editor.evaluate(input => document.activeElement === input), true,
+    "正在输入指令时，响应式切换不能抢走输入焦点");
+  await page.setViewportSize({width:1440,height:960});
+  await divider.waitFor();
   await ask("只看网页");
   assert.equal(await base.isVisible(),false);
   await sameFrame();

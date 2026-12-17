@@ -138,6 +138,10 @@ def chart_ok(node):
     y_unit = node.get("y", {}).get("unit")
     if len(units) > 1 or (y_unit and units and units != {y_unit}):
         return False
+    # Only an explicit axis unit applies to every series. A unit declared on
+    # just one series must not label (or stack with) an unspecified measure.
+    if not y_unit and units and any(not item.get("unit") for item in series):
+        return False
 
     if kind in {"sankey", "relation"}:
         if source != "links" or x or len(series) != 1:

@@ -657,3 +657,46 @@ def test_numeric_panel_tool_builds_layout_and_retries_invalid_formula(tmp_path, 
         assert find(panel["layout"], "slider")["bind"] == "hours"
         assert find(panel["layout"], "metric")["value"]["ast"] == ["*", ["v", "hours"], 60]
         assert len(provider.requests) == 2
+
+
+@pytest.mark.parametrize("kind", ["bar", "area", "line", "mixed"])
+def test_chart_does_not_borrow_one_series_unit_for_other_series(kind):
+    node = {"type": "chart", "kind": kind, "title": "两项数据", "x": {"label": "月份"},
+            "y": {"label": "数值"}, "categories": ["一月", "二月"],
+            "series": [{"label": "费用", "unit": "元", "values": [10, 20]},
+                       {"label": "订单", "values": [2, 3]}]}
+    if kind in {"bar", "area"}:
+        node["stack"] = True
+    if kind == "mixed":
+        node["series"][0]["kind"] = "bar"
+        node["series"][1]["kind"] = "line"
+
+    def compile_node():
+        return compile({"type": "panel", "title": node["title"], "layout": node})
+
+    assert compile_node() is None
+
+    # A single unit on the axis deliberately applies to all series.
+    node["y"]["unit"] = "元"
+    assert compile_node() is not None
+
+    # The same unit declared on every series also works without an axis unit.
+    del node["y"]["unit"]
+    node["series"][1]["unit"] = "元"
+    assert compile_node() is not None
+
+    # Truly unitless charts need not supply a unit.
+    for series in node["series"]:
+        del series["unit"]
+    assert compile_node() is not None
+
+
+def test_separate_charts_in_one_panel_keep_their_distinct_axis_units():
+    def node(label, unit):
+        return {"type": "chart", "kind": "bar", "title": label, "x": {"label": "月份"},
+                "y": {"label": label, "unit": unit}, "categories": ["一月", "二月"],
+                "series": [{"label": label, "values": [10, 20]}]}
+
+    panel = compile({"type": "panel", "title": "销售规模", "layout":
+                     {"type": "row", "children": [node("费用", "元"), node("订单", "笔")]}})
+    assert [chart["y"]["unit"] for chart in panel["layout"]["children"]] == ["元", "笔"]
