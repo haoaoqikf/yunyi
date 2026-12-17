@@ -96,9 +96,13 @@ async function main(fixture = "") {
     page.on("pageerror", (error) => pageErrors.push(error.message));
     let pendingPdf;
     let olderHistoryRequests = 0;
+    let tableReads = 0;
     await page.exposeBinding("__yunyiTestRequest", async ({ frame }, request) => {
       if (frame !== page.mainFrame()) throw new Error("only the application may use the bridge");
       const result = await core.request(request);
+      if (request.method === "resource.get" && request.params.id === seed.tableDownload && ++tableReads === 1) return {
+        kind: result.kind, version: result.version, id: result.id, error: "原表暂时不可读取。",
+      };
       if (seed.historyPagination && request.method === "history.search" && request.params.before &&
           [2, 4].includes(++olderHistoryRequests)) return {
         kind: result.kind, version: result.version, id: result.id, error: "历史分页暂时不可用。",
@@ -208,6 +212,39 @@ async function main(fixture = "") {
     const mode = () => page.locator("[data-content-mode]").getAttribute("data-content-mode");
     const chip = (name) => page.getByRole("button", { name, exact: false });
     const panel = (name) => page.getByRole("complementary", { name: name + " 资源面板", exact: true });
+    if (seed.tableDownload) {
+      await chip("营收明细.csv").click();
+      const reader = panel("营收明细.csv").getByRole("region", { name: "只读表格" });
+      const row = reader.getByRole("row").filter({ hasText: "上海" });
+      await row.waitFor();
+      const rowNode = await row.elementHandle();
+      const prepare = reader.getByRole("button", { name: "下载原表" });
+      await prepare.focus();
+      await prepare.press("Enter");
+      await reader.getByRole("status").getByText("原表暂时不可读取。").waitFor();
+      const retry = reader.getByRole("button", { name: "重试下载" });
+      assert.equal(await retry.count(), 1, "原表读取失败后须在同一预览提供重试");
+      await page.keyboard.press("Tab");
+      assert.equal(await retry.evaluate(button => document.activeElement === button), true);
+      await retry.press("Enter");
+      const save = reader.getByRole("link", { name: "保存原表" });
+      await save.waitFor();
+      await page.keyboard.press("Tab");
+      assert.equal(await save.evaluate(link => document.activeElement === link), true);
+      const download = page.waitForEvent("download");
+      await save.press("Enter");
+      const file = await download;
+      assert.equal(file.suggestedFilename(), "营收明细.csv");
+      assert.deepEqual(fs.readFileSync(await file.path()), Buffer.from(seed.tableContent));
+      assert.equal(await rowNode.evaluate(node => node.isConnected), true, "重试不重建已打开的表格");
+      assert.equal(core.calls.filter(call => call.method === "resource.get" &&
+        call.params.id === seed.tableDownload).length, 2);
+      assert.equal(core.calls.filter(call => call.method === "resource.preview_table" &&
+        call.params.id === seed.tableDownload).length, 1);
+      assert.deepEqual(pageErrors, []);
+      pass("只读表格原表下载失败可用键盘就地重试，表格与原始字节完整");
+      return;
+    }
     const close = async (pane) => {
       await pane.getByRole("button", { name: "收起", exact: true }).click();
       await pane.waitFor({ state: "hidden" });
@@ -749,7 +786,7 @@ async function main(fixture = "") {
     fs.rmSync(data, { recursive: true, force: true });
   }
 }
-const stressFixtures = ["--cache-pressure", "--history-pagination"];
+const stressFixtures = ["--cache-pressure", "--history-pagination", "--table-download"];
 const selectedFixture = stressFixtures.find(flag => process.argv.includes(flag));
 async function runScenarios() {
   for (const fixture of selectedFixture ? [selectedFixture] : ["", ...stressFixtures]) await main(fixture);

@@ -42,7 +42,7 @@ def overview(db, frames, workbenches):
                a.id AS run,a.state,COALESCE(a.updated,q.created) AS updated,
                (SELECT COUNT(*) FROM agent_step s WHERE s.run=a.id AND s.kind='tool') AS calls
         FROM message q LEFT JOIN latest l ON q.id=l.question LEFT JOIN agent_run a ON a.id=l.run
-        WHERE q.role='用户' AND (a.id IS NOT NULL OR q.status='发送中' OR
+        WHERE q.role='用户' AND (a.id IS NOT NULL OR q.status IN ('发送中','失败') OR
              (CASE WHEN json_valid(q.detail)
                 THEN json_extract(q.detail,'$.error')='上次请求已中断，可重试。' ELSE 0 END))
         ORDER BY (q.status IN ('发送中','等待授权')) DESC, COALESCE(a.id,q.id) DESC LIMIT 40

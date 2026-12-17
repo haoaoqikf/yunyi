@@ -171,10 +171,13 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
   const spans = [10, 20, 40, 0].map(span => ({
     label: span ? `${span} 年` : "全部", first: span ? Math.max(1960, endOfSource - span + 1) : 1960,
   }));
-  const comparisons = series.flatMap(item => {
-    const n = item.points.find(([year]) => year === pointYear)?.[1];
-    return typeof n === "number" ? [{ name: item.name, value: n }] : [];
-  }).sort((a,b) => b.value - a.value);
+  const readings = series.map(({code, dash, name, points}) => ({
+    code, dash, name, value: points.find(([year]) => year === pointYear)?.[1],
+  }));
+  const comparisons = readings.flatMap(item =>
+    typeof item.value === "number" ? [{ name: item.name, value: item.value }] : []
+  ).sort((a,b) => b.value - a.value);
+  const missingReadings = readings.filter(item => typeof item.value !== "number").map(item => item.name);
   const high = comparisons[0], low = comparisons.at(-1);
   const gap = high && low && comparisons.length > 1 ? high.value - low.value : undefined;
   const action = async (patch: WorkbenchPatch) => {
@@ -217,16 +220,19 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
           disabled={waiting} onClick={() => void action({ start: first, end: endOfSource })}>{label}</Button>)}
       </div>
       {pointYear !== undefined && <div className="bench-summary">
-        {gap !== undefined
-          ? <div className="bench-hero">
-            <p>最高与最低相差</p>
-            <p className="bench-total">{figures.format(gap)} <span>美元</span></p>
-            <p className="bench-description">{high.name}与{low!.name} · {pointYear} 年</p>
-          </div>
-          : <div className="bench-hero">
-            <p>{high?.name ?? ""} · {pointYear} 年</p>
-            <p className="bench-total">{high ? figures.format(high.value) : "暂无"} <span>{high ? "美元" : ""}</span></p>
-          </div>}
+        <div className="bench-hero">
+          {gap !== undefined
+            ? <>
+              <p>{missingReadings.length ? "有数据国家的最高与最低相差" : "最高与最低相差"}</p>
+              <p className="bench-total">{figures.format(gap)} <span>美元</span></p>
+              <p className="bench-description">{high.name}与{low!.name} · {pointYear} 年</p>
+            </>
+            : <>
+              <p>{high?.name ?? ""} · {pointYear} 年</p>
+              <p className="bench-total">{high ? figures.format(high.value) : "暂无"} <span>{high ? "美元" : ""}</span></p>
+            </>}
+          {missingReadings.length > 0 && <p className="bench-description">{missingReadings.join("、")}暂无 {pointYear} 年数据。</p>}
+        </div>
         <div className="bench-readout">
           <label htmlFor={`bench-year-${snapshot.id}`}>读数年份</label>
           <Select compact tone="canvas" id={`bench-year-${snapshot.id}`} aria-label="读取年份" value={String(pointYear)}
@@ -241,13 +247,10 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
           onYear={selectYear} linkedYear={pickedYear ?? null} />
       </Suspense>}
       {pointYear !== undefined && <dl className="bench-values" aria-label={`${pointYear} 年读数`}>
-        {series.map(item => {
-          const value = item.points.find(([year]) => year === pointYear)?.[1];
-          return <div key={item.code} data-country={item.code}>
-            <dt><i aria-hidden="true" data-dash={item.dash || undefined} />{item.name}</dt>
-            <dd>{typeof value === "number" ? figures.format(value) : "暂无"}</dd>
-          </div>;
-        })}
+        {readings.map(({code, dash, name, value}) => <div key={code} data-country={code}>
+          <dt><i aria-hidden="true" data-dash={dash || undefined} />{name}</dt>
+          <dd>{typeof value === "number" ? figures.format(value) : "暂无"}</dd>
+        </div>)}
       </dl>}
       <div className="bench-status" role="status" data-ready={snapshot.phase === "complete" && latest !== undefined || undefined}>
         {started ? `已收到 ${Object.keys(snapshot.series).length} / ${active.length} 个国家的数据`

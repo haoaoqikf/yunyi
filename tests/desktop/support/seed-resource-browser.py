@@ -47,6 +47,14 @@ if "--history-pagination" in sys.argv:
     sys.exit(0)
 
 
+if "--table-download" in sys.argv:
+    content = "城市,营收\n上海,125\n杭州,85\n"
+    table = resources.register(content.encode(), "营收明细.csv", kind="document")
+    reply("这是供查阅的营收表。", (table,))
+    print(json.dumps({"tableDownload": table["id"], "tableContent": content}))
+    sys.exit(0)
+
+
 image = resources.register(png_bytes(), "sample.png", kind="image")
 reply(f"同一张图 ![正文图片](resource:{image['id']}/1)", (image,))
 reply("图片卡片如下。", (image,))

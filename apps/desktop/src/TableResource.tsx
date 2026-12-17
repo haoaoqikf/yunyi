@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call, errorText, type ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import { useResourceUrl } from "./resource";
@@ -13,7 +13,15 @@ export function TableResource({resource, months: changedMonths}: {resource: Reso
   const [page, setPage] = useState<Sheet>();
   const [failure, setFailure] = useState("");
   const [retry, setRetry] = useState(0);
-  const [download, setDownload] = useState(false);
+  const [downloadAttempt, setDownloadAttempt] = useState<number | null>(null);
+  const downloadControl = useRef<HTMLDivElement>(null);
+  function prepareDownload() {
+    // Keep the keyboard in this control when its button is replaced by status
+    // text and then a retry button or a download link.
+    const control = downloadControl.current;
+    if (control?.contains(document.activeElement)) control.focus({ preventScroll: true });
+    setDownloadAttempt(value => (value ?? -1) + 1);
+  }
   useEffect(() => {
     let current = true;
     setFailure("");
@@ -32,8 +40,10 @@ export function TableResource({resource, months: changedMonths}: {resource: Reso
         }}>
         {page.sheets.map((name, index) => <option key={index} value={index}>{name}</option>)}
       </select></label>}
-      {!download ? <Button variant="quiet" onClick={() => setDownload(true)}>下载原表</Button>
-        : <TableDownload resource={resource} />}
+      <div ref={downloadControl} role="group" aria-label="原表下载" tabIndex={-1}>
+        {downloadAttempt === null ? <Button variant="quiet" onClick={prepareDownload}>下载原表</Button>
+          : <TableDownload key={downloadAttempt} resource={resource} onRetry={prepareDownload} />}
+      </div>
     </div>
     {!failure && page?.filter_note && <p className="table-reader-note" aria-label="日期筛选">{page.filter_note}</p>}
     {failure && page && <p className="table-reader-note">仍显示上次可用结果。</p>}
@@ -45,9 +55,10 @@ export function TableResource({resource, months: changedMonths}: {resource: Reso
   </section>;
 }
 
-function TableDownload({resource}: {resource: ResourceReference}) {
+function TableDownload({resource, onRetry}: {resource: ResourceReference; onRetry: () => void}) {
   const {url, error} = useResourceUrl(resource);
-  return error ? <span role="status">{error}</span>
+  return error ? <><span role="status">{error}</span>{" "}
+      <Button variant="quiet" onClick={onRetry}>重试下载</Button></>
     : url ? <a href={url} download={resource.name}>保存原表</a>
     : <span role="status">正在读取原文件…</span>;
 }

@@ -45,3 +45,39 @@ def test_work_scene_reads_progress_in_constant_number_of_queries(tmp_path):
         scene = inspect(db,root,{})
         assert len(scene["progress"]) == 24
         assert len(statements) <= 7
+
+
+def test_task_board_recovers_question_that_failed_before_run(tmp_path, vault):
+    from support import harness
+
+    with harness(tmp_path, vault) as (app, provider):
+        choice = app.handlers["settings"]()["default"]
+        config = {"name": "本地测试模型", "api": "openai", "base_url": provider.base_url}
+        app.handlers["provider.save"](
+            id=choice["id"], config={**config, "models": [{"id": "fake", "image_input": "unsupported"}]},
+        )
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW1sAAAAASUVORK5CYII="
+        question = app.handlers["chat.send"](
+            text="请描述这张图。",
+            attachments=[{"name": "fixture.png", "media_type": "image/png", "content_base64": png}],
+        )["id"]
+        assert provider.requests == []
+        scene = app.handlers["runs.inspect"](question=question)["workScene"]
+        failed = next(row for row in scene["messages"] if row["id"] == question)
+        assert failed["status"] == "失败"
+        assert "不支持图片输入" in failed["detail"]["error"]
+        assert scene["progress"] == [{"question": question, "run": None, "state": "failed", "steps": []}]
+
+        board = app.handlers["runs.overview"]()["taskBoard"]
+        assert board["active"] == []
+        assert [(row["question"], row["state"]) for row in board["recent"]] == [(question, "failed")]
+
+        provider.steps.append({"kind": "text", "text": "已读取图片。"})
+        app.handlers["provider.save"](
+            id=choice["id"], config={**config, "models": [{"id": "fake", "image_input": "supported"}]},
+        )
+        retried = app.handlers["chat.retry"](id=question)
+        assert retried["id"] == question
+        answer = next(row for row in app.handlers["timeline"]()["messages"] if row["id"] == retried["reply_id"])
+        assert answer["body"] == "已读取图片。"
+        assert app.handlers["runs.overview"]()["taskBoard"] == {"active": [], "recent": []}
