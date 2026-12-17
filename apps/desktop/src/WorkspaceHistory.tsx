@@ -12,6 +12,7 @@ type Entry = { kind: "analysis" | "structured" | "turn"; id: number; title: stri
 type Turn = { id: number; question: string; question_preview?: true; answer: string; created: string; resources: ResourceReference[] };
 type Page<T> = { items: T[]; before: number | null };
 const empty = { items: [], before: null };
+const entryKey = ({kind, id}: Entry) => `${kind}:${id}`;
 
 export function historicalIntent(text: string): { query: string; direct: boolean; presentation?: HistoryPresentation } | undefined {
   const words = text.trim().replace(/[。！!]+$/, "");
@@ -44,9 +45,10 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   const autoOpen = useRef(direct || Boolean(initial && presentation));
   const callbacks = useRef({onJump, onResume});
   useLayoutEffect(() => { callbacks.current = {onJump, onResume}; });
+  const list = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const back = useRef<HTMLButtonElement>(null);
-  const lastEntry = useRef<HTMLButtonElement | null>(null);
+  const lastEntry = useRef<string | null>(null);
   const request = useRef(0);
   const listQuery = useRef<string | null>(null);
   const [query, setQuery] = useState(initial);
@@ -62,7 +64,11 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
     if (selected) back.current?.focus();
     else if (focusBack.current) {
       focusBack.current = false;
-      (lastEntry.current?.isConnected ? lastEntry.current : search.current)?.focus();
+      // Returning remounts the list. The previous button node is detached,
+      // so resolve its stable result identity against the restored results.
+      const trigger = lastEntry.current && list.current?.querySelector<HTMLButtonElement>(
+        `button[data-history-entry="${lastEntry.current}"]`);
+      (trigger || search.current)?.focus();
     }
   }, [selected]);
 
@@ -124,12 +130,12 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   const before = selected ? detail.before : results.before;
   const [best, ...others] = results.items;
   const featured = query.trim() && best;
-  function choose(row: Entry, trigger: HTMLButtonElement) {
-    request.current++; lastEntry.current = trigger; setDetail(empty); setNotice(null); setLoading(true); setSelected(row);
+  function choose(row: Entry) {
+    request.current++; lastEntry.current = entryKey(row); setDetail(empty); setNotice(null); setLoading(true); setSelected(row);
   }
   function rows(items: Entry[]) {
-    return <ul className="history-items">{items.map(row => <li key={row.kind + row.id}>
-      <Button variant="bare" type="button" className="history-row" onClick={event => choose(row, event.currentTarget)}>
+    return <ul className="history-items">{items.map(row => <li key={entryKey(row)}>
+      <Button variant="bare" type="button" className="history-row" data-history-entry={entryKey(row)} onClick={() => choose(row)}>
         <Icon name={row.filename ? "file" : "history"} size="toolbar" />
         <span><strong>{row.filename || row.title}</strong>
           <small>{timeLabel(row.updated)}{row.filename ? " · 文件名匹配" : row.kind === "turn" ? " · 对话" : ` · 数据分析 ${row.turns} 轮`}</small>
@@ -158,7 +164,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
           }} />
         <Button variant="quiet" onClick={() => onTranscript()}>查看连续对话</Button>
       </div>}
-      <div className="history-content" aria-busy={loading}>
+      <div ref={list} className="history-content" aria-busy={loading}>
         {selected ? <ol className="history-turns">{detail.items.map(item => <li key={item.id}>
           <time>{timeLabel(item.created)}</time>
           {item.question_preview && historicalQuestions.bodies.get(item.id)?.body === undefined
@@ -180,7 +186,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
             <div className="utility-actions">
               {best.reply && <Button variant="quiet" className="utility-link" onClick={() => onJump(best.reply!)}>回到原回答</Button>}
               <Button variant="quiet" aria-label={`查看详情：${best.filename || best.title}`}
-                onClick={event => choose(best, event.currentTarget)}>{best.filename ? "查看关联文件" : "查看详情"}</Button>
+                data-history-entry={entryKey(best)} onClick={() => choose(best)}>{best.filename ? "查看关联文件" : "查看详情"}</Button>
             </div>
           </section>
           {others.length > 0 && <section className="history-other" aria-label="其他结果">

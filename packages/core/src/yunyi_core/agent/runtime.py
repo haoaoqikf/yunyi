@@ -1452,6 +1452,28 @@ class Runtime:
             with self.lock:
                 self.tokens.pop(run, None)
 
+    def fail_waiting(self, run, reason):
+        """Settle a continuation that cannot even prepare its request."""
+        with self.store.connect() as db:
+            row = db.execute(
+                """UPDATE agent_run SET state='失败',updated=CURRENT_TIMESTAMP
+                   WHERE id=? AND state='等待授权' RETURNING question""", (run,),
+            ).fetchone()
+            if row is None:
+                return
+            db.execute(
+                """UPDATE approval SET state='已取消',decided=CURRENT_TIMESTAMP
+                   WHERE run=? AND state IN ('待确认','等待全局授权')""", (run,),
+            )
+            db.execute(
+                """UPDATE message SET status='失败',
+                   detail=json_set(COALESCE(detail,'{}'),'$.error',?)
+                   WHERE id=? AND status='等待授权'""", (reason, row["question"]),
+            )
+        self._close_surfaces(run, "失败", reason)
+        self._finish_run_surface(run, "失败", reason)
+        self.surfaces.refresh_all("tasks")
+
     def cancel(self, run):
         with self.lock:
             token = self.tokens.get(run)

@@ -190,8 +190,34 @@ async function main(fixture = "") {
       assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(), 52);
       assert.equal(await older.count(), 0);
 
-      // A fresh query must never inherit the old query's retry cursor.
       const search = history.getByRole("searchbox", { name: "搜索历史" });
+      const draft = "看完旧记录后继续修改这份草稿";
+      await input.fill(draft);
+      async function verifyDetailReturn(trigger, expectedQuery, count) {
+        const previousRequests = searches().length;
+        await trigger.focus();
+        await trigger.press("Enter");
+        const back = history.getByRole("button", {name:"返回列表",exact:true});
+        await back.waitFor();
+        await history.locator(".history-answer").filter({hasText:"分页验收正文。"}).waitFor();
+        assert(await back.evaluate(el=>el===document.activeElement), "进入详情应着陆在返回按钮");
+        await page.keyboard.press("Enter");
+        await trigger.waitFor();
+        assert(await trigger.evaluate(el=>el===document.activeElement),
+          "返回历史列表应聚焦刚打开的条目，不能退回搜索框");
+        assert(await trigger.evaluate(el=>{
+          const viewport=el.closest(".workspace-history").getBoundingClientRect();
+          const box=el.getBoundingClientRect();
+          return box.bottom > viewport.top && box.top < viewport.bottom;
+        }), "回到长列表后，原条目仍在阅读视口内");
+        assert.equal(await search.inputValue(), expectedQuery);
+        assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(),count);
+        assert.equal(searches().length,previousRequests,"详情返回应保留已加载列表，不重新搜索");
+        assert.equal(await input.inputValue(),draft, "浏览历史不改写当前指令草稿");
+      }
+      await verifyDetailReturn(history.getByRole("button",{name:/分页验收记录 01/}),"分页验收",52);
+
+      // A fresh query must never inherit the old query's retry cursor.
       await search.fill("记录");
       await row(52).waitFor();
       await older.click();
@@ -202,6 +228,7 @@ async function main(fixture = "") {
       await row("01").waitFor();
       assert.deepEqual(searches().at(-1).params, { query: "分页验收记录 01" });
       assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(), 1);
+      await verifyDetailReturn(history.getByRole("button",{name:"查看详情：分页验收记录 01",exact:true}),"分页验收记录 01",1);
       assert.deepEqual(pageErrors, []);
       pass("窄窗历史分页重试保留已加载的 52 条；切换搜索不沿用旧游标");
       return;

@@ -1373,7 +1373,11 @@ class Conversation:
                 self._changed.wait_for(lambda: mid not in self._active)
                 token = self._claim(mid, resumed=True)
             try:
-                text, item, facts, sources, prompt, _images = self._prepare(mid)
+                try:
+                    text, item, facts, sources, prompt, _images = self._prepare(mid)
+                except UserError as exc:
+                    self.runtime.fail_waiting(run, str(exc))
+                    raise
                 if token.cancelled:
                     self.runtime.cancel(run)
                     outcome = None
