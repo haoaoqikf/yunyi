@@ -128,6 +128,10 @@ def test_registered_public_series_overrides_wrong_model_numbers(tmp_path, vault,
         assert [part["layout"]["series"][0]["values"] for part in reply["detail"]["components"]] == [
             [3, 4, 5], [33.33, 25],
         ]
+        parts = reply["detail"]["components"]
+        assert len(parts[0]["period_binding"]) == 24
+        assert parts[0]["period_binding"] == parts[1]["period_binding"]
+        assert all(card["layout"]["select"] == "point" for card in parts)
         assert reads == [url]
 
 

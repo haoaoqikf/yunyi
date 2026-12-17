@@ -1,10 +1,10 @@
 """Project supported public observations into chart values without model arithmetic."""
 from copy import deepcopy
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
-from math import isfinite
+from decimal import Decimal, InvalidOperation
 import re
 
 from .discovery_datasets import world_bank_observations_request
+from .metric_engine import MetricSeries, derive_change, display_value, metric_value
 
 _PRECISION = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6}
 _USD_SCALES = {"美元": 1, "万美元": 10**4, "百万美元": 10**6, "亿美元": 10**8, "十亿美元": 10**9, "万亿美元": 10**12}
@@ -19,16 +19,11 @@ def _precision(request):
     return next(iter(precisions), None) if len(precisions) <= 1 else -1
 
 
-def verified_chart_values(request, fetch, output_charts):
-    """Replace model numbers with aligned values from a trusted registered read.
-
-    Supports annual levels and year-over-year rates. Charts can select valid
-    periods and chart styles, but cannot change raw values or add missing years.
-    A non-supported conversion or dimension is not a verified chart.
-    """
+def _parse_world_bank(fetch):
+    if not isinstance(fetch, dict) or not isinstance(fetch.get("url"), str) or not isinstance(fetch.get("content"), str):
+        return None
     target = world_bank_observations_request(fetch["url"])
-    precision = _precision(request)
-    if not target or precision == -1 or not output_charts:
+    if target is None:
         return None
     indicator, country, start, end = target
     rows = {}
@@ -49,6 +44,28 @@ def verified_chart_values(request, fetch, output_charts):
         return None
     origin_label = labels.pop()
     usd = bool(re.search(r"US\$|\bUSD\b|美元", origin_label, re.I))
+    observations = MetricSeries(
+        {f"{period:04d}": value for period, value in rows.items()},
+        "USD" if usd else "%" if "%" in origin_label else origin_label,
+        fetch["url"], "year", series_id=f"{country}:{indicator}", basis=indicator,
+    )
+    return target, origin_label, observations
+
+
+def parse_world_bank_series(fetch) -> MetricSeries | None:
+    """Consume only data previously validated by the registered public reader."""
+    parsed = _parse_world_bank(fetch)
+    return parsed[2] if parsed else None
+
+
+def verified_chart_values(request, fetch, output_charts):
+    """Project annual values and year-over-year growth from verified observations."""
+    parsed = _parse_world_bank(fetch)
+    precision = _precision(request)
+    if parsed is None or precision == -1 or not output_charts:
+        return None
+    (_, _, start, end), origin_label, observations = parsed
+    usd = observations.unit == "USD"
     result = []
     for node in output_charts:
         series = node.get("series", [])
@@ -76,19 +93,12 @@ def verified_chart_values(request, fetch, output_charts):
             if year in seen_years or not start <= year <= end:
                 return None
             seen_years.add(year)
-            value = rows.get(year)
-            if growth:
-                previous = rows.get(year - 1)
-                value = None if value is None or previous in (None, 0) else (value / previous - 1) * 100
-            elif value is not None and usd and unit in _USD_SCALES:
-                value /= Decimal(_USD_SCALES[unit])
+            period = str(year)
+            metric = derive_change(observations, period, "yoy") if growth else metric_value(observations, period)
+            scale = _USD_SCALES.get(unit, 1) if not growth and usd else 1
             try:
-                if value is not None and precision is not None:
-                    value = value.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP)
-                scalar = float(value) if value is not None else None
-            except (InvalidOperation, OverflowError):
-                return None
-            if scalar is not None and not isfinite(scalar):
+                scalar = display_value(metric, scale=scale, precision=precision)
+            except (ArithmeticError, ValueError):
                 return None
             values.append(scalar)
         if sum(value is not None for value in values) < 2:

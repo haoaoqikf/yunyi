@@ -106,7 +106,9 @@ function useWorkbenchSeries(snapshot: WorkbenchSnapshot) {
   }), [snapshot, colors.series]);
 }
 
-export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
+function WorkbenchRows({ snapshot, selectedYear, selectYear }: {
+  snapshot: WorkbenchSnapshot; selectedYear?: number; selectYear: (year: number) => void;
+}) {
   const rows = new Map(snapshot.countries.map(code => [code, new Map(snapshot.series[code] ?? [])]));
   const years = Array.from({ length: snapshot.end - snapshot.start + 1 }, (_, i) => snapshot.end - i);
   return <div className="bench-raw-data" tabIndex={0} role="region" aria-label="原始数据滚动区"
@@ -114,7 +116,12 @@ export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
     <Table aria-label="原始数据">
       <caption>{metrics[snapshot.metric][0]} · {units}</caption>
       <TableHeader><TableRow><TableHead scope="col">年份</TableHead>{snapshot.countries.map(code => <TableHead scope="col" key={code}>{names[code]}</TableHead>)}</TableRow></TableHeader>
-      <TableBody>{years.map(year => <TableRow key={year}><TableHead scope="row">{year}</TableHead>
+      <TableBody>{years.map(year => <TableRow key={year} data-selected={year === selectedYear || undefined}><TableHead scope="row">
+        {snapshot.countries.some(code => rows.get(code)?.has(year))
+          ? <Button type="button" variant="bare" className="bench-row-year" aria-label={`读取 ${year} 年`}
+              aria-pressed={year === selectedYear} onClick={() => selectYear(year)}>{year}</Button>
+          : year}
+        </TableHead>
         {snapshot.countries.map(code => {
           const value = rows.get(code)?.get(year);
           return <TableCell key={code} data-missing={value === undefined || undefined}>{value === undefined ? "—" : String(value)}</TableCell>;
@@ -157,6 +164,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
   const hasYearGaps = (snapshot.phase === "complete" || snapshot.phase === "partial") && series.some(item =>
     item.points.some(([, value]) => value !== null) && item.points.some(([, value]) => value === null));
   const pointYear = selectedYear !== null && available.includes(selectedYear) ? selectedYear : latest;
+  const pickedYear = selectedYear !== null && selectedYear === pointYear ? selectedYear : undefined;
   const started = snapshot.phase === "loading";
   const endOfSource = Math.max(1960, Math.min(new Date().getFullYear() - 1,
     Math.max(snapshot.end, ...active.map(c => snapshot.series[c]?.at(-1)?.[0] ?? 1960))));
@@ -200,7 +208,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
       </div>
       </div>
     </header>
-    <ContentComparison detailVisible={rawVisible} detailLabel="原始数据" detail={<WorkbenchRows snapshot={snapshot} />} arrangement={arrangement}>
+    <ContentComparison detailVisible={rawVisible} detailLabel="原始数据" detail={<WorkbenchRows snapshot={snapshot} selectedYear={pickedYear} selectYear={selectYear} />} arrangement={arrangement}>
       {response}
     <section className="bench-panel" aria-label="趋势与年度读数">
       <div className="bench-segmented" role="group" aria-label="快速选择时间范围">
@@ -230,7 +238,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
       {hasYearGaps && <p className="bench-status">有些年份没有数据，曲线不会跨过缺口连线。</p>}
       {latest !== undefined && <Suspense fallback={<p className="bench-status">正在绘制趋势…</p>}>
         <AnnualTrendChart first={snapshot.start} last={snapshot.end} series={series} label={`${title}趋势`} includeZero
-          onYear={selectYear} />
+          onYear={selectYear} linkedYear={pickedYear ?? null} />
       </Suspense>}
       {pointYear !== undefined && <dl className="bench-values" aria-label={`${pointYear} 年读数`}>
         {series.map(item => {

@@ -111,6 +111,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     assert.equal(readings.model_requests, 2, "一轮取数决定，取到后只用一轮完成整组");
     console.log("VERIFIED_WORKSPACE_ROUNDS", JSON.stringify(readings));
     const figures = final.locator(".panel-chart");
+    await figures.nth(1).waitFor({timeout:10000});
     assert.equal(await figures.count(), 2, "真实联网后应交付总量和同比两张图");
     const facts = [[/GDP|总量/i, ["15", "18.20", "18.32"]], [/同比|增长率/, ["21.37", "0.63"]]];
     for (const [metric, values] of facts) {
@@ -122,7 +123,54 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     }
     const hrefs = await final.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href")));
     assert(hrefs.some(link => link === url || link?.includes("api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD")), "正式回答应带核验的官方数据地址");
+    const linked = final.getByRole("region", {name:"同源数据联动"});
+    const select = linked.getByRole("combobox", {name:"查看年份"});
+    const readout = linked.getByRole("table", {name:"所选年份的数据"});
+    assert.match(await readout.innerText(), /0\.63/);
+    const linking = Date.now();
+    await select.selectOption("2021");
+    assert.match(await readout.innerText(), /21\.37/);
+    console.log("LINKED_SELECTION_MS", Date.now() - linking);
+    const sourcePlot = figures.filter({hasText:/GDP|总量/i}).first();
+    const yearButton = sourcePlot.getByRole("button", {name:/选择 2022/}).first();
+    await yearButton.click();
+    assert.equal(await select.inputValue(), "2022", "图的数据点和共享年份应双向同步");
+    assert.match(await readout.innerText(), /0\.63/);
+    const source = "https://example.com/gdp-source-note";
+    const openAt = Date.now();
+    await editor.fill("在旁边打开网页 " + source + " 并排对照");
+    await editor.press("Enter");
+    await page.waitForFunction(url => window.__nativePreviewOps?.some(op => op.action === "open" && op.url === url), source, {timeout});
+    console.log("LAYOUT_ATTACH_MS", Date.now() - openAt);
+    await page.setViewportSize({width:1380,height:900});
+    const beforeNarrow = await sourcePlot.elementHandle();
+    await editor.fill("把网页放到下面");
+    await editor.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".scene-grid")?.getAttribute("data-placement") === "stack");
+    const rangeAt = Date.now();
+    await editor.fill("只看最近两年");
+    await editor.press("Enter");
+    await linked.getByText("最近 2 年 · 2021–2022").waitFor({timeout:4000});
+    console.log("LINKED_RANGE_MS", Date.now() - rangeAt);
+    assert.deepEqual(await select.locator("option").allTextContents(), ["2021","2022"]);
+    assert(await beforeNarrow.evaluate(el => el.isConnected), "局部重排不重挂原图表");
+    assert.equal(await page.evaluate(() => window.__nativePreviewOps.filter(op => op.action === "open").length), 1,
+      "调布局和筛选不能重新加载网页");
+    await page.setViewportSize({width:700,height:900});
+    await page.getByRole("navigation", {name:"切换工作区内容"}).waitFor();
+    await page.getByRole("button",{name:"工作内容",exact:true}).click();
+    assert.equal(await select.inputValue(),"2022");
+    await page.setViewportSize({width:1380,height:900});
     console.log("PASS workspace-online-live", Date.now() - sent, "ms");
+    const metricAt = Date.now();
+    await editor.fill("真实读取以下世界银行官方接口，计算中国2022年名义GDP的同比，只回答数值和依据，不用画图，保留两位小数。\n" + url);
+    await editor.press("Enter");
+    const exact = page.getByRole("region", {name:"当前回答", exact:true}).getByText("计算依据（原值）：", {exact:true});
+    await exact.waitFor({timeout});
+    const verifiedAnswer = exact.locator("xpath=ancestor::article");
+    assert.match(await verifiedAnswer.innerText(), /0\.63%/);
+    assert(await verifiedAnswer.getByRole("link", {name:/CHN:NY\.GDP\.MKTP\.CD · 2021/}).count(), "应可核对计算基期");
+    console.log("PASS verified-metric-live", Date.now() - metricAt, "ms");
     return;
   }
   if (process.env.YUNYI_VISUAL_CASE === "workspace-reuse-live") {

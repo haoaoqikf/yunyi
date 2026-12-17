@@ -52,6 +52,29 @@ async function visualWorkspace(page, data) {
   await page.setViewportSize({width:700,height:900});
   assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   console.log("PASS visual-workspace: text → two placeholders → one verified chart → stable result plus missing note");
+  await editor.fill("只用这次读取到的记录，画两张内置图：样例总量和同比。\n"
+    + "https://api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD?date=2020:2022&format=json");
+  await editor.press("Enter");
+  const linked = reading.getByRole("region", {name:"同源数据联动"});
+  const select = linked.getByRole("combobox", {name:"查看年份"});
+  await select.waitFor({timeout:10000});
+  const readout = linked.getByRole("table", {name:"所选年份的数据"});
+  await select.selectOption("2021");
+  assert.match(await readout.innerText(), /120 美元/);
+  assert.match(await readout.innerText(), /20 %/);
+  await select.selectOption("2020");
+  assert.match(await readout.innerText(), /100 美元/);
+  assert.match(await readout.innerText(), /无数据/);
+  const first = await linked.locator(".panel-chart").first().elementHandle();
+  await editor.fill("只看最近两年");
+  await editor.press("Enter");
+  await linked.getByText("最近 2 年 · 2021–2022").waitFor();
+  assert.deepEqual(await select.locator("option").allTextContents(), ["2021","2022"]);
+  assert(await first.evaluate(el => el.isConnected), "裁剪范围保持原图表实例");
+  await editor.fill("查看全部年份");
+  await editor.press("Enter");
+  assert.deepEqual(await select.locator("option").allTextContents(), ["2020","2021","2022"]);
+  console.log("PASS verified-linked-period: 排除无基期的同比，保留图表，局部切换时间范围");
 }
 
 module.exports = {visualWorkspace};

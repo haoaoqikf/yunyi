@@ -752,6 +752,13 @@ class Conversation:
             reported = []
         else:
             answer, components, reported = parse_reply(outcome.text, text)
+        for part in components:
+            if "period_binding" in part:
+                # Only in-process exact-source chart compilation can link siblings.
+                # Preserving user-visible charts must not accept a forged model binding.
+                unplaced = {key:value for key,value in part.items() if key != "after"}
+                if unplaced not in (outcome.verified_period_cards or ()):
+                    part.pop("period_binding", None)
         if outcome.workspace_view in NAVIGATION_VIEWS:
             answer, components, reported = "", [], []
         dependencies = memory_dependencies(

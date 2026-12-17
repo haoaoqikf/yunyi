@@ -20,6 +20,7 @@ import { buildChartData, type ChartNode } from "./chartData";
 import { FigureActions, FigureTitleContext, FigurePreviewContext } from "./figureActions";
 import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
+import { canonicalYear, SharedPeriodContext } from "./sharedPeriod";
 
 use([
   LineChart, BarChart, BoxplotChart, HeatmapChart, PieChart,
@@ -709,6 +710,7 @@ function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | n
 export function PanelChartNode({ node, path }: { node: ChartNode; path: string }) {
   const { scope } = usePanel();
   const { selection, select } = useSelection();
+  const sharedPeriod = useContext(SharedPeriodContext);
   const [readoutOpen, setReadoutOpen] = useState(false);
   const [hiddenSlices, setHiddenSlices] = useState<ReadonlySet<string>>(() => new Set());
   const outerTitle = useContext(FigureTitleContext);
@@ -745,7 +747,11 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const hasLegend = node.legend ?? node.series.length > 1;
   const cartesianFrame = !hasCartesianFooter(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";
   const pie = node.kind === "pie" && data.mode === "slices";
-  const activeSelection = selection?.path === path ? selection : null;
+  const periodIndex = sharedPeriod?.year === undefined ? -1
+    : data.categories.findIndex(label => canonicalYear(label) === sharedPeriod.year);
+  const activeSelection = sharedPeriod
+    ? periodIndex < 0 ? null : {path, label: data.categories[periodIndex]!, itemIndex: periodIndex, seriesIndex: 0}
+    : selection?.path === path ? selection : null;
   const bar = node.kind === "bar";
   const focusIndex = activeSelection?.itemIndex ?? node.highlight;
   const focusSeries = activeSelection?.seriesIndex ?? 0;
@@ -780,6 +786,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   function selectPoint(point: Point) {
     if (!node.select) return;
     const choice = describeChoice(node, data, point);
+    const year = sharedPeriod && point.dataIndex !== undefined && canonicalYear(data.categories[point.dataIndex] ?? "");
+    if (year) { sharedPeriod.pick(year); return; }
     if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label, itemIndex: point.dataIndex, ...(bar ? { seriesIndex: point.seriesIndex ?? 0 } : {}) });
   }
   const readout = useMemo(() => readChart(node, data), [data, node]);
@@ -794,7 +802,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             </thead>
             <tbody>
               {readout.rows.map(({ labels, values }, index) => (
-                <tr key={index} data-selected={bar && activeSelection?.itemIndex === index ? true : undefined}>
+                <tr key={index} data-selected={(bar || sharedPeriod) && activeSelection?.itemIndex === index ? true : undefined}>
                   {labels.map((label, column) => <td key={column} data-numeric={column >= readout.labelColumns}>{label}</td>)}
                   {values.map(({ value, point }, column) => {
                     const cell = chartNumber(value);
@@ -843,6 +851,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
           <div className="panel-chart-axis">{axisNames(node).y}</div>
           <AnnualTrendChart first={annual.years[0]!} last={annual.years[annual.years.length - 1]!}
             series={annual.series} label={plotLabel} legend={node.legend ?? annual.series.length > 1}
+            linkedYear={sharedPeriod ? periodIndex >= 0 ? Number(sharedPeriod.year) : null : undefined}
             onYear={(year, seriesIndex) => {
               const dataIndex = data.mode === "numeric" ? data.points[seriesIndex]?.values.findIndex(p => p[0] === year)
                 : annual.years.indexOf(year);

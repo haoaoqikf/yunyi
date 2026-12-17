@@ -128,3 +128,6 @@ npm run test:e2e:desktop -- delivery
 `npm run test:e2e:browser -- visual-workspace` 核对无模型单图与双图、原始数值、窄窗，以及占位不伪造数据的渐进交付。
 
 `YUNYI_VISUAL_CASE=workspace-online-live` 从空白现场要求读取世界银行公开的中国名义 GDP 原始观测，展示总量和同比两图。用本次真实读取结果、图表数值和来源一起验收；仅显示链接、只靠模型预训练资料或未取到原始记录均不算通过。该用例还要求一次取数、两轮模型（请求数据和交付整组）、不逐图请求交付；同比由原始观测计算。
+
+
+年度同源图组复用 `workspace-online-live`：核对真实图表和独立同比一致、选择年份、局部范围调整不重挂图表、网页宿主不重开，以及窄窗页签。受控 `visual-workspace` 验证不同年份窗口的天然缺值不会错配，`YUNYI_VERIFY_LINKED_YEARS=1` 的 `workbench` 验证工作台从图点、键盘和原始表联动读数。

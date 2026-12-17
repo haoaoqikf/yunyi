@@ -284,6 +284,7 @@ def panel_schema():
             "layout": {"$ref": "#/definitions/panelNode"},
             "note": _short(240),
             "after": {"type": "integer", "minimum": 0},
+            "period_binding": {"type": "string", "pattern": "^[0-9a-f]{24}$"},
         },
     }
 
@@ -628,6 +629,10 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
     }
     if isinstance(part.get("note"), str):
         compiled["note"] = part["note"]
+    if layout["type"] == "chart" and layout.get("kind") in {"line", "bar"} and not state:
+        binding = part.get("period_binding")
+        if isinstance(binding, str) and re.fullmatch(r"[0-9a-f]{24}", binding):
+            compiled["period_binding"] = binding
     for item in computed:
         entry = _compile_values({"name": item["name"], "expr": item["expr"]}, names)
         if entry is None:

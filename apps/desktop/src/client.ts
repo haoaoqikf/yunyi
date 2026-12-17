@@ -200,6 +200,7 @@ export interface Panel {
   layout: PanelNode;
   note?: string;
   after?: number;
+  period_binding?: string;
 }
 
 /** 用户操作面板后随下一次提问上送的焦点。 */

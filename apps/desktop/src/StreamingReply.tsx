@@ -9,6 +9,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { ReplyCard } from "./ReplyCard";
+import { Select } from "./design-system/components/FormControls";
+import { canonicalYear, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
@@ -200,12 +202,65 @@ const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false,
   );
 });
 
-function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, plan }: {
+function LinkedCharts({parts, year, years, setPeriod, messageId}: {
+  parts: ReplyComponent[]; year?: string; years?: number; setPeriod: (view: PeriodView) => void; messageId?: number;
+}) {
+  const linked = useMemo(() => linkedPeriods(parts), [parts]);
+  if (!linked) return null;
+  const last = Number(linked.years.at(-1));
+  const earliest = years ? last - years + 1 : -Infinity;
+  const shown = linked.years.filter(value => Number(value) >= earliest);
+  const selected = year && shown.includes(year) ? year : shown.at(-1);
+  const pick = (value: string) => { if (shown.includes(value)) setPeriod({year:value, years}); };
+  return <section className="reply-linked-period" aria-label="同源数据联动">
+    <div className="reply-linked-period-controls">
+      <label>查看年份 <Select compact value={selected ?? ""} onChange={event => pick(event.currentTarget.value)}>
+        {shown.map(value => <option key={value} value={value}>{value}</option>)}
+      </Select></label>
+      <span>{years ? `最近 ${years} 年` : "全部年份"} · {shown[0]}{shown.length > 1 ? "–" + shown.at(-1) : ""}</span>
+    </div>
+    <div className="reply-visual-workspace" aria-label="图表工作区">{linked.group.map(part => {
+      const chart = part.layout;
+      if (chart.type !== "chart") return null;
+      const indexes = chart.categories!.flatMap((label, i) => Number(canonicalYear(label)) >= earliest ? [i] : []);
+      const cropped: ReplyComponent = !years ? part : {...part, layout:{...chart,
+        categories: indexes.map(i => chart.categories![i]!),
+        series: chart.series.map(item => ({...item, values: indexes.map(i => Array.isArray(item.values) ? item.values[i] ?? null : null)})),
+      }};
+      return <section key={parts.indexOf(part)} className="reply-chart-slot" data-chart-slot={part.title}>
+        {indexes.length ? <SharedPeriodContext.Provider value={{year:selected,pick}}>
+          <Card part={cropped} messageId={messageId} block={parts.indexOf(part)} />
+        </SharedPeriodContext.Provider>
+        : <div className="reply-chart-placeholder"><span>{part.title}</span><small>此范围无数据</small></div>}
+      </section>;
+    })}</div>
+    <div className="reply-linked-period-readout table-scroll" aria-live="polite">
+      <table aria-label="所选年份的数据">
+        <thead><tr><th scope="col">指标</th><th scope="col">数值</th></tr></thead>
+        <tbody>{linked.group.map(part => {
+          if (part.layout.type !== "chart") return null;
+          const chart = part.layout;
+          const at = chart.categories!.findIndex(label => canonicalYear(label) === selected);
+          const values = chart.series[0]?.values;
+          const value = at < 0 || !Array.isArray(values) ? null : values[at];
+          const unit = chart.y?.unit ?? "";
+          return <tr key={parts.indexOf(part)}>
+            <th scope="row">{part.title}</th><td>{value == null ? "无数据" : `${value.toLocaleString("zh-CN", {maximumFractionDigits:12})}${unit ? " " + unit : ""}`}</td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
+function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, plan, periodView, onPeriod }: {
   body: string;
   parts: ReplyComponent[];
   assistant: boolean;
   unfinished: boolean;
   plan?: string[];
+  periodView?: PeriodView;
+  onPeriod?: (view: PeriodView) => void;
   messageId?: number;
   resources?: ResourceReference[];
   onOpen: OpenResource;
@@ -226,6 +281,14 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         unfinished={isTail && unfinished && partIndex === blocks.length - 1} resources={resources} onOpen={onOpen} /> : null;
     });
   };
+  const linked = !unfinished && assistant && !visual && onPeriod ? linkedPeriods(parts) : null;
+  if (linked && onPeriod) return <>
+    {renderText(content, 0, true)}
+    <LinkedCharts parts={parts} {...periodView} setPeriod={onPeriod} messageId={messageId} />
+    {parts.map((part, index) => linked.group.includes(part) ? null : <Card key={index}
+      part={part} messageId={messageId} block={index} />)}
+    {others}
+  </>;
   if (assistant && !visual && plan?.length) {
     const slots = new Set(plan);
     const chartSlots = plan.map(title => {
@@ -283,6 +346,8 @@ type Props = {
   onGrow: () => void;
   visible: boolean;
   mainWorkspace?: boolean;
+  periodView?: PeriodView;
+  onPeriod?: (view: PeriodView) => void;
   resources?: ResourceReference[];
   onOpen: OpenResource;
 };
@@ -294,6 +359,8 @@ export const MessageContent = memo(function MessageContent({
   onGrow,
   visible,
   mainWorkspace,
+  periodView,
+  onPeriod,
   resources,
   onOpen,
 }: Props) {
@@ -321,6 +388,8 @@ export const MessageContent = memo(function MessageContent({
         body={body}
         parts={parts}
         plan={plan}
+        periodView={periodView}
+        onPeriod={mainWorkspace ? onPeriod : undefined}
         assistant={assistant}
         unfinished={pending || message.status === "回答中断" || message.status === "已停止"}
         messageId={message.id > 0 ? message.id : undefined}

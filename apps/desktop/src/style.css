@@ -2086,3 +2086,19 @@ tr.selectable:focus-visible {
   .discovery-notice { border-color: CanvasText; }
   .discovery-notice .ds-button.discovery-notice-action { color: LinkText; }
 }
+
+.reply-linked-period-controls {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin: .75rem 0;
+}
+.reply-linked-period-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+}
+.reply-linked-period-readout { margin: .75rem 0; }
+.reply-linked-period-readout table { width: 100%; text-align: start; }
+.reply-linked-period-readout td:last-child { text-align: end; font-variant-numeric: tabular-nums; }

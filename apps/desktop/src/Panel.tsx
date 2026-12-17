@@ -178,11 +178,13 @@ export function PanelCard({
   side = false,
   inProgress = false,
   onSelect,
+  boundPeriod = false,
 }: {
   part: Panel;
   messageId?: number;
   block?: number;
   side?: boolean;
+  boundPeriod?: boolean;
   inProgress?: boolean;
   onSelect?: (point: PanelSelection) => void;
 }) {
@@ -193,7 +195,7 @@ export function PanelCard({
   return (
     <DiagramProgress.Provider value={inProgress}>
     <PanelRuntimeProvider panel={part} storageKey={storageKey}>
-      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} preview={side} onSelect={onSelect} />
+      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side && !boundPeriod} preview={side} onSelect={onSelect} />
     </PanelRuntimeProvider>
     </DiagramProgress.Provider>
   );

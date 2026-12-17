@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+from hashlib import sha256
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Annotated, Literal
@@ -344,8 +345,12 @@ def chart_group_output(turn, size, targets, on_preserve, request):
             if title in accepted:
                 continue
             issues = []
+            if official_series:
+                node["select"] = "point"
             card = normalized_component({"type": "panel", "title": title, "layout": node}, issues=issues)
             if card and not issues and len(accepted) < intended_count:
+                if official_series:
+                    card["period_binding"] = sha256(required_source.encode()).hexdigest()[:24]
                 accepted[title] = card
                 turn.cards.append(card)
                 turn.failures.pop(title, None)

@@ -45,6 +45,7 @@ from pydantic_ai_harness import FileSystem, Shell
 
 from . import capabilities as capability_state
 from .output_recovery import OutputRecovery
+from .metrics import metric_output, public_metric_source, requested_operations
 from .trust import ToolTrust
 from .web import web_capabilities
 from .workspaces import (
@@ -93,6 +94,7 @@ class Outcome:
     workspace_history_query: str = ""
     workspace_companion: dict | None = None
     visual_plan: list[str] | None = None
+    verified_period_cards: list[dict] | None = None
 
 
 def _usage_dict(usage):
@@ -475,6 +477,18 @@ class Runtime:
         use_group = group_size != 0
         explicit_batch_source = required_chart_source(requested) if use_group else ""
         outputs = [str, DeferredToolRequests]
+        metric_operations = requested_operations(requested) if (
+            not inquiry and not compact and not visual and not no_external and not native_panel
+            and not use_group and not targets and not has_controls and not audio_task
+            and not LITERAL_REQUEST.search(requested)
+        ) else set()
+        # This adapter reads annual series. Do not infer that unrelated
+        # indicators/aggregates are additive just because they share a unit.
+        metric_sources = public_metric_source(requested) if metric_operations == {"yoy"} else ()
+        if len(metric_sources) != 1:
+            metric_sources = ()
+        if metric_sources:
+            outputs.append(metric_output(visual_turn, metric_sources, metric_operations))
         if use_group:
             outputs.append(chart_group_output(
                 visual_turn, group_size, targets, on_preserve, requested,
@@ -496,6 +510,9 @@ class Runtime:
                 + (WEB_GUIDANCE if allow_visual_web else "")
                 + (semantic_guidance if semantic_visual else "")
                 + ("\n本轮只用本轮或已有登记数据，不搜索、不抓取公开网页，也不要用终端联网。" if no_external else "")
+                + ("\n用户指定了用于统计的公开接口。真实读取后，若请求是该数据的独立计算，"
+                   "用 deliver_metric 交付，程序负责计算与引用；未取到或无法核对则说明，不能自行估算。"
+                   if metric_sources else "")
                 + (f"\n有足够核验数据后，直接以 deliver_chart_group 最终输出一次交付 {group_size or '2–4'} 张统计图及正文；"
                    "不要先逐图调用工具，也不要重复取数。确实没有数据就用文字说明。"
                    if use_group else "")
@@ -1085,7 +1102,8 @@ class Runtime:
                 self._finish_run_surface(run, "完成", notice)
                 preserved = "\n\n".join(filter(None, [delivered_visuals.batch_opening, notice]))
                 return Outcome(run=run, text=wire_with_components(preserved, delivered_visuals.merge(preserved, []), []),
-                               visual_plan=delivered_visuals.plan)
+                               visual_plan=delivered_visuals.plan,
+                               verified_period_cards=[card for card in delivered_visuals.cards if card.get("period_binding")])
             mapped = models.translate(exc)
             invalid_visual = bool(typed_kind) and isinstance(exc, UnexpectedModelBehavior)
             if invalid_visual:
@@ -1134,7 +1152,8 @@ class Runtime:
                         if typed_kind and isinstance(result.output, OUTPUTS[typed_kind]) else None)
         if typed_kind and presentation is None:
             return Outcome(run=run, error="图形未能生成，请重试。")
-        return Outcome(run=run, text=text, presentation=presentation, visual_plan=delivered_visuals.plan)
+        return Outcome(run=run, text=text, presentation=presentation, visual_plan=delivered_visuals.plan,
+                       verified_period_cards=[card for card in delivered_visuals.cards if card.get("period_binding")])
 
     def _cancelled(self, run):
         self._set_state(run, "已取消")

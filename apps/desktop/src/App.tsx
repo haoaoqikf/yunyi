@@ -1,3 +1,4 @@
+import { linkedPeriods, linkedRangeCommand, type PeriodView } from "./panel/sharedPeriod";
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail } from "./Discovery";
@@ -246,6 +247,10 @@ export default function App() {
   const transcriptFromPreview = useRef(false);
   const [relatedReading, setRelatedReading] = useState<number>();
   const [submittedIntent, setSubmittedIntent] = useState<SubmittedIntent>();
+  const [periodViews, setPeriodViews] = useState<ReadonlyMap<number, PeriodView>>(new Map());
+  function setReplyPeriod(id: number, view: PeriodView) {
+    setPeriodViews(previous => new Map(previous).set(id, view));
+  }
   const [tableMonths, setTableMonths] = useState<ReadonlyMap<string, number>>(new Map());
   const [tableFollow, setTableFollow] = useState<{key: string; text: string; after: number}>();
   const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
@@ -1325,6 +1330,18 @@ export default function App() {
       openUtility(background ? { kind: "background", visit: ++utilityVisit.current } : { kind: "tasks" });
       return;
     }
+    const rangeYears = !drafts.length && !decisionPending && !utility && !transcript && !rootWorkspace
+      && (!focusedPreview || joined) ? linkedRangeCommand(input) : undefined;
+    if (rangeYears !== undefined) {
+      const lastAnswer = [...reading].reverse().find(message => message.role === "云仪");
+      if (lastAnswer?.status === "完成" && linkedPeriods(lastAnswer.detail.components ?? [])) {
+        composerRevision.current++;
+        setReplyPeriod(lastAnswer.id, {...periodViews.get(lastAnswer.id), years: rangeYears || undefined});
+        setInput("");
+        setNotice("");
+        return;
+      }
+    }
     const viewedTable = !drafts.length && !decisionPending && online ? activeTable() : undefined;
     const months = viewedTable ? tableMonthIntent(input) : undefined;
     if (viewedTable && months !== undefined) {
@@ -2031,6 +2048,8 @@ export default function App() {
                 onGrow={followOutput}
                 visible={panel === "对话"}
                 mainWorkspace={!transcript}
+                periodView={periodViews.get(m.id)}
+                onPeriod={m.detail.components?.some(part => part.period_binding) ? view => setReplyPeriod(m.id, view) : undefined}
                 resources={m.resources}
                 onOpen={contentHost.openResource}
               />}

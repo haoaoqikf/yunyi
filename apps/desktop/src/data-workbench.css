@@ -139,6 +139,15 @@
   color: var(--muted);
   font-weight: 500;
 }
+.bench-raw-data tbody tr[data-selected] :is(th, td) { background: var(--selected-surface); }
+.bench-raw-data .bench-row-year {
+  min-height: 26px;
+  padding-inline: var(--space-1);
+  margin-inline-start: calc(-1 * var(--space-1));
+  font: inherit;
+  color: inherit;
+}
+.bench-raw-data .bench-row-year[aria-pressed="true"] { color: var(--accent); font-weight: 600; }
 .bench-raw-data td[data-missing] { color: var(--muted); }
 .bench-raw-data caption { text-align: start; padding: var(--space-2); color: var(--muted); }
 
