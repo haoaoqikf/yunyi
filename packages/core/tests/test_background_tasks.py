@@ -65,9 +65,10 @@ def test_real_powershell_delivery_dedup_and_restart(external_store, vault):
     assert paused["due"] is None
     with pytest.raises(UserError, match="已变化"):
         reopened.action("example", "resume", task["revision"])
+    resumed = reopened.action("example", "resume", paused["revision"])
     trust.revoke()
     with pytest.raises(UserError, match="全局授权"):
-        reopened.action("example", "run", paused["revision"])
+        reopened.action("example", "run", resumed["revision"])
     reopened.close()
 
 
@@ -223,4 +224,45 @@ def test_late_ordinary_result_is_not_delivered_after_invalidation(
             assert db.execute("SELECT COUNT(*) FROM background_delivery").fetchone()[0] == expected_deliveries
     finally:
         continue_read.set()
+        tasks.close()
+
+
+@pytest.mark.parametrize("inactive", ["pause", "stop"])
+def test_inactive_plan_cannot_start_script_even_with_current_revision(
+    external_store, vault, monkeypatch, inactive
+):
+    """The desktop action endpoint must enforce the same gate as its buttons."""
+    trust = ExecutionTrust(external_store)
+    trust.grant(0, {item["id"]: item["version"] for item in trust.snapshot()["capabilities"]})
+    tasks = BackgroundTasks(external_store, trust, vault, lambda *_: None, Event())
+    folder = tasks.directory("frozen")
+    folder.mkdir(parents=True)
+    (folder / "v1.ps1").write_text("# test fixture", encoding="utf-8")
+    marker = folder / "started"
+    launch = background.subprocess.Popen
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable)
+    monkeypatch.setattr(background.subprocess, "Popen", lambda args, **kwargs: launch(
+        [args[0], "-c", "from pathlib import Path; Path('started').touch()"], **kwargs,
+    ))
+    active = tasks.save("frozen", "测试计划", "v1.ps1", {"kind": "interval", "seconds": 60})
+    try:
+        updated = tasks.action("frozen", inactive, active["revision"])
+        error = None
+        try:
+            tasks.action("frozen", "run", updated["revision"])
+        except UserError as exc:
+            error = str(exc)
+        running = tasks.running.get("frozen")
+        if running:
+            running[0].join(5)
+            assert not running[0].is_alive()
+        assert not marker.exists(), "the inactive plan executed its script"
+        assert error == "只有启用的后台任务可以立即运行。"
+        assert tasks.get("frozen")["runs"] == []
+        with external_store.connect() as db:
+            assert db.execute("""
+                SELECT COUNT(*) FROM execution_audit WHERE action='start' AND capability='background'
+            """).fetchone()[0] == 0
+    finally:
         tasks.close()

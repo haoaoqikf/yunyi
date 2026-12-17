@@ -65,9 +65,10 @@ function startCore(data) {
   };
 }
 
-async function main() {
+async function main(cachePressure = false) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "yunyi-resource-e2e-"));
-  const seed = JSON.parse(execFileSync(python, [path.join(__dirname, "../support", "seed-resource-browser.py"), data], { encoding: "utf8" }));
+  const seed = JSON.parse(execFileSync(python, [path.join(__dirname, "../support", "seed-resource-browser.py"),
+    data, ...(cachePressure ? ["--cache-pressure"] : [])], { encoding: "utf8" }));
   let core = startCore(data);
   const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
@@ -155,6 +156,32 @@ async function main() {
       const expected = {red:[255,0,0], blue:[0,0,255], green:[0,255,0]}[color];
       return a === 255 && [r,g,b].every((channel, index) => Math.abs(channel - expected[index]) < 10);
     }, { name: "three-pages.pdf", color });
+
+    if (seed.gallery) {
+      const thumbnails = page.locator('button[data-preview-trigger] img[alt^="图库 "]');
+      await page.waitForFunction(() => {
+        const buttons = document.querySelectorAll('button[data-preview-trigger]');
+        return buttons.length >= 10 && [...buttons].slice(0, 10)
+          .every(button => !button.textContent.includes("正在加载图片") &&
+            (!button.querySelector("img") || button.querySelector("img").complete));
+      });
+      assert.equal(await thumbnails.count(), 10, "同一回答中的十张图片均应可预览");
+      const first = page.getByRole("img", { name: "图库 1", exact: true });
+      const url = await first.getAttribute("src");
+      await first.click();
+      const preview = panel("gallery-1.png");
+      await preview.getByRole("img").waitFor();
+      assert.equal(await preview.getByRole("img").getAttribute("src"), url);
+      const decoded = await preview.getByRole("img").evaluate(img => img.decode().then(() => img.naturalWidth));
+      assert.equal(decoded, 13);
+      await close(preview);
+      assert.equal(await first.getAttribute("src"), url);
+      assert.equal(core.calls.filter(call => call.method === "resource.get" &&
+        call.params.id === seed.gallery[0]).length, 1);
+      assert.deepEqual(pageErrors, []);
+      pass("十张图同时展示，第一张仍能原位放大和收起，无坏链接或重复读取");
+      return;
+    }
 
     const inline = page.getByRole("img", { name: "正文图片" });
     await inline.waitFor();
@@ -645,4 +672,8 @@ async function main() {
     fs.rmSync(data, { recursive: true, force: true });
   }
 }
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+const cachePressureOnly = process.argv.includes("--cache-pressure");
+Promise.resolve()
+  .then(() => cachePressureOnly ? undefined : main())
+  .then(() => main(true))
+  .catch((error) => { console.error(error); process.exitCode = 1; });

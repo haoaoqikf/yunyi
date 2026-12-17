@@ -29,6 +29,17 @@ def reply(body, refs=(), goal="验收预览"):
         resources.attach(answer, ref["id"], ref["version"])
 
 
+if "--cache-pressure" in sys.argv:
+    gallery = [
+        resources.register(png_bytes(12 + i, 8), f"gallery-{i}.png", kind="image")
+        for i in range(1, 11)
+    ]
+    links = "\n\n".join(f"![图库 {i}](resource:{ref['id']}/1)" for i, ref in enumerate(gallery, 1))
+    reply("十张预览图。\n\n" + links, gallery)
+    print(json.dumps({"gallery": [ref["id"] for ref in gallery]}))
+    sys.exit(0)
+
+
 image = resources.register(png_bytes(), "sample.png", kind="image")
 reply(f"同一张图 ![正文图片](resource:{image['id']}/1)", (image,))
 reply("图片卡片如下。", (image,))

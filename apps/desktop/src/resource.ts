@@ -65,13 +65,20 @@ function remember(key: string, value: Promise<string>, cache: Map<string, Promis
   const previous = order.indexOf(key);
   if (previous !== -1) order.splice(previous, 1);
   order.push(key);
-  if (order.length <= CACHE_LIMIT) return;
-  const oldest = order.shift();
-  if (!oldest) return;
-  const stale = urls.get(oldest);
-  urls.delete(oldest);
-  texts.delete(oldest);
-  void stale?.then((url) => URL.revokeObjectURL(url)).catch(() => {});
+  trimResourceCache();
+}
+
+function trimResourceCache() {
+  // 活跃预览、下载与播放共用 URL。容量限制只淘汰没有挂载使用者的资源。
+  while (order.length > CACHE_LIMIT) {
+    const index = order.findIndex((key) => !urlObservers.has(key));
+    if (index < 0) return;
+    const [oldest] = order.splice(index, 1);
+    const stale = urls.get(oldest);
+    urls.delete(oldest);
+    texts.delete(oldest);
+    void stale?.then((url) => URL.revokeObjectURL(url)).catch(() => {});
+  }
 }
 
 export function loadResourceUrl(ref: ResourceReference) {
@@ -83,12 +90,14 @@ export function loadResourceUrl(ref: ResourceReference) {
       const url = URL.createObjectURL(blob);
       // 右侧重试成功时，同一版本的既有缩略图要退出错误态。
       // 只同步实际读取到的 URL，显示组件仍各自判断能否解码。
-      for (const update of urlObservers.get(key) ?? []) update(url);
+      if (urls.get(key) === promise) {
+        for (const update of urlObservers.get(key) ?? []) update(url);
+      }
       return url;
     })
     .catch((error) => {
       // 失败不留在缓存里，重试仍会重新读取。
-      urls.delete(key);
+      if (urls.get(key) === promise) urls.delete(key);
       throw error;
     });
   remember(key, promise, urls);
@@ -100,7 +109,7 @@ export function loadResourceText(ref: ResourceReference) {
   const cached = texts.get(key);
   if (cached) return cached;
   const promise = fetchBlob(ref).then(readBlobText).catch((error) => {
-    texts.delete(key);
+    if (texts.get(key) === promise) texts.delete(key);
     throw error;
   });
   remember(key, promise, texts);
@@ -141,7 +150,10 @@ export function useResourceUrl(ref: ResourceReference | null) {
     return () => {
       active = false;
       observers.delete(recover);
-      if (!observers.size) urlObservers.delete(key);
+      if (!observers.size) {
+        urlObservers.delete(key);
+        trimResourceCache();
+      }
     };
   }, [ref?.id, ref?.version]);
   return state;

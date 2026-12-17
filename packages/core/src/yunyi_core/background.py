@@ -326,6 +326,8 @@ class BackgroundTasks:
             if row["revision"] != revision:
                 raise UserError("任务已变化，请重新查看。")
             if action == "run":
+                if row["state"] != "启用":
+                    raise UserError("只有启用的后台任务可以立即运行。")
                 self._start(row, manual=True)
             elif action in {"pause", "resume", "stop"}:
                 state = {"pause": "暂停", "resume": "启用", "stop": "已停止"}[action]

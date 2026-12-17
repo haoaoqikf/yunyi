@@ -32,3 +32,21 @@ def test_public_metric_is_read_only_and_has_exact_original_observations():
     missing = tool("yoy", "2021", [SOURCE])
     assert "缺少所需期间的原值" in missing
     assert "**0.00" not in missing
+
+
+def test_public_metric_sum_does_not_double_count_same_observation_via_alias_urls():
+    alternative = SOURCE.replace("?date=2020:2022&format=json", "/?format=json&date=2021:2022")
+    usa = SOURCE.replace("/CHN/", "/USA/")
+    loaded = {
+        SOURCE: {"url": SOURCE, "content": "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2022: 10063"},
+        alternative: {"url": alternative, "content": "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2022: 10063"},
+        usa: {"url": usa, "content": "GDP (current US$) [NY.GDP.MKTP.CD] | USA 2022: 22000"},
+    }
+    sources = public_metric_source(f"合计\n{SOURCE}\n{alternative}\n{usa}")
+    assert sources == (SOURCE, alternative, usa)
+    tool = metric_output(SimpleNamespace(public_series=loaded), sources, {"sum"}).output
+    with pytest.raises(ModelRetry, match="同一个国家与指标"):
+        tool("sum", "2022", [SOURCE, alternative])
+    result = tool("sum", "2022", [SOURCE, usa])
+    assert "**32063.00 USD**" in result
+    assert "CHN:NY.GDP.MKTP.CD" in result and "USA:NY.GDP.MKTP.CD" in result

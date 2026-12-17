@@ -80,6 +80,10 @@ def metric_output(turn, allowed_sources, operations):
         series = [parse_world_bank_series(turn.public_series.get(source)) for source in sources]
         if any(item is None for item in series):
             raise ModelRetry("指定来源还没有成功取得可核验的原值。请先读取，取不到就说明。")
+        # Date ranges, query order and trailing slashes can name the same
+        # official series. They cannot be counted as independent summands.
+        if operation == "sum" and len({item.series_id for item in series}) != len(series):
+            raise ModelRetry("同一个国家与指标的同一期间只能计入合计一次。只用不同分项；若没有其他分项，请说明。")
         try:
             return calculated_metric_text(series, operation, period, precision)
         except (ValueError, ArithmeticError) as exc:
