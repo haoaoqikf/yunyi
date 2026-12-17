@@ -191,7 +191,7 @@ def test_adapter_calls_only_official_endpoint_with_small_requests(monkeypatch):
     assert len(requested) == 2
     for url in requested:
         assert url.scheme == "https" and url.host == "api.worldbank.org"
-        assert dict(url.params) == {"date": "2024:2024", "format": "json", "per_page": "25", "source": "2"}
+        assert dict(url.params) == {"date": "2024:2024", "format": "json"}
 
 
 def test_official_429_stops_next_batch_and_reads_retry_after(monkeypatch):
@@ -346,3 +346,35 @@ def test_intent_drops_invalid_optional_interest_but_requires_public_task():
     response.update(action="explore", task="带入私密邮箱 hidden@example.com")
     with pytest.raises(ValueError, match="Invalid public topic"):
         infer_intent(answer, turns, "", "", focus, lambda: True)
+
+
+def test_registered_indicator_skips_directory_lookup_but_requires_real_observation():
+    async def scenario():
+        async def no_search(_):
+            pytest.fail("registered indicator should not need search")
+        async def no_page(_):
+            pytest.fail("registered indicator should not need a web page")
+        calls = []
+        async def data(indicator, countries, start, end, current):
+            calls.append((indicator, countries, start, end, current()))
+            return [OBS]
+        def respond(history, _):
+            returned = [p for m in history for p in m.parts if isinstance(p, ToolReturnPart)]
+            if not returned:
+                return ModelResponse(parts=[ToolCallPart("read_official_data", {
+                    "id": "https://unregistered.example.org/private", "countries": ["CHN"], "start": 2024, "end": 2024,
+                }, "bad")])
+            if len(returned) == 1:
+                assert returned[-1].content["status"] == "invalid-request"
+                return ModelResponse(parts=[ToolCallPart("read_official_data", {
+                    "id": "worldbank-gdp-usd", "countries": ["CHN"], "start": 2024, "end": 2024,
+                }, "data")])
+            assert returned[-1].content["kind"] == "official-data"
+            return ModelResponse(parts=[TextPart(json.dumps([{
+                "id": returned[-1].content["id"], "evidence": OBS, "next_step": "核对同一口径下的历年指标数据",
+            }]))])
+        found = await explore(FunctionModel(respond), FOCUS, [], lambda: True,
+                              search=no_search, fetch=no_page, fetch_data=data)
+        assert calls == [("NY.GDP.MKTP.CD", ("CHN",), 2024, 2024, True)]
+        assert found[0]["url"] == BANK and found[0]["evidence"] == OBS
+    asyncio.run(scenario())

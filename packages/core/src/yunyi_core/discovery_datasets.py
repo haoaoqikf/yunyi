@@ -137,12 +137,17 @@ async def read_public_indicator(url):
 
 
 async def fetch_world_bank(indicator, countries, start, end, current):
-    async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
+    # The real public endpoint can exceed five seconds even for a valid
+    # request. Keep the caller's overall deadline and spend the time once.
+    async with httpx.AsyncClient(timeout=8, follow_redirects=False) as client:
         async def fetch(code):
             if not current():
                 return []
+            # A single observation fits the ordinary exact-URL request. The
+            # optional source/paging variant can time out even when that same
+            # public observation is available through the canonical query.
             return await read_world_bank_observations(
-                client, indicator, code, start, end, timeout=6, discovery=True,
+                client, indicator, code, start, end, timeout=9, discovery=(start != end),
             )
 
         result, failure = [], None

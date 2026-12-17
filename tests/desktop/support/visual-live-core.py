@@ -7,8 +7,10 @@ import re
 import os
 import sqlite3
 from contextlib import closing
+from functools import wraps
 from pathlib import Path
 import sys
+from time import monotonic
 from types import ModuleType
 from uuid import uuid4
 
@@ -45,6 +47,11 @@ def report_error(error):
 
 class SafeDiagnostics(logging.Handler):
     def emit(self, record):
+        if record.name == "yunyi_core.agent.web_batch" and re.fullmatch(
+            r"public web (?:foreground|discovery)-(?:search|read) requested=\d+ usable=\d+ finished=\d+ "
+            r"first_ms=(?:none|\d+) total_ms=\d+", record.getMessage(),
+        ):
+            print("WEB_BATCH_LIVE " + record.getMessage(), file=sys.stderr, flush=True)
         if record.name == "yunyi_core.discovery_value" and re.fullmatch(
             r"discovery (?:exploration|intent|rank): [A-Za-z0-9,:-]+", record.getMessage(),
         ):
@@ -190,6 +197,36 @@ def install_compact_visual_probe():
 
     runtime.Runtime._agent = agent_for
 
+def trace_foreground_web():
+    # The real browser uses the unchanged real tools. Log only stage and
+    # latency, never queries, URLs, model payloads, or returned text.
+    from yunyi_core.agent import web
+
+    def wrap(name):
+        operation = getattr(web, name)
+
+        @wraps(operation)
+        async def traced(*args, **kwargs):
+            start = monotonic()
+            status = "unavailable"
+            print(f"WEB_LIVE {name} start", file=sys.stderr, flush=True)
+            try:
+                result = await operation(*args, **kwargs)
+                usable = bool(result) if isinstance(result, list) else (
+                    isinstance(result, dict) and bool(str(result.get("content") or "").strip())
+                )
+                status = "usable" if usable else "empty"
+                return result
+            finally:
+                print(f"WEB_LIVE {name} {status} ms={round((monotonic()-start)*1000)}",
+                      file=sys.stderr, flush=True)
+
+        setattr(web, name, traced)
+
+    for name in ("search_web", "web_fetch"):
+        wrap(name)
+
+
 def trace_discovery_tools():
     from yunyi_core import discovery_explore
 
@@ -301,9 +338,15 @@ if __name__ == "__main__":
     logging.getLogger().handlers[:] = [SafeDiagnostics()]
     logging.getLogger().setLevel(logging.ERROR)
     logging.getLogger("yunyi_core.panel_output").setLevel(logging.WARNING)
-    if os.environ.get("YUNYI_VISUAL_CASE") == "discovery-live":
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("discovery-live", "discovery-indicator-live"):
         logging.getLogger("yunyi_core.discovery_value").setLevel(logging.WARNING)
         trace_discovery_tools()
+
+    if os.environ.get("YUNYI_VISUAL_CASE", "").startswith("web-batch-") or os.environ.get("YUNYI_VISUAL_CASE") in ("discovery-live", "discovery-indicator-live"):
+        logging.getLogger("yunyi_core.agent.web_batch").setLevel(logging.DEBUG)
+
+    if os.environ.get("YUNYI_VISUAL_CASE", "").startswith("web-batch-"):
+        trace_foreground_web()
 
     class LiveVault:
         def __init__(self, _namespace):

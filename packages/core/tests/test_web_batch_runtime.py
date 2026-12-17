@@ -1,0 +1,77 @@
+from support import harness
+
+from yunyi_core.agent import web
+
+
+def test_forged_web_answer_is_not_published_when_all_batch_reads_fail(tmp_path, vault, monkeypatch):
+    async def failed(_url):
+        raise web.PublicFetchFailed("blocked", "denied")
+
+    monkeypatch.setattr(web, "web_fetch", failed)
+    urls = ["https://example.com/a", "https://example.org/b"]
+    steps = [
+        {"kind": "tool", "name": "read_web_batch", "args": {"urls": urls, "minimum": 2}},
+        {"kind": "text", "text": "我已核对两份网页，两篇都证实了这个结论。"},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _provider):
+        app.discovery.changed = lambda: None
+        app.send("请联网读取这两个公开网页并比较正文：\n" + "\n".join(urls))
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"] == web.NO_BATCH_EVIDENCE
+
+
+def test_multiple_public_pages_keep_checked_partial_result(tmp_path, vault, monkeypatch):
+    urls = ["https://example.com/a", "https://example.org/b"]
+
+    async def read(url):
+        if url == urls[1]:
+            raise web.PublicFetchFailed("blocked", "denied")
+        return {"url": url, "content": "公开原文已获取"}
+
+    monkeypatch.setattr(web, "web_fetch", read)
+    steps = [
+        {"kind": "tool", "name": "read_web_batch", "args": {"urls": urls, "minimum": 2}},
+        {"kind": "text", "text": f"第一份原文已核实：[原文]({urls[0]})。第二份未能读取：[待核对]({urls[1]})。"},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _provider):
+        app.discovery.changed = lambda: None
+        app.send("请联网读取两个公开网页的正文：\n" + "\n".join(urls))
+        body = app.timeline()["messages"][-1]["body"]
+        assert "部分网页未读到" in body
+        assert "第一份原文已核实" in body
+        assert urls[0] in body and urls[1] not in body
+
+
+def test_explicit_sources_are_available_to_first_model_request(tmp_path, vault, monkeypatch):
+    urls = ["https://example.com/a", "https://example.org/b"]
+    attempts = []
+
+    async def fetch(url):
+        attempts.append(url)
+        if url == urls[1]:
+            raise web.PublicFetchFailed("blocked", "denied")
+        return {"url": url, "content": "实际读到的公开数据：42"}
+
+    monkeypatch.setattr(web, "web_fetch", fetch)
+    with harness(tmp_path, vault, steps=[{
+        "kind": "text", "text": f"结果是 42：[来源]({urls[0]})；[另一个网址]({urls[1]})。",
+    }]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(f"同时读取下面两个网址。\n甲：{urls[0]}\n乙：{urls[1]}")
+        final = app.timeline()["messages"][-1]["body"]
+        streams = [request["body"] for request in provider.requests if request["body"].get("stream")]
+        assert len(streams) == 1
+        assert "实际读到的公开数据：42" in str(streams[0]["messages"])
+        assert sorted(attempts) == sorted(urls)
+        assert "结果是 42" in final and urls[0] in final and urls[1] not in final
+
+
+def test_failed_explicit_sources_do_not_spend_a_model_round(tmp_path, vault, monkeypatch):
+    async def failed(_url):
+        raise web.PublicFetchFailed("DNS failed", "dns")
+    monkeypatch.setattr(web, "web_fetch", failed)
+    with harness(tmp_path, vault, steps=[]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send("请同时读取以下两个公开网址。\n甲：https://example.com/a\n乙：https://example.org/b")
+        assert app.timeline()["messages"][-1]["body"] == web.NO_BATCH_EVIDENCE
+        assert not any(request["body"].get("stream") for request in provider.requests)

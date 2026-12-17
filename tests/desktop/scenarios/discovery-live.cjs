@@ -5,11 +5,15 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 
-async function discoveryLive(page, { request, state, evidence }) {
+async function discoveryLive(page, { request, state, evidence, indicatorOnly }) {
   const panel = page.getByRole("complementary", { name: "发现", exact: true });
   const input = page.getByRole("textbox", { name: "消息" });
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
-  await input.fill("现在这条回答只用一句话解释什么是现价美元 GDP。我正在长期研究中美 2005 到 2024 年的 GDP 对比，卡在指标口径和原始数据来源。这个卡点请让「发现」在后台主动找世界银行或其他可信公开资料，核实了再显示，不登记提醒或定时任务。");
+  const prompt = indicatorOnly
+    ? "前台不联网，只回答一句现价美元 GDP 的定义。另请让「发现」在后台核对一条公开事实：我还没查到世界银行 2022 年中国 GDP 总量（现价美元）的未舍入官方原始数值。有一条确实从官方 API 读取的完整观测就作为新发现显示，不需要其他国家、口径或新闻，不登记提醒。"
+    : "现在这条回答只用一句话解释什么是现价美元 GDP。我正在长期研究中美 2005 到 2024 年的 GDP 对比，卡在指标口径和原始数据来源。这个卡点请让「发现」在后台主动找世界银行或其他可信公开资料，核实了再显示，不登记提醒或定时任务。";
+  await input.fill(prompt);
+  const submitted = Date.now();
   await page.getByRole("button", { name: "发送", exact: true }).click();
   console.log("DISCOVERY_LIVE submitted");
   const deadline = Date.now() + 240000;
@@ -30,6 +34,9 @@ async function discoveryLive(page, { request, state, evidence }) {
     await delay(1400);
   }
   assert(item, "真实链路没有交付可验证的发现：" + JSON.stringify({status:observed.status, reason:observed.reason}));
+  if (indicatorOnly) assert.match(item.evidence, /CHN 2022: 18316765021690/,
+    "直接取证必须核对世界银行观测原数");
+  console.log("DISCOVERY_LIVE verified_ms=" + (Date.now() - submitted));
   await panel.waitFor({ timeout: 10000 });
   const notice = page.getByRole("region", { name: "新发现", exact: true });
   await notice.getByText(item.title, { exact: true }).waitFor({ timeout: 9000 });

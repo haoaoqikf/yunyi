@@ -49,7 +49,7 @@ const runCoordinateVisual = process.argv[2] === "coordinate-visual";
 const runStatistics = process.argv[2] === "statistics";
 const runVisualWorkspace = process.argv[2] === "visual-workspace";
 const runVisualLive = process.argv[2] === "visual-live";
-const runDiscoveryLive = runVisualLive && process.env.YUNYI_VISUAL_CASE === "discovery-live";
+const runDiscoveryLive = runVisualLive && /^discovery-(?:indicator-)?live$/.test(process.env.YUNYI_VISUAL_CASE);
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
 if (runVisualLive && !liveKey) throw new Error("缺少 OPENCODE_GO_API_KEY，未运行真实模型");
 delete process.env.OPENCODE_GO_API_KEY;
@@ -101,6 +101,8 @@ function start(script, data, onEvent = () => {}, extra = []) {
     if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
       || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line)
       || /^VISUAL_POLICY thinking=(?:True|False) explicit_cap=(?:True|False) stream=(?:True|False)$/.test(line)
+      || /^WEB_LIVE (?:search_web|web_fetch) (?:start|(?:usable|empty|unavailable) ms=\d+)$/.test(line)
+      || /^WEB_BATCH_LIVE public web (?:foreground|discovery)-(?:search|read) requested=\d+ usable=\d+ finished=\d+ first_ms=(?:none|\d+) total_ms=\d+$/.test(line)
       || /^DISCOVERY_LIVE tool=(?:search_web|web_fetch|fetch_world_bank) stage=[A-Za-z]+$/.test(line)
       || /^DISCOVERY_LIVE discovery (?:exploration|intent|rank): [A-Za-z0-9,:-]+$/.test(line)
       || /^VISUAL_PANEL native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+$/.test(line))
@@ -416,6 +418,7 @@ async function main() {
         await require("../scenarios/visual-workspace.cjs").visualWorkspace(page, data);
       } else if (runDiscoveryLive) {
         await require("../scenarios/discovery-live.cjs").discoveryLive(page, {
+          indicatorOnly: process.env.YUNYI_VISUAL_CASE === "discovery-indicator-live",
           request: packet => core.request(packet),
           evidence: process.env.YUNYI_VISUAL_EVIDENCE,
           state() {

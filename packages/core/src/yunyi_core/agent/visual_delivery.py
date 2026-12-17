@@ -283,6 +283,20 @@ def required_chart_source(request):
     return ""
 
 
+def received_chart_source(part, url):
+    if not isinstance(part, ToolReturnPart) or part.outcome != "success":
+        return False
+    if part.tool_name == "web_fetch":
+        pages = [part.content]
+    elif part.tool_name == "read_web_batch" and isinstance(part.content, list):
+        pages = [row for row in part.content if isinstance(row, dict) and row.get("status") == "read"]
+    else:
+        return False
+    return any(isinstance(page, dict) and page.get("url") == url
+               and isinstance(page.get("content"), str) and page["content"].strip()
+               for page in pages)
+
+
 def chart_group_output(turn, size, targets, on_preserve, request):
     required_source = required_chart_source(request)
     accepted = {}
@@ -294,9 +308,7 @@ def chart_group_output(turn, size, targets, on_preserve, request):
         nonlocal opening, retried, intended_count
         intended_count = intended_count or max(2, len(charts))
         if required_source and not any(
-            isinstance(part, ToolReturnPart) and part.tool_name == "web_fetch" and part.outcome == "success"
-            and isinstance(part.content, dict) and part.content.get("url") == required_source
-            and isinstance(part.content.get("content"), str) and part.content["content"].strip()
+            received_chart_source(part, required_source)
             for message in ctx.messages for part in message.parts
         ):
             turn.group_finished = True

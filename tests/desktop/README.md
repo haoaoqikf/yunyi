@@ -131,3 +131,12 @@ npm run test:e2e:desktop -- delivery
 
 
 年度同源图组复用 `workspace-online-live`：核对真实图表和独立同比一致、选择年份、局部范围调整不重挂图表、网页宿主不重开，以及窄窗页签。受控 `visual-workspace` 验证不同年份窗口的天然缺值不会错配，`YUNYI_VERIFY_LINKED_YEARS=1` 的 `workbench` 验证工作台从图点、键盘和原始表联动读数。
+
+
+### 公开联网对照
+
+- `packages/core/tests/test_web_batch.py` 验证并行、首个可用证据、慢站取消、逐条私密审核、主备搜索和摘要不算证据，网络使用受控响应，不当成真实提速。
+- 将 `YUNYI_VISUAL_CASE` 设置为 `web-batch-sources-live` 或 `web-batch-search-live`，运行 `npm run test:e2e:visual:live`。前者对比同时读取三个官方网站时实际可见的世界银行原数及来源，允许如实标出无法读取的站点；后者验证三条独立搜索的官网证据。都需要本地已有的 OpenCode Go 测试凭据，不要把密钥写入仓库。
+- `WEB_BATCH_LIVE` 只输出批次数量、首个可用结果和阶段总耗时；`WEB_LIVE` 对照真实单次网络调用。网页候选出现、获取正文、最后给出回答是三种不同指标；网页拒绝或网络故障应单独记录，不能用引用个数证明读到了正文。
+
+- 速度对照给每个版本各跑至少五轮，分别记录可核对的原数及有效来源数量、最终回答的中位耗时和最慢一轮。超时、无证据或错误引用分别计为失败，不当成更短的成功。 `discovery-indicator-live` 使用实际官方指标与模型，核查原始值能否进入发现卡，和依赖通用网页 DNS 的多站场景分开。
