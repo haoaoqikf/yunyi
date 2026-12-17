@@ -516,3 +516,69 @@ def test_unavailable_task_vault_keeps_schedule_and_can_recover(
         ]
     finally:
         app.close()
+
+
+def test_successful_manual_run_clears_previous_launch_error_without_consuming_schedule(
+    external_store, vault, monkeypatch,
+):
+    from yunyi_core.service import Service
+
+    start = datetime(2026, 12, 19, 2, tzinfo=timezone.utc)
+    stamp = start - timedelta(minutes=5)
+    monkeypatch.setattr(background, "now", lambda: stamp)
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable)
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    local_launch = background.subprocess.Popen
+    launches = []
+    unavailable = True
+
+    def launch(args, **kwargs):
+        if unavailable:
+            raise OSError("fixture launcher unavailable")
+        launches.append(stamp)
+        return local_launch([args[0], "-c", "print('{\"kind\":\"silent\"}')"], **kwargs)
+
+    monkeypatch.setattr(background.subprocess, "Popen", launch)
+    app = Service(external_store.path.parent, lambda *_: None, vault, defer_polling=True)
+    try:
+        app.trust.grant(0, {entry["id"]: entry["version"] for entry in app.trust.snapshot()["capabilities"]})
+        folder = app.background.directory("launch-recovery")
+        folder.mkdir(parents=True)
+        (folder / "v1.ps1").write_text("# test fixture", encoding="utf-8")
+        saved = app.handlers["background.save"](
+            id="launch-recovery", name="启动恢复", script="v1.ps1",
+            schedule={"kind": "once", "at": start.isoformat()},
+        )
+        stamp = start
+        app.background.tick()
+        failed = app.handlers["background.get"](id="launch-recovery")
+        assert failed["error"] == "PowerShell 无法启动"
+        assert failed["due"] == start.isoformat()
+
+        stamp = start + timedelta(seconds=10)
+        run = lambda: app.handlers["background.action"](
+            id="launch-recovery", action="run", revision=saved["revision"],
+        )
+        with pytest.raises(OSError, match="fixture launcher unavailable"):
+            run()
+        assert app.handlers["background.get"](id="launch-recovery")["error"] == failed["error"]
+
+        unavailable = False
+        recovered = run()
+        active = app.background.running.get("launch-recovery")
+        if active:
+            active[0].join(5)
+            assert not active[0].is_alive()
+        view = app.handlers["background.get"](id="launch-recovery")
+        assert [entry["state"] for entry in view["runs"]] == ["完成", "失败", "失败"]
+        assert launches == [stamp]
+        assert view["due"] == recovered["due"] == start.isoformat()
+        assert view["error"] is recovered["error"] is None
+        assert app.handlers["background.get"]()["items"][0]["error"] is None
+        stamp = start + timedelta(seconds=59)
+        app.background.tick()
+        assert len(launches) == 1
+        assert app.handlers["background.get"](id="launch-recovery")["due"] == start.isoformat()
+    finally:
+        app.close()

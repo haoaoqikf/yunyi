@@ -414,7 +414,6 @@ class BackgroundTasks:
                     continue
                 try:
                     self._start(current)
-                    self.failures.pop(row["id"], None)
                 except (UserError, OSError) as exc:
                     reason = str(exc) if isinstance(exc, UserError) else "PowerShell 无法启动"
                     self.failures[row["id"]] = (stamp + timedelta(seconds=60), reason)
@@ -499,6 +498,13 @@ class BackgroundTasks:
             return process
 
         operation, _ = self.trust.start("background", launch, cancel, task=id)
+        # A confirmed manual launch supersedes the visible error but does
+        # not expedite the pending automatic retry of the same slot.
+        prior_failure = self.failures.get(id)
+        if manual and prior_failure is not None:
+            self.failures[id] = (prior_failure[0], None)
+        else:
+            self.failures.pop(id, None)
 
         def collect():
             state, result, diagnostic = "失败", None, None

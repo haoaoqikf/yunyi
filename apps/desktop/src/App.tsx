@@ -1525,9 +1525,14 @@ export default function App() {
         setNotice("请给出要外开的网页链接，或点网页预览里的「在浏览器中打开」。");
         return;
       }
+      const text = input;
+      const revision = ++composerRevision.current;
       setInput("");
       setNotice("");
-      void openExternal(url).catch(error=>setNotice(errorText(error)));
+      void openExternal(url).catch(error => {
+        if (composerRevision.current === revision) setInput(draft => draft || text);
+        setNotice(errorText(error));
+      });
       return;
     }
     const open = !drafts.length ? contentCommand(input) : null;

@@ -241,6 +241,61 @@ with sqlite3.connect(sys.argv[1]) as db:
     applyTrustFixture(originalTrust);
   }
   console.log("PASS C01 只读授权摘要与逐项当前版本一致：全量、部分及全旧版本");
+  const externalDraft = "用系统浏览器打开 https://example.test/deferred?id=7";
+  const nextDraft = "我正在编辑另一条尚未发送的指令";
+  const restoreNative = async () => page.evaluate(() => window.__restoreExternalProbe());
+  await page.evaluate(() => {
+    const tauri = window.__TAURI_INTERNALS__;
+    const original = tauri.invoke;
+    window.__externalProbe = {urls:[], mode:"fail"};
+    window.__restoreExternalProbe = () => { tauri.invoke = original; };
+    tauri.invoke = (kind, args) => {
+      if (kind !== "core_request" || args.request.method !== "browser.open") return original(kind,args);
+      const probe = window.__externalProbe;
+      probe.urls.push(args.request.params.url);
+      const packet = {version:1,kind:"response",id:args.request.id,result:{}};
+      const failure = () => Promise.reject(new Error("验收：系统浏览器未能打开"));
+      if (probe.mode === "fail") return failure();
+      if (probe.mode === "delay") return new Promise((_, reject) => {
+        probe.reject = () => reject(new Error("验收：稍后打开失败"));
+      });
+      return Promise.resolve(packet);
+    };
+  });
+  const modelCalls = () => calls.filter(call=>call.method==="chat.send").length;
+  const beforeExternal = modelCalls();
+  try {
+    await editor.fill(externalDraft);
+    await editor.press("Enter");
+    await page.getByText("验收：系统浏览器未能打开",{exact:true}).waitFor();
+    assert.equal(await editor.inputValue(), externalDraft, "系统浏览器打开失败后应恢复原指令");
+    await page.evaluate(() => { window.__externalProbe.mode = "delay"; });
+    await editor.press("Enter");
+    await page.waitForFunction(() => typeof window.__externalProbe.reject === "function");
+    await editor.fill(nextDraft);
+    await page.evaluate(() => window.__externalProbe.reject());
+    await page.getByText("验收：稍后打开失败",{exact:true}).waitFor();
+    assert.equal(await editor.inputValue(), nextDraft,"较迟的失败不能盖掉新草稿");
+    await page.evaluate(() => { window.__externalProbe.mode = "success"; });
+    await editor.fill(externalDraft);
+    await editor.press("Enter");
+    assert.equal(await editor.inputValue(),"","成功交付后清空已提交指令");
+    await page.evaluate(() => { window.__externalProbe.mode = "delay"; delete window.__externalProbe.reject; });
+    await editor.fill(externalDraft);
+    await editor.press("Enter");
+    await page.waitForFunction(() => typeof window.__externalProbe.reject === "function");
+    await page.evaluate(() => { window.__externalProbe.mode = "success"; });
+    await editor.fill("在系统浏览器中打开 https://example.test/new");
+    await editor.press("Enter");
+    await page.evaluate(() => window.__externalProbe.reject());
+    await page.getByText("验收：稍后打开失败",{exact:true}).waitFor();
+    assert.equal(await editor.inputValue(),"","更晚完成的失败不能恢复已被新指令取代的原文");
+    assert.deepEqual(await page.evaluate(() => window.__externalProbe.urls),
+      [...Array(4).fill("https://example.test/deferred?id=7"),"https://example.test/new"], "每次明确提交只外开一次");
+    assert.equal(modelCalls(),beforeExternal,"明确外开不消耗模型调用");
+  } finally { await restoreNative(); }
+  console.log("PASS 系统浏览器外开失败恢复原草稿，延迟失败保留新草稿，成功只发送一次");
+
 }
 
 module.exports = { businessShell };
