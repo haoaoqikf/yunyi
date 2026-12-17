@@ -18,7 +18,7 @@ WITH latest_replies AS (
   FROM message q
   LEFT JOIN latest_replies last ON last.reply_to=q.id
   LEFT JOIN message a ON a.id=last.id
-  WHERE q.role='用户'
+  WHERE q.role='用户' AND json_extract(q.detail,'$.navigation') IS NOT 'view'
 ), grouped_turns AS (
   SELECT *, CASE WHEN typeof(analysis)='integer' AND analysis>0 THEN 'analysis'
                  WHEN typeof(structured)='integer' AND structured>0 THEN 'structured' ELSE 'turn' END AS kind,

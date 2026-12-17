@@ -214,7 +214,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   await send("查看历史记录");
   const history=page.getByRole("region", { name: "历史记录"});
   await history.getByRole("button").filter({hasText:"启动 AI 产业演练"}).first().click();
-  await history.getByRole("button",{name:"继续此分析",exact:true}).click();
+  await history.getByRole("button",{name:"继续这一项",exact:true}).click();
   await ws.getByText("待核对草稿（未发送）",{exact:true}).waitFor();
   assert.deepEqual((await read(v1.id,selected.version)).drafts, exported.drafts);
   pass(116, "重开后从历史恢复项目和草稿", "杀进程后同一工作台及草稿可恢复；未验证公司、时段及右栏完全恢复", "partial");

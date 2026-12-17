@@ -281,7 +281,7 @@ async function main() {
         },
       };
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
-    }, {orchestrate:runOrchestration || runDiscoveryLive});
+    }, {orchestrate:runOrchestration || runDiscoveryLive || runVisualLive && process.env.YUNYI_VISUAL_CASE === "unified-answer-live"});
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
       if (roles) {

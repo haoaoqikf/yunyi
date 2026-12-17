@@ -34,7 +34,7 @@ async function progress(page) {
   assert.equal(await page.locator(".thread [data-author=user]").count(),0);
   assert.equal(await answer.getByRole("button",{name:"停止",exact:true}).count(),0);
   assert.equal(await answer.getByRole("button",{name:"执行过程",exact:true}).count(),0);
-  await page.getByRole("button",{name:"工作现场",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看工作现场"); await input.press("Enter"); }
   const work = page.getByRole("region",{name:"工作现场",exact:true});
   const progress = work.getByRole("region",{name:"工作进度",exact:true});
   const detail = progress.getByRole("button",{name:"查看执行步骤（4）"});

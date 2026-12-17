@@ -86,3 +86,35 @@ def test_file_card_refuses_paths_outside_the_workspace(tmp_path, vault):
         data = ask(app, provider, "show_file", {"path": "../outside.txt"})
         assert surface(data, "file") == []
         assert data["messages"][-1]["body"] == "好的。"
+
+
+def test_semantic_history_is_view_only_and_not_its_own_search_result(tmp_path, vault):
+    from yunyi_core.storage import message
+
+    with harness(tmp_path, vault) as (app, provider):
+        with app.store.connect() as db:
+            question = message(db, "用户", "青屿实验的结果")
+            message(db, "云仪", "实验原答复。", reply_to=question)
+        provider.steps.extend([
+            {"kind": "tool", "name": "present_workspace", "args": {"view": "history", "query": "青屿实验"}},
+            {"kind": "text", "text": "已发出请求，等待前端展现。"},
+        ])
+        result = app.handlers["chat.send"](text="翻出之前聊青屿实验的原话")
+        assert result["workspace_view"] == "history"
+        assert result["workspace_history_query"] == "青屿实验"
+        rows = app.handlers["timeline"]()["messages"]
+        assert next(row for row in rows if row["id"] == result["id"])["detail"]["navigation"] == "view"
+        assert next(row for row in rows if row["reply_to"] == result["id"])["body"] == ""
+        hits = app.handlers["history.search"](query="青屿实验")["history"]["items"]
+        assert [hit["id"] for hit in hits] == [question]
+
+
+def test_semantic_extension_keeps_the_actual_answer(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.extend([
+            {"kind": "tool", "name": "present_workspace", "args": {"view": "extend_current"}},
+            {"kind": "text", "text": "补充说明：起点不相同。"},
+        ])
+        result = app.handlers["chat.send"](text="这里哪里不一样？")
+        assert result["workspace_view"] == "extend_current"
+        assert app.handlers["timeline"]()["messages"][-1]["body"] == "补充说明：起点不相同。"

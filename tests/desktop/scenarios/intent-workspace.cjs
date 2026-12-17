@@ -38,7 +38,7 @@ async function intentWorkspace(page, holdResponse, calls) {
     assert.equal(await thread.getByText("同比是和去年同期比较。",{exact:true}).count(), 0);
     await capture("01-reading");
     start = now();
-    await page.getByRole("button",{name:"对话记录",exact:true}).click();
+    { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
     await thread.getByText("同比是和去年同期比较。",{exact:true}).waitFor();
     timings.olderReading = now()-start;
     await page.getByRole("button",{name:"返回现场",exact:true}).click();
@@ -104,7 +104,7 @@ async function intentWorkspace(page, holdResponse, calls) {
   await sent(lateText)();
   const result = await late.arrived;
   assert.equal(result.result.workspace_view, "sources");
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await thread.getByText("同比是和去年同期比较。",{exact:true}).waitFor();
   late.release();
   await page.getByRole("button",{name:"返回现场",exact:true}).click();
@@ -143,7 +143,7 @@ async function intentWorkspace(page, holdResponse, calls) {
   await tableView.getByLabel("日期筛选").getByText(/2026-10 至 2026-12/).waitFor();
   assert(await readerElement.evaluate(el=>el.isConnected),"返回应恢复同一预览");
   await tableView.getByRole("button",{name:"收起",exact:true}).click();
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await thread.getByText("打开这个表格",{exact:true}).waitFor();
   assert.equal(await thread.getByText("只看最近三个月",{exact:true}).count(),1);
   assert.equal(await thread.locator(".command-status").count(),0);

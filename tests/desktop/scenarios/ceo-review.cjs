@@ -172,7 +172,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   const briefReply = page.locator('article[data-author="assistant"][data-status="完成"]').filter({ has: brief });
   await briefReply.getByText("交付摘要已生成，是模拟资料。", { exact: true }).waitFor();
   assert.equal(await briefReply.locator(".command-status").count(), 0);
-  await page.getByRole("button", {name:"工作现场",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看工作现场"); await input.press("Enter"); }
   const workScene = page.getByRole("region",{name:"工作现场",exact:true});
   const stepControl = workScene.getByRole("button",{name:/查看执行步骤/}).first();
   await stepControl.focus();
@@ -621,7 +621,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.deepEqual(beforeTerms, ["540", "420"]);
   assert.deepEqual(afterTerms, ["500", "420"]);
 
-  await auditHistory.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await auditHistory.getByRole("button", { name: "继续这一项", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   record(93, "历史继续恢复最新 920", "原任务和新版汇总在中央工作台显示");
   await tasks.getByText("查看版本差异", {exact:true}).click();
@@ -710,17 +710,8 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await ordinary.waitFor();
   assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
-  const beforeHistoryShortcut = sent();
-  await editor.press("Control+Shift+H");
-  await history.waitFor();
-  assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
-  assert.equal(sent(), beforeHistoryShortcut);
-  await search.press("Escape");
-  await ordinary.waitFor();
-  await page.waitForFunction(el => document.activeElement === el, await editor.elementHandle());
-  assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
-  record(70, "从有草稿的对话进出历史不覆盖草稿",
-    "Ctrl+Shift+H 可从正在编辑的对话打开历史，Esc 返回原输入框，草稿逐字保留且未提交");
+  assert.equal(await page.locator(".toolbar").getByRole("button", {name:"对话记录", exact:true}).count(), 0);
+  record(70, "历史返回不覆盖草稿", "口头调出历史后输入草稿，返回主区时草稿逐字保留；顶部不设历史入口");
   await ask("打开历史");
   await search.fill("不存在的验收记录 73XY");
   await history.getByText("没有找到历史记录。", { exact: true }).waitFor();
@@ -729,7 +720,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(95, "无匹配提示明确，清除能返回列表", "历史搜索没有结果；清除后晨间问答重新可见");
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   const answer = page.locator('article[data-author="assistant"]').filter({ hasText: "交付摘要已生成，是模拟资料。" });
   const copy = answer.getByRole("button", { name: "复制回答", exact: true });
   await copy.focus();
@@ -900,7 +891,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await ask("打开历史");
   await search.fill("今日交付.csv");
   await history.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
-  await history.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await history.getByRole("button", { name: "继续这一项", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   assert.equal((await snapshot()).id, id);
   record(31, "独立的储能现场不妨碍恢复交付", "储能有另一任务 ID，经历史继续后恢复原交付 920");
@@ -936,7 +927,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await ask("打开历史");
   await search.fill("今日交付.csv");
   await history.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
-  await history.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await history.getByRole("button", { name: "继续这一项", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   const forecastSource = await snapshot();
   await ask("根据当前分析，以今天 920 的已确认交付展示缺口和补回数量的情景推演。");

@@ -10,7 +10,7 @@ from time import monotonic, time_ns
 from pydantic_ai import CancellationToken
 
 from . import work_scene
-from .workspace_views import LAYOUT_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
+from .workspace_views import LAYOUT_VIEWS, NAVIGATION_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
 from .errors import UserError
 from .context_budget import estimate_tokens
 from . import basic_memory, checkpoints
@@ -751,6 +751,8 @@ class Conversation:
             reported = []
         else:
             answer, components, reported = parse_reply(outcome.text, text)
+        if outcome.workspace_view in NAVIGATION_VIEWS:
+            answer, components, reported = "", [], []
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
@@ -770,6 +772,10 @@ class Conversation:
                 detail["background_task"] = setup["task"]
             if outcome.workspace_view:
                 detail["workspace_view"] = outcome.workspace_view
+                if outcome.workspace_history_query:
+                    detail["workspace_history_query"] = outcome.workspace_history_query
+                if outcome.workspace_view in NAVIGATION_VIEWS:
+                    db.execute("UPDATE message SET detail=json_set(COALESCE(detail,'{}'),'$.navigation','view') WHERE id=?", (mid,))
             if outcome.workspace_companion:
                 detail["workspace_companion"] = outcome.workspace_companion
             question = db.execute("SELECT detail FROM message WHERE id=?", (mid,)).fetchone()
@@ -1172,13 +1178,15 @@ class Conversation:
                     result["workspace_companion"] = json.loads(companion[0])
                 # A completed tool call is a one-shot navigation hint, never replayed by history or retry.
                 if "presentation" not in result:
-                    row = db.execute("SELECT json_extract(detail,'$.workspace_view') FROM message WHERE id=?", (reply,)).fetchone()
+                    row = db.execute("SELECT json_extract(detail,'$.workspace_view'),json_extract(detail,'$.workspace_history_query') FROM message WHERE id=?", (reply,)).fetchone()
                     if row and row[0] in LAYOUT_VIEWS:
                         scope = confirmed_layout_scope(self.store, mid, row[0])
                         if scope:
                             result.update(workspace_view=row[0], workspace_scope=scope)
                     elif row and row[0] in WORKSPACE_VIEWS:
                         result["workspace_view"] = row[0]
+                        if row[1]:
+                            result["workspace_history_query"] = row[1]
         return result
 
     def retry(self, id):

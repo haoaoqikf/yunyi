@@ -220,7 +220,8 @@ export interface ChatSendResult {
   locate_message?: number;
   workbench?: number;
   structured?: number;
-  workspace_view?: "tasks" | "background" | "history" | "discoveries" | "sources" | "compare_results" | "stack_results";
+  workspace_view?: "tasks" | "background" | "history" | "resume_history" | "extend_current" | "discoveries" | "sources" | "compare_results" | "stack_results";
+  workspace_history_query?: string;
   workspace_companion?: { target: import("./contentNavigation").ContentTarget; placement: "compare" | "stack" };
   workspace_scope?: {kind:"analysis" | "structured"; id:number; version:number};
   panel_change?: { value: number; revision: number; label: string; display: string };
@@ -264,7 +265,8 @@ export interface ChatMessage {
     workbench?: number;
     structured?: number;
     retry_flowchart?: true;
-    navigation?: "table" | "content";
+    workspace_view?: ChatSendResult["workspace_view"];
+    navigation?: "table" | "content" | "view";
     content_url?: string;
     table_panel?: {id: number; block: number; title: string};
     work_scene?: number;

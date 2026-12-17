@@ -1,0 +1,58 @@
+const assert = require("node:assert/strict");
+
+exports.unifiedAnswerLive = async function (page, timeout) {
+  const editor = page.getByRole("textbox", { name: "消息", exact: true });
+  const reading = page.getByRole("region", {name:"当前回答", exact:true});
+  const toolbar = page.locator(".toolbar");
+  const send = async text => {
+    await editor.fill(text);
+    const start = Date.now();
+    await editor.press("Enter");
+    return start;
+  };
+  const chart = reading.locator(".panel-chart").first();
+  const measured = {};
+  await page.setViewportSize({width:1400,height:900});
+  const simple = await send("青屿实验测的是什么？这是虚构的产量实验，只答一句：我们测的是产量。不要联网。");
+  await reading.getByText(/测的是产量/).first().waitFor({timeout});
+  measured.text = Date.now() - simple;
+  assert.equal(await chart.count(), 0);
+  const visual = await send("把青屿实验的真实样例读数一月12、二月18、三月24件画成内置柱状图并解释趋势，不用网页，不联网。");
+  await chart.waitFor({timeout});
+  measured.chart = Date.now() - visual;
+  await reading.locator('article[data-status="完成"] .panel-chart').first().waitFor({timeout});
+  await chart.locator('[aria-label="图表选项"]').click();
+  await page.getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  const cells = await chart.getByRole("table").getByRole("cell").allTextContents();
+  const values = cells.map(value=>Number.parseFloat(value.replace(/[，,]/g,"")));
+  for (const number of [12,18,24]) assert(values.includes(number), "图表数值要符合样例: " + JSON.stringify(cells));
+  console.log("PASS unified-answer chart-values", JSON.stringify(measured));
+  const source = "https://example.com/field-note";
+  await send("在旁边打开网页 " + source + " 并排对照");
+  await page.waitForFunction(url=>window.__nativePreviewOps.some(op=>op.action==="open" && op.url===url),source,{timeout});
+  console.log("PASS unified-answer app-preview");
+  const presented = await chart.elementHandle();
+  assert.equal(await page.locator(".scene-grid").getAttribute("data-placement"),"compare");
+  await send("网页宽一点");
+  await page.waitForFunction(()=>Number.parseInt(document.querySelector(".scene-grid").style.getPropertyValue("--preview-share"))>50);
+  assert(await presented.evaluate(el=>el.isConnected),"调整不应重建图表");
+  assert.equal(await page.evaluate(()=>window.__nativePreviewOps.filter(op=>op.action==="open").length),1);
+  await page.setViewportSize({width:700,height:900});
+  await page.getByRole("navigation",{name:"切换工作区内容"}).waitFor();
+  await page.getByRole("button",{name:"工作内容",exact:true}).click();
+  await chart.waitFor();
+  await page.setViewportSize({width:1400,height:900});
+
+  const history = page.getByRole("region",{name:"历史记录",exact:true});
+  await send("把之前关于青屿实验的原话翻出来看看");
+  await history.waitFor({timeout});
+  await history.getByText(/青屿实验/).first().waitFor({timeout});
+  assert.equal(await page.getByText(/已发出.*展示请求|已提交.*展示请求/).count(),0);
+  await send("回到刚才");
+  await history.waitFor({state:"detached",timeout});
+  await chart.waitFor({timeout});
+  assert(await presented.evaluate(el=>el.isConnected),"查看历史后应恢复原图表");
+  assert.equal(await toolbar.getByRole("button",{name:"对话记录",exact:true}).count(),0);
+  assert.equal(await toolbar.getByRole("button",{name:"工作现场",exact:true}).count(),0);
+  console.log("PASS unified-answer-live", JSON.stringify(measured));
+};

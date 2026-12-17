@@ -128,7 +128,7 @@ async function openUI(page, { data, core }) {
   assert.doesNotMatch(await page.locator("body").innerText(), /"component"|FlowNode\(|只用于检查有没有泄漏/);
   assert.equal(await page.evaluate(() => window.__flowRawSeen), false, "流式过程中展示了原始图形声明");
   await page.reload();
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await waitCount(edges, 1);
   assert.doesNotMatch(await page.locator("body").innerText(), /"component"|FlowNode\(|只用于检查有没有泄漏/);
   assert.equal(page.context().pages().length, 1, "声明中禁止打开新窗口的动作");

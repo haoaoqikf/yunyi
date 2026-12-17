@@ -301,7 +301,8 @@ it("执行进度事件只更新已知实例，不重新读取整页时间线", a
     return {};
   });
   render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "工作现场" }));
+  fireEvent.change(await screen.findByRole("textbox", {name:"消息"}), {target:{value:"查看工作现场"}});
+  fireEvent.click(screen.getByRole("button", {name:"发送"}));
   expect(await screen.findByRole("heading", { name: "任务执行" })).toBeTruthy();
   steps = [{seq: 1, title: "list_items", state: "完成"}];
 

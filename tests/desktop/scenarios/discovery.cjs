@@ -236,7 +236,7 @@ async function discovery(page, { calls, request, restart, events, deliverDiscove
   await panel.getByRole("button", { name: `深入研究：${novel.title}`, exact: true }).click();
   assert.equal(await box.inputValue(), novel.draft, "草稿忠实保留主题和可信来源，保持可编辑");
   assert.equal(writes(), writesBeforeNovelClick);
-  await page.getByRole("button", {name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   const file = page.getByRole("button", { name: /discovery-check\.html/ });
   assert.equal(await page.locator("aside.resource-panel:not([hidden])").count(), 0, "推荐不主动展开新内容");
   await file.click();

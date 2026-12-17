@@ -97,7 +97,7 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
     await ask("打开历史");
     await history.getByRole("searchbox", {name:"搜索历史", exact:true}).fill(filename);
     await history.getByRole("button", {name:"查看详情：" + filename, exact:true}).click();
-    await history.getByRole("button", {name:"继续此分析", exact:true}).click();
+    await history.getByRole("button", {name:"继续这一项", exact:true}).click();
   }
   await resume("今日交付.csv");
   await summary.getByText(/合计：920/).waitFor();

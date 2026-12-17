@@ -45,6 +45,7 @@ class ToolContext:
     disable_memory: object = None
     resources: object = None
     workspace_view: str | None = None
+    workspace_history_query: str = ""
     workspace_companion: dict | None = None
 
 

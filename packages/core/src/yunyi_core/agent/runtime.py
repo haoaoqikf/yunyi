@@ -61,7 +61,7 @@ from ..replies import (
     INTERACTIVE_PANEL_UNAVAILABLE, LITERAL_REQUEST, panel_fallback, parse_reply, references_controls, references_panel,
     replace_missing_visual, wire_with_components,
 )
-from ..workspace_views import register_workspace_view
+from ..workspace_views import NAVIGATION_VIEWS, register_workspace_view
 from ..visual_workspace import compile_numeric_plan, visual_layout_only
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
@@ -89,6 +89,7 @@ class Outcome:
     error: str | None = None
     presentation: tuple | None = None
     workspace_view: str | None = None
+    workspace_history_query: str = ""
     workspace_companion: dict | None = None
     visual_plan: list[str] | None = None
 
@@ -819,7 +820,8 @@ class Runtime:
             outcome = self._submit(
                 self._execute(
                     run, question, agent, self._prompt_payload(prompt, images), None, None, None, token,
-                    on_text, on_reset, on_activity, budget, typed_kind=typed_kind, on_visual=on_visual,
+                    lambda delta: on_text(delta) if ctx.workspace_view not in NAVIGATION_VIEWS else None,
+                    on_reset, on_activity, budget, typed_kind=typed_kind, on_visual=on_visual,
                 )
             )
             if dispatch.blocked and not outcome.pending and not outcome.cancelled and dispatch.blocked not in outcome.text:
@@ -830,6 +832,7 @@ class Runtime:
                     outcome = Outcome(run=run, text=dispatch.blocked)
             if not (outcome.pending or outcome.cancelled or outcome.stopped or outcome.error or token.cancelled):
                 outcome.workspace_view = ctx.workspace_view
+                outcome.workspace_history_query = ctx.workspace_history_query
                 outcome.workspace_companion = ctx.workspace_companion
             return outcome
         finally:

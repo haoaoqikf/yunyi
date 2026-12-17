@@ -46,7 +46,8 @@ async function progressive(page, { data, holdResponse }) {
 
   const pending = page.locator("article[id^='reply-in-progress-']");
   const heading = reply.getByRole("heading", {name: "杠杆实验原理", exact: true});
-  await pending.getByRole("status").getByText("等待模型响应", {exact: true}).waitFor();
+  await page.locator(".command-status").getByText("正在处理", {exact: true}).waitFor();
+  assert.equal(await pending.count(), 0, "等待应留在输入条，而非插入空回答");
   assert.equal(await heading.count(), 0, "没收到模型内容时不能显示正文或伪造进度");
   await businessShot(page, "A01", "motion-waiting-for-model");
   advance(0);

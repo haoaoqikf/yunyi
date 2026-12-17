@@ -123,4 +123,6 @@ npm run test:e2e:desktop -- delivery
 
 用 `npm run test:e2e:browser -- progress` 核对指令反馈、流式预览、窄窗与停止；用 `-- surface-orchestration` 核对等待打开网页时保留现场，停止后迟到响应不覆盖现场。
 
+`YUNYI_VISUAL_CASE=unified-answer-live` 通过真实模型走统一输入：普通文字、核对柱图数值、应用内对照网页宿主、调宽和窄窗、用自然语言打开历史再回到原图。浏览器只验证原生网页宿主调用，不代替 Windows WebView2 验收。
+
 `YUNYI_VISUAL_CASE=workspace-online-live` 从空白现场要求读取世界银行公开的中国名义 GDP 原始观测，展示总量和同比两图。用本次真实读取结果、图表数值和来源一起验收；仅显示链接、只靠模型预训练资料或未取到原始记录均不算通过。

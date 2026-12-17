@@ -21,19 +21,21 @@ export function historicalIntent(text: string): { query: string; direct: boolean
   return find?.[1]?.trim() ? { query: find[1].trim(), direct: false } : undefined;
 }
 
-export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource, onTranscript, onExecution }: {
+export type HistoryPresentation = "inspect" | "resume";
+
+export function WorkspaceHistory({ initial, direct, presentation, onJump, onResume, onResource, onTranscript }: {
   initial: string;
   direct: boolean;
   onJump: (id: number) => void;
+  presentation?: HistoryPresentation;
   onResume: (id: number, kind: Entry["kind"]) => void;
   onResource: (ref: ResourceReference) => void;
   onTranscript: () => void;
-  onExecution: (question:number) => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
-  const directPending = useRef(direct);
-  const jump = useRef(onJump);
-  useLayoutEffect(() => { jump.current = onJump; });
+  const autoOpen = useRef(direct || Boolean(initial && presentation));
+  const callbacks = useRef({onJump, onResume});
+  useLayoutEffect(() => { callbacks.current = {onJump, onResume}; });
   const search = useRef<HTMLInputElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const lastEntry = useRef<HTMLButtonElement | null>(null);
@@ -75,12 +77,19 @@ export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource
           query: query.trim(), ...(before !== null ? { before } : {}),
         });
         if (request.current === ticket) {
-          const followMatch = directPending.current && before === null;
-          directPending.current = false;
-          if (followMatch && history.before === null && history.items.length === 1 &&
-              history.items[0].reply && history.items[0].match !== "file") {
-            jump.current(history.items[0].reply);
-            return;
+          const followMatch = autoOpen.current && before === null;
+          autoOpen.current = false;
+          if (followMatch && history.before === null && history.items.length === 1) {
+            const [match] = history.items;
+            if (presentation === "resume") {
+              callbacks.current.onResume(match.id, match.kind);
+              return;
+            }
+            if (presentation === "inspect") setSelected(match);
+            else if (match.reply && match.match !== "file") {
+              callbacks.current.onJump(match.reply);
+              return;
+            }
           }
           listQuery.current = query;
           setResults(current => ({
@@ -130,13 +139,12 @@ export function WorkspaceHistory({ initial, direct, onJump, onResume, onResource
         <h3>{selected.filename || selected.title}</h3>
         <div className="utility-actions">
           {selected.reply && <Button variant="quiet" onClick={() => onJump(selected.reply!)}>回到原回答</Button>}
-          {selected.kind === "turn" && <Button variant="quiet" onClick={() => onExecution(selected.id)}>打开工作现场</Button>}
-          {selected.kind !== "turn" && <Button variant="quiet" onClick={() => onResume(selected.id, selected.kind)}>继续此分析</Button>}
+          <Button variant="quiet" onClick={() => onResume(selected.id, selected.kind)}>继续这一项</Button>
         </div>
       </header> : <div className="history-search">
         <Input ref={search} type="search" aria-label="搜索历史" placeholder="搜索问题、回答或文件名"
           maxLength={120} value={query} onChange={event => {
-            directPending.current = false;
+            autoOpen.current = false;
             request.current++; listQuery.current = null; setResults(empty); setLoading(true); setQuery(event.target.value);
           }} />
         <Button variant="quiet" onClick={() => onTranscript()}>查看连续对话</Button>

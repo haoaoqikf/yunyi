@@ -61,7 +61,7 @@ async function readingPolish(page, calls) {
     assert(calls.some(call=>call.method==="panel.open_table"));
     await expandedTable.getByRole("button",{name:"收起",exact:true}).click();
     await table.waitFor();
-    await page.getByRole("button",{name:"对话记录",exact:true}).click();
+    { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
     await page.getByRole("button",{name:/打开表格：报价对照/}).click();
     await expandedTable.getByRole("table",{name:label,exact:true}).waitFor();
     assert.equal(calls.filter(call=>call.method==="chat.send").length,modelCalls);
@@ -226,7 +226,7 @@ async function scrollPerformance(page) {
     .filter({hasText:"正在输出滚动验收回复。"}).first();
   // The fixture holds the end frame, so these measurements include a live answer.
   await streaming.waitFor();
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await streaming.waitFor();
   const cost = await timeline.evaluate(async el => {
     const articles = el.querySelectorAll(":scope > article");

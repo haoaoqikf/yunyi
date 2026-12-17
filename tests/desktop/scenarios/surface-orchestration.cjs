@@ -161,7 +161,7 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   const hold = holdResponse(c=>c.method==="workspace.open_content" && c.params.text==="打开昨天做的护城河网页");
   await ask("打开昨天做的护城河网页");
   await hold.arrived;
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await page.getByRole("region",{name:"连续对话"}).waitFor();
   hold.release();
   assert.equal(await html.isVisible(),false);

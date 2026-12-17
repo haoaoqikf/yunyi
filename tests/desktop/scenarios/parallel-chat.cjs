@@ -125,7 +125,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
 
   await back.click();
   await pending(first.id).waitFor({ state: "detached" });
-  await page.getByRole("button", {name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   const stopped = page.locator(`#reply-in-progress-${first.id}[data-status='回答中断']`);
   await stopped.getByText(firstText, { exact: true }).waitFor();
   assert.equal(await stopped.getByRole("button", { name: "停止", exact: true }).count(), 0);

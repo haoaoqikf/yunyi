@@ -80,7 +80,7 @@ exports.financeReview = async function financeReview(page, { files, request, res
   await history.getByRole("button").filter({ hasText: "财务对账" }).first().click();
   await history.getByText(/财务对账 · 第 1 版。/).waitFor();
   await history.getByText(/财务对账 · 第 2 版。/).waitFor();
-  await history.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await history.getByRole("button", { name: "继续这一项", exact: true }).click();
   await at("SUP-B / INV-A1", "¥0.00");
   assert.deepEqual(await read(1), v1);
   console.log("finance-review: real XLSX/CSV/PDF, duplicate and supplier isolation, versioned evidence/export, restart/history");

@@ -13,7 +13,7 @@ async function businessShell(page, { data, calls, holdResponse }) {
   const latest = page.getByText("历史验收第 102 条", { exact: true });
   await latest.waitFor();
   assert.equal(await old.count(), 0);
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await history.waitFor();
   await openOld.click();
   await old.waitFor({ state: "attached" });

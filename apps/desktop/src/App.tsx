@@ -63,7 +63,7 @@ import type { EvidenceLocation, StructuredSnapshot } from "./StructuredWorkspace
 import { jumpToPdfPage, readViewState } from "./viewState";
 import { referencesOpenTable, tableIntent, tableMonthIntent, workspaceIntent } from "./workspaceIntent";
 import { forgetExecutionLocation, initialWorkspace, readExecutionLocation, readPrimaryDocument, rememberExecutionLocation, rememberPrimaryDocument } from "./workspaceStartup";
-import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
+import { historicalIntent, WorkspaceHistory, type HistoryPresentation } from "./WorkspaceHistory";
 import { executionIntent, WorkspaceExecution, type WorkScene } from "./WorkspaceExecution";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { backgroundBoardIntent, WorkspaceBackground } from "./WorkspaceBackground";
@@ -249,7 +249,7 @@ export default function App() {
   const [tableMonths, setTableMonths] = useState<ReadonlyMap<string, number>>(new Map());
   const [tableFollow, setTableFollow] = useState<{key: string; text: string; after: number}>();
   const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
-  const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; visit: number }
+  const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; presentation?: HistoryPresentation; visit: number }
     | { kind: "tasks" } | { kind:"execution"; question:number } | { kind:"discoveries" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
   const discoveryFromList = useRef(false);
   const beforeDiscoveries = useRef<typeof utility>(null);
@@ -892,10 +892,6 @@ export default function App() {
       if (event.isComposing || event.defaultPrevented) return;
       if (event.key === "Escape" && utility && !focusedPreview) {
         event.preventDefault(); closeUtility();
-      } else if (online && !decisionPending && !event.repeat && event.code === "KeyH" &&
-                 (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        if (utility?.kind !== "history") openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
       }
     };
     window.addEventListener("keydown", key);
@@ -1093,8 +1089,31 @@ export default function App() {
       return;
     }
     if (intent.kind === "discoveries") {
-      if (data.discovery?.items.length) showDiscoveries();
-      else setNotice("眼下没有新的发现。");
+      showDiscoveries();
+      return;
+    }
+    if (intent.kind === "back") {
+      if (utility) {
+        if (showUtilityResource) dismissContent();
+        closeUtility();
+      } else if (transcript) showTranscript(false);
+      else if (focusedPreview) {
+        invalidateNavigation();
+        dismissContent();
+      } else if (pausedScene) resumeScene();
+      else if (rootWorkspace) exitAnalysisView();
+      else {
+        const current = foregroundQuestion(data.messages, submittedIntent);
+        const earlier = current && [...data.messages].reverse().find(message => message.role === "用户"
+          && message.id < current.id && !message.detail.navigation
+          && data.messages.some(reply => reply.reply_to === message.id && presentableReply(reply)));
+        if (earlier) {
+          invalidateNavigation();
+          setRelatedReading(undefined);
+          setSubmittedIntent({text:earlier.body,after:earlier.id-1,previous:earlier.id});
+          setStandby(false);
+        } else setNotice("没有更早的内容可返回。");
+      }
       return;
     }
     if (intent.kind === "conversation") {
@@ -1517,6 +1536,12 @@ export default function App() {
           placeContent(companion.target, companion.placement, true);
         }
       };
+      if (intent.kind === "extend" && canPresent()) {
+        const previous = foregroundQuestion(data.messages, submittedIntent);
+        const reply = [...data.messages].reverse().find(message => message.role === "云仪"
+          && message.reply_to === previous?.id && presentableReply(message));
+        if (reply) setRelatedReading(reply.id);
+      }
       if (intent.kind === "composition") {
         if (canPresent() && sameWorkspaceScope(visibleWorkspace.current, intent.scope)) {
           arrangeResults(intent.arrangement);
@@ -1551,14 +1576,15 @@ export default function App() {
       } else if (intent.kind === "utility") {
         if (!snapshot || snapshot.newer || !snapshot.messages.some(message => message.role === "用户" && message.id === result.id)
             || (snapshot.surfaces ?? []).some(requiresDecision)) return;
+        setRelatedReading(relatedReading);
         if (intent.view === "tasks") openUtility({ kind: "tasks" });
         else if (intent.view === "background") openUtility({kind:"background",visit:++utilityVisit.current});
         else if (intent.view === "discoveries") {
-          if (snapshot.discovery?.items.length) showDiscoveries();
-          else setNotice("眼下没有新的发现。");
+          showDiscoveries();
         }
-        else if (intent.view === "history") {
-          openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
+        else if (intent.view === "history" || intent.view === "resume_history") {
+          openUtility({ kind: "history", query: intent.query, direct: false,
+            presentation: intent.view === "resume_history" ? "resume" : "inspect", visit: ++utilityVisit.current });
         } else if (rootWorkspace) {
           const matchesVersion = rootWorkspace.kind === "structured"
             ? snapshot.structuredAnalyses?.some(item => item.id === rootWorkspace.snapshot.id
@@ -1821,10 +1847,12 @@ export default function App() {
   const discoveryNotice = useDiscoveryNotice(discoveryItems,
     discoveryAsAction && panel === "对话" && !(nativeCaption && focusedPreview && contentHost.session?.view.kind === "web"),
     Boolean(reviewingDiscovery && online && !decisionPending));
+  const hadDiscoveryItems = useRef(false);
   useEffect(() => {
-    if (utility?.kind === "discoveries" && discoveryItems.length === 0 && !busy) leaveDiscoveries();
+    if (utility?.kind !== "discoveries") { hadDiscoveryItems.current = false; return; }
+    if (discoveryItems.length) hadDiscoveryItems.current = true;
+    else if (hadDiscoveryItems.current && !busy) leaveDiscoveries();
   }, [utility, discoveryItems.length, busy]);
-  const showExecutionShortcut = foreground && byMessage.get(foreground.id)?.some(surface => surface.kind === "run");
   const onThreadScroll = useThreadResize(thread, followTail, threadVisible);
   return (
     <WebLinkContext.Provider value={contentHost.openWeb}>
@@ -1853,15 +1881,9 @@ export default function App() {
               {pausedScene === "work" ? "继续工作" : "继续查看"}
             </Button>}
           {discoveryAsAction && <Button variant="quiet" className="workspace-root-exit" onClick={showDiscoveries}>发现 {discoveryItems.length}</Button>}
-          {!transcript && !focusedPreview && !utility && !rootWorkspace && !decisionPending && showExecutionShortcut &&
-            <Button variant="quiet" className="workspace-root-exit" onClick={() => openExecution(foreground.id)}>工作现场</Button>}
           {!transcript && !focusedPreview && !utility && canArrange && !decisionPending &&
             <Button variant="quiet" className="workspace-root-exit" onClick={() => arrangeResults(displayArrangement === "compare" ? "flow" : "compare")}>
               {displayArrangement === "compare" ? "上下阅读" : "并排对照"}
-            </Button>}
-          {!transcript && !decisionPending && messages.length > 0 &&
-            <Button variant="quiet" className="toolbar-icon" aria-label="对话记录" title="对话记录" onClick={() => showTranscript()}>
-              <Icon name="history" size="toolbar" />
             </Button>}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
@@ -2075,6 +2097,7 @@ export default function App() {
         {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={baseVisible}>
         {utility.kind === "discoveries" && <section className="workspace-utility" aria-label="发现列表">
           <div className="utility-reading">
+            {discoveryItems.length === 0 && <><h2>发现</h2><p role="status">暂无新发现</p></>}
             <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
               onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? {all:true} : {id}))}
               onInspect={item => { discoveryFromList.current = true; setUtility({kind:"discovery",item}); }}
@@ -2115,12 +2138,15 @@ export default function App() {
           onReply={jumpFromUtility} onExecution={openExecution}
           onAnalysis={id => { leaveUtilityForResult(); void revealWorkbench(id); }} />}
         {utility?.kind === "history" && <WorkspaceHistory key={utility.visit}
-          initial={utility.query} direct={utility.direct} onTranscript={showTranscript} onExecution={openExecution}
+          initial={utility.query} direct={utility.direct} presentation={utility.presentation} onTranscript={showTranscript}
           onJump={jumpFromUtility}
           onResume={(id, kind) => {
-            leaveUtilityForResult();
-            if (kind === "structured") revealStructured(id);
-            else void revealWorkbench(id);
+            if (kind === "turn") openExecution(id);
+            else {
+              leaveUtilityForResult();
+              if (kind === "structured") revealStructured(id);
+              else void revealWorkbench(id);
+            }
           }}
           onResource={resource => { setShowUtilityResource(true); contentHost.openResource(resource); }} />}
         </WorkspaceReveal>}

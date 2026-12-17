@@ -2,7 +2,7 @@
 
 <h1 align="center">云仪 · Yunyi</h1>
 
-<p align="center"><strong>会主动发现值得关注的变化，也能把回答变成工作台。</strong></p>
+<p align="center"><strong>会主动发现值得关注的变化，也能用整个界面回答问题。</strong></p>
 
 <p align="center">Windows x64 · 早期预览 · <a href="LICENSE">MIT</a></p>
 

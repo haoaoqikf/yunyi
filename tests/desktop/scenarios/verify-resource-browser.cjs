@@ -138,7 +138,7 @@ async function main() {
     });
     const url = `http://127.0.0.1:${server.address().port}/`;
     await page.goto(url);
-    const transcript = () => page.getByRole("button", {name:"对话记录",exact:true}).click();
+    const transcript = async () => { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); };
     await transcript();
     const editor = page.locator(".composer textarea");
     const mode = () => page.locator("[data-content-mode]").getAttribute("data-content-mode");

@@ -22,7 +22,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   // Open the history reader explicitly before using an older registered card.
   const showRecorded = async target => {
     if (await target.isVisible()) return;
-    await page.getByRole("button",{name:"对话记录",exact:true}).click();
+    { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
     await target.waitFor();
   };
   const openRecordedPdf = async () => {
@@ -574,14 +574,14 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     await openRecordedPdf();
     await pdf.waitFor();
   } finally { navigation.release(); }
-  await waitFor(async () => (await timeline()).messages.some(message => message.body === "已请求展示历史记录。"));
+  await waitFor(async () => (await timeline()).messages.some(message => message.detail?.workspace_view === "history" && message.body === ""));
   await editor.fill("暂不发送");
   await enabled();
   await editor.clear();
   assert(await pdf.isVisible(), "在等待期间打开的 PDF 保有焦点");
   assert.equal(await history.count(), 0, "迟到的模型展示请求不打开历史页");
   await show(pdf,"收起").click();
-  await reply("已请求展示历史记录。");
+  assert.equal(await page.getByText("已请求展示历史记录。", {exact:true}).count(), 0);
   console.log("PASS 模型工具可展示任务，迟到的展示请求不能盖住手动打开的文档");
 
 }

@@ -61,7 +61,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   // to chat, and get back to that document without recreating either the file or the task.
   await page.getByRole("button",{name:"返回对话",exact:true}).click();
   const pdf = page.getByRole("complementary",{name:"three-pages.pdf 资源面板",exact:true});
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await page.getByRole("button",{name:/three-pages\.pdf/}).click();
   await pdf.getByText("1 / 3",{exact:true}).waitFor();
   const nextPage = pdf.getByRole("button",{name:"下一页",exact:true});
@@ -307,7 +307,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await work.locator(`[data-workbench-id="${second.id}"]`).waitFor();
   await send("找上次的 把日本去掉");
   await initialEntry.click();
-  await historyDialog.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await historyDialog.getByRole("button", { name: "继续这一项", exact: true }).click();
   await work.locator(`[data-workbench-id="${first.id}"]`).waitFor();
   await work.getByRole("heading", { name: "人均国民总收入", exact: true }).waitFor();
   await raw.waitFor();
