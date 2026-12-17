@@ -1762,6 +1762,27 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 60 }
     },
+    "webEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verified", "unavailable", "reasons"],
+      "properties": {
+        "verified": { "type": "integer", "minimum": 0 },
+        "unavailable": { "type": "integer", "minimum": 1 },
+        "reasons": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "dns": { "type": "integer", "minimum": 1 },
+            "timeout": { "type": "integer", "minimum": 1 },
+            "denied": { "type": "integer", "minimum": 1 },
+            "rate-limited": { "type": "integer", "minimum": 1 },
+            "other": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    },
     "streamSnapshot": {
       "type": "object",
       "required": [
@@ -2095,6 +2116,9 @@
           "properties": {
             "visual_plan": {
               "$ref": "#/definitions/visualPlan"
+            },
+            "web_evidence": {
+              "$ref": "#/definitions/webEvidence"
             },
             "partial": {
               "type": "object",

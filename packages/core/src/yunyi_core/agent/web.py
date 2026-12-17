@@ -59,7 +59,7 @@ _SIGNED_OR_PRIVATE_PARAM = re.compile(
 class BatchEvidence:
     attempted: bool = False
     read: set[str] = field(default_factory=set)
-    missing: set[str] = field(default_factory=set)
+    missing: dict[str, str] = field(default_factory=dict)
 
     def observe(self, part):
         if not isinstance(part, ToolReturnPart) or part.outcome != "success":
@@ -82,7 +82,10 @@ class BatchEvidence:
             if row.get("status") == "read" and isinstance(row.get("content"), str) and row["content"].strip():
                 self.read.add(url)
             else:
-                self.missing.add(url)
+                status = row.get("status")
+                reason = status if status in ("dns", "timeout", "denied", "rate-limited") else "other"
+                if reason != "other" or url not in self.missing:
+                    self.missing[url] = reason
 
     @property
     def empty(self):
@@ -90,7 +93,16 @@ class BatchEvidence:
 
     @property
     def incomplete(self):
-        return self.attempted and bool(self.missing - self.read)
+        return self.attempted and bool(self.missing.keys() - self.read)
+
+    def summary(self):
+        if not self.incomplete:
+            return None
+        reasons = {}
+        for url, reason in self.missing.items():
+            if url not in self.read:
+                reasons[reason] = reasons.get(reason, 0) + 1
+        return {"verified": len(self.read), "unavailable": sum(reasons.values()), "reasons": reasons}
 
     def checked_links(self, text):
         # Keep the labels readable, but an unverified URL must not look like

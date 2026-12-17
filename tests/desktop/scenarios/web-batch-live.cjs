@@ -31,10 +31,28 @@ async function webBatchLive(page, mode, timeout) {
   if (mode === "sources") {
     assert.match(body.replace(/[,，\s]/g, ""), /18316765021690/, "显示实际读取的世界银行原数");
     assert(links.includes(series[1]), "提供实际使用的世界银行来源");
-    if (body.includes("部分网页未读到可核对的正文")) {
-      // The cloud test environment often cannot directly reach the other
-      // sites. Matching measured retrieval counts is checked in the logs.
-      assert(cited >= 1, "失败不应抹掉实际读取的官方来源");
+    const status = article.getByRole("button", {name:/^核实 \d+ 个来源，另 \d+ 个网页未读到$/});
+    if (await status.count()) {
+      const [verified, unavailable] = (await status.innerText()).match(/\d+/g).map(Number);
+      assert(verified >= 1 && unavailable >= 1, "状态应保留实际核实的来源，并列出未读到的网页");
+      assert.equal(verified + unavailable, subjects.length, "三项明确网址各计一次");
+      assert(cited <= verified, "引用不得超过实际读取成功的来源");
+      if (unavailable === 2) {
+        assert.equal(verified, 1);
+        assert.equal(cited, 1, "两站不可达时，只引用成功读取的世界银行原始数据");
+      }
+      await status.click();
+      const reasons = article.getByRole("list", {name:"未读到的原因"});
+      await reasons.waitFor({timeout:5000});
+      const detail = await reasons.innerText();
+      assert(!/https?:\/\//.test(detail), "读取状态只展示分类与数量，不暴露原始网址");
+      const count = (detail.match(/\d+/g) ?? []).map(Number).reduce((sum, value) => sum + value, 0);
+      assert.equal(count, unavailable, "原因明细合计与未读到网页数一致");
+      await status.click();
+      await reasons.waitFor({state:"hidden", timeout:5000});
+      console.log("WEB_BATCH_LIVE_EVIDENCE", JSON.stringify({verified, unavailable}));
+    } else {
+      assert.equal(cited, 3, "只有三个网站均成功读取时才应省略状态");
     }
     await page.setViewportSize({width:820, height:850});
     assert((await article.innerText()).replace(/[,，\s]/g, "").includes("18316765021690"));

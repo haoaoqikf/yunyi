@@ -18,6 +18,9 @@ def test_forged_web_answer_is_not_published_when_all_batch_reads_fail(tmp_path, 
         app.send("请联网读取这两个公开网页并比较正文：\n" + "\n".join(urls))
         reply = app.timeline()["messages"][-1]
         assert reply["body"] == web.NO_BATCH_EVIDENCE
+        assert reply["detail"]["web_evidence"] == {
+            "verified": 0, "unavailable": 2, "reasons": {"denied": 2},
+        }
 
 
 def test_multiple_public_pages_keep_checked_partial_result(tmp_path, vault, monkeypatch):
@@ -36,10 +39,14 @@ def test_multiple_public_pages_keep_checked_partial_result(tmp_path, vault, monk
     with harness(tmp_path, vault, steps=steps) as (app, _provider):
         app.discovery.changed = lambda: None
         app.send("请联网读取两个公开网页的正文：\n" + "\n".join(urls))
-        body = app.timeline()["messages"][-1]["body"]
+        reply = app.timeline()["messages"][-1]
+        body = reply["body"]
         assert "部分网页未读到" in body
         assert "第一份原文已核实" in body
         assert urls[0] in body and urls[1] not in body
+        assert reply["detail"]["web_evidence"] == {
+            "verified": 1, "unavailable": 1, "reasons": {"denied": 1},
+        }
 
 
 def test_explicit_sources_are_available_to_first_model_request(tmp_path, vault, monkeypatch):
@@ -73,5 +80,22 @@ def test_failed_explicit_sources_do_not_spend_a_model_round(tmp_path, vault, mon
     with harness(tmp_path, vault, steps=[]) as (app, provider):
         app.discovery.changed = lambda: None
         app.send("请同时读取以下两个公开网址。\n甲：https://example.com/a\n乙：https://example.org/b")
-        assert app.timeline()["messages"][-1]["body"] == web.NO_BATCH_EVIDENCE
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"] == web.NO_BATCH_EVIDENCE
+        assert reply["detail"]["web_evidence"] == {
+            "verified": 0, "unavailable": 2, "reasons": {"dns": 2},
+        }
         assert not any(request["body"].get("stream") for request in provider.requests)
+
+
+def test_evidence_summary_is_aggregate_only_and_clears_after_recovery():
+    urls = ["https://example.com/1?q=private", "https://example.org/2", "https://example.net/3"]
+    evidence = web.BatchEvidence()
+    evidence.observe_batch([
+        {"url": urls[0], "status": "denied"}, {"url": urls[1], "status": "timeout"},
+        {"url": urls[2], "status": "dns"}, {"url": urls[0], "status": "deferred"},
+    ])
+    assert evidence.summary() == {"verified": 0, "unavailable": 3,
+                                  "reasons": {"denied": 1, "timeout": 1, "dns": 1}}
+    evidence.observe_batch([{"url": u, "status": "read", "content": "evidence"} for u in urls])
+    assert evidence.summary() is None

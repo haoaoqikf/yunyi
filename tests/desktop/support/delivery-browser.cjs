@@ -41,6 +41,7 @@ const pairGroup = /^pairs-(statistical|mixed|engineering)$/.exec(process.argv[2]
 const runOrchestration = process.argv[2] === "surface-orchestration";
 const runExecutionScene = process.argv[2] === "execution-scene";
 const runIntentComposition = process.argv[2] === "intent-composition";
+const runWorkflowRecovery = process.argv[2] === "workflow-recovery";
 const runIntentWorkspace = process.argv[2] === "intent-workspace";
 const runScrollPerformance = process.argv[2] === "scroll-performance";
 const runReadingPolish = process.argv[2] === "reading-polish";
@@ -84,6 +85,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     ...(runExecutionScene && script === "statistics-fixture.py" ? ["--execution-scene"] : []),
     ...(runIntentComposition && script === "statistics-fixture.py" ? ["--intent-composition"] : []),
     ...(runIntentWorkspace && script === "statistics-fixture.py" ? ["--intent-workspace"] : []),
+    ...(runWorkflowRecovery && script === "statistics-fixture.py" ? ["--workflow-recovery"] : []),
     ...(runScrollPerformance && script === "statistics-fixture.py" ? ["--scroll-performance"] : []),
     ...(runReadingPolish && script === "statistics-fixture.py" ? ["--reading-polish"] : []),
     ...(runCoordinateVisual && script === "statistics-fixture.py" ? ["--coordinate-visual"] : []),
@@ -204,7 +206,7 @@ async function main() {
       assert.equal(supplyFiles.length, 6);
     }
     if (!runVisualLive && !runVisualWorkspace && !runSupplyReview && !roles) {
-      provider = start((runOrchestration || runExecutionScene || runIntentComposition || runIntentWorkspace || runScrollPerformance || runReadingPolish || runBars || runCoordinateVisual || runStatistics || runComposition || matrixGroup || pairGroup || soloGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start((runOrchestration || runExecutionScene || runIntentComposition || runIntentWorkspace || runWorkflowRecovery || runScrollPerformance || runReadingPolish || runBars || runCoordinateVisual || runStatistics || runComposition || matrixGroup || pairGroup || soloGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualWorkspace ? "visual-workspace-core.py" : runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
@@ -229,7 +231,7 @@ async function main() {
     }
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runOrchestration || roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell || runIntentWorkspace || runExecutionScene) calls.push(request);
+      if (runOrchestration || roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell || runIntentWorkspace || runWorkflowRecovery || runExecutionScene) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -497,6 +499,8 @@ async function main() {
         await require("../scenarios/intent-composition.cjs").intentComposition(page, holdResponse);
       } else if (runOrchestration) {
         await require("../scenarios/surface-orchestration.cjs").verifyOrchestration(page, {calls,holdResponse,data});
+      } else if (runWorkflowRecovery) {
+        await require("../scenarios/workflow-recovery.cjs").workflowRecovery(page, {calls, request: packet => core.request(packet)});
       } else if (runIntentWorkspace) {
         await require("../scenarios/intent-workspace.cjs").intentWorkspace(page, holdResponse, calls);
       } else if (runScrollPerformance) {

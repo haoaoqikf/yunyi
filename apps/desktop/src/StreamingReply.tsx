@@ -21,7 +21,9 @@ import type {
   ReplySnapshot,
   ResourceReference,
   TimelineData,
+  WebEvidence,
 } from "./client";
+import "./web-evidence.css";
 import { allowUrl, findResource, parseResourceHref } from "./resource";
 import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, type OpenResource } from "./Resources";
 import { jumpToTextParagraph } from "./viewState";
@@ -353,6 +355,30 @@ type Props = {
 };
 
 const noSubscription = () => () => {};
+
+const webReasonLabels = {
+  dns: "域名解析失败",
+  timeout: "读取超时",
+  denied: "站点拒绝访问",
+  "rate-limited": "站点限制访问频率",
+  other: "未完成读取",
+} as const;
+
+export function WebEvidenceStatus({ evidence }: {evidence?: WebEvidence}) {
+  if (!evidence || evidence.unavailable < 1) return null;
+  const label = `核实 ${evidence.verified} 个来源，另 ${evidence.unavailable} 个网页未读到`;
+  return (
+    <Disclosure className="web-evidence-status" label={label} triggerLabel={label}>
+      <ul className="web-evidence-reasons" aria-label="未读到的原因">
+        {Object.entries(webReasonLabels).map(([reason, label]) => {
+          const count = evidence.reasons[reason as keyof typeof webReasonLabels];
+          return count ? <li key={reason}>{label}：{count} 个</li> : null;
+        })}
+      </ul>
+    </Disclosure>
+  );
+}
+
 export const MessageContent = memo(function MessageContent({
   message,
   stream,
@@ -374,11 +400,17 @@ export const MessageContent = memo(function MessageContent({
       [pending, question, stream],
     ),
   );
-  const body = snapshot?.body ?? message.body;
   const parts = snapshot?.components ?? message.detail.components ?? emptyParts;
   const shownResources = snapshot?.resources ?? resources;
   const plan = mainWorkspace ? snapshot?.visual_plan ?? message.detail.visual_plan : undefined;
   const assistant = message.role === "云仪";
+  const webEvidence = assistant && !pending ? message.detail.web_evidence : undefined;
+  const rawBody = snapshot?.body ?? message.body;
+  // Preserve the plain-text caveat for copies and non-interactive history. In
+  // this view the status itself carries that meaning; component offsets stay intact.
+  const body = webEvidence?.unavailable && !parts.length
+    ? rawBody.replace(/^部分网页未读到可核对的正文；仅已读取的来源可作为证据。\n\n/, "")
+    : rawBody;
   useLayoutEffect(() => {
     if (visible && pending) onGrow();
   }, [visible, pending, body, parts, plan, shownResources, onGrow]);
@@ -396,6 +428,7 @@ export const MessageContent = memo(function MessageContent({
         resources={shownResources}
         onOpen={onOpen}
       />
+      <WebEvidenceStatus evidence={webEvidence} />
     </>
   );
 });

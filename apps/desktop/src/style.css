@@ -633,6 +633,27 @@ article:focus-within > .user-message-footer time { opacity: 1; }
 .attachment-draft {
   position: relative;
 }
+.attachment-missing-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+}
+.attachment-draft-missing { min-width: 0; max-width: 100%; padding-inline-end: 16px; }
+.attachment-draft-missing .analysis-file-draft { min-height: 0; padding-block-end: 0; }
+.attachment-draft-missing small {
+  display: block;
+  padding-inline-start: var(--space-2);
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+}
+.workspace-retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.workspace-retry > p { margin: 0; }
 .attachment-draft img {
   display: block;
   width: 64px;

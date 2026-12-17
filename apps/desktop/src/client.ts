@@ -243,6 +243,12 @@ export interface ReplySnapshot extends ReplyContent {
   resources?: ResourceReference[];
 }
 
+export interface WebEvidence {
+  verified: number;
+  unavailable: number;
+  reasons: Partial<Record<"dns" | "timeout" | "denied" | "rate-limited" | "other", number>>;
+}
+
 export interface ChatMessage {
   id: number;
   role: string;
@@ -261,6 +267,7 @@ export interface ChatMessage {
     error?: string;
     components?: ReplyComponent[];
     visual_plan?: string[];
+    web_evidence?: WebEvidence;
     sources?: number[];
     task?: number;
     workbench?: number;

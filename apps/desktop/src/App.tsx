@@ -74,6 +74,7 @@ import type { ResultArrangement } from "./design-system/components/ResultBlocks"
 import { IconButton } from "./design-system/components/IconButton";
 import { Textarea } from "./design-system/components/Textarea";
 import { Icon } from "./design-system/icons/Icon";
+import { readAttachmentReminders, resolveAttachmentReminders, writeAttachmentReminders } from "./composerAttachmentDraft";
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -210,6 +211,15 @@ export default function App() {
     } catch { /* draft persistence must not interrupt composing */ }
   }, [input]);
   const [drafts, setDrafts] = useState<ComposerDraft[]>([]);
+  const [missingDrafts, setMissingDrafts] = useState(() => {
+    try { return readAttachmentReminders(sessionStorage); } catch { return []; }
+  });
+  const [filesReading, setFilesReading] = useState(false);
+  const fileReadInProgress = useRef(false);
+  useLayoutEffect(() => {
+    try { writeAttachmentReminders(sessionStorage, [...drafts, ...missingDrafts]); }
+    catch { /* inaccessible session storage is not a composition failure */ }
+  }, [drafts, missingDrafts]);
   const composerRevision = useRef(0);
   const filePicker = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
@@ -759,11 +769,11 @@ export default function App() {
   }, [data.messages, lastMessage?.status, followOutput, panel, focusedPreview, analysisView, utility, transcript]);
 
   async function addFiles(files: File[]) {
-    if (!files.length) return;
+    if (!files.length || fileReadInProgress.current) return;
     const analysisMedia = /\.(?:xlsx|csv|pdf|json)$/i;
     const imageInWorkspace = taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input);
     const photoBatch = files.some(file => /\.json$/i.test(file.name))
-      || drafts.some(file => /\.json$/i.test(file.name)) || imageInWorkspace;
+      || [...drafts, ...missingDrafts].some(file => /\.json$/i.test(file.name)) || imageInWorkspace;
     const analysis = files.filter(file => analysisMedia.test(file.name)
       || (photoBatch && /\.(?:png|jpe?g)$/i.test(file.name)));
     const images = files.filter(file => file.type.startsWith("image/") && !analysis.includes(file));
@@ -779,6 +789,13 @@ export default function App() {
       setNotice(analysis.length ? "一次最多添加 12 份分析材料。" : "请选择图片，或使用 XLSX、CSV、PDF、JSON 分析材料。");
       return;
     }
+    const unresolved = resolveAttachmentReminders(missingDrafts, selected.map(file => ({
+      kind, name: file.name || "截图.png", size: file.size,
+    })));
+    if (drafts.length + selected.length + unresolved.length > 12) {
+      setNotice("请先移除不再需要的附件，再添加新文件。");
+      return;
+    }
     if (analysis.length && (analysis.some(file => file.size <= 0 || file.size > 5 * 1024 * 1024)
         || [...drafts, ...analysis].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)) {
       setNotice("分析材料单份最多 5 MB，合计最多 12 MB，不能为空。");
@@ -788,6 +805,8 @@ export default function App() {
       setNotice("单张图片须小于 12 MB。");
       return;
     }
+    fileReadInProgress.current = true;
+    setFilesReading(true);
     try {
       const next = await Promise.all(selected.map(file => readDraft(file, kind)));
       composerRevision.current++;
@@ -797,8 +816,13 @@ export default function App() {
           return current;
         return [...current, ...next];
       });
+      setMissingDrafts(current => resolveAttachmentReminders(current, next));
+      setNotice("");
     } catch (error) {
       setNotice(errorText(error));
+    } finally {
+      fileReadInProgress.current = false;
+      setFilesReading(false);
     }
   }
   function invalidateNavigation() {
@@ -1014,16 +1038,20 @@ export default function App() {
       return false;
     }
   }, [refresh]);
-  async function retry(question: number) {
-    if (retrying.current.has(question)) return;
+  async function retry(question: number, inPlace = false) {
+    if (!online || retrying.current.has(question)) return;
     invalidatePresentation();
+    if (inPlace) {
+      setNotice("");
+      editor.current?.focus({preventScroll:true});
+    }
     const at = pageEnd.current;
     const submission = latestSubmission.current;
     const oldPage = at !== null || question < windowStart.current;
     retrying.current.add(question);
     try {
       const result = await call<{ reply_id?: number }>("chat.retry", { id: question });
-      if (result.reply_id && oldPage && pageEnd.current === at && latestSubmission.current === submission) {
+      if (!inPlace && result.reply_id && oldPage && pageEnd.current === at && latestSubmission.current === submission) {
         if (at !== null) {
           keepHistory.current = false;
           pageEnd.current = result.reply_id;
@@ -1036,6 +1064,13 @@ export default function App() {
     } finally {
       retrying.current.delete(question);
     }
+  }
+  function failedFollowUp(question: ChatMessage) {
+    return <div className="workspace-retry">
+      <p role="status">{question.detail.error || "这条追问没有完成。"}</p>
+      <Button variant="quiet" type="button" disabled={!online || busy}
+        aria-label="重试当前追问" onClick={() => void retry(question.id, true)}>重试</Button>
+    </div>;
   }
   async function retryFlowchart(id: number) {
     if (!online || flowRetries.has(id)) return;
@@ -1312,6 +1347,7 @@ export default function App() {
   }
 
   function submit() {
+    if (missingDrafts.length || fileReadInProgress.current) return;
     setContentChoices(null);
     if (!drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
@@ -1965,7 +2001,7 @@ export default function App() {
             {tableAnswer ? <MessageContent message={tableAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={focusedPreview} resources={tableAnswer.resources} onOpen={contentHost.openResource}
               />
-              : tableQuestion.status === "失败" && <p role="status">{tableQuestion.detail.error || "分析未完成，可从对话记录重试。"}</p>}
+              : tableQuestion.status === "失败" && failedFollowUp(tableQuestion)}
           </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
         <div className="scene-base" hidden={!baseVisible}>
@@ -1987,7 +2023,7 @@ export default function App() {
             {followAnswer ? <MessageContent message={followAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={!transcript && !focusedPreview && !utility && panel === "对话"} resources={followAnswer.resources}
               onOpen={contentHost.openResource} />
-              : showFollowQuestion.status === "失败" ? <p role="status">{showFollowQuestion.detail.error || "回答未完成，可从对话记录重试。"}</p>
+              : showFollowQuestion.status === "失败" ? failedFollowUp(showFollowQuestion)
               : null}
           </section>} /></WorkspaceReveal>}
           <section
@@ -2253,8 +2289,23 @@ export default function App() {
             submit();
           }}
         >
-          {drafts.length > 0 && (
-            <div className="attachment-drafts" aria-label={drafts[0]?.kind === "analysis" ? "待分析的材料" : "待发送的图片"}>
+          {(drafts.length > 0 || missingDrafts.length > 0) && (
+            <div className="attachment-drafts" aria-label={missingDrafts.length ? "待发送附件"
+              : drafts[0]?.kind === "analysis" ? "待分析的材料" : "待发送的图片"}>
+              {missingDrafts.length > 0 && <p className="attachment-missing-hint" role="status" id="composer-attachment-hint">
+                附件未随草稿恢复。请重新选择，或移除不再需要的附件。
+              </p>}
+              {missingDrafts.map((draft, index) => (
+                <div className="attachment-draft attachment-draft-missing" key={`missing-${draft.name}-${index}`}>
+                  <span className="analysis-file-draft" title={draft.name}><Icon name="file" size="small" />{draft.name}</span>
+                  <small>需要重新选择</small>
+                  <IconButton compact variant="default" icon="close" label={`移除待重新选择的 ${draft.name}`}
+                    onClick={() => {
+                      composerRevision.current++;
+                      setMissingDrafts(current => current.filter((_, i) => i !== index));
+                    }} />
+                </div>
+              ))}
               {drafts.map((draft, index) => (
                 <div className="attachment-draft" key={`${draft.name}-${index}`}>
                   {draft.kind === "image" ? <img src={draft.preview} alt={draft.name} />
@@ -2314,7 +2365,7 @@ export default function App() {
             }}
           />
           <IconButton className="attach-image" icon="add" label="添加图片或分析文件"
-            disabled={!online || busy || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
+            disabled={!online || busy || filesReading || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
             onClick={() => filePicker.current?.click()}
           />
           <Textarea variant="composer"
@@ -2345,7 +2396,8 @@ export default function App() {
           />
           <IconButton variant="primary" icon="up" label="发送"
             type="submit"
-            disabled={busy || (!online && (drafts.length > 0 || modals.length > 0 ||
+            aria-describedby={missingDrafts.length ? "composer-attachment-hint" : undefined}
+            disabled={busy || filesReading || missingDrafts.length > 0 || (!online && (drafts.length > 0 || modals.length > 0 ||
               !(backgroundBoardIntent(input) || taskBoardIntent(input) || executionIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
               (!input.trim() && !drafts.length)}
           />

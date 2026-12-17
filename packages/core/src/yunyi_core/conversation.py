@@ -800,6 +800,8 @@ class Conversation:
                 detail["components"] = components
             if outcome.visual_plan:
                 detail["visual_plan"] = outcome.visual_plan
+            if outcome.web_evidence and outcome.workspace_view not in NAVIGATION_VIEWS:
+                detail["web_evidence"] = outcome.web_evidence
             if body and outcome.presentation is None and _missing_static_flow(text, body, components):
                 detail["retry_flowchart"] = True
             reply_id = message(db, "云仪", body, item, reply_to=mid, detail=detail)

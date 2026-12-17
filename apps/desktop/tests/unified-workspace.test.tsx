@@ -89,6 +89,30 @@ it("指明话题查原话无需开新模型任务，复合和开放式追问仍�
   expect(historicalIntent("上次我们聊过哪些关于青屿实验的问题？")).toBeUndefined();
 });
 
+const compoundHistoryCommands = [
+  "搜索历史里英伟达，然后总结我的观点",
+  "找一下之前聊的英伟达，再跟微软对比",
+  "回到刚才的报价表并导出 CSV",
+];
+
+it("单独的历史操作仍走本地，公开搜索和复合操作不被历史查询截获", () => {
+  expect(historicalIntent("打开历史")).toEqual({query:"", direct:false});
+  expect(historicalIntent("搜索历史里关于英伟达的记录")).toEqual({query:"关于英伟达", direct:false});
+  expect(historicalIntent("回到刚才的报价表")).toEqual({query:"报价表", direct:true});
+  expect(historicalIntent("找一下上次的「查资料并导出 CSV」的记录")).toBeDefined();
+  for (const command of [...compoundHistoryCommands, "搜索英伟达最新财报"]) {
+    expect(historicalIntent(command), command).toBeUndefined();
+  }
+});
+
+it.each(compoundHistoryCommands)("把复合历史指令整句发给模型：%s", async command => {
+  const {send,mock}=setup();
+  await screen.findByText("先前结论");
+  send(command);
+  await waitFor(() => expect(mock).toHaveBeenCalledWith("chat.send", expect.objectContaining({text:command})));
+  expect(mock.mock.calls.some(([method]) => method === "history.search")).toBe(false);
+});
+
 it("语义查历史从同一个输入到只读内容，返回到刚才的答案而不展示导航回执", async () => {
   const base = [msg(1, "用户", "原问题"), msg(2, "云仪", "先前结论", 1)];
   let messages = base;

@@ -11,8 +11,14 @@ const below = /(?:放|挪|移)(?:到|在)?(?:图表|工作台|当前(?:结果|�
 const switching = /先不看|切换到|换个任务|离开(?:这|当前)|看看另一个项目/;
 
 // Local view shortcuts must not consume an instruction's independent next step.
-function hasAdditionalWork(text: string) {
-  return /(?:[，,。；;\n]\s*(?:(?:然后|接着|再|同时|顺便|并且|并)\s*)?|(?:然后|接着|再|同时|顺便|并且|并)\s*)(?:(?:请|帮我|给我|把结果|将结果|把它)\s*)*(?:分析|计算|统计|筛选|总结|解释|对比|比较(?!方便|清楚|直观|好看)|生成|绘制|导出|保存|写入|发送|删除|下载|创建|执行)/.test(text);
+const nextClause = /(?:[，,。；;\n]\s*(?:(?:然后|接着|再|同时|顺便|并且|并)\s*)?|(?:然后|接着|再|同时|顺便|并且|并)\s*)/;
+const actionLead = /(?:(?:请|帮我|给我|把结果|将结果|把它)\s*)*/;
+const action = /(?:分析|计算|统计|筛选|总结|解释|对比|比较(?!方便|清楚|直观|好看)|生成|绘制|导出|保存|写入|发送|删除|下载|创建|执行)/;
+const comparison = /(?:和|跟|与)[^，,。；;\n]{1,36}(?:对比|比较(?!方便|清楚|直观|好看))/;
+const additionalWork = new RegExp(nextClause.source + actionLead.source + "(?:" + action.source + "|" + comparison.source + ")");
+export function hasAdditionalWork(text: string) {
+  // An explicitly quoted title can contain action words without requesting them.
+  return additionalWork.test(text.replace(/「[^」\n]*」|“[^”\n]*”|"[^"\n]*"/g, " 引用 "));
 }
 export function opensChart(input: string) {
   return /^(?:请(?:帮我)?|帮我)?\s*(?:打开|展开|查看|调出)(?:刚才|当前|这个|那个|的|\s)*[^，。！？?!\n]{0,18}(?:图表|图|面板)[。！!]?$/u.test(input.trim());
