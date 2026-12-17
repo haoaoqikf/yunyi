@@ -183,6 +183,25 @@ def test_resource_get_returns_ranges_only_for_linked_content(tmp_path, vault):
             app.handlers["resource.get"](id=loose["id"], version=1, start=0, length=3)
 
 
+def test_resource_get_rejects_incomplete_registered_file(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, _provider):
+        with app.store.connect() as db:
+            question = message(db, "用户", "看附件")
+        linked = app.resources.register_for_message(question, b"abcdef", "a.txt")
+        asset = app.resources.root / app.resources.metadata(linked["id"])["path"]
+        get = app.handlers["resource.get"]
+
+        for damaged in (b"", b"abc", b"abcdefg"):
+            asset.write_bytes(damaged)
+            with pytest.raises(UserError, match="资源文件不完整"):
+                get(id=linked["id"], start=0, length=10)
+
+        asset.write_bytes(b"abcdef")
+        for start, length, expected in ((0, 3, b"abc"), (3, 10, b"def"), (6, 10, b"")):
+            result = get(id=linked["id"], start=start, length=length)
+            assert base64.b64decode(result["content_base64"]) == expected
+
+
 def test_timeline_only_carries_resource_metadata(tmp_path):
     store = Store(tmp_path)
     resources = Resources(store)

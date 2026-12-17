@@ -249,6 +249,20 @@ def _geo_rows(headers, visible):
     return {"points": points, "unlocated": unlocated}
 
 
+def _calculation_evidence(records, evidence):
+    """Show contributing rows before context-only rows, covering both totals."""
+    usable = [record for record in records if record[2] or record[3]]
+    selected = (usable or records)[:EVIDENCE_PER_ROW]
+    # A sparse target or actual measure can fall outside the evidence limit.
+    # Keep one contributor for each reported metric whenever possible.
+    for field in (2, 3):
+        if selected and not any(record[field] for record in selected):
+            witness = next((record for record in usable if record[field]), None)
+            if witness is not None:
+                selected[-1] = witness
+    return [evidence(line, cells) for line, cells, _, _ in sorted(selected, key=lambda row: row[0])]
+
+
 def _time_buckets(filtered, indices, options, fields, summary, evidence):
     minutes = int(options["bucket"])
     time_col, measure = options["group"], options["value"]
@@ -273,7 +287,7 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
             if value is not None:
                 entry["sum"] += value
                 entry["count"] += 1
-            entry["sources"].append((line, cells))
+            entry["sources"].append((line, cells, value is not None, False))
     except UserError as exc:
         return {"status": "failed", "columns": [], "rows": [], "state": fields, "summary": str(exc)}
 
@@ -286,14 +300,14 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
         rows.append({"key": hashlib.sha256(label.encode()).hexdigest(),
                      "values": {"group": label, "value": _format(value) if value is not None else "—",
                                 "count": str(entry["count"])},
-                     "evidence": [evidence(line, cells) for line, cells in entry["sources"][:EVIDENCE_PER_ROW]]})
+                     "evidence": _calculation_evidence(entry["sources"], evidence)})
     label_measure = _amount_label(measure, currency)
     summary += f"\n每 {minutes} 分钟 · {len(windows)} 个窗口 · 按 UTC 窗口起点分组，计算「{label_measure}」平均值。"
     summary += "\n无样本的窗口不填补；空数值不作为零。"
     if len(windows) > len(rows):
         summary += f" 仅显示前 {len(rows)} 个窗口。"
     if any(len(entry["sources"]) > EVIDENCE_PER_ROW for entry in windows.values()):
-        summary += f" 每组展示前 {EVIDENCE_PER_ROW} 条依据；完整内容见原始 CSV。"
+        summary += f" 每组最多展示 {EVIDENCE_PER_ROW} 条依据，优先展示参与计算的原始行；完整内容见原始 CSV。"
     result = {"state": fields, "rows": rows, "summary": summary,
               "columns": [{"key": k, "label": v} for k, v in
                           [("group", "窗口起点（UTC）"), ("value", f"{label_measure}平均值"), ("count", "样本数")]]}
@@ -385,13 +399,14 @@ def project(sources, selection, read):
             offset = _amount(cells[indices[subtract]], subtract, line, currency) if subtract else Decimal(0)
             planned = _amount(cells[indices[target]], target, line, currency) if target else None
             # A blank operand is unknown, never an implicit zero.
-            if actual is not None and offset is not None:
+            contributes = actual is not None and offset is not None
+            if contributes:
                 b["amount"] += actual - offset
                 b["count"] += 1
             if planned is not None:
                 b["plan"] += planned
                 b["plans"] += 1
-            b["rows"].append((line, cells))
+            b["rows"].append((line, cells, contributes, planned is not None))
     except UserError as exc:
         return {"status": "failed", "columns": [], "rows": [], "state": fields, "summary": str(exc)}
     displayed_measure, displayed_subtract, displayed_target = (
@@ -409,7 +424,7 @@ def project(sources, selection, read):
         if target:
             row["target"] = _format(b["plan"]) if b["plans"] else "—"
         rows.append({"key": hashlib.sha256(category.encode()).hexdigest(), "values": row,
-                     "evidence": [evidence(line, cells) for line, cells in b["rows"][:EVIDENCE_PER_ROW]]})
+                     "evidence": _calculation_evidence(b["rows"], evidence)})
     summary = f"{base_summary}\n{metric}合计：{_format(total) if inputs else '—'}"
     if target:
         summary += f" · {displayed_target}合计：{_format(total_target) if target_inputs else '—'}"
@@ -420,7 +435,7 @@ def project(sources, selection, read):
     if len(buckets) > len(rows):
         summary += f"\n界面列出前 {len(rows)} 组；合计按全部匹配行。"
     if any(len(b["rows"]) > EVIDENCE_PER_ROW for b in buckets.values()):
-        summary += f"\n每组列出前 {EVIDENCE_PER_ROW} 条依据；完整内容见原始 CSV。"
+        summary += f"\n每组最多展示 {EVIDENCE_PER_ROW} 条依据，优先展示参与计算的原始行；完整内容见原始 CSV。"
     result = {"columns": [{"key": k, "label": v} for k, v in
                           [("group", group or "范围"), ("value", _trim(metric, 100)),
                            *((("target", displayed_target),) if target else ()), ("count", "参与计算行数")]],

@@ -54,3 +54,63 @@ def test_csv_compatible_units_and_currency_conversion_still_work(header, row, ex
     read = lambda _: (",".join(("地区", *header)) + "\n" + row).encode()
     options = {**initial_selection(""), "group": "地区", "value": header[0], "subtract": header[1]}
     assert project(batch, options, read)["rows"][0]["values"]["value"] == expected
+
+
+@pytest.mark.parametrize("bucket", ["", "5"])
+def test_csv_evidence_cites_the_only_contributing_row_past_preview_limit(bucket):
+    ref = {"id": "sample", "version": 1, "name": "样本.csv"}
+    batch = [{"suffix": ".csv", "resource": ref, "sha256": "0" * 64}]
+    group = "2026-01-01T00:00:00Z"
+    raw = ("时间,数额\n" + f"{group},\n" * 20 + f"{group},75\n").encode()
+    result = project(batch, {"group": "时间", "value": "数额", "bucket": bucket}, lambda _: raw)
+    row = result["rows"][0]
+    assert (row["values"]["value"], row["values"]["count"]) == ("75", "1")
+    assert [source["locator"] for source in row["evidence"]] == ["CSV 第 22 行"]
+    assert "数额：75" in row["evidence"][0]["excerpt"]
+
+
+def test_csv_evidence_covers_both_actual_and_target_when_either_is_sparse():
+    ref = {"id": "sample", "version": 1, "name": "样本.csv"}
+    batch = [{"suffix": ".csv", "resource": ref, "sha256": "0" * 64}]
+    raw = ("组,实际,目标\n" + "A,1,\n" * 20 + "A,,6\n" + "B,,2\n" * 20 + "B,0,\n").encode()
+    result = project(batch, {"group": "组", "value": "实际", "target": "目标"}, lambda _: raw)
+    for row, physical_line in zip(result["rows"], (22, 43), strict=True):
+        assert len(row["evidence"]) == 20
+        assert row["evidence"][-1]["locator"] == f"CSV 第 {physical_line} 行"
+    assert "实际：0" in result["rows"][1]["evidence"][-1]["excerpt"]
+
+
+def test_csv_upload_action_and_saved_snapshot_keep_auditable_aggregate(store):
+    from base64 import b64encode
+    from hashlib import sha256
+    from time import monotonic, sleep
+    from yunyi_core.execution_trust import ExecutionTrust
+    from yunyi_core.resources import Resources
+    from yunyi_core.supply_analysis import SupplyAnalyses
+
+    service = SupplyAnalyses(store, Resources(store), ExecutionTrust(store), lambda *_: None)
+    raw = ("组,数额\n" + "A,\n" * 20 + "A,75\n").encode()
+
+    def completed(workspace_id):
+        deadline = monotonic() + 5
+        while True:
+            snapshot = service.get(workspace_id)["structuredAnalyses"][0]
+            if snapshot["status"] != "loading" or monotonic() >= deadline:
+                assert snapshot["status"] == "complete", snapshot["summary"]
+                return snapshot
+            sleep(0.01)
+
+    try:
+        opened = service.from_chat("打开 CSV 工作台", files=[
+            {"name": "样本.csv", "content_base64": b64encode(raw).decode()}])
+        panel = completed(opened["structured"])
+        options = {**initial_selection(""), "group": "组", "value": "数额"}
+        service.action(panel["id"], panel["version"], "csv_view", options)
+        result = completed(panel["id"])
+        assert result["version"] == panel["version"] + 1
+        row = result["rows"][0]
+        assert row["values"]["value"] == "75"
+        assert [item["locator"] for item in row["evidence"]] == ["CSV 第 22 行"]
+        assert row["evidence"][0]["sha256"] == sha256(raw).hexdigest()
+    finally:
+        service.close()

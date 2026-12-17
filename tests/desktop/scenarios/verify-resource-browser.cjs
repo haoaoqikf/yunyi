@@ -233,13 +233,30 @@ async function main() {
     const document = panel("note.md");
     await document.getByRole("button", { name: "重试" }).waitFor();
     const docFile = path.join(data, "resources", seed.document, "1.bin");
-    fs.renameSync(docFile.replace(/\.bin$/, ".saved"), docFile);
+    const originalDocument = fs.readFileSync(docFile.replace(/\.bin$/, ".saved"));
+    const truncatedDocument = originalDocument.subarray(0, originalDocument.indexOf("\n"));
+    fs.writeFileSync(docFile, truncatedDocument);
+    const readCalls = () => core.calls.filter(call => call.method === "resource.get" &&
+      call.params.id === seed.document).length;
+    const beforeRetry = readCalls();
+    await document.getByRole("button", { name: "重试" }).click();
+    await page.waitForFunction(() => document.querySelector("aside:not([hidden])")?.textContent
+      ?.includes("资源文件不完整"));
+    assert.ok(readCalls() > beforeRetry, "重试走实际核心资源读取");
+    assert.equal(await document.getByRole("link", { name: "下载文件" }).count(), 0);
+    assert.equal(await document.getByRole("heading", { name: "验收文档" }).count(), 0);
+    fs.writeFileSync(docFile, originalDocument);
     await document.getByRole("button", { name: "重试" }).click();
     await document.getByRole("heading", { name: "验收文档" }).waitFor();
     await document.getByText("完整正文。", { exact: true }).waitFor();
+    const documentDownload = page.waitForEvent("download");
+    await document.getByRole("link", { name: "下载文件" }).click();
+    const savedDocument = await documentDownload;
+    assert.equal(savedDocument.suggestedFilename(), "note.md");
+    assert.deepEqual(fs.readFileSync(await savedDocument.path()), originalDocument);
     await businessShot(page, "R03", "markdown-restored");
     await close(document);
-    pass("Markdown 文档首次读取失败后可恢复，并呈现标题及完整正文");
+    pass("Markdown 拒绝残缺预览和下载，恢复后可下载逐字节一致的原文件");
 
     await page.setViewportSize({ width: 680, height: 780 });
     await chip("three-pages.pdf").click();

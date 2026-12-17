@@ -290,8 +290,18 @@ class Resources:
         if self.root not in path.parents or not path.is_file():
             raise UserError("此资源当前不可读取。")
         with path.open("rb") as stream:
-            stream.seek(min(start, item["size"]))
-            return stream.read(min(length, MAX_RESOURCE_BYTES))
+            size = item["size"]
+            offset = min(start, size)
+            count = min(length, MAX_RESOURCE_BYTES, size - offset)
+            # A saved version is immutable. Do not let previews or downloads
+            # treat a short read as a successful end of the original file.
+            if os.fstat(stream.fileno()).st_size != size:
+                raise UserError("资源文件不完整或已变化，恢复原文件后可重试。")
+            stream.seek(offset)
+            data = stream.read(count)
+            if len(data) != count:
+                raise UserError("资源文件不完整或已变化，恢复原文件后可重试。")
+            return data
 
     def allowed(self, resource_id, version=1):
         """资源是否已关联到对话或正在执行的回答。"""

@@ -428,15 +428,18 @@ class BackgroundTasks:
         secret = None
         trust_revision = None
 
-        def cancel():
-            nonlocal cancelled
-            cancelled = True
+        def terminate_process():
             if process and process.poll() is None:
                 if os.name == "nt":
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
                                    capture_output=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
                 if process.poll() is None:
                     process.kill()
+
+        def cancel():
+            nonlocal cancelled
+            cancelled = True
+            terminate_process()
 
         def launch(_):
             nonlocal process, secret, trust_revision
@@ -491,7 +494,7 @@ class BackgroundTasks:
             except subprocess.TimeoutExpired:
                 state, diagnostic = "超时", "脚本运行超过任务超时限制。"
                 try:
-                    cancel()
+                    terminate_process()
                     process.communicate(timeout=5)
                 except (OSError, subprocess.SubprocessError):
                     log.warning("后台任务 %s 超时后停止状态待核实", id)

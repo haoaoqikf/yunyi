@@ -1,4 +1,5 @@
 import json
+import sys
 from datetime import datetime, timedelta, timezone
 from threading import Event
 from pathlib import Path
@@ -119,7 +120,15 @@ def test_daily_missed_slot_persists_without_a_fake_run_or_delivery(external_stor
 @pytest.mark.parametrize(("cancel", "expected"), [
     ("timeout", "超时"), ("pause", "已停止"), ("revoke", "已停止"), ("current-run", "已停止"),
 ])
-def test_inflight_task_stops_without_delivery(external_store, vault, cancel, expected):
+def test_inflight_task_stops_without_delivery(external_store, vault, monkeypatch, cancel, expected):
+    if not (background.shutil.which("pwsh") or background.shutil.which("powershell")):
+        # Exercise real process termination on machines without PowerShell.
+        launch = background.subprocess.Popen
+        monkeypatch.setattr(background, "check_script", lambda _: None)
+        monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable)
+        monkeypatch.setattr(background.subprocess, "Popen", lambda args, **kwargs: launch(
+            [args[0], "-c", "import time; time.sleep(120)"], **kwargs,
+        ))
     store = external_store
     trust = ExecutionTrust(store)
     trust.grant(0, {item["id"]: item["version"] for item in trust.snapshot()["capabilities"]})
@@ -145,8 +154,16 @@ def test_inflight_task_stops_without_delivery(external_store, vault, cancel, exp
             assert trust.revoke()["stop_requested"] == 1
         thread.join(10)
         assert not thread.is_alive()
-        assert tasks.get("slow")["runs"][0]["state"] == expected
+        finished = tasks.get("slow")["runs"][0]
+        assert finished["state"] == expected
+        assert finished["diagnostic"] == ("脚本运行超过任务超时限制。" if cancel == "timeout" else None)
+        assert finished["result"] is None
         assert not any(name == "reminder" for name, _ in events)
+        with store.connect() as db:
+            recorded = db.execute("""
+                SELECT detail FROM execution_audit WHERE action='finish' AND capability='background'
+            """).fetchone()
+        assert json.loads(recorded["detail"]) == {"result": expected}
     finally:
         tasks.close()
 
