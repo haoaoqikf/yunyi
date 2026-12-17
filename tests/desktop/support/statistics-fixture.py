@@ -90,6 +90,15 @@ def panel():
     }
 
 
+def histogram_boundary():
+    layout = chart("histogram", "循环小数分界", "耗时",
+                   [{"label": "样本", "samples": [0, 0.3333333, 0.3333333333333333, 1]}],
+                   y={"label": "频数", "unit": "单"}, binCount=3)
+    return "三组样本分布。\n\n" + json.dumps(
+        {"component": {"type": "panel", "title": "循环小数分界", "layout": layout}}, ensure_ascii=False,
+    )
+
+
 def multi_series_readout():
     line = chart("line", "两班检测", "时长", [
         {"label": "甲班", "points": [[1, 8], [3, None]]},
@@ -198,7 +207,9 @@ def reading_polish():
              "columns": ["供应商", "报价（万元）", "交付范围"],
              "rows": [["东湾设备", "18", "逐批验收"],
                       ["滨浦工程", "18", "厂门交货，不含安装服务且保留完整验收条款"],
-                      ["西湖运维", "22", "现场联调与项目结束后的维护"]]}
+                      ["西湖运维", "22", "现场联调与项目结束后的维护"],
+                      ["远海工程", "-1.5", "预付款抵扣"],
+                      ["新桥建设", "−12.5", "已确认的合同返款"]]}
     def reply(body, panel_title, layout):
         return json.dumps({"body":body, "component":{"type":"panel", "title":panel_title, "layout":layout}},
                           ensure_ascii=False)
@@ -283,7 +294,7 @@ def main():
         responses = [composition()]
     else:
         responses = [
-            "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(),
+            "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(), histogram_boundary(),
         ]
     def background_response(request):
         # Discovery is tested separately. Its non-streaming calls must not take a

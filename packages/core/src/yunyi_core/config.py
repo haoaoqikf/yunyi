@@ -197,24 +197,24 @@ class Config:
         item = self.item(name)
         normalized = self._validate(item, value)
         with self.lock, self.store.connect() as db:
-            before = self._state(db, item)
             if item.secret:
                 previous = self.vault.get(item.field)
                 self.vault.put(item.field, normalized)
-                changed = before["configured"] != bool(normalized)
-                old, new = _secret_label(before["configured"]), _secret_label(bool(normalized))
-                if changed:
-                    db.execute(
-                        "INSERT INTO config_change(item,origin,old,new) VALUES (?,?,?,?)",
-                        (item.name, origin, old, new),
-                    )
+                changed = bool(previous) != bool(normalized)
+                old, new = _secret_label(bool(previous)), _secret_label(bool(normalized))
                 try:
+                    if changed:
+                        db.execute(
+                            "INSERT INTO config_change(item,origin,old,new) VALUES (?,?,?,?)",
+                            (item.name, origin, old, new),
+                        )
                     db.commit()
                 except Exception:
                     # 凭据与数据库不一致时回退凭据，避免写入看似成功。
                     self.vault.put(item.field, previous or "")
                     raise
             else:
+                before = self._state(db, item)
                 changed = self._set_plain(db, item, normalized, before["value"], origin)
         return {
             "item": item.name,

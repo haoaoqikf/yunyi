@@ -7,14 +7,14 @@ import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from "lucide-react";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
 const parenthesizedUnit = /^(.*?)([（(][^（）()]{1,8}[）)])$/u;
-const writtenNumber = /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%％]?)$/;
+const writtenNumber = /^([+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%％]?)$/;
 const absent = /^(?:—|–|-)?$/u;
 
 function decimalParts(value: string) {
   const [whole, fraction = ""] = writtenNumber.exec(value.trim())![1].split(".");
-  const integer = whole.replace(/^[+-]|,/g, "").replace(/^0+/, "");
+  const integer = whole.replace(/^[+−-]|,/g, "").replace(/^0+/, "");
   const decimals = fraction.replace(/0+$/, "");
-  const sign = !integer && !decimals ? 0 : whole.startsWith("-") ? -1 : 1;
+  const sign = !integer && !decimals ? 0 : /^[-−]/.test(whole) ? -1 : 1;
   return { integer, decimals, sign };
 }
 

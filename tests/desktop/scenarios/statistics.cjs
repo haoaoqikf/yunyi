@@ -472,6 +472,35 @@ async function statistics(page) {
     Array.from(row.cells, cell => cell.textContent.trim()))), [["甲班","1","8"],["甲班","3","—"],["乙班","1","11"],["乙班","3","16"]]);
   await dualReadout.getByRole("button",{name:/^选择 乙班 · 1 · 读数（次） 11$/}).press("Enter");
   await dual.getByText(/已选：乙班.*1.*11/).waitFor();
+  await page.evaluate(() => {
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    window.HistogramPaintedIntervals = new Set();
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (this.canvas.closest('figure[aria-label="循环小数分界"]')) {
+        window.HistogramPaintedIntervals.add(text);
+      }
+      return fill.call(this, text, ...args);
+    };
+  });
+  await input.fill("显示三个区间的样本频数。");
+  await input.press("Enter");
+  const recurringFigure = page.getByRole("figure", {name: "循环小数分界", exact: true});
+  await recurringFigure.getByLabel("图表选项", {exact: true}).click();
+  await page.getByRole("menuitemcheckbox", {name: "数据", exact: true}).click();
+  const recurring = recurringFigure.getByRole("table", {name: "图表数据", exact: true});
+  assert.deepEqual(await recurring.getByRole("row").evaluateAll(rows =>
+    rows.slice(1).map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent))), [
+    ["[0, 1/3)", "3"], ["[1/3, 2/3)", "0"], ["[2/3, 1]", "1"],
+  ], "循环小数边界不能舍入为被分到左箱的真实样本");
+  await recurring.getByRole("button", { name: /1\/3.*3$/ }).first().press("Enter");
+  await recurringFigure.getByText("已选：[0, 1/3) · 3 单", { exact: true }).waitFor();
+  const recurringCanvas = recurringFigure.locator(".plot canvas").first();
+  await recurringCanvas.waitFor();
+  const bounds = await recurringCanvas.boundingBox();
+  await recurringCanvas.hover({position: {x: bounds.width / 5, y: bounds.height / 2}});
+  await page.waitForFunction(() => window.HistogramPaintedIntervals.has("[0, 1/3)"));
+  console.log("PASS 直方图循环小数箱线分界：读取、悬浮和选中显示同一个精确区间");
+
   console.log("PASS 真实核心统计面板：不等距折线、组合图、直方图精确计数、热力图缺失、饼/环、箱线、漏斗、瀑布、桑基、关系和矩形树图；数据和选择带单位");
 }
 

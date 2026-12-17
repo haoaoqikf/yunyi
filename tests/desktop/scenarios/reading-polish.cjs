@@ -69,6 +69,9 @@ async function readingPolish(page, calls) {
     return;
   }
   await table.getByRole("button",{name:"报价（万元）",exact:true}).click();
+  assert.match(await table.getByRole("row").nth(1).innerText(), /新桥建设.*−12\.5/s,
+    "数学负号不能把金额退化成文字排序，最小的负金额必须排第一");
+  assert.match(await table.getByRole("row").nth(2).innerText(), /远海工程.*-1\.5/s);
   await table.getByRole("button",{name:"报价（万元）",exact:true}).click();
   assert.match(await table.getByRole("row").nth(1).innerText(),/西湖运维/);
   await capture("04-table-wide");
@@ -78,6 +81,7 @@ async function readingPolish(page, calls) {
   await records.waitFor();
   assert.equal(await table.count(), 0, "隐藏的宽表不能重复进入无障碍树");
   assert.match(await records.locator("li").first().locator(".disclosure-trigger").innerText(),/西湖运维/);
+  assert.match(await records.locator("li").last().locator(".disclosure-trigger").innerText(), /新桥建设.*−12\.5/s);
   const quotes = records.locator("li").filter({hasText:"滨浦工程"});
   const trigger = quotes.locator(".disclosure-trigger");
   await trigger.press("Enter");
