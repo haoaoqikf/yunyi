@@ -37,7 +37,9 @@ const metrics = {
 } as const;
 const names = { CHN: "中国", JPN: "日本", KOR: "韩国" } as const;
 const countries: Country[] = ["CHN", "JPN", "KOR"];
-const figures = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
+// The workbench source retains up to cents. Keep that precision in the
+// summary and chart readout without adding trailing zeroes to whole values.
+const figures = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 
 export function WorkbenchFilters({ snapshot, update }: { snapshot: WorkbenchSnapshot; update: WorkbenchUpdate }) {
   const [first, setFirst] = useState(String(snapshot.start));
@@ -179,7 +181,8 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
   ).sort((a,b) => b.value - a.value);
   const missingReadings = readings.filter(item => typeof item.value !== "number").map(item => item.name);
   const high = comparisons[0], low = comparisons.at(-1);
-  const gap = high && low && comparisons.length > 1 ? high.value - low.value : undefined;
+  const gap = high && low && comparisons.length > 1
+    ? (Math.round(high.value * 100) - Math.round(low.value * 100)) / 100 : undefined;
   const action = async (patch: WorkbenchPatch) => {
     setWaiting(true); setNotice("");
     try { await update(patch); }

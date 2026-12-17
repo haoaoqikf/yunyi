@@ -126,13 +126,24 @@ async function discovery(page, { calls, request, restart, events, deliverDiscove
   const card = await panel.boundingBox(), firstChat = await chat.boundingBox();
   assert.ok(card && firstChat && card.x > 0 && firstChat.x === 0, "发现内嵌在主区，而不是占用左栏");
   assert(await panel.evaluate(el => el.parentElement.matches(".thread")), "发现属于内容流");
-  await panel.getByRole("button", {name:`查看发现：${headline}`, exact:true}).click();
+  const inspect = scope => scope.getByRole("button", {name:`查看发现：${headline}`, exact:true});
   const detail = page.getByRole("region", {name:"发现详情", exact:true});
-  await detail.getByRole("heading", {name:headline, exact:true}).waitFor();
-  assert.equal(await panel.isVisible(), false);
-  assert.equal(writes(), before, "查看发现不提交问题");
-  await page.getByRole("button", {name:"返回对话",exact:true}).click();
+  const heading = detail.getByRole("heading", {name:headline, exact:true});
+  async function checkDetailReturn(scope) {
+    await inspect(scope).press("Enter");
+    await heading.waitFor();
+    assert(await heading.evaluate(el=>el===document.activeElement),"键盘打开发现详情后焦点应落在标题");
+    await page.keyboard.press("Escape");
+    await inspect(scope).waitFor();
+    assert(await inspect(scope).evaluate(el=>el===document.activeElement),"离开发现详情后回到原推荐卡");
+  }
+  await checkDetailReturn(panel);
+  await page.getByRole("button",{name:/^发现 \d+$/}).press("Enter");
+  const discoveryList=page.getByRole("region",{name:"发现列表",exact:true});
+  await checkDetailReturn(discoveryList);
+  await page.keyboard.press("Escape");
   await panel.waitFor();
+  assert.equal(writes(), before, "查看发现不提交问题");
   async function checkVisualOrder() {
     await page.waitForFunction(el => {
       const title = el.querySelector("h4"), label = el.querySelector("h2"), action = el.querySelector(".discovery-fill");

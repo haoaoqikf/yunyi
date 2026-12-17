@@ -582,3 +582,78 @@ def test_successful_manual_run_clears_previous_launch_error_without_consuming_sc
         assert app.handlers["background.get"](id="launch-recovery")["due"] == start.isoformat()
     finally:
         app.close()
+
+
+def test_first_sample_recovers_after_prelaunch_failure_and_restart(
+    external_store, vault, monkeypatch,
+):
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.service import Service
+
+    stamp = datetime(2026, 12, 20, 2, tzinfo=timezone.utc)
+    original = stamp
+    monkeypatch.setattr(background, "now", lambda: stamp)
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    available = False
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable if available else None)
+
+    launch = background.subprocess.Popen
+    def probe(args, **kwargs):
+        event = {"kind": "event", "version": 1, "id": "fixture", "source": "local-device",
+                 "subject": "physical-memory", "type": "recovered", "time": stamp.isoformat(),
+                 "facts": {"usage_percent": 40, "threshold_percent": 80}}
+        return launch([args[0], "-c", f"print({json.dumps(event)!r})"], **kwargs)
+
+    monkeypatch.setattr(background.subprocess, "Popen", probe)
+    steps = [
+        {"kind": "tool", "name": "configure_background_task",
+         "args": {"name": "内存监控", "delivery": "notification",
+                  "observation": "physical_memory", "threshold": 80}},
+        {"kind": "text", "text": "已登记监控。"},
+    ]
+
+    emitted = []
+    def open_app():
+        app = Service(external_store.path.parent, lambda *args: emitted.append(args),
+                      vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        return app
+
+    with FakeProvider("openai", steps) as provider:
+        app = open_app()
+        try:
+            app.trust.grant(0, {entry["id"]: entry["version"] for entry in app.trust.snapshot()["capabilities"]})
+            app.handlers["provider.save"](
+                config={"name": "回环", "api": "openai", "base_url": provider.base_url,
+                        "models": [{"id": "fake"}]}, key="fixture-key", active_model="fake",
+            )
+            source = app.handlers["chat.send"](text="持续监控内存，使用率超80%告诉我。")["id"]
+            task = f"task-{source}"
+            app.background.tick()
+            before = app.handlers["background.get"](id=task)
+            assert before["first_sample"] == {"state": "失败", "reason": "找不到 PowerShell。"}
+            assert before["due"] == original.isoformat()
+            assert before["runs"] == []
+            with app.store.connect() as db:
+                reserved = db.execute("SELECT first_run FROM background_setup WHERE source=?", (source,)).fetchone()[0]
+
+            app.close()
+            app = open_app()
+            assert app.handlers["background.get"](id=task)["first_sample"] == before["first_sample"]
+            stamp += timedelta(minutes=1)
+            available = True
+            app.background.tick()
+            active = app.background.running.get(task)
+            if active:
+                active[0].join(5)
+                assert not active[0].is_alive()
+
+            after = app.handlers["background.get"](id=task)
+            assert after["first_sample"] == {"state": "完成", "reason": None}
+            assert [(item["id"], item["scheduled"]) for item in after["runs"]] == [(reserved, original.isoformat())]
+            assert after["due"] == (stamp + timedelta(minutes=1)).isoformat()
+            assert after["observations"][0]["facts"]["usage_percent"] == 40
+            assert not any(name == "reminder" for name, *_ in emitted)
+        finally:
+            app.close()

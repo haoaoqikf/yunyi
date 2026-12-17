@@ -304,6 +304,7 @@ export default function App() {
   const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; presentation?: HistoryPresentation; visit: number }
     | { kind: "tasks" } | { kind:"execution"; question:number } | { kind:"discoveries" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
   const discoveryFromList = useRef(false);
+  const discoveryReturn = useRef<string | undefined>(undefined);
   const beforeDiscoveries = useRef<typeof utility>(null);
   const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number; trigger?: HTMLElement } | null>(null);
   const utilityVisit = useRef(0);
@@ -936,6 +937,7 @@ export default function App() {
     beforeDiscoveries.current = null;
   }
   function closeUtility() { invalidateNavigation();
+    if (utility?.kind === "discovery") discoveryReturn.current = utility.item;
     if (utility?.kind === "discoveries") { leaveDiscoveries(); return; }
     if (utility?.kind === "discovery" && discoveryFromList.current) {
       discoveryFromList.current = false;
@@ -968,6 +970,17 @@ export default function App() {
     const view = thread.current;
     if (view && (!previous || !restoreReadingAnchor(view, previous))) view.scrollTop = top;
     (trigger?.isConnected ? trigger : editor.current)?.focus({ preventScroll: true });
+  }, [utility]);
+  useLayoutEffect(() => {
+    const id = discoveryReturn.current;
+    const root = layoutRoot.current;
+    if (!id || utility?.kind === "discovery" || !root) return;
+    discoveryReturn.current = undefined;
+    const target = Array.from(root.querySelectorAll<HTMLElement>("[data-discovery-inspect]"))
+      .find(el => el.dataset.discoveryInspect === id && el.getClientRects().length);
+    const heading = Array.from(root.querySelectorAll<HTMLElement>("[data-discovery-heading]"))
+      .find(el => el.getClientRects().length);
+    (target ?? heading)?.focus();
   }, [utility]);
   useEffect(() => {
     if (utility?.kind === "history" && decisionPending) setUtility(null);
@@ -2296,7 +2309,7 @@ export default function App() {
           item={data.discovery?.items.find(item => item.id === utility.item)}
           draftBlocked={Boolean(input || drafts.length || focus || panelFocus)}
           onSource={url => { setShowUtilityResource(true); contentHost.openWeb(url); }}
-          onChoose={draft => { chooseSuggestion(draft); closeUtility(); requestAnimationFrame(() => editor.current?.focus()); }} />}
+          onChoose={draft => { chooseSuggestion(draft); closeUtility(); discoveryReturn.current = undefined; requestAnimationFrame(() => editor.current?.focus()); }} />}
         {utility.kind === "background" && <WorkspaceBackground key={utility.visit}
           initial={utility.task} online={online} tasks={data.background ?? []}
           canEdit={!input && !drafts.length && !focus && !panelFocus}

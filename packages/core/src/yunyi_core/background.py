@@ -429,7 +429,7 @@ class BackgroundTasks:
     def _pending_sample(self, row):
         with self.store.connect() as db:
             pending = db.execute("""SELECT first_run FROM background_setup s
-                WHERE task=? AND revision=? AND first_run IS NOT NULL AND start_error IS NULL
+                WHERE task=? AND revision=? AND first_run IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM background_run WHERE id=s.first_run)""",
                 (row["id"], row["revision"])).fetchone()
         return pending["first_run"] if pending else None
@@ -474,6 +474,10 @@ class BackgroundTasks:
                 db.execute("INSERT INTO background_run(id,task,state,scheduled) VALUES (?,?,'运行中',?)",
                            (run, id, stamp.isoformat() if manual else row["due"]))
                 if not manual:
+                    # The reserved first sample now has a real run record.
+                    # A previous pre-launch error is no longer authoritative.
+                    db.execute("UPDATE background_setup SET start_error=NULL WHERE first_run=? AND start_error IS NOT NULL",
+                               (run,))
                     db.execute("UPDATE background_task SET due=? WHERE id=?", (due.isoformat() if due else None, id))
             try:
                 secret = self.vault.get(f"task_secret:{id}")

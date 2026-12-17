@@ -1,6 +1,6 @@
 import { m } from "motion/react";
 import { EnteringRail, RailGroup, RailItems, railRowMotion, useSurfaceTiming } from "./design-system/SurfaceMotion";
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { WebLink } from "./webLink";
@@ -37,7 +37,7 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onIn
   return (
     <EnteringRail className="discovery-panel" aria-labelledby="discovery-heading">
       <header className="discovery-header">
-        <h2 id="discovery-heading" ref={heading} tabIndex={-1}>发现</h2>
+        <h2 id="discovery-heading" data-discovery-heading ref={heading} tabIndex={-1}>发现</h2>
         <Button variant="quiet" className="discovery-ignore" disabled={busy} onClick={() => dismiss()}>全部忽略</Button>
       </header>
       {draftBlocked && <p className="discovery-hint">已有草稿，清空后可填入建议。</p>}
@@ -66,7 +66,7 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onIn
                   {action} <Icon name="forward" size="small" />
                 </Button>
                 <div className="discovery-secondary">
-                  <Button variant="quiet" className="discovery-ignore" aria-label={`查看发现：${item.title}`}
+                  <Button variant="quiet" className="discovery-ignore" aria-label={`查看发现：${item.title}`} data-discovery-inspect={item.id}
                     onClick={() => onInspect(item.id)}>详情</Button>
                   <Button variant="quiet" className="discovery-ignore" disabled={busy}
                     aria-label={`忽略：${item.title}`} onClick={() => dismiss(item.id)}>忽略</Button>
@@ -87,10 +87,12 @@ export function DiscoveryDetail({item, draftBlocked, onChoose, onSource}: {
   onChoose: (text: string) => void;
   onSource: (url: string) => void;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { heading.current?.focus({preventScroll:true}); },[item?.id]);
   return <section className="workspace-utility" aria-label="发现详情">
     <div className="utility-reading discovery-detail">
       <p className="utility-kicker">发现</p>
-      <h2 className="history-title">{item?.title ?? "这条发现已不可用"}</h2>
+      <h2 className="history-title" ref={heading} tabIndex={-1}>{item?.title ?? "这条发现已不可用"}</h2>
       {item && <>
         <p>{item.reason}</p>
         {item.evidence && <div className="discovery-detail-evidence"><h3>依据</h3><p>{item.evidence}</p></div>}
