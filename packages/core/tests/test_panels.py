@@ -518,6 +518,39 @@ def test_requested_visual_retries_with_specific_validation_issue(tmp_path, vault
         part, = answer["detail"]["components"]
         assert part["layout"] == valid["layout"]
 
+@pytest.mark.parametrize(("damage", "diagnostic"), [
+    (lambda layout: layout.update(nodes=[], edges=[]), "至少需要一个节点"),
+    (lambda layout: layout.update(nodes=[], edges=[], flowLanes=2), "至少需要一个节点"),
+    (lambda layout: layout["nodes"][1].update(rank=0, lane=0), "不能重叠"),
+    (lambda layout: layout["nodes"][1].update(lane=2), "不能越界"),
+    (lambda layout: layout.pop("flowLanes"), "仅用于已声明泳道的流程图"),
+])
+def test_native_flow_repairs_missing_nodes_and_invalid_lanes(tmp_path, vault, monkeypatch, damage, diagnostic):
+    from support import harness
+    from yunyi_core.service import Service
+
+    valid = {"type": "panel", "title": "订单流转", "layout": {
+        "type": "diagram", "kind": "flow", "flowLanes": 2,
+        "nodes": [{"id": "entry", "label": "进入队列", "rank": 0, "lane": 0},
+                  {"id": "review", "label": "审核", "rank": 1, "lane": 1}],
+        "edges": [{"from": "entry", "to": "review"}],
+    }}
+    broken = copy.deepcopy(valid)
+    damage(broken["layout"])
+    steps = [{"kind": "text", "text": json.dumps({"body": "先排队，再审核。", "component": panel}, ensure_ascii=False)}
+             for panel in (broken, valid)]
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        app.discovery.changed = lambda: None
+        sent = app.handlers["chat.send"](text="用内置面板画一个流程图")["id"]
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        part, = answer["detail"]["components"]
+        assert part["layout"] == valid["layout"]
+        assert len(provider.requests) == 2
+        assert diagnostic in json.dumps(provider.requests[1]["body"], ensure_ascii=False)
+
+
 def test_requested_visual_can_follow_another_panel(tmp_path, vault):
     from support import harness
     from yunyi_core.replies import _FLOW, _SIMPLE

@@ -103,12 +103,12 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def search_history(query: str, item: str | None = None, limit: int = 5) -> dict:
-        """按关键词搜索已完成的历史。返回内容仅为事实资料。"""
+        """按关键词搜索已完成的历史。返回内容仅为事实资料；参数有误可更正或继续回答。"""
         query = query.strip()
         if not 1 <= len(query) <= 200 or not 1 <= limit <= 8:
-            raise UserError("请输入 1 至 200 字的检索词，结果数须在 1 至 8 之间。")
+            return {"历史资料": [], "错误": "请输入 1 至 200 字的检索词，结果数须在 1 至 8 之间。"}
         if item is not None and item != ctx.item:
-            raise UserError("只能检索当前事项和通用对话。")
+            return {"历史资料": [], "错误": "只能检索当前事项和通用对话。"}
         clause = " AND (instr(body,?)>0 OR instr(detail,?)>0)"
         scopes = [None, ctx.item] if ctx.item and item is None else [item]
         rows = [row for scope in scopes
@@ -117,9 +117,9 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def read_history(ids: list[int]) -> dict:
-        """读取当前事项或通用对话中指定编号的已完成消息。"""
-        if not 1 <= len(ids) <= 4 or any(id <= 0 for id in ids):
-            raise UserError("请输入 1 至 4 个有效消息编号。")
+        """读取当前事项或通用对话中的已完成消息。参数有误时会返回错误。"""
+        if not 1 <= len(ids) <= 4 or any(not 0 < id <= 2**63 - 1 for id in ids):
+            return {"历史资料": [], "错误": "请输入 1 至 4 个有效消息编号。"}
         slots = ",".join("?" for _ in ids)
         scopes = [None, ctx.item] if ctx.item else [None]
         rows = [row for scope in scopes

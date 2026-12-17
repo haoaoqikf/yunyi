@@ -97,7 +97,12 @@ async function progress(page) {
   assert.equal(await stop.count(),0);
   await send("建立后台任务，每小时查验，不需要通知");
   await status.getByText("已交给后台",{exact:true}).waitFor();
-  await status.getByRole("button",{name:"查看进度",exact:true}).click();
+  const backgroundProgress = status.getByRole("button",{name:"查看进度",exact:true});
+  await backgroundProgress.focus();
+  await page.waitForTimeout(8300);
+  assert(await backgroundProgress.isVisible(), "正在用键盘操作的后台任务快捷入口不应到时消失");
+  assert(await backgroundProgress.evaluate(el=>el===document.activeElement), "查看进度必须保留焦点");
+  await page.keyboard.press("Enter");
   await page.getByText("每小时查验",{exact:true}).first().waitFor();
   console.log("PASS 等待提示、正文先出现、网页先可操作，停住后保留产物并可重连，首个状态 "+immediate+"ms");
 }
