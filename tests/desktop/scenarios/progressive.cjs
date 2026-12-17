@@ -240,6 +240,16 @@ async function progressive(page, { data, holdResponse }) {
   await dialog.getByRole("textbox", {name:"显示名称"}).fill("前端验收供应商");
   await dialog.getByRole("textbox", {name:"API 地址"}).fill("https://example.test");
   await dialog.getByRole("textbox", {name:"模型 ID"}).fill("acceptance-test-model");
+  const modelIds = dialog.getByRole("textbox", { name: "模型 ID", exact: true });
+  await dialog.getByRole("button", { name: "添加模型", exact: true }).press("Enter");
+  const newModel = modelIds.nth(1);
+  await newModel.waitFor();
+  assert.ok(await newModel.evaluate(node => node === document.activeElement),
+    "键盘添加模型后应可在新行直接输入");
+  await page.keyboard.type("second-draft-model");
+  assert.equal(await newModel.inputValue(), "second-draft-model");
+  assert.equal(await modelIds.first().inputValue(), "acceptance-test-model");
+  console.log("PASS 键盘添加模型立即进入新模型 ID，原草稿保留");
   await page.setViewportSize({width:390,height:740});
   assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
   await businessShot(page, "S02", "narrow-provider-editor");

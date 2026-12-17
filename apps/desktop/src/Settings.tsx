@@ -136,6 +136,13 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
     }
   }, [busy]);
   const fieldBase = useId();
+  const addedModel = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (addedModel.current === null) return;
+    const index = addedModel.current;
+    addedModel.current = null;
+    document.getElementById(`${fieldBase}-model-${index}`)?.focus();
+  }, [draft.models.length, fieldBase]);
   type NumericField = "size" | "output";
   const [fieldError, setFieldError] = useState<{ index: number; field: NumericField; message: string }>();
   const fieldId = (index: number, field: NumericField) => `${fieldBase}-${index}-${field}`;
@@ -240,7 +247,8 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
           </details>
           <h4>模型配置</h4>
           {draft.models.map((m, i) => <div className="settings-model" key={i}>
-            <label>模型 ID<Input required value={m.id} onChange={(e) => changeModel(i, { id: e.target.value })} /></label>
+            <label>模型 ID<Input id={`${fieldBase}-model-${i}`} required value={m.id}
+              onChange={(e) => changeModel(i, { id: e.target.value })} /></label>
             <label>上下文窗口<NumberInput {...errorProps(i, "size")} aria-label="上下文窗口" step="any" min="0" placeholder="256" value={m.size}
               onChange={(e) => changeModel(i, { size: e.target.value })} />{inlineError(i, "size")}</label>
             <label>单位<Select value={m.unit} onChange={(e) => {
@@ -261,7 +269,10 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
               setDraft({ ...draft, models: draft.models.filter((_, j) => i !== j) });
             }}>移除模型</Button>}
           </div>)}
-          <Button variant="quiet" onClick={() => setDraft({ ...draft, models: [...draft.models, newModel()] })}>添加模型</Button>
+          <Button variant="quiet" onClick={() => {
+            addedModel.current = draft.models.length;
+            setDraft({ ...draft, models: [...draft.models, newModel()] });
+          }}>添加模型</Button>
         </>}
       </fieldset>
       </div>

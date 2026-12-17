@@ -118,3 +118,37 @@ def test_semantic_extension_keeps_the_actual_answer(tmp_path, vault):
         result = app.handlers["chat.send"](text="这里哪里不一样？")
         assert result["workspace_view"] == "extend_current"
         assert app.handlers["timeline"]()["messages"][-1]["body"] == "补充说明：起点不相同。"
+
+
+def test_history_search_finds_unicode_questions_answers_and_filenames(tmp_path, vault):
+    from yunyi_core.storage import message
+
+    with harness(tmp_path, vault) as (app, provider):
+        with app.store.connect() as db:
+            ask_id = message(db, "用户", "MÜNCHEN 路线")
+            ascii_id = message(db, "用户", "ASCII 记录")
+            answer_id = message(db, "用户", "找研究资料")
+            message(db, "云仪", "目录里有一条 Straße", reply_to=answer_id)
+            long_answer_id = message(db, "用户", "查较长的内容")
+            message(db, "云仪", "ß" * 210 + " NORTH 原文", reply_to=long_answer_id)
+            file_id = message(db, "用户", "登记一份附件")
+        filename = "ÉTUDE.TXT"
+        app.resources.register_for_message(file_id, b"fixture", filename)
+
+        for query, id, match, original in (
+            ("münchen", ask_id, "question", "MÜNCHEN 路线"),
+            ("münchen 路线", ask_id, "question", "MÜNCHEN 路线"),
+            ("ascii", ascii_id, "question", "ASCII 记录"),
+            ("strasse", answer_id, "answer", "目录里有一条 Straße"),
+            ("étude.txt", file_id, "file", filename),
+            ("e\u0301tude.txt", file_id, "file", filename),
+        ):
+            items = app.handlers["history.search"](query=query)["history"]["items"]
+            assert [(item["id"], item["match"], item["excerpt"]) for item in items] == [
+                (id, match, original),
+            ], query
+        hit, = app.handlers["history.search"](query="north")["history"]["items"]
+        assert hit["id"] == long_answer_id
+        assert hit["excerpt"].startswith("…")
+        assert hit["excerpt"].endswith("NORTH 原文")
+        assert provider.requests == []

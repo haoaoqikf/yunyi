@@ -1,3 +1,4 @@
+from datetime import datetime
 from io import BytesIO
 
 import pytest
@@ -75,3 +76,32 @@ def test_filter_refuses_to_guess_date_column_and_discloses_preview_bounds():
     raw = ("日期,金额\n" + "2026-12,10\n" * 125).encode()
     result = preview("表.csv", raw)
     assert result["truncated"] and len(result["rows"]) == 120
+
+
+@pytest.mark.parametrize("clock", ["99:15", "23:60", "23:59:60"])
+def test_month_filter_rejects_invalid_times_and_keeps_the_original_table(tmp_path, vault, clock):
+    with harness(tmp_path, vault) as (app, provider):
+        raw = f"日期,金额\n2026-09-01 09:05,25\n2026-12-01 {clock},44\n".encode()
+        ref = app.resources.register(raw, "营收.csv")
+        with app.store.connect() as db:
+            old = message(db, "云仪", "已有原表")
+        app.resources.attach(old, ref["id"])
+        args = {"id": ref["id"], "version": ref["version"]}
+        with pytest.raises(UserError, match="未筛选原表"):
+            app.handlers["resource.preview_table"](**args, months=3)
+        origin = app.handlers["resource.preview_table"](**args)
+        assert origin["rows"] == [["2026-09-01 09:05", "25"], [f"2026-12-01 {clock}", "44"]]
+        assert app.resources.read(ref["id"], ref["version"]) == raw
+        assert not provider.requests
+
+
+def test_month_filter_accepts_valid_excel_time_with_milliseconds():
+    book = Workbook()
+    book.active.append(("日期", "金额"))
+    book.active.append((datetime(2026, 9, 2, 8, 9), 25))
+    book.active.append((datetime(2026, 12, 2, 23, 59, 59, 125000), 44))
+    out = BytesIO()
+    book.save(out)
+    filtered = preview("营收.xlsx", out.getvalue(), months=3)
+    assert filtered["rows"] == [["2026-12-02 23:59:59.125000", "44"]]
+    assert filtered["filter_note"].startswith("2026-10 至 2026-12")

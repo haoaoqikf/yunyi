@@ -16,6 +16,10 @@ from .errors import UserError
 SUFFIXES = {".csv", ".xlsx"}
 MAX_BYTES = 8 * 1024 * 1024
 MAX_ROWS, MAX_COLUMNS = 120, 20
+_FILTER_DATE = re.compile(
+    r"(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2})(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9]"
+    r"(?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?)?"
+)
 
 
 def preview(name, raw, sheet=0, months=0):
@@ -71,7 +75,7 @@ def preview(name, raw, sheet=0, months=0):
 
         def month(row):
             cell = str(row[column]).strip() if column < len(row) else ""
-            found = re.fullmatch(r"(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?)?", cell)
+            found = _FILTER_DATE.fullmatch(cell)
             if not found:
                 return None
             year, part = int(found[1]), int(found[2])

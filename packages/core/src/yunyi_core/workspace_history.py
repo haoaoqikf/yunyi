@@ -1,6 +1,8 @@
 """Read-only history over existing messages and registered resource references."""
+from bisect import bisect_right
 import json
 import re
+import unicodedata
 
 from .errors import UserError
 from .resources import Resources
@@ -29,34 +31,41 @@ WITH latest_replies AS (
 """
 
 
+def _fold(text):
+    return unicodedata.normalize("NFC", text.casefold())
+
+
 def search(db, query="", before=None):
     if not isinstance(query, str) or len(query) > 120:
         raise UserError("历史搜索最多 120 个字符。")
     if before is not None and (type(before) is not int or before <= 0):
         raise UserError("历史分页位置无效。")
-    terms = json.dumps(query.casefold().split()[:12], ensure_ascii=False)
-    normalized = query.strip().casefold()
+    # SQLite lower() only folds ASCII; use the same normalization for the
+    # query and stored text without moving ranking or pagination out of SQL.
+    db.create_function("history_fold", 1, _fold, deterministic=True)
+    normalized = _fold(query.strip())
+    terms = json.dumps(normalized.split()[:12], ensure_ascii=False)
     rows = db.execute(_TURNS + """
       , candidates AS (
         SELECT t.*,
           (SELECT v.name FROM message_resource mr JOIN resource_version v
            ON v.id=mr.resource AND v.version=mr.version
-           WHERE mr.message IN (t.question,t.reply) AND ? <> '' AND (instr(lower(v.name),?)>0 OR instr(?,lower(v.name))>0)
+           WHERE mr.message IN (t.question,t.reply) AND ? <> '' AND (instr(history_fold(v.name),?)>0 OR instr(?,history_fold(v.name))>0)
            ORDER BY v.name LIMIT 1) AS filename
         FROM grouped_turns t
         WHERE NOT EXISTS (
           SELECT 1 FROM json_each(?) word
-          WHERE instr(replace(lower(t.title),' ',''),word.value)=0
-            AND instr(replace(lower(t.answer),' ',''),word.value)=0
+          WHERE instr(replace(history_fold(t.title),' ',''),word.value)=0
+            AND instr(replace(history_fold(t.answer),' ',''),word.value)=0
             AND NOT EXISTS (
               SELECT 1 FROM message_resource mr
               JOIN resource_version v ON v.id=mr.resource AND v.version=mr.version
-              WHERE mr.message IN (t.question,t.reply) AND instr(lower(v.name),word.value)>0
+              WHERE mr.message IN (t.question,t.reply) AND instr(history_fold(v.name),word.value)>0
             )
         )
       ), ranked AS (
         SELECT *, CASE WHEN filename IS NOT NULL THEN 3
-                       WHEN ?<>'' AND instr(lower(title),?)>0 THEN 2
+                       WHEN ?<>'' AND instr(history_fold(title),?)>0 THEN 2
                        ELSE 1 END AS score
         FROM candidates
       ), hits AS (
@@ -82,8 +91,14 @@ def search(db, query="", before=None):
                   (row["matched_title"] if row["score"] == 2 else row["answer"]))
         # Excerpts are plain text, never a second rendered copy of the answer or an internal URI.
         source = " ".join(re.sub(r"resource:[^\s)]+", "", source).split())
-        start = next((pos for word in query.casefold().split() if
-                      (pos := source.casefold().find(word)) >= 0), 0)
+        folded_source = _fold(source)
+        start = next((pos for word in normalized.split() if
+                      (pos := folded_source.find(word)) >= 0), 0)
+        if start and not source.isascii():
+            # Folding may expand ß or compose accents, so its offsets cannot
+            # be used directly to trim the original, user-readable excerpt.
+            start = bisect_right(range(len(source) + 1), start,
+                                 key=lambda index: len(_fold(source[:index]))) - 1
         start = max(0, start - 30)
         excerpt = ("…" if start else "") + source[start:start+139] + ("…" if len(source) > start+139 else "")
         items.append({"kind": row["kind"], "id": row["identity"], "title": row["title"][:280],
