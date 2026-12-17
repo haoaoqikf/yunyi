@@ -7,30 +7,27 @@ import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from "lucide-react";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
 const parenthesizedUnit = /^(.*?)([（(][^（）()]{1,8}[）)])$/u;
-const writtenNumber = /^([+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%％]?)$/;
+const writtenNumber = /^([+−-]?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+))(?:[eE]([+−-]?\d+))?([%％]?)$/;
 const absent = /^(?:—|–|-)?$/u;
 
 function decimalParts(value: string) {
-  const [whole, fraction = ""] = writtenNumber.exec(value.trim())![1].split(".");
-  const integer = whole.replace(/^[+−-]|,/g, "").replace(/^0+/, "");
-  const decimals = fraction.replace(/0+$/, "");
-  const sign = !integer && !decimals ? 0 : /^[-−]/.test(whole) ? -1 : 1;
-  return { integer, decimals, sign };
-}
-
-function compareDigits(left: string, right: string) {
-  return left < right ? -1 : left > right ? 1 : 0;
+  const [, mantissa, exponent] = writtenNumber.exec(value.trim())!;
+  const [whole, fraction = ""] = mantissa.replace(/^[+−-]|,/g, "").split(".");
+  const digits = whole + fraction;
+  const leading = digits.match(/^0*/)![0].length;
+  const significant = digits.slice(leading).replace(/0+$/, "");
+  const sign = !significant ? 0 : /^[-−]/.test(mantissa) ? -1 : 1;
+  // Compare scale and significant digits without materializing exponent-sized strings.
+  const magnitude = sign ? BigInt(whole.length - leading) + BigInt((exponent ?? "0").replace("−", "-")) : 0n;
+  return {significant, sign, magnitude};
 }
 
 function compareNumbers(left: string, right: string) {
-  // Preserve displayed decimal precision instead of rounding two distinct
-  // observations to the same IEEE-754 number before sorting.
   const a = decimalParts(left), b = decimalParts(right);
-  return a.sign !== b.sign ? a.sign - b.sign : a.sign * (
-    a.integer.length - b.integer.length
-      || compareDigits(a.integer, b.integer)
-      || compareDigits(a.decimals, b.decimals)
-  );
+  if (a.sign !== b.sign) return a.sign - b.sign;
+  const magnitude = a.magnitude < b.magnitude ? -1 : a.magnitude > b.magnitude ? 1 : 0;
+  const significand = a.significant < b.significant ? -1 : a.significant > b.significant ? 1 : 0;
+  return a.sign * (magnitude || significand);
 }
 
 /** Use a numeric column only when every present value has the same numeric format and unit. */
@@ -41,8 +38,8 @@ export function tableNumericColumns(columns: readonly unknown[], rows: readonly 
       const value = row[column]?.trim() ?? "";
       if (absent.test(value)) continue;
       const match = writtenNumber.exec(value);
-      if (!match || (percent !== undefined && percent !== Boolean(match[2]))) return false;
-      percent = Boolean(match[2]);
+      if (!match || (percent !== undefined && percent !== Boolean(match[3]))) return false;
+      percent = Boolean(match[3]);
     }
     return percent !== undefined;
   });

@@ -993,13 +993,16 @@ class Conversation:
                 content = self.resources.read(
                     attachment["id"], attachment["version"], 0, 20 * 1024 * 1024
                 )
-            except UserError:
-                continue
+                media_type = self.resources.metadata(
+                    attachment["id"], attachment["version"]
+                )["media_type"]
+            except (UserError, OSError):
+                # An answer must not be generated from only some of the
+                # requested images; the same turn can retry after repair.
+                raise UserError("部分图片暂时无法读取，请恢复原件后重试。") from None
             images.append({
                 "name": attachment["name"],
-                "media_type": self.resources.metadata(
-                    attachment["id"], attachment["version"]
-                )["media_type"],
+                "media_type": media_type,
                 "data": content,
             })
         return text, item, facts, sources, prompt, images

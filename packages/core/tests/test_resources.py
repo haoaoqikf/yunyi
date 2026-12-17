@@ -451,3 +451,56 @@ def test_same_length_resource_changes_cannot_replace_the_original(tmp_path, vaul
         if table:
             assert app.handlers["resource.preview_table"](**args)["rows"] == [["2022-12", "100"]]
         assert not provider.requests
+
+
+def test_retry_requires_every_registered_image_until_original_is_restored(
+    tmp_path, vault, monkeypatch,
+):
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.service import Service
+
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW1sAAAAASUVORK5CYII="
+    attachments = [{"name": name, "media_type": "image/png", "content_base64": png}
+                   for name in ("first.png", "second.png")]
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    with FakeProvider("openai", [{"kind": "text", "text": "两张图已比较。"}]) as provider:
+        app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            def configure(capability, id=None):
+                return app.handlers["provider.save"](
+                    config={"name": "回环", "api": "openai", "base_url": provider.base_url,
+                            "models": [{"id": "fake", "image_input": capability}]},
+                    key="fixture-key" if id is None else None, id=id, active_model="fake",
+                )["id"]
+
+            id = configure("unsupported")
+            first = app.handlers["chat.send"](text="比较这两张图", attachments=attachments)
+            question = first["id"]
+            rejected = app.handlers["timeline"]()["messages"][0]
+            assert rejected["status"] == "失败"
+            assert len(rejected["resources"]) == 2 and not provider.requests
+            broken = rejected["resources"][1]
+            metadata = app.resources.metadata(broken["id"], broken["version"])
+            asset = app.resources.root / metadata["path"]
+            asset.write_bytes(b"damaged fixture image")
+
+            configure("supported", id)
+            retry = app.handlers["chat.retry"]
+            result = retry(id=question)
+            assert "reply_id" not in result
+            damaged = app.handlers["timeline"]()["messages"][0]
+            assert damaged["status"] == "失败" and "恢复原件后重试" in damaged["detail"]["error"]
+            assert str(asset) not in damaged["detail"]["error"]
+            assert damaged["resources"] == rejected["resources"]
+            assert not provider.requests
+
+            asset.write_bytes(base64.b64decode(png))
+            restored = retry(id=question)
+            assert restored["id"] == question and restored["reply_id"]
+            assert len(provider.requests) == 1
+            mixed = [item for row in provider.requests[0]["body"]["messages"]
+                     if isinstance(row["content"], list) for item in row["content"]]
+            assert sum(item["type"] == "image_url" for item in mixed) == 2
+        finally:
+            app.close()

@@ -59,3 +59,22 @@ describe("可排序宽表", () => {
     expect(compact.getByText("原始资料")).toBeTruthy();
   });
 });
+
+it("混合科学计数法和普通十进制按精确数值排序，原文和缺失位置不变", () => {
+  const rows = [
+    ["缺失", "—"], ["极大乙", "9.007199254740993e+15"], ["较小", "1e-6"],
+    ["负乙", "−.5"], ["零", "−0e+99999999999999999999"], ["最小正数", "2E−9"],
+    ["极大甲", "9,007,199,254,740,992"], ["负甲", "-8e-1"], ["极微", "1e-99999999999999999999"],
+  ];
+  render(<SortableTable label="混合读数" columns={["标记", "读数（伏）"]} rows={rows} />);
+  const table = within(screen.getByRole("table", {name: "混合读数"}));
+  const toggle = table.getByRole("button", {name: "读数（伏）"});
+  const cells = () => table.getAllByRole("row").slice(1).map(row =>
+    within(row).getAllByRole("cell").map(cell => cell.textContent));
+  fireEvent.click(toggle);
+  expect(cells()).toEqual([rows[7], rows[3], rows[4], rows[8], rows[5], rows[2], rows[6], rows[1], rows[0]]);
+  fireEvent.click(toggle);
+  expect(cells()).toEqual([rows[1], rows[6], rows[2], rows[5], rows[8], rows[4], rows[3], rows[7], rows[0]]);
+  expect(tableNumericColumns(["换算"], [["3%"], ["1e-6%"], ["—"]])).toEqual([true]);
+  expect(tableNumericColumns(["混合量纲"], [["3%"], ["1e-6"]])).toEqual([false]);
+});

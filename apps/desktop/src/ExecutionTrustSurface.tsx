@@ -14,7 +14,7 @@ const LABELS: Record<string, string> = {
   cancel: "取消",
 };
 
-export function ExecutionTrustSurface({ surface, act, busy }: SurfaceBodyProps) {
+export function ExecutionTrustSurface({ surface, act, busy, pendingAction }: SurfaceBodyProps) {
   const { mode = "status", granted = {}, capabilities = [] } = surface.payload;
   const covered = capabilities.filter(({id, version}) => granted[id] === version).length;
   const authorized = covered > 0 && covered === capabilities.length;
@@ -39,7 +39,9 @@ export function ExecutionTrustSurface({ surface, act, busy }: SurfaceBodyProps) 
           ))}
         </ul>
       )}
-      {mode !== "status" && surface.phase === "pending" && <p>15 分钟内未确认，此请求自动过期。</p>}
+      {mode !== "status" && surface.phase === "pending" && (pendingAction
+        ? <p role="status">正在提交授权决定…</p>
+        : <p>15 分钟内未确认，此请求自动过期。</p>)}
       {surface.outcome && <p>{surface.outcome}</p>}
       <div className="surface-actions">
         {surface.actions.map(({ id }) => (

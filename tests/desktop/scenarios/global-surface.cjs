@@ -540,7 +540,17 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await businessShot(page, "C01", "revoke-confirmation");
-  await revoke.getByRole("button", { name: "确认撤回" }).click();
+  const withdrawing = holdResponse(packet => packet.method === "surface.act"
+    && packet.params?.action === "revoke_all", {holdEvents:true});
+  try {
+    await revoke.getByRole("button", { name: "确认撤回" }).click();
+    const result = await withdrawing.arrived;
+    assert.equal(result.error,undefined);
+    assert(await revoke.getByRole("button",{name:"确认撤回",exact:true}).isDisabled());
+    assert.deepEqual(await revoke.getByRole("status").allInnerTexts(),["正在提交授权决定…"],
+      "本次已提交的撤回卡片应显示等待授权回执");
+    assert.equal(await revoke.getByText("15 分钟内未确认，此请求自动过期。",{exact:true}).count(),0);
+  } finally { withdrawing.release(); }
   await send("查看你的权限");
   await trust.getByText("未授权", { exact: true }).waitFor();
   await send("开启全局执行授权");
