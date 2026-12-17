@@ -66,7 +66,9 @@ function ResourceView({ resource, onRetry, active, tableMonths }: {
 
 function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
   const { url, error } = useResourceUrl(resource);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomWidth, setZoomWidth] = useState<number>();
+  const zoomed = zoomWidth !== undefined;
+  const image = useRef<HTMLImageElement>(null);
   const [broken, setBroken] = useState(false);
   if (error || broken) return <Failure text={error ?? "图片无法解码，文件可能已损坏。"} onRetry={onRetry} />;
   if (!url) return <Loading text="正在加载图片…" />;
@@ -74,10 +76,18 @@ function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry
     <Button variant="bare"
       type="button"
       className={`image-view${zoomed ? " zoomed" : ""}`}
-      onClick={() => setZoomed((value) => !value)}
+      onClick={() => {
+        if (zoomed) { setZoomWidth(undefined); return; }
+        const img = image.current;
+        if (!img?.naturalWidth) return;
+        const fitted = img.getBoundingClientRect().width;
+        // Oversized images return to native pixels; already-fitted small
+        // images need an explicit enlargement for Zoom to have an effect.
+        setZoomWidth(img.naturalWidth > fitted + 1 ? img.naturalWidth : Math.ceil(fitted * 2));
+      }}
       aria-label={zoomed ? "还原图片大小" : "放大图片"}
     >
-      <img src={url} alt={resource.name} onError={() => setBroken(true)} />
+      <img ref={image} src={url} alt={resource.name} style={zoomed ? {width:zoomWidth, height:"auto"} : undefined} onError={() => setBroken(true)} />
     </Button>
   );
 }

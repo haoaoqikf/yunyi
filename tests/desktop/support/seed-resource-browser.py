@@ -58,6 +58,9 @@ if "--table-download" in sys.argv:
 image = resources.register(png_bytes(), "sample.png", kind="image")
 reply(f"同一张图 ![正文图片](resource:{image['id']}/1)", (image,))
 reply("图片卡片如下。", (image,))
+big_image = resources.register(png_bytes(1800, 600), "wide-picture.png", kind="image")
+reply(f"大图适配验收 ![宽幅验收图](resource:{big_image['id']}/1)", (big_image,))
+
 broken_image = resources.register(b"not a PNG", "broken.png", kind="image")
 reply("损坏图片如下。", (broken_image,))
 broken_upload = resources.register(b"invalid uploaded PNG", "broken-upload.png", kind="image")

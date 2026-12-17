@@ -96,3 +96,44 @@ def test_single_level_trend_still_opens_local_workbench(tmp_path, vault, monkeyp
         assert (snapshot["start"], snapshot["end"]) == (2020, 2022)
         assert snapshot["countries"] == ["CHN", "JPN"]
         assert not provider.requests
+
+
+def test_followup_filter_respects_the_viewed_workbench_version(tmp_path, vault, monkeypatch):
+    from yunyi_core.errors import UserError
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    monkeypatch.setattr(data_workbench, "_fetch", lambda metric, country, year: [
+        [2020, 100.0], [2021, 101.0], [2022, 102.0],
+    ])
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    app.discovery.changed = lambda: None
+    try:
+        send = app.handlers["chat.send"]
+        id = send(text="比较中国和日本2020年到2022年的人均GDP趋势")["workbench"]
+        old = app.handlers["workbench.get"](id=id)
+        current = app.handlers["workbench.update"](
+            id=id, version=old["version"], countries=["CHN", "JPN", "KOR"],
+        )["workbenches"][0]
+        with app.store.connect() as db:
+            count = db.execute("SELECT count(*) FROM message").fetchone()[0]
+
+        with pytest.raises(UserError, match="筛选刚刚改变"):
+            send(text="只看2021到2022年", workbench_id=id, workbench_version=old["version"])
+
+        unchanged = app.handlers["workbench.get"](id=id)
+        assert unchanged["version"] == current["version"]
+        assert (unchanged["start"], unchanged["end"]) == (2020, 2022)
+        assert unchanged["countries"] == ["CHN", "JPN", "KOR"]
+        with app.store.connect() as db:
+            assert db.execute("SELECT count(*) FROM message").fetchone()[0] == count
+            assert db.execute("SELECT count(*) FROM agent_run").fetchone()[0] == 0
+
+        fresh = send(text="只看2021到2022年", workbench_id=id, workbench_version=current["version"])
+        updated = app.handlers["workbench.get"](id=id)
+        assert fresh["workbench"] == id
+        assert (updated["start"], updated["end"]) == (2021, 2022)
+        assert updated["countries"] == ["CHN", "JPN", "KOR"]
+        assert send(text="只看2020到2022年", workbench_id=id)["workbench"] == id
+    finally:
+        app.close()

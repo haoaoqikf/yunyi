@@ -323,8 +323,24 @@ async function main(fixture = "") {
     assert.equal(await image.getByRole("img").getAttribute("src"), originalUrl);
     assert.equal(await inline.count(),0,"原位替换为轻入口，不重复画图");
     assert.equal(core.calls.filter((r) => r.method === "resource.get" && r.params.id === seed.image).length, 1);
-    await image.getByRole("button", { name: "放大图片" }).click();
+    const shownImage = image.getByRole("img");
+    await page.waitForFunction(el=>el.complete && el.naturalWidth===96, await shownImage.elementHandle());
+    const imageSize = () => shownImage.evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return [box.width,box.height];
+    });
+    const fitted = await imageSize();
+    const zoomIn = image.getByRole("button", { name: "放大图片" });
+    await zoomIn.press("Enter");
     const imageZoom = image.getByRole("button", { name: "还原图片大小" });
+    await imageZoom.waitFor();
+    const enlarged = await imageSize();
+    assert(enlarged[0] >= fitted[0] * 1.95,"原本已完整显示的小图也必须实际变大");
+    assert(Math.abs(enlarged[0]/enlarged[1]-fitted[0]/fitted[1])<0.02,"放大保留原宽高比");
+    await imageZoom.press("Enter");
+    await zoomIn.waitFor();
+    assert.deepEqual(await imageSize(),fitted,"缩回恢复原适配尺寸");
+    await zoomIn.press("Enter");
     await imageZoom.waitFor();
     assert.equal(await mode(), "expanded");
     assert.equal(await page.getByRole("separator").count(), 0);
@@ -334,6 +350,8 @@ async function main(fixture = "") {
     const scrollBefore = await page.locator(".thread").evaluate(el => el.scrollTop);
     await inlineButton.click();
     await imageZoom.waitFor();
+    assert.deepEqual(await imageSize(),enlarged,"收起并重开保留同样的实际缩放尺寸");
+    assert.equal(core.calls.filter((r) => r.method === "resource.get" && r.params.id === seed.image).length,1);
     await editor.fill("保留这段验收草稿");
     await page.keyboard.press("Escape");
     await image.waitFor({ state: "hidden" });
@@ -341,6 +359,22 @@ async function main(fixture = "") {
     assert.ok(Math.abs(await page.locator(".thread").evaluate((el) => el.scrollTop) - scrollBefore) <= 1);
     assert.equal(await inlineButton.evaluate((el) => document.activeElement === el), true);
     pass("图片从单一入口放大，收起后保留缩放状态、草稿、焦点和阅读位置");
+    await page.getByRole("button",{name:"宽幅验收图",exact:true}).click();
+    const wideImage=panel("wide-picture.png");
+    const wideGraphic=wideImage.getByRole("img");
+    await page.waitForFunction(el=>el.complete&&el.naturalWidth===1800,await wideGraphic.elementHandle());
+    const fitLarge=await wideGraphic.evaluate(el=>el.getBoundingClientRect().width);
+    assert(fitLarge<1800,"窗口内大图起初按可用宽度适配");
+    await wideImage.getByRole("button",{name:"放大图片",exact:true}).press("Enter");
+    const native=await wideGraphic.evaluate(el=>{
+      const box=el.getBoundingClientRect(); return [box.width,box.height];
+    });
+    assert.deepEqual(native,[1800,600],"大图放大仍在原始像素和比例查看");
+    const wideScroller=wideImage.locator(".resource-body");
+    assert(await wideScroller.evaluate(el=>el.scrollWidth>el.clientWidth));
+    assert(await wideScroller.evaluate(el=>{el.scrollLeft=150;return el.scrollLeft>0;}));
+    await close(wideImage);
+
 
     await page.setViewportSize({ width: 680, height: 780 });
     await inlineButton.click();

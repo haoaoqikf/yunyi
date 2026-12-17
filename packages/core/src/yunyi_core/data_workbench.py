@@ -220,7 +220,7 @@ class DataWorkbenches:
             {"id": mid, "reply_id": reply, "workbench": id} if mid is not None else {}
         )}
 
-    def from_chat(self, text, workbench_id):
+    def from_chat(self, text, workbench_id, *, version=None):
         if not isinstance(text, str) or len(text) > 280 or re.search(r"[？?]", text):
             return None
         normalized = text.strip().rstrip("。！!")
@@ -275,6 +275,8 @@ class DataWorkbenches:
                     patch["countries"].append(key)
             else:
                 return None
+        if version is not None and (type(version) is not int or version != current["version"]):
+            raise UserError("筛选刚刚改变，请重新查看工作台后重试这句话。")
         out = self._update(workbench_id, current["version"], **patch, text=text)
         if not out.get("applied"):
             raise UserError("筛选刚刚改变，请重试这句话。")

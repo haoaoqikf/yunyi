@@ -265,17 +265,31 @@ class WebReads:
     def __init__(self, on_verified_series=None):
         self.on_verified_series = on_verified_series
         self.completed = {}
+        self.retried_timeouts = set()
         self.blocked_hosts = {}
         self.host_locks = {}
         self.read_slots = asyncio.Semaphore(MAX_READ_BATCH)
 
-    async def fetch(self, url):
+    async def fetch(self, url, *, retry_timeout=True):
+        retrying = False
         if url in self.completed:
             value = self.completed[url]
-            if isinstance(value, PublicFetchFailed):
+            if not isinstance(value, PublicFetchFailed):
+                return value
+            if not retry_timeout or value.reason != "timeout" or url in self.retried_timeouts:
                 raise value
-            return value
-        result = await web_fetch(url)
+            # Claim the single retry before awaiting, so parallel calls cannot
+            # make a second request for the same temporarily failed URL.
+            self.retried_timeouts.add(url)
+            retrying = True
+        try:
+            result = await web_fetch(url)
+        except PublicFetchFailed as error:
+            if retrying or error.reason == "timeout":
+                self.completed[url] = error
+            raise
+        if retrying:
+            self.completed[url] = result
         if self.on_verified_series and isinstance(result, dict):
             from ..discovery_datasets import world_bank_observations_request
             if (result.get("url") == url and result.get("title") == "世界银行公开原始观测"
@@ -283,7 +297,7 @@ class WebReads:
                 self.on_verified_series(result)
         return result
 
-    async def batch(self, urls, minimum=1, *, cancelled=None, deadline=None):
+    async def batch(self, urls, minimum=1, *, cancelled=None, deadline=None, retry_timeout=True):
         selected, rejected = {}, []
         for raw in urls:
             url = result_url(raw)
@@ -302,7 +316,7 @@ class WebReads:
                 if host in self.blocked_hosts:
                     return {"url": url, "status": self.blocked_hosts[host]}
                 try:
-                    page = await self.fetch(url)
+                    page = await self.fetch(url, retry_timeout=retry_timeout)
                 except (PublicFetchFailed, ToolFailed, OSError, TimeoutError) as exc:
                     error = exc if isinstance(exc, PublicFetchFailed) else public_fetch_failure(exc)
                     if error.reason in ("denied", "rate-limited", "dns"):
@@ -381,7 +395,7 @@ def web_capabilities(on_verified_series=None):
                         targets.append(row["url"])
                         hosts.add(host)
                         break
-            pages = await reader.batch(targets, len(targets)) if targets else []
+            pages = await reader.batch(targets, len(targets), retry_timeout=False) if targets else []
             groups.append({"status": "evidence", "sources": pages})
         return groups
 

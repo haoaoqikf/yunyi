@@ -178,3 +178,38 @@ def test_unread_web_reference_is_not_clickable_when_response_contains_a_panel(tm
         assert reply["detail"]["web_evidence"] == {
             "verified": 1, "unavailable": 1, "reasons": {"denied": 1},
         }
+
+
+def test_explicit_next_read_recovers_one_temporary_timeout_without_repeating_denials(tmp_path, vault, monkeypatch):
+    from collections import Counter
+    from yunyi_core.service import Service
+
+    good, slow, blocked, stalled = (f"https://{name}.example/source" for name in ("good", "slow", "blocked", "stalled"))
+    calls = Counter()
+
+    async def read(url):
+        calls[url] += 1
+        if url == blocked:
+            raise web.PublicFetchFailed("blocked", "rate-limited")
+        if url == stalled or url == slow and calls[url] == 1:
+            raise web.PublicFetchFailed("read not finished", "timeout")
+        return {"url": url, "content": f"已读公开样本：{url}"}
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    monkeypatch.setattr(web, "web_fetch", read)
+    steps = [
+        {"kind": "tool", "name": "read_web_batch", "args": {"urls": [good, slow, blocked, stalled], "minimum": 4}},
+        {"kind": "tool", "name": "read_web_batch", "args": {"urls": [good, slow, blocked, stalled], "minimum": 4}},
+        {"kind": "tool", "name": "read_web_batch", "args": {"urls": [good, slow, blocked, stalled], "minimum": 4}},
+        {"kind": "text", "text": f"[首份资料]({good})与[再次读取]({slow})可互相参考。"},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.handlers["chat.send"](text="读取公开资料，保留已核对的来源。")
+        answer = app.timeline()["messages"][-1]
+        assert calls == Counter({good: 1, slow: 2, blocked: 1, stalled: 2})
+        assert answer["detail"]["web_evidence"] == {
+            "verified": 2, "unavailable": 2, "reasons": {"rate-limited": 1, "timeout": 1},
+        }
+        assert f"]({good})" in answer["body"] and f"]({slow})" in answer["body"]
+        assert len(provider.requests) == 4

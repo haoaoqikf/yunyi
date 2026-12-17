@@ -794,7 +794,7 @@ class Service:
             if (analysis := self.supply_analyses.from_chat(text, structured_id, version=structured_version)) is not None:
                 return analysis
         if workbench_id is not None or (item is None and reference is None and focus is None):
-            if (workbench := self.workbenches.from_chat(text, workbench_id)) is not None:
+            if (workbench := self.workbenches.from_chat(text, workbench_id, version=workbench_version)) is not None:
                 return workbench
         basis = None
         if structured_id is not None and re.match(r"^(?:请)?(?:根据|按|基于|以|用)(?:这份|当前)(?:分析|结果|工作台)", intent):
