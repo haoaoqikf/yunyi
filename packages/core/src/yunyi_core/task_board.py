@@ -41,14 +41,19 @@ def overview(db, frames, workbenches):
                CASE WHEN json_valid(q.detail)
                     THEN json_extract(q.detail,'$.error')='上次请求已中断，可重试。' ELSE 0 END AS interrupted,
                a.id AS run,a.state,COALESCE(a.updated,q.created) AS updated,
-               (SELECT COUNT(*) FROM agent_step s WHERE s.run=a.id AND s.kind='tool') AS calls
+               (SELECT COUNT(*) FROM agent_step s WHERE s.run=a.id AND s.kind='tool') AS calls,
+               EXISTS(SELECT 1 FROM agent_step s WHERE s.run=a.id AND s.kind='tool'
+                 AND s.title!='show_tasks'
+                 AND (s.title!='present_workspace'
+                      OR CASE WHEN json_valid(q.detail)
+                              THEN json_extract(q.detail,'$.navigation') IS NOT 'view' ELSE 1 END)) AS has_work
         FROM message q LEFT JOIN latest l ON q.id=l.question LEFT JOIN agent_run a ON a.id=l.run
         WHERE q.role='用户' AND (a.id IS NOT NULL OR q.status IN ('发送中','失败') OR
              (CASE WHEN json_valid(q.detail)
                 THEN json_extract(q.detail,'$.error')='上次请求已中断，可重试。' ELSE 0 END))
         )
         SELECT * FROM projected
-        WHERE status IS NOT '完成' OR calls>0 OR interrupted IS 1
+        WHERE status IS NOT '完成' OR has_work OR interrupted IS 1
             OR state IN ('已取消','已中断','等待授权','失败')
         ORDER BY (status IN ('发送中','等待授权')) DESC, COALESCE(run,question) DESC LIMIT 40
     """).fetchall()

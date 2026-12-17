@@ -10,7 +10,7 @@ _PRECISION = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五":
 _USD_SCALES = {"美元": 1, "万美元": 10**4, "百万美元": 10**6, "亿美元": 10**8, "十亿美元": 10**9, "万亿美元": 10**12}
 _GROWTH = re.compile(r"同比|增长率|增速|year.over.year|\byoy\b", re.I)
 _PUBLISHED_ANNUAL_GROWTH = re.compile(r"\bgrowth\s*\(annual\s*%\)\s*$", re.I)
-_RATE_TRANSFORM = re.compile(r"(?:增速|增长率)(?:的)?(?:同比|环比|增幅|差额)|百分点", re.I)
+_RATE_TRANSFORM = re.compile(r"(?:增速|增长率)\s*(?:的\s*)?(?:同比|环比|增幅|差额)|百分点", re.I)
 _NUMBER = r"[-+]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 _LINE = re.compile(r"(?P<label>.+) \[(?P<indicator>[A-Z0-9.]+)\] \| (?P<country>[A-Z]{3}) (?P<year>[0-9]{4}): (?P<value>" + _NUMBER + r")")
 
@@ -19,6 +19,10 @@ def _precision(request):
     options = re.findall(r"(?:四舍五入到|小数点后|保留)\s*(?:小数点后\s*)?([0-6零一二两三四五六])\s*位", request)
     precisions = {int(part) if part.isascii() else _PRECISION[part] for part in options}
     return next(iter(precisions), None) if len(precisions) <= 1 else -1
+
+
+def is_secondary_rate_change(text):
+    return _RATE_TRANSFORM.search(text) is not None
 
 
 def _parse_world_bank(fetch):
@@ -50,6 +54,7 @@ def _parse_world_bank(fetch):
         {f"{period:04d}": value for period, value in rows.items()},
         "USD" if usd else "%" if "%" in origin_label else origin_label,
         fetch["url"], "year", series_id=f"{country}:{indicator}", basis=indicator,
+        published_annual_growth=bool(_PUBLISHED_ANNUAL_GROWTH.search(origin_label)),
     )
     return target, origin_label, observations
 
@@ -68,7 +73,7 @@ def verified_chart_values(request, fetch, output_charts):
         return None
     (_, _, start, end), origin_label, observations = parsed
     usd = observations.unit == "USD"
-    published_annual_growth = bool(_PUBLISHED_ANNUAL_GROWTH.search(origin_label))
+    published_annual_growth = observations.published_annual_growth
     per_capita = bool(re.search(r"per capita|人均", origin_label, re.I))
     result = []
     for node in output_charts:
@@ -91,7 +96,7 @@ def verified_chart_values(request, fetch, output_charts):
             return None
         # A published annual growth rate is already a period comparison.
         # Never replace it with a percentage change of that percentage.
-        if published_annual_growth and (_RATE_TRANSFORM.search(request) or _RATE_TRANSFORM.search(node["title"])):
+        if published_annual_growth and (is_secondary_rate_change(request) or is_secondary_rate_change(node["title"])):
             return None
         if not growth and unit and not (
             usd and unit in _USD_SCALES or unit in {"%", "％"} and "%" in origin_label

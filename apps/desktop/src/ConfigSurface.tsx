@@ -27,13 +27,15 @@ export function ConfigSurface({ surface, act, busy, pendingAction }: SurfaceBody
   const note = surface.payload?.note ?? "";
   const options = surface.payload?.options ?? [];
   const secret = form === "secret";
+  const canSubmit = !busy && Boolean(value.trim())
+    && surface.actions.some(action => action.id === "submit");
   const Icon = secret ? KeyRound : Settings2;
   const progress = surface.phase === "pending" && pendingAction
     ? pendingAction === "submit" ? "正在保存…" : "正在取消…"
     : null;
 
   function submit() {
-    if (busy || !value.trim()) return;
+    if (!canSubmit) return;
     void act("submit", { value, via: secret ? "secret" : "form" });
   }
 
@@ -80,6 +82,14 @@ export function ConfigSurface({ surface, act, busy, pendingAction }: SurfaceBody
               value={value}
               disabled={busy}
               onChange={(e) => setValue(e.target.value)}
+              onKeyDown={event => {
+                // Enter may be confirming an IME candidate, not the configuration.
+                if (!canSubmit || event.key !== "Enter" || event.repeat
+                  || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+                  || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                event.preventDefault();
+                submit();
+              }}
             />
           )}
           {surface.actions.map((action) => (
@@ -87,7 +97,7 @@ export function ConfigSurface({ surface, act, busy, pendingAction }: SurfaceBody
               key={action.id}
               variant={action.style === "quiet" ? "quiet" : "default"}
               data-purpose={action.id === "submit" ? "commit" : undefined}
-              disabled={busy || (action.id === "submit" && !value.trim())}
+              disabled={busy || (action.id === "submit" && !canSubmit)}
               onClick={() => (action.id === "submit" ? submit() : void act(action.id))}
             >
               {LABELS[action.id] ?? action.id}

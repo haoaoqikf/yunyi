@@ -6,8 +6,8 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints
 from pydantic_ai import ModelRetry, ToolOutput
 
-from ..authoritative_charts import parse_world_bank_series
-from ..metric_engine import derive_change, derive_share, derive_sum
+from ..authoritative_charts import is_secondary_rate_change, parse_world_bank_series
+from ..metric_engine import derive_change, derive_share, derive_sum, metric_value
 
 Operation = Literal["yoy", "qoq", "mom", "previous", "share", "sum"]
 _LABELS = {"yoy": "同比", "qoq": "季度环比", "mom": "月度环比", "previous": "较上期",
@@ -45,7 +45,10 @@ def _number(value, precision=None):
 
 
 def calculated_metric_text(series, operation, period, precision=2):
+    published = operation == "yoy" and len(series) == 1 and series[0].published_annual_growth
     match operation:
+        case "yoy" if published:
+            result = metric_value(series[0], period)
         case "yoy" | "mom" | "qoq" | "previous" if len(series) == 1:
             result = derive_change(series[0], period, operation)
         case "share" if len(series) == 2:
@@ -61,10 +64,11 @@ def calculated_metric_text(series, operation, period, precision=2):
         f"无法计算（{reason.get(result.reason, '数据不可用')}）。")
     evidence = "\n".join(f"- [{row.series_id} · {row.period or '无比较期'}](<{row.source}>)："
                          f"{_number(row.value)} {row.unit}" for row in result.inputs)
-    return f"{answer}\n\n计算依据（原值）：\n{evidence}"
+    basis = "官方公布值" if published else "计算依据（原值）"
+    return f"{answer}\n\n{basis}：\n{evidence}"
 
 
-def metric_output(turn, allowed_sources, operations):
+def metric_output(turn, allowed_sources, operations, *, request=""):
     def deliver_metric(
         operation: Operation,
         period: Annotated[str, StringConstraints(pattern=r"^\d{4}(?:-(?:Q[1-4]|0[1-9]|1[0-2]))?$")],
@@ -80,6 +84,8 @@ def metric_output(turn, allowed_sources, operations):
         series = [parse_world_bank_series(turn.public_series.get(source)) for source in sources]
         if any(item is None for item in series):
             raise ModelRetry("指定来源还没有成功取得可核验的原值。请先读取，取不到就说明。")
+        if operation == "yoy" and any(item.published_annual_growth for item in series) and is_secondary_rate_change(request):
+            raise ModelRetry("来源已是年增长率，不能用直接公布值回答增速的二次变化或百分点差。")
         # Date ranges, query order and trailing slashes can name the same
         # official series. They cannot be counted as independent summands.
         if operation == "sum" and len({item.series_id for item in series}) != len(series):

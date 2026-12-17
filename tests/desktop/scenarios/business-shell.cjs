@@ -143,9 +143,15 @@ async function businessShell(page, { data, calls, holdResponse }) {
   }), { descriptionAligned: true, noPromptEcho: true });
   await businessShot(page, "C03", "workspace-config-form");
   const saving = holdResponse(packet => packet.method === "surface.act" && packet.params?.action === "submit", { holdEvents: true });
+  let saveDeadline;
   try {
-    await form.getByRole("button", {name:"保存", exact:true}).press("Enter");
-    const response = await saving.arrived;
+    await form.getByRole("textbox", {name:"本地工作目录"}).press("Enter");
+    const response = await Promise.race([
+      saving.arrived,
+      new Promise((_, reject) => {
+        saveDeadline = setTimeout(() => reject(Error("配置输入框按 Enter 未提交保存")), 4000);
+      }),
+    ]);
     assert.equal(response.error, undefined);
     assert.equal(await form.locator(".surface-state").innerText(), "正在保存…",
       "等待核心响应时，不应继续显示等待填写");
@@ -153,12 +159,13 @@ async function businessShell(page, { data, calls, holdResponse }) {
     assert.equal(await page.getByText("正在保存…", {exact:true}).count(), 1, "只在当前卡片上显示进度");
     await businessShot(page, "C03", "workspace-config-saving");
   } finally {
+    clearTimeout(saveDeadline);
     saving.release();
   }
   await page.locator(".surface-config[data-state='已完成']").filter({hasText:"本地工作目录"}).waitFor();
   assert.equal(await form.getByRole("button", {name:"保存", exact:true}).count(),0);
   await businessShot(page, "C03", "workspace-config-saved");
-  console.log("PASS C03 从对话发起目录配置，真实核心提交后清除待保存操作");
+  console.log("PASS C03 输入框按 Enter 提交目录配置，真实核心保存后清除待保存操作");
 
   await editor.fill("输出一份交付长文，带分层标题和列表");
   await editor.press("Enter");

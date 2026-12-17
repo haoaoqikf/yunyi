@@ -45,6 +45,7 @@ class MetricSeries:
     frequency: Frequency
     series_id: str = ""
     basis: str = ""  # comparable business measure; separate from display unit
+    published_annual_growth: bool = False
 
     def __post_init__(self):
         if self.frequency not in _SHAPES or not self.unit.strip() or not self.source.strip():

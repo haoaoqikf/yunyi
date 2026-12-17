@@ -61,6 +61,33 @@ it("凭据只经安全输入框提交，值不进入对话", async () => {
   );
 });
 
+it("文本配置按 Enter 提交且不吞掉中文输入法的组合键", () => {
+  const act = vi.fn(async () => {});
+  render(<ConfigSurface surface={secret} act={act} busy={false} />);
+  const input = screen.getByLabelText("GitHub 只读凭据");
+  fireEvent.change(input, { target: { value: "fixture-key" } });
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  expect(act).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(act).toHaveBeenCalledOnce();
+  expect(act).toHaveBeenCalledWith("submit", { value: "fixture-key", via: "secret" });
+});
+
+it("Enter 不能提交空值、忙碌配置或没有保存操作的配置", () => {
+  const act = vi.fn(async () => {});
+  const { rerender } = render(<ConfigSurface surface={secret} act={act} busy={false} />);
+  const input = screen.getByLabelText("GitHub 只读凭据");
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.change(input, { target: { value: "fixture-key" } });
+  rerender(<ConfigSurface surface={secret} act={act} busy />);
+  fireEvent.keyDown(input, { key: "Enter" });
+  rerender(<ConfigSurface surface={{ ...secret, actions: [{ id: "cancel", style: "quiet" }] }}
+    act={act} busy={false} />);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(act).not.toHaveBeenCalled();
+});
+
 it("目录类配置走普通提交", async () => {
   const act = vi.fn(async () => {});
   render(

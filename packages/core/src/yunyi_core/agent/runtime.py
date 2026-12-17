@@ -492,7 +492,7 @@ class Runtime:
         if len(metric_sources) != 1:
             metric_sources = ()
         if metric_sources:
-            outputs.append(metric_output(visual_turn, metric_sources, metric_operations))
+            outputs.append(metric_output(visual_turn, metric_sources, metric_operations, request=requested))
         if use_group:
             outputs.append(chart_group_output(
                 visual_turn, group_size, targets, on_preserve, requested,

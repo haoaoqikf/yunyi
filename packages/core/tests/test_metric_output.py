@@ -3,9 +3,16 @@ from types import SimpleNamespace
 import pytest
 from pydantic_ai import ModelRetry
 
+from support import harness
 from yunyi_core.agent.metrics import metric_output, public_metric_source, requested_operations
 
 SOURCE = "https://api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD?date=2020:2022&format=json"
+GROWTH_INDICATOR = "NY.GDP.MKTP.KD.ZG"
+GROWTH_SOURCE = SOURCE.replace("NY.GDP.MKTP.CD", GROWTH_INDICATOR)
+GROWTH_CONTENT = "\n".join(
+    f"GDP growth (annual %) [{GROWTH_INDICATOR}] | CHN {point}: {value}"
+    for point, value in [(2020, "2.24"), (2021, "8.45"), (2022, "-0.50")]
+)
 
 
 def test_public_metric_is_read_only_and_has_exact_original_observations():
@@ -50,3 +57,42 @@ def test_public_metric_sum_does_not_double_count_same_observation_via_alias_urls
     result = tool("sum", "2022", [SOURCE, usa])
     assert "**32063.00 USD**" in result
     assert "CHN:NY.GDP.MKTP.CD" in result and "USA:NY.GDP.MKTP.CD" in result
+
+
+@pytest.mark.parametrize(("year", "expected"), [("2020", "2.24"), ("2021", "8.45"), ("2022", "-0.50")])
+def test_official_annual_growth_keeps_its_published_value_in_text(tmp_path, vault, monkeypatch, year, expected):
+    from yunyi_core import discovery_datasets
+
+    source = GROWTH_SOURCE
+    reads = []
+
+    async def read_public_indicator(url):
+        reads.append(url)
+        return {"url": url, "title": "世界银行公开原始观测", "content": GROWTH_CONTENT}
+
+    monkeypatch.setattr(discovery_datasets, "read_public_indicator", read_public_indicator)
+    steps = [
+        {"kind": "tool", "name": "web_fetch", "args": {"url": source}},
+        {"kind": "tool", "name": "deliver_metric",
+         "args": {"operation": "yoy", "period": year, "sources": [source], "precision": 2}},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _):
+        app.discovery.changed = lambda: None
+        app.send(f"只用下方官方 GDP 年增长率，告诉我 {year} 年的同比是多少。\n{source}")
+        answer = app.timeline()["messages"][-1]["body"]
+        assert f"**{expected}%**" in answer, answer
+        assert "官方公布值" in answer
+        assert f"· {year}](<{source}>)" in answer
+        assert reads == [source]
+
+
+@pytest.mark.parametrize("question_text", [
+    "计算已发表的增长率 的 同比变化",
+    "同比增速比去年高多少个百分点",
+])
+def test_growth_rate_transform_is_not_answered_with_the_direct_published_value(question_text):
+    loaded = {GROWTH_SOURCE: {"url": GROWTH_SOURCE, "content": GROWTH_CONTENT}}
+    tool = metric_output(SimpleNamespace(public_series=loaded), (GROWTH_SOURCE,), {"yoy"},
+                         request=question_text).output
+    with pytest.raises(ModelRetry, match="二次变化或百分点"):
+        tool("yoy", "2021", [GROWTH_SOURCE])

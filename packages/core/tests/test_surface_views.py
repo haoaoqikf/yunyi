@@ -48,14 +48,24 @@ def test_list_items_opens_a_bounded_table(tmp_path, vault):
         assert table["rows"][0][0].startswith("demo/repo#")
 
 
-def test_task_overview_lists_the_current_run(tmp_path, vault):
+def test_task_overview_lists_other_active_runs_not_the_viewing_question(tmp_path, vault):
+    from yunyi_core.storage import message
+
     with harness(tmp_path, vault) as (app, provider):
+        with app.store.connect() as db:
+            active = message(db, "用户", "正在整理资料", status="发送中")
+            db.execute("INSERT INTO agent_run(question,state) VALUES (?,?)", (active, "执行中"))
+            complete = message(db, "用户", "已经完成的事项")
+            db.execute("INSERT INTO agent_run(question,state) VALUES (?,?)", (complete, "完成"))
         data = ask(app, provider, "show_tasks", {})
         overviews = surface(data, "tasks")
         assert len(overviews) == 1
         items = overviews[0]["payload"]["items"]
-        assert items and items[0]["label"] == "看看这些"
-        assert overviews[0]["message"] == data["messages"][0]["id"]
+        assert [item["label"] for item in items] == ["正在整理资料"]
+        assert overviews[0]["message"] == next(row["id"] for row in data["messages"] if row["body"] == "看看这些")
+        tasks = app.handlers["runs.overview"]()["taskBoard"]
+        assert [item["question"] for item in tasks["active"]] == [active]
+        assert tasks["recent"] == []
 
 
 def test_file_card_shows_metadata_only(tmp_path, vault):
@@ -107,6 +117,30 @@ def test_semantic_history_is_view_only_and_not_its_own_search_result(tmp_path, v
         assert next(row for row in rows if row["reply_to"] == result["id"])["body"] == ""
         hits = app.handlers["history.search"](query="青屿实验")["history"]["items"]
         assert [hit["id"] for hit in hits] == [question]
+        tasks = app.handlers["runs.overview"]()["taskBoard"]
+        assert tasks == {"active": [], "recent": []}
+
+
+def test_task_board_keeps_work_and_failure_even_if_a_view_was_opened(tmp_path, vault):
+    from yunyi_core.storage import message
+
+    with harness(tmp_path, vault) as (app, provider):
+        with app.store.connect() as db:
+            failed = message(db, "用户", "视图后没有完成", status="失败", detail={"navigation": "view"})
+            run = db.execute("INSERT INTO agent_run(question,state) VALUES (?,?)", (failed, "失败")).lastrowid
+            db.execute("INSERT INTO agent_step(run,seq,kind,title,state) VALUES (?,1,'tool','present_workspace','完成')", (run,))
+        provider.steps.extend([
+            {"kind": "tool", "name": "list_items", "args": {}},
+            {"kind": "tool", "name": "present_workspace", "args": {"view": "history", "query": "青屿实验"}},
+            {"kind": "text", "text": "已查看。"},
+        ])
+        result = app.handlers["chat.send"](text="查出关注事项，再打开历史记录")
+        assert result["workspace_view"] == "history"
+        mixed = result["id"]
+        tasks = app.handlers["runs.overview"]()["taskBoard"]
+        assert {(item["question"], item["state"]) for item in tasks["recent"]} == {
+            (mixed, "completed"), (failed, "failed"),
+        }
 
 
 def test_semantic_extension_keeps_the_actual_answer(tmp_path, vault):
