@@ -369,10 +369,21 @@ def project(sources, selection, read):
         if refs:
             fields["batchRefs"] = list(refs)
 
-    def evidence(line, cells):
-        bits = (f"{key}：{_trim(cells[indices[key]], 72)}" for key in headers)
+    def evidence(line, cells, priority=()):
+        # Give every selected field room before showing supplementary columns.
+        # With at most five bounded headers this leaves enough for each exact
+        # numeric input, even on a wide row full of long comments.
+        maximum = 520
+        share = (maximum - 3 * (len(priority) - 1)) // len(priority) if priority else maximum
+        bits = [f"{key}：{_trim(cells[indices[key]], min(72, share - len(key) - 1))}" for key in priority]
+        bits.extend(f"{key}：{_trim(cells[indices[key]], 72)}" for key in headers if key not in priority)
         return {"label": resource["name"], "locator": f"CSV 第 {line} 行",
-                "resource": resource, "sha256": source["sha256"], "excerpt": _trim(" · ".join(bits), 520)}
+                "resource": resource, "sha256": source["sha256"], "excerpt": _trim(" · ".join(bits), maximum)}
+
+    calculation_columns = tuple(dict.fromkeys(key for key in (group, measure, subtract, target, filter_col) if key))
+
+    def computed_evidence(line, cells):
+        return evidence(line, cells, calculation_columns)
 
     binding_names = [name for name in headers if name.casefold() in {"关联材料", "material_file"}]
     material_column = indices[binding_names[0]] if len(binding_names) == 1 else None
@@ -409,7 +420,7 @@ def project(sources, selection, read):
                 **({"geography": geo} if geo is not None else {})}
 
     if options["bucket"]:
-        return _time_buckets(filtered, indices, options, fields, base_summary, evidence)
+        return _time_buckets(filtered, indices, options, fields, base_summary, computed_evidence)
 
     currency = _currency_unit(options)
     buckets = defaultdict(lambda: {"amount": Decimal(0), "plan": Decimal(0), "count": 0, "plans": 0, "rows": []})
@@ -446,7 +457,7 @@ def project(sources, selection, read):
         if target:
             row["target"] = _format(b["plan"]) if b["plans"] else "—"
         rows.append({"key": hashlib.sha256(category.encode()).hexdigest(), "values": row,
-                     "evidence": _calculation_evidence(b["rows"], evidence)})
+                     "evidence": _calculation_evidence(b["rows"], computed_evidence)})
     summary = f"{base_summary}\n{metric}合计：{_format(total) if inputs else '—'}"
     if target:
         summary += f" · {displayed_target}合计：{_format(total_target) if target_inputs else '—'}"

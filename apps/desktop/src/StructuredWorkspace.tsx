@@ -164,13 +164,13 @@ export function EvidenceDetails({ snapshot, rowKey, onOpen }: {
   const occurrences = selected ? selected.evidence
     : rowKey && snapshot.domain !== "csv" ? []
     : [...(snapshot.evidence ?? []), ...snapshot.rows.flatMap(row => row.evidence), ...(snapshot.audit ?? [])];
-  const items = Array.from(new Map(occurrences.map(entry => [
+  const items = new Map(occurrences.map(entry => [
     JSON.stringify([entry.label, entry.locator, entry.page, entry.resource?.id, entry.resource?.version, entry.excerpt]), entry,
-  ])).values());
+  ] as const));
   return <section className="structured-evidence" aria-label="当前分析依据" data-task-version={snapshot.version}>
     <p>当前分析 · 第 {snapshot.version} 版</p>
-    {items.length === 0 && <p>尚无可查看的依据。</p>}
-    {items.map((entry, index) => <Disclosure key={index} label={<><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 && !entry.locator.includes(entry.sha256.slice(0, 8)) ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></>}>
+    {items.size === 0 && <p>尚无可查看的依据。</p>}
+    {Array.from(items, ([key, entry]) => <Disclosure key={key} label={<><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 && !entry.locator.includes(entry.sha256.slice(0, 8)) ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></>}>
       {entry.excerpt && <p>{entry.excerpt}</p>}
       {entry.resource && <Button variant="quiet" onClick={() => onOpen(entry)}>打开对应原件</Button>}
     </Disclosure>)}

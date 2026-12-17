@@ -378,3 +378,88 @@ def test_registered_indicator_skips_directory_lookup_but_requires_real_observati
         assert calls == [("NY.GDP.MKTP.CD", ("CHN",), 2024, 2024, True)]
         assert found[0]["url"] == BANK and found[0]["evidence"] == OBS
     asyncio.run(scenario())
+
+
+def test_empty_discovery_rechecks_after_all_feeds_fail_and_resets_after_a_valid_empty_feed(
+    tmp_path, vault, monkeypatch,
+):
+    from datetime import datetime, timedelta, timezone
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from yunyi_core.discovery import Discovery, EMPTY_INTERVAL, INBOX
+    from yunyi_core.discovery_feeds import Feed
+    from yunyi_core.service import Service
+    from yunyi_core.storage import save_setting, setting
+
+    original = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    stamp = original
+    requests = []
+    first = (503, b"temporary error")
+    second = (200, b"not RSS")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            status, body = first if self.path == "/first" else second
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    monkeypatch.setattr(Discovery, "now", staticmethod(lambda: stamp))
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+
+        def start():
+            app = Service(
+                tmp_path / "data", lambda *_: None, vault, defer_polling=True,
+                discovery_feeds=[Feed("fixture 1", base + "/first", ("127.0.0.1",)),
+                                 Feed("fixture 2", base + "/second", ("127.0.0.1",))],
+            )
+            app.discovery.changed = lambda: None
+            return app
+
+        def scan(app):
+            app.discovery.tick()
+            active = app.discovery.feed_worker
+            if active:
+                active.join(5)
+                assert not active.is_alive()
+            with app.store.connect() as db:
+                return setting(db, INBOX)
+
+        app = start()
+        try:
+            with app.store.connect() as db:
+                save_setting(db, INBOX, {"due": stamp.isoformat()})
+            retry_at = original + timedelta(minutes=1)
+            assert scan(app)["due"] == retry_at.isoformat()
+            assert requests == ["/first", "/second"]
+
+            app.close()
+            app = start()
+            stamp = retry_at - timedelta(seconds=1)
+            assert scan(app)["due"] == retry_at.isoformat()
+            assert len(requests) == 2
+            app.discovery.next_check = 0
+            stamp = retry_at
+            retry_again = retry_at + timedelta(minutes=5)
+            assert scan(app)["due"] == retry_again.isoformat()
+            assert len(requests) == 4
+
+            app.discovery.next_check = 0
+            stamp = retry_again
+            second = (200, b"<rss><channel></channel></rss>")
+            assert scan(app) == {"due": (stamp + EMPTY_INTERVAL).isoformat()}
+            assert requests == ["/first", "/second"] * 3
+            assert app.handlers["timeline"]()["discovery"]["items"] == []
+        finally:
+            app.close()
+            server.shutdown()
+            worker.join(5)

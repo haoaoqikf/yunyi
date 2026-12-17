@@ -182,6 +182,36 @@ async function readingPolish(page, calls) {
   await ask("打开这份 CSV 的分析");
   const work = page.getByRole("region", {name:"数据分析工作空间"});
   await work.getByText(/销售.csv.*2 \/ 2 行/).first().waitFor();
+  const analysisTable = work.getByRole("table", {name:"分析结果",exact:true});
+  const inspectRow = async region => {
+    const wideRow = analysisTable.getByRole("row",{name:new RegExp(region)});
+    const button = wideRow.getByRole("button",{name:"核对",exact:true});
+    if (await button.isVisible()) { await button.press("Enter"); return; }
+    const compact = work.getByRole("region",{name:"分析结果",exact:true})
+      .locator("li").filter({hasText:region});
+    await compact.locator(".disclosure-trigger").waitFor();
+    if (await compact.locator(".disclosure-trigger").getAttribute("aria-expanded") !== "true") {
+      await compact.locator(".disclosure-trigger").press("Enter");
+    }
+    await compact.getByRole("button",{name:"核对",exact:true}).press("Enter");
+  };
+  await inspectRow("华东");
+  const evidencePane = work.getByRole("region", {name:"分析依据",exact:true});
+  const eastEvidence = evidencePane.getByRole("button",{name:/凭证.pdf.*第 2 页/});
+  await eastEvidence.press("Enter");
+  assert.equal(await eastEvidence.getAttribute("aria-expanded"),"true");
+  await inspectRow("华东");
+  assert.equal(await eastEvidence.getAttribute("aria-expanded"),"true","同一条依据保留展开状态");
+  await inspectRow("华北");
+  const northEvidence = evidencePane.getByRole("button",{name:/凭证.pdf.*第 1 页/});
+  await northEvidence.waitFor();
+  assert.equal(await northEvidence.getAttribute("aria-expanded"),"false","切换到不同页的依据不能继承展开状态");
+  await northEvidence.press("Enter");
+  await evidencePane.getByRole("button",{name:"打开对应原件",exact:true}).press("Enter");
+  const northPdf = page.getByRole("complementary",{name:"凭证.pdf 资源面板",exact:true});
+  await northPdf.getByText("1 / 3",{exact:true}).waitFor();
+  await northPdf.getByRole("button",{name:"收起",exact:true}).click();
+  await work.getByRole("button",{name:"收起原始依据",exact:true}).click();
   await ask("筛选 地区=华东");
   await work.getByText(/销售.csv.*1 \/ 2 行/).first().waitFor();
   await work.getByRole("button", {name:"查看原始依据"}).click();

@@ -1022,6 +1022,7 @@ class Discovery:
         now = self.now()
         has_rows = False
         ranking_changed = False
+        completed = not self.feeds
         for feed in self.feeds:
             if self.stopping.is_set():
                 return
@@ -1029,6 +1030,7 @@ class Discovery:
                 rows = tuple(parse_feed(feed, self.fetch(feed.url), now))
             except (OSError, ValueError, ParseError):
                 continue
+            completed = True  # 合法的空订阅与读取失败是两种结果。
             if self.stopping.is_set():
                 return
             with self.store.connect() as db:
@@ -1068,7 +1070,12 @@ class Discovery:
             with self.inbox_lock, self.store.connect() as db:
                 inbox = setting(db, INBOX, {})
                 if inbox.get("due") == due and not inbox.get("items"):
-                    save_setting(db, INBOX, {"due": (now + EMPTY_INTERVAL).isoformat()})
+                    if completed:
+                        save_setting(db, INBOX, {"due": (now + EMPTY_INTERVAL).isoformat()})
+                    else:
+                        failures = min(inbox.get("feed_failures", 0) + 1, 4)
+                        retry = now + timedelta(seconds=retry_delay(failures))
+                        save_setting(db, INBOX, {"due": retry.isoformat(), "feed_failures": failures})
         if (has_rows or due) and not self.stopping.is_set():
             if ranking_changed:
                 self.changed()

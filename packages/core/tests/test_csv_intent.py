@@ -214,3 +214,45 @@ def test_csv_workspace_never_draws_values_that_lose_precision(tmp_path, vault, m
             assert chart["series"][1 if mode == "target" else 0]["values"] == [0.1, -2.05]
             assert len(saved["visualEvidence"]) == 2
         assert not provider.requests
+
+
+@pytest.mark.parametrize("timed", [False, True])
+def test_csv_summary_evidence_keeps_computational_fields_before_long_notes(tmp_path, vault, monkeypatch, timed):
+    from base64 import b64encode
+    from hashlib import sha256
+
+    from support import harness
+    from yunyi_core.service import Service
+
+    remarks = ",".join("先前的情况说明" * 14 for _ in range(8))
+    header = ",".join(f"备注{i}" for i in range(1, 9))
+    raw = (f"{header},日期,实际,扣减,目标,状态\n"
+           f"{remarks},2026-01-01T00:00:00Z,12.50,2.25,15,有效\n"
+           f"{remarks},2026-01-01T01:00:00Z,20,5,16,有效\n").encode()
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        sent = app.handlers["chat.send"](text="打开 CSV 工作台", structured_files=[
+            {"name": "计算依据.csv", "content_base64": b64encode(raw).decode()},
+        ])
+        id = sent["structured"]
+        origin = _wait_for_workspace(app.supply_analyses, id)
+        assert origin["rows"][0]["evidence"][0]["excerpt"].startswith("备注1：")
+        options = {**initial_selection(""), "group": "日期", "value": "实际", "filter": "状态", "equals": "有效"}
+        options.update({"bucket": "60"} if timed else {"subtract": "扣减", "target": "目标"})
+        app.handlers["structured.action"](id=id, version=origin["version"], action="csv_view", payload=options)
+        updated = _wait_for_workspace(app.supply_analyses, id)
+        saved = app.handlers["structured.get"](id=id, version=updated["version"])["structuredAnalyses"][0]
+        row = saved["rows"][0]
+        assert row["values"]["value"] == ("12.5" if timed else "10.25")
+        assert {item["rowKey"] for item in saved["visualEvidence"]} == {r["key"] for r in saved["rows"]}
+        evidence, = row["evidence"]
+        assert evidence["locator"] == "CSV 第 2 行" and evidence["sha256"] == sha256(raw).hexdigest()
+        assert app.resources.read(evidence["resource"]["id"], evidence["resource"]["version"]) == raw
+        tokens = ["日期：2026-01-01T00:00:00Z", "实际：12.50", "状态：有效"]
+        if not timed:
+            tokens += ["扣减：2.25", "目标：15"]
+        for token in tokens:
+            assert token in evidence["excerpt"], f"计算依据缺少 {token}：{evidence['excerpt']}"
+        assert evidence["excerpt"].endswith("…")
+        assert not provider.requests
