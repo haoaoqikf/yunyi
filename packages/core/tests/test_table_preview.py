@@ -105,3 +105,55 @@ def test_month_filter_accepts_valid_excel_time_with_milliseconds():
     filtered = preview("营收.xlsx", out.getvalue(), months=3)
     assert filtered["rows"] == [["2026-12-02 23:59:59.125000", "44"]]
     assert filtered["filter_note"].startswith("2026-10 至 2026-12")
+
+
+@pytest.mark.parametrize("suffix", ["csv", "xlsx"])
+@pytest.mark.parametrize(("first_header", "far_header", "error"), [
+    ("日期", "timestamp", "没有唯一明确的日期列"),
+    ("业务编号", "timestamp", "日期列超出预览的前 20 列"),
+    ("日期", "说明", None),
+])
+def test_month_filter_considers_full_header_without_widening_preview(
+    tmp_path, vault, monkeypatch, suffix, first_header, far_header, error,
+):
+    import csv
+    from io import StringIO
+    from yunyi_core.service import Service
+
+    # Two date columns lead to opposite rows for a one-month filter.
+    rows = [
+        [first_header, "金额", *(f"字段{i}" for i in range(3, 23)), far_header],
+        ["2026-09-01", 25, *([""] * 20), "2026-12-01"],
+        ["2026-12-01", 44, *([""] * 20), "2026-09-01"],
+    ]
+    if suffix == "csv":
+        out = StringIO(newline="")
+        csv.writer(out).writerows(rows)
+        raw = out.getvalue().encode()
+    else:
+        book = Workbook()
+        for row in rows:
+            book.active.append(row)
+        out = BytesIO()
+        book.save(out)
+        raw = out.getvalue()
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    with harness(tmp_path, vault) as (app, provider):
+        ref = app.resources.register(raw, f"财务原表.{suffix}")
+        with app.store.connect() as db:
+            old = message(db, "云仪", "已有原表")
+        app.resources.attach(old, ref["id"])
+        args = {"id": ref["id"], "version": ref["version"]}
+        if error is not None:
+            with pytest.raises(UserError, match=error):
+                app.handlers["resource.preview_table"](**args, months=1)
+        else:
+            filtered = app.handlers["resource.preview_table"](**args, months=1)
+            assert [row[1] for row in filtered["rows"]] == ["44"]
+            assert filtered["truncated"] and len(filtered["columns"]) == 20
+        origin = app.handlers["resource.preview_table"](**args)
+        assert [row[1] for row in origin["rows"]] == ["25", "44"]
+        assert origin["truncated"] and len(origin["columns"]) == 20
+        assert app.resources.read(ref["id"], ref["version"]) == raw
+        assert not provider.requests

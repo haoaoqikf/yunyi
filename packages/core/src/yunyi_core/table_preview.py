@@ -16,6 +16,7 @@ from .errors import UserError
 SUFFIXES = {".csv", ".xlsx"}
 MAX_BYTES = 8 * 1024 * 1024
 MAX_ROWS, MAX_COLUMNS = 120, 20
+_XLSX_MAX_COLUMNS = 16_384
 _FILTER_DATE = re.compile(
     r"(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2})(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9]"
     r"(?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?)?"
@@ -30,6 +31,7 @@ def preview(name, raw, sheet=0, months=0):
         raise UserError("月份范围无效。")
     scan = 5000 if months else MAX_ROWS
     size_truncated = False
+    filter_header = None
     try:
         if PurePath(name).suffix.lower() == ".xlsx":
             with ZipFile(io.BytesIO(raw)) as archive:
@@ -45,6 +47,14 @@ def preview(name, raw, sheet=0, months=0):
                     names = [ws.title for ws in sheets]
                     ws = sheets[sheet]
                     size_truncated = (ws.max_column or 0) > MAX_COLUMNS
+                    if months and (size_truncated or ws.max_column is None):
+                        # Inspect the complete first row only. The data rows stay
+                        # bounded to the same width as an ordinary preview.
+                        if ws.max_column and ws.max_column > _XLSX_MAX_COLUMNS:
+                            raise UserError("原表列数超出工作簿范围，未筛选原表。")
+                        filter_header = next(ws.iter_rows(
+                            max_col=ws.max_column or _XLSX_MAX_COLUMNS, max_row=1, values_only=True,
+                        ), ())
                     rows = list(islice(ws.iter_rows(max_col=MAX_COLUMNS + 1, values_only=True), scan + 2))
                     if ws.max_column:
                         rows = [row[:ws.max_column] for row in rows]
@@ -67,11 +77,13 @@ def preview(name, raw, sheet=0, months=0):
     if months:
         if len(rows) > scan + 1:
             raise UserError("原表超过 5000 行，无法完整核对月份范围。请先在数据工作台处理。")
-        matches = [i for i, label in enumerate(header[:MAX_COLUMNS])
+        matches = [i for i, label in enumerate(header if filter_header is None else filter_header)
                    if str(label).strip().lower() in ("日期", "时间", "月份", "年月", "date", "month", "timestamp")]
         if len(matches) != 1:
             raise UserError("没有唯一明确的日期列；保留原表，可清除日期筛选。")
         column = matches[0]
+        if column >= MAX_COLUMNS:
+            raise UserError(f"日期列超出预览的前 {MAX_COLUMNS} 列，未筛选原表。")
 
         def month(row):
             cell = str(row[column]).strip() if column < len(row) else ""

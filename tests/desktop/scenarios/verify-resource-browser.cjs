@@ -395,8 +395,22 @@ async function main(fixture = "") {
     await pdf.getByText("100%", {exact: true}).waitFor();
     await pixels("red");
     assert.equal(await pdf.getByRole("button", { name: "上一页" }).isDisabled(), true);
+    await page.setViewportSize({ width: 680, height: 460 });
+    for (let i = 0; i < 8; i++) await pdf.getByRole("button", { name: "放大", exact: true }).click();
+    await pdf.getByText("300%", {exact: true}).waitFor();
+    const pdfScroller = pdf.locator(".pdf-canvas");
+    await page.waitForFunction(el => el.scrollHeight - el.clientHeight > 100, await pdfScroller.elementHandle());
     const pdfCanvas = pdf.locator("canvas");
-    const width = await pdfCanvas.evaluate((el) => el.width);
+    await page.waitForFunction(el => el.style.width === "900px", await pdfCanvas.elementHandle());
+    const oldScroll = await pdfScroller.evaluate(el => { el.scrollTop = 90; return el.scrollTop; });
+    assert.equal(oldScroll, 90, "验收需要先读到当前页下方");
+    await pdf.getByRole("button", { name: "缩小", exact: true }).click();
+    await page.waitForFunction(el => el.style.width === "825px", await pdfCanvas.elementHandle());
+    assert.equal(await pdfScroller.evaluate(el => el.scrollTop), oldScroll, "同页缩放仍停留在当前阅读位置");
+    await close(pdf);
+    await chip("three-pages.pdf").click();
+    await pdf.getByText("1 / 3", {exact: true}).waitFor();
+    assert.equal(await pdfScroller.evaluate(el => el.scrollTop), oldScroll, "收起再打开同页保留阅读位置");
     await page.evaluate(() => { window.__yunyiHoldPdfPage = 2; });
     await pdf.getByRole("button", { name: "下一页" }).click();
     await page.waitForFunction(() => typeof window.__yunyiReleasePdfPage === "function");
@@ -409,12 +423,18 @@ async function main(fixture = "") {
     }
     await pdf.getByText("2 / 3").waitFor();
     await pixels("blue");
+    assert.equal(await pdfScroller.evaluate(el => el.scrollTop), 0, "翻到第 2 页要从页首开始读");
+    for (let i = 0; i < 7; i++) await pdf.getByRole("button", { name: "缩小", exact: true }).click();
+    await pdf.getByText("100%", {exact: true}).waitFor();
+    await page.waitForFunction(el => el.style.width === "300px", await pdfCanvas.elementHandle());
+    const normalWidth = await pdfCanvas.evaluate(el => el.width);
+    await page.setViewportSize({ width: 680, height: 780 });
     await pdf.getByRole("button", { name: "下一页" }).click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
     assert.equal(await pdf.getByRole("button", { name: "下一页" }).isDisabled(), true);
     await pdf.getByRole("button", { name: "放大", exact: true }).click();
-    await page.waitForFunction((w) => document.querySelector("aside:not([hidden]) canvas")?.width > w, width);
+    await page.waitForFunction((w) => document.querySelector("aside:not([hidden]) canvas")?.width > w, normalWidth);
     await pdf.getByText("125%", {exact: true}).waitFor();
     await pixels("green");
     for (const name of ["上一页", "缩小", "下一页", "放大"]) {
@@ -775,7 +795,7 @@ async function main(fixture = "") {
     await chip("three-pages.pdf").click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
-    assert.ok(await pdf.locator("canvas").evaluate((el) => el.width) > width);
+    assert.ok(await pdf.locator("canvas").evaluate((el) => el.width) > normalWidth);
     assert.equal([...previousCalls, ...core.calls].some((call) => call.method.startsWith("chat.")), false);
     assert.deepEqual(pageErrors, []);
     pass("重启核心后旧版网页和 PDF 状态恢复；预览未发起模型调用、无未处理页面错误");

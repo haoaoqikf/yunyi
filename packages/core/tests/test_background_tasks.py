@@ -445,3 +445,74 @@ def test_once_schedule_rejects_invalid_utc_offset_without_changing_task(
         assert tasks.get("offset") == original
     finally:
         tasks.close()
+
+
+@pytest.mark.parametrize("vault_error", ["locked", "os"])
+def test_unavailable_task_vault_keeps_schedule_and_can_recover(
+    external_store, vault, monkeypatch, vault_error,
+):
+    from keyring.errors import KeyringLocked
+    from yunyi_core.service import Service
+
+    start = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
+    stamp = start - timedelta(minutes=5)
+    monkeypatch.setattr(background, "now", lambda: stamp)
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable)
+    real_launch = background.subprocess.Popen
+    launches = []
+
+    def launch(args, **kwargs):
+        launches.append(stamp)
+        return real_launch([args[0], "-c", "print('{\"kind\":\"silent\"}')"], **kwargs)
+
+    monkeypatch.setattr(background.subprocess, "Popen", launch)
+    broken = True
+    vault_get = vault.get
+
+    def get_secret(name):
+        if broken and name == "task_secret:recover":
+            exception = KeyringLocked if vault_error == "locked" else OSError
+            raise exception("fixture vault backend detail")
+        return vault_get(name)
+
+    monkeypatch.setattr(vault, "get", get_secret)
+    app = Service(external_store.path.parent, lambda *_: None, vault, defer_polling=True)
+    try:
+        app.trust.grant(0, {entry["id"]: entry["version"] for entry in app.trust.snapshot()["capabilities"]})
+        folder = app.background.directory("recover")
+        folder.mkdir(parents=True)
+        (folder / "v1.ps1").write_text("# test fixture", encoding="utf-8")
+        app.handlers["background.save"](
+            id="recover", name="凭据故障恢复", script="v1.ps1",
+            schedule={"kind": "once", "at": start.isoformat()},
+        )
+        stamp = start
+        app.background.tick()
+        first = app.handlers["background.get"](id="recover")
+        assert first["due"] == start.isoformat()
+        assert first["runs"][0]["state"] == "失败"
+        assert first["runs"][0]["diagnostic"] == "暂时无法读取后台任务凭据。"
+        assert first["error"] == "暂时无法读取后台任务凭据。"
+        assert "fixture vault backend detail" not in json.dumps(first)
+        assert not launches
+
+        broken = False
+        stamp = start + timedelta(seconds=59)
+        app.background.tick()
+        assert not launches
+        stamp = start + timedelta(minutes=1)
+        app.background.tick()
+        active = app.background.running.get("recover")
+        if active:
+            active[0].join(5)
+            assert not active[0].is_alive()
+        recovered = app.handlers["background.get"](id="recover")
+        assert recovered["error"] is None
+        assert recovered["due"] is None
+        assert launches == [stamp]
+        assert [(run["state"], run["scheduled"]) for run in recovered["runs"]] == [
+            ("完成", start.isoformat()), ("失败", start.isoformat()),
+        ]
+    finally:
+        app.close()

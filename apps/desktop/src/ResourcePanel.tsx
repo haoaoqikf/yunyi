@@ -119,9 +119,15 @@ function VideoView({ resource, onRetry, active }: { resource: ResourceReference;
 function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
   const { url, error } = useResourceUrl(resource);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const pageScroller = useRef<HTMLDivElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => readViewState(resource).page ?? 1);
   const [renderedPage, setRenderedPage] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    // Start a newly painted page at its top. Zoom only repaints the same
+    // page, and reopening the preserved preview does not change its page.
+    if (renderedPage !== null && pageScroller.current) pageScroller.current.scrollTop = 0;
+  }, [renderedPage]);
   useEffect(() => subscribePdfPage(resource, target => {
     setPage(document ? Math.min(target, document.numPages) : target);
   }), [resource, document]);
@@ -218,7 +224,7 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
   const loadingPage = renderedPage !== page;
   return (
     <div className="pdf-view">
-      <div className="pdf-canvas" aria-busy={loadingPage}>
+      <div ref={pageScroller} className="pdf-canvas" aria-busy={loadingPage}>
         <canvas ref={canvas} aria-label={resource.name} aria-hidden={loadingPage}
           style={{ visibility: loadingPage ? "hidden" : undefined }} />
       </div>

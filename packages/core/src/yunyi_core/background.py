@@ -13,6 +13,8 @@ from threading import RLock, Thread
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from keyring.errors import KeyringError
+
 from . import discovery, observation
 from .agent.capabilities import background_capability, use_capability
 from .background_protocol import release_rows
@@ -475,11 +477,16 @@ class BackgroundTasks:
                 if not manual:
                     db.execute("UPDATE background_task SET due=? WHERE id=?", (due.isoformat() if due else None, id))
             try:
-                env = os.environ.copy()
-                env.pop("YUNYI_TASK_SECRET", None)
                 secret = self.vault.get(f"task_secret:{id}")
-                if secret:
-                    env["YUNYI_TASK_SECRET"] = secret
+            except (KeyringError, OSError):
+                reason = "暂时无法读取后台任务凭据。"
+                self._settle(row, run, "失败", None, diagnostic=reason, retry_slot=not manual)
+                raise UserError(reason) from None
+            env = os.environ.copy()
+            env.pop("YUNYI_TASK_SECRET", None)
+            if secret:
+                env["YUNYI_TASK_SECRET"] = secret
+            try:
                 process = subprocess.Popen(
                     [shell, "-NoProfile", "-NonInteractive", "-File", str(path)],
                     cwd=self.directory(id), env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
