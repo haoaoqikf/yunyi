@@ -577,6 +577,8 @@ class Service:
     def _configure(self, row, payload, action, value, via):
         """配置实例的唯一写入通道：值由界面直接提交，不经过模型。"""
         with self.config.lock:
+            # 旧窗口直接提交也必须先校验表单期限，不依赖时间线刷新。
+            self.surfaces.expire_configs()
             current = self.surfaces.get(row["id"])
             if current["state"] != PENDING or current["revision"] != row["revision"]:
                 return False

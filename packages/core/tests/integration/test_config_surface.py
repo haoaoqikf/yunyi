@@ -205,3 +205,22 @@ def test_memories_are_listed_revised_and_disabled_in_conversation(tmp_path, vaul
         assert act(app, approval, "allow")["applied"] is True
         assert app.handlers["timeline"]()["memories"][0]["enabled"] == 0
         assert [s for s in listed["surfaces"] if s["kind"] == "config"] == []
+
+
+def test_submit_expired_credential_without_refresh_is_rejected(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        data = ask(app, provider, "request_config", {"item": "task_secret:sample"})
+        surface = data["surfaces"][0]
+        vault.put("task_secret:sample", "fixture-current-value")
+        with app.store.connect() as db:
+            db.execute(
+                "UPDATE surface SET created=datetime('now','-2 hours') WHERE id=?",
+                (surface["id"],),
+            )
+
+        # The user can leave the form open without refreshing the timeline.
+        result = act(app, surface, "submit", value="fixture-stale-value", via="secret")
+        assert vault.get("task_secret:sample") == "fixture-current-value"
+        assert result["applied"] is False
+        assert result["surface"]["state"] == "已过期"
+        assert result["surface"]["actions"] == []

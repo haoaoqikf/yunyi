@@ -638,15 +638,19 @@ async function main(cachePressure = false) {
     await page.evaluate(() => { window.__webUnavailable = false; });
     await chip("note.md").click();
     const docPreview = panel("note.md");
-    await docPreview.getByRole("link", { name: "文档里的外链" }).click();
+    const documentLink = docPreview.getByRole("link", { name: "文档里的外链" });
+    await documentLink.focus();
+    await documentLink.press("Enter");
     await web.waitFor();
     await page.waitForFunction(() => window.__webSteps.some(step =>
       step.action === "open" && step.url === "https://example.test/note-source"));
     assert.equal(core.calls.filter(call => call.method === "browser.open").length, 1);
     await close(web);
     await docPreview.waitFor();
+    assert.equal(await documentLink.evaluate(link => document.activeElement === link), true,
+      "从子网页返回原文档后，键盘焦点应回到刚才打开的来源链接");
     await close(docPreview);
-    pass("文档正文里的外链收起后回到原文档，不代用户外开");
+    pass("键盘打开文档外链后，关闭网页返回原文档和原链接，不代用户外开");
 
     const previousCalls = core.calls;
     await core.close();

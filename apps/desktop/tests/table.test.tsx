@@ -26,6 +26,28 @@ describe("可排序宽表", () => {
     expect(tableNumericColumns(["混合单位"], [["12"], ["3%"]])).toEqual([false]);
   });
 
+  it("点击金额表头时精确比较大整数及高精度小数", () => {
+    const amounts = [
+      ["较高整数", "9,007,199,254,740,993"],
+      ["较低整数", "9,007,199,254,740,992"],
+      ["较高小数", "1.000000000000000002"],
+      ["较低小数", "1.000000000000000001"],
+      ["较高负数", "-9007199254740992"],
+      ["较低负数", "-9007199254740993"],
+      ["负零", "-0.000"],
+      ["正零", "+00.00"],
+      ["缺失", "—"],
+    ];
+    render(<SortableTable label="精确金额" columns={["条目", "金额（元）"]} rows={amounts} />);
+    const table = within(screen.getByRole("table", { name: "精确金额" }));
+    const header = table.getByRole("button", { name: "金额（元）" });
+    const order = () => table.getAllByRole("row").slice(1).map(row => within(row).getAllByRole("cell")[0].textContent);
+    fireEvent.click(header);
+    expect(order()).toEqual(["较低负数", "较高负数", "负零", "正零", "较低小数", "较高小数", "较低整数", "较高整数", "缺失"]);
+    fireEvent.click(header);
+    expect(order()).toEqual(["较高整数", "较低整数", "较高小数", "较低小数", "负零", "正零", "较高负数", "较低负数", "缺失"]);
+  });
+
   it("折叠记录预先展示关键数值，展开保留其余字段", () => {
     render(<SortableTable label="地区业务" columns={columns} rows={rows} />);
     const compact = within(screen.getByRole("region", { name: "地区业务" }));

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
+import type { Components } from "react-markdown";
 const TableResource = lazy(() => import("./TableResource").then(module => ({default: module.TableResource})));
 const Markdown = lazy(() => import("react-markdown"));
 import type { ResourceReference } from "./client";
@@ -9,6 +10,11 @@ import { WebLink } from "./webLink";
 import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 import { useVideoPosition } from "./useVideoPosition";
+
+const documentMarkdownComponents: Components = {
+  a: ({ node: _node, href, children, ...link }) => <WebLink {...link} href={href}>{children}</WebLink>,
+};
+
 export function ResourceContent({ resource, active = true, tableMonths }: { resource: ResourceReference; active?: boolean; tableMonths?: number }) {
   const [attempt, setAttempt] = useState(0);
   const content = useRef<HTMLDivElement>(null);
@@ -436,11 +442,7 @@ function TextView({ resource, onRetry, markdown }: {
         {markdown ? (
           <div className="body markdown">
             <Suspense fallback={<pre>{text}</pre>}>
-              <Markdown skipHtml urlTransform={allowUrl} components={{
-                a: ({ node: _node, href, children, ...link }) => (
-                  <WebLink {...link} href={href}>{children}</WebLink>
-                ),
-              }}>{text}</Markdown>
+              <Markdown skipHtml urlTransform={allowUrl} components={documentMarkdownComponents}>{text}</Markdown>
             </Suspense>
           </div>
         ) : (

@@ -68,7 +68,8 @@ export function useWorkspaceSurfaces({
   const layout = session ? layouts.get(session.id)?.now ?? initialLayout : initialLayout;
   const [recent, setRecent] = useState<Session[]>([]);
   const cached = useRef<Session[]>([]);
-  const parents = useRef<Parked[]>([]);
+  const parents = useRef<(Parked & { trigger: HTMLElement | null })[]>([]);
+  const parentFocus = useRef<{ id: number; trigger: HTMLElement } | null>(null);
   const [returnTrace, setReturnTrace] = useState<SharedContentTrace | null>(null);
   const clearReturnTrace = useCallback(() => setReturnTrace(null), []);
   const [panelOutlet, setPanelOutlet] = useState<HTMLDivElement | null>(null);
@@ -102,7 +103,9 @@ export function useWorkspaceSurfaces({
       });
       return;
     }
+    parentFocus.current = null;
     const active = document.activeElement;
+    const parentTrigger = active instanceof HTMLElement && active.closest(".resource-panel:not([hidden])") ? active : null;
     const trigger = active instanceof HTMLElement && Boolean(root.current?.contains(active) && !active.closest(".resource-panel")) ? active : null;
     const entry = !automatic && visibleRect(trigger) || undefined;
     setReturnTrace(null);
@@ -117,8 +120,9 @@ export function useWorkspaceSurfaces({
       origin.current = { anchor: readAnchor(thread.current), trigger, messageId, keepTriggerVisible, key: view.key, entry };
     } else {
       remember(visible);
-      if (retainCurrent || active instanceof HTMLElement && active.closest(".resource-panel:not([hidden])"))
-        parents.current = [...parents.current.filter(item => item.session.view.key !== view.key), {session:visible, origin:origin.current}].slice(-2);
+      if (retainCurrent || parentTrigger)
+        parents.current = [...parents.current.filter(item => item.session.view.key !== view.key),
+          {session:visible, origin:origin.current, trigger:parentTrigger}].slice(-2);
       else parents.current = [];
       if (trigger && origin.current)
         origin.current = { ...origin.current, trigger, messageId, keepTriggerVisible, key: view.key, entry };
@@ -147,6 +151,7 @@ export function useWorkspaceSurfaces({
     remember(expected);
     const previous = parents.current.pop();
     if (previous) {
+      parentFocus.current = previous.trigger ? { id: previous.session.id, trigger: previous.trigger } : null;
       origin.current = previous.origin;
       current.current = previous.session;
       setSession(previous.session);
@@ -198,6 +203,14 @@ export function useWorkspaceSurfaces({
     setSession(pending.session);
     discardParked();
   }
+
+  useLayoutEffect(() => {
+    const focus = parentFocus.current;
+    parentFocus.current = null;
+    // Wait until the returned content is visible and its normal entry focus has run.
+    if (focus && focus.id === session?.id && focus.trigger.isConnected &&
+        !focus.trigger.closest("[hidden], [inert]")) focus.trigger.focus({ preventScroll: true });
+  }, [session]);
 
   useLayoutEffect(() => {
     if (session || !chatVisible || !returnTo.current) return;
