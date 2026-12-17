@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import Field, StringConstraints
 from pydantic_ai import ModelRetry, ToolOutput
 
-from ..authoritative_charts import is_secondary_rate_change, parse_world_bank_series
+from ..authoritative_charts import is_secondary_rate_change, parse_world_bank_series, requested_precision
 from ..metric_engine import derive_change, derive_share, derive_sum, metric_value
 
 Operation = Literal["yoy", "qoq", "mom", "previous", "share", "sum"]
@@ -69,6 +69,8 @@ def calculated_metric_text(series, operation, period, precision=2):
 
 
 def metric_output(turn, allowed_sources, operations, *, request=""):
+    explicit_precision = requested_precision(request)
+
     def deliver_metric(
         operation: Operation,
         period: Annotated[str, StringConstraints(pattern=r"^\d{4}(?:-(?:Q[1-4]|0[1-9]|1[0-2]))?$")],
@@ -77,6 +79,7 @@ def metric_output(turn, allowed_sources, operations, *, request=""):
     ) -> str:
         """按已读取的指定公开数据计算并直接交付答案。只传原网址，不传数值。
         同比/环比传一个网址，占比依次传分子和总量网址，合计传同口径分项网址。
+        用户明确要求的位数由程序应用；没有明确指示时才使用 precision。
         未取得指定来源时用文字说明，不编造数值。年度期间写四位年份。
         """
         if operation not in operations or len(set(sources)) != len(sources) or set(sources) - set(allowed_sources):
@@ -90,8 +93,11 @@ def metric_output(turn, allowed_sources, operations, *, request=""):
         # official series. They cannot be counted as independent summands.
         if operation == "sum" and len({item.series_id for item in series}) != len(series):
             raise ModelRetry("同一个国家与指标的同一期间只能计入合计一次。只用不同分项；若没有其他分项，请说明。")
+        if explicit_precision == -1:
+            raise ModelRetry("本轮小数位要求冲突，请向用户确认应保留几位。")
+        places = precision if explicit_precision is None else explicit_precision
         try:
-            return calculated_metric_text(series, operation, period, precision)
+            return calculated_metric_text(series, operation, period, places)
         except (ValueError, ArithmeticError) as exc:
             raise ModelRetry("计算方式与数据期间、口径或来源数量不兼容；不要猜测数据。") from exc
 

@@ -96,3 +96,50 @@ def test_growth_rate_transform_is_not_answered_with_the_direct_published_value(q
                          request=question_text).output
     with pytest.raises(ModelRetry, match="二次变化或百分点"):
         tool("yoy", "2021", [GROWTH_SOURCE])
+
+
+@pytest.mark.parametrize("suffix, model_precision, expected", [
+    ("，保留四位小数", None, "0.6345"),
+    ("，小数点后保留5位", 1, "0.63450"),
+    ("，四舍五入到零位", 6, "1"),
+    ("", 3, "0.635"),
+])
+def test_metric_respects_explicit_decimal_places_when_model_forgets_or_guesses(
+        tmp_path, vault, monkeypatch, suffix, model_precision, expected):
+    from yunyi_core import discovery_datasets
+    from yunyi_core.service import Service
+
+    lines = [
+        "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2021: 10000000",
+        "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2022: 10063450",
+    ]
+    reads = []
+
+    async def read_public_indicator(url):
+        reads.append(url)
+        return {"url": url, "title": "世界银行公开原始观测", "content": "\n".join(lines)}
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    monkeypatch.setattr(discovery_datasets, "read_public_indicator", read_public_indicator)
+    args = {"operation": "yoy", "period": "2022", "sources": [SOURCE]}
+    if model_precision is not None:
+        args["precision"] = model_precision
+    steps = [
+        {"kind": "tool", "name": "web_fetch", "args": {"url": SOURCE}},
+        {"kind": "tool", "name": "deliver_metric", "args": args},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _):
+        app.discovery.changed = lambda: None
+        sent = app.handlers["chat.send"](text=f"告诉我 2022 年 GDP 同比{suffix}。\n{SOURCE}")["id"]
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)["body"]
+        assert f"**{expected}%**" in answer, answer
+        assert "10063450 USD" in answer and "10000000 USD" in answer
+        assert reads == [SOURCE]
+
+
+def test_metric_refuses_to_guess_between_conflicting_decimal_places():
+    loaded = {GROWTH_SOURCE: {"url": GROWTH_SOURCE, "content": GROWTH_CONTENT}}
+    tool = metric_output(SimpleNamespace(public_series=loaded), (GROWTH_SOURCE,), {"yoy"},
+                         request="同比保留两位小数，也要保留四位小数。").output
+    with pytest.raises(ModelRetry, match="小数位要求冲突"):
+        tool("yoy", "2021", [GROWTH_SOURCE])

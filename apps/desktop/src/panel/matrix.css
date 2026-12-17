@@ -28,3 +28,13 @@
 .matrix-legend { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0; list-style: none; }
 .matrix-legend li { border-radius: var(--radius-1); padding: var(--space-1) var(--space-2); }
 .matrix-legend, .matrix-summary { font: var(--text-secondary) var(--font-ui); color: var(--muted); }
+
+.matrix-category-code {
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.matrix-category-code::after { content: attr(data-code); }
+.coordinate-matrix .matrix-category-code { display: block; }
+.matrix-legend .matrix-category-code { display: inline-block; margin-inline-end: var(--space-1); }

@@ -15,7 +15,8 @@ _NUMBER = r"[-+]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 _LINE = re.compile(r"(?P<label>.+) \[(?P<indicator>[A-Z0-9.]+)\] \| (?P<country>[A-Z]{3}) (?P<year>[0-9]{4}): (?P<value>" + _NUMBER + r")")
 
 
-def _precision(request):
+def requested_precision(request):
+    """Return the requested decimal places; None for default, -1 for a conflict."""
     options = re.findall(r"(?:四舍五入到|小数点后|保留)\s*(?:小数点后\s*)?([0-6零一二两三四五六])\s*位", request)
     precisions = {int(part) if part.isascii() else _PRECISION[part] for part in options}
     return next(iter(precisions), None) if len(precisions) <= 1 else -1
@@ -68,7 +69,7 @@ def parse_world_bank_series(fetch) -> MetricSeries | None:
 def verified_chart_values(request, fetch, output_charts):
     """Project annual values and year-over-year growth from verified observations."""
     parsed = _parse_world_bank(fetch)
-    precision = _precision(request)
+    precision = requested_precision(request)
     if parsed is None or precision == -1 or not output_charts:
         return None
     (_, _, start, end), origin_label, observations = parsed

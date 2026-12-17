@@ -5,6 +5,7 @@ import json
 from .agent.progress import steps_for_runs
 from .components import current_detail
 from .errors import UserError
+from .memory_context import history_filter
 from .resources import Resources
 from .task_board import chat_task_state
 
@@ -47,8 +48,11 @@ def context(db, question, scene):
     recent = _questions(db, root, limit=6, before=question)
     ids = [row["id"] for row in recent]
     slots = ",".join("?" for _ in ids)
-    answers = db.execute(f"""SELECT id,reply_to,body FROM message WHERE role='云仪'
-        AND id < ? AND reply_to IN ({slots}) ORDER BY id DESC LIMIT 3""", (question, *ids)).fetchall()
+    # The scene remains readable in inspect(), but model context honors the
+    # same memory retirements and source dependencies as ordinary history.
+    where, args = history_filter(db, root["item"], question)
+    answers = db.execute(f"""SELECT id,reply_to,body {where} AND role='云仪'
+        AND reply_to IN ({slots}) ORDER BY id DESC LIMIT 3""", (*args, *ids)).fetchall()
     refs = Resources.message_refs(db, [row["id"] for row in answers])
     return {"目标": root["body"][:400],
             "已经得到的结论": [{"摘要": row["body"][:600],

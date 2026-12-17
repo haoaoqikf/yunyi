@@ -48,8 +48,39 @@ async function coordinateVisual(page) {
   console.log("PASS 118 个元素经核心进入实际矩阵，核对坐标、空位和窄窗预览");
   const room = await send("给我画一下这个会场座位图。", "过道留空。");
   const row = room.locator(".coordinate-matrix tr").first();
-  assert.deepEqual(await row.locator("td").allTextContents(),["A1","A2","","A3",""]);
-  console.log("PASS 不同题材复用矩阵，过道不被补格");
+  assert.deepEqual((await row.locator("td").allTextContents()).slice(0,5),["A1","A2","","A3",""]);
+  async function categoryCodes(scope) {
+    const known = scope.getByRole("cell", {name:"A1 · 已订",exact:true});
+    const pending = scope.getByRole("cell", {name:"B6 · 待确认",exact:true});
+    assert.equal(await known.getAttribute("data-tone"), await pending.getAttribute("data-tone"),
+      "验收应包含复用底色的两个分类");
+    const key = scope.getByRole("list", {name:"分类",exact:true});
+    assert.equal(await key.getByRole("listitem").count(),5);
+    for (const [cell, name, ordinal] of [[known,"已订","1"], [pending,"待确认","5"]]) {
+      const marker = cell.locator(".matrix-category-code");
+      assert.equal(await marker.count(), 1, "同色分类必须有独立可见编号");
+      const keyMarker = key.getByText(name,{exact:true}).locator(".matrix-category-code");
+      for (const code of [marker, keyMarker]) {
+        assert(await code.isVisible());
+        assert.equal(await code.evaluate(el=>getComputedStyle(el,"::after").content), JSON.stringify(ordinal));
+      }
+    }
+    assert.equal(await scope.getByRole("cell", {name:"B4",exact:true})
+      .locator(".matrix-category-code").count(),0,"没有类别的格子不添加标记");
+  }
+  await categoryCodes(room);
+  await page.setViewportSize({width:390,height:760});
+  await room.getByText(/2 行 × 14 列/).waitFor();
+  await room.getByRole("button",{name:"展开",exact:true}).press("Enter");
+  await categoryCodes(preview);
+  const narrowMatrix = preview.locator(".matrix-scroll");
+  await narrowMatrix.focus();
+  await narrowMatrix.press("ArrowRight");
+  await page.waitForFunction(el=>el.scrollLeft>0, await narrowMatrix.elementHandle());
+  await page.keyboard.press("Escape");
+  await preview.waitFor({state:"detached"});
+  await page.setViewportSize({width:1360,height:900});
+  console.log("PASS 不同题材复用矩阵，过道不被补格；宽窄视图同色类别编号与图例一致，支持键盘平移");
   const oversized = await send("给我画一下这个施工点的排布。", "按位置标注施工点。");
   const link = oversized.getByRole("button", {name: /位置排布\.html/});
   await link.waitFor();
@@ -63,6 +94,8 @@ async function coordinateVisual(page) {
   const mixed = await send("给我画一下对照的场地布局，两张图。", "已有座位图可以照看。");
   await mixed.getByRole("button", {name: /跨格施工图\.html/}).waitFor();
   assert.equal(await mixed.locator(".coordinate-matrix").count(),1);
+  assert.equal(await mixed.locator(".matrix-category-code").count(),0,
+    "底色未复用的简单矩阵不增加编号");
   assert.match(await mixed.innerText(),/此说明独立成立/);
   assert.doesNotMatch(await mixed.innerText(),/看这张图时/);
   console.log("PASS 超限补图不重跑任务，既有内置图和正文保持；网页真实可打开");
