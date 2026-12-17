@@ -558,7 +558,15 @@ class Conversation:
         with self.lock:
             active = self._active.get(question)
             if active is not None:
-                active[0].cancel()
+                with self.store.connect() as db:
+                    terminal = db.execute(
+                        "SELECT 1 FROM message WHERE id=? AND status IN ('完成','失败','已取消')",
+                        (question,),
+                    ).fetchone()
+                if terminal:
+                    active = None
+                else:
+                    active[0].cancel()
         return {"requested": active is not None}
 
     def active_stages(self):
@@ -1297,12 +1305,20 @@ class Conversation:
             self._save_cancelled(mid)
             return None
         self._publish(mid, body, parts, stage="responding", visual_plan=plan)
-        if token.cancelled:
-            self._save_cancelled(mid)
-            return None
-        return self._settle(mid, text, item, [],
-                            [{"id": source, "body": ""}] if source is not None else [],
-                            Outcome(presentation=(body, parts), visual_plan=plan))
+        return self._commit_outcome(mid, token, text, item, [],
+                                    [{"id": source, "body": ""}] if source is not None else [],
+                                    Outcome(presentation=(body, parts), visual_plan=plan))
+
+    def _commit_outcome(self, mid, token, text, item, facts, sources, outcome):
+        # Serialize final publication with an accepted chat.stop. In
+        # particular, model completion does not yet mean the reply is saved.
+        with self.lock:
+            if token.cancelled:
+                if outcome.pending is not None:
+                    self.runtime.cancel(outcome.run)
+                self._save_cancelled(mid)
+                return None
+            return self._settle(mid, text, item, facts, sources, outcome)
 
     def _answer(self, mid, token):
         reply_id = None
@@ -1346,11 +1362,7 @@ class Conversation:
                     )
                 else:
                     outcome = self._agent_answer(mid, text, prompt, item, token, images=images)
-                    if token.cancelled and outcome.pending is not None:
-                        self.runtime.cancel(outcome.run)
-                        self._save_cancelled(mid)
-                    else:
-                        reply_id = self._settle(mid, text, item, facts, sources, outcome)
+                    reply_id = self._commit_outcome(mid, token, text, item, facts, sources, outcome)
         except Exception as exc:
             logging.getLogger(__name__).exception("对话请求失败 (%s)", type(exc).__name__)
             if token.cancelled:
@@ -1406,7 +1418,7 @@ class Conversation:
                         self._settle(mid, text, item, facts, sources, outcome)
                         return {"pending": True}
                 else:
-                    reply_id = self._settle(mid, text, item, facts, sources, outcome)
+                    reply_id = self._commit_outcome(mid, token, text, item, facts, sources, outcome)
             except UserError as exc:
                 with self.store.connect() as db:
                     current = db.execute("SELECT status FROM message WHERE id=?", (mid,)).fetchone()

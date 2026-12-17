@@ -182,6 +182,7 @@ async function readingPolish(page, calls) {
   await ask("打开这份 CSV 的分析");
   const work = page.getByRole("region", {name:"数据分析工作空间"});
   await work.getByText(/销售.csv.*2 \/ 2 行/).first().waitFor();
+  await page.setViewportSize({width:1800,height:960});
   const analysisTable = work.getByRole("table", {name:"分析结果",exact:true});
   const inspectRow = async region => {
     const wideRow = analysisTable.getByRole("row",{name:new RegExp(region)});
@@ -196,6 +197,14 @@ async function readingPolish(page, calls) {
     await compact.getByRole("button",{name:"核对",exact:true}).press("Enter");
   };
   await inspectRow("华东");
+  await work.getByRole("button",{name:"收起原始依据",exact:true}).click();
+  const csvWideRow = name => analysisTable.getByRole("row",{name:new RegExp(name)});
+  const csvWideCheck = name => csvWideRow(name).getByRole("button",{name:"核对",exact:true});
+  assert.equal(await csvWideCheck("华东").getAttribute("aria-pressed"),"true",
+    "普通 CSV 的宽表必须暴露当前正在核对的行");
+  assert.equal(await csvWideRow("华东").getAttribute("data-selected"),"true");
+  assert.equal(await csvWideCheck("华北").getAttribute("aria-pressed"),"false");
+  await inspectRow("华东");
   const evidencePane = work.getByRole("region", {name:"分析依据",exact:true});
   const eastEvidence = evidencePane.getByRole("button",{name:/凭证.pdf.*第 2 页/});
   await eastEvidence.press("Enter");
@@ -203,6 +212,20 @@ async function readingPolish(page, calls) {
   await inspectRow("华东");
   assert.equal(await eastEvidence.getAttribute("aria-expanded"),"true","同一条依据保留展开状态");
   await inspectRow("华北");
+  await work.getByRole("button",{name:"收起原始依据",exact:true}).click();
+  assert.equal(await csvWideCheck("华东").getAttribute("aria-pressed"),"false");
+  assert.equal(await csvWideRow("华东").getAttribute("data-selected"),null);
+  assert.equal(await csvWideCheck("华北").getAttribute("aria-pressed"),"true");
+  assert.equal(await csvWideRow("华北").getAttribute("data-selected"),"true");
+  await inspectRow("华北");
+  await page.setViewportSize(narrow);
+  await page.getByRole("group",{name:"查看内容"}).getByRole("button",{name:"分析结果",exact:true}).click();
+  const northRecord = work.locator(".structured-csv-records li").filter({hasText:"华北"});
+  const northSummary = northRecord.locator(".disclosure-trigger");
+  if (await northSummary.getAttribute("aria-expanded")!=="true") await northSummary.press("Enter");
+  assert.equal(await northRecord.getByRole("button",{name:"核对",exact:true}).getAttribute("aria-pressed"),"true",
+    "转窄窗后保留同一核对行，不必重新选择");
+  await page.setViewportSize(wide);
   const northEvidence = evidencePane.getByRole("button",{name:/凭证.pdf.*第 1 页/});
   await northEvidence.waitFor();
   assert.equal(await northEvidence.getAttribute("aria-expanded"),"false","切换到不同页的依据不能继承展开状态");

@@ -164,3 +164,68 @@ def test_core_restart_recovers_checkpoint_without_storing_every_fragment(live_ch
         assert user["detail"]["partial"] == {"body": "首" + "字" * 100 + "已保留", "components": []}
     finally:
         restarted.close()
+
+
+@pytest.mark.parametrize(("stopping", "pending"), [(True, False), (False, False), (False, True)])
+def test_chat_stop_between_model_response_and_commit(tmp_path, vault, monkeypatch, stopping, pending):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from fixtures.fake_provider import FakeProvider
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    final_text = "实验结论已准备好。"
+    step = ({"kind": "tool", "name": "read_file", "args": {"path": "note.txt"}}
+            if pending else {"kind": "text", "text": final_text})
+    received, settle = Event(), Event()
+    with FakeProvider("openai", [step]) as provider:
+        app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            app.handlers["provider.save"](
+                config={"name": "回环", "api": "openai", "base_url": provider.base_url,
+                        "models": [{"id": "fake"}]},
+                key="fixture-key", active_model="fake",
+            )
+            if pending:
+                work = tmp_path / "work"
+                work.mkdir()
+                (work / "note.txt").write_text("合成资料", encoding="utf-8")
+                app.handlers["workspace.configure"](path=str(work))
+            runtime_answer = app.runtime.answer
+
+            def hold_before_settlement(*args, **kwargs):
+                outcome = runtime_answer(*args, **kwargs)
+                received.set()
+                assert settle.wait(8)
+                return outcome
+
+            monkeypatch.setattr(app.runtime, "answer", hold_before_settlement)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                sent = pool.submit(app.handlers["chat.send"],
+                                   text="读取 note.txt" if pending else "总结这个实验。")
+                try:
+                    assert received.wait(8)
+                    question = app.handlers["timeline"]()["messages"][0]["id"]
+                    if stopping:
+                        assert app.handlers["chat.stop"](question=question) == {"requested": True}
+                finally:
+                    settle.set()
+                assert sent.result(timeout=8)["id"] == question
+
+            result = app.handlers["timeline"]()
+            user = next(row for row in result["messages"] if row["id"] == question)
+            replies = [row for row in result["messages"] if row["reply_to"] == question]
+            if stopping:
+                assert user["status"] == "已取消"
+                assert not replies
+                assert user["detail"]["partial"]["body"] == final_text
+            elif pending:
+                assert user["status"] == "等待授权" and not replies
+                assert any(s["kind"] == "execution_trust" and s["actions"] for s in result["surfaces"])
+            else:
+                assert user["status"] == "完成"
+                assert [row["body"] for row in replies] == [final_text]
+            assert len(provider.requests) == 1
+        finally:
+            app.close()

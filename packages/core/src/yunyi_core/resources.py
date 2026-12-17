@@ -88,6 +88,8 @@ class Resources:
         self.root = (store.path.parent / "resources").resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = RLock()
+        self._verified_ranges = {}
+
 
     # ---- 登记 ----
 
@@ -293,14 +295,42 @@ class Resources:
             size = item["size"]
             offset = min(start, size)
             count = min(length, MAX_RESOURCE_BYTES, size - offset)
-            # A saved version is immutable. Do not let previews or downloads
-            # treat a short read as a successful end of the original file.
-            if os.fstat(stream.fileno()).st_size != size:
-                raise UserError("资源文件不完整或已变化，恢复原文件后可重试。")
+            # Check the exact opened file, not a pathname that might change between
+            # preflight and read. Bound verification to the registered byte count.
+            def signature():
+                stat = os.fstat(stream.fileno())
+                return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+            initial = signature()
+            failure = "资源文件不完整或已变化，恢复原文件后可重试。"
+            if initial[2] != size:
+                raise UserError(failure)
+
+            full = offset == 0 and count == size
+            key = (item["id"], item["version"], item["digest"])
+            with self.lock:
+                verified = not full and self._verified_ranges.get(key) == initial
+            if not full and not verified:
+                hasher = hashlib.sha256()
+                remaining = size
+                while remaining:
+                    block = stream.read(min(remaining, 1024 * 1024))
+                    if not block:
+                        raise UserError(failure)
+                    hasher.update(block)
+                    remaining -= len(block)
+                if hasher.hexdigest() != item["digest"]:
+                    raise UserError(failure)
+
             stream.seek(offset)
             data = stream.read(count)
-            if len(data) != count:
-                raise UserError("资源文件不完整或已变化，恢复原文件后可重试。")
+            if len(data) != count or (full and hashlib.sha256(data).hexdigest() != item["digest"]) or signature() != initial:
+                raise UserError(failure)
+            if not full and not verified:
+                with self.lock:
+                    if key not in self._verified_ranges and len(self._verified_ranges) >= 64:
+                        self._verified_ranges.pop(next(iter(self._verified_ranges)))
+                    self._verified_ranges[key] = initial
             return data
 
     def allowed(self, resource_id, version=1):

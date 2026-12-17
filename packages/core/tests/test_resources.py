@@ -413,3 +413,41 @@ def test_retry_cannot_send_only_some_attachments_after_registration_failed(tmp_p
             assert sum(item["type"] == "image_url" for item in mixed) == 2
         finally:
             app.close()
+
+
+@pytest.mark.parametrize("kind", ["document", "table", "chunked"])
+def test_same_length_resource_changes_cannot_replace_the_original(tmp_path, vault, monkeypatch, kind):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    table = kind == "table"
+    original = b"month,amount\n2022-12,100\n" if table else b"0123456789abcdef"
+    if kind == "chunked":
+        original *= 327_681
+    changed = original.replace(b"100", b"900") if table else b"X" + original[1:]
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        ref = app.resources.register(original, "cost.csv" if table else "report.txt")
+        with app.store.connect() as db:
+            mid = message(db, "云仪", "来自已登记的材料")
+        app.resources.attach(mid, ref["id"])
+        metadata = app.resources.metadata(ref["id"], ref["version"])
+        source = app.resources.root / metadata["path"]
+        args = {"id": ref["id"], "version": ref["version"]}
+        read = app.handlers["resource.get"]
+        assert base64.b64decode(read(**args, start=0, length=5)["content_base64"]) == original[:5]
+        assert base64.b64decode(read(**args, start=5, length=4)["content_base64"]) == original[5:9]
+        if table:
+            assert app.handlers["resource.preview_table"](**args)["rows"] == [["2022-12", "100"]]
+        source.write_bytes(changed)
+        assert source.stat().st_size == len(original)
+        with pytest.raises(UserError, match="不完整或已变化"):
+            read(**args, start=5, length=4)
+        if table:
+            with pytest.raises(UserError, match="不完整或已变化"):
+                app.handlers["resource.preview_table"](**args)
+        source.write_bytes(original)
+        assert base64.b64decode(read(**args, start=5, length=4)["content_base64"]) == original[5:9]
+        if table:
+            assert app.handlers["resource.preview_table"](**args)["rows"] == [["2022-12", "100"]]
+        assert not provider.requests

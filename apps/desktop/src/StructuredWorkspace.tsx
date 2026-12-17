@@ -241,6 +241,7 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
   evidenceVisible: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
 }) {
   const heading = useId();
+  const trackEvidenceSelection = snapshot.domain === "csv" || Boolean(snapshot.geography);
   const lastComplete = useRef<{ id: number; version: number; summary: string } | undefined>(undefined);
   useLayoutEffect(() => {
     if (snapshot.status === "complete" && snapshot.summary
@@ -325,11 +326,11 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
       {!(snapshot.domain === "csv" && snapshot.columns.length > 5) && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
       <Table aria-label="分析结果">
         <TableHeader><TableRow>{snapshot.columns.map(column => <TableHead key={column.key}>{column.label}</TableHead>)}<TableHead>原始依据</TableHead></TableRow></TableHeader>
-        <TableBody>{snapshot.rows.map(row => <TableRow key={row.key} data-selected={snapshot.geography && evidenceRow === row.key || undefined}>
+        <TableBody>{snapshot.rows.map(row => <TableRow key={row.key} data-selected={trackEvidenceSelection && evidenceRow === row.key || undefined}>
           {snapshot.columns.map((column, i) => i === 0
             ? <TableHead key={column.key} scope="row">{row.values[column.key] ?? "—"}</TableHead>
             : <TableCell key={column.key}>{row.values[column.key] ?? "—"}</TableCell>)}
-          <TableCell><Button variant="quiet" aria-pressed={snapshot.geography ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
+          <TableCell><Button variant="quiet" aria-pressed={trackEvidenceSelection ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
               {snapshot.controls?.filter(entry => entry.rowKey === row.key).map((entry, i) =>
                 <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
             </TableCell>
