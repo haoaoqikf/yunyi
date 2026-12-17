@@ -1,3 +1,4 @@
+import os
 import sys
 import time
 from pathlib import Path
@@ -137,5 +138,58 @@ def test_service_delegation_uses_global_gate_and_native_options(store, tmp_path,
             time.sleep(0.04)
         else:
             pytest.fail("撤权后委托没有停止")
+    finally:
+        app.close()
+
+
+@pytest.mark.parametrize(("reason", "state", "notice"), [
+    ("max_tokens", "中断", "执行器达到输出上限，委托未完成。"),
+    ("max_turn_requests", "中断", "执行器达到步骤请求上限，委托未完成。"),
+    ("refusal", "中断", "执行器拒绝继续，委托未完成。"),
+    ("cancelled", "已取消", None),
+    ("end_turn", "完成", None),
+])
+def test_service_delegation_only_marks_normal_end_as_complete(
+    store, tmp_path, vault, reason, state, notice,
+):
+    from yunyi_core.service import Service
+
+    script = Path(__file__).parent / "fixtures/acp_agent.py"
+    exe = Path(sys.executable)
+    if exe.suffix.lower() != ".exe":
+        executable_alias = tmp_path / "fixture-acp.exe"
+        executable_alias.symlink_to(exe)
+        exe = executable_alias
+    app = Service(store.path.parent, lambda *_: None, vault, defer_polling=True)
+    if os.name == "nt":
+        spawn = spawn_executor
+    else:
+        from acp import spawn_agent_process
+
+        def spawn(client, adapter, *args, **kwargs):
+            return spawn_agent_process(client, adapter, *args, use_unstable_protocol=True, **kwargs)
+
+    app.tasks.spawn = lambda client, adapter, **kwargs: spawn(
+        client, adapter, str(script.resolve()), **kwargs,
+    )
+    try:
+        app.trust.grant(0, {entry["id"]: entry["version"] for entry in app.trust.snapshot()["capabilities"]})
+        app.tasks.configure(str(exe))
+        task = app.tasks.prepare(reason)["id"]
+        app.handlers["task.confirm"](id=task, directory=str(tmp_path))
+
+        limit = time.monotonic() + 8
+        while time.monotonic() < limit:
+            history = app.handlers["timeline"]()
+            texts = [row["body"] for row in history["messages"]
+                     if row["role"] == "委托" and row["detail"].get("task") == task]
+            if texts and texts[-1] in {"完成", "中断", "已取消"}:
+                break
+            time.sleep(0.03)
+        else:
+            pytest.fail("委托没有写入终态")
+
+        assert history["tasks"][0]["state"] == state
+        assert texts == (["已收到任务", notice, state] if notice else ["已收到任务", state])
     finally:
         app.close()

@@ -777,7 +777,10 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       onToggle={(name) => setHiddenSlices(previous => {
         const next = new Set(previous);
         if (next.delete(name)) return next;
-        if (!pie || slices.some(slice => slice.label !== name && !next.has(slice.label) && slice.value > 0)) next.add(name);
+        // Both circular renderers need at least one positive slice to keep
+        // the plot visible. Zero-value legend entries can still be toggled.
+        const hasArea = slices.some(slice => slice.label === name && slice.value > 0);
+        if (!hasArea || slices.some(slice => slice.label !== name && !next.has(slice.label) && slice.value > 0)) next.add(name);
         return next;
       })} />
   );

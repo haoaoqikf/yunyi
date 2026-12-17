@@ -49,8 +49,8 @@ def panel():
             ]}], y={"label": "区域"}, categories=["上午", "晚上", "夜班"], yCategories=["甲区", "乙区"]),
             chart("pie", "配比构成", "分类", [{"label": "吨数", "values": [1, None, 3]}],
                   y={"label": "重量", "unit": "吨"}, categories=["材料乙", "材料丙", "材料甲"]),
-            chart("ring", "比例圆环", "分类", [{"label": "吨数", "values": [3, 1, None]}],
-                  y={"label": "重量", "unit": "吨"}, categories=["材料甲", "材料乙", "材料丙"]),
+            chart("ring", "比例圆环", "分类", [{"label": "吨数", "values": [3, 1, None, 0]}],
+                  y={"label": "重量", "unit": "吨"}, categories=["材料甲", "材料乙", "材料丙", "材料丁"]),
             chart("heatmap", "非法单元不展示", "日期", [{"label": "评分", "cells": [[4, 0, 8]]}],
                   categories=["周一", "周二"], yCategories=["甲区", "乙区"]),
             chart("boxplot", "两处养护分布", "区域", [{"label": "耗时", "boxes": [
@@ -96,6 +96,22 @@ def histogram_boundary():
                    y={"label": "频数", "unit": "单"}, binCount=3)
     return "三组样本分布。\n\n" + json.dumps(
         {"component": {"type": "panel", "title": "循环小数分界", "layout": layout}}, ensure_ascii=False,
+    )
+
+
+def tree_budget():
+    large = {"label": "主体", "value": 9_000_000_000_000_000}
+    first = {"label": "补差甲", "value": 0.5}
+    second = {"label": "补差乙", "value": 0.5}
+    layout = chart("treemap", "对照层级预算", "项目",
+                   [{"label": "预算", "tree": [
+                       {"label": "扁平总计", "children": [large, first, second]},
+                       {"label": "分层总计", "children": [
+                           {"label": "小计", "children": [large, first]}, second,
+                       ]},
+                   ]}], y={"label": "金额", "unit": "元"})
+    return "同一组预算分层对照。\n\n" + json.dumps(
+        {"component": {"type": "panel", "title": "对照层级预算", "layout": layout}}, ensure_ascii=False,
     )
 
 
@@ -294,7 +310,7 @@ def main():
         responses = [composition()]
     else:
         responses = [
-            "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(), histogram_boundary(),
+            "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(), histogram_boundary(), tree_budget(),
         ]
     def background_response(request):
         # Discovery is tested separately. Its non-streaming calls must not take a

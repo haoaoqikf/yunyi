@@ -168,9 +168,23 @@ async function statistics(page) {
       const d = Math.min(el.width,el.height) * .30 / Math.sqrt(2);
       return [...el.getContext("2d").getImageData(Math.round(el.width/2-d), Math.round(el.height/2-d),1,1).data].join(",") === preserved;
     }, {el:await ringCanvas.elementHandle(),preserved:geometry.first});
+    const ringLegend = ring.getByRole("group", {name:"环形图图例"});
+    const finalPositive = ringLegend.getByRole("button", {name:"材料甲",exact:true});
+    const zeroSlice = ringLegend.getByRole("button", {name:"材料丁",exact:true});
+    assert.equal(await zeroSlice.getAttribute("aria-pressed"), "true", "原始值为零的记录依然可见");
+    await finalPositive.press("Space");
+    assert.equal(await finalPositive.getAttribute("aria-pressed"), "true",
+      "即使零值仍可见，最后一个有面积的环段也不能关闭");
+    await page.waitForFunction(({el,preserved}) => {
+      const d = Math.min(el.width,el.height) * .30 / Math.sqrt(2);
+      return [...el.getContext("2d").getImageData(Math.round(el.width/2-d), Math.round(el.height/2-d),1,1).data].join(",") === preserved;
+    }, {el:await ringCanvas.elementHandle(),preserved:geometry.first});
+    await zeroSlice.press("Space");
+    assert.equal(await zeroSlice.getAttribute("aria-pressed"), "false", "零值仍可手动隐藏");
+    await zeroSlice.press("Space");
+    assert.equal(await zeroSlice.getAttribute("aria-pressed"), "true", "零值仍可手动恢复");
     await toggle.press("Space");
-    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
-
+    assert.equal(await toggle.getAttribute("aria-pressed"), "true", "其他正值仍可手动恢复");
   }
   await page.setViewportSize({width:1360,height:900});
   await page.emulateMedia({colorScheme:null,reducedMotion:null});
@@ -500,6 +514,21 @@ async function statistics(page) {
   await recurringCanvas.hover({position: {x: bounds.width / 5, y: bounds.height / 2}});
   await page.waitForFunction(() => window.HistogramPaintedIntervals.has("[0, 1/3)"));
   console.log("PASS 直方图循环小数箱线分界：读取、悬浮和选中显示同一个精确区间");
+
+  await input.fill("用矩形树图展示相同预算明细的两种层级。");
+  await input.press("Enter");
+  const budget = page.getByRole("figure", {name: "对照层级预算", exact: true});
+  await budget.getByLabel("图表选项", {exact: true}).click();
+  await page.getByRole("menuitemcheckbox", {name: "数据", exact: true}).click();
+  const budgetData = budget.getByRole("table", {name: "图表数据", exact: true});
+  const budgets = Object.fromEntries(await budgetData.locator("tbody tr").evaluateAll(rows =>
+    rows.map(row => Array.from(row.cells, cell => cell.textContent.trim()))));
+  assert.equal(budgets["扁平总计"], "9000000000000001");
+  assert.equal(budgets["分层总计"], budgets["扁平总计"], "相同原值不能因增加层级丢掉总额");
+  assert.equal(budgets["分层总计 / 小计 / 补差甲"], "0.5");
+  await budgetData.getByRole("button", {name: /^选择 分层总计.*9000000000000001$/}).press("Enter");
+  await budget.getByText("已选：分层总计 · 9000000000000001 元", {exact: true}).waitFor();
+  console.log("PASS 矩形树保留逐层原始费用和总额，相同叶子不受分组层级影响");
 
   console.log("PASS 真实核心统计面板：不等距折线、组合图、直方图精确计数、热力图缺失、饼/环、箱线、漏斗、瀑布、桑基、关系和矩形树图；数据和选择带单位");
 }

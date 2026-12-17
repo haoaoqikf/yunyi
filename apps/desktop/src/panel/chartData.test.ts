@@ -31,3 +31,25 @@ describe("直方图精确分界", () => {
     ]);
   });
 });
+
+describe("矩形树图层级小计", () => {
+  it("同一批叶子改变层级与顺序，不会丢掉可精确表示的总额", () => {
+    const large = { label: "主体", value: 9_000_000_000_000_000 };
+    const first = { label: "补差甲", value: 0.5 };
+    const second = { label: "补差乙", value: 0.5 };
+    const node: ChartNode = {
+      type: "chart", kind: "treemap", x: { label: "账户" },
+      series: [{ label: "金额", tree: [
+        { label: "扁平总计", children: [large, first, second] },
+        { label: "分层总计", children: [{ label: "小计", children: [large, first] }, second] },
+        { label: "重排总计", children: [first, { label: "小计", children: [second, large] }] },
+      ] }],
+    };
+    const data = buildChartData(node, {});
+    const expected = 9_000_000_000_000_001;
+    expect(data.tree[0].value).toBe(expected);
+    expect(data.tree.map(node => node.value)).toEqual([expected, expected, expected]);
+    expect(data.treeReadout.find(row => row.path === "分层总计")?.value).toBe(expected);
+    expect(data.treeReadout.find(row => row.path === "分层总计 / 小计 / 补差甲")?.value).toBe(0.5);
+  });
+});

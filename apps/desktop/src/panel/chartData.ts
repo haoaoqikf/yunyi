@@ -157,16 +157,28 @@ function amounts(values: number[]) {
   return { steps, scale, decode: (value: bigint) => Number(value + "e-" + scale) };
 }
 
-function hierarchy(nodes: ChartTreeItem[], prefix = ""): Hierarchy[] {
-  return nodes.map((node, index) => {
-    const id = prefix + index;
-    const children = node.children ? hierarchy(node.children, id + "/") : undefined;
-    const value = children ? (() => {
-      const { steps, decode } = amounts(children.map((child) => child.value));
-      return decode(steps.reduce((sum, contribution) => sum + contribution, 0n));
-    })() : node.value ?? 0;
-    return { id, name: node.label, value, children };
-  });
+function hierarchy(nodes: ChartTreeItem[]): Hierarchy[] {
+  function leafValues(list: ChartTreeItem[]): number[] {
+    return list.flatMap(node => node.children ? leafValues(node.children) : [node.value ?? 0]);
+  }
+
+  // Keep all subtotals in the same exact decimal scale. A rounded value for
+  // rendering one group must not become an input to the next group's total.
+  const { steps, decode } = amounts(leafValues(nodes));
+  let leaf = 0;
+  function visit(list: ChartTreeItem[], prefix: string): { node: Hierarchy; total: bigint }[] {
+    return list.map((item, index) => {
+      const id = prefix + index;
+      const children = item.children ? visit(item.children, id + "/") : undefined;
+      const total = children ? children.reduce((sum, child) => sum + child.total, 0n) : steps[leaf++];
+      return {
+        total,
+        node: { id, name: item.label, value: decode(total), children: children?.map(child => child.node) },
+      };
+    });
+  }
+
+  return visit(nodes, "").map(item => item.node);
 }
 
 function hierarchyReadout(tree: Hierarchy[], parent: string[] = []): ChartData["treeReadout"] {

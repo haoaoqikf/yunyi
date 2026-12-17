@@ -61,6 +61,9 @@ for line in sys.stdin:
             sys.exit(2)
         if goal in {"等待取消", "忽略取消"}:
             continue
+        if goal in {"max_tokens", "max_turn_requests", "refusal", "cancelled", "end_turn"}:
+            send(id=prompt_id, result={"stopReason": goal})
+            continue
         send(
             id=123,
             method="session/request_permission",

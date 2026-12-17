@@ -174,11 +174,17 @@ class Turn:
                         )
                         if call in done:
                             result = call.result()
-                            state = (
-                                "已取消"
-                                if self.cancelled or result.stop_reason == "cancelled"
-                                else "完成"
-                            )
+                            reason = result.stop_reason
+                            if self.cancelled or reason == "cancelled":
+                                state = "已取消"
+                            elif reason == "end_turn":
+                                state = "完成"
+                            else:
+                                self.record({
+                                    "max_tokens": "执行器达到输出上限，委托未完成。",
+                                    "max_turn_requests": "执行器达到步骤请求上限，委托未完成。",
+                                    "refusal": "执行器拒绝继续，委托未完成。",
+                                }.get(reason, "执行器未确认完成，请查看已有进度。"))
                         elif deadline in done:
                             state = "已取消"
                     finally:
