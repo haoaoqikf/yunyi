@@ -63,6 +63,48 @@ async function startupScene(page, { calls }) {
   assert.equal(calls.filter(request => request.method === "chat.send").length, 2);
   assert(await editor.evaluate(node => node.value.endsWith("仍保留")));
   console.log("PASS 超过传输限制保留原文，回车也不会误发");
+  assert(calls.filter(request => request.method === "timeline").every(request => request.params.compact === true));
+  await send("新的短问题");
+  await conversation.locator("article[data-author=assistant]").getByText("完成", {exact:true}).waitFor();
+  await send("打开历史");
+  await history.getByRole("button",{name:"查看连续对话",exact:true}).click();
+  const transcript = page.getByRole("region", {name:"连续对话",exact:true});
+  const previousLong = transcript.locator("article[data-author='user']").filter({ has: page.getByRole("button",{name:"查看完整提问",exact:true}) });
+  await previousLong.getByRole("button",{name:"查看完整提问",exact:true}).waitFor();
+  assert.equal(calls.filter(request => request.method === "history.question_body").length, 0);
+  assert.equal(await previousLong.getByText(/请保留结尾/).count(), 0);
+  assert.equal(await previousLong.getByRole("button",{name:"复制提问",exact:true}).count(), 0);
+  const messageId = Number((await previousLong.getAttribute("id")).slice(4));
+  const question = transcript.locator("#msg-" + messageId);
+  await question.getByRole("button",{name:"查看完整提问",exact:true}).click();
+  const original = question.locator("[data-message-copy-body]");
+  await original.waitFor();
+  assert.equal(await original.textContent(), longDraft);
+  const originalRequest = calls.filter(request => request.method === "history.question_body");
+  assert.equal(originalRequest.length, 1);
+  assert.deepEqual(originalRequest[0].params, { id: messageId });
+  await question.getByRole("button",{name:"复制提问",exact:true}).waitFor();
+  const refreshes = calls.filter(request => request.method === "timeline").length;
+  await page.evaluate(() => window.__deliveryDispatch({version:1, kind:"event", name:"timeline", data:{}}));
+  await page.waitForTimeout(220);
+  assert(calls.filter(request => request.method === "timeline").length > refreshes);
+  assert.equal(await original.textContent(), longDraft);
+  assert.equal(calls.filter(request => request.method === "history.question_body").length, 1);
+  await question.getByRole("button",{name:"复制提问",exact:true}).click();
+  await question.getByText("已复制",{exact:true}).waitFor({state:"attached"});
+  await editor.fill("");
+  await editor.focus();
+  await editor.press("Control+V");
+  assert.equal(await editor.inputValue(), longDraft);
+
+  await send("打开历史");
+  await history.getByRole("button",{name:/^甲{25}/}).click();
+  const originalDetails = history.getByRole("button",{name:"查看完整提问",exact:true});
+  await originalDetails.click();
+  await history.getByText(/请保留结尾$/).waitFor();
+  assert.equal(await history.locator(".history-question").textContent(), longDraft);
+  console.log("PASS 历史长提问列表只读摘要、点击精确取原文；全文可复制，刷新轻量页不覆盖已展开原文");
+
 
 }
 module.exports = { startupScene };

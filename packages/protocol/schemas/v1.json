@@ -141,6 +141,13 @@
               }
             },
             "historyDetail": { "$ref": "#/definitions/historyDetailPage" },
+            "questionBody": {
+              "type": "object", "additionalProperties": false, "required": ["id", "body"],
+              "properties": {
+                "id": { "type": "integer", "minimum": 1 },
+                "body": { "type": "string" }
+              }
+            },
             "structured": { "type": "integer", "minimum": 1 },
             "unchanged": { "type": "boolean" },
             "structuredAnalyses": {
@@ -2054,7 +2061,8 @@
             "type": "object", "additionalProperties": false, "required": ["id", "question", "answer", "created", "resources"],
             "properties": {
               "id": { "type": "integer", "minimum": 1 },
-              "question": { "type": "string", "maxLength": 12000 },
+              "question": { "type": "string", "maxLength": 2048 },
+              "question_preview": { "const": true },
               "answer": { "type": "string", "maxLength": 20000 },
               "created": { "type": "string" },
               "resources": {
@@ -2116,6 +2124,7 @@
         "body": {
           "type": "string"
         },
+        "body_preview": { "const": true },
         "detail": {
           "type": "object",
           "properties": {

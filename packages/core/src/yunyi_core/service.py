@@ -14,8 +14,9 @@ from .agent.trust import RULES_SETTING, TRASH_OPERATION
 from . import work_scene
 from . import basic_memory, checkpoints, memory_learning, task_board, workspace_history
 from .config import Config
-from .conversation import Conversation, locate, timeline
+from .conversation import Conversation, compact_timeline_messages, locate, timeline
 from .composer_input import validate_text
+from .submission_receipts import SubmissionReceipts
 from .delegation import Delegations
 from .data_workbench import DataWorkbenches
 from .supply_analysis import SupplyAnalyses
@@ -121,11 +122,13 @@ class Service:
         self.cognition = Thread(target=self._compact_history, daemon=True)
         self.cognition.start()
         self.cognition_wake.set()
+        self.submission_receipts = SubmissionReceipts(self.store)
         self.handlers = {
             "status": lambda: {"ready": True},
             "timeline": self.timeline,
             "history.search": self.history_search,
             "history.inspect": self.history_inspect,
+            "history.question_body": self.history_question_body,
             "runs.overview": self.runs_overview,
             "runs.inspect": self.runs_inspect,
             "background.stop_run": self.background.stop_run,
@@ -145,6 +148,7 @@ class Service:
             "background.action": self.background.action,
             "discovery.dismiss": self.dismiss_discovery,
             "chat.send": self.send,
+            "chat.submission_status": self.submission_receipts.status,
             "chat.retry": self.chat.retry,
             "chat.retry_flowchart": self.chat.retry_flowchart,
             "chat.stop": self.chat.stop,
@@ -703,8 +707,21 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
-    def send(self, text, *args, **kwargs):
-        result = self._send(text, *args, **kwargs)
+    def send(self, text, *args, submission_id=None, **kwargs):
+        if submission_id is None:
+            result = self._send(text, *args, **kwargs)
+        else:
+            # Only plain, independent children carry a registration key. Attachments
+            # and special focused sends still use their existing paths.
+            if args or set(kwargs) - {"work_scene_id"}:
+                raise UserError("并行任务不能携带附件或界面引用。")
+            validate_text(text)
+            fingerprint = hashlib.sha256(json.dumps(
+                [text, kwargs.get("work_scene_id")], ensure_ascii=False
+            ).encode("utf-8")).hexdigest()
+            result = self.submission_receipts.submit(
+                submission_id, fingerprint, lambda: self._send(text, **kwargs)
+            )
         if result.get("id") is not None:
             self.discovery.changed()
             self.poll_wake.set()
@@ -834,13 +851,24 @@ class Service:
         with self.store.connect() as db:
             return workspace_history.inspect(db, kind, id, before)
 
+    def history_question_body(self, id):
+        if type(id) is not int or not 0 < id <= 9223372036854775807:
+            raise UserError("历史提问编号无效。")
+        with self.store.connect() as db:
+            row = db.execute("SELECT body FROM message WHERE id=? AND role='用户'", (id,)).fetchone()
+        if row is None:
+            raise UserError("这条历史提问已找不到。")
+        return {"questionBody": {"id": id, "body": row["body"]}}
+
     def structured_get(self, id, version=None):
         result = self.supply_analyses.get(id, version)
         with self.store.connect() as db:
             self.discovery.batch_reminders(db, result["structuredAnalyses"], historical=version is not None)
         return result
 
-    def timeline(self, at=None):
+    def timeline(self, at=None, compact=False):
+        if type(compact) is not bool:
+            raise UserError("时间线显示选项无效。")
         self._expire_trust()
         with self.config.lock:
             self.surfaces.expire_configs()
@@ -861,6 +889,8 @@ class Service:
         })
         result["workbenches"] = self.workbenches.snapshot()
         result["structuredAnalyses"] = analyses
+        if compact:
+            result["messages"] = compact_timeline_messages(result["messages"], keep_latest=at is None)
         return result
 
     def _registered_table(self, id, version):

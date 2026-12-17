@@ -1,3 +1,4 @@
+import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
 import { linkedPeriods, linkedRangeCommand, type PeriodView } from "./panel/sharedPeriod";
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
@@ -66,6 +67,7 @@ import { jumpToPdfPage, readViewState } from "./viewState";
 import { referencesOpenTable, tableIntent, tableMonthIntent, workspaceIntent } from "./workspaceIntent";
 import { forgetExecutionLocation, initialWorkspace, readExecutionLocation, readPrimaryDocument, rememberExecutionLocation, rememberPrimaryDocument } from "./workspaceStartup";
 import { historicalIntent, WorkspaceHistory, type HistoryPresentation } from "./WorkspaceHistory";
+import { QuestionPreview, useHistoryQuestionBodies } from "./historyQuestionBodies";
 import { executionIntent, WorkspaceExecution, type WorkScene } from "./WorkspaceExecution";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { backgroundBoardIntent, WorkspaceBackground } from "./WorkspaceBackground";
@@ -190,6 +192,7 @@ export default function App() {
   const suppressedReplies = useRef(new Set<number>());
   const sendingQuestion = inFlight > 0;
   const [data, setData] = useState(empty);
+  const historicalQuestions = useHistoryQuestionBodies();
   const [stream] = useState(() => new ReplyStream());
   const [settings, setSettings] = useState<SettingsData | null>(
     readCachedSettings,
@@ -234,6 +237,9 @@ export default function App() {
   const composerRevision = useRef(0);
   const filePicker = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
+  const [parallelChildren, setParallelChildren] = useState(readParallelChildren);
+  const pendingParallel = useRef(parallelChildren);
+  const parallelOperations = useRef(new Set<string>());
   const [surfaceError, setSurfaceError] = useState<{ id: string; text: string } | null>(null);
   const [connection, setConnection] = useState<
     "starting" | "ready" | "offline"
@@ -273,7 +279,7 @@ export default function App() {
     setPeriodViews(previous => new Map(previous).set(id, view));
   }
   const [tableMonths, setTableMonths] = useState<ReadonlyMap<string, number>>(new Map());
-  const [tableFollow, setTableFollow] = useState<{key: string; text: string; after: number}>();
+  const [tableFollow, setTableFollow] = useState<{key: string; text: string; after: number; question?: number}>();
   const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
   const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; presentation?: HistoryPresentation; visit: number }
     | { kind: "tasks" } | { kind:"execution"; question:number } | { kind:"discoveries" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
@@ -551,14 +557,14 @@ export default function App() {
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
     const seen = stream.revision;
-    const value = await call<TimelineData>("timeline", { at: pageEnd.current });
+    const value = await call<TimelineData>("timeline", { at: pageEnd.current, compact: true });
     const updated = new Map<number, ChatMessage>();
     if (keepHistory.current) {
       const start = value.messages[0]?.id ?? 0;
       // 最新页之外仍可有正在重试的原提问；各自读对应页，不能覆盖别的流。
       const olderPages = await Promise.all(Array.from(retrying.current)
         .filter(question => question < start)
-        .map(async question => ({ question, page: await call<TimelineData>("timeline", { at: question }) })));
+        .map(async question => ({ question, page: await call<TimelineData>("timeline", { at: question, compact: true }) })));
       for (const { question, page } of olderPages) {
         const message = page.messages.find(m => m.id === question);
         if (message) updated.set(question, message);
@@ -973,7 +979,7 @@ export default function App() {
     setAnchor(null);
     setLoadingEarlier(true);
     try {
-      const older = await call<TimelineData>("timeline", { at: first.id - 1 });
+      const older = await call<TimelineData>("timeline", { at: first.id - 1, compact: true });
       if (pageEnd.current !== at || !keepHistory.current) return;
       restoreScroll.current = readAnchor(thread.current);
       setData((current) =>
@@ -1014,7 +1020,7 @@ export default function App() {
       const snapshot = await refresh();
       if (changedId && keepHistory.current) {
         // 反馈或重试可能作用于最新一页以外的消息。
-        const updated = await call<TimelineData>("timeline", { at: changedId });
+        const updated = await call<TimelineData>("timeline", { at: changedId, compact: true });
         const changed = updated.messages.at(-1);
         if (changed?.id === changedId)
           setData((current) => ({
@@ -1096,6 +1102,51 @@ export default function App() {
       setFlowRetries(current => new Set([...current].filter(active => active !== id)));
     }
   }
+  function storeParallel(children: ParallelChild[]) {
+    saveParallelChildren(children);
+    pendingParallel.current = children;
+    setParallelChildren(children);
+  }
+  function updateParallel(child: ParallelChild, record: SubmissionReceipt) {
+    const state: ParallelChild["state"] = record.state === "pending" ? "checking" : record.state;
+    const children = pendingParallel.current.map(item => item.key === child.key
+      ? { ...item, state, question: record.id } : item);
+    // Resolved, wholly successful groups should leave no extra interface.
+    storeParallel(children.every(item => item.state === "registered") ? [] : children);
+  }
+  async function resolveParallel(child: ParallelChild) {
+    const receipt = await call<SubmissionReceipt>("chat.submission_status", { submission_id: child.key });
+    updateParallel(child, receipt);
+  }
+  async function checkParallel(child: ParallelChild) {
+    if (!online || parallelOperations.current.has(child.key)) return;
+    parallelOperations.current.add(child.key);
+    try { await resolveParallel(child); }
+    catch { setNotice("暂时查不到这条任务是否已登记，原文已保留。连接后可重新核对。"); }
+    finally { parallelOperations.current.delete(child.key); }
+  }
+  async function sendParallel(child: ParallelChild) {
+    if (parallelOperations.current.has(child.key)) return;
+    parallelOperations.current.add(child.key);
+    setInFlight(count => count + 1);
+    try {
+      updateParallel(child, {state:"pending"});
+      const receipt = await call<ChatSendResult & {submission_pending?: boolean}>("chat.send", {
+        text: child.text, submission_id: child.key,
+        ...(child.workScene ? {work_scene_id:child.workScene} : {}),
+      });
+      if (receipt.id) updateParallel(child, {state:"registered", id:receipt.id});
+      else await resolveParallel(child);
+    } catch {
+      // Both a transport error before delivery and a lost reply after durable
+      // registration reach here. Only the core may disambiguate them.
+      try { await resolveParallel(child); }
+      catch { setNotice("暂时查不到这条任务是否已登记，原文已保留。连接后可重新核对。"); }
+    } finally {
+      parallelOperations.current.delete(child.key);
+      setInFlight(count => count - 1);
+    }
+  }
   function submitParallel(text: string, workScene?:number) {
     const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (!/^并行处理[：:]$/.test(lines[0] ?? "")) return false;
@@ -1106,6 +1157,19 @@ export default function App() {
     }
     if (drafts.length || focus || panelFocus) {
       setNotice("并行任务请分别注明材料；先清除当前附件或引用再发送。");
+      return true;
+    }
+    if (pendingParallel.current.length) {
+      setNotice("请先在下方处理上一批并行任务的未确认提交。");
+      return true;
+    }
+    let children: ParallelChild[];
+    try {
+      children = jobs.map(job => ({key:crypto.randomUUID(), text:job!, workScene, state:"checking"}));
+      storeParallel(children);
+    }
+    catch {
+      setNotice("无法保存并行提交的恢复信息。草稿保留，请缩短任务文字或逐条发送。");
       return true;
     }
     followTail.current = true;
@@ -1119,18 +1183,11 @@ export default function App() {
     setSubmittedIntent(undefined);
     setInput("");
     setNotice("");
-    setInFlight(count => count + jobs.length);
-    void Promise.allSettled(jobs.map(job => call<ChatSendResult>("chat.send", { text: job, ...(workScene ? {work_scene_id:workScene} : {}) })))
-      .then(async outcomes => {
-        const failures = outcomes.flatMap(outcome => outcome.status === "rejected"
-          ? [errorText(outcome.reason)] : []);
-        if (failures.length)
-          setNotice(`${failures.length} 项未收到正常回执：${failures[0]}。先查看任务面板；系统不会重新提交任何一项。`);
-        await refresh();
-      }).catch(error => setNotice(errorText(error)))
-      .finally(() => setInFlight(count => count - jobs.length));
+    void Promise.allSettled(children.map(sendParallel))
+      .then(() => refresh()).catch(error => setNotice(errorText(error)));
     return true;
   }
+
   function handleWorkspaceIntent(intent: NonNullable<ReturnType<typeof workspaceIntent>>) {
     composerRevision.current++;
     setInput("");
@@ -1516,9 +1573,8 @@ export default function App() {
     const leavePreviewOnResult = focusedPreview && !keepJoinedContent && !decisionPending && !explicitChat
       && !panelFocus && !(sending.length === 0 && opensChart(text));
     const tableContext = viewedTable && !explicitChat && referencesOpenTable(text) ? viewedTable : undefined;
-    if (tableContext) {
-      setTableFollow({key: tableContext.key, text, after: latestQuestion(data.messages)?.id ?? 0});
-    }
+    const tableSubmission = tableContext && {key: tableContext.key, text, after: latestQuestion(data.messages)?.id ?? 0};
+    if (tableSubmission) setTableFollow(tableSubmission);
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
     setRetainUntilResult(leavePreviewOnResult && !tableContext ? {ticket,submission} : undefined);
@@ -1543,11 +1599,12 @@ export default function App() {
       setTranscript(false);
       if (rootWorkspace) exitAnalysisView();
     }
-    setSubmittedIntent({
+    const submitted = {
       text,
       after: latestQuestion(data.messages)?.id ?? 0,
       previous: foregroundQuestion(data.messages, submittedIntent)?.id,
-    });
+    };
+    setSubmittedIntent(submitted);
     const continuation = /^(?:继续(?:讲|说|解释|展开)|(?:再)?举(?:个|一[个些])例子|能(?:再)?详细(?:讲|说)不?)/.test(text);
     const previousReading = continuation
       ? [...data.messages].reverse().find(message => message.role === "云仪")?.id : undefined;
@@ -1585,6 +1642,10 @@ export default function App() {
       throw error;
     }).then(async result => {
       if (suppressedReplies.current.has(result.id)) return;
+      if (Number.isInteger(result.id)) {
+        setSubmittedIntent(current => current === submitted ? { ...submitted, question: result.id } : current);
+        if (tableSubmission) setTableFollow(current => current === tableSubmission ? { ...tableSubmission, question: result.id } : current);
+      }
       if (change?.target) {
         const update = result.panel_change;
         const applied = update && update.revision === change.target.revision &&
@@ -1633,7 +1694,7 @@ export default function App() {
       // target once without republishing the timeline or overwriting a newer view.
       const refreshed = await refresh();
       const snapshot = refreshed ?? (canPresent() && (intent.kind === "panel" || intent.kind === "utility" || companion)
-        ? await call<TimelineData>("timeline", {at:pageEnd.current}) : undefined);
+        ? await call<TimelineData>("timeline", {at:pageEnd.current, compact: true}) : undefined);
       if (!canPresent() || suppressedReplies.current.has(result.id)) return;
       if (intent.kind === "locate") {
         locate(intent.id);
@@ -1903,7 +1964,8 @@ export default function App() {
   const backgroundHandoff = submittedIntent && candidate && resultCandidate?.status === "完成" && resultCandidate.detail.background_task
     ? candidate.id+":"+resultCandidate.detail.background_task : undefined;
   const tableQuestion = tableFollow && tableFollow.key === activeTable()?.key
-    ? messages.find(message => message.role === "用户" && message.id > tableFollow.after && message.body === tableFollow.text)
+    ? messages.find(message => message.role === "用户" && message.id > tableFollow.after && (tableFollow.question === undefined
+      ? !message.body_preview && message.body === tableFollow.text : message.id === tableFollow.question))
     : undefined;
   const tableAnswer = tableQuestion && messages.find(m => m.id === answerByQuestion.get(tableQuestion.id));
   const reviewingDiscovery = utility?.kind === "discoveries" || utility?.kind === "discovery";
@@ -2059,7 +2121,9 @@ export default function App() {
           {transcript && data.newer && (
             <Button variant="bare" onClick={() => page(null)}>返回最新记录</Button>
           )}
-          {reading.map((m) => {
+          {reading.map((original) => {
+            const full = original.body_preview ? historicalQuestions.bodies.get(original.id) : undefined;
+            const m = full?.body === undefined ? original : { ...original, body: full.body, body_preview: undefined };
             const userMessage = m.role === "用户";
             const actions = messageSurfaces(m.id);
             const controlsOnly = userMessage && !transcript;
@@ -2067,7 +2131,7 @@ export default function App() {
             if (controlsOnly && !hasActions && m.status !== "失败") return null;
             if (!transcript && m.role === "云仪" && m.status === "生成中" && !presentableReply(m)
                 && !(m.reply_to === candidate?.id && hasLiveFrame)) return null;
-            const copyable = (userMessage || m.role === "云仪") && m.status !== "生成中" && m.body.trim();
+            const copyable = (userMessage || m.role === "云仪") && m.status !== "生成中" && !m.body_preview && m.body.trim();
             const messageMeta = <div className="meta">
               {!userMessage && <BrandMark />}
               {!userMessage && <b>{m.role}</b>}
@@ -2089,7 +2153,9 @@ export default function App() {
               {transcript && !userMessage && messageMeta}
               {!transcript && (m.status === "回答中断" || m.status === "已停止") &&
                 <p className="reply-terminal" role="status">{m.status}</p>}
-              {!controlsOnly && <MessageContent
+              {!controlsOnly && (m.body_preview ? <QuestionPreview
+                text={m.body} id={m.id} state={full} load={historicalQuestions.load}
+              /> : <MessageContent
                 message={m}
                 stream={stream}
                 onGrow={followOutput}
@@ -2099,7 +2165,7 @@ export default function App() {
                 onPeriod={m.detail.components?.some(part => part.period_binding) ? view => setReplyPeriod(m.id, view) : undefined}
                 resources={m.resources}
                 onOpen={contentHost.openResource}
-              />}
+              />)}
               {!controlsOnly && m.role !== "云仪" && <MessageResources
                 resources={m.resources}
                 body={m.body}
@@ -2227,6 +2293,24 @@ export default function App() {
             openContentRequest(contentChoices.text, contentChoices.kind, contentChoices.placement, target.kind === "web"
               ? {kind:"web",url:target.url,source} : {kind:"resource",id:target.resource.id,version:target.resource.version});
           }}>{label}</Button>)}
+        </section>}
+        {parallelChildren.some(child => child.state !== "registered") && <section className="chat-notice parallel-submission-notice" aria-label="并行提交状态">
+          <ul>{parallelChildren.map(child => <li key={child.key}>
+            {child.text.length > 96 ? <Disclosure label={child.text.slice(0, 96) + "…"}><p>{child.text}</p></Disclosure>
+              : <span>{child.text}</span>}
+            <small role="status">{child.state === "registered" ? " · 已登记" : child.state === "missing" ? " · 未登记" : " · 待核对"}</small>
+            {child.state === "checking" && <Button variant="quiet" type="button" disabled={!online}
+              onClick={() => void checkParallel(child)}>核对登记</Button>}
+            {child.state === "missing" && <>
+              <Button variant="quiet" type="button" disabled={!online} onClick={() => void sendParallel(child)}>仅重试这条</Button>
+              <Button variant="quiet" type="button" onClick={() => {
+                if (parallelOperations.current.has(child.key)) return;
+                const remaining = pendingParallel.current.filter(item => item.key !== child.key);
+                try { storeParallel(remaining.some(item => item.state !== "registered") ? remaining : []); }
+                catch { setNotice("暂时无法清除这条恢复记录，任务原文仍保留。"); }
+              }}>放弃重试</Button>
+            </>}
+          </li>)}</ul>
         </section>}
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
@@ -2389,6 +2473,13 @@ export default function App() {
               const files = Array.from(event.clipboardData.files);
               if (files.some(file => file.type.startsWith("image/") || /\.(?:xlsx|csv|pdf|json)$/i.test(file.name))) {
                 event.preventDefault();
+                const plain = event.clipboardData.getData("text/plain");
+                if (plain) {
+                  const target = event.currentTarget;
+                  target.setRangeText(plain, target.selectionStart, target.selectionEnd, "end");
+                  composerRevision.current++;
+                  setInput(target.value);
+                }
                 void addFiles(files);
               }
             }}

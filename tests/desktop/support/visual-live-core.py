@@ -402,5 +402,20 @@ if __name__ == "__main__":
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},
             })
+    if os.environ.get("YUNYI_VISUAL_CASE") == "unified-answer-live":
+        # This scenario asks a real model about synthetic local inputs only.
+        # Keep the background RSS/search jobs out of this focused acceptance run.
+        import importlib
+
+        entry = importlib.import_module("yunyi_core.__main__")
+
+        class LocalInputService(service.Service):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, discovery_feeds=(), **kwargs)
+                self.discovery.tick = lambda: None
+                self.discovery.ranking.tick = lambda: None
+
+        entry.Service = LocalInputService
+
     sys.argv = [sys.argv[0], "--data-dir", str(data)]
     main()

@@ -77,6 +77,19 @@ def timeline(db, at=None):
     }
 
 
+def compact_timeline_messages(messages, *, keep_latest=False):
+    """Project older prompts for a desktop reader after all core consumers."""
+    latest = next((m["id"] for m in reversed(messages)
+                   if m["role"] == "用户" and not m["detail"].get("navigation")), None) if keep_latest else None
+    return [
+        {**m, "body": m["body"][:512], "body_preview": True}
+        if m["role"] == "用户" and m["id"] != latest and m["status"] != "发送中"
+        and len(m["body"]) > 2048
+        else m
+        for m in messages
+    ]
+
+
 _topic_transition = re.compile(
     r"(?:^|[，,。！？!?；;]\s*)(?:麻烦(?:你)?|请(?:你)?)?(?:我们|咱们)?(?:现在|接下来|再|先)?"
     r"(?:换(?:一?个|个新)?(?:话题|主题)|聊点别的|回到|说回|回过头来谈)"

@@ -83,7 +83,7 @@ it("从剪贴板粘贴截图进入草稿，可逐张移除", async () => {
   const editor = await screen.findByLabelText("消息");
   await waitFor(() => expect((editor as HTMLTextAreaElement).disabled).toBe(false));
   const file = new File([new Uint8Array([1])], "粘贴.png", { type: "image/png" });
-  fireEvent.paste(editor, { clipboardData: { files: [file] } });
+  fireEvent.paste(editor, { clipboardData: { files: [file], getData: () => "" } });
   expect(await screen.findByAltText("粘贴.png")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("移除 粘贴.png"));
   expect(screen.queryByAltText("粘贴.png")).toBeNull();

@@ -11,11 +11,12 @@ export function latestQuestion(messages: ChatMessage[], after = 0, includeNaviga
 
 // Both reading and transcript use the same message renderer and records.
 // Bound the live reading scene to the current turn and independently streaming turns.
-export type SubmittedIntent = { text: string; after: number; previous?: number };
+export type SubmittedIntent = { text: string; after: number; previous?: number; question?: number };
 
 export function foregroundQuestion(messages: ChatMessage[], submitted?: SubmittedIntent) {
   if (!submitted) return latestQuestion(messages, 0, false);
-  return messages.find(m => m.role === "用户" && m.id > submitted.after && !m.detail.navigation && m.body === submitted.text)
+  return messages.find(m => m.role === "用户" && m.id > submitted.after && !m.detail.navigation
+    && (submitted.question === undefined ? !m.body_preview && m.body === submitted.text : m.id === submitted.question))
     ?? messages.find(m => m.role === "用户" && m.id === submitted.previous);
 }
 

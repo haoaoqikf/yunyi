@@ -87,6 +87,31 @@ async function workflowRecovery(page, {calls, request}) {
   assert.equal(retried[0].params.id,original.id);
   assert.equal(calls.filter(call=>call.method==="chat.send" && call.params.text===question).length,1);
   console.log("PASS 工作台就地重试原问题，同一组件和筛选保持");
+
+  const originalText = "附注：旧说明；单位是元。";
+  const clipText = "请核对这张图里的两笔金额";
+  const expected = `附注：${clipText}；单位是元。`;
+  await editor.fill(originalText);
+  const beforePaste = calls.filter(call=>call.method==="chat.send").length;
+  await editor.evaluate((node, text) => {
+    node.setSelectionRange("附注：".length, "附注：旧说明".length);
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    const pixels = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+iRXcAAAAASUVORK5CYII="), char=>char.charCodeAt(0));
+    data.items.add(new File([pixels], "图文核对.png", {type:"image/png"}));
+    node.dispatchEvent(new ClipboardEvent("paste", {clipboardData:data,bubbles:true,cancelable:true}));
+  },clipText);
+  await page.getByRole("button",{name:"移除 图文核对.png",exact:true}).waitFor();
+  assert.equal(await editor.inputValue(),expected);
+  assert.equal(await editor.evaluate(node=>node.selectionStart),"附注：".length+clipText.length);
+  assert.equal(calls.filter(call=>call.method==="chat.send").length,beforePaste,"图文粘贴只进入草稿");
+  await editor.press("Enter");
+  await page.waitForTimeout(200);
+  const mixed = calls.filter(call=>call.method==="chat.send").at(-1);
+  assert.equal(mixed.params.text,expected);
+  assert.equal(mixed.params.attachments?.[0]?.name,"图文核对.png");
+  console.log("PASS 图片和文字同次粘贴：选区按原意替换，检查后同一条请求发送");
+
 }
 
 module.exports = {workflowRecovery};

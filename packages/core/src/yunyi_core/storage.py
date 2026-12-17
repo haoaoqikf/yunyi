@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
 from .errors import UserError
+from .submission_receipts import record_message
 
 
 class Store:
@@ -61,7 +62,7 @@ def save_setting(db, name, value):
 
 
 def message(db, role, body, item=None, status="完成", reply_to=None, detail=None):
-    return db.execute(
+    id = db.execute(
         "INSERT INTO message(role,body,item,status,reply_to,detail) VALUES (?,?,?,?,?,?)",
         (
             role,
@@ -72,3 +73,5 @@ def message(db, role, body, item=None, status="完成", reply_to=None, detail=No
             json.dumps(detail, ensure_ascii=False) if detail else None,
         ),
     ).lastrowid
+    record_message(db, role, id)
+    return id

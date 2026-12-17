@@ -235,12 +235,14 @@ it("在对话记录加载更早页面，发新指令后可回历史核对原记�
         older: true,
       };
     }
-    if (method === "chat.send")
+    if (method === "chat.send") {
       data.messages = [
         ...data.messages,
         { ...data.messages[0], id: 102, body: "继续" },
         { ...latest, id: 103, reply_to: 102, body: "新的答复" },
       ];
+      return { id: 102 };
+    }
   });
   expect(await screen.findByRole("region", { name: "当前回答" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "更早的记录" })).toBeNull();

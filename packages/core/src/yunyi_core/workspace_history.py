@@ -107,7 +107,8 @@ def inspect(db, kind, id, before=None):
     refs = Resources.message_refs(db, ids)
     items = [{
         "id": row["question"],
-        "question": row["title"] if len(row["title"]) <= 12000 else row["title"][:11999] + "…",
+        "question": row["title"] if len(row["title"]) <= 2048 else row["title"][:512],
+        **({"question_preview": True} if len(row["title"]) > 2048 else {}),
         "answer": row["answer"][:20000],
         "created": row["created"],
         "resources": list({(ref["id"], ref["version"]): ref for key in (row["question"], row["reply"])

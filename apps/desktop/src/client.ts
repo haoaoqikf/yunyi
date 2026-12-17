@@ -253,6 +253,7 @@ export interface ChatMessage {
   id: number;
   role: string;
   body: string;
+  body_preview?: true;
   status: string;
   reply_to?: number | null;
   item: string | null;

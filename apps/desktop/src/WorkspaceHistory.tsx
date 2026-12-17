@@ -5,10 +5,11 @@ import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { Input } from "./design-system/components/Input";
 import "./workspace-history.css";
+import { QuestionPreview, useHistoryQuestionBodies } from "./historyQuestionBodies";
 
 type Entry = { kind: "analysis" | "structured" | "turn"; id: number; title: string; updated: string; turns: number;
   match: "question" | "answer" | "file"; excerpt: string; filename: string | null; reply: number | null };
-type Turn = { id: number; question: string; answer: string; created: string; resources: ResourceReference[] };
+type Turn = { id: number; question: string; question_preview?: true; answer: string; created: string; resources: ResourceReference[] };
 type Page<T> = { items: T[]; before: number | null };
 const empty = { items: [], before: null };
 
@@ -54,6 +55,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   const [detail, setDetail] = useState<Page<Turn>>(empty);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
+  const historicalQuestions = useHistoryQuestionBodies();
   const focusBack = useRef(false);
   useLayoutEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {
@@ -159,7 +161,10 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
       <div className="history-content" aria-busy={loading}>
         {selected ? <ol className="history-turns">{detail.items.map(item => <li key={item.id}>
           <time>{timeLabel(item.created)}</time>
-          <p className="history-question">{item.question}</p>
+          {item.question_preview && historicalQuestions.bodies.get(item.id)?.body === undefined
+            ? <QuestionPreview text={item.question} id={item.id}
+              state={historicalQuestions.bodies.get(item.id)} load={historicalQuestions.load} />
+            : <p className="history-question">{historicalQuestions.bodies.get(item.id)?.body ?? item.question}</p>}
           {item.answer && <p className="history-answer">{item.answer}</p>}
           {item.resources.length > 0 && <ul aria-label="本轮关联文件">{item.resources.map(ref => (
             <li key={ref.id + "/" + ref.version}>
