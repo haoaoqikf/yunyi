@@ -578,6 +578,7 @@ export default function App() {
   const pageEnd = useRef<number | null>(null);
   const windowStart = useRef(0);
   const retrying = useRef(new Set<number>());
+  const [pendingRetries, setPendingRetries] = useState<ReadonlySet<number>>(() => new Set());
   const [flowRetries, setFlowRetries] = useState<ReadonlySet<number>>(new Set());
   const keepHistory = useRef(false);
   const refresh = useCallback(async () => {
@@ -1105,6 +1106,7 @@ export default function App() {
     const submission = latestSubmission.current;
     const oldPage = at !== null || question < windowStart.current;
     retrying.current.add(question);
+    setPendingRetries(new Set(retrying.current));
     try {
       const result = await call<{ reply_id?: number }>("chat.retry", { id: question });
       if (!inPlace && result.reply_id && oldPage && pageEnd.current === at && latestSubmission.current === submission) {
@@ -1119,14 +1121,20 @@ export default function App() {
       setNotice(errorText(e));
     } finally {
       retrying.current.delete(question);
+      setPendingRetries(new Set(retrying.current));
     }
   }
+  function retryFeedback(question: ChatMessage, inPlace = false) {
+    const pending = pendingRetries.has(question.id);
+    return <>
+      <span role="status">{pending ? "正在重试…" : question.detail.error
+        || (inPlace ? "这条追问没有完成。" : "这条回答没有完成。")}</span>{" "}
+      <Button variant={inPlace ? "quiet" : "bare"} type="button" disabled={!online || busy || pending}
+        aria-label={inPlace ? "重试当前追问" : undefined} onClick={() => void retry(question.id, inPlace)}>重试</Button>
+    </>;
+  }
   function failedFollowUp(question: ChatMessage) {
-    return <div className="workspace-retry">
-      <p role="status">{question.detail.error || "这条追问没有完成。"}</p>
-      <Button variant="quiet" type="button" disabled={!online || busy}
-        aria-label="重试当前追问" onClick={() => void retry(question.id, true)}>重试</Button>
-    </div>;
+    return <div className="workspace-retry">{retryFeedback(question, true)}</div>;
   }
   async function retryFlowchart(id: number) {
     if (!online || flowRetries.has(id)) return;
@@ -2231,14 +2239,7 @@ export default function App() {
               {m.detail.structured && <Button variant="quiet" onClick={() => revealStructured(m.detail.structured!)}>打开结构化分析</Button>}
               {m.detail.workbench && <Button variant="quiet" data-preview-trigger={`workbench-${m.detail.workbench}`}
                 onClick={() => void revealWorkbench(m.detail.workbench!)}>打开数据工作台</Button>}
-              {m.status === "失败" && (
-                <p>
-                  <span>{m.detail.error}</span>{" "}
-                  <Button variant="bare" disabled={busy} onClick={() => void retry(m.id)}>
-                    重试
-                  </Button>
-                </p>
-              )}
+              {m.status === "失败" && <p>{retryFeedback(m)}</p>}
               {m.detail.source && <p>来源：{m.detail.source}</p>}
               {m.detail.observation && m.detail.background_task && <Button variant="quiet"
                 onClick={() => openUtility({ kind: "background", task: m.detail.background_task!, visit: ++utilityVisit.current })}>

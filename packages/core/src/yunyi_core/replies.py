@@ -275,15 +275,18 @@ def replace_missing_visual(body, parts, sources, at, replacement, *, corrected=N
     return wire_with_components(new_body, placed, sources)
 
 
-def wire_with_components(body, parts, sources):
+def wire_with_components(body, parts, sources, *, transform_text=None):
     # 仍沿用最终回复协议，业务持久化、资源引用和历史回看无需新通道。
+    def section(text):
+        return (transform_text(text) if transform_text is not None else text).strip()
+
     out, start = [], 0
     for part in parts:
         end = part["after"]
-        out.extend([body[start:end].strip(), example_json({"component": {
+        out.extend([section(body[start:end]), example_json({"component": {
             key:value for key,value in part.items() if key != "after"}})])
         start = end
-    out.append(body[start:].strip())
+    out.append(section(body[start:]))
     if sources:
         out.append(example_json({"memory_sources":sources}))
     return "\n\n".join(filter(None,out))

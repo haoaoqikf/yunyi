@@ -1,3 +1,5 @@
+import json
+
 from support import harness
 
 from yunyi_core.agent import runtime, web
@@ -139,3 +141,40 @@ def test_evidence_summary_is_aggregate_only_and_clears_after_recovery():
                                   "reasons": {"denied": 1, "timeout": 1, "dns": 1}}
     evidence.observe_batch([{"url": u, "status": "read", "content": "evidence"} for u in urls])
     assert evidence.summary() is None
+
+
+def test_unread_web_reference_is_not_clickable_when_response_contains_a_panel(tmp_path, vault, monkeypatch):
+    from yunyi_core.replies import _SIMPLE
+
+    good, unread = "https://example.com/read", "https://example.org/unread"
+
+    async def fetch(url):
+        if url == unread:
+            raise web.PublicFetchFailed("blocked", "denied")
+        return {"url": url, "content": "公开报价：两个已核实方案分别为120和90元。"}
+
+    monkeypatch.setattr(web, "web_fetch", fetch)
+    monkeypatch.setattr(runtime, "explicit_page_reads", lambda _: None)
+    output = f"已核对报价：[读到的原文]({good})；[待核对]({unread})。\n"
+    output += json.dumps({"component": _SIMPLE}, ensure_ascii=False)
+    output += f"\n图后说明。未读的网址：{unread}。"
+    steps = [
+        {"kind": "tool", "name": "read_web_batch", "args": {"urls": [good, unread], "minimum": 2}},
+        {"kind": "text", "text": output},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _provider):
+        app.discovery.changed = lambda: None
+        app.send("读两篇公开资料，把确认的报价和出处呈现出来。\n" + good + "\n" + unread)
+        reply = app.timeline()["messages"][-1]
+        body = reply["body"]
+        assert web.PARTIAL_BATCH_EVIDENCE in body
+        assert f"[读到的原文]({good})" in body
+        assert unread not in body
+        assert "待核对" in body and "未核实来源" in body
+        panel, = reply["detail"]["components"]
+        assert panel["layout"] == _SIMPLE["layout"]
+        assert body[:panel["after"]].rstrip().endswith("待核对。")
+        assert body[panel["after"]:].strip().startswith("图后说明。")
+        assert reply["detail"]["web_evidence"] == {
+            "verified": 1, "unavailable": 1, "reasons": {"denied": 1},
+        }

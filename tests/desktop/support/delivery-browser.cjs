@@ -500,7 +500,7 @@ async function main() {
       } else if (runOrchestration) {
         await require("../scenarios/surface-orchestration.cjs").verifyOrchestration(page, {calls,holdResponse,data});
       } else if (runWorkflowRecovery) {
-        await require("../scenarios/workflow-recovery.cjs").workflowRecovery(page, {calls, request: packet => core.request(packet)});
+        await require("../scenarios/workflow-recovery.cjs").workflowRecovery(page, {calls, holdResponse, request: packet => core.request(packet)});
       } else if (runIntentWorkspace) {
         await require("../scenarios/intent-workspace.cjs").intentWorkspace(page, holdResponse, calls);
       } else if (runScrollPerformance) {

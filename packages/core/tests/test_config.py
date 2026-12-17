@@ -135,3 +135,54 @@ def test_config_change_migration_round_trips(tmp_path):
         migrate("upgrade", "0005")
     finally:
         engine.dispose()
+
+
+def test_stale_config_undo_cannot_override_newer_value_even_if_equal(tmp_path, vault):
+    from yunyi_core.service import Service
+
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    try:
+        first, second = make_dir(tmp_path, "a"), make_dir(tmp_path, "b")
+        app.handlers["workspace.configure"](path=str(first))
+        original = app.handlers["config.history"]()["items"][0]
+        app.handlers["workspace.configure"](path=str(second))
+        app.handlers["workspace.configure"](path=str(first))
+        before = app.handlers["config.history"]()["items"]
+
+        with pytest.raises(UserError, match="配置已变化"):
+            app.handlers["config.undo"](change=original["id"])
+        assert app.config.get("local_workspace")["value"] == str(first.resolve())
+        assert app.handlers["config.history"]()["items"] == before
+    finally:
+        app.close()
+
+
+def test_latest_config_undo_logs_once_and_replay_cannot_restore_new_value(tmp_path, vault):
+    from yunyi_core.service import Service
+
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    try:
+        first, second = make_dir(tmp_path, "a"), make_dir(tmp_path, "b")
+        exports = make_dir(tmp_path, "exports")
+        app.handlers["workspace.configure"](path=str(first))
+        app.handlers["workspace.configure"](path=str(second))
+        latest = app.handlers["config.history"]()["items"][0]
+        app.config.set("download_directory", str(exports))
+
+        result = app.handlers["config.undo"](change=latest["id"])
+        assert result["undone"] == latest["id"]
+        assert app.config.get("local_workspace")["value"] == str(first.resolve())
+        assert app.config.get("download_directory")["value"] == str(exports.resolve())
+        history = app.handlers["config.history"]()["items"]
+        assert [(row["old"], row["new"]) for row in history if row["origin"] == "撤销"] == [
+            (str(second.resolve()), str(first.resolve())),
+        ]
+
+        with pytest.raises(UserError, match="可撤销"):
+            app.handlers["config.undo"](change=latest["id"])
+        with pytest.raises(UserError, match="可撤销"):
+            app.handlers["config.undo"]()
+        assert app.config.get("local_workspace")["value"] == str(first.resolve())
+        assert app.handlers["config.history"]()["items"] == history
+    finally:
+        app.close()

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
 
-async function workflowRecovery(page, {calls, request}) {
+async function workflowRecovery(page, {calls, holdResponse, request}) {
   page.setDefaultTimeout(18000);
   const editor = page.getByRole("textbox", { name: "消息", exact: true });
   const send = page.getByRole("button", {name:"发送",exact:true});
@@ -78,8 +78,22 @@ async function workflowRecovery(page, {calls, request}) {
   const state=await request({version:1,kind:"request",id:randomUUID(),method:"timeline",params:{}});
   const original=state.result.messages.find(message=>message.role==="用户" && message.body===question);
   assert(original && original.status === "失败");
-  await follow.getByRole("button",{name:"重试当前追问"}).click();
+  const retry=follow.getByRole("button",{name:"重试当前追问"});
+  const retryResponse=holdResponse(packet=>packet.method==="chat.retry" && packet.params.id===original.id,
+    {holdEvents:true});
+  try {
+    await retry.focus();
+    await retry.press("Enter");
+    await retryResponse.arrived;
+    assert.equal(await retry.isDisabled(),true,"核心回包尚未返回时，应明确禁止重复重试");
+    assert.equal(await follow.getByRole("status").filter({hasText:"正在重试…"}).count(),1,
+      "核心回包尚未返回时，应有就地的可读进度");
+    assert.equal(await editor.evaluate(input=>document.activeElement===input),true,
+      "追问重试不妨碍键盘继续编辑");
+    assert(await filtered.isVisible());
+  } finally { retryResponse.release(); }
   await follow.getByText("已在原筛选条件下补齐这条追问。",{exact:true}).waitFor();
+  assert.equal(await follow.getByText("正在重试…",{exact:true}).count(),0);
   assert(await filtered.isVisible());
   assert(await liveWorkspace.evaluate(node=>node.isConnected && !node.closest("[hidden]")));
   const retried=calls.filter(call=>call.method==="chat.retry");

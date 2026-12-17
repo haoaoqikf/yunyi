@@ -1222,10 +1222,9 @@ class Runtime:
             text = NO_BATCH_EVIDENCE
         elif not typed_kind and evidence.incomplete and text:
             body, parts, memories = parse_reply(text)
-            if parts:
-                text = PARTIAL_BATCH_EVIDENCE + "\n\n" + text
-            else:
-                text = wire_with_components(PARTIAL_BATCH_EVIDENCE + "\n\n" + evidence.checked_links(body), [], memories)
+            text = PARTIAL_BATCH_EVIDENCE + "\n\n" + wire_with_components(
+                body, parts, memories, transform_text=evidence.checked_links,
+            )
         self._save_run(run, result.conversation, result.usage, "完成")
         self._close_surfaces(run, outcome="执行完成")
         self._finish_run_surface(run, "完成")
