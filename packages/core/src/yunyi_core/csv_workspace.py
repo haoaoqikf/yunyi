@@ -412,9 +412,12 @@ def project(sources, selection, read):
         if target:
             series.append({"label": _trim(f"对照 · {chart_label(target)}", 60),
                            "values": [float(b["plan"]) if b["plans"] else None for b in valid]})
+        # When one measured column is plotted, keep its declared header: a
+        # label such as 负荷（兆瓦） must not become the unitless “数值”.
+        axis_label = metric_label if not target and not subtract else "数值"
         result["visual"] = {"type": "panel", "title": "分组汇总", "layout": {
             "type": "chart", "kind": "bar", "x": {"label": group},
-            "y": {"label": "数值", **({"unit": currency} if currency else {})}, "categories": names, "series": series, "select": "point"}}
+            "y": {"label": axis_label, **({"unit": currency} if currency else {})}, "categories": names, "series": series, "select": "point"}}
         result["visualEvidence"] = [{"path": "", "index": index, "rowKey": row["key"]}
                                     for index, row in enumerate(rows)]
     return result

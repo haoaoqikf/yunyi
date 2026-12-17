@@ -1,9 +1,10 @@
 const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-async function suggestions(page, { calls, data, events }) {
+async function suggestions(page, { calls, data, events, python }) {
   page.setDefaultTimeout(18000);
   const editor = page.getByRole("textbox", { name: "消息" });
   const sent = () => calls.filter(({ method }) => method === "chat.send").map(({ params }) => params.text);
@@ -151,5 +152,30 @@ async function suggestions(page, { calls, data, events }) {
   assert.equal((await request("background.get", {id:taskId})).state, "已停止");
   await close();
   console.log("PASS 默认每分钟检查，错误计划由模型重试，首采与启用分离；停止计划不影响其他任务");
+
+  // Simulate opening a machine three hours after the daily occurrence without waiting in real time.
+  // SQLite, scheduler, timeline refresh, and the rendered card all use production paths.
+  const seeded = spawnSync(python, ["-X", "utf8", "-c", [
+    "import json, sqlite3, sys",
+    "from datetime import datetime, timedelta, timezone",
+    "due = (datetime.now(timezone.utc) - timedelta(hours=3)).replace(second=0, microsecond=0)",
+    "schedule = {'kind':'daily','time':due.strftime('%H:%M'),'zone':'UTC'}",
+    "with sqlite3.connect(sys.argv[1]) as db:",
+    "    db.execute(\"INSERT INTO background_task (id,name,script,digest,schedule,timeout,delivery,due,state,revision) VALUES ('missed-daily','错过的每日简报','unused.ps1','fixture',?,120,'notification',?,'启用',1)\", (json.dumps(schedule), due.isoformat()))",
+    "print(json.dumps({'missed':due.isoformat(), 'next':(due+timedelta(days=1)).isoformat()}))",
+  ].join("\n"), path.join(data, "yunyi.sqlite3")], { encoding: "utf8" });
+  assert.equal(seeded.status, 0, seeded.stderr || String(seeded.error));
+  const dates = JSON.parse(seeded.stdout);
+  const reminders = events.filter(event => event.name === "reminder").length;
+  await show();
+  const skipped = board.getByRole("article", { name: "错过的每日简报", exact: true });
+  await skipped.getByText(/最近错过：.+ · 超过补跑时限，未执行/).waitFor();
+  await skipped.getByText(/下次：.+ · 上次：未运行/).waitFor();
+  const aftermath = await request("background.get", { id: "missed-daily" });
+  assert.equal(aftermath.last_missed, dates.missed);
+  assert.equal(aftermath.due, dates.next);
+  assert.deepEqual(aftermath.runs, []);
+  assert.equal(events.filter(event => event.name === "reminder").length, reminders);
+  console.log("PASS 错过的每日计划在任务卡记录本次未执行和下次时间，不生成运行或通知");
 }
 module.exports = { suggestions };

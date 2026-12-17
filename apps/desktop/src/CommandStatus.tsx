@@ -15,7 +15,9 @@ export function presentableReply(message?:ChatMessage) {
 }
 
 function stageLabel(frame?:ReplySnapshot|null) {
-  return frame?.resources?.some(resource=>resource.kind === "web" && resource.inline_visual) ? "预览已就绪"
+  return frame?.stage === "reading_web" ? "正在查网页"
+    : frame?.stage === "summarizing_web" ? "正在整理答案"
+    : frame?.resources?.some(resource=>resource.kind === "web" && resource.inline_visual) ? "预览已就绪"
     : frame?.stage === "preview_ready" ? "正在准备预览"
     : frame?.stage === "generating_web" ? "正在生成网页"
     : replyHasContent(frame) ? "正在生成内容" : "正在处理";
@@ -35,6 +37,7 @@ export function CommandStatus({stream,question,step,local,sending,count,online,w
     useCallback((notify:()=>void)=>question === undefined ? ()=>{} : stream.subscribe(question,notify),[stream,question]),
     useCallback(()=>stageLabel(question === undefined ? undefined : stream.read(question)),[stream,question]),
   );
+  const phaseIsAuthoritative = label === "正在查网页" || label === "正在整理答案" || label === "预览已就绪";
   const active=online && Boolean(local || sending || question !== undefined || count > 0);
   const showBackground=online && !active && backgroundVisible;
   const canStop=active && !waiting && !local && question !== undefined;
@@ -46,7 +49,7 @@ export function CommandStatus({stream,question,step,local,sending,count,online,w
     <span className="command-status-label" role="status">
       {active ? <>
         {!waiting && <ProgressPulse />}
-        <FeedbackLabel value={local?.label ?? (waiting ? "等待确认" : stopping !== undefined ? "正在停止" : count > 1 ? `${count} 项正在处理` : label === "预览已就绪" || !step ? label : "正在"+step)} />
+        <FeedbackLabel value={local?.label ?? (waiting ? "等待确认" : stopping !== undefined ? "正在停止" : count > 1 ? `${count} 项正在处理` : phaseIsAuthoritative || !step ? label : "正在"+step)} />
       </> : showBackground ? "已交给后台" : null}
     </span>
     <span className="command-status-actions">

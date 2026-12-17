@@ -1,16 +1,61 @@
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "./design-system/components/Table";
 import "./sortable-table.css";
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from "lucide-react";
 
 const collator = new Intl.Collator("zh-CN", { numeric: true });
 const parenthesizedUnit = /^(.*?)([（(][^（）()]{1,8}[）)])$/u;
-const writtenNumber = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
+const writtenNumber = /^([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([%％]?)$/;
+const absent = /^(?:—|–|-)?$/u;
 
 function numberValue(value: string) {
-  return Number(value.trim().replaceAll(",", ""));
+  return Number(writtenNumber.exec(value.trim())?.[1].replaceAll(",", ""));
+}
+
+/** Use a numeric column only when every present value has the same numeric format and unit. */
+export function tableNumericColumns(columns: readonly unknown[], rows: readonly (readonly string[])[]) {
+  return columns.map((_, column) => {
+    let percent: boolean | undefined;
+    for (const row of rows) {
+      const value = row[column]?.trim() ?? "";
+      if (absent.test(value)) continue;
+      const match = writtenNumber.exec(value);
+      if (!match || (percent !== undefined && percent !== Boolean(match[2]))) return false;
+      percent = Boolean(match[2]);
+    }
+    return percent !== undefined;
+  });
+}
+
+export function tableSummaryColumn(columns: readonly unknown[], rows: readonly (readonly string[])[],
+  start = 1, numeric = tableNumericColumns(columns, rows)) {
+  const metric = numeric.findIndex((value, index) => index >= start && value);
+  if (metric !== -1) return metric;
+  return columns.findIndex((_, index) => index >= start
+    && rows.some(row => !!row[index]?.trim())
+    && rows.every(row => (row[index]?.trim().length ?? 0) <= 18));
+}
+
+export function CompactTableRecord({ title, metric, fields, selected, children }: {
+  title: string;
+  metric?: { label: string; value: string };
+  fields: { label: string; value: string }[];
+  selected?: boolean;
+  children?: ReactNode;
+}) {
+  return <Disclosure className="compact-table-record" indicator={false} selected={selected}
+    triggerLabel={`展开记录：${title}${metric ? `，${metric.label}：${metric.value}` : ""}`} label={<>
+      <strong>{title}</strong>
+      {metric && <span className="compact-table-summary-value" aria-label={`${metric.label}：${metric.value}`}>{metric.value}</span>}
+      <ChevronRight size={14} aria-hidden="true" />
+    </>}>
+    <dl>{fields.map(({label, value}, index) => <div key={index}>
+      <dt>{label}</dt><dd>{value}</dd>
+    </div>)}</dl>
+    {children && <div className="compact-table-row-actions">{children}</div>}
+  </Disclosure>;
 }
 
 /** 可排序表格：回答组件、面板与表格实例共用同一套排序行为。 */
@@ -29,31 +74,37 @@ export function SortableTable({
     column: number;
     descending: boolean;
   } | null>(null);
-  const numeric = useMemo(() => columns.map((_, column) =>
-    rows.length > 0 && rows.every((row) => writtenNumber.test(row[column]?.trim() ?? ""))),
-  [columns, rows]);
+  const numeric = useMemo(() => tableNumericColumns(columns, rows), [columns, rows]);
   const prose = useMemo(() => columns.map((_, column) =>
     rows.some(row => (row[column]?.trim().length ?? 0) >= 36)), [columns, rows]);
   const hasProse = prose.some(Boolean);
-  const compact = columns.length > 3 || (columns.length === 3 &&
-    rows.some(row => row.slice(1).some(value => (value?.trim().length ?? 0) >= 9)));
-  const leadingMetric = numeric.findIndex((value, index) => index > 0 && value);
+  const compact = columns.length >= 7 ? "wide" : columns.length >= 5 ? "dense"
+    : columns.length === 4 ? "medium" : columns.length === 3 &&
+      rows.some(row => row.slice(1).some(value => (value?.trim().length ?? 0) >= 9)) ? "standard" : undefined;
+  const leadingMetric = compact ? tableSummaryColumn(columns, rows, 1, numeric) : -1;
   function toggleSort(index: number) {
     setSort(current => ({column:index, descending:current?.column === index && !current.descending}));
   }
   // 说明列优先；数值列比普通短文本多保留一些空间给字段名、单位和排序图标。
   const weights = prose.map((isProse, column) => isProse ? 2.7 : numeric[column] ? 1.35 : 1);
   const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
-  const ordered = sort ? [...rows].sort((a, b) => {
+  const records = rows.map((row, index) => ({ row, index }));
+  const ordered = sort ? records.sort(({row:a}, {row:b}) => {
     const { column, descending } = sort;
-    const order = numeric[column]
-      ? numberValue(a[column]) - numberValue(b[column])
-      : collator.compare(a[column], b[column]);
+    const left = a[column] ?? "", right = b[column] ?? "";
+    let order;
+    if (numeric[column]) {
+      const missing = Number(absent.test(left.trim())) - Number(absent.test(right.trim()));
+      if (missing) return missing;
+      order = absent.test(left.trim()) ? 0 : numberValue(left) - numberValue(right);
+    } else {
+      order = collator.compare(left, right);
+    }
     return descending ? -order : order;
-  }) : rows;
+  }) : records;
   return (
-    <div className="table-scroll @container" data-prose={hasProse || undefined}>
-      <div className={compact ? "@max-record:hidden" : undefined}><Table aria-label={label}>
+    <div className="table-scroll @container" data-prose={hasProse || undefined} data-table-density={compact}>
+      <div className="full-sortable-table"><Table aria-label={label}>
         {hasProse && <colgroup>
           {weights.map((weight, index) => <col key={index} style={{width: `${weight / totalWeight * 100}%`}} />)}
         </colgroup>}
@@ -95,7 +146,7 @@ export function SortableTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {ordered.map((row, index) => (
+          {ordered.map(({row,index}) => (
             <TableRow
               key={index}
               className={onSelect ? "selectable" : undefined}
@@ -118,7 +169,7 @@ export function SortableTable({
           ))}
         </TableBody>
       </Table></div>
-      {compact && <section className="compact-table-records hidden @max-record:block" aria-label={label}>
+      {compact && <section className="compact-table-records sortable-table-records" aria-label={label}>
         <div className="compact-table-controls">
         <Disclosure className="compact-table-sort" label={<>排序{sort ? `：${columns[sort.column]}（${sort.descending ? "降序" : "升序"}）` : ""}</>}>
           <div aria-label="排序字段">
@@ -129,19 +180,14 @@ export function SortableTable({
         {leadingMetric > 0 && <p className="compact-table-metric-heading">{columns[leadingMetric]}</p>}
         </div>
         <ol>
-          {ordered.map(row => <li key={rows.indexOf(row)}>
-            <Disclosure className="compact-table-record" indicator={false} label={<>
-                <strong>{row[0] || "—"}</strong>
-                {leadingMetric > 0 && <span className="compact-table-summary-value" aria-label={`${columns[leadingMetric]}：${row[leadingMetric]}`}>{row[leadingMetric]}</span>}
-                <ChevronRight size={14} aria-hidden="true" />
-              </>}>
-              <dl>{columns.slice(1).map((title, index) => <div key={index}>
-                <dt>{title}</dt><dd>{row[index + 1] || "—"}</dd>
-              </div>)}</dl>
-              {onSelect && <Button variant="bare" type="button" className="compact-table-select" onClick={() => onSelect(row)}>
+          {ordered.map(({row,index}) => <li key={index}>
+            <CompactTableRecord title={row[0] || "—"}
+              metric={leadingMetric > 0 ? {label:columns[leadingMetric], value:row[leadingMetric] || "—"} : undefined}
+              fields={columns.slice(1).map((label, index) => ({label, value:row[index + 1] || "—"}))}>
+              {onSelect && <Button variant="bare" type="button" onClick={() => onSelect(row)}>
                 选择这条记录
               </Button>}
-            </Disclosure>
+            </CompactTableRecord>
           </li>)}
         </ol>
       </section>}

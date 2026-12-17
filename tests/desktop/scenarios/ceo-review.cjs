@@ -230,7 +230,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal((await snapshot()).domain, "csv");
   const rawA = tasks.getByRole("region", { name: "分析结果", exact: true }).locator("[data-slot=disclosure]").filter({ hasText: "CSV 第 2 行 · factory：A" });
   await rawA.locator(".disclosure-trigger").press("Enter");
-  await rawA.getByText("540", { exact: true }).waitFor();
+  await rawA.locator("dl").getByText("540", { exact: true }).waitFor();
   await rawA.getByText("A-960", { exact: true }).waitFor();
   await rawA.locator(".disclosure-trigger").press("Enter");
   record(11, "通用 CSV 进入交付工作台", "上传 UI 到真实核心，直接显示可核对原始数据，输入不消失");
@@ -562,7 +562,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert(await editor.isVisible());
   const compact = tasks.getByRole("region", { name: "分析结果", exact: true });
   await compact.locator(".disclosure-trigger").filter({ hasText: "factory：A" }).click();
-  await compact.getByText("500", { exact: true }).waitFor();
+  await compact.locator("dl").getByText("500", { exact: true }).waitFor();
   await compact.getByRole("button", { name: "核对", exact: true }).click();
   await tasks.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
   assert(await fit(), "row and evidence disclosures must not create a horizontal page scrollbar");
@@ -794,7 +794,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await storageRecords.getByText(/东,区/).click();
   await storageRecords.getByText("001", { exact: true }).waitFor();
   await storageRecords.locator("[data-slot=disclosure][data-state=open]").getByText("负荷（兆瓦）", { exact: true }).waitFor();
-  await storageRecords.getByText("-1.25", { exact: true }).waitFor();
+  await storageRecords.locator("dl").getByText("-1.25", { exact: true }).waitFor();
   await storageRecords.getByText(/北区/).click();
   assert.equal(await storageRecords.locator('[data-slot=disclosure][data-state=open]').count(), 2);
   assert(await storageRecords.getByText("0", { exact: true }).count() >= 2);

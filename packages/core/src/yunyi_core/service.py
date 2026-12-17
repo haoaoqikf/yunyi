@@ -15,6 +15,7 @@ from . import work_scene
 from . import basic_memory, checkpoints, memory_learning, task_board, workspace_history
 from .config import Config
 from .conversation import Conversation, locate, timeline
+from .composer_input import validate_text
 from .delegation import Delegations
 from .data_workbench import DataWorkbenches
 from .supply_analysis import SupplyAnalyses
@@ -694,6 +695,14 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
+    def _memory_capacity_report(self, text, item, before):
+        with self.store.connect() as db:
+            body = basic_memory.capacity_audit(db, item, before)
+            question = message(db, "用户", text, item, detail={"memory": True, "memory_capacity_audit": True})
+            reply = message(db, "云仪", body, item, reply_to=question, detail={"memory": True})
+        self.emit("timeline", {})
+        return {"id": question, "reply_id": reply}
+
     def send(self, text, *args, **kwargs):
         result = self._send(text, *args, **kwargs)
         if result.get("id") is not None:
@@ -702,6 +711,7 @@ class Service:
         return result
 
     def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None, table_context=None):
+        validate_text(text)
         if table_context is not None:
             if attachments or structured_files is not None or panel_change is not None or not isinstance(table_context, dict):
                 raise UserError("请单独发送当前表格的分析请求。")
@@ -722,7 +732,7 @@ class Service:
                 raise UserError("一次只能调整一张面板的一个参数。")
             return self.chat.change_panel(text, panel_change)
         if structured_files is not None:
-            if attachments or not isinstance(text, str) or len(text.strip()) > 12000:
+            if attachments:
                 raise UserError("本地分析来源不能和其他附件混用，且需要有效的分析问题。")
             return self.supply_analyses.from_chat(text, id=structured_id, files=structured_files)
         scene = None
@@ -732,8 +742,6 @@ class Service:
         if attachments:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
             return self.chat.send(text, item, reference, focus, attachments, scene=scene)
-        if not isinstance(text, str) or len(text.strip()) > 12000:
-            return self.chat.send(text, item, reference, focus)
         intent = text.strip().rstrip("。！？?!")
         if DISCOVERY_VALUE_COMMAND.fullmatch(intent):
             return self._discovery_value_command(text, intent)
@@ -751,6 +759,8 @@ class Service:
             return self._set_trash_confirmation(text, True)
         if intent in {"取消移入回收站的强制确认", "移入回收站前不必再确认"}:
             return self._set_trash_confirmation(text, False)
+        if (audit := basic_memory.capacity_audit_request(intent)) and reference is None:
+            return self._memory_capacity_report(text, item, int(audit[1]) if audit[1] else None)
         preference = explicit_preference(text)
         if preference:
             if reference and not item:

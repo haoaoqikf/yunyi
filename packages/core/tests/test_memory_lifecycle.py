@@ -65,7 +65,7 @@ def test_retired_rule_in_current_card_disabled_and_reenabled(store):
         assert any(m["id"] == old for m in timeline(db)["messages"])
     chat.memory(value, id=mid, enabled=True)
     chat.send("请讲盖章流程")
-    assert value in json.dumps(model.data["事项与启用偏好"], ensure_ascii=False)
+    assert value in json.dumps(model.data["基础记忆"], ensure_ascii=False)
     assert any(s["id"] == old for s in model.data["引用原文"])
 
 
@@ -99,7 +99,7 @@ def test_many_preferences_and_history_recall_old_and_recent_versions(store):
     model = Capture()
     chat = Conversation(store, model, lambda *_: None, StubRuntime(model))
     rule = chat.memory("书签图案采用雾凇羽毛")["id"]
-    for i in range(60):
+    for i in range(35):
         chat.memory(f"路线代号 RB-{i:04} 的出发地点是营地 {i}")
     with store.connect() as db:
         for i in range(220):
@@ -107,15 +107,16 @@ def test_many_preferences_and_history_recall_old_and_recent_versions(store):
             message(db, "云仪", f"路段 {i} 有两班车", reply_to=qid)
     for revision in ("盐湖星环", "冬日桦树", "冰山金线"):
         chat.memory("书签图案采用" + revision, id=rule)
-        # 让书签再次移出最近十六条。
-        for j in range(18):
+        # 填入多组条目，同时保持低于写入容量。验证早期条目和最新条目都完整注入。
+        for j in range(12):
             chat.memory(f"会场 {revision[-1]}-{j} 安排接驳")
         resumed = Conversation(Store(store.path.parent), model, lambda *_: None, StubRuntime(model))
         resumed.send("书签图案设置成什么了？")
-        prefs = model.data["事项与启用偏好"]
-        assert len(prefs) == 16
-        assert any(revision in p["rule"] and "书签" in p["rule"] for p in prefs)
-        assert any(p["rule"] == f"会场 {revision[-1]}-17 安排接驳" for p in prefs)
+        prefs = [entry[1] for entries in model.data["基础记忆"].values() for entry in entries]
+        assert len(prefs) == 36 + 12 * ("盐湖星环", "冬日桦树", "冰山金线").index(revision) + 12
+        assert "书签图案采用" + revision in prefs
+        assert f"会场 {revision[-1]}-11 安排接驳" in prefs
+        assert "路线代号 RB-0000 的出发地点是营地 0" in prefs
         assert "雾凇羽毛" not in json.dumps(model.data, ensure_ascii=False)
 
 

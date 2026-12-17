@@ -22,6 +22,7 @@ import {
 } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { composerLimits } from "virtual:yunyi-protocol";
 import {
   call,
   errorText,
@@ -142,7 +143,9 @@ interface ComposerDraft {
   preview: string;
 }
 
-const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const mib = 1024 * 1024;
+const encoder = new TextEncoder();
+const draftKey = "yunyi:composer-draft";
 
 function readDraft(file: File, kind: ComposerDraft["kind"]): Promise<ComposerDraft> {
   return new Promise((resolve, reject) => {
@@ -201,14 +204,22 @@ export default function App() {
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
   const [input, setInput] = useState(() => {
-    try { return (sessionStorage.getItem("yunyi:composer-draft") ?? "").slice(0, 12000); }
+    try { return sessionStorage.getItem(draftKey) ?? ""; }
     catch { return ""; }
   });
+  const inputTooLarge = useMemo(() => input.length > composerLimits.inputBytes / 3
+    && encoder.encode(input).byteLength > composerLimits.inputBytes, [input]);
+  const [draftNotSaved, setDraftNotSaved] = useState(false);
   useEffect(() => {
     try {
-      if (input) sessionStorage.setItem("yunyi:composer-draft", input.slice(0, 12000));
-      else sessionStorage.removeItem("yunyi:composer-draft");
-    } catch { /* draft persistence must not interrupt composing */ }
+      if (input) sessionStorage.setItem(draftKey, input);
+      else sessionStorage.removeItem(draftKey);
+      setDraftNotSaved(false);
+    } catch {
+      // Avoid restoring a previous shorter version as if it were the whole draft.
+      try { sessionStorage.removeItem(draftKey); } catch { /* storage unavailable */ }
+      setDraftNotSaved(Boolean(input));
+    }
   }, [input]);
   const [drafts, setDrafts] = useState<ComposerDraft[]>([]);
   const [missingDrafts, setMissingDrafts] = useState(() => {
@@ -801,8 +812,8 @@ export default function App() {
       setNotice("分析材料单份最多 5 MB，合计最多 12 MB，不能为空。");
       return;
     }
-    if (!analysis.length && images.some(file => file.size > MAX_IMAGE_BYTES)) {
-      setNotice("单张图片须小于 12 MB。");
+    if (!analysis.length && images.some(file => !file.size || file.size > composerLimits.imageBytes)) {
+      setNotice(`图片不能为空，单张最多 ${composerLimits.imageBytes / mib} MB。`);
       return;
     }
     fileReadInProgress.current = true;
@@ -1347,7 +1358,7 @@ export default function App() {
   }
 
   function submit() {
-    if (missingDrafts.length || fileReadInProgress.current) return;
+    if (inputTooLarge || missingDrafts.length || fileReadInProgress.current) return;
     setContentChoices(null);
     if (!drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
@@ -2368,6 +2379,10 @@ export default function App() {
             disabled={!online || busy || filesReading || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
             onClick={() => filePicker.current?.click()}
           />
+          {(inputTooLarge || draftNotSaved) && <p className="composer-draft-status" id="composer-draft-status" role="status">
+            {inputTooLarge && `指令超过 ${composerLimits.inputBytes / mib} MB，原文未截断、未发送。请拆分后再试。`}
+            {draftNotSaved && " 无法保存到草稿，刷新前请先复制原文。"}
+          </p>}
           <Textarea variant="composer"
             ref={editor}
             onPaste={(event) => {
@@ -2389,7 +2404,8 @@ export default function App() {
               }
             }}
             aria-label="消息"
-            maxLength={12000}
+            aria-invalid={inputTooLarge || undefined}
+            aria-describedby={inputTooLarge || draftNotSaved ? "composer-draft-status" : undefined}
             value={input}
             onChange={(e) => { composerRevision.current++; setInput(e.target.value); }}
             placeholder={activeTable() ? "筛选或询问这份表格…" : !utility && !focusedPreview && rootWorkspace ? "继续调整这项分析…" : "输入指令或提问…"}
@@ -2397,7 +2413,7 @@ export default function App() {
           <IconButton variant="primary" icon="up" label="发送"
             type="submit"
             aria-describedby={missingDrafts.length ? "composer-attachment-hint" : undefined}
-            disabled={busy || filesReading || missingDrafts.length > 0 || (!online && (drafts.length > 0 || modals.length > 0 ||
+            disabled={inputTooLarge || busy || filesReading || missingDrafts.length > 0 || (!online && (drafts.length > 0 || modals.length > 0 ||
               !(backgroundBoardIntent(input) || taskBoardIntent(input) || executionIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
               (!input.trim() && !drafts.length)}
           />

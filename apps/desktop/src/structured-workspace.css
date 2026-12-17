@@ -56,22 +56,22 @@
 .structured-csv-controls label > span { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
 .structured-csv-controls label :is(input, select) { width: 100%; min-inline-size: 0; }
 .structured-csv-controls form > div { display: flex; align-items: center; gap: var(--space-2); }
-.structured-csv-records [data-slot=disclosure] { border-block-end: 1px solid var(--line); padding: var(--space-3) 0; }
-.structured-csv-records :is(.disclosure-trigger, dd) { overflow-wrap: anywhere; }
-.structured-csv-records .disclosure-trigger { cursor: pointer; }
-.structured-csv-records dl { margin: var(--space-3) 0; }
-.structured-csv-records dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--space-2); }
-.structured-csv-records dt { color: var(--muted); overflow-wrap: anywhere; }
-.structured-csv-records dd { margin: 0; }
-
-
 .structured-csv-results { container: csv-results / inline-size; }
-.structured-csv-results:not([data-many-columns]) > .structured-csv-records { display: none; }
+.structured-csv-results:not([data-column-density="wide"]) > .structured-csv-records { display: none; }
 @container csv-results (width < 440px) {
-  .structured-csv-results:not([data-many-columns]) > .structured-csv-records { display: block; }
-  .structured-csv-results > .structured-table-scroll { display: none; }
+  .structured-csv-results[data-column-density="standard"] > .structured-csv-records { display: block; }
+  .structured-csv-results[data-column-density="standard"] > .structured-table-scroll { display: none; }
 }
-
+@container csv-results (width < 600px) {
+  .structured-csv-results[data-column-density="medium"] > .structured-csv-records { display: block; }
+  .structured-csv-results[data-column-density="medium"] > .structured-table-scroll { display: none; }
+}
+.structured-csv-record-heading > span {
+  padding: 6px var(--space-2);
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  overflow-wrap: anywhere;
+}
 
 .structured-previous {
   border-inline-start: 1px solid var(--line);
@@ -117,4 +117,3 @@
 .csv-location-list { margin-block: var(--space-3); }
 .csv-location-list button { display: block; text-align: start; white-space: normal; }
 .structured-csv-results [data-selected] { box-shadow: inset 2px 0 var(--accent); }
-.structured-csv-records [data-slot=disclosure][data-selected] { padding-inline-start: var(--space-2); }

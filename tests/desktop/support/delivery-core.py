@@ -26,10 +26,16 @@ from yunyi_core.__main__ import main
 class FixtureVault:
     """假供应商凭据，不接触用户 Windows 凭据。"""
     def __init__(self, _namespace):
-        pass
+        self.keys = {"delivery-test": "fixture-not-a-secret"}
 
     def get(self, key):
-        return "fixture-not-a-secret" if key == "delivery-test" else None
+        return self.keys.get(key)
+
+    def put(self, key, value):
+        if value:
+            self.keys[key] = value
+        else:
+            self.keys.pop(key, None)
 
 
 if __name__ == "__main__":

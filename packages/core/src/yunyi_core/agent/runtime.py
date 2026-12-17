@@ -999,6 +999,8 @@ class Runtime:
         pending = None
         result = None
         current_stage = None
+        active_tools = {}
+        public_web_tools = {"search_web", "search_web_batch", "read_web_batch", "web_fetch"}
         draft, visual_index = None, None
         evidence = BatchEvidence()
         delivered_visuals = visual_turn if visual_turn is not None else VisualTurn()
@@ -1022,6 +1024,7 @@ class Runtime:
                 call_id = "explicit-public-reads"
                 if token.cancelled:
                     return self._cancelled(run)
+                stage("reading_web")
                 self._step(run, question, "tool", "read_web_batch", "执行中", f"{len(urls)} 个指定公开来源",
                            on_activity, call_id=call_id)
                 # All explicitly supplied sources matter. Preserve the existing
@@ -1047,6 +1050,7 @@ class Runtime:
                     "不用记忆或摘要代替证据。\n"
                     + json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
                 )
+                stage("summarizing_web")
             async with agent.run_stream_events(
                 prompt,
                 conversation=conversation,
@@ -1073,7 +1077,8 @@ class Runtime:
                             stage("responding")
                             on_text(event.part.content)
                         elif isinstance(event.part, ThinkingPart) and event.part.content:
-                            stage("thinking")
+                            if current_stage != "summarizing_web":
+                                stage("thinking")
                         elif isinstance(event.part, ToolCallPart) and event.part.tool_name == "create_web_artifact":
                             stage("generating_web")
                     elif isinstance(event, PartDeltaEvent):
@@ -1089,10 +1094,17 @@ class Runtime:
                             stage("responding")
                             on_text(delta.content_delta)
                         elif isinstance(delta, ThinkingPartDelta) and delta.content_delta:
-                            stage("thinking")
+                            if current_stage != "summarizing_web":
+                                stage("thinking")
                     elif isinstance(event, FunctionToolCallEvent):
-                        if event.part.tool_name == "create_web_artifact":
+                        name = event.part.tool_name
+                        active_tools[event.tool_call_id] = name
+                        if public_web_tools.intersection(active_tools.values()):
+                            stage("reading_web")
+                        elif name == "create_web_artifact":
                             stage("generating_web")
+                        elif current_stage == "summarizing_web":
+                            stage("waiting_model")
                         if event.part.tool_name not in {"deliver_visual", "plan_visual_workspace"}:
                             on_reset()
                         self._step(
@@ -1104,6 +1116,7 @@ class Runtime:
                     elif isinstance(event, FunctionToolResultEvent):
                         part = event.part
                         name = getattr(part, "tool_name", "工具")
+                        started = active_tools.pop(event.tool_call_id, None)
                         metadata = part.metadata if isinstance(part, ToolReturnPart) else None
                         rejected = isinstance(metadata, dict) and metadata.get("yunyi_tool_failed") is True
                         succeeded = isinstance(part, ToolReturnPart) and part.outcome == "success" and not rejected
@@ -1123,6 +1136,12 @@ class Runtime:
                         if (name == "create_web_artifact" and succeeded and self.resources is not None
                                 and any(ref["kind"] == "web" for ref in self.resources.for_run(run))):
                             stage("preview_ready")
+                        elif public_web_tools.intersection(active_tools.values()):
+                            stage("reading_web")
+                        elif started in public_web_tools:
+                            # A search hit alone is not evidence. Only signal
+                            # synthesis once there is read material to process.
+                            stage("summarizing_web" if evidence.read and not active_tools else "waiting_model")
                         elif current_stage == "generating_web":
                             stage("waiting_model")
                         self._step(

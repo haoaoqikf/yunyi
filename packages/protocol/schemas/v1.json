@@ -20,6 +20,11 @@
               "config"
             ],
             "properties": {
+              "active_model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
               "config": {
                 "type": "object",
                 "required": [
@@ -1811,7 +1816,7 @@
           "$ref": "#/definitions/visualPlan"
         },
         "stage": {
-          "enum": ["waiting_model", "thinking", "generating_web", "preview_ready", "responding"]
+          "enum": ["waiting_model", "thinking", "generating_web", "preview_ready", "responding", "reading_web", "summarizing_web"]
         },
         "run": {
           "type": "integer",
@@ -2430,6 +2435,10 @@
       "items": {
         "$ref": "#/definitions/component"
       }
+    },
+    "composerLimits": {
+      "description": "UTF-8 bytes for one complete instruction; raw bytes for one newly uploaded image. Model windows are enforced separately.",
+      "default": { "inputBytes": 4194304, "imageBytes": 12582912 }
     },
     "providerModels": {
       "type": "array",

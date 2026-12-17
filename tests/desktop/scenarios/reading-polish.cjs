@@ -211,6 +211,40 @@ async function readingPolish(page, calls) {
   await work.getByText(/销售.csv.*1 \/ 2 行/).first().waitFor();
   console.log("PASS CSV 按地区筛选，宽窗内部双列、窄窗切换；PDF 页码、筛选、草稿和组件实例连续");
 
+  await page.setViewportSize({ width: 960, height: 850 });
+  await page.locator('input[type=file][accept*="csv"]').setInputFiles([{
+    name:"负荷明细.csv", mimeType:"text/csv",
+    buffer:Buffer.from("地区,负荷（兆瓦）,时间,站点,负责人,说明\n华东,0,09:00,乙站,甲,完整明细甲\n华北,,09:00,丁站,乙,完整明细乙\n华南,-2.5,09:00,丙站,丁,完整明细丙"),
+  }]);
+  await page.getByRole("button", {name:"移除 负荷明细.csv"}).waitFor();
+  await ask("打开这份负荷 CSV 的分析");
+  await work.getByText(/负荷明细.csv.*3 \/ 3 行/).first().waitFor();
+  const csvRecords = work.getByRole("region", {name:"分析结果", exact:true});
+  const east = csvRecords.getByRole("button", {name:/展开记录：.*华东，负荷（兆瓦）：0$/});
+  const north = csvRecords.getByRole("button", {name:/展开记录：.*华北，负荷（兆瓦）：—$/});
+  await east.waitFor();
+  await north.waitFor();
+  assert.equal(await csvRecords.getByText("完整明细甲", {exact:true}).count(), 0, "不默认铺满全部列");
+  await east.press("Enter");
+  await csvRecords.getByText("完整明细甲", {exact:true}).waitFor();
+  await page.setViewportSize(narrow);
+  await east.waitFor();
+  assert.equal(await east.getAttribute("aria-expanded"), "true");
+  await csvRecords.getByText("完整明细甲", {exact:true}).waitFor();
+  assert(await csvRecords.evaluate(el => el.scrollWidth < el.clientWidth + 2), "展开后无需横向滚动");
+  await csvRecords.getByRole("button",{name:"核对",exact:true}).click();
+  await proof.getByText("CSV 第 2 行", {exact:false}).first().waitFor();
+  await page.setViewportSize(wide);
+  await ask("按 地区 分组，汇总 负荷（兆瓦）");
+  await work.locator(".structured-summary").getByText(/缺失值不计入/).waitFor();
+  const exported = work.getByRole("link",{name:"下载分析与建议",exact:true});
+  await exported.waitFor();
+  const artifact = await exported.evaluate(link => fetch(link.href).then(response => response.json()));
+  assert.equal(artifact.columns[1].label, "负荷（兆瓦）");
+  assert.equal(artifact.visual.layout.y.label, artifact.columns[1].label);
+  assert.deepEqual(artifact.visual.layout.series[0].values, [0, null, -2.5]);
+  assert.deepEqual(artifact.rows.map(row => row.values.value), ["0", "—", "-2.5"]);
+  console.log("PASS 普通与窄窗关键字段先读、键盘展开核对；图表和导出一致保留兆瓦、零和缺失");
 }
 async function scrollPerformance(page) {
   await page.setViewportSize({width:1440,height:960});

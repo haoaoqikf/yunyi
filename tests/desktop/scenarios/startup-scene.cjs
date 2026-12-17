@@ -41,5 +41,28 @@ async function startupScene(page, { calls }) {
   assert.equal(await editor.inputValue(), "还没发出的内容");
   assert.equal(calls.filter(request => request.method === "chat.send").length,1,"历史与启动都不调用模型");
   console.log("PASS 智能启动：旧历史不铺首屏，刚刚的对话和草稿重载可恢复");
+  // Use the real input event (not assigning a DOM value) to catch native maxlength clipping.
+  const longDraft = "甲".repeat(12_000) + "请保留结尾";
+  await editor.fill("");
+  await editor.focus();
+  await page.keyboard.insertText(longDraft);
+  assert.equal(await editor.inputValue(), longDraft);
+  await page.reload();
+  await editor.waitFor();
+  assert.equal(await editor.inputValue(), longDraft);
+  await editor.press("Enter");
+  const sent = calls.filter(request => request.method === "chat.send").at(-1);
+  assert.equal(sent.params.text, longDraft, "整条指令（含唯一结尾）才可送到真实核心");
+  console.log("PASS 长输入粘贴、草稿重载和协议写入不截断");
+
+  const tooLarge = "甲".repeat(Math.ceil(4 * 1024 * 1024 / 3)) + "仍保留";
+  await editor.fill(tooLarge);
+  await page.getByText(/原文未截断、未发送/).waitFor();
+  assert.equal(await page.getByRole("button", {name:"发送",exact:true}).isDisabled(), true);
+  await editor.press("Enter");
+  assert.equal(calls.filter(request => request.method === "chat.send").length, 2);
+  assert(await editor.evaluate(node => node.value.endsWith("仍保留")));
+  console.log("PASS 超过传输限制保留原文，回车也不会误发");
+
 }
 module.exports = { startupScene };

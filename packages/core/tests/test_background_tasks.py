@@ -1,10 +1,12 @@
-from datetime import timedelta
+import json
+from datetime import datetime, timedelta, timezone
 from threading import Event
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
 
+from yunyi_core import background
 from yunyi_core.background import BackgroundTasks, check_script, next_time, now
 from yunyi_core.errors import UserError
 from yunyi_core.execution_trust import ExecutionTrust
@@ -75,6 +77,43 @@ def test_same_day_and_bounded_interval():
     next_due = next_time(daily, stamp)
     assert next_due == stamp + timedelta(hours=1)
     assert next_time(daily, next_due) == next_due + timedelta(days=1)
+
+
+@pytest.mark.parametrize(("minute", "late"), [(0, False), (1, True)])
+def test_daily_missed_slot_persists_without_a_fake_run_or_delivery(external_store, vault, monkeypatch, minute, late):
+    trust = ExecutionTrust(external_store)
+    trust.grant(0, {item["id"]: item["version"] for item in trust.snapshot()["capabilities"]})
+    schedule = {"kind": "daily", "time": "09:00", "zone": "Asia/Shanghai"}
+    due = datetime(2026, 12, 13, 1, tzinfo=timezone.utc)
+    stamp = datetime(2026, 12, 15, 3, minute, tzinfo=timezone.utc)
+    monkeypatch.setattr(background, "now", lambda: stamp)
+    with external_store.connect() as db:
+        db.execute("""INSERT INTO background_task (id,name,script,digest,schedule,timeout,delivery,due,state,revision)
+            VALUES ('daily','每日简报','script.ps1','test',?,120,'notification',?,'启用',1)""",
+                   (json.dumps(schedule), due.isoformat()))
+    events = []
+    fired = []
+    emit = lambda name, _: events.append(name)
+    tasks = BackgroundTasks(external_store, trust, vault, emit, Event())
+    monkeypatch.setattr(tasks, "_start", lambda task: fired.append(task["due"]))
+    tasks.tick()
+    missed = datetime(2026, 12, 15 if late else 14, 1, tzinfo=timezone.utc).isoformat()
+    assert tasks.get()["items"][0]["last_missed"] == missed
+    assert tasks.get("daily")["runs"] == []
+    if late:
+        assert tasks.get("daily")["due"] == datetime(2026, 12, 16, 1, tzinfo=timezone.utc).isoformat()
+        assert fired == []
+        tasks.tick()
+    else:
+        assert fired == [datetime(2026, 12, 15, 1, tzinfo=timezone.utc).isoformat()]
+    assert events == ["timeline"]
+    tasks.close()
+    reopened = BackgroundTasks(external_store, trust, vault, emit, Event())
+    assert reopened.get("daily")["last_missed"] == missed
+    assert reopened.get("daily")["runs"] == []
+    with external_store.connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM message").fetchone()[0] == 0
+    reopened.close()
 
 
 @pytest.mark.parametrize(("cancel", "expected"), [

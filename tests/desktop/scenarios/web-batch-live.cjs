@@ -16,6 +16,15 @@ async function webBatchLive(page, mode, timeout) {
   const rows = subjects.map(([name, url]) => mode === "sources" ? `${name}：${url}` : name).join("\n");
   await editor.fill((mode === "sources" ? "同时读取这三个明确网址，不先搜索。" : "用三条独立查询同时在网上查这三个东西，尽量选官方来源。")
     + "只给实际读到正文的来源放可点击链接；读不到的另写未核实，不给链接，不靠已有知识或搜索摘要代替取证。\n" + rows);
+  if (mode === "sources") await page.evaluate(() => {
+    const label = document.querySelector(".command-status-label");
+    const stages = (window.__webBatchStages = []);
+    const phase = () => {
+      const text = label?.textContent.trim();
+      if (text && stages.at(-1) !== text) stages.push(text);
+    };
+    new MutationObserver(phase).observe(label, {childList: true, subtree: true, characterData: true});
+  });
   const start = Date.now();
   await editor.press("Enter");
   await article.waitFor({timeout});
@@ -29,6 +38,10 @@ async function webBatchLive(page, mode, timeout) {
   })).length;
   console.log("WEB_BATCH_LIVE_RESULT", JSON.stringify({mode, wall_ms:Date.now()-start, cited}));
   if (mode === "sources") {
+    const stages = await page.evaluate(() => window.__webBatchStages);
+    const reading = stages.indexOf("正在查网页");
+    assert(reading >= 0 && stages.indexOf("正在整理答案") > reading, "网页进度先取证后整理：" + stages.join(" → "));
+    console.log("WEB_BATCH_LIVE_STAGES", JSON.stringify(stages));
     assert.match(body.replace(/[,，\s]/g, ""), /18316765021690/, "显示实际读取的世界银行原数");
     assert(links.includes(series[1]), "提供实际使用的世界银行来源");
     const status = article.getByRole("button", {name:/^核实 \d+ 个来源，另 \d+ 个网页未读到$/});

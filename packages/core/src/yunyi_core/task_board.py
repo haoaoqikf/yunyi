@@ -8,6 +8,8 @@ _STAGE = {
     "generating_web": "正在生成网页",
     "preview_ready": "预览已保存",
     "responding": "正在回答",
+    "reading_web": "正在查网页",
+    "summarizing_web": "正在整理答案",
 }
 _WORKBENCH = {"loading": "running", "complete": "completed", "partial": "failed",
               "failed": "failed", "stopped": "stopped", "interrupted": "interrupted"}

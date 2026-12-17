@@ -1,6 +1,22 @@
 from support import harness
 
-from yunyi_core.agent import web
+from yunyi_core.agent import runtime, web
+
+
+def capture_stages(app):
+    stages = []
+    app.chat.emit = lambda event, frame: stages.append(frame.get("stage")) if event == "chat.stream" else None
+    return stages
+
+
+def assert_subsequence(stages, *expected):
+    index = 0
+    for stage in stages:
+        if stage == expected[index]:
+            index += 1
+            if index == len(expected):
+                return
+    assert False, stages
 
 
 def test_forged_web_answer_is_not_published_when_all_batch_reads_fail(tmp_path, vault, monkeypatch):
@@ -32,13 +48,16 @@ def test_multiple_public_pages_keep_checked_partial_result(tmp_path, vault, monk
         return {"url": url, "content": "公开原文已获取"}
 
     monkeypatch.setattr(web, "web_fetch", read)
+    monkeypatch.setattr(runtime, "explicit_page_reads", lambda _: None)
     steps = [
         {"kind": "tool", "name": "read_web_batch", "args": {"urls": urls, "minimum": 2}},
         {"kind": "text", "text": f"第一份原文已核实：[原文]({urls[0]})。第二份未能读取：[待核对]({urls[1]})。"},
     ]
     with harness(tmp_path, vault, steps=steps) as (app, _provider):
         app.discovery.changed = lambda: None
+        frames = capture_stages(app)
         app.send("请联网读取两个公开网页的正文：\n" + "\n".join(urls))
+        assert_subsequence(frames, "waiting_model", "reading_web", "summarizing_web")
         reply = app.timeline()["messages"][-1]
         body = reply["body"]
         assert "部分网页未读到" in body
@@ -64,7 +83,9 @@ def test_explicit_sources_are_available_to_first_model_request(tmp_path, vault, 
         "kind": "text", "text": f"结果是 42：[来源]({urls[0]})；[另一个网址]({urls[1]})。",
     }]) as (app, provider):
         app.discovery.changed = lambda: None
+        frames = capture_stages(app)
         app.send(f"同时读取下面两个网址。\n甲：{urls[0]}\n乙：{urls[1]}")
+        assert_subsequence(frames, "waiting_model", "reading_web", "summarizing_web")
         final = app.timeline()["messages"][-1]["body"]
         streams = [request["body"] for request in provider.requests if request["body"].get("stream")]
         assert len(streams) == 1
@@ -79,13 +100,32 @@ def test_failed_explicit_sources_do_not_spend_a_model_round(tmp_path, vault, mon
     monkeypatch.setattr(web, "web_fetch", failed)
     with harness(tmp_path, vault, steps=[]) as (app, provider):
         app.discovery.changed = lambda: None
+        frames = capture_stages(app)
         app.send("请同时读取以下两个公开网址。\n甲：https://example.com/a\n乙：https://example.org/b")
+        assert "reading_web" in frames and "summarizing_web" not in frames
         reply = app.timeline()["messages"][-1]
         assert reply["body"] == web.NO_BATCH_EVIDENCE
         assert reply["detail"]["web_evidence"] == {
             "verified": 0, "unavailable": 2, "reasons": {"dns": 2},
         }
         assert not any(request["body"].get("stream") for request in provider.requests)
+
+
+def test_search_snippets_are_not_reported_as_verified_synthesis(tmp_path, vault, monkeypatch):
+    async def search(_query):
+        return [{"title": "搜索标题", "href": "https://example.com/a", "body": "只有摘要"}]
+
+    monkeypatch.setattr(web, "search_web", search)
+    steps = [
+        {"kind": "tool", "name": "search_web_batch", "args": {"queries": ["公开信息"]}},
+        {"kind": "text", "text": "只找到了检索线索，没有读取正文。"},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _provider):
+        app.discovery.changed = lambda: None
+        frames = capture_stages(app)
+        app.send("在网上找一下公开信息的检索线索。")
+        assert "reading_web" in frames and "summarizing_web" not in frames
+        assert "只找到了检索线索" in app.timeline()["messages"][-1]["body"]
 
 
 def test_evidence_summary_is_aggregate_only_and_clears_after_recovery():

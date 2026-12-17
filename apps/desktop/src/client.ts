@@ -233,7 +233,7 @@ export interface ReplyContent {
   body: string;
   components: ReplyComponent[];
 }
-export type ReplyStage = "waiting_model" | "thinking" | "generating_web" | "preview_ready" | "responding";
+export type ReplyStage = "waiting_model" | "thinking" | "generating_web" | "preview_ready" | "responding" | "reading_web" | "summarizing_web";
 export interface ReplySnapshot extends ReplyContent {
   question: number;
   seq: number;
@@ -404,6 +404,7 @@ export interface BackgroundTask {
   name: string;
   source: number | null;
   due: string | null;
+  last_missed?: string | null;
   state: string;
   revision: number;
   blocked: boolean;

@@ -339,6 +339,26 @@ async function progressive(page, { data, holdResponse }) {
   await businessShot(page, "S03", "saved-model-id");
   await editing.getByRole("button", {name:"取消"}).click();
   console.log("PASS 设置小窗表单无横向溢出，关闭归还焦点，保存并重开核对真实核心配置");
+  // Remove only the seeded provider in this isolated fixture to recreate the first-model flow.
+  assert.equal(await preferences.getByRole("combobox", {name:"默认模型"}).inputValue(), "fake");
+  page.once("dialog", event => event.accept());
+  await preferences.locator(".provider").filter({hasText:"节点流式夹具"})
+    .getByRole("button", {name:"删除", exact:true}).click();
+  await preferences.getByText("已删除供应商", {exact:true}).waitFor();
+  await savedProvider.getByRole("button", {name:"编辑"}).click();
+  const setupKey = editing.getByLabel("API 密钥", {exact:true});
+  await setupKey.fill("acceptance-fixture-key");
+  await editing.getByRole("button", {name:"测试连接", exact:true}).click();
+  const activate = editing.getByRole("button", {name:"保存并设为当前", exact:true});
+  await activate.waitFor();
+  await setupKey.fill("revised-after-test");
+  await activate.waitFor({state:"detached"});
+  await setupKey.fill("acceptance-fixture-key");
+  await editing.getByRole("button", {name:"测试连接", exact:true}).click();
+  await activate.click();
+  await preferences.getByText("已保存并设为当前模型：acceptance-test-model", {exact:true}).waitFor();
+  assert.equal(await preferences.getByRole("combobox", {name:"默认模型"}).inputValue(), "acceptance-test-model");
+  console.log("PASS 首个模型通过实际连接测试后一步保存并启用；修改密钥会取消旧测试结果");
   await appearance.selectOption("system");
   await page.getByRole("button", {name: "返回对话"}).click();
   await editor.waitFor();

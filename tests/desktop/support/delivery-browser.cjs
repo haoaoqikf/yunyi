@@ -518,7 +518,7 @@ async function main() {
       } else if (runProgressive) {
         await require("../scenarios/progressive.cjs").progressive(page, {data, holdResponse});
       } else if (runSuggestions) {
-        await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events });
+        await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events, python });
       } else {
         await delivery(page, {data});
         await core.close();

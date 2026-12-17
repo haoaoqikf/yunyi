@@ -13,6 +13,8 @@ from . import work_scene
 from .workspace_views import LAYOUT_VIEWS, NAVIGATION_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
 from .errors import UserError
 from .context_budget import estimate_tokens
+from .composer_input import validate_text
+from .protocol import COMPOSER_LIMITS
 from . import basic_memory, checkpoints
 from .memory_context import (
     MEMORY_GUIDANCE, history_filter, memory_dependencies, normalize_rule,
@@ -1039,11 +1041,11 @@ class Conversation:
                 db.execute("BEGIN IMMEDIATE")
                 if basic_memory.version(db) != revision or setting(db, "model") != choice:
                     continue
-                basic_memory.apply_capacity(db, records, capacity)
                 source = question if question is not None else message(
                     db, "用户", original if original is not None else ("确认偏好：" if enabled else "停用偏好：") + new_rule,
                     scope, detail={"memory": True},
                 )
+                basic_memory.apply_capacity(db, records, capacity, evidence=(source,))
                 if old is None:
                     memory_id = db.execute(
                         "INSERT INTO memory(item,rule,enabled,source,kind) VALUES (?,?,?,?,?)",
@@ -1091,8 +1093,11 @@ class Conversation:
                 data = base64.b64decode(content, validate=True)
             except (binascii.Error, ValueError):
                 raise UserError("附件内容编码无效。") from None
-            if not data or len(data) > 20 * 1024 * 1024:
-                raise UserError("每张图片须小于 20 MB。")
+            if not data:
+                raise UserError("图片不能为空。")
+            if len(data) > COMPOSER_LIMITS["imageBytes"]:
+                limit = COMPOSER_LIMITS["imageBytes"] // (1024 * 1024)
+                raise UserError(f"单张图片最多 {limit} MB。")
             if infer_kind(name, item.get("media_type")) != "image":
                 raise UserError("当前只支持发送图片。")
             clean.append((name, data, item.get("media_type")))
@@ -1110,8 +1115,7 @@ class Conversation:
         return {"id": question, "panel_change": update}
 
     def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None, scene=None, table_context=None):
-        if not isinstance(text, str) or not 0 < len(text.strip()) <= 12000:
-            raise UserError("请输入 1 至 12000 字的问题。")
+        validate_text(text)
         attachments = self._attachments(attachments)
         placement = requested_placement(text)
         result, token = None, None

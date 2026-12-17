@@ -146,9 +146,9 @@ def main():
 
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if request.get("model") == "acceptance-test-model" and not request.get("stream"):
+            if (request.get("model") == "acceptance-test-model" and not request.get("stream")
+                    and "请回复 OK。" in json.dumps(request, ensure_ascii=False)):
                 assert self.headers.get("Authorization") == "Bearer acceptance-fixture-key"
-                assert "请回复 OK。" in json.dumps(request, ensure_ascii=False)
                 response = encode({"id":"probe", "object":"chat.completion", "created":0,
                                    "model":"acceptance-test-model", "choices":[{"index":0,
                                    "finish_reason":"stop", "message":{"role":"assistant", "content":"OK"}}]}).encode()

@@ -83,7 +83,7 @@ export function Settings({ data, refresh, disabled = false }: {
         <div className="settings-actions">
           <Button data-purpose="commit" onClick={(e) => { opener.current = e.currentTarget; setEditor({}); }}>添加供应商</Button>
         </div>
-        {!data.providers.length && <p className="setting-hint">还没有供应商。添加后即可选择默认模型。</p>}
+        {!data.providers.length && <p className="setting-hint">还没有供应商。测试连接成功后，可以保存并直接使用该模型。</p>}
         {data.providers.map((p) => (
           <div className="provider" key={p.id}>
             <strong>{p.name}</strong>
@@ -96,14 +96,18 @@ export function Settings({ data, refresh, disabled = false }: {
           </div>
         ))}
       </fieldset>
-      {editor && <ProviderEditor provider={editor.provider} close={() => setEditor(undefined)}
-        saved={async () => { await refresh(); setEditor(undefined); setStatus("已保存供应商"); }} />}
+      {editor && <ProviderEditor provider={editor.provider} offerFirstModel={!data.default} close={() => setEditor(undefined)}
+        saved={async (model) => {
+          await refresh();
+          setEditor(undefined);
+          setStatus(model ? `已保存并设为当前模型：${model}` : "已保存供应商");
+        }} />}
     </section>
   );
 }
 
-function ProviderEditor({ provider, close, saved }: {
-  provider?: Provider; close: () => void; saved: () => Promise<void>;
+function ProviderEditor({ provider, offerFirstModel, close, saved }: {
+  provider?: Provider; offerFirstModel: boolean; close: () => void; saved: (model?: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(() => provider ? {
     name: provider.name, api: provider.api, base_url: provider.base_url,
@@ -114,8 +118,11 @@ function ProviderEditor({ provider, close, saved }: {
     })),
   } : blank());
   const [preset, setPreset] = useState("");
-  const [key, setKey] = useState("");
-  const [remove, setRemove] = useState(false);
+  const [credential, setCredential] = useState({ key: "", remove: false });
+  const { key, remove } = credential;
+  const [verified, setVerified] = useState<{ draft: typeof draft; credential: typeof credential; model: string }>();
+  const connected = verified?.draft === draft && verified.credential === credential;
+  const activeModel = offerFirstModel && connected ? verified.model : undefined;
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -155,6 +162,7 @@ function ProviderEditor({ provider, close, saved }: {
   async function submit(test: boolean) {
     if (busy) return;
     setStatus("");
+    if (test) setVerified(undefined);
     const models = [];
     for (const [index, m] of draft.models.entries()) {
       const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
@@ -170,14 +178,18 @@ function ProviderEditor({ provider, close, saved }: {
       models.push({ id: m.id.trim(), context_window, max_output_tokens, image_input: m.image_input });
     }
     setFieldError(undefined);
-    setStatus(test ? "正在测试连接…" : "正在保存供应商…");
+    const activate = test ? undefined : activeModel;
+    setStatus(test ? "正在测试连接…" : activate ? "正在保存并启用模型…" : "正在保存供应商…");
     setBusy(true);
     try {
       await call(test ? "provider.test" : "provider.save", {
         config: { ...draft, models }, id: provider?.id, key: remove ? "" : key || undefined,
+        ...(activate ? { active_model: activate } : {}),
       });
-      if (test) setStatus("连接成功");
-      else await saved();
+      if (test) {
+        setVerified({ draft, credential, model: models[0].id });
+        setStatus("");
+      } else await saved(activate);
     } catch (error) {
       setStatus(errorText(error));
     } finally {
@@ -202,7 +214,7 @@ function ProviderEditor({ provider, close, saved }: {
             const entry = presets.find(([label]) => label === name);
             setPreset(name);
             setFieldError(undefined);
-            setKey("");
+            setCredential({ key: "", remove: false });
             setDraft({ ...blank(), name: entry?.[0] ?? "", base_url: entry?.[1] ?? "" });
           }}>
             <option value="" disabled>请选择</option>
@@ -214,8 +226,9 @@ function ProviderEditor({ provider, close, saved }: {
           <label>显示名称<Input data-initial-focus={provider ? true : undefined} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
           <label>API 密钥<Input type="password" autoComplete="new-password" disabled={remove}
             placeholder={provider?.has_key ? "已配置，留空保留" : "请输入 API 密钥"}
-            value={key} onChange={(e) => setKey(e.target.value)} /></label>
-          {provider?.has_key && <CheckField checked={remove} onChange={(e) => setRemove(e.target.checked)}>移除密钥</CheckField>}
+            value={key} onChange={(e) => setCredential({ ...credential, key: e.target.value })} /></label>
+          {provider?.has_key && <CheckField checked={remove} onChange={(e) =>
+            setCredential({ ...credential, remove: e.target.checked })}>移除密钥</CheckField>}
           <details open={preset === "自定义" || !!provider}>
             <summary>高级设置</summary>
             <label>接口类型<Select value={draft.api} onChange={(e) => setDraft({ ...draft, api: e.target.value as Api })}>
@@ -252,11 +265,13 @@ function ProviderEditor({ provider, close, saved }: {
         </>}
       </fieldset>
       </div>
-      <p ref={operationStatus} tabIndex={-1} role="status" className="notice">{status}</p>
+      <p ref={operationStatus} tabIndex={-1} role="status" className="notice">{status || (connected ? "连接成功" : "")}</p>
       <div className="settings-actions">
         <Button variant="quiet" disabled={busy} onClick={close}>取消</Button>
         <Button type="submit" value="test" disabled={busy || !(provider || preset)}>测试连接</Button>
-        <Button type="submit" data-purpose="commit" value="save" disabled={busy || !(provider || preset)}>保存供应商</Button>
+        <Button type="submit" data-purpose="commit" value="save" disabled={busy || !(provider || preset)}>
+          {activeModel ? "保存并设为当前" : "保存供应商"}
+        </Button>
       </div>
     </form>
   </Sheet>;

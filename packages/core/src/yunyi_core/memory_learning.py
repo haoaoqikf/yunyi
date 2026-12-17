@@ -138,7 +138,7 @@ def learn(store, providers, emit, *, stopping=None):
                 return False
             if memory.version(db) != revision or setting(db, "model") != choice:
                 return False
-            memory.apply_capacity(db, existing, capacity)
+            memory.apply_capacity(db, existing, capacity, evidence=tuple(dict.fromkeys(row["source"] for row in changes)))
             for row in changes:
                 _write(db, row)
             if not memory.fits(memory.enabled_rows(db)):

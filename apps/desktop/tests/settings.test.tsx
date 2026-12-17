@@ -54,6 +54,48 @@ it("测试草稿可使用百万单位，且不会保存", async () => {
   expect(call).not.toHaveBeenCalledWith("provider.save", expect.anything());
 });
 
+it("没有当前模型时，一键保存并使用刚测试的首个模型", async () => {
+  render(<Settings data={settings} refresh={async () => {}} />);
+  fireEvent.click(screen.getByText("添加供应商"));
+  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  fireEvent.change(screen.getByLabelText("API 密钥"), { target: { value: "fixture-key" } });
+  fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "first-model" } });
+  fireEvent.click(screen.getByRole("button", { name: "添加模型" }));
+  fireEvent.change(screen.getAllByLabelText("模型 ID")[1], { target: { value: "untested-second" } });
+  fireEvent.click(screen.getByText("测试连接"));
+  await screen.findByText("连接成功");
+  expect(call).not.toHaveBeenCalledWith("provider.save", expect.anything());
+
+  fireEvent.change(screen.getByLabelText("API 密钥"), { target: { value: "new-fixture-key" } });
+  expect(screen.queryByText("连接成功")).toBeNull();
+  expect(screen.queryByRole("button", { name: "保存并设为当前" })).toBeNull();
+  fireEvent.click(screen.getByText("测试连接"));
+  fireEvent.click(await screen.findByRole("button", { name: "保存并设为当前" }));
+  await screen.findByText("已保存并设为当前模型：first-model");
+  expect(call).toHaveBeenCalledWith("provider.save", expect.objectContaining({
+    active_model: "first-model", key: "new-fixture-key",
+  }));
+  expect(call).not.toHaveBeenCalledWith("provider.select", expect.anything());
+});
+
+it("已有当前模型时，测试和保存另一家不改变当前选择", async () => {
+  render(<Settings data={{
+    default: { id: "p", model: "current-model" },
+    providers: [{ id: "p", name: "已有网关", api: "openai", base_url: "https://example.com",
+      models: [{ id: "current-model", context_window: 262144 }], has_key: true }],
+  }} refresh={async () => {}} />);
+  fireEvent.click(screen.getByText("添加供应商"));
+  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "other-model" } });
+  fireEvent.click(screen.getByText("测试连接"));
+  await screen.findByText("连接成功");
+  fireEvent.click(screen.getByRole("button", { name: "保存供应商" }));
+  await screen.findByText("已保存供应商");
+  expect(vi.mocked(call).mock.calls.find(([method]) => method === "provider.save")?.[1])
+    .not.toHaveProperty("active_model");
+  expect(call).not.toHaveBeenCalledWith("provider.select", expect.anything());
+});
+
 it("当前问答可选择已保存供应商", async () => {
   render(<Settings data={{ ...settings, providers: [{
     id: "p", name: "已有网关", api: "openai", base_url: "https://example.com",

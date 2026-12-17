@@ -31,3 +31,15 @@ it("并行有任务入口；到达网页预览阶段时只更新底部状态",()
   act(()=>stream.receive({question:9,seq:1,body:"文字",components:[],stage:"preview_ready"}));
   expect(screen.getByRole("status").textContent).toBe("2 项正在处理");
 });
+
+it("网页阶段根据真实帧更新，不被滞后的工具步骤覆盖",()=>{
+  const stream=new ReplyStream(), onTasks=vi.fn(), onStop=vi.fn(async()=>true), onBackground=vi.fn();
+  const props={stream,onStop,onTasks,onBackground,online:true,question:9,sending:true,count:1,waiting:false};
+  const {rerender}=render(<CommandStatus {...props} step="读取网页"/>);
+  act(()=>stream.receive({question:9,seq:1,body:"",components:[],stage:"reading_web"}));
+  expect(screen.getByRole("status").textContent).toBe("正在查网页");
+  act(()=>stream.receive({question:9,seq:2,body:"",components:[],stage:"summarizing_web"}));
+  expect(screen.getByRole("status").textContent).toBe("正在整理答案");
+  rerender(<CommandStatus {...props} question={undefined} count={0} sending={false}/>);
+  expect(screen.getByRole("status").textContent).toBe("");
+});

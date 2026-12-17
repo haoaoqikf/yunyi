@@ -11,6 +11,7 @@ import { Button } from "./design-system/components/Button";
 import { Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
 import { CsvLocationMap, type CsvGeography } from "./CsvLocationMap";
+import { CompactTableRecord, tableSummaryColumn } from "./Table";
 import { useResourceUrl } from "./resource";
 import "./structured-workspace.css";
 
@@ -58,6 +59,39 @@ type CsvSelection = Record<typeof csvFields[number], string>;
 const csvLabels = {
   filter: "筛选列", equals: "等于", group: "按列分组", value: "汇总数值列", subtract: "逐行减去", target: "对照列", bucket: "时间窗口", currencyUnit: "显示金额单位",
 } as const;
+
+function CsvResultRecords({ snapshot, selected, onInspect, onAction }: {
+  snapshot: StructuredSnapshot;
+  selected?: string | null;
+  onInspect: (key: string) => void;
+  onAction: StructuredAction;
+}) {
+  const [first, ...rest] = snapshot.columns;
+  if (!first) return null;
+  const metric = rest.find(col => col.key === "value")
+    ?? rest[tableSummaryColumn(rest, snapshot.rows.map(row =>
+      rest.map(col => String(row.values[col.key] ?? "—"))), 0)];
+  return <section className="structured-csv-records compact-table-records" aria-label="分析结果">
+    {metric && <div className="compact-table-controls structured-csv-record-heading">
+      <span>{first.label}</span><p className="compact-table-metric-heading">{metric.label}</p>
+    </div>}
+    <ol>{snapshot.rows.map(row => {
+      const value = (key: string) => String(row.values[key] ?? "—");
+      const locator = row.evidence[0]?.locator;
+      return <li key={row.key}>
+        <CompactTableRecord selected={selected === row.key}
+          title={`${locator ? locator + " · " : ""}${first.label}：${value(first.key)}`}
+          metric={metric && {label:metric.label, value:value(metric.key)}}
+          fields={rest.map(column => ({label:column.label, value:value(column.key)}))}>
+          <Button variant="quiet" aria-pressed={selected === row.key} disabled={!row.evidence.length}
+            onClick={() => onInspect(row.key)}>核对</Button>
+          {snapshot.controls?.filter(entry => entry.rowKey === row.key).map((entry, i) =>
+            <Button key={i} variant="quiet" onClick={() => onAction(entry.id, entry.payload)}>{entry.label}</Button>)}
+        </CompactTableRecord>
+      </li>;
+    })}</ol>
+  </section>;
+}
 
 function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; action: StructuredAction }) {
   const columns = snapshot.state?.csv?.columns ?? [];
@@ -274,18 +308,10 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
       }} />
     </Suspense>)}] : []),
       ...(snapshot.rows.length > 0 ? [{key:"table", content: (<div className={snapshot.domain === "csv" ? "structured-csv-results" : undefined}
-      data-many-columns={snapshot.domain === "csv" && snapshot.columns.length > 5 || undefined}>
-      {snapshot.domain === "csv" && <div className="structured-csv-records" role="region" aria-label="分析结果">
-        {snapshot.rows.map(row => {
-          const [first, ...rest] = snapshot.columns;
-          return <Disclosure key={row.key} selected={evidenceRow === row.key} label={<>{row.evidence[0]?.locator} · {first.label}：{row.values[first.key]}</>}>
-            <dl>{rest.map(column => <div key={column.key}>
-              <dt>{column.label}</dt><dd>{row.values[column.key] ?? "—"}</dd>
-            </div>)}</dl>
-            <Button variant="quiet" aria-pressed={evidenceRow === row.key} onClick={() => inspect(row.key)}>核对</Button>
-          </Disclosure>;
-        })}
-      </div>}
+      data-column-density={snapshot.domain === "csv"
+        ? snapshot.columns.length > 5 ? "wide" : snapshot.columns.length > 3 ? "medium" : "standard"
+        : undefined}>
+      {snapshot.domain === "csv" && <CsvResultRecords snapshot={snapshot} selected={evidenceRow} onInspect={inspect} onAction={action} />}
       {!(snapshot.domain === "csv" && snapshot.columns.length > 5) && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
       <Table aria-label="分析结果">
         <TableHeader><TableRow>{snapshot.columns.map(column => <TableHead key={column.key}>{column.label}</TableHead>)}<TableHead>原始依据</TableHead></TableRow></TableHeader>

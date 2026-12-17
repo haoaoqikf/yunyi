@@ -120,3 +120,65 @@ def test_spoken_preference_updates_an_unambiguous_existing_rule(tmp_path, vault)
             assert db.execute("SELECT rule FROM memory_revision").fetchone()[0] == "我偏好简短的周报"
     finally:
         app.close()
+
+
+def test_spoken_capacity_audit_is_local_scoped_bounded_and_keeps_written_evidence(tmp_path, vault, monkeypatch):
+    from yunyi_core.storage import Store
+
+    with harness(tmp_path, vault) as (app, provider):
+        with app.store.connect() as db:
+            db.execute("INSERT INTO item(id,reason) VALUES ('book/inbound#2','测试事项')")
+        old = app.chat.memory("排版的历史条目")["id"]
+        with app.store.connect() as db:
+            old_source = memory.enabled_rows(db)[0]["source"]
+        app.chat.memory("仅项目甲的历史条目", item="book/inbound#2")
+        app.chat.memory("用于手动停用的条目")
+        disabled = max(r["id"] for r in app.chat.memories())
+        app.chat.disable_memory(disabled)
+        monkeypatch.setattr(memory, "MAX_MEMORIES", 2)
+
+        def plan(prompt, *_):
+            assert prompt.startswith("基础记忆容量整理")
+            return json.dumps({"retire": [old]})
+        monkeypatch.setattr(app.providers, "answer", plan)
+
+        question = app.send("请记住：仅在项目甲用新的排版", item="book/inbound#2")["id"]
+        before = len(provider.requests)
+        result = app.send("查看基础记忆替换记录")
+        body = next(m["body"] for m in app.timeline()["messages"] if m["id"] == result["reply_id"])
+        assert "排版的历史条目" in body and f"原依据消息 #{old_source}" in body
+        assert "手动停用" not in body and f"消息 #{question}。" not in body
+        assert len(provider.requests) == before
+        scoped = app.send("查看基础记忆替换记录", item="book/inbound#2")
+        reply = next(m for m in app.timeline()["messages"] if m["id"] == scoped["reply_id"])
+        assert f"触发本次整理的写入依据：消息 #{question}。" in reply["body"]
+        assert reply["detail"]["memory"] is True
+        with app.store.connect() as db:
+            assert all(r["body"] != "查看基础记忆替换记录" for r in app.discovery._dialogue(db))
+        assert len(provider.requests) == before
+        with Store(app.store.path.parent).connect() as db:
+            assert "排版的历史条目" in memory.capacity_audit(db, None)
+            assert "排版的历史条目" not in json.dumps(memory.memory_document(memory.enabled_rows(db)), ensure_ascii=False)
+
+
+def test_capacity_history_remains_readable_after_reinstatement_and_pages_older_records(store):
+    chat = Conversation(store, None, lambda *_: None, None)
+    ids = [chat.memory(f"档案使用编号 {i}")["id"] for i in range(9)]
+    with store.connect() as db:
+        rows = memory.enabled_rows(db)
+        for row in rows:
+            memory.retire(db, row, "capacity")
+        # Convert one event to the historically written metadata shape.
+        legacy_event = db.execute("SELECT source FROM memory WHERE id=?", (ids[0],)).fetchone()[0]
+        db.execute(
+            "UPDATE message SET detail=json_remove(detail,'$.retired_memory','$.capacity_write_sources') WHERE id=?",
+            (legacy_event,),
+        )
+    chat.memory("档案使用编号 0", id=ids[0], enabled=True)
+    with store.connect() as db:
+        first = memory.capacity_audit(db, None)
+        assert "档案使用编号 8" in first and "档案使用编号 0" not in first
+        cursor = int(first.split("查看基础记忆替换记录：", 1)[1].split("」", 1)[0])
+        earlier = memory.capacity_audit(db, None, cursor)
+        assert "档案使用编号 0" in earlier and "档案使用编号 1" not in earlier
+        assert "当前范围内没有可见的触发写入依据" in earlier

@@ -48,6 +48,15 @@ def steps(data):
 
     def route(body):
         text = next(m["content"] for m in reversed(body["messages"]) if m["role"] == "user")
+        expected = {item["function"]["name"] for item in body.get("tools", [])}
+        if "repair_native_diagram" in expected:
+            assert expected <= {"repair_native_diagram", "diagram_requires_web"}, "自动补图不得拥有业务/写入工具"
+            assert json.loads(text)["request"].startswith("发布评审己：")
+            with (data / "release-requests").open("a", encoding="utf-8") as logger:
+                logger.write("auto-repair\n")
+            # Exercise the manual repair for a report that automatic recovery
+            # couldn't repair; don't simulate a disconnected provider.
+            return {"kind": "tool", "name": "repair_native_diagram", "args": {"diagrams": []}}
         # Previous prompt names also occur in the reference history; identify the
         # exact current prompt field rather than scanning copied history.
         match = re.search(r'"(?:问题|原问题)":\s*"发布评审([甲乙丙丁戊己])：', str(text))
@@ -73,7 +82,6 @@ def steps(data):
         if category == "interrupted":
             return {"kind": "text", "text": "写报告前先核对版本。", "delay": 40}
         if category == "combined":
-            expected = {item["function"]["name"] for item in body.get("tools", [])}
             if "只补做原回答缺失的流程图" in text:
                 assert expected == {"deliver_flowchart"}, "修复不得拥有业务/写入工具"
                 return {"kind": "tool", "name": "deliver_flowchart", "args": valid}

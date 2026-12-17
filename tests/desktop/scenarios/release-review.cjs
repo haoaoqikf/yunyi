@@ -17,7 +17,6 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   const draft = "给评审人的备注还没有写完，不发送";
   const handbook = "release-handbook.pdf";
   const rollback = "rollback-handbook.pdf";
-  const resourceButton = name => page.getByRole("button", { name: new RegExp(name) });
   const panel = name => page.getByRole("complementary", { name: name + " 资源面板", exact: true });
   const open = (pane, name) => pane.getByRole("button", { name: new RegExp(name) });
   const article = (role, prompt) => page.locator(`article[data-author='${role}']`).filter({ hasText: prompt });
@@ -36,8 +35,18 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
     return r.result;
   };
 
+  const history = page.getByRole("region", { name: "历史记录" });
+  const search = history.getByRole("searchbox", { name: "搜索历史", exact: true });
+  async function openHistoryFile(name, preserveDraft = false) {
+    await send("打开历史");
+    if (preserveDraft) await editor.fill(draft);
+    await search.fill(name);
+    await history.getByRole("button", { name: "查看详情：" + name, exact: true }).click();
+    await history.getByRole("button", { name, exact: true }).click();
+  }
+
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
-  await resourceButton(handbook).click();
+  await openHistoryFile(handbook);
   const pdf = panel(handbook);
   await pdf.getByText("1 / 8", { exact: true }).waitFor();
   for (let next = 2; next <= 8; next++) {
@@ -61,7 +70,8 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   const reportId = id(report);
   assert(before.streams.some(s => s.question === flowId));
   assert(before.streams.some(s => s.question === reportId));
-  await article("assistant", "已归类：2 项接口回归失败、1 项环境波动。禁止部署。").waitFor();
+  await article("assistant", "已归类：2 项接口回归失败、1 项环境波动。禁止部署。").waitFor({ state: "attached" });
+  assert.equal(await pdf.isVisible(), true, "完成并行分支不应抢占正在阅读的手册");
   const board = page.getByRole("region", { name: "任务", exact: true });
   const back = page.getByRole("button", {name:"返回对话",exact:true});
   await send("打开任务面板");
@@ -80,36 +90,33 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   await back.click();
   assert.deepEqual(calls.filter(c => c.method === "chat.stop").map(c => c.params.question), [flowId]);
 
-  await resourceButton(rollback).click();
+  await openHistoryFile(rollback, true);
   await panel(rollback).getByText("1 / 2", { exact: true }).waitFor();
   fs.writeFileSync(path.join(data, "report-ready"), "ready");
   const reportReply = page.locator("article[data-author=assistant][data-status=完成]").filter({ hasText: "发布评审报告已经生成，未执行部署。" });
-  await reportReply.waitFor();
+  await reportReply.waitFor({ state: "attached" });
   assert.equal((await reportReply.getAttribute("data-status")), "完成");
-  assert.equal(await reportReply.evaluate(el => el.previousElementSibling.id), "msg-" + reportId);
+  const reportMessageId = Number((await reportReply.getAttribute("id")).slice(4));
+  assert.equal((await timeline()).messages.find(m => m.id === reportMessageId).reply_to, reportId);
   assert.equal(await panel(rollback).isVisible(), true, "晚到的报告不能抢走用户当前打开的回滚手册");
   assert.equal(await editor.inputValue(), draft);
 
-  const history = page.getByRole("region", { name: "历史记录", exact: true });
-  const search = history.getByRole("searchbox", { name: "搜索历史", exact: true });
-  await send("打开历史");
-  await editor.fill(draft);
-  await search.fill("发布资料：" + handbook);
-  await history.getByRole("button", { name: "查看详情：" + handbook, exact: true }).click();
-  await history.getByRole("button", { name: handbook, exact: true }).click();
+  await page.setViewportSize({ width: 520, height: 740 });
+  await openHistoryFile(handbook, true);
   await pdf.getByText("8 / 8", { exact: true }).waitFor();
   await pdf.getByText("125%", { exact: true }).waitFor();
   assert.equal(await editor.inputValue(), draft);
 
+  await open(pdf, "收起").click();
   await send(retryFlow);
-  const retryTurn = article("user", retryFlow);
-  const retry = retryTurn.getByRole("button", { name: "重试", exact: true });
+  const replyView = page.getByRole("region", { name: "当前回答", exact: true });
+  const retry = replyView.getByRole("button", { name: "重试", exact: true });
   await retry.waitFor();
-  assert.match(await retryTurn.innerText(), /图形未能生成/);
+  assert.match(await replyView.innerText(), /图形未能生成/);
   await retry.click();
   const fixed = page.locator("[data-diagram-node]").getByText("等待人工评审", { exact: true });
   await fixed.waitFor();
-  assert.equal(await retryTurn.count(), 1);
+  assert.equal((await timeline()).messages.filter(m => m.body === retryFlow).length, 1);
   assert.equal(await page.evaluate(() => window.__releaseRawSeen), false, "坏图参数泄漏进文字");
   assert.equal(log().filter(x => x === "classify").length, 1);
   assert.equal(log().filter(x => x === "report").length, 2, "报告初次生成只应运行一次工具和一次工具后的收尾");
@@ -124,6 +131,7 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   assert.equal(oldReply.detail.retry_flowchart, true);
   assert.equal(oldReply.resources.filter(r => r.name === "combined-release.md").length, 1);
   assert.equal(log().filter(x => x === "combined").length, 2, "不自动重放原业务");
+  assert.equal(log().filter(x => x === "auto-repair").length, 1, "只以专用补图工具尝试自动恢复");
   await repair.click();
   await combinedReply.locator("[data-diagram-node]").getByText("等待人工评审", { exact: true }).waitFor();
   await repair.waitFor({ state: "detached" });
@@ -150,8 +158,7 @@ async function releaseReview(page, { calls, data, request, disconnect, reconnect
   await back.click();
   assert.equal(await editor.inputValue(), draft);
   assert.equal(log().filter(x => x === "interrupted").length, 1);
-  const card = reportReply.getByRole("button", { name: /release-review\.md/ });
-  await card.click();
+  await openHistoryFile("release-review.md", true);
   await panel("release-review.md").getByText("发布评审报告", { exact: true }).waitFor();
   const [download] = await Promise.all([page.waitForEvent("download"), panel("release-review.md").getByRole("link", { name: "下载文件", exact: true }).click()]);
   assert.equal(download.suggestedFilename(), "release-review.md");

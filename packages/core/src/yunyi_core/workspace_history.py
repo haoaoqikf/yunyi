@@ -106,7 +106,9 @@ def inspect(db, kind, id, before=None):
     ids = [key for row in rows[:24] for key in (row["question"], row["reply"]) if key is not None]
     refs = Resources.message_refs(db, ids)
     items = [{
-        "id": row["question"], "question": row["title"][:12000], "answer": row["answer"][:20000],
+        "id": row["question"],
+        "question": row["title"] if len(row["title"]) <= 12000 else row["title"][:11999] + "…",
+        "answer": row["answer"][:20000],
         "created": row["created"],
         "resources": list({(ref["id"], ref["version"]): ref for key in (row["question"], row["reply"])
                            for ref in refs.get(key, [])}.values())[:24],

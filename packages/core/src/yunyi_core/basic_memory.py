@@ -70,12 +70,76 @@ def retired(db, item, rule):
     ))
 
 
-def retire(db, row, why):
+def retire(db, row, why, evidence=()):
     source = message(db, "云仪", "基础记忆不再生效", row["item"],
-                     detail={"memory": True, "sources": [row["source"]], "reason": why})
+                     detail={"memory": True, "sources": [row["source"]], "reason": why,
+                             "retired_memory": row["id"], "capacity_write_sources": list(evidence)})
     db.execute("INSERT OR IGNORE INTO retired_rule VALUES (?,?,?)", (row["id"], row["item"], row["rule"]))
     db.execute("UPDATE memory SET enabled=0,source=?,updated=CURRENT_TIMESTAMP WHERE id=?",
                (source, row["id"]))
+
+
+_AUDIT = re.compile(
+    r"(?:(?:请|帮我|请帮我)?(?:查看|看看|列出)(?:更早的|最近的)?基础记忆(?:替换|退位|淘汰)记录"
+    r"|(?:最近)?(?:替换了哪些基础记忆|哪些基础记忆(?:被替换|已退位)了?))"
+    r"(?:\s*[：:#]\s*([1-9][0-9]{0,18}))?"
+)
+
+
+def capacity_audit_request(text):
+    return _AUDIT.fullmatch(text)
+
+
+def _audit_text(value):
+    # Render stored preference text literally, not as new Markdown structure or controls.
+    return re.sub(r"([\\`*_{}\[\]()<>#+.!|~])", r"\\\1", " ".join(value.split()))
+
+
+def capacity_audit(db, item, before=None):
+    size = 8
+    if before is not None and before > 9223372036854775807:
+        return "记录编号无效。"
+    rows = db.execute(
+        """WITH events AS (
+               SELECT id, created, detail FROM message
+               WHERE role='云仪' AND (item IS NULL OR item=?)
+                 AND (? IS NULL OR id<?) AND json_extract(detail,'$.reason')='capacity'
+                 AND json_extract(detail,'$.memory')=1
+               ORDER BY id DESC LIMIT ?
+           )
+           SELECT e.id, e.created, e.detail, r.memory, r.rule, r.source
+           FROM events e
+           LEFT JOIN memory_revision r ON r.source=json_extract(e.detail,'$.sources[0]')
+             AND r.memory=COALESCE(json_extract(e.detail,'$.retired_memory'),
+                          (SELECT id FROM memory WHERE source=e.id),
+                          (SELECT memory FROM memory_revision WHERE source=e.id))
+           ORDER BY e.id DESC""",
+        (item, before, before, size + 1),
+    ).fetchall()
+    if not rows:
+        return "在当前范围内，没有找到基础记忆替换记录。"
+    lines = ["### 基础记忆替换记录", "这里只列因容量整理退位的条目。历史记录不代表这条记忆现在的状态。"]
+    for row in rows[:size]:
+        date = row["created"][:10]
+        if row["memory"] is None:
+            lines.append(f"- {date} · 记录 #{row['id']}：这次旧记录没有可核实的条目编号或原文。")
+            continue
+        lines.append(f"- {date} · 记忆 #{row['memory']}「{_audit_text(row['rule'])}」因容量整理退位"
+                     f"（原依据消息 #{row['source']}）。")
+        causes = [source[0] for source in db.execute(
+            """SELECT m.id FROM json_each(?, '$.capacity_write_sources') source
+               JOIN message m ON m.id=source.value
+               WHERE source.type='integer' AND (m.item IS NULL OR m.item=?) ORDER BY source.key""",
+            (row["detail"], item),
+        )]
+        if causes:
+            refs = "、".join(f"#{id}" for id in causes)
+            lines.append(f"  触发本次整理的写入依据：消息 {refs}。这不是一对一替换关系。")
+        else:
+            lines.append("  当前范围内没有可见的触发写入依据。")
+    if len(rows) > size:
+        lines.append(f"更早的记录可以说「查看基础记忆替换记录：{rows[size - 1]['id']}」。")
+    return "\n\n".join(lines[:2]) + "\n\n" + "\n".join(lines[2:])
 
 
 def proposed_rule(rule):
@@ -119,11 +183,11 @@ def fit_changes(rows, protected, providers, choice):
     return drop, {id: rule for id, rule in shortened.items() if id not in drop}
 
 
-def apply_capacity(db, rows, plan):
+def apply_capacity(db, rows, plan, *, evidence=()):
     drop, shortened = plan
     for row in rows:
         if row["id"] in drop:
-            retire(db, row, "capacity")
+            retire(db, row, "capacity", evidence)
         elif row["id"] in shortened:
             # Archive the old wording and preserve the original via a source link.
             source = message(db, "云仪", "整理基础记忆", row["item"],

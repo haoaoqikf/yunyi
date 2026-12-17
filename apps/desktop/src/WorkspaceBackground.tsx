@@ -129,6 +129,7 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
             ? fromDetails : task.last_run;
           const state = task.blocked ? "等待授权" : task.state;
           const problem = task.error || (last && ["失败", "中断", "超时"].includes(last.state));
+          const missedAt = time(task.last_missed);
           const disabled = !online || Boolean(pending);
           const change = task.state === "暂停" ? "resume" : "pause";
           return <article className="background-task" key={task.id} aria-label={task.name}>
@@ -138,6 +139,9 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
             </p>
             <p className="utility-kicker">下次：{task.blocked ? "等待授权" : time(task.due) || "暂无计划"}
               {" · "}上次：{last ? `${last.state} ${time(last.finished ?? last.started)}` : "未运行"}</p>
+            {missedAt && <p className="utility-kicker">
+              最近错过：{missedAt} · 超过补跑时限，未执行
+            </p>}
             {task.error && <p role="status">{task.error}</p>}
             {task.first_sample && <p className="utility-kicker">首次采样：{task.first_sample.state}
               {task.first_sample.reason && ` · ${task.first_sample.reason}`}</p>}

@@ -65,6 +65,40 @@ def test_connection_failure_is_reported(store, vault):
         manager.answer("问题")
 
 
+def test_save_and_activate_is_atomic_and_regular_save_preserves_current(store, vault, monkeypatch):
+    with FakeProvider("openai", [{"kind": "text", "text": "OK"}]) as provider:
+        manager = Providers(store, vault)
+        config = {**CONFIG, "base_url": provider.base_url}
+        assert manager.test(config=config, key="sample-key") == {"connected": True}
+        assert manager.settings() == {"default": None, "providers": []}
+        assert provider.requests[0]["body"]["model"] == "m1"
+
+        with pytest.raises(UserError, match="配置中的模型"):
+            manager.save(config, key="sample-key", active_model="not-declared")
+        with pytest.raises(UserError, match="密钥"):
+            manager.save(config, active_model="m1")
+        assert manager.settings() == {"default": None, "providers": []}
+
+        def broken_vault(*_):
+            raise OSError("凭据库暂不可写")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(vault, "put", broken_vault)
+            with pytest.raises(OSError, match="凭据库暂不可写"):
+                manager.save(config, key="sample-key", active_model="m1")
+        assert manager.settings() == {"default": None, "providers": []}
+
+        first = manager.save(config, key="sample-key", active_model="m1")["id"]
+        choice = {"id": first, "model": "m1"}
+        assert manager.settings()["default"] == choice
+        assert vault.get(first) == "sample-key"
+        manager.save({**config, "name": "另外的供应商"}, key="other")
+        assert manager.settings()["default"] == choice
+
+        manager.save(config, id=first, active_model="m2")
+        assert manager.settings()["default"] == {"id": first, "model": "m2"}
+
+
 def test_go_session_is_stable_per_provider(store, vault):
     seen = []
 

@@ -24,6 +24,7 @@ from .storage import message, setting
 log = logging.getLogger(__name__)
 TASK_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 DEFAULT_MEMORY_INTERVAL_SECONDS = 60
+DAILY_GRACE = timedelta(hours=2)
 
 
 _SETUP_VIEW = """SELECT s.task,s.source,s.revision,s.first_run,s.start_error,
@@ -57,16 +58,26 @@ def now():
     return datetime.now(timezone.utc)
 
 
+def _daily_slot(schedule, stamp):
+    local = stamp.astimezone(ZoneInfo(schedule["zone"]))
+    hour, minute = map(int, schedule["time"].split(":"))
+    return local.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+
+
+def _latest_daily_time(schedule, stamp):
+    due = _daily_slot(schedule, stamp)
+    if due.astimezone(timezone.utc) > stamp:
+        due -= timedelta(days=1)
+    return due.astimezone(timezone.utc)
+
+
 def next_time(schedule, stamp):
     kind = schedule["kind"]
     if kind == "interval":
         return stamp + timedelta(seconds=schedule["seconds"])
     if kind == "once":
         return None
-    zone = ZoneInfo(schedule["zone"])
-    local = stamp.astimezone(zone)
-    hour, minute = map(int, schedule["time"].split(":"))
-    due = local.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+    due = _daily_slot(schedule, stamp)
     if due.astimezone(timezone.utc) <= stamp:
         due += timedelta(days=1)
     return due.astimezone(timezone.utc)
@@ -262,6 +273,7 @@ class BackgroundTasks:
                    VALUES (?,?,?,?,?,?,?,?,?, '启用',1)
                    ON CONFLICT(id) DO UPDATE SET name=excluded.name,script=excluded.script,digest=excluded.digest,
                      schedule=excluded.schedule,timeout=excluded.timeout,delivery=excluded.delivery,
+                     last_missed=CASE WHEN background_task.schedule=excluded.schedule THEN background_task.last_missed END,
                      due=excluded.due,revision=background_task.revision+1""",
                 (id, name.strip(), script, digest, json.dumps(schedule), timeout, delivery, source, due),
             )
@@ -349,21 +361,33 @@ class BackgroundTasks:
             rows = db.execute(
                 "SELECT * FROM background_task WHERE state='启用' AND due<=? ORDER BY due", (stamp.isoformat(),)
             ).fetchall()
+        missed_changed = False
         for row in rows:
             with self.lock:
-                if self.closed or row["id"] in self.running or len(self.running) >= 2:
+                if self.closed or row["id"] in self.running:
                     continue
                 current = self.get(row["id"])
                 if current["revision"] != row["revision"] or current["due"] != row["due"]:
                     continue
                 due = datetime.fromisoformat(row["due"])
                 if current["schedule"]["kind"] == "daily" and not self._pending_sample(current):
-                    latest = next_time(current["schedule"], stamp - timedelta(hours=2, microseconds=1))
+                    cutoff = stamp - DAILY_GRACE - timedelta(microseconds=1)
+                    latest = next_time(current["schedule"], cutoff)
+                    missed = _latest_daily_time(current["schedule"], cutoff)
+                    skipped = missed.isoformat() if missed >= due else current["last_missed"]
                     if latest > stamp:
                         with self.store.connect() as db:
-                            db.execute("UPDATE background_task SET due=? WHERE id=?", (latest.isoformat(), row["id"]))
+                            db.execute("UPDATE background_task SET due=?,last_missed=? WHERE id=?",
+                                       (latest.isoformat(), skipped, row["id"]))
+                        missed_changed = True
                         continue
+                    if skipped != current["last_missed"]:
+                        with self.store.connect() as db:
+                            db.execute("UPDATE background_task SET last_missed=? WHERE id=?", (skipped, row["id"]))
+                        missed_changed = True
                     current["due"] = latest.isoformat()
+                if len(self.running) >= 2:
+                    continue
                 failure = self.failures.get(row["id"])
                 if failure and failure[0] > stamp:
                     continue
@@ -379,6 +403,8 @@ class BackgroundTasks:
                             db.execute("UPDATE background_setup SET start_error=? WHERE first_run=?", (reason, sample))
                     log.warning("后台任务 %s 暂时无法启动", row["id"])
                     self.emit("timeline", {})
+        if missed_changed:
+            self.emit("timeline", {})
 
     def _pending_sample(self, row):
         with self.store.connect() as db:
