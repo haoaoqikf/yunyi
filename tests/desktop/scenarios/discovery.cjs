@@ -86,8 +86,13 @@ async function discovery(page, { calls, request, restart, events, deliverDiscove
   assert.ok(narrow && narrow.x >= 8 && narrow.x + narrow.width <= 412, "窄窗浮卡两侧仍留空");
   await page.setViewportSize(wide);
   const scrollBefore = await thread.evaluate(el => el.scrollTop);
-  await notice.getByRole("button", { name: "关闭发现提示", exact: true }).click();
+  const closeNotice = notice.getByRole("button", { name: "关闭发现提示", exact: true });
+  await box.focus();
+  await closeNotice.focus();
+  await closeNotice.press("Enter");
   await notice.waitFor({ state: "hidden" });
+  assert.ok(await box.evaluate(el => document.activeElement === el),
+    "键盘关闭浮卡后应回到原输入框，而不是丢失焦点");
   assert.ok(Math.abs(await thread.evaluate(el => el.scrollTop) - scrollBefore) <= 2, "收起不改变阅读位置");
   assert.equal(await box.inputValue(), "浮卡验收：原草稿");
   await page.getByRole("button", { name: /^发现 \d+$/ }).waitFor();

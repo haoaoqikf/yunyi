@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DiscoveryItem } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
@@ -12,6 +12,7 @@ export function DiscoveryNotice({ items, count, onClose, onOpen }: {
 }) {
   const [hovered, setHovered] = useState(false);
   const [insideFocus, setInsideFocus] = useState(false);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const lead = items[0];
   const batch = JSON.stringify(items.map(item => item.id));
   useEffect(() => {
@@ -22,11 +23,21 @@ export function DiscoveryNotice({ items, count, onClose, onOpen }: {
   if (!lead) return null;
   return <section className="discovery-notice" aria-label="新发现"
     onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
-    onFocus={() => setInsideFocus(true)}
+    onFocus={event => {
+      const previous = event.relatedTarget;
+      if (!event.currentTarget.contains(previous)) {
+        returnFocus.current = previous instanceof HTMLElement ? previous : null;
+      }
+      setInsideFocus(true);
+    }}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setInsideFocus(false); }}>
     <header className="discovery-notice-header">
       <span>发现 · {items.length} 条新推荐</span>
-      <Button className="discovery-notice-close" variant="quiet" aria-label="关闭发现提示" onClick={onClose}>
+      <Button className="discovery-notice-close" variant="quiet" aria-label="关闭发现提示" onClick={() => {
+        // Only an explicit dismissal returns focus; timed removal must not steal it.
+        if (returnFocus.current?.isConnected) returnFocus.current.focus({ preventScroll: true });
+        onClose();
+      }}>
         <Icon name="close" size="small" />
       </Button>
     </header>

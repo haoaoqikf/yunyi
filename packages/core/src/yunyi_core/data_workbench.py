@@ -46,10 +46,15 @@ def _fetch(metric, country, year):
         if (type(value) in (int, float) and math.isfinite(value) and value >= 0
                 and isinstance(text_year, str) and re.fullmatch(r"[0-9]{4}", text_year)
                 and 1960 <= int(text_year) <= year):
-            points[int(text_year)] = round(value, 2)
+            period = int(text_year)
+            if period in points and points[period] != value:
+                # Conflicting source rows cannot become valid cached data by
+                # changing their order or rounding them to the same display.
+                raise ValueError("World Bank returned conflicting observations")
+            points[period] = value
     if not points:
         raise ValueError("World Bank series is empty")
-    return [[y, v] for y, v in sorted(points.items())]
+    return [[y, round(v, 2)] for y, v in sorted(points.items())]
 
 
 class DataWorkbenches:

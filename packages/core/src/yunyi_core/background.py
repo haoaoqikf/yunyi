@@ -23,6 +23,11 @@ from .storage import message, setting
 
 log = logging.getLogger(__name__)
 TASK_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+ONCE_TIME = re.compile(
+    r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d{1,6})?)?"
+    r"(?:Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)",
+    re.ASCII,
+)
 DEFAULT_MEMORY_INTERVAL_SECONDS = 60
 DAILY_GRACE = timedelta(hours=2)
 
@@ -119,10 +124,12 @@ def validate_schedule(schedule):
             ZoneInfo(schedule["zone"])
             return {"kind": kind, "time": schedule["time"], "zone": schedule["zone"]}
         if kind == "once":
-            date = datetime.fromisoformat(schedule["at"])
-            if date.tzinfo is not None:
+            stamp = schedule["at"]
+            # fromisoformat normalizes malformed offsets such as +00:99.
+            if ONCE_TIME.fullmatch(stamp):
+                date = datetime.fromisoformat(stamp)
                 return {"kind": kind, "at": date.astimezone(timezone.utc).isoformat()}
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, OverflowError):
         pass
     raise UserError("计划需要带时区的指定时间、每日时间，或 30 至 86400 秒的间隔。")
 

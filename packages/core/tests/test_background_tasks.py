@@ -414,3 +414,34 @@ def test_only_process_launch_failure_can_retry_original_slot(
         assert latest["due"] == next_due
     finally:
         tasks.close()
+
+
+@pytest.mark.parametrize("at", [
+    "2026-12-18T02:00:00+00:99",
+    "2026-12-18T02:00:00+1260",
+    "0001-01-01T00:00:00+01:00",
+])
+def test_once_schedule_rejects_invalid_utc_offset_without_changing_task(
+    external_store, vault, monkeypatch, at,
+):
+    trust = ExecutionTrust(external_store)
+    trust.grant(0, {entry["id"]: entry["version"] for entry in trust.snapshot()["capabilities"]})
+    tasks = BackgroundTasks(external_store, trust, vault, lambda *_: None, Event())
+    folder = tasks.directory("offset")
+    folder.mkdir(parents=True)
+    (folder / "v1.ps1").write_text("# test fixture", encoding="utf-8")
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    try:
+        original = tasks.save(
+            "offset", "时区校验", "v1.ps1",
+            {"kind": "once", "at": "2026-12-18T08:00+05:45"},
+        )
+        assert original["due"] == "2026-12-18T02:15:00+00:00"
+        with pytest.raises(UserError, match="带时区的指定时间"):
+            tasks.save(
+                "offset", "时区校验", "v1.ps1",
+                {"kind": "once", "at": at}, revision=original["revision"],
+            )
+        assert tasks.get("offset") == original
+    finally:
+        tasks.close()
