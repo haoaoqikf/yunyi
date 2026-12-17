@@ -83,7 +83,8 @@ _INTENT_PROMPT = """你判断这段近期对话是否值得后台找额外的公
 task 仅在 explore 时写具体主题及缺口，其余留空。单次概念问答和闲聊用 skip。
 interest 只在对话反复围绕同一有实际价值的公开问题、或明确表达持续研究意图时写短摘要，可有具体公开实体、公司或中英混合术语。普通换题不抹去已识别的研究方向；若证据没有新增则留空，不把随口一问当兴趣。明确不再关注该方向时返回 clear（task 和 interest 留空）。
 例：依次问多家上市公司的营收构成、再问云业务为何增长，可能是在研究云业务增长的驱动因素；只问一次术语含义，不建立持续兴趣。
-摘要各不超过 120 字，只用可公开检索的主题和证据缺口，不附私密背景、链接、代码、路径、身份。不编造目标。
+请注意：「不登记提醒或定时任务」不是「不要搜索」；明确要求由「发现」查公开证据且有具体缺口时，可以 explore，不创建计划任务。pause 和 clear 的 task 与 interest 都留空。
+非空摘要各为 8–120 字，只写可公开检索的主题及证据缺口，不附私密背景、链接、代码、路径、身份。不编造目标。只返回 JSON。
 数据：
 """
 
@@ -161,13 +162,19 @@ def infer_intent(answer, user_turns, previous_task, interest, focus, current):
         return local_summary(value)
 
     action = parsed["action"]
-    task, found = topic(parsed["task"]), topic(parsed.get("interest", ""))
+    task = topic(parsed["task"])
+    if action in ("pause", "clear") and not task:
+        return "", "", action
+    try:
+        found = topic(parsed.get("interest", ""))
+    except ValueError:
+        # Don't promote an invalid optional interest into memory or block an
+        # independently valid public task. Required task validation stays strict.
+        found = ""
     if action == "keep" and not task:
         return previous_task, found, action
     if (action == "explore" and task) or (action == "skip" and not task):
         return task, found, action
-    if action in ("pause", "clear") and not task and not found:
-        return "", "", action
     raise ValueError("Invalid dialogue decision")
 
 
@@ -232,17 +239,18 @@ class ValueRanking:
         self.worker = None
 
     def tick(self):
-        if self.stopping.is_set() or self.worker and self.worker.is_alive():
-            return
         with self.lock:
+            if self.stopping.is_set() or self.worker and self.worker.is_alive():
+                return
             due = bool(self.retry_at and monotonic() >= self.retry_at)
             if due:
                 self.retry_at = 0
-        if not due and not self.dirty.is_set():
-            return
-        self.dirty.clear()
-        self.worker = Thread(target=self._run, daemon=True, name="discovery-value")
-        self.worker.start()
+            if not due and not self.dirty.is_set():
+                return
+            self.dirty.clear()
+            worker = Thread(target=self._run, daemon=True, name="discovery-value")
+            worker.start()
+            self.worker = worker
 
     def _trim(self):
         while len(self.cache) > 1024:
@@ -320,5 +328,7 @@ class ValueRanking:
 
     def close(self):
         self.stopping.set()
-        if self.worker is not None:
-            self.worker.join(timeout=1)
+        with self.lock:
+            worker = self.worker
+        if worker is not None:
+            worker.join(timeout=1)

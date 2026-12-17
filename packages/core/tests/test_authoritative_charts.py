@@ -34,3 +34,15 @@ def test_no_calculation_across_gap_and_no_guessed_units():
     assert verified_chart_values(REQUEST, d, [node("GDP 同比", "%", ["2021", "2022"], [20, 20])]) is None
     assert verified_chart_values(REQUEST, evidence(), [node("GDP 总量", "亿元", ["2020", "2022"], [0, 0])]) is None
     assert verified_chart_values(REQUEST, evidence(), [node("GDP 总量", "美元", ["2020", "2024"], [0, 0])]) is None
+
+
+def test_per_capita_does_not_authorize_other_unverified_transforms():
+    d = evidence()
+    d["url"] = d["url"].replace("NY.GDP.MKTP.CD", "NY.GDP.PCAP.CD")
+    d["content"] = d["content"].replace("NY.GDP.MKTP.CD", "NY.GDP.PCAP.CD").replace(
+        "GDP (current US$)", "GDP per capita (current US$)"
+    )
+    years = ["2020", "2021", "2022"]
+    assert verified_chart_values(REQUEST, d, [node("GDP 人均", "美元", years, [0, 0, 0])])
+    for title in ("GDP 人均平均值", "GDP 人均差额", "GDP 人均预测", "GDP 总量"):
+        assert verified_chart_values(REQUEST, d, [node(title, "美元", years, [0, 0, 0])]) is None

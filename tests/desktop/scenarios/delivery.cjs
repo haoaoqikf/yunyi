@@ -107,6 +107,10 @@ async function delivery(page, ctx, { restarted = false } = {}) {
     await send(page, "用一张可操作的图讲解电压变化");
     await showVisual(page);
   } else {
+    // Startup restores the current result, not an append-only history list.
+    // Reopen earlier deliveries through the public history command.
+    await send(page, "查看连续对话");
+    await page.getByRole("region", {name:"连续对话", exact:true}).waitFor();
     await showWeb(page, false);
     await showVisual(page);
     await page.getByRole("region", { name: "文件", exact: true }).getByRole("heading", { name: "delivery (1).pdf", exact: true }).waitFor();

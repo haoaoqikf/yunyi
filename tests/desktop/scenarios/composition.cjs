@@ -227,7 +227,9 @@ async function composition(page) {
     const thread = document.querySelector(".thread");
     const top = thread.getBoundingClientRect().top;
     const first = Array.from(thread.querySelectorAll("article[id^=msg-]")).find(el => el.getBoundingClientRect().bottom > top);
-    return first?.id === id && Math.abs(first.getBoundingClientRect().top - top - offset) <= 1;
+    // Capture rounds to a CSS pixel; after resize, browser subpixel
+    // layout can round the same anchor to the neighbouring pixel.
+    return first?.id === id && Math.abs(Math.round(first.getBoundingClientRect().top - top) - offset) <= 1;
   }, before);
   assert.equal((await anchor())[0],before[0],"关闭后恢复原消息与线程内偏移");
   assert(await trigger.evaluate(el => el === document.activeElement));

@@ -39,9 +39,10 @@ async function suggestions(page, { calls, data, events }) {
   await send("看看本机当前内存占用", "本机物理内存占用 64%。");
   await send("本机内存连续 3 次超过 90% 时提醒我，恢复到 80% 后留下记录。", "内存观察已登记。");
   assert.match(sent()[1], /连续 3 次超过 90%/);
-  const card = page.locator(".feedback").filter({ hasText: "电脑物理内存观察" });
-  await card.getByText(/电脑物理内存观察 · 启用/).waitFor();
-  assert.equal(await card.getByRole("button", {name:"立即运行"}).count(), 0, "对话里只显示登记结果和管理入口");
+  const status = page.getByRole("group", {name:"指令状态", exact:true});
+  await status.getByText("已交给后台", {exact:true}).waitFor();
+  await status.getByRole("button", {name:"查看进度", exact:true}).waitFor();
+  assert.equal(await status.getByRole("button", {name:"立即运行"}).count(), 0, "指令区只显示登记反馈和管理入口");
   await show("请帮我查看后台任务");
   assert.equal(sent().length, 2, "查看任务不写入聊天、不调用模型");
   assert.equal(await page.getByRole("complementary", {name:"发现", exact:true}).count(), 0);
@@ -127,9 +128,10 @@ async function suggestions(page, { calls, data, events }) {
   console.log("PASS 工作台独立打开，能运行、暂停、恢复、定位通知样本；关闭不停止任务，修改只填草稿");
 
   await send("做一个内存监控，使用率超80%告诉我。", "已登记内存阈值监控，每分钟检查一次。");
-  const pressure = page.locator(".feedback").filter({ hasText: "物理内存 80% 监控" });
-  await pressure.getByText(/物理内存 80% 监控 · 启用/).waitFor();
-  await pressure.getByRole("status").getByText("首次采样成功", {exact:true}).waitFor();
+  await show();
+  const pressure = board.getByRole("article", { name: "物理内存 80% 监控", exact: true });
+  await pressure.getByText(/启用.*每 1 分钟/).waitFor();
+  await pressure.getByText("首次采样：完成", {exact:true}).waitFor();
   const monitors = fs.readdirSync(tasks).filter(name => /^task-\d+$/.test(name) && name !== entries[0]);
   assert.equal(monitors.length, 1, "无效计划不保存目录，纠正后只登记一个任务");
   const registered = await page.evaluate(async () => {
@@ -142,7 +144,6 @@ async function suggestions(page, { calls, data, events }) {
   assert.deepEqual(registered.items.find(item => item.id === monitors[0])?.schedule,
     {kind: "interval", seconds: 60}, "内存监控使用由核心保存的一分钟默认频率");
   await businessShot(page, "T04", "memory-default");
-  await show();
   await task.getByRole("button", { name: "运行记录", exact: true }).click();
   await task.getByRole("button", { name: "停止计划", exact: true }).click();
   await task.getByText(/已停止.*每 1 小时/).waitFor();

@@ -270,7 +270,12 @@ if __name__ == "__main__":
                            and "18316765021690" in detail for title,kind,state,detail in rows)
             run = db.execute("SELECT usage FROM agent_run ORDER BY id DESC LIMIT 1").fetchone()
             usage = json.loads(run[0]) if run and run[0] else {}
-            print(json.dumps({"ok": found and verified, "state": ";".join(f"{t}:{k}:{s}" for t,k,s,_ in rows),
+            components = list(db.execute(
+                "SELECT json_extract(c.value,'$.layout.kind'),json_type(c.value,'$.period_binding') "
+                "FROM message m,json_each(m.detail,'$.components') c "
+                "WHERE m.reply_to=(SELECT question FROM agent_run ORDER BY id DESC LIMIT 1)"
+            ))
+            print(json.dumps({"ok": found and verified, "stored_visuals": components, "state": ";".join(f"{t}:{k}:{s}" for t,k,s,_ in rows),
                               "model_requests": usage.get("requests"),
                               "fetches": sum(k == "tool" and t in ("web_fetch", "fetch_world_bank") for t,k,_,_ in rows),
                               "chart_deliveries": sum(k == "tool" and t == "deliver_visual" for t,k,_,_ in rows)}))

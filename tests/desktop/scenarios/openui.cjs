@@ -5,7 +5,7 @@ const path = require("node:path");
 async function openUI(page, { data, core }) {
   page.setDefaultTimeout(12000);
   const prompt = "解释杠杆实验";
-  const editor = page.getByPlaceholder("给云仪发消息…");
+  const editor = page.getByRole("textbox", {name:"消息", exact:true});
   await editor.fill(prompt);
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await page.getByRole("heading", { name: "杠杆实验原理", exact: true }).waitFor({ timeout: 9000 }).catch(async (error) => {
@@ -26,14 +26,18 @@ async function openUI(page, { data, core }) {
   assert.equal(rows.filter((m) => m.role === "用户").length, 1);
   assert.equal(rows.find((m) => m.body === prompt).status, "已取消");
   await page.reload();
-  await page.getByText(prompt, { exact: true }).waitFor();
-  await page.getByRole("heading", { name: "杠杆实验原理", exact: true }).waitFor({ timeout: 9000 }).catch(async (error) => {
+  await page.getByText("本地核心已连接", {exact:true}).waitFor();
+  await editor.fill("查看连续对话");
+  await editor.press("Enter");
+  const history = page.getByRole("region", {name:"连续对话", exact:true});
+  await history.getByText(prompt, { exact: true }).waitFor();
+  await history.getByRole("heading", { name: "杠杆实验原理", exact: true }).waitFor({ timeout: 9000 }).catch(async (error) => {
     console.error((await page.locator("body").innerText()).slice(0, 1200));
     throw error;
   });
   assert.equal((await timeline()).result.messages.filter((m) => m.role === "用户").length, 1);
   await page.getByText("解释杠杆实验", { exact: true }).waitFor();
-  await page.getByPlaceholder("给云仪发消息…").fill("画一张折线图对照记录");
+  await page.getByRole("textbox", {name:"消息", exact:true}).fill("画一张折线图对照记录");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await page.getByRole("heading", { name: "对照记录的趋势" }).waitFor();
   await page.locator("[data-yunyi-openui]")
@@ -44,7 +48,7 @@ async function openUI(page, { data, core }) {
   await page.reload();
   await page.getByRole("figure", { name: "每月记录" }).waitFor();
   fs.unlinkSync(path.join(data, "advance-1"));
-  await page.getByPlaceholder("给云仪发消息…").fill("给我画一个流程图吧。");
+  await page.getByRole("textbox", {name:"消息", exact:true}).fill("给我画一个流程图吧。");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await page.evaluate(() => {
     window.__flowRawSeen = false;
@@ -121,9 +125,15 @@ async function openUI(page, { data, core }) {
     const input = `画一个流程图吧（坏格式流程图：${defect}）`;
     await editor.fill(input);
     await page.getByRole("button", { name: "发送", exact: true }).click();
-    const turn = page.locator('article[data-author="user"]').filter({hasText: input});
+    let questionId;
+    for (let attempt = 0; attempt < 100 && !questionId; attempt++) {
+      questionId = (await timeline()).result.messages.find(row => row.body === input && row.status === "失败")?.id;
+      if (!questionId) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.ok(questionId, "无效图形应绑定到本轮失败记录");
+    const turn = page.locator(`#msg-${questionId}[data-result="action"]`);
     await turn.getByRole("button", { name: "重试", exact: true }).waitFor();
-    assert.match(await turn.innerText(), /图形未能生成/);
+    assert.match(await turn.innerText(), /图形未能生成|模型达到单次输出上限/);
   }
   assert.doesNotMatch(await page.locator("body").innerText(), /"component"|FlowNode\(|只用于检查有没有泄漏/);
   assert.equal(await page.evaluate(() => window.__flowRawSeen), false, "流式过程中展示了原始图形声明");

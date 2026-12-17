@@ -9,6 +9,11 @@ const opening = /(?:打开|展开|查看|显示|调出|看看)/;
 const compare = /并排|对照|对比|放在(?:旁边|右边)|一边.*一边|一起看|同时看/;
 const below = /(?:放|挪|移)(?:到|在)?(?:图表|工作台|当前(?:结果|分析))?的?下面|上下阅读/;
 const switching = /先不看|切换到|换个任务|离开(?:这|当前)|看看另一个项目/;
+
+// Local view shortcuts must not consume an instruction's independent next step.
+function hasAdditionalWork(text: string) {
+  return /(?:[，,。；;\n]\s*(?:(?:然后|接着|再|同时|顺便|并且|并)\s*)?|(?:然后|接着|再|同时|顺便|并且|并)\s*)(?:(?:请|帮我|给我|把结果|将结果|把它)\s*)*(?:分析|计算|统计|筛选|总结|解释|对比|比较(?!方便|清楚|直观|好看)|生成|绘制|导出|保存|写入|发送|删除|下载|创建|执行)/.test(text);
+}
 export function opensChart(input: string) {
   return /^(?:请(?:帮我)?|帮我)?\s*(?:打开|展开|查看|调出)(?:刚才|当前|这个|那个|的|\s)*[^，。！？?!\n]{0,18}(?:图表|图|面板)[。！!]?$/u.test(input.trim());
 }
@@ -29,7 +34,7 @@ export function contentCommand(input:string) {
   const text = input.trim();
   // Reject quotes, examples, questions about mechanics, and commands with a
   // business write verb. Only navigation is routed to the read-only selector.
-  if (asksForAnswerAndSource(text) || !opening.test(text)
+  if (asksForAnswerAndSource(text) || hasAdditionalWork(text) || !opening.test(text)
       || /^(?:(?:请|帮我|替我|给我|麻烦|直接|试着|尝试|试试|先|再)\s*)*(?:[「“`]|怎么|如何|能否|可不可以|举例|假设|不要|别打开|下载|导出|写入|生成|创建|制作|重新(?:做|生成|创建)|覆盖)/.test(text)
       || /(?:然后|并且|并|顺便|再)(?:帮我|把它)?\s*(?:下载|导出|写入|生成|创建|覆盖|执行)/.test(text))
     return null;
@@ -76,7 +81,7 @@ export const initialLayout: PreviewLayout = {placement:"temporary",share:48};
 
 export function layoutCommand(text:string): LayoutEdit | undefined {
   text = text.trim().replace(/[。！!]$/, "");
-  if (!text || /^(?:为什么|怎么|如何|假如|能否|不要|例子|比如)|(?:打开|查看|调出).*?(?:网页|文件|表格)/.test(text)) return;
+  if (!text || hasAdditionalWork(text) || /^(?:为什么|怎么|如何|假如|能否|不要|例子|比如)|(?:打开|查看|调出).*?(?:网页|文件|表格)/.test(text)) return;
   if (/恢复(?:刚才|之前|上次)?(?:的)?布局|撤销(?:刚才的)?布局(?:调整)?/.test(text)) return "undo";
   if (/只看(?:这个|该)?(?:网页|预览|原文)|(?:网页|预览|原文)(?:用|改为|改成)?全(?:宽|屏)/.test(text)) return "temporary";
   if (below.test(text) || /(?:放|挪|移)到下面|上下(?:排列|排布)/.test(text)) return "stack";
@@ -101,7 +106,7 @@ export function isLayoutEdit(value: unknown): value is LayoutEdit {
   return typeof value === "string" && edits.has(value as LayoutEdit);
 }
 export function needsLayoutPlanner(text:string) {
-  return !/[?？]|^(?:不要|不要再|怎么|为什么|假如)|生成|导出|删除|筛选|统计/.test(text)
+  return !hasAdditionalWork(text) && !/[?？]|^(?:不要|不要再|怎么|为什么|假如)|生成|导出|删除|筛选|统计/.test(text)
     && /(?:重新|再|调整|整理|优化|改一改).{0,8}(?:布局|摆放|排版|空间)|(?:布局|摆放|排版).{0,8}(?:重新|调整|整理|优化)|(?:两块|两边|窗口|网页).{0,8}(?:有点挤|看不下|不够宽)/.test(text);
 }
 

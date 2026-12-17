@@ -11,10 +11,14 @@ type Turn = { id: number; question: string; answer: string; created: string; res
 type Page<T> = { items: T[]; before: number | null };
 const empty = { items: [], before: null };
 
-export function historicalIntent(text: string): { query: string; direct: boolean } | undefined {
+export function historicalIntent(text: string): { query: string; direct: boolean; presentation?: HistoryPresentation } | undefined {
   const words = text.trim().replace(/[。！!]+$/, "");
   if (/^(?:请(?:帮我)?|帮我)?\s*(?:打开|显示|查看|看一下|看看)\s*(?:(?:我的|任务|对话)\s*)?历史(?:记录)?$/.test(words)) return { query: "", direct: false };
   if (/[?？]/.test(words)) return undefined;
+  // An explicitly named topic and request for the original wording is a read,
+  // not a new model job. More open-ended requests still reach the agent.
+  const original = /^(?:请(?:帮我)?|帮我)?\s*(?:把|将)(?:上次|之前|以前|刚才)(?:聊过|说过)?关于[「“]?([^「」“”，,。；;\n]{1,100}?)[」”]?(?:的)?(?:原话|原回答|原问题)(?:找|翻|调)出来(?:看(?:看|一下)?)?$/.exec(words);
+  if (original) return {query: original[1].trim(), direct:false, presentation:"inspect"};
   const direct = /^(?:请|帮我)?\s*(?:回到|回看|接着看)\s*(?:上次|之前|刚才)(?:聊的|说的|的)?(?:那条)?\s*(.{1,100}?)\s*(?:的记录|的回答|原回答)?$/.exec(words);
   if (direct) return { query: direct[1].trim(), direct: true };
   const find = /^(?:请(?:帮我)?|帮我)?\s*(?:找(?:一下|一找|找)?|搜索|查找)\s*(?:我)?\s*(?:(?:历史(?:记录)?[里中]|上次(?:的|做的|聊的|聊)?|以前(?:的|做的)?|之前(?:的|做的|聊的|聊)?)\s*)[：:]?\s*(.{1,120}?)\s*(?:的记录)?$/.exec(words);

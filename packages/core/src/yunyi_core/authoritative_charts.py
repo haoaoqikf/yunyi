@@ -66,6 +66,7 @@ def verified_chart_values(request, fetch, output_charts):
         return None
     (_, _, start, end), origin_label, observations = parsed
     usd = observations.unit == "USD"
+    per_capita = bool(re.search(r"per capita|人均", origin_label, re.I))
     result = []
     for node in output_charts:
         series = node.get("series", [])
@@ -74,9 +75,10 @@ def verified_chart_values(request, fetch, output_charts):
         unit = node["y"].get("unit", "").strip()
         growth = bool(_GROWTH.search(node["title"]))
         # No implicit alternate metric (mean, sum, adjusted price or MoM).
-        if re.search(r"累计|平均|环比|人均|实际增量|差额", node["title"]) and not (
-            "人均" in node["title"] and re.search(r"per capita|人均", origin_label, re.I)
-        ):
+        if re.search(r"累计|平均|环比|实际增量|差额|预测", node["title"]):
+            return None
+        if ("人均" in node["title"] and not per_capita
+                or per_capita and re.search(r"总量|总额", node["title"])):
             return None
         if growth and (not _GROWTH.search(request) or unit not in {"%", "％", "百分比"}):
             return None

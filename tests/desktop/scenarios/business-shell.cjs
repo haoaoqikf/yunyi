@@ -11,10 +11,11 @@ async function businessShell(page, { data, calls, holdResponse }) {
   const history = page.getByRole("region", { name: "连续对话", exact: true });
   const old = page.getByText("历史验收第 001 条", { exact: true });
   const latest = page.getByText("历史验收第 102 条", { exact: true });
+  await editor.fill("查看连续对话");
+  await editor.press("Enter");
+  await history.waitFor();
   await latest.waitFor();
   assert.equal(await old.count(), 0);
-  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
-  await history.waitFor();
   await openOld.click();
   await old.waitFor({ state: "attached" });
   assert.equal(await latest.count(), 1, "向前加载后仍保留原记录");
@@ -25,8 +26,8 @@ async function businessShell(page, { data, calls, holdResponse }) {
   await page.waitForFunction(node => node.classList.contains("highlight"), await oldArticle.elementHandle());
   // Reload to reset the loaded history, then route to the same old message from outside the current page.
   await page.reload();
-  await latest.waitFor();
-  assert.equal(await old.count(), 0);
+  await page.getByText("本地核心已连接", {exact:true}).waitFor();
+  assert.equal(await old.isVisible(), false);
   await page.evaluate((message) => window.__deliveryDispatch({message, item:null}, "open-reminder"), oldId);
   await old.waitFor();
   const recent = page.getByRole("button", { name: "返回最新记录", exact: true });
@@ -137,9 +138,9 @@ async function businessShell(page, { data, calls, holdResponse }) {
     const article = card.closest("article");
     return {
       descriptionAligned: Math.abs(range.getBoundingClientRect().left - heading.getBoundingClientRect().left) <= 1,
-      questionStillRight: Math.abs(article.querySelector(".body").getBoundingClientRect().right - article.getBoundingClientRect().right) <= 1,
+      noPromptEcho: !article.querySelector(".body"),
     };
-  }), { descriptionAligned: true, questionStillRight: true });
+  }), { descriptionAligned: true, noPromptEcho: true });
   await businessShot(page, "C03", "workspace-config-form");
   const saving = holdResponse(packet => packet.method === "surface.act" && packet.params?.action === "submit", { holdEvents: true });
   try {

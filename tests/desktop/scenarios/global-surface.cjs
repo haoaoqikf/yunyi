@@ -272,6 +272,9 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const [release] = changes;
   assert.match(release.title, /LumenMesh v?3\.1\.0/);
   assert.match(release.source.url, /^https:\/\/(?:example|other)\.test\/release-notes$/);
+  // The confirmation was opened from transcript; discoveries belong to the
+  // live answer plane, not to a historical timeline.
+  await page.getByRole("button", {name:"返回现场", exact:true}).click();
   const fillDiscovery = show(rail, `深入研究：${release.title}`);
   assert.equal(await editor.inputValue(), draft);
   assert.equal(await fillDiscovery.isDisabled(), true, "发现不能覆盖打开 PDF 前写的草稿");

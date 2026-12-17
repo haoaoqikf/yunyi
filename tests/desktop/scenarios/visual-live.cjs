@@ -111,7 +111,16 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     assert.equal(readings.model_requests, 2, "一轮取数决定，取到后只用一轮完成整组");
     console.log("VERIFIED_WORKSPACE_ROUNDS", JSON.stringify(readings));
     const figures = final.locator(".panel-chart");
-    await figures.nth(1).waitFor({timeout:10000});
+    await figures.nth(1).waitFor({timeout:10000}).catch(async error => {
+      // Diagnostic counts, not provider responses or generated answer text.
+      console.log("ONLINE_CHART_DOM", JSON.stringify(await page.evaluate(() => ({
+        all: document.querySelectorAll(".panel-chart").length,
+        linked: document.querySelectorAll(".reply-linked-period").length,
+        completed: document.querySelectorAll("article[data-author=assistant][data-status=完成]").length,
+        failures: document.querySelectorAll(".thread article[data-status=失败]").length,
+      }))));
+      throw error;
+    });
     assert.equal(await figures.count(), 2, "真实联网后应交付总量和同比两张图");
     const facts = [[/GDP|总量/i, ["15", "18.20", "18.32"]], [/同比|增长率/, ["21.37", "0.63"]]];
     for (const [metric, values] of facts) {

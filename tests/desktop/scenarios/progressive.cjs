@@ -190,7 +190,7 @@ async function progressive(page, { data, holdResponse }) {
   await page.keyboard.press("ArrowDown");
   assert.equal(await page.evaluate(() => document.activeElement.textContent), "数据");
   await page.keyboard.press("Escape");
-  assert(await chartMenu.evaluate((trigger) => trigger === document.activeElement), "Escape 将焦点还给图表入口");
+  await page.waitForFunction(trigger => trigger === document.activeElement, await chartMenu.elementHandle(), {timeout:3000});
   await bar.getByRole("button",{name:"查看明细",exact:true}).click();
   const side = page.locator("aside.resource-panel");
   await side.waitFor();

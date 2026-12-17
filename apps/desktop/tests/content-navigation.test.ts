@@ -24,6 +24,21 @@ describe("in-app content navigation",()=>{
     expect(contentCommand("打开 https://example.org/filing 顺便对照")).toMatchObject({placement:"compare"});
     expect(contentCommand("先不看这个，打开 https://example.org/filing")).toMatchObject({placement:"switch"});
   });
+  it("keeps additional work in a compound request instead of executing only its view change",()=> {
+    for (const text of [
+      "打开 https://example.org/filing，然后帮我总结脚注",
+      "打开这份财报，分析一下公司的现金流",
+      "打开网页并总结关键数字",
+    ]) expect(contentCommand(text), text).toBeNull();
+    for (const text of [
+      "把网页移到下面，然后解释营收变化",
+      "网页并排，同时帮我计算同比",
+      "恢复上次的布局，再对比两家公司",
+      "只看网页，并把结果导出",
+    ]) expect(layoutCommand(text), text).toBeUndefined();
+    expect(needsLayoutPlanner("调整一下布局，再总结一下结论")).toBe(false);
+    expect(layoutCommand("网页放在旁边，方便对照")).toBe("compare");
+  });
   it("adjusts only layout, with bounded widths and a separate undo action",()=>{
     expect(layoutCommand("网页宽一点")).toBe("wider");
     expect(layoutCommand("原文移到图表下面")).toBe("stack");

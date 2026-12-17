@@ -1,3 +1,4 @@
+import { historicalIntent } from "../src/WorkspaceHistory";
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -77,6 +78,15 @@ it("用户已进入历史时忽略后来抵达的配对资料", async () => {
   await act(async()=>release());
   expect(screen.queryByTestId("companion-instance")).toBeNull();
   expect(screen.getByRole("region",{name:"连续对话"})).toBeTruthy();
+});
+
+it("指明话题查原话无需开新模型任务，复合和开放式追问仍保留", () => {
+  expect(historicalIntent("把之前关于青屿实验的原话翻出来看看")).toEqual({
+    query:"青屿实验", direct:false, presentation:"inspect",
+  });
+  expect(historicalIntent("帮我把上次关于「年度图表」的原回答找出来")).toMatchObject({query:"年度图表"});
+  expect(historicalIntent("把之前关于青屿实验的原话翻出来，再总结一下")).toBeUndefined();
+  expect(historicalIntent("上次我们聊过哪些关于青屿实验的问题？")).toBeUndefined();
 });
 
 it("语义查历史从同一个输入到只读内容，返回到刚才的答案而不展示导航回执", async () => {

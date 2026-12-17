@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from yunyi_core.errors import UserError
@@ -131,16 +133,21 @@ def test_core_restart_recovers_checkpoint_without_storing_every_fragment(live_ch
     monkeypatch.setattr("yunyi_core.conversation.monotonic", lambda: tick)
 
     def interrupted(prompt, on_text):
-        nonlocal tick
-        on_text("首")
-        for _ in range(100):
-            tick += 0.001
-            on_text("字")
-        assert len(frames) < 8
-        assert service.timeline()["messages"][-1]["detail"]["partial"]["body"] == "首"
-        tick += 2
-        on_text("已保留")
-        raise KeyboardInterrupt
+        # The actual provider invokes the stream callback on an event loop.
+        # A synchronous fixture bypasses the timer and cannot test coalescing.
+        async def stream_then_interrupt():
+            nonlocal tick
+            on_text("首")
+            for _ in range(100):
+                tick += 0.001
+                on_text("字")
+            assert len(frames) < 8
+            assert service.timeline()["messages"][-1]["detail"]["partial"]["body"] == "首"
+            tick += 2
+            on_text("已保留")
+            raise KeyboardInterrupt
+
+        asyncio.run(stream_then_interrupt())
 
     service.chat.runtime = StubRuntime(interrupted)
     with pytest.raises(KeyboardInterrupt):

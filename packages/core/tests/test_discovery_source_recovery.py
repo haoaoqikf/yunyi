@@ -265,3 +265,84 @@ def test_foreground_tool_verifies_official_rows_without_redirects(monkeypatch):
     payload[1][0]["countryiso3code"] = "USA"
     with pytest.raises(discovery_datasets.PublicFetchFailed, match="无法核验"):
         asyncio.run(web_fetch(url))
+
+
+def test_value_ranking_close_waits_for_worker_start(monkeypatch):
+    from threading import Event, Thread, current_thread
+
+    from yunyi_core import discovery_value
+
+    started, unblock_start, joined, close_waiting = Event(), Event(), Event(), Event()
+    errors = []
+
+    class PausedStart:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            started.set()
+            if not unblock_start.wait(3):
+                raise AssertionError("test did not unblock worker start")
+
+        def join(self, timeout):
+            if not unblock_start.is_set():
+                raise RuntimeError("cannot join thread before it is started")
+            joined.set()
+
+    monkeypatch.setattr(discovery_value, "Thread", PausedStart)
+    ranking = discovery_value.ValueRanking(None, lambda: (None, []), lambda *_: None)
+    real_lock = ranking.lock
+
+    class ProbeLock:
+        def __enter__(self):
+            if current_thread() is closer:
+                close_waiting.set()
+            return real_lock.__enter__()
+
+        def __exit__(self, *exc):
+            return real_lock.__exit__(*exc)
+
+    def close():
+        try:
+            ranking.close()
+        except RuntimeError as exc:
+            errors.append(exc)
+            close_waiting.set()
+
+    starter = Thread(target=ranking.tick, daemon=True)
+    closer = Thread(target=close, daemon=True)
+    ranking.lock = ProbeLock()
+    starter.start()
+    try:
+        assert started.wait(2)
+        closer.start()
+        assert close_waiting.wait(2)
+        # The lock is held until the start operation finishes.
+        assert not joined.is_set()
+    finally:
+        unblock_start.set()
+        starter.join(timeout=2)
+        if closer.ident is not None:
+            closer.join(timeout=2)
+    assert not errors
+    assert joined.is_set()
+
+
+
+def test_intent_drops_invalid_optional_interest_but_requires_public_task():
+    import json
+    from yunyi_core.discovery_value import Focus, infer_intent
+
+    focus = Focus("", "", (0, 1), None, "")
+    turns = [{"body": "在发现后台查中美 GDP 口径，不登记提醒。"}]
+    task = "查询中美现价美元 GDP 的公开统计口径"
+    response = {"action": "explore", "task": task, "interest": "带入私密邮箱 hidden@example.com"}
+    def answer(prompt, *_):
+        assert "不是「不要搜索」" in prompt
+        return json.dumps(response)
+    assert infer_intent(answer, turns, "", "", focus, lambda: True) == (task, "", "explore")
+    response.update(action="pause", task="", interest=task)
+    assert infer_intent(answer, turns, "", "", focus, lambda: True) == ("", "", "pause")
+    response.update(action="explore", task="带入私密邮箱 hidden@example.com")
+    with pytest.raises(ValueError, match="Invalid public topic"):
+        infer_intent(answer, turns, "", "", focus, lambda: True)

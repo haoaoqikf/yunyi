@@ -2,12 +2,14 @@ const assert = require("node:assert/strict");
 
 async function coordinateVisual(page) {
   const editor = page.getByRole("textbox", {name:"消息", exact:true});
-  const replies = page.locator('article[data-author="assistant"][id^="msg-"]');
+  const reading = page.getByRole("region", {name:"当前回答", exact:true});
+  const assistant = 'article[data-author="assistant"][id^="msg-"]';
+  const replies = reading.locator(assistant);
   const send = async (text, expected) => {
-    const count = await replies.count();
+    const previous = await replies.count() ? await replies.last().getAttribute("id") : null;
     await editor.fill(text);
     await editor.press("Enter");
-    const reply = replies.nth(count);
+    const reply = reading.locator(assistant + (previous ? `:not(#${previous})` : "")).last();
     await reply.getByText(expected, {exact:true}).first().waitFor({timeout:20000});
     return reply;
   };
@@ -35,7 +37,8 @@ async function coordinateVisual(page) {
   await periodic.getByText(/9 行 × 18 列/).waitFor();
   assert.equal(await table.count(),0);
   await periodic.getByRole("button",{name:"展开",exact:true}).press("Enter");
-  const preview = page.locator("aside.resource-panel");
+  // The workspace keeps previously visited resources mounted but hidden.
+  const preview = page.locator("aside.resource-panel:not([hidden])");
   assert.equal(await preview.locator(".coordinate-matrix td[data-filled]").count(),118);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   await page.keyboard.press("Escape");

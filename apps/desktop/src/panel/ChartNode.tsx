@@ -809,7 +809,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
                     return <td key={labels.length + column} data-numeric>
                       {node.select && point
                         ? <Button variant="quiet" className="chart-data-point"
-                          aria-pressed={bar ? activeSelection?.itemIndex === index && (activeSelection.seriesIndex ?? 0) === point.seriesIndex : undefined}
+                          aria-pressed={bar || sharedPeriod ? activeSelection?.itemIndex === point.dataIndex
+                            && (activeSelection?.seriesIndex ?? 0) === (point.seriesIndex ?? 0) : undefined}
                           aria-label={`选择 ${labels.join(" · ")} · ${readout.columns[labels.length + column]} ${cell}`}
                           onClick={() => selectPoint(point)}>{cell}</Button>
                         : cell}

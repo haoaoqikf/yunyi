@@ -62,6 +62,18 @@ async function visualWorkspace(page, data) {
   await select.selectOption("2021");
   assert.match(await readout.innerText(), /120 美元/);
   assert.match(await readout.innerText(), /20 %/);
+  const line = linked.locator('.panel-chart[data-chart-kind="line"]');
+  await line.getByRole("button", {name:"图表选项"}).click();
+  await page.getByRole("menuitemcheckbox", {name:"数据", exact:true}).click();
+  const point2021 = line.getByRole("button", {name:/选择 2021 ·/});
+  const point2022 = line.getByRole("button", {name:/选择 2022 ·/});
+  assert.equal(await point2021.getAttribute("aria-pressed"), "true");
+  assert.equal(await point2022.getAttribute("aria-pressed"), "false");
+  await point2022.focus();
+  await point2022.press("Enter");
+  assert.equal(await select.inputValue(), "2022");
+  assert.equal(await point2022.getAttribute("aria-pressed"), "true");
+  assert.match(await readout.innerText(), /10 %/);
   await select.selectOption("2020");
   assert.match(await readout.innerText(), /100 美元/);
   assert.match(await readout.innerText(), /无数据/);

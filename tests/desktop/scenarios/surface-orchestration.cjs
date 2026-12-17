@@ -190,6 +190,16 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
     "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute(\"select count(*) from agent_step where title in ('export_resource','start_command','shell')\").fetchone()[0])",
     path.join(data,"yunyi.sqlite3")],{encoding:"utf8"}).trim();
   assert.equal(rows,"0");
+
+  const compoundLayout = "把网页移到下面，然后解释营收变化";
+  const requestStart = calls.length;
+  await ask(compoundLayout);
+  for (let attempt = 0; attempt < 80 && !calls.slice(requestStart).some(c => c.method === "chat.send"); attempt++)
+    await new Promise(resolve => setTimeout(resolve, 25));
+  const submitted = calls.slice(requestStart);
+  assert(submitted.some(c => c.method === "chat.send" && c.params.text === compoundLayout),
+    "有第二项意图时不能只调整布局；须把整句交给问答链路");
+  assert(!submitted.some(c => c.method === "workspace.plan_layout"), "不能由只读布局规划丢掉分析指令");
   console.log("PASS 已有网页直开、模型找历史、只读布局、窄窗页签、原状态返回和迟到拦截 "+JSON.stringify(timings));
 }
 module.exports={verifyOrchestration};
