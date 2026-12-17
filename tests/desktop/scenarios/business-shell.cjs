@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { businessShot } = require("../support/business-evidence.cjs");
@@ -196,6 +197,50 @@ async function businessShell(page, { data, calls, holdResponse }) {
   }
   await businessShot(page, "A02", "long-document-narrow-tail");
   console.log("PASS A02 长文多级 Markdown 标题、列表、重点与窄窗滚动");
+
+  // Seed older grants only in this test's isolated SQLite. The real core
+  // still builds the status snapshot and does not execute any permission action.
+  const python = process.env.YUNYI_TEST_PYTHON || "python";
+  const database = path.join(data, "yunyi.sqlite3");
+  const updateTrust = `import sqlite3,sys,json
+with sqlite3.connect(sys.argv[1]) as db:
+ row=db.execute("SELECT value FROM settings WHERE name='execution_trust'").fetchone()
+ print(row[0])
+ if len(sys.argv)>2:
+  db.execute("UPDATE settings SET value=? WHERE name='execution_trust'", (sys.argv[2],))
+`;
+  const originalTrust = JSON.parse(execFileSync(python, ["-c", updateTrust, database], {encoding:"utf8"}));
+  const applyTrustFixture = value => execFileSync(python, ["-c", updateTrust, database, JSON.stringify(value)]);
+  const checkStatus = async (label, covered) => {
+    await editor.fill("查看当前授权");
+    await editor.press("Enter");
+    const trust = page.getByRole("region", {name:"当前执行授权",exact:true});
+    const scope = trust.getByRole("list",{name:"授权范围",exact:true});
+    await scope.waitFor();
+    await page.waitForFunction(({count}) => {
+      const lists = [...document.querySelectorAll("[aria-label='授权范围']")].filter(el=>el.getClientRects().length);
+      const current = lists.at(-1);
+      return !!current && [...current.querySelectorAll("small")].filter(item=>item.textContent==="已授权").length===count;
+    }, {count:covered});
+    const state = trust.locator(".execution-trust-state");
+    assert.equal(await state.innerText(), label, "摘要必须反映当前版本的有效授权，不能把旧版本写成全局授权");
+    assert.equal(await scope.getByText("已授权",{exact:true}).count(),covered);
+    assert.equal(await scope.getByText("未覆盖",{exact:true}).count(),4-covered);
+    assert.equal(await trust.getByRole("button").count(),0,"查看授权不生成审批按钮");
+  };
+  const actions = calls.filter(call => call.method === "surface.act").length;
+  try {
+    await checkStatus("已全局授权",4);
+    const stale = Object.fromEntries(Object.entries(originalTrust.granted).map(([name,version])=>[name,version-1]));
+    applyTrustFixture({...originalTrust, granted:{...stale,files:originalTrust.granted.files}});
+    await checkStatus("部分已授权",1);
+    applyTrustFixture({...originalTrust, granted:stale});
+    await checkStatus("未授权",0);
+    assert.equal(calls.filter(call => call.method === "surface.act").length,actions);
+  } finally {
+    applyTrustFixture(originalTrust);
+  }
+  console.log("PASS C01 只读授权摘要与逐项当前版本一致：全量、部分及全旧版本");
 }
 
 module.exports = { businessShell };

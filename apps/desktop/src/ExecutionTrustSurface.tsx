@@ -16,12 +16,14 @@ const LABELS: Record<string, string> = {
 
 export function ExecutionTrustSurface({ surface, act, busy }: SurfaceBodyProps) {
   const { mode = "status", granted = {}, capabilities = [] } = surface.payload;
-  const authorized = Object.keys(granted).length > 0;
+  const covered = capabilities.filter(({id, version}) => granted[id] === version).length;
+  const authorized = covered > 0 && covered === capabilities.length;
+  const coverageLabel = authorized ? "已全局授权" : covered ? "部分已授权" : "未授权";
   return (
     <section aria-label={TITLES[mode]} className="surface-approval execution-trust">
       <h4>{TITLES[mode]}</h4>
       {mode === "status" && <p className="execution-trust-state"
-        data-authorized={authorized}>{authorized ? "已全局授权" : "未授权"}</p>}
+        data-authorized={authorized}>{coverageLabel}</p>}
       {mode === "revoke" ? (
         <p>云仪将阻止新的本地执行和已授权的后台任务，并尝试停止在途执行。已经发生的操作不会自动恢复。</p>
       ) : (

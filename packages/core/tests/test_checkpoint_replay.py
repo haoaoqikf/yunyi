@@ -48,15 +48,73 @@ def test_interrupted_checkpoint_does_not_advance_and_restarts(store):
     stopping = Event()
     with store.connect() as db:
         save_setting(db, "model", {"id": "p", "model": "m"})
-        mid = message(db, "用户", "会话内容" * 200)
+        mid = message(db, "用户", "会话内容" * 400)
+        reply = message(db, "云仪", "继续整理。", reply_to=mid)
 
     def interrupted(*args, **kwargs):
         stopping.set()
         return json.dumps({"summary": "会话内容", "sources": [mid]})
 
     provider = SimpleNamespace(context_budget=lambda db: ContextBudget(8192), answer=interrupted)
-    assert not checkpoints.compact(store, provider, None, mid + 1, stopping=stopping)
+    assert not checkpoints.compact(store, provider, None, reply + 1, stopping=stopping)
+    assert stopping.is_set()
     reopened = Store(store.path.parent)
     with reopened.connect() as db:
-        assert checkpoints.latest(db, None, mid + 1) is None
-    assert checkpoints.compact(reopened, provider, None, mid + 1)
+        assert checkpoints.latest(db, None, reply + 1) is None
+    assert checkpoints.compact(reopened, provider, None, reply + 1)
+
+
+def test_compaction_does_not_publish_a_checkpoint_after_its_source_is_retired(
+    tmp_path, vault, monkeypatch,
+):
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    observed = []
+
+    def answer(request):
+        prompt = next(row["content"] for row in request["messages"] if row["role"] == "user")
+        payload = json.loads(prompt.split("\n", 1)[1])
+        ids = [row["id"] for row in payload["messages"]]
+        observed.append(ids)
+        if len(observed) == 2:
+            app.handlers["memory.save"](rule="收纳盒改用数字标签", id=memory_id)
+        return {"kind": "text", "text": json.dumps({"summary": "工作已记录", "sources": [ids[-1]]})}
+
+    with FakeProvider("openai", [answer] * 3) as model:
+        app = Service(tmp_path / "history", lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            store, providers = app.store, app.providers
+            app.handlers["provider.save"](
+                config={"name": "回环", "api": "openai", "base_url": model.base_url,
+                        "models": [{"id": "fake", "context_window": 8192}]},
+                key="fixture-key", active_model="fake",
+            )
+            memory_id = app.handlers["memory.save"](rule="收纳盒改用颜色标签")["id"]
+            with store.connect() as db:
+                question = message(db, "用户", "阶段记录" * 320)
+                first = message(db, "云仪", "阶段任务已完成", reply_to=question)
+                source = db.execute("SELECT source FROM memory WHERE id=?", (memory_id,)).fetchone()[0]
+
+            assert checkpoints.compact(store, providers, None, first + 1)
+            with store.connect() as db:
+                old = checkpoints.latest(db, None, first + 1)
+                second = message(db, "用户", "新阶段" * 420)
+                retired = message(db, "云仪", "以前用的标签", reply_to=second,
+                                  detail={"memory_sources": [source]})
+
+            assert not checkpoints.compact(store, providers, None, retired + 1)
+            assert retired in observed[1]
+            with store.connect() as db:
+                assert checkpoints.latest(db, None, retired + 1)["id"] == old["id"]
+                assert db.execute("SELECT COUNT(*) FROM conversation_checkpoint").fetchone()[0] == 1
+
+            assert checkpoints.compact(store, providers, None, retired + 1)
+            assert len(observed) == 3 and retired not in observed[2]
+            with store.connect() as db:
+                latest = checkpoints.latest(db, None, retired + 1)
+                assert (latest["parent"], latest["last_message"]) == (old["id"], second)
+        finally:
+            app.close()

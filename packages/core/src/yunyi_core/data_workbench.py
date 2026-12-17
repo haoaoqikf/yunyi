@@ -13,7 +13,13 @@ from .storage import message
 
 COUNTRIES = {"CHN": "中国", "JPN": "日本", "KOR": "韩国"}
 METRICS = {"gdp": "NY.GDP.PCAP.KD", "gni": "NY.GNP.PCAP.KD"}
-_METRIC = r"人均\s*(?:国内生产总值|GDP|国民总收入|国民收入|GNI)"
+_MEASURE = r"国内生产总值|国民总收入|国民收入|(?<![A-Za-z])(?:GDP|GNI)(?![A-Za-z])"
+_METRIC = rf"人均\s*(?:{_MEASURE})"
+_NOT_LEVEL_WORKBENCH = re.compile(
+    r"名义|当年|现价|人民币|购买力|PPP|报告|工作目录|网页|下载|文件"
+    r"|同比|环比|增速|增长率|增幅|年化|(?<![A-Za-z])(?:YoY|QoQ|MoM|CAGR)(?![A-Za-z])",
+    re.I,
+)
 _COUNTRY = "|".join(COUNTRIES.values())
 _REMOVE = re.compile(rf"(?:把|将)?({_COUNTRY})(?:去掉|移除|删掉|排除)|(?:去掉|移除|排除)({_COUNTRY})")
 _ADD = re.compile(rf"(?:把|将)?({_COUNTRY})(?:加上|加回来)|(?:加上|加入)({_COUNTRY})")
@@ -222,8 +228,11 @@ class DataWorkbenches:
         all_countries = bool(re.search(r"中\s*日\s*韩", normalized))
         countries = [key for key, name in COUNTRIES.items() if all_countries or name in normalized]
         if _START.match(normalized) and metric and len(countries) >= 2:
-            # Narrow pilot: do not silently answer requests for another currency, index or output.
-            if re.search(r"名义|当年|现价|现价美元|人民币|购买力|PPP|报告|工作目录|网页|下载|文件", normalized, re.I):
+            # This shortcut draws one level series per country. Preserve the
+            # full request for the agent if it asks for a derived or second
+            # measure, rather than returning only a level for the first one.
+            measures = {_metric(match[0]) for match in re.finditer(_MEASURE, normalized, re.I)}
+            if len(measures) != 1 or _NOT_LEVEL_WORKBENCH.search(normalized):
                 return None
             end = date.today().year - 1
             period = _RANGE.search(normalized)

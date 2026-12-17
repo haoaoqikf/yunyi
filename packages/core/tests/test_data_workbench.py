@@ -51,3 +51,48 @@ def test_conflicting_annual_observations_do_not_reach_the_workbench_or_cache(tmp
         assert recovered["series"] == {"CHN": [[2022, 100.0]], "JPN": [[2022, 200.0]]}
         assert recovered["failures"] == []
         assert not provider.requests
+
+
+@pytest.mark.parametrize("measure", [
+    "人均GDP同比增速",
+    "人均GDP复合增长率",
+    "人均GDP与人均国民总收入",
+    "人均 GDP 和 GNI",
+])
+def test_level_workbench_does_not_swallow_derived_or_multi_metric_request(tmp_path, vault, monkeypatch, measure):
+    from yunyi_core.service import Service
+
+    request = f"比较中国和日本2020年到2022年的{measure}"
+    calls = []
+
+    def fetch(metric, country, year):
+        calls.append((metric, country))
+        return [[2022, 100.0]]
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    monkeypatch.setattr(data_workbench, "_fetch", fetch)
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": "需要按你指定的完整指标核实数据。"}]) as (app, provider):
+        app.discovery.changed = lambda: None
+        sent = app.handlers["chat.send"](text=request)
+        assert "workbench" not in sent, "单指标水平工作台不能截走整个多指标或增长率请求"
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent["id"])
+        assert "需要按你指定的完整指标核实数据" in answer["body"]
+        assert request in json.dumps(provider.requests[0]["body"], ensure_ascii=False)
+        assert not calls
+        with app.store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM data_workbench").fetchone()[0] == 0
+
+
+def test_single_level_trend_still_opens_local_workbench(tmp_path, vault, monkeypatch):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    monkeypatch.setattr(data_workbench, "_fetch", lambda metric, country, year: [[2022, 100.0]])
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        sent = app.handlers["chat.send"](text="比较中国和日本2020年到2022年的人均GDP增长趋势")
+        snapshot = app.handlers["workbench.get"](id=sent["workbench"])
+        assert snapshot["metric"] == "gdp"
+        assert (snapshot["start"], snapshot["end"]) == (2020, 2022)
+        assert snapshot["countries"] == ["CHN", "JPN"]
+        assert not provider.requests
