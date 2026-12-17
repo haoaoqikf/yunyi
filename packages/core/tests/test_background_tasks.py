@@ -339,3 +339,78 @@ def test_resuming_once_plan_only_restores_unconsumed_schedule(
         assert tasks.get("once")["due"] is None
     finally:
         tasks.close()
+
+
+@pytest.mark.parametrize("kind", ["once", "daily"])
+@pytest.mark.parametrize("start_failed", [True, False])
+def test_only_process_launch_failure_can_retry_original_slot(
+    external_store, vault, monkeypatch, kind, start_failed,
+):
+    at = datetime(2026, 12, 18, 2, tzinfo=timezone.utc)
+    stamp = at - timedelta(minutes=5)
+    monkeypatch.setattr(background, "now", lambda: stamp)
+    trust = ExecutionTrust(external_store)
+    trust.grant(0, {entry["id"]: entry["version"] for entry in trust.snapshot()["capabilities"]})
+    tasks = BackgroundTasks(external_store, trust, vault, lambda *_: None, Event())
+    folder = tasks.directory("launch-retry")
+    folder.mkdir(parents=True)
+    (folder / "v1.ps1").write_text("# test fixture", encoding="utf-8")
+    marker = folder / "ran"
+    launch = background.subprocess.Popen
+    attempts = []
+
+    def sometimes_unavailable(args, **kwargs):
+        attempts.append(stamp)
+        if start_failed and len(attempts) == 1:
+            raise OSError("temporary launcher failure")
+        end = "print(json.dumps({'kind':'silent'}))" if start_failed else "raise SystemExit(7)"
+        script = f"import json; from pathlib import Path; Path('ran').touch(); {end}"
+        return launch([args[0], "-c", script], **kwargs)
+
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable)
+    monkeypatch.setattr(background.subprocess, "Popen", sometimes_unavailable)
+    schedule = {"kind": "once", "at": at.isoformat()} if kind == "once" else {
+        "kind": "daily", "zone": "UTC", "time": "02:00",
+    }
+    tasks.save("launch-retry", "补试启动", "v1.ps1", schedule)
+    try:
+        def wait_running():
+            active = tasks.running.get("launch-retry")
+            if active:
+                active[0].join(5)
+                assert not active[0].is_alive()
+
+        stamp = at
+        tasks.tick()
+        wait_running()
+        first = tasks.get("launch-retry")
+        assert first["runs"][0]["state"] == "失败"
+        next_due = (at + timedelta(days=1)).isoformat() if kind == "daily" else None
+        if not start_failed:
+            assert marker.is_file()
+            assert first["runs"][0]["diagnostic"] == "PowerShell 退出码为 7。"
+            assert first["due"] == next_due
+            stamp += timedelta(minutes=1)
+            tasks.tick()
+            assert attempts == [at]
+            assert len(tasks.get("launch-retry")["runs"]) == 1
+            return
+        assert first["runs"][0]["diagnostic"] == "无法启动 PowerShell。"
+        assert not marker.exists()
+        assert first["due"] == at.isoformat()
+        stamp = at + timedelta(seconds=59)
+        tasks.tick()
+        assert attempts == [at]
+
+        stamp = at + timedelta(seconds=60)
+        tasks.tick()
+        wait_running()
+        assert marker.is_file()
+        latest = tasks.get("launch-retry")
+        assert [(run["state"], run["scheduled"]) for run in latest["runs"]] == [
+            ("完成", at.isoformat()), ("失败", at.isoformat()),
+        ]
+        assert latest["due"] == next_due
+    finally:
+        tasks.close()

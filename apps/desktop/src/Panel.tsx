@@ -64,7 +64,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
 }) {
   const { values, scope, changed, reset, selection, select, interaction } = usePanel();
   const expand = useContext(PanelExpandContext);
-  const publish = usePanelFocus();
+  const focus = usePanelFocus();
   const published = useRef(false);
   const handledInteraction = useRef(0);
   const isStatic = !part.state.length && !part.computed.length;
@@ -93,19 +93,21 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
     [part, values, selection],
   );
   useEffect(() => {
-    if (!publishFocus || publish === null || messageId === undefined || messageId <= 0) return;
-    if (handledInteraction.current === interaction) return;
+    if (!publishFocus || focus === null || messageId === undefined || messageId <= 0) return;
+    if (handledInteraction.current === interaction.id || interaction.focusRevision !== focus.revision()) return;
     if (!changed && selection === null) {
       // 参数还在默认值且没有选中项时，不应把焦点挂在输入框上。
-      handledInteraction.current = interaction;
-      if (published.current) publish(null);
+      handledInteraction.current = interaction.id;
+      if (published.current) focus.publish(null);
       published.current = false;
       return;
     }
     const timer = window.setTimeout(() => {
-      handledInteraction.current = interaction;
+      handledInteraction.current = interaction.id;
+      // A clear or submit after the interaction wins, without altering the panel itself.
+      if (interaction.focusRevision !== focus.revision()) return;
       published.current = true;
-      publish({
+      focus.publish({
         message: messageId,
         block,
         title: part.title,
@@ -116,7 +118,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
       });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [publishFocus, publish, messageId, block, part.title, values, metrics, selection, label, changed, interaction]);
+  }, [publishFocus, focus, messageId, block, part.title, values, metrics, selection, label, changed, interaction]);
 
   return (
     <SelectionContext.Provider value={{ selection, select: point => { select(point); onSelect?.(point); } }}>

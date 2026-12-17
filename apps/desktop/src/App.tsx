@@ -206,6 +206,15 @@ export default function App() {
   }, []);
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
+  const panelFocusRevision = useRef(0);
+  const panelFocusPublisher = useMemo(() => ({
+    publish: setPanelFocus,
+    revision: () => panelFocusRevision.current,
+  }), []);
+  function clearPanelFocus() {
+    panelFocusRevision.current++;
+    setPanelFocus(null);
+  }
   const [input, setInput] = useState(() => {
     try { return sessionStorage.getItem(draftKey) ?? ""; }
     catch { return ""; }
@@ -1642,7 +1651,7 @@ export default function App() {
     setInput("");
     setDrafts([]);
     setFocus(null);
-    setPanelFocus(null);
+    clearPanelFocus();
     setInFlight(count => count + 1);
     setNotice("");
     editor.current?.focus();
@@ -2119,7 +2128,7 @@ export default function App() {
           </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
         <div className="scene-base" hidden={!baseVisible}>
-        <PanelFocusContext.Provider value={setPanelFocus}>
+        <PanelFocusContext.Provider value={panelFocusPublisher}>
           <PanelExpandContext.Provider value={contentHost.panelPreview}>
           <ActiveResourcePreview.Provider value={contentHost.resourcePreview}>
         {!focusedPreview && !utility && !transcript && workspacePending &&
@@ -2480,7 +2489,7 @@ export default function App() {
                 <Button variant="bare"
                   className="reference panel-focus"
                   type="button"
-                  onClick={() => setPanelFocus(null)}
+                  onClick={clearPanelFocus}
                   aria-label="移除界面焦点"
                 >
                   界面：{panelFocus.label} ×

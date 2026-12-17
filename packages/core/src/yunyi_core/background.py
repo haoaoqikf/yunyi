@@ -479,7 +479,8 @@ class BackgroundTasks:
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                 )
             except OSError:
-                self._settle(row, run, "失败", None, diagnostic="无法启动 PowerShell。")
+                self._settle(row, run, "失败", None, diagnostic="无法启动 PowerShell。",
+                             retry_slot=not manual)
                 raise
             return process
 
@@ -548,7 +549,7 @@ class BackgroundTasks:
             raise ValueError("invalid delivery")
         return result
 
-    def _settle(self, row, run, state, result, trust_revision=None, *, diagnostic=None):
+    def _settle(self, row, run, state, result, trust_revision=None, *, diagnostic=None, retry_slot=False):
         alert = None
         with self.store.connect() as db:
             is_event = result is not None and result["kind"] == "event"
@@ -565,6 +566,10 @@ class BackgroundTasks:
                     state, result, diagnostic = "已停止", None, None
             db.execute("UPDATE background_run SET state=?,finished=CURRENT_TIMESTAMP,result=?,diagnostic=? WHERE id=?",
                        (state, json.dumps(result, ensure_ascii=False) if result is not None else None, diagnostic, run))
+            if retry_slot:
+                # 只有确定未启动进程才恢复同一期；已执行的脚本可能有副作用。
+                db.execute("UPDATE background_task SET due=? WHERE id=? AND revision=? AND state='启用'",
+                           (row["due"], row["id"], row["revision"]))
             if state == "完成" and result and is_event:
                 alert = observation.record(db, row, run, result)
                 use_capability(db, "observe")

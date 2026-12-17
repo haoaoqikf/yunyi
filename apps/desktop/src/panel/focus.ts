@@ -3,10 +3,13 @@
 import { createContext, useContext } from "react";
 import type { PanelFocus } from "../client";
 
-export type PublishPanelFocus = (focus: PanelFocus | null) => void;
+type PanelFocusPublisher = {
+  publish: (focus: PanelFocus | null) => void;
+  revision: () => number;
+};
 
-export const PanelFocusContext = createContext<PublishPanelFocus | null>(null);
+export const PanelFocusContext = createContext<PanelFocusPublisher | null>(null);
 
-export function usePanelFocus(): PublishPanelFocus | null {
+export function usePanelFocus(): PanelFocusPublisher | null {
   return useContext(PanelFocusContext);
 }

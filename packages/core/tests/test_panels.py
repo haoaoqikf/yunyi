@@ -253,7 +253,7 @@ def test_send_stores_and_prepare_injects_focus(store):
         "label": "复利估算：10 年",
     }
     chat = Conversation(store, None, lambda *_: None, None)
-    chat._answer = lambda mid: None
+    chat._answer = lambda mid, _token: chat._release(mid)
     result = chat.send("如果改成 5 年呢", focus=focus)
     with store.connect() as db:
         stored = db.execute(
@@ -700,3 +700,39 @@ def test_separate_charts_in_one_panel_keep_their_distinct_axis_units():
     panel = compile({"type": "panel", "title": "销售规模", "layout":
                      {"type": "row", "children": [node("费用", "元"), node("订单", "笔")]}})
     assert [chart["y"]["unit"] for chart in panel["layout"]["children"]] == ["元", "笔"]
+
+
+@pytest.mark.parametrize("repair_format", ["tool", "text", "malformed", "wrong-kind", "bad-edge"])
+def test_native_diagram_repair_keeps_primary_answer_and_validates_all_formats(tmp_path, vault, repair_format):
+    from support import harness
+    from yunyi_core.replies import _FLOW
+
+    original_text = "先核对目录，再决定保存位置。"
+    broken = copy.deepcopy(_FLOW)
+    broken["layout"]["nodes"][0]["shape"] = "unsupported"
+    diagram = {key: value for key, value in copy.deepcopy(_FLOW["layout"]).items() if key != "type"}
+    candidate = {"diagrams": [diagram]}
+    if repair_format == "wrong-kind":
+        diagram["kind"] = "architecture"
+    if repair_format == "bad-edge":
+        diagram["edges"][0]["to"] = "unavailable"
+    repair = (
+        {"kind": "tool", "name": "repair_native_diagram", "args": candidate}
+        if repair_format == "tool" else {"kind": "text", "text":
+            "一段非 JSON 的任意文字" if repair_format == "malformed" else json.dumps(candidate, ensure_ascii=False)}
+    )
+    steps = [{"kind": "text", "text": json.dumps({"body": original_text, "component": broken}, ensure_ascii=False)},
+             repair]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        sent = app.handlers["chat.send"](text="用内置面板画一个流程图，不要生成网页。")["id"]
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        assert len(provider.requests) == 2
+        tool_names = {tool["function"]["name"] for tool in provider.requests[1]["body"]["tools"]}
+        assert tool_names == {"repair_native_diagram"}
+        assert original_text in answer["body"]
+        assert "一段非 JSON 的任意文字" not in answer["body"]
+        if repair_format in {"tool", "text"}:
+            part, = answer["detail"]["components"]
+            assert part["layout"] == _FLOW["layout"]
+        else:
+            assert not answer["detail"].get("components")

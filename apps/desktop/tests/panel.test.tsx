@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Panel, PanelNode } from "../src/client";
@@ -158,7 +158,7 @@ it("表格行与时间线可以选中", () => {
 it("操作后把参数与读数交给焦点上送", async () => {
   const publish = vi.fn();
   render(
-    <PanelFocusContext.Provider value={publish}>
+    <PanelFocusContext.Provider value={{publish, revision: () => 0}}>
       <PanelCard part={panel} messageId={7} />
     </PanelFocusContext.Provider>,
   );
@@ -173,6 +173,27 @@ it("操作后把参数与读数交给焦点上送", async () => {
   const focus = publish.mock.calls.at(-1)?.[0];
   expect(focus.label).toContain("复利估算");
   expect(focus.metrics[0]).toEqual({ label: "累计本金", text: "¥1,440,000" });
+});
+
+it("清除已预约的焦点发布，但保留面板状态和之后的主动操作", () => {
+  vi.useFakeTimers();
+  try {
+    let revision = 0;
+    const publish = vi.fn();
+    render(<PanelFocusContext.Provider value={{publish, revision: () => revision}}>
+      <PanelCard part={panel} messageId={7} />
+    </PanelFocusContext.Provider>);
+    const years = screen.getByLabelText("年限") as HTMLInputElement;
+    fireEvent.change(years, { target: { value: "24" } });
+    revision++;
+    act(() => vi.advanceTimersByTime(120));
+    expect(publish).not.toHaveBeenCalled();
+    expect(years.value).toBe("24");
+    fireEvent.change(years, { target: { value: "25" } });
+    act(() => vi.advanceTimersByTime(120));
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish.mock.calls[0][0].state.years).toBe(25);
+  } finally { vi.useRealTimers(); }
 });
 
 it("未知节点不会阻止同一面板的有效节点渲染", () => {

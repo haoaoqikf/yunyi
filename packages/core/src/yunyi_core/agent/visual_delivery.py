@@ -144,6 +144,28 @@ def diagram_blocks(rejected, kinds):
             and layout.get("type") == "diagram" and layout.get("kind") in kinds]
 
 
+def _repair_diagrams(output):
+    """Treat a provider's text JSON as data, never as new reply content."""
+    if isinstance(output, str):
+        if len(output) > 20000:
+            return None
+        try:
+            output = json.loads(output)
+        except (ValueError, RecursionError):
+            return None
+        # Some compatible providers echo the familiar native panel envelope
+        # instead of returning the repair tool call. Only take its diagram.
+        if isinstance(output, dict) and set(output) <= {"body", "component"}:
+            panel = output.get("component")
+            if not isinstance(panel, dict) or panel.get("type") != "panel":
+                return None
+            layout = panel.get("layout")
+            if not isinstance(layout, dict) or layout.get("type") != "diagram":
+                return None
+            return [{key: value for key, value in layout.items() if key != "type"}]
+    return output["diagrams"] if isinstance(output, dict) and set(output) == {"diagrams"} else None
+
+
 async def repair_diagram(ctx, resources, run, request, *, body, candidate, issues, allowed, budget, token):
     """补图调用只持有原任务证据和一个输出结构，不拥有任何业务工具。"""
     layout = candidate["layout"]
@@ -168,10 +190,12 @@ async def repair_diagram(ctx, resources, run, request, *, body, candidate, issue
     outputs = [ToolOutput(output, name="repair_native_diagram", strict=False)]
     if allowed:
         outputs.append(ToolOutput(DiagramNeedsWeb, name="diagram_requires_web", strict=False))
+    outputs.append(str)
     repair = Agent(ctx.model, output_type=outputs, retries=0, instructions=(
         "只补做被拒绝的图。禁止重新执行任务、读取文件、虚构或静默遗漏用户要求的数据。"
         "根据原问题和已有证据补齐字段。用户没要逐项展开，就用核心层级与依赖画一张总览，"
-        "详细清单留在原正文；要求全部细节时，可分成总览和分图。"
+        "详细清单留在原正文；要求全部细节时，可分成总览和分图。优先调用 repair_native_diagram；"
+        "接口无法提交工具结果时，直接返回相同的 diagrams JSON，不加解释。"
         + ("必要细节无法用内置图表达时，交替代网页所需的事实和排布。" if allowed
            else "用户不允许网页，只提交内置图；若确实不能完整表达，不得假装完整。")
     ))
@@ -199,7 +223,7 @@ async def repair_diagram(ctx, resources, run, request, *, body, candidate, issue
         return await fallback()
     if isinstance(result.output, DiagramNeedsWeb):
         return await fallback(result.output.brief)
-    diagrams = result.output.get("diagrams")
+    diagrams = _repair_diagrams(result.output)
     if not isinstance(diagrams, list) or not 1 <= len(diagrams) <= 3:
         return await fallback()
     cards = []

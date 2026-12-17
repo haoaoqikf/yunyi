@@ -79,23 +79,71 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await page.getByRole("menuitemcheckbox", { name: "数据", exact: true }).click();
   const series = graph.getByRole("table", { name: "图表数据" });
   const selection = series.getByRole("row").nth(2).getByRole("button", { name: /^选择 .*60$/ });
-  await selection.click();
-  const selectedText = await graph.locator(".panel-selection").innerText();
-  assert.match(selectedText, /60/);
   const previousFocus = page.getByRole("button", { name: "移除界面焦点", exact: true });
   await previousFocus.waitFor();
-  await previousFocus.press("Enter");
-  await previousFocus.waitFor({ state: "detached" });
+  assert.match(await previousFocus.innerText(), /30 年/);
+  assert.doesNotMatch(await previousFocus.innerText(), /已选/);
+  // Widen the real 120 ms focus window just for this comparison; user and chart
+  // interactions still run through the production DOM and PanelShell.
+  const holdPanelFocus = () => page.evaluate(() => {
+    const schedule = window.setTimeout, cancel = window.clearTimeout;
+    let ticket = -1;
+    const pending = new Map();
+    window.__yunyiPendingFocus = pending;
+    window.setTimeout = (fn, delay, ...args) => {
+      if (delay !== 120 || typeof fn !== "function") return schedule(fn, delay, ...args);
+      const id = ticket--;
+      pending.set(id, () => fn(...args));
+      return id;
+    };
+    window.clearTimeout = id => { if (!pending.delete(id)) cancel(id); };
+    window.__yunyiReleaseFocus = () => {
+      window.setTimeout = schedule;
+      window.clearTimeout = cancel;
+      const callbacks = [...pending.values()];
+      pending.clear();
+      for (const callback of callbacks) callback();
+      window.__yunyiReleaseFocus = null;
+    };
+  });
+  const releasePanelFocus = () => page.evaluate(() => window.__yunyiReleaseFocus?.());
+  await holdPanelFocus();
+  try {
+    await selection.click();
+    assert.match(await graph.locator(".panel-selection").innerText(), /60/);
+    await page.waitForFunction(() => window.__yunyiPendingFocus.size > 0);
+    await previousFocus.press("Enter");
+    await previousFocus.waitFor({ state: "detached" });
+  } finally {
+    await releasePanelFocus();
+  }
+  await settle();
+  assert.equal(await previousFocus.count(), 0, "移除焦点后，迟到的选点不能重新挂回输入框");
   await selection.click();
   await previousFocus.waitFor(); // 主动再选同一点仍然是一次新的上下文选择。
-
+  assert.match(await previousFocus.innerText(), /已选.*60/);
   const command = "展开刚才的对比图";
   const probe = holdResponse(r => r.method === "chat.send" && r.params.text === command);
+  const nextSelection = series.getByRole("row").nth(3).getByRole("button", { name: /^选择 .*90$/ });
+  let selectedText;
+  await holdPanelFocus();
   try {
+    await nextSelection.focus();
+    await nextSelection.press("Enter");
+    await graph.locator(".panel-selection").filter({ hasText: /90/ }).waitFor();
+    selectedText = await graph.locator(".panel-selection").innerText();
+    await page.waitForFunction(() => window.__yunyiPendingFocus.size > 0);
     await send(command);
     const req = await probe.arrived;
     assert.equal(req.result?.presentation?.message, original.id, "对话指令只引用登记的原面板");
-  } finally { probe.release(); }
+    await previousFocus.waitFor({ state: "detached" });
+    await releasePanelFocus();
+    await settle();
+    assert.equal(await previousFocus.count(), 0, "发送后，迟到的选点不能重新挂回输入框");
+  } finally {
+    await releasePanelFocus();
+    probe.release();
+  }
   await comparison.waitFor();
   await slider(comparison).waitFor();
   assert.equal(await page.getByRole("slider", { name: "试算年限", exact: true }).count(), 1);
