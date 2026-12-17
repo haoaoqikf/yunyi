@@ -1,7 +1,7 @@
 const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 
-async function progress(page) {
+async function progress(page, {holdResponse}) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const input = page.getByRole("textbox", { name: "消息", exact: true });
   async function send(text) {
@@ -85,8 +85,22 @@ async function progress(page) {
   assert.equal(await pending.getByRole("button", { name: "停止",exact:true }).count(),0);
   assert.equal(await pending.getByRole("button",{name:"执行过程",exact:true}).count(),0);
   assert.equal(await slider.inputValue(), "3");
-  await stop.click();
+  const heldStop = holdResponse(({method})=>method==="chat.stop", {holdEvents:true});
+  await stop.press("Enter");
+  await heldStop.arrived;
+  const focusedImmediately = await input.evaluate(el=>el===document.activeElement);
+  try {
+    await slider.focus();
+    assert(await page.evaluate(()=>document.activeElement?.tagName==="IFRAME"),
+      "停止请求尚未返回时，应可继续操作网页");
+  } finally { heldStop.release(); }
   await pending.getByText("回答中断", { exact: true }).waitFor();
+  await page.waitForFunction(() => document.querySelector(".command-status")?.getAttribute("data-active")!=="true");
+  // Allow completion callbacks from the local timeline refresh to run.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert(await page.evaluate(()=>document.activeElement?.tagName==="IFRAME"),
+    "停止响应不能抢走用户后来选择的网页控件焦点");
+  assert(focusedImmediately,"按 Enter 停止时立即把焦点交回输入框");
   assert.equal(await slider.inputValue(), "3", "停止指令不得重新挂载或清除已保存的预览");
   assert.equal(await stop.count(), 0);
   await businessShot(page, "A04", "stopped-preserving-preview");

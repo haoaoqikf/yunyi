@@ -468,7 +468,7 @@ async function main() {
           },
         });
       } else if (runProgress) {
-        await require("../scenarios/progress.cjs").progress(page);
+        await require("../scenarios/progress.cjs").progress(page, {holdResponse});
       } else if (soloGroup) {
         await require("../scenarios/solo-charts.cjs").runSoloCharts(page, data, soloGroup);
       } else if (pairGroup) {

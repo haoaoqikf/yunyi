@@ -49,3 +49,38 @@ def test_model_can_only_select_known_content_and_closed_layout():
                                "https://example.org/\n","https://example.org\\@example.test"])
 def test_external_target_validation(url):
     assert http_url(url) is None
+
+
+def test_known_content_limits_count_unique_versions_of_the_requested_type(tmp_path, vault, monkeypatch):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    try:
+        with app.store.connect() as db:
+            doc_source = message(db, "云仪", "旧报告")
+            older_source = message(db, "云仪", "原始指标")
+            newer_source = message(db, "云仪", "后续数据")
+        doc = app.resources.register_for_message(doc_source, b"notes", "报告.txt")
+        older = app.resources.register_for_message(older_source, b"x,y\n1,2", "原始指标.CSV")
+        latest = app.resources.register_for_message(newer_source, b"x,y\n4,5", "后续数据.csv")
+        opener = app.handlers["workspace.open_content"]
+        target = {"kind": "resource", "id": latest["id"], "version": latest["version"]}
+        for _ in range(64):
+            reopened = opener(text="打开这个表格", kind="table", target=target)
+
+        tables = opener(text="找以前的表格", kind="table")["choices"]
+        assert [(c["target"]["resource"]["id"], c["source"]) for c in tables] == [
+            (latest["id"], reopened["id"]), (older["id"], older_source),
+        ]
+        docs = opener(text="找以前的报告", kind="document")["choices"]
+        assert [(c["target"]["resource"]["id"], c["source"]) for c in docs] == [
+            (doc["id"], doc_source),
+        ]
+        first = tables[1]["target"]["resource"]
+        reopened = opener(text="打开原始指标", kind="table",
+                          target={"kind": "resource", "id": first["id"], "version": first["version"]})
+        assert reopened["target"]["resource"] == first
+        assert app.resources.read(first["id"], first["version"]) == b"x,y\n1,2"
+    finally:
+        app.close()

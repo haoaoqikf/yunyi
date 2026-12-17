@@ -2426,10 +2426,9 @@ export default function App() {
           question={activeCommand} step={activeStep(activeCommand)}
           waiting={foregroundWaiting} count={activeCommands.length}
           background={backgroundHandoff}
-          onStop={async id=>{
-            const confirmed=await stopReply(id);
+          onStop={id=>{
             editor.current?.focus({preventScroll:true});
-            return confirmed;
+            return stopReply(id);
           }}
           onTasks={()=>openUtility({kind:"tasks"})}
           onBackground={key=>openUtility({kind:"background",task:key.slice(key.indexOf(":")+1),visit:++utilityVisit.current})} />

@@ -34,26 +34,36 @@ def category(view):
     if view["kind"] == "web":
         return "web"
     ref = view["resource"]
-    if ref["kind"] == "web":
+    return _resource_category(ref["kind"], ref["name"])
+
+
+def _resource_category(kind, name):
+    if kind == "web":
         return "web"
-    if PurePath(ref["name"]).suffix.lower() in {".csv", ".xlsx"} and ref["kind"] == "document":
+    if kind == "document" and PurePath(name).suffix.lower() in {".csv", ".xlsx"}:
         return "table"
-    return "document" if ref["kind"] in {"pdf", "document", "code"} else "any"
+    return "document" if kind in {"pdf", "document", "code"} else "any"
 
 
 def known_targets(db, kind):
     # Bound the selector. URLs are from recorded conversation, not a model's
     # free-form tool argument. The client does not execute them until selected.
     views = {}
-    rows = db.execute("""SELECT r.id,v.version,v.name,v.kind,mr.message,m.created
-        FROM message_resource mr JOIN resource r ON r.id=mr.resource
-        JOIN resource_version v ON v.id=r.id AND v.version=mr.version
+    # Count each eligible version once, using its latest complete association.
+    db.create_function("navigation_category", 2, _resource_category, deterministic=True)
+    rows = db.execute("""WITH eligible AS (
+        SELECT v.id,v.version,v.name,v.kind,MAX(m.id) AS message
+        FROM resource_version v JOIN message_resource mr ON mr.resource=v.id AND mr.version=v.version
         JOIN message m ON m.id=mr.message
-        WHERE m.status='完成' ORDER BY mr.message DESC LIMIT 60""").fetchall()
+        WHERE m.status='完成' AND (?='any' OR navigation_category(v.kind,v.name)=?)
+        GROUP BY v.id,v.version
+        ORDER BY message DESC,v.id,v.version LIMIT 60
+    )
+    SELECT eligible.*,m.created FROM eligible JOIN message m ON m.id=eligible.message
+    ORDER BY eligible.message DESC,eligible.id,eligible.version""", (kind, kind)).fetchall()
     for row in rows:
         view = resource_view(row)
-        if kind in ("any", category(view)):
-            views.setdefault(("resource", row["id"], row["version"]), (view, row["name"], row["message"], row["created"]))
+        views[("resource", row["id"], row["version"])] = (view, row["name"], row["message"], row["created"])
     if kind in ("any", "web"):
         for row in db.execute("""SELECT id,body,created FROM message WHERE status='完成'
                 AND role IN ('用户','云仪') ORDER BY id DESC LIMIT 36"""):
