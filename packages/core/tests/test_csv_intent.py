@@ -165,3 +165,52 @@ def test_csv_workbench_saves_row_specific_timestamp_error_instead_of_wrong_chart
         assert not failed["rows"] and not failed.get("visual")
     finally:
         service.close()
+
+
+@pytest.mark.parametrize("mode", ["group", "time", "target"])
+@pytest.mark.parametrize("lossy", [True, False])
+def test_csv_workspace_never_draws_values_that_lose_precision(tmp_path, vault, monkeypatch, mode, lossy):
+    from base64 import b64encode
+    from hashlib import sha256
+
+    from support import harness
+    from yunyi_core.service import Service
+
+    amounts = ["90000000000000.000001", "90000000000000.000002"] if lossy else ["0.1", "-2.05"]
+    target = amounts if mode == "target" else ["2", "3"]
+    actual = ["1", "2"] if mode == "target" else amounts
+    raw = (f"时间,数额,目标\n2026-01-01T00:00:00Z,{actual[0]},{target[0]}\n"
+           f"2026-01-01T01:00:00Z,{actual[1]},{target[1]}\n").encode()
+    options = {**initial_selection(""), "group": "时间", "value": "数额"}
+    if mode == "time":
+        options["bucket"] = "60"
+    if mode == "target":
+        options["target"] = "目标"
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        opened = app.handlers["chat.send"](text="打开 CSV 工作台", structured_files=[
+            {"name": "审计.csv", "content_base64": b64encode(raw).decode()},
+        ])
+        workspace_id = opened["structured"]
+        panel = _wait_for_workspace(app.supply_analyses, workspace_id)
+        app.handlers["structured.action"](id=workspace_id, version=panel["version"], action="csv_view", payload=options)
+        updated = _wait_for_workspace(app.supply_analyses, workspace_id)
+        saved = app.handlers["structured.get"](id=workspace_id, version=updated["version"])["structuredAnalyses"][0]
+
+        amount_key = "target" if mode == "target" else "value"
+        assert [row["values"][amount_key] for row in saved["rows"]] == amounts
+        for index, row in enumerate(saved["rows"]):
+            evidence, = row["evidence"]
+            assert evidence["sha256"] == sha256(raw).hexdigest()
+            assert evidence["locator"] == f"CSV 第 {index + 2} 行"
+            assert amounts[index] in evidence["excerpt"]
+        if lossy:
+            assert not saved.get("visual") and not saved.get("visualEvidence")
+            assert "图表无法保留这些数值的精度" in saved["summary"]
+        else:
+            chart = saved["visual"]["layout"]
+            assert chart["series"][1 if mode == "target" else 0]["values"] == [0.1, -2.05]
+            assert len(saved["visualEvidence"]) == 2
+        assert not provider.requests

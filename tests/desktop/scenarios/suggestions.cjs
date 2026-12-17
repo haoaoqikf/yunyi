@@ -78,6 +78,32 @@ async function suggestions(page, { calls, data, events, python }) {
   await task.getByRole("button", { name: "立即运行" }).click();
   await task.getByText(/当前使用率：77%；阈值：90%/).waitFor({timeout:12000});
   await task.getByText(/上次：完成/).waitFor();
+  await page.evaluate(() => {
+    const tauri = window.__TAURI_INTERNALS__;
+    const invoke = tauri.invoke;
+    tauri.invoke = (cmd, args) => {
+      if (cmd === "core_request" && args.request.method === "background.get") {
+        return Promise.reject(new Error("验收：记录暂时无法读取"));
+      }
+      return invoke(cmd, args);
+    };
+    window.__resumeBackgroundReads = () => { tauri.invoke = invoke; };
+  });
+  const readFailure = task.getByRole("status").filter({hasText:"验收：记录暂时无法读取"});
+  try {
+    await readFailure.waitFor();
+    assert(await task.getByText(/当前使用率：77%；阈值：90%/).isVisible(),
+      "暂时读取失败不能把上次成功加载的观察结果藏起来");
+    assert(await task.getByRole("list", {name:"最近运行",exact:true}).isVisible());
+    assert.match(await readFailure.innerText(), /仍显示上次记录/);
+    assert(await task.getByRole("button", {name:"停止计划",exact:true}).isDisabled(),
+      "只读旧快照期间不可停止计划");
+  } finally {
+    await page.evaluate(() => window.__resumeBackgroundReads());
+  }
+  await readFailure.waitFor({state:"hidden"});
+  assert(await task.getByText(/当前使用率：77%；阈值：90%/).isVisible());
+  assert(await task.getByRole("button", {name:"停止计划",exact:true}).isEnabled());
   await businessShot(page, "T04", "background-workspace");
   const size = page.viewportSize();
   await page.setViewportSize({width:390,height:825});

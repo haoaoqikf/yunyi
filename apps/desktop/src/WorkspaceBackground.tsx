@@ -155,7 +155,10 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
             <Disclosure indicator={false} label={<><span aria-hidden="true">›</span>运行记录</>} open={open} onOpenChange={value => {
               setDetail(undefined); setReadError(""); setSelected(value ? task.id : "");
             }}>
-              {open && (readError ? <p role="status">读取失败：{readError}</p> : !current ? <p role="status">{online ? "正在读取…" : "重新连接后可查看运行记录。"}</p> : <>
+              {open && readError && <p role="status">
+                {current ? "暂时无法刷新，仍显示上次记录：" : "读取失败："}{readError}
+              </p>}
+              {open && (!current ? !readError && <p role="status">{online ? "正在读取…" : "重新连接后可查看运行记录。"}</p> : <>
                 <h4>最近运行</h4>
                 {current.runs.length ? <ul aria-label="最近运行">{current.runs.map(run => <li key={run.id}>
                   <div className="workspace-task-info"><strong>{run.state}</strong>
@@ -170,7 +173,7 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
                   </li>)}</ul></>}
                 <div className="workspace-task-actions">
                   {task.source !== null && <Button variant="quiet" onClick={() => onReply(task.source!)}>查看规则</Button>}
-                  {task.state !== "已停止" && <Button variant="quiet" disabled={disabled}
+                  {task.state !== "已停止" && <Button variant="quiet" disabled={disabled || Boolean(readError)}
                     onClick={() => void act(task, "stop")}>停止计划</Button>}
                 </div>
               </>)}

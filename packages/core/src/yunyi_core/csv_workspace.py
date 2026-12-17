@@ -17,6 +17,7 @@ ACTION_LABELS = {"csv_view": "应用 CSV 筛选和汇总"}
 MAX_ROWS = 5000
 VISIBLE_ROWS = 80
 EVIDENCE_PER_ROW = 20
+_CHART_PRECISION_NOTE = "\n图表无法保留这些数值的精度；请查看下方明细和原始依据。"
 _FIELDS = ("group", "value", "subtract", "target", "filter", "equals", "bucket", "currencyUnit")
 _COLUMN_FIELDS = _FIELDS[:5]
 _CURRENCY = re.compile(r"[(（](万元|元)[)）]$")
@@ -192,6 +193,18 @@ def _format(value):
     return raw.rstrip("0").rstrip(".") if "." in raw else raw
 
 
+def _chart_values(values):
+    # The browser draws double-precision numbers, while the workbench table
+    # retains exact decimal strings. Do not silently round chart values on handoff.
+    result = []
+    for value in values:
+        plotted = None if value is None else float(value)
+        if plotted is not None and Decimal(str(plotted)) != value:
+            return None
+        result.append(plotted)
+    return result
+
+
 def _number(value, column, line):
     value = value.strip()
     if not value:
@@ -301,7 +314,7 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
         label = start.isoformat(timespec="minutes").replace("T", " ").replace("+00:00", "Z")
         value = (entry["sum"] / entry["count"]).quantize(Decimal("0.000001")) if entry["count"] else None
         labels.append(label)
-        averages.append(float(value) if value is not None else None)
+        averages.append(value)
         rows.append({"key": hashlib.sha256(label.encode()).hexdigest(),
                      "values": {"group": label, "value": _format(value) if value is not None else "—",
                                 "count": str(entry["count"])},
@@ -324,12 +337,16 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
             "bucketMinutes": minutes,
         }
     if 2 <= len(rows) <= 24 and any(value is not None for value in averages):
+        values = _chart_values(averages)
+        if values is None:
+            result["summary"] += _CHART_PRECISION_NOTE
+            return result
         # Bars do not imply a continuous value across intervals with no observations.
         result["visual"] = {"type": "panel", "title": "分时均值", "layout": {
             "type": "chart", "kind": "bar", "title": "分时均值", "x": {"label": "窗口起点（UTC）"},
             "y": {"label": _trim(_CURRENCY.sub("", measure) if currency else measure, 24),
                   **({"unit": currency} if currency else {})}, "categories": labels,
-            "series": [{"label": "平均值", "values": averages}], "select": "point"}}
+            "series": [{"label": "平均值", "values": values}], "select": "point"}}
         result["visualEvidence"] = [{"path": "", "index": i, "rowKey": row["key"]} for i, row in enumerate(rows)]
     return result
 
@@ -448,7 +465,13 @@ def project(sources, selection, read):
     names = [category or "（空白）" for category in buckets]
     if (group and 2 <= len(buckets) <= 24 and inputs and len(names) == len(set(names))
             and all(len(name) <= 40 for name in names)):
-        valid = list(buckets.values())
+        totals = _chart_values(b["amount"] if b["count"] else None for b in buckets.values())
+        targets = (_chart_values(b["plan"] if b["plans"] else None for b in buckets.values())
+                   if target else [])
+        if totals is None or targets is None:
+            result["summary"] += _CHART_PRECISION_NOTE
+            return result
+
         def chart_label(column):
             return _CURRENCY.sub("", column) if currency else column
 
@@ -456,10 +479,10 @@ def project(sources, selection, read):
         if subtract:
             metric_label += f" − {chart_label(subtract)}"
         series = [{"label": _trim(f"汇总 · {metric_label}", 60) if target else "汇总",
-                   "values": [float(b["amount"]) if b["count"] else None for b in valid]}]
+                   "values": totals}]
         if target:
             series.append({"label": _trim(f"对照 · {chart_label(target)}", 60),
-                           "values": [float(b["plan"]) if b["plans"] else None for b in valid]})
+                           "values": targets})
         # When one measured column is plotted, keep its declared header: a
         # label such as 负荷（兆瓦） must not become the unitless “数值”.
         axis_label = metric_label if not target and not subtract else "数值"
