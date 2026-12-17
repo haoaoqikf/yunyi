@@ -1,4 +1,5 @@
 from support import harness
+import pytest
 
 
 AXIS = {"key": "all", "label": "年份", "categories": ["2020", "2021", "2022"]}
@@ -94,7 +95,8 @@ def test_batch_reuses_one_public_source_for_both_charts(tmp_path, vault, monkeyp
         assert len([entry for entry in provider.requests if entry["body"].get("stream")]) == 2
 
 
-def test_registered_public_series_overrides_wrong_model_numbers(tmp_path, vault, monkeypatch):
+@pytest.mark.parametrize("declared_units", [True, False])
+def test_registered_public_series_overrides_wrong_model_numbers(tmp_path, vault, monkeypatch, declared_units):
     from yunyi_core import discovery_datasets
 
     url = "https://api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD?date=2020:2022&format=json"
@@ -109,9 +111,11 @@ def test_registered_public_series_overrides_wrong_model_numbers(tmp_path, vault,
 
     monkeypatch.setattr(discovery_datasets, "read_public_indicator", read_public_indicator)
     question = f"只用这次读取到的记录，给我两张内置图：中国GDP和同比增长率，保留两位。\n{url}"
-    bar = {**BAR, "title": "中国 GDP", "unit": "万亿美元",
+    bar_unit, rate_unit = ("万亿美元", "%") if declared_units else ("", "")
+    bar = {**BAR, "title": "中国 GDP", "unit": bar_unit,
            "series": [{"label": "中国", "values": [999, 999, 999]}]}
-    line = {**LINE, "title": "GDP 同比增长率", "series": [{"label": "中国", "values": [999, 999]}]}
+    line = {**LINE, "title": "GDP 同比增长率", "unit": rate_unit,
+            "series": [{"label": "中国", "values": [999, 999]}]}
     steps = [
         {"kind": "tool", "name": "web_fetch", "args": {"url": url}},
         batch([bar, line], [AXIS, GROWTH_AXIS], summary="增长 999%。"),
@@ -125,10 +129,12 @@ def test_registered_public_series_overrides_wrong_model_numbers(tmp_path, vault,
         schema = next(tool["function"] for tool in request["tools"] if tool["function"]["name"] == "deliver_chart_group")
         assert '"values"' not in json.dumps(schema["parameters"])
         assert url in reply["body"] and "999" not in reply["body"], reply
-        assert [part["layout"]["series"][0]["values"] for part in reply["detail"]["components"]] == [
-            [3, 4, 5], [33.33, 25],
-        ]
         parts = reply["detail"]["components"]
+        assert [part["layout"]["y"]["unit"] for part in parts] == [bar_unit or "美元", "%"]
+        assert [part["layout"]["series"][0]["values"] for part in parts] == [
+            [3, 4, 5] if declared_units else [3_000_000_000_000, 4_000_000_000_000, 5_000_000_000_000],
+            [33.33, 25],
+        ]
         assert len(parts[0]["period_binding"]) == 24
         assert parts[0]["period_binding"] == parts[1]["period_binding"]
         assert all(card["layout"]["select"] == "point" for card in parts)

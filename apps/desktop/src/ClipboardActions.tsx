@@ -200,6 +200,11 @@ export function CopyContextMenu() {
         event.preventDefault();
         event.stopPropagation();
         close(true);
+      } else if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
+        && event.key.toLowerCase() === "c" && node.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) void copy();
       } else if (event.key === "Tab") {
         close(true);
       }

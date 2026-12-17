@@ -83,6 +83,10 @@ def verified_chart_values(request, fetch, output_charts):
         if ("人均" in node["title"] and not per_capita
                 or per_capita and re.search(r"总量|总额", node["title"])):
             return None
+        if not unit:
+            # The provider may leave a valid axis unit blank. A computed rate
+            # has a known unit; a level inherits only a verified source unit.
+            unit = "%" if growth or observations.unit == "%" else "美元" if usd else ""
         if growth and (not _GROWTH.search(request) or unit not in {"%", "％", "百分比"}):
             return None
         # A published annual growth rate is already a period comparison.
@@ -114,6 +118,7 @@ def verified_chart_values(request, fetch, output_charts):
         if sum(value is not None for value in values) < 2:
             return None
         checked = deepcopy(node)
+        checked["y"]["unit"] = unit
         checked["series"][0]["values"] = values
         result.append(checked)
     return result

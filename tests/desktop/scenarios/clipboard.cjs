@@ -62,6 +62,19 @@ async function clipboard(page, { alreadyDelivered = false } = {}) {
   await menu.waitFor({ state: "detached" });
   await paste(expected);
 
+  await editor.fill("前缀选中的草稿后缀");
+  await editor.focus();
+  await editor.evaluate(node => node.setSelectionRange(2, 7));
+  // The app opens this same context menu from a keyboard context-menu event.
+  await editor.dispatchEvent("contextmenu", { button: 2, clientX: 0, clientY: 0 });
+  await item.waitFor();
+  await page.waitForFunction(node => node === document.activeElement, await item.elementHandle());
+  await item.press("Control+C");
+  await menu.waitFor({ state: "detached", timeout: 2500 });
+  await page.waitForFunction(node => node === document.activeElement, await editor.elementHandle());
+  assert.equal(await editor.inputValue(), "前缀选中的草稿后缀", "复制不修改原草稿");
+  await paste("选中的草稿");
+
   await source.scrollIntoViewIfNeeded();
   await source.evaluate(node => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();

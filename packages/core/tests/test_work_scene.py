@@ -81,3 +81,25 @@ def test_task_board_recovers_question_that_failed_before_run(tmp_path, vault):
         answer = next(row for row in app.handlers["timeline"]()["messages"] if row["id"] == retried["reply_id"])
         assert answer["body"] == "已读取图片。"
         assert app.handlers["runs.overview"]()["taskBoard"] == {"active": [], "recent": []}
+
+
+def test_task_board_keeps_actionable_failure_after_many_plain_answers(tmp_path, vault):
+    from support import harness
+
+    with harness(tmp_path, vault) as (app, provider):
+        with app.store.connect() as db:
+            failed = message(db, "用户", "需要重新尝试的工作", status="失败")
+            started(db, failed, "失败")
+            completed_work = message(db, "用户", "此前完成的查询", status="完成")
+            started(db, completed_work, "完成")
+            for index in range(42):
+                question = message(db, "用户", f"普通问答 {index}", status="完成")
+                db.execute("INSERT INTO agent_run(question,state) VALUES (?,?)", (question, "完成"))
+                message(db, "云仪", "一般回答", reply_to=question)
+
+        board = app.handlers["runs.overview"]()["taskBoard"]
+        assert board["active"] == []
+        assert {(row["question"], row["state"]) for row in board["recent"]} == {
+            (failed, "failed"), (completed_work, "completed"),
+        }
+        assert not provider.requests

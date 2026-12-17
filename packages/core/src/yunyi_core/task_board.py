@@ -35,7 +35,8 @@ def chat_task_state(row, frames):
 
 def overview(db, frames, workbenches):
     rows = db.execute("""
-        WITH latest AS (SELECT question,MAX(id) AS run FROM agent_run GROUP BY question)
+        WITH latest AS (SELECT question,MAX(id) AS run FROM agent_run GROUP BY question),
+        projected AS (
         SELECT q.id AS question,q.body AS title,q.status,q.created,
                CASE WHEN json_valid(q.detail)
                     THEN json_extract(q.detail,'$.error')='上次请求已中断，可重试。' ELSE 0 END AS interrupted,
@@ -45,7 +46,11 @@ def overview(db, frames, workbenches):
         WHERE q.role='用户' AND (a.id IS NOT NULL OR q.status IN ('发送中','失败') OR
              (CASE WHEN json_valid(q.detail)
                 THEN json_extract(q.detail,'$.error')='上次请求已中断，可重试。' ELSE 0 END))
-        ORDER BY (q.status IN ('发送中','等待授权')) DESC, COALESCE(a.id,q.id) DESC LIMIT 40
+        )
+        SELECT * FROM projected
+        WHERE status IS NOT '完成' OR calls>0 OR interrupted IS 1
+            OR state IN ('已取消','已中断','等待授权','失败')
+        ORDER BY (status IN ('发送中','等待授权')) DESC, COALESCE(run,question) DESC LIMIT 40
     """).fetchall()
     items = []
     for row in rows:
@@ -53,8 +58,6 @@ def overview(db, frames, workbenches):
         detail = _STAGE.get(frames.get(row["question"]), "") if state == "running" else ""
         if state in ("running", "waiting") and row["calls"]:
             detail = " · ".join(filter(None, (detail, f"{row['calls']} 次工具调用")))
-        if state == "completed" and not row["calls"]:
-            continue
         items.append({"id": f"reply-{row['question']}", "kind": "reply", "title": row["title"][:160],
                       "state": state, "detail": detail if state in ("running", "waiting") else "",
                       "updated": row["updated"], "question": row["question"]})
