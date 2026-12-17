@@ -38,6 +38,7 @@ if (layer === "desktop") {
     composition: () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "composition"]),
     "surface-orchestration": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "surface-orchestration"]),
     "execution-scene": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "execution-scene"]),
+    "visual-workspace": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "visual-workspace"]),
     "intent-composition": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "intent-composition"]),
     "intent-workspace": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "intent-workspace"]),
     "scroll-performance": () => run(process.execPath, [path.join(__dirname, "support/delivery-browser.cjs"), "scroll-performance"]),

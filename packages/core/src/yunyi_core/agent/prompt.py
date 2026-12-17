@@ -27,6 +27,23 @@ _VISUAL_NAMES_RE = "|".join(map(re.escape, sorted(_VISUAL_NAMES, key=len, revers
 _NATIVE_CHART = re.compile(_VISUAL_NAMES_RE + r"|统计图|对比图")
 _EXPLICIT_WEB = re.compile(r"网页|网站|HTML|iframe", re.I)
 _NO_WEB = re.compile(r"(?:不是|不要|不用|无需|不必|别|不(?=调用|写|打开|生成|创建|做))(?:调用|写|打开|生成|创建|做)?(?:一个|任何)?(?:网页|网站|HTML|iframe)(?:工具)?", re.I)
+# Whether to obtain outside data is independent of whether to draw a web artifact.
+_NO_EXTERNAL_LOOKUP = re.compile(
+    r"(?:不要|不用|无需|不必|不需要|禁止|别|不)\s*(?:再\s*)?"
+    r"(?:联网(?:查(?:询|找|看)?(?:资料|数据|信息)?)?|上网(?:查(?:询|找|看)?(?:资料|数据|信息)?)?"
+    r"|(?:去)?(?:网上|外部|外面|互联网)(?:查(?:询|找|看)?|找|搜索|检索|取)(?:资料|数据|信息)?"
+    r"|查(?:询|找)?(?:外部|外来|网上)(?:资料|数据|信息))"
+)
+_ONLY_SUPPLIED_DATA = re.compile(
+    r"(?:只|仅)\s*(?:使用|用|根据|依据|采用)\s*(?:(?:我|用户)\s*(?:刚才)?(?:给(?:出|定)?|提供)的?"
+    r"|(?:本轮|上面|下面|以下|上述|给定)的?)\s*(?:数据|数字|数值|材料|原值|表格)"
+)
+
+
+def external_data_forbidden(text):
+    return bool(_NO_EXTERNAL_LOOKUP.search(text) or _ONLY_SUPPLIED_DATA.search(text))
+
+
 _NAMED_VISUAL = re.compile(
     r"(?<!不)(?<!别)(?<!不要)(?<!不用)(?<!无需)(?:"
     r"(?:用|画|做|生成|给我)(?:一[张幅个份]|个|张|幅)?(?:内置的?)?\s*(?:"
@@ -170,10 +187,11 @@ _FLOW_CONTROLS = re.compile(r"滑[块杆条]|联动|点击[^，。；]{0,12}(?:�
 
 def typed_visual_kind(text):
     # 仅接管本轮明确请求的静态图；查询、执行、连续轴和联动保持原运行路径。
+    lookup = _NO_EXTERNAL_LOOKUP.sub("", text)
     if (_PANEL_REQUEST.search(text) or _FLOW_CONTROLS.search(text)
-        or _EXPLICIT_WEB.search(_NO_WEB.sub("", text))
-        or re.search(r"(?:先|帮我|请)查(?:询|找|看)|联网|实际检索|读取文件|当前目录|执行命令|生成.*(?:JSON|源码)|"
-                     r"分别|多张|连续(?:数值)?轴|数值横轴|不要.{0,4}(?:流程图|表格)", text)):
+        or _EXPLICIT_WEB.search(_NO_WEB.sub("", lookup))
+        or re.search(r"(?:先|帮我|请)查(?:询|找|看)|联网|上网|实际检索|读取文件|当前目录|执行命令|生成.*(?:JSON|源码)|"
+                     r"分别|多张|连续(?:数值)?轴|数值横轴|不要.{0,4}(?:流程图|表格)", lookup)):
         return None
     targets = requested_native_visuals(text)
     if len(targets) > 1 or (targets and _MIXED_LAYOUT.search(text)):

@@ -67,11 +67,12 @@ from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, proje
 from . import models, tools
 from .visual_delivery import (
     MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
-    choose_missing_visual, diagram_blocks, no_visual_requested, recover_visual, register_visual_delivery, register_visual_workspace, repair_diagram,
+    chart_group_output, chart_group_size, choose_missing_visual, diagram_blocks, no_visual_requested,
+    recover_visual, register_visual_delivery, register_visual_workspace, repair_diagram, required_chart_source,
 )
 from .prompt import (
     COMPACT_TOOLS, PANEL_ARCHITECTURE_FLOW, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    asks_for_missing_panel, named_visual_guidance, requested_native_visuals, requests_visual_delivery,
+    asks_for_missing_panel, external_data_forbidden, named_visual_guidance, requested_native_visuals, requests_visual_delivery,
     wants_native_panel, typed_calculation_kind, typed_visual_kind, wants_visual, web_generation_forbidden,
 )
 
@@ -378,7 +379,7 @@ class Runtime:
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
                audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None,
                workspace_dispatch=None, write_tools=None, panel_followup=None, visual_budget=None, cancellation_token=None,
-               on_retry=None, on_preserve=None, prior_conversation=None):
+               on_retry=None, on_preserve=None, prior_conversation=None, visual_turn=None):
         if typed_kind:
             name = OUTPUT_NAMES[typed_kind]
             # 兼容网关不继承 OpenAI 的严格能力承诺；所有供应商都经本地强校验。
@@ -415,8 +416,11 @@ class Runtime:
             self.trust, run, workdir, shell, read_only=read_only, read_target=read_target,
             workspace_dispatch=workspace_dispatch,
         )]
-        if not inquiry and not compact:
-            capabilities.extend(web_capabilities())
+        requested = question_text(self.store, ctx.question) if not inquiry else ""
+        no_external = external_data_forbidden(requested)
+        visual_turn = visual_turn if visual_turn is not None else VisualTurn()
+        if not inquiry and not compact and not no_external:
+            capabilities.extend(web_capabilities(on_verified_series=visual_turn.record_public_series))
         if not inquiry and not compact:
             root = str(Path.home()) if workspace_dispatch else workdir or str(Path.home())
             capabilities.extend([
@@ -427,7 +431,6 @@ class Runtime:
             ])
         if shell is not None:
             capabilities.append(shell)
-        requested = question_text(self.store, ctx.question) if not inquiry else ""
         def wants(words):
             return any(word in requested and not any(
                 f"{prefix}{word}" in requested for prefix in ("不要", "无需", "不用")
@@ -438,7 +441,6 @@ class Runtime:
         if not targets and panel_followup:
             targets = requested_native_visuals(panel_followup["原问题"])
         semantic_visual = not (inquiry or visual or audio_task or LITERAL_REQUEST.search(requested))
-        visual_turn = VisualTurn()
         if semantic_visual and prior_conversation is not None:
             visual_turn.restore(prior_conversation)
 
@@ -465,9 +467,21 @@ class Runtime:
             "\n按意图使用图形工具，数据要有依据，不重复已交付的图。"
             if small_window else SEMANTIC_VISUAL_GUIDANCE
         )
+        group_size = chart_group_size(requested) if (
+            semantic_visual and not (compact or has_controls or no_visual_requested(requested))
+            and not re.search(r"明细表|数据表|饼图|散点图|流程图|桑基图|热力图|箱线图|瀑布图|面积图|雷达图|矩阵图", requested)
+            and all(node == "chart" and kind in ("line", "bar") for node, kind in targets)
+        ) else 0
+        use_group = group_size != 0
+        explicit_batch_source = required_chart_source(requested) if use_group else ""
+        outputs = [str, DeferredToolRequests]
+        if use_group:
+            outputs.append(chart_group_output(
+                visual_turn, group_size, targets, on_preserve, requested,
+            ))
         agent = Agent(
             model,
-            output_type=[str, DeferredToolRequests],
+            output_type=outputs,
             # 配置摘要只描述状态与影响面，凭据由核心单独判定是否已配置。
             instructions=(
                 self.instructions(compact, workdir=workdir)
@@ -481,16 +495,20 @@ class Runtime:
                 + (MATRIX_GUIDANCE if not inquiry and not visual and (not small_window or native_panel or targets) else "")
                 + (WEB_GUIDANCE if allow_visual_web else "")
                 + (semantic_guidance if semantic_visual else "")
+                + ("\n本轮只用本轮或已有登记数据，不搜索、不抓取公开网页，也不要用终端联网。" if no_external else "")
+                + (f"\n有足够核验数据后，直接以 deliver_chart_group 最终输出一次交付 {group_size or '2–4'} 张统计图及正文；"
+                   "不要先逐图调用工具，也不要重复取数。确实没有数据就用文字说明。"
+                   if use_group else "")
 
             ),
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
-        if semantic_visual:
+        if semantic_visual and not explicit_batch_source:
             register_visual_delivery(agent, visual_turn, request=requested, resources=self.resources,
                                      run=run, budget=visual_budget, token=cancellation_token, targets=targets,
                                      diagram_web_allowed=diagram_web_allowed)
-            if not small_window and not native_panel and not has_controls:
+            if not small_window and not native_panel and not has_controls and not use_group:
                 register_visual_workspace(agent, visual_turn, requested)
 
         if not (inquiry or compact or audio_task):
@@ -597,13 +615,22 @@ class Runtime:
             async def require_panel(output_ctx: RunContext, output):
                 # 只让模型补一次缺失结构。第二次仍不完整，就保留有效文字，不吞整条回复。
                 nonlocal previous, partial_retry, expected_sliders, expected_metrics
-                if not isinstance(output, str):
+                if not isinstance(output, str) or visual_turn.group_finished:
                     return output
                 issues, offered, rejected = [], [], []
                 try:
                     body, parts, sources = parse_reply(output, requested, issues=issues, offered=offered, rejected=rejected)
                 except UserError:
                     body, parts, sources = "", [], []
+                if explicit_batch_source:
+                    # A schema-free panel must not bypass the current-turn source requirement.
+                    if visual_turn.cards:
+                        opening = visual_turn.batch_opening or body
+                        return replace_missing_visual(
+                            opening, visual_turn.merge(opening, []), sources, len(opening),
+                            "部分图表未能生成。",
+                        )
+                    return panel_fallback(body, [], sources, interactive=False) if parts or offered or rejected else output
                 if visual_turn.used:
                     for part in parts:
                         visual_turn.failures.pop(part["title"], None)
@@ -809,11 +836,12 @@ class Runtime:
             ctx, body, default_workspace,
             selected=WorkspaceChoice(workdir, True) if workdir else None, write_tools=writable,
         )
+        visual_turn = VisualTurn()
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, inquiry=inquiry,
                             visual=visual, audio_task=audio_only(body), native_panel=native_panel,
                             read_only=read_policy, typed_kind=typed_kind, workspace_dispatch=dispatch,
                             write_tools=writable, panel_followup=panel_followup, visual_budget=budget,
-                            cancellation_token=token, on_retry=on_reset, on_preserve=on_visual)
+                            cancellation_token=token, on_retry=on_reset, on_preserve=on_visual, visual_turn=visual_turn)
         with self.lock:
             self.tokens[run] = token
         try:
@@ -821,7 +849,7 @@ class Runtime:
                 self._execute(
                     run, question, agent, self._prompt_payload(prompt, images), None, None, None, token,
                     lambda delta: on_text(delta) if ctx.workspace_view not in NAVIGATION_VIEWS else None,
-                    on_reset, on_activity, budget, typed_kind=typed_kind, on_visual=on_visual,
+                    on_reset, on_activity, budget, typed_kind=typed_kind, on_visual=on_visual, visual_turn=visual_turn,
                 )
             )
             if dispatch.blocked and not outcome.pending and not outcome.cancelled and dispatch.blocked not in outcome.text:
@@ -929,14 +957,14 @@ class Runtime:
 
     async def _execute(
         self, run, question, agent, prompt, conversation, results, usage, token,
-        on_text, on_reset, on_activity, budget, *, typed_kind=None, on_visual=None,
+        on_text, on_reset, on_activity, budget, *, typed_kind=None, on_visual=None, visual_turn=None,
     ):
         pending = None
         result = None
         current_stage = None
         draft, visual_index = None, None
-        delivered_visuals = VisualTurn()
-        if conversation is not None:
+        delivered_visuals = visual_turn if visual_turn is not None else VisualTurn()
+        if conversation is not None and visual_turn is None:
             delivered_visuals.restore(conversation)
 
         def stage(value):
@@ -1047,12 +1075,16 @@ class Runtime:
         except RunCancelled:
             return self._cancelled(run)
         except Exception as exc:  # noqa: BLE001
-            if isinstance(exc, (OutputTokenLimitExceeded, IncompleteToolCall)) and delivered_visuals.cards:
-                notice = "已保留完成的图表，其余内容达到模型单次输出上限，未生成。"
+            truncated = isinstance(exc, (OutputTokenLimitExceeded, IncompleteToolCall))
+            batch_retry_failed = bool(delivered_visuals.batch_opening) and isinstance(exc, UnexpectedModelBehavior)
+            if delivered_visuals.cards and (truncated or batch_retry_failed):
+                notice = ("已保留完成的图表，其余内容达到模型单次输出上限，未生成。" if truncated
+                          else "已保留完成的图表，其余图表补交失败，未生成。")
                 self._set_state(run, "完成")
                 self._close_surfaces(run, outcome=notice)
                 self._finish_run_surface(run, "完成", notice)
-                return Outcome(run=run, text=wire_with_components(notice, delivered_visuals.merge(notice, []), []),
+                preserved = "\n\n".join(filter(None, [delivered_visuals.batch_opening, notice]))
+                return Outcome(run=run, text=wire_with_components(preserved, delivered_visuals.merge(preserved, []), []),
                                visual_plan=delivered_visuals.plan)
             mapped = models.translate(exc)
             invalid_visual = bool(typed_kind) and isinstance(exc, UnexpectedModelBehavior)
@@ -1290,11 +1322,12 @@ class Runtime:
             self._set_state(run, "失败")
             self._finish_run_surface(run, "失败", str(exc))
             return Outcome(run=run, error=str(exc))
+        visual_turn = VisualTurn()
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,
                             audio_task=audio_only(body), native_panel=native_panel,
                             read_only=read_policy, read_target=read_target or "", workspace_dispatch=dispatch,
                             write_tools=writable, visual_budget=budget, cancellation_token=token,
-                            on_retry=on_reset, prior_conversation=conversation)
+                            on_retry=on_reset, prior_conversation=conversation, visual_turn=visual_turn)
         with self.lock:
             with self.store.connect() as db:
                 started = db.execute(
@@ -1312,7 +1345,7 @@ class Runtime:
             return self._submit(
                 self._execute(
                     run, question, agent, None, conversation, results, None, token,
-                    on_text, on_reset, on_activity, budget,
+                    on_text, on_reset, on_activity, budget, visual_turn=visual_turn,
                 )
             )
         finally:

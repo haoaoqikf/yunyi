@@ -1,0 +1,36 @@
+from yunyi_core.authoritative_charts import verified_chart_values
+
+
+URL = "https://api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD?date=2020:2022&format=json"
+REQUEST = "按万亿美元展示总量，并展示同比增长率，统一四舍五入到两位。"
+
+
+def evidence():
+    return {"url": URL, "title": "世界银行公开原始观测",
+            "content": "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2020: 14996469235437.4\n"
+                       "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2021: 18201780088275.6\n"
+                       "GDP (current US$) [NY.GDP.MKTP.CD] | CHN 2022: 18316765021690"}
+
+
+def node(title, unit, years, numbers):
+    return {"title": title, "kind": "bar", "x": {"label": "年份"}, "y": {"label": title, "unit": unit},
+            "categories": years, "series": [{"label": title, "values": numbers}]}
+
+
+def test_public_chart_uses_exact_observations_not_model_values():
+    data = [
+        node("GDP 总量", "万亿美元", ["2020", "2021", "2022"], [0, 0, 0]),
+        node("GDP 同比增长率", "%", ["2021", "2022"], [20, 0.64]),
+    ]
+    cards = verified_chart_values(REQUEST, evidence(), data)
+    assert cards[0]["series"][0]["values"] == [15, 18.2, 18.32]
+    assert cards[1]["series"][0]["values"] == [21.37, 0.63]
+    assert data[1]["series"][0]["values"] == [20, 0.64]
+
+
+def test_no_calculation_across_gap_and_no_guessed_units():
+    d = evidence()
+    d["content"] = "\n".join(line for line in d["content"].splitlines() if "2021:" not in line)
+    assert verified_chart_values(REQUEST, d, [node("GDP 同比", "%", ["2021", "2022"], [20, 20])]) is None
+    assert verified_chart_values(REQUEST, evidence(), [node("GDP 总量", "亿元", ["2020", "2022"], [0, 0])]) is None
+    assert verified_chart_values(REQUEST, evidence(), [node("GDP 总量", "美元", ["2020", "2024"], [0, 0])]) is None

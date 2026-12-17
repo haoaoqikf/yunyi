@@ -73,20 +73,46 @@ def existing_visual_workspace(db, mid):
 _SERIES = re.compile(r"(?<![A-Za-z0-9./])[-+]?\d+(?:\.\d+)?(?:\s*/\s*[-+]?\d+(?:\.\d+)?){1,23}(?![A-Za-z0-9./])")
 
 
-def previous_numeric_evidence(db, mid):
+def numeric_chart_evidence(db, mid):
+    """Only explicit, bounded same-axis material goes to the reference-only planner."""
     row = db.execute("SELECT body,item,detail FROM message WHERE id=? AND role='用户'", (mid,)).fetchone()
-    if not row or not visual_layout_only(row["body"]):
+    if not row:
         return None
     detail = json.loads(row["detail"] or "{}")
     if any(detail.get(key) for key in ("work_scene", "table_context", "analysis_basis", "workspace", "focus")):
         return None
     if db.execute("SELECT 1 FROM message_resource WHERE message=? LIMIT 1", (mid,)).fetchone():
         return None
-    prior = db.execute("""SELECT id,body,status FROM message WHERE id<? AND role='用户'
-                          AND item IS ? ORDER BY id DESC LIMIT 1""", (mid, row["item"])).fetchone()
-    if not prior or prior["status"] != "完成" or not 1 <= len(prior["body"]) <= 1800:
+    if visual_layout_only(row["body"]):
+        prior = db.execute("""SELECT id,body,status FROM message WHERE id<? AND role='用户'
+                              AND item IS ? ORDER BY id DESC LIMIT 1""", (mid, row["item"])).fetchone()
+        if not prior or prior["status"] != "完成":
+            return None
+        source, message_id = prior["body"], prior["id"]
+    else:
+        # A self-contained data block followed by a pure layout request is also
+        # available without a general Agent rewriting the supplied values.
+        body = row["body"].strip()
+        boundary = list(re.finditer(r"[。\n]", body.rstrip("。！!")))
+        if not boundary or not visual_layout_only(body[boundary[-1].end():].strip()):
+            return None
+        source, message_id = body[:boundary[-1].end()], mid
+        sections = [part.strip() for part in re.split(r"[；;。\n]", source) if part.strip()]
+        for section in sections:
+            matches = list(_SERIES.finditer(section))
+            if not matches:
+                if not re.fullmatch(r"(?:统一)?单位\s*[:：]?\s*[\w%％]{1,16}", section):
+                    return None
+                continue
+            # Each non-unit section must finish with the literal numeric
+            # sequence. Extra actions belong to the general Agent.
+            if not re.fullmatch(r"\s*(?:年|月|周|日)?\s*(?:[，,]\s*单位\s*[:：]?\s*[\w%％]{1,16})?", section[matches[-1].end():]):
+                return None
+            if re.search(r"https?://|查询|查找|查一下|核实|核对|解释|导出|保存|发送|删除|覆盖|更新|"
+                         r"排序|计算|筛选|上传|下载|最新|实时|上网|联网|记住|授权|撤销|发邮件|发布|启动", section):
+                return None
+    if not 1 <= len(source) <= 1800:
         return None
-    source = prior["body"]
     # A candidate requires repeated labelled series on the same axis.
     snippets = re.split(r"[；;。]+", source)
     entries = []
@@ -102,14 +128,14 @@ def previous_numeric_evidence(db, mid):
             if not all(re.fullmatch(r"(?:19|20)\d{2}", cell) for cell in cells) and not subject_scope:
                 subject_scope = label
             entries.append({"ref": len(entries) + 1, "label": label, "subject_scope": subject_scope, "cells": cells})
-    if not 5 <= len(entries) <= 20:
+    if not 3 <= len(entries) <= 20:
         return None
     axes = [entry["ref"] for entry in entries if len(set(entry["cells"])) == len(entry["cells"])
             and all(re.fullmatch(r"(?:19|20)\d{2}", cell) for cell in entry["cells"])]
     if len(axes) != 1:
         return None
     stated_unit = re.search(r"单位\s*[:：]?\s*([\w%％]+)(?=[，,。；;\s])", source)
-    return {"message": prior["id"], "source": source, "entries": entries, "axis": axes[0],
+    return {"message": message_id, "source": source, "entries": entries, "axis": axes[0],
             "unit": stated_unit.group(1) if stated_unit else None}
 
 

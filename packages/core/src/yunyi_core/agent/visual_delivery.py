@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from pydantic_ai import Agent, RunCancelled, RunContext, StructuredDict, ToolOutput, ToolReturn
+from pydantic_ai import Agent, ModelRetry, RunCancelled, RunContext, StructuredDict, ToolOutput, ToolReturn
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.usage import UsageLimits
 
@@ -220,9 +220,9 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "\n你有 deliver_visual 工具。是否出图由问题含义和近期问答决定，不靠图名关键词。"
     "当用户说“画一个”“照刚才的形式做”“拿这个例子演示一下”等，结合所指主题确定图种，"
     "用 deliver_visual 真正交付；没有要求看图、只问含义或明确只要文字时，不强行出图。"
-    "如果用户要用多张图组织一个完整界面，先简短确定数据范围和各区块，再按重要性调用工具，"
-    "每个模型步骤只提交一个独立的图形工具调用；先给最重要的图，之后再补其余图。缺失数据标明，不要猜。"
-    "多张图共享日期、组名或类别时，优先调用 deliver_visual 的 comparison：只交一次类别和各图数值，不生成大段布局 JSON。"
+    "多张图先确认数据范围，同一数据来源只获取一次。缺失数据标明，不要猜。"
+    "若有 deliver_chart_group 最终输出，统计图同一批提交；否则共享日期、组名或类别时，"
+    "优先一次调用 deliver_visual 的 comparison，不生成大段布局 JSON；异构图可独立校验和交付。"
     "模型只交数据和布局，工具会校验。收到已交付后不要重复输出相同面板或链接。"
     "只有工具确认已交付，才说图已展示。示例数据须标明是示例。"
 )
@@ -247,6 +247,152 @@ class VisualComparison(BaseModel):
     charts: Annotated[list[ComparisonChart], Field(min_length=1, max_length=4)]
 
 
+class ChartAxis(BaseModel):
+    key: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+    label: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+    categories: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=40)]],
+                          Field(min_length=2, max_length=24)]
+
+
+class BatchChart(ComparisonChart):
+    axis: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+
+
+class PublicSeriesChart(BaseModel):
+    title: Annotated[str, StringConstraints(min_length=1, max_length=60)]
+    kind: Literal["line", "bar"]
+    unit: Annotated[str, StringConstraints(max_length=24)]
+    axis: Annotated[str, StringConstraints(min_length=1, max_length=40)]
+
+
+def chart_group_size(request):
+    """A counted group has a fixed size; an explicitly grouped set may choose 2–4."""
+    if re.search(r"(?:不要|不用|无需|不需要|别)\s*(?:画|做|给我|生成|展示)?\s*(?:([二两三四2-4])\s*张|多张|一组)\s*(?:内置|统计)?\s*(?:图|柱状图|折线图)", request):
+        return 0
+    match = re.search(r"(?<![0-9])([二两三四2-4])\s*(?:张|幅|个)\s*(?:内置|统计|独立|对比|数据){0,2}(?:图表?|柱状图|折线图)", request)
+    if match:
+        return {"二": 2, "两": 2, "三": 3, "四": 4, "2": 2, "3": 3, "4": 4}[match[1]]
+    return None if re.search(r"(?:多张|一组)\s*(?:内置|统计)?\s*(?:图表|柱状图|折线图)", request) else 0
+
+
+def required_chart_source(request):
+    urls = re.findall(r"https?://[^\s<>）)。，；、]+", request)
+    if len(urls) == 1 and re.search(r"(?:只|仅)\s*(?:使用|用|依据|根据)\s*(?:(?:这次|本次)(?:读取|获取)到|指定的(?:数据源|来源)|(?:这个|该|此|上述)(?:数据源|来源|链接|网页|接口))", request):
+        return urls[0].rstrip(".,;")
+    return ""
+
+
+def chart_group_output(turn, size, targets, on_preserve, request):
+    required_source = required_chart_source(request)
+    accepted = {}
+    opening = ""
+    retried = False
+    intended_count = size
+
+    def finalize(ctx, summary, axes, charts):
+        nonlocal opening, retried, intended_count
+        intended_count = intended_count or max(2, len(charts))
+        if required_source and not any(
+            isinstance(part, ToolReturnPart) and part.tool_name == "web_fetch" and part.outcome == "success"
+            and isinstance(part.content, dict) and part.content.get("url") == required_source
+            and isinstance(part.content.get("content"), str) and part.content["content"].strip()
+            for message in ctx.messages for part in message.parts
+        ):
+            turn.group_finished = True
+            return "未读到你指定的来源，本轮未生成图表。"
+        official_series = turn.public_series.get(required_source)
+        # The model's narrative may repeat an unverified numeric calculation. For a
+        # registered data source, leave results to the deterministically compiled charts.
+        opening = ("按你指定的来源整理，计算结果见图表。" if official_series else opening or summary.strip())
+        if required_source and required_source not in opening:
+            opening = "\n\n".join(filter(None, [opening, f"来源：<{required_source}>"]))
+        turn.batch_opening = opening
+        by_key = {axis.key: axis for axis in axes}
+        failed = []
+        nodes = []
+        for chart in charts:
+            if chart.title in accepted:
+                continue
+            axis = by_key.get(chart.axis)
+            if axis is None or (targets and ("chart", chart.kind) not in targets):
+                failed.append(chart.title)
+                continue
+            nodes.append({
+                "type": "chart", "title": chart.title, "kind": chart.kind,
+                "x": {"label": axis.label}, "y": {"label": chart.title, "unit": chart.unit},
+                "categories": axis.categories,
+                "series": [series.model_dump() for series in chart.series] if isinstance(chart, BatchChart)
+                else [{"label": chart.title, "values": []}],
+            })
+        if nodes and official_series:
+            from ..authoritative_charts import verified_chart_values
+
+            # Verify each chart independently; a malformed axis or unsupported
+            # transform must not discard its valid siblings.
+            verified = []
+            for node in nodes:
+                calculated = verified_chart_values(request, official_series, [node])
+                if calculated is None:
+                    failed.append(node["title"])
+                else:
+                    verified.extend(calculated)
+            nodes = verified
+        elif nodes and isinstance(charts[0], PublicSeriesChart):
+            nodes = []  # The registered fetch adapter must actually have returned data.
+        for node in nodes:
+            title = node["title"]
+            if title in accepted:
+                continue
+            issues = []
+            card = normalized_component({"type": "panel", "title": title, "layout": node}, issues=issues)
+            if card and not issues and len(accepted) < intended_count:
+                accepted[title] = card
+                turn.cards.append(card)
+                turn.failures.pop(title, None)
+            else:
+                failed.append(title)
+        parts = turn.merge(opening, [])
+        missing = intended_count - len(accepted)
+        complete = not missing and set(targets) <= {
+            ("chart", card["layout"]["kind"]) for card in accepted.values()
+        }
+        if not complete and not retried:
+            retried = True
+            if opening and on_preserve:
+                on_preserve(opening, parts)
+            raise ModelRetry(f"已交付：{'、'.join(accepted) or '无'}；未通过：{'、'.join(failed) or '无'}。"
+                             f"仅使用已核验的数据补交 {max(0, missing)} 张图，横轴必须存在且数值长度与类别一致。"
+                             "不要重查已有数据，也不要重复提交有效图；没有数据请用正文说明。")
+        turn.group_finished = True
+        if not complete:
+            return replace_missing_visual(opening, parts, [], len(opening), "部分图表未能生成。")
+        return wire_with_components(opening, parts, [])
+
+    def deliver_chart_group(
+        ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
+        charts: Annotated[list[BatchChart], Field(max_length=4)],
+    ) -> str:
+        """一次交付统计图和简明正文。共用类别只定义一次横轴；缺值用 null。
+        没有核验数据就改用文字说明。若已有有效图，只补未交付的图。
+        """
+        return finalize(ctx, summary, axes, charts)
+
+    def deliver_public_chart_group(
+        ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
+        charts: Annotated[list[PublicSeriesChart], Field(max_length=4)],
+    ) -> str:
+        """读取指定来源后一次交付整组图，无须重抄或计算观测数值。只选标题、图种、单位和对应年份。
+        若一张表示同比增长，在标题中明确说“同比”，单位用“%”；程序用同一来源的逐年原值计算。
+        未读到数据时用文字说明；若已有有效图，只补未交付的图。
+        """
+        return finalize(ctx, summary, axes, charts)
+
+    from ..discovery_datasets import world_bank_observations_request
+
+    output = deliver_public_chart_group if required_source and world_bank_observations_request(required_source) else deliver_chart_group
+    return ToolOutput(output, name="deliver_chart_group", max_retries=1)
+
+
 VisualReason = Literal["fixed_layout", "spanning", "capacity", "custom_visual"]
 
 
@@ -265,6 +411,13 @@ class VisualTurn:
     failures: dict = field(default_factory=dict)
     web_attempted: bool = False
     plan: list[str] = field(default_factory=list)
+    batch_opening: str = ""
+    group_finished: bool = False
+    public_series: dict = field(default_factory=dict)
+
+    def record_public_series(self, source):
+        if isinstance(source, dict) and isinstance(source.get("url"), str):
+            self.public_series[source["url"]] = source
 
     def restore(self, conversation):
         for message in conversation.messages:

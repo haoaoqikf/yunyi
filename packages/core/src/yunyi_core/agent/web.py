@@ -86,8 +86,21 @@ async def web_fetch(url: str) -> WebFetchResult | BinaryContent:
         raise public_fetch_failure(exc.__cause__, exc.message) from None
 
 
-def web_capabilities():
+def web_capabilities(on_verified_series=None):
+    async def fetch(url: str) -> WebFetchResult | BinaryContent:
+        """读取指定的公开网页并返回页面内容和来源。"""
+        result = await web_fetch(url)
+        if on_verified_series and isinstance(result, dict):
+            # This label is attached by the registered adapter, not the
+            # fetched document or the language model.
+            from ..discovery_datasets import world_bank_observations_request
+
+            if (result.get("url") == url and result.get("title") == "世界银行公开原始观测"
+                    and world_bank_observations_request(url)):
+                on_verified_series(result)
+        return result
+
     return [
         WebSearch(local=Tool(search_web)),
-        WebFetch(local=Tool(web_fetch)),
+        WebFetch(local=Tool(fetch, name="web_fetch") if on_verified_series else Tool(web_fetch)),
     ]

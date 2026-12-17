@@ -25,7 +25,8 @@ from .agent.prompt import requested_native_visuals, typed_calculation_kind, type
 from .resources import Resources, infer_kind
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
-from .visual_workspace import existing_visual_workspace, previous_numeric_evidence
+from .visual_workspace import existing_visual_workspace, numeric_chart_evidence
+from .direct_charts import compile_direct_charts
 from .surfaces import page as surface_page
 
 
@@ -1249,6 +1250,22 @@ class Conversation:
             with self.lock:
                 self._flow_repairs.discard(id)
 
+    def _settle_known_charts(self, mid, token, text, item, body, cards, source=None):
+        from .agent.runtime import Outcome
+
+        parts = [{**part, "after": len(body)} for part in cards]
+        plan = [part["title"] for part in cards] if len(parts) > 1 else None
+        if token.cancelled:
+            self._save_cancelled(mid)
+            return None
+        self._publish(mid, body, parts, stage="responding", visual_plan=plan)
+        if token.cancelled:
+            self._save_cancelled(mid)
+            return None
+        return self._settle(mid, text, item, [],
+                            [{"id": source, "body": ""}] if source is not None else [],
+                            Outcome(presentation=(body, parts), visual_plan=plan))
+
     def _answer(self, mid, token):
         reply_id = None
         images = []
@@ -1257,31 +1274,29 @@ class Conversation:
             if token.cancelled:
                 self._save_cancelled(mid)
             else:
-                # A local re-layout needs neither a provider nor fresh model data.
+                # Consume only this turn's full, literal chart request. Contextual
+                # analysis, attachments, and editable state keep their existing routes.
                 with self.store.connect() as db:
-                    reused = existing_visual_workspace(db, mid)
-                if reused and not token.cancelled:
+                    current = db.execute("SELECT body,item,detail FROM message WHERE id=?", (mid,)).fetchone()
+                    detail = json.loads(current["detail"] or "{}")
+                    plain = not any(detail.get(key) for key in
+                                    ("work_scene", "table_context", "analysis_basis", "workspace", "focus"))
+                    attached = db.execute("SELECT 1 FROM message_resource WHERE message=? LIMIT 1", (mid,)).fetchone()
+                    direct = plain and not attached and compile_direct_charts(current["body"])
+                    reused = None if direct else existing_visual_workspace(db, mid)
+                    evidence = None if direct or reused else numeric_chart_evidence(db, mid)
+                if direct:
+                    return self._settle_known_charts(mid, token, current["body"], current["item"],
+                                                    "按给定数据绘制。", direct)
+                if reused:
                     text, item, source, cards = reused
-                    body = "已展开上一轮的图表，数据和统计口径不变。"
-                    parts = [{**part, "after": len(body)} for part in cards]
-                    plan = [part["title"] for part in parts]
-                    self._publish(mid, body, parts, stage="responding", visual_plan=plan)
-                    if token.cancelled:
-                        self._save_cancelled(mid)
-                        return None
-                    from .agent.runtime import Outcome
-                    return self._settle(mid, text, item, [],
-                                        [{"id": source, "body": ""}],
-                                        Outcome(presentation=(body, parts), visual_plan=plan))
-                if hasattr(self.runtime, "numeric_workspace") and not token.cancelled:
-                    with self.store.connect() as db:
-                        evidence = previous_numeric_evidence(db, mid)
-                        current = db.execute("SELECT body,item FROM message WHERE id=?", (mid,)).fetchone()
-                    if evidence and (planned := self.runtime.numeric_workspace(current["body"], evidence, token)):
+                    return self._settle_known_charts(mid, token, text, item,
+                                                    "已展开上一轮的图表，数据和统计口径不变。", cards, source)
+                if evidence and hasattr(self.runtime, "numeric_workspace") and not token.cancelled:
+                    if planned := self.runtime.numeric_workspace(current["body"], evidence, token):
                         body, parts = planned.presentation
-                        self._publish(mid, body, parts, stage="responding", visual_plan=planned.visual_plan)
-                        return self._settle(mid, current["body"], current["item"], [],
-                                            [{"id": evidence["message"], "body": ""}], planned)
+                        return self._settle_known_charts(mid, token, current["body"], current["item"],
+                                                        body, parts, evidence["message"])
                 text, item, facts, sources, prompt, images = self._prepare(mid)
                 if token.cancelled:
                     self._save_cancelled(mid)

@@ -100,9 +100,16 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       page.getByRole("button", {name:"重试", exact:true}).first().waitFor({timeout}).then(() => "failed"),
     ]);
     assert.notEqual(first, "failed", "本次实际联网模型请求失败");
+    if (first !== "chart") await page.locator(".panel-chart").first().waitFor({timeout:10000});
+    console.log("FIRST_ONLINE_CHART_MS", Date.now() - sent);
     await final.waitFor({timeout});
+    console.log("FINAL_ONLINE_WORKSPACE_MS", Date.now() - sent);
     const readings = verifyOnlineWorkspace();
     if (!readings.ok) throw new Error("本次没有成功读取官方原始数据：" + readings.state);
+    assert.equal(readings.fetches, 1, "同一来源只读取一次");
+    assert.equal(readings.chart_deliveries, 0, "不再逐张请求 deliver_visual");
+    assert.equal(readings.model_requests, 2, "一轮取数决定，取到后只用一轮完成整组");
+    console.log("VERIFIED_WORKSPACE_ROUNDS", JSON.stringify(readings));
     const figures = final.locator(".panel-chart");
     assert.equal(await figures.count(), 2, "真实联网后应交付总量和同比两张图");
     const facts = [[/GDP|总量/i, ["15", "18.20", "18.32"]], [/同比|增长率/, ["21.37", "0.63"]]];

@@ -1,0 +1,99 @@
+"""Project supported public observations into chart values without model arithmetic."""
+from copy import deepcopy
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from math import isfinite
+import re
+
+from .discovery_datasets import world_bank_observations_request
+
+_PRECISION = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6}
+_USD_SCALES = {"美元": 1, "万美元": 10**4, "百万美元": 10**6, "亿美元": 10**8, "十亿美元": 10**9, "万亿美元": 10**12}
+_GROWTH = re.compile(r"同比|增长率|增速|year.over.year|\byoy\b", re.I)
+_NUMBER = r"[-+]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
+_LINE = re.compile(r"(?P<label>.+) \[(?P<indicator>[A-Z0-9.]+)\] \| (?P<country>[A-Z]{3}) (?P<year>[0-9]{4}): (?P<value>" + _NUMBER + r")")
+
+
+def _precision(request):
+    options = re.findall(r"(?:四舍五入到|小数点后|保留)\s*(?:小数点后\s*)?([0-6零一二两三四五六])\s*位", request)
+    precisions = {int(part) if part.isascii() else _PRECISION[part] for part in options}
+    return next(iter(precisions), None) if len(precisions) <= 1 else -1
+
+
+def verified_chart_values(request, fetch, output_charts):
+    """Replace model numbers with aligned values from a trusted registered read.
+
+    Supports annual levels and year-over-year rates. Charts can select valid
+    periods and chart styles, but cannot change raw values or add missing years.
+    A non-supported conversion or dimension is not a verified chart.
+    """
+    target = world_bank_observations_request(fetch["url"])
+    precision = _precision(request)
+    if not target or precision == -1 or not output_charts:
+        return None
+    indicator, country, start, end = target
+    rows = {}
+    labels = set()
+    try:
+        for line in fetch["content"].splitlines():
+            match = _LINE.fullmatch(line)
+            if not match or (match["indicator"], match["country"]) != (indicator, country):
+                return None
+            year, value = int(match["year"]), Decimal(match["value"])
+            if year in rows or not start <= year <= end or not value.is_finite():
+                return None
+            rows[year] = value
+            labels.add(match["label"])
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    if not rows or len(labels) != 1:
+        return None
+    origin_label = labels.pop()
+    usd = bool(re.search(r"US\$|\bUSD\b|美元", origin_label, re.I))
+    result = []
+    for node in output_charts:
+        series = node.get("series", [])
+        if len(series) != 1:
+            return None
+        unit = node["y"].get("unit", "").strip()
+        growth = bool(_GROWTH.search(node["title"]))
+        # No implicit alternate metric (mean, sum, adjusted price or MoM).
+        if re.search(r"累计|平均|环比|人均|实际增量|差额", node["title"]) and not (
+            "人均" in node["title"] and re.search(r"per capita|人均", origin_label, re.I)
+        ):
+            return None
+        if growth and (not _GROWTH.search(request) or unit not in {"%", "％", "百分比"}):
+            return None
+        if not growth and unit and not (
+            usd and unit in _USD_SCALES or unit in {"%", "％"} and "%" in origin_label
+        ):
+            return None
+        values = []
+        seen_years = set()
+        for label in node["categories"]:
+            if not re.fullmatch(r"[0-9]{4}年?", label):
+                return None
+            year = int(label[:4])
+            if year in seen_years or not start <= year <= end:
+                return None
+            seen_years.add(year)
+            value = rows.get(year)
+            if growth:
+                previous = rows.get(year - 1)
+                value = None if value is None or previous in (None, 0) else (value / previous - 1) * 100
+            elif value is not None and usd and unit in _USD_SCALES:
+                value /= Decimal(_USD_SCALES[unit])
+            try:
+                if value is not None and precision is not None:
+                    value = value.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP)
+                scalar = float(value) if value is not None else None
+            except (InvalidOperation, OverflowError):
+                return None
+            if scalar is not None and not isfinite(scalar):
+                return None
+            values.append(scalar)
+        if sum(value is not None for value in values) < 2:
+            return None
+        checked = deepcopy(node)
+        checked["series"][0]["values"] = values
+        result.append(checked)
+    return result

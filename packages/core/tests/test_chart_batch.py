@@ -1,0 +1,150 @@
+from support import harness
+
+
+AXIS = {"key": "all", "label": "年份", "categories": ["2020", "2021", "2022"]}
+BAR = {"title": "营收", "kind": "bar", "axis": "all", "unit": "亿元",
+       "series": [{"label": "企业", "values": [3, 4, 5]}]}
+LINE = {"title": "增长率", "kind": "line", "axis": "growth", "unit": "%",
+        "series": [{"label": "企业", "values": [33.33, 25]}]}
+GROWTH_AXIS = {"key": "growth", "label": "年份", "categories": ["2021", "2022"]}
+QUESTION = "用上传资料的营收数据，给我两张内置图：营收和增长率。不要联网。"
+
+
+def batch(charts, axes, summary="根据现有资料整理。"):
+    return {"kind": "tool", "name": "deliver_chart_group",
+            "args": {"summary": summary, "axes": axes, "charts": charts}}
+
+
+def test_batch_renders_two_charts_in_one_agent_response(tmp_path, vault):
+    with harness(tmp_path, vault, steps=[batch([BAR, LINE], [AXIS, GROWTH_AXIS])]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(QUESTION)
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"] == "根据现有资料整理。", reply
+        parts = reply["detail"]["components"]
+        assert [part["title"] for part in parts] == ["营收", "增长率"]
+        assert parts[1]["layout"]["categories"] == GROWTH_AXIS["categories"]
+        assert parts[1]["layout"]["series"][0]["values"] == [33.33, 25]
+        requests = [entry["body"] for entry in provider.requests if entry["body"].get("stream")]
+        assert len(requests) == 1
+        tools = {tool["function"]["name"] for tool in requests[0]["tools"]}
+        assert "deliver_chart_group" in tools
+        assert not {"web_search", "web_fetch"} & tools
+
+
+def test_batch_retries_failed_chart_without_replacing_valid_chart(tmp_path, vault):
+    steps = [
+        batch([BAR, LINE], [AXIS]),   # First response omits the second chart's axis.
+        batch([LINE], [GROWTH_AXIS], summary="不覆盖首轮正文。"),
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(QUESTION)
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"] == "根据现有资料整理。", reply
+        assert [part["title"] for part in reply["detail"]["components"]] == ["营收", "增长率"]
+        requests = [entry["body"] for entry in provider.requests if entry["body"].get("stream")]
+        assert len(requests) == 2
+
+
+def test_batch_preserves_opening_and_chart_when_repair_truncates(tmp_path, vault):
+    limit = {"kind": "text", "text": "", "finish_reason": "length"}
+    with harness(tmp_path, vault, steps=[batch([BAR, LINE], [AXIS]), limit, limit]) as (app, _):
+        app.discovery.changed = lambda: None
+        app.send(QUESTION)
+        reply = app.timeline()["messages"][-1]
+        assert "根据现有资料整理。" in reply["body"]
+        assert "已保留完成的图表" in reply["body"]
+        assert [part["title"] for part in reply["detail"]["components"]] == ["营收"]
+
+
+def test_batch_does_not_render_if_the_required_url_was_not_read(tmp_path, vault):
+    question = "先读取公开数据，只用这次读取到的记录。给我两张内置图。\nhttps://example.com/data"
+    with harness(tmp_path, vault, steps=[batch([BAR, LINE], [AXIS, GROWTH_AXIS])]) as (app, _):
+        app.discovery.changed = lambda: None
+        app.send(question)
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"] == "未读到你指定的来源，本轮未生成图表。", reply
+        assert not (reply["detail"] or {}).get("components")
+
+
+def test_batch_reuses_one_public_source_for_both_charts(tmp_path, vault, monkeypatch):
+    from yunyi_core.agent import web
+
+    url = "https://example.com/data"
+    reads = []
+
+    async def web_fetch(url: str):
+        reads.append(url)
+        return {"url": url, "title": "公开数据", "content": "2020: 3, 2021: 4, 2022: 5"}
+
+    monkeypatch.setattr(web, "web_fetch", web_fetch)
+    question = f"先读取公开数据，只用这次读取到的记录。给我两张内置图。\n{url}"
+    steps = [
+        {"kind": "tool", "name": "web_fetch", "args": {"url": url}},
+        batch([BAR, LINE], [AXIS, GROWTH_AXIS]),
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(question)
+        reply = app.timeline()["messages"][-1]
+        assert url in reply["body"], reply
+        assert [part["title"] for part in reply["detail"]["components"]] == ["营收", "增长率"]
+        assert reads == [url]
+        assert len([entry for entry in provider.requests if entry["body"].get("stream")]) == 2
+
+
+def test_registered_public_series_overrides_wrong_model_numbers(tmp_path, vault, monkeypatch):
+    from yunyi_core import discovery_datasets
+
+    url = "https://api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD?date=2020:2022&format=json"
+    reads = []
+
+    async def read_public_indicator(request_url):
+        reads.append(request_url)
+        return {"url": request_url, "title": "世界银行公开原始观测", "content": "\n".join(
+            f"GDP (current US$) [NY.GDP.MKTP.CD] | CHN {year}: {value}"
+            for year, value in [(2020, 3_000_000_000_000), (2021, 4_000_000_000_000), (2022, 5_000_000_000_000)]
+        )}
+
+    monkeypatch.setattr(discovery_datasets, "read_public_indicator", read_public_indicator)
+    question = f"只用这次读取到的记录，给我两张内置图：中国GDP和同比增长率，保留两位。\n{url}"
+    bar = {**BAR, "title": "中国 GDP", "unit": "万亿美元",
+           "series": [{"label": "中国", "values": [999, 999, 999]}]}
+    line = {**LINE, "title": "GDP 同比增长率", "series": [{"label": "中国", "values": [999, 999]}]}
+    steps = [
+        {"kind": "tool", "name": "web_fetch", "args": {"url": url}},
+        batch([bar, line], [AXIS, GROWTH_AXIS], summary="增长 999%。"),
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(question)
+        reply = app.timeline()["messages"][-1]
+        import json
+        request = next(entry["body"] for entry in provider.requests if entry["body"].get("stream"))
+        schema = next(tool["function"] for tool in request["tools"] if tool["function"]["name"] == "deliver_chart_group")
+        assert '"values"' not in json.dumps(schema["parameters"])
+        assert url in reply["body"] and "999" not in reply["body"], reply
+        assert [part["layout"]["series"][0]["values"] for part in reply["detail"]["components"]] == [
+            [3, 4, 5], [33.33, 25],
+        ]
+        assert reads == [url]
+
+
+def test_unnumbered_chart_group_also_uses_single_response(tmp_path, vault):
+    question = "用已有财务数据做一组图表，分析经营变化。不要联网。"
+    with harness(tmp_path, vault, steps=[batch([BAR, LINE], [AXIS, GROWTH_AXIS])]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(question)
+        reply = app.timeline()["messages"][-1]
+        assert [part["title"] for part in reply["detail"]["components"]] == ["营收", "增长率"]
+        assert len([entry for entry in provider.requests if entry["body"].get("stream")]) == 1
+
+
+def test_group_count_does_not_misread_twelve_or_explicit_negation():
+    from yunyi_core.agent.visual_delivery import chart_group_size
+
+    assert chart_group_size("不要画两张图，只画一张柱状图。") == 0
+    assert chart_group_size("给我12张图。") == 0
+    assert chart_group_size("给我2张图。") == 2
+    assert chart_group_size("用现有数据做一组图表。") is None
