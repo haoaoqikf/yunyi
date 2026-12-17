@@ -98,7 +98,10 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
   const settings = Object.fromEntries(csvFields.map(key => [key, snapshot.selection?.[key] ?? ""])) as CsvSelection;
   const [edit, setEdit] = useState<{ version: number; fields: CsvSelection }>();
   const fields = edit?.version === snapshot.version ? edit.fields : settings;
-  const busy = snapshot.status === "loading";
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
+  const busy = pending || snapshot.status === "loading";
+  const unchanged = csvFields.every(key => fields[key] === settings[key]);
   const isCurrency = (name: string) => /[(（](万元|元)[)）]$/u.test(name);
   const eligible = (value: CsvSelection) => Boolean(value.value) && [value.value, value.subtract, value.target].filter(Boolean).every(isCurrency);
   function change(key: keyof CsvSelection, value: string) {
@@ -119,9 +122,17 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
     </label>;
   }
   return <Disclosure className="structured-csv-controls" label={<>筛选与汇总</>}>
-    <form onSubmit={event => {
+    <form onSubmit={async event => {
       event.preventDefault();
-      action("csv_view", fields);
+      if (submitting.current || busy || columns.length === 0 || unchanged) return;
+      submitting.current = true;
+      setPending(true);
+      try {
+        await action("csv_view", fields);
+      } finally {
+        submitting.current = false;
+        setPending(false);
+      }
     }}>
       <fieldset disabled={busy || columns.length === 0}>
         <legend className="sr-only">筛选与汇总设置</legend>
@@ -144,8 +155,7 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
           </Select>
         </label>}
       </fieldset>
-      <div><Button type="submit" disabled={busy || columns.length === 0
-        || csvFields.every(key => fields[key] === settings[key])}>应用</Button>
+      <div><Button type="submit" disabled={busy || columns.length === 0 || unchanged}>应用</Button>
         {busy && <small role="status">正在计算…</small>}
       </div>
     </form>
@@ -153,7 +163,7 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
 }
 
 type WorkspaceControl = { id: string; label: string; payload: Record<string, string>; rowKey?: string };
-export type StructuredAction = (action: string, payload: Record<string, string>) => void;
+export type StructuredAction = (action: string, payload: Record<string, string>) => void | Promise<void>;
 
 type OpenEvidence = (entry: EvidenceLocation) => void;
 

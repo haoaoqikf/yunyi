@@ -511,6 +511,7 @@ def _record_failure(store, mid, warning, partial=None):
         )
 
 
+INCOMPLETE_INPUT = "附件或引用资料未完整保存，请重新选择后发送。"
 MAX_ACTIVE_ANSWERS = 3
 
 
@@ -1182,11 +1183,16 @@ class Conversation:
             # 附件登记失败时不把半轮问题留在“发送中”或继续占用答案槽。
             try:
                 with self.store.connect() as db:
-                    db.execute("UPDATE message SET status='失败' WHERE id=?", (mid,))
+                    db.execute(
+                        """UPDATE message SET status='失败',detail=json_set(
+                               COALESCE(detail,'{}'),'$.input_incomplete',json('true'),'$.error',?)
+                           WHERE id=?""",
+                        (INCOMPLETE_INPUT, mid),
+                    )
             finally:
                 self._release(mid)
             self.emit("timeline", {})
-            raise
+            raise UserError(INCOMPLETE_INPUT) from None
         self.emit("timeline", {})
         reply = self._answer(mid, token) if token is not None else None
         result = {"id": mid}
@@ -1222,6 +1228,12 @@ class Conversation:
                 raise UserError("这条消息仍在收尾，请等它结束后再重试。")
             self._assert_capacity()
             with self.store.connect() as db:
+                incomplete = db.execute(
+                    """SELECT 1 FROM message WHERE id=? AND role='用户'
+                       AND json_extract(detail,'$.input_incomplete')=1""", (id,),
+                ).fetchone()
+                if incomplete:
+                    raise UserError(INCOMPLETE_INPUT)
                 # 焦点属于这一轮问题；重试只清除同一条问题的上次失败和半截回答。
                 if not db.execute(
                     "UPDATE message SET status='发送中',"

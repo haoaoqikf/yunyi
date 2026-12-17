@@ -7,6 +7,7 @@ export interface PanelSelection {
   label: string;
   itemIndex?: number;
   seriesIndex?: number;
+  isCurrent?: (scope: import("./expr").Scope) => boolean;
 }
 
 export const SelectionContext = createContext<{

@@ -260,3 +260,42 @@ it("内嵌与右侧面板共享同一版本的参数状态", () => {
   fireEvent.click(screen.getAllByRole("button", { name: "重置参数" })[1]);
   expect(fields[0].value).toBe("20");
 });
+
+it("参数变化仅清除值已改变的动态选点，后续引用不再携带旧数", async () => {
+  const testPanel: Panel = {
+    type: "panel", title: "动态选点",
+    state: [
+      { name: "scale", kind: "number", label: "系数", default: 2, min: 1, max: 10, step: 1 },
+      { name: "other", kind: "number", label: "无关参数", default: 1, min: 1, max: 10, step: 1 },
+    ],
+    computed: [{name: "factor", expr: "scale + 1", ast: ["+", ["v", "scale"], 1]}],
+    layout: {type: "vstack", children: [{type: "number", bind: "scale"}, {type: "number", bind: "other"},
+      {type: "chart", kind: "line", title: "动态读数", select: "point", x: {label: "横轴"},
+       series: [{label: "观测", values: {each: "x", from: 1, to: 3, step: 1,
+         expr: "x * factor", ast: ["*", ["v", "x"], ["v", "factor"]]}}]},
+      {type: "chart", kind: "bar", title: "固定读数", select: "point", x: {label: "类别"},
+       categories: ["甲", "乙"], series: [{label: "固定", values: [10, 20]}]},
+    ]},
+  };
+  const publish = vi.fn();
+  render(<PanelFocusContext.Provider value={{publish, revision: () => 0}}><PanelCard part={testPanel} messageId={4726} /></PanelFocusContext.Provider>);
+  const dynamic = (await screen.findByRole("group", {name: "动态读数（折线图）"}, {timeout: 8000})).closest("figure")!;
+  fireEvent.keyDown(within(dynamic).getByRole("button", {name: "图表选项"}), {key: "ArrowDown"});
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", {name: "数据"}));
+  fireEvent.click(await within(dynamic).findByRole("button", {name: /^选择.*2.*6$/}));
+  await within(dynamic).findByText(/已选：观测.*2, 6/);
+  fireEvent.change(screen.getByRole("spinbutton", {name: "无关参数"}), {target: {value: "2"}});
+  expect(within(dynamic).getByText(/已选：观测.*2, 6/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("spinbutton", {name: "系数"}), {target: {value: "3"}});
+  await within(dynamic).findByRole("button", {name: /^选择.*2.*8$/});
+  expect(within(dynamic).queryByText(/已选：观测.*2, 6/)).toBeNull();
+  await waitFor(() => expect(publish.mock.lastCall?.[0]).toMatchObject({state: {scale: 3, other: 2}, selection: undefined}));
+
+  const fixed = (await screen.findByRole("img", {name: "固定读数（柱状图）"}, {timeout: 8000})).closest("figure")!;
+  fireEvent.keyDown(within(fixed).getByRole("button", {name: "图表选项"}), {key: "ArrowDown"});
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", {name: "数据"}));
+  const pick = await within(fixed).findByRole("button", {name: /^选择 甲.*10$/});
+  fireEvent.click(pick);
+  fireEvent.change(screen.getByRole("spinbutton", {name: "系数"}), {target: {value: "4"}});
+  expect(pick.getAttribute("aria-pressed")).toBe("true");
+});

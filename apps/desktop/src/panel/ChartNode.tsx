@@ -791,7 +791,15 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     const choice = describeChoice(node, data, point);
     const year = sharedPeriod && point.dataIndex !== undefined && canonicalYear(data.categories[point.dataIndex] ?? "");
     if (year) { sharedPeriod.pick(year); return; }
-    if (choice) select({ path, label: (node.select === "series" && choice.series) || choice.label, itemIndex: point.dataIndex, ...(bar ? { seriesIndex: point.seriesIndex ?? 0 } : {}) });
+    if (!choice) return;
+    const label = (node.select === "series" && choice.series) || choice.label;
+    const dynamic = node.series.some(({values}) => values && !Array.isArray(values));
+    select({ path, label, itemIndex: point.dataIndex, ...(bar ? { seriesIndex: point.seriesIndex ?? 0 } : {}),
+      ...(dynamic ? { isCurrent: next => {
+        const updated = describeChoice(node, buildChartData(node, next), point);
+        return !!updated && ((node.select === "series" && updated.series) || updated.label) === label;
+      } } : {}),
+    });
   }
   const readout = useMemo(() => readChart(node, data), [data, node]);
   const waterfallTotal = data.mode === "waterfall" ? data.waterfall.at(-1)?.total : undefined;

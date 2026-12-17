@@ -212,7 +212,45 @@ async function readingPolish(page, calls) {
   await northPdf.getByText("1 / 3",{exact:true}).waitFor();
   await northPdf.getByRole("button",{name:"收起",exact:true}).click();
   await work.getByRole("button",{name:"收起原始依据",exact:true}).click();
-  await ask("筛选 地区=华东");
+  const filter = work.locator(".structured-csv-controls");
+  await filter.locator(".disclosure-trigger").press("Enter");
+  await filter.getByLabel("筛选列").selectOption("地区");
+  const equals = filter.getByLabel("等于",{exact:true});
+  await equals.fill("华东");
+  const apply = filter.getByRole("button",{name:"应用",exact:true});
+  await page.evaluate(() => {
+    const native = window.__TAURI_INTERNALS__;
+    const original = native.invoke;
+    const probe = window.__csvApplyProbe = {count:0, fail:true};
+    probe.restore = () => {native.invoke=original;};
+    native.invoke = (cmd,args) => {
+      if (cmd!=="core_request" || args.request.method!=="structured.action" || args.request.params.action!=="csv_view") return original(cmd,args);
+      probe.count += 1;
+      if (!probe.fail) return original(cmd,args);
+      return new Promise((_,reject) => {probe.reject = () => reject(new Error("验收：筛选请求未送达"));});
+    };
+  });
+  try {
+    await equals.press("Enter");
+    await page.waitForFunction(()=>window.__csvApplyProbe.count===1);
+    await page.keyboard.press("Enter");
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(()=>window.__csvApplyProbe.count),1,"待回执时连按 Enter 不得重复提交筛选");
+    assert(await apply.isDisabled(),"发送后立即禁用应用");
+    await filter.getByRole("status").filter({hasText:"正在计算…"}).waitFor();
+    await page.evaluate(()=>{
+      const probe=window.__csvApplyProbe; probe.fail=false; probe.reject();
+    });
+    await page.getByText("验收：筛选请求未送达",{exact:true}).waitFor();
+    assert.equal(await equals.inputValue(),"华东","失败仍保留编辑的筛选参数");
+    assert(await apply.isEnabled(),"失败后可重试");
+    await apply.press("Enter");
+    await work.getByText(/销售.csv.*1 \/ 2 行/).first().waitFor();
+    assert.equal(await page.evaluate(()=>window.__csvApplyProbe.count),2);
+    assert(await apply.isDisabled(),"成功后同一筛选不会再次提交");
+  } finally {
+    await page.evaluate(()=>window.__csvApplyProbe.restore());
+  }
   await work.getByText(/销售.csv.*1 \/ 2 行/).first().waitFor();
   await work.getByRole("button", {name:"查看原始依据"}).click();
   const proof = work.getByRole("region", {name:"分析依据",exact:true});

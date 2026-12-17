@@ -365,3 +365,51 @@ def test_web_delivery_respects_explicit_conversation_presentation(tmp_path, vaul
             assert artifact["kind"] == "web"
             assert bool(artifact.get("inline_visual")) is expect_inline
             assert app.resources.read(artifact["id"], artifact["version"]).startswith(b"<!doctype html>")
+
+
+def test_retry_cannot_send_only_some_attachments_after_registration_failed(tmp_path, vault, monkeypatch):
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.service import Service
+
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW1sAAAAASUVORK5CYII="
+    attachments = [{"name": name, "media_type": "image/png", "content_base64": png}
+                   for name in ("first.png", "second.png")]
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    with FakeProvider("openai", [{"kind": "text", "text": "已比较。"}]) as provider:
+        app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            app.handlers["provider.save"](
+                config={"name": "回环", "api": "openai", "base_url": provider.base_url,
+                        "models": [{"id": "fake", "image_input": "supported"}]},
+                key="fixture-key", active_model="fake",
+            )
+            register = app.resources.register_for_message
+
+            def fail_second(mid, data, name, **kwargs):
+                if name == "second.png":
+                    raise OSError("fixture disk unavailable")
+                return register(mid, data, name, **kwargs)
+
+            send = app.handlers["chat.send"]
+            with monkeypatch.context() as patch:
+                patch.setattr(app.resources, "register_for_message", fail_second)
+                with pytest.raises((OSError, UserError)):
+                    send(text="比较这两张图", attachments=attachments)
+
+            failed = app.handlers["timeline"]()["messages"][0]
+            assert failed["status"] == "失败"
+            assert len(failed["resources"]) == 1
+            assert not provider.requests
+            with pytest.raises(UserError, match="重新"):
+                app.handlers["chat.retry"](id=failed["id"])
+            assert not provider.requests
+            assert "重新" in failed["detail"]["error"]
+
+            send(text="比较这两张图", attachments=attachments)
+            assert len(provider.requests) == 1
+            mixed = [item for row in provider.requests[0]["body"]["messages"]
+                     if isinstance(row["content"], list) for item in row["content"]]
+            assert sum(item["type"] == "image_url" for item in mixed) == 2
+        finally:
+            app.close()
