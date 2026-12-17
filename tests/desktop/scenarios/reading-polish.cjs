@@ -245,6 +245,25 @@ async function readingPolish(page, calls) {
   assert.deepEqual(artifact.visual.layout.series[0].values, [0, null, -2.5]);
   assert.deepEqual(artifact.rows.map(row => row.values.value), ["0", "—", "-2.5"]);
   console.log("PASS 普通与窄窗关键字段先读、键盘展开核对；图表和导出一致保留兆瓦、零和缺失");
+
+  await page.locator('input[type=file][accept*="csv"]').setInputFiles([{
+    name:"不同单位.csv", mimeType:"text/csv",
+    buffer:Buffer.from("地区,重量（千克）,扣减（克）\n华东,2,500\n华北,3,100"),
+  }]);
+  await page.getByRole("button", {name:"移除 不同单位.csv"}).waitFor();
+  await ask("打开这份重量 CSV 的分析");
+  await work.getByText(/不同单位.csv.*2 \/ 2 行/).first().waitFor();
+  await ask("按 地区 分组，汇总 重量（千克）");
+  const validTotal = work.locator(".structured-summary").getByText(/重量（千克）合计：5/);
+  await validTotal.waitFor();
+  for (const operation of ["减去", "对照"]) {
+    await ask("按 地区 分组，汇总 重量（千克），" + operation + " 扣减（克）");
+    await page.getByText("「重量（千克）」、「扣减（克）」的单位不同。请先统一单位，再扣减或对照。", {exact:true}).waitFor();
+    assert(await validTotal.isVisible(), "不同单位的错误操作不能覆盖上一份有效工作台");
+    assert.equal(await work.getByText("-498", {exact:true}).count(),0);
+  }
+  console.log("PASS 不同单位的 CSV 扣减和对照都提示先统一单位，保留正确的原合计");
+
 }
 async function scrollPerformance(page) {
   await page.setViewportSize({width:1440,height:960});

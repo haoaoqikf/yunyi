@@ -1,3 +1,6 @@
+import pytest
+
+from yunyi_core.errors import UserError
 from yunyi_core.csv_workspace import exact_value_followup, initial_selection, project
 
 
@@ -28,3 +31,26 @@ def test_group_chart_keeps_declared_measurement_zero_and_missing_distinct():
     assert chart["series"][0]["values"] == [0, None, -2.5]
     assert result["columns"][1]["label"] == chart["y"]["label"]
     assert [row["values"]["value"] for row in result["rows"]] == ["0", "—", "-2.5"]
+
+
+@pytest.mark.parametrize("field", ["subtract", "target"])
+def test_csv_cross_unit_arithmetic_rejected_before_projection(field):
+    ref = {"id": "sample", "version": 1, "name": "重量.csv"}
+    batch = [{"suffix": ".csv", "resource": ref, "sha256": "0" * 64}]
+    read = lambda _: "地区,重量（千克）,扣减(g)\n华东,2,500\n华北,3,100".encode()
+    options = {**initial_selection(""), "group": "地区", "value": "重量（千克）", field: "扣减(g)"}
+    with pytest.raises(UserError, match=r"重量（千克）.*扣减\(g\).*先统一单位"):
+        project(batch, options, read)
+
+
+@pytest.mark.parametrize(("header", "row", "expected"), [
+    (("重量（千克）", "扣减(kg)"), "华东,2,1.5", "0.5"),
+    (("重量（实际）", "扣减（计划）"), "华东,2,1.5", "0.5"),
+    (("金额（万元）", "扣减（元）"), "华东,2,500", "1.95"),
+])
+def test_csv_compatible_units_and_currency_conversion_still_work(header, row, expected):
+    ref = {"id": "sample", "version": 1, "name": "单位.csv"}
+    batch = [{"suffix": ".csv", "resource": ref, "sha256": "0" * 64}]
+    read = lambda _: (",".join(("地区", *header)) + "\n" + row).encode()
+    options = {**initial_selection(""), "group": "地区", "value": header[0], "subtract": header[1]}
+    assert project(batch, options, read)["rows"][0]["values"]["value"] == expected

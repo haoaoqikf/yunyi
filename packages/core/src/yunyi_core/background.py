@@ -499,7 +499,13 @@ class BackgroundTasks:
                 result, diagnostic = None, "脚本没有返回可校验的 UTF-8 JSON 结果。"
             finally:
                 try:
-                    state = self._settle(row, run, state, result, trust_revision, diagnostic=diagnostic)
+                    # A stop can arrive after the process exits but while its
+                    # output is being decoded. Serialize the final check with
+                    # stopping a particular run as well as stopping its plan.
+                    with self.lock:
+                        if cancelled:
+                            state, result, diagnostic = "已停止", None, None
+                        state = self._settle(row, run, state, result, trust_revision, diagnostic=diagnostic)
                 finally:
                     self.trust.finish(operation, state)
                     with self.lock:
@@ -532,8 +538,8 @@ class BackgroundTasks:
         with self.store.connect() as db:
             is_event = result is not None and result["kind"] == "event"
             is_discovery = result is not None and result["kind"] == "project-releases"
-            if is_event or is_discovery:
-                # 与暂停、重新登记及撤权的数据库更新串行；拒绝已失效运行的迟到结果。
+            if result is not None:
+                # 普通消息、提醒、观察和发现统一与任务变更、撤权串行。
                 db.execute("BEGIN IMMEDIATE")
                 current = db.execute(
                     "SELECT state,revision FROM background_task WHERE id=?", (row["id"],),
@@ -541,7 +547,7 @@ class BackgroundTasks:
                 authorization = setting(db, TRUST_SETTING, {})
                 if (current is None or current["state"] != "启用" or current["revision"] != row["revision"]
                         or authorization.get("revision") != trust_revision):
-                    state, result = "已停止", None
+                    state, result, diagnostic = "已停止", None, None
             db.execute("UPDATE background_run SET state=?,finished=CURRENT_TIMESTAMP,result=?,diagnostic=? WHERE id=?",
                        (state, json.dumps(result, ensure_ascii=False) if result is not None else None, diagnostic, run))
             if state == "完成" and result and is_event:

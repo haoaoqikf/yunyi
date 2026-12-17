@@ -112,6 +112,46 @@ async function workflowRecovery(page, {calls, request}) {
   assert.equal(mixed.params.attachments?.[0]?.name,"图文核对.png");
   console.log("PASS 图片和文字同次粘贴：选区按原意替换，检查后同一条请求发送");
 
+  const quickText = "并排核对这两张截图";
+  await editor.fill(quickText);
+  const beforeQuick = calls.filter(call=>call.method==="chat.send").length;
+  await editor.evaluate(node => {
+    const read = FileReader.prototype.readAsDataURL;
+    const readers = [];
+    window.__pendingAttachmentReaders = readers;
+    window.__restoreAttachmentReaders = () => { FileReader.prototype.readAsDataURL = read; };
+    FileReader.prototype.readAsDataURL = function(file) { readers.push(() => read.call(this, file)); };
+    const pixels = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+iRXcAAAAASUVORK5CYII="), char=>char.charCodeAt(0));
+    for (const name of ["快速截图甲.png", "快速截图乙.png"]) {
+      const data = new DataTransfer();
+      data.items.add(new File([pixels], name, {type:"image/png"}));
+      node.dispatchEvent(new ClipboardEvent("paste", {clipboardData:data,bubbles:true,cancelable:true}));
+    }
+  });
+  try {
+    await page.waitForFunction(() => window.__pendingAttachmentReaders.length === 1);
+    assert.equal(await send.isDisabled(),true);
+    await editor.press("Enter");
+    assert.equal(calls.filter(call=>call.method==="chat.send").length,beforeQuick);
+    await page.evaluate(() => window.__pendingAttachmentReaders.shift()());
+    await page.getByRole("button",{name:"移除 快速截图甲.png",exact:true}).waitFor();
+    await page.waitForFunction(() => window.__pendingAttachmentReaders.length === 1);
+    assert.equal(await send.isDisabled(),true,"第一张完成后仍等待第二张");
+    await editor.press("Enter");
+    assert.equal(calls.filter(call=>call.method==="chat.send").length,beforeQuick);
+    await page.evaluate(() => window.__pendingAttachmentReaders.shift()());
+    await page.getByRole("button",{name:"移除 快速截图乙.png",exact:true}).waitFor();
+  } finally {
+    await page.evaluate(() => window.__restoreAttachmentReaders());
+  }
+  await editor.press("Enter");
+  await page.waitForTimeout(200);
+  const quick = calls.filter(call=>call.method==="chat.send").at(-1);
+  assert.equal(quick.params.text,quickText);
+  assert.deepEqual(quick.params.attachments?.map(({name})=>name),["快速截图甲.png","快速截图乙.png"]);
+  console.log("PASS 快速连续粘贴排队读取，全部读完前两次回车都防止误发");
+
+
 }
 
 module.exports = {workflowRecovery};

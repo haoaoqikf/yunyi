@@ -11,7 +11,8 @@ if sys.platform != "win32":
         sys.modules[name] = ModuleType(name)
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/tests"))
 from fixtures.fake_provider import FakeProvider
-from yunyi_core import discovery_datasets, service
+from yunyi_core import discovery, discovery_datasets, service
+from local_fixture_network import install as protect_local_fixture
 from yunyi_core.__main__ import main
 from yunyi_core.agent import runtime
 from yunyi_core.storage import Store, save_setting
@@ -20,6 +21,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--data-dir", required=True, type=Path)
 path = parser.parse_args().data_dir.resolve()
 assert path.parent.name.startswith("yunyi-delivery-")
+protect_local_fixture()
+discovery.FEEDS = ()
 
 class FixtureVault:
     def __init__(self, _):

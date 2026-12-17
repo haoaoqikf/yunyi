@@ -88,3 +88,38 @@ it("从剪贴板粘贴截图进入草稿，可逐张移除", async () => {
   fireEvent.click(screen.getByLabelText("移除 粘贴.png"));
   expect(screen.queryByAltText("粘贴.png")).toBeNull();
 });
+
+it("连续粘贴图片时按顺序保留每张图，读完前回车不能发送", async () => {
+  vi.mocked(call).mockImplementation(async (method) => {
+    if (method === "timeline") return empty;
+    if (method === "settings") return { providers: [], default: null };
+    return { ready: true };
+  });
+  const read = FileReader.prototype.readAsDataURL;
+  let release: (() => void) | undefined;
+  const spy = vi.spyOn(FileReader.prototype, "readAsDataURL").mockImplementationOnce(function (this: FileReader, blob) {
+    release = () => read.call(this, blob);
+  });
+  try {
+    render(<App />);
+    const editor = await screen.findByLabelText("消息");
+    await waitFor(() => expect((editor as HTMLTextAreaElement).disabled).toBe(false));
+    fireEvent.change(editor, { target: { value: "比较两张截图" } });
+    for (const name of ["甲.png", "乙.png"]) {
+      const file = new File([new Uint8Array([1])], name, { type: "image/png" });
+      fireEvent.paste(editor, { clipboardData: { files: [file], getData: () => "" } });
+    }
+    expect(release).toBeDefined();
+    expect((screen.getByRole("button", { name: "发送" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(vi.mocked(call).mock.calls.some(([method]) => method === "chat.send")).toBe(false);
+    release!();
+    await screen.findByAltText("甲.png");
+    await screen.findByAltText("乙.png");
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    const send = vi.mocked(call).mock.calls.find(([method]) => method === "chat.send");
+    expect(send?.[1]).toMatchObject({ text: "比较两张截图", attachments: [{ name: "甲.png" }, { name: "乙.png" }] });
+  } finally {
+    spy.mockRestore();
+  }
+});

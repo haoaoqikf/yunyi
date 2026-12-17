@@ -224,12 +224,23 @@ export default function App() {
       setDraftNotSaved(Boolean(input));
     }
   }, [input]);
-  const [drafts, setDrafts] = useState<ComposerDraft[]>([]);
-  const [missingDrafts, setMissingDrafts] = useState(() => {
+  const [drafts, renderDrafts] = useState<ComposerDraft[]>([]);
+  const [missingDrafts, renderMissingDrafts] = useState(() => {
     try { return readAttachmentReminders(sessionStorage); } catch { return []; }
   });
+  const currentDrafts = useRef(drafts);
+  const currentMissingDrafts = useRef(missingDrafts);
+  function setDrafts(update: ComposerDraft[] | ((current: ComposerDraft[]) => ComposerDraft[])) {
+    currentDrafts.current = typeof update === "function" ? update(currentDrafts.current) : update;
+    renderDrafts(currentDrafts.current);
+  }
+  function setMissingDrafts(update: (current: typeof missingDrafts) => typeof missingDrafts) {
+    currentMissingDrafts.current = update(currentMissingDrafts.current);
+    renderMissingDrafts(currentMissingDrafts.current);
+  }
   const [filesReading, setFilesReading] = useState(false);
   const fileReadInProgress = useRef(false);
+  const pendingFileBatches = useRef<{ files: File[]; workspaceImage: boolean }[]>([]);
   useLayoutEffect(() => {
     try { writeAttachmentReminders(sessionStorage, [...drafts, ...missingDrafts]); }
     catch { /* inaccessible session storage is not a composition failure */ }
@@ -785,58 +796,71 @@ export default function App() {
     if (!saved || !restoreReadingAnchor(thread.current, saved)) followOutput();
   }, [data.messages, lastMessage?.status, followOutput, panel, focusedPreview, analysisView, utility, transcript]);
 
-  async function addFiles(files: File[]) {
-    if (!files.length || fileReadInProgress.current) return;
+  async function readFileBatch(files: File[], workspaceImage: boolean) {
+    const ready = currentDrafts.current;
+    const missing = currentMissingDrafts.current;
     const analysisMedia = /\.(?:xlsx|csv|pdf|json)$/i;
-    const imageInWorkspace = taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input);
     const photoBatch = files.some(file => /\.json$/i.test(file.name))
-      || [...drafts, ...missingDrafts].some(file => /\.json$/i.test(file.name)) || imageInWorkspace;
+      || [...ready, ...missing].some(file => /\.json$/i.test(file.name)) || workspaceImage;
     const analysis = files.filter(file => analysisMedia.test(file.name)
       || (photoBatch && /\.(?:png|jpe?g)$/i.test(file.name)));
     const images = files.filter(file => file.type.startsWith("image/") && !analysis.includes(file));
-    if (analysis.length && (images.length || drafts.some(draft => draft.kind === "image"))
-        || images.length && drafts.some(draft => draft.kind === "analysis")) {
-      setNotice("图片和分析材料请分开提交。");
-      return;
+    if (analysis.length && (images.length || ready.some(draft => draft.kind === "image"))
+        || images.length && ready.some(draft => draft.kind === "analysis")) {
+      return "图片和分析材料请分开提交。";
     }
     const kind = analysis.length ? "analysis" : "image";
     const selected = analysis.length ? analysis : images;
     const limit = analysis.length ? 12 : 4;
-    if (selected.length !== files.length || !selected.length || drafts.length + selected.length > limit) {
-      setNotice(analysis.length ? "一次最多添加 12 份分析材料。" : "请选择图片，或使用 XLSX、CSV、PDF、JSON 分析材料。");
-      return;
+    if (selected.length !== files.length || !selected.length) {
+      return "请选择图片，或使用 XLSX、CSV、PDF、JSON 分析材料。";
     }
-    const unresolved = resolveAttachmentReminders(missingDrafts, selected.map(file => ({
+    if (ready.length + selected.length > limit) return `一次最多添加 ${limit} ${kind === "image" ? "张图片" : "份分析材料"}。`;
+    const unresolved = resolveAttachmentReminders(missing, selected.map(file => ({
       kind, name: file.name || "截图.png", size: file.size,
     })));
-    if (drafts.length + selected.length + unresolved.length > 12) {
-      setNotice("请先移除不再需要的附件，再添加新文件。");
-      return;
+    if (ready.length + selected.length + unresolved.length > 12) {
+      return "请先移除不再需要的附件，再添加新文件。";
     }
     if (analysis.length && (analysis.some(file => file.size <= 0 || file.size > 5 * 1024 * 1024)
-        || [...drafts, ...analysis].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)) {
-      setNotice("分析材料单份最多 5 MB，合计最多 12 MB，不能为空。");
-      return;
+        || [...ready, ...analysis].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)) {
+      return "分析材料单份最多 5 MB，合计最多 12 MB，不能为空。";
     }
     if (!analysis.length && images.some(file => !file.size || file.size > composerLimits.imageBytes)) {
-      setNotice(`图片不能为空，单张最多 ${composerLimits.imageBytes / mib} MB。`);
+      return `图片不能为空，单张最多 ${composerLimits.imageBytes / mib} MB。`;
+    }
+    const next = await Promise.all(selected.map(file => readDraft(file, kind)));
+    composerRevision.current++;
+    setDrafts(current => [...current, ...next]);
+    setMissingDrafts(current => resolveAttachmentReminders(current, next));
+  }
+
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    // Paste can occur while the picker and send button are disabled. Keep its
+    // File objects in order until the current batch has finished reading.
+    if (files.length + pendingFileBatches.current.reduce((count, batch) => count + batch.files.length, 0) > 12) {
+      setNotice("最多同时排队读取 12 份附件，请减少文件或等当前附件读完。");
       return;
     }
+    pendingFileBatches.current.push({
+      files, workspaceImage: Boolean(taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input)),
+    });
+    composerRevision.current++;
+    if (fileReadInProgress.current) return;
     fileReadInProgress.current = true;
     setFilesReading(true);
+    setNotice("");
     try {
-      const next = await Promise.all(selected.map(file => readDraft(file, kind)));
-      composerRevision.current++;
-      setDrafts(current => {
-        if (current.some(file => file.kind !== kind) || current.length + next.length > limit) return current;
-        if (kind === "analysis" && [...current, ...next].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)
-          return current;
-        return [...current, ...next];
-      });
-      setMissingDrafts(current => resolveAttachmentReminders(current, next));
-      setNotice("");
-    } catch (error) {
-      setNotice(errorText(error));
+      let batch;
+      while ((batch = pendingFileBatches.current.shift())) {
+        try {
+          const warning = await readFileBatch(batch.files, batch.workspaceImage);
+          if (warning) setNotice(warning);
+        } catch (error) {
+          setNotice(errorText(error));
+        }
+      }
     } finally {
       fileReadInProgress.current = false;
       setFilesReading(false);
@@ -1415,7 +1439,7 @@ export default function App() {
   }
 
   function submit() {
-    if (inputTooLarge || missingDrafts.length || fileReadInProgress.current) return;
+    if (inputTooLarge || missingDrafts.length || filesReading || fileReadInProgress.current) return;
     setContentChoices(null);
     if (!drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
@@ -2463,9 +2487,10 @@ export default function App() {
             disabled={!online || busy || filesReading || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
             onClick={() => filePicker.current?.click()}
           />
-          {(inputTooLarge || draftNotSaved) && <p className="composer-draft-status" id="composer-draft-status" role="status">
+          {(inputTooLarge || draftNotSaved || filesReading) && <p className="composer-draft-status" id="composer-draft-status" role="status">
             {inputTooLarge && `指令超过 ${composerLimits.inputBytes / mib} MB，原文未截断、未发送。请拆分后再试。`}
             {draftNotSaved && " 无法保存到草稿，刷新前请先复制原文。"}
+            {filesReading && " 正在读取附件…"}
           </p>}
           <Textarea variant="composer"
             ref={editor}
@@ -2496,7 +2521,7 @@ export default function App() {
             }}
             aria-label="消息"
             aria-invalid={inputTooLarge || undefined}
-            aria-describedby={inputTooLarge || draftNotSaved ? "composer-draft-status" : undefined}
+            aria-describedby={inputTooLarge || draftNotSaved || filesReading ? "composer-draft-status" : undefined}
             value={input}
             onChange={(e) => { composerRevision.current++; setInput(e.target.value); }}
             placeholder={activeTable() ? "筛选或询问这份表格…" : !utility && !focusedPreview && rootWorkspace ? "继续调整这项分析…" : "输入指令或提问…"}

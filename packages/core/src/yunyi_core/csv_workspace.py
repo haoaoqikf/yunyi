@@ -21,6 +21,25 @@ _FIELDS = ("group", "value", "subtract", "target", "filter", "equals", "bucket",
 _COLUMN_FIELDS = _FIELDS[:5]
 _CURRENCY = re.compile(r"[(（](万元|元)[)）]$")
 _CURRENCY_SCALE = {"元": Decimal(1), "万元": Decimal(10000)}
+# Only recognized unit suffixes count: parentheses can also contain ordinary
+# qualifiers such as （实际） and （计划）. Aliases use the same scale; different
+# scales are not automatically converted (except the established currency path).
+_UNIT_SUFFIX = re.compile(r"(?:\(([^()]+)\)|（([^（）]+)）)$")
+_UNIT_ALIASES = {
+    alias: group[0]
+    for group in (
+        ("千克", "公斤", "kg"), ("克", "g"), ("毫克", "mg"), ("吨", "t"),
+        ("米", "m"), ("厘米", "cm"), ("毫米", "mm"), ("千米", "公里", "km"),
+        ("平方米", "平米", "m²", "m2"), ("立方米", "m³", "m3"),
+        ("升", "L", "l"), ("毫升", "mL", "ml"),
+        ("瓦", "W"), ("千瓦", "kW"), ("兆瓦", "MW"),
+        ("千瓦时", "度电", "kWh"), ("兆瓦时", "MWh"),
+        ("秒", "s"), ("分钟", "min"), ("小时", "h"), ("天", "d"),
+        ("%", "％", "百分比"), ("百分点", "pp"),
+        ("元",), ("万元",), ("亿元",), ("美元", "USD"), ("欧元", "EUR"),
+    )
+    for alias in group
+}
 _INTERVALS = {"5", "10", "15", "30", "60"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 _TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})", re.ASCII)
@@ -103,6 +122,15 @@ def _options(args, header):
     if ((currency_columns and len(currency_columns) != len(amounts))
             or (result["currencyUnit"] and (result["currencyUnit"] not in _CURRENCY_SCALE or not currency_columns))):
         raise UserError("金额换算只用于明确标为（元）或（万元）的金额列；不能混用未知单位。")
+    if len(amounts) > 1 and not currency_columns:
+        declared = {}
+        for column in amounts:
+            match = _UNIT_SUFFIX.search(column)
+            if match is not None and (unit := _UNIT_ALIASES.get((match[1] or match[2]).strip())):
+                declared[column] = unit
+        if len(set(declared.values())) > 1:
+            columns = "、".join(f"「{column}」" for column in declared)
+            raise UserError(f"{columns}的单位不同。请先统一单位，再扣减或对照。")
     return result
 
 

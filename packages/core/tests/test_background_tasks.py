@@ -149,3 +149,61 @@ def test_inflight_task_stops_without_delivery(external_store, vault, cancel, exp
         assert not any(name == "reminder" for name, _ in events)
     finally:
         tasks.close()
+
+
+@pytest.mark.parametrize("invalidate", ["pause", "revoke", "stop_run", None])
+def test_late_ordinary_result_is_not_delivered_after_invalidation(
+    external_store, vault, monkeypatch, invalidate
+):
+    """A script can have exited before the user stops its still-running task."""
+    from types import SimpleNamespace
+
+    trust = ExecutionTrust(external_store)
+    trust.grant(0, {item["id"]: item["version"] for item in trust.snapshot()["capabilities"]})
+    events = []
+    tasks = BackgroundTasks(external_store, trust, vault, lambda *event: events.append(event), Event())
+    folder = tasks.directory("ordinary")
+    folder.mkdir(parents=True)
+    (folder / "v1.ps1").write_text("synthetic fixture", encoding="utf-8")
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    task = tasks.save("ordinary", "测试提醒", "v1.ps1", {"kind": "interval", "seconds": 60},
+                      delivery="notification")
+    output = json.dumps({"kind": "notification", "text": "旧的结果", "key": "old", "source": "测试"})
+    result_read, continue_read = Event(), Event()
+    validate = tasks._validate_result
+
+    def wait_after_process_exit(result):
+        result = validate(result)
+        result_read.set()
+        assert continue_read.wait(5), "test timed out waiting to settle"
+        return result
+
+    monkeypatch.setattr(tasks, "_validate_result", wait_after_process_exit)
+    monkeypatch.setattr(background.shutil, "which", lambda _: "fixture-powershell")
+    monkeypatch.setattr(background.subprocess, "Popen", lambda *a, **kw: SimpleNamespace(
+        communicate=lambda **kw: (output.encode("utf-8"), b""), poll=lambda: 0, returncode=0,
+    ))
+    try:
+        tasks.action("ordinary", "run", task["revision"])
+        thread, _, run = tasks.running["ordinary"]
+        assert result_read.wait(5)
+        if invalidate == "revoke":
+            trust.revoke()
+        elif invalidate == "pause":
+            tasks.action("ordinary", "pause", task["revision"])
+        elif invalidate == "stop_run":
+            assert tasks.stop_run("ordinary", run) == {"requested": True}
+        continue_read.set()
+        thread.join(5)
+        assert not thread.is_alive()
+        finished = tasks.get("ordinary")["runs"][0]
+        assert finished["state"] == ("已停止" if invalidate else "完成")
+        assert finished["result"] == (None if invalidate else json.dumps(json.loads(output), ensure_ascii=False))
+        expected_deliveries = 0 if invalidate else 1
+        assert sum(name == "reminder" for name, _ in events) == expected_deliveries
+        with external_store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM message").fetchone()[0] == expected_deliveries
+            assert db.execute("SELECT COUNT(*) FROM background_delivery").fetchone()[0] == expected_deliveries
+    finally:
+        continue_read.set()
+        tasks.close()
