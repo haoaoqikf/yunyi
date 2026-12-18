@@ -723,3 +723,67 @@ def test_once_plan_with_failed_launch_survives_stop_and_resume(external_store, v
         ]
     finally:
         app.close()
+
+
+def test_resuming_already_enabled_task_keeps_active_result_and_next_time(
+    external_store, vault, monkeypatch,
+):
+    from yunyi_core.service import Service
+
+    stamp = datetime(2026, 12, 20, 2, tzinfo=timezone.utc)
+    monkeypatch.setattr(background, "now", lambda: stamp)
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable)
+    entered, release = Event(), Event()
+    real_launch = background.subprocess.Popen
+    output = json.dumps({"kind": "conversation", "text": "真实采样已完成", "source": "夹具", "key": "sample"})
+
+    def launch(args, **kwargs):
+        process = real_launch([args[0], "-c", f"print({output!r})"], **kwargs)
+        communicate = process.communicate
+
+        def collect(timeout):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("fixture run not released")
+            return communicate(timeout=timeout)
+
+        process.communicate = collect
+        return process
+
+    monkeypatch.setattr(background.subprocess, "Popen", launch)
+    app = Service(external_store.path.parent, lambda *_: None, vault, defer_polling=True)
+    try:
+        app.trust.grant(0, {entry["id"]: entry["version"] for entry in app.trust.snapshot()["capabilities"]})
+        id = "already-enabled"
+        folder = app.background.directory(id)
+        folder.mkdir(parents=True)
+        (folder / "v1.ps1").write_text("# synthetic fixture", encoding="utf-8")
+        action = app.handlers["background.action"]
+        saved = app.handlers["background.save"](
+            id=id, name="已启用的监控", script="v1.ps1", schedule={"kind": "interval", "seconds": 60},
+        )
+        action(id=id, action="run", revision=saved["revision"])
+        active = app.background.running[id][0]
+        assert entered.wait(5)
+        stamp += timedelta(seconds=15)
+        same = action(id=id, action="resume", revision=saved["revision"])
+        release.set()
+        active.join(5)
+        assert not active.is_alive()
+
+        after = app.handlers["background.get"](id=id)
+        assert after["runs"][0]["state"] == "完成"
+        assert same["revision"] == saved["revision"]
+        assert after["due"] == saved["due"]
+        with app.store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM message WHERE body='真实采样已完成'").fetchone()[0] == 1
+        with pytest.raises(UserError, match="已变化"):
+            action(id=id, action="resume", revision=saved["revision"] - 1)
+        paused = action(id=id, action="pause", revision=saved["revision"])
+        assert paused["state"] == "暂停" and paused["due"] is None
+        resumed = action(id=id, action="resume", revision=paused["revision"])
+        assert resumed["due"] == (stamp + timedelta(seconds=60)).isoformat()
+    finally:
+        release.set()
+        app.close()

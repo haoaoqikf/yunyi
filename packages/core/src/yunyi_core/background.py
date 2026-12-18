@@ -340,6 +340,10 @@ class BackgroundTasks:
                     raise UserError("只有启用的后台任务可以立即运行。")
                 self._start(row, manual=True)
             elif action in {"pause", "resume", "stop"}:
+                if action == "resume" and row["state"] == "启用":
+                    # Redundant resume must retain both the next slot and the
+                    # revision that a currently executing run will deliver against.
+                    return row
                 state = {"pause": "暂停", "resume": "启用", "stop": "已停止"}[action]
                 due = None
                 with self.store.connect() as db:

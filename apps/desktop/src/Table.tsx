@@ -1,6 +1,6 @@
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "./design-system/components/Table";
 import "./sortable-table.css";
 import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from "lucide-react";
@@ -98,6 +98,41 @@ export function SortableTable({
     : columns.length === 4 ? "medium" : columns.length === 3 &&
       rows.some(row => row.slice(1).some(value => (value?.trim().length ?? 0) >= 9)) ? "standard" : undefined;
   const leadingMetric = compact ? tableSummaryColumn(columns, rows, 1, numeric) : -1;
+  const shell = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = shell.current;
+    if (!root || !compact || !onSelect) return;
+    let previous: {element: HTMLElement; row: HTMLElement; index: string} | undefined;
+    function trackFocus(event: Event) {
+      const element = event.target;
+      const row = element instanceof HTMLElement ? element.closest<HTMLElement>("[data-table-record]") : null;
+      previous = row && root!.contains(row) && element instanceof HTMLElement
+        ? {element, row, index: row.dataset.tableRecord!} : undefined;
+    }
+    function clearOutside(event: Event) {
+      if (event.target instanceof Node && !root!.contains(event.target)) previous = undefined;
+    }
+    function moveFocus() {
+      if (!previous?.element.isConnected || previous.row.getClientRects().length) return;
+      if (document.activeElement !== previous.element && document.activeElement !== document.body) return;
+      const peers = root!.querySelectorAll<HTMLElement>(`[data-table-record="${previous.index}"]`);
+      for (const peer of peers) {
+        if (peer === previous.row || !peer.getClientRects().length) continue;
+        (peer.tagName === "TR" ? peer : peer.querySelector<HTMLButtonElement>(".disclosure-trigger"))?.focus();
+        return;
+      }
+    }
+    const observer = new ResizeObserver(moveFocus);
+    observer.observe(root);
+    document.addEventListener("focusin", trackFocus);
+    document.addEventListener("pointerdown", clearOutside, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("focusin", trackFocus);
+      document.removeEventListener("pointerdown", clearOutside, true);
+    };
+  }, [compact, Boolean(onSelect)]);
+
   function toggleSort(index: number) {
     setSort(current => ({column:index, descending:current?.column === index && !current.descending}));
   }
@@ -119,7 +154,7 @@ export function SortableTable({
     return descending ? -order : order;
   }) : records;
   return (
-    <div className="table-scroll @container" data-prose={hasProse || undefined} data-table-density={compact}>
+    <div ref={shell} className="table-scroll @container" data-prose={hasProse || undefined} data-table-density={compact}>
       <div className="full-sortable-table"><Table aria-label={label}>
         {hasProse && <colgroup>
           {weights.map((weight, index) => <col key={index} style={{width: `${weight / totalWeight * 100}%`}} />)}
@@ -165,6 +200,7 @@ export function SortableTable({
           {ordered.map(({row,index}) => (
             <TableRow
               key={index}
+              data-table-record={compact && onSelect ? index : undefined}
               className={onSelect ? "selectable" : undefined}
               tabIndex={onSelect ? 0 : undefined}
               onClick={onSelect ? () => onSelect(row) : undefined}
@@ -196,7 +232,7 @@ export function SortableTable({
         {leadingMetric > 0 && <p className="compact-table-metric-heading">{columns[leadingMetric]}</p>}
         </div>
         <ol>
-          {ordered.map(({row,index}) => <li key={index}>
+          {ordered.map(({row,index}) => <li key={index} data-table-record={onSelect ? index : undefined}>
             <CompactTableRecord title={row[0] || "—"}
               metric={leadingMetric > 0 ? {label:columns[leadingMetric], value:row[leadingMetric] || "—"} : undefined}
               fields={columns.slice(1).map((label, index) => ({label, value:row[index + 1] || "—"}))}>

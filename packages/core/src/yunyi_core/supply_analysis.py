@@ -113,11 +113,17 @@ def _table(source, sheet, iterator):
     headers = [_clean(x).casefold() for x in head]
     while headers and not headers[-1]:
         headers.pop()
-    role = next((key for key, fields in SCHEMAS.items() if set(fields).issubset(headers)), None)
-    if not role:
+    header_fields = set(headers)
+    roles = [key for key, fields in SCHEMAS.items() if header_fields.issuperset(fields)]
+    if not roles:
         return None
-    if len(headers) > 80 or len(set(headers)) != len(headers):
+    if len(headers) > 80 or len(header_fields) != len(headers):
         raise UserError("表头字段重复或过多。")
+    if len(roles) > 1:
+        filename = source["resource"]["name"]
+        where = f"{filename} · {sheet}" if sheet else filename
+        raise UserError(f"来源表「{where}」同时匹配{'、'.join(roles)}。请将不同业务数据拆成单独的表。")
+    role, = roles
     fields = SCHEMAS[role]
     indices = {key: headers.index(key) for key in fields}
     rows = []

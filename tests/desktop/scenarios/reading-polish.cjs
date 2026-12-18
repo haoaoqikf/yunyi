@@ -78,6 +78,9 @@ async function readingPolish(page, calls) {
   await table.getByRole("button",{name:"报价（万元）",exact:true}).click();
   assert.match(await table.getByRole("row").nth(1).innerText(),/西湖运维/);
   await capture("04-table-wide");
+  const wideSupplier = table.getByRole("row",{name:/滨浦工程/});
+  await wideSupplier.focus();
+  assert(await wideSupplier.evaluate(el=>el===document.activeElement));
   await page.setViewportSize(narrow);
   await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
   const records = page.getByRole("region",{name:label,exact:true});
@@ -87,6 +90,17 @@ async function readingPolish(page, calls) {
   assert.match(await records.locator("li").last().locator(".disclosure-trigger").innerText(), /新桥建设.*−12\.5/s);
   const quotes = records.locator("li").filter({hasText:"滨浦工程"});
   const trigger = quotes.locator(".disclosure-trigger");
+  await page.waitForFunction(trigger=>trigger===document.activeElement, await trigger.elementHandle(), {timeout:3500})
+    .catch(() => assert.fail("从宽表缩成记录时，键盘焦点随对应供应商记录移动"));
+  await page.setViewportSize(wide);
+  await page.waitForFunction(row=>row===document.activeElement, await wideSupplier.elementHandle(), {timeout:3500})
+    .catch(() => assert.fail("重新变宽时，焦点回到同一供应商宽表行"));
+  const beforeResizeDraft = "这条草稿保持键盘焦点";
+  await input.fill(beforeResizeDraft);
+  await page.setViewportSize(narrow);
+  await trigger.waitFor();
+  assert(await input.evaluate(el=>el===document.activeElement), "编辑器焦点不因表格重排被夺走");
+  assert.equal(await input.inputValue(),beforeResizeDraft);
   await trigger.press("Enter");
   await quotes.getByText("厂门交货，不含安装服务且保留完整验收条款",{exact:true}).waitFor();
   assert(await trigger.evaluate(element=>element.matches(":focus-visible")));
