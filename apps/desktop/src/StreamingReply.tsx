@@ -320,6 +320,14 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
           </div>}
       </section>;
     });
+    // Related peers may share a surface; independent charts keep their own.
+    const peers = titles.slice(1).map(title => parts.find(part => part.title === title)?.layout);
+    const axisKey = (node: typeof peers[number]) =>
+      node?.type === "chart" && ["bar","line","area"].includes(node.kind)
+      && node.categories?.length && !node.horizontal
+        ? JSON.stringify([node.x.label, node.x.unit ?? "", node.categories]) : null;
+    const key = axisKey(peers[0]);
+    const grouped = lead && peers.length >= 2 && key !== null && peers.every(node => axisKey(node) === key);
     // A leading paragraph is a summary, while detailed sections and citations
     // stay available under the figures. Do not split a Markdown list or fence.
     const paragraph = (text: string) => /^[\p{L}\p{N}*]/u.test(text.trimStart())
@@ -339,7 +347,13 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       {renderText(head, 0, firstBreak < 0)}
       {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
       <div className={promoted ? "reply-visual-workspace" : "reply-chart-stack"}
-        aria-label={promoted ? "图表工作区" : undefined} data-lead-chart={lead || undefined}>{chartSlots}</div>
+        aria-label={promoted ? "图表工作区" : undefined} data-lead-chart={lead || undefined}>
+        {chartSlots[0]}
+        {chartSlots.length > 1 && <div className="reply-chart-tail" data-card-group={grouped || undefined}
+          role={grouped ? "group" : undefined} aria-label={grouped ? "同维度对照" : undefined}>
+          {chartSlots.slice(1)}
+        </div>}
+      </div>
       {firstBreak > 0 && renderText(content.slice(firstBreak), 1, true)}
       {parts.map((part, index) => slots.has(part.title) ? null : <Card key={`visual-${index}`}
         part={part} messageId={messageId} block={index} inProgress={unfinished} />)}

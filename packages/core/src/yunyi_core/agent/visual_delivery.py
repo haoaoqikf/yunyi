@@ -249,6 +249,10 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "多张图先确认数据范围，同一数据来源只获取一次。缺失数据标明，不要猜。"
     "若有 deliver_chart_group 最终输出，统计图同一批提交；否则共享日期、组名或类别时，"
     "优先一次调用 deliver_visual 的 comparison，不生成大段布局 JSON；异构图可独立校验和交付。"
+    "普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
+    "（layout.type=group，children 为 1～3 个 text；并列方案允许 row 包 2～3 个这种 group）。"
+    "并非每段文字都要卡片；收到文字卡交付结果后不要在正文重写相同内容。"
+    "有共同主题的图、指标与明细可以用带标题的 group 一起承载，独立视图分别交付。"
     "模型只交数据和布局，工具会校验。收到已交付后不要重复输出相同面板或链接。"
     "只有工具确认已交付，才说图已展示。示例数据须标明是示例。"
 )
@@ -551,6 +555,22 @@ def register_visual_workspace(agent, turn, request):
                           metadata={"visual_plan": clean, "visual_opening": turn.opening})
 
 
+def text_card_layout(layout):
+    """A bounded, noninteractive text card, or a row of independent ones."""
+    def group(node):
+        return (isinstance(node, dict) and node.get("type") == "group"
+                and isinstance(node.get("title"), str) and bool(node["title"].strip())
+                and isinstance(node.get("children"), list) and 1 <= len(node["children"]) <= 3
+                and all(isinstance(part, dict) and part.get("type") == "text"
+                        and isinstance(part.get("text"), str) and bool(part["text"].strip())
+                        and len(part["text"]) <= 240 for part in node["children"]))
+    return group(layout) or (
+        isinstance(layout, dict) and layout.get("type") == "row"
+        and isinstance(layout.get("children"), list)
+        and 2 <= len(layout["children"]) <= 3 and all(group(node) for node in layout["children"])
+    )
+
+
 def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, targets=(),
                              diagram_web_allowed=True):
     @agent.tool
@@ -559,7 +579,9 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         web_reason: VisualReason | None = None, brief: str = "", comparison: VisualComparison | None = None,
         opening: str = "",
     ) -> ToolReturn[str]:
-        """交付一张图或位置矩阵。根据本轮及近期问答选择图种，不依赖固定说法。
+        """交付已校验的图表、布局或一组短文字卡。根据本轮及近期问答选择呈现方式。
+        短文字卡用 group 的标题和 1～3 个 text（每段 240 字内），并列方案用 row 包 2～3 个这样的 group。
+        连续正文不要转成文字卡。
         layout 用与原生面板相同的 chart/diagram/matrix/table 字段。柱图和线图需要 x、y、categories、series；
         x 和 y 各有 label，series 的每项有 label 和 values。
         比较多项指标时，也可在 comparison 传共享 axis、categories 和 charts，核心逐图校验、编排并展示。
@@ -568,8 +590,9 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。
         """
         clean_title = " ".join(title.split())[:60] or "图形"
-        if no_visual_requested(request):
-            return ToolReturn("本轮只要文字，不交付图形。", metadata={"yunyi_tool_failed":True})
+        note_card = not (web_reason or comparison or targets) and text_card_layout(layout)
+        if no_visual_requested(request) and not (note_card and re.search(r"卡片|做成卡", request)):
+            return ToolReturn("本轮只要文字，直接使用正文。", metadata={"yunyi_tool_failed":True})
         if len(turn.cards) + len(turn.links) >= MAX_COMPONENTS:
             return ToolReturn("已达到本轮图形交付上限，请使用已交付的图。", metadata={"yunyi_tool_failed":True})
         if comparison is not None:
@@ -621,15 +644,16 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 kinds.add((node["type"],node.get("kind")))
                 todo.extend(node.get("children", []))
             graphics = {"chart", "diagram", "matrix", "table"}
-            if not any(kind in graphics for kind, _ in kinds):
-                issue.append("请提供一个实际的图形或位置矩阵，不用文字代替。")
+            if not note_card and not any(kind in graphics for kind, _ in kinds):
+                issue.append("请提供经校验的图形，或带标题的简短文字卡；普通说明直接用正文。")
             elif targets and not kinds.intersection(targets):
                 issue.append("请交付本轮明确指定的图种。")
             else:
                 if card not in turn.cards:
                     turn.cards.append(card)
                 turn.failures.pop(clean_title, None)
-                return ToolReturn(f"已校验并交付：{clean_title}。最终用正文说明，不要重复输出图形。",
+                suffix = "正文不重复卡片内容。" if note_card else "最终用正文说明，不要重复输出图形。"
+                return ToolReturn(f"已校验并交付：{clean_title}。{suffix}",
                                   metadata={"visual_card":card, "visual_title":clean_title})
         diagram_kinds = ({kind for node, kind in targets if node == "diagram"}
                          if targets else set(DIAGRAM_NODE_FIELDS["kind"]["enum"]))

@@ -78,7 +78,12 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   const figureVisible = figure !== null && !(dense && !expanded && !showFull);
   const titleFallback = (isStatic || expanded) && figureVisible && !figure.title ? part.title : undefined;
   const innerLabel = figureVisible && (figure.title === part.title || titleFallback !== undefined || (isStatic && figure.type === "chart"));
-  const showPanelExpand = canExpand && !figureVisible;
+  const rootGroup = part.layout.type === "group" ? part.layout : null;
+  const groupOwnsTitle = rootGroup?.title === part.title;
+  const showPanelExpand = canExpand && !figureVisible
+    && !(rootGroup && rootGroup.children.every(child => child.type === "text"))
+    && !(part.layout.type === "row" && part.layout.children.every(child =>
+      child.type === "group" && child.children.every(item => item.type === "text")));
   const expandPanel = useCallback(() => {
     if (expand && messageId !== undefined && messageId > 0) expand.show(part, messageId, block);
   }, [expand, messageId, part, block]);
@@ -126,9 +131,10 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
       <FigureTitleContext.Provider value={titleFallback}>
       <FigurePreviewContext.Provider value={expanded && figure !== null}>
       <PanelPreviewContext.Provider value={expanded}>
-      <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}>
-        {(!innerLabel || showPanelExpand || !isStatic) && <header className="panel-head">
-          {!innerLabel && <h3>{part.title}</h3>}
+      <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}
+        data-card-subject={isStatic && ["chart","diagram","matrix","table","metric"].includes(part.layout.type) || undefined}>
+        {((!innerLabel && !groupOwnsTitle) || showPanelExpand || !isStatic) && <header className="panel-head">
+          {!innerLabel && !groupOwnsTitle && <h3>{part.title}</h3>}
           <div className="panel-actions">
             {showPanelExpand && (
               <Button variant="bare"

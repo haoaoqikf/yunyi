@@ -470,7 +470,7 @@ class Runtime:
             target_guidance += PANEL_ARCHITECTURE_FLOW
         small_window = visual_budget is not None and visual_budget.window <= 65536
         semantic_guidance = (
-            "\n简单问题直接答。即使没说画图，需对照三个以上独立数字维度且有证据时，用 deliver_visual 批量交付；不凑数。明确只要文字就不出图。"
+            "\n简单问题直接答。即使没说画图，需对照三个以上独立数字维度且有证据时，用 deliver_visual 批量交付；不凑数。明确只要文字就不出图；只有独立短摘要、风险或方案比较才用带标题的文字卡，长文用正文。"
             if small_window else SEMANTIC_VISUAL_GUIDANCE
         )
         group_size = chart_group_size(requested) if (

@@ -12,7 +12,8 @@ exports.automaticVisualLive = async function(page, timeout) {
     ["science", "总结这个虚构温室试验三个不同观测维度各自的变化，方便快速对照，保留每期观测原值和单位。A、B、C 三周：产量 20、25、29 公斤；耗水 110、94、89 升；坏果率 12、8、4%。只使用提供的数据。", 3],
   ];
   const baseline = process.env.YUNYI_AUTO_BASELINE === "1";
-  for (const [id,text,want] of cases) {
+  const cardProbe = process.env.YUNYI_LIVE_TEXT_CARDS;
+  for (const [id,text,want] of cardProbe === "only" ? [] : cases) {
     const article = reading.locator('article[data-author="assistant"]');
     const first = await article.last().getAttribute("id",{timeout:1000}).catch(()=>null);
     await editor.fill(text);
@@ -75,10 +76,35 @@ exports.automaticVisualLive = async function(page, timeout) {
         const second = await grid.locator(".reply-chart-slot").nth(1).boundingBox();
         assert(main && second && main.width > second.width * 1.5, "首图独占一行");
         await page.setViewportSize({width:700,height:900});
-        assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        await grid.evaluate(async el => {
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+        });
+        const overflow = await grid.evaluate(el => {
+          const right = el.getBoundingClientRect().right;
+          return { width:el.clientWidth, scroll:el.scrollWidth,
+            children:[...el.querySelectorAll("*")].filter(node=>node.getBoundingClientRect().right>right+2
+              && !node.closest(".table-scroll")).slice(0,8).map(node=>node.getAttribute("class") || node.tagName) };
+        });
+        assert(overflow.scroll <= overflow.width + 1, id + " narrow " + JSON.stringify(overflow));
         await page.setViewportSize({width:1400,height:900});
       }
     }
+  }
+  if (cardProbe === "1" || cardProbe === "only") {
+    const text = "对比两种文件备份方案：① 本地硬盘，恢复快；② 异地备份，电脑损坏后仍能恢复。做成两张分别有标题的、并排的纯文字卡片；不画图、不联网、不要网页。";
+    const previous = await reading.locator('article[data-author="assistant"]').last().getAttribute("id",{timeout:1000}).catch(()=>null);
+    await editor.fill(text);
+    await editor.press("Enter");
+    const done = reading.locator('article[data-author="assistant"][data-status="完成"]'
+      + (previous ? ':not(#'+previous+')' : '')).last();
+    await done.waitFor({timeout:65000});
+    const cards = done.locator(".panel-group");
+    assert.equal(await cards.count(),2, "text card fixture rendered as " + (await reading.innerText()).slice(0,500));
+    assert.match(await cards.first().innerText(), /本地.*恢复/s);
+    assert.match(await cards.last().innerText(), /异地.*恢复/s);
+    assert.equal(await reading.locator(".panel-chart").count(),0);
+    console.log("PASS live text-only comparison cards");
   }
   console.log("PASS automatic-visual-live");
 };

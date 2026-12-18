@@ -306,3 +306,24 @@ def test_source_group_completes_partial_model_charts_without_replacing_them():
     conflict = deepcopy(cards[0])
     conflict["layout"]["series"][0]["values"] = [100, 124, 999]
     assert complete_factual_chart_group(question, answer, [conflict]) == []
+
+
+def test_explicit_text_cards_use_checked_native_groups(tmp_path, vault):
+    from yunyi_core.agent.visual_delivery import text_card_layout
+
+    local = {"type":"group","title":"本地备份","children":[{"type":"text","text":"恢复快。"}]}
+    remote = {"type":"group","title":"异地备份","children":[{"type":"text","text":"跨设备保存。"}]}
+    row = {"type":"row","children":[local,remote]}
+    assert text_card_layout(row)
+    assert not text_card_layout({"type":"text","text":"普通解释"})
+    assert not text_card_layout({**row,"children":[local,{**remote,"children":[{"type":"slider","bind":"a"}]}]})
+    with harness(tmp_path, vault, steps=[
+        {"kind":"tool","name":"deliver_visual","args":{"title":"两种方案","layout":row}},
+        {"kind":"text","text":"按恢复要求选择。"},
+    ]) as (app, _):
+        app.discovery.changed = lambda: None
+        app.send("用纯文字卡片比较两种方案，不要出图，不联网。")
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"] == "按恢复要求选择。"
+        assert reply["detail"]["components"][0]["layout"] == row
+        assert not reply["detail"].get("visual_plan")

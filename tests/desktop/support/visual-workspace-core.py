@@ -112,6 +112,13 @@ steps = [
         ("经营现金流", "line", [35,41,51,60]),
     ]],
     {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n营收达到 150 亿元，净利润与经营现金流同步上升。示例数据。"},
+    {"kind":"tool","name":"deliver_visual","args":{
+        "title":"两个备份方案","layout":{"type":"row","children":[
+            {"type":"group","title":"本地备份","children":[{"type":"text","text":"恢复快，适合频繁回滚。"}]},
+            {"type":"group","title":"异地备份","children":[{"type":"text","text":"设备损坏时仍能恢复。"}]},
+        ]},
+    }},
+    {"kind":"text","text":"按恢复速度与故障范围选择。"},
 ]
 
 service.Vault = FixtureVault

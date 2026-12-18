@@ -28,6 +28,7 @@ async function visualWorkspace(page, data) {
   await editor.press("Enter");
   await reading.getByRole("heading",{name:"什么是护城河？"}).waitFor();
   assert.deepEqual(await frame(),shell,"纯文字回答保持输入框位置与材质");
+  assert.equal(await reading.locator(".panel-group").count(),0,"普通说明不开卡");
   await shot("02-纯文字.png");
   for (const [text, expected] of [
     ["周一12单、周二18单、周三24单，画柱状图，不联网。", [[12,18,24]]],
@@ -162,14 +163,36 @@ async function visualWorkspace(page, data) {
   await grid.locator(".panel-chart").nth(2).waitFor();
   await reading.evaluate(el => {el.scrollTop=0;});
   assert.deepEqual(await frame(),shell);
+  const shared = grid.getByRole("group",{name:"同维度对照"});
+  assert.equal(await shared.locator(".panel-chart").count(),2);
+  assert.equal(await grid.locator(":scope > .reply-chart-slot .panel-chart").count(),1);
   const positions = await grid.locator(".reply-chart-slot").evaluateAll(nodes =>
     nodes.map(el => {const {x,y,width}=el.getBoundingClientRect(); return {x,y,width};}));
   assert(positions[0].width > positions[1].width * 1.5 && positions[1].y === positions[2].y);
   await shot("03-财务三图.png");
+  for (const chart of await shared.locator(".panel-chart").all()) {
+    await chart.getByRole("button",{name:"图表选项"}).click();
+    await page.getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+    await chart.getByRole("table").waitFor();
+  }
   await page.setViewportSize({width:700,height:900});
+  await page.waitForFunction(() => {
+    const zone = document.querySelector(".reply-chart-tail[data-card-group]");
+    return !!zone && zone.scrollWidth <= zone.clientWidth + 1;
+  });
+  assert.equal(await shared.getByRole("table").count(),2,"调整窗口不损失已展开明细");
   const compact = await grid.locator(".reply-chart-slot").evaluateAll(nodes => nodes.map(el=>el.getBoundingClientRect().y));
   assert(compact[0] < compact[1] && compact[1] < compact[2], "窄窗三图保持原顺序");
-  console.log("PASS pearl theme: same composer across standby, prose and three-chart finance on production renderer");
+  assert.equal(await shared.locator(".panel-chart").count(),2,"窄窗不拆散对照卡");
+  await page.setViewportSize({width:1440,height:960});
+  await editor.fill("给我两种文件备份方案，用两张纯文字卡片并列，不联网。");
+  await editor.press("Enter");
+  await reading.getByRole("heading",{name:"本地备份"}).waitFor();
+  await reading.getByRole("heading",{name:"异地备份"}).waitFor();
+  await reading.getByText("按恢复速度与故障范围选择。").waitFor();
+  assert.equal(await reading.locator(".panel-row > .panel-group").count(),2);
+  await shot("04-纯文字方案卡.png");
+  console.log("PASS semantic cards: open prose, independent lead, shared chart comparison, and text option cards");
 
 }
 
