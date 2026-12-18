@@ -115,7 +115,10 @@ it("lets only explicitly named local sections break out of the reading lane", ()
   expect([...container.querySelectorAll("[data-figure-layout]")].map(el=>el.getAttribute("data-figure-layout")))
     .toEqual(["reading","compare","wide"]);
   expect(container.querySelectorAll("[data-paired]")).toHaveLength(1);
-  expect(container.querySelector("[data-answer-wide]")).toBeNull();
+  expect(container.querySelector('.reply-result[data-card-rail] .reply-section-figures[data-paired]')).not.toBeNull();
+  const reading = container.querySelector('.reply-section-figures[data-figure-layout="reading"]')!;
+  expect([...reading.querySelectorAll("[data-chart-slot]")].map(el=>el.getAttribute("data-chart-slot"))).toEqual(["营收","利润图"]);
+  expect(reading.matches("[data-paired],[data-side-by-side],[data-figure-gallery]")).toBe(false);
   expect(figureAnchors('<!-- yunyi-figures: {"figures":["营收"],"layout":"magic"} -->')[0].layout)
     .toBe("reading");
 });

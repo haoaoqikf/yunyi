@@ -33,13 +33,6 @@ function resource(overrides: Partial<ResourceReference> = {}): ResourceReference
   };
 }
 
-const encode = (text: string) => {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-};
-
 it("消息里的图片先显示缩略图，点击打开同一资源版本", async () => {
   mockCall.mockResolvedValue({
     resource: { media_type: "image/png", size: 3 },

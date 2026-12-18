@@ -36,6 +36,34 @@ function check(ok, message) {
   console.log(`PASS ${message}`);
 }
 
+async function waitTimeline(timeline, select, timeout, missing) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const value = select(await timeline());
+    if (value) return value;
+    await new Promise(resolve => setTimeout(resolve, 400));
+  }
+  throw new Error(missing);
+}
+
+async function submitQuestion(page, timeline, text) {
+  const previous = Math.max(0, ...(await timeline()).messages.map(message => message.id));
+  const editor = page.getByRole("textbox", { name: "消息", exact: true });
+  await editor.fill(text);
+  await page.getByRole("button", { name: "发送", exact: true }).click({ timeout: 120000 });
+  // Default reading view need not show a user bubble. Use the current
+  // submission's persisted ID, even if previous text matches the same prompt.
+  const row = await waitTimeline(timeline, ({messages}) =>
+    messages.find(message => message.role === "用户" && message.id > previous && message.body === text),
+    30000, "桌面未登记新问题");
+  return row.id;
+}
+
+function hasTable(node) {
+  if (!node || typeof node !== "object") return false;
+  return node.type === "table" || (Array.isArray(node.children) && node.children.some(hasTable));
+}
+
 function serve(route) {
   const url = new URL(route.request().url());
   let rel = decodeURIComponent(url.pathname);
@@ -97,58 +125,30 @@ async function main() {
     await verifyExecution(page, timeline, request);
     return;
   }
-  await page.fill("textarea", question);
-  await page.waitForFunction(
-    () => !document.querySelector('button[aria-label="发送"]').disabled,
-    null,
-    { timeout: 120000 },
-  );
-  await page.press("textarea", "Enter");
+  const questionId = await submitQuestion(page, timeline, question);
+  const stored = await waitTimeline(timeline, ({messages}) => {
+    const submitted = messages.find(message => message.id === questionId);
+    if (submitted?.status === "失败") throw new Error("真实回答失败：" + JSON.stringify(submitted.detail));
+    return messages.find(message => message.role === "云仪" && message.reply_to === questionId);
+  }, 240000, "核心时间线里没有对应回答");
+  check(stored.status === "完成", "回答状态为完成");
+  check(!stored.detail?.partial, "没有残留的流式片段");
+  check((stored.detail?.components ?? []).some(component => component.type === "panel" && hasTable(component.layout)),
+    "保存的面板组件包含比较表");
+  check(stored.body.trim().length > 20, "回答正文不只包含组件");
 
-  const user = page
-    .locator('article[data-author="user"]')
-    .filter({ hasText: question })
-    .last();
-  await user.waitFor({ timeout: 30000 });
-  const questionId = Number((await user.getAttribute("id")).slice(4));
-
-  const reply = page.locator('article[data-author="assistant"]').last();
-  await reply.waitFor({ timeout: 240000 });
-  const table = reply.locator(".reply-card table");
-  await table.waitFor({ timeout: 240000 });
+  const reply = page.locator(`article[data-author="assistant"]#msg-${stored.id}`);
+  const table = reply.locator("[data-answer-composition] .panel table").first();
+  await table.waitFor({ timeout: 30000 });
   check((await table.locator("thead th").count()) >= 2, "真实回答渲染为可排序表格");
   check((await table.locator("tbody tr").count()) >= 2, "表格至少两行数据");
-
-  const text = await reply.innerText();
-  check(text.trim().length > 20, "回答正文不只包含组件");
   await page.screenshot({ path: path.join(out, "yunyi-real-reply.png") });
   shots.push(path.join(out, "yunyi-real-reply.png"));
 
-  // 与核心落库的结果对齐：回答已完成，组件已保存，没有残留的半截片段。
-  const data = await timeline();
-  const stored = data.messages.find(
-    (message) => message.role === "云仪" && message.reply_to === questionId,
-  );
-  check(Boolean(stored), "核心时间线里有对应回答");
-  check(stored.status === "完成", "回答状态为完成");
-  check(!stored.detail.partial, "没有残留的流式片段");
-  const components = stored.detail.components || [];
-  check(components.length > 0, "回答带已保存的组件");
-  check(
-    components.some((component) => component.type === "comparison"),
-    "保存的组件包含比较表",
-  );
-
-  // 重开后同一回答与组件仍在。
+  // 重开后按原答复 ID 核对，避免碰巧匹配到类似正文。
   await page.reload({ waitUntil: "load" });
-  await page.waitForSelector("textarea");
-  const reopened = page
-    .locator('article[data-author="assistant"]')
-    .filter({ hasText: stored.body.slice(0, 12) })
-    .first();
-  await reopened.waitFor({ timeout: 60000 });
-  await reopened.locator(".reply-card table").waitFor({ timeout: 60000 });
-  check(true, "重开后回答与表格仍在");
+  await table.waitFor({ timeout: 60000 });
+  check(true, "重开后同一回答与表格仍在");
 
   console.log(`SHOTS ${shots.join(";")}`);
 }
@@ -158,22 +158,11 @@ async function verifyExecution(page, timeline, request) {
   const trust = page.locator('section[aria-label="授权云仪使用全部功能"]');
   const fixture = path.join(workspace, "notes.md");
   async function send(text) {
-    const previous = (await timeline()).messages.at(-1)?.id ?? 0;
-    await page.fill("textarea", text);
-    await page.getByRole("button", { name: "发送", exact: true }).click();
-    await page.waitForFunction(
-      ({ previous, text }) => [...document.querySelectorAll('article[data-author="user"]')]
-        .some((entry) => Number(entry.id.slice(4)) > previous && entry.textContent.includes(text)),
-      { previous, text },
-      { timeout: 60000 },
-    );
-    const article = page.locator('article[data-author="user"]').filter({ hasText: text }).last();
-    await article.waitFor({ timeout: 60000 });
-    const id = Number((await article.getAttribute("id")).slice(4));
-    check(id > previous, "桌面已提交新问题");
+    const id = await submitQuestion(page, timeline, text);
+    check(Number.isSafeInteger(id), "桌面已提交新问题");
     return id;
   }
-  async function reply(id, expected) {
+  async function reply(id, expected, visible = true) {
     const until = Date.now() + 120000;
     while (Date.now() < until) {
       const data = await timeline();
@@ -181,7 +170,7 @@ async function verifyExecution(page, timeline, request) {
       const user = data.messages.find((row) => row.id === id);
       if (user?.status === "失败") throw new Error(JSON.stringify(user.detail));
       if (answer && expected.test(answer.body)) {
-        await page.locator(`#msg-${answer.id}`).waitFor();
+        if (visible) await page.locator(`#msg-${answer.id}`).waitFor();
         return answer;
       }
       await new Promise((resolve) => setTimeout(resolve, 400));
@@ -193,7 +182,7 @@ async function verifyExecution(page, timeline, request) {
     for (const [text, result] of [["计算 17 加 6，简短解释。", /23/], [followup, /46/]]) {
       const previous = data.messages.find((row) => row.body === text);
       check(previous, "重启保留原问题");
-      await reply(previous.id, result);
+      await reply(previous.id, result, false);
     }
     await send("查看你的权限");
     const status = page.locator('section[aria-label="当前执行授权"]').last();

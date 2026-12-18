@@ -115,7 +115,6 @@ exports.automaticVisualLive = async function(page, timeout) {
     const grid = target.getByLabel("图表工作区",{exact:true});
     const organized = target.locator(".reply-section-figures");
     const sections = await organized.count();
-    const wide = await target.locator("[data-answer-wide]").count();
     const organizedResult = target.locator("[data-answer-composition]");
     assert.equal(await organizedResult.count(),1,"纯文字与图表都使用同一个结果编排入口");
     const layout = Number(await grid.count() > 0 || await organizedResult.locator(".reply-section-figures").count() > 0);
@@ -161,11 +160,8 @@ exports.automaticVisualLive = async function(page, timeout) {
             id + " did not preserve values for " + label + " " + JSON.stringify(checked));
         }
         const gallery = sections ? organized.first() : await grid.count() ? grid : target;
-        if (!sections && await grid.count()) {
-          const main = await grid.locator(".reply-chart-slot").first().boundingBox();
-          const second = await grid.locator(".reply-chart-slot").nth(1).boundingBox();
-          assert(main && second && main.width > second.width * 1.5, "纯图组首图独占一行");
-        }
+        const explicitGallery = target.locator("[data-figure-gallery]");
+        assert.equal(await explicitGallery.count(),0,"一般多图分析不自动切换成全宽图库");
         const shot = process.env.YUNYI_LIVE_REPORT_EVIDENCE;
         if (id === "finance" && shot) {
           await target.locator(".body").first().evaluate(el => el.scrollIntoView({block:"start"}));

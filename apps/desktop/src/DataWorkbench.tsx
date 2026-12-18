@@ -5,7 +5,6 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from ".
 import { WebLinkContext } from "./webLink";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { readWorkspaceYear, saveWorkspaceYear } from "./workspaceTask";
-import { call } from "./client";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { Button } from "./design-system/components/Button";
 import { useChartColors } from "./design-system/charts/theme";

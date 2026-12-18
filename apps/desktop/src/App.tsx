@@ -1404,7 +1404,6 @@ export default function App() {
       return;
     }
     const [target] = matches;
-    const text = input.trim();
     openContentRequest(input.trim(), "table", "temporary", {kind:"resource",id:target.id,version:target.version});
   }
   function placeContent(target:ContentTarget, placement:Placement, automatic = false) {
@@ -2159,7 +2158,6 @@ export default function App() {
       showDiscovery={threadVisible && inlineDiscovery}
       expanded={panel === "对话" && expanded}
       showProgress={threadVisible && showWorkspaceProgress}
-      data-utility-workspace={utility?.kind}
       dialogOpen={online && modals.length > 0}
       data-connection={connection}
     >
@@ -2192,7 +2190,6 @@ export default function App() {
       <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined}
         data-floating-entry={floatingEntry || undefined}
         data-workspace-layout={!utility && !focusedPreview && !transcript ? rootWorkspace?.kind : undefined}
-        data-intent-view={transcript ? "transcript" : rootWorkspace ? "analysis" : "reading"}
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
         {discoveryNotice.items.length > 0 && <DiscoveryNotice items={discoveryNotice.items} count={discoveryItems.length}
           onClose={discoveryNotice.close} onOpen={showDiscoveries} />}

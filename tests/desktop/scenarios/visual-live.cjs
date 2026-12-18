@@ -191,7 +191,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     await editor.fill(question);
     const sent = Date.now();
     await editor.press("Enter");
-    const grid = page.getByRole("region", {name: "当前回答", exact: true}).locator(".reply-visual-workspace");
+    const grid = page.getByRole("region", {name: "当前回答", exact: true}).locator("[data-figure-gallery]");
     await grid.locator(".panel-chart").first().waitFor({timeout: 10000});
     const first = Date.now() - sent;
     assert.equal(await grid.locator(".panel-chart").count(), 3);

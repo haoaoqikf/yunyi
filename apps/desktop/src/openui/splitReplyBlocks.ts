@@ -1,6 +1,6 @@
 const blockFence = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?$/;
 
-export type ReplyBlock = { kind: "text" | "openui"; value: string; partial?: boolean };
+type ReplyBlock = { kind: "text" | "openui"; value: string };
 
 export function splitReplyBlocks(body: string): ReplyBlock[] {
   const blocks: ReplyBlock[] = [];
@@ -30,6 +30,6 @@ export function splitReplyBlocks(body: string): ReplyBlock[] {
     }
     buffer.push(line);
   }
-  blocks.push({ kind: mode, value: buffer.join("\n"), partial: mode === "openui" });
+  blocks.push({ kind: mode, value: buffer.join("\n") });
   return blocks;
 }

@@ -63,8 +63,15 @@ async function visualWorkspace(page, data) {
   }
   await editor.fill("分析一下经营质量，先说结论，再比较营收、利润和经营现金流。");
   await editor.press("Enter");
-  const grid = page.getByRole("region", {name:"当前回答", exact:true}).locator(".reply-visual-workspace");
+  const grid = page.getByRole("region", {name:"当前回答", exact:true}).locator("[data-figure-plan]");
   await grid.locator(".reply-chart-placeholder").nth(2).waitFor();
+  assert.equal(await grid.getAttribute("data-figure-gallery"),null,"普通图组不因为有三张图而变成全宽工作区");
+  const queued = await grid.locator("[data-chart-slot]").evaluateAll(els=>els.map(e=>{
+    const r=e.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width};
+  }));
+  assert(queued[2].y > queued[1].y && queued[1].y > queued[0].y && queued[2].width === queued[0].width,
+    "未指定布局的三张图共用阅读宽度，首图不强行占主位");
+
   assert.equal(await grid.locator(".panel-chart").count(), 0);
   await page.getByText("目前可核对的是营收。", {exact:true}).waitFor();
   await grid.locator('[data-chart-slot="营收"]').evaluate(el => { el.dataset.mountProbe = "same"; });

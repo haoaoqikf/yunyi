@@ -31,6 +31,19 @@ describe("unified answer document", ()=>{
     expect(out.sections[0].key).toMatch(/^anchor/);
     expect(out.wideRail).toBe(false);
   });
+  it("does not widen three reading charts, but respects an explicit gallery",()=>{
+    const names=["营收","净利润","经营现金流"];
+    const body="<!-- yunyi-report -->\n\n" + names.map(title=>
+      `## ${title}\n内容。\n<!-- yunyi-figures: {"figures":["${title}"],"layout":"reading"} -->`
+    ).join("\n\n");
+    const normal=composeAnswer({...base,body,parts:names.map(name=>chart(name))});
+    expect(normal.wideRail).toBe(false);
+    expect(normal.sections.map(s=>s.layout)).toEqual(["reading","reading","reading"]);
+    const planned=composeAnswer({...base,body:"准备结果。",parts:names.map(name=>chart(name)),plan:names});
+    expect(planned.sections[0]).toMatchObject({planned:true,gallery:false,layout:"reading"});
+    const requested=composeAnswer({...base,body:"按要求展开图表。",parts:names.map(name=>chart(name)),plan:names,gallery:true});
+    expect(requested.sections[0]).toMatchObject({planned:true,gallery:true});
+  });
   it("keeps a linked business surface in the document without phantom duplicate plan slots",()=>{
     const out=composeAnswer({...base,body:"数据已取得。",parts:[chart("已绑定"),chart("其他")],
       linked:new Set([0]),plan:["已绑定","其他"]});

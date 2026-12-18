@@ -396,8 +396,8 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
   }
 
   render() {
-    const { root, thread, editor, showDiscovery, showProgress, expanded, dialogOpen, followTail, ...props } = this.props;
-    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-workspace-progress={showProgress || undefined} data-content-mode={expanded ? "expanded" : "inline"} />;
+    const { root, thread, editor, showDiscovery, showProgress: _showProgress, expanded, dialogOpen, followTail, ...props } = this.props;
+    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-content-mode={expanded ? "expanded" : "inline"} />;
   }
 }
 

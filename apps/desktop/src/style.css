@@ -525,15 +525,6 @@ button:disabled {
   background: var(--fill);
   border-radius: var(--radius-1);
 }
-.reply-notes {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 20px;
-}
-.reply-notes :is(h2, h3, h4) {
-  font-size: inherit;
-  font-weight: 600;
-}
 .markdown a {
   color: var(--blue);
 }
@@ -885,7 +876,6 @@ label.appearance {
 }
 .settings > fieldset,
 .task,
-.reply-card,
 .panel-view article,
 .setting-group {
   min-width: 0;
@@ -1064,21 +1054,6 @@ fieldset p.setting-hint {
 .curve-reader output {
   font-variant-numeric: tabular-nums;
 }
-.reply-card {
-  overflow: hidden;
-  padding: 4px 0 10px;
-  margin: 16px 0;
-  border-radius: var(--panel-radius);
-}
-.reply-card h3 {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 0;
-  padding: 10px 14px;
-  font-size: 14px;
-  font-weight: 620;
-}
 .table-scroll { min-inline-size: 0; max-inline-size: 100%; overflow: auto; }
 .table-scroll table, .body.markdown table { table-layout: fixed; }
 .table-scroll :is(th, td), .body.markdown :is(th, td) {
@@ -1137,7 +1112,7 @@ th button {
   letter-spacing: inherit;
   gap: var(--space-2);
 }
-.surface-approval, .surface-config, .surface-memory {
+.surface-approval, .surface-config {
   border: 1px solid var(--line);
   border-radius: var(--radius-2);
   padding: var(--space-4);
@@ -1313,11 +1288,6 @@ th button {
 .surface-tasks .ds-row-list > li { justify-content: start; }
 .surface-tasks li > span { min-width: 0; overflow-wrap: anywhere; }
 .surface-link { justify-self: start; padding-inline-start: 0; color: var(--blue); }
-.surface-memory p { margin: 0; overflow-wrap: anywhere; }
-.surface-memory p:first-of-type, .surface-memory p:nth-of-type(3) {
-  color: var(--muted); font: var(--text-ui) var(--font-ui);
-}
-.surface-memory textarea { resize: vertical; min-height: 76px; }
 .surface-config .surface-actions :is(input, select) { flex: 1 1 11rem; }
 
 
@@ -1814,7 +1784,7 @@ tr.selectable:focus-visible {
 }
 @media (max-width: 640px) {
   .panel-view { padding: 16px 14px 24px; }
-  .settings > fieldset, .task, .reply-card, .panel-view article, .setting-group { padding-inline: 13px; }
+  .settings > fieldset, .task, .panel-view article, .setting-group { padding-inline: 13px; }
   .settings-editor { padding: 16px; }
   .settings-model { align-items: stretch; }
   .settings-actions button { flex: 1 1 auto; }
@@ -2095,46 +2065,16 @@ tr.selectable:focus-visible {
   }
 }
 
-.reply-visual-workspace {
-  width: 100%;
-  margin-inline: 0;
-  margin-block: var(--space-4);
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
-  column-gap: var(--space-5);
-  row-gap: var(--space-4);
-  align-items: start;
-}
-.thread:not([data-transcript]) > article[data-result="answer"] > .reply-result > .reply-visual-workspace[data-figure-gallery],
-.thread:not([data-transcript]) > article[data-result="answer"] > .reply-result:not([data-card-rail]) > .reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
+/* Only an explicit presentation or local width edit breaks the reading lane. */
+.thread:not([data-transcript]) > article[data-result="answer"] > .reply-result > .reply-section-figures[data-figure-gallery],
+.thread:not([data-transcript]) > article[data-result="answer"] > .reply-result:not([data-card-rail]) .reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
   --visual-width: min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px);
   width: max(100%, var(--visual-width));
   margin-inline: calc((100% - max(100%, var(--visual-width))) / 2);
 }
-.reply-visual-workspace[data-lead-chart] > .reply-chart-slot:first-child,
-.reply-visual-workspace .reply-chart-slot[data-compound-slot],
-.reply-chart-tail[data-card-group] { grid-column: 1 / -1; }
 .reply-figure-mount { display: contents; }
-.reply-chart-slot[data-figure-width="wide"],
-.reply-chart-slot[data-figure-reordered] { grid-column: 1 / -1; }
 .reply-chart-slot[data-figure-width="reading"] { max-inline-size: var(--content-width); justify-self: center; inline-size: 100%; }
-.reply-chart-tail { display: contents; }
-.reply-chart-tail[data-card-group] {
-  display: grid;
-  min-inline-size: 0;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4) var(--space-5);
-  align-items: start;
-  padding: var(--space-4);
-}
-@container (min-width: 940px) {
-  .reply-chart-tail[data-card-group] {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
-  }
-}
-.thread .panel[data-card-subject],
-.thread .panel-group,
-.reply-chart-tail[data-card-group] {
+.thread .panel[data-card-subject], .thread .panel-group {
   background: var(--figure-surface);
   border: 1px solid var(--group-divider);
   border-radius: var(--radius-2);
@@ -2143,47 +2083,24 @@ tr.selectable:focus-visible {
 .thread .panel[data-card-subject] { border-inline: 0; }
 .thread .panel-group { padding: var(--space-4); }
 .thread .panel-row:has(> .panel-group) { align-items: stretch; }
-.thread .panel-group .panel-group,
-.reply-chart-tail[data-card-group] .panel[data-card-subject] {
+.thread .panel-group .panel-group {
   background: transparent;
   border: 0;
   border-radius: 0;
   box-shadow: none;
+  padding: 0;
 }
-.thread .panel-group .panel-group { padding: 0; }
-.thread .panel-group .panel-chart[data-reading-figure],
-.reply-chart-tail[data-card-group] .panel-chart[data-reading-figure] {
+.thread .panel-group .panel-chart[data-reading-figure] {
   padding: 0;
   background: transparent;
 }
-.reply-chart-tail[data-card-group] .panel { padding-block: 0; margin-block: 0; }
-.reply-visual-workspace[data-lead-chart] .reply-chart-slot .panel-inline-anchor .panel[data-card-subject] {
-  padding: var(--space-4);
-  margin-block: 0;
-}
-.reply-visual-workspace[data-lead-chart] .reply-chart-tail[data-card-group] .panel[data-card-subject] {
-  padding: 0;
-}
-@container (min-width: 940px) {
-  .reply-visual-workspace[data-lead-chart] { row-gap: var(--space-3); }
-  .reply-visual-workspace[data-lead-chart] .reply-chart-slot:not([data-compound-slot]) {
-    --chart-height: 208px;
-    --common-chart-max-height: 140px;
-  }
-  .reply-visual-workspace[data-lead-chart] > .reply-chart-slot:not([data-compound-slot]):first-child {
-    --common-chart-max-height: 222px;
-  }
-}
 @media (forced-colors: active) {
-  .thread .panel[data-card-subject], .thread .panel-group, .reply-chart-tail[data-card-group] {
-    border-color: GrayText;
-  }
+  .thread .panel[data-card-subject], .thread .panel-group { border-color: GrayText; }
 }
 @media (prefers-reduced-motion: reduce) {
   .composer { transition: none; }
 }
 .reply-chart-slot { min-width: 0; }
-.reply-chart-stack { display: grid; gap: var(--space-4); }
 .reply-chart-range { color: var(--muted); font: var(--text-meta) var(--font-ui); }
 .reply-chart-placeholder {
   min-height: 240px;
@@ -2300,8 +2217,11 @@ tr.selectable:focus-visible {
   border-radius: var(--radius-2);
   box-shadow: inset 0 1px var(--surface-edge), var(--field-shadow);
 }
-.reply-section-figures:is([data-paired], [data-side-by-side]) {
+.reply-section-figures:is([data-paired], [data-side-by-side], [data-figure-gallery]) {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--report-peer-min)), 1fr));
+}
+.reply-section-figures[data-figure-gallery] > .reply-chart-slot:is([data-compound-slot], [data-dense-plot], [data-figure-reordered]) {
+  grid-column: 1 / -1;
 }
 .reply-section-figures:is([data-paired], [data-side-by-side]):has(> .reply-chart-slot[data-dense-plot]) {
   grid-template-columns: minmax(0, 1fr);

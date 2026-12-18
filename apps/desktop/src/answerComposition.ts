@@ -5,7 +5,7 @@ export type AnswerSlot = { key: string; title: string; block?: number; width?: "
 export type AnswerSection = {
   key: string; start: number; end: number; slots: AnswerSlot[];
   layout: FigureAnchor["layout"]; narration?: FigureAnchor["narration"];
-  gallery?: boolean; supplemental?: boolean; linked?: boolean; companion?: boolean;
+  planned?: boolean; gallery?: boolean; supplemental?: boolean; linked?: boolean; companion?: boolean;
 };
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
@@ -68,7 +68,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     const slots = [...new Set(plan)].filter(title=>!linkedNames.has(title) && byTitle.get(title) !== -1)
       .map(namedSlot);
     for (const slot of slots) if (slot.block !== undefined) occupied.add(slot.block);
-    if (slots.length) sections.push({key:"plan",start:body.length,end:body.length,slots,layout:"reading",gallery:true});
+    if (slots.length) sections.push({key:"plan",start:body.length,end:body.length,slots,layout:"reading",planned:true,gallery:Boolean(gallery)});
   }
   for (const entry of available) {
     if (occupied.has(entry.block) || (pending && authored)) continue;
@@ -78,7 +78,8 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     let section = sections.find(value=>value.key===key);
     if (!section) {
       const position = supplemental ? body.length : offset;
-      section = {key,start:position,end:position,slots:[],layout:"reading",supplemental};
+      section = {key,start:position,end:position,slots:[],layout:"reading",supplemental,
+        gallery:Boolean(gallery && !resourceFocus && !preciseInline && !authored)};
       sections.push(section);
     }
     section.slots.push(directSlot(entry));
@@ -117,7 +118,9 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     if (known(slot.title) && slot.block === byTitle.get(slot.title)) slot.width = edits?.widths?.[slot.title];
   }
   sections.sort((a,b)=>a.start-b.start || a.end-b.end);
-  const wideRail = declared.some(a=>a.layout !== "reading")
-    || (report && declared.flatMap(a=>a.titles).filter((title,i,list)=>list.indexOf(title)===i).length >= 3);
-  return {sections,notes,wideRail,wideGallery:gallery || !body.trim()};
+  const wideRail = sections.some(({layout,slots}) =>
+    (layout === "wide" && slots.length > 0)
+    || ((layout === "compare" || layout === "pair") && slots.length === 2)
+    || (layout === "lead" && slots.length === 1 && notes.has(slots[0].title)));
+  return {sections,notes,wideRail};
 }

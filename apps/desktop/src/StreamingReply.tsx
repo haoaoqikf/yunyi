@@ -246,9 +246,7 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
       </Select></label>
       <span>{years ? `最近 ${years} 年` : "全部年份"} · {shown[0]}{shown.length > 1 ? "–" + shown.at(-1) : ""}</span>
     </div>
-    <div className={linked.group.length >= 3 ? "reply-visual-workspace" : "reply-chart-stack"}
-      aria-label={linked.group.length >= 3 ? "图表工作区" : undefined}
-      data-lead-chart={linked.group.length >= 3 || undefined}>{linked.group.map(part => {
+    <div className="reply-section-figures" data-figure-layout="reading">{linked.group.map(part => {
       const chart = part.layout;
       if (chart.type !== "chart") return null;
       const indexes = chart.categories!.flatMap((label, i) => Number(canonicalYear(label)) >= earliest ? [i] : []);
@@ -324,11 +322,6 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   const expanded = mainWorkspace && composition.wideRail && !visual;
   const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
   const isCompound = (part: ReplyComponent) => ["vstack","grid","row","group"].includes(part.layout.type);
-  const axisKey = (slot: AnswerSlot) => {
-    const node = slot.block === undefined ? undefined : parts[slot.block]?.layout;
-    return node?.type === "chart" && ["bar","line","area"].includes(node.kind)
-      && node.categories?.length && !node.horizontal ? JSON.stringify([node.x.label,node.x.unit ?? "",node.categories]) : null;
-  };
   const renderSlot = (slot: AnswerSlot, supplemental = false) => {
     const block = slot.block;
     const part = block === undefined ? null : parts[block];
@@ -350,7 +343,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     </div>);
   const blocks = new Set<number>();
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,narration,gallery,supplemental,linked:linkedSection,companion})=>{
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,narration,planned,gallery,supplemental,linked:linkedSection,companion})=>{
     const prose = body.slice(offset, Math.max(offset,start));
     const previous = offset;
     offset = Math.max(offset,end);
@@ -360,18 +353,6 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     if (linkedSection && onPeriod) return [...text,<LinkedCharts key={key} parts={parts} {...periodView}
       setPeriod={onPeriod} messageId={messageId}/>];
     if (!slots.length) return [...text,renderNarration(narration,`note-${key}`)];
-    if (gallery && mainWorkspace) {
-      const lead = slots.length >= 3 || slots.some(slot=>slot.block !== undefined && isCompound(parts[slot.block]));
-      const peers = slots.slice(1);
-      const axis = peers[0] && axisKey(peers[0]);
-      const grouped = lead && peers.length >= 2 && Boolean(axis) && peers.every(slot=>axisKey(slot)===axis);
-      return [...text,<div key={key} className="reply-visual-workspace"
-        data-figure-gallery={composition.wideGallery || undefined} aria-label="图表工作区" data-lead-chart={lead || undefined}>
-        {renderSlot(slots[0])}
-        {peers.length > 0 && <div className="reply-chart-tail" data-card-group={grouped || undefined}
-          role={grouped ? "group" : undefined} aria-label={grouped ? "同维度对照" : undefined}>{peers.map(slot=>renderSlot(slot))}</div>}
-      </div>];
-    }
     const groups = slots.reduce<{layout: FigureAnchor["layout"]; slots: AnswerSlot[]; edited: boolean}[]>((out,slot)=>{
       const width = slot.width ?? (slot.moved ? "reading" : undefined);
       const value = width ?? (mainWorkspace ? layout : "reading");
@@ -387,10 +368,13 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       const feature = (value === "lead" && group.length === 1 && Boolean(note)) || Boolean(inlineExplanation && index === 0);
       const actual = (value === "compare" && !paired) || (value === "pair" && !pair) || (value === "lead" && !feature)
         ? "reading" : value;
+      const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
+        data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
         data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
-        role={group.length > 1 ? "group" : undefined} aria-label={group.length > 1 ? "本节图表" : undefined}>
+        role={group.length > 1 || planned || explicitGallery ? "group" : undefined}
+        aria-label={planned || explicitGallery ? "图表工作区" : group.length > 1 ? "本节图表" : undefined}>
         {inlineExplanation && index === 0 && <div className="reply-card-narration reply-figure-explanation">{text}</div>}
         {renderNarration(note)}
         {group.map(slot=>renderSlot(slot,supplemental))}
