@@ -82,7 +82,7 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
     series: series.map((item, index) => ({
       name: item.label, type: "bar",
       itemStyle: { color: seriesColors[index] },
-      barMaxWidth: categories.length < 5 && !horizontal ? 42 : dense ? 16 : 27,
+      barMaxWidth: categories.length < 5 && !horizontal ? 52 : dense ? 16 : 27,
       barCategoryGap: dense ? "36%" : "43%",
       barGap: "16%",
       stack: stacked ? "bars" : undefined,
@@ -99,6 +99,13 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
           ? negative ? [5, 0, 0, 5] : [0, 5, 5, 0]
           : negative ? [0, 0, 5, 5] : [5, 5, 0, 0];
         const shade = single && negative ? alternative : primary;
+        const fill = single && selected && !isSelected ? shade.quiet : shade.strong;
+        // A narrow internal highlight leaves the zero baseline and exact bar extent intact.
+        const material = single && !stacked && !colors.forcedColors && !dense && value !== 0
+          ? { type: "linear", x: 0, y: 0, x2: horizontal ? 0 : 1, y2: horizontal ? 1 : 0,
+            colorStops: [{offset: 0, color: fill}, {offset: .14, color: selected && !isSelected ? fill : shade.satin},
+              {offset: .48, color: fill}, {offset: 1, color: fill}] }
+          : fill;
         return { value,
           ...(annotate && value !== 0 ? {label: {
             show: true, position: negative ? "bottom" : "top", distance: 5,
@@ -106,7 +113,7 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
             fontWeight: isSelected ? 650 : 450, formatter: () => tick(value),
           }} : {}),
           itemStyle: { borderRadius: radius,
-          color: single ? selected && !isSelected ? shade.quiet : shade.strong : seriesColors[index],
+          color: single ? material : seriesColors[index],
           ...(isSelected && !single ? { borderColor: colors.ink, borderWidth: 2 } : {}),
         } };
       }),

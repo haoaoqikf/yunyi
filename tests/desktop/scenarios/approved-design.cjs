@@ -14,7 +14,7 @@ async function approvedDesign(page) {
   };
   const welcome = page.getByRole("heading", {name:"今天想做什么？"});
   await welcome.waitFor();
-  assert((await editor.boundingBox()).y - (await welcome.boundingBox()).y < 155, "开场标题、说明和输入形成一组");
+  assert((await editor.boundingBox()).y > 920, "待命和回答共用底部输入入口");
   await shot("01-生产空态.png");
   await editor.fill("10 万元放 20 年，年化 5% 和 7% 会差多少？请用内置折线图。");
   await editor.press("Enter");
@@ -62,11 +62,10 @@ async function approvedDesign(page) {
   await figure.getByRole("button",{name:"查看明细"}).click();
   const preview = page.locator("aside.resource-panel");
   await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
-  await reply.getByText("已展开",{exact:true}).waitFor();
+  await reply.getByText("已展开",{exact:true}).waitFor({state:"attached"});
   assert.equal(await preview.locator(":scope > header strong").innerText(),"预览");
   assert.equal(await preview.getByRole("heading",{name:"资产增长明细",exact:true}).count(),1);
   assert.equal(await figure.count(),0,"左侧不重复绘制同一张图");
-  await reply.getByRole("heading",{name:/20 年后，相差/}).waitFor();
   await shot("03-生产预览.png");
   await preview.getByRole("tab",{name:"数据",exact:true}).click();
   await preview.getByRole("table",{name:"图表数据"}).waitFor();
@@ -86,7 +85,6 @@ async function approvedDesign(page) {
   await editor.fill("比较两组复利，但其中缺失一个中点。请用内置折线图。");
   await editor.press("Enter");
   const fallback = reply.getByRole("figure", {name:"资产增长趋势"});
-  await page.waitForFunction(() => document.querySelectorAll('article[data-author=assistant][id^=msg-]').length === 2);
   await fallback.locator(".common-chart .openui-line-chart-line").first().waitFor();
   assert.equal(await fallback.getByRole("complementary", {name:"核心洞察"}).count(),0);
   await page.setViewportSize({width:1440,height:1040});

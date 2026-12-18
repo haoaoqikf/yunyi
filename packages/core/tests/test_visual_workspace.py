@@ -287,3 +287,22 @@ def test_source_data_fallback_rejects_incomplete_or_ambiguous_data():
     assert not factual_chart_fallback(full.replace("2023/2024/2025", "2023/2023/2025"), body)
     assert not factual_chart_fallback(full, "仅讨论营收，十分有限的一条观察，完全不讨论其他主题或测量。")
     assert not factual_chart_fallback(full + "https://example.com/", body)
+
+
+def test_source_group_completes_partial_model_charts_without_replacing_them():
+    from copy import deepcopy
+    from yunyi_core.visual_workspace import complete_factual_chart_group, factual_chart_fallback
+
+    question = "分析经营情况。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。"
+    answer = "三项原始数值分别对应营收、净利润和经营现金流。我们需要按这三个维度分别理解经营情况。"
+    cards = factual_chart_fallback(question, answer)
+    assert complete_factual_chart_group(question, answer, cards[:1]) == cards[1:]
+    assert complete_factual_chart_group(question, answer, cards) == []
+    assert complete_factual_chart_group("只画一张图。" + question, answer, cards[:1]) == []
+    combo = deepcopy(cards[0])
+    combo.update(title="原值总览")
+    combo["layout"]["series"].append(cards[1]["layout"]["series"][0])
+    assert complete_factual_chart_group(question, answer, [combo]) == cards
+    conflict = deepcopy(cards[0])
+    conflict["layout"]["series"][0]["values"] = [100, 124, 999]
+    assert complete_factual_chart_group(question, answer, [conflict]) == []

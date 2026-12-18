@@ -6,6 +6,29 @@ async function visualWorkspace(page, data) {
   await page.getByText("本地核心已连接", {exact:true}).waitFor();
   const editor = page.getByRole("textbox", {name:"消息"});
   const reading = page.getByRole("region", {name:"当前回答", exact:true});
+  await page.setViewportSize({width:1440,height:960});
+  await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
+  const composer = page.locator(".composer");
+  const frame = async () => composer.evaluate(el => {
+    const {x,width,bottom} = el.getBoundingClientRect();
+    return [x,width,bottom,getComputedStyle(el).backgroundColor];
+  });
+  const screenshots = process.env.YUNYI_VISUAL_EVIDENCE;
+  async function shot(name) {
+    if (!screenshots) return;
+    fs.mkdirSync(screenshots, {recursive:true});
+    await editor.blur();
+    await page.screenshot({path:path.join(screenshots,name),animations:"disabled"});
+  }
+  await page.getByRole("heading",{name:"今天想做什么？"}).waitFor();
+  const shell = await frame();
+  assert(shell[2] >= 910, "待命输入框与阅读输入框共用底部位置");
+  await shot("01-待命.png");
+  await editor.fill("什么是护城河？");
+  await editor.press("Enter");
+  await reading.getByRole("heading",{name:"什么是护城河？"}).waitFor();
+  assert.deepEqual(await frame(),shell,"纯文字回答保持输入框位置与材质");
+  await shot("02-纯文字.png");
   for (const [text, expected] of [
     ["周一12单、周二18单、周三24单，画柱状图，不联网。", [[12,18,24]]],
     ["用柱状图展示订单：周一12单、周二18单；用折线图展示退款：周一0单、周二2单。", [[12,18],[0,2]]],
@@ -88,6 +111,14 @@ async function visualWorkspace(page, data) {
       && !!(section.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING);
   });
   assert(order);
+  await page.setViewportSize({width:1440,height:960});
+  assert.deepEqual(await frame(),shell,"多图回答保持输入框位置与材质");
+  await reading.evaluate(el => {el.scrollTop=0;});
+
+  await page.setViewportSize({width:700,height:900});
+  assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.setViewportSize({width:1440,height:960});
+  assert.deepEqual(await frame(),shell);
   console.log("PASS automatic-chart-promotion: same first chart instance, summary above and notes below");
 
   await editor.fill("只用这次读取到的记录，画两张内置图：样例总量和同比。\n"
@@ -125,6 +156,21 @@ async function visualWorkspace(page, data) {
   await editor.press("Enter");
   assert.deepEqual(await select.locator("option").allTextContents(), ["2020","2021","2022"]);
   console.log("PASS verified-linked-period: 排除无基期的同比，保留图表，局部切换时间范围");
+  await editor.fill("看一页季度经营分析：对照营收、净利润和现金流的变化。");
+  await editor.press("Enter");
+  await reading.getByRole("heading",{name:"Q4 营收环比增长 21%"}).waitFor();
+  await grid.locator(".panel-chart").nth(2).waitFor();
+  await reading.evaluate(el => {el.scrollTop=0;});
+  assert.deepEqual(await frame(),shell);
+  const positions = await grid.locator(".reply-chart-slot").evaluateAll(nodes =>
+    nodes.map(el => {const {x,y,width}=el.getBoundingClientRect(); return {x,y,width};}));
+  assert(positions[0].width > positions[1].width * 1.5 && positions[1].y === positions[2].y);
+  await shot("03-财务三图.png");
+  await page.setViewportSize({width:700,height:900});
+  const compact = await grid.locator(".reply-chart-slot").evaluateAll(nodes => nodes.map(el=>el.getBoundingClientRect().y));
+  assert(compact[0] < compact[1] && compact[1] < compact[2], "窄窗三图保持原顺序");
+  console.log("PASS pearl theme: same composer across standby, prose and three-chart finance on production renderer");
+
 }
 
 module.exports = {visualWorkspace};

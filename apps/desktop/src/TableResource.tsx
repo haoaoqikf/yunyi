@@ -13,7 +13,10 @@ export function TableResource({resource, months: changedMonths}: {resource: Reso
   const query = `${sheet}/${months}`;
   const [loaded, setLoaded] = useState<{query: string; page: Sheet}>();
   const [failed, setFailed] = useState<{query: string; text: string}>();
-  const page = loaded?.query === query ? loaded.page : undefined;
+  const currentPage = loaded?.query === query ? loaded.page : undefined;
+  // Keep the same sheet, DOM and sort state during a date filter. Never show
+  // a previous sheet under the next sheet label.
+  const page = currentPage ?? (loaded?.page.sheet === sheet ? loaded.page : undefined);
   const failure = failed?.query === query ? failed.text : "";
   const sheets = loaded?.page.sheets ?? [];
   const [retry, setRetry] = useState(0);
@@ -49,12 +52,13 @@ export function TableResource({resource, months: changedMonths}: {resource: Reso
           : <TableDownload key={downloadAttempt} resource={resource} onRetry={prepareDownload} />}
       </div>
     </div>
-    {!failure && page?.filter_note && <p className="table-reader-note" aria-label="日期筛选">{page.filter_note}</p>}
-    {failure && page && <p className="table-reader-note">仍显示上次可用结果。</p>}
+    {!failure && currentPage?.filter_note && <p className="table-reader-note" aria-label="日期筛选">{currentPage.filter_note}</p>}
     {failure ? <p role="status">{failure} <Button variant="bare" onClick={() => setRetry(n => n + 1)}>重试</Button></p>
-      : !page ? <p role="status">正在读取表格…</p> : null}
-    {page && (page.columns.length ? <SortableTable key={page.sheet} label={page.sheets[page.sheet]} columns={page.columns} rows={page.rows} />
-      : <p>这张表没有内容。</p>)}
+      : !currentPage ? <p role="status">正在读取表格…</p> : null}
+    <div hidden={!currentPage}>
+      {page && (page.columns.length ? <SortableTable key={page.sheet} label={page.sheets[page.sheet]} columns={page.columns} rows={currentPage?.rows ?? []} />
+        : <p>这张表没有内容。</p>)}
+    </div>
     {!failure && page?.truncated && <p className="table-reader-note">仅预览前 120 条数据和 20 列；可下载原表查看全部。</p>}
   </section>;
 }

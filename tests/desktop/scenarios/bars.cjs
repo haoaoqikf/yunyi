@@ -22,7 +22,13 @@ async function bars(page) {
   async function geometry(figure, top = 0) {
     return marks(figure).evaluateAll((nodes, top) => nodes.flatMap(node => {
       const {x,y,width,height} = node.getBBox();
-      return width > 2 && height > 2 && y >= top ? [{x,y,width,height,fill:node.getAttribute("fill")}] : [];
+      const raw = node.getAttribute("fill");
+      const gradient = /^url\(#([^)]*)\)$/.exec(raw ?? "");
+      const fill = gradient
+        ? [...node.ownerSVGElement.querySelectorAll("linearGradient")].find(item => item.id === gradient[1])
+            ?.querySelector("stop")?.getAttribute("stop-color") ?? raw
+        : raw;
+      return width > 2 && height > 2 && y >= top ? [{x,y,width,height,fill,gradient:!!gradient}] : [];
     }), top);
   }
   async function data(figure) {
@@ -52,6 +58,7 @@ async function bars(page) {
     assert.match(columns[4].fill,/^(?:#d86615|rgba?\(216, ?102, ?21(?:, ?1)?\))$/i);
     await figure.getByRole("status").getByText("周五",{exact:true}).waitFor();
     assert(columns[4].height > columns[0].height);
+    assert(columns[4].gradient, "主柱的高光在柱体内，不改变轮廓");
     await shot("B01-timeline",figure);
   }
   {
@@ -142,7 +149,7 @@ async function bars(page) {
   {
     const chart = await before("各仓发货量",4);
     const columns = await geometry(chart);
-    assert.deepEqual([...new Set(columns.map(item=>item.fill.toLowerCase()))].sort(),["rgb(102, 85, 217)","rgb(206, 197, 247)"]);
+    assert.deepEqual([...new Set(columns.map(item=>item.fill.toLowerCase()))].sort(),["rgb(206, 197, 247)","rgb(97, 85, 184)"]);
     await chart.getByText("东区",{exact:true}).first().waitFor();
     await shot("V2-bar",chart);
     await editor.fill("画一个饼图展示维修支出构成");

@@ -1,9 +1,12 @@
 /* CSS 与 Canvas 共用语义色。每种颜色按用途定义，而不是按页面命名。 */
 :root {
   color-scheme: light dark;
-  --canvas: light-dark(#fbfbfc, #161719);
+  --canvas: light-dark(#faf9fb, #161719);
+  --ambient-light: light-dark(#eeecf7, #1d1e29);
+  --surface-edge: light-dark(#ffffff, #41444d);
+  --surface-lift: 0 6px 22px light-dark(rgb(39 34 67 / 8%), rgb(0 0 0 / 26%));
+  --intent-surface: light-dark(#fbfaff, #24252d);
   --toolbar: light-dark(#f8f8fa, #1b1c1e);
-  --welcome-surface: light-dark(#f4f4f7, #1b1c1f);
   --toolbar-rule: color-mix(in srgb, var(--line), transparent 20%);
   --workspace-surface: light-dark(#f5f5f7, #1d1f22);
   --table-heading: light-dark(#f5f5f7, #25272b);
@@ -13,7 +16,7 @@
   --selected-surface: color-mix(in srgb, var(--accent) 7%, var(--surface));
   --reading-top: clamp(var(--space-5), 4.5vh, var(--space-8));
   --reading-group-gap: clamp(var(--space-5), 3.6vh, var(--space-7));
-  --figure-surface: light-dark(#f5f6f8, #202226);
+  --figure-surface: light-dark(#f8f8fb, #202226);
   --overlay: light-dark(rgb(24 27 34 / 25%), rgb(0 0 0 / 57%));
   --preview-surface: light-dark(#f5f5f7, #1d1f22);
   --surface: light-dark(#fff, #25272b);
@@ -39,7 +42,7 @@
   --data-bar-blue: var(--data-primary);
   --data-bar-orange: light-dark(#d86615, #ff9c53);
   --data-bar-teal: light-dark(#197a75, #6ec9bd);
-  --data-bar-purple: light-dark(#6655d9, #bcadff);
+  --data-bar-purple: light-dark(#6155b8, #bcadff);
   --data-bar-purple-quiet: light-dark(#cec5f7, #5d518e);
   --data-pie-iris: light-dark(#7868de, #b2a3ff);
   --data-pie-mint: light-dark(#79cdad, #79cbb0);
@@ -62,7 +65,6 @@
 
   --content-width: 736px;
   --settings-width: 640px;
-  --entry-width: 650px;
   --toolbar-height: 48px;
   --chart-height: 320px;
   --panel-visual-min: 304px;
@@ -122,6 +124,10 @@
 @media (forced-colors: active) {
   :root, :root[data-appearance] {
     --figure-surface: Canvas;
+    --ambient-light: Canvas;
+    --surface-edge: ButtonText;
+    --surface-lift: none;
+    --intent-surface: Canvas;
     --data-primary: Highlight;
     --data-secondary: CanvasText;
     --data-tertiary: LinkText;

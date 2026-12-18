@@ -115,6 +115,36 @@ def factual_chart_fallback(request, answer):
     return cards
 
 
+def complete_factual_chart_group(request, answer, parts):
+    """Keep ready charts and fill missing views from exact current-turn evidence."""
+    if (automatic_chart_plan(parts) or re.search(
+            r"(?:只|仅)(?:需|要|用|画|做|给我|展示|生成)?\s*(?:一|1|单)张?图", request)):
+        return []
+    candidates = factual_chart_fallback(request, answer)
+    if not candidates or any(part.get("type") != "panel" or part.get("state")
+                             or part.get("computed") or part.get("period_binding")
+                             or part.get("layout", {}).get("type") != "chart" for part in parts):
+        return []
+    titles = {part["title"] for part in parts}
+    missing = []
+    for card in candidates:
+        title, node = card["title"], card["layout"]
+        values = node["series"][0]["values"]
+        given = any(
+            (title in part["title"] or title in (plot.get("title") or ""))
+            and plot.get("categories") == node["categories"]
+            and (plot.get("y") or {}).get("unit") == node["y"]["unit"]
+            and len(plot.get("series") or []) == 1
+            and plot["series"][0].get("values") == values
+            for part in parts for plot in [part["layout"]]
+        )
+        if not given:
+            if title in titles:
+                return []  # An incompatible same-named chart needs separate verification.
+            missing.append(card)
+    return missing if len(parts) + len(missing) <= MAX_COMPONENTS else []
+
+
 def existing_visual_workspace(db, mid):
     row = db.execute("SELECT body,item,detail FROM message WHERE id=? AND role='用户'", (mid,)).fetchone()
     if not row:

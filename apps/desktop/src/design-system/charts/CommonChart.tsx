@@ -15,11 +15,15 @@ export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, sele
   select: (index: number, series: number) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(420);
+  const [{width, ceiling}, setSize] = useState({width:420, ceiling:320});
   useEffect(() => {
     if (!container.current) return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry?.contentRect.width) setWidth(Math.round(entry.contentRect.width));
+      if (!entry?.contentRect.width) return;
+      const width = Math.round(entry.contentRect.width);
+      const limit = Number.parseInt(getComputedStyle(entry.target).getPropertyValue("--common-chart-max-height"), 10);
+      const ceiling = Number.isFinite(limit) ? limit : 320;
+      setSize(previous => previous.width === width && previous.ceiling === ceiling ? previous : {width, ceiling});
     });
     observer.observe(container.current);
     return () => observer.disconnect();
@@ -27,7 +31,7 @@ export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, sele
   // The vendor includes different amounts of space below categorical and
   // numeric tick labels. Adapt its input so both labels land on one rail.
   const tail = chart.kind === "scatter" ? 10 : 4;
-  const height = Math.round(Math.min(320, Math.max(208, width * .56))) - tail;
+  const height = Math.round(Math.min(ceiling, Math.max(208, width * .56))) - tail;
   // The vendor samples from the middle of a ramp; pass a singleton for one
   // series so the Yunyi primary blue stays primary in every chart.
   const count = "key" in chart ? chart.rows.length ? Object.keys(chart.rows[0]!).length - 1 : 0 : chart.sets.length;

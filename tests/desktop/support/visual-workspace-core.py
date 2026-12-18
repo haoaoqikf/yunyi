@@ -57,6 +57,7 @@ discovery_datasets.read_public_indicator = read_fixture_indicators
 
 
 steps = [
+    {"kind": "text", "text": "## 什么是护城河？\n\n护城河是企业能长期维持、又难被复制的优势。\n\n例如，高转换成本会让客户更愿意继续使用现有软件。"},
     {"kind": "tool", "name": "plan_visual_workspace", "args": {
         "titles": ["营收", "净利润", "经营现金流"], "opening": "目前可核对的是营收。",
     }},
@@ -100,6 +101,17 @@ steps = [
         "charts": [{"title":"样例营收","kind":"bar","unit":"美元","axis":"levels"},
                    {"title":"样例同比","kind":"line","unit":"%","axis":"growth"}],
     }},
+    *[{"kind":"tool","name":"deliver_visual","args":{
+        "title": title, "layout":{
+            "type":"chart","kind":kind,"title":title,"x":{"label":"季度"},
+            "y":{"label":title,"unit":"亿元"},"categories":["Q1","Q2","Q3","Q4"],
+            "series":[{"label":title,"values":values}],
+        },
+    }} for title, kind, values in [
+        ("营收", "bar", [90,100,124,150]), ("净利润", "line", [15,19,25,30]),
+        ("经营现金流", "line", [35,41,51,60]),
+    ]],
+    {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n营收达到 150 亿元，净利润与经营现金流同步上升。示例数据。"},
 ]
 
 service.Vault = FixtureVault

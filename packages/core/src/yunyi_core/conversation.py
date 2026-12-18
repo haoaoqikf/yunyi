@@ -28,7 +28,7 @@ from .resources import Resources, infer_kind
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
 from .visual_workspace import (
-    automatic_chart_plan, existing_visual_workspace, extend_visual_plan, factual_chart_fallback,
+    automatic_chart_plan, existing_visual_workspace, extend_visual_plan, complete_factual_chart_group,
     numeric_chart_evidence, visual_layout_only,
 )
 from .direct_charts import compile_direct_charts
@@ -790,10 +790,10 @@ class Conversation:
                 if self.resources is not None and outcome.run is not None else [])
         if outcome.workspace_view in NAVIGATION_VIEWS:
             answer, components, reported = "", [], []
-        elif not (components or outcome.visual_plan or refs
-                  or outcome.workspace_view or outcome.web_evidence):
+        elif not (refs or outcome.workspace_view or outcome.web_evidence):
             if not text_only and not re.search(r"只答一句|只用一句|不要分析", text):
-                components = [{**card, "after":len(answer)} for card in factual_chart_fallback(text, answer)]
+                extra = complete_factual_chart_group(text, answer, components)
+                components.extend({**card, "after":len(answer)} for card in extra)
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )

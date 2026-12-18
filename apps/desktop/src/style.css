@@ -366,6 +366,7 @@ button:disabled {
   @apply grid h-dvh overflow-clip text-ui-ink;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
+  background: radial-gradient(ellipse 65% 65% at 12% 0%, var(--ambient-light), transparent), var(--canvas);
 }
 .toolbar {
   color: var(--ink);
@@ -375,7 +376,7 @@ button:disabled {
   justify-content: space-between;
   min-height: var(--toolbar-height);
   padding: var(--space-1) var(--gutter);
-  background: var(--toolbar);
+  background: color-mix(in srgb, var(--toolbar) 76%, transparent);
   border-bottom: 1px solid var(--toolbar-rule);
 }
 
@@ -586,10 +587,7 @@ article:focus-within > .user-message-footer time { opacity: 1; }
   pointer-events: none;
 }
 .conversation-entry { min-width:0; flex:none; }
-.chat-view[data-welcome] { overflow:auto; background:var(--canvas); }
-.chat-view[data-welcome] .conversation-entry {
-  flex:1 0 auto; display:flex; flex-direction:column; justify-content:center; padding-block: var(--space-5) clamp(32px, 10vh, 92px);
-}
+.chat-view[data-welcome] { overflow: auto; }
 .startup-attention {
   align-self: center;
   width: min(calc(100% - 2 * var(--gutter)), var(--content-width));
@@ -601,10 +599,22 @@ article:focus-within > .user-message-footer time { opacity: 1; }
   font: var(--text-ui) var(--font-ui);
 }
 .startup-attention p { margin: var(--space-1) 0 0; color: var(--muted); }
-.welcome-copy { width:min(var(--entry-width), calc(100% - 2 * var(--gutter))); margin-inline:auto; text-align:center; }
+.welcome-copy {
+  flex: 1 0 auto;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: var(--reading-width);
+  margin-inline: auto;
+  padding-block: var(--space-6);
+  text-align: center;
+}
 .welcome-mark {
-  display:grid; place-items:center; margin-inline:auto; width:48px; height:48px; border-radius:15px;
-  background:var(--welcome-surface); color:var(--ink);
+  display: grid; place-items: center; inline-size: 56px; block-size: 56px;
+  border-radius: var(--radius-2);
+  background: var(--intent-surface);
+  color: var(--accent);
+  box-shadow: inset 0 1px var(--surface-edge), var(--surface-lift);
 }
 .welcome-copy h1 { margin:var(--space-4) 0 var(--space-2); font:var(--text-title) var(--font-ui); font-weight:660; }
 .welcome-copy p { margin:0 0 var(--space-4); color:var(--muted); font:var(--text-ui) var(--font-ui); }
@@ -615,11 +625,9 @@ article:focus-within > .user-message-footer time { opacity: 1; }
   align-items:center; gap:0 var(--space-2);
   min-height:56px; padding:var(--space-2) var(--space-3);
   margin-block:var(--space-2) clamp(var(--space-4), 2.8vh, var(--space-6));
-  background:var(--field-surface); border:1px solid var(--line); border-radius:var(--radius-2);
-  box-shadow:var(--field-shadow);
-}
-.chat-view[data-welcome] .composer {
-  width:min(var(--entry-width), calc(100% - 2 * var(--gutter))); min-height:58px; margin-block:0;
+  background: var(--intent-surface); border: 1px solid var(--line); border-radius: var(--radius-3);
+  box-shadow: inset 0 1px var(--surface-edge), var(--surface-lift);
+  transition: border-color var(--motion-feedback) var(--ease-ui);
 }
 .attachment-drafts {
   grid-area: drafts;
@@ -2046,7 +2054,17 @@ tr.selectable:focus-visible {
   }
 }
 
-/* Work-plane blocks may use the available content width without widening prose. */
+/* Wide answers share a left edge; prose keeps its own readable measure. */
+.thread:not([data-transcript]) > article[data-result="answer"]:has(> .reply-visual-workspace) {
+  width: min(calc(100% - 2 * var(--gutter)), 1176px);
+}
+.thread > article[data-result="answer"]:has(> .reply-visual-workspace) > .body {
+  max-inline-size: var(--content-width);
+}
+.thread > article[data-result="answer"] > .reply-visual-workspace {
+  width: 100%;
+  margin-inline: 0;
+}
 .reply-visual-workspace {
   --visual-width: min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px);
   width: max(100%, var(--visual-width));
@@ -2061,6 +2079,45 @@ tr.selectable:focus-visible {
 .reply-visual-workspace[data-lead-chart] > .reply-chart-slot:first-child,
 .reply-visual-workspace > .reply-chart-slot[data-compound-slot] { grid-column: 1 / -1; }
 .reply-visual-workspace > .reply-chart-slot { min-height: 240px; }
+.reply-visual-workspace[data-lead-chart] > .reply-chart-slot:first-child .panel-chart:not(.panel-row *, .panel-grid *) {
+  padding: var(--space-4) clamp(var(--space-3), 2.8cqi, var(--space-5));
+  border-radius: var(--radius-2);
+  background: var(--figure-surface);
+  box-shadow: inset 0 1px var(--surface-edge), var(--field-shadow);
+}
+.reply-visual-workspace[data-lead-chart] > .reply-chart-slot:not(:first-child) {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--group-divider);
+}
+.reply-visual-workspace[data-lead-chart] > .reply-chart-slot:not(:first-child):not([data-compound-slot]) .panel-chart[data-reading-figure] {
+  background: none;
+  padding: 0;
+}
+@container (min-width: 940px) {
+  .reply-visual-workspace[data-lead-chart] { row-gap: var(--space-3); }
+  .reply-visual-workspace[data-lead-chart] > .reply-chart-slot:not([data-compound-slot]) {
+    min-height: 0;
+    --chart-height: 208px;
+    --common-chart-max-height: 140px;
+  }
+  .reply-visual-workspace[data-lead-chart] > .reply-chart-slot:not([data-compound-slot]):first-child {
+    --chart-height: 208px;
+    --common-chart-max-height: 222px;
+  }
+  .reply-visual-workspace[data-lead-chart] > .reply-chart-slot > .panel {
+    padding-block: 0;
+    margin-block: 0;
+  }
+}
+@media (forced-colors: active) {
+  .reply-visual-workspace[data-lead-chart] > .reply-chart-slot:first-child .panel-chart {
+    outline: 1px solid GrayText;
+    outline-offset: -1px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer { transition: none; }
+}
 .reply-chart-slot { min-width: 0; }
 .reply-chart-stack { display: grid; gap: var(--space-4); }
 .reply-chart-range { color: var(--muted); font: var(--text-meta) var(--font-ui); }
@@ -2088,9 +2145,9 @@ tr.selectable:focus-visible {
   padding: var(--space-3) var(--space-4) var(--space-2);
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: var(--surface);
+  background: var(--intent-surface);
   color: var(--ink);
-  box-shadow: 0 8px 28px var(--shadow);
+  box-shadow: inset 0 1px var(--surface-edge), var(--surface-lift);
 }
 .discovery-notice-header {
   display: flex;

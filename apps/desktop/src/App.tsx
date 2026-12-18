@@ -2432,12 +2432,12 @@ export default function App() {
             </ul>
           </Disclosure>
         )}
-        <div className="conversation-entry">
         {welcome && <div className="welcome-copy">
           <span className="welcome-mark"><BrandMark /></span>
           <h1>今天想做什么？</h1>
           <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
         </div>}
+        <div className="conversation-entry">
         <CommandStatus stream={stream} online={online} sending={(presentationWait ? inFlight > 1 : sendingQuestion) || workspacePending || foregroundWaiting}
           local={presentationWait && !presentationWait.cancelled && isPresentationCurrent(presentationWait.ticket) ? {
             label:presentationWait.label,cancel:()=>{
