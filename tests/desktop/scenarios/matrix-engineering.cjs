@@ -141,7 +141,7 @@ async function run({page, ask, verify, shot}) {
   const funnel = figure(reply, "开放日阶段转化");
   await funnel.locator("canvas").waitFor();
   await funnel.getByLabel("图表选项",{exact:true}).click();
-  await funnel.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await funnel.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   const readout = funnel.getByRole("table");
   await readout.getByRole("row",{name:/确认.*72/}).waitFor();
   await readout.getByRole("row",{name:/到场.*63/}).waitFor();

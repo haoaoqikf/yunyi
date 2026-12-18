@@ -29,7 +29,7 @@ const cases = [
 
 async function openChartData(chart) {
   await chart.locator("[aria-label=图表选项]").click();
-  await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
+  await chart.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
 }
 
 async function reportRenderedFonts(page, reply) {

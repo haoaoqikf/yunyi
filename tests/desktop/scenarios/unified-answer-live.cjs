@@ -22,7 +22,7 @@ exports.unifiedAnswerLive = async function (page, timeout) {
   measured.chart = Date.now() - visual;
   await reading.locator('article[data-status="完成"] .panel-chart').first().waitFor({timeout});
   await chart.locator('[aria-label="图表选项"]').click();
-  await page.getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   const cells = await chart.getByRole("table").getByRole("cell").allTextContents();
   const values = cells.map(value=>Number.parseFloat(value.replace(/[，,]/g,"")));
   for (const number of [12,18,24]) assert(values.includes(number), "图表数值要符合样例: " + JSON.stringify(cells));

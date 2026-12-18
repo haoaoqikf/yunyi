@@ -223,7 +223,7 @@ it("序列边界 AST 随参数扩展数据并在重置时还原", async () => {
   const chart = await screen.findByRole("group", { name: "逐年读数（折线图）" }, { timeout: 8000 });
   const figure = chart.closest("figure")!;
   fireEvent.keyDown(within(figure).getByRole("button", { name: "图表选项" }), { key: "ArrowDown" });
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "数据" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "查看数据" }));
   await waitFor(() => expect(within(figure).getAllByRole("row")).toHaveLength(21));
   const input = screen.getByRole("spinbutton", { name: "年限" });
   fireEvent.change(input, { target: { value: "21" } });
@@ -281,7 +281,7 @@ it("参数变化仅清除值已改变的动态选点，后续引用不再携带�
   render(<PanelFocusContext.Provider value={{publish, revision: () => 0}}><PanelCard part={testPanel} messageId={4726} /></PanelFocusContext.Provider>);
   const dynamic = (await screen.findByRole("group", {name: "动态读数（折线图）"}, {timeout: 8000})).closest("figure")!;
   fireEvent.keyDown(within(dynamic).getByRole("button", {name: "图表选项"}), {key: "ArrowDown"});
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", {name: "数据"}));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", {name: "查看数据"}));
   fireEvent.click(await within(dynamic).findByRole("button", {name: /^选择.*2.*6$/}));
   await within(dynamic).findByText(/已选：观测.*2, 6/);
   fireEvent.change(screen.getByRole("spinbutton", {name: "无关参数"}), {target: {value: "2"}});
@@ -293,7 +293,7 @@ it("参数变化仅清除值已改变的动态选点，后续引用不再携带�
 
   const fixed = (await screen.findByRole("img", {name: "固定读数（柱状图）"}, {timeout: 8000})).closest("figure")!;
   fireEvent.keyDown(within(fixed).getByRole("button", {name: "图表选项"}), {key: "ArrowDown"});
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", {name: "数据"}));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", {name: "查看数据"}));
   const pick = await within(fixed).findByRole("button", {name: /^选择 甲.*10$/});
   fireEvent.click(pick);
   fireEvent.change(screen.getByRole("spinbutton", {name: "系数"}), {target: {value: "4"}});

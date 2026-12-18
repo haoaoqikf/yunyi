@@ -63,7 +63,7 @@ exports.automaticVisualLive = async function(page, timeout) {
           const figure = slot.locator(".panel-chart");
           if (!(await figure.count())) continue;
           await figure.getByRole("button",{name:"图表选项"}).click();
-          await page.getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+          await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
           const cells = await figure.getByRole("table").getByRole("cell").allTextContents();
           const numbers = cells.map(value=>Number.parseFloat(value.replace(/[，,]/g,"")));
           checked.push({title,numbers});

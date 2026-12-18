@@ -33,7 +33,7 @@ async function bars(page) {
   }
   async function data(figure) {
     await figure.getByLabel("图表选项", {exact:true}).click();
-    await figure.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+    await figure.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
     return figure.getByRole("table",{name:"图表数据"});
   }
   async function before(title, count, legend = false) {
@@ -59,7 +59,28 @@ async function bars(page) {
     await figure.getByRole("status").getByText("周五",{exact:true}).waitFor();
     assert(columns[4].height > columns[0].height);
     assert(columns[4].gradient, "主柱的高光在柱体内，不改变轮廓");
+    const expand = figure.getByRole("button",{name:"展开图表",exact:true});
+    const options = figure.getByRole("button",{name:"图表选项",exact:true});
+    const measure = async () => {
+      const left = await expand.boundingBox(), right = await options.boundingBox(), card = await figure.boundingBox();
+      assert(left && right && card && left.x < right.x && left.y === right.y, "两个动作同一行且展开在前");
+      assert(left.width === right.width && left.width >= 36 && left.height === right.height);
+      assert(card.x+card.width-right.x-right.width >= 7, "按钮内收到卡片边缘以内");
+    };
+    await measure();
     await shot("B01-timeline",figure);
+    await expand.hover();
+    await page.getByRole("tooltip",{name:"展开图表",exact:true}).waitFor();
+    await expand.press("Enter");
+    const preview = page.locator("aside.resource-panel");
+    await preview.getByRole("figure",{name:"专注时间",exact:true}).waitFor();
+    await preview.getByRole("button",{name:"收起",exact:true}).click();
+    assert(await expand.evaluate(el=>el===document.activeElement),"收起后焦点回到原展开按钮");
+    assert.match(await figure.getByRole("status").innerText(), /周五.*6/s);
+    await page.setViewportSize({width:390,height:845});
+    await measure();
+    await page.setViewportSize({width:1440,height:960});
+    console.log("PASS chart header: same-size icons, tooltip, keyboard expand, focus restore and narrow inset");
   }
   {
     const figure = await before("项目投入",3);

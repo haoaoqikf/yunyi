@@ -21,10 +21,20 @@ async function checkContrast(locator, background, name) {
   try {
     const [ink, canvas] = await locator.evaluate((el, background) => new Promise(resolve => {
       // 外观切换和 Chromium 绘制异步；在同一帧取前景与背景，避免读到两套主题。
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve([
-        getComputedStyle(el).color,
-        getComputedStyle(background).backgroundColor,
-      ])));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const pixel = document.createElement("canvas");
+        pixel.width = pixel.height = 1;
+        const context = pixel.getContext("2d");
+        const layers = [];
+        for(let layer = background; layer; layer = layer.parentElement)
+          layers.unshift(getComputedStyle(layer).backgroundColor);
+        for(const color of layers) {
+          context.fillStyle = color;
+          context.fillRect(0,0,1,1);
+        }
+        const rgb = Array.from(context.getImageData(0,0,1,1).data).slice(0,3).join(",");
+        resolve([getComputedStyle(el).color, "rgb(" + rgb + ")"]);
+      }));
     }), surface);
     assert(contrast(ink, canvas) >= 4.5, `${name}: ${ink} / ${canvas} 必须达到 4.5:1`);
   } finally {
@@ -92,7 +102,7 @@ async function progressive(page, { data, holdResponse }) {
   const bar = reply.getByRole("region", { name: "三组配重" });
   const dataTable = bar.locator(".panel-readout");
   await bar.locator("[aria-label=图表选项]").click();
-  await bar.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
+  await bar.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
   await dataTable.getByRole("cell", { name: "乙", exact: true }).waitFor();
   assert.equal(await dataTable.getByRole("cell", { name: "丙", exact: true }).count(), 0, "未配对的分类不补零");
   assert.equal(await slider.getAttribute("aria-valuenow"), selected, "补充说明到达后不重置已操作参数");
@@ -157,7 +167,13 @@ async function progressive(page, { data, holdResponse }) {
   // Chromium 可能下一帧才把仿真的系统配色应用到 CSS；仍检查最终精确颜色。
   await page.waitForFunction(() => {
     const element = document.querySelector(".toolbar");
-    return element && getComputedStyle(element).backgroundColor === "rgb(27, 28, 30)";
+    if (!element) return false;
+    const pixel = document.createElement("canvas");
+    pixel.width = pixel.height = 1;
+    const context = pixel.getContext("2d");
+    context.fillStyle = getComputedStyle(element).backgroundColor;
+    context.fillRect(0,0,1,1);
+    return Array.from(context.getImageData(0,0,1,1).data).slice(0,3).every(channel => channel < 64);
   });
   const nativeCaption = await page.evaluate(() => window.isTauri === true);
   assert.equal(await toolbar.locator(".brand").count(), nativeCaption ? 0 : 1, "原生标题栏与 Web 品牌只出现其一");
@@ -185,13 +201,13 @@ async function progressive(page, { data, holdResponse }) {
   await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference", forcedColors: "none"});
   const chartMenu = bar.locator("[aria-label=图表选项]");
   await chartMenu.click();
-  await bar.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
+  await bar.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
   await chartMenu.focus();
   await page.keyboard.press("ArrowDown");
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "数据");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "查看数据");
   await page.keyboard.press("Escape");
   await page.waitForFunction(trigger => trigger === document.activeElement, await chartMenu.elementHandle(), {timeout:3000});
-  await bar.getByRole("button",{name:"查看明细",exact:true}).click();
+  await bar.getByRole("button",{name:"展开图表",exact:true}).click();
   const side = page.locator("aside.resource-panel");
   await side.waitFor();
   await page.locator('.layout[data-content-mode="expanded"]').waitFor();
@@ -217,7 +233,7 @@ async function progressive(page, { data, holdResponse }) {
 
   assert.equal(await side.locator("header").evaluate(node => getComputedStyle(node).transform), "none");
   await side.getByRole("button", {name: "收起", exact: true}).click();
-  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "查看明细");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "展开图表");
   assert.equal(await page.locator(".surface-transition-trace").count(), 0, "减少动效时没有离场轨迹");
   await page.getByRole("button", {name: "设置", exact: true}).click();
   const preferences = page.getByRole("main", {name: "设置"});

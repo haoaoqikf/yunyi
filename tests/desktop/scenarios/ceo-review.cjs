@@ -271,7 +271,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     await menu.press("Shift");
     await assertContrast(menu, true);
     await menu.press("ArrowDown");
-    const dataButton = themeFigure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true });
+    const dataButton = themeFigure.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true });
     await assertContrast(dataButton);
     await dataButton.press("Escape");
     await page.waitForFunction(el => el === document.activeElement && el.getAttribute("aria-expanded") === "false",
@@ -328,11 +328,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
 
   const figure = tasks.getByRole("figure", { name: "分组汇总", exact: true });
   await figure.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await figure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+  await figure.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
   await figure.getByRole("button", { name: /选择 A · .*540/ }).press("Enter");
   await evidence.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
   await figure.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await figure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+  await figure.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
   record(21, "图表数字可通过键盘定位原始行", "从图表数据读数选 A=540，右侧定位 CSV 第 2 行");
 
   await page.setViewportSize({width:1290,height:890});

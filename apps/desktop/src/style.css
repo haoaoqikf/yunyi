@@ -1339,8 +1339,23 @@ th button {
 .preview-figure:has(.trend-preview-tabs) .trend-insight { margin-block-start:var(--space-2); }
 .figure-tools {
   @apply ms-auto flex flex-none items-center gap-ui-1;
+  margin-inline-end: var(--space-2);
 }
-.figure-preview.quiet { min-height:30px; line-height:1.2; color:var(--blue); font:var(--text-secondary) var(--font-ui); white-space:nowrap; }
+.figure-action {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.figure-action:is(:hover, [aria-expanded="true"]) { color: var(--ink); background: var(--fill); }
+.figure-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.panel[data-card-subject] .figure-heading { padding-inline-start: var(--space-2); }
 .preview-link {
   display:flex; align-items:center; width:100%; gap:var(--space-2); padding:var(--space-2) var(--space-3);
   margin-block:var(--space-3); text-align:start; color:var(--ink); background:var(--workspace-surface);

@@ -49,7 +49,7 @@ async function visualWorkspace(page, data) {
     for (const [i, numbers] of expected.entries()) {
       const fig = plots.nth(i);
       await fig.locator("[aria-label=图表选项]").click();
-      await page.getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+      await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
       const values = (await fig.getByRole("table").getByRole("cell").allTextContents())
         .map(value=>Number.parseFloat(value.replace(/[，,]/g,"")));
       for (const number of numbers) assert(values.includes(number), "直接图数据不符: "+number);
@@ -78,7 +78,7 @@ async function visualWorkspace(page, data) {
   assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   const revenue = await ready.elementHandle();
   await ready.getByRole("button",{name:"图表选项"}).click();
-  await page.getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   await ready.getByRole("table").getByText("2023Q4",{exact:true}).waitFor();
   await editor.fill("只看最近四季");
   await editor.press("Enter");
@@ -134,7 +134,7 @@ async function visualWorkspace(page, data) {
   assert.match(await readout.innerText(), /20 %/);
   const line = linked.locator('.panel-chart[data-chart-kind="line"]');
   await line.getByRole("button", {name:"图表选项"}).click();
-  await page.getByRole("menuitemcheckbox", {name:"数据", exact:true}).click();
+  await page.getByRole("menuitemcheckbox", {name:"查看数据", exact:true}).click();
   const point2021 = line.getByRole("button", {name:/选择 2021 ·/});
   const point2022 = line.getByRole("button", {name:/选择 2022 ·/});
   assert.equal(await point2021.getAttribute("aria-pressed"), "true");
@@ -172,7 +172,7 @@ async function visualWorkspace(page, data) {
   await shot("03-财务三图.png");
   for (const chart of await shared.locator(".panel-chart").all()) {
     await chart.getByRole("button",{name:"图表选项"}).click();
-    await page.getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
     await chart.getByRole("table").waitFor();
   }
   await page.setViewportSize({width:700,height:900});

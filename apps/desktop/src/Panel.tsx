@@ -127,7 +127,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
 
   return (
     <SelectionContext.Provider value={{ selection, select: point => { select(point); onSelect?.(point); } }}>
-      <FigureActionsContext.Provider value={canExpand && figureVisible && key ? { show: expandPanel, key } : null}>
+      <FigureActionsContext.Provider value={canExpand && figureVisible && key ? { show: expandPanel, key, label: figure?.type === "diagram" ? "展开图解" : "展开图表" } : null}>
       <FigureTitleContext.Provider value={titleFallback}>
       <FigurePreviewContext.Provider value={expanded && figure !== null}>
       <PanelPreviewContext.Provider value={expanded}>

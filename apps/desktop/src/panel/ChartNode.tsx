@@ -840,7 +840,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       aria-label={title ?? labels[node.kind]}>
       {!comparison && <figcaption className="figure-heading">
         {title && <h3>{title}</h3>}
-        <FigureActions label="图表选项" disclosure="数据" open={readoutOpen}
+        <FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen}
           toggle={() => setReadoutOpen((open) => !open)} />
       </figcaption>}
       {comparison && preview ? (
@@ -856,7 +856,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         </Tabs>
       ) : comparison ? (
         <TrendComparison {...comparison} title={title ?? "双系列对比"}
-          actions={<FigureActions label="图表选项" disclosure="数据" open={readoutOpen} toggle={() => setReadoutOpen(open => !open)} />}
+          actions={<FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen} toggle={() => setReadoutOpen(open => !open)} />}
           onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
       ) : annual ? (
         <div className="annual-plot">

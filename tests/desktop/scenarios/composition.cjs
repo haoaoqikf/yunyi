@@ -87,7 +87,7 @@ async function composition(page) {
   const setting = experiment.getByRole("region",{name:"试算参数"});
   assert((await box(slider)).y-(await box(setting)).y<86,"控件紧跟参数标题");
   assert.equal(await overview.getByRole("button",{name:"展开"}).count(),1);
-  assert.equal(await overview.getByRole("button",{name:"查看明细"}).count(),0);
+  assert.equal(await overview.getByRole("button",{name:"展开图表"}).count(),0);
 
   await table.getByRole("button",{name:"金额（万元）"}).click();
   assert.match(await table.getByRole("row").nth(1).innerText(), /其他/);
@@ -98,7 +98,7 @@ async function composition(page) {
   const predicted = experiment.getByRole("figure",{name:"接下来六个月的新增收入"});
   const options = predicted.getByRole("button", {name:"图表选项", exact:true});
   const menu = page.getByRole("menu");
-  const data = menu.getByRole("menuitemcheckbox", {name:"数据", exact:true});
+  const data = menu.getByRole("menuitemcheckbox", {name:"查看数据", exact:true});
   await options.press("ArrowDown");
   const {x,y,width,height} = await box(menu);
   const viewportSize = page.viewportSize();

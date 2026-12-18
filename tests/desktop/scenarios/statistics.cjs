@@ -22,7 +22,7 @@ async function statistics(page) {
       return pixels.some((value, i) => i % 4 === 3 && value !== 0);
     }, await drawing.elementHandle());
     await parent.locator("[aria-label=图表选项]").click();
-    await parent.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+    await parent.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
     return parent.getByRole("table");
   }
   const numeric = await table("不等间隔检测");
@@ -479,7 +479,7 @@ async function statistics(page) {
   await input.press("Enter");
   const dual = page.getByRole("figure",{name:"两班检测",exact:true});
   await dual.getByLabel("图表选项",{exact:true}).click();
-  await dual.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await dual.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   const dualReadout = dual.getByRole("table",{name:"图表数据",exact:true});
   assert.deepEqual(await dualReadout.getByRole("columnheader").allTextContents(), ["系列", "时长（分钟）", "读数（次）"]);
   assert.deepEqual(await dualReadout.locator("tbody tr").evaluateAll(rows => rows.map(row =>
@@ -500,7 +500,7 @@ async function statistics(page) {
   await input.press("Enter");
   const recurringFigure = page.getByRole("figure", {name: "循环小数分界", exact: true});
   await recurringFigure.getByLabel("图表选项", {exact: true}).click();
-  await page.getByRole("menuitemcheckbox", {name: "数据", exact: true}).click();
+  await page.getByRole("menuitemcheckbox", {name: "查看数据", exact: true}).click();
   const recurring = recurringFigure.getByRole("table", {name: "图表数据", exact: true});
   assert.deepEqual(await recurring.getByRole("row").evaluateAll(rows =>
     rows.slice(1).map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent))), [
@@ -519,7 +519,7 @@ async function statistics(page) {
   await input.press("Enter");
   const budget = page.getByRole("figure", {name: "对照层级预算", exact: true});
   await budget.getByLabel("图表选项", {exact: true}).click();
-  await page.getByRole("menuitemcheckbox", {name: "数据", exact: true}).click();
+  await page.getByRole("menuitemcheckbox", {name: "查看数据", exact: true}).click();
   const budgetData = budget.getByRole("table", {name: "图表数据", exact: true});
   const budgets = Object.fromEntries(await budgetData.locator("tbody tr").evaluateAll(rows =>
     rows.map(row => Array.from(row.cells, cell => cell.textContent.trim()))));

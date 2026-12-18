@@ -10,7 +10,7 @@ async function drawn(chart, kind) {
 
 async function toggleReadout(chart) {
   await chart.getByLabel("图表选项", {exact:true}).click();
-  await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact:true}).click();
+  await chart.page().getByRole("menuitemcheckbox",{name:"查看数据", exact:true}).click();
 }
 
 async function readout(chart) {

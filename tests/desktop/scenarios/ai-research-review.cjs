@@ -70,7 +70,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   pass(66, "多重关系保留，不合并成一条匿名边", "真实期望的角色例在核心协议已验；浏览器独立验证了三种关系，未验指定客户/投资者双角色", "partial");
   const capacity = ws.getByRole("figure", {name:"约束与可交付量",exact:true});
   await capacity.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await capacity.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await capacity.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   await capacity.getByRole("button",{name:/选择 可交付.*70/}).click();
   const proof = page.getByRole("complementary", {name: "分析依据",exact:true});
   const item = proof.locator("[data-slot=disclosure]").filter({hasText:"容量样本 · 第 2 页"});

@@ -88,7 +88,7 @@ async function runSoloCharts(page, data, group) {
     const menu = figure.locator("button[aria-haspopup=menu]");
     await menu.press("ArrowDown");
     const isDiagram = item.type==="diagram";
-    const button = figure.page().getByRole("menuitemcheckbox",{name:isDiagram?"查看文字结构":"数据",exact:true});
+    const button = figure.page().getByRole("menuitemcheckbox",{name:isDiagram?"查看文字结构":"查看数据",exact:true});
     assert(await button.isVisible(), "键盘应能打开实际图形菜单");
     await button.press("Enter");
     const panel = isDiagram ? figure.locator(".diagram-transcript") : figure.getByRole("table",{name:"图表数据",exact:true});
@@ -149,7 +149,7 @@ async function runSoloCharts(page, data, group) {
       await read(figure,item);
       await save(figure,item,"interaction");
       await move("preview");
-      const open = figure.getByRole("button",{name:"查看明细",exact:true});
+      const open = figure.getByRole("button",{name:item.type==="diagram"?"展开图解":"展开图表",exact:true});
       await open.click();
       const aside = page.locator(".resource-panel[data-figure]");
       const copy = aside.getByRole("figure",{name:item.title,exact:true});

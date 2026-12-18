@@ -35,7 +35,7 @@ async function readingPolish(page, calls) {
   assert(Math.abs(edges.figure)<=1 && Math.abs(edges.input)<=1 && edges.page<=edges.view);
   await capture("02-normal-dialogue");
   const originalFigure = await chart.elementHandle();
-  await chart.getByRole("button",{name:"查看明细",exact:true}).click();
+  await chart.getByRole("button",{name:"展开图表",exact:true}).click();
   const preview = page.locator(".resource-panel[data-figure]");
   await preview.waitFor();
   assert.equal(await page.locator(".layout").getAttribute("data-content-mode"),"expanded");

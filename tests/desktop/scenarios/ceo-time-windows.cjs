@@ -46,7 +46,7 @@ exports.reviewTimeWindows = async function reviewTimeWindows(page, { upload, tas
     const data = chart.getByRole("table", { name: "图表数据", exact: true });
     if (!await data.isVisible()) {
       await chart.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-      await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+      await chart.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
     }
     await data.waitFor();
     return data;
@@ -136,7 +136,7 @@ exports.reviewCurrencyUnits = async function reviewCurrencyUnits(page, { upload,
   assert.equal(await table.getByRole("row", { name: /乙/ }).getByRole("cell").first().innerText(), "1.5");
   const chart = tasks.getByRole("figure", { name: "分组汇总", exact: true });
   await chart.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+  await chart.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
   const readout = chart.getByRole("table", { name: "图表数据", exact: true });
   await readout.getByRole("columnheader", { name: /汇总.*万元/ }).waitFor();
   await readout.getByRole("columnheader", { name: /对照.*万元/ }).waitFor();

@@ -72,7 +72,7 @@ async function pairs(group, page, data) {
       const menu = figure.locator("button[aria-haspopup=menu]");
       await menu.scrollIntoViewIfNeeded();
       await menu.press("ArrowDown");
-      const action = page.getByRole("menu").getByRole("menuitemcheckbox",{name:isDiagram?"查看文字结构":"数据",exact:true});
+      const action = page.getByRole("menu").getByRole("menuitemcheckbox",{name:isDiagram?"查看文字结构":"查看数据",exact:true});
       assert(await action.isVisible(), `${name}：键盘无法展开图形操作`);
       // 菜单是浮层，使用真实方向键与 Enter 检验。
       await action.press("Enter");

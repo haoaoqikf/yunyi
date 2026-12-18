@@ -76,7 +76,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.equal(await slider(inChat).getAttribute("aria-valuetext"), "30 年");
   const graph = inChat.getByRole("figure", { name: "累计方案对比", exact: true });
   await graph.getByLabel("图表选项", { exact: true }).click();
-  await page.getByRole("menuitemcheckbox", { name: "数据", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "查看数据", exact: true }).click();
   const series = graph.getByRole("table", { name: "图表数据" });
   const selection = series.getByRole("row").nth(2).getByRole("button", { name: /^选择 .*60$/ });
   const previousFocus = page.getByRole("button", { name: "移除界面焦点", exact: true });

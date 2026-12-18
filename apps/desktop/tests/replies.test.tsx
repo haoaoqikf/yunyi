@@ -157,7 +157,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   expect(comparisonCard.compareDocumentPosition(chartCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(chartCard.compareDocumentPosition(stepsCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.keyDown(curveCard.getByRole("button", { name: "图表选项" }), { key: "Enter" });
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "数据" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "查看数据" }));
   fireEvent.click(curveCard.getByRole("button", { name: /1.235/ }));
   expect(curveCard.getAllByText(/已选：/)[0].textContent).toContain("1.235");
   const plotted = plot.setOption.mock.calls.find(
@@ -318,7 +318,7 @@ it("图表紧随结论，统计口径和来源排在图后，年份不加分组�
   expect(chart.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(plot.setOption.mock.lastCall?.[0].xAxis.type).toBe("value");
   fireEvent.keyDown(within(chart).getByRole("button", { name: "图表选项" }), { key: "Enter" });
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "数据" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "查看数据" }));
   const readout = within(within(chart).getByRole("table", { name: "图表数据" }));
   const yearColumn = readout.getAllByRole("columnheader").indexOf(readout.getByRole("columnheader", { name: /年份/ }));
   expect(readout.getAllByRole("row").slice(1).map(row =>

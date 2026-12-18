@@ -111,7 +111,7 @@ async function coordinateVisual(page) {
   const figure = sankey.locator('figure[data-chart-kind="sankey"]');
   await figure.waitFor();
   await figure.locator("button[aria-haspopup=menu]").press("ArrowDown");
-  await figure.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).press("Enter");
+  await figure.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
   const tab = figure.getByRole("table",{name:"图表数据"});
   assert.deepEqual(await tab.locator("tbody tr").evaluateAll(rows=>rows.map(row=>
     [...row.querySelectorAll("td")].map(cell=>cell.innerText))), [["来源","去向甲","7"],["来源","去向乙","3"]]);
@@ -136,7 +136,7 @@ async function coordinateVisual(page) {
   const followFigure=followup.locator('figure[data-chart-kind="sankey"]');
   await followFigure.waitFor();
   await followFigure.locator("button[aria-haspopup=menu]").press("ArrowDown");
-  await followFigure.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).press("Enter");
+  await followFigure.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
   const followTable=followFigure.getByRole("table",{name:"图表数据"});
   assert.deepEqual(await followTable.locator("tbody tr").evaluateAll(rows=>rows.map(row=>
     [...row.querySelectorAll("td")].map(cell=>cell.innerText))), [["收入","房租","70"],["收入","吃饭","30"]]);
