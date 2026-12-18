@@ -64,6 +64,10 @@ class SafeDiagnostics(logging.Handler):
             message = record.getMessage()
             if re.fullmatch(r"native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+", message):
                 print("VISUAL_PANEL " + message, file=sys.stderr, flush=True)
+        if record.name == "yunyi_core.agent.visual_delivery" and re.fullmatch(
+            r"chart batch retry missing=\d+ invalid=\d+ accepted=\d+", record.getMessage(),
+        ):
+            print("VISUAL_SPEED " + record.getMessage(), file=sys.stderr, flush=True)
         if record.exc_info and record.exc_info[1] is not None:
             report_error(record.exc_info[1])
 
@@ -111,6 +115,11 @@ def trace_model():
         return mapped
 
     async def request_started(request):
+        if os.environ.get("YUNYI_LIVE_STYLED") == "1":
+            body = json.loads(request.content)
+            thinking = body.get("thinking") == {"type": "enabled"}
+            print(f"VISUAL_SPEED tools={len(body.get('tools',[]))} bytes={len(request.content)} thinking={thinking}",
+                  file=sys.stderr, flush=True)
         if os.environ.get("YUNYI_VISUAL_CASE") in ("multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live"):
             body = json.loads(request.content)
             thinking = body.get("thinking") == {"type": "enabled"}
@@ -342,6 +351,8 @@ if __name__ == "__main__":
     logging.getLogger().handlers[:] = [SafeDiagnostics()]
     logging.getLogger().setLevel(logging.ERROR)
     logging.getLogger("yunyi_core.panel_output").setLevel(logging.WARNING)
+    if os.environ.get("YUNYI_LIVE_STYLED") == "1":
+        logging.getLogger("yunyi_core.agent.visual_delivery").setLevel(logging.INFO)
     if os.environ.get("YUNYI_VISUAL_CASE") in ("discovery-live", "discovery-indicator-live"):
         logging.getLogger("yunyi_core.discovery_value").setLevel(logging.WARNING)
         trace_discovery_tools()

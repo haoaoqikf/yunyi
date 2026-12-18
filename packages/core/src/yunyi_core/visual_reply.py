@@ -308,6 +308,17 @@ class VisualDraft:
                 values[frame.path[0]] = frame.value
         return values
 
+    def completed_batch_fields(self):
+        if not self.wire:
+            return self.mapping or {}
+        fields = dict(self.wire.root)
+        # Pending arrays expose only complete items. Axes and section layout
+        # must close entirely to keep chart positions and scales stable.
+        for frame in self.wire.stack:
+            if frame.path == ("charts",):
+                fields["charts"] = frame.value
+        return fields
+
     def snapshot(self):
         return project_visual(self.kind, self.fields())
 

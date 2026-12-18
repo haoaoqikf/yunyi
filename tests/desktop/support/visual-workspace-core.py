@@ -55,6 +55,25 @@ async def read_fixture_indicators(url):
 
 discovery_datasets.read_public_indicator = read_fixture_indicators
 
+def progressive_batch():
+    """Physically withhold tool argument bytes until the browser checks each phase."""
+    names = ("装配量", "缺陷数", "抽检量")
+    authored = {
+        "summary": "离线设备验收：装配量增加。",
+        "axes": [{"key": "q", "label": "季度", "categories": ["Q1", "Q2"]}],
+        "sections": [{"heading": "装配趋势", "figures": [names[0]], "layout": "lead", "takeaway": "装配增加"},
+                     {"heading": "质量观测", "figures": list(names[1:]), "layout": "pair"}],
+    }
+    chart_objects = [json.dumps({"title": name, "kind": "bar", "unit": "件", "axis": "q",
+                                "series": [{"label": name, "values": values}]}, ensure_ascii=False)
+                     for name, values in zip(names, [[12, 18], [7, 5], [18, 25]])]
+    prefix = json.dumps(authored, ensure_ascii=False)[:-1] + ', "charts": ['
+    phases = ("batch-finish-first-object", "batch-send-later-objects", "batch-finish-tool")
+    return {"kind": "gated_tool", "name": "deliver_chart_group", "fragments": [
+        prefix + chart_objects[0][:-1], "},", ",".join(chart_objects[1:]) + "]}",
+    ], "await_advance": lambda index: gate(phases[index - 1], True)(index)}
+
+
 
 steps = [
     {"kind": "text", "text": "## 什么是护城河？\n\n护城河是企业能长期维持、又难被复制的优势。\n\n例如，高转换成本会让客户更愿意继续使用现有软件。"},
@@ -125,11 +144,21 @@ steps = [
     {"kind":"text","text":"按恢复速度与故障范围选择。"},
 ]
 
+
+def batch_response(request):
+    messages = request["messages"]
+    last = messages[-1] if messages else {}
+    content = last.get("content")
+    if request.get("stream") and last.get("role") == "user" and isinstance(content, str) and "用虚构材料做设备分析" in content:
+        assert any(tool.get("function", {}).get("name") == "deliver_chart_group" for tool in request.get("tools", []))
+        return progressive_batch()
+    return None
+
 service.Vault = FixtureVault
 if sys.platform != "win32":
     from pydantic_ai.capabilities import LocalWorkspace
     runtime.WindowsWorkspace = LocalWorkspace
-with FakeProvider("openai", steps, concurrent_steps=True) as provider:
+with FakeProvider("openai", steps, concurrent_steps=True, extra_response=batch_response) as provider:
     with Store(path).connect() as db:
         db.execute("INSERT INTO provider VALUES (?,?,?,?,?)", (
             "visual-workspace", "流式图表验收", "openai", provider.base_url,

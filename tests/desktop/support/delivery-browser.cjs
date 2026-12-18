@@ -106,6 +106,8 @@ function start(script, data, onEvent = () => {}, extra = []) {
   else readline.createInterface({ input: child.stderr }).on("line", (line) => {
     if (/^AUTO_BENCH verified baseline core import$/.test(line)
       || /^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
+      || /^VISUAL_SPEED chart batch retry missing=\d+ invalid=\d+ accepted=\d+$/.test(line)
+      || /^VISUAL_SPEED tools=[0-9]+ bytes=[0-9]+ thinking=(?:True|False)$/.test(line)
       || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line)
       || /^VISUAL_POLICY thinking=(?:True|False) explicit_cap=(?:True|False) stream=(?:True|False)$/.test(line)
       || /^WEB_LIVE (?:search_web|web_fetch) (?:start|(?:usable|empty|unavailable) ms=\d+)$/.test(line)

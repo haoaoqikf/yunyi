@@ -214,3 +214,48 @@ def test_batch_defaults_distinguish_metrics_but_keep_comparison_identity():
     assert batch_chart_appearance(single, {"palette": "teal"}, {"color": "orange"}, index=2, count=3, entities=entities) == {
         "palette": "teal", "color": "orange",
     }
+
+
+@pytest.mark.parametrize("inject_value", [False, True])
+def test_self_contained_financial_reply_uses_only_one_output_tool(tmp_path, vault, monkeypatch, inject_value):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    charts = [{"title": name, "kind": "bar", "metric": name} for name in ("营收", "净利润", "经营现金流")]
+    output = {"kind": "tool", "name": "deliver_chart_group",
+              "args": {"summary": "三项表现同步上升。", "sections": None, "charts": charts}}
+    question = ("只用下面虚构材料，不联网。按所给年度交付营收、净利润、经营现金流三张柱状图，"
+                "分别用蓝、青绿、紫色。先一句总判断，再把图放在关联文字附近。"
+                "2020/2021/2022 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。")
+    rejected = {"kind": "tool", "name": "deliver_chart_group",
+                "args": {"summary": "这份错误输出不能改动数据。", "sections": None, "charts": [
+                    {**charts[0], "values": [999, 999, 999]}, *charts[1:],
+                ]}}
+    steps = [rejected, output] if inject_value else [output]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(question)
+        reply = app.timeline()["messages"][-1]
+        assert [part["layout"]["series"][0]["values"] for part in reply["detail"]["components"]] == [
+            [100,124,150], [12,16,21], [15,19,26]]
+        requests = [item["body"] for item in provider.requests if item["body"].get("stream")]
+        assert len(requests) == 1
+        assert [tool["function"]["name"] for tool in requests[0]["tools"]] == ["deliver_chart_group"]
+
+
+def test_known_numbers_without_explicit_chart_request_do_not_force_group_schema(tmp_path, vault, monkeypatch):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    request = ("只用下面虚构材料，不联网。用一句话说明经营情况。"
+               "2020/2021/2022 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。")
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": "三项同步上升。"}]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(request)
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"] == "三项同步上升。"
+        assert not reply["detail"].get("components")
+        stream = next(item["body"] for item in provider.requests if item["body"].get("stream"))
+        functions = {tool["function"]["name"]: tool["function"] for tool in stream.get("tools", [])}
+        if "deliver_chart_group" in functions:
+            assert "axes" in functions["deliver_chart_group"]["parameters"]["properties"]

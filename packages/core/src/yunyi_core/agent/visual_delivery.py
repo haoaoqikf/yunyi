@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, WithJsonSchema
+from pydantic import BaseModel, Field, StringConstraints, ValidationError, WithJsonSchema
 
 from pydantic_ai import Agent, ModelRetry, RunCancelled, RunContext, StructuredDict, ToolOutput, ToolReturn
 from pydantic_ai.messages import ToolReturnPart
@@ -330,6 +330,27 @@ class PublicSeriesChart(BaseModel):
 
     appearance: ChartAppearanceInput = None
 
+class KnownBatchChart(BaseModel):
+    title: Annotated[str, StringConstraints(min_length=1, max_length=60)]
+    kind: Literal["line", "bar"]
+    metric: Annotated[str, StringConstraints(min_length=1, max_length=60)]
+    appearance: ChartAppearanceInput = None
+
+
+def _known_axis(provided):
+    return ChartAxis(key="given", label="年份", categories=list(provided[0]))
+
+
+def _known_chart(chart, provided):
+    original = provided[1].get(chart.metric)
+    if original is None:
+        return None
+    unit, values = original
+    return BatchChart(title=chart.title, kind=chart.kind, axis="given", unit=unit,
+                      series=[ComparisonSeries(label=chart.metric, values=list(values))],
+                      appearance=chart.appearance)
+
+
 class ChartNarrativeSection(BaseModel):
     heading: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     explanation: Annotated[str, StringConstraints(max_length=1200)] = ""
@@ -399,7 +420,76 @@ def received_chart_source(part, url):
                for page in pages)
 
 
-def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=False):
+def _batch_node(chart, axis, appearance, index, count, entities):
+    node = {
+        "type": "chart", "title": chart.title, "kind": chart.kind,
+        "x": {"label": axis.label}, "y": {"label": chart.title, "unit": chart.unit},
+        "categories": axis.categories,
+        "series": [series.model_dump() for series in chart.series] if isinstance(chart, BatchChart)
+        else [{"label": chart.title, "values": []}],
+    }
+    if style := batch_chart_appearance(node, appearance, chart.appearance, index=index, count=count, entities=entities):
+        node["appearance"] = style
+    return node
+
+
+def _batch_card(node):
+    issues = []
+    card = normalized_component({"type": "panel", "title": node["title"], "layout": node}, issues=issues)
+    return card if not issues else None
+
+
+def progressive_chart_group(fields, *, size=4, targets=(), pure_gallery=False, provided=None):
+    """Project complete children only, with stable authored positions and normal chart validation."""
+    raw_sections = fields.get("sections")
+    if "sections" not in fields and not pure_gallery:
+        return None
+    summary = fields.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        return None
+    raw_axes, raw_charts = fields.get("axes", []), fields.get("charts", ())
+    if not isinstance(raw_axes, list) or not isinstance(raw_charts, list) or len(raw_axes) > 4 or len(raw_charts) > 4:
+        return None
+    if raw_sections is not None and (not isinstance(raw_sections, list) or len(raw_sections) > 4):
+        return None
+    try:
+        sections = [ChartNarrativeSection.model_validate(raw) for raw in raw_sections or ()]
+        axes = {"given": _known_axis(provided)} if provided else {
+            axis.key: axis for axis in map(ChartAxis.model_validate, raw_axes)
+        }
+    except ValidationError:
+        return None
+    titles = list(dict.fromkeys(title for section in sections for title in section.figures))
+    if not sections and not pure_gallery:
+        return None
+    body = chart_narrative(summary[:400].strip(), sections, titles) if sections else summary[:400].strip()
+    cards, entities, seen, metrics = [], {}, set(), set()
+    for index, raw in enumerate(raw_charts[:size]):
+        try:
+            if provided:
+                known = KnownBatchChart.model_validate(raw)
+                if known.metric in metrics:
+                    continue
+                chart = _known_chart(known, provided)
+                if chart is None:
+                    continue
+            else:
+                chart = BatchChart.model_validate(raw)
+        except ValidationError:
+            continue
+        if chart.title in seen or (sections and chart.title not in titles) or chart.axis not in axes:
+            continue
+        if targets and ("chart", chart.kind) not in targets:
+            continue
+        if card := _batch_card(_batch_node(chart, axes[chart.axis], fields.get("appearance"), index, size, entities)):
+            seen.add(chart.title)
+            if provided:
+                metrics.add(known.metric)
+            cards.append({**card, "after":len(body)})
+    return body, cards
+
+
+def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=False, provided=None):
     required_source = "" if automatic else required_chart_source(request)
     accepted = {}
     opening = ""
@@ -407,6 +497,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
     intended_count = size
     planned_sections = ()
     entities = {}
+    accepted_metrics = set()
 
     def finalize(ctx, summary, axes, charts, sections=(), appearance=None):
         nonlocal opening, retried, intended_count, planned_sections
@@ -428,24 +519,28 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         by_key = {axis.key: axis for axis in axes}
         failed = []
         nodes = []
+        metrics_by_title = {}
+        reserved_metrics = set(accepted_metrics)
         for index, chart in enumerate(charts, start=len(accepted)):
             if chart.title in accepted:
                 continue
+            if provided:
+                metric = chart.metric
+                if metric in reserved_metrics:
+                    continue
+                compiled = _known_chart(chart, provided)
+                if compiled is None:
+                    failed.append(chart.title)
+                    continue
+                chart = compiled
             axis = by_key.get(chart.axis)
             if axis is None or (targets and ("chart", chart.kind) not in targets):
                 failed.append(chart.title)
                 continue
-            node = {
-                "type": "chart", "title": chart.title, "kind": chart.kind,
-                "x": {"label": axis.label}, "y": {"label": chart.title, "unit": chart.unit},
-                "categories": axis.categories,
-                "series": [series.model_dump() for series in chart.series] if isinstance(chart, BatchChart)
-                else [{"label": chart.title, "values": []}],
-            }
-            if style := batch_chart_appearance(node, appearance, chart.appearance, index=index,
-                                               count=intended_count, entities=entities):
-                node["appearance"] = style
-            nodes.append(node)
+            nodes.append(_batch_node(chart, axis, appearance, index, intended_count, entities))
+            if provided:
+                reserved_metrics.add(metric)
+                metrics_by_title[chart.title] = metric
         if nodes and official_series:
             from ..authoritative_charts import verified_chart_values
 
@@ -465,14 +560,15 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
             title = node["title"]
             if title in accepted:
                 continue
-            issues = []
             if official_series:
                 node["select"] = "point"
-            card = normalized_component({"type": "panel", "title": title, "layout": node}, issues=issues)
-            if card and not issues and len(accepted) < intended_count:
+            card = _batch_card(node)
+            if card and len(accepted) < intended_count:
                 if official_series:
                     card["period_binding"] = sha256(required_source.encode()).hexdigest()[:24]
                 accepted[title] = card
+                if provided:
+                    accepted_metrics.add(metrics_by_title[title])
                 turn.cards.append(card)
                 turn.failures.pop(title, None)
             else:
@@ -485,9 +581,15 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         }
         if not complete and not retried:
             retried = True
+            logging.info("chart batch retry missing=%d invalid=%d accepted=%d", missing, len(failed), len(accepted))
             if body and on_preserve:
                 on_preserve(body, parts)
+            missing_metrics = (
+                "本轮只补这些原指标名：" + "、".join(metric for metric in provided[1] if metric not in accepted_metrics) + "。"
+                if provided else ""
+            )
             raise ModelRetry(f"已交付：{'、'.join(accepted) or '无'}；未通过：{'、'.join(failed) or '无'}。"
+                             + missing_metrics +
                              f"仅使用已核验的数据补交 {max(0, missing)} 张图，横轴必须存在且数值长度与类别一致。"
                              "不要重查已有数据，也不要重复提交有效图；没有数据请用正文说明。")
         turn.group_finished = True
@@ -497,11 +599,12 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
 
     def deliver_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
+        *, sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None = None,
         charts: Annotated[list[BatchChart], Field(max_length=4)],
-        sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None = None,
         appearance: ChartAppearanceInput = None,
     ) -> str:
-        """一次交付正文和统计图。summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
+        """一次交付正文和统计图。按 summary、axes、sections、charts 顺序输出字段，让图在对应位置逐张出现。
+        summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
         explanation，figures 精确引用同批 charts 的 title。文字与图表按观点分卡。独立图默认 reading。
         主图与一句具体解读用 lead（takeaway 为短结论，note 为不同的补充，和正文去重）。
         两张各自独立的同级图可用 pair；一起支持同个结论的两张图用 compare（可写共用 note）。
@@ -510,6 +613,18 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """
         return finalize(ctx, summary, axes, charts, sections or (), appearance)
+
+    def deliver_known_chart_group(
+        ctx: RunContext, summary: str,
+        sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None,
+        charts: Annotated[list[KnownBatchChart], Field(max_length=4)],
+    ) -> str:
+        """一次给出结论和图组，按 summary、sections、charts 顺序；sections 可为 null。
+        sections 先按观点安排：lead 主图须给短 takeaway，compare 两图共卡，pair 两图独立并排。
+        figures 和 charts 的 title 一致。每张图的 metric 逐字引用用户提供的指标名，不重抄数值、单位或横轴。
+        charts 只用 title、kind、metric 和可选 appearance。相同指标只提交一张；修复时只补尚未交付的指标。
+        """
+        return finalize(ctx, summary, [_known_axis(provided)], charts, sections or ())
 
     def deliver_public_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
@@ -524,7 +639,9 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
 
     from ..discovery_datasets import world_bank_observations_request
 
-    output = deliver_public_chart_group if required_source and world_bank_observations_request(required_source) else deliver_chart_group
+    output = deliver_known_chart_group if provided else (
+        deliver_public_chart_group if required_source and world_bank_observations_request(required_source) else deliver_chart_group
+    )
     return ToolOutput(output, name="deliver_chart_group", max_retries=1)
 
 
@@ -549,6 +666,7 @@ class VisualTurn:
     opening: str = ""
     report: bool = False
     batch_opening: str = ""
+    batch_evidence: tuple | None = None
     group_finished: bool = False
     public_series: dict = field(default_factory=dict)
 

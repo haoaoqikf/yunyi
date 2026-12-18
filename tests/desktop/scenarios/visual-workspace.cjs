@@ -310,6 +310,44 @@ async function visualWorkspace(page, data) {
   await shot("04-纯文字方案卡.png");
   console.log("PASS semantic cards: open prose, independent lead, shared chart comparison, and text option cards");
 
+  const releaseBatch = stage => fs.writeFileSync(path.join(data, "batch-"+stage), "");
+  await editor.fill("不联网。用虚构材料做设备分析，分别画三张柱状图。Q1 / Q2：装配量 12 / 18 件，缺陷数 7 / 5 件，抽检量 18 / 25 件。按装配趋势与质量观测分组，保留说明。");
+  await editor.press("Enter");
+  const batching = reading.locator("article[data-author=assistant]").filter({hasText:"离线设备验收：装配量增加。"});
+  const slots = batching.locator("[data-chart-slot]");
+  const slotOrder = () => batching.locator("h2,[data-chart-slot]").evaluateAll(nodes =>
+    nodes.map(el => el.dataset.chartSlot ?? el.textContent.trim()));
+  const expectedOrder = ["装配趋势","装配量","质量观测","缺陷数","抽检量"];
+  await batching.getByText("离线设备验收：装配量增加。",{exact:true}).waitFor({timeout:7500});
+  assert.equal(await batching.locator(".panel-chart").count(),0, "首张图的 JSON 对象未闭合时只展示结论");
+
+  releaseBatch("finish-first-object");
+  const firstChart = batching.locator('[data-chart-slot="装配量"] .panel-chart');
+  await firstChart.waitFor({timeout:7500});
+  assert.equal(await batching.locator(".panel-chart").count(),1,"后两张图的字节仍未发出，首张已可使用");
+  assert.deepEqual(await slotOrder(), expectedOrder);
+  const rememberedSlots = await slots.elementHandles();
+  const rememberedChart = await firstChart.elementHandle();
+  await firstChart.getByRole("button",{name:"图表选项"}).click();
+  await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+  await firstChart.getByRole("table").getByText(/18/).waitFor();
+  await shot("08-三图流式-只有首图.png");
+
+  releaseBatch("send-later-objects");
+  await batching.locator(".panel-chart").nth(2).waitFor({timeout:7500});
+  assert.deepEqual(await slotOrder(), expectedOrder);
+  assert.equal(await batching.getAttribute("data-status"), "生成中", "最后一帧仍未发时已可查看后两图");
+  await firstChart.getByRole("table").getByText(/18/).waitFor();
+  releaseBatch("finish-tool");
+  await reading.locator('article[data-author="assistant"][data-status="完成"]')
+    .getByText("离线设备验收：装配量增加。",{exact:true}).waitFor({timeout:7500});
+  assert.deepEqual(await slotOrder(), expectedOrder);
+  assert(await rememberedChart.evaluate(el => el.isConnected), "后续图与最终保存均不重建首张图");
+  for (const slot of rememberedSlots) assert(await slot.evaluate(el => el.isConnected),"预留位置在整轮流式中保持原节点");
+  await firstChart.getByRole("table").getByText(/18/).waitFor();
+  console.log("PASS streamed chart group: no partial chart, first usable before later bytes and stable final chart/table");
+
+
 }
 
 module.exports = {visualWorkspace};

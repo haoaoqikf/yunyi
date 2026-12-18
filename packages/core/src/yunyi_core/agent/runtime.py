@@ -45,6 +45,7 @@ from pydantic_ai_harness import FileSystem, Shell
 
 from . import capabilities as capability_state
 from .output_recovery import OutputRecovery
+from .known_data import known_data
 from .metrics import metric_output, public_metric_source, requested_operations
 from .trust import ToolTrust
 from .web import (
@@ -71,7 +72,7 @@ from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, proje
 from . import models, tools
 from .visual_delivery import (
     CHART_STYLE_GUIDANCE, MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
-    REPORT_MARK, chart_group_output, chart_group_size, choose_missing_visual, diagram_blocks, no_visual_requested,
+    REPORT_MARK, chart_group_output, chart_group_size, choose_missing_visual, diagram_blocks, no_visual_requested, progressive_chart_group,
     recover_visual, register_visual_delivery, register_visual_workspace, repair_diagram, required_chart_source,
 )
 from .prompt import (
@@ -499,6 +500,21 @@ class Runtime:
         semantic_group = (semantic_visual and not (use_group or compact or small_window or native_panel
                           or has_controls or targets or no_visual_requested(requested)
                           or re.search(r"https?://", requested)))
+        if (no_external and not has_controls and not native_panel and not read_only
+                and panel_followup is None and prior_conversation is None and (provided := known_data(requested))
+                and group_size == 3
+                and not (self.resources and self.resources.for_message(ctx.question))):
+            # The complete data is already in this question; retain model reasoning
+            # and the regular chart output/recovery without unrelated tool schemas.
+            visual_turn.batch_evidence = provided
+            return Agent(model, output_type=[
+                str, chart_group_output(visual_turn, 3, targets, on_preserve, requested, provided=provided),
+            ], instructions=(
+                "你是云仪。只按本轮材料中的年度、原始数值与单位分析；不要估算或扩充数据。"
+                "用 deliver_chart_group 一次交付独立的三张图和分析，保留材料中各指标的原始名称。"
+                "每张图通过 metric 引用原样指标名；不用重复生成数值和坐标。响应用户指定的标题、配色与排版。"
+                + target_guidance + CHART_STYLE_GUIDANCE
+            ), capabilities=[OutputRecovery(on_retry)])
         if use_group or semantic_group:
             outputs.append(chart_group_output(
                 visual_turn, group_size if use_group else None, targets, on_preserve, requested,
@@ -1017,6 +1033,9 @@ class Runtime:
         draft, visual_index = None, None
         batch_draft, batch_index = None, None
         batch_summary_shown = False
+        batch_published = None
+        batch_seen = None
+        batch_request = None
         evidence = BatchEvidence()
         delivered_visuals = visual_turn if visual_turn is not None else VisualTurn()
         if conversation is not None and visual_turn is None:
@@ -1028,16 +1047,37 @@ class Runtime:
                 current_stage = value
                 on_activity({"stage": value, "run": run})
 
-        def project_batch_summary(args):
-            nonlocal batch_summary_shown
-            if batch_draft is None or batch_summary_shown or prefetch or evidence.attempted or evidence.read:
+        def project_batch(args):
+            nonlocal batch_summary_shown, batch_published, batch_seen, batch_request
+            if batch_draft is None or prefetch or evidence.attempted or evidence.read or token.cancelled:
                 return
             batch_draft.feed(args)
             summary = batch_draft.chart_summary()
-            if summary:
+            if summary and not batch_summary_shown:
                 batch_summary_shown = True
                 stage("responding")
                 on_text(REPORT_MARK + summary[:400])
+            if not on_visual or not summary or delivered_visuals.cards:
+                return
+            if batch_request is None:
+                request = question_text(self.store, question)
+                batch_request = (chart_group_size(request) or 4, requested_native_visuals(request), visual_layout_only(request)) if (
+                    external_data_forbidden(request) and not re.search(r"https?://", request)
+                ) else ()
+            if not batch_request:
+                return
+            fields = batch_draft.completed_batch_fields()
+            charts = fields.get("charts")
+            stamp = (id(batch_draft), id(fields.get("sections")), id(fields.get("axes")), len(charts) if isinstance(charts,list) else -1)
+            if stamp == batch_seen:
+                return
+            batch_seen = stamp
+            size, targets, gallery = batch_request
+            snapshot = progressive_chart_group(fields, size=size, targets=targets, pure_gallery=gallery,
+                                               provided=delivered_visuals.batch_evidence)
+            if snapshot and snapshot[1] and snapshot != batch_published:
+                batch_published = snapshot
+                on_visual(*snapshot)
 
         stage("waiting_model")
         delivered_visuals.plan = extend_visual_plan(
@@ -1102,7 +1142,7 @@ class Runtime:
                                 on_visual(*draft.snapshot())
                         elif not typed_kind and isinstance(event.part, ToolCallPart) and event.part.tool_name == "deliver_chart_group":
                             batch_index, batch_draft = event.index, VisualDraft("chart_group")
-                            project_batch_summary(event.part.args)
+                            project_batch(event.part.args)
                         elif not typed_kind and isinstance(event.part, TextPart) and event.part.content and not evidence.incomplete:
                             stage("responding")
                             on_text(event.part.content)
@@ -1119,7 +1159,7 @@ class Runtime:
                         if not typed_kind and isinstance(delta, ToolCallPartDelta) and delta.tool_name_delta == "deliver_chart_group":
                             batch_index, batch_draft = event.index, VisualDraft("chart_group")
                         if batch_draft is not None and isinstance(delta, ToolCallPartDelta) and event.index == batch_index:
-                            project_batch_summary(delta.args_delta)
+                            project_batch(delta.args_delta)
                         elif draft is not None and isinstance(delta, ToolCallPartDelta) and event.index == visual_index:
                             draft.feed(delta.args_delta)
                             if on_visual:
