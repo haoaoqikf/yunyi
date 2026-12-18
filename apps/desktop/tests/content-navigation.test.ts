@@ -15,6 +15,18 @@ describe("in-app content navigation",()=>{
     expect(contextualTarget(contentCommand("打开分析.html 并排看")!,[{...answer,resources:[ref]}]))
       .toEqual({kind:"resource",id:"test",version:1});
   });
+  it("opens the original from the displayed answer on the right", () => {
+    const command = contentCommand("右边打开原文");
+    expect(command).toMatchObject({kind:"source", placement:"compare", recent:true});
+    expect(contextualTarget(command!,[answer,{...answer,id:11,body:"https://example.org/unrelated"}], undefined, 10))
+      .toEqual({kind:"web",url:"https://example.org/filing",source:10});
+    const ref = {id:"doc",kind:"pdf",version:2,name:"核对材料.pdf"} as const;
+    expect(contextualTarget(command!,[{...answer,body:"见附件",resources:[ref]}]))
+      .toEqual({kind:"resource",id:"doc",version:2});
+    expect(contextualTarget(command!,[{...answer,resources:[ref]}])).toBeUndefined();
+    expect(contentCommand("右边打开原文，再总结现金流")).toBeNull();
+    expect(layoutCommand("只看原文")).toBe("temporary");
+  });
   it("does not convert generation, exporting, or instruction examples into read-only navigation",()=>{
     for (const text of ["重新生成一个网页", "如何在云仪打开网页", "打开网页并导出", "不要打开网页", "试着生成这个网页，看看能不能保存。",
       "直接帮我生成一个网页，打开看看", "请先制作网页，再打开看看"]) {

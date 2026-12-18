@@ -2,9 +2,11 @@
 // content, supplies data, or runs a command. Ignore examples in code fences.
 const prefix = "<!-- yunyi-figures:";
 const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+export type FigureLayout = "reading" | "compare" | "wide";
+export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string};
 export function figureAnchors(body: string) {
-  const anchors: {start: number; end: number; titles: string[]}[] = [];
-  let fence = "", start = 0;
+  const anchors: FigureAnchor[] = [];
+  let fence = "", start = 0, heading: string | undefined;
   for (const line of body.split("\n")) {
     const end = start + line.length;
     const fenceMatch = line.match(fenceLine);
@@ -14,13 +16,21 @@ export function figureAnchors(body: string) {
         && !fenceMatch[2].trim()) fence = "";
     } else if (!fence && anchors.length < 16) {
       const value = line.trim();
+      heading = value.match(/^#{1,6}\s+(.+)$/)?.[1]?.trim() ?? heading;
       if (value.startsWith(prefix) && value.endsWith("-->") && value.length <= 400) {
         try {
-          const titles: unknown = JSON.parse(value.slice(prefix.length, -3));
+          const input: unknown = JSON.parse(value.slice(prefix.length, -3));
+          const descriptor = input && typeof input === "object" && !Array.isArray(input)
+            ? input as {figures?: unknown; layout?: unknown} : undefined;
+          const titles = descriptor ? descriptor.figures : input;
           if (Array.isArray(titles) && titles.length >= 1 && titles.length <= 3
             && titles.every((title: unknown) => typeof title === "string" && title.trim()
               && Array.from(title).length <= 80)) {
-            anchors.push({start, end, titles: [...new Set(titles.map((title: string) => title.trim()))]});
+            const names = [...new Set(titles.map((title: string) => title.trim()))];
+            const hint = descriptor?.layout;
+            const layout = hint === "wide" || hint === "compare" ? hint
+              : Array.isArray(input) && names.length === 2 ? "compare" : "reading";
+            anchors.push({start, end, titles: names, layout, heading});
           }
         } catch { /* Malformed HTML comments are omitted by Markdown. */ }
       }
@@ -35,7 +45,7 @@ type FigureReference = {title: string; labels: string[]};
 // If the model omitted placements, honor only unambiguous evidence already
 // written in its Markdown: section title, exact table row label, or a unique
 // occurrence in a section. Ignore the opening summary and never match code.
-export function inferFigureAnchors(body: string, figures: FigureReference[]) {
+export function inferFigureAnchors(body: string, figures: FigureReference[]): FigureAnchor[] {
   const sections: {title: string; start: number; end: number; text: string; rows: string[]; figures: string[]}[] = [];
   let fence = "", offset = 0;
   const labelText = (value: string) => value.replace(/[*_`]/g, "").replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
@@ -71,6 +81,26 @@ export function inferFigureAnchors(body: string, figures: FigureReference[]) {
     const end = section.end;
     // One group of up to three objects at an identical, already-read boundary.
     return section.figures.length && section.text.trim()
-      ? [{start:end, end, titles:section.figures.slice(0,3)}] : [];
+      ? [{start:end, end, titles:section.figures.slice(0,3), layout:"reading", heading:section.title}] : [];
   });
+}
+
+// A natural-language layout edit may address a unique existing Markdown section
+// even if the original answer didn't place a figure in it.
+export function sectionEnd(body: string, title: string): number | undefined {
+  let fence = "", offset = 0;
+  const headings: {title: string; start: number}[] = [];
+  for (const line of body.split("\n")) {
+    const block = line.match(fenceLine);
+    if (block) {
+      if (!fence) fence = block[1];
+      else if (block[1][0] === fence[0] && block[1].length >= fence.length && !block[2].trim()) fence = "";
+    } else if (!fence) {
+      const match = line.match(/^ {0,3}#{1,6}[ \t]+(.+)$/);
+      if (match) headings.push({title: match[1].trim(), start: offset});
+    }
+    offset += line.length + 1;
+  }
+  const matches = headings.flatMap((heading, i) => heading.title === title ? [i] : []);
+  return matches.length === 1 ? headings[matches[0] + 1]?.start ?? body.length : undefined;
 }

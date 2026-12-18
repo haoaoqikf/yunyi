@@ -2100,21 +2100,9 @@ tr.selectable:focus-visible {
   }
 }
 
-/* Wide answers share a left edge; prose keeps its own readable measure. */
-.thread:not([data-transcript]) > article[data-result="answer"]:has(> .reply-visual-workspace) {
-  width: min(calc(100% - 2 * var(--gutter)), 1176px);
-}
-.thread > article[data-result="answer"]:has(> .reply-visual-workspace) > .body {
-  max-inline-size: var(--content-width);
-}
-.thread > article[data-result="answer"] > .reply-visual-workspace {
+.reply-visual-workspace {
   width: 100%;
   margin-inline: 0;
-}
-.reply-visual-workspace {
-  --visual-width: min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px);
-  width: max(100%, var(--visual-width));
-  margin-inline: calc((100% - max(100%, var(--visual-width))) / 2);
   margin-block: var(--space-4);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr));
@@ -2122,9 +2110,21 @@ tr.selectable:focus-visible {
   row-gap: var(--space-4);
   align-items: start;
 }
+.thread:not([data-transcript]) > article[data-result="answer"] > .reply-visual-workspace[data-figure-gallery],
+.thread:not([data-transcript]) > article[data-result="answer"] > .reply-section-figures:is([data-figure-layout="compare"], [data-figure-layout="wide"]),
+.thread:not([data-transcript]) > article[data-result="answer"] > .reply-chart-stack .reply-chart-slot[data-figure-width="wide"],
+.thread:not([data-transcript]) > article[data-result="answer"] > .reply-inline-figure[data-figure-width="wide"] {
+  --visual-width: min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px);
+  width: max(100%, var(--visual-width));
+  margin-inline: calc((100% - max(100%, var(--visual-width))) / 2);
+}
 .reply-visual-workspace[data-lead-chart] > .reply-chart-slot:first-child,
 .reply-visual-workspace .reply-chart-slot[data-compound-slot],
 .reply-chart-tail[data-card-group] { grid-column: 1 / -1; }
+.reply-figure-mount, .reply-inline-figure:not([data-figure-width="wide"]) { display: contents; }
+.reply-chart-slot[data-figure-width="wide"],
+.reply-chart-slot[data-figure-reordered] { grid-column: 1 / -1; }
+.reply-chart-slot[data-figure-width="reading"] { max-inline-size: var(--content-width); justify-self: center; inline-size: 100%; }
 .reply-chart-tail { display: contents; }
 .reply-chart-tail[data-card-group] {
   display: grid;
@@ -2163,7 +2163,7 @@ tr.selectable:focus-visible {
   background: transparent;
 }
 .reply-chart-tail[data-card-group] .panel { padding-block: 0; margin-block: 0; }
-.reply-visual-workspace[data-lead-chart] .reply-chart-slot > .panel-inline-anchor .panel[data-card-subject] {
+.reply-visual-workspace[data-lead-chart] .reply-chart-slot .panel-inline-anchor .panel[data-card-subject] {
   padding: var(--space-4);
   margin-block: 0;
 }
@@ -2279,14 +2279,7 @@ tr.selectable:focus-visible {
 .reply-linked-period-readout table { width: 100%; text-align: start; }
 .reply-linked-period-readout td:last-child { text-align: end; font-variant-numeric: tabular-nums; }
 
-/* Text and its evidence share a left edge. Only a related pair shares a card. */
-.thread:not([data-transcript]) > article[data-result="answer"]:has(> [data-answer-wide]) {
-  width: min(calc(100% - 2 * var(--gutter)), 1176px);
-}
-.thread > article[data-result="answer"]:has(> [data-answer-wide]) > .body,
-.thread > article[data-result="answer"]:has(> [data-answer-wide]) > .reply-supplement {
-  max-inline-size: var(--content-width);
-}
+/* Shared reading lane; only named comparison or wide sections can break out. */
 .reply-section-figures {
   display: grid;
   gap: var(--space-4) var(--space-5);

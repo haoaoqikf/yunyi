@@ -273,8 +273,9 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "并非每段文字都要卡片；收到文字卡交付结果后不要在正文重写相同内容。"
     "\n多图分析写成一份报告：先给有依据的简短结论，再按问题分节；文字正常写 Markdown。"
     "多图分析首次调用 deliver_visual 时传 report=true。对已交付的图，在相关解释下面留一行放图位置（前后留空行），例如 "
-    '<!-- yunyi-figures: ["营收趋势","利润率趋势"] -->'
-    "。数组填工具提交的完整 title，一行最多三个，每张图只引用一次；只有同主题且值得对照的两张图才放进同一行。"
+    '<!-- yunyi-figures: {"figures":["营收趋势","利润率趋势"],"layout":"compare"} -->'
+    "。figures 填工具提交的完整 title，一行最多三个，每张图只引用一次。layout=reading 是默认阅读宽，"
+    "compare 仅用于两张确实需要直接比的图；wide 仅用于标签密集且需要横向空间的复杂内容；不按图的总数放宽整篇。"
     "风险图留在风险解释之后，表格、口径和来源紧邻相关章节。"
     "不要写“见上方四张图”等假定位置，不要用代码块包放图位置，不要回显图的数据结构。"
     "直接要一张图或只要一组图时，可按原有简洁展示。"
@@ -329,6 +330,7 @@ class ChartNarrativeSection(BaseModel):
     heading: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     explanation: Annotated[str, StringConstraints(max_length=1200)] = ""
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
+    layout: Literal["reading", "compare", "wide"] = "reading"
 
 
 def chart_narrative(opening, sections, titles):
@@ -344,7 +346,9 @@ def chart_narrative(opening, sections, titles):
             continue
         blocks.extend((f"## {heading}", explanation))
         if names:
-            blocks.append("<!-- yunyi-figures: " + json.dumps(names, ensure_ascii=False) + " -->")
+            layout = section.layout if section.layout != "compare" or len(names) == 2 else "reading"
+            references = {"figures": names, "layout": layout}
+            blocks.append("<!-- yunyi-figures: " + json.dumps(references, ensure_ascii=False) + " -->")
     return "\n\n".join(block for block in blocks if block)
 
 
@@ -482,7 +486,8 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         appearance: ChartAppearanceInput = None,
     ) -> str:
         """一次交付正文和统计图。summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
-        explanation，figures 精确引用同批 charts 的 title。同一主题可并排，不同主题分节；纯出图可省略 sections。
+        explanation，figures 精确引用同批 charts 的 title。每节 layout 默认 reading；只有两张确实需要直接对照的图用 compare；
+        密集时间轴或复杂图需要更多横向空间才用 wide，不同主题分节。纯出图可省略 sections。
         共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
         没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """

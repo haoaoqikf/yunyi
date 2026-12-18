@@ -7,7 +7,9 @@ import {
   useLayoutEffect,
   useMemo,
   useSyncExternalStore,
+  useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { ReplyCard } from "./ReplyCard";
 import { Select } from "./design-system/components/FormControls";
 import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
@@ -29,7 +31,7 @@ import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply
 import { jumpToTextParagraph } from "./viewState";
 import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
-import { figureAnchors, inferFigureAnchors } from "./openui/figureAnchors";
+import { figureAnchors, inferFigureAnchors, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -137,6 +139,26 @@ export function withPendingReplies(messages: ChatMessage[]) {
 const emptyParts: ReplyComponent[] = [];
 const emptyResources: ResourceReference[] = [];
 const Card = memo(ReplyCard);
+
+type FigureEdits = import("./client").FigureLayoutEdits;
+
+// Attach an existing subtree at its new location, rather than unmounting the
+// chart and resetting zoom or selection when the user adjusts the layout.
+function MovableFigure({ part, block, messageId, unfinished, destinations }: {
+  part: ReplyComponent; block: number; messageId?: number; unfinished?: boolean;
+  destinations: Map<number, HTMLDivElement>;
+}) {
+  const [host] = useState(() => Object.assign(document.createElement("div"), {className:"reply-figure-mount"}));
+  useLayoutEffect(() => {
+    const destination = destinations.get(block);
+    if (!destination || host.parentElement === destination) return;
+    const active = host.contains(document.activeElement) ? document.activeElement : null;
+    destination.appendChild(host);
+    if (active instanceof HTMLElement) active.focus({preventScroll: true});
+  });
+  useLayoutEffect(() => () => host.remove(), [host]);
+  return createPortal(<Card part={part} messageId={messageId} block={block} inProgress={unfinished} />, host);
+}
 const markdownPlugins = [remarkGfm, remarkCjkFriendly];
 type ReplyMarkdownValue = {
   source: string;
@@ -259,13 +281,15 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
   </section>;
 }
 
-function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod, pending }: {
+function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod, pending, figureEdits, figureGallery }: {
   body: string;
   parts: ReplyComponent[];
   assistant: boolean;
   unfinished: boolean;
   mainWorkspace?: boolean;
   pending?: boolean;
+  figureEdits?: FigureEdits;
+  figureGallery?: boolean;
   plan?: string[];
   periodView?: PeriodView;
   onPeriod?: (view: PeriodView) => void;
@@ -314,19 +338,29 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     && new Set(parts.map(part => part.title)).size === parts.length;
   if (assistant && !visual && (authored || mainWorkspace && !inline && (plan?.length || stackable))) {
     const promoted = Boolean(plan?.length);
-    const titles = promoted ? plan! : parts.map(part => part.title);
+    const titles = promoted ? [...plan!] : parts.map(part => part.title);
+    if (!authored && mainWorkspace) for (const {figure, anchor} of figureEdits?.after ?? []) {
+      const index = titles.indexOf(figure);
+      if (index < 0 || figure === anchor || !titles.includes(anchor)) continue;
+      titles.splice(index, 1);
+      titles.splice(titles.indexOf(anchor) + 1, 0, figure);
+    }
     const isCompound = (part: ReplyComponent) => ["vstack", "grid", "row", "group"].includes(part.layout.type);
     const lead = Boolean(plan && (plan.length >= 3
       || parts.some(part => titles.includes(part.title) && isCompound(part))));
     const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
     const exact = new Map<string, number>();
     parts.forEach((part, index) => exact.set(part.title, exact.has(part.title) ? -1 : index));
+    const destinations = new Map<number, HTMLDivElement>();
+    const destination = (index: number) => <div className="reply-figure-mount" ref={el => {if (el) destinations.set(index, el);}} />;
     const slot = (title: string) => {
       const index = exact.get(title) ?? -1;
       const part = index >= 0 ? parts[index] : null;
       return <section key={title} className="reply-chart-slot" data-chart-slot={title}
-        data-compound-slot={part && isCompound(part) || undefined}>
-        {part ? <Card part={quarters ? cropChartQuarters(part, quarters) : part} messageId={messageId} block={index} inProgress={unfinished} />
+        data-compound-slot={part && isCompound(part) || undefined}
+        data-figure-width={!authored && mainWorkspace ? figureEdits?.widths?.[title] : undefined}
+        data-figure-reordered={!authored && mainWorkspace && figureEdits?.after?.some(edit=>edit.figure===title) || undefined}>
+        {part ? destination(index)
           : <div className="reply-chart-placeholder">
             <span>{title}</span>
             <small>{pending ? "等待数据" : "未生成"}</small>
@@ -335,7 +369,27 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     };
     if (authored) {
       const placed = new Set<string>();
-      const layouts = anchors.map(anchor => {
+      const targetAnchors: FigureAnchor[] = anchors.map(anchor => ({...anchor, titles:[...anchor.titles]}));
+      for (const edit of mainWorkspace ? figureEdits?.after ?? [] : []) {
+        if ((exact.get(edit.figure) ?? -1) < 0) continue;
+        if (edit.figure === edit.anchor) continue;
+        let target = targetAnchors.find(anchor => anchor.titles.includes(edit.anchor));
+        if (!target) {
+          const end = sectionEnd(body, edit.anchor);
+          if (end === undefined) continue;
+          target = [...targetAnchors].reverse().find(anchor => anchor.heading === edit.anchor && anchor.end <= end);
+          if (!target) {
+            target = {start:end, end, titles:[], layout:"reading", heading:edit.anchor};
+            targetAnchors.push(target);
+          }
+        }
+        for (const anchor of targetAnchors) anchor.titles = anchor.titles.filter(title => title !== edit.figure);
+        const index = target.titles.indexOf(edit.anchor);
+        if (index < 0) target.titles.push(edit.figure);
+        else target.titles.splice(index + 1, 0, edit.figure);
+      }
+      targetAnchors.sort((a,b)=>a.start-b.start);
+      const layouts = targetAnchors.map(anchor => {
         const names = anchor.titles.filter(title => {
           if (placed.has(title) || exact.get(title) === -1
             || (!pending && !exact.has(title) && !plan?.includes(title))) return false;
@@ -345,27 +399,39 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         return {...anchor, names};
       });
       const extras = pending ? [] : parts.flatMap((part, index) => placed.has(part.title) ? [] : [index]);
-      const prominent = Boolean(mainWorkspace && (body.startsWith("<!-- yunyi-report -->") || plan?.length || layouts.some(({names}) => names.length > 1)
-        || placed.size >= 3));
       let offset = 0;
       return <>
-        {prominent && <span hidden data-answer-wide />}
         {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
-        {[...layouts.flatMap(({names, start, end}, section) => {
+        {[...layouts.flatMap(({names, start, end, layout}, section) => {
           const prose = body.slice(offset, start);
           offset = end;
           return [...renderText(clean(prose), section, false, section > 0),
-            names.length > 0 && <div key={`figures-${section}`} className="reply-section-figures"
-              data-paired={names.length === 2 || undefined}
-              role={names.length > 1 ? "group" : undefined} aria-label={names.length > 1 ? "本节图表" : undefined}>
-              {names.map(slot)}
-            </div>];
+            ...names.reduce<{layout: FigureAnchor["layout"]; names: string[]; edited: boolean}[]>((groups, title) => {
+              const width = mainWorkspace ? figureEdits?.widths?.[title]
+                ?? (figureEdits?.after?.some(edit => edit.figure === title) ? "reading" : undefined) : undefined;
+              const actual = width ?? (mainWorkspace ? layout : "reading");
+              const last = groups.at(-1);
+              if (!width && last?.layout === actual && !last.edited) last.names.push(title);
+              else groups.push({layout:actual, names:[title], edited:Boolean(width)});
+              return groups;
+            }, []).map(({layout: value, names: group}) => {
+              const paired = value === "compare" && group.length > 1;
+              return <div key={`figures-${section}-${group[0]}`} className="reply-section-figures"
+                data-figure-layout={value === "compare" && !paired ? "reading" : value}
+                data-paired={paired || undefined}
+                role={group.length > 1 ? "group" : undefined} aria-label={group.length > 1 ? "本节图表" : undefined}>
+                {group.map(slot)}
+              </div>;
+            })];
         }), ...(renderText(clean(body.slice(offset)), layouts.length, true, layouts.length > 0))]}
         {extras.length > 0 && <section className="reply-supplement" aria-label="补充图表">
           <h2>补充图表</h2>
-          {extras.map(index => <Card key={index} part={parts[index]} messageId={messageId} block={index} />)}
+          {extras.map(index => <div key={index}>{destination(index)}</div>)}
         </section>}
         {others}
+        {parts.map((part, index) => (placed.has(part.title) && exact.get(part.title) === index || extras.includes(index))
+          ? <MovableFigure key={index} part={quarters ? cropChartQuarters(part, quarters) : part}
+            block={index} messageId={messageId} unfinished={unfinished} destinations={destinations} /> : null)}
       </>;
     }
     const slots = new Set(titles.filter(title => exact.get(title) !== -1));
@@ -382,6 +448,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       {renderText(content, 0, true)}
       {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
       <div className={promoted ? "reply-visual-workspace" : "reply-chart-stack"}
+        data-figure-gallery={promoted && (figureGallery || !content.trim()) || undefined}
         aria-label={promoted ? "图表工作区" : undefined} data-lead-chart={lead || undefined}>
         {chartSlots[0]}
         {chartSlots.length > 1 && <div className="reply-chart-tail" data-card-group={grouped || undefined}
@@ -389,24 +456,44 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
           {chartSlots.slice(1)}
         </div>}
       </div>
-      {parts.map((part, index) => slots.has(part.title) ? null : <Card key={`visual-${index}`}
-        part={part} messageId={messageId} block={index} inProgress={unfinished} />)}
+      {parts.map((part, index) => slots.has(part.title) ? null : <div key={index}>{destination(index)}</div>)}
+      {parts.map((part, index) => <MovableFigure key={`figure-${index}`} block={index} messageId={messageId}
+        part={quarters ? cropChartQuarters(part, quarters) : part} unfinished={unfinished} destinations={destinations} />)}
       {others}
     </>;
   }
   let cursor = 0;
   const points = parts.some((part) => part.after !== undefined) ? Array.from(body) : [];
+  const mixedDestinations = new Map<number, HTMLDivElement>();
+  const mixedTargets = parts.map((_,i) => [i]);
+  const edits = assistant && mainWorkspace && !visual ? figureEdits : undefined;
+  for (const {figure,anchor} of edits?.after ?? []) {
+    const index = parts.findIndex(part=>part.title === figure);
+    const at = parts.findIndex(part=>part.title === anchor);
+    if (index < 0 || at < 0 || index === at) continue;
+    const target = mixedTargets.find(group=>group.includes(at));
+    if (!target) continue;
+    for (const group of mixedTargets) {
+      const old = group.indexOf(index);
+      if (old >= 0) group.splice(old,1);
+    }
+    target.splice(target.indexOf(at)+1,0,index);
+  }
   const mixed = parts.flatMap((part, index) => {
     const end = part.after ?? (points.length || Array.from(body).length);
     const text = points.length ? points.slice(cursor, end).join("") : index === 0 ? body : "";
     cursor = Math.max(cursor, end);
     return [
       renderText(clean(text), index),
-      <Card key={`visual-${index}`} part={part} messageId={messageId} block={index} inProgress={unfinished} />,
+      mixedTargets[index].map(block => <div className="reply-inline-figure" key={`visual-destination-${block}`}
+        data-figure-width={edits?.widths?.[parts[block].title]}
+        ref={el=>{if (el) mixedDestinations.set(block,el);}} />),
     ];
   });
   const tail = parts.length === 0 ? content : clean(points.slice(cursor).join(""));
   if (tail.trim()) mixed.push(renderText(tail, parts.length, true));
+  const mixedFigures = parts.map((part, index) => <MovableFigure key={`visual-${index}`} part={part} block={index}
+    messageId={messageId} unfinished={unfinished} destinations={mixedDestinations} />);
 
   if (visual && assistant) {
     const href = `resource:${visual.id}/${visual.version}`;
@@ -415,15 +502,14 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         <VisualReply key={href} resource={visual} onOpen={onOpen} />
         {(content.trim() || parts.length > 0) && (
           <Disclosure className="visual-notes" label={<>查看说明</>}>
-            {mixed}
+            {mixed}{mixedFigures}
           </Disclosure>
         )}
         {others}
       </>
     );
   }
-  return <>{mainWorkspace && inline && Boolean(plan?.length) && <span hidden data-answer-wide />}
-    {mixed}{others}</>;
+  return <>{mixed}{mixedFigures}{others}</>;
 }
 
 type Props = {
@@ -504,6 +590,8 @@ export const MessageContent = memo(function MessageContent({
         body={body}
         parts={parts}
         plan={plan}
+        figureEdits={message.detail.figure_layout_edits}
+        figureGallery={message.detail.figure_gallery}
         mainWorkspace={mainWorkspace}
         periodView={periodView}
         onPeriod={mainWorkspace ? onPeriod : undefined}

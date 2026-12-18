@@ -114,8 +114,8 @@ steps = [
         ("经营现金流", "line", [35,41,51,60], "purple"),
     ]],
     {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n营收达到 150 亿元，净利润与经营现金流同步上升。示例数据。"
-     '\n\n## 营收趋势\n\n有连续四季数据。\n\n<!-- yunyi-figures: ["营收"] -->'
-     '\n\n## 利润和现金流\n\n两项指标如何一起变化？\n\n<!-- yunyi-figures: ["净利润","经营现金流"] -->' },
+     '\n\n## 营收趋势\n\n有连续四季数据。\n\n<!-- yunyi-figures: {"figures":["营收"],"layout":"reading"} -->'
+     '\n\n## 利润和现金流\n\n两项指标如何一起变化？\n\n<!-- yunyi-figures: {"figures":["净利润","经营现金流"],"layout":"compare"} -->' },
     {"kind":"tool","name":"deliver_visual","args":{
         "title":"两个备份方案","layout":{"type":"row","children":[
             {"type":"group","title":"本地备份","children":[{"type":"text","text":"恢复快，适合频繁回滚。"}]},

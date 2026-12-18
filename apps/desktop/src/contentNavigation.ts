@@ -6,7 +6,7 @@ export type ContentTarget = {kind:"web";url:string} | {kind:"resource";resource:
 export type TargetRequest = {kind:"web";url:string;source?:number} | {kind:"resource";id:string;version:number};
 
 const opening = /(?:打开|展开|查看|显示|调出|看看)/;
-const compare = /并排|对照|对比|放在(?:旁边|右边)|一边.*一边|一起看|同时看/;
+const compare = /并排|对照|对比|放在(?:旁边|右边)|(?:右边|右侧|旁边)(?:打开|展开|查看|显示|调出|看看)|一边.*一边|一起看|同时看/;
 const below = /(?:放|挪|移)(?:到|在)?(?:图表|工作台|当前(?:结果|分析))?的?下面|上下阅读/;
 const switching = /先不看|切换到|换个任务|离开(?:这|当前)|看看另一个项目/;
 
@@ -41,7 +41,7 @@ export function contentCommand(input:string) {
   // Reject quotes, examples, questions about mechanics, and commands with a
   // business write verb. Only navigation is routed to the read-only selector.
   if (asksForAnswerAndSource(text) || hasAdditionalWork(text) || !opening.test(text)
-      || /^(?:(?:请|帮我|替我|给我|麻烦|直接|试着|尝试|试试|先|再)\s*)*(?:[「“`]|怎么|如何|能否|可不可以|举例|假设|不要|别打开|下载|导出|写入|生成|创建|制作|重新(?:做|生成|创建)|覆盖)/.test(text)
+      || /^(?:(?:请|帮我|替我|给我|麻烦|直接|试着|尝试|试试|先|再)\s*)*(?:[「“`]|为什么|怎么|如何|能否|可不可以|举例|假设|不要|别打开|下载|导出|写入|生成|创建|制作|重新(?:做|生成|创建)|覆盖)/.test(text)
       || /(?:然后|并且|并|顺便|再)(?:帮我|把它)?\s*(?:下载|导出|写入|生成|创建|覆盖|执行)/.test(text))
     return null;
   if (/外部浏览器|系统浏览器/.test(text)) return null; // Existing explicit toolbar action remains available.
@@ -49,34 +49,68 @@ export function contentCommand(input:string) {
     .map(entry => entry[0].replace(/[).\]]+$/, "")).filter(value => webUrl(value));
   if (urls.length > 1) return null;
   const url = urls[0];
+  const source = /(?:原文|原始(?:文档|文件))/.test(text);
   const kind = url || /网页|网站|链接|\.html?\b/i.test(text) ? "web"
-    : /文档|原文|PDF|文件|\.(?:md|txt|pdf)\b/i.test(text) ? "document" : null;
+    : /\.(?:md|txt|pdf)\b/i.test(text) ? "document"
+    : source ? "source"
+    : /文档|PDF|文件/i.test(text) ? "document" : null;
   if (!kind) return null;
   return {text,kind, placement: requestedPlacement(text), url,
-    recent: /^(?:请(?:帮我)?|帮我)?\s*(?:把|将)?\s*(?:打开|查看|显示|展开)?(?:这|那|刚才)(?:个|张|份|一份|的|生成的|做的|保存的)?(?:网页|网站|链接|文档|PDF|文件|原文)|^(?:打开|查看|显示)(?:网页|原文)$/.test(text)};
+    recent: source && /(?:打开|查看|显示|展开|调出|看看)(?:这份|那份|刚才的)?(?:原文|原始文档|原始文件)(?:[。！!]|$)/.test(text) || /^(?:请(?:帮我)?|帮我)?\s*(?:把|将)?\s*(?:打开|查看|显示|展开)?(?:这|那|刚才)(?:个|张|份|一份|的|生成的|做的|保存的)?(?:网页|网站|链接|文档|PDF|文件|原文)|^(?:打开|查看|显示)(?:网页|原文)$/.test(text)};
 }
 
 function matches(ref: ResourceReference, kind: string) {
-  if (kind === "web") return ref.kind === "web";
-  return ["document","code","pdf"].includes(ref.kind) && !/\.(?:csv|xlsx)$/i.test(ref.name);
+  if (ref.kind === "web") return kind === "web" || kind === "source";
+  if (kind === "web") return false;
+  return ["document","code","pdf"].includes(ref.kind) && (kind === "source" || !/\.(?:csv|xlsx)$/i.test(ref.name));
 }
+type SourceChoice = {target:ContentTarget;label:string;source:number};
+
+function contextualMessage(messages: ChatMessage[], selected?: number) {
+  return selected !== undefined ? messages.find(message => message.id === selected)
+    : [...messages].reverse().find(message => message.role === "云仪" && message.status === "完成");
+}
+
+export function contextualSources(messages: ChatMessage[], selected?: number): SourceChoice[] {
+  const recent = contextualMessage(messages, selected);
+  if (!recent) return [];
+  const parent = messages.find(message => message.id === recent.reply_to);
+  const refs = new Map<string, SourceChoice>();
+  for (const message of [recent, parent]) {
+    if (!message) continue;
+    for (const resource of message.resources ?? []) if (matches(resource, "source")) {
+      const key = resource.id + "/" + resource.version;
+      if (!refs.has(key)) refs.set(key, {target:{kind:"resource", resource},label:resource.name,source:message.id});
+    }
+  }
+  const urls = new Set((recent.body.match(/https?:\/\/[^\s<>“”"。，！？」)\]]+/gi) ?? [])
+    .map(url => url.replace(/[.)\]]+$/, "")).filter(url => webUrl(url)));
+  return [...refs.values(), ...Array.from(urls, url => ({target:{kind:"web" as const,url},label:url,source:recent.id}))];
+}
+
 export function contextualTarget(command: NonNullable<ReturnType<typeof contentCommand>>, messages: ChatMessage[],
                                  current?: ContentTarget, selected?: number): TargetRequest | undefined {
   if (command.url) return {kind:"web",url:command.url};
-  const recent = selected !== undefined ? messages.find(m=>m.id===selected)
-    : [...messages].reverse().find(m=>m.role==="云仪" && m.status==="完成");
+  const recent = contextualMessage(messages, selected);
   const refs = [...(recent?.resources ?? []), ...(messages.find(m=>m.id === recent?.reply_to)?.resources ?? [])];
-  if (command.recent && current?.kind === "resource" && matches(current.resource,command.kind))
+  if (command.kind !== "source" && command.recent && current?.kind === "resource" && matches(current.resource,command.kind))
     return {kind:"resource",id:current.resource.id,version:current.resource.version};
   const named = [...new Map(messages.flatMap(message=>message.resources ?? [])
     .filter(ref=>matches(ref,command.kind) && command.text.toLocaleLowerCase().includes(ref.name.toLocaleLowerCase()))
     .map(ref=>[ref.id+"/"+ref.version,ref])).values()];
   if (named.length === 1) return {kind:"resource",id:named[0].id,version:named[0].version};
   if (named.length > 1 || !command.recent) return undefined;
+  if (command.kind === "source") {
+    const candidates = contextualSources(messages, selected);
+    if (candidates.length !== 1) return undefined;
+    const {target, source} = candidates[0];
+    return target.kind === "web" ? {...target, source}
+      : {kind:"resource",id:target.resource.id,version:target.resource.version};
+  }
   const targets = [...new Map(refs.filter(r=>matches(r,command.kind)).map(r=>[r.id+"/"+r.version,r])).values()];
   const urls = command.kind === "web" && !targets.length
     ? [...new Set(recent?.body.match(/https?:\/\/[^\s<>“”"。，！？」)\]]+/gi) ?? [])].filter(value=>webUrl(value)) : [];
-  if (targets.length === 1) return {kind:"resource",id:targets[0].id,version:targets[0].version};
+  if (targets.length === 1 && !urls.length) return {kind:"resource",id:targets[0].id,version:targets[0].version};
   if (urls.length === 1 && recent && !targets.length) return {kind:"web",url:urls[0],source:recent.id};
   return undefined;
 }

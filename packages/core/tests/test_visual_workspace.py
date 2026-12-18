@@ -332,13 +332,15 @@ def test_explicit_text_cards_use_checked_native_groups(tmp_path, vault):
 def test_chart_narrative_places_only_available_figures_once():
     from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
     sections = [
-        ChartNarrativeSection(heading="经营\n变化", explanation="营收和利润一起看。", figures=["营收", "利润", "营收"]),
+        ChartNarrativeSection(heading="经营\n变化", explanation="营收和利润一起看。", figures=["营收", "利润", "营收"], layout="compare"),
         ChartNarrativeSection(heading="风险", explanation="只用已有数据。", figures=["营收", "未校验", "承诺"]),
     ]
     body = chart_narrative("先说结论。", sections, ["营收", "承诺", "利润"])
     assert body.index("先说结论") < body.index("## 经营 变化") < body.index('["营收", "利润"]')
     assert body.index("## 风险") < body.index('["承诺"]')
     assert "未校验" not in body
+    assert '"layout": "compare"' in body
+    assert '"layout": "reading"' in body
 
 
 def test_batch_report_keeps_markdown_and_placements_in_one_final_tool(tmp_path, vault):
@@ -356,5 +358,5 @@ def test_batch_report_keeps_markdown_and_placements_in_one_final_tool(tmp_path, 
         assert "经营数据改善" in result["body"], result
         assert result["body"].index("经营数据改善") < result["body"].index("## 盈利")
         assert result["body"].index('["营收", "利润"]') < result["body"].index("## 现金流")
-        assert result["body"].endswith('<!-- yunyi-figures: ["现金流"] -->')
+        assert result["body"].endswith('<!-- yunyi-figures: {"figures": ["现金流"], "layout": "reading"} -->')
         assert [card["title"] for card in result["detail"]["components"]] == ["现金流", "营收", "利润"]

@@ -77,6 +77,13 @@ def test_known_content_limits_count_unique_versions_of_the_requested_type(tmp_pa
         assert [(c["target"]["resource"]["id"], c["source"]) for c in docs] == [
             (doc["id"], doc_source),
         ]
+        with app.store.connect() as db:
+            website = message(db, "云仪", "原文在 [报告](https://example.org/source)。")
+        sources = opener(text="右边打开原文", kind="source", placement="compare")["choices"]
+        assert [(c["label"], c["source"]) for c in sources][:2] == [
+            ("https://example.org/source", website), ("后续数据.csv", reopened["id"]),
+        ]
+        assert opener(text="右边打开原文", kind="source", placement="compare", target=target)["placement"] == "compare"
         first = tables[1]["target"]["resource"]
         reopened = opener(text="打开原始指标", kind="table",
                           target={"kind": "resource", "id": first["id"], "version": first["version"]})

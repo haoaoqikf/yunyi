@@ -251,6 +251,11 @@ export interface WebEvidence {
   reasons: Partial<Record<"dns" | "timeout" | "denied" | "rate-limited" | "other", number>>;
 }
 
+export type FigureLayoutEdits = {
+  widths?: Record<string, "reading" | "wide">;
+  after?: Array<{figure: string; anchor: string}>;
+};
+
 export interface ChatMessage {
   id: number;
   role: string;
@@ -270,6 +275,8 @@ export interface ChatMessage {
     error?: string;
     components?: ReplyComponent[];
     visual_plan?: string[];
+    figure_layout_edits?: FigureLayoutEdits;
+    figure_gallery?: true;
     web_evidence?: WebEvidence;
     sources?: number[];
     task?: number;

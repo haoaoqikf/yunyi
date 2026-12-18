@@ -2279,6 +2279,32 @@
             "visual_plan": {
               "$ref": "#/definitions/visualPlan"
             },
+            "figure_gallery": { "const": true },
+            "figure_layout_edits": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "widths": {
+                  "type": "object",
+                  "maxProperties": 6,
+                  "propertyNames": { "minLength": 1, "maxLength": 80 },
+                  "additionalProperties": { "enum": ["reading", "wide"] }
+                },
+                "after": {
+                  "type": "array",
+                  "maxItems": 6,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["figure", "anchor"],
+                    "properties": {
+                      "figure": { "type": "string", "minLength": 1, "maxLength": 80 },
+                      "anchor": { "type": "string", "minLength": 1, "maxLength": 80 }
+                    }
+                  }
+                }
+              }
+            },
             "web_evidence": {
               "$ref": "#/definitions/webEvidence"
             },

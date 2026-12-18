@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { MessageContent, ReplyStream } from "../src/StreamingReply";
 import { figureAnchors, inferFigureAnchors } from "../src/openui/figureAnchors";
@@ -84,4 +84,52 @@ it("never hoists native inline charts which already have a checked paragraph pos
     onOpen={vi.fn()} visible mainWorkspace />);
   expect([...container.querySelectorAll("h2,button")].map(el=>el.textContent))
     .toEqual(["盈利","营收","风险","现金流"]);
+});
+
+it("lets only explicitly named local sections break out of the reading lane", () => {
+  const hints = `${opening}
+
+## 经营
+
+相关说明。
+
+<!-- yunyi-figures: {"figures":["营收","利润图"],"layout":"reading"} -->
+
+## 比较
+
+相关说明。
+
+<!-- yunyi-figures: {"figures":["同比","环比"],"layout":"compare"} -->
+
+## 全宽
+
+相关说明。
+
+<!-- yunyi-figures: {"figures":["明细"],"layout":"wide"} -->
+`;
+  const message:ChatMessage = {id:84,role:"云仪",body:hints,status:"完成",item:null,created:"",
+    detail:{visual_plan:["营收","利润图","同比","环比","明细"],
+      components:["营收","利润图","同比","环比","明细"].map(chart)}};
+  const {container}=render(<MessageContent message={message} stream={new ReplyStream()} onGrow={vi.fn()}
+    onOpen={vi.fn()} visible mainWorkspace />);
+  expect([...container.querySelectorAll("[data-figure-layout]")].map(el=>el.getAttribute("data-figure-layout")))
+    .toEqual(["reading","compare","wide"]);
+  expect(container.querySelectorAll("[data-paired]")).toHaveLength(1);
+  expect(container.querySelector("[data-answer-wide]")).toBeNull();
+  expect(figureAnchors('<!-- yunyi-figures: {"figures":["营收"],"layout":"magic"} -->')[0].layout)
+    .toBe("reading");
+});
+
+it("moves an existing chart beneath a named figure without remounting the chart", () => {
+  const message:ChatMessage = {id:84,role:"云仪",body:risk,status:"完成",item:null,created:"",
+    detail:{visual_plan:["营收","利润图","承诺"], components:["营收","利润图","承诺"].map(chart)}};
+  const props = {stream:new ReplyStream(), onGrow:vi.fn(), onOpen:vi.fn(), visible:true, mainWorkspace:true};
+  const {container,rerender} = render(<MessageContent {...props} message={message}/>);
+  const figure = within(container).getByRole("button",{name:"承诺"});
+  rerender(<MessageContent {...props} message={{...message,detail:{...message.detail,
+    figure_layout_edits:{after:[{figure:"承诺",anchor:"营收"}],widths:{"承诺":"wide"}}}}}/>);
+  expect(within(container).getByRole("button",{name:"承诺"})).toBe(figure);
+  expect(figure.closest("[data-figure-layout]")?.getAttribute("data-figure-layout")).toBe("wide");
+  expect([...container.querySelectorAll("h2,[data-chart-slot]")].map(el=>el.getAttribute("data-chart-slot") ?? el.textContent))
+    .toEqual(["盈利能力","营收","承诺","利润图","风险"]);
 });

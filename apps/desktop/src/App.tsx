@@ -1,3 +1,4 @@
+import { possibleFigureLayout } from "./figureLayoutIntent";
 import { possibleChartStyle } from "./chartStyleIntent";
 import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
 import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, type PeriodView } from "./panel/sharedPeriod";
@@ -11,7 +12,7 @@ import { useThreadResize } from "./threadResize";
 import { useFloatingEntry } from "./floatingEntry";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink, WebLinkContext } from "./webLink";
-import { boundedShare, contentCommand, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, opensChart, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
+import { boundedShare, contentCommand, contextualSources, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, opensChart, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
 import type { ReactNode } from "react";
 import {
   lazy,
@@ -61,6 +62,7 @@ import {
   withPendingReplies,
 } from "./StreamingReply";
 import { MessageResources, ActiveResourcePreview } from "./Resources";
+import { resourceKey } from "./resource";
 import { PanelExpandContext } from "./panel/expand";
 import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./WorkspaceRoot";
@@ -1438,7 +1440,7 @@ export default function App() {
       if (result.target) {
         setStandby(false);
         setTranscript(false);
-        placeContent(result.target,result.placement ?? placement);
+        placeContent(result.target,placement === "temporary" ? result.placement ?? placement : placement);
       } else {
         setContentChoices(result.choices?.length ? {text,kind,placement,items:result.choices} : null);
         setNotice(result.notice || "找到多个可能目标，选一个在云仪里打开。");
@@ -1481,19 +1483,21 @@ export default function App() {
     if (inputTooLarge || missingDrafts.length || filesReading || fileReadInProgress.current) return;
     setContentChoices(null);
     if (!skipChartStyle && !drafts.length && !decisionPending && online && !rootWorkspace && !utility
-        && !sendingQuestion && possibleChartStyle(input)) {
+        && !sendingQuestion) {
       const opened = contentHost.panelPreview.open;
       const scoped = opened && reading.some(message => message.id === opened.messageId) ? opened : undefined;
       const focused = panelFocus && reading.some(message => message.id === panelFocus.message) ? panelFocus : undefined;
       const reply = scoped?.messageId ?? focused?.message
         ?? [...reading].reverse().find(message => message.role === "云仪" && message.status === "完成")?.id;
-      if (reply !== undefined && reading.find(message => message.id === reply)?.detail.components?.length) {
+      const figures = reply === undefined ? [] : reading.find(message => message.id === reply)?.detail.components ?? [];
+      const figureEdit = possibleFigureLayout(input, figures.filter(part => part.layout.type === "chart").map(part => part.title));
+      if (reply !== undefined && figures.length && (figureEdit || possibleChartStyle(input))) {
         const revision = composerRevision.current;
         const command = input;
         const block = scoped?.block ?? focused?.block;
         setNotice("");
         setInFlight(count => count + 1);
-        void call<{handled:boolean; changed?: string[]}>("chat.chart_style", {
+        void call<{handled:boolean; changed?: string[]; notice?:string}>(figureEdit ? "chat.figure_layout" : "chat.chart_style", {
           reply_id: reply, text: command, ...(block === undefined ? {} : {block}),
         }).then(result => {
           if (composerRevision.current !== revision) return;
@@ -1503,7 +1507,7 @@ export default function App() {
           }
           composerRevision.current++;
           setInput("");
-          setNotice(result.changed?.length ? `已更新配色：${result.changed.join("、")}。` : "图表已是这个配色。");
+          setNotice(result.notice ?? (result.changed?.length ? `已更新配色：${result.changed.join("、")}。` : "图表已是这个配色。"));
         }).catch(error => {
           if (composerRevision.current === revision) setNotice(errorText(error));
         }).finally(() => setInFlight(count => count - 1));
@@ -1603,7 +1607,52 @@ export default function App() {
         if (open.placement === "compare" || open.placement === "stack") changeContentLayout(open.placement);
         return;
       }
-      const explicit = contextualTarget(open, data.messages, current, anchor ?? undefined);
+      const focusedResult = rootWorkspace?.snapshot.id;
+      const sourceMessage = focusedResult !== undefined && data.messages.some(message => message.id === focusedResult && message.role === "云仪")
+        ? focusedResult : anchor ?? ([...reading].reverse().find(message => message.role === "云仪" && message.status === "完成")?.id);
+      // A structured workbench's original is its evidence, never its exported
+      // internal snapshot. Prefer evidence from the current version.
+      const structuredSource = !open.url && open.kind === "source" && open.recent
+        && rootWorkspace?.kind === "structured" ? rootWorkspace.snapshot : undefined;
+      const sources = new Map<string,ResourceReference>();
+      if (structuredSource) {
+        for (const item of [...(structuredSource.evidence ?? []), ...structuredSource.rows.flatMap(row => row.evidence)]) {
+          const ref = item.resource;
+          if (ref && ["web", "pdf", "document", "code"].includes(ref.kind)) sources.set(resourceKey(ref), ref);
+        }
+        // Empty-result CSV workbenches still have their registered original attachment.
+        if (!sources.size && structuredSource.domain === "csv")
+          for (const ref of data.messages.find(message => message.id === structuredSource.id)?.resources ?? [])
+            if (/\.(?:csv|xlsx)$/i.test(ref.name)) sources.set(resourceKey(ref), ref);
+      }
+      const evidenceOptions = Array.from(sources.values(), resource => ({
+        target:{kind:"resource" as const,resource},label:resource.name,source:structuredSource!.id,
+      }));
+      const explicit = structuredSource ? (evidenceOptions.length === 1 ? {
+        kind:"resource" as const,id:evidenceOptions[0].target.resource.id,version:evidenceOptions[0].target.resource.version,
+      } : undefined) : contextualTarget(open, data.messages, current, sourceMessage);
+      if (!explicit && open.kind === "source" && open.recent) {
+        const options = structuredSource ? evidenceOptions : contextualSources(data.messages, sourceMessage);
+        if (options.length > 1) {
+          invalidatePresentation();
+          setInput("");
+          setNotice("当前内容关联了多份原文，请选一份打开。");
+          setContentChoices({text:open.text,kind:open.kind,placement:open.placement,items:options.slice(0,8)});
+          return;
+        }
+        if (current?.kind === "web") {
+          setInput("");
+          setNotice("");
+          setVisiblePane("preview");
+          changeContentLayout(open.placement === "compare" || open.placement === "stack" ? open.placement : "temporary");
+          return;
+        }
+        if (structuredSource) {
+          setInput("");
+          setNotice("当前报告没有可打开的原始文件。可以提供原文链接或打开已有文件。");
+          return;
+        }
+      }
       openContentRequest(input.trim(),open.kind,open.placement,explicit,!open.recent);
       return;
     }

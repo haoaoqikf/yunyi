@@ -842,6 +842,8 @@ class Conversation:
                     if not text_only and outcome.workspace_view not in NAVIGATION_VIEWS else [])
             if plan:
                 detail["visual_plan"] = plan
+                if visual_layout_only(text):
+                    detail["figure_gallery"] = True
             if outcome.web_evidence and outcome.workspace_view not in NAVIGATION_VIEWS:
                 detail["web_evidence"] = outcome.web_evidence
             if body and outcome.presentation is None and _missing_static_flow(text, body, components):
@@ -1316,6 +1318,42 @@ class Conversation:
         finally:
             with self.lock:
                 self._flow_repairs.discard(id)
+
+    def figure_layout(self, reply_id, text, block=None):
+        from .figure_layout import apply_figure_layout, figure_headings, figure_layout_intent
+
+        operation = figure_layout_intent(text)
+        if operation is None:
+            return {"handled": False}
+        if type(reply_id) is not int or reply_id < 1 or (block is not None and (type(block) is not int or block < 0)):
+            raise UserError("请选择当前回答中的图表。")
+        with self.lock, self.store.connect() as db:
+            row = db.execute(
+                "SELECT body,detail FROM message WHERE id=? AND role='云仪' AND status='完成'", (reply_id,),
+            ).fetchone()
+            if row is None:
+                raise UserError("等当前图表生成完毕后再调整。")
+            stored = json.loads(row["detail"] or "{}")
+            detail = current_detail(stored)
+            previous = detail.get("figure_layout_edits", {})
+            parts = detail.get("components", [])
+            authored = "<!-- yunyi-figures:" in row["body"] or row["body"].startswith("<!-- yunyi-report -->")
+            if (operation[0] != "reset" and not authored
+                    and sum(bool(part.get("period_binding")) for part in parts) >= 2):
+                raise UserError("这组图共用一个年份选择。可以逐张展开查看，暂不支持拆开重排。")
+            edits, notice = apply_figure_layout(
+                parts, previous, operation, block, figure_headings(row["body"]) if authored else (),
+            )
+            if edits != previous:
+                changed = db.execute(
+                    "UPDATE message SET detail=json_set(detail,'$.figure_layout_edits',json(?)) WHERE id=? AND detail=?",
+                    (json.dumps(edits, ensure_ascii=False), reply_id, row["detail"]),
+                ).rowcount
+                if not changed:
+                    raise UserError("这条回答刚更新，请再试一次。")
+        if edits != previous:
+            self.emit("timeline", {})
+        return {"handled": True, "notice": notice}
 
     def chart_style(self, reply_id, text, block=None):
         if style_intent(text) is None:

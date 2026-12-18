@@ -204,7 +204,10 @@ async function visualWorkspace(page, data) {
   console.log("PASS chart appearance: actual three tints, one in-place edit, range, preview and persistence");
   const positions = await authored.locator(".reply-chart-slot").evaluateAll(nodes =>
     nodes.map(el => {const {x,y,width}=el.getBoundingClientRect(); return {x,y,width};}));
-  assert(positions[0].width > positions[1].width * 1.5 && positions[1].y === positions[2].y);
+  const prose = await reading.locator("article[data-author=assistant] .body").first().boundingBox();
+  assert(Math.abs(positions[0].width - prose.width) <= 3 && Math.abs(positions[0].x - prose.x) <= 3,
+    "单图和正文共用阅读列");
+  assert(positions[1].y === positions[2].y && positions[1].x < positions[2].x, "只让明确对照的两图并排");
   if (screenshots) {
     const viewport = page.viewportSize();
     await page.setViewportSize({width:1440,height:1120});
@@ -232,6 +235,37 @@ async function visualWorkspace(page, data) {
   assert(compact[0] < compact[1] && compact[1] < compact[2], "窄窗三图保持原顺序");
   assert.equal(await shared.locator(".panel-chart").count(),2,"窄窗不拆散对照卡");
   await page.setViewportSize({width:1440,height:960});
+  const report = reading.locator("article[data-author=assistant]").last();
+  const getSectionOrder = () => report.locator("[data-chart-slot]").evaluateAll(nodes =>
+    nodes.map(el=>el.dataset.chartSlot));
+  const cash = report.locator('[data-chart-slot="经营现金流"] .panel-chart');
+  const cashPlot = await cash.elementHandle();
+  const oldReadingWidth = (await report.locator(".body").first().boundingBox()).width;
+  await editor.fill("把营收图放宽一点");
+  await editor.press("Enter");
+  await page.getByText("已调整「营收」的显示宽度。",{exact:true}).waitFor();
+  await page.waitForFunction(min => (document.querySelector('[data-chart-slot="营收"]')?.getBoundingClientRect().width ?? 0) > min,
+    positions[0].width + 40);
+  assert(Math.abs((await report.locator(".body").first().boundingBox()).width - oldReadingWidth) <= 1,
+    "只扩宽指定的图，正文不动");
+  await editor.fill("把经营现金流图移到营收图下面");
+  await editor.press("Enter");
+  await page.getByText("已将「经营现金流」移到「营收」之后。",{exact:true}).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-result=answer] [data-chart-slot]')]
+    .map(el=>el.dataset.chartSlot).join(",") === "营收,经营现金流,净利润");
+  assert.deepEqual(await getSectionOrder(), ["营收","经营现金流","净利润"]);
+  assert(await cashPlot.evaluate(el=>el.isConnected), "跨章节移动保留同一图表实例");
+  assert.equal(await cash.getByRole("table").count(), 1, "移动后仍保留原来展开的数据");
+  assert.equal(await report.getAttribute("id"), inPlace, "只更新现有回答");
+  await page.reload();
+  await report.getByRole("heading",{name:"Q4 营收环比增长 21%"}).waitFor();
+  assert.deepEqual(await getSectionOrder(), ["营收","经营现金流","净利润"],"重开后保留布局");
+  await editor.fill("恢复图表布局");
+  await editor.press("Enter");
+  await page.getByText("已恢复原来的图表排版。",{exact:true}).waitFor();
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-result=answer] [data-chart-slot]')]
+    .map(el=>el.dataset.chartSlot).join(",") === "营收,净利润,经营现金流");
+  console.log("PASS local figure layout: width, stable cross-section move, persistence, restore");
   await editor.fill("给我两种文件备份方案，用两张纯文字卡片并列，不联网。");
   await editor.press("Enter");
   await reading.getByRole("heading",{name:"本地备份"}).waitFor();

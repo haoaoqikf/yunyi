@@ -160,13 +160,16 @@ export function useWorkspaceSurfaces({
     const from = visibleRect(root.current?.querySelector(".resource-panel:not([hidden]) .resource-title"));
     if (from && origin.current?.entry && expected.view.kind !== "web")
       setReturnTrace({from, to: origin.current.entry, key: expected.id});
-    captureLayoutAnchor();
-    restoreScroll.current = origin.current?.anchor ?? restoreScroll.current;
-    returnTo.current = origin.current;
+    // In a split view the reader may have moved since opening the preview.
+    // Keep that newer place; a hidden base will still fall back to its saved anchor.
+    const latest = readAnchor(thread.current);
+    const saved = origin.current;
+    returnTo.current = saved && latest ? { ...saved, anchor: latest, keepTriggerVisible: false } : saved;
+    restoreScroll.current = latest ?? saved?.anchor ?? restoreScroll.current;
     origin.current = null;
     current.current = null;
     setSession(null);
-  }, [captureLayoutAnchor, restoreScroll, invalidatePresentation, remember, root]);
+  }, [restoreScroll, invalidatePresentation, remember, root, thread]);
 
   function pausePreview() {
     if (!current.current) return;
@@ -294,6 +297,10 @@ export function useWorkspaceSurfaces({
     const active = current.current;
     if (!active) return;
     invalidatePresentation();
+    if (edit === "temporary" && origin.current) {
+      const latest = readAnchor(thread.current);
+      if (latest) origin.current = { ...origin.current, anchor: latest, keepTriggerVisible: false };
+    }
     setLayouts(previous => {
       const before = previous.get(active.id) ?? {now:initialLayout,past:[]};
       const now = typeof edit === "number" ? {...before.now,share:boundedShare(edit)}
@@ -302,7 +309,7 @@ export function useWorkspaceSurfaces({
       return new Map(previous).set(active.id,{now,past:edit === "undo" ? before.past.slice(0,-1)
         : [...before.past,before.now].slice(-12)});
     });
-  }, [invalidatePresentation]);
+  }, [invalidatePresentation, thread]);
   const openPanel = useCallback((part: Panel, messageId: number, block?: number) => {
     if (messageId <= 0) return;
     invalidatePresentation();

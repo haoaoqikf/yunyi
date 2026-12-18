@@ -9,7 +9,7 @@ from .errors import UserError
 from .storage import message
 
 PLACEMENTS = {"temporary", "compare", "stack", "switch"}
-KINDS = {"web", "document", "table", "any"}
+KINDS = {"web", "document", "table", "source", "any"}
 URL = re.compile(r"https?://[^\s<>\x00-\x1f“”\"，。！？]+", re.I)
 
 
@@ -37,6 +37,10 @@ def category(view):
     return _resource_category(ref["kind"], ref["name"])
 
 
+def category_matches(kind, actual):
+    return kind in ("any", actual) or kind == "source" and actual in ("web", "document", "table")
+
+
 def _resource_category(kind, name):
     if kind == "web":
         return "web"
@@ -51,20 +55,21 @@ def known_targets(db, kind):
     views = {}
     # Count each eligible version once, using its latest complete association.
     db.create_function("navigation_category", 2, _resource_category, deterministic=True)
+    db.create_function("navigation_matches", 2, category_matches, deterministic=True)
     rows = db.execute("""WITH eligible AS (
         SELECT v.id,v.version,v.name,v.kind,MAX(m.id) AS message
         FROM resource_version v JOIN message_resource mr ON mr.resource=v.id AND mr.version=v.version
         JOIN message m ON m.id=mr.message
-        WHERE m.status='完成' AND (?='any' OR navigation_category(v.kind,v.name)=?)
+        WHERE m.status='完成' AND navigation_matches(?,navigation_category(v.kind,v.name))
         GROUP BY v.id,v.version
         ORDER BY message DESC,v.id,v.version LIMIT 60
     )
     SELECT eligible.*,m.created FROM eligible JOIN message m ON m.id=eligible.message
-    ORDER BY eligible.message DESC,eligible.id,eligible.version""", (kind, kind)).fetchall()
+    ORDER BY eligible.message DESC,eligible.id,eligible.version""", (kind,)).fetchall()
     for row in rows:
         view = resource_view(row)
         views[("resource", row["id"], row["version"])] = (view, row["name"], row["message"], row["created"])
-    if kind in ("any", "web"):
+    if kind in ("any", "web", "source"):
         for row in db.execute("""SELECT id,body,created FROM message WHERE status='完成'
                 AND role IN ('用户','云仪') ORDER BY id DESC LIMIT 36"""):
             for match in list(URL.finditer(row["body"][:8000]))[:8]:

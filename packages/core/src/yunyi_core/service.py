@@ -152,6 +152,7 @@ class Service:
             "chat.retry": self.chat.retry,
             "chat.retry_flowchart": self.chat.retry_flowchart,
             "chat.chart_style": self.chat.chart_style,
+            "chat.figure_layout": self.chat.figure_layout,
             "chat.stop": self.chat.stop,
             "workbench.update": self.workbenches.update,
             "workbench.get": self.workbenches.get,
@@ -908,7 +909,7 @@ class Service:
         return table
 
     def open_workspace_content(self, text, target=None, kind="any", placement="temporary", assist=False):
-        from .content_navigation import KINDS, PLACEMENTS, URL, category, http_url, known_targets, record, resource_view
+        from .content_navigation import KINDS, PLACEMENTS, URL, category, category_matches, http_url, known_targets, record, resource_view
 
         if (not isinstance(text, str) or not 0 < len(text.strip()) <= 2048 or not isinstance(kind, str)
                 or kind not in KINDS or not isinstance(placement, str) or placement not in PLACEMENTS):
@@ -936,7 +937,7 @@ class Service:
                 selected = resource_view(self.resources.metadata(target["id"], target["version"]))
             else:
                 raise UserError("打开目标无效。")
-            if kind not in ("any", category(selected)):
+            if not category_matches(kind, category(selected)):
                 raise UserError("目标类型与指令不符。")
         else:
             from .content_navigation import select

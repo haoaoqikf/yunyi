@@ -5,10 +5,18 @@ exports.automaticVisualLive = async function(page, timeout) {
   const reading = page.getByRole("region", {name:"当前回答", exact:true});
   await page.setViewportSize({width:1400,height:900});
   if (process.env.YUNYI_LIVE_STYLED === "1") {
-    await editor.fill("只用下面虚构材料，不联网。按季度交付营收、净利润、经营现金流三张柱状图，标题分别写营收、净利润、经营现金流，分别用蓝、青绿、紫色。先一句总判断，再按经营增长与现金流两节把图排在关联文字附近。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。");
+    await editor.fill("只用下面虚构材料，不联网。按所给年度交付营收、净利润、经营现金流三张柱状图，标题分别写营收、净利润、经营现金流，分别用蓝、青绿、紫色。先一句总判断，再按经营增长与现金流两节把图排在关联文字附近。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。");
+    const start = Date.now();
     await editor.press("Enter");
+    const current = reading.locator('article[data-author="assistant"]').last();
+    let firstBody, firstChart;
+    await Promise.all([
+      current.locator(".body").first().waitFor({timeout}).then(()=>{firstBody=Date.now()-start;}),
+      current.locator(".panel-chart").first().waitFor({timeout}).then(()=>{firstChart=Date.now()-start;}),
+    ]);
     const answer=reading.locator('article[data-author="assistant"][data-status="完成"]').last();
     await answer.waitFor({timeout});
+    console.log("COMPOSE_TIMING",JSON.stringify({firstBody,firstChart,complete:Date.now()-start}));
     const charts = answer.locator(".panel-chart");
     await charts.nth(2).waitFor();
     const entries = [
@@ -29,6 +37,11 @@ exports.automaticVisualLive = async function(page, timeout) {
     const wanted = entries.map(([match, numbers]) => found.find(x => match.test(x.label) && numbers.every(n=>x.numbers.includes(n))));
     assert(wanted.every(Boolean),"原始数据未完整显示：" + JSON.stringify(found.map(({label,numbers})=>({label,numbers}))));
     assert.equal(new Set(wanted.map(x=>x.tint)).size,3,"三张图的实际主色不同");
+    if (process.env.YUNYI_VALIDATE_SECTION_LAYOUT === "1") {
+      const prose = await answer.locator(".body").first().boundingBox();
+      const single = await wanted[2].chart.evaluate(el => (el.closest(".reply-section-figures") ?? el.closest("section.panel") ?? el).getBoundingClientRect().width);
+      assert(single <= prose.width+3, "单独的现金流柱图不撑宽：" + JSON.stringify({single,prose:prose.width}));
+    }
     const node = await wanted[1].chart.elementHandle();
     await editor.fill("只把净利润换成#B3445A");
     await editor.press("Enter");

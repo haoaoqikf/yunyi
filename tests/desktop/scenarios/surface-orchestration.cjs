@@ -33,6 +33,14 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   await sandbox.getByRole("textbox",{name:"研究笔记"}).fill("保留这段输入");
   const frame=await html.locator("iframe").elementHandle();
   await close(html);
+  await ask("右边打开原文");
+  const originalChoices = page.getByRole("region",{name:"选择要打开的内容"});
+  await originalChoices.getByRole("button",{name:"研究原文.pdf"}).click();
+  const pdf = page.getByRole("complementary",{name:"研究原文.pdf 资源面板",exact:true});
+  await pdf.waitFor();
+  assert.equal(await grid.getAttribute("data-placement"),"compare");
+  assert.equal(calls.filter(c=>c.method==="chat.send").length,plainBeforeOpen);
+  await close(pdf);
   start=now();
   await ask("什么是转换成本？");
   await page.getByText("换供应商要付出的代价就是转换成本。",{exact:true}).waitFor();
@@ -143,7 +151,7 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
     "正在输入指令时，响应式切换不能抢走输入焦点");
   await page.setViewportSize({width:1440,height:960});
   await divider.waitFor();
-  await ask("只看网页");
+  await ask("只看原文");
   assert.equal(await base.isVisible(),false);
   await sameFrame();
   await ask("恢复刚才的布局");
@@ -153,6 +161,21 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   await base.getByText(/营收示例.csv.*1 \/ 3 行.*华北/).first().waitFor();
   await sameFrame();
 
+  await ask("右边打开原文");
+  const csv = page.getByRole("complementary",{name:"营收示例.csv 资源面板",exact:true});
+  await csv.waitFor();
+  await base.waitFor();
+  assert.equal(await grid.getAttribute("data-placement"),"compare");
+  await ask("只看原文");
+  await base.waitFor({state:"hidden"});
+  await csv.waitFor();
+  await ask("恢复刚才的布局");
+  await base.getByText(/营收示例.csv.*1 \/ 3 行.*华北/).first().waitFor();
+  await close(csv);
+
+  await ask("打开昨天做的那个护城河演示网页，我想并排对照");
+  await html.waitFor();
+  await sameFrame();
   await ask("打开 https://example.org/filing 看一下");
   const remote=page.getByRole("complementary",{name:/网页预览/});
   await remote.waitFor();
