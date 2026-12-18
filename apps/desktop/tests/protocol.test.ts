@@ -15,4 +15,10 @@ describe("版本化共享协议", () => {
     const envelope = { version: 1, kind: "event", name: "chat.stream", data: { question: 1, seq: 2, body: "原题", components: [retiredScene] } };
     expect(validEnvelope(envelope)).toBe(false);
   });
+  it("接受与组件上限一致的多图计划", () => {
+    const plan = ["营收", "毛利", "营业利润", "经营现金流", "收入结构", "承诺"];
+    const envelope = { version: 1, kind: "response", id: "plan", result: { messages: [{ id: 1, body: "结论", detail: { visual_plan: plan } }] } };
+    expect(validEnvelope(envelope)).toBe(true);
+    expect(validEnvelope({ ...envelope, result: { messages: [{ id: 1, body: "结论", detail: { visual_plan: [...plan, "超出"] } }] } })).toBe(false);
+  });
 });

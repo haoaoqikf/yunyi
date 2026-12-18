@@ -21,6 +21,8 @@ def test_protocol_mirror_matches_registry():
     assert SCHEMA["definitions"]["components"] == components_definition()
     assert SCHEMA["definitions"]["panelNode"] == panel_node_definition()
     assert components_definition()["maxItems"] == MAX_COMPONENTS
+    # 图块计划最多列出同一条回复可登记的全部图块。
+    assert SCHEMA["definitions"]["visualPlan"]["maxItems"] == MAX_COMPONENTS
 
 
 def test_model_examples_match_the_runtime_contract():
