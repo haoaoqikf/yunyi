@@ -773,7 +773,7 @@ class Service:
         if DISCOVERY_VALUE_COMMAND.fullmatch(intent):
             return self._discovery_value_command(text, intent)
         if re.fullmatch(r"(?:请)?(?:根据|按)(?:这份|当前)(?:分析|结果)(?:写|生成|起草)(?:一份)?交接草稿", intent):
-            return self.supply_analyses.handoff_draft(text, structured_id)
+            return self.supply_analyses.handoff_draft(text, structured_id, version=structured_version)
         if intent == "开启全局执行授权" and not self.trust.permits("background"):
             return self._show_trust(text, "grant")
         if not re.search(r"[?？]", text) and (command := DISCOVERY_REQUEST.fullmatch(intent)):

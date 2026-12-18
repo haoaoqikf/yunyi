@@ -48,9 +48,47 @@ def test_multiple_charts_preserve_order_metric_unit_sign_and_date_labels():
     "用柱状图展示甲0.1234567890129、乙18",
     "用柱状图展示甲?12、乙18",
     "用柱状图展示周一12-18单、周二20单",
+    "用柱状图展示周一12 -18单、周二20单",
+    "用柱状图展示周一12 - 18单、周二20单",
+    "用柱状图展示周一12 −18单、周二20单",
     "用柱状图展示周一大约12单、周二18单",
     "用柱状图展示合计12、甲18",
     "用柱状图展示甲12、乙18。未标注单位按美元换算",
 ])
 def test_partial_or_ambiguous_chart_request_is_not_silently_changed(text):
     assert compile_direct_charts(text) is None
+
+
+def test_chart_request_with_spaced_range_does_not_publish_invented_point(tmp_path, vault, monkeypatch):
+    from support import harness
+    from yunyi_core.agent.runtime import Outcome
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        received = []
+
+        def semantic_answer(_id, prompt, **_kwargs):
+            received.append(prompt)
+            return Outcome(text="周一的 12 到 18 元是区间，还是只有一个读数？")
+
+        app.chat.runtime.answer = semantic_answer
+
+        def send(text):
+            sent = app.handlers["chat.send"](text=text)
+            return next(row for row in app.handlers["timeline"]()["messages"] if row["reply_to"] == sent["id"])
+
+        for item in ("周一12 -18元", "周一12 - 18元", "周一12 −18元"):
+            reply = send(f"用柱状图展示{item}、周二20元，不联网。")
+            assert not reply["detail"].get("components")
+            assert "是区间" in reply["body"]
+            assert item in received[-1]
+
+        assert len(received) == 3
+        quick = send("用柱状图展示周一 -18元、订单A1: -11元、周二0元，不联网。")
+        [part] = quick["detail"]["components"]
+        assert part["layout"]["categories"] == ["周一", "订单A1", "周二"]
+        assert part["layout"]["series"][0]["values"] == [-18, -11, 0]
+        assert len(received) == 3
+        assert not provider.requests

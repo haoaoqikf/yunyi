@@ -34,7 +34,10 @@ _VALUE = r"[+\-]?[0-9]{1,14}(?:\.[0-9]{1,12})?"
 _UNIT = r"万亿元|亿元|万元|万件|万单|万人|万台|人民币|美元|欧元|小时|分钟|公里|千米|毫米|千克|公斤|摄氏度|百分点|个|件|单|台|人|元|吨|秒|米|日|天|次|度|笔|套|辆|本|册|分|%|℃|kg|km|cm|mm|ms"
 # An explicit date label may contain digits; unmarked numbers cannot become labels.
 _LABEL = r"(?:第?[0-9]{1,4}(?:年|月|日|天|周|季|季度|期|组|档|班)|[0-9]{1,2}月[0-9]{1,2}[日号]|[0-9]{4}年[0-9]{1,2}月|[0-9]{4}-[0-9]{2}(?:-[0-9]{2})?|[\u3400-\u9fffA-Za-z][\u3400-\u9fffA-Za-z0-9 _-]{0,19}?)"
-_POINT = re.compile(rf"(?P<label>{_LABEL})\s*(?:[:：=]|是|为)?\s*(?P<value>{_VALUE})\s*(?P<unit>{_UNIT})?")
+_POINT = re.compile(
+    rf"(?P<label>{_LABEL})\s*(?P<separator>[:：=]|是|为)?\s*(?P<value>{_VALUE})\s*(?P<unit>{_UNIT})?"
+)
+_TRAILING_RANGE = re.compile(r"[0-9]\s*-$")
 _WIDTH = str.maketrans("０１２３４５６７８９＋－．％−", "0123456789+-.%-")
 
 
@@ -64,9 +67,14 @@ def _parse_clause(text):
         points = [_POINT.fullmatch(point.strip()) for point in tokens]
         if not all(points):
             continue
-        # Do not reinterpret a range ("周一12-18单") as a category and value.
-        if any(point["label"].strip()[-1:].isdigit()
-               and point.end("label") == point.start("value") for point in points):
+        # Do not reinterpret a range as a category and value. Whitespace
+        # can leave the dash in either the value or the implicit label.
+        if any(not point["separator"] and (
+            _TRAILING_RANGE.search(point["label"].rstrip())
+            or point["label"].rstrip()[-1:].isdigit() and (
+                point.end("label") == point.start("value") or point["value"].startswith("-")
+            )
+        ) for point in points):
             continue
         categories = [point["label"].strip() for point in points]
         units = {point["unit"] for point in points}

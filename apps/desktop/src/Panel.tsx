@@ -70,6 +70,7 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   const isStatic = !part.state.length && !part.computed.length;
   const dense = part.layout.type === "diagram" && part.layout.flowLanes == null && part.layout.nodes.length > 8;
   const [showFull, setShowFull] = useState(false);
+  const inlineDiagram = useRef<HTMLDivElement>(null);
   const key = messageId !== undefined && messageId > 0 ? panelKey(messageId, part.title, block) : undefined;
   const opened = expand?.open;
   const expanded = preview || Boolean(opened && key === panelKey(opened.messageId, opened.part.title, opened.block));
@@ -154,9 +155,13 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
             </Button>}
           </div>
         </header>}
-        <div className="panel-body">
+        <div className="panel-body" ref={inlineDiagram} tabIndex={dense ? -1 : undefined}
+          role={dense ? "group" : undefined} aria-label={dense ? part.title : undefined}>
           {dense && !expanded && !showFull ? (
-            <Button variant="bare" type="button" className="quiet" onClick={() => setShowFull(true)}>在对话中展开图</Button>
+            <Button variant="bare" type="button" className="quiet" onClick={event => {
+              if (event.detail === 0) inlineDiagram.current?.focus({preventScroll:true});
+              setShowFull(true);
+            }}>在对话中展开图</Button>
           ) : <PanelLayout root={part.layout} />}
 
         </div>

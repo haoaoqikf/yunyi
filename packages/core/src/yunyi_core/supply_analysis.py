@@ -522,12 +522,12 @@ class SupplyAnalyses:
                                "oldExport": previous["export"], "newExport": target["export"],
                                "changes": changes, "unchanged": unchanged}}
 
-    def handoff_draft(self, text, id):
-        """Use one completed immutable result, without model or send tools."""
+    def handoff_draft(self, text, id, *, version=None):
+        """Use the selected completed immutable result, without model or send tools."""
         if type(id) is not int or id < 1:
             raise UserError("请先打开要交接的工作台。")
         with self.lock:
-            snapshot = self.get(id)["structuredAnalyses"][0]
+            snapshot = self.get(id, version)["structuredAnalyses"][0]
             export = snapshot.get("export")
             if snapshot["status"] != "complete" or not export:
                 raise UserError("这版分析还没有完成，请等待结果后再生成交接草稿。")

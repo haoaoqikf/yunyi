@@ -475,3 +475,53 @@ def test_csv_upload_replacement_respects_the_version_shown_in_workbench(tmp_path
         assert old["evidence"][0]["sha256"] == original_hash
     finally:
         app.close()
+
+
+def test_handoff_draft_uses_requested_csv_revision_and_its_export(tmp_path, vault):
+    from base64 import b64encode
+
+    from yunyi_core.service import Service
+
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    app.discovery.changed = lambda: None
+    try:
+        handlers = app.handlers
+        raw = "地区,实绩\n北区,17\n南区,41\n".encode()
+        analysis = handlers["chat.send"](text="打开 CSV 工作台", structured_files=[
+            {"name": "交付记录.csv", "content_base64": b64encode(raw).decode()},
+        ])["structured"]
+        initial = _wait_for_workspace(app.supply_analyses, analysis)
+        params = {**initial_selection(""), "group": "地区", "value": "实绩"}
+        handlers["structured.action"](id=analysis, version=initial["version"], action="csv_view", payload=params)
+        original = _wait_for_workspace(app.supply_analyses, analysis)
+        handlers["structured.action"](id=analysis, version=original["version"], action="csv_view",
+                                     payload={**params, "filter": "地区", "equals": "北区"})
+        latest = _wait_for_workspace(app.supply_analyses, analysis)
+        assert original["version"] != latest["version"]
+        assert original["summary"] != latest["summary"]
+        assert original["export"] != latest["export"]
+
+        def draft(version=None):
+            params = {} if version is None else {"structured_version": version}
+            return handlers["chat.send"](text="根据当前分析写交接草稿", structured_id=analysis, **params)
+
+        historical = draft(original["version"])
+        with app.store.connect() as db:
+            body = db.execute("SELECT body FROM message WHERE id=?", (historical["reply_id"],)).fetchone()[0]
+        assert f"第 {original['version']} 版" in body
+        assert original["summary"] in body and latest["summary"] not in body
+        ref, = app.resources.for_message(historical["reply_id"])
+        assert (ref["id"], ref["version"]) == (original["export"]["id"], original["export"]["version"])
+        assert f"resource:{ref['id']}/{ref['version']}" in body
+
+        current = draft()
+        ref, = app.resources.for_message(current["reply_id"])
+        assert (ref["id"], ref["version"]) == (latest["export"]["id"], latest["export"]["version"])
+        with app.store.connect() as db:
+            before = db.execute("SELECT COUNT(*) FROM message").fetchone()[0]
+        with pytest.raises(UserError, match="没有找到这项分析或版本"):
+            draft(latest["version"] + 1)
+        with app.store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM message").fetchone()[0] == before
+    finally:
+        app.close()

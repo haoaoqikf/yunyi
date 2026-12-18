@@ -193,9 +193,15 @@ async function coordinateVisual(page) {
   assert.equal(await toggles.count(),2);
   const names = [];
   for (const [index, expected] of [13,12].entries()) {
-    await toggles.first().click();
+    await toggles.first().focus();
+    await toggles.first().press("Enter");
     const graph = noPage.locator('[data-diagram-kind=architecture]').nth(index);
     await graph.locator(`[data-diagram-node="n${index === 0 ? 12 : 24}"]`).waitFor();
+    assert(await graph.evaluate(el => el.closest(".panel-body").contains(document.activeElement)),
+      "用键盘展开密集架构图后，焦点应留在刚打开的图区域");
+    await page.keyboard.press("Tab");
+    assert(await graph.evaluate(el => el.contains(document.activeElement)),
+      "展开后下一次 Tab 应进入新图自己的操作");
     assert.equal(await graph.locator('[data-diagram-node]').count(),expected);
     names.push(...await graph.locator('[data-diagram-node] > title').allTextContents());
   }
