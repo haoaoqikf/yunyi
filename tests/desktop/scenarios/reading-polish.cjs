@@ -27,12 +27,15 @@ async function readingPolish(page, calls) {
   assert.equal(await report.locator(".meta time").count(), 0);
   const edges = await report.evaluate(article => {
     const b = article.querySelector(".body").getBoundingClientRect();
-    const f = article.querySelector("figure").getBoundingClientRect();
+    const figure = article.querySelector("figure");
+    const f = figure.getBoundingClientRect();
+    const frame = figure.closest(".panel").getBoundingClientRect();
     const c = document.querySelector(".composer").getBoundingClientRect();
-    return {contentWidth:b.width, figure:f.x-b.x, input:c.x-b.x, page:document.documentElement.scrollWidth, view:innerWidth};
+    return {contentWidth:b.width, frame:frame.x-b.x, frameRight:frame.right-b.right,
+      inside:f.x >= frame.x && f.right <= frame.right, input:c.x-b.x, page:document.documentElement.scrollWidth, view:innerWidth};
   });
   assert.equal(edges.contentWidth, 736);
-  assert(Math.abs(edges.figure)<=1 && Math.abs(edges.input)<=1 && edges.page<=edges.view);
+  assert(Math.abs(edges.frame)<=1 && Math.abs(edges.frameRight)<=1 && edges.inside && Math.abs(edges.input)<=1 && edges.page<=edges.view);
   await capture("02-normal-dialogue");
   const originalFigure = await chart.elementHandle();
   await chart.getByRole("button",{name:"展开图表",exact:true}).click();

@@ -256,3 +256,38 @@ def test_csv_summary_evidence_keeps_computational_fields_before_long_notes(tmp_p
             assert token in evidence["excerpt"], f"计算依据缺少 {token}：{evidence['excerpt']}"
         assert evidence["excerpt"].endswith("…")
         assert not provider.requests
+
+
+def test_csv_workbench_large_ratio_survives_valid_mixed_currency_input(tmp_path, vault):
+    from base64 import b64encode
+    from hashlib import sha256
+
+    from yunyi_core.service import Service
+
+    raw = ("地区,实绩（万元）,计划（元）\n"
+           "华东,99999999999999.999999,0.000001\n"
+           + "华东,99999999999999.999999,0\n" * 10).encode()
+    options = {**initial_selection(""), "group": "地区", "value": "实绩（万元）",
+               "target": "计划（元）", "currencyUnit": "元"}
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    app.discovery.changed = lambda: None
+    try:
+        opened = app.handlers["chat.send"](text="打开 CSV 工作台", structured_files=[
+            {"name": "ratio.csv", "content_base64": b64encode(raw).decode()},
+        ])
+        workspace_id = opened["structured"]
+        panel = _wait_for_workspace(app.supply_analyses, workspace_id)
+        app.handlers["structured.action"](id=workspace_id, version=panel["version"], action="csv_view", payload=options)
+        updated = _wait_for_workspace(app.supply_analyses, workspace_id)
+        saved = app.handlers["structured.get"](id=workspace_id, version=updated["version"])["structuredAnalyses"][0]
+        assert saved["status"] == "complete", saved
+        assert "比值：1099999999999999999989000000%" in saved["summary"]
+        row, = saved["rows"]
+        assert row["values"] == {"group": "华东", "value": "10999999999999999999.89",
+                                 "target": "0.000001", "count": "11"}
+        assert len(row["evidence"]) == 11
+        assert row["evidence"][0]["sha256"] == sha256(raw).hexdigest()
+        assert row["evidence"][0]["locator"] == "CSV 第 2 行"
+        assert not saved.get("visual")
+    finally:
+        app.close()

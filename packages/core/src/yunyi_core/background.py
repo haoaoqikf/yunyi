@@ -344,8 +344,9 @@ class BackgroundTasks:
                 due = None
                 with self.store.connect() as db:
                     schedule = row["schedule"]
-                    if schedule["kind"] == "once" and action != "stop":
-                        # 暂停不清除尚未执行的一次性时刻；展示层仍隐藏暂停任务的下次时间。
+                    if schedule["kind"] == "once":
+                        # 保留尚未执行的一次性时刻。任务状态控制能否运行和是否展示下次时间；
+                        # 单凭失败的运行记录无法区分进程已执行与从未启动。
                         due = db.execute("SELECT due FROM background_task WHERE id=?", (id,)).fetchone()["due"]
                         if action == "resume" and due is None:
                             # 旧版本暂停时清除了 due，使用已登记的调度运行区分是否已执行。

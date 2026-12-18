@@ -657,3 +657,62 @@ def test_first_sample_recovers_after_prelaunch_failure_and_restart(
             assert not any(name == "reminder" for name, *_ in emitted)
         finally:
             app.close()
+
+
+def test_once_plan_with_failed_launch_survives_stop_and_resume(external_store, vault, monkeypatch):
+    from yunyi_core.service import Service
+
+    at = datetime(2026, 12, 20, 2, tzinfo=timezone.utc)
+    stamp = at - timedelta(seconds=30)
+    monkeypatch.setattr(background, "now", lambda: stamp)
+    monkeypatch.setattr(background, "check_script", lambda _: None)
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable)
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    real_launch = background.subprocess.Popen
+    launches = []
+
+    def launch(args, **kwargs):
+        if stamp == at:
+            raise OSError("fixture launcher unavailable")
+        launches.append(stamp)
+        return real_launch([args[0], "-c", "print('{\"kind\":\"silent\"}')"], **kwargs)
+
+    monkeypatch.setattr(background.subprocess, "Popen", launch)
+    app = Service(external_store.path.parent, lambda *_: None, vault, defer_polling=True)
+    try:
+        app.trust.grant(0, {item["id"]: item["version"] for item in app.trust.snapshot()["capabilities"]})
+        id = "once-recover"
+        directory = app.background.directory(id)
+        directory.mkdir(parents=True)
+        (directory / "fixture.ps1").write_text("# fixture", encoding="utf-8")
+        saved = app.handlers["background.save"](
+            id=id, name="一次性任务", script="fixture.ps1",
+            schedule={"kind": "once", "at": at.isoformat()},
+        )
+        stamp = at
+        app.background.tick()
+        get = app.handlers["background.get"]
+        action = app.handlers["background.action"]
+        assert get(id=id)["runs"][0]["state"] == "失败"
+        assert get(id=id)["due"] == at.isoformat()
+        stopped = action(id=id, action="stop", revision=saved["revision"])
+        assert stopped["due"] is None
+        stamp += timedelta(minutes=1)
+        app.background.tick()
+        assert not launches
+        restored = action(id=id, action="resume", revision=stopped["revision"])
+        assert restored["due"] == at.isoformat()
+        app.background.tick()
+        active = app.background.running.get(id)
+        if active:
+            active[0].join(5)
+            assert not active[0].is_alive()
+        app.background.tick()
+        after = get(id=id)
+        assert launches == [stamp]
+        assert after["due"] is None
+        assert [(r["state"], r["scheduled"]) for r in after["runs"]] == [
+            ("完成", at.isoformat()), ("失败", at.isoformat()),
+        ]
+    finally:
+        app.close()

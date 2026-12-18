@@ -2,7 +2,7 @@
 import csv
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, localcontext
 import hashlib
 import io
 import re
@@ -462,7 +462,13 @@ def project(sources, selection, read):
     if target:
         summary += f" · {displayed_target}合计：{_format(total_target) if target_inputs else '—'}"
         if inputs == len(filtered) == target_inputs and total_target != 0:
-            summary += f" · 比值：{_format((total * 100 / total_target).quantize(Decimal('0.01')))}%"
+            # A small but valid target after currency conversion can produce a
+            # percentage wider than the default Decimal context allows.
+            # This covers the bounded CSV inputs and retains two-decimal percentage rounding.
+            with localcontext() as context:
+                context.prec = 80
+                ratio = (total * 100 / total_target).quantize(Decimal("0.01"))
+            summary += f" · 比值：{_format(ratio)}%"
     if inputs < len(filtered) or (target and target_inputs < len(filtered)):
         summary += "\n缺失值不计入各自的合计；有缺值时不计算比值。"
     if len(buckets) > len(rows):

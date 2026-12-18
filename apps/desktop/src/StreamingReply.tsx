@@ -384,12 +384,17 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       <h2>补充图表</h2>{rendered}
     </section>] : rendered)];
   });
+  // A paragraph that was the streaming tail becomes a section's prose when
+  // its figure arrives. Use one keyed sibling list so React retains the
+  // already-read DOM rather than moving the same key between nested arrays.
   const unified = <>
     {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
-    {ordered}
-    {renderText(clean(body.slice(offset)),offset,true,offset>0)}
-    {parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={`result:${index}`} block={index} messageId={messageId}
-      part={quarters ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations}/> : null)}
+    {[
+      ...ordered,
+      ...renderText(clean(body.slice(offset)),offset,true,offset>0),
+      ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={`result:${index}`} block={index} messageId={messageId}
+        part={quarters ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations}/> : null),
+    ]}
   </>;
   return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined}>
     {visual ? <>

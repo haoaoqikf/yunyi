@@ -56,22 +56,28 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
   });
   const chartElement = await chart.elementHandle();
   const lane = await reply.evaluate((article, figure) => {
-    const before = article.querySelector(":scope > .body");
-    const after = [...article.querySelectorAll(":scope > .body")].at(-1);
-    const caption = figure?.querySelector(".trend-result") || figure?.querySelector("figcaption h3, figcaption") || figure?.closest(".panel")?.querySelector(".panel-head h3");
+    const result = article.querySelector(":scope > [data-answer-composition]");
+    const bodies = [...result.querySelectorAll(":scope > .body")];
+    const frame = figure.closest(".reply-section-figures");
+    const caption = figure.querySelector(".trend-result") || figure.querySelector("figcaption h3, figcaption") || figure.closest(".panel")?.querySelector(".panel-head h3");
     const composer = document.querySelector(".composer");
     const box = (element) => {
       const {left, right, width} = element.getBoundingClientRect();
       return {left, right, width};
     };
-    return {before: box(before), after: box(after), figure: box(figure), title: box(caption), composer: box(composer),
+    return {result: box(result), bodies: bodies.map(box), frame: box(frame), figure: box(figure),
+      title: caption ? box(caption) : null, composer: box(composer),
       viewport: document.documentElement.clientWidth, page: document.documentElement.scrollWidth};
   }, chartElement);
   const near = (a, b) => Math.abs(a - b) <= 1.5;
-  assert(near(lane.before.left, lane.figure.left) && near(lane.before.left, lane.title.left)
-    && near(lane.before.left, lane.after.left) && near(lane.before.left, lane.composer.left), "正文、图、图题和输入区没有沿同一条左边线");
-  assert(near(lane.before.right, lane.figure.right) && near(lane.before.right, lane.after.right), "图文没有共享右边线");
-  assert(lane.before.width <= 961 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
+  const contained = (outer, inner) => outer.left <= inner.left + 1.5 && outer.right >= inner.right - 1.5;
+  assert(near(lane.result.left, lane.frame.left) && near(lane.result.right, lane.frame.right)
+    && near(lane.result.left, lane.composer.left)
+    && lane.bodies.every(body => near(body.left, lane.result.left) && contained(lane.result, body)),
+    "正文、图卡与输入区没有沿同一阅读列");
+  assert(contained(lane.frame, lane.figure) && (!lane.title || contained(lane.frame, lane.title)),
+    "图表及其标题必须留在图卡边界内");
+  assert(lane.result.width <= 961 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
 }
 
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead, verifyOnlineWorkspace }) {
