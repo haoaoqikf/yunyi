@@ -308,6 +308,15 @@ def _calculation_evidence(records, evidence):
     return [evidence(line, cells) for line, cells, _, _ in sorted(selected, key=lambda row: row[0])]
 
 
+def complete_group_snapshot(snapshot):
+    """Only compare a complete group result, including a full-size untruncated page."""
+    displayed = len(snapshot["rows"])
+    total = snapshot.get("state", {}).get("csv", {}).get("groupCount")
+    # Older versions did not record a count. A smaller page remains safe;
+    # a full legacy page may still have excluded additional groups.
+    return displayed < VISIBLE_ROWS if total is None else total == displayed
+
+
 def _time_buckets(filtered, indices, options, fields, summary, evidence):
     minutes = int(options["bucket"])
     time_col, measure = options["group"], options["value"]
@@ -336,6 +345,7 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
     except UserError as exc:
         return {"status": "failed", "columns": [], "rows": [], "state": fields, "summary": str(exc)}
 
+    fields["csv"]["groupCount"] = len(windows)
     decimals = 6
     if currency:
         source_unit = _CURRENCY.search(measure)[1]
@@ -489,6 +499,7 @@ def project(sources, selection, read):
     total_target = sum((b["plan"] for b in buckets.values()), Decimal(0))
     inputs = sum(b["count"] for b in buckets.values())
     target_inputs = sum(b["plans"] for b in buckets.values())
+    fields["csv"]["groupCount"] = len(buckets)
     blank_label = "（空白）"
     if group and "" in buckets and blank_label in buckets:
         # A fixed missing-value label can also be a legitimate CSV value.

@@ -119,5 +119,38 @@ async function clipboard(page, { alreadyDelivered = false } = {}) {
   await paste("网页已生成，可以预览。\n\n校验代码：\n\nfor i in range(2):\n    print(i)");
   await editor.fill("");
   console.log("PASS 提问/回答均可一键复制，保留段落、代码缩进与换行");
+
+  if (!alreadyDelivered) {
+    const item = menu.getByRole("menuitem", { name: "复制", exact: true });
+    await page.evaluate(() => {
+      const clipboard = navigator.clipboard;
+      const original = clipboard.writeText.bind(clipboard);
+      clipboard.writeText = async value => {
+        clipboard.writeText = original;
+        const actualWrite = original(value);
+        void actualWrite.catch(() => {});
+        await new Promise(resolve => { window.__finishFirstCopy = resolve; });
+        return actualWrite;
+      };
+    });
+    await editor.fill("第一份待复制内容");
+    await editor.evaluate(el=>el.setSelectionRange(0,3));
+    await editor.dispatchEvent("contextmenu", {button:2, clientX:0, clientY:0});
+    await item.press("Enter");
+    await page.waitForFunction(() => typeof window.__finishFirstCopy === "function");
+    try {
+      await editor.fill("第二份新的选区");
+      await editor.evaluate(el=>el.setSelectionRange(0,3));
+      await editor.dispatchEvent("contextmenu", {button:2, clientX:0, clientY:0});
+      await item.waitFor();
+    } finally { await page.evaluate(()=>window.__finishFirstCopy()); }
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await menu.count(),1,"此前复制晚回执不能关掉后来打开的选区菜单");
+    assert(await item.evaluate(el=>el===document.activeElement),"新菜单保留键盘焦点");
+    await item.press("Enter");
+    await menu.waitFor({state:"detached"});
+    await paste("第二份");
+    console.log("PASS 延迟的复制回执不关闭新选区菜单，第二次实际粘贴正确");
+  }
 }
 module.exports = { clipboard };

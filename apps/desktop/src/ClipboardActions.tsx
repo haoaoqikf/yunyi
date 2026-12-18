@@ -240,15 +240,17 @@ export function CopyContextMenu() {
     return () => cancelAnimationFrame(frame);
   }, [menu]);
   async function copy() {
-    const selected = live.current?.text;
-    if (!selected) return;
+    const opened = live.current;
+    if (!opened?.text) return;
     try {
-      await writeClipboard(selected);
+      await writeClipboard(opened.text);
       setStatus("已复制所选文字");
     } catch {
       setStatus("复制失败");
     } finally {
-      close(true);
+      // Clipboard acknowledgement can arrive after a different selection
+      // menu opened. Only the original button may close/restore its menu.
+      if (live.current === opened) close(true);
       window.clearTimeout(announcement.current);
       announcement.current = window.setTimeout(() => setStatus(""), 1600);
     }

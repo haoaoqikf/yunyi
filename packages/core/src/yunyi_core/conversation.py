@@ -1080,6 +1080,29 @@ class Conversation:
                 ) else "reminder"
             if category not in basic_memory.KINDS:
                 raise UserError("未知的偏好类型。")
+            # An explicit edit may land on a rule that is already active in
+            # the same category and scope. Keep its stable source and retire
+            # the edited identity with an auditable merge, before capacity work.
+            duplicate = None
+            if id is not None and enabled:
+                normalized = normalize_rule(new_rule)
+                duplicate = next((row for row in records
+                                  if row["enabled"] and row["id"] != id and row["item"] == scope
+                                  and row["kind"] == category and normalize_rule(row["rule"]) == normalized), None)
+            if duplicate:
+                with self.store.connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if basic_memory.version(db) != revision or setting(db, "model") != choice:
+                        continue
+                    source = question if question is not None else message(
+                        db, "用户", "确认偏好：" + new_rule, scope, detail={"memory": True},
+                    )
+                    basic_memory.retire(db, old, "duplicate", (source,), merged_into=duplicate["id"])
+                    if duplicate["origin"] != "explicit":
+                        db.execute("UPDATE memory SET origin='explicit',updated=CURRENT_TIMESTAMP WHERE id=?",
+                                   (duplicate["id"],))
+                self.emit("timeline", {})
+                return {"id": duplicate["id"]}
             unchanged = bool(old and old["rule"] == new_rule and bool(old["enabled"]) == enabled
                              and old["kind"] == category and (not enabled or old["origin"] == "explicit"))
             if unchanged and original is None and question is None:

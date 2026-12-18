@@ -70,10 +70,13 @@ def retired(db, item, rule):
     ))
 
 
-def retire(db, row, why, evidence=()):
-    source = message(db, "云仪", "基础记忆不再生效", row["item"],
-                     detail={"memory": True, "sources": [row["source"]], "reason": why,
-                             "retired_memory": row["id"], "capacity_write_sources": list(evidence)})
+def retire(db, row, why, evidence=(), *, merged_into=None):
+    detail = {"memory": True, "sources": [row["source"]], "reason": why, "retired_memory": row["id"]}
+    if merged_into is not None:
+        detail.update(merged_into=merged_into, sources=[row["source"], *evidence])
+    else:
+        detail["capacity_write_sources"] = list(evidence)
+    source = message(db, "云仪", "基础记忆不再生效", row["item"], detail=detail)
     db.execute("INSERT OR IGNORE INTO retired_rule VALUES (?,?,?)", (row["id"], row["item"], row["rule"]))
     db.execute("UPDATE memory SET enabled=0,source=?,updated=CURRENT_TIMESTAMP WHERE id=?",
                (source, row["id"]))

@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from yunyi_core.conversation import Conversation, timeline
 from yunyi_core.storage import Store, message
 
@@ -139,3 +141,50 @@ def test_gateway_prefix_keeps_body_clean_and_tracks_reported_dependency(store):
     model.answer_text = "收到。"
     chat.send("再说一次代号。")
     assert body not in json.dumps(model.data, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("origin", ["explicit", "automatic"])
+def test_editing_to_existing_same_scope_memory_merges_without_losing_evidence(
+    tmp_path, vault, monkeypatch, origin,
+):
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    with FakeProvider("openai", [{"kind": "text", "text": "继续使用确认过的规则。"}]) as model:
+        app = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            app.handlers["provider.save"](config={"name": "回环", "api": "openai", "base_url": model.base_url,
+                                                   "models": [{"id": "fake"}]}, key="sample-key", active_model="fake")
+            save = app.handlers["memory.save"]
+            former, same = "书签用海蓝飘带", "所有标签用磨砂铜片。"
+            edited = save(rule=former)["id"]
+            kept = save(rule=same)["id"]
+            with app.store.connect() as db:
+                canonical_source = db.execute("SELECT source FROM memory WHERE id=?", (kept,)).fetchone()[0]
+                original_source = db.execute("SELECT source FROM memory WHERE id=?", (edited,)).fetchone()[0]
+                db.execute("UPDATE memory SET origin=? WHERE id=?", (origin, kept))
+
+            merged = save(id=edited, rule="所有标签用磨砂铜片")
+            current = {row["id"]: row for row in app.chat.memories()}
+            assert [(row["id"], row["rule"]) for row in current.values() if row["enabled"]] == [(kept, same)]
+            assert merged["id"] == kept
+            assert current[kept]["source"] == canonical_source
+            assert current[kept]["origin"] == "explicit"
+            assert not model.requests  # No model or capacity eviction is needed to merge exact rules.
+            assert current[edited]["rule"] == former
+            with app.store.connect() as db:
+                old = db.execute("SELECT rule FROM memory_revision WHERE memory=? AND source=?",
+                                 (edited, original_source)).fetchone()
+                assert old[0] == former
+                detail = json.loads(db.execute("SELECT detail FROM message WHERE id=?", (current[edited]["source"],)).fetchone()[0])
+                assert detail["merged_into"] == kept
+                assert detail["sources"][0] == original_source
+
+            app.handlers["chat.send"](text="请按当前记忆整理清单")
+            prompts = [e["content"] for e in model.requests[-1]["body"]["messages"] if e["role"] == "user"]
+            payload = json.loads(prompts[-1].rsplit("\n", 1)[-1])
+            assert payload["基础记忆"]["preference"] == [[canonical_source, same]]
+        finally:
+            app.close()

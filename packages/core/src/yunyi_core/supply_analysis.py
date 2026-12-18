@@ -480,7 +480,7 @@ class SupplyAnalyses:
         target = self.get(id, version)["structuredAnalyses"][0]
         if (target["domain"] != "csv" or target["status"] != "complete"
                 or not target["selection"].get("group") or not target["selection"].get("value")
-                or not target.get("export") or len(target["rows"]) >= csv_workspace.VISIBLE_ROWS):
+                or not target.get("export") or not csv_workspace.complete_group_snapshot(target)):
             return {"comparison": None}
         digest = target["evidence"][0]["sha256"]
         with self.store.connect() as db:
@@ -495,7 +495,7 @@ class SupplyAnalyses:
             if (known.get("export") and known["selection"] == target["selection"]
                     and known["columns"] == target["columns"]
                     and known["evidence"][0]["sha256"] != digest
-                    and len(known["rows"]) < csv_workspace.VISIBLE_ROWS):
+                    and csv_workspace.complete_group_snapshot(known)):
                 previous = known
                 break
         if previous is None:

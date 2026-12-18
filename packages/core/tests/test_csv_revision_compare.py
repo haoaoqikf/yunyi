@@ -64,3 +64,56 @@ def test_csv_revision_diff_keeps_groups_removed_by_an_empty_result(tmp_path, vau
         assert [(c["label"], c["before"], c["after"]) for c in comparison["changes"]] == [("甲组", None, "8")]
     finally:
         app.close()
+
+
+def test_csv_revision_diff_accepts_exactly_full_page_but_not_partial_groups(tmp_path, vault):
+    def upload(filename, count, last_amount):
+        raw = ("部门,实绩\n" + "".join(
+            f"部门{i:03d},{last_amount if i == 80 else i}\n" for i in range(1, count + 1)
+        )).encode()
+        return [{"name": filename, "content_base64": b64encode(raw).decode()}]
+
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    app.discovery.changed = lambda: None
+    try:
+        send = app.handlers["chat.send"]
+        opened = send(text="打开 CSV 工作台", structured_files=upload("v1.csv", 80, 80))["structured"]
+
+        def current():
+            until = monotonic() + 5
+            while True:
+                item = app.handlers["structured.get"](id=opened)["structuredAnalyses"][0]
+                if item["status"] != "loading" or monotonic() >= until:
+                    assert item["status"] == "complete", item["summary"]
+                    return item
+                sleep(0.01)
+
+        def replace(shown, filename, count, last_amount):
+            sent = send(text="更新 CSV", structured_id=opened, structured_version=shown["version"],
+                        structured_files=upload(filename, count, last_amount))
+            assert sent["structured"] == opened
+            return current()
+
+        initial = current()
+        settings = {**initial_selection(""), "group": "部门", "value": "实绩"}
+        app.handlers["structured.action"](id=opened, version=initial["version"], action="csv_view", payload=settings)
+        before = current()
+        updated = replace(before, "v2.csv", 80, 800)
+        assert len(updated["rows"]) == len(before["rows"]) == 80
+        compared = app.handlers["structured.compare"](id=opened, version=updated["version"])["comparison"]
+        assert compared is not None
+        assert compared["previous"] == before["version"]
+        assert compared["unchanged"] == 79
+        assert [(c["label"], c["before"], c["after"], c["delta"]) for c in compared["changes"]] == [
+            ("部门080", "80", "800", "+720"),
+        ]
+
+        detailed = replace(updated, "v3.csv", 81, 900)
+        assert len(detailed["rows"]) == 80 and "界面列出前 80 组" in detailed["summary"]
+        assert app.handlers["structured.compare"](id=opened, version=detailed["version"])["comparison"] is None
+        enough = replace(detailed, "v4.csv", 80, 600)
+        compared = app.handlers["structured.compare"](id=opened, version=enough["version"])["comparison"]
+        assert compared["previous"] == updated["version"]
+        assert [(c["label"], c["before"], c["after"]) for c in compared["changes"]] == [("部门080", "800", "600")]
+    finally:
+        app.close()
