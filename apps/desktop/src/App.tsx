@@ -1,5 +1,5 @@
 import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
-import { linkedPeriods, linkedRangeCommand, type PeriodView } from "./panel/sharedPeriod";
+import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, type PeriodView } from "./panel/sharedPeriod";
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail } from "./Discovery";
@@ -1494,16 +1494,26 @@ export default function App() {
       openUtility(background ? { kind: "background", visit: ++utilityVisit.current } : { kind: "tasks" });
       return;
     }
-    const rangeYears = !drafts.length && !decisionPending && !utility && !transcript && !rootWorkspace
-      && (!focusedPreview || joined) ? linkedRangeCommand(input) : undefined;
-    if (rangeYears !== undefined) {
-      const lastAnswer = [...reading].reverse().find(message => message.role === "云仪");
-      if (lastAnswer?.status === "完成" && linkedPeriods(lastAnswer.detail.components ?? [])) {
-        composerRevision.current++;
-        setReplyPeriod(lastAnswer.id, {...periodViews.get(lastAnswer.id), years: rangeYears || undefined});
-        setInput("");
-        setNotice("");
-        return;
+    if (!drafts.length && !decisionPending && !utility && !transcript && !rootWorkspace
+        && (!focusedPreview || joined)) {
+      const rangeYears = linkedRangeCommand(input);
+      const rangeQuarters = quarterRangeCommand(input);
+      if (rangeYears !== undefined || rangeQuarters !== undefined) {
+        const lastAnswer = [...reading].reverse().find(message => message.role === "云仪");
+        if (lastAnswer?.status === "完成") {
+          const detail = lastAnswer.detail;
+          const range = rangeYears !== undefined && linkedPeriods(detail.components ?? [])
+            ? {years: rangeYears || undefined}
+            : rangeQuarters !== undefined && canFilterQuarters(detail.components ?? [], detail.visual_plan)
+              ? {quarters: rangeQuarters || undefined} : null;
+          if (range) {
+            composerRevision.current++;
+            setReplyPeriod(lastAnswer.id, {...periodViews.get(lastAnswer.id), ...range});
+            setInput("");
+            setNotice("");
+            return;
+          }
+        }
       }
     }
     const viewedTable = !drafts.length && !decisionPending && online ? activeTable() : undefined;

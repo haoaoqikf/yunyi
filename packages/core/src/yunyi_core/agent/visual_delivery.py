@@ -16,6 +16,7 @@ from pydantic_ai.usage import UsageLimits
 from ..components import MAX_COMPONENTS, normalized_component
 from ..diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, MAX_DIAGRAM_GROUPS
 from ..panels import MAX_MATRIX_CELLS, MAX_MATRIX_COLUMNS, MAX_MATRIX_ROWS
+from ..visual_workspace import visual_layout_only
 from ..replies import PANEL_UNAVAILABLE, panel_fallback, parse_reply, replace_missing_visual, wire_with_components
 from .prompt import web_generation_forbidden
 
@@ -321,8 +322,8 @@ def received_chart_source(part, url):
                for page in pages)
 
 
-def chart_group_output(turn, size, targets, on_preserve, request):
-    required_source = required_chart_source(request)
+def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=False):
+    required_source = "" if automatic else required_chart_source(request)
     accepted = {}
     opening = ""
     retried = False
@@ -330,7 +331,7 @@ def chart_group_output(turn, size, targets, on_preserve, request):
 
     def finalize(ctx, summary, axes, charts):
         nonlocal opening, retried, intended_count
-        intended_count = intended_count or max(2, len(charts))
+        intended_count = intended_count or max(1 if automatic else 2, len(charts))
         if required_source and not any(
             received_chart_source(part, required_source)
             for message in ctx.messages for part in message.parts
@@ -441,7 +442,7 @@ def no_visual_requested(text):
     return bool(re.search(
         r"(?:只|仅)\s*(?:用|要|给我)?\s*(?:文字|纯文本)"
         r"|(?:只|仅)\s*(?:解释|说明)"
-        r"|(?:不要|不用|无需|别|不必)\s*(?:出图|画图|绘图|配图|生成图片|做图)", text
+        r"|(?:不要|不用|无需|别|不必)\s*(?:出图|画图|绘图|配图|生成图片|做图|(?:用|加|显示|生成)?图表)", text
     ))
 
 
@@ -452,6 +453,7 @@ class VisualTurn:
     failures: dict = field(default_factory=dict)
     web_attempted: bool = False
     plan: list[str] = field(default_factory=list)
+    opening: str = ""
     batch_opening: str = ""
     group_finished: bool = False
     public_series: dict = field(default_factory=dict)
@@ -468,9 +470,11 @@ class VisualTurn:
                 data = part.metadata
                 if part.tool_name == "plan_visual_workspace":
                     self.plan = data.get("visual_plan", self.plan)
+                    self.opening = data.get("visual_opening", self.opening)
                     continue
                 if part.tool_name != "deliver_visual":
                     continue
+                self.opening = self.opening or data.get("visual_opening", "")
                 raw_cards = data.get("visual_cards")
                 if not isinstance(raw_cards, list):
                     raw_cards = [data["visual_card"]] if data.get("visual_card") else []
@@ -531,15 +535,20 @@ def register_visual_workspace(agent, turn, request):
     @agent.tool_plain
     def plan_visual_workspace(titles: Annotated[list[str], Field(min_length=2, max_length=4)], opening: str = "") -> ToolReturn[str]:
         """只有用户确实需要多块视觉内容一起回答时才调用。先提交 2 至 4 个图块标题及已有证据的简短结论，
-        然后分别用 deliver_visual 交付，标题保持一致。确实还不知道结论时 opening 留空。不要给骨架填预测值。
+        然后用 deliver_visual 交付，标题保持一致。默认至少三张图；仅用户明确要求整页或并排时可以安排两张。
+        确实还不知道结论时 opening 留空。不要给骨架填预测值。
         """
-        clean = list(dict.fromkeys(title.strip() for title in titles if 1 <= len(title.strip()) <= 60))
-        if no_visual_requested(request) or turn.plan or len(clean) < 2:
+        clean = list(dict.fromkeys(" ".join(title.split()) for title in titles if 1 <= len(title.strip()) <= 60))
+        minimum = 2 if visual_layout_only(request) or re.search(
+            r"(?:整页|设计一页|整个界面|主区|全宽|并排|铺满)", request
+        ) else 3
+        if no_visual_requested(request) or turn.plan or len(clean) < minimum:
             return ToolReturn("无法重复或无依据地建立图形布局；普通问答直接回答。",
                               metadata={"yunyi_tool_failed": True})
         turn.plan = clean
+        turn.opening = opening.strip()[:300]
         return ToolReturn("已安排图块，使用核验数据按块交付；不要重复开场结论。",
-                          metadata={"visual_plan": clean, "visual_opening": opening.strip()[:300]})
+                          metadata={"visual_plan": clean, "visual_opening": turn.opening})
 
 
 def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, targets=(),
@@ -548,15 +557,17 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
     async def deliver_visual(
         ctx: RunContext, title: str, layout: dict | None = None,
         web_reason: VisualReason | None = None, brief: str = "", comparison: VisualComparison | None = None,
+        opening: str = "",
     ) -> ToolReturn[str]:
         """交付一张图或位置矩阵。根据本轮及近期问答选择图种，不依赖固定说法。
         layout 用与原生面板相同的 chart/diagram/matrix/table 字段。柱图和线图需要 x、y、categories、series；
         x 和 y 各有 label，series 的每项有 label 和 values。
         比较多项指标时，也可在 comparison 传共享 axis、categories 和 charts，核心逐图校验、编排并展示。
+        opening 可同时提交一句已核实、无需等图的简短结论；没有就留空。
         comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。
         """
-        clean_title = re.sub(r"[^\w\u3400-\u9fff -]", "", title)[:60].strip() or "图形"
+        clean_title = " ".join(title.split())[:60] or "图形"
         if no_visual_requested(request):
             return ToolReturn("本轮只要文字，不交付图形。", metadata={"yunyi_tool_failed":True})
         if len(turn.cards) + len(turn.links) >= MAX_COMPONENTS:
@@ -591,8 +602,10 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
             note = f"本次新增 {len(verified)} 张已校验图，已有图不要重复提交。"
             if rejected:
                 note += "未交付：" + "、".join(rejected) + "。只补可核验且未达上限的图。"
+            if verified and not turn.opening:
+                turn.opening = opening.strip()[:300]
             return ToolReturn(note, metadata={
-                "visual_cards": verified, "visual_failures": rejected,
+                "visual_cards": verified, "visual_failures": rejected, "visual_opening": turn.opening,
                 **({"yunyi_tool_failed": True} if not verified and rejected else {}),
             })
         if turn.failures.get(clean_title, 0) >= 2:

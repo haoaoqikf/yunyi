@@ -58,16 +58,40 @@ discovery_datasets.read_public_indicator = read_fixture_indicators
 
 steps = [
     {"kind": "tool", "name": "plan_visual_workspace", "args": {
-        "titles": ["营收", "净利润"], "opening": "目前可核对的是营收。",
+        "titles": ["营收", "净利润", "经营现金流"], "opening": "目前可核对的是营收。",
     }},
     gate("show-revenue", {"kind": "tool", "name": "deliver_visual", "args": {
         "title": "营收", "layout": {
             "type": "chart", "kind": "bar", "title": "营收",
-            "x": {"label": "年度"}, "y": {"label": "营收", "unit": "亿元"}, "categories": ["2023", "2024"],
-            "series": [{"label": "样例", "values": [5, 7]}],
+            "x": {"label": "季度"}, "y": {"label": "营收", "unit": "亿元"},
+            "categories": ["2023Q3", "2023Q4", "2024Q2", "2024Q3", "2024Q4"],
+            "series": [{"label": "样例", "values": [5, 6, 7, 0, 9]}],
         },
     }}),
-    gate("finish-answer", {"kind": "text", "text": "核对完成：营收由五增至七，尚无净利润数据。"}),
+    gate("finish-answer", {"kind": "tool", "name": "deliver_visual", "args": {
+        "title": "经营现金流", "layout": {
+            "type": "chart", "kind": "line", "title": "经营现金流",
+            "x": {"label": "季度"}, "y": {"label": "经营现金流", "unit": "亿元"},
+            "categories": ["2023Q3", "2023Q4", "2024Q2", "2024Q3", "2024Q4"],
+            "series": [{"label": "样例", "values": [1, 2, 4, 5, 6]}],
+        },
+    }}),
+    {"kind": "text", "text": "核对完成：营收由五增至九，尚无净利润数据。"},
+    {"kind": "tool", "name": "deliver_visual", "args": {
+        "title": "产量", "opening": "", "layout": {
+            "type": "chart", "kind": "bar", "title": "产量", "x": {"label": "周"}, "y": {"label": "产量"},
+            "categories": ["第一周", "第二周"], "series": [{"label": "样例", "values": [3, 4]}],
+        },
+    }},
+    gate("promote-answer", {"kind": "tool", "name": "deliver_visual", "args": {
+        "title": "试验监测", "opening": "样例产量增加。", "comparison": {
+            "axis": "周", "categories": ["第一周", "第二周"], "charts": [
+                {"title": "耗水", "kind": "line", "unit": "升", "series": [{"label": "样例", "values": [9, 6]}]},
+                {"title": "损耗", "kind": "bar", "unit": "%", "series": [{"label": "样例", "values": [4, 2]}]},
+            ],
+        },
+    }}),
+    {"kind": "text", "text": "## 试验结论\n\n样例产量增加。\n\n明细和说明保留在图之后。"},
     {"kind": "tool", "name": "web_fetch", "args": {"url": URL}},
     {"kind": "tool", "name": "deliver_chart_group", "args": {
         "summary": "据已核验来源。",

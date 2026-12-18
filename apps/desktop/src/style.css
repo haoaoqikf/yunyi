@@ -2058,7 +2058,12 @@ tr.selectable:focus-visible {
   row-gap: var(--space-4);
   align-items: start;
 }
-.reply-chart-slot { min-width: 0; min-height: 240px; }
+.reply-visual-workspace[data-lead-chart] > .reply-chart-slot:first-child,
+.reply-visual-workspace > .reply-chart-slot[data-compound-slot] { grid-column: 1 / -1; }
+.reply-visual-workspace > .reply-chart-slot { min-height: 240px; }
+.reply-chart-slot { min-width: 0; }
+.reply-chart-stack { display: grid; gap: var(--space-4); }
+.reply-chart-range { color: var(--muted); font: var(--text-meta) var(--font-ui); }
 .reply-chart-placeholder {
   min-height: 240px;
   padding: var(--space-3);

@@ -66,7 +66,11 @@ function start(script, data, onEvent = () => {}, extra = []) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(all|no)_proxy$/i.test(key) && (script === "visual-live-core.py" || !/^https?_proxy$/i.test(key))));
   env.NO_PROXY = "127.0.0.1,localhost";
-  if (script === "visual-live-core.py") env.OPENCODE_GO_API_KEY = liveKey;
+  if (script === "visual-live-core.py") {
+    env.OPENCODE_GO_API_KEY = liveKey;
+    if (env.YUNYI_VISUAL_CASE === "automatic-visual-live" && env.YUNYI_AUTO_BASELINE_SOURCE)
+      env.PYTHONPATH = [path.resolve(env.YUNYI_AUTO_BASELINE_SOURCE),env.PYTHONPATH].filter(Boolean).join(path.delimiter);
+  }
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : []),
     ...(runDiscovery ? ["--discovery"] : []),
@@ -100,7 +104,8 @@ function start(script, data, onEvent = () => {}, extra = []) {
   const stdout = readline.createInterface({ input: child.stdout });
   if (!runVisualLive) child.stderr.pipe(process.stderr);
   else readline.createInterface({ input: child.stderr }).on("line", (line) => {
-    if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
+    if (/^AUTO_BENCH verified baseline core import$/.test(line)
+      || /^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
       || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line)
       || /^VISUAL_POLICY thinking=(?:True|False) explicit_cap=(?:True|False) stream=(?:True|False)$/.test(line)
       || /^WEB_LIVE (?:search_web|web_fetch) (?:start|(?:usable|empty|unavailable) ms=\d+)$/.test(line)

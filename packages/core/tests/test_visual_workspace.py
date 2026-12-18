@@ -169,3 +169,121 @@ def test_current_numeric_plan_does_not_swallow_another_instruction(store):
     with store.connect() as db:
         assert numeric_chart_evidence(db, message(db, "用户", INPUT + "帮我发邮件。" + LAYOUT)) is None
         assert numeric_chart_evidence(db, message(db, "用户", INPUT[:-1] + "，保留原值并导出。" + LAYOUT)) is None
+
+
+def test_auto_plan_uses_independent_charts_not_tables_or_duplicate_renderings():
+    from yunyi_core.visual_workspace import automatic_chart_plan
+
+    first = chart("营收", [3, 4])
+    clone = chart("同一营收折线", [3, 4])
+    clone["layout"]["kind"] = "line"
+    second = chart("净利润", [1, 2])
+    third = chart("现金流", [2, 3])
+    table = {"type": "panel", "title": "明细", "layout": {"type": "table"}}
+    assert not automatic_chart_plan([first, clone, table, second])
+    assert automatic_chart_plan([first, clone, table, second, third]) == ["营收", "净利润", "现金流"]
+    group = {"type": "panel", "title": "同一编排", "layout": {
+        "type": "vstack", "children": [first["layout"], second["layout"], third["layout"]]}}
+    assert automatic_chart_plan([group]) == ["同一编排"]
+    group["state"] = [{"key": "interactive"}]
+    assert not automatic_chart_plan([group])
+
+
+def test_semantic_comparison_promotes_in_same_turn_without_layout_call(tmp_path, vault):
+    axes = {"axis": "年份", "categories": ["2023", "2024"]}
+    figures = [{"title": title, "kind": "bar", "unit": "亿元",
+                "series": [{"label": "虚构公司", "values": values}]}
+               for title, values in [("营收", [100, 124]), ("利润", [12, 16]), ("现金流", [15, 19])]]
+    steps = [{"kind": "tool", "name": "deliver_visual", "args": {
+        "title": "经营质量", "comparison": {**axes, "charts": figures},
+    }}, {"kind": "text", "text": "营收、净利润和现金流同步改善。"}]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        frames = []
+        app.chat.emit = lambda name, item: frames.append(item) if name == "chat.stream" else None
+        app.discovery.changed = lambda: None
+        app.send("用提供的虚构样本分析增长、盈利、现金流。2023/2024 年营收 100/124、利润 12/16、现金流 15/19 亿元。不联网。")
+        reply = app.timeline()["messages"][-1]
+        assert reply["detail"]["visual_plan"] == ["营收", "利润", "现金流"]
+        assert len(reply["detail"]["components"]) == 3 and "同步改善" in reply["body"]
+        assert any(frame.get("visual_plan") == ["营收", "利润", "现金流"] and len(frame["components"]) == 3
+                   for frame in frames)
+        inputs = [entry["body"] for entry in provider.requests if entry["body"].get("stream")]
+        assert len(inputs) == 2  # one answer tool call plus its response; no classifier or layout call
+        assert "独立" in inputs[0]["messages"][0]["content"] and "deliver_visual" in inputs[0]["messages"][0]["content"]
+
+
+def test_plain_answer_needs_one_model_request_and_never_a_plan(tmp_path, vault):
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": "环比是与上一个周期相比。"}]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send("环比是什么意思？只用文字，不联网。")
+        detail = app.timeline()["messages"][-1]["detail"]
+        assert not detail.get("visual_plan") and not detail.get("components")
+        assert sum(bool(entry["body"].get("stream")) for entry in provider.requests) == 1
+
+
+def test_default_two_chart_skeleton_is_not_automatic(tmp_path, vault):
+    plan = {"kind": "tool", "name": "plan_visual_workspace", "args": {"titles": ["营收", "净利润"]}}
+    with harness(tmp_path, vault, steps=[plan, {"kind": "text", "text": "营收与净利润都在增长。"}]) as (app, _):
+        app.discovery.changed = lambda: None
+        app.send("分析一下这个样本的营收和净利润，不联网。")
+        detail = app.timeline()["messages"][-1]["detail"]
+        assert not detail.get("visual_plan")
+
+
+def test_semantic_group_may_finish_in_one_response_without_chart_keywords(tmp_path, vault):
+    values = [("产量", "件", [20, 22]), ("耗水", "升", [30, 29]), ("瑕疵率", "%", [9, 6])]
+    group = {"kind": "tool", "name": "deliver_chart_group", "args": {
+        "summary": "产量增加，耗水和瑕疵率下降。",
+        "axes": [{"key": "period", "label": "周", "categories": ["A", "B"]}],
+        "charts": [{"title": title, "kind": "bar", "unit": unit, "axis": "period",
+                    "series": [{"label": title, "values": data}]} for title, unit, data in values],
+    }}
+    with harness(tmp_path, vault, steps=[group]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send("分析 A、B 周产量（20/22 件）、耗水（30/29 升）和瑕疵率（9/6%），使用给出的数，不联网。")
+        reply = app.timeline()["messages"][-1]
+        assert reply["detail"]["visual_plan"] == [title for title, _, _ in values]
+        assert "产量增加" in reply["body"]
+        assert sum(bool(entry["body"].get("stream")) for entry in provider.requests) == 1
+
+
+def test_chart_group_draft_exposes_only_complete_safe_summary():
+    from yunyi_core.visual_reply import VisualDraft
+
+    draft = VisualDraft("chart_group")
+    draft.feed('{"summary":"营收增长')
+    assert not draft.chart_summary()
+    draft.feed('。","axes":[{"key":"quarter"')
+    assert draft.chart_summary() == "营收增长。"
+    draft = VisualDraft("chart_group")
+    draft.feed('{"summary":"```json 内部协议"}')
+    assert not draft.chart_summary()
+
+
+def test_source_data_fallback_renders_exact_original_values_without_second_model_call(tmp_path, vault):
+    question = "总结虚构温室试验的三个观测维度，方便快速对照。A、B、C 三周：产量 20、25、29 公斤；耗水 110、94、89 升；坏果率 12、8、4%。只使用提供的数据。"
+    reply_text = "产量持续增加，耗水持续下降，同时坏果率降低。三组变化同时出现，说明这组样本的资源效率有所提高。"
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": reply_text}]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(question)
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"] == reply_text
+        assert reply["detail"]["visual_plan"] == ["产量", "耗水", "坏果率"]
+        charts = [part["layout"] for part in reply["detail"]["components"]]
+        assert [node["series"][0]["values"] for node in charts] == [[20,25,29],[110,94,89],[12,8,4]]
+        assert all(node["categories"] == ["A","B","C"] for node in charts)
+        assert sum(bool(entry["body"].get("stream")) for entry in provider.requests) == 1
+
+
+def test_source_data_fallback_rejects_incomplete_or_ambiguous_data():
+    from yunyi_core.visual_workspace import factual_chart_fallback
+
+    body = "三项原始数值分别对应营收、净利润和经营现金流。我们需要按这三个维度分别理解经营情况。"
+    full = "分析经营情况。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。"
+    cards = factual_chart_fallback(full, body)
+    assert len(cards) == 3 and cards[2]["layout"]["series"][0]["values"] == [15,19,26]
+    assert not factual_chart_fallback(full.replace("15/19/26", "15/19"), body)
+    assert not factual_chart_fallback(full.replace("亿元，净利润", "，净利润"), body)
+    assert not factual_chart_fallback(full.replace("2023/2024/2025", "2023/2023/2025"), body)
+    assert not factual_chart_fallback(full, "仅讨论营收，十分有限的一条观察，完全不讨论其他主题或测量。")
+    assert not factual_chart_fallback(full + "https://example.com/", body)

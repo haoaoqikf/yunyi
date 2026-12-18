@@ -66,7 +66,7 @@ from ..replies import (
     replace_missing_visual, wire_with_components,
 )
 from ..workspace_views import NAVIGATION_VIEWS, register_workspace_view
-from ..visual_workspace import compile_numeric_plan, visual_layout_only
+from ..visual_workspace import automatic_chart_plan, compile_numeric_plan, extend_visual_plan, visual_layout_only
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
 from .visual_delivery import (
@@ -470,7 +470,7 @@ class Runtime:
             target_guidance += PANEL_ARCHITECTURE_FLOW
         small_window = visual_budget is not None and visual_budget.window <= 65536
         semantic_guidance = (
-            "\n按意图使用图形工具，数据要有依据，不重复已交付的图。"
+            "\n简单问题直接答。即使没说画图，需对照三个以上独立数字维度且有证据时，用 deliver_visual 批量交付；不凑数。明确只要文字就不出图。"
             if small_window else SEMANTIC_VISUAL_GUIDANCE
         )
         group_size = chart_group_size(requested) if (
@@ -493,9 +493,16 @@ class Runtime:
             metric_sources = ()
         if metric_sources:
             outputs.append(metric_output(visual_turn, metric_sources, metric_operations, request=requested))
-        if use_group:
+        # Offer a one-response finish for semantic multi-chart answers as
+        # well as explicitly counted groups. Ordinary prose remains a valid
+        # final output; there is no separate classifier or chart planner.
+        semantic_group = (semantic_visual and not (use_group or compact or small_window or native_panel
+                          or has_controls or targets or no_visual_requested(requested)
+                          or re.search(r"https?://", requested)))
+        if use_group or semantic_group:
             outputs.append(chart_group_output(
-                visual_turn, group_size, targets, on_preserve, requested,
+                visual_turn, group_size if use_group else None, targets, on_preserve, requested,
+                automatic=semantic_group,
             ))
         agent = Agent(
             model,
@@ -518,6 +525,11 @@ class Runtime:
                 + ("\n用户指定了用于统计的公开接口。真实读取后，若请求是该数据的独立计算，"
                    "用 deliver_metric 交付，程序负责计算与引用；未取到或无法核对则说明，不能自行估算。"
                    if metric_sources else "")
+                + ("\n正文型问题直接回答；有三个或四个不同的、各自有可核对时间点或分类的数值指标需要比较时，"
+                   "首选 deliver_chart_group 一次交付简短结论及所有指标的独立图；不要把不同单位或量级塞在同一张图。"
+                   "只使用提供或读到的观测，百分数保留原尺度；简单解释、一两张图、数据不足、明确只用文字时不要用此输出。"
+                   "若先排过占位或已交部分图，使用 deliver_visual 补原位置，不用此输出。"
+                   if semantic_group else "")
                 + (f"\n有足够核验数据后，直接以 deliver_chart_group 最终输出一次交付 {group_size or '2–4'} 张统计图及正文；"
                    "不要先逐图调用工具，也不要重复取数。确实没有数据就用文字说明。"
                    if use_group else "")
@@ -1002,6 +1014,8 @@ class Runtime:
         active_tools = {}
         public_web_tools = {"search_web", "search_web_batch", "read_web_batch", "web_fetch"}
         draft, visual_index = None, None
+        batch_draft, batch_index = None, None
+        batch_summary_shown = False
         evidence = BatchEvidence()
         delivered_visuals = visual_turn if visual_turn is not None else VisualTurn()
         if conversation is not None and visual_turn is None:
@@ -1013,11 +1027,23 @@ class Runtime:
                 current_stage = value
                 on_activity({"stage": value, "run": run})
 
+        def project_batch_summary(args):
+            nonlocal batch_summary_shown
+            if batch_draft is None or batch_summary_shown or prefetch or evidence.attempted or evidence.read:
+                return
+            batch_draft.feed(args)
+            summary = batch_draft.chart_summary()
+            if summary:
+                batch_summary_shown = True
+                stage("responding")
+                on_text(summary[:400])
+
         stage("waiting_model")
-        if delivered_visuals.plan:
-            on_activity({"visual_plan": delivered_visuals.plan})
-        if delivered_visuals.cards:
-            on_activity({"visual_cards": delivered_visuals.cards})
+        delivered_visuals.plan = extend_visual_plan(
+            delivered_visuals.plan, automatic_chart_plan(delivered_visuals.cards))
+        if delivered_visuals.plan or delivered_visuals.cards:
+            on_activity({"visual_plan": delivered_visuals.plan, "opening": delivered_visuals.opening,
+                         "visual_cards": delivered_visuals.cards})
         try:
             if prefetch:
                 reader, urls = prefetch
@@ -1073,6 +1099,9 @@ class Runtime:
                             stage("responding")
                             if on_visual:
                                 on_visual(*draft.snapshot())
+                        elif not typed_kind and isinstance(event.part, ToolCallPart) and event.part.tool_name == "deliver_chart_group":
+                            batch_index, batch_draft = event.index, VisualDraft("chart_group")
+                            project_batch_summary(event.part.args)
                         elif not typed_kind and isinstance(event.part, TextPart) and event.part.content and not evidence.incomplete:
                             stage("responding")
                             on_text(event.part.content)
@@ -1086,7 +1115,11 @@ class Runtime:
                         if (typed_kind and isinstance(delta, ToolCallPartDelta) and delta.tool_name_delta
                               and event.index != visual_index and delta.tool_name_delta == OUTPUT_NAMES[typed_kind]):
                             visual_index, draft = event.index, VisualDraft(typed_kind)
-                        if draft is not None and isinstance(delta, ToolCallPartDelta) and event.index == visual_index:
+                        if not typed_kind and isinstance(delta, ToolCallPartDelta) and delta.tool_name_delta == "deliver_chart_group":
+                            batch_index, batch_draft = event.index, VisualDraft("chart_group")
+                        if batch_draft is not None and isinstance(delta, ToolCallPartDelta) and event.index == batch_index:
+                            project_batch_summary(delta.args_delta)
+                        elif draft is not None and isinstance(delta, ToolCallPartDelta) and event.index == visual_index:
                             draft.feed(delta.args_delta)
                             if on_visual:
                                 on_visual(*draft.snapshot())
@@ -1124,7 +1157,9 @@ class Runtime:
                             evidence.observe(part)
                         if succeeded and name == "plan_visual_workspace" and isinstance(metadata, dict):
                             delivered_visuals.plan = metadata["visual_plan"]
-                            on_activity({"visual_plan": delivered_visuals.plan, "opening": metadata.get("visual_opening", "")})
+                            on_activity({"visual_plan": delivered_visuals.plan,
+                                         "opening": "" if evidence.empty else evidence.checked_links(
+                                             metadata.get("visual_opening", ""))})
                         if succeeded and name == "deliver_visual" and isinstance(metadata, dict):
                             raw = metadata.get("visual_cards") or [metadata.get("visual_card")]
                             for candidate in raw:
@@ -1132,7 +1167,15 @@ class Runtime:
                                 if card and card not in delivered_visuals.cards:
                                     delivered_visuals.cards.append(card)
                             if delivered_visuals.cards:
-                                on_activity({"visual_cards": delivered_visuals.cards})
+                                plan = extend_visual_plan(
+                                    delivered_visuals.plan, automatic_chart_plan(delivered_visuals.cards))
+                                visual_update = {"visual_cards": delivered_visuals.cards}
+                                if plan != delivered_visuals.plan:
+                                    delivered_visuals.plan = plan
+                                    visual_update["visual_plan"] = plan
+                                if metadata.get("visual_opening") and not evidence.empty:
+                                    visual_update["opening"] = evidence.checked_links(metadata["visual_opening"])
+                                on_activity(visual_update)
                         if (name == "create_web_artifact" and succeeded and self.resources is not None
                                 and any(ref["kind"] == "web" for ref in self.resources.for_run(run))):
                             stage("preview_ready")

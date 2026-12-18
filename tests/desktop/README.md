@@ -125,7 +125,7 @@ npm run test:e2e:desktop -- delivery
 
 `YUNYI_VISUAL_CASE=unified-answer-live` 通过真实模型走统一输入：普通文字、核对柱图数值、应用内对照网页宿主、调宽和窄窗、用自然语言打开历史再回到原图。浏览器只验证原生网页宿主调用，不代替 Windows WebView2 验收。
 
-`npm run test:e2e:browser -- visual-workspace` 核对无模型单图与双图、原始数值、窄窗，以及占位不伪造数据的渐进交付。
+`npm run test:e2e:browser -- visual-workspace` 核对无模型单图与双图仍在阅读列、三图自动升格、季度裁切保留图表实例、窄窗和缺数据占位。真实模型的 `automatic-visual-live` 再对照普通文字、两种多指标语义请求与原始数值，记录首段、首图、完成和实际布局。
 
 `YUNYI_VISUAL_CASE=workspace-online-live` 从空白现场要求读取世界银行公开的中国名义 GDP 原始观测，展示总量和同比两图。用本次真实读取结果、图表数值和来源一起验收；仅显示链接、只靠模型预训练资料或未取到原始记录均不算通过。该用例还要求一次取数、两轮模型（请求数据和交付整组）、不逐图请求交付；同比由原始观测计算。
 

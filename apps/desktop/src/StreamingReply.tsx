@@ -10,7 +10,7 @@ import {
 } from "react";
 import { ReplyCard } from "./ReplyCard";
 import { Select } from "./design-system/components/FormControls";
-import { canonicalYear, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
+import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
@@ -221,7 +221,9 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
       </Select></label>
       <span>{years ? `最近 ${years} 年` : "全部年份"} · {shown[0]}{shown.length > 1 ? "–" + shown.at(-1) : ""}</span>
     </div>
-    <div className="reply-visual-workspace" aria-label="图表工作区">{linked.group.map(part => {
+    <div className={linked.group.length >= 3 ? "reply-visual-workspace" : "reply-chart-stack"}
+      aria-label={linked.group.length >= 3 ? "图表工作区" : undefined}
+      data-lead-chart={linked.group.length >= 3 || undefined}>{linked.group.map(part => {
       const chart = part.layout;
       if (chart.type !== "chart") return null;
       const indexes = chart.categories!.flatMap((label, i) => Number(canonicalYear(label)) >= earliest ? [i] : []);
@@ -255,11 +257,12 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
   </section>;
 }
 
-function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, plan, periodView, onPeriod }: {
+function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod }: {
   body: string;
   parts: ReplyComponent[];
   assistant: boolean;
   unfinished: boolean;
+  mainWorkspace?: boolean;
   plan?: string[];
   periodView?: PeriodView;
   onPeriod?: (view: PeriodView) => void;
@@ -291,21 +294,53 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       part={part} messageId={messageId} block={index} />)}
     {others}
   </>;
-  if (assistant && !visual && plan?.length) {
-    const slots = new Set(plan);
-    const chartSlots = plan.map(title => {
+  // Pending standalone chart replies keep the same keyed slots if the
+  // third chart promotes this answer, rather than remounting the first two.
+  const endOffset = Array.from(body).length;
+  const stackable = parts.length > 0 && parts.every(part => part.layout.type === "chart"
+    && (!part.state || !Object.keys(part.state).length) && (part.after === undefined || part.after === endOffset))
+    && new Set(parts.map(part => part.title)).size === parts.length;
+  if (assistant && mainWorkspace && !visual && (plan?.length || stackable)) {
+    const promoted = Boolean(plan?.length);
+    const titles = promoted ? plan! : parts.map(part => part.title);
+    const isCompound = (part: ReplyComponent) => ["vstack", "grid", "row", "group"].includes(part.layout.type);
+    const lead = Boolean(plan && (plan.length >= 3
+      || parts.some(part => titles.includes(part.title) && isCompound(part))));
+    const slots = new Set(titles);
+    const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
+    const chartSlots = titles.map(title => {
       const index = parts.findIndex(part => part.title === title);
-      return <section key={title} className="reply-chart-slot" data-chart-slot={title}>
-        {index >= 0 ? <Card part={parts[index]} messageId={messageId} block={index} inProgress={unfinished} />
+      const part = index >= 0 ? parts[index] : null;
+      return <section key={title} className="reply-chart-slot" data-chart-slot={title}
+        data-compound-slot={part && isCompound(part) || undefined}>
+        {part ? <Card part={quarters ? cropChartQuarters(part, quarters) : part} messageId={messageId} block={index} inProgress={unfinished} />
           : <div className="reply-chart-placeholder">
             <span>{title}</span>
             <small>{unfinished ? "等待数据" : "未生成"}</small>
           </div>}
       </section>;
     });
+    // A leading paragraph is a summary, while detailed sections and citations
+    // stay available under the figures. Do not split a Markdown list or fence.
+    const paragraph = (text: string) => /^[\p{L}\p{N}*]/u.test(text.trimStart())
+      && !/^\s*(?:[0-9]+[.)]\s|\*\s)/u.test(text);
+    let firstBreak = lead && paragraph(content) ? content.indexOf("\n\n") : -1;
+    if (lead && /^\s*#{1,6}\s/.test(content)) {
+      const headingEnd = content.indexOf("\n\n");
+      if (headingEnd > 0) {
+        const afterHeading = content.slice(headingEnd + 2);
+        const paragraphEnd = afterHeading.indexOf("\n\n");
+        firstBreak = paragraph(afterHeading)
+          ? (paragraphEnd >= 0 ? headingEnd + 2 + paragraphEnd : -1) : headingEnd;
+      }
+    }
+    const head = firstBreak > 0 ? content.slice(0, firstBreak) : content;
     return <>
-      {renderText(content, 0, true)}
-      <div className="reply-visual-workspace" aria-label="图表工作区">{chartSlots}</div>
+      {renderText(head, 0, firstBreak < 0)}
+      {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
+      <div className={promoted ? "reply-visual-workspace" : "reply-chart-stack"}
+        aria-label={promoted ? "图表工作区" : undefined} data-lead-chart={lead || undefined}>{chartSlots}</div>
+      {firstBreak > 0 && renderText(content.slice(firstBreak), 1, true)}
       {parts.map((part, index) => slots.has(part.title) ? null : <Card key={`visual-${index}`}
         part={part} messageId={messageId} block={index} inProgress={unfinished} />)}
       {others}
@@ -420,6 +455,7 @@ export const MessageContent = memo(function MessageContent({
         body={body}
         parts={parts}
         plan={plan}
+        mainWorkspace={mainWorkspace}
         periodView={periodView}
         onPeriod={mainWorkspace ? onPeriod : undefined}
         assistant={assistant}

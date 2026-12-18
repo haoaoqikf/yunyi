@@ -295,11 +295,19 @@ class VisualDraft:
                 self.closed = True
                 return
 
-    def snapshot(self):
+    def fields(self):
         if not self.wire:
-            return project_visual(self.kind, self.mapping)
+            return self.mapping or {}
         values = dict(self.wire.root)
         for frame in self.wire.stack:
             if len(frame.path) == 1 and isinstance(frame.value, list):
                 values[frame.path[0]] = frame.value
-        return project_visual(self.kind, values)
+        return values
+
+    def snapshot(self):
+        return project_visual(self.kind, self.fields())
+
+    def chart_summary(self):
+        # Only a completed string field is projected. Draft axes and values
+        # must still pass final validation before they can be drawn.
+        return _safe_text(self.fields().get("summary"))

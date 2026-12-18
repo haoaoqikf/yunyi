@@ -1,7 +1,7 @@
 import { createContext } from "react";
 import type { Panel } from "../client";
 
-export type PeriodView = { year?: string; years?: number };
+export type PeriodView = { year?: string; years?: number; quarters?: number };
 export const SharedPeriodContext = createContext<{ year?: string; pick: (year: string) => void } | null>(null);
 
 export const canonicalYear = (label: string) => /^\d{4}年?$/.test(label) ? label.slice(0, 4) : undefined;
@@ -33,4 +33,52 @@ export function linkedRangeCommand(text: string): number | undefined {
   if (/^(?:请)?(?:显示|查看|恢复|看)(?:全部|所有)年份$/.test(cleaned)) return 0;
   const hit = /^(?:请)?(?:把(?:图表|这组图))?(?:只|仅)(?:看|显示|保留)(?:最近|近)([一二两三四五六七八九十]|[1-9]|1[0-9]|2[0-4])年$/.exec(cleaned);
   return hit ? number[hit[1]!] ?? Number(hit[1]) : undefined;
+}
+
+const quarterStamp = (label: string) => {
+  const matched = /^(?:FY\s*)?(\d{4})\s*(?:年\s*)?(?:Q\s*([1-4])|第?([1-4])季度)$/i.exec(label.trim());
+  return matched ? Number(matched[1]) * 4 + Number(matched[2] ?? matched[3]) : undefined;
+};
+
+export function quarterRangeCommand(text: string) {
+  const cleaned = text.trim().replace(/[。！!]+$/, "");
+  if (/^(?:请)?(?:显示|查看|恢复|看)(?:全部|所有)季度$/.test(cleaned)) return 0;
+  const hit = /^(?:请)?(?:把(?:图表|这组图))?(?:只|仅)(?:看|显示|保留)(?:最近|近)([一二两三四五六七八九十]|[1-9]|1[0-9]|2[0-4])(?:个季度|季度|季)$/.exec(cleaned);
+  return hit ? number[hit[1]!] ?? Number(hit[1]) : undefined;
+}
+
+export function canFilterQuarters(parts: readonly Panel[], plan?: readonly string[]) {
+  if (!plan || plan.length < 3) return false;
+  let categories: string[] | undefined;
+  let matched = 0;
+  for (const title of plan) {
+    const part = parts.find(value => value.title === title);
+    if (!part) continue; // A missing planned chart stays missing.
+    const node = part.layout;
+    if (node.type !== "chart" || !["bar", "line", "area"].includes(node.kind)
+      || (part.state && Object.keys(part.state).length > 0) || !node.categories?.length
+      || !node.series.every(line => Array.isArray(line.values) && line.values.length === node.categories!.length)) return false;
+    if (!categories) {
+      categories = node.categories;
+      const stamps = categories.map(quarterStamp);
+      const fiscal = /^FY\s*/i.test(categories[0]!);
+      if (stamps.some((value, index) => value === undefined || fiscal !== /^FY\s*/i.test(categories![index]!)
+        || (index > 0 && value <= stamps[index-1]!))) return false;
+    } else if (node.categories.length !== categories.length || !node.categories.every((label, index) => label === categories![index])) {
+      return false;
+    }
+    matched++;
+  }
+  return matched >= 2;
+}
+
+export function cropChartQuarters(part: Panel, count: number): Panel {
+  const node = part.layout;
+  if (node.type !== "chart" || !node.categories?.length) return part;
+  const stamps = node.categories.map(quarterStamp);
+  const start = stamps.findIndex(value => value !== undefined && value > stamps.at(-1)! - count);
+  if (start <= 0) return part;
+  return {...part, layout:{...node, categories:node.categories.slice(start), series:node.series.map(line => ({
+    ...line, values:Array.isArray(line.values) ? line.values.slice(start) : line.values,
+  }))}};
 }

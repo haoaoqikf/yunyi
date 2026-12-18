@@ -30,6 +30,10 @@ from yunyi_core.agent import runtime
 from yunyi_core.storage import Store, save_setting
 from yunyi_core.execution_trust import CAPABILITIES
 
+if os.environ.get("YUNYI_VISUAL_CASE") == "automatic-visual-live" and os.environ.get("YUNYI_AUTO_BASELINE_SOURCE"):
+    assert Path(runtime.__file__).resolve().is_relative_to(Path(os.environ["YUNYI_AUTO_BASELINE_SOURCE"]).resolve())
+    print("AUTO_BENCH verified baseline core import", file=sys.stderr, flush=True)
+
 MODEL = "deepseek-v4.1-flash"
 PROVIDER = str(uuid4())
 
@@ -402,7 +406,7 @@ if __name__ == "__main__":
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},
             })
-    if os.environ.get("YUNYI_VISUAL_CASE") == "unified-answer-live":
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live"):
         # This scenario asks a real model about synthetic local inputs only.
         # Keep the background RSS/search jobs out of this focused acceptance run.
         import importlib

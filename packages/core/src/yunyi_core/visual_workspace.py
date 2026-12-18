@@ -21,6 +21,100 @@ def visual_layout_only(text):
     return isinstance(text, str) and len(text) <= 120 and _LAYOUT.fullmatch(text) is not None
 
 
+def automatic_chart_plan(parts):
+    """Use validated independent charts, not the number of panels or renderings."""
+    titles, seen = [], set()
+    for part in parts:
+        title = part.get("title")
+        if (part.get("type") != "panel" or not title or title in titles
+                or part.get("state") or part.get("computed")):
+            continue
+        added = False
+        stack = [part.get("layout") or {}]
+        while stack:
+            node = stack.pop()
+            if node.get("type") in {"vstack", "grid", "row", "group"}:
+                stack.extend(reversed(node.get("children", [])))
+            if node.get("type") != "chart":
+                continue
+            # Kind and styling do not make a second presentation of a series independent.
+            signature = json.dumps([
+                node.get("categories"), (node.get("x") or {}).get("unit"), (node.get("y") or {}).get("unit"),
+                [{key: line.get(key) for key in ("label", "values")} for line in node.get("series", [])],
+            ], ensure_ascii=False, sort_keys=True)
+            if signature not in seen:
+                added = True
+                seen.add(signature)
+        if added:
+            titles.append(title)
+        if len(titles) >= MAX_COMPONENTS:
+            break
+    return titles if len(seen) >= 3 else []
+
+
+
+def extend_visual_plan(planned, observed):
+    """Keep assigned slots stable; later verified charts may only append."""
+    return list(dict.fromkeys([*(planned or []), *observed]))[:MAX_COMPONENTS]
+
+
+
+# A post-answer safety net for unambiguous user-provided numeric material.
+# It never reads a historical or model-invented number. The model's actual
+# answer must discuss all extracted metrics; choosing the scope stays semantic.
+_INLINE_AXIS = re.compile(
+    r"(?<![\w/])(?P<axis>(?:19\d{2}|20\d{2})(?:\s*/\s*(?:19\d{2}|20\d{2})){1,11})\s*年\s*[，,:：]"
+    r"|(?<![\w、])(?P<ordered>[A-Z](?:[、/][A-Z]){1,11})\s*(?:[二三四五六七八九十]|[2-9])?\s*(?P<axis_name>[周月日])\s*[:：]"
+)
+_INLINE_VALUE = r"[-+]?\d{1,12}(?:\.\d{1,6})?"
+_INLINE_ROW = re.compile(
+    rf"(?P<title>[\u3400-\u9fffA-Za-z][\u3400-\u9fffA-Za-z ]{{0,21}}?)\s*[:：]?\s*"
+    rf"(?P<values>{_INLINE_VALUE}(?:\s*[/、]\s*{_INLINE_VALUE}){{1,11}})\s*(?P<unit>[%％\u3400-\u9fff]{{1,8}})"
+)
+
+
+def factual_chart_fallback(request, answer):
+    """Use only a complete block of literal observations and explicit units."""
+    if len(request) > 1800 or len(answer.strip()) < 30 or re.search(r"https?://|```", request):
+        return []
+    axes = list(_INLINE_AXIS.finditer(request))
+    if len(axes) != 1:
+        return []
+    match = axes[0]
+    categories = re.split(r"\s*[/、]\s*", match["axis"] or match["ordered"])
+    if len(set(categories)) != len(categories):
+        return []
+    material = re.split(r"[。！？!\n]", request[match.end():], maxsplit=1)[0]
+    fields = re.split(r"[，；,;]", material)
+    if not 3 <= len(fields) <= 4:
+        return []
+    cards = []
+    for field in fields:
+        row = _INLINE_ROW.fullmatch(field.strip())
+        if not row:
+            return []
+        title = row["title"].strip()
+        if title not in answer or any(card["title"] == title for card in cards):
+            return []
+        original = re.split(r"\s*[/、]\s*", row["values"])
+        if len(original) != len(categories):
+            return []
+        values = [float(value) for value in original]
+        if not all(Decimal(str(value)) == Decimal(cell) for value, cell in zip(values, original)):
+            return []
+        unit = row["unit"].replace("％", "%")
+        card = normalized_component({"type":"panel", "title": title, "layout":{
+            "type":"chart", "kind":"line" if match["axis"] else "bar",
+            "title":title, "x":{"label":"年份" if match["axis"] else match["axis_name"]},
+            "y":{"label":title,"unit":unit}, "categories":categories,
+            "series":[{"label":title,"values":values}],
+        }})
+        if not card:
+            return []
+        cards.append(card)
+    return cards
+
+
 def existing_visual_workspace(db, mid):
     row = db.execute("SELECT body,item,detail FROM message WHERE id=? AND role='用户'", (mid,)).fetchone()
     if not row:

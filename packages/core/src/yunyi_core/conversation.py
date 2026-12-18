@@ -27,7 +27,10 @@ from .agent.prompt import requested_native_visuals, typed_calculation_kind, type
 from .resources import Resources, infer_kind
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
-from .visual_workspace import existing_visual_workspace, numeric_chart_evidence
+from .visual_workspace import (
+    automatic_chart_plan, existing_visual_workspace, extend_visual_plan, factual_chart_fallback,
+    numeric_chart_evidence, visual_layout_only,
+)
 from .direct_charts import compile_direct_charts
 from .surfaces import page as surface_page
 
@@ -663,7 +666,7 @@ class Conversation:
                 now = monotonic()
                 body, parts = composed()
                 current = self._stream(mid)
-                if current is None and not (body or parts):
+                if current is None and not (body or parts or visual_plan):
                     return
                 same_parts = current is not None and parts == current["components"]
                 same_plan = current is not None and visual_plan == current.get("visual_plan", [])
@@ -706,13 +709,10 @@ class Conversation:
 
         def on_activity(data):
             nonlocal stage, run, visual_plan, opening, progressive_cards
-            if "visual_plan" in data:
-                visual_plan = data["visual_plan"]
-                opening = data.get("opening", "")
-                flush(force=True)
-                return
-            if "visual_cards" in data:
-                progressive_cards = data["visual_cards"]
+            if "visual_plan" in data or "visual_cards" in data:
+                visual_plan = data.get("visual_plan", visual_plan)
+                opening = data.get("opening") or opening
+                progressive_cards = data.get("visual_cards", progressive_cards)
                 flush(force=True)
                 return
             if "stage" in data:
@@ -771,6 +771,9 @@ class Conversation:
             return reply_id
         if outcome.error:
             raise UserError(outcome.error)
+        from .agent.visual_delivery import no_visual_requested
+
+        text_only = no_visual_requested(text)
         if outcome.presentation is not None:
             answer, components = outcome.presentation
             reported = []
@@ -783,14 +786,18 @@ class Conversation:
                 unplaced = {key:value for key,value in part.items() if key != "after"}
                 if unplaced not in (outcome.verified_period_cards or ()):
                     part.pop("period_binding", None)
+        refs = (self.resources.for_run(outcome.run)
+                if self.resources is not None and outcome.run is not None else [])
         if outcome.workspace_view in NAVIGATION_VIEWS:
             answer, components, reported = "", [], []
+        elif not (components or outcome.visual_plan or refs
+                  or outcome.workspace_view or outcome.web_evidence):
+            if not text_only and not re.search(r"只答一句|只用一句|不要分析", text):
+                components = [{**card, "after":len(answer)} for card in factual_chart_fallback(text, answer)]
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
         # 保存回复和资源引用应是同一笔提交，避免已出现的预览在流结束时闪退。
-        refs = (self.resources.for_run(outcome.run)
-                if self.resources is not None and outcome.run is not None else [])
         body = answer
         if self.resources is not None:
             body, components = map_text(answer, components, lambda text: self.resources.link_body(text, mid))
@@ -822,8 +829,10 @@ class Conversation:
                 detail["memory_sources"] = dependencies
             if components:
                 detail["components"] = components
-            if outcome.visual_plan:
-                detail["visual_plan"] = outcome.visual_plan
+            plan = (extend_visual_plan(outcome.visual_plan, automatic_chart_plan(components))
+                    if not text_only and outcome.workspace_view not in NAVIGATION_VIEWS else [])
+            if plan:
+                detail["visual_plan"] = plan
             if outcome.web_evidence and outcome.workspace_view not in NAVIGATION_VIEWS:
                 detail["web_evidence"] = outcome.web_evidence
             if body and outcome.presentation is None and _missing_static_flow(text, body, components):
@@ -1303,7 +1312,7 @@ class Conversation:
         from .agent.runtime import Outcome
 
         parts = [{**part, "after": len(body)} for part in cards]
-        plan = [part["title"] for part in cards] if len(parts) > 1 else None
+        plan = [part["title"] for part in parts] if visual_layout_only(text) else automatic_chart_plan(parts)
         if token.cancelled:
             self._save_cancelled(mid)
             return None

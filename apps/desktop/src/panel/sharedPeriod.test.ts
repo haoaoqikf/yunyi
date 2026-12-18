@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Panel } from "../client";
-import { canonicalYear, linkedPeriods, linkedRangeCommand } from "./sharedPeriod";
+import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand } from "./sharedPeriod";
 
 const panel = (title: string, binding?: string, categories = ["2022", "2023"]): Panel => ({
   type: "panel", title, state: [], computed: [], period_binding: binding,
@@ -21,5 +21,29 @@ describe("共享年份联动", () => {
     expect(linkedRangeCommand("查看全部年份")).toBe(0);
     expect(linkedRangeCommand("只看最近三年，再发给我")).toBeUndefined();
     expect(linkedRangeCommand("查询最近三年")).toBeUndefined();
+  });
+});
+
+describe("只调整多图季度视图", () => {
+  const periods = ["FY2023 Q4", "FY2024 Q2", "FY2024 Q4"];
+  const chart = (title: string, values: (number | null)[], categories = periods): Panel => ({
+    type: "panel", title, state: [], computed: [],
+    layout: {type:"chart", kind:"line", x:{label:"季度"}, categories, series:[{label:title, values}]},
+  });
+  it("limits the calendar window, retains gaps and raw zero, and does not mutate the source", () => {
+    const a = chart("营收", [10, null, 0]);
+    const b = chart("利润", [4, 5, 6]);
+    const c = chart("现金", [7, 8, 9]);
+    expect(canFilterQuarters([a,b,c], ["营收","利润","现金"])).toBe(true);
+    const cropped = cropChartQuarters(a, 4);
+    expect(cropped.layout).toMatchObject({categories:periods.slice(1),series:[{values:[null,0]}]});
+    expect(a.layout).toMatchObject({categories:periods,series:[{values:[10,null,0]}]});
+  });
+  it("does not catch mixed tasks, different axes or ambiguous quarter labels", () => {
+    expect(quarterRangeCommand("只看最近四季")).toBe(4);
+    expect(quarterRangeCommand("恢复全部季度")).toBe(0);
+    expect(quarterRangeCommand("只看最近四季，再把报表发给我")).toBeUndefined();
+    expect(canFilterQuarters([chart("a",[1,2,3]), chart("b",[4,5,6], [...periods].reverse())], ["a","b","c"])).toBe(false);
+    expect(canFilterQuarters([chart("a",[1,2,3]), chart("b",[4,5,6])], ["a","b"])).toBe(false);
   });
 });
