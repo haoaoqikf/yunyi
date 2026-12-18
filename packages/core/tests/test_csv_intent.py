@@ -306,6 +306,48 @@ def test_csv_workspace_never_draws_values_that_lose_precision(tmp_path, vault, m
         assert not provider.requests
 
 
+def test_csv_workbench_time_bucket_keeps_small_amounts_distinct_from_zero(tmp_path, vault):
+    from base64 import b64encode
+    from hashlib import sha256
+
+    from yunyi_core.service import Service
+
+    raw = (
+        "时间,实测（元）\n"
+        "2026-01-01T00:00:00Z,0.000001\n"
+        "2026-01-01T00:05:00Z,0\n"
+        "2026-01-01T00:10:00Z,\n"
+        "2026-01-01T00:15:00Z,-0.000001\n"
+        "2026-01-01T00:17:00Z,0\n"
+    ).encode()
+    options = {**initial_selection(""), "group": "时间", "value": "实测（元）",
+               "bucket": "5", "currencyUnit": "万元"}
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    app.discovery.changed = lambda: None
+    try:
+        opened = app.handlers["chat.send"](text="打开 CSV 工作台", structured_files=[
+            {"name": "scaled.csv", "content_base64": b64encode(raw).decode()},
+        ])
+        workspace_id = opened["structured"]
+        original = _wait_for_workspace(app.supply_analyses, workspace_id)
+        app.handlers["structured.action"](id=workspace_id, version=original["version"], action="csv_view", payload=options)
+        current = _wait_for_workspace(app.supply_analyses, workspace_id)
+        saved = app.handlers["structured.get"](id=workspace_id, version=current["version"])["structuredAnalyses"][0]
+        assert [row["values"]["value"] for row in saved["rows"]] == [
+            "0.0000000001", "0", "—", "-0.00000000005",
+        ]
+        assert [row["values"]["count"] for row in saved["rows"]] == ["1", "1", "0", "2"]
+        plot = saved["visual"]["layout"]
+        assert plot["y"]["unit"] == "万元"
+        assert plot["series"][0]["values"] == [1e-10, 0, None, -5e-11]
+        assert [point["rowKey"] for point in saved["visualEvidence"]] == [row["key"] for row in saved["rows"]]
+        evidence = [source for row in saved["rows"] for source in row["evidence"]]
+        assert [source["locator"] for source in evidence] == [f"CSV 第 {i} 行" for i in range(2, 7)]
+        assert all(source["sha256"] == sha256(raw).hexdigest() for source in evidence)
+    finally:
+        app.close()
+
+
 @pytest.mark.parametrize("timed", [False, True])
 def test_csv_summary_evidence_keeps_computational_fields_before_long_notes(tmp_path, vault, monkeypatch, timed):
     from base64 import b64encode

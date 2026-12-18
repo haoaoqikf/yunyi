@@ -378,11 +378,19 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
+    configured_window = os.environ.get("YUNYI_LIVE_CONTEXT_WINDOW")
+    if configured_window not in (None, "8192", "32768"):
+        raise SystemExit("真实模型验收的临时窗口只支持 8192 或 32768")
+    window = int(configured_window) if configured_window else (
+        1000000 if os.environ.get("YUNYI_VISUAL_CASE") in (
+            "multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live"
+        ) else 262144
+    )
     with Store(data).connect() as db:
         db.execute(
             "INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
             (PROVIDER, "OpenCode Go", "openai", "https://opencode.ai/inference/go/openai/v1",
-             json.dumps([{"id": MODEL, "context_window": 1000000 if os.environ.get("YUNYI_VISUAL_CASE") in ("multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live") else 262144}])),
+             json.dumps([{"id": MODEL, "context_window": window}])),
         )
         save_setting(db, "model", {"id": PROVIDER, "model": MODEL})
         if os.environ.get("YUNYI_VISUAL_CASE") == "workspace-numeric-live":

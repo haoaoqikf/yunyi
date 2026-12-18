@@ -4,6 +4,44 @@ exports.automaticVisualLive = async function(page, timeout) {
   const editor = page.getByRole("textbox", {name:"消息", exact:true});
   const reading = page.getByRole("region", {name:"当前回答", exact:true});
   await page.setViewportSize({width:1400,height:900});
+  if (process.env.YUNYI_LIVE_ONLY === "compact") {
+    assert(["8192","32768"].includes(process.env.YUNYI_LIVE_CONTEXT_WINDOW), "需要明确的隔离测试窗口");
+    const replies = reading.locator('article[data-author="assistant"]');
+    async function ask(text) {
+      const previous = await replies.count() ? await replies.last().getAttribute("id") : "";
+      const start = Date.now();
+      await editor.fill(text);
+      await editor.press("Enter");
+      const answer = reading.locator(`article[data-author="assistant"][data-status="完成"]:not([id="${previous}"])`).last();
+      await answer.waitFor({timeout: Math.min(timeout, 120000)});
+      return {answer, elapsed:Date.now()-start};
+    }
+    const plain = await ask("只回复「蓝松验收完成」这六个字，不联网。");
+    assert.match(await plain.answer.innerText(), /蓝松验收完成/, "确认供应商返回，而不是本地容量错误");
+    assert.equal(await plain.answer.locator(".panel-chart,.visual-reply").count(),0);
+
+    // Data analysis request deliberately doesn't name any display component.
+    const trend = await ask("只用这组虚构观测，不联网。帮我使五周的订单起伏一眼可辨，保持原值并说明哪周最低。第 1 到第 5 周的订单依次 23、18、37、12、41 单。");
+    const chart = trend.answer.locator(".panel-chart").first();
+    // The committed answer can precede the lazily loaded chart renderer.
+    await chart.waitFor({timeout:5000}).catch(() => {});
+    const charts = await trend.answer.locator(".panel-chart").count();
+    if (charts) {
+      await chart.getByRole("button",{name:"图表选项"}).click();
+      await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+      const numbers = (await chart.getByRole("table").getByRole("cell").allTextContents())
+        .map(value => Number.parseFloat(value));
+      assert([23,18,37,12,41].every(value=>numbers.includes(value)), "实际图表保留全部原始观测值");
+    } else {
+      const body = await trend.answer.innerText();
+      assert.match(body, /12\s*(?:单|个)/, "没有绘图时仍需给出可核对的实际答案");
+      assert.doesNotMatch(body, /上下文容量不足/);
+    }
+    const partial = /未生成剩余内容/.test(await trend.answer.innerText());
+    console.log("COMPACT_LIVE",JSON.stringify({window:process.env.YUNYI_LIVE_CONTEXT_WINDOW,
+      plain:plain.elapsed,trend:trend.elapsed,charts,partial}));
+    return;
+  }
   if (process.env.YUNYI_LIVE_STYLED === "1") {
     const cardLayout = process.env.YUNYI_LIVE_CARD_LAYOUT === "1";
     await editor.fill("只用下面虚构材料，不联网。按所给年度交付营收、净利润、经营现金流三张柱状图，标题分别写营收、净利润、经营现金流，分别用蓝、青绿、紫色。先一句总判断，再按经营增长与现金流两节把图排在关联文字附近。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。"

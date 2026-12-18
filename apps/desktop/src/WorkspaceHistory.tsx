@@ -75,6 +75,9 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   const [notice, setNotice] = useState<{ text: string; before: number | null } | null>(null);
   const historicalQuestions = useHistoryQuestionBodies();
   const focusBack = useRef(false);
+  const loadEarlier = useRef<HTMLButtonElement>(null);
+  const retryPage = useRef<HTMLButtonElement>(null);
+  const pageFocus = useRef<{ticket: number; count: number} | null>(null);
   useLayoutEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {
     if (selected) back.current?.focus();
@@ -87,6 +90,19 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
       (trigger || search.current)?.focus();
     }
   }, [selected]);
+
+  useLayoutEffect(() => {
+    if (loading || !pageFocus.current) return;
+    const pending = pageFocus.current;
+    pageFocus.current = null;
+    if (pending.ticket !== request.current || selected) return;
+    const active = document.activeElement;
+    // Leave the user's later focus changes alone. A removed load button
+    // (last page or error) returns the active element to the document body.
+    if (active !== loadEarlier.current && active !== document.body) return;
+    const nextEntry = list.current?.querySelectorAll<HTMLButtonElement>("button[data-history-entry]")[pending.count];
+    (notice ? retryPage.current : nextEntry ?? loadEarlier.current)?.focus();
+  }, [loading, notice, results, selected]);
 
   async function load(before: number | null, ticket: number) {
     setNotice(null); setLoading(true);
@@ -210,10 +226,16 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
           </section>}
         </> : rows(results.items)}
         {loading && <p role="status">正在读取本地历史…</p>}
-        {notice && <p role="alert">{notice.text} <Button variant="quiet"
+        {notice && <p role="alert">{notice.text} <Button variant="quiet" ref={retryPage}
           onClick={() => void load(notice.before, ++request.current)}>重试</Button></p>}
         {!loading && !notice && !(selected ? detail.items : results.items).length && <p>没有找到历史记录。</p>}
-        {before !== null && !loading && !notice && <Button variant="quiet" onClick={() => void load(before, ++request.current)}>加载更早的记录</Button>}
+        {before !== null && !notice && (!loading || !selected) &&
+          <Button variant="quiet" ref={loadEarlier} aria-disabled={loading} onClick={event => {
+            if (loading) return;
+            const ticket = ++request.current;
+            pageFocus.current = !selected && event.detail === 0 ? {ticket, count: results.items.length} : null;
+            void load(before, ticket);
+          }}>加载更早的记录</Button>}
       </div>
     </div>
   </section>;

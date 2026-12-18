@@ -332,10 +332,21 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
     except UserError as exc:
         return {"status": "failed", "columns": [], "rows": [], "state": fields, "summary": str(exc)}
 
+    decimals = 6
+    if currency:
+        source_unit = _CURRENCY.search(measure)[1]
+        decimals += max(0, _CURRENCY_SCALE[currency].adjusted() - _CURRENCY_SCALE[source_unit].adjusted())
+    quantum = Decimal(1).scaleb(-decimals)
+
     rows, labels, averages = [], [], []
     for start, entry in sorted(windows.items())[:VISIBLE_ROWS]:
         label = start.isoformat(timespec="minutes").replace("T", " ").replace("+00:00", "Z")
-        value = (entry["sum"] / entry["count"]).quantize(Decimal("0.000001")) if entry["count"] else None
+        average = entry["sum"] / entry["count"] if entry["count"] else None
+        value = average.quantize(quantum) if average is not None else None
+        # Window division can add decimal places beyond even the scaled input.
+        # Keep a small signed observation distinct from a true measured zero.
+        if average and not value:
+            value = average.quantize(Decimal(1).scaleb(average.adjusted() - 1))
         labels.append(label)
         averages.append(value)
         rows.append({"key": hashlib.sha256(label.encode()).hexdigest(),

@@ -37,7 +37,16 @@ from ..storage import setting
 
 
 def message_bytes(messages):
-    return len(ModelMessagesTypeAdapter.dump_json(messages, exclude={"__all__": {"metadata"}}))
+    # OpenAI and Anthropic use one current standing instructions block, not
+    # its identical snapshots saved alongside previous tool exchanges.
+    exclude = {"__all__": {"metadata"}}
+    latest = next((i for i in range(len(messages) - 1, -1, -1)
+                   if isinstance(messages[i], ModelRequest) and messages[i].instructions), None)
+    if latest is not None:
+        for i, message in enumerate(messages[:latest]):
+            if isinstance(message, ModelRequest) and message.instructions == messages[latest].instructions:
+                exclude[i] = {"instructions"}
+    return len(ModelMessagesTypeAdapter.dump_json(messages, exclude=exclude))
 
 
 def initial_message_bytes(instructions, prompt):

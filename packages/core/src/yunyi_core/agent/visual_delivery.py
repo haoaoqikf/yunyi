@@ -831,9 +831,13 @@ def text_card_layout(layout):
     )
 
 
+THIN_VISUAL_GUIDANCE = ("\n纯文字足够就直接写；有核实数据且图更清楚时主动调用 deliver_visual。"
+                        "图需 type、kind、title、x/y.label、categories、series(label/values)。"
+                        "缺失值用 null；不要编造数据。")
+
+
 def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, targets=(),
-                             diagram_web_allowed=True):
-    @agent.tool
+                             diagram_web_allowed=True, thin=False):
     async def deliver_visual(
         ctx: RunContext, title: str, layout: dict | None = None,
         web_reason: VisualReason | None = None, brief: str = "", comparison: VisualComparison | None = None,
@@ -975,3 +979,12 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
             note += "；本轮明确不要网页"
         note += "。只修失败图（最多一次），不要重做已交付的其它图。" if turn.failures[clean_title] == 1 else "。停止重试，不声称已有图。"
         return ToolReturn(note, metadata={"yunyi_tool_failed":True, "visual_failure":clean_title})
+
+    if not thin:
+        agent.tool(deliver_visual)
+        return
+
+    @agent.tool(name="deliver_visual")
+    async def deliver_thin_visual(ctx: RunContext, title: str, layout: dict) -> ToolReturn[str]:
+        """用原生布局交付核实过的单图。"""
+        return await deliver_visual(ctx, title, layout=layout)

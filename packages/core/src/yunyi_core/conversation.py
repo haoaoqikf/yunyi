@@ -23,7 +23,7 @@ from . import panels
 from .panel_presentation import requested_placement, target_panel
 from .components import MAX_COMPONENTS, current_detail, normalized_component
 from .replies import map_text, parse_reply, presentation_for, references_controls
-from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind
+from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind, wants_native_panel
 from .resources import Resources, infer_kind
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
@@ -924,7 +924,12 @@ class Conversation:
                 "标题": basis["title"], "版本": basis["version"], "摘要": basis["summary"],
             }
         presentation = presentation_for(visual=bool(typed_calculation_kind(text) or typed_visual_kind(text)))
-        if budget is not None and budget.compact:
+        if budget is not None and (budget.compact or (
+            budget.window <= 65536 and not (
+                typed_calculation_kind(text) or typed_visual_kind(text) or wants_native_panel(text)
+                or requested_native_visuals(text)
+            )
+        )):
             # 小窗口把额度留给证据：只保留回答形式和事实口径的必要说明。
             prompt = (
                 "用简短中文回答。" + MEMORY_GUIDANCE
@@ -954,8 +959,9 @@ class Conversation:
             from .agent.prompt import COMPACT_TOOLS, TOOLS
 
             instructions = (
-                self.runtime.instructions(budget.compact)
-                if hasattr(self.runtime, "instructions")
+                self.runtime.preflight_instructions(budget, text)
+                if hasattr(self.runtime, "preflight_instructions")
+                else self.runtime.instructions(budget.compact) if hasattr(self.runtime, "instructions")
                 else COMPACT_TOOLS if budget.compact else TOOLS
             )
 

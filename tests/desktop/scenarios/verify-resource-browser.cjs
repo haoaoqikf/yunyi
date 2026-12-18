@@ -96,6 +96,7 @@ async function main(fixture = "") {
     page.on("pageerror", (error) => pageErrors.push(error.message));
     let pendingPdf;
     let olderHistoryRequests = 0;
+    let pendingHistoryPage;
     let tableReads = 0;
     await page.exposeBinding("__yunyiTestRequest", async ({ frame }, request) => {
       if (frame !== page.mainFrame()) throw new Error("only the application may use the bridge");
@@ -107,6 +108,12 @@ async function main(fixture = "") {
           [2, 4].includes(++olderHistoryRequests)) return {
         kind: result.kind, version: result.version, id: result.id, error: "历史分页暂时不可用。",
       };
+      if (pendingHistoryPage && request.method === "history.search" && request.params.before) {
+        const gate = pendingHistoryPage;
+        pendingHistoryPage = null;
+        gate.read();
+        await gate.release;
+      }
       if (pendingPdf && request.method === "resource.get" && request.params.id === seed.broken_pdf) {
         const gate = pendingPdf;
         pendingPdf = null;
@@ -171,8 +178,13 @@ async function main(fixture = "") {
       const row = (n) => history.getByText(`分页验收记录 ${n}`, { exact: true });
       const older = history.getByRole("button", { name: "加载更早的记录" });
       await row(52).waitFor();
-      await older.click();
+      const entries = history.locator("button[data-history-entry]");
+      const previouslyShown = await entries.count();
+      await older.focus();
+      await older.press("Enter");
       await row("05").waitFor();
+      assert(await entries.nth(previouslyShown).evaluate(el => el === document.activeElement),
+        "键盘加载下一页，焦点应该进入首条新增历史记录");
       const retained = await row("05").elementHandle();
       await older.click();
       await history.getByRole("alert").getByText("历史分页暂时不可用。").waitFor();
@@ -234,8 +246,26 @@ async function main(fixture = "") {
       assert.deepEqual(searches().at(-1).params, { query: "分页验收记录 01" });
       assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(), 1);
       await verifyDetailReturn(history.getByRole("button",{name:"查看详情：分页验收记录 01",exact:true}),"分页验收记录 01",1);
+      await search.fill("分页验收");
+      await row(52).waitFor();
+      let releasePage;
+      const release = new Promise(resolve => { releasePage = resolve; });
+      const reading = new Promise(read => { pendingHistoryPage = {read, release}; });
+      const requestCount = searches().length;
+      try {
+        await older.focus();
+        await older.press("Enter");
+        await reading;
+        assert.equal(await older.getAttribute("aria-disabled"), "true");
+        await page.keyboard.press("Enter");
+        assert.equal(searches().length, requestCount + 1, "等待分页时，重复按键不可发起重复请求");
+        await search.focus();
+      } finally { releasePage(); }
+      await row("05").waitFor();
+      assert(await search.evaluate(el => el === document.activeElement), "迟到的分页不能夺走用户主动移走的焦点");
+
       assert.deepEqual(pageErrors, []);
-      pass("窄窗历史分页重试保留已加载的 52 条；切换搜索不沿用旧游标");
+      pass("窄窗历史分页保留 52 条和重试游标；键盘进入新增条目，等待时保护用户焦点");
       return;
     }
     const transcript = async () => { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); };
