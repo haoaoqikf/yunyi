@@ -415,6 +415,67 @@ async function scrollPerformance(page) {
   await streaming.waitFor({state:"detached"});
   assert(await timeline.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight > 1000),
     "输出结束时不能将正在读历史的用户拉回底部");
+  const form = page.locator(".composer");
+  assert.equal(await page.locator("#chat-pane").getAttribute("data-floating-entry"),"true");
+  const frame = () => timeline.evaluate(el => {
+    const composer = document.querySelector(".composer").getBoundingClientRect();
+    const tray = document.querySelector(".conversation-entry").getBoundingClientRect();
+    const viewport = el.getBoundingClientRect();
+    return { top:el.scrollTop, bottom:viewport.bottom, tray:tray.top, cover:tray.height,
+      gap:el.scrollHeight-el.scrollTop-el.clientHeight, padding:parseFloat(getComputedStyle(el).paddingBottom),
+      x:composer.x, y:composer.y };
+  });
+  const short = await frame();
+  assert(short.bottom > short.tray + 40, "内容滚动区延伸至悬浮层背后");
+  const draft = Array.from({length:36},(_,i)=>"一段用于检查滚动的长草稿 " + i).join("\n");
+  await editor.fill(draft);
+  await page.waitForFunction(h => document.querySelector(".conversation-entry").getBoundingClientRect().height > h + 35, short.cover);
+  const tall = await frame();
+  assert.equal(tall.top,short.top,"长草稿不改变正在读的位置");
+  assert(tall.padding >= tall.cover + 12,"安全留白跟随真实高度");
+  assert(await editor.evaluate(el=>el.scrollHeight > el.clientHeight),"超长草稿在输入框内滚动");
+  await timeline.evaluate(el => {el.scrollTop=el.scrollHeight;});
+  await page.waitForFunction(() => {
+    const el=document.querySelector(".thread"), dock=document.querySelector(".conversation-entry");
+    const last=el.querySelector("article:last-of-type");
+    return !!last && last.getBoundingClientRect().bottom < dock.getBoundingClientRect().top;
+  });
+  const atEnd = await frame();
+  assert(atEnd.gap < 1);
+  await editor.fill("");
+  await page.waitForFunction(h=>document.querySelector(".conversation-entry").getBoundingClientRect().height < h, tall.cover);
+  assert((await frame()).gap < 1,"在末尾时输入框缩回也不丢失末尾");
+
+  // Focus a real control after placing it behind the overlay, without native
+  // scroll assistance. The dock itself, not merely the scrollport, is the limit.
+  const resultButton = timeline.getByRole("button",{name:"图表选项"}).first();
+  await resultButton.evaluate(button => {
+    const scroller=button.closest(".thread"), tray=document.querySelector(".conversation-entry");
+    scroller.scrollTop += button.getBoundingClientRect().top-tray.getBoundingClientRect().top-2;
+    button.focus({preventScroll:true});
+  });
+  await page.waitForFunction(() => {
+    const active=document.activeElement, tray=document.querySelector(".conversation-entry");
+    return active?.getAttribute("aria-label") === "图表选项"
+      && active.getBoundingClientRect().bottom <= tray.getBoundingClientRect().top-6;
+  });
+  await page.setViewportSize({width:520,height:730});
+  await form.waitFor();
+  assert((await frame()).bottom > (await frame()).tray + 35);
+  const evidence=process.env.YUNYI_FLOAT_EVIDENCE;
+  if(evidence) {
+    await page.evaluate(() => document.activeElement.blur());
+    await page.setViewportSize({width:1440,height:960});
+    await timeline.evaluate(async el => {
+      const figure = el.querySelector('[aria-label="专注时间"].panel-chart');
+      const top = document.querySelector(".composer").getBoundingClientRect().top;
+      el.scrollTop += figure.getBoundingClientRect().bottom - top - 22;
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    await page.screenshot({path:evidence,animations:"disabled"});
+  }
+  console.log("PASS floating entry: full scrollport, dynamic clearance, stable history, visible end and focus");
   console.log("PASS 100+ 条含图表对话，流式输出期间历史滚动：" + JSON.stringify(cost));
 }
 module.exports = {readingPolish, scrollPerformance};

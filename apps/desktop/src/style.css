@@ -587,6 +587,36 @@ article:focus-within > .user-message-footer time { opacity: 1; }
   pointer-events: none;
 }
 .conversation-entry { min-width:0; flex:none; }
+.chat-view[data-floating-entry] > .conversation-entry {
+  position: absolute;
+  z-index: 4;
+  inset-inline: 0;
+  inset-block-end: 0;
+  inline-size: min(100%, calc(var(--reading-width) + 2 * var(--space-3)));
+  max-block-size: 62%;
+  margin-inline: auto;
+  padding-inline: var(--space-3);
+  overflow: auto;
+  pointer-events: none;
+}
+.chat-view[data-floating-entry] > .conversation-entry > :not(.sr-only) { pointer-events: auto; }
+.chat-view[data-floating-entry] .thread {
+  --reading-clearance: calc(var(--entry-clearance, 80px) + var(--space-4));
+  padding-block-end: var(--reading-clearance);
+  scroll-padding-block-end: var(--reading-clearance);
+}
+.chat-view[data-floating-entry] > .conversation-entry :is(.composer, .chat-notice, .command-status, .startup-attention) {
+  inline-size: 100%;
+}
+.chat-view[data-floating-entry] > .conversation-entry > .command-status[data-active] {
+  border: 1px solid var(--group-divider);
+  border-radius: var(--radius-1);
+  background: var(--intent-surface);
+}
+.chat-view[data-floating-entry] > .conversation-entry > .command-status:not([data-active]) {
+  min-block-size: 0;
+  pointer-events: none;
+}
 .chat-view[data-welcome] { overflow: auto; }
 .startup-attention {
   align-self: center;
@@ -625,7 +655,8 @@ article:focus-within > .user-message-footer time { opacity: 1; }
   align-items:center; gap:0 var(--space-2);
   min-height:56px; padding:var(--space-2) var(--space-3);
   margin-block:var(--space-2) clamp(var(--space-4), 2.8vh, var(--space-6));
-  background: var(--intent-surface); border: 1px solid var(--line); border-radius: var(--radius-3);
+  background: color-mix(in srgb, var(--intent-surface) 97%, transparent);
+  border: 1px solid var(--line); border-radius: var(--radius-3);
   box-shadow: inset 0 1px var(--surface-edge), var(--surface-lift);
   transition: border-color var(--motion-feedback) var(--ease-ui);
 }

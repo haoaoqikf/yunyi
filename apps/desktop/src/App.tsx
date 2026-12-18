@@ -7,6 +7,7 @@ import { DiscoveryNotice } from "./DiscoveryNotice";
 import { useDiscoveryNotice } from "./useDiscoveryNotice";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
+import { useFloatingEntry } from "./floatingEntry";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink, WebLinkContext } from "./webLink";
 import { boundedShare, contentCommand, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, opensChart, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
@@ -310,6 +311,7 @@ export default function App() {
   const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
+  const conversationEntry = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const decisionPending = modals.length > 0 || (data.surfaces ?? []).some(requiresDecision);
   const startupCanPresent = useRef(false);
@@ -2066,6 +2068,9 @@ export default function App() {
     else if (hadDiscoveryItems.current && !busy) leaveDiscoveries();
   }, [utility, discoveryItems.length, busy]);
   const onThreadScroll = useThreadResize(thread, followTail, threadVisible);
+  // Keep WebView2 and the detachable preview out of the floating layer.
+  const floatingEntry = threadVisible && !welcome && !focusedPreview && !utility && !rootWorkspace;
+  useFloatingEntry(floatingEntry, thread, conversationEntry, followTail);
   return (
     <WebLinkContext.Provider value={contentHost.openWeb}>
     <WorkspaceLayout
@@ -2105,6 +2110,7 @@ export default function App() {
         </Button>}
       </header>
       <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined}
+        data-floating-entry={floatingEntry || undefined}
         data-workspace-layout={!utility && !focusedPreview && !transcript ? rootWorkspace?.kind : undefined}
         data-intent-view={transcript ? "transcript" : rootWorkspace ? "analysis" : "reading"}
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
@@ -2366,6 +2372,12 @@ export default function App() {
         </PanelFocusContext.Provider>
         </div>
         </div>
+        {welcome && <div className="welcome-copy">
+          <span className="welcome-mark"><BrandMark /></span>
+          <h1>今天想做什么？</h1>
+          <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
+        </div>}
+        <div className="conversation-entry" ref={conversationEntry}>
         {contentChoices && <section className="chat-notice" aria-label="选择要打开的内容">
           {contentChoices.items.map(({target,label,source},index) => <Button key={index} variant="quiet" onClick={() => {
             if (decisionPending || !online) return;
@@ -2432,12 +2444,6 @@ export default function App() {
             </ul>
           </Disclosure>
         )}
-        {welcome && <div className="welcome-copy">
-          <span className="welcome-mark"><BrandMark /></span>
-          <h1>今天想做什么？</h1>
-          <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
-        </div>}
-        <div className="conversation-entry">
         <CommandStatus stream={stream} online={online} sending={(presentationWait ? inFlight > 1 : sendingQuestion) || workspacePending || foregroundWaiting}
           local={presentationWait && !presentationWait.cancelled && isPresentationCurrent(presentationWait.ticket) ? {
             label:presentationWait.label,cancel:()=>{
