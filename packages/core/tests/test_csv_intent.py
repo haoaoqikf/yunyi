@@ -4,6 +4,50 @@ from yunyi_core.errors import UserError
 from yunyi_core.csv_workspace import exact_value_followup, initial_selection, project
 
 
+def test_csv_workbench_distinguishes_empty_group_from_literal_placeholder(tmp_path, vault):
+    from base64 import b64encode
+    from hashlib import sha256
+
+    from yunyi_core.service import Service
+
+    raw = "地区,实绩\n,2\n（空白）,12\n（空白单元格）,20\n".encode()
+    options = {**initial_selection(""), "group": "地区", "value": "实绩"}
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    app.discovery.changed = lambda: None
+    try:
+        opened = app.handlers["chat.send"](text="打开 CSV 工作台", structured_files=[
+            {"name": "groups.csv", "content_base64": b64encode(raw).decode()},
+        ])
+        workspace_id = opened["structured"]
+        original = _wait_for_workspace(app.supply_analyses, workspace_id)
+
+        def update(version, payload):
+            app.handlers["structured.action"](id=workspace_id, version=version, action="csv_view", payload=payload)
+            current = _wait_for_workspace(app.supply_analyses, workspace_id)
+            return app.handlers["structured.get"](id=workspace_id, version=current["version"])["structuredAnalyses"][0]
+
+        saved = update(original["version"], options)
+        rows = saved["rows"]
+        labels = [row["values"]["group"] for row in rows]
+        assert len(set(labels)) == 3
+        assert labels[1:] == ["（空白）", "（空白单元格）"]
+        assert labels[0].startswith("（空白单元格")
+        assert [row["values"]["value"] for row in rows] == ["2", "12", "20"]
+        plot = saved["visual"]["layout"]
+        assert plot["categories"] == labels
+        assert plot["series"][0]["values"] == [2, 12, 20]
+        assert [point["rowKey"] for point in saved["visualEvidence"]] == [row["key"] for row in rows]
+        assert [row["evidence"][0]["locator"] for row in rows] == [f"CSV 第 {i} 行" for i in (2, 3, 4)]
+        assert all(row["evidence"][0]["sha256"] == sha256(raw).hexdigest() for row in rows)
+        empty = update(saved["version"], {**options, "filter": "地区", "equals": ""})
+        assert [row["key"] for row in empty["rows"]] == [rows[0]["key"]]
+        assert empty["rows"][0]["values"]["value"] == "2"
+        literal = update(empty["version"], {**options, "filter": "地区", "equals": "（空白）"})
+        assert [row["key"] for row in literal["rows"]] == [rows[1]["key"]]
+        assert literal["rows"][0]["values"]["value"] == "12"
+    finally:
+        app.close()
+
 def test_filter_unique_value_in_current_frozen_csv():
     batch = [{"suffix": ".csv", "resource": {"id": "sample", "version": 1}}]
     read = lambda _: "地区,交接点,数额\n华东,东门,10\n华北,华东,20\n华东,南仓,28".encode()

@@ -449,9 +449,19 @@ def project(sources, selection, read):
     total_target = sum((b["plan"] for b in buckets.values()), Decimal(0))
     inputs = sum(b["count"] for b in buckets.values())
     target_inputs = sum(b["plans"] for b in buckets.values())
+    blank_label = "（空白）"
+    if group and "" in buckets and blank_label in buckets:
+        # A fixed missing-value label can also be a legitimate CSV value.
+        # Keep the literal group untouched and choose one name for the table
+        # and chart from outside the current set of source categories.
+        blank_label = "（空白单元格）"
+        index = 2
+        while blank_label in buckets:
+            blank_label = f"（空白单元格 {index}）"
+            index += 1
     rows = []
     for category, b in list(buckets.items())[:VISIBLE_ROWS]:
-        label = (_trim(category, 60) or "（空白）") if group else "全部"
+        label = (_trim(category, 60) if category else blank_label) if group else "全部"
         row = {"group": label, "value": _format(b["amount"]) if b["count"] else "—",
                "count": str(b["count"])}
         if target:
@@ -479,7 +489,7 @@ def project(sources, selection, read):
                           [("group", group or "范围"), ("value", _trim(metric, 100)),
                            *((("target", displayed_target),) if target else ()), ("count", "参与计算行数")]],
               "rows": rows, "summary": summary, "state": fields}
-    names = [category or "（空白）" for category in buckets]
+    names = [category or blank_label for category in buckets]
     if (group and 2 <= len(buckets) <= 24 and inputs and len(names) == len(set(names))
             and all(len(name) <= 40 for name in names)):
         totals = _chart_values(b["amount"] if b["count"] else None for b in buckets.values())

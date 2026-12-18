@@ -31,6 +31,19 @@ describe("unified answer document", ()=>{
     expect(out.sections[0].key).toMatch(/^anchor/);
     expect(out.wideRail).toBe(false);
   });
+  it("keeps every unambiguous chart with its section, including the fourth", () => {
+    const titles = ["来电量", "解决率", "工单时长", "回访人数"];
+    const body = "## 客服指标\n来电量、解决率、工单时长和回访人数。\n\n## 下周安排\n安排值班。";
+    const out = composeAnswer({...base, body, parts:titles.map(title => chart(title))});
+    expect(out.sections).toHaveLength(1);
+    expect(out.sections[0].start).toBe(body.indexOf("## 下周安排"));
+    expect(out.sections[0].slots.map(slot => slot.title)).toEqual(titles);
+  });
+  it("ranks an exact heading above a heading that merely contains the chart name", () => {
+    const body = "## 云营收\n云业务单列。\n\n## 营收\n总营收口径。\n\n## 下周安排\n整理数据。";
+    const out = composeAnswer({...base, body, parts:[chart("营收")]});
+    expect(out.sections[0]).toMatchObject({start:body.indexOf("## 下周安排"), layout:"reading"});
+  });
   it("does not widen three reading charts, but respects an explicit gallery",()=>{
     const names=["营收","净利润","经营现金流"];
     const body="<!-- yunyi-report -->\n\n" + names.map(title=>

@@ -90,7 +90,7 @@ export function inferFigureAnchors(body: string, figures: FigureReference[]): Fi
     const labels = [...new Set(figure.labels.map(labelText))]
       .filter(label => /^[\p{L}\p{N}]/u.test(label) && Array.from(label).length >= 2);
     const rank = sections.map(section => labels.reduce((best, label) =>
-      Math.max(best, section.title.includes(label) ? 3 : section.rows.includes(label) ? 2
+      Math.max(best, section.title === label ? 4 : section.title.includes(label) ? 3 : section.rows.includes(label) ? 2
         : section.text.includes(label) ? 1 : 0), 0));
     const highest = Math.max(...rank);
     const best = rank.indexOf(highest);
@@ -98,9 +98,10 @@ export function inferFigureAnchors(body: string, figures: FigureReference[]): Fi
   }
   return sections.flatMap(section => {
     const end = section.end;
-    // One group of up to three objects at an identical, already-read boundary.
+    // These are existing validated blocks stacked in one reading section; the
+    // model-authored placement marker limit does not cap inferred charts.
     return section.figures.length && section.text.trim()
-      ? [{start:end, end, titles:section.figures.slice(0,3), layout:"reading", heading:section.title}] : [];
+      ? [{start:end, end, titles:section.figures, layout:"reading", heading:section.title}] : [];
   });
 }
 
