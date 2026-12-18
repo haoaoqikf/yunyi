@@ -4,7 +4,7 @@ import { Button } from "./design-system/components/Button";
 
 type BodyState = { body?: string; pending?: boolean; failed?: boolean };
 
-export function useHistoryQuestionBodies() {
+export function useHistoryQuestionBodies(kind: "question" | "answer" = "question") {
   const inflight = useRef(new Set<number>());
   const [bodies, setBodies] = useState(new Map<number, BodyState>());
   function save(id: number, value: BodyState) {
@@ -12,7 +12,7 @@ export function useHistoryQuestionBodies() {
       const next = new Map(previous);
       next.delete(id);
       next.set(id, value);
-      // Prompt bodies are immutable, but keep only a few open excerpts in memory.
+      // Keep only a few open excerpts in memory.
       for (const [key, state] of next) {
         if (next.size <= 4) break;
         if (!state.pending) next.delete(key);
@@ -25,9 +25,11 @@ export function useHistoryQuestionBodies() {
     inflight.current.add(id);
     save(id, { pending: true });
     try {
-      const { questionBody } = await call<{ questionBody: { id: number; body: string } }>("history.question_body", { id });
-      if (questionBody.id !== id) throw Error("历史提问不匹配");
-      save(id, { body: questionBody.body });
+      const response = await call<{ questionBody?: { id: number; body: string }; answerBody?: { id: number; body: string } }>(
+        `history.${kind}_body`, { id });
+      const result = kind === "question" ? response.questionBody : response.answerBody;
+      if (!result || result.id !== id) throw Error("历史原文不匹配");
+      save(id, { body: result.body });
     } catch {
       save(id, { failed: true });
     } finally {

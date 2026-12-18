@@ -106,11 +106,11 @@ def _evidence(source, locator, excerpt=None, page=None):
 
 
 def _table(source, sheet, iterator):
-    iterator = enumerate(iterator, 1)
+    iterator = iter(iterator)
     head = next(iterator, None)
     if not head:
         return None
-    headers = [_clean(x).casefold() for x in head[1]]
+    headers = [_clean(x).casefold() for x in head]
     while headers and not headers[-1]:
         headers.pop()
     role = next((key for key, fields in SCHEMAS.items() if set(fields).issubset(headers)), None)
@@ -121,7 +121,12 @@ def _table(source, sheet, iterator):
     fields = SCHEMAS[role]
     indices = {key: headers.index(key) for key in fields}
     rows = []
-    for index, row in iterator:
+    previous_line = getattr(iterator, "line_num", 1)
+    for index, row in enumerate(iterator, 2):
+        # A quoted CSV record can occupy several physical lines. The read
+        # limit counts records, while evidence points to the record's start.
+        source_line = previous_line + 1
+        previous_line = getattr(iterator, "line_num", index)
         if index > MAX_ROWS + 1:
             raise UserError("单张表超出 5000 条来源记录。")
         if not any(_clean(x) for x in row):
@@ -129,7 +134,7 @@ def _table(source, sheet, iterator):
         if any(offset >= len(row) for offset in indices.values()):
             raise UserError("来源表存在不完整的记录。")
         rows.append(({key: row[offset] for key, offset in indices.items()},
-                     _evidence(source, f"{sheet} · 第 {index} 行" if sheet else f"第 {index} 行")))
+                     _evidence(source, f"{sheet} · 第 {source_line} 行" if sheet else f"第 {source_line} 行")))
     return role, rows
 
 

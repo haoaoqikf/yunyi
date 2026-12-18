@@ -129,6 +129,7 @@ class Service:
             "history.search": self.history_search,
             "history.inspect": self.history_inspect,
             "history.question_body": self.history_question_body,
+            "history.answer_body": self.history_answer_body,
             "runs.overview": self.runs_overview,
             "runs.inspect": self.runs_inspect,
             "background.stop_run": self.background.stop_run,
@@ -864,6 +865,18 @@ class Service:
         if row is None:
             raise UserError("这条历史提问已找不到。")
         return {"questionBody": {"id": id, "body": row["body"]}}
+
+    def history_answer_body(self, id):
+        if type(id) is not int or not 0 < id <= 9223372036854775807:
+            raise UserError("历史回答编号无效。")
+        with self.store.connect() as db:
+            row = db.execute(
+                """SELECT a.body FROM message a JOIN message q ON q.id=a.reply_to
+                   WHERE a.id=? AND a.role='云仪' AND q.role='用户'""", (id,),
+            ).fetchone()
+        if row is None:
+            raise UserError("这条历史回答已找不到。")
+        return {"answerBody": {"id": id, "body": row["body"]}}
 
     def structured_get(self, id, version=None):
         result = self.supply_analyses.get(id, version)

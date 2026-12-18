@@ -194,3 +194,33 @@ def test_history_search_finds_unicode_questions_answers_and_filenames(tmp_path, 
         assert hit["excerpt"].startswith("…")
         assert hit["excerpt"].endswith("NORTH 原文")
         assert provider.requests == []
+
+
+def test_history_marks_clipped_answer_with_its_own_original_reply(tmp_path, vault):
+    from yunyi_core.errors import UserError
+    from yunyi_core.service import Service
+    from yunyi_core.storage import message
+
+    app = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+    try:
+        with app.store.connect() as db:
+            first = message(db, "用户", "大报告第一次")
+            answer = "报告正文" + "甲" * 20000 + "末尾原文：北门保留。"
+            original = message(db, "云仪", answer, reply_to=first, detail={"structured": 42})
+            second = message(db, "用户", "确认简短结论")
+            newest = message(db, "云仪", "新的结论", reply_to=second, detail={"structured": 42})
+
+        turns = app.handlers["history.inspect"](kind="structured", id=42)["historyDetail"]["items"]
+        short, long = turns
+        assert short["answer"] == "新的结论"
+        assert "answer_preview" not in short
+        assert long["answer"] == answer[:20000]
+        assert long["answer_preview"] == original
+        assert original != newest
+        assert app.handlers["history.answer_body"](id=long["answer_preview"]) == {
+            "answerBody": {"id": original, "body": answer},
+        }
+        with pytest.raises(UserError, match="历史回答已找不到"):
+            app.handlers["history.answer_body"](id=first)
+    finally:
+        app.close()

@@ -125,6 +125,7 @@ def inspect(db, kind, id, before=None):
         "question": row["title"] if len(row["title"]) <= 2048 else row["title"][:512],
         **({"question_preview": True} if len(row["title"]) > 2048 else {}),
         "answer": row["answer"][:20000],
+        **({"answer_preview": row["reply"]} if len(row["answer"]) > 20000 else {}),
         "created": row["created"],
         "resources": list({(ref["id"], ref["version"]): ref for key in (row["question"], row["reply"])
                            for ref in refs.get(key, [])}.values())[:24],

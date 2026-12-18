@@ -42,7 +42,21 @@ async function statistics(page) {
   await input.fill("展示组合图、分布、热力图和构成，并让我查看实际数据。");
   await input.press("Enter");
   const reply = page.locator("article[id^='msg-'][data-author=assistant]").first();
+  await reply.getByText("统计图如下。").waitFor({timeout:12000}).catch(async error => {
+    assert.equal(await page.getByText("核心返回了不兼容的消息。", {exact:true}).count(),0,
+      "多个独立图表属于一个组合位时，桌面不能把已完成回答判为协议不兼容");
+    throw error;
+  });
+  assert.equal(await page.getByText("核心返回了不兼容的消息。", {exact:true}).count(),0);
+  await page.reload();
+  await page.getByText("本地核心已连接", {exact:true}).waitFor();
   await reply.getByText("统计图如下。").waitFor();
+  await reply.getByRole("figure", {name:"不等间隔检测",exact:true}).waitFor();
+  await reply.getByRole("figure", {name:"比例圆环",exact:true}).waitFor();
+  assert.equal(await reply.locator('[data-chart-slot="统计方式验收"]').count(),1,
+    "重开后多个子图继续由同一个组合位呈现");
+  console.log("PASS 多个独立图表共用一个展示位：生成可完成，重新打开保留同一个组合位");
+  if (process.env.YUNYI_STATISTICS_GROUP_ONLY === "1") return;
   const figure = (name) => reply.getByRole("figure", { name, exact: true });
   async function table(name) {
     const parent = figure(name);

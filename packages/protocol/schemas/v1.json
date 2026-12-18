@@ -141,6 +141,13 @@
               }
             },
             "historyDetail": { "$ref": "#/definitions/historyDetailPage" },
+            "answerBody": {
+              "type": "object", "additionalProperties": false, "required": ["id", "body"],
+              "properties": {
+                "id": { "type": "integer", "minimum": 1 },
+                "body": { "type": "string" }
+              }
+            },
             "questionBody": {
               "type": "object", "additionalProperties": false, "required": ["id", "body"],
               "properties": {
@@ -1927,8 +1934,9 @@
       ]
     },
     "visualPlan": {
+      "description": "Rendered layout slots; one validated group may contain several independent charts.",
       "type": "array",
-      "minItems": 2,
+      "minItems": 1,
       "maxItems": 6,
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 60 }
@@ -2222,6 +2230,7 @@
               "id": { "type": "integer", "minimum": 1 },
               "question": { "type": "string", "maxLength": 2048 },
               "question_preview": { "const": true },
+              "answer_preview": { "type": "integer", "minimum": 1 },
               "answer": { "type": "string", "maxLength": 20000 },
               "created": { "type": "string" },
               "resources": {

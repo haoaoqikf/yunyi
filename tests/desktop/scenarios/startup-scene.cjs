@@ -105,6 +105,23 @@ async function startupScene(page, { calls }) {
   assert.equal(await history.locator(".history-question").textContent(), longDraft);
   console.log("PASS 历史长提问列表只读摘要、点击精确取原文；全文可复制，刷新轻量页不覆盖已展开原文");
 
+  await history.getByRole("button",{name:"返回列表",exact:true}).click();
+  await history.getByRole("button",{name:/以前的完整报告/}).click();
+  const fullAnswer = history.getByRole("button",{name:"查看完整回答",exact:true});
+  await fullAnswer.waitFor();
+  const preview = history.locator(".history-answer");
+  assert.match(await preview.textContent(), /…$/);
+  assert.equal(calls.filter(request => request.method === "history.answer_body").length, 0);
+  assert(!(await preview.textContent()).includes("北门保留"));
+  await fullAnswer.focus();
+  await fullAnswer.press("Enter");
+  await history.getByText(/末尾原文：北门保留。$/).waitFor();
+  assert(await preview.evaluate(el=>el===document.activeElement), "键盘查看全文后焦点进入展开的回答");
+  assert.equal(await preview.textContent(), "报告正文：" + "甲".repeat(20_000) + "末尾原文：北门保留。");
+  assert.equal(calls.filter(request => request.method === "history.answer_body").length, 1);
+  console.log("PASS 历史长回答标出省略，按需读取原回答");
+
+
 
 }
 module.exports = { startupScene };

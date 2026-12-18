@@ -327,6 +327,8 @@ def main():
             with Store(data).connect() as db:
                 old = message(db, "用户", "一周前的历史")
                 message(db, "云仪", "旧对话的答复。", reply_to=old)
+                report = message(db, "用户", "以前的完整报告")
+                message(db, "云仪", "报告正文：" + "甲" * 20000 + "末尾原文：北门保留。", reply_to=report)
                 db.execute("UPDATE message SET created=datetime('now','-7 days')")
             steps = [{"kind": "text", "text": "新的对话仍会保留。"}]
         if args.workbench:
@@ -392,8 +394,8 @@ def main():
                             json.dumps([{"id": "fake", "context_window": 262144, **({"image_input": "supported"} if args.business_shell else {})}])))
                 save_setting(db, "model", {"id": "delivery-test", "model": "fake"})
                 save_setting(db, "vault", "delivery-fixture")
-                if args.discovery:
-                    # 发现回归不测试记忆提炼，避免后台任务消耗顺序固定的前台答复。
+                if args.discovery or args.startup_scene:
+                    # 这两组不测试记忆提炼，避免后台任务消耗顺序固定的前台答复。
                     save_setting(db, "memory_learning_cursor", 2**53 - 1)
                 if discovery_mode in {None, "upgrade"}:
                     scope = {key: spec[0] for key, spec in CAPABILITIES.items()}

@@ -10,7 +10,30 @@ import { QuestionPreview, useHistoryQuestionBodies } from "./historyQuestionBodi
 
 type Entry = { kind: "analysis" | "structured" | "turn"; id: number; title: string; updated: string; turns: number;
   match: "question" | "answer" | "file"; excerpt: string; filename: string | null; reply: number | null };
-type Turn = { id: number; question: string; question_preview?: true; answer: string; created: string; resources: ResourceReference[] };
+type Turn = { id: number; question: string; question_preview?: true; answer: string; answer_preview?: number; created: string; resources: ResourceReference[] };
+function HistoryAnswer({ item, bodies }: { item: Turn; bodies: ReturnType<typeof useHistoryQuestionBodies> }) {
+  const reply = item.answer_preview;
+  const state = reply === undefined ? undefined : bodies.bodies.get(reply);
+  const clipped = reply !== undefined && state?.body === undefined;
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!clipped && restoreFocus.current) {
+      restoreFocus.current = false;
+      if (document.activeElement === document.body) paragraph.current?.focus({preventScroll:true});
+    }
+  }, [clipped]);
+  return <>
+    <p ref={paragraph} tabIndex={-1} className="history-answer">{historyAnswerText(state?.body ?? item.answer)}{clipped && "…"}</p>
+    {clipped && <Button variant="quiet" type="button" aria-disabled={state?.pending}
+      onClick={event => {
+        if (state?.pending) return;
+        restoreFocus.current = event.detail === 0;
+        void bodies.load(reply);
+      }}>{state?.pending ? "正在读取原文…" : "查看完整回答"}</Button>}
+    {state?.failed && <p role="status">暂时无法读取完整回答，请重试。</p>}
+  </>;
+}
 type Page<T> = { items: T[]; before: number | null };
 const empty = { items: [], before: null };
 const entryKey = ({kind, id}: Entry) => `${kind}:${id}`;
@@ -74,6 +97,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<{ text: string; before: number | null } | null>(null);
   const historicalQuestions = useHistoryQuestionBodies();
+  const historicalAnswers = useHistoryQuestionBodies("answer");
   const focusBack = useRef(false);
   const loadEarlier = useRef<HTMLButtonElement>(null);
   const retryPage = useRef<HTMLButtonElement>(null);
@@ -203,7 +227,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
             ? <QuestionPreview text={item.question} id={item.id}
               state={historicalQuestions.bodies.get(item.id)} load={historicalQuestions.load} />
             : <p className="history-question">{historicalQuestions.bodies.get(item.id)?.body ?? item.question}</p>}
-          {item.answer && <p className="history-answer">{historyAnswerText(item.answer)}</p>}
+          {item.answer && <HistoryAnswer item={item} bodies={historicalAnswers} />}
           {item.resources.length > 0 && <ul aria-label="本轮关联文件">{item.resources.map(ref => (
             <li key={ref.id + "/" + ref.version}>
               <Button variant="quiet" onClick={() => onResource(ref)}>{ref.name}</Button>
