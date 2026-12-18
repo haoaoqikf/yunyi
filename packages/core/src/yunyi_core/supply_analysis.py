@@ -612,7 +612,11 @@ class SupplyAnalyses:
                 serial = _json(exported)
             except (TypeError, ValueError, RecursionError) as exc:
                 raise UserError("工作台结果格式无效。本版未生成结论或导出。") from exc
-            if payload["status"] in {"complete", "partial"} and payload["rows"]:
+            # An empty grouped CSV result is still comparable evidence: it proves
+            # that a previous group's observations no longer match this version.
+            empty_csv_group = (payload.get("domain") == "csv" and payload["status"] == "complete"
+                               and payload["selection"].get("group") and payload["selection"].get("value"))
+            if payload["status"] in {"complete", "partial"} and (payload["rows"] or empty_csv_group):
                 export_data = serial.encode("utf-8")
         except UserError as error:
             payload = {**seed, "status": "failed", "summary": str(error)}

@@ -224,3 +224,25 @@ def test_history_marks_clipped_answer_with_its_own_original_reply(tmp_path, vaul
             app.handlers["history.answer_body"](id=first)
     finally:
         app.close()
+
+
+def test_history_quotes_question_when_search_terms_are_reordered(tmp_path, vault):
+    from yunyi_core.service import Service
+    from yunyi_core.storage import message
+
+    app = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+    try:
+        title = "盐港的新一轮预算核对路线"
+        with app.store.connect() as db:
+            q = message(db, "用户", title)
+            message(db, "云仪", "相关内容已经整理。", reply_to=q)
+            a = message(db, "用户", "打开旧资料")
+            message(db, "云仪", "原始资料含盐港与路线。", reply_to=a)
+        hits = app.handlers["history.search"](query="路线 盐港")["history"]["items"]
+        by_id = {hit["id"]: hit for hit in hits}
+        assert (by_id[q]["match"], by_id[q]["excerpt"]) == ("question", title)
+        assert (by_id[a]["match"], by_id[a]["excerpt"]) == ("answer", "原始资料含盐港与路线。")
+        original, = app.handlers["history.search"](query="预算核对路线")["history"]["items"]
+        assert original["match"] == "question"
+    finally:
+        app.close()

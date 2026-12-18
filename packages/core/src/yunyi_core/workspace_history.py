@@ -44,7 +44,8 @@ def search(db, query="", before=None):
     # query and stored text without moving ranking or pagination out of SQL.
     db.create_function("history_fold", 1, _fold, deterministic=True)
     normalized = _fold(query.strip())
-    terms = json.dumps(normalized.split()[:12], ensure_ascii=False)
+    words = normalized.split()[:12]
+    terms = json.dumps(words, ensure_ascii=False)
     rows = db.execute(_TURNS + """
       , candidates AS (
         SELECT t.*,
@@ -87,12 +88,17 @@ def search(db, query="", before=None):
     """, (normalized, normalized, normalized, terms, normalized, normalized, before, before, before)).fetchall()
     items = []
     for row in rows[:24]:
-        source = (row["filename"] or
-                  (row["matched_title"] if row["score"] == 2 else row["answer"]))
+        # Ranking still favors exact phrases. Select the excerpt separately:
+        # a valid multi-term hit may match the question in a different order.
+        matched_title = row["matched_title"]
+        folded_title = _fold(matched_title).replace(" ", "") if words else ""
+        in_question = bool(words) and all(word in folded_title for word in words)
+        match = "file" if row["filename"] else "question" if in_question else "answer"
+        source = row["filename"] or (matched_title if in_question else row["answer"])
         # Excerpts are plain text, never a second rendered copy of the answer or an internal URI.
         source = " ".join(re.sub(r"resource:[^\s)]+", "", source).split())
         folded_source = _fold(source)
-        start = next((pos for word in normalized.split() if
+        start = next((pos for word in words if
                       (pos := folded_source.find(word)) >= 0), 0)
         if start and not source.isascii():
             # Folding may expand ß or compose accents, so its offsets cannot
@@ -103,7 +109,7 @@ def search(db, query="", before=None):
         excerpt = ("…" if start else "") + source[start:start+139] + ("…" if len(source) > start+139 else "")
         items.append({"kind": row["kind"], "id": row["identity"], "title": row["title"][:280],
                       "updated": row["created"], "turns": row["turns"],
-                      "match": ("file" if row["filename"] else "question" if row["score"] == 2 else "answer"),
+                      "match": match,
                       "excerpt": excerpt, "filename": row["filename"], "reply": row["reply"]})
     return {"history": {"items": items, "before": rows[23]["latest"] if len(rows) > 24 else None}}
 

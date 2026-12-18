@@ -156,6 +156,14 @@ async function main(fixture = "") {
             if (args.action === "open") {
               window.__webEvent({ id: args.id, phase: "loading", url: args.url });
             }
+            if (args.action === "retry" && window.__holdNextWebRetry) {
+              window.__holdNextWebRetry = false;
+              await new Promise(resolve => { window.__releaseWebRetry = resolve; });
+            }
+            if (args.action === "retry" && window.__rejectNextWebRetry) {
+              window.__rejectNextWebRetry = false;
+              throw new Error("预览重试未被接收");
+            }
             return;
           }
           if (command === "startup_snapshot") return null;
@@ -837,8 +845,35 @@ async function main(fixture = "") {
       window.__webEvent({id, phase:"failed"});
     }, start.id);
     await web.getByText("网页加载失败。").waitFor();
-    await web.getByRole("button", {name:"重试"}).click();
+    await page.evaluate(() => { window.__holdNextWebRetry = true; });
+    const reload = web.getByRole("button", {name:/^(重试|刷新|正在重试…)$/});
+    await reload.focus();
+    await reload.press("Enter");
+    await page.waitForFunction(() => typeof window.__releaseWebRetry === "function");
+    let disabledWhilePending;
+    try {
+      await page.keyboard.press("Enter");
+      disabledWhilePending = await reload.getAttribute("aria-disabled");
+      assert(await reload.evaluate(element => element === document.activeElement), "等待期间键盘焦点保持在当前按钮");
+    } finally { await page.evaluate(() => window.__releaseWebRetry()); }
+    await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(id => window.__webSteps.filter(step =>
+      step.id === id && ["retry","reload"].includes(step.action)).length, start.id),1,
+      "原生预览还没接收第一次重试时，重复按键不可再排队一个刷新");
+    assert.equal(disabledWhilePending, "true", "等待接收时要提示操作暂不可重复");
     await page.waitForFunction(id => window.__webSteps.some(step => step.action === "retry" && step.id === id && step.url === "https://example.test/next"), start.id);
+    await page.evaluate(id => window.__webEvent({id, phase:"ready", url:"https://example.test/next", back:true}), start.id);
+    await web.getByRole("button", {name:"刷新",exact:true}).waitFor();
+    await page.evaluate(id => {
+      window.__rejectNextWebRetry = true;
+      window.__webEvent({id, phase:"failed"});
+    }, start.id);
+    await web.getByRole("button", {name:"重试",exact:true}).press("Enter");
+    await web.getByRole("status").getByText("无法完成操作，请重试。", {exact:true}).waitFor();
+    assert.equal(await web.getByRole("button", {name:"重试",exact:true}).getAttribute("aria-disabled"),null,
+      "失败回执也必须释放重试能力");
+
+
     assert.equal(fs.existsSync(handoff), false);
     await web.getByRole("button", {name:"在浏览器中打开"}).click();
     for (let i = 0; !fs.existsSync(handoff) && i < 50; i++) {

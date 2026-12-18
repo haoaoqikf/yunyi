@@ -442,11 +442,13 @@ def project(sources, selection, read):
     base_summary = f"{resource['name']} · {len(filtered)} / {len(input_rows)} 行"
     if filter_col:
         base_summary += f" · {filter_col} = {equal or '（空白）'}"
-    if not measure or not filtered:
+    if not filtered:
+        base_summary += "\n没有匹配的记录。"
+    if not measure:
         cols = [{"key": f"c{i}", "label": label} for i, label in enumerate(headers)]
         rows = [{"key": f"line_{line}", "values": {f"c{i}": _trim(value) or "—" for i, value in enumerate(values)},
                  "evidence": raw_evidence(line, values)} for line, values in filtered[:VISIBLE_ROWS]]
-        result = base_summary + ("\n没有匹配的记录。" if not filtered else "\n原始视图，尚未汇总。")
+        result = base_summary + ("\n原始视图，尚未汇总。" if filtered else "")
         if len(filtered) > len(rows):
             result += f" 界面显示前 {len(rows)} 行，完整内容见原始 CSV。"
         geo = _geo_rows(headers, filtered[:VISIBLE_ROWS]) if not measure and rows else None
