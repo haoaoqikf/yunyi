@@ -57,11 +57,24 @@ async function workflowRecovery(page, {calls, holdResponse, request}) {
   // A user can choose to discard the pending file instead of reselecting it.
   await page.reload();
   await connected();
-  await reminder.click();
+  await editor.evaluate(el => { el.setSelectionRange(2, 5); });
+  const beforeRemove = calls.filter(call=>call.method==="chat.send").length;
+  await reminder.focus();
+  await reminder.press("Enter");
+  assert(await editor.evaluate(el => el === document.activeElement),
+    "用键盘移除唯一待重选附件，焦点应回到草稿输入框");
+  assert.deepEqual(await editor.evaluate(el => [el.selectionStart, el.selectionEnd]),[2,5]);
   assert.equal(await send.isEnabled(),true);
   assert.equal(await editor.inputValue(),"分析这份销售数据");
   await attachments.setInputFiles([csv]);
-  await page.getByRole("button",{name:"移除 恢复验收.csv",exact:true}).waitFor();
+  const attached = page.getByRole("button",{name:"移除 恢复验收.csv",exact:true});
+  await attached.press("Space");
+  await attached.waitFor({state:"detached"});
+  assert(await editor.evaluate(el=>el===document.activeElement), "用空格移除实际附件后可继续编辑");
+  assert.equal(await editor.inputValue(),"分析这份销售数据");
+  assert.equal(calls.filter(call=>call.method==="chat.send").length,beforeRemove);
+  await attachments.setInputFiles([csv]);
+  await attached.waitFor();
   await editor.press("Enter");
   const ws=page.getByRole("region",{name:"数据分析工作空间"});
   await ws.getByText(/恢复验收.csv.*3 \/ 3 行/).first().waitFor();

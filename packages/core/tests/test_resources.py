@@ -504,3 +504,51 @@ def test_retry_requires_every_registered_image_until_original_is_restored(
             assert sum(item["type"] == "image_url" for item in mixed) == 2
         finally:
             app.close()
+
+
+@pytest.mark.parametrize("damage", ["missing", "same-size"])
+def test_sharing_same_verified_original_restores_existing_resource(tmp_path, vault, monkeypatch, damage):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    work = tmp_path / "workspace"
+    work.mkdir()
+    original = b"year,gdp\n2025,14\n"
+    (work / "facts.csv").write_bytes(original)
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.handlers["workspace.configure"](path=str(work))
+        app.trust.grant(0, {key: spec[0] for key, spec in CAPABILITIES.items()})
+
+        def share(text):
+            provider.steps.extend([
+                {"kind": "tool", "name": "share_resource", "args": {"path": "facts.csv"}},
+                {"kind": "text", "text": "原表已附上。"},
+            ])
+            sent = app.handlers["chat.send"](text=text)
+            reply = next(m for m in app.handlers["timeline"]()["messages"] if m["reply_to"] == sent["id"])
+            reference, = reply["resources"]
+            return reference
+
+        first = share("把这份原表附在回复里。")
+        args = {"id": first["id"], "version": first["version"]}
+        saved = app.resources.metadata(first["id"], first["version"])
+        target = app.resources.root / saved["path"]
+        intact = target.stat().st_mtime_ns
+        assert share("再附一次相同的原表。") == first
+        assert target.stat().st_mtime_ns == intact
+
+        if damage == "missing":
+            target.unlink()
+        else:
+            target.write_bytes(original.replace(b"14", b"99"))
+        with pytest.raises(UserError):
+            app.handlers["resource.get"](**args)
+
+        assert share("重新附上同一份原表。") == first
+        checked = app.handlers["resource.get"](**args)
+        assert base64.b64decode(checked["content_base64"]) == original
+        assert target.read_bytes() == original
+        assert app.resources.metadata(first["id"], first["version"])["digest"] == saved["digest"]
+        with app.store.connect() as db:
+            assert db.execute("SELECT count(*) FROM resource_version WHERE id=?", (first["id"],)).fetchone()[0] == 1

@@ -2555,7 +2555,8 @@ export default function App() {
                   <span className="analysis-file-draft" title={draft.name}><Icon name="file" size="small" />{draft.name}</span>
                   <small>需要重新选择</small>
                   <IconButton compact variant="default" icon="close" label={`移除待重新选择的 ${draft.name}`}
-                    onClick={() => {
+                    onClick={event => {
+                      if (event.detail === 0) editor.current?.focus({preventScroll:true});
                       composerRevision.current++;
                       setMissingDrafts(current => current.filter((_, i) => i !== index));
                     }} />
@@ -2567,7 +2568,8 @@ export default function App() {
                     : <span className="analysis-file-draft" title={draft.name}><Icon name="file" size="small" />{draft.name}</span>}
                   <IconButton compact variant="default" icon="close"
                     label={`移除 ${draft.name}`}
-                    onClick={() => {
+                    onClick={event => {
+                      if (event.detail === 0) editor.current?.focus({preventScroll:true});
                       composerRevision.current++;
                       setDrafts((current) => current.filter((_, i) => i !== index));
                     }}

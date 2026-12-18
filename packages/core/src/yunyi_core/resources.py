@@ -139,7 +139,9 @@ class Resources:
                         if (latest is not None and latest["digest"] == digest
                                 and latest["inline_visual"] == int(inline_visual)
                                 and latest["kind"] == kind):
-                            return self._metadata(db, resource_id, latest["version"])
+                            item = self._metadata(db, resource_id, latest["version"])
+                            self._restore_original(item, data)
+                            return item
                         version = (latest["version"] if latest else 0) + 1
                         db.execute(
                             "UPDATE resource SET kind=? WHERE id=?", (kind, resource_id)
@@ -165,6 +167,23 @@ class Resources:
                     target.unlink(missing_ok=True)
                     raise
             return self.metadata(resource_id, version)
+
+    def _restore_original(self, item, data):
+        # Only called after matching incoming bytes to the immutable version's
+        # digest. Reuse ordinary verification, including the bounded range cache.
+        try:
+            self.read(item["id"], item["version"], length=0)
+            return
+        except UserError:
+            expected = f"{item['id']}/{item['version']}.bin"
+            target = self.root / expected
+            if item["path"] != expected or target.resolve() != target:
+                raise
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            self._write(target, data)
+        except OSError as exc:
+            raise UserError("无法恢复这份资源，请检查本地存储。") from exc
 
     def register_for_message(
         self, message_id, data, name, kind=None, media_type=None, source="user"

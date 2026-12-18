@@ -325,6 +325,18 @@ def _near_title(first, second):
             and len(left & right) / len(left | right) >= 0.8)
 
 
+def _same_visible_change(item, other):
+    same_url = item["source"]["url"] == other.get("source", {}).get("url")
+    if same_url:
+        release = _release_identity(item["title"])
+        previous = _release_identity(other["title"])
+        if release and previous and release[0] == previous[0] and release[1] != previous[1]:
+            # A stable release-notes page can announce multiple distinct
+            # versions. Keep the pinned version and surface the newer one.
+            return False
+    return same_url or _near_title(item["title"], other["title"])
+
+
 def _key(title, release=None):
     identity = "\0".join(("release", *release)) if release else _fingerprint(title)
     return "change:" + hashlib.sha256(identity.encode()).hexdigest()[:24]
@@ -760,9 +772,7 @@ class Discovery:
                 if len(additions) >= slots:
                     break
                 if item["id"] not in known and not any(
-                    _near_title(item["title"], old["title"])
-                    or item["source"]["url"] == old.get("source", {}).get("url")
-                    for old in (*shown, *additions)
+                    _same_visible_change(item, old) for old in (*shown, *additions)
                 ):
                     additions.append(item)
             if additions:
