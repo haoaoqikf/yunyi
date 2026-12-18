@@ -647,7 +647,7 @@ class SupplyAnalyses:
             raise UserError("一次只创建一个工作台，请分别提交不同类型的材料。")
         kind = matched[0] if matched else None
         if type(id) is int and files is not None:
-            if (result := self._revise_domain(id, text, new_uploads=files)) is not None:
+            if (result := self._revise_domain(id, text, new_uploads=files, expected=version)) is not None:
                 return result
         if kind:
             domain = self.domains.get(kind)
@@ -748,6 +748,8 @@ class SupplyAnalyses:
                 append_matches = getattr(domain, "append_matches", lambda _text: False)
                 if not getattr(domain, "ACCEPTS_APPEND", False) or not append_matches(text):
                     return None
+                if expected is not None and row["version"] != expected:
+                    raise UserError("工作台已更新，请查看最新版本后重试。")
                 batch = _uploaded_files(new_uploads, getattr(domain, "SUPPORTED", SUPPORTED))
                 if kind == "csv":
                     batch = csv_workspace.validate_upload(batch, previous)

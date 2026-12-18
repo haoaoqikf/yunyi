@@ -2242,8 +2242,8 @@ export default function App() {
             <h2>表格分析</h2>
             {tableAnswer ? <MessageContent message={tableAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={focusedPreview} resources={tableAnswer.resources} onOpen={contentHost.openResource}
-              />
-              : tableQuestion.status === "失败" && failedFollowUp(tableQuestion)}
+              /> : null}
+            {tableQuestion.status === "失败" && failedFollowUp(tableQuestion)}
           </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
         <div className="scene-base" hidden={!baseVisible}>
@@ -2264,9 +2264,8 @@ export default function App() {
           response={showFollowQuestion && !localAnalysisReply && (presentableReply(followAnswer) || hasLiveResult || showFollowQuestion.status === "失败") && <section className="workspace-follow-answer" aria-label="当前追问">
             {followAnswer ? <MessageContent message={followAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={!transcript && !focusedPreview && !utility && panel === "对话"} resources={followAnswer.resources}
-              onOpen={contentHost.openResource} />
-              : showFollowQuestion.status === "失败" ? failedFollowUp(showFollowQuestion)
-              : null}
+              onOpen={contentHost.openResource} /> : null}
+            {showFollowQuestion.status === "失败" && failedFollowUp(showFollowQuestion)}
           </section>} /></WorkspaceReveal>}
           <section
             className="thread" data-transcript={transcript || undefined} hidden={!threadVisible}

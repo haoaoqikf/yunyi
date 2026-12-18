@@ -102,6 +102,28 @@ async function workflowRecovery(page, {calls, holdResponse, request}) {
   assert.equal(calls.filter(call=>call.method==="chat.send" && call.params.text===question).length,1);
   console.log("PASS 工作台就地重试原问题，同一组件和筛选保持");
 
+  const interruptedQuestion = "再解释一下样本范围为什么要一致？";
+  await ask(interruptedQuestion);
+  const partial = follow.getByText("这段来自断线前已经收到的内容。", {exact:true});
+  await partial.waitFor();
+  let interrupted;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const cutoff = await request({version:1,kind:"request",id:randomUUID(),method:"timeline",params:{}});
+    interrupted = cutoff.result.messages.find(message=>message.role==="用户" && message.body===interruptedQuestion);
+    if (interrupted?.status === "失败") break;
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  assert.equal(interrupted?.status, "失败");
+  assert.equal(interrupted.detail.partial?.body, "这段来自断线前已经收到的内容。");
+  await retry.waitFor({timeout:3500}).catch(() => assert.fail("追问返回部分结果后失败，必须能在原处重试"));
+  await retry.focus();
+  await retry.press("Enter");
+  await follow.getByText("已补齐上次断线后的完整结论。",{exact:true}).waitFor();
+  assert.equal(await partial.count(),0);
+  assert(await filtered.isVisible());
+  assert.equal(calls.filter(call=>call.method==="chat.retry" && call.params.id===interrupted.id).length, 1);
+  console.log("PASS 真实流式连接中断后保留半成品，并在工作台内重试原追问");
+
   const originalText = "附注：旧说明；单位是元。";
   const clipText = "请核对这张图里的两笔金额";
   const expected = `附注：${clipText}；单位是元。`;

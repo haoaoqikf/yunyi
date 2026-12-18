@@ -3,6 +3,7 @@
 import argparse
 import importlib
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -281,6 +282,9 @@ def main():
             "已保留查找历史和对比的两个要求。",
             {"kind": "http_error", "status": 400},
             "已在原筛选条件下补齐这条追问。",
+            {"kind": "cutoff", "text": "这段来自断线前已经收到的内容。",
+             "await_cutoff": lambda: time.sleep(0.6)},
+            "已补齐上次断线后的完整结论。",
         ]
     elif args.intent_workspace:
         responses = [
@@ -292,6 +296,11 @@ def main():
             {"kind":"tool", "name":"present_workspace", "args":{"view":"sources"}},
             "这条数据的出处可以在当前工作台核对。",
             "十二月的原表金额为 150。",
+            *([] if os.getenv("YUNYI_INTENT_BASELINE") == "1" else [
+                {"kind": "cutoff", "text": "原表中有三条数据已经核对。",
+                 "await_cutoff": lambda: time.sleep(0.6)},
+                "已完成原表核对。",
+            ]),
             "护城河是企业抵抗竞争的能力。",
         ]
     elif args.scroll_performance:

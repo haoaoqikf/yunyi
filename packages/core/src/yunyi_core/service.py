@@ -755,7 +755,8 @@ class Service:
         if structured_files is not None:
             if attachments:
                 raise UserError("本地分析来源不能和其他附件混用，且需要有效的分析问题。")
-            return self.supply_analyses.from_chat(text, id=structured_id, files=structured_files)
+            return self.supply_analyses.from_chat(text, id=structured_id, files=structured_files,
+                                                   version=structured_version)
         scene = None
         if work_scene_id is not None:
             with self.store.connect() as db:

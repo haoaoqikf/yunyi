@@ -836,6 +836,29 @@ THIN_VISUAL_GUIDANCE = ("\n纯文字足够就直接写；有核实数据且图�
                         "缺失值用 null；不要编造数据。")
 
 
+TERMINAL_VISUAL_GUIDANCE = ("\n普通问题直接回答。有核实数据且一张图更清楚时，"
+                            "主动用 deliver_visual 一次返回简短结论与单图。"
+                            "图需 type、kind、title、x/y.label、categories、series(label/values)。"
+                            "缺失值用 null，不编造数据。")
+
+
+def terminal_visual_output(turn):
+    def deliver_visual(title: str, layout: dict, summary: Annotated[str, Field(min_length=1, max_length=500)]) -> str:
+        """交付一张已经核实的统计图和简短结论。"""
+        body = summary.strip()
+        title = " ".join(title.split())[:60]
+        if not body or not title or layout.get("type") != "chart":
+            raise ModelRetry("需要清楚的标题、结论及一张有效统计图，或改用纯文字。")
+        issues = []
+        chart = normalized_component({"type": "panel", "title": title, "layout": layout}, issues=issues)
+        if chart is None or issues:
+            raise ModelRetry("统计图未通过校验：" + "；".join(issues)[:300] + "。可修正图形或用纯文字回答。")
+        turn.group_finished = True
+        return wire_with_components(body, [{**chart, "after": len(body)}], [])
+
+    return ToolOutput(deliver_visual, name="deliver_visual", max_retries=1)
+
+
 def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, targets=(),
                              diagram_web_allowed=True, thin=False):
     async def deliver_visual(

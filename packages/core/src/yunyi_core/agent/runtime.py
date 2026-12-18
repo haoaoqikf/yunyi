@@ -71,7 +71,7 @@ from ..visual_workspace import automatic_chart_plan, compile_numeric_plan, exten
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
 from .visual_delivery import (
-    THIN_VISUAL_GUIDANCE,
+    TERMINAL_VISUAL_GUIDANCE, THIN_VISUAL_GUIDANCE, terminal_visual_output,
     CHART_STYLE_GUIDANCE, FIGURE_PLACEMENT_GUIDANCE, MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
     REPORT_MARK, chart_group_output, chart_group_size, choose_missing_visual, diagram_blocks, no_visual_requested, progressive_chart_group,
     recover_visual, register_visual_delivery, register_visual_workspace, repair_diagram, required_chart_source,
@@ -408,7 +408,8 @@ class Runtime:
         inquiry = capability_state.question_kind(request) is not None
         instructions = self.instructions(budget.compact, small_window=small_window)
         return (instructions + self._web_research_instructions(request, budget.compact, inquiry, small_window)
-                + (THIN_VISUAL_GUIDANCE if small_window and not inquiry else ""))
+                + ((TERMINAL_VISUAL_GUIDANCE if budget.window <= 8192 else THIN_VISUAL_GUIDANCE)
+                   if small_window and not inquiry else ""))
 
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
                audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None,
@@ -514,6 +515,10 @@ class Runtime:
         use_group = group_size != 0
         explicit_batch_source = required_chart_source(requested) if use_group else ""
         outputs = [str, DeferredToolRequests]
+        terminal_visual = (semantic_visual and thin_visual and visual_budget.window <= 8192
+                           and not no_visual_requested(requested))
+        if terminal_visual:
+            outputs.append(terminal_visual_output(visual_turn))
         metric_operations = requested_operations(requested) if (
             not inquiry and not compact and not visual and not no_external and not native_panel
             and not use_group and not targets and not has_controls and not audio_task
@@ -567,7 +572,8 @@ class Runtime:
                    else VISUAL_FOCUS if visual and not compact else "")
                 + (MATRIX_GUIDANCE if not inquiry and not visual and (not small_window or native_panel or targets) else "")
                 + (WEB_GUIDANCE if allow_visual_web else "")
-                + ((THIN_VISUAL_GUIDANCE if thin_visual else semantic_guidance) if semantic_visual else "")
+                + ((TERMINAL_VISUAL_GUIDANCE if terminal_visual else
+                     THIN_VISUAL_GUIDANCE if thin_visual else semantic_guidance) if semantic_visual else "")
                 + self._web_research_instructions(requested, compact, inquiry, small_window)
                 + ("\n本轮只用本轮或已有登记数据，不搜索、不抓取公开网页，也不要用终端联网。" if no_external else "")
                 + ("\n用户指定了用于统计的公开接口。真实读取后，若请求是该数据的独立计算，"
@@ -586,7 +592,7 @@ class Runtime:
             capabilities=capabilities,
         )
         tools.register(agent, ctx, history_only=compact or inquiry)
-        if semantic_visual and not explicit_batch_source:
+        if semantic_visual and not explicit_batch_source and not terminal_visual:
             register_visual_delivery(agent, visual_turn, request=requested, resources=self.resources,
                                      run=run, budget=visual_budget, token=cancellation_token, targets=targets,
                                      diagram_web_allowed=diagram_web_allowed, thin=thin_visual)

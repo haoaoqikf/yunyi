@@ -75,7 +75,8 @@ def test_context_exhaustion_after_valid_chart_keeps_it_visible(tmp_path, vault, 
                                    "categories": ["第一周", "第二周"],
                                    "series": [{"label": "订单", "values": [3, 5]}]},
     }}
-    with harness(tmp_path, vault, steps=[chart], context_window=8192) as (app, provider):
+    # 32K still uses a continuing function tool; 8K has a terminal output.
+    with harness(tmp_path, vault, steps=[chart], context_window=32768) as (app, provider):
         app.discovery.changed = lambda: None
         app.send("订单第一周 3 单，第二周 5 单；看看变化。")
         reply = app.timeline()["messages"][-1]
@@ -340,15 +341,20 @@ def test_small_model_can_choose_a_checked_chart_without_being_asked(tmp_path, va
         "series": [{"label": "甲", "values": [10, 15] if valid else [10, 15, 20]},
                    {"label": "乙", "values": [20, 25]}],
     }
-    steps = [{"kind": "tool", "name": "deliver_visual", "args": {"title": "两组变化", "layout": layout}},
+    args = {"title": "两组变化", "layout": layout}
+    if window == 8192:
+        args["summary"] = "以上是对照结果。"
+    steps = [{"kind": "tool", "name": "deliver_visual", "args": args},
              {"kind": "text", "text": "以上是对照结果。"}]
     with harness(tmp_path, vault, steps=steps, context_window=window) as (app, provider):
         app.discovery.changed = lambda: None
         app.handlers["chat.send"](text="比较甲乙两组，甲在2022年是10、2023年是15，乙分别是20和25。")
         wire = [row["body"] for row in provider.requests if row["body"].get("stream")]
-        assert len(wire) == 2
+        assert len(wire) == (1 if window == 8192 and valid else 2)
         tool = next(tool["function"] for tool in wire[0]["tools"] if tool["function"]["name"] == "deliver_visual")
-        assert set(tool["parameters"]["properties"]) == {"title", "layout"}
+        expected_fields = {"title", "layout", "summary"} if window == 8192 else {"title", "layout"}
+        assert set(tool["parameters"]["properties"]) == expected_fields
+        assert any(t["function"]["name"] == "read_history" for t in wire[0]["tools"])
         assert len(json.dumps(tool, ensure_ascii=False).encode()) < 1000
         reply = app.handlers["timeline"]()["messages"][-1]
         assert "以上是对照结果。" in reply["body"]
@@ -357,7 +363,10 @@ def test_small_model_can_choose_a_checked_chart_without_being_asked(tmp_path, va
         if valid:
             assert parts[0]["layout"]["series"][0]["values"] == [10, 15]
         else:
-            assert "已校验并交付" not in json.dumps(wire[1]["messages"], ensure_ascii=False)
+            retry_messages = json.dumps(wire[1]["messages"], ensure_ascii=False)
+            assert "已校验并交付" not in retry_messages
+            if window == 8192:
+                assert "统计图未通过校验" in retry_messages
 
 
 def test_budget_counts_duplicate_standing_instructions_only_once():

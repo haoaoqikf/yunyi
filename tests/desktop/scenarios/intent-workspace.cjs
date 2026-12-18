@@ -136,6 +136,21 @@ async function intentWorkspace(page, holdResponse, calls) {
   assert(await readerElement.evaluate(el=>el.isConnected),"同一张表的解释不重挂表格");
   assert.equal(calls.findLast(call=>call.method==="chat.send").params.table_context.months,3);
   await capture("06-table-with-analysis");
+  if (!baseline) {
+    const tableFollow = tableView.getByRole("region",{name:"表格分析"});
+    await sent("解释这张表里各月原始数据的统计口径")();
+    const partialTable = tableFollow.getByText("原表中有三条数据已经核对。", {exact:true});
+    await partialTable.waitFor();
+    const recoverTable = tableFollow.getByRole("button",{name:"重试当前追问"});
+    await recoverTable.waitFor({timeout:5000}).catch(() => assert.fail("CSV 原表里的中断结果必须能在原处重试"));
+    assert(await partialTable.isVisible());
+    await recoverTable.focus();
+    await recoverTable.press("Enter");
+    await tableFollow.getByText("已完成原表核对。", {exact:true}).waitFor();
+    assert.equal(await partialTable.count(),0);
+    assert(await readerElement.evaluate(el=>el.isConnected));
+    await tableView.getByLabel("日期筛选").getByText(/2026-10 至 2026-12/).waitFor();
+  }
   await sent("护城河是什么意思？")();
   await thread.getByText("护城河是企业抵抗竞争的能力。").waitFor();
   assert.equal(await tableView.isVisible(),false);

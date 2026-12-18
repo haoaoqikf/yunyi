@@ -423,3 +423,55 @@ def test_csv_workbench_large_ratio_survives_valid_mixed_currency_input(tmp_path,
         assert not saved.get("visual")
     finally:
         app.close()
+
+
+def test_csv_upload_replacement_respects_the_version_shown_in_workbench(tmp_path, vault):
+    from base64 import b64encode
+    from hashlib import sha256
+
+    from yunyi_core.service import Service
+
+    def upload(name, value):
+        raw = f"地区,数额\n华东,{value}\n".encode()
+        return [{"name": name, "content_base64": b64encode(raw).decode()}], sha256(raw).hexdigest()
+
+    original, original_hash = upload("v1.csv", 10)
+    newer, newer_hash = upload("v2.csv", 20)
+    candidate, candidate_hash = upload("v3.csv", 30)
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    app.discovery.changed = lambda: None
+    try:
+        send = app.handlers["chat.send"]
+        workspace_id = send(text="打开 CSV 工作台", structured_files=original)["structured"]
+        first = _wait_for_workspace(app.supply_analyses, workspace_id)
+        sent = send(text="更新 CSV", structured_id=workspace_id, structured_version=first["version"],
+                    structured_files=newer)
+        assert sent["structured"] == workspace_id
+        second = _wait_for_workspace(app.supply_analyses, workspace_id)
+        assert second["version"] == first["version"] + 1
+        assert second["rows"][0]["values"]["c1"] == "20"
+        assert second["evidence"][0]["sha256"] == newer_hash
+
+        def counts():
+            with app.store.connect() as db:
+                return [db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                        for table in ("message", "resource", "supply_analysis_version")]
+
+        before = counts()
+        with pytest.raises(UserError, match="工作台已更新"):
+            send(text="更新 CSV", structured_id=workspace_id, structured_version=first["version"],
+                 structured_files=candidate)
+        assert counts() == before
+        assert _wait_for_workspace(app.supply_analyses, workspace_id) == second
+
+        assert send(text="更新 CSV", structured_id=workspace_id, structured_version=second["version"],
+                    structured_files=candidate)["structured"] == workspace_id
+        third = _wait_for_workspace(app.supply_analyses, workspace_id)
+        assert third["version"] == second["version"] + 1
+        assert third["rows"][0]["values"]["c1"] == "30"
+        assert third["evidence"][0]["sha256"] == candidate_hash
+        old = app.handlers["structured.get"](id=workspace_id, version=first["version"])["structuredAnalyses"][0]
+        assert old["rows"][0]["values"]["c1"] == "10"
+        assert old["evidence"][0]["sha256"] == original_hash
+    finally:
+        app.close()
