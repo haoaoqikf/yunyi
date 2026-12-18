@@ -177,6 +177,17 @@ class Config:
             lines.append(f"- {view['label']}（{view['name']}）：{detail}")
         return "当前配置：\n" + "\n".join(lines[:limit])
 
+    def form_ref(self, item):
+        # Plain settings are versioned by audit identity, not by value: undo
+        # or changing A → B → A still invalidates a card opened before B.
+        if item.secret:
+            return None
+        with self.store.connect() as db:
+            revision = db.execute(
+                "SELECT COALESCE(MAX(id),0) FROM config_change WHERE item=?", (item.name,),
+            ).fetchone()[0]
+        return f"config-change:{revision}"
+
     def history(self, limit=20):
         with self.store.connect() as db:
             return [

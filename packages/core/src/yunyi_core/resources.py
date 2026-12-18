@@ -276,7 +276,11 @@ class Resources:
                 raise UserError("资源超过 100 MB。")
             data = target.read_bytes()
         key = "file:" + os.path.normcase(str(target))
-        ref = self.register(data, name or target.name, source=source, source_key=key)
+        # The optional label changes what users see, not the type or bytes of
+        # the source file. Keep typed previews even for an extensionless label.
+        media_type = _clean_media_type(None, target.name)
+        ref = self.register(data, name or target.name, kind=infer_kind(target.name, media_type),
+                            media_type=media_type, source=source, source_key=key)
         if run is not None:
             self.attach_run(run, ref["id"], ref["version"])
         return ref

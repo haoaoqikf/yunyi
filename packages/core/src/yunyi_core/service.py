@@ -602,6 +602,10 @@ class Service:
                     if item.secret
                     else "这项配置不需要安全输入。"
                 )
+            if not item.secret and row["ref"] != self.config.form_ref(item):
+                self.surfaces.finish(row["id"], "已过期", "配置已变化，请重新打开表单。")
+                self.emit("timeline", {})
+                return False
             result = self.config.set(item.name, value, origin="用户")
             body = (
                 f"已保存{item.label}。"

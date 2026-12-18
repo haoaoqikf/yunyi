@@ -186,3 +186,49 @@ def test_latest_config_undo_logs_once_and_replay_cannot_restore_new_value(tmp_pa
         assert app.handlers["config.history"]()["items"] == history
     finally:
         app.close()
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_pending_directory_form_cannot_overwrite_a_newer_setting(tmp_path, vault, monkeypatch, legacy):
+    from support import harness
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "_poll", lambda self: None)
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    prior = make_dir(tmp_path, "first")
+    latest = make_dir(tmp_path, "second")
+    outdated = make_dir(tmp_path, "outdated")
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        set_directory = app.handlers["workspace.configure"]
+        set_directory(path=str(prior))
+
+        def request_form():
+            provider.steps.extend([
+                {"kind": "tool", "name": "request_config", "args": {"item": "local_workspace"}},
+                {"kind": "text", "text": "请选择目录。"},
+            ])
+            item = app.handlers["chat.send"](text="修改默认工作目录")["id"]
+            return next(row for row in app.handlers["timeline"]()["surfaces"]
+                        if row["kind"] == "config" and row["message"] == item)
+
+        old = request_form()
+        if legacy:
+            # An already-persisted pre-upgrade form has no settings basis.
+            with app.store.connect() as db:
+                db.execute("UPDATE surface SET ref=NULL WHERE id=?", (old["id"],))
+        set_directory(path=str(latest))
+        set_directory(path=str(prior))  # returning to the same value still changed revision
+        fresh = request_form()
+        act = app.handlers["surface.act"]
+        denied = act(id=old["id"], revision=old["revision"], action="submit", value=str(outdated), via="form")
+        assert denied["applied"] is False
+        assert denied["surface"]["state"] == "已过期"
+        assert denied["surface"]["outcome"] == "配置已变化，请重新打开表单。"
+        assert app.config.get("local_workspace")["value"] == str(prior.resolve())
+
+        applied = act(id=fresh["id"], revision=fresh["revision"], action="submit", value=str(latest), via="form")
+        assert applied["applied"] is True
+        assert applied["surface"]["state"] == "已完成"
+        assert app.config.get("local_workspace")["value"] == str(latest.resolve())
+        assert not any(outdated.name == Path(row["new"]).name for row in app.config.history())

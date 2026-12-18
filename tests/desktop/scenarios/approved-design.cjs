@@ -40,13 +40,33 @@ async function approvedDesign(page) {
   assert.equal(await chart.getAttribute("aria-valuenow"), "20");
   await chart.blur();
   await reply.getByRole("heading",{ name:"为什么差距越拉越大？"}).waitFor();
-  const lane = await figure.evaluate((el) => [
-    el.getBoundingClientRect().width,
-    el.getBoundingClientRect().left - document.querySelector(".composer").getBoundingClientRect().left,
-    document.querySelector(".toolbar").getBoundingClientRect().height,
-    document.querySelector(".composer").getBoundingClientRect().height,
-  ]);
-  assert(lane[0] === 736 && Math.abs(lane[1]) <= 1 && lane[2] === 48 && lane[3] >= 48, `桌面布局：${lane}`);
+  await figure.getByRole("button",{name:"展开图表"}).press("Enter");
+  const expanded = page.locator("aside.resource-panel");
+  await expanded.getByRole("tab",{name:"数据",exact:true}).press("Enter");
+  await expanded.getByRole("table",{name:"图表数据"}).waitFor();
+  await expanded.getByRole("button",{name:"收起",exact:true}).press("Enter");
+  await figure.waitFor();
+  assert.equal(await figure.getByRole("table",{name:"图表数据"}).count(),1,
+    "从趋势对比的‘数据’返回正文，当前的数据阅读状态应保留");
+  await figure.getByRole("button",{name:"展开图表"}).press("Enter");
+  await expanded.getByRole("tab",{name:"数据",exact:true}).waitFor();
+  assert.equal(await expanded.getByRole("tab",{name:"数据",exact:true}).getAttribute("aria-selected"),"true",
+    "再次展开应进入刚读的数据页");
+  await expanded.getByRole("tab",{name:"趋势",exact:true}).press("Enter");
+  await expanded.getByRole("slider",{name:"查看年份数据"}).waitFor();
+  await expanded.getByRole("button",{name:"收起",exact:true}).press("Enter");
+  await figure.waitFor();
+  assert.equal(await figure.getByRole("table",{name:"图表数据"}).count(),0);
+  console.log("PASS 趋势对比的数据/趋势视图在正文、展开、收起之间连续");
+  const lane = await figure.evaluate(el => {
+    const card = el.closest(".reply-section-figures").getBoundingClientRect();
+    const drawing = el.getBoundingClientRect();
+    const entry = document.querySelector(".composer").getBoundingClientRect();
+    return {width:card.width, alignment:card.left-entry.left, drawingInside:drawing.left>=card.left && drawing.right<=card.right,
+      toolbar:document.querySelector(".toolbar").getBoundingClientRect().height, entry:entry.height};
+  });
+  assert(lane.width === 736 && Math.abs(lane.alignment) <= 1 && lane.drawingInside && lane.toolbar === 48 && lane.entry >= 48,
+    `桌面布局：${JSON.stringify(lane)}`);
   await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});
   const lastParagraph = await reply.getByText("按固定年化收益率计算，不追加投入，不计税费。",{exact:true}).boundingBox();
   const composer = await page.locator(".composer").boundingBox();

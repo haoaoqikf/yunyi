@@ -73,6 +73,7 @@ def request(ctx, spec, note=""):
         "model",
         ctx.question,
         payload,
+        ref=ctx.config.form_ref(spec),
         # 凭据输入需要独立注意力，其余配置就地填写。
         container=surface_policy.config(payload["form_type"]),
     )

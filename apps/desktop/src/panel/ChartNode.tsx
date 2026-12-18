@@ -934,7 +934,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
           toggle={() => setReadoutOpen((open) => !open)} />
       </figcaption>}
       {comparison && preview ? (
-        <Tabs className="trend-preview-tabs" defaultValue="trend">
+        <Tabs className="trend-preview-tabs" value={readoutOpen ? "data" : "trend"}
+          onValueChange={value => setReadoutOpen(value === "data")}>
           <TabsList aria-label="资产增长明细视图">
             <TabsTrigger value="trend">趋势</TabsTrigger>
             <TabsTrigger value="data">数据</TabsTrigger>

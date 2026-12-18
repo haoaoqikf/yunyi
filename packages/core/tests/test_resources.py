@@ -552,3 +552,42 @@ def test_sharing_same_verified_original_restores_existing_resource(tmp_path, vau
         assert app.resources.metadata(first["id"], first["version"])["digest"] == saved["digest"]
         with app.store.connect() as db:
             assert db.execute("SELECT count(*) FROM resource_version WHERE id=?", (first["id"],)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("alias", ["季度报告", "季度报告.txt"])
+def test_sharing_pdf_with_display_name_keeps_pdf_preview(tmp_path, vault, monkeypatch, alias):
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    work = tmp_path / "workspace"
+    work.mkdir()
+    writer = PdfWriter()
+    writer.add_blank_page(width=96, height=96)
+    buffer = BytesIO()
+    writer.write(buffer)
+    original = buffer.getvalue()
+    (work / "report.pdf").write_bytes(original)
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.handlers["workspace.configure"](path=str(work))
+        app.trust.grant(0, {key: spec[0] for key, spec in CAPABILITIES.items()})
+        provider.steps.extend([
+            {"kind": "tool", "name": "share_resource", "args": {"path": "report.pdf", "name": alias}},
+            {"kind": "text", "text": "已附报告。"},
+        ])
+        sent = app.handlers["chat.send"](text="把现有 PDF 用指定名称附上。")
+        reply = next(m for m in app.handlers["timeline"]()["messages"] if m["reply_to"] == sent["id"])
+        ref, = reply["resources"]
+        assert ref["name"] == alias
+        assert ref["kind"] == "pdf"
+        fetched = app.handlers["resource.get"](id=ref["id"], version=ref["version"])
+        assert fetched["resource"]["media_type"] == "application/pdf"
+        assert base64.b64decode(fetched["content_base64"]) == original
+        opened = app.handlers["workspace.open_content"](
+            text="打开这个 PDF", kind="document", target={"kind": "resource", "id": ref["id"], "version": ref["version"]},
+        )
+        assert opened["target"] == {"kind": "resource", "resource": ref}
