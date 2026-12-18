@@ -200,6 +200,11 @@ async function main(fixture = "") {
         const back = history.getByRole("button", {name:"返回列表",exact:true});
         await back.waitFor();
         await history.locator(".history-answer").filter({hasText:"分页验收正文。"}).waitFor();
+        const shown = await history.locator(".history-answer").innerText();
+        assert.doesNotMatch(shown,/yunyi-report|"figures":/,"历史预览不能展示内部排版协议");
+        assert.match(shown,/实际结论保留。/);
+        assert.match(shown,/原说明保留。/);
+        assert.match(shown,/<!-- yunyi-figures: 此行是代码示例 -->/);
         assert(await back.evaluate(el=>el===document.activeElement), "进入详情应着陆在返回按钮");
         await page.keyboard.press("Enter");
         await trigger.waitFor();

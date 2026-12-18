@@ -202,33 +202,37 @@ def _panel_outline(card, limit, terms):
                              for axis in (x, y) if axis.get("label"))
             head.append(label)
             for s in node["series"]:
+                prefix = f'{s["label"]}｜' if len(node["series"]) > 1 else ""
+                # Rows can be independently excerpted; keep each value's
+                # series on the same line, rather than in a separate header.
                 if "points" in s:
-                    pairs.extend(f"{point[0]}｜{point[1]}" for point in s["points"])
+                    pairs.extend(f"{prefix}{point[0]}｜{point[1]}" for point in s["points"])
                 elif isinstance(s.get("values"), list):
-                    pairs.extend(f"{label}｜{value}" for label, value in zip(node.get("categories", []), s["values"]))
+                    pairs.extend(f"{prefix}{label}｜{value if value is not None else '暂无数据'}"
+                                 for label, value in zip(node.get("categories", []), s["values"]))
                 elif isinstance(s.get("values"), dict):
                     head.append(f'{s["label"]}：按参数由表达式计算')
                 elif "cells" in s:
-                    pairs.extend(f'{node["categories"][column]}｜{node["yCategories"][row]}｜{value}'
+                    pairs.extend(f'{prefix}{node["categories"][column]}｜{node["yCategories"][row]}｜{value}'
                                  for column, row, value in s["cells"])
                 elif "boxes" in s:
                     head.append("类别｜下须｜Q1｜中位数｜Q3｜上须")
-                    pairs.extend("｜".join([category, *map(str, box)])
+                    pairs.extend(prefix + "｜".join([category, *map(str, box)])
                                  for category, box in zip(node["categories"], s["boxes"]))
                 elif "links" in s:
                     labels = node["graphNodes"]
-                    pairs.extend(f"{labels[src]}｜{labels[dest]}｜{weight}" for src, dest, weight in s["links"])
+                    pairs.extend(f"{prefix}{labels[src]}｜{labels[dest]}｜{weight}" for src, dest, weight in s["links"])
                 elif "tree" in s:
-                    def leaves(entries, prefix=""):
+                    def leaves(entries, parent=""):
                         for item in entries:
-                            path = f'{prefix}/{item["label"]}' if prefix else item["label"]
+                            path = f'{parent}/{item["label"]}' if parent else item["label"]
                             if item.get("children"):
                                 yield from leaves(item["children"], path)
                             else:
-                                yield f'{path}｜{item["value"]}'
+                                yield f'{prefix}{path}｜{item["value"]}'
                     pairs.extend(leaves(s["tree"]))
                 elif "samples" in s:
-                    pairs.extend(str(value) for value in s["samples"])
+                    pairs.extend(f"{prefix}{value}" for value in s["samples"])
         elif kind in ("timeline", "disclosure"):
             textual = True
             pairs.extend(item["label"] + ("｜" + item["detail"] if item.get("detail") else "")

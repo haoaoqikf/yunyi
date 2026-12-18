@@ -48,6 +48,52 @@ def test_csv_workbench_distinguishes_empty_group_from_literal_placeholder(tmp_pa
     finally:
         app.close()
 
+def test_csv_workbench_distinguishes_equal_clipped_source_categories(tmp_path, vault):
+    from base64 import b64encode
+    from hashlib import sha256
+
+    from yunyi_core.service import Service
+
+    prefix = "甲" * 62
+    duplicate_tail = "两个来源项目拥有完全相同的一长段结尾"
+    groups = [prefix + "北城", prefix + "南城", prefix + "（A）" + duplicate_tail,
+              prefix + "（B）" + duplicate_tail, "甲" * 59 + "…"]
+    raw = ("项目,实绩\n" + "".join(f"{group},{i}\n" for i, group in enumerate(groups, 1))).encode()
+    options = {**initial_selection(""), "group": "项目", "value": "实绩"}
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    app.discovery.changed = lambda: None
+    try:
+        opened = app.handlers["chat.send"](text="打开 CSV 工作台", structured_files=[
+            {"name": "projects.csv", "content_base64": b64encode(raw).decode()},
+        ])
+        workspace_id = opened["structured"]
+        original = _wait_for_workspace(app.supply_analyses, workspace_id)
+
+        def update(version, payload):
+            app.handlers["structured.action"](id=workspace_id, version=version, action="csv_view", payload=payload)
+            current = _wait_for_workspace(app.supply_analyses, workspace_id)
+            return app.handlers["structured.get"](id=workspace_id, version=current["version"])["structuredAnalyses"][0]
+
+        saved = update(original["version"], options)
+        rows = saved["rows"]
+        labels = [row["values"]["group"] for row in rows]
+        assert len(set(labels)) == 5 and all(len(label) <= 60 for label in labels)
+        assert labels[0].endswith("北城") and labels[1].endswith("南城")
+        assert labels[3].endswith("（1）")  # Same prefix and suffix still need distinct labels.
+        assert labels[-1] == groups[-1]
+        assert [row["values"]["value"] for row in rows] == ["1", "2", "3", "4", "5"]
+        assert [row["key"] for row in rows] == [sha256(group.encode()).hexdigest() for group in groups]
+        assert [row["evidence"][0]["locator"] for row in rows] == [f"CSV 第 {i} 行" for i in range(2, 7)]
+        assert all(row["evidence"][0]["sha256"] == sha256(raw).hexdigest() for row in rows)
+        assert "实绩合计：15" in saved["summary"]
+        assert not saved.get("visual")  # Long source labels still follow the chart width guard.
+        current = update(saved["version"], {**options, "filter": "项目", "equals": groups[3]})
+        assert [row["key"] for row in current["rows"]] == [rows[3]["key"]]
+        assert current["rows"][0]["values"]["value"] == "4"
+    finally:
+        app.close()
+
+
 def test_filter_unique_value_in_current_frozen_csv():
     batch = [{"suffix": ".csv", "resource": {"id": "sample", "version": 1}}]
     read = lambda _: "地区,交接点,数额\n华东,东门,10\n华北,华东,20\n华东,南仓,28".encode()

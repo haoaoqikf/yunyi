@@ -42,7 +42,12 @@ if "--cache-pressure" in sys.argv:
 
 if "--history-pagination" in sys.argv:
     for number in range(1, 53):
-        reply("分页验收正文。", goal=f"分页验收记录 {number:02d}")
+        body = "分页验收正文。"
+        if number == 1:
+            body = ('<!-- yunyi-report -->\n\n分页验收正文。\n\n'
+                    '<!-- yunyi-figures:{"figures":["验收图"],"layout":"lead","takeaway":"实际结论保留。","note":"原说明保留。"} -->'
+                    '\n\n```text\n<!-- yunyi-figures: 此行是代码示例 -->\n```')
+        reply(body, goal=f"分页验收记录 {number:02d}")
     print(json.dumps({"historyPagination": True}))
     sys.exit(0)
 

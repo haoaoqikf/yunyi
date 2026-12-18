@@ -1,6 +1,6 @@
 """Read-only CSV projections over immutable local source revisions."""
 import csv
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 import hashlib
@@ -237,6 +237,29 @@ def _trim(value, limit=180):
     return value if len(value) <= limit else value[:limit - 1] + "…"
 
 
+def _group_labels(categories, blank_label):
+    """Disambiguate visually colliding elisions without changing source keys."""
+    limit, tail = 60, 12
+    labels = {category: _trim(category, limit) if category else blank_label for category in categories}
+    collisions = Counter(labels.values())
+    used = set(labels.values())
+    for category, label in labels.items():
+        if len(category) <= limit or collisions[label] < 2:
+            continue
+        suffix = ""
+        index = 1
+        while True:
+            prefix = limit - tail - len(suffix) - 1
+            candidate = f"{category[:prefix]}…{category[-tail:]}{suffix}"
+            if candidate not in used:
+                break
+            suffix = f"（{index}）"
+            index += 1
+        used.add(candidate)
+        labels[category] = candidate
+    return labels
+
+
 _LATITUDE = {"lat", "latitude", "纬度", "北纬"}
 _LONGITUDE = {"lon", "lng", "long", "longitude", "经度", "东经"}
 _LOCATION_LABEL = {"name", "label", "site", "名称", "站点", "站点名称", "项目", "项目名称"}
@@ -460,8 +483,10 @@ def project(sources, selection, read):
             blank_label = f"（空白单元格 {index}）"
             index += 1
     rows = []
-    for category, b in list(buckets.items())[:VISIBLE_ROWS]:
-        label = (_trim(category, 60) if category else blank_label) if group else "全部"
+    visible = list(buckets.items())[:VISIBLE_ROWS]
+    labels = _group_labels([category for category, _ in visible], blank_label) if group else {}
+    for category, b in visible:
+        label = labels.get(category, "全部")
         row = {"group": label, "value": _format(b["amount"]) if b["count"] else "—",
                "count": str(b["count"])}
         if target:

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, errorText, type ResourceReference } from "./client";
 import { hasAdditionalWork } from "./contentNavigation";
+import { figureAnchors } from "./openui/figureAnchors";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { Input } from "./design-system/components/Input";
@@ -28,6 +29,21 @@ export function historicalIntent(text: string): { query: string; direct: boolean
   // be asking about a public source rather than an earlier conversation.
   const find = /^(?:请(?:帮我)?|帮我)?\s*(?:找(?:一下|一找|找)?|搜索|查找)\s*(?:我)?\s*(?:历史(?:记录)?[里中]|上次(?:的|做的|聊的|聊)?|以前(?:的|做的|聊的|聊)?|之前(?:的|做的|聊的|聊)?)\s*[：:]?\s*(.{1,120}?)\s*(?:的记录)?$/.exec(words);
   return find?.[1]?.trim() ? { query: find[1].trim(), direct: false } : undefined;
+}
+
+// History is a text summary, not a second dynamic renderer. Follow the
+// regular answer parser so code sample markers remain genuine prose.
+function historyAnswerText(answer: string) {
+  const body = answer.replace(/^<!-- yunyi-report -->[ \t]*(?:\r?\n|$)/, "");
+  const anchors = figureAnchors(body);
+  let start = 0;
+  let clean = "";
+  for (const anchor of anchors) {
+    clean += body.slice(start, anchor.start);
+    clean += [anchor.narration?.takeaway, anchor.narration?.note].filter(Boolean).join("\n");
+    start = anchor.end;
+  }
+  return clean + body.slice(start);
 }
 
 export type HistoryPresentation = "inspect" | "resume";
@@ -171,7 +187,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
             ? <QuestionPreview text={item.question} id={item.id}
               state={historicalQuestions.bodies.get(item.id)} load={historicalQuestions.load} />
             : <p className="history-question">{historicalQuestions.bodies.get(item.id)?.body ?? item.question}</p>}
-          {item.answer && <p className="history-answer">{item.answer}</p>}
+          {item.answer && <p className="history-answer">{historyAnswerText(item.answer)}</p>}
           {item.resources.length > 0 && <ul aria-label="本轮关联文件">{item.resources.map(ref => (
             <li key={ref.id + "/" + ref.version}>
               <Button variant="quiet" onClick={() => onResource(ref)}>{ref.name}</Button>
