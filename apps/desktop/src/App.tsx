@@ -2099,6 +2099,15 @@ export default function App() {
     hasContent:canKeepBase, preview:focusedPreview, placement:place, width:sceneWidth, height:sceneHeight, pane:visiblePane,
   });
   const {joined, compactPair, baseVisible, previewVisible, expanded} = scene;
+  const stack = place === "stack";
+  const baseMinimum = stack ? 200 : 380;
+  const previewMinimum = stack ? 250 : 360;
+  const span = Math.max(1, stack ? sceneHeight : sceneWidth);
+  const minPreviewPercent = Math.max(34, 100 * previewMinimum / span);
+  const maxPreviewPercent = Math.min(66, 100 * (span - baseMinimum) / span);
+  const visibleShare = (share: number) => Math.min(maxPreviewPercent, Math.max(minPreviewPercent, share));
+  const shownShare = visibleShare(dragShare ?? contentHost.layout.share);
+  const reportedPercent = (share: number) => Math.round(share * 10) / 10;
   useLayoutEffect(() => {
     const previous = resizingFocus.current;
     resizingFocus.current = null;
@@ -2206,10 +2215,12 @@ export default function App() {
         </nav>}
         <div ref={sceneGrid} className="scene-grid" data-placement={joined && !compactPair ? place : undefined}
           data-preview={previewVisible || undefined}
-          style={{"--preview-share":(dragShare ?? contentHost.layout.share) + "%"} as import("react").CSSProperties}>
+          style={{"--preview-share":(dragShare ?? contentHost.layout.share) + "%",
+            "--split-base-min":baseMinimum + "px", "--split-preview-min":previewMinimum + "px"} as import("react").CSSProperties}>
         {joined && !compactPair && <div ref={sceneDivider} className="scene-divider" role="separator" tabIndex={0}
           aria-label="调整预览大小" aria-orientation={place === "stack" ? "horizontal" : "vertical"}
-          aria-valuemin={34} aria-valuemax={66} aria-valuenow={dragShare ?? contentHost.layout.share}
+          aria-valuemin={reportedPercent(minPreviewPercent)} aria-valuemax={reportedPercent(maxPreviewPercent)}
+          aria-valuenow={reportedPercent(shownShare)}
           onPointerDown={event=>{
             if (event.button !== 0) return;
             invalidatePresentation();
@@ -2238,8 +2249,12 @@ export default function App() {
             const wider = place === "stack" ? "ArrowUp" : "ArrowLeft";
             const smaller = place === "stack" ? "ArrowDown" : "ArrowRight";
             const next = event.key === "Home" ? 34 : event.key === "End" ? 66
-              : event.key === wider ? contentHost.layout.share+4 : event.key === smaller ? contentHost.layout.share-4 : undefined;
-            if (next !== undefined) {event.preventDefault();contentHost.changeLayout(next);}
+              : event.key === wider ? shownShare+4 : event.key === smaller ? shownShare-4 : undefined;
+            if (next !== undefined) {
+              event.preventDefault();
+              const requested = boundedShare(next);
+              if (visibleShare(requested) !== shownShare) contentHost.changeLayout(requested);
+            }
           }} />}
 
         <WorkspaceSurfaces host={contentHost} visible={panel === "对话" && previewVisible}

@@ -98,3 +98,52 @@ def test_emergency_stop_cancels_task_waiting_for_a_decision(tmp_path, vault):
         assert app.emergency_stop()["queued_cancelled"] == 1
         assert not click(app, card, "choose_0")["applied"]
         assert len(provider.requests) == 1
+
+
+def test_removing_key_while_waiting_for_choice_makes_turn_retryable(tmp_path, vault, monkeypatch):
+    import pytest
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.errors import UserError
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    steps = [
+        {"kind": "tool", "name": "request_confirmation",
+         "args": {"question": "采用哪个方案？", "options": ["小改", "重构"]}},
+        {"kind": "text", "text": "设置修正后已继续。"},
+    ]
+    with FakeProvider("openai", steps) as provider:
+        app = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            config = {"name": "回环模型", "api": "openai", "base_url": provider.base_url,
+                      "models": [{"id": "fake"}]}
+            save = app.handlers["provider.save"]
+            id = save(config=config, key="fixture-key", active_model="fake")["id"]
+            question = app.handlers["chat.send"](text="先问我选择哪个方案")["id"]
+            card = active(app, "decision")
+            before = app.handlers["timeline"]()
+            assert next(m for m in before["messages"] if m["id"] == question)["status"] == "等待授权"
+            assert len(provider.requests) == 1
+
+            save(config=config, id=id, key="")
+            with pytest.raises(UserError, match="配置 API 密钥"):
+                click(app, card, "choose_0")
+            view = app.handlers["timeline"]()
+            original = next(m for m in view["messages"] if m["id"] == question)
+            assert original["status"] == "失败"
+            assert "配置 API 密钥" in original["detail"]["error"]
+            assert not next(s for s in view["surfaces"] if s["id"] == card["id"])["actions"]
+            assert len(provider.requests) == 1
+            board = app.handlers["runs.overview"]()["taskBoard"]
+            assert board["active"] == []
+            assert next(entry["state"] for entry in board["recent"] if entry["question"] == question) == "failed"
+
+            save(config=config, id=id, key="fixture-key")
+            result = app.handlers["chat.retry"](id=question)
+            assert result["id"] == question and result["reply_id"]
+            answer = next(m for m in app.handlers["timeline"]()["messages"] if m["id"] == result["reply_id"])
+            assert answer["reply_to"] == question and answer["body"] == "设置修正后已继续。"
+            assert len(provider.requests) == 2
+        finally:
+            app.close()

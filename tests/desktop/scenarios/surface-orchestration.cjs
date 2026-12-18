@@ -125,9 +125,39 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   await ask("恢复刚才的布局");
   assert(Math.abs(await width()-prior)<2);
 
+  await page.setViewportSize({width:950,height:960});
+  await divider.waitFor();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await divider.press("End");
+  const widest = await width();
+  const visualShare = widest / (await grid.boundingBox()).width * 100;
+  await divider.press("ArrowRight");
+  assert(await width() < widest - 10,
+    "窗口宽度受限时，End 后按一次向右键也应立即把预览变窄");
+  assert(Math.abs(Number(await divider.getAttribute("aria-valuemax"))-visualShare) <= .15,
+    "分隔条向读屏报告的上限必须和实际可用宽度一致");
+  await ask("恢复刚才的布局");
+  await ask("恢复刚才的布局");
+  await page.setViewportSize({width:1440,height:960});
+  await divider.waitFor();
+  await sameFrame();
+
   await ask("原文移到图表下面");
   assert.equal(await grid.getAttribute("data-placement"),"stack");
   await sameFrame();
+  await page.setViewportSize({width:1440,height:800});
+  await divider.waitFor();
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  await divider.press("Home");
+  const shortest = (await html.boundingBox()).height;
+  const verticalShare = shortest / (await grid.boundingBox()).height * 100;
+  await divider.press("ArrowUp");
+  assert((await html.boundingBox()).height > shortest + 10,
+    "上下排列时从实际最小高度增大，第一次按键必须有响应");
+  assert(Math.abs(Number(await divider.getAttribute("aria-valuemin"))-verticalShare) <= .15);
+  await ask("恢复刚才的布局");
+  await ask("恢复刚才的布局");
+  await page.setViewportSize({width:1440,height:960});
   await ask("恢复刚才的布局");
   await ask("把这两块布局重新整理一下");
   await page.waitForFunction(()=>document.querySelector(".scene-grid")?.dataset.placement==="stack");

@@ -1547,8 +1547,9 @@ class Runtime:
         try:
             model, budget = models.selected(self.store, self.vault, native_panel=native_panel)
         except UserError as exc:
-            self._set_state(run, "失败")
-            self._finish_run_surface(run, "失败", str(exc))
+            # This run has not left the waiting state: settle its question
+            # and confirmations together so the user can safely retry.
+            self.fail_waiting(run, str(exc))
             return Outcome(run=run, error=str(exc))
         visual_turn = VisualTurn()
         agent = self._agent(model, ctx, workdir, run, compact=budget.compact, visual=visual,

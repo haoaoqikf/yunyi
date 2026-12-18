@@ -162,12 +162,21 @@ def _source_rows(source, data):
                 if len(workbook.worksheets) > 16:
                     raise UserError("工作簿的工作表数量过多。")
                 result = []
+                hidden = False
                 for sheet in workbook.worksheets:
+                    # Use the same visible worksheets that can be audited in
+                    # the original-workbook preview. Archived tabs are not input.
+                    if sheet.sheet_state != "visible":
+                        hidden = True
+                        continue
                     if (sheet.max_column or 0) > 80 or (sheet.max_row or 0) > MAX_ROWS + 1:
                         raise UserError("工作表范围过大。")
                     value = _table(source, sheet.title, sheet.iter_rows(values_only=True, max_col=80))
                     if value:
                         result.append(value)
+                if not result and hidden:
+                    raise UserError(f"「{source['resource']['name']}」没有可用的可见业务工作表。"
+                                    "如需使用隐藏表，请先取消隐藏再提交。")
                 return result
             finally:
                 workbook.close()
