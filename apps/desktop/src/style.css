@@ -366,10 +366,7 @@ button:disabled {
   @apply grid h-dvh overflow-clip text-ui-ink;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
-  background:
-    radial-gradient(ellipse 56% 52% at 0% -8%, var(--ambient-light), transparent),
-    radial-gradient(ellipse 58% 44% at 82% 4%, var(--ambient-bounce), transparent),
-    linear-gradient(164deg, var(--canvas) 36%, var(--ambient-floor));
+  background: var(--ambient-background);
 }
 .toolbar {
   color: var(--ink);

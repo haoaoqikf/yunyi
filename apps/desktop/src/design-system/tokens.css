@@ -3,9 +3,16 @@
   color-scheme: light dark;
   /* 空间玻璃：同一光源照亮阅读底板与悬浮交互；模糊只属于输入。 */
   --canvas: light-dark(#f5f6f8, #17191e);
-  --ambient-light: light-dark(#eeedf5, #222433);
-  --ambient-bounce: light-dark(#ffffff, #1d232c);
-  --ambient-floor: light-dark(#e9edf2, #13151a);
+  --ambient-background-light:
+    radial-gradient(ellipse 94% 76% at -10% -13%,
+      rgb(157 181 222 / 38%) 0%, rgb(178 194 226 / 25%) 34%, rgb(198 207 232 / 10%) 59%, transparent 79%),
+    radial-gradient(ellipse 56% 47% at 101% 96%, rgb(197 197 227 / 14%), transparent 85%),
+    linear-gradient(156deg, #fafcfe 12%, #f5f8fb 45%, #dfe8f2 100%);
+  --ambient-background-dark:
+    radial-gradient(ellipse 56% 52% at 0% -8%, #222433, transparent),
+    radial-gradient(ellipse 58% 44% at 82% 4%, #1d232c, transparent),
+    linear-gradient(164deg, #17191e 36%, #13151a);
+  --ambient-background: var(--ambient-background-light);
   --surface-edge: light-dark(rgb(255 255 255 / 86%), rgb(203 216 240 / 13%));
   --surface-lift: 0 2px 6px light-dark(rgb(43 49 75 / 7%), rgb(0 0 0 / 28%)),
                   0 12px 32px -8px light-dark(rgb(51 59 83 / 23%), rgb(0 0 0 / 58%));
@@ -140,17 +147,15 @@
 
 /* 用实际前景值参与继承，避免 WebView/Chromium 切换时背景和继承文字不同步。 */
 @media (prefers-color-scheme: dark) {
-  :root { --ink: var(--ink-dark); }
+  :root { --ink: var(--ink-dark); --ambient-background: var(--ambient-background-dark); }
 }
-:root[data-appearance="light"] { color-scheme: light; --ink: var(--ink-light); }
-:root[data-appearance="dark"] { color-scheme: dark; --ink: var(--ink-dark); }
+:root[data-appearance="light"] { color-scheme: light; --ink: var(--ink-light); --ambient-background: var(--ambient-background-light); }
+:root[data-appearance="dark"] { color-scheme: dark; --ink: var(--ink-dark); --ambient-background: var(--ambient-background-dark); }
 
 @media (forced-colors: active) {
   :root, :root[data-appearance] {
     --figure-surface: Canvas;
-    --ambient-light: Canvas;
-    --ambient-bounce: Canvas;
-    --ambient-floor: Canvas;
+    --ambient-background: Canvas;
     --glass-input: Canvas;
     --glass-notice: Canvas;
     --glass-line: ButtonText;

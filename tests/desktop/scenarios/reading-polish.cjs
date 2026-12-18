@@ -18,9 +18,20 @@ async function readingPolish(page, calls) {
     fs.mkdirSync(evidence,{recursive:true});
     await page.screenshot({path:path.join(evidence,`${name}.png`),animations:"disabled"});
   }
-  const material = await page.locator(".layout").evaluate(node => getComputedStyle(node).backgroundImage);
-  assert(material.includes("radial-gradient") && material.includes("linear-gradient"),
-    "安静环境必须使用同一静态光源与底色");
+  const readBackground = () => page.locator(".layout").evaluate(node => getComputedStyle(node).backgroundImage);
+  const material = await readBackground();
+  assert.match(material, /94% 76% at -10% -13%/, "浅色主光从左上窗外进入");
+  assert.match(material, /linear-gradient\(156deg/, "珍珠白底色保持为静态渐变");
+  await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
+  const darkMaterial = await readBackground();
+  assert.match(darkMaterial, /56% 52% at 0% -8%/, "深色沿用原背景");
+  assert.match(darkMaterial, /linear-gradient\(164deg/);
+  await page.evaluate(() => { document.documentElement.dataset.appearance = "light"; });
+  assert.equal(await readBackground(), material, "手动浅色覆盖系统深色");
+  await page.emulateMedia({forcedColors:"active"});
+  assert.equal(await readBackground(), "none", "高对比度只显示系统底色");
+  await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce", forcedColors:"none"});
+  await page.evaluate(() => { delete document.documentElement.dataset.appearance; });
   await capture("01-start");
   await ask("帮我看看这周的专注时间");
   const report = answer.filter({hasText:"周五专注时间最长"}).last();
