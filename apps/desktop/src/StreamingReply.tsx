@@ -29,6 +29,7 @@ import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply
 import { jumpToTextParagraph } from "./viewState";
 import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
+import { figureAnchors, inferFigureAnchors } from "./openui/figureAnchors";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -179,9 +180,10 @@ const components: Components = {
   table: ({ node: _node, ...table }) => <div className="table-scroll"><table {...table} /></div>,
 };
 
-const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false, resources, onOpen }: {
+const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false, resources, onOpen, chapter }: {
   text: string;
   formatted: boolean;
+  chapter?: boolean;
   unfinished?: boolean;
   resources: ResourceReference[];
   onOpen: OpenResource;
@@ -192,7 +194,7 @@ const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false,
     : text, [text, unfinished]);
   const context = useMemo(() => ({ source, onOpen, resources, unfinished }), [source, onOpen, resources, unfinished]);
   return (
-    <div className={formatted ? "body markdown" : "body"} data-message-copy-body>
+    <div className={formatted ? "body markdown" : "body"} data-message-copy-body data-answer-chapter={chapter || undefined}>
       {formatted ? (
         <ReplyMarkdownContext.Provider value={context}>
           <Markdown skipHtml urlTransform={allowUrl} remarkPlugins={markdownPlugins} components={components}>
@@ -257,12 +259,13 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
   </section>;
 }
 
-function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod }: {
+function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod, pending }: {
   body: string;
   parts: ReplyComponent[];
   assistant: boolean;
   unfinished: boolean;
   mainWorkspace?: boolean;
+  pending?: boolean;
   plan?: string[];
   periodView?: PeriodView;
   onPeriod?: (view: PeriodView) => void;
@@ -276,17 +279,27 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   const others = assistant && (
     <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} assistant />
   );
-  const renderText = (text: string, index: number, isTail = false) => {
-    if (!assistant) return <ReplyText key={`text-${index}`} text={text} formatted={false}
-      resources={resources} onOpen={onOpen} />;
+  const renderText = (text: string, index: number, isTail = false, chapter = false) => {
+    if (!assistant) return [<ReplyText key={`text-${index}`} text={text} formatted={false}
+      resources={resources} onOpen={onOpen} />];
     return splitReplyBlocks(text).map((block, partIndex, blocks) => {
       const key = `text-${index}-${partIndex}`;
       if (block.kind === "openui") return null; // 旧展示块不解析、不显示原始协议。
-      return block.value.trim() ? <ReplyText key={key} text={block.value} formatted
+      return block.value.trim() ? <ReplyText key={key} text={block.value} formatted chapter={chapter}
         unfinished={isTail && unfinished && partIndex === blocks.length - 1} resources={resources} onOpen={onOpen} /> : null;
     });
   };
-  const linked = !unfinished && assistant && !visual && onPeriod ? linkedPeriods(parts) : null;
+  const endOffset = Array.from(body).length;
+  const inline = parts.some(part => part.after !== undefined && part.after < endOffset);
+  const explicit = assistant && !visual && body.includes("<!-- yunyi-figures:") ? figureAnchors(body) : [];
+  const independent = parts.filter(part => part.layout.type === "chart" && !part.period_binding);
+  const anchors = explicit.length || inline || unfinished || !assistant || visual || independent.length < 3
+    ? explicit : inferFigureAnchors(body, independent.flatMap(part =>
+      part.layout.type === "chart" && (!mainWorkspace || !plan?.length || plan.includes(part.title))
+        ? [{title:part.title, labels:[part.title, part.layout.y?.label ?? ""]}]
+        : []));
+  const authored = Boolean(anchors.length || assistant && !visual && body.startsWith("<!-- yunyi-report -->"));
+  const linked = !authored && !unfinished && assistant && !visual && onPeriod ? linkedPeriods(parts) : null;
   if (linked && onPeriod) return <>
     {renderText(content, 0, true)}
     <LinkedCharts parts={parts} {...periodView} setPeriod={onPeriod} messageId={messageId} />
@@ -296,30 +309,67 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   </>;
   // Pending standalone chart replies keep the same keyed slots if the
   // third chart promotes this answer, rather than remounting the first two.
-  const endOffset = Array.from(body).length;
   const stackable = parts.length > 0 && parts.every(part => part.layout.type === "chart"
     && (!part.state || !Object.keys(part.state).length) && (part.after === undefined || part.after === endOffset))
     && new Set(parts.map(part => part.title)).size === parts.length;
-  if (assistant && mainWorkspace && !visual && (plan?.length || stackable)) {
+  if (assistant && !visual && (authored || mainWorkspace && !inline && (plan?.length || stackable))) {
     const promoted = Boolean(plan?.length);
     const titles = promoted ? plan! : parts.map(part => part.title);
     const isCompound = (part: ReplyComponent) => ["vstack", "grid", "row", "group"].includes(part.layout.type);
     const lead = Boolean(plan && (plan.length >= 3
       || parts.some(part => titles.includes(part.title) && isCompound(part))));
-    const slots = new Set(titles);
     const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
-    const chartSlots = titles.map(title => {
-      const index = parts.findIndex(part => part.title === title);
+    const exact = new Map<string, number>();
+    parts.forEach((part, index) => exact.set(part.title, exact.has(part.title) ? -1 : index));
+    const slot = (title: string) => {
+      const index = exact.get(title) ?? -1;
       const part = index >= 0 ? parts[index] : null;
       return <section key={title} className="reply-chart-slot" data-chart-slot={title}
         data-compound-slot={part && isCompound(part) || undefined}>
         {part ? <Card part={quarters ? cropChartQuarters(part, quarters) : part} messageId={messageId} block={index} inProgress={unfinished} />
           : <div className="reply-chart-placeholder">
             <span>{title}</span>
-            <small>{unfinished ? "等待数据" : "未生成"}</small>
+            <small>{pending ? "等待数据" : "未生成"}</small>
           </div>}
       </section>;
-    });
+    };
+    if (authored) {
+      const placed = new Set<string>();
+      const layouts = anchors.map(anchor => {
+        const names = anchor.titles.filter(title => {
+          if (placed.has(title) || exact.get(title) === -1
+            || (!pending && !exact.has(title) && !plan?.includes(title))) return false;
+          placed.add(title);
+          return true;
+        });
+        return {...anchor, names};
+      });
+      const extras = pending ? [] : parts.flatMap((part, index) => placed.has(part.title) ? [] : [index]);
+      const prominent = Boolean(mainWorkspace && (body.startsWith("<!-- yunyi-report -->") || plan?.length || layouts.some(({names}) => names.length > 1)
+        || placed.size >= 3));
+      let offset = 0;
+      return <>
+        {prominent && <span hidden data-answer-wide />}
+        {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
+        {[...layouts.flatMap(({names, start, end}, section) => {
+          const prose = body.slice(offset, start);
+          offset = end;
+          return [...renderText(clean(prose), section, false, section > 0),
+            names.length > 0 && <div key={`figures-${section}`} className="reply-section-figures"
+              data-paired={names.length === 2 || undefined}
+              role={names.length > 1 ? "group" : undefined} aria-label={names.length > 1 ? "本节图表" : undefined}>
+              {names.map(slot)}
+            </div>];
+        }), ...(renderText(clean(body.slice(offset)), layouts.length, true, layouts.length > 0))]}
+        {extras.length > 0 && <section className="reply-supplement" aria-label="补充图表">
+          <h2>补充图表</h2>
+          {extras.map(index => <Card key={index} part={parts[index]} messageId={messageId} block={index} />)}
+        </section>}
+        {others}
+      </>;
+    }
+    const slots = new Set(titles.filter(title => exact.get(title) !== -1));
+    const chartSlots = titles.filter(title => slots.has(title)).map(slot);
     // Related peers may share a surface; independent charts keep their own.
     const peers = titles.slice(1).map(title => parts.find(part => part.title === title)?.layout);
     const axisKey = (node: typeof peers[number]) =>
@@ -328,23 +378,8 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         ? JSON.stringify([node.x.label, node.x.unit ?? "", node.categories]) : null;
     const key = axisKey(peers[0]);
     const grouped = lead && peers.length >= 2 && key !== null && peers.every(node => axisKey(node) === key);
-    // A leading paragraph is a summary, while detailed sections and citations
-    // stay available under the figures. Do not split a Markdown list or fence.
-    const paragraph = (text: string) => /^[\p{L}\p{N}*]/u.test(text.trimStart())
-      && !/^\s*(?:[0-9]+[.)]\s|\*\s)/u.test(text);
-    let firstBreak = lead && paragraph(content) ? content.indexOf("\n\n") : -1;
-    if (lead && /^\s*#{1,6}\s/.test(content)) {
-      const headingEnd = content.indexOf("\n\n");
-      if (headingEnd > 0) {
-        const afterHeading = content.slice(headingEnd + 2);
-        const paragraphEnd = afterHeading.indexOf("\n\n");
-        firstBreak = paragraph(afterHeading)
-          ? (paragraphEnd >= 0 ? headingEnd + 2 + paragraphEnd : -1) : headingEnd;
-      }
-    }
-    const head = firstBreak > 0 ? content.slice(0, firstBreak) : content;
     return <>
-      {renderText(head, 0, firstBreak < 0)}
+      {renderText(content, 0, true)}
       {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
       <div className={promoted ? "reply-visual-workspace" : "reply-chart-stack"}
         aria-label={promoted ? "图表工作区" : undefined} data-lead-chart={lead || undefined}>
@@ -354,7 +389,6 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
           {chartSlots.slice(1)}
         </div>}
       </div>
-      {firstBreak > 0 && renderText(content.slice(firstBreak), 1, true)}
       {parts.map((part, index) => slots.has(part.title) ? null : <Card key={`visual-${index}`}
         part={part} messageId={messageId} block={index} inProgress={unfinished} />)}
       {others}
@@ -388,7 +422,8 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       </>
     );
   }
-  return <>{mixed}{others}</>;
+  return <>{mainWorkspace && inline && Boolean(plan?.length) && <span hidden data-answer-wide />}
+    {mixed}{others}</>;
 }
 
 type Props = {
@@ -473,6 +508,7 @@ export const MessageContent = memo(function MessageContent({
         periodView={periodView}
         onPeriod={mainWorkspace ? onPeriod : undefined}
         assistant={assistant}
+        pending={pending}
         unfinished={pending || message.status === "回答中断" || message.status === "已停止"}
         messageId={message.id > 0 ? message.id : undefined}
         resources={shownResources}
@@ -484,7 +520,8 @@ export const MessageContent = memo(function MessageContent({
 });
 
 export function replyHasContent(value?: {body?:string; components?:ReplyComponent[]; resources?:ResourceReference[]} | null) {
-  return Boolean(value && (value.body?.trim() || value.components?.length || value.resources?.length));
+  return Boolean(value && (value.body?.replace(/^<!-- yunyi-report -->/, "").trim()
+    || (!value.body?.startsWith("<!-- yunyi-report -->") && value.components?.length) || value.resources?.length));
 }
 
 // Recompute the outer layout only at the first usable frame, not on every token.

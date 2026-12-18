@@ -1,0 +1,76 @@
+// A placement line only references validated reply charts. It never creates
+// content, supplies data, or runs a command. Ignore examples in code fences.
+const prefix = "<!-- yunyi-figures:";
+const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+export function figureAnchors(body: string) {
+  const anchors: {start: number; end: number; titles: string[]}[] = [];
+  let fence = "", start = 0;
+  for (const line of body.split("\n")) {
+    const end = start + line.length;
+    const fenceMatch = line.match(fenceLine);
+    if (fenceMatch) {
+      if (!fence) fence = fenceMatch[1];
+      else if (fence[0] === fenceMatch[1][0] && fence.length <= fenceMatch[1].length
+        && !fenceMatch[2].trim()) fence = "";
+    } else if (!fence && anchors.length < 16) {
+      const value = line.trim();
+      if (value.startsWith(prefix) && value.endsWith("-->") && value.length <= 400) {
+        try {
+          const titles: unknown = JSON.parse(value.slice(prefix.length, -3));
+          if (Array.isArray(titles) && titles.length >= 1 && titles.length <= 3
+            && titles.every((title: unknown) => typeof title === "string" && title.trim()
+              && Array.from(title).length <= 80)) {
+            anchors.push({start, end, titles: [...new Set(titles.map((title: string) => title.trim()))]});
+          }
+        } catch { /* Malformed HTML comments are omitted by Markdown. */ }
+      }
+    }
+    start = end + 1;
+  }
+  return anchors;
+}
+
+type FigureReference = {title: string; labels: string[]};
+
+// If the model omitted placements, honor only unambiguous evidence already
+// written in its Markdown: section title, exact table row label, or a unique
+// occurrence in a section. Ignore the opening summary and never match code.
+export function inferFigureAnchors(body: string, figures: FigureReference[]) {
+  const sections: {title: string; start: number; end: number; text: string; rows: string[]; figures: string[]}[] = [];
+  let fence = "", offset = 0;
+  const labelText = (value: string) => value.replace(/[*_`]/g, "").replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
+  for (const line of body.split("\n")) {
+    const block = line.match(fenceLine);
+    let current = sections.at(-1);
+    const heading = !fence && !block && line.match(/^ {0,3}#{1,6}[ \t]+(.+)$/);
+    if (heading) {
+      if (current) current.end = offset;
+      sections.push({title: labelText(heading[1]), start: offset, end: body.length, text: "", rows: [], figures: []});
+    } else if (block) {
+      if (!fence) fence = block[1];
+      else if (block[1][0] === fence[0] && block[1].length >= fence.length && !block[2].trim()) fence = "";
+    } else if (!fence && current) {
+      current.text += line + "\n";
+      const cells = line.trim().replace(/^\|/, "").split("|");
+      if (cells.length > 1) current.rows.push(labelText(cells[0]));
+    }
+    offset += line.length + 1;
+  }
+  if (sections.length < 2) return [];
+  for (const figure of figures) {
+    const labels = [...new Set(figure.labels.map(labelText))]
+      .filter(label => /^[\p{L}\p{N}]/u.test(label) && Array.from(label).length >= 2);
+    const rank = sections.map(section => labels.reduce((best, label) =>
+      Math.max(best, section.title.includes(label) ? 3 : section.rows.includes(label) ? 2
+        : section.text.includes(label) ? 1 : 0), 0));
+    const highest = Math.max(...rank);
+    const best = rank.indexOf(highest);
+    if (highest > 0 && best === rank.lastIndexOf(highest)) sections[best].figures.push(figure.title);
+  }
+  return sections.flatMap(section => {
+    const end = section.end;
+    // One group of up to three objects at an identical, already-read boundary.
+    return section.figures.length && section.text.trim()
+      ? [{start:end, end, titles:section.figures.slice(0,3)}] : [];
+  });
+}

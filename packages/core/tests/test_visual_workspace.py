@@ -327,3 +327,34 @@ def test_explicit_text_cards_use_checked_native_groups(tmp_path, vault):
         assert reply["body"] == "按恢复要求选择。"
         assert reply["detail"]["components"][0]["layout"] == row
         assert not reply["detail"].get("visual_plan")
+
+
+def test_chart_narrative_places_only_available_figures_once():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+    sections = [
+        ChartNarrativeSection(heading="经营\n变化", explanation="营收和利润一起看。", figures=["营收", "利润", "营收"]),
+        ChartNarrativeSection(heading="风险", explanation="只用已有数据。", figures=["营收", "未校验", "承诺"]),
+    ]
+    body = chart_narrative("先说结论。", sections, ["营收", "承诺", "利润"])
+    assert body.index("先说结论") < body.index("## 经营 变化") < body.index('["营收", "利润"]')
+    assert body.index("## 风险") < body.index('["承诺"]')
+    assert "未校验" not in body
+
+
+def test_batch_report_keeps_markdown_and_placements_in_one_final_tool(tmp_path, vault):
+    axes = [{"key": "q", "label": "季度", "categories": ["Q1", "Q2"]}]
+    charts = [{"title": title, "kind": "bar", "axis": "q", "unit": "亿元", "series": [{"label": title, "values": values}]}
+              for title, values in [("现金流", [4, 5]), ("营收", [10, 20]), ("利润", [2, 3])]]
+    sections = [{"heading": "盈利", "explanation": "营收和利润增长。", "figures": ["营收", "利润"]},
+                {"heading": "现金流", "explanation": "增加一亿。", "figures": ["现金流"]}]
+    event = {"kind": "tool", "name": "deliver_chart_group",
+             "args": {"summary": "经营数据改善。", "axes": axes, "charts": charts, "sections": sections}}
+    with harness(tmp_path, vault, steps=[event]) as (app, _):
+        app.discovery.changed = lambda: None
+        app.send("分析 A、B 季营收（10/20 亿元）、利润（2/3 亿元）和现金流（4/5 亿元），分章阅读，只用给定数据，不联网。")
+        result = app.timeline()["messages"][-1]
+        assert "经营数据改善" in result["body"], result
+        assert result["body"].index("经营数据改善") < result["body"].index("## 盈利")
+        assert result["body"].index('["营收", "利润"]') < result["body"].index("## 现金流")
+        assert result["body"].endswith('<!-- yunyi-figures: ["现金流"] -->')
+        assert [card["title"] for card in result["detail"]["components"]] == ["现金流", "营收", "利润"]

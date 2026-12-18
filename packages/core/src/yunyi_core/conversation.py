@@ -27,6 +27,7 @@ from .agent.prompt import requested_native_visuals, typed_calculation_kind, type
 from .resources import Resources, infer_kind
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
+from .agent.visual_delivery import REPORT_MARK
 from .visual_workspace import (
     automatic_chart_plan, existing_visual_workspace, extend_visual_plan, complete_factual_chart_group,
     numeric_chart_evidence, visual_layout_only,
@@ -622,7 +623,7 @@ class Conversation:
 
     def _agent_answer(self, mid, question, prompt, item, token, *, resume=None, images=()):
         preview = ReplyPreview(question)
-        visual_preview, progressive_cards, visual_plan, opening = None, [], [], ""
+        visual_preview, progressive_cards, visual_plan, opening, visual_report = None, [], [], "", False
         next_frame = next_save = 0
         frame_timer = None
         frame_lock = Lock()
@@ -648,6 +649,9 @@ class Conversation:
             body, parts = preview.snapshot()
             if not body and opening:
                 body = opening
+            if visual_report:
+                body = REPORT_MARK + body
+                parts = [{**part, "after": part["after"] + len(REPORT_MARK)} for part in parts]
             seen = {part.get("title") for part in parts}
             return body, [*parts, *(
                 {**part, "after": len(body)} for part in progressive_cards if part.get("title") not in seen
@@ -708,10 +712,11 @@ class Conversation:
                 self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
 
         def on_activity(data):
-            nonlocal stage, run, visual_plan, opening, progressive_cards
+            nonlocal stage, run, visual_plan, opening, progressive_cards, visual_report
             if "visual_plan" in data or "visual_cards" in data:
                 visual_plan = data.get("visual_plan", visual_plan)
                 opening = data.get("opening") or opening
+                visual_report = visual_report or data.get("visual_report") is True
                 progressive_cards = data.get("visual_cards", progressive_cards)
                 flush(force=True)
                 return

@@ -8,12 +8,12 @@ exports.automaticVisualLive = async function(page, timeout) {
     ["plain", "季度环比是什么意思？只答一句话，不联网。", 0],
     ["single", "周一12单、周二18单、周三24单，画柱状图，不联网。", 1],
     ["dual", "用柱状图展示订单：周一12单、周二18单；用折线图展示退款：周一0单、周二2单。", 2],
-    ["finance", "只用以下虚构材料，帮我分析这家公司的经营质量，对照原始营收、净利润、经营现金流的各期数值，保留金额单位。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。不要联网。", 3],
+    ["finance", "只用以下虚构材料，帮我分析这家公司的经营质量，先给总判断，再分别讲经营增长和现金流质量。用图对照原始营收、净利润、经营现金流的各期数值，图放在解释它的章节里，保留金额单位。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。不要联网。", 3],
     ["science", "总结这个虚构温室试验三个不同观测维度各自的变化，方便快速对照，保留每期观测原值和单位。A、B、C 三周：产量 20、25、29 公斤；耗水 110、94、89 升；坏果率 12、8、4%。只使用提供的数据。", 3],
   ];
   const baseline = process.env.YUNYI_AUTO_BASELINE === "1";
   const cardProbe = process.env.YUNYI_LIVE_TEXT_CARDS;
-  for (const [id,text,want] of cardProbe === "only" ? [] : cases) {
+  for (const [id,text,want] of cardProbe === "only" ? [] : cases.filter(([id]) => !process.env.YUNYI_LIVE_ONLY || process.env.YUNYI_LIVE_ONLY === id)) {
     const article = reading.locator('article[data-author="assistant"]');
     const first = await article.last().getAttribute("id",{timeout:1000}).catch(()=>null);
     await editor.fill(text);
@@ -44,24 +44,41 @@ exports.automaticVisualLive = async function(page, timeout) {
     }
     const charts = await target.locator(".panel-chart").count();
     const grid = target.getByLabel("图表工作区",{exact:true});
-    const layout = await grid.count();
+    const organized = target.locator(".reply-section-figures");
+    const sections = await organized.count();
+    const wide = await target.locator("[data-answer-wide]").count();
+    const layout = await grid.count() + Number(sections > 0 || wide > 0);
     console.log("AUTO_BENCH", JSON.stringify({id,firstText,firstChart,complete:Date.now()-click,charts,layout}));
     if (!baseline) {
-      if (want >= 3) assert(charts >= 3 && charts <= 4, id + " should render distinct charts");
+      if (want >= 3) assert(charts >= 3 && charts <= 6, id + " should render distinct charts");
       else assert.equal(charts,want,id);
       assert.equal(layout,want>=3?1:0,id);
       if (want>=3) {
+        if (id === "finance") {
+          const topology = await target.evaluate(el => {
+            let section = null;
+            const mapped = new Set();
+            for (const node of el.querySelectorAll(".body :is(h2,h3,h4), .panel-chart")) {
+              if (node.matches(".panel-chart")) { if (section) mapped.add(section); }
+              else section = node.textContent;
+            }
+            return [...mapped];
+          });
+          assert(topology.length >= 2, "财报需分成至少两个有图的相关章节：" + JSON.stringify(topology));
+          assert(await target.locator(".body").first().evaluate(prose =>
+            !!(prose.compareDocumentPosition(prose.parentElement.querySelector(".panel-chart")) & Node.DOCUMENT_POSITION_FOLLOWING)));
+          assert(!/yunyi-(figures|report)/.test(await target.innerText()));
+        }
         const facts = id === "finance"
           ? [[/营收|营业收入/,[100,124,150]],[/净利润|净利/,[12,16,21]],[/现金流/,[15,19,26]]]
           : [[/产量/,[20,25,29]],[/耗水|用水/,[110,94,89]],[/坏果|瑕疵/,[12,8,4]]];
         // Open each chart's data once. A lead chart can contain several
         // comparable series; re-opening it per expected series toggles it off.
         const checked = [];
-        for (const slot of await grid.locator(".reply-chart-slot").all()) {
-          const title = await slot.getAttribute("data-chart-slot");
+        for (const figure of await target.locator(".panel-chart").all()) {
+          const title = await figure.evaluate(el => el.closest("[data-chart-slot]")?.getAttribute("data-chart-slot")
+            ?? el.closest("section.panel")?.getAttribute("aria-label"));
           if (!facts.some(([label]) => label.test(title ?? ""))) continue;
-          const figure = slot.locator(".panel-chart");
-          if (!(await figure.count())) continue;
           await figure.getByRole("button",{name:"图表选项"}).click();
           await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
           const cells = await figure.getByRole("table").getByRole("cell").allTextContents();
@@ -72,15 +89,23 @@ exports.automaticVisualLive = async function(page, timeout) {
           assert(checked.some(({title,numbers}) => label.test(title ?? "") && samples.every(value=>numbers.includes(value))),
             id + " did not preserve values for " + label + " " + JSON.stringify(checked));
         }
-        const main = await grid.locator(".reply-chart-slot").first().boundingBox();
-        const second = await grid.locator(".reply-chart-slot").nth(1).boundingBox();
-        assert(main && second && main.width > second.width * 1.5, "首图独占一行");
+        const gallery = sections ? organized.first() : await grid.count() ? grid : target;
+        if (!sections && await grid.count()) {
+          const main = await grid.locator(".reply-chart-slot").first().boundingBox();
+          const second = await grid.locator(".reply-chart-slot").nth(1).boundingBox();
+          assert(main && second && main.width > second.width * 1.5, "纯图组首图独占一行");
+        }
+        const shot = process.env.YUNYI_LIVE_REPORT_EVIDENCE;
+        if (id === "finance" && shot) {
+          await target.locator(".body").first().evaluate(el => el.scrollIntoView({block:"start"}));
+          await page.screenshot({path:shot});
+        }
         await page.setViewportSize({width:700,height:900});
-        await grid.evaluate(async el => {
+        await gallery.evaluate(async el => {
           await new Promise(requestAnimationFrame);
           await new Promise(requestAnimationFrame);
         });
-        const overflow = await grid.evaluate(el => {
+        const overflow = await gallery.evaluate(el => {
           const right = el.getBoundingClientRect().right;
           return { width:el.clientWidth, scroll:el.scrollWidth,
             children:[...el.querySelectorAll("*")].filter(node=>node.getBoundingClientRect().right>right+2

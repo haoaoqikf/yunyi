@@ -242,6 +242,9 @@ async def repair_diagram(ctx, resources, run, request, *, body, candidate, issue
     return cards, ""
 
 
+REPORT_MARK = "<!-- yunyi-report -->\n\n"
+
+
 SEMANTIC_VISUAL_GUIDANCE = (
     "\n你有 deliver_visual 工具。是否出图由问题含义和近期问答决定，不靠图名关键词。"
     "当用户说“画一个”“照刚才的形式做”“拿这个例子演示一下”等，结合所指主题确定图种，"
@@ -252,6 +255,14 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
     "（layout.type=group，children 为 1～3 个 text；并列方案允许 row 包 2～3 个这种 group）。"
     "并非每段文字都要卡片；收到文字卡交付结果后不要在正文重写相同内容。"
+    "\n多图分析写成一份报告：先给有依据的简短结论，再按问题分节；文字正常写 Markdown。"
+    "多图分析首次调用 deliver_visual 时传 report=true。对已交付的图，在相关解释下面留一行放图位置（前后留空行），例如 "
+    '<!-- yunyi-figures: ["营收趋势","利润率趋势"] -->'
+    "。数组填工具提交的完整 title，一行最多三个，每张图只引用一次；只有同主题且值得对照的两张图才放进同一行。"
+    "风险图留在风险解释之后，表格、口径和来源紧邻相关章节。"
+    "不要写“见上方四张图”等假定位置，不要用代码块包放图位置，不要回显图的数据结构。"
+    "直接要一张图或只要一组图时，可按原有简洁展示。"
+
     "有共同主题的图、指标与明细可以用带标题的 group 一起承载，独立视图分别交付。"
     "模型只交数据和布局，工具会校验。收到已交付后不要重复输出相同面板或链接。"
     "只有工具确认已交付，才说图已展示。示例数据须标明是示例。"
@@ -295,6 +306,29 @@ class PublicSeriesChart(BaseModel):
     axis: Annotated[str, StringConstraints(min_length=1, max_length=40)]
 
 
+class ChartNarrativeSection(BaseModel):
+    heading: Annotated[str, StringConstraints(min_length=1, max_length=64)]
+    explanation: Annotated[str, StringConstraints(max_length=1200)] = ""
+    figures: Annotated[list[str], Field(min_length=1, max_length=3)]
+
+
+def chart_narrative(opening, sections, titles):
+    """Render only links to charts from this response; never re-emit their payload."""
+    available = set(titles)
+    blocks = [REPORT_MARK.strip(), opening]
+    for section in sections:
+        names = [title for title in dict.fromkeys(section.figures) if title in available]
+        available.difference_update(names)
+        heading = " ".join(section.heading.split())
+        explanation = section.explanation.strip()
+        if not heading:
+            continue
+        blocks.extend((f"## {heading}", explanation))
+        if names:
+            blocks.append("<!-- yunyi-figures: " + json.dumps(names, ensure_ascii=False) + " -->")
+    return "\n\n".join(block for block in blocks if block)
+
+
 def chart_group_size(request):
     """A counted group has a fixed size; an explicitly grouped set may choose 2–4."""
     if re.search(r"(?:不要|不用|无需|不需要|别)\s*(?:画|做|给我|生成|展示)?\s*(?:([二两三四2-4])\s*张|多张|一组)\s*(?:内置|统计)?\s*(?:图|柱状图|折线图)", request):
@@ -332,9 +366,11 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
     opening = ""
     retried = False
     intended_count = size
+    planned_sections = ()
 
-    def finalize(ctx, summary, axes, charts):
-        nonlocal opening, retried, intended_count
+    def finalize(ctx, summary, axes, charts, sections=()):
+        nonlocal opening, retried, intended_count, planned_sections
+        planned_sections = planned_sections or sections
         intended_count = intended_count or max(1 if automatic else 2, len(charts))
         if required_source and not any(
             received_chart_source(part, required_source)
@@ -397,31 +433,34 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
                 turn.failures.pop(title, None)
             else:
                 failed.append(title)
-        parts = turn.merge(opening, [])
+        body = chart_narrative(opening, planned_sections, accepted) if planned_sections and not official_series else opening
+        parts = turn.merge(body, [])
         missing = intended_count - len(accepted)
         complete = not missing and set(targets) <= {
             ("chart", card["layout"]["kind"]) for card in accepted.values()
         }
         if not complete and not retried:
             retried = True
-            if opening and on_preserve:
-                on_preserve(opening, parts)
+            if body and on_preserve:
+                on_preserve(body, parts)
             raise ModelRetry(f"已交付：{'、'.join(accepted) or '无'}；未通过：{'、'.join(failed) or '无'}。"
                              f"仅使用已核验的数据补交 {max(0, missing)} 张图，横轴必须存在且数值长度与类别一致。"
                              "不要重查已有数据，也不要重复提交有效图；没有数据请用正文说明。")
         turn.group_finished = True
         if not complete:
-            return replace_missing_visual(opening, parts, [], len(opening), "部分图表未能生成。")
-        return wire_with_components(opening, parts, [])
+            return replace_missing_visual(body, parts, [], len(body), "部分图表未能生成。")
+        return wire_with_components(body, parts, [])
 
     def deliver_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
         charts: Annotated[list[BatchChart], Field(max_length=4)],
+        sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None = None,
     ) -> str:
-        """一次交付统计图和简明正文。共用类别只定义一次横轴；缺值用 null。
-        没有核验数据就改用文字说明。若已有有效图，只补未交付的图。
+        """一次交付正文和统计图。summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
+        explanation，figures 精确引用同批 charts 的 title。同一主题可并排，不同主题分节；纯出图可省略 sections。
+        共用类别只定义一次横轴；缺值用 null。没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """
-        return finalize(ctx, summary, axes, charts)
+        return finalize(ctx, summary, axes, charts, sections or ())
 
     def deliver_public_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
@@ -458,6 +497,7 @@ class VisualTurn:
     web_attempted: bool = False
     plan: list[str] = field(default_factory=list)
     opening: str = ""
+    report: bool = False
     batch_opening: str = ""
     group_finished: bool = False
     public_series: dict = field(default_factory=dict)
@@ -478,6 +518,7 @@ class VisualTurn:
                     continue
                 if part.tool_name != "deliver_visual":
                     continue
+                self.report = self.report or data.get("visual_report") is True
                 self.opening = self.opening or data.get("visual_opening", "")
                 raw_cards = data.get("visual_cards")
                 if not isinstance(raw_cards, list):
@@ -517,6 +558,10 @@ class VisualTurn:
         return out
 
     def finalize(self, body, parts, sources):
+        # The report mark keeps tool results parked until a semantic position is known.
+        if self.report and body and not body.startswith(REPORT_MARK):
+            body = REPORT_MARK + body
+            parts = [{**part, "after": part.get("after", len(body) - len(REPORT_MARK)) + len(REPORT_MARK)} for part in parts]
         if self.links:
             # A real resource appears once even if the model echoes the tool receipt.
             links = [link for link in self.links if link.rsplit("(resource:", 1)[-1] not in body]
@@ -577,7 +622,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
     async def deliver_visual(
         ctx: RunContext, title: str, layout: dict | None = None,
         web_reason: VisualReason | None = None, brief: str = "", comparison: VisualComparison | None = None,
-        opening: str = "",
+        opening: str = "", report: bool = False,
     ) -> ToolReturn[str]:
         """交付已校验的图表、布局或一组短文字卡。根据本轮及近期问答选择呈现方式。
         短文字卡用 group 的标题和 1～3 个 text（每段 240 字内），并列方案用 row 包 2～3 个这样的 group。
@@ -586,6 +631,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         x 和 y 各有 label，series 的每项有 label 和 values。
         比较多项指标时，也可在 comparison 传共享 axis、categories 和 charts，核心逐图校验、编排并展示。
         opening 可同时提交一句已核实、无需等图的简短结论；没有就留空。
+        多图报告用 report=true，图按最终正文的位置引用排布；直接画图、单图和文字卡不需要 report。
         comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。
         """
@@ -627,8 +673,10 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 note += "未交付：" + "、".join(rejected) + "。只补可核验且未达上限的图。"
             if verified and not turn.opening:
                 turn.opening = opening.strip()[:300]
+            turn.report = turn.report or report
             return ToolReturn(note, metadata={
                 "visual_cards": verified, "visual_failures": rejected, "visual_opening": turn.opening,
+                "visual_report": turn.report,
                 **({"yunyi_tool_failed": True} if not verified and rejected else {}),
             })
         if turn.failures.get(clean_title, 0) >= 2:
@@ -652,9 +700,12 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 if card not in turn.cards:
                     turn.cards.append(card)
                 turn.failures.pop(clean_title, None)
+                turn.report = turn.report or (report and not note_card)
+                turn.opening = turn.opening or opening.strip()[:300]
                 suffix = "正文不重复卡片内容。" if note_card else "最终用正文说明，不要重复输出图形。"
                 return ToolReturn(f"已校验并交付：{clean_title}。{suffix}",
-                                  metadata={"visual_card":card, "visual_title":clean_title})
+                                  metadata={"visual_card":card, "visual_title":clean_title,
+                                            "visual_report":turn.report, "visual_opening":turn.opening})
         diagram_kinds = ({kind for node, kind in targets if node == "diagram"}
                          if targets else set(DIAGRAM_NODE_FIELDS["kind"]["enum"]))
         if (diagram_blocks([(0, candidate)], diagram_kinds)

@@ -79,20 +79,22 @@ steps = [
     }}),
     {"kind": "text", "text": "核对完成：营收由五增至九，尚无净利润数据。"},
     {"kind": "tool", "name": "deliver_visual", "args": {
-        "title": "产量", "opening": "", "layout": {
+        "title": "产量", "report": True, "opening": "样例产量增加。", "layout": {
             "type": "chart", "kind": "bar", "title": "产量", "x": {"label": "周"}, "y": {"label": "产量"},
             "categories": ["第一周", "第二周"], "series": [{"label": "样例", "values": [3, 4]}],
         },
     }},
     gate("promote-answer", {"kind": "tool", "name": "deliver_visual", "args": {
-        "title": "试验监测", "opening": "样例产量增加。", "comparison": {
+        "title": "试验监测", "report": True, "comparison": {
             "axis": "周", "categories": ["第一周", "第二周"], "charts": [
                 {"title": "耗水", "kind": "line", "unit": "升", "series": [{"label": "样例", "values": [9, 6]}]},
                 {"title": "损耗", "kind": "bar", "unit": "%", "series": [{"label": "样例", "values": [4, 2]}]},
             ],
         },
     }}),
-    {"kind": "text", "text": "## 试验结论\n\n样例产量增加。\n\n明细和说明保留在图之后。"},
+    {"kind": "text", "text": "## 试验结论\n\n样例产量增加。\n\n## 产量变化\n\n产量比第一周多。\n\n"
+     '<!-- yunyi-figures: ["产量"] -->\n\n## 其他观测\n\n耗水和损耗同步下降。\n\n'
+     '<!-- yunyi-figures: ["耗水","损耗"] -->' },
     {"kind": "tool", "name": "web_fetch", "args": {"url": URL}},
     {"kind": "tool", "name": "deliver_chart_group", "args": {
         "summary": "据已核验来源。",
@@ -111,7 +113,9 @@ steps = [
         ("营收", "bar", [90,100,124,150]), ("净利润", "line", [15,19,25,30]),
         ("经营现金流", "line", [35,41,51,60]),
     ]],
-    {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n营收达到 150 亿元，净利润与经营现金流同步上升。示例数据。"},
+    {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n营收达到 150 亿元，净利润与经营现金流同步上升。示例数据。"
+     '\n\n## 营收趋势\n\n有连续四季数据。\n\n<!-- yunyi-figures: ["营收"] -->'
+     '\n\n## 利润和现金流\n\n两项指标如何一起变化？\n\n<!-- yunyi-figures: ["净利润","经营现金流"] -->' },
     {"kind":"tool","name":"deliver_visual","args":{
         "title":"两个备份方案","layout":{"type":"row","children":[
             {"type":"group","title":"本地备份","children":[{"type":"text","text":"恢复快，适合频繁回滚。"}]},

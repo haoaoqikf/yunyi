@@ -75,7 +75,7 @@ async function visualWorkspace(page, data) {
   assert.equal(await grid.locator('[data-chart-slot="营收"]').getAttribute("data-mount-probe"), "same");
   await page.getByText("核对完成：营收由五增至九，尚无净利润数据。", {exact:true}).waitFor();
   await page.setViewportSize({width:700,height:900});
-  assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.waitForFunction(el => el.scrollWidth <= el.clientWidth + 1, await grid.elementHandle());
   const revenue = await ready.elementHandle();
   await ready.getByRole("button",{name:"图表选项"}).click();
   await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
@@ -95,32 +95,22 @@ async function visualWorkspace(page, data) {
   await page.setViewportSize({width:1400,height:900});
   await editor.fill("分析虚构试验两周的产量、耗水和损耗。只用样例，不联网。");
   await editor.press("Enter");
-  const firstFigure = reading.locator('[data-chart-slot="产量"] .panel-chart');
-  await firstFigure.waitFor();
-  assert.equal(await grid.count(), 0);
-  const firstNode = await firstFigure.elementHandle();
+  await reading.getByText("样例产量增加。",{exact:true}).waitFor();
+  assert.equal(await reading.locator(".panel-chart").count(), 0, "图先到，等待它的章节位置");
   fs.writeFileSync(path.join(data, "promote-answer"), "");
-  await grid.locator('[data-chart-slot="损耗"] .panel-chart').waitFor();
-  await reading.getByText("明细和说明保留在图之后。",{exact:true}).waitFor();
-  assert(await firstNode.evaluate(el => el.isConnected));
-  const order = await reading.evaluate(el => {
-    const section = el.querySelector(".reply-visual-workspace");
-    const summary = [...el.querySelectorAll("p")].find(node => node.textContent === "样例产量增加。");
-    const details = [...el.querySelectorAll("p")].find(node => node.textContent === "明细和说明保留在图之后。");
-    return !!section && !!summary && !!details
-      && !!(summary.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING)
-      && !!(section.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING);
-  });
-  assert(order);
+  const authored = reading.locator(".reply-section-figures");
+  await authored.locator(".panel-chart").nth(2).waitFor();
+  const order = await reading.locator("article[data-author=assistant]").last().evaluate(el =>
+    [...el.querySelectorAll("h2,[data-chart-slot]")].map(node=>node.dataset.chartSlot ?? node.textContent.trim()));
+  assert.deepEqual(order, ["试验结论","产量变化","产量","其他观测","耗水","损耗"]);
+  assert.equal(await reading.getByText("yunyi-figures:",{exact:false}).count(),0);
   await page.setViewportSize({width:1440,height:960});
   assert.deepEqual(await frame(),shell,"多图回答保持输入框位置与材质");
-  await reading.evaluate(el => {el.scrollTop=0;});
-
   await page.setViewportSize({width:700,height:900});
-  assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.waitForFunction(() => [...document.querySelectorAll(".reply-section-figures")]
+    .every(el => el.scrollWidth <= el.clientWidth + 1));
   await page.setViewportSize({width:1440,height:960});
-  assert.deepEqual(await frame(),shell);
-  console.log("PASS automatic-chart-promotion: same first chart instance, summary above and notes below");
+  console.log("PASS semantic reading order: text first, verified figures wait for related sections");
 
   await editor.fill("只用这次读取到的记录，画两张内置图：样例总量和同比。\n"
     + "https://api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD?date=2020:2022&format=json");
@@ -160,16 +150,27 @@ async function visualWorkspace(page, data) {
   await editor.fill("看一页季度经营分析：对照营收、净利润和现金流的变化。");
   await editor.press("Enter");
   await reading.getByRole("heading",{name:"Q4 营收环比增长 21%"}).waitFor();
-  await grid.locator(".panel-chart").nth(2).waitFor();
+  await authored.locator(".panel-chart").nth(2).waitFor();
   await reading.evaluate(el => {el.scrollTop=0;});
   assert.deepEqual(await frame(),shell);
-  const shared = grid.getByRole("group",{name:"同维度对照"});
+  const shared = reading.getByRole("group",{name:"本节图表"});
   assert.equal(await shared.locator(".panel-chart").count(),2);
-  assert.equal(await grid.locator(":scope > .reply-chart-slot .panel-chart").count(),1);
-  const positions = await grid.locator(".reply-chart-slot").evaluateAll(nodes =>
+  assert.equal(await authored.first().locator(".panel-chart").count(),1);
+  const positions = await authored.locator(".reply-chart-slot").evaluateAll(nodes =>
     nodes.map(el => {const {x,y,width}=el.getBoundingClientRect(); return {x,y,width};}));
   assert(positions[0].width > positions[1].width * 1.5 && positions[1].y === positions[2].y);
-  await shot("03-财务三图.png");
+  if (screenshots) {
+    const viewport = page.viewportSize();
+    await page.setViewportSize({width:1440,height:1120});
+    await editor.blur();
+    await reading.getByRole("heading",{name:"Q4 营收环比增长 21%"}).evaluate(el => {
+      const scroller = el.closest(".thread")?.parentElement;
+      if (scroller) scroller.scrollTop = 0;
+      el.scrollIntoView({block:"nearest",behavior:"instant"});
+    });
+    await shot("03-财务三图.png");
+    await page.setViewportSize(viewport);
+  }
   for (const chart of await shared.locator(".panel-chart").all()) {
     await chart.getByRole("button",{name:"图表选项"}).click();
     await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
@@ -177,11 +178,11 @@ async function visualWorkspace(page, data) {
   }
   await page.setViewportSize({width:700,height:900});
   await page.waitForFunction(() => {
-    const zone = document.querySelector(".reply-chart-tail[data-card-group]");
+    const zone = document.querySelector(".reply-section-figures[data-paired]");
     return !!zone && zone.scrollWidth <= zone.clientWidth + 1;
   });
   assert.equal(await shared.getByRole("table").count(),2,"调整窗口不损失已展开明细");
-  const compact = await grid.locator(".reply-chart-slot").evaluateAll(nodes => nodes.map(el=>el.getBoundingClientRect().y));
+  const compact = await authored.locator(".reply-chart-slot").evaluateAll(nodes => nodes.map(el=>el.getBoundingClientRect().y));
   assert(compact[0] < compact[1] && compact[1] < compact[2], "窄窗三图保持原顺序");
   assert.equal(await shared.locator(".panel-chart").count(),2,"窄窗不拆散对照卡");
   await page.setViewportSize({width:1440,height:960});

@@ -71,7 +71,7 @@ from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, proje
 from . import models, tools
 from .visual_delivery import (
     MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
-    chart_group_output, chart_group_size, choose_missing_visual, diagram_blocks, no_visual_requested,
+    REPORT_MARK, chart_group_output, chart_group_size, choose_missing_visual, diagram_blocks, no_visual_requested,
     recover_visual, register_visual_delivery, register_visual_workspace, repair_diagram, required_chart_source,
 )
 from .prompt import (
@@ -526,7 +526,7 @@ class Runtime:
                    "用 deliver_metric 交付，程序负责计算与引用；未取到或无法核对则说明，不能自行估算。"
                    if metric_sources else "")
                 + ("\n正文型问题直接回答；有三个或四个不同的、各自有可核对时间点或分类的数值指标需要比较时，"
-                   "首选 deliver_chart_group 一次交付简短结论及所有指标的独立图；不要把不同单位或量级塞在同一张图。"
+                   "首选 deliver_chart_group 一次交付总结与所有指标的独立图；分析题按不同主题填写 sections，图跟着相关解释。不要把不同单位或量级塞在同一张图。"
                    "只使用提供或读到的观测，百分数保留原尺度；简单解释、一两张图、数据不足、明确只用文字时不要用此输出。"
                    "若先排过占位或已交部分图，使用 deliver_visual 补原位置，不用此输出。"
                    if semantic_group else "")
@@ -1036,14 +1036,14 @@ class Runtime:
             if summary:
                 batch_summary_shown = True
                 stage("responding")
-                on_text(summary[:400])
+                on_text(REPORT_MARK + summary[:400])
 
         stage("waiting_model")
         delivered_visuals.plan = extend_visual_plan(
             delivered_visuals.plan, automatic_chart_plan(delivered_visuals.cards))
         if delivered_visuals.plan or delivered_visuals.cards:
             on_activity({"visual_plan": delivered_visuals.plan, "opening": delivered_visuals.opening,
-                         "visual_cards": delivered_visuals.cards})
+                         "visual_cards": delivered_visuals.cards, "visual_report": delivered_visuals.report})
         try:
             if prefetch:
                 reader, urls = prefetch
@@ -1169,7 +1169,7 @@ class Runtime:
                             if delivered_visuals.cards:
                                 plan = extend_visual_plan(
                                     delivered_visuals.plan, automatic_chart_plan(delivered_visuals.cards))
-                                visual_update = {"visual_cards": delivered_visuals.cards}
+                                visual_update = {"visual_cards": delivered_visuals.cards, "visual_report": delivered_visuals.report}
                                 if plan != delivered_visuals.plan:
                                     delivered_visuals.plan = plan
                                     visual_update["visual_plan"] = plan
