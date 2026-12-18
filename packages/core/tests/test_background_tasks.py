@@ -584,8 +584,9 @@ def test_successful_manual_run_clears_previous_launch_error_without_consuming_sc
         app.close()
 
 
+@pytest.mark.parametrize("failure", ["shell", "spawn"])
 def test_first_sample_recovers_after_prelaunch_failure_and_restart(
-    external_store, vault, monkeypatch,
+    external_store, vault, monkeypatch, failure,
 ):
     from fixtures.fake_provider import FakeProvider
     from yunyi_core.service import Service
@@ -596,10 +597,12 @@ def test_first_sample_recovers_after_prelaunch_failure_and_restart(
     monkeypatch.setattr(background, "check_script", lambda _: None)
     monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
     available = False
-    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable if available else None)
+    monkeypatch.setattr(background.shutil, "which", lambda _: sys.executable if available or failure == "spawn" else None)
 
     launch = background.subprocess.Popen
     def probe(args, **kwargs):
+        if not available and failure == "spawn":
+            raise OSError("local synthetic start fails")
         event = {"kind": "event", "version": 1, "id": "fixture", "source": "local-device",
                  "subject": "physical-memory", "type": "recovered", "time": stamp.isoformat(),
                  "facts": {"usage_percent": 40, "threshold_percent": 80}}
@@ -632,9 +635,11 @@ def test_first_sample_recovers_after_prelaunch_failure_and_restart(
             task = f"task-{source}"
             app.background.tick()
             before = app.handlers["background.get"](id=task)
-            assert before["first_sample"] == {"state": "失败", "reason": "找不到 PowerShell。"}
+            assert before["first_sample"]["state"] == "失败"
+            assert "PowerShell" in before["first_sample"]["reason"]
             assert before["due"] == original.isoformat()
-            assert before["runs"] == []
+            failed = [item["id"] for item in before["runs"]]
+            assert len(failed) == (1 if failure == "spawn" else 0)
             with app.store.connect() as db:
                 reserved = db.execute("SELECT first_run FROM background_setup WHERE source=?", (source,)).fetchone()[0]
 
@@ -651,7 +656,9 @@ def test_first_sample_recovers_after_prelaunch_failure_and_restart(
 
             after = app.handlers["background.get"](id=task)
             assert after["first_sample"] == {"state": "完成", "reason": None}
-            assert [(item["id"], item["scheduled"]) for item in after["runs"]] == [(reserved, original.isoformat())]
+            assert [item["id"] for item in after["runs"]] == [reserved, *failed]
+            assert all(item["scheduled"] == original.isoformat() for item in after["runs"])
+            assert [r["state"] for r in after["runs"]] == ["完成"] + ["失败"] * len(failed)
             assert after["due"] == (stamp + timedelta(minutes=1)).isoformat()
             assert after["observations"][0]["facts"]["usage_percent"] == 40
             assert not any(name == "reminder" for name, *_ in emitted)

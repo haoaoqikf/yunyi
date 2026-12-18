@@ -2045,7 +2045,8 @@ tr.selectable:focus-visible {
 .circular-composition .circular-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
 .circular-details .ds-button.quiet {
   display: grid;
-  grid-template-columns: 8px minmax(0, 1fr) auto minmax(3.5em, auto);
+  /* Long exact values and units can wrap instead of consuming the category track. */
+  grid-template-columns: 8px minmax(0, 1fr) fit-content(50%) minmax(3.5em, auto);
   justify-content: stretch;
   inline-size: 100%;
   min-block-size: 36px;
@@ -2054,6 +2055,7 @@ tr.selectable:focus-visible {
 }
 .circular-details .ds-button.quiet + .ds-button.quiet { border-block-start: 1px solid var(--line); }
 .circular-details .circular-category { color: var(--ink); }
+.circular-details .circular-amount { min-inline-size: 0; text-align: end; }
 .circular-details .circular-amount, .circular-details .circular-share {
   justify-self: end;
   font-variant-numeric: tabular-nums;

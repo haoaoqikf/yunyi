@@ -19,7 +19,7 @@ MAX_ROWS, MAX_COLUMNS = 120, 20
 _XLSX_MAX_COLUMNS = 16_384
 _FILTER_DATE = re.compile(
     r"(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2})(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9]"
-    r"(?::[0-5][0-9](?:\.[0-9]{1,6})?)?)?)?"
+    r"(?::[0-5][0-9](?:\.[0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])?)?)?"
 )
 
 
@@ -90,6 +90,8 @@ def preview(name, raw, sheet=0, months=0):
             found = _FILTER_DATE.fullmatch(cell)
             if not found:
                 return None
+            # Calendar filtering follows the date printed in the file. A valid
+            # offset is part of the source timestamp, not a UTC month conversion.
             year, part = int(found[1]), int(found[2])
             try:
                 date(year, part, int(found[3] or 1))

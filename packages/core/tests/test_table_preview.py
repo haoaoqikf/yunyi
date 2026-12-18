@@ -78,7 +78,7 @@ def test_filter_refuses_to_guess_date_column_and_discloses_preview_bounds():
     assert result["truncated"] and len(result["rows"]) == 120
 
 
-@pytest.mark.parametrize("clock", ["99:15", "23:60", "23:59:60"])
+@pytest.mark.parametrize("clock", ["99:15", "23:60", "23:59:60", "12:30+00:99", "12:30+24:00"])
 def test_month_filter_rejects_invalid_times_and_keeps_the_original_table(tmp_path, vault, clock):
     with harness(tmp_path, vault) as (app, provider):
         raw = f"日期,金额\n2026-09-01 09:05,25\n2026-12-01 {clock},44\n".encode()
@@ -157,3 +157,28 @@ def test_month_filter_considers_full_header_without_widening_preview(
         assert origin["truncated"] and len(origin["columns"]) == 20
         assert app.resources.read(ref["id"], ref["version"]) == raw
         assert not provider.requests
+
+
+def test_registered_csv_month_filter_accepts_offsets_without_changing_source_month(tmp_path, vault):
+    from yunyi_core.service import Service
+
+    rows = [
+        ["2026-03-31T23:59:00-05:00", "9"],  # April in UTC, March in the original table.
+        ["2026-04-01T00:05:00+08:00", "3"],  # March in UTC, April in the original table.
+        ["2026-04-01T00:05:00Z", "4"],
+    ]
+    raw = ("日期,实绩\n" + "".join(",".join(row) + "\n" for row in rows)).encode()
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    try:
+        ref = app.resources.register(raw, "每月实绩.csv")
+        with app.store.connect() as db:
+            original = message(db, "云仪", "已有原表")
+        app.resources.attach(original, ref["id"])
+        args = {"id": ref["id"], "version": ref["version"]}
+        assert app.handlers["resource.preview_table"](**args)["rows"] == rows
+        filtered = app.handlers["resource.preview_table"](**args, months=1)
+        assert filtered["rows"] == rows[1:]
+        assert filtered["filter_note"].startswith("2026-04 至 2026-04")
+        assert app.resources.read(ref["id"], ref["version"]) == raw
+    finally:
+        app.close()

@@ -595,6 +595,13 @@ class BackgroundTasks:
                 # 只有确定未启动进程才恢复同一期；已执行的脚本可能有副作用。
                 db.execute("UPDATE background_task SET due=? WHERE id=? AND revision=? AND state='启用'",
                            (row["due"], row["id"], row["revision"]))
+                # Preserve the failed run, but keep the first sample pending
+                # for this same slot until a process actually starts.
+                db.execute(
+                    """UPDATE background_setup SET first_run=?,start_error=?
+                       WHERE task=? AND revision=? AND first_run=?""",
+                    (uuid4().hex, diagnostic, row["id"], row["revision"], run),
+                )
             if state == "完成" and result and is_event:
                 alert = observation.record(db, row, run, result)
                 use_capability(db, "observe")

@@ -2,9 +2,43 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { join } = require("node:path");
 
+async function narrowLegend(page, input) {
+  await page.setViewportSize({width:390,height:845});
+  await input.fill("画环形图比较亚太与其他渠道的美元份额。");
+  await input.press("Enter");
+  const settlement = page.getByRole("figure",{name:"跨境结算份额",exact:true});
+  const legend = settlement.getByRole("button",{name:"亚太直接渠道收入",exact:true});
+  await legend.waitFor();
+  const measure = () => legend.evaluate(el => {
+    const item = el.getBoundingClientRect();
+    const category = el.querySelector(".circular-category").getBoundingClientRect();
+    const amount = el.querySelector(".circular-amount").getBoundingClientRect();
+    const share = el.querySelector(".circular-share").getBoundingClientRect();
+    return {category:category.width, lineOverflow:el.scrollWidth-el.clientWidth,
+      amount:amount.right-item.right, share:share.right-item.right};
+  });
+  for (const [width,height] of [[390,845],[1440,960]]) {
+    await page.setViewportSize({width,height});
+    const geometry = await measure();
+    assert(geometry.category >= 65 && geometry.lineOverflow <= 1 && geometry.amount <= 1 && geometry.share <= 1,
+      width + "px 时图例的分类名、原值和份额均可读：" + JSON.stringify(geometry));
+  }
+  const details = await legend.getAttribute("aria-description");
+  assert.match(details, /1234567890123456 USD-constant-2020-dollar/);
+  assert.match(details, /90.9%/);
+  const renderedAmount = await legend.locator(".circular-amount").innerText();
+  assert.equal(renderedAmount, "1234567890123456 USD-constant-2020-dollar");
+  await legend.press("Space");
+  assert.equal(await legend.getAttribute("aria-pressed"), "false");
+  await legend.press("Space");
+  assert.equal(await legend.getAttribute("aria-pressed"), "true");
+  console.log("PASS 390px 与宽窗的环图图例：保留完整分类、精确金额与份额，可用键盘切换");
+}
+
 async function statistics(page) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const input = page.getByRole("textbox", { name: "消息" });
+  if (process.env.YUNYI_STATISTICS_LEGEND_ONLY === "1") return narrowLegend(page, input);
   await input.fill("展示组合图、分布、热力图和构成，并让我查看实际数据。");
   await input.press("Enter");
   const reply = page.locator("article[id^='msg-'][data-author=assistant]").first();

@@ -215,6 +215,15 @@ def bars():
 
 
 
+def narrow_legend():
+    spec = chart("ring", "跨境结算份额", "区域",
+                 [{"label": "结算金额", "values": [1234567890123456, 123456789012345]}],
+                 y={"label": "金额", "unit": "USD-constant-2020-dollar"},
+                 categories=["亚太直接渠道收入", "其他渠道收入"])
+    return json.dumps({"body":"跨境渠道结算对照。","component":{"type":"panel","title":"结算对照","layout":spec}},
+                      ensure_ascii=False)
+
+
 def reading_polish():
     bar = chart("bar", "专注时间", "日期",
                 [{"label": "专注时间", "values": [2, 4, 3, 5, 6]}],
@@ -317,6 +326,8 @@ def main():
         responses = importlib.import_module(f"matrix_{args.matrix}").replies()
     elif args.composition:
         responses = [composition()]
+    elif os.getenv("YUNYI_STATISTICS_LEGEND_ONLY") == "1":
+        responses = [narrow_legend()]
     else:
         responses = [
             "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(), histogram_boundary(), tree_budget(),
