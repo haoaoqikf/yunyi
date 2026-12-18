@@ -97,6 +97,7 @@ async function main(fixture = "") {
     let pendingPdf;
     let olderHistoryRequests = 0;
     let pendingHistoryPage;
+    let pendingCitation;
     let tableReads = 0;
     await page.exposeBinding("__yunyiTestRequest", async ({ frame }, request) => {
       if (frame !== page.mainFrame()) throw new Error("only the application may use the bridge");
@@ -111,6 +112,12 @@ async function main(fixture = "") {
       if (pendingHistoryPage && request.method === "history.search" && request.params.before) {
         const gate = pendingHistoryPage;
         pendingHistoryPage = null;
+        gate.read();
+        await gate.release;
+      }
+      if (pendingCitation && request.method === "resource.get" && request.params.id === seed.citation) {
+        const gate = pendingCitation;
+        pendingCitation = null;
         gate.read();
         await gate.release;
       }
@@ -735,6 +742,41 @@ async function main(fixture = "") {
       await close(textPanel);
     }
     pass("纯文本与代码由真实资源接口读取，在对应预览保留内容和缩进");
+    const source = page.getByRole("button", { name: /delivery-evidence\.txt · 第 29 段/ });
+    const cited = panel("delivery-evidence.txt");
+    let releaseCitation;
+    const citationReleased = new Promise(resolve => { releaseCitation = resolve; });
+    const citationReading = new Promise(read => { pendingCitation = {read, release:citationReleased}; });
+    try {
+      await source.focus();
+      await source.press("Enter");
+      await citationReading;
+      await editor.fill("等资料时继续写的草稿");
+      await editor.evaluate(el => el.setSelectionRange(2,5));
+    } finally { releaseCitation(); }
+    const marker = cited.getByLabel("引用位置：第 29 段", {exact:true});
+    await marker.waitFor();
+    assert.match(await marker.innerText(), /第 29 段约定交付验收/);
+    assert(await marker.evaluate(el => {
+      const area = el.closest(".text-view"), bounds = area.getBoundingClientRect();
+      const target = el.getBoundingClientRect();
+      return area.scrollTop > 0 && target.top >= bounds.top && target.bottom <= bounds.bottom;
+    }), "即使保留输入焦点，也要把引用位置滚到可读区域");
+    await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert(await editor.evaluate(el => el === document.activeElement),
+      "资料读取回执到达时不能从正在编辑的草稿夺走键盘焦点");
+    assert.deepEqual(await editor.evaluate(el=>[el.selectionStart, el.selectionEnd]),[2,5]);
+    assert.equal(await editor.inputValue(),"等资料时继续写的草稿");
+    await close(cited);
+    await editor.fill("");
+    await source.focus();
+    await source.press("Enter");
+    await marker.waitFor();
+    await page.waitForFunction(el=>el===document.activeElement, await marker.elementHandle(), {timeout:3500})
+      .catch(() => assert.fail("正常键盘打开时，焦点仍可跟随引用位置"));
+    await close(cited);
+    pass("延迟的文本引用精确定位，保留编辑器焦点、草稿、选区");
+
 
     if (seed.video) {
       const preview = page.locator("article", { hasText: "视频演示" });

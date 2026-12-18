@@ -260,6 +260,9 @@ def _group_labels(categories, blank_label):
     return labels
 
 
+# Coordinates have at most three significant integer digits after the
+# Decimal range check, so GPS fractions can retain up to twelve places.
+_COORDINATE = re.compile(r"[+-]?(?:[0-9]{1,14}(?:\.[0-9]{1,12})?|\.[0-9]{1,12})", re.ASCII)
 _LATITUDE = {"lat", "latitude", "纬度", "北纬"}
 _LONGITUDE = {"lon", "lng", "long", "longitude", "经度", "东经"}
 _LOCATION_LABEL = {"name", "label", "site", "名称", "站点", "站点名称", "项目", "项目名称"}
@@ -283,7 +286,8 @@ def _geo_rows(headers, visible):
         if not x or not y:
             unlocated.append({"rowKey": key, "label": label, "reason": "missing"})
             continue
-        if not _DECIMAL.fullmatch(x) or not _DECIMAL.fullmatch(y) or abs(Decimal(x)) > 180 or abs(Decimal(y)) > 90:
+        if (not _COORDINATE.fullmatch(x) or not _COORDINATE.fullmatch(y)
+                or abs(Decimal(x)) > 180 or abs(Decimal(y)) > 90):
             unlocated.append({"rowKey": key, "label": label, "reason": "invalid"})
             continue
         points.append({"rowKey": key, "label": label, "longitude": float(x), "latitude": float(y)})

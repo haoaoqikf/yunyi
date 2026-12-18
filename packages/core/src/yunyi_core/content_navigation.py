@@ -26,6 +26,19 @@ def http_url(value):
     return None
 
 
+def recorded_web_url(row):
+    """The accepted URL of a previous in-app open, saved by record()."""
+    if row is None or row["role"] != "用户":
+        return None
+    try:
+        detail = json.loads(row["detail"] or "{}")
+    except (ValueError, TypeError):
+        return None
+    if isinstance(detail, dict) and detail.get("navigation") == "content":
+        return http_url(detail.get("content_url"))
+    return None
+
+
 def resource_view(row):
     return {"kind": "resource", "resource": {field: row[field] for field in ("id", "version", "kind", "name")}}
 
@@ -70,8 +83,10 @@ def known_targets(db, kind):
         view = resource_view(row)
         views[("resource", row["id"], row["version"])] = (view, row["name"], row["message"], row["created"])
     if kind in ("any", "web", "source"):
-        for row in db.execute("""SELECT id,body,created FROM message WHERE status='完成'
+        for row in db.execute("""SELECT id,role,body,detail,created FROM message WHERE status='完成'
                 AND role IN ('用户','云仪') ORDER BY id DESC LIMIT 36"""):
+            if url := recorded_web_url(row):
+                views.setdefault(("web", url), ({"kind": "web", "url": url}, url, row["id"], row["created"]))
             for match in list(URL.finditer(row["body"][:8000]))[:8]:
                 value = match[0].rstrip(").]，。！？")
                 if url := http_url(value):

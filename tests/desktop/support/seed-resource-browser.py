@@ -110,6 +110,11 @@ for name, contents in (("readme.txt", "纯文本完整内容。"), ("example.py"
     ref = resources.register(contents.encode(), name)
     reply(f"可查看 {name}。", (ref,))
 
+citation_ref = resources.register("\n\n".join(
+    [f"原始资料段落 {i}。" for i in range(1, 29)] + ["第 29 段约定交付验收。"]
+).encode(), "delivery-evidence.txt", kind="document")
+reply(f"约定见[交付依据](resource:{citation_ref['id']}/1#p29)。", (citation_ref,))
+
 # Generate an isolated two-second video only when a local encoder is available.
 video_file = data / "sample.webm"
 video_ok = False
@@ -126,4 +131,4 @@ if shutil.which("ffmpeg"):
         video_ok = True
 
 reply("查看 [外部验收链接](https://example.test/yunyi-resource-audit)。")
-print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"], "broken_pdf": broken_pdf["id"], "pdf": pdf["id"], "video": video_ok}))
+print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"], "broken_pdf": broken_pdf["id"], "pdf": pdf["id"], "video": video_ok, "citation": citation_ref["id"]}))

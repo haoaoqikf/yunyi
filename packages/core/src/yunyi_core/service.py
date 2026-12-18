@@ -923,7 +923,8 @@ class Service:
         return table
 
     def open_workspace_content(self, text, target=None, kind="any", placement="temporary", assist=False):
-        from .content_navigation import KINDS, PLACEMENTS, URL, category, category_matches, http_url, known_targets, record, resource_view
+        from .content_navigation import (KINDS, PLACEMENTS, URL, category, category_matches,
+                                         http_url, known_targets, record, recorded_web_url, resource_view)
 
         if (not isinstance(text, str) or not 0 < len(text.strip()) <= 2048 or not isinstance(kind, str)
                 or kind not in KINDS or not isinstance(placement, str) or placement not in PLACEMENTS):
@@ -935,14 +936,20 @@ class Service:
             if target.get("kind") == "web" and set(target) in ({"kind", "url"}, {"kind", "url", "source"}):
                 url = http_url(target["url"])
                 evidence = text
+                remembered = None
                 if "source" in target:
                     if type(target["source"]) is not int or target["source"] <= 0:
                         raise UserError("网页出处无效。")
                     with self.store.connect() as db:
-                        row = db.execute("SELECT body FROM message WHERE id=? AND status='完成' AND role IN ('用户','云仪')",
-                                         (target["source"],)).fetchone()
+                        row = db.execute(
+                            "SELECT role,body,detail FROM message WHERE id=? AND status='完成' AND role IN ('用户','云仪')",
+                            (target["source"],),
+                        ).fetchone()
                     evidence = row["body"] if row else ""
-                if not url or url not in [m[0].rstrip(").]，。！？") for m in URL.finditer(evidence[:16000])]:
+                    remembered = recorded_web_url(row)
+                if not url or (url != remembered and url not in [
+                    m[0].rstrip(").]，。！？") for m in URL.finditer(evidence[:16000])
+                ]):
                     raise UserError("只能打开指令或已保存对话中明确出现的链接。")
                 selected = {"kind": "web", "url": url}
             elif target.get("kind") == "resource" and set(target) == {"kind", "id", "version"}:

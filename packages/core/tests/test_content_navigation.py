@@ -91,3 +91,40 @@ def test_known_content_limits_count_unique_versions_of_the_requested_type(tmp_pa
         assert app.resources.read(first["id"], first["version"]) == b"x,y\n1,2"
     finally:
         app.close()
+
+
+def test_reopen_saved_web_preview_after_original_link_ages_out_and_restart(tmp_path, vault):
+    from yunyi_core.service import Service
+
+    def open_app():
+        return Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+
+    app = open_app()
+    original_url = "https://example.org/old/filing?version=1"
+    try:
+        with app.store.connect() as db:
+            source = message(db, "云仪", f"原始链接：[财报]({original_url})。")
+            for i in range(36):
+                message(db, "用户", f"随后讨论 {i}")
+            fake = message(db, "云仪", "无链接内容", detail={
+                "navigation": "content", "content_url": "https://example.org/unverified",
+            })
+        restored = app.handlers["workspace.open_content"](
+            text="对照打开这个资料", kind="web", placement="compare",
+            target={"kind": "web", "url": original_url, "source": source},
+        )
+        app.close()
+        app = open_app()
+        opener = app.handlers["workspace.open_content"]
+        choices = opener(text="看看刚才打开的网页", kind="web")["choices"]
+        assert [(item["label"], item["source"]) for item in choices] == [(original_url, restored["id"])]
+        assert opener(text="继续并排查看", kind="web", placement="compare",
+                      target={**choices[0]["target"], "source": choices[0]["source"]})["target"] == restored["target"]
+        with pytest.raises(UserError, match="明确出现"):
+            opener(text="打开网页", kind="web", target={
+                "kind": "web", "url": "https://example.org/unverified", "source": fake,
+            })
+        with app.store.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM agent_run").fetchone()[0] == 0
+    finally:
+        app.close()

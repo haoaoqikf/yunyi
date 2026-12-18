@@ -7,7 +7,7 @@ const Markdown = lazy(() => import("react-markdown"));
 import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import { WebLink } from "./webLink";
-import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
+import { allowUrl, injectViewParams, resourceKey, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 import { useVideoPosition } from "./useVideoPosition";
 
@@ -451,8 +451,19 @@ function TextView({ resource, onRetry, markdown }: {
     // Scroll only the preview, not the conversation that supplied the citation.
     const top = marker.getBoundingClientRect().top - container.getBoundingClientRect().top;
     container.scrollTop += top - 12;
-    marker.focus({ preventScroll: true });
-  }, [text, citation?.ticket]);
+    // Let the enclosing preview assign its entry focus first, including
+    // when a cached file paints the cited paragraph in the same layout pass.
+    const frame = requestAnimationFrame(() => {
+      const active = window.document.activeElement;
+      const preview = container.closest(".resource-panel");
+      // A delayed file read must not override focus moved to another control.
+      if (!container.closest("[hidden], [inert]") && (active === window.document.body
+          || preview?.contains(active)
+          || active?.closest("[data-preview-trigger]")?.getAttribute("data-preview-trigger") === resourceKey(resource)))
+        marker.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [text, citation?.ticket, resource.id, resource.version]);
   if (error) return <Failure text={error} onRetry={onRetry} />;
   if (text === undefined) return <Loading text="正在加载内容…" />;
   return (
