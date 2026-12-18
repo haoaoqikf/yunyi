@@ -343,6 +343,21 @@ def test_chart_narrative_places_only_available_figures_once():
     assert '"layout": "reading"' in body
 
 
+def test_report_card_narration_is_bounded_to_verified_figures():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+    sections = [
+        ChartNarrativeSection(heading="营收", figures=["营收"], layout="lead",
+                              takeaway="150 亿元", note="比较 Q3 --> Q4"),
+        ChartNarrativeSection(heading="缺失", figures=["未交付"], layout="pair",
+                              takeaway="尚未确认", note="在正文保留说明"),
+    ]
+    body = chart_narrative("示例数据", sections, ["营收"])
+    assert '"layout": "lead"' in body
+    assert '"takeaway": "150 亿元"' in body
+    assert r"比较 Q3 --\u003e Q4" in body
+    assert "在正文保留说明" in body and "未交付" not in body
+
+
 def test_batch_report_keeps_markdown_and_placements_in_one_final_tool(tmp_path, vault):
     axes = [{"key": "q", "label": "季度", "categories": ["Q1", "Q2"]}]
     charts = [{"title": title, "kind": "bar", "axis": "q", "unit": "亿元", "series": [{"label": title, "values": values}]}

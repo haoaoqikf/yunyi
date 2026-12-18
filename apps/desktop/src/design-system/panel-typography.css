@@ -1,0 +1,35 @@
+/* Semantic content roles reuse the application type and numeric scales. */
+.panel-text[data-text-role] {
+  font: var(--text-body) var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.panel-text[data-text-role="headline"] {
+  font: 600 var(--text-heading) var(--font-ui);
+  text-wrap: balance;
+}
+.panel-text[data-text-role="key_number"] {
+  font: 620 var(--text-value) var(--numeric-font);
+  font-variant-numeric: tabular-nums;
+}
+.panel-text[data-text-role="caption"],
+.panel-text[data-text-role="source"] {
+  font: var(--text-secondary) var(--font-ui);
+  color: var(--muted);
+}
+.panel-text[data-text-role][data-tone="strong"] { font-weight: 600; }
+.panel-text[data-text-role][data-tone="muted"] { color: var(--muted); }
+.panel-text[data-text-role]:is([data-tone="positive"], [data-tone="warning"]) {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.panel-text[data-text-role]:is([data-tone="positive"], [data-tone="warning"]) > svg {
+  flex: none;
+  align-self: flex-start;
+  margin-block-start: .25em;
+}
+.panel-text[data-text-role][data-tone="positive"] { color: var(--success); }
+.panel-text[data-text-role][data-tone="warning"] { color: var(--warning); }
+@media (forced-colors: active) {
+  .panel-text[data-text-role]:is([data-tone="positive"], [data-tone="warning"]) { color: CanvasText; }
+}

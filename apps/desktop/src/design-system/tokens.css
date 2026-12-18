@@ -93,6 +93,9 @@
   --gutter: clamp(var(--space-4), 4vw, var(--space-6));
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
   --font-code: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --report-max-width: 1024px;
+  --report-peer-min: 360px;
+  --report-compact-plot: 590px;
   --text-title: 1.875rem/1.2;
   --text-main: 1.5rem/1.36;
   --text-reading-title: clamp(1.5rem, 4cqi, 2rem)/1.27;
@@ -105,7 +108,9 @@
   --text-body: 1rem/1.65;
   --text-value-label: 1.25rem/1.3;
   --numeric-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "Lato", sans-serif;
-  --text-secondary: .8125rem/1.25rem;
+  --text-data-label-size: .8125rem;
+  --text-data-label-line: 1.25rem;
+  --text-secondary: var(--text-data-label-size)/var(--text-data-label-line);
   --text-meta: .8125rem/1.375rem;
 
   color: var(--ink);

@@ -769,3 +769,20 @@ def test_native_diagram_repair_keeps_primary_answer_and_validates_all_formats(tm
             assert part["layout"] == _FLOW["layout"]
         else:
             assert not answer["detail"].get("components")
+
+
+def test_text_typography_keeps_semantics_and_rejects_free_style_fields():
+    part = {"type": "panel", "title": "经营摘要", "state": [], "computed": [], "layout": {
+        "type": "vstack", "children": [
+            {"type": "text", "role": "headline", "text": "营收回升"},
+            {"type": "text", "role": "key_number", "tone": "positive", "text": "+21%"},
+            {"type": "text", "role": "caption", "text": "环比"},
+            {"type": "text", "role": "source", "tone": "muted", "text": "四季度报告"},
+            {"type": "text", "tone": "strong", "text": "旧格式"},
+            {"type": "text", "role": "h1", "text": "无效角色"},
+            {"type": "text", "role": "body", "tone": "rainbow", "text": "无效语义色"},
+            {"type": "text", "role": "body", "text": "任意样式", "style": {"fontSize": 99}},
+        ],
+    }}
+    compiled = compile(part)
+    assert compiled["layout"]["children"] == part["layout"]["children"][:5]

@@ -1481,12 +1481,7 @@ th button {
   color: var(--ink);
   margin: 0;
 }
-.panel-text[data-tone="muted"] {
-  color: var(--muted);
-}
-.panel-text[data-tone="strong"] {
-  font-weight: 600;
-}
+
 .panel-metric {
   display: grid;
   gap: 2px;
@@ -2111,7 +2106,6 @@ tr.selectable:focus-visible {
   align-items: start;
 }
 .thread:not([data-transcript]) > article[data-result="answer"] > .reply-visual-workspace[data-figure-gallery],
-.thread:not([data-transcript]) > article[data-result="answer"] > .reply-section-figures:is([data-figure-layout="compare"], [data-figure-layout="wide"]),
 .thread:not([data-transcript]) > article[data-result="answer"] > .reply-chart-stack .reply-chart-slot[data-figure-width="wide"],
 .thread:not([data-transcript]) > article[data-result="answer"] > .reply-inline-figure[data-figure-width="wide"] {
   --visual-width: min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px);
@@ -2149,6 +2143,7 @@ tr.selectable:focus-visible {
 }
 .thread .panel[data-card-subject] { border-inline: 0; }
 .thread .panel-group { padding: var(--space-4); }
+.thread .panel-row:has(> .panel-group) { align-items: stretch; }
 .thread .panel-group .panel-group,
 .reply-chart-tail[data-card-group] .panel[data-card-subject] {
   background: transparent;
@@ -2279,36 +2274,85 @@ tr.selectable:focus-visible {
 .reply-linked-period-readout table { width: 100%; text-align: start; }
 .reply-linked-period-readout td:last-child { text-align: end; font-variant-numeric: tabular-nums; }
 
-/* Shared reading lane; only named comparison or wide sections can break out. */
+/* All report rows share the same outer edges. Only the drawings have their own width. */
+.reply-report {
+  --report-width: min(calc(100cqi - 2 * var(--gutter) - 24px), var(--report-max-width));
+  min-inline-size: 0;
+}
+.reply-report[data-card-rail] {
+  inline-size: max(100%, var(--report-width));
+  margin-inline: calc((100% - max(100%, var(--report-width))) / 2);
+}
+.reply-report > .body { max-inline-size: var(--content-width); }
 .reply-section-figures {
   display: grid;
-  gap: var(--space-4) var(--space-5);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
   margin-block: var(--space-3) var(--space-6);
   min-inline-size: 0;
 }
-.reply-section-figures[data-paired] {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr));
+.reply-section-figures[data-paired],
+.reply-section-figures[data-feature],
+.reply-section-figures:has(> .reply-card-narration),
+.reply-report[data-card-rail] :is(.reply-section-figures[data-figure-layout="reading"], .reply-section-figures[data-figure-layout="wide"]) {
   padding: var(--space-4);
   background: var(--figure-surface);
   border: 1px solid var(--group-divider);
   border-radius: var(--radius-2);
+  box-shadow: inset 0 1px var(--surface-edge), var(--field-shadow);
 }
-.reply-section-figures .panel[data-card-subject] { margin-block: 0; padding: var(--space-4); }
+.reply-section-figures:is([data-paired], [data-side-by-side]) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--report-peer-min)), 1fr));
+}
+.reply-section-figures:is([data-paired], [data-side-by-side]):has(> .reply-chart-slot[data-dense-plot]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.reply-section-figures .panel[data-card-subject] { margin: 0; padding: var(--space-4); min-inline-size: 0; }
+.reply-section-figures[data-side-by-side] .panel[data-card-subject] { border-inline: 1px solid var(--group-divider); }
+.reply-section-figures[data-side-by-side] > .reply-chart-slot { min-inline-size: 0; display: grid; }
+.reply-section-figures:is([data-paired], [data-feature], :has(> .reply-card-narration)) .panel[data-card-subject],
+.reply-report[data-card-rail] :is(.reply-section-figures[data-figure-layout="reading"], .reply-section-figures[data-figure-layout="wide"]) .panel[data-card-subject] {
+  background: transparent;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.reply-section-figures .panel-chart[data-reading-figure] { background: transparent; padding: 0; }
+.reply-section-figures[data-feature] {
+  align-items: center;
+  padding: var(--space-5);
+  --chart-height: 246px;
+}
+.reply-card-narration { display: grid; align-content: center; gap: var(--space-2); overflow-wrap: anywhere; }
+.reply-card-takeaway { margin: 0; color: var(--ink); font: var(--text-reading-title) var(--font-ui); font-weight: 660; }
+.reply-card-note { margin: 0; color: var(--muted); font: var(--text-ui) var(--font-ui); }
+.reply-section-figures[data-paired] > .reply-card-narration,
+.reply-section-figures[data-side-by-side] > .reply-card-narration { grid-column: 1 / -1; }
+.reply-section-figures[data-feature] .reply-chart-slot:not([data-compact-plot]) { grid-column: 1 / -1; }
+.reply-section-figures[data-feature]:has(.reply-chart-slot:not([data-compact-plot])) .reply-card-narration { grid-column: 1 / -1; }
+.reply-report[data-card-rail] .reply-chart-slot[data-compact-plot] .panel-chart {
+  inline-size: min(100%, var(--report-compact-plot));
+  margin-inline: auto;
+}
+.reply-report[data-card-rail] .reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
+  inline-size: max(100%, min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px));
+  margin-inline: calc((100% - max(100%, min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px))) / 2);
+}
+.reply-report[data-card-rail] .reply-section-figures[data-figure-edited][data-figure-layout="reading"] {
+  max-inline-size: var(--content-width);
+}
 @container (min-width: 940px) {
+  .reply-section-figures[data-feature] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--space-6);
+  }
   .reply-section-figures .reply-chart-slot:not([data-compound-slot]) {
     --chart-height: 260px;
     --common-chart-max-height: 190px;
   }
 }
-.reply-section-figures[data-paired] .panel[data-card-subject] {
-  background: transparent;
-  padding: 0;
-  box-shadow: none;
-  border: 0;
-}
-.reply-section-figures[data-paired] .panel-chart[data-reading-figure] {
-  background: transparent;
-  padding: 0;
+@media (forced-colors: active) {
+  .reply-section-figures { border-color: GrayText; }
 }
 .reply-supplement > h2 { margin-block: var(--space-5) var(--space-3); font-size: 1rem; }
 

@@ -270,12 +270,16 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "优先一次调用 deliver_visual 的 comparison，不生成大段布局 JSON；异构图可独立校验和交付。"
     "普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
     "（layout.type=group，children 为 1～3 个 text；并列方案允许 row 包 2～3 个这种 group）。"
-    "并非每段文字都要卡片；收到文字卡交付结果后不要在正文重写相同内容。"
+    "短卡 text 的 role 可为 headline（小结论）、key_number（已核验的静态数字）、body（默认）、caption（图注或口径）、source（来源文字）；"
+    "tone 可用 body、muted、strong、positive、warning。只有实际正向或风险才用状态色；每卡只突出一个焦点。"
+    "不要指定字体、字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
     "\n多图分析写成一份报告：先给有依据的简短结论，再按问题分节；文字正常写 Markdown。"
     "多图分析首次调用 deliver_visual 时传 report=true。对已交付的图，在相关解释下面留一行放图位置（前后留空行），例如 "
     '<!-- yunyi-figures: {"figures":["营收趋势","利润率趋势"],"layout":"compare"} -->'
     "。figures 填工具提交的完整 title，一行最多三个，每张图只引用一次。layout=reading 是默认阅读宽，"
-    "compare 仅用于两张确实需要直接比的图；wide 仅用于标签密集且需要横向空间的复杂内容；不按图的总数放宽整篇。"
+    "主图与关键解读同卡用 lead，takeaway 写卡内一句短结论（60 字内），note 写不同的短注释（180 字内）；不在正文重复。"
+    "两张独立的同级图卡可用 pair；确实要直接对照的两张图用 compare，共用一张卡，可写一条 note；"
+    "wide 只给标签密集或真正需要空间的图；长文和来源链接仍留在正文。"
     "风险图留在风险解释之后，表格、口径和来源紧邻相关章节。"
     "不要写“见上方四张图”等假定位置，不要用代码块包放图位置，不要回显图的数据结构。"
     "直接要一张图或只要一组图时，可按原有简洁展示。"
@@ -330,7 +334,9 @@ class ChartNarrativeSection(BaseModel):
     heading: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     explanation: Annotated[str, StringConstraints(max_length=1200)] = ""
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
-    layout: Literal["reading", "compare", "wide"] = "reading"
+    layout: Literal["reading", "lead", "pair", "compare", "wide"] = "reading"
+    takeaway: Annotated[str, StringConstraints(max_length=60)] = ""
+    note: Annotated[str, StringConstraints(max_length=180)] = ""
 
 
 def chart_narrative(opening, sections, titles):
@@ -346,9 +352,19 @@ def chart_narrative(opening, sections, titles):
             continue
         blocks.extend((f"## {heading}", explanation))
         if names:
-            layout = section.layout if section.layout != "compare" or len(names) == 2 else "reading"
+            layout = section.layout
+            if (layout in ("pair", "compare") and len(names) != 2) or (layout == "lead" and len(names) != 1):
+                layout = "reading"
             references = {"figures": names, "layout": layout}
-            blocks.append("<!-- yunyi-figures: " + json.dumps(references, ensure_ascii=False) + " -->")
+            for key in ("takeaway", "note"):
+                value = " ".join(getattr(section, key).split())
+                if value:
+                    references[key] = value
+            # Escape angle brackets so prose inside a placement cannot close its HTML comment.
+            marker = json.dumps(references, ensure_ascii=False).replace("<", r"\u003c").replace(">", r"\u003e")
+            blocks.append("<!-- yunyi-figures: " + marker + " -->")
+        else:
+            blocks.extend((section.takeaway.strip(), section.note.strip()))
     return "\n\n".join(block for block in blocks if block)
 
 
@@ -486,8 +502,10 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         appearance: ChartAppearanceInput = None,
     ) -> str:
         """一次交付正文和统计图。summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
-        explanation，figures 精确引用同批 charts 的 title。每节 layout 默认 reading；只有两张确实需要直接对照的图用 compare；
-        密集时间轴或复杂图需要更多横向空间才用 wide，不同主题分节。纯出图可省略 sections。
+        explanation，figures 精确引用同批 charts 的 title。文字与图表按观点分卡。独立图默认 reading。
+        主图与一句具体解读用 lead（takeaway 为短结论，note 为不同的补充，和正文去重）。
+        两张各自独立的同级图可用 pair；一起支持同个结论的两张图用 compare（可写共用 note）。
+        密集时间轴或复杂图才用 wide；纯出图可省略 sections。
         共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
         没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """

@@ -606,11 +606,22 @@
               "maxLength": 400,
               "pattern": "\\S"
             },
+            "role": {
+              "enum": [
+                "headline",
+                "key_number",
+                "body",
+                "caption",
+                "source"
+              ]
+            },
             "tone": {
               "enum": [
                 "body",
                 "muted",
-                "strong"
+                "strong",
+                "positive",
+                "warning"
               ]
             }
           }

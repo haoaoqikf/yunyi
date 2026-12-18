@@ -317,3 +317,23 @@ it("图表只换外观时同一图的选点、明细和已挂载画布不重置"
   expect(within(figure).getByRole("button",{name:/选择 Q2/}).getAttribute("aria-pressed")).toBe("true");
   expect(plot.dispose).not.toHaveBeenCalled();
 });
+
+it("renders semantic text and quiet status icons without promoting all copy to headings", () => {
+  const { container } = render(<PanelCard part={{
+    type:"panel",title:"经营摘要",state:[],computed:[],layout:{type:"vstack",children:[
+      {type:"text",role:"headline",text:"营收回升"},
+      {type:"text",role:"key_number",tone:"positive",text:"+21%"},
+      {type:"text",role:"caption",text:"环比"},
+      {type:"text",role:"source",text:"四季度报告"},
+      {type:"text",role:"body",tone:"warning",text:"现金流波动"},
+      {type:"text",tone:"strong",text:"原有普通内容"},
+    ]},
+  }} />);
+  expect(screen.getByRole("heading",{name:"营收回升",level:4})).toBeTruthy();
+  expect(container.querySelector('[data-text-role="key_number"]')?.textContent).toBe("+21%");
+  expect(container.querySelector('[data-text-role="source"]')?.textContent).toBe("四季度报告");
+  expect(container.querySelector('[data-text-role="caption"]')?.textContent).toBe("环比");
+  expect(screen.getByText("原有普通内容").parentElement?.dataset.textRole).toBe("body");
+  expect(screen.getByText("现金流波动").parentElement?.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+  expect(container.querySelectorAll(".panel-text > svg")).toHaveLength(2);
+});

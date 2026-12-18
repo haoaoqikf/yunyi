@@ -135,7 +135,8 @@ export type PanelNode =
   | { type: "grid"; children: PanelNode[]; columns?: number }
   | { type: "divider" }
   | { type: "group"; title: string; children: PanelNode[] }
-  | { type: "text"; text: string; tone?: "body" | "muted" | "strong" }
+  | { type: "text"; text: string; role?: "headline" | "key_number" | "body" | "caption" | "source";
+      tone?: "body" | "muted" | "strong" | "positive" | "warning" }
   | {
       type: "metric";
       label: string;

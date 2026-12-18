@@ -5,7 +5,9 @@ exports.automaticVisualLive = async function(page, timeout) {
   const reading = page.getByRole("region", {name:"当前回答", exact:true});
   await page.setViewportSize({width:1400,height:900});
   if (process.env.YUNYI_LIVE_STYLED === "1") {
-    await editor.fill("只用下面虚构材料，不联网。按所给年度交付营收、净利润、经营现金流三张柱状图，标题分别写营收、净利润、经营现金流，分别用蓝、青绿、紫色。先一句总判断，再按经营增长与现金流两节把图排在关联文字附近。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。");
+    const cardLayout = process.env.YUNYI_LIVE_CARD_LAYOUT === "1";
+    await editor.fill("只用下面虚构材料，不联网。按所给年度交付营收、净利润、经营现金流三张柱状图，标题分别写营收、净利润、经营现金流，分别用蓝、青绿、紫色。先一句总判断，再按经营增长与现金流两节把图排在关联文字附近。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。"
+      + (cardLayout ? "把营收作为跨两列的主卡，卡片左侧写短结论和说明（不用和开头重复），右侧放营收图；净利润和经营现金流合在下面一张对照卡内，保留两张独立图，附简短的卡内说明。" : ""));
     const start = Date.now();
     await editor.press("Enter");
     const current = reading.locator('article[data-author="assistant"]').last();
@@ -37,7 +39,14 @@ exports.automaticVisualLive = async function(page, timeout) {
     const wanted = entries.map(([match, numbers]) => found.find(x => match.test(x.label) && numbers.every(n=>x.numbers.includes(n))));
     assert(wanted.every(Boolean),"原始数据未完整显示：" + JSON.stringify(found.map(({label,numbers})=>({label,numbers}))));
     assert.equal(new Set(wanted.map(x=>x.tint)).size,3,"三张图的实际主色不同");
-    if (process.env.YUNYI_VALIDATE_SECTION_LAYOUT === "1") {
+    if (cardLayout) {
+      const feature = answer.locator(".reply-section-figures[data-feature]");
+      const peer = answer.locator(".reply-section-figures[data-paired]");
+      await feature.locator(".reply-card-narration").waitFor({timeout:2000});
+      await peer.waitFor({timeout:2000});
+      const [leadBox, peerBox] = await Promise.all([feature.boundingBox(),peer.boundingBox()]);
+      assert(Math.abs(leadBox.x-peerBox.x) <= 1 && Math.abs(leadBox.width-peerBox.width) <= 1, "同一报告的上下卡共用边线");
+    } else if (process.env.YUNYI_VALIDATE_SECTION_LAYOUT === "1") {
       const prose = await answer.locator(".body").first().boundingBox();
       const single = await wanted[2].chart.evaluate(el => (el.closest(".reply-section-figures") ?? el.closest("section.panel") ?? el).getBoundingClientRect().width);
       assert(single <= prose.width+3, "单独的现金流柱图不撑宽：" + JSON.stringify({single,prose:prose.width}));
@@ -171,7 +180,9 @@ exports.automaticVisualLive = async function(page, timeout) {
     }
   }
   if (cardProbe === "1" || cardProbe === "only") {
-    const text = "对比两种文件备份方案：① 本地硬盘，恢复快；② 异地备份，电脑损坏后仍能恢复。做成两张分别有标题的、并排的纯文字卡片；不画图、不联网、不要网页。";
+    const roles = process.env.YUNYI_LIVE_TEXT_ROLES === "1";
+    const text = "对比两种文件备份方案：① 本地硬盘，恢复快；② 异地备份，电脑损坏后仍能恢复。做成两张分别有标题的、并排的纯文字卡片；不画图、不联网、不要网页。"
+      + (roles ? "把每张卡的一句重点用明显的小标题展示；本地备份标警告：设备和硬盘可能同时损坏。异地卡下面加小字注释：备份与原设备分开。不要自行添加具体数字。" : "");
     const previous = await reading.locator('article[data-author="assistant"]').last().getAttribute("id",{timeout:1000}).catch(()=>null);
     await editor.fill(text);
     await editor.press("Enter");
@@ -183,6 +194,11 @@ exports.automaticVisualLive = async function(page, timeout) {
     assert.match(await cards.first().innerText(), /本地.*恢复/s);
     assert.match(await cards.last().innerText(), /异地.*恢复/s);
     assert.equal(await reading.locator(".panel-chart").count(),0);
+    if (roles) {
+      assert(await cards.locator('[data-text-role="headline"]').count() >= 1, "模型使用有界的小标题角色");
+      await cards.first().locator('[data-tone="warning"] svg').waitFor({timeout:2000});
+      await cards.last().locator('[data-text-role="caption"]').waitFor({timeout:2000});
+    }
     console.log("PASS live text-only comparison cards");
   }
   console.log("PASS automatic-visual-live");

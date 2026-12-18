@@ -4,6 +4,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
 import { NumberInput, Select } from "../design-system/components/FormControls";
 import { ToggleInput, Disclosures } from "../design-system/components/PanelControls";
+import { Icon } from "../design-system/icons/Icon";
+import "../design-system/panel-typography.css";
 import { Slider } from "../design-system/components/Slider";
 import { MatrixView } from "./MatrixView";
 import { SortableTable } from "../Table";
@@ -155,12 +157,17 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
   switch (node.type) {
     case "divider":
       return <hr className="panel-divider" />;
-    case "text":
+    case "text": {
+      const role = node.role ?? "body";
+      const tone = node.tone ?? "body";
+      const Element = role === "headline" ? "h4" : "p";
       return (
-        <p className="panel-text" data-tone={node.tone ?? "body"}>
-          {node.text}
-        </p>
+        <Element className="panel-text" data-text-role={role} data-tone={tone}>
+          {(tone === "warning" || tone === "positive") && <Icon name={tone} size="small" />}
+          <span>{tone === "warning" && <span className="sr-only">注意：</span>}{node.text}</span>
+        </Element>
       );
+    }
     case "metric":
       return <MetricView node={node} />;
     case "tag":

@@ -205,8 +205,16 @@ async function visualWorkspace(page, data) {
   const positions = await authored.locator(".reply-chart-slot").evaluateAll(nodes =>
     nodes.map(el => {const {x,y,width}=el.getBoundingClientRect(); return {x,y,width};}));
   const prose = await reading.locator("article[data-author=assistant] .body").first().boundingBox();
-  assert(Math.abs(positions[0].width - prose.width) <= 3 && Math.abs(positions[0].x - prose.x) <= 3,
-    "单图和正文共用阅读列");
+  const leadFrame = await authored.first().boundingBox();
+  const peerFrame = await shared.boundingBox();
+  assert(Math.abs(leadFrame.x - peerFrame.x) <= 1 && Math.abs(leadFrame.width-peerFrame.width) <= 1,
+    "主卡、对照卡共享左右边界");
+  assert(Math.abs(leadFrame.x - prose.x) <= 1 && prose.width < leadFrame.width,
+    "正文与卡片左边线对齐，正文仍保持阅读宽度");
+  assert(positions[0].width < leadFrame.width * .7 && positions[0].x > leadFrame.x + 200,
+    "只有四个点的图在主卡右侧，没有被整卡拉伸");
+  await authored.first().getByText("150 亿元",{exact:true}).waitFor();
+  await shared.getByText(/各图保留独立刻度/).waitFor();
   assert(positions[1].y === positions[2].y && positions[1].x < positions[2].x, "只让明确对照的两图并排");
   if (screenshots) {
     const viewport = page.viewportSize();
@@ -225,7 +233,7 @@ async function visualWorkspace(page, data) {
     await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
     await chart.getByRole("table").waitFor();
   }
-  await page.setViewportSize({width:700,height:900});
+  await page.setViewportSize({width:480,height:1150});
   await page.waitForFunction(() => {
     const zone = document.querySelector(".reply-section-figures[data-paired]");
     return !!zone && zone.scrollWidth <= zone.clientWidth + 1;
@@ -234,12 +242,28 @@ async function visualWorkspace(page, data) {
   const compact = await authored.locator(".reply-chart-slot").evaluateAll(nodes => nodes.map(el=>el.getBoundingClientRect().y));
   assert(compact[0] < compact[1] && compact[1] < compact[2], "窄窗三图保持原顺序");
   assert.equal(await shared.locator(".panel-chart").count(),2,"窄窗不拆散对照卡");
+  const leadNote = await authored.first().getByText("150 亿元",{exact:true}).boundingBox();
+  assert(leadNote.y < compact[0], "窄窗按结论、主图、对照图的顺序");
+  for (const chart of await shared.locator(".panel-chart").all()) {
+    await chart.getByRole("button",{name:"图表选项"}).click();
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+  }
+  if (screenshots) {
+    await reading.getByRole("heading",{name:"Q4 营收环比增长 21%"}).evaluate(el => {
+      document.activeElement?.blur();
+      el.closest(".thread").scrollTop = 0;
+    });
+    await page.mouse.move(0,0);
+    await shot("05-财务三图-窄窗.png");
+  }
   await page.setViewportSize({width:1440,height:960});
   const report = reading.locator("article[data-author=assistant]").last();
   const getSectionOrder = () => report.locator("[data-chart-slot]").evaluateAll(nodes =>
     nodes.map(el=>el.dataset.chartSlot));
   const cash = report.locator('[data-chart-slot="经营现金流"] .panel-chart');
   const cashPlot = await cash.elementHandle();
+  await cash.getByRole("button",{name:"图表选项"}).click();
+  await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   const oldReadingWidth = (await report.locator(".body").first().boundingBox()).width;
   await editor.fill("把营收图放宽一点");
   await editor.press("Enter");
@@ -272,6 +296,17 @@ async function visualWorkspace(page, data) {
   await reading.getByRole("heading",{name:"异地备份"}).waitFor();
   await reading.getByText("按恢复速度与故障范围选择。").waitFor();
   assert.equal(await reading.locator(".panel-row > .panel-group").count(),2);
+  await reading.locator('article[data-author="assistant"][data-status="完成"]').getByText("按恢复速度与故障范围选择。").waitFor();
+  const textCards = reading.locator(".panel-row > .panel-group");
+  await textCards.first().getByText("恢复快",{exact:true}).waitFor();
+  assert.equal(await textCards.first().locator('[data-text-role="headline"]').count(), 1);
+  assert.equal(await textCards.first().locator('[data-tone="warning"] svg').count(),1);
+  const light = await textCards.first().locator('[data-tone="warning"]').evaluate(el => getComputedStyle(el).color);
+  await page.emulateMedia({colorScheme:"dark"});
+  const dark = await textCards.first().locator('[data-tone="warning"]').evaluate(el => getComputedStyle(el).color);
+  assert.notEqual(light,dark,"状态文字随系统明暗主题映射");
+  if (screenshots) await shot("07-纯文字方案卡-深色.png");
+  await page.emulateMedia({colorScheme:"light"});
   await shot("04-纯文字方案卡.png");
   console.log("PASS semantic cards: open prose, independent lead, shared chart comparison, and text option cards");
 

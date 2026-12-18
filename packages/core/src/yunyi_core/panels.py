@@ -160,7 +160,8 @@ NODES = {
                    ("title", "children")),
     "text": _node("text", {
         "text": _text(400),
-        "tone": {"enum": ["body", "muted", "strong"]},
+        "role": {"enum": ["headline", "key_number", "body", "caption", "source"]},
+        "tone": {"enum": ["body", "muted", "strong", "positive", "warning"]},
     }, ("text",)),
     "metric": _node("metric", {
         "label": _text(40),

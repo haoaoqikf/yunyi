@@ -19,6 +19,7 @@ function readChartTheme() {
   const probe = document.createElement("span");
   probe.hidden = true;
   probe.style.forcedColorAdjust = "none";
+  probe.style.font = "var(--text-secondary) var(--font-ui)";
   document.body.append(probe);
   const resolve = (value: string) => {
     probe.style.color = value;
@@ -30,7 +31,11 @@ function readChartTheme() {
   const color = (variable: string) => resolve(`var(${variable})`);
   const series = ["--data-primary", "--data-secondary", "--data-tertiary", "--data-quaternary"];
   try {
+    const font = getComputedStyle(probe);
     return {
+      fontFamily: font.fontFamily,
+      fontSize: Number.parseFloat(font.fontSize) || 13,
+      lineHeight: Number.parseFloat(font.lineHeight) || 20,
       forcedColors: !!window.matchMedia?.("(forced-colors: active)").matches,
       bars: Object.fromEntries((["blue", "orange", "teal", "purple"] as const).map(name => [name, {
         strong: color(`--data-bar-${name}`),
@@ -43,7 +48,6 @@ function readChartTheme() {
       surface: color("--surface"),
       canvas: color("--canvas"),
       ink: color("--ink"),
-      fontFamily: getComputedStyle(probe).fontFamily,
       series: series.map(color),
       circular: ["--data-pie-iris", "--data-pie-mint", "--data-pie-apricot", "--data-pie-periwinkle"].map(color),
       mixedBar: series.map(variable => resolve(
@@ -68,7 +72,7 @@ export function useChartColors() {
 export type ChartColors = ReturnType<typeof useChartColors>;
 
 export function chartText(colors: ChartColors, color = colors.caption) {
-  return { fontSize: 13, lineHeight: 20, fontFamily: colors.fontFamily, color };
+  return { fontSize: colors.fontSize, lineHeight: colors.lineHeight, fontFamily: colors.fontFamily, color };
 }
 
 export function chartTooltip(colors: ChartColors) {

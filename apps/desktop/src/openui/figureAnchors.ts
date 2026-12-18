@@ -2,8 +2,9 @@
 // content, supplies data, or runs a command. Ignore examples in code fences.
 const prefix = "<!-- yunyi-figures:";
 const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-export type FigureLayout = "reading" | "compare" | "wide";
-export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string};
+export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide";
+export type FigureNarration = { takeaway?: string; note?: string };
+export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string; narration?: FigureNarration};
 export function figureAnchors(body: string) {
   const anchors: FigureAnchor[] = [];
   let fence = "", start = 0, heading: string | undefined;
@@ -17,20 +18,25 @@ export function figureAnchors(body: string) {
     } else if (!fence && anchors.length < 16) {
       const value = line.trim();
       heading = value.match(/^#{1,6}\s+(.+)$/)?.[1]?.trim() ?? heading;
-      if (value.startsWith(prefix) && value.endsWith("-->") && value.length <= 400) {
+      if (value.startsWith(prefix) && value.endsWith("-->") && value.length <= 960) {
         try {
           const input: unknown = JSON.parse(value.slice(prefix.length, -3));
           const descriptor = input && typeof input === "object" && !Array.isArray(input)
-            ? input as {figures?: unknown; layout?: unknown} : undefined;
+            ? input as {figures?: unknown; layout?: unknown; takeaway?: unknown; note?: unknown} : undefined;
           const titles = descriptor ? descriptor.figures : input;
           if (Array.isArray(titles) && titles.length >= 1 && titles.length <= 3
             && titles.every((title: unknown) => typeof title === "string" && title.trim()
               && Array.from(title).length <= 80)) {
             const names = [...new Set(titles.map((title: string) => title.trim()))];
             const hint = descriptor?.layout;
-            const layout = hint === "wide" || hint === "compare" ? hint
+            const layout = hint === "wide" || hint === "compare" || hint === "lead" || hint === "pair" ? hint
               : Array.isArray(input) && names.length === 2 ? "compare" : "reading";
-            anchors.push({start, end, titles: names, layout, heading});
+            const bounded = (text: unknown, limit: number) => typeof text === "string"
+              && text.trim() && Array.from(text).length <= limit ? text.trim() : undefined;
+            const takeaway = bounded(descriptor?.takeaway, 60);
+            const note = bounded(descriptor?.note, 180);
+            anchors.push({start, end, titles: names, layout, heading,
+              ...(takeaway || note ? {narration: {takeaway, note}} : {})});
           }
         } catch { /* Malformed HTML comments are omitted by Markdown. */ }
       }
@@ -38,6 +44,19 @@ export function figureAnchors(body: string) {
     start = end + 1;
   }
   return anchors;
+}
+
+/** Width is a renderer concern: a prominent card may contain a small drawing. */
+export function reportPlotSpace(chart: import("../client").PanelNode) {
+  if (chart.type === "diagram" || chart.type === "matrix") return "wide";
+  if (chart.type !== "chart") return "regular";
+  if (["heatmap", "sankey", "treemap", "relation", "map"].some(kind => kind === chart.kind)) return "wide";
+  const labels = chart.categories ?? [];
+  const longest = labels.reduce((max,label)=>Math.max(max,Array.from(label).length),0);
+  if (labels.length > 18 || longest > 18 || chart.series.length * labels.length > 36) return "wide";
+  if (["bar","line","area"].includes(chart.kind) && !chart.horizontal && chart.series.length === 1
+    && labels.length >= 2 && labels.length <= 6 && longest <= 9) return "compact";
+  return "regular";
 }
 
 type FigureReference = {title: string; labels: string[]};

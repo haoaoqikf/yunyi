@@ -113,13 +113,13 @@ steps = [
         ("营收", "bar", [90,100,124,150], "blue"), ("净利润", "line", [15,19,25,30], "teal"),
         ("经营现金流", "line", [35,41,51,60], "purple"),
     ]],
-    {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n营收达到 150 亿元，净利润与经营现金流同步上升。示例数据。"
-     '\n\n## 营收趋势\n\n有连续四季数据。\n\n<!-- yunyi-figures: {"figures":["营收"],"layout":"reading"} -->'
-     '\n\n## 利润和现金流\n\n两项指标如何一起变化？\n\n<!-- yunyi-figures: {"figures":["净利润","经营现金流"],"layout":"compare"} -->' },
+    {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n净利润和经营现金流也同步上升。示例数据。"
+     '\n\n## 营收趋势\n\n<!-- yunyi-figures: {"figures":["营收"],"layout":"lead","takeaway":"150 亿元","note":"Q4 营收由上一季度的 124 亿元升至 150 亿元。"} -->'
+     '\n\n## 利润和现金流\n\n<!-- yunyi-figures: {"figures":["净利润","经营现金流"],"layout":"compare","note":"Q4 净利润 30 亿元，经营现金流 60 亿元。各图保留独立刻度。"} -->' },
     {"kind":"tool","name":"deliver_visual","args":{
         "title":"两个备份方案","layout":{"type":"row","children":[
-            {"type":"group","title":"本地备份","children":[{"type":"text","text":"恢复快，适合频繁回滚。"}]},
-            {"type":"group","title":"异地备份","children":[{"type":"text","text":"设备损坏时仍能恢复。"}]},
+            {"type":"group","title":"本地备份","children":[{"type":"text","text":"恢复快","role":"headline"},{"type":"text","text":"适合频繁回滚。"},{"type":"text","text":"备份盘与主机一起损坏时无法恢复。","role":"caption","tone":"warning"}]},
+            {"type":"group","title":"异地备份","children":[{"type":"text","text":"设备损坏时仍能恢复。"},{"type":"text","text":"口径：备份不与原设备同址。","role":"caption"}]},
         ]},
     }},
     {"kind":"text","text":"按恢复速度与故障范围选择。"},
