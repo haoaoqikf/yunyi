@@ -16,6 +16,7 @@ from .errors import UserError
 SUFFIXES = {".csv", ".xlsx"}
 MAX_BYTES = 8 * 1024 * 1024
 MAX_ROWS, MAX_COLUMNS = 120, 20
+_MAX_CELL_CHARS = 500
 _XLSX_MAX_COLUMNS = 16_384
 _FILTER_DATE = re.compile(
     r"(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2})(?:[ T](?:[01][0-9]|2[0-3]):[0-5][0-9]"
@@ -110,7 +111,11 @@ def preview(name, raw, sheet=0, months=0):
     truncated = size_truncated or len(rows) > MAX_ROWS + 1 or any(len(row) > width for row in rows)
 
     def value(row, index):
-        return str(row[index])[:500] if index < len(row) and row[index] is not None else ""
+        if index >= len(row) or row[index] is None:
+            return ""
+        cell = str(row[index])
+        # Keep the display limit but distinguish excerpts from complete values.
+        return cell[:_MAX_CELL_CHARS - 1] + "…" if len(cell) > _MAX_CELL_CHARS else cell
 
     header = rows[0] if rows else ()
     return {"sheet": sheet, "sheets": names, "columns": [value(header, i) or f"列 {i + 1}" for i in range(width)],

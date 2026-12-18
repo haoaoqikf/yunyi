@@ -235,18 +235,27 @@ async function readingPolish(page, calls) {
   assert.equal(await csvWideCheck("华北").getAttribute("aria-pressed"),"true");
   assert.equal(await csvWideRow("华北").getAttribute("data-selected"),"true");
   await inspectRow("华北");
+  const currentSource = evidencePane.getByRole("button",{name:/凭证.pdf.*第 1 页/});
+  assert.equal(await currentSource.getAttribute("aria-expanded"),"false","切换到不同页的依据不能继承展开状态");
+  await currentSource.press("Enter");
+  assert.equal(await currentSource.getAttribute("aria-expanded"),"true");
   await page.setViewportSize(narrow);
   await page.getByRole("group",{name:"查看内容"}).getByRole("button",{name:"分析结果",exact:true}).click();
   const northRecord = work.locator(".structured-csv-records li").filter({hasText:"华北"});
   const northSummary = northRecord.locator(".disclosure-trigger");
   if (await northSummary.getAttribute("aria-expanded")!=="true") await northSummary.press("Enter");
-  assert.equal(await northRecord.getByRole("button",{name:"核对",exact:true}).getAttribute("aria-pressed"),"true",
+  const currentEvidenceRow = northRecord.getByRole("button",{name:"核对",exact:true});
+  assert.equal(await currentEvidenceRow.getAttribute("aria-pressed"),"true",
     "转窄窗后保留同一核对行，不必重新选择");
+  await currentEvidenceRow.press("Enter");
+  const evidenceTab = page.getByRole("group",{name:"查看内容"}).getByRole("button",{name:"分析依据",exact:true});
+  assert.equal(await evidenceTab.getAttribute("aria-pressed"),"true",
+    "窄窗已核对同一行时，再按核对应该打开该行依据，而不是留在分析结果");
+  await currentSource.waitFor();
+  assert.equal(await currentSource.getAttribute("aria-expanded"),"true",
+    "同一条依据重新返回时应保留此前的展开状态");
   await page.setViewportSize(wide);
-  const northEvidence = evidencePane.getByRole("button",{name:/凭证.pdf.*第 1 页/});
-  await northEvidence.waitFor();
-  assert.equal(await northEvidence.getAttribute("aria-expanded"),"false","切换到不同页的依据不能继承展开状态");
-  await northEvidence.press("Enter");
+  await currentSource.waitFor();
   await evidencePane.getByRole("button",{name:"打开对应原件",exact:true}).press("Enter");
   const northPdf = page.getByRole("complementary",{name:"凭证.pdf 资源面板",exact:true});
   await northPdf.getByText("1 / 3",{exact:true}).waitFor();

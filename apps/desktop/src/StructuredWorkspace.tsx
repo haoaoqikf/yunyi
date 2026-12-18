@@ -251,6 +251,13 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
   }, [snapshot.id, snapshot.version, snapshot.status, snapshot.summary]);
   const previous = snapshot.status === "loading" && lastComplete.current?.id === snapshot.id
     && lastComplete.current.version < snapshot.version ? lastComplete.current : undefined;
+  const [revealDetail, setRevealDetail] = useState(0);
+  const openRowEvidence = (key: string) => {
+    // Choosing the same row can still be an explicit request to show its
+    // evidence, without replacing the selected record or its expanded source.
+    setRevealDetail(value => value + 1);
+    inspect(key);
+  };
   const locationMaterial = snapshot.geography?.points.some(point => point.rowKey === evidenceRow)
     ? snapshot.rows.find(row => row.key === evidenceRow)?.evidence.find(item => item.resource?.kind === "pdf")
     : undefined;
@@ -259,7 +266,7 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
       <div><h2 id={heading}>{snapshot.title}</h2><p>第 {snapshot.version} 版</p></div>
       <Button variant="quiet" aria-pressed={evidenceVisible} onClick={() => inspect()}>{evidenceVisible ? "收起原始依据" : "查看原始依据"}</Button>
     </header>
-    <ContentComparison detailVisible={evidenceVisible} detailLabel="分析依据" selection={evidenceRow}
+    <ContentComparison detailVisible={evidenceVisible} detailLabel="分析依据" selection={evidenceRow} revealDetail={revealDetail}
       detail={<EvidenceDetails snapshot={snapshot} rowKey={evidenceRow} onOpen={onOpen} />}>
     {snapshot.summary && snapshot.status !== "loading" && <p className="structured-summary">{snapshot.summary}</p>}
     {response}
@@ -322,7 +329,7 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
       data-column-density={snapshot.domain === "csv"
         ? snapshot.columns.length > 5 ? "wide" : snapshot.columns.length > 3 ? "medium" : "standard"
         : undefined}>
-      {snapshot.domain === "csv" && <CsvResultRecords snapshot={snapshot} selected={evidenceRow} onInspect={inspect} onAction={action} />}
+      {snapshot.domain === "csv" && <CsvResultRecords snapshot={snapshot} selected={evidenceRow} onInspect={openRowEvidence} onAction={action} />}
       {!(snapshot.domain === "csv" && snapshot.columns.length > 5) && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
       <Table aria-label="分析结果">
         <TableHeader><TableRow>{snapshot.columns.map(column => <TableHead key={column.key}>{column.label}</TableHead>)}<TableHead>原始依据</TableHead></TableRow></TableHeader>
@@ -330,7 +337,7 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
           {snapshot.columns.map((column, i) => i === 0
             ? <TableHead key={column.key} scope="row">{row.values[column.key] ?? "—"}</TableHead>
             : <TableCell key={column.key}>{row.values[column.key] ?? "—"}</TableCell>)}
-          <TableCell><Button variant="quiet" aria-pressed={trackEvidenceSelection ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
+          <TableCell><Button variant="quiet" aria-pressed={trackEvidenceSelection ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => openRowEvidence(row.key)}>核对</Button>
               {snapshot.controls?.filter(entry => entry.rowKey === row.key).map((entry, i) =>
                 <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
             </TableCell>

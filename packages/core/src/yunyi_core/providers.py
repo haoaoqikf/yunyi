@@ -210,6 +210,8 @@ class Providers:
     def select(self, id, model):
         with self.lock, self.store.connect() as db:
             self._selected(db, id, model)
+            if not self.vault.get(id):
+                raise UserError("请先在该供应商的设置中配置 API 密钥，再切换默认模型。")
             save_setting(db, "model", {"id": id, "model": model})
         return {}
 

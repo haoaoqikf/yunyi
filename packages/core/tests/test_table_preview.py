@@ -182,3 +182,43 @@ def test_registered_csv_month_filter_accepts_offsets_without_changing_source_mon
         assert app.resources.read(ref["id"], ref["version"]) == raw
     finally:
         app.close()
+
+
+@pytest.mark.parametrize("suffix", ["csv", "xlsx"])
+def test_registered_table_marks_clipped_cell_without_changing_original(tmp_path, vault, suffix):
+    import csv
+    from io import StringIO
+    from yunyi_core.service import Service
+
+    exact = "甲" * 496 + "要点完整"
+    clipped_heading = "列" * 500 + "末尾"
+    clipped = "乙" * 500 + "：这段适用特殊条款，不能当成完整原文"
+    values = [[clipped_heading, "金额"], [exact, 9], [clipped, 8]]
+    if suffix == "csv":
+        stream = StringIO(newline="")
+        csv.writer(stream).writerows(values)
+        raw = stream.getvalue().encode()
+    else:
+        book = Workbook()
+        for row in values:
+            book.active.append(row)
+        stream = BytesIO()
+        book.save(stream)
+        raw = stream.getvalue()
+
+    app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+    try:
+        ref = app.resources.register(raw, f"原资料.{suffix}")
+        with app.store.connect() as db:
+            old = message(db, "云仪", "已有原表")
+        app.resources.attach(old, ref["id"])
+        args = {"id": ref["id"], "version": ref["version"]}
+        table = app.handlers["resource.preview_table"](**args)
+        assert len(exact) == 500
+        assert table["rows"][0] == [exact, "9"]
+        assert table["rows"][1] == ["乙" * 499 + "…", "8"]
+        assert table["columns"] == ["列" * 499 + "…", "金额"]
+        assert not table["truncated"]  # Row/column cap still has its own notice.
+        assert app.resources.read(ref["id"], ref["version"]) == raw
+    finally:
+        app.close()

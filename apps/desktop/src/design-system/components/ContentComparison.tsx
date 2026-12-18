@@ -4,21 +4,21 @@ import { Button } from "./Button";
 import "./content-comparison.css";
 
 /** Content owns its secondary view. Neither region is a global pane. */
-export function ContentComparison({ children, detail, detailVisible, detailLabel, onClose, selection, arrangement = "compare" }: {
+export function ContentComparison({ children, detail, detailVisible, detailLabel, onClose, selection, revealDetail, arrangement = "compare" }: {
   children: ReactNode; detail: ReactNode; detailVisible: boolean; detailLabel: string;
-  onClose?: () => void; selection?: string; arrangement?: ResultArrangement;
+  onClose?: () => void; selection?: string; revealDetail?: number; arrangement?: ResultArrangement;
 }) {
   const [tab, setTab] = useState<"main" | "detail">("main");
   const [loadedDetail, setLoadedDetail] = useState(detailVisible);
-  const prior = useRef({open: false, selection});
+  const prior = useRef({open: false, selection, revealDetail});
   useLayoutEffect(() => {
     if (!detailVisible) setTab("main");
     else {
       setLoadedDetail(true);
-      if (!prior.current.open || prior.current.selection !== selection) setTab("detail");
+      if (!prior.current.open || prior.current.selection !== selection || prior.current.revealDetail !== revealDetail) setTab("detail");
     }
-    prior.current = {open: detailVisible, selection};
-  }, [detailVisible, selection]);
+    prior.current = {open: detailVisible, selection, revealDetail};
+  }, [detailVisible, selection, revealDetail]);
   const mainToggle = useRef<HTMLButtonElement>(null);
   const detailToggle = useRef<HTMLButtonElement>(null);
   const select = (value: "main" | "detail") => {

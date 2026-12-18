@@ -248,3 +248,38 @@ def test_corrected_api_port_can_be_tested_and_saved(tmp_path, vault):
 ])
 def test_optional_api_port_and_loopback_ipv6_remain_valid(address):
     assert Provider.model_validate({**CONFIG, "base_url": address}).base_url == address
+
+
+def test_settings_cannot_switch_working_default_to_provider_without_key(tmp_path, vault, monkeypatch):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    with FakeProvider("openai", [{"kind": "text", "text": "原模型可用。"}]) as original, \
+         FakeProvider("openai", [{"kind": "text", "text": "新模型已接通。"}]) as spare:
+        app = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            save = app.handlers["provider.save"]
+            select = app.handlers["provider.select"]
+            initial = dict(CONFIG, base_url=original.base_url, models=[{"id": "stable"}])
+            draft = dict(CONFIG, name="新供应商", base_url=spare.base_url, models=[{"id": "spare"}])
+            active = save(config=initial, key="fixture-one", active_model="stable")["id"]
+            candidate = save(config=draft)["id"]
+
+            with pytest.raises(UserError, match="配置 API 密钥"):
+                select(id=candidate, model="spare")
+            assert app.providers.settings()["default"] == {"id": active, "model": "stable"}
+            assert not original.requests and not spare.requests
+            before = app.handlers["chat.send"](text="打个招呼")["id"]
+            assert len(original.requests) == 1 and not spare.requests
+
+            save(id=candidate, config=draft, key="fixture-two")
+            select(id=candidate, model="spare")
+            assert app.providers.settings()["default"] == {"id": candidate, "model": "spare"}
+            after = app.handlers["chat.send"](text="再次打个招呼")["id"]
+            assert len(original.requests) == len(spare.requests) == 1
+            with app.store.connect() as db:
+                assert [db.execute("SELECT body FROM message WHERE reply_to=?", (item,)).fetchone()[0]
+                        for item in (before, after)] == ["原模型可用。", "新模型已接通。"]
+        finally:
+            app.close()
