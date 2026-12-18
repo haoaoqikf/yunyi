@@ -31,12 +31,10 @@ def resolve(db, question):
     return row
 
 
-def _questions(db, root, limit=MAX_TURNS - 1, *, before=None):
-    boundary = " AND id < ?" if before is not None else ""
-    args = (root["id"], limit) if before is None else (root["id"], before, limit)
-    related = db.execute(f"""SELECT * FROM message
+def _questions(db, root):
+    related = db.execute("""SELECT * FROM message
         WHERE role='用户' AND json_valid(detail) AND json_extract(detail,'$.work_scene')=?
-        {boundary} ORDER BY id DESC LIMIT ?""", args).fetchall()
+        ORDER BY id DESC LIMIT ?""", (root["id"], MAX_TURNS - 1)).fetchall()
     return [root, *reversed(related)]
 
 
@@ -44,15 +42,15 @@ def context(db, question, scene):
     root = resolve(db, scene)
     if root["id"] >= question:
         return None
-    # Retry against the original turn: select eligible history before taking the latest six.
-    recent = _questions(db, root, limit=6, before=question)
-    ids = [row["id"] for row in recent]
-    slots = ",".join("?" for _ in ids)
-    # The scene remains readable in inspect(), but model context honors the
-    # same memory retirements and source dependencies as ordinary history.
+    # Filter by scene, the original reply boundary, and current memory
+    # dependencies before limiting. Failed/pending turns cannot consume slots
+    # reserved for usable conclusions, unlike the display list in inspect().
     where, args = history_filter(db, root["item"], question)
     answers = db.execute(f"""SELECT id,reply_to,body {where} AND role='云仪'
-        AND reply_to IN ({slots}) ORDER BY id DESC LIMIT 3""", (*args, *ids)).fetchall()
+        AND (reply_to=? OR EXISTS (
+            SELECT 1 FROM message q WHERE q.id=m.reply_to AND q.role='用户'
+              AND q.id<? AND json_valid(q.detail) AND json_extract(q.detail,'$.work_scene')=?
+        )) ORDER BY id DESC LIMIT 3""", (*args, root["id"], question, root["id"])).fetchall()
     refs = Resources.message_refs(db, [row["id"] for row in answers])
     return {"目标": root["body"][:400],
             "已经得到的结论": [{"摘要": row["body"][:600],

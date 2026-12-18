@@ -143,3 +143,35 @@ def test_metric_refuses_to_guess_between_conflicting_decimal_places():
                          request="同比保留两位小数，也要保留四位小数。").output
     with pytest.raises(ModelRetry, match="小数位要求冲突"):
         tool("yoy", "2021", [GROWTH_SOURCE])
+
+
+def test_official_consumer_inflation_is_not_a_percentage_change_of_a_percentage(tmp_path, vault, monkeypatch):
+    from yunyi_core import discovery_datasets
+    from yunyi_core.service import Service
+
+    source = SOURCE.replace("NY.GDP.MKTP.CD", "FP.CPI.TOTL.ZG")
+    reads = []
+    content = "\n".join(
+        f"Inflation, consumer prices (annual %) [FP.CPI.TOTL.ZG] | CHN {year}: {value}"
+        for year, value in [(2020, "1"), (2021, "2"), (2022, "4")]
+    )
+
+    async def read_public_indicator(url):
+        reads.append(url)
+        return {"url": url, "title": "世界银行公开原始观测", "content": content}
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    monkeypatch.setattr(discovery_datasets, "read_public_indicator", read_public_indicator)
+    steps = [
+        {"kind": "tool", "name": "web_fetch", "args": {"url": source}},
+        {"kind": "tool", "name": "deliver_metric",
+         "args": {"operation": "yoy", "period": "2022", "sources": [source], "precision": 2}},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, _):
+        app.discovery.changed = lambda: None
+        app.send(f"只用下方世界银行数据，告诉我 2022 年消费者通胀同比是多少，保留两位。\n{source}")
+        answer = app.timeline()["messages"][-1]["body"]
+        assert "**4.00%**" in answer, answer
+        assert "官方公布值" in answer
+        assert f"· 2022](<{source}>)" in answer
+        assert reads == [source]

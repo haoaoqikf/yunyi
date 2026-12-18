@@ -831,6 +831,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     ? periodIndex < 0 ? null : {path, label: data.categories[periodIndex]!, itemIndex: periodIndex, seriesIndex: 0}
     : selection?.path === path ? selection : null;
   const bar = node.kind === "bar";
+  const numericSelection = data.mode === "numeric" && node.select === "point";
   const styledIndex = style?.highlight ? data.categories.indexOf(style.highlight) : -1;
   const focusIndex = activeSelection?.itemIndex ?? (styledIndex >= 0 ? styledIndex : node.highlight);
   const focusSeries = activeSelection?.seriesIndex ?? 0;
@@ -880,7 +881,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     if (!choice) return;
     const label = (node.select === "series" && choice.series) || choice.label;
     const dynamic = node.series.some(({values}) => values && !Array.isArray(values));
-    select({ path, label, itemIndex: point.dataIndex, ...(bar ? { seriesIndex: point.seriesIndex ?? 0 } : {}),
+    select({ path, label, itemIndex: point.dataIndex, ...(bar || numericSelection ? { seriesIndex: point.seriesIndex ?? 0 } : {}),
       ...(dynamic ? { isCurrent: next => {
         const updated = describeChoice(node, buildChartData(node, next), point);
         return !!updated && ((node.select === "series" && updated.series) || updated.label) === label;
@@ -890,8 +891,11 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const readout = useMemo(() => readChart(node, data), [data, node]);
   const waterfallTotal = data.mode === "waterfall" ? data.waterfall.at(-1)?.total : undefined;
 
+  const isSelectedPoint = (point: Point) => activeSelection !== null
+    && activeSelection.itemIndex === point.dataIndex
+    && (activeSelection.seriesIndex ?? 0) === (point.seriesIndex ?? 0);
   const dataTable = (
-    <div className="panel-readout">
+    <div className="panel-readout" data-numeric-selection={numericSelection || undefined}>
         <div className="table-scroll">
           <table aria-label="图表数据">
             <thead>
@@ -899,15 +903,15 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             </thead>
             <tbody>
               {readout.rows.map(({ labels, values }, index) => (
-                <tr key={index} data-selected={(bar || sharedPeriod) && activeSelection?.itemIndex === index ? true : undefined}>
+                <tr key={index} data-selected={((bar || sharedPeriod) && activeSelection?.itemIndex === index
+                  || numericSelection && values.some(({point}) => point && isSelectedPoint(point))) || undefined}>
                   {labels.map((label, column) => <td key={column} data-numeric={column >= readout.labelColumns}>{label}</td>)}
                   {values.map(({ value, point }, column) => {
                     const cell = chartNumber(value);
                     return <td key={labels.length + column} data-numeric>
                       {node.select && point
                         ? <Button variant="quiet" className="chart-data-point"
-                          aria-pressed={bar || sharedPeriod ? activeSelection?.itemIndex === point.dataIndex
-                            && (activeSelection?.seriesIndex ?? 0) === (point.seriesIndex ?? 0) : undefined}
+                          aria-pressed={bar || sharedPeriod || numericSelection ? isSelectedPoint(point) : undefined}
                           aria-label={`选择 ${labels.join(" · ")} · ${readout.columns[labels.length + column]} ${cell}`}
                           onClick={() => selectPoint(point)}>{cell}</Button>
                         : cell}

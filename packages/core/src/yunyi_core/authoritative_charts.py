@@ -10,7 +10,12 @@ _PRECISION = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五":
 _USD_SCALES = {"美元": 1, "万美元": 10**4, "百万美元": 10**6, "亿美元": 10**8, "十亿美元": 10**9, "万亿美元": 10**12}
 _GROWTH = re.compile(r"同比|增长率|增速|year.over.year|\byoy\b", re.I)
 _PUBLISHED_ANNUAL_GROWTH = re.compile(r"\bgrowth\s*\(annual\s*%\)\s*$", re.I)
-_RATE_TRANSFORM = re.compile(r"(?:增速|增长率)\s*(?:的\s*)?(?:同比|环比|增幅|差额)|百分点", re.I)
+_RATE_TRANSFORM = re.compile(
+    r"(?:增速|增长率)\s*(?:的\s*)?(?:同比|环比|增幅|差额)|百分点"
+    r"|(?:通胀率|通货膨胀率)\s*(?:的\s*)?(?:同比|环比)\s*(?:变化|增幅|增速|增长率)",
+    re.I,
+)
+_PUBLISHED_RATE_LABELS = {"FP.CPI.TOTL.ZG": "inflation, consumer prices (annual %)"}
 _NUMBER = r"[-+]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?"
 _LINE = re.compile(r"(?P<label>.+) \[(?P<indicator>[A-Z0-9.]+)\] \| (?P<country>[A-Z]{3}) (?P<year>[0-9]{4}): (?P<value>" + _NUMBER + r")")
 
@@ -55,7 +60,8 @@ def _parse_world_bank(fetch):
         {f"{period:04d}": value for period, value in rows.items()},
         "USD" if usd else "%" if "%" in origin_label else origin_label,
         fetch["url"], "year", series_id=f"{country}:{indicator}", basis=indicator,
-        published_annual_growth=bool(_PUBLISHED_ANNUAL_GROWTH.search(origin_label)),
+        published_annual_growth=(bool(_PUBLISHED_ANNUAL_GROWTH.search(origin_label))
+                                 or _PUBLISHED_RATE_LABELS.get(indicator) == origin_label.casefold()),
     )
     return target, origin_label, observations
 

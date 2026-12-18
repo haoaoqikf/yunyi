@@ -61,3 +61,21 @@ def test_public_chart_keeps_official_annual_growth_rates_without_deriving_again(
     trend = verified_chart_values("看看官方增长率变化趋势。", d, [form])
     assert trend[0]["series"][0]["values"] == [2.24, 8.45, -0.5]
     assert verified_chart_values("计算增长率的同比变化。", d, [form]) is None
+
+
+def test_inflation_rate_and_price_index_keep_their_different_meanings():
+    years = ["2021", "2022"]
+    form = node("消费者通胀同比", "%", years, [999, 999])
+
+    def observations(indicator, label, values):
+        return {"url": URL.replace("NY.GDP.MKTP.CD", indicator),
+                "content": "\n".join(f"{label} [{indicator}] | CHN {year}: {value}"
+                                     for year, value in zip(["2020", *years], values))}
+
+    rate = observations("FP.CPI.TOTL.ZG", "Inflation, consumer prices (annual %)", [1, 2, 4])
+    reports = verified_chart_values("绘制消费者通胀同比。", rate, [form])
+    assert reports[0]["series"][0]["values"] == [2, 4]
+    level = observations("FP.CPI.TOTL", "Consumer price index (2010 = 100)", [100, 110, 121])
+    reports = verified_chart_values("从 CPI 指数计算消费者通胀同比。", level, [form])
+    assert reports[0]["series"][0]["values"] == [10, 10]
+    assert verified_chart_values("消费者通胀率的同比增幅。", rate, [form]) is None

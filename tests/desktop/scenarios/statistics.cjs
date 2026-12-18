@@ -254,6 +254,8 @@ async function statistics(page) {
   const singleReadout = await table("检测散点");
   assert.deepEqual(await singleReadout.getByRole("columnheader").allTextContents(), ["系列", "分钟", "数值"],
     "含独立语义的单系列名称仍保留");
+  const pickedPoint = singleReadout.getByRole("button",{name:/13.*42$/});
+  assert.equal(await pickedPoint.getAttribute("aria-pressed"),"true","从图上点选也要在明细中显示");
   for (const [name, selector] of [["投入面积", ".openui-area-chart-container"], ["分类柱状", ".plot svg"]]) {
     await figure(name).locator(selector).waitFor();
   }
@@ -532,8 +534,25 @@ async function statistics(page) {
   assert.deepEqual(await dualReadout.getByRole("columnheader").allTextContents(), ["系列", "时长（分钟）", "读数（次）"]);
   assert.deepEqual(await dualReadout.locator("tbody tr").evaluateAll(rows => rows.map(row =>
     Array.from(row.cells, cell => cell.textContent.trim()))), [["甲班","1","8"],["甲班","3","—"],["乙班","1","11"],["乙班","3","16"]]);
-  await dualReadout.getByRole("button",{name:/^选择 乙班 · 1 · 读数（次） 11$/}).press("Enter");
+  const firstSeriesDatum = dualReadout.getByRole("button",{name:/^选择 甲班 · 1 · 读数（次） 8$/});
+  const secondSeriesDatum = dualReadout.getByRole("button",{name:/^选择 乙班 · 1 · 读数（次） 11$/});
+  await secondSeriesDatum.press("Enter");
   await dual.getByText(/已选：乙班.*1.*11/).waitFor();
+  assert.equal(await secondSeriesDatum.getAttribute("aria-pressed"),"true",
+    "同一横轴读数选中了乙班，数据明细应标记乙班，不能把选中状态藏在图表下方");
+  assert.equal(await firstSeriesDatum.getAttribute("aria-pressed"),"false");
+  assert.equal(await secondSeriesDatum.locator("xpath=ancestor::tr").getAttribute("data-selected"),"true");
+  assert.equal(await firstSeriesDatum.locator("xpath=ancestor::tr").getAttribute("data-selected"),null);
+  await firstSeriesDatum.press("Enter");
+  await dual.getByText(/已选：甲班.*1.*8/).waitFor();
+  assert.equal(await firstSeriesDatum.getAttribute("aria-pressed"),"true");
+  assert.equal(await secondSeriesDatum.getAttribute("aria-pressed"),"false");
+  const selectedRow = firstSeriesDatum.locator("xpath=ancestor::tr").getByRole("cell").first();
+  const unselectedRow = secondSeriesDatum.locator("xpath=ancestor::tr").getByRole("cell").first();
+  const selectedPaint = await selectedRow.evaluate(el => getComputedStyle(el).backgroundColor);
+  const unselectedPaint = await unselectedRow.evaluate(el => getComputedStyle(el).backgroundColor);
+  assert.notEqual(selectedPaint, unselectedPaint, "选中的明细行需要可见标记");
+  console.log("PASS 同一横轴多个系列：明细可见地标记精确到系列的选中项");
   await page.evaluate(() => {
     const fill = CanvasRenderingContext2D.prototype.fillText;
     window.HistogramPaintedIntervals = new Set();
