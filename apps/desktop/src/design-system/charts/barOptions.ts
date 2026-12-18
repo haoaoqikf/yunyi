@@ -125,8 +125,9 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
         // A narrow internal highlight leaves the zero baseline and exact bar extent intact.
         const material = single && !stacked && !colors.forcedColors && !dense && value !== 0 && (!appearance?.fill || appearance.fill === "satin")
           ? { type: "linear", x: 0, y: 0, x2: horizontal ? 0 : 1, y2: horizontal ? 1 : 0,
-            colorStops: [{offset: 0, color: fill}, {offset: .14, color: emphasized && !isSelected ? fill : override ? mixChartColor(override, colors.surface, .84) : shade.satin},
-              {offset: .48, color: fill}, {offset: 1, color: fill}] }
+            colorStops: [{offset: 0, color: emphasized && !isSelected ? fill : mixChartColor(fill, colors.surface, .74)},
+              {offset: .09, color: emphasized && !isSelected ? fill : override ? mixChartColor(override, colors.surface, .88) : shade.satin},
+              {offset: .34, color: fill}, {offset: 1, color: fill}] }
           : fill;
         return { value,
           ...(pointLabel(isSelected) && value !== 0 ? {label: {

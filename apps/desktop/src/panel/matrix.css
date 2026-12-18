@@ -17,7 +17,7 @@
 }
 .coordinate-matrix td[data-filled] {
   border-radius: var(--radius-1);
-  border: 1px solid var(--group-divider);
+  border: 1px solid var(--yy-figure-outline, var(--group-divider));
   color: var(--ink);
   background: var(--figure-surface);
 }

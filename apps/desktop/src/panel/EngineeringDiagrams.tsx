@@ -56,13 +56,16 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
   const firstYear = isoDay(first).slice(0, 4);
   const simpleLabels = parsed.every(task => short(task.label, 12) === task.label &&
     (!task.group || short(groups.get(task.group) ?? "", 16) === groups.get(task.group)));
-  const compact = available >= 330 && available < 650 && span <= 14 && parsed.length <= 5 &&
+  // Budget for four short month-day labels before falling back to scrolling.
+  const compactLabelWidth = 96, plotEndGutter = 23, tickAdvance = 41;
+  const compactMinWidth = compactLabelWidth + plotEndGutter + 4 * tickAdvance;
+  const compact = available >= compactMinWidth && available < 650 && span <= 14 && parsed.length <= 5 &&
     firstYear === isoDay(last - 1).slice(0, 4) && simpleLabels;
-  const labelWidth = compact ? 96 : 166;
-  const plotWidth = compact ? available - labelWidth - 23 : 650;
-  const width = labelWidth + plotWidth + 23;
+  const labelWidth = compact ? compactLabelWidth : 166;
+  const plotWidth = compact ? available - labelWidth - plotEndGutter : 650;
+  const width = labelWidth + plotWidth + plotEndGutter;
   // Keep real day coordinates; thin the labels instead of squeezing them.
-  const tickBudget = compact ? Math.max(3, Math.floor(plotWidth / 41)) : 7;
+  const tickBudget = compact ? Math.max(3, Math.floor(plotWidth / tickAdvance)) : 7;
   const interval = [1, 2, 3, 7, 14, 21, 30, 45, 60, 90, 180, 365]
     .find(value => Math.ceil(span / value) <= tickBudget) ?? 365;
   const ticks = Array.from({ length: Math.ceil(span / interval) }, (_, n) => first + interval * n);
@@ -122,10 +125,10 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
           <text x="10" y={y(task.row) + (group ? -1 : 4)} fill="var(--ink)" fontSize="13">{short(task.label, 22)}</text>
           {group && <text x="10" y={y(task.row) + 11} fill="var(--muted)" fontSize="9">{short(group, 28)}</text>}
           <rect data-gantt-band x={left} y={y(task.row) - 8} width={length} height="16" rx="8"
-            fill="var(--blue)" opacity={task.progress !== undefined ? ".25" : ".8"} />
+            fill="var(--data-primary)" opacity={task.progress !== undefined ? ".25" : ".8"} />
           {task.progress !== undefined && task.progress > 0 && <rect data-gantt-progress
             x={left} y={y(task.row) - 8} width={length * (task.progress / 100)}
-            height="16" rx="8" fill="var(--blue)" />}
+            height="16" rx="8" fill="var(--data-primary)" />}
         </g>;
       })}
     </DiagramBody>
@@ -217,7 +220,7 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
         <g data-diagram-node={entity.id} key={entity.id}>
           <title>{[entity.label, entity.detail].filter(Boolean).join(" · ")}</title>
           <rect x={entity.left} y={entity.top} width={itemWidth} height={itemHeight(entity)}
-            rx="8" fill="var(--surface)" stroke="var(--line)" />
+            rx="8" fill="var(--yy-figure-node, var(--figure-surface))" stroke="var(--yy-figure-outline, var(--line))" />
           <rect x={entity.left + 1} y={entity.top + 1} width={itemWidth - 2} height={head - 1} rx="8" fill="var(--fill)" />
           <text x={entity.left + 12} y={entity.top + 25} fill="var(--ink)" fontSize="14" fontWeight="650">
             {short(entity.label, 26)}

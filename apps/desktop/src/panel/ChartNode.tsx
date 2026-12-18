@@ -583,7 +583,12 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         ...(node.kind === "scatter" ? {} : lineMark(index)),
         stack: node.stack ? "total" : undefined,
         itemStyle: { color: color(index, series.label) },
-        areaStyle: node.kind === "area" ? { opacity } : undefined,
+        areaStyle: node.kind === "area" ? { opacity, color: colors.forcedColors || style?.fill === "solid"
+          ? color(index, series.label) : {
+            type: "linear" as const, x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [{ offset: 0, color: color(index, series.label) },
+              { offset: 1, color: chartColor.modifyAlpha(color(index, series.label), .08) ?? colors.surface }],
+          } } : undefined,
       })),
     };
   }
@@ -622,7 +627,12 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
           borderRadius: type === "bar" ? [4, 4, 0, 0] : undefined,
         },
         ...(type === "line" ? lineMark(index) : {}),
-        areaStyle: node.kind === "area" ? { opacity } : undefined,
+        areaStyle: node.kind === "area" ? { opacity, color: colors.forcedColors || style?.fill === "solid"
+          ? color(index, series.label) : {
+            type: "linear" as const, x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [{ offset: 0, color: color(index, series.label) },
+              { offset: 1, color: chartColor.modifyAlpha(color(index, series.label), .08) ?? colors.surface }],
+          } } : undefined,
       };
     }),
   };

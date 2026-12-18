@@ -1,11 +1,20 @@
 /* CSS 与 Canvas 共用语义色。每种颜色按用途定义，而不是按页面命名。 */
 :root {
   color-scheme: light dark;
-  --canvas: light-dark(#faf9fb, #161719);
-  --ambient-light: light-dark(#eeecf7, #1d1e29);
-  --surface-edge: light-dark(#ffffff, #41444d);
-  --surface-lift: 0 6px 22px light-dark(rgb(39 34 67 / 8%), rgb(0 0 0 / 26%));
-  --intent-surface: light-dark(#fbfaff, #24252d);
+  /* 空间玻璃：同一光源照亮阅读底板与悬浮交互；模糊只属于输入。 */
+  --canvas: light-dark(#f5f6f8, #17191e);
+  --ambient-light: light-dark(#eeedf5, #222433);
+  --ambient-bounce: light-dark(#ffffff, #1d232c);
+  --ambient-floor: light-dark(#e9edf2, #13151a);
+  --surface-edge: light-dark(rgb(255 255 255 / 86%), rgb(203 216 240 / 13%));
+  --surface-lift: 0 2px 6px light-dark(rgb(43 49 75 / 7%), rgb(0 0 0 / 28%)),
+                  0 12px 32px -8px light-dark(rgb(51 59 83 / 23%), rgb(0 0 0 / 58%));
+  --intent-surface: light-dark(#fbfcfe, #252933);
+  --glass-input: linear-gradient(162deg, var(--surface-edge), transparent 56%),
+                 light-dark(rgb(248 250 253 / 93%), rgb(34 39 49 / 94%));
+  --glass-notice: linear-gradient(162deg, var(--surface-edge), transparent 66%), var(--intent-surface);
+  --glass-line: light-dark(#c6ccd8, #535d70);
+  --glass-blur: 14px;
   --toolbar: light-dark(#f8f8fa, #1b1c1e);
   --toolbar-rule: color-mix(in srgb, var(--line), transparent 20%);
   --workspace-surface: light-dark(#f5f5f7, #1d1f22);
@@ -16,7 +25,13 @@
   --selected-surface: color-mix(in srgb, var(--accent) 7%, var(--surface));
   --reading-top: clamp(var(--space-5), 4.5vh, var(--space-8));
   --reading-group-gap: clamp(var(--space-5), 3.6vh, var(--space-7));
-  --figure-surface: light-dark(#f8f8fb, #202226);
+  --figure-surface: light-dark(#f9fafc, #20242c);
+  --figure-material: linear-gradient(155deg, light-dark(rgb(255 255 255 / 75%), rgb(222 234 255 / 6%)), transparent 56%),
+                     var(--figure-surface);
+  --figure-shadow: 0 1px 3px light-dark(rgb(35 45 70 / 7%), rgb(0 0 0 / 17%)),
+                   0 8px 20px -10px light-dark(rgb(42 54 76 / 14%), rgb(0 0 0 / 46%));
+  --figure-radius: 18px;
+  --figure-inset: clamp(var(--space-3), 2cqi, 22px);
   --overlay: light-dark(rgb(24 27 34 / 25%), rgb(0 0 0 / 57%));
   --preview-surface: light-dark(#f5f5f7, #1d1f22);
   --surface: light-dark(#fff, #25272b);
@@ -24,7 +39,7 @@
   --ink-light: #1d1d1f;
   --ink-dark: #f5f5f7;
   --ink: var(--ink-light);
-  --muted: light-dark(#6e6e73, #a1a1aa);
+  --muted: light-dark(#636771, #adb3c0);
   --line: light-dark(#e5e5ea, #35383f);
   --control-line: light-dark(#8a8f98, #747d8a);
   --blue: light-dark(#0066cc, #66b2ff);
@@ -52,9 +67,13 @@
   --data-flow-mint: light-dark(#e3f6ee, #25473b);
   --data-flow-apricot: light-dark(#fff0e1, #48382a);
   --data-bar-quiet-weight: 60%;
-  --data-grid: light-dark(#eaeaf0, #35383f);
+  --data-grid: light-dark(#e6e9ef, #383f4c);
+  --yy-plot-rule: var(--data-grid);
+  --yy-figure-node: light-dark(#fcfdff, #272e3b);
+  --yy-figure-group: light-dark(#edf1f7, #202633);
+  --yy-figure-outline: light-dark(#8390a5, #69778e);
   --data-comparison: light-dark(#8e8e93, #a4aebe);
-  --data-area-fill-weight: .26;
+  --yy-area-fill-weight: .22;
   --data-mixed-fill-weight: 24%;
   --data-stage-1: light-dark(#e9edf4, #293441);
   --data-stage-2: light-dark(#c5daf1, #3d5672);
@@ -130,6 +149,14 @@
   :root, :root[data-appearance] {
     --figure-surface: Canvas;
     --ambient-light: Canvas;
+    --ambient-bounce: Canvas;
+    --ambient-floor: Canvas;
+    --glass-input: Canvas;
+    --glass-notice: Canvas;
+    --glass-line: ButtonText;
+    --glass-blur: 0px;
+    --figure-material: Canvas;
+    --figure-shadow: none;
     --surface-edge: ButtonText;
     --surface-lift: none;
     --intent-surface: Canvas;
@@ -150,6 +177,10 @@
     --data-flow-apricot: Canvas;
     --data-bar-quiet-weight: 100%;
     --data-grid: GrayText;
+    --yy-figure-node: Canvas;
+    --yy-figure-group: Canvas;
+    --yy-figure-outline: CanvasText;
+    --yy-area-fill-weight: .4;
     --data-comparison: CanvasText;
     --data-stage-1: Canvas;
     --data-stage-2: Canvas;

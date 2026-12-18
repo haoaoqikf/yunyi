@@ -224,7 +224,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
           {shape.layers.map((layer) => (
             <g key={layer.rank} data-diagram-layer>
               <rect x={layer.x} y={layer.y} width={layer.width} height={layer.height}
-                rx="12" fill="var(--fill)" stroke="var(--line)" />
+                rx="12" fill="var(--yy-figure-group, var(--fill))" stroke="var(--yy-figure-outline, var(--line))" />
               <text x={layer.x + 12} y={layer.y + 17} fontSize="13" fontWeight="600" fill="var(--ink)">
                 {lines(layer.label, Math.min(40, Math.floor((layer.width - 24) / 7)))[0]}
               </text>
@@ -248,10 +248,10 @@ export function DiagramView({ node }: { node: DiagramNode }) {
                   <circle cx={at.x} cy={at.y} r={item.shape === "final" ? 6 : 10} fill="var(--data-primary)" />
                 </>) : item.shape === "decision" ? (
                   <path d={`M ${at.x} ${y} L ${x + boxWidth} ${at.y} L ${at.x} ${y + boxHeight} L ${x} ${at.y} Z`}
-                    fill="var(--surface)" stroke="var(--data-primary)" />
+                    fill="var(--yy-figure-node, var(--figure-surface))" stroke="var(--data-primary)" />
                 ) : (
                   <rect x={x} y={y} width={boxWidth} height={boxHeight} rx={item.shape === "terminal" || node.kind === "state" ? 24 : 10}
-                    fill="var(--surface)" stroke={item.shape === "terminal" ? "var(--data-primary)" : "var(--line)"} />
+                    fill="var(--yy-figure-node, var(--figure-surface))" stroke={item.shape === "terminal" ? "var(--data-primary)" : "var(--yy-figure-outline, var(--line))"} />
                 )}
                 <text x={at.x + (terminalState ? 15 : 0)} y={at.y + (summary.length > 1 ? -4 : 5)}
                   textAnchor={terminalState ? "start" : "middle"} fill="var(--ink)" fontSize="12">
@@ -324,7 +324,7 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
               <line x1={x} y1="54" x2={x} y2={height - 8}
                 stroke="color-mix(in srgb, var(--control-line) 75%, var(--muted))"
                 strokeWidth="1.25" strokeDasharray="5 4" />
-              <rect x={x - cardWidth / 2} y="12" width={cardWidth} height="42" rx="10" fill="var(--surface)" stroke="var(--line)" />
+              <rect x={x - cardWidth / 2} y="12" width={cardWidth} height="42" rx="10" fill="var(--yy-figure-node, var(--figure-surface))" stroke="var(--yy-figure-outline, var(--line))" />
               <text x={x} y={titleLines.length === 1 ? 37 : 30} textAnchor="middle" fontSize="12" fill="var(--ink)">
                 {titleLines.map((part, i) => <tspan key={i} x={x} dy={i ? 14 : 0}>{part}</tspan>)}
               </text>

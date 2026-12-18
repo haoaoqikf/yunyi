@@ -44,7 +44,7 @@ function readChartTheme() {
       }])) as Record<"blue" | "orange" | "teal" | "purple", { strong: string; quiet: string; satin: string }>,
       line: color("--data-primary"),
       caption: color("--muted"),
-      grid: color("--data-grid"),
+      grid: resolve("var(--yy-plot-rule, var(--data-grid))"),
       surface: color("--surface"),
       canvas: color("--canvas"),
       ink: color("--ink"),

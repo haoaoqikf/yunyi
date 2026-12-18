@@ -18,6 +18,9 @@ async function readingPolish(page, calls) {
     fs.mkdirSync(evidence,{recursive:true});
     await page.screenshot({path:path.join(evidence,`${name}.png`),animations:"disabled"});
   }
+  const material = await page.locator(".layout").evaluate(node => getComputedStyle(node).backgroundImage);
+  assert(material.includes("radial-gradient") && material.includes("linear-gradient"),
+    "安静环境必须使用同一静态光源与底色");
   await capture("01-start");
   await ask("帮我看看这周的专注时间");
   const report = answer.filter({hasText:"周五专注时间最长"}).last();
@@ -36,6 +39,14 @@ async function readingPolish(page, calls) {
   });
   assert.equal(edges.contentWidth, 736);
   assert(Math.abs(edges.frame)<=1 && Math.abs(edges.frameRight)<=1 && edges.inside && Math.abs(edges.input)<=1 && edges.page<=edges.view);
+  const glassOn = await page.evaluate(() => ({
+    input: getComputedStyle(document.querySelector(".composer")).backdropFilter,
+    plot: getComputedStyle(document.querySelector(".panel")).backdropFilter,
+    preference: matchMedia("(prefers-reduced-transparency: no-preference)").matches,
+    focused: document.querySelector(".composer").getBoundingClientRect().bottom <= innerHeight,
+  }));
+  assert(glassOn.focused && glassOn.plot === "none", "悬浮输入在窗口内，滚动卡片不用实时模糊");
+  if (glassOn.preference) assert.match(glassOn.input, /^blur\(/);
   await capture("02-normal-dialogue");
   const originalFigure = await chart.elementHandle();
   await chart.getByRole("button",{name:"展开图表",exact:true}).click();
@@ -384,6 +395,27 @@ async function readingPolish(page, calls) {
     assert.equal(await work.getByText("-498", {exact:true}).count(),0);
   }
   console.log("PASS 不同单位的 CSV 扣减和对照都提示先统一单位，保留正确的原合计");
+
+  await page.locator('input[type=file][accept*="csv"]').setInputFiles([{
+    name:"地图样板.csv", mimeType:"text/csv",
+    buffer:Buffer.from("名称,纬度,经度\n东点,0,179.9\n西点,0,-179.9\n未录入,,"),
+  }]);
+  await page.getByRole("button", {name:"移除 地图样板.csv"}).waitFor();
+  await ask("打开这份 CSV 工作台");
+  const mapRegion = work.getByRole("region", { name: "位置地图" });
+  const pin = mapRegion.getByRole("button", { name: "东点，纬度 0，经度 179.9" });
+  await pin.waitFor();
+  const grid = mapRegion.getByRole("group", {name:"按经纬度查看记录"});
+  assert.match(await grid.evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
+  await pin.press("Enter");
+  assert.equal(await pin.getAttribute("aria-pressed"), "true");
+  await mapRegion.getByRole("status").filter({hasText:"已选：东点"}).waitFor();
+  await page.setViewportSize(wide);
+  await page.emulateMedia({colorScheme:"light", reducedMotion:"reduce"});
+  assert.equal(await pin.getAttribute("aria-pressed"), "true");
+  await mapRegion.scrollIntoViewIfNeeded();
+  await capture("09-csv-map");
+  console.log("PASS 地图材质、窄窗键盘选择、宽窗还原保持原经纬度");
 
 }
 async function scrollPerformance(page) {
