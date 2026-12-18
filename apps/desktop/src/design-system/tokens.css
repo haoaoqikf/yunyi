@@ -17,8 +17,13 @@
   --surface-lift: 0 2px 6px light-dark(rgb(43 49 75 / 7%), rgb(0 0 0 / 28%)),
                   0 12px 32px -8px light-dark(rgb(51 59 83 / 23%), rgb(0 0 0 / 58%));
   --intent-surface: light-dark(#fbfcfe, #252933);
-  --glass-input: linear-gradient(162deg, var(--surface-edge), transparent 56%),
-                 light-dark(rgb(248 250 253 / 93%), rgb(34 39 49 / 94%));
+  --glass-input: linear-gradient(160deg, var(--surface-edge), transparent 62%),
+                 light-dark(rgb(247 250 255 / 95%), rgb(34 39 49 / 94%));
+  --composer-lift: inset 0 1px var(--surface-edge), var(--surface-lift);
+  --composer-focus: light-dark(#5d7fa7, #94acd1);
+  --composer-focus-halo: 0 0 0 3px light-dark(rgb(85 132 184 / 14%), rgb(151 182 230 / 16%));
+  --composer-state: light-dark(#eef4fb, #293346);
+  --composer-state-ink: light-dark(#3a5473, #c3d5ee);
   --glass-notice: linear-gradient(162deg, var(--surface-edge), transparent 66%), var(--intent-surface);
   --glass-line: light-dark(#c6ccd8, #535d70);
   --glass-blur: 14px;
@@ -160,6 +165,10 @@
     --glass-notice: Canvas;
     --glass-line: ButtonText;
     --glass-blur: 0px;
+    --composer-focus: Highlight;
+    --composer-focus-halo: 0 0 0 transparent;
+    --composer-state: Canvas;
+    --composer-state-ink: CanvasText;
     --figure-material: Canvas;
     --figure-shadow: none;
     --surface-edge: ButtonText;

@@ -50,7 +50,8 @@ export function CommandStatus({stream,question,step,local,sending,count,online,w
     setStopping(id);
     if (!await onStop(id)) setStopping(undefined);
   }
-  return <div className="command-status" role="group" data-active={active || showBackground ? true : undefined} aria-label="指令状态">
+  return <div className="command-status" role="group" data-active={active || showBackground ? true : undefined}
+    data-executing={active || undefined} aria-label="指令状态">
     <span className="command-status-label" role="status">
       {active ? <>
         {!waiting && <ProgressPulse />}

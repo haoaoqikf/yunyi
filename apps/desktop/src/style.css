@@ -599,7 +599,7 @@ article:focus-within > .user-message-footer time { opacity: 1; }
 .chat-view[data-floating-entry] > .conversation-entry :is(.composer, .chat-notice, .command-status, .startup-attention) {
   inline-size: 100%;
 }
-.chat-view[data-floating-entry] > .conversation-entry > .command-status[data-active] {
+.chat-view[data-floating-entry] > .conversation-entry > .command-status[data-active]:not([data-executing]) {
   border: 1px solid var(--group-divider);
   border-radius: var(--radius-1);
   background: var(--intent-surface);
@@ -648,8 +648,13 @@ article:focus-within > .user-message-footer time { opacity: 1; }
   margin-block:var(--space-2) clamp(var(--space-4), 2.8vh, var(--space-6));
   background: var(--glass-input);
   border: 1px solid var(--glass-line); border-radius: var(--radius-3);
-  box-shadow: inset 0 1px var(--surface-edge), var(--surface-lift);
-  transition: border-color var(--motion-feedback) var(--ease-ui);
+  box-shadow: var(--composer-lift);
+  transition: border-color var(--motion-feedback) var(--ease-ui), box-shadow var(--motion-feedback) var(--ease-ui);
+}
+@media (hover: hover) {
+  .composer:hover:not(:focus-within) {
+    box-shadow: inset 0 1px 0 1px var(--surface-edge), var(--surface-lift);
+  }
 }
 /* Small fixed surface only; avoid blur over each scrolling card or embedded WebView. */
 @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
@@ -742,12 +747,19 @@ article:focus-within > .user-message-footer time { opacity: 1; }
   border-radius: 50%;
   color: var(--muted);
 }
-.composer .ds-textarea { grid-area: input; }
+.composer .ds-textarea { grid-area: input; font-size: 1rem; }
 .composer .primary { grid-area: send; }
-.composer:focus-within { border-color: var(--control-line); }
+.composer:has(.ds-textarea:focus) {
+  border-color: var(--composer-focus);
+  box-shadow: var(--composer-focus-halo), var(--composer-lift);
+}
 .composer:has(.ds-textarea:focus-visible) {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
+  outline: 1px solid var(--composer-focus);
+  outline-offset: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer .primary { transition: scale var(--motion-feedback) var(--ease-ui); }
+  .composer .primary:active:not(:disabled) { scale: .94; }
 }
 .composer .references {
   grid-area: reference;
@@ -1874,6 +1886,26 @@ tr.selectable:focus-visible {
 .command-status-actions { flex-shrink: 0; }
 .command-status-actions .ds-button { min-block-size: 32px; padding-inline: var(--space-2); }
 .chat-view[data-welcome] .command-status { display: none; }
+/* The foreground status shares the composer edge; background notices stay separate. */
+.chat-view:not([data-welcome]) .conversation-entry > .command-status[data-executing] {
+  min-block-size: 34px;
+  border: 1px solid var(--glass-line);
+  border-block-end: 0;
+  border-start-start-radius: var(--radius-2);
+  border-start-end-radius: var(--radius-2);
+  background: var(--composer-state);
+  color: var(--composer-state-ink);
+}
+.chat-view:not([data-welcome]) .conversation-entry > .command-status[data-executing] + .composer {
+  margin-block-start: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+@media (forced-colors: active) {
+  .chat-view:not([data-welcome]) .conversation-entry > .command-status[data-executing] {
+    border-color: ButtonText;
+  }
+}
 
 /* 静态面板与段落共用边缘，不再额外套卡或重复添加内横距。 */
 .panel.panel-inline {
