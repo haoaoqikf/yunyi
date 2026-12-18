@@ -261,6 +261,55 @@ CHART_STYLE_GUIDANCE = (
 ChartAppearanceInput = Annotated[Any, WithJsonSchema(chart_appearance_schema())]
 
 
+FIGURE_PLACEMENT_GUIDANCE = (
+    "\n有图支撑解释时，按问题组织章节，不按图数决定排版：一张也可放到相关解释下，两张可并排或分节。"
+    "只画图或没有相关解释时，保持原有简洁展示。首个相关 deliver_visual 可传 report=true；"
+    "在相关解释后另起一行（前后空行），如 "
+    '<!-- yunyi-figures: {"figures":["营收趋势"],"layout":"lead"} -->'
+    "。引用本轮已交付的完整标题，每图只用一次，最多三个/行；只有确实对照的两张图用 compare。"
+)
+
+
+def has_figure_placement(body, parts):
+    """Recognize only an existing current-answer visual, never fenced examples."""
+    titles = {
+        part["title"] for part in parts
+        if part.get("type") == "panel" and part.get("title")
+        and part.get("layout", {}).get("type") in {"chart", "diagram", "matrix", "table"}
+    }
+    if not titles or "<!-- yunyi-figures:" not in body:
+        return False
+    fence = ""
+    count = 0
+    for line in body.splitlines():
+        if match := re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line):
+            marker, tail = match.groups()
+            if not fence:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence) and not tail.strip():
+                fence = ""
+            continue
+        if fence:
+            continue
+        line = line.strip()
+        prefix = "<!-- yunyi-figures:"
+        if len(line) > 960 or not line.startswith(prefix) or not line.endswith("-->"):
+            continue
+        try:
+            descriptor = json.loads(line[len(prefix):-3])
+        except (ValueError, RecursionError):
+            continue
+        names = descriptor.get("figures") if isinstance(descriptor, dict) else descriptor
+        if (isinstance(names, list) and 1 <= len(names) <= 3
+                and all(isinstance(name, str) and 1 <= len(name.strip()) <= 80 for name in names)):
+            count += 1
+            if any(name.strip() in titles for name in names):
+                return True
+            if count >= 16:
+                break
+    return False
+
+
 SEMANTIC_VISUAL_GUIDANCE = (
     "\n你有 deliver_visual 工具。是否出图由问题含义和近期问答决定，不靠图名关键词。"
     "当用户说“画一个”“照刚才的形式做”“拿这个例子演示一下”等，结合所指主题确定图种，"
@@ -273,10 +322,8 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "短卡 text 的 role 可为 headline（小结论）、key_number（已核验的静态数字）、body（默认）、caption（图注或口径）、source（来源文字）；"
     "tone 可用 body、muted、strong、positive、warning。只有实际正向或风险才用状态色；每卡只突出一个焦点。"
     "不要指定字体、字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
-    "\n多图分析写成一份报告：先给有依据的简短结论，再按问题分节；文字正常写 Markdown。"
-    "多图分析首次调用 deliver_visual 时传 report=true。对已交付的图，在相关解释下面留一行放图位置（前后留空行），例如 "
-    '<!-- yunyi-figures: {"figures":["营收趋势","利润率趋势"],"layout":"compare"} -->'
-    "。figures 填工具提交的完整 title，一行最多三个，每张图只引用一次。layout=reading 是默认阅读宽，"
+    + FIGURE_PLACEMENT_GUIDANCE
+    + "layout=reading 是默认阅读宽，"
     "主图与关键解读同卡用 lead，takeaway 写卡内一句短结论（60 字内），note 写不同的短注释（180 字内）；不在正文重复。"
     "两张独立的同级图卡可用 pair；确实要直接对照的两张图用 compare，共用一张卡，可写一条 note；"
     "wide 只给标签密集或真正需要空间的图；长文和来源链接仍留在正文。"
@@ -727,7 +774,7 @@ class VisualTurn:
 
     def finalize(self, body, parts, sources):
         # The report mark keeps tool results parked until a semantic position is known.
-        if self.report and body and not body.startswith(REPORT_MARK):
+        if body and not body.startswith(REPORT_MARK) and (self.report or has_figure_placement(body, parts)):
             body = REPORT_MARK + body
             parts = [{**part, "after": part.get("after", len(body) - len(REPORT_MARK)) + len(REPORT_MARK)} for part in parts]
         if self.links:
@@ -800,7 +847,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         比较多项指标时，也可在 comparison 传共享 axis、categories、charts 和可选 appearance。
         单图可用 layout.appearance；同批 charts 各自提供的 appearance 优先于整批样式。
         opening 可同时提交一句已核实、无需等图的简短结论；没有就留空。
-        多图报告用 report=true，图按最终正文的位置引用排布；直接画图、单图和文字卡不需要 report。
+        有图支撑正文解释（一张或多张）时用 report=true，并在相关解释下引用图；只画图和纯文字卡无需 report。
         comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。
         """

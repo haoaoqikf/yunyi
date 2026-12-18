@@ -53,10 +53,17 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   const beforeCompoundChat = calls.filter(c=>c.method==="chat.send").length;
   start=now();
   await ask("说明转换成本，旁边打开护城河五类壁垒.html 网页，一起对照。");
-  await page.getByText("对照结论：转换成本越高，客户越不愿迁移。",{exact:true}).waitFor();
+  const composedAnswer = page.getByRole("region",{name:"当前回答",exact:true}).locator("[data-answer-composition]")
+    .filter({hasText:"对照结论：转换成本越高，客户越不愿迁移。"});
+  await composedAnswer.waitFor();
+  const originalAnswer = await composedAnswer.elementHandle();
   timings.compoundAnswer=now()-start;
   await sandbox.getByRole("heading",{name:"护城河五类壁垒"}).waitFor();
   assert.equal(await grid.getAttribute("data-placement"),"compare");
+  assert.equal(await composedAnswer.count(),1,"并排打开原文仍使用标准回答编排根");
+  const layout = await Promise.all([composedAnswer.boundingBox(),html.boundingBox()]);
+  assert(layout[0] && layout[1] && layout[0].x+layout[0].width <= layout[1].x + 1,
+    "正文和原文是同一工作区内的并排内容");
   timings.compoundWorkspace=now()-start;
   assert.equal(calls.filter(c=>c.method==="workspace.open_content").length,beforeCompound);
   assert.equal(calls.filter(c=>c.method==="chat.send").length,beforeCompoundChat+1);
@@ -72,6 +79,7 @@ async function verifyOrchestration(page, {calls,holdResponse,data}) {
   await html.waitFor();
   assert.equal(await sandbox.getByRole("textbox",{name:"研究笔记"}).inputValue(),"跨任务保存");
   assert(await firstFrame.evaluate(el=>el.isConnected));
+  assert(await originalAnswer.evaluate(el=>el.isConnected),"从后台任务返回后统一回答不重新创建");
   timings.restoreFromTasks=now()-start;
   await close(html);
 

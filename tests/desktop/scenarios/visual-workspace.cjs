@@ -13,6 +13,7 @@ async function visualWorkspace(page, data) {
     const {x,width,bottom} = el.getBoundingClientRect();
     return [x,width,bottom,getComputedStyle(el).backgroundColor];
   });
+  const composition = "[data-answer-composition]";
   const screenshots = process.env.YUNYI_VISUAL_EVIDENCE;
   async function shot(name) {
     if (!screenshots) return;
@@ -28,7 +29,9 @@ async function visualWorkspace(page, data) {
   await editor.press("Enter");
   await reading.getByRole("heading",{name:"什么是护城河？"}).waitFor();
   assert.deepEqual(await frame(),shell,"纯文字回答保持输入框位置与材质");
-  assert.equal(await reading.locator(".panel-group").count(),0,"普通说明不开卡");
+  const plain = reading.locator(composition);
+  assert.equal(await plain.count(),1,"纯文字使用同一个回答编排根");
+  assert.equal(await plain.locator(".panel-group,.reply-chart-slot").count(),0,"普通说明不套卡片或图表工作区");
   await shot("02-纯文字.png");
   for (const [text, expected] of [
     ["周一12单、周二18单、周三24单，画柱状图，不联网。", [[12,18,24]]],
@@ -41,10 +44,13 @@ async function visualWorkspace(page, data) {
     await editor.press("Enter");
     const result = reading.locator('article[data-author=assistant][data-status="完成"]' + (previous ? ':not(#'+previous+')' : '')).last();
     await result.getByText("按给定数据绘制。", {exact:true}).waitFor();
-    const plots = result.locator(".panel-chart");
+    const chartResult = result.locator(composition);
+    assert.equal(await chartResult.count(),1,"单图和双图使用同一个回答编排根");
+    const plots = chartResult.locator(".panel-chart");
     await plots.nth(expected.length-1).waitFor();
     assert.equal(await plots.count(), expected.length);
     assert.equal(await result.getByLabel("图表工作区", {exact:true}).count(), 0);
+    if (expected.length === 1) await shot("02b-单图结果.png");
     console.log("PASS direct chart visible", expected.length, Date.now()-t, "ms");
     for (const [i, numbers] of expected.entries()) {
       const fig = plots.nth(i);
@@ -160,6 +166,9 @@ async function visualWorkspace(page, data) {
   await editor.press("Enter");
   await reading.getByRole("heading",{name:"Q4 营收环比增长 21%"}).waitFor();
   await authored.locator(".panel-chart").nth(2).waitFor();
+  const reportRoot = reading.locator(composition);
+  assert.equal(await reportRoot.count(),1,"解释型多图报告使用同一个回答编排根");
+  assert.equal(await reportRoot.locator(".panel-chart").count(),3);
   await reading.evaluate(el => {el.scrollTop=0;});
   assert.deepEqual(await frame(),shell);
   const shared = reading.getByRole("group",{name:"本节图表"});

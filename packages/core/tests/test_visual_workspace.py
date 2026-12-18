@@ -375,3 +375,34 @@ def test_batch_report_keeps_markdown_and_placements_in_one_final_tool(tmp_path, 
         assert result["body"].index('["营收", "利润"]') < result["body"].index("## 现金流")
         assert result["body"].endswith('<!-- yunyi-figures: {"figures": ["现金流"], "layout": "reading"} -->')
         assert [card["title"] for card in result["detail"]["components"]] == ["现金流", "营收", "利润"]
+
+
+def test_single_chart_can_anchor_to_current_section_without_extra_model_round(tmp_path, vault):
+    marker = '<!-- yunyi-figures: {"figures":["营收"],"layout":"lead"} -->'
+    steps = [
+        {"kind": "tool", "name": "deliver_visual", "args": {
+            "title": "营收", "layout": chart("营收", [5, 7])["layout"],
+        }},
+        {"kind": "text", "text": "## 营收变化\n\n这一期营收从 5 亿升到 7 亿。\n\n" + marker},
+    ]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send("分析虚构营收变化，2023 和 2024 年分别为 5 亿和 7 亿；把趋势图放在解释旁，不联网。")
+        reply = app.timeline()["messages"][-1]
+        assert reply["body"].startswith("<!-- yunyi-report -->\n\n## 营收变化")
+        assert marker in reply["body"]
+        assert [(p["title"], p["layout"]["series"][0]["values"])
+                for p in reply["detail"]["components"]] == [("营收", [5, 7])]
+        assert sum(bool(entry["body"].get("stream")) for entry in provider.requests) == 2
+
+
+def test_figure_placement_only_matches_current_verified_visual_outside_fences():
+    from yunyi_core.agent.visual_delivery import has_figure_placement
+
+    panels = [chart("营收", [5, 7]), chart("利润", [2, 3])]
+    pair = '<!-- yunyi-figures: {"figures":["营收","利润"],"layout":"compare"} -->'
+    assert has_figure_placement("## 对照\n\n" + pair, panels)
+    assert not has_figure_placement(pair, [])
+    assert not has_figure_placement(pair, [chart("旧图", [1, 2])])
+    assert not has_figure_placement("````markdown\n```\n" + pair + "\n````", panels)
+    assert not has_figure_placement("普通解读，不指定位置。", panels)

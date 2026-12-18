@@ -71,7 +71,7 @@ from ..visual_workspace import automatic_chart_plan, compile_numeric_plan, exten
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
 from . import models, tools
 from .visual_delivery import (
-    CHART_STYLE_GUIDANCE, MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
+    CHART_STYLE_GUIDANCE, FIGURE_PLACEMENT_GUIDANCE, MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
     REPORT_MARK, chart_group_output, chart_group_size, choose_missing_visual, diagram_blocks, no_visual_requested, progressive_chart_group,
     recover_visual, register_visual_delivery, register_visual_workspace, repair_diagram, required_chart_source,
 )
@@ -403,7 +403,7 @@ class Runtime:
                                       max_retries=1, strict=strict)
             agent = Agent(model, output_type=presentation, instructions=(
                 f"你是云仪。用 {name} 交付用户要的可视化，不调用执行工具，不输出源码。"
-                + DEFINITION[typed_kind] + ("正文和图后的补充说明分别放入 body 和 tail。"
+                + DEFINITION[typed_kind] + ("把与图直接相关的解释放在 body 末尾，使图紧随解释；正文和图后的补充说明分别放入 body 和 tail。"
                                              if typed_kind != "mortgage" else "")
             ), capabilities=[OutputRecovery(on_retry)])
 
@@ -471,7 +471,8 @@ class Runtime:
             target_guidance += PANEL_ARCHITECTURE_FLOW
         small_window = visual_budget is not None and visual_budget.window <= 65536
         semantic_guidance = (
-            "\n简单问题直接答。即使没说画图，需对照三个以上独立数字维度且有证据时，用 deliver_visual 批量交付；不凑数。明确只要文字就不出图；只有独立短摘要、风险或方案比较才用带标题的文字卡，长文用正文。多图写在相关段落，独立图默认阅读宽，两张需要对照的图才用 compare，禁止按图数拉宽整篇。"
+            "\n简单问题直接答。有核验数据且图比文字更清楚时，可用 deliver_visual；多图共享数据时批量交付，不凑数。明确只要文字就不出图；只有独立短摘要、风险或方案比较才用带标题的文字卡，长文用正文。独立图默认阅读宽，禁止按图数拉宽整篇。"
+            + FIGURE_PLACEMENT_GUIDANCE
             if small_window else SEMANTIC_VISUAL_GUIDANCE
         ) + CHART_STYLE_GUIDANCE
         group_size = chart_group_size(requested) if (
@@ -756,7 +757,7 @@ class Runtime:
                     missing.add("metric")
                 if not missing:
                     if not rejected:
-                        return visual_turn.finalize(body, parts, sources) if visual_turn.used else output
+                        return visual_turn.finalize(body, parts, sources) if visual_turn.used or "<!-- yunyi-figures:" in body else output
                     if len(rejected) == 1 and rejected[0][1].get("type") == "panel":
                         partial_retry = body, parts, sources, rejected[0]
                         if on_preserve:

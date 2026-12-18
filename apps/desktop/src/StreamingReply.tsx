@@ -31,7 +31,8 @@ import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply
 import { jumpToTextParagraph } from "./viewState";
 import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
-import { figureAnchors, inferFigureAnchors, reportPlotSpace, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
+import { reportPlotSpace, type FigureAnchor } from "./openui/figureAnchors";
+import { composeAnswer, type AnswerSlot } from "./answerComposition";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -313,226 +314,106 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         unfinished={isTail && unfinished && partIndex === blocks.length - 1} resources={resources} onOpen={onOpen} /> : null;
     });
   };
-  const endOffset = Array.from(body).length;
-  const inline = parts.some(part => part.after !== undefined && part.after < endOffset);
-  const explicit = assistant && !visual && body.includes("<!-- yunyi-figures:") ? figureAnchors(body) : [];
-  const independent = parts.filter(part => part.layout.type === "chart" && !part.period_binding);
-  const anchors = explicit.length || inline || unfinished || !assistant || visual || independent.length < 3
-    ? explicit : inferFigureAnchors(body, independent.flatMap(part =>
-      part.layout.type === "chart" && (!mainWorkspace || !plan?.length || plan.includes(part.title))
-        ? [{title:part.title, labels:[part.title, part.layout.y?.label ?? ""]}]
-        : []));
-  const authored = Boolean(anchors.length || assistant && !visual && body.startsWith("<!-- yunyi-report -->"));
-  const linked = !authored && !unfinished && assistant && !visual && onPeriod ? linkedPeriods(parts) : null;
-  if (linked && onPeriod) return <>
-    {renderText(content, 0, true)}
-    <LinkedCharts parts={parts} {...periodView} setPeriod={onPeriod} messageId={messageId} />
-    {parts.map((part, index) => linked.group.includes(part) ? null : <Card key={index}
-      part={part} messageId={messageId} block={index} />)}
-    {others}
-  </>;
-  // Pending standalone chart replies keep the same keyed slots if the
-  // third chart promotes this answer, rather than remounting the first two.
-  const stackable = parts.length > 0 && parts.every(part => part.layout.type === "chart"
-    && (!part.state || !Object.keys(part.state).length) && (part.after === undefined || part.after === endOffset))
-    && new Set(parts.map(part => part.title)).size === parts.length;
-  if (assistant && !visual && (authored || mainWorkspace && !inline && (plan?.length || stackable))) {
-    const promoted = Boolean(plan?.length);
-    const titles = promoted ? [...plan!] : parts.map(part => part.title);
-    if (!authored && mainWorkspace) for (const {figure, anchor} of figureEdits?.after ?? []) {
-      const index = titles.indexOf(figure);
-      if (index < 0 || figure === anchor || !titles.includes(anchor)) continue;
-      titles.splice(index, 1);
-      titles.splice(titles.indexOf(anchor) + 1, 0, figure);
+  if (!assistant) return <>{renderText(body, 0, true)}</>;
+  const edits = mainWorkspace && !visual ? figureEdits : undefined;
+  const linked = !unfinished && !visual && onPeriod ? linkedPeriods(parts) : null;
+  const linkedBlocks = linked ? new Set(linked.group.map(p=>parts.indexOf(p))) : undefined;
+  const composition = composeAnswer({body,parts,plan,pending:Boolean(pending),unfinished,
+    edits, linked:linkedBlocks, resourceFocus:Boolean(visual), gallery:figureGallery});
+  const destinations = new Map<number, HTMLDivElement>();
+  const expanded = mainWorkspace && composition.wideRail && !visual;
+  const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
+  const isCompound = (part: ReplyComponent) => ["vstack","grid","row","group"].includes(part.layout.type);
+  const axisKey = (slot: AnswerSlot) => {
+    const node = slot.block === undefined ? undefined : parts[slot.block]?.layout;
+    return node?.type === "chart" && ["bar","line","area"].includes(node.kind)
+      && node.categories?.length && !node.horizontal ? JSON.stringify([node.x.label,node.x.unit ?? "",node.categories]) : null;
+  };
+  const renderSlot = (slot: AnswerSlot, supplemental = false) => {
+    const block = slot.block;
+    const part = block === undefined ? null : parts[block];
+    const space = part ? reportPlotSpace(part.layout) : "regular";
+    return <section className="reply-chart-slot" key={slot.key} data-result-block={slot.key}
+      data-chart-slot={supplemental ? undefined : slot.title}
+      data-compact-plot={space === "compact" || undefined} data-dense-plot={space === "wide" || undefined}
+      data-compound-slot={part && isCompound(part) || undefined}
+      data-figure-width={slot.width} data-figure-reordered={slot.moved || undefined}>
+      {block === undefined ? <div className="reply-chart-placeholder">
+        <span>{slot.title}</span><small>{pending ? "等待数据" : "未生成"}</small>
+      </div> : <div className="reply-figure-mount" ref={el=>{if (el) destinations.set(block,el);}}/>}
+    </section>;
+  };
+  const renderNarration = (note: FigureAnchor["narration"], key?: string) => note && (
+    <div key={key} className="reply-card-narration" data-message-copy-body>
+      {note.takeaway && <p className="reply-card-takeaway">{note.takeaway}</p>}
+      {note.note && <p className="reply-card-note">{note.note}</p>}
+    </div>);
+  const blocks = new Set<number>();
+  let offset = 0;
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,narration,gallery,supplemental,linked:linkedSection,companion})=>{
+    const prose = body.slice(offset, Math.max(offset,start));
+    const previous = offset;
+    offset = Math.max(offset,end);
+    for (const slot of slots) if (slot.block !== undefined) blocks.add(slot.block);
+    const text = renderText(clean(prose),previous,false,previous>0);
+    const inlineExplanation = companion && slots.length === 1 && text.some(Boolean);
+    if (linkedSection && onPeriod) return [...text,<LinkedCharts key={key} parts={parts} {...periodView}
+      setPeriod={onPeriod} messageId={messageId}/>];
+    if (!slots.length) return [...text,renderNarration(narration,`note-${key}`)];
+    if (gallery && mainWorkspace) {
+      const lead = slots.length >= 3 || slots.some(slot=>slot.block !== undefined && isCompound(parts[slot.block]));
+      const peers = slots.slice(1);
+      const axis = peers[0] && axisKey(peers[0]);
+      const grouped = lead && peers.length >= 2 && Boolean(axis) && peers.every(slot=>axisKey(slot)===axis);
+      return [...text,<div key={key} className="reply-visual-workspace"
+        data-figure-gallery={composition.wideGallery || undefined} aria-label="图表工作区" data-lead-chart={lead || undefined}>
+        {renderSlot(slots[0])}
+        {peers.length > 0 && <div className="reply-chart-tail" data-card-group={grouped || undefined}
+          role={grouped ? "group" : undefined} aria-label={grouped ? "同维度对照" : undefined}>{peers.map(slot=>renderSlot(slot))}</div>}
+      </div>];
     }
-    const isCompound = (part: ReplyComponent) => ["vstack", "grid", "row", "group"].includes(part.layout.type);
-    const lead = Boolean(plan && (plan.length >= 3
-      || parts.some(part => titles.includes(part.title) && isCompound(part))));
-    const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
-    const exact = new Map<string, number>();
-    parts.forEach((part, index) => exact.set(part.title, exact.has(part.title) ? -1 : index));
-    const destinations = new Map<number, HTMLDivElement>();
-    const destination = (index: number) => <div className="reply-figure-mount" ref={el => {if (el) destinations.set(index, el);}} />;
-    const slot = (title: string) => {
-      const index = exact.get(title) ?? -1;
-      const part = index >= 0 ? parts[index] : null;
-      const space = part ? reportPlotSpace(part.layout) : "regular";
-      return <section key={title} className="reply-chart-slot" data-chart-slot={title}
-        data-compact-plot={space === "compact" || undefined} data-dense-plot={space === "wide" || undefined}
-        data-compound-slot={part && isCompound(part) || undefined}
-        data-figure-width={!authored && mainWorkspace ? figureEdits?.widths?.[title] : undefined}
-        data-figure-reordered={!authored && mainWorkspace && figureEdits?.after?.some(edit=>edit.figure===title) || undefined}>
-        {part ? destination(index)
-          : <div className="reply-chart-placeholder">
-            <span>{title}</span>
-            <small>{pending ? "等待数据" : "未生成"}</small>
-          </div>}
-      </section>;
-    };
-    if (authored) {
-      const placed = new Set<string>();
-      const useRail = mainWorkspace && (body.startsWith("<!-- yunyi-report -->")
-        || explicit.some(anchor=>anchor.layout !== "reading"));
-      const attachedNotes = new Map(anchors.flatMap(anchor => anchor.titles.length === 1 && anchor.narration
-        ? [[anchor.titles[0], anchor.narration] as const] : []));
-      const targetAnchors: FigureAnchor[] = anchors.map(anchor => ({...anchor, titles:[...anchor.titles]}));
-      for (const edit of mainWorkspace ? figureEdits?.after ?? [] : []) {
-        if ((exact.get(edit.figure) ?? -1) < 0) continue;
-        if (edit.figure === edit.anchor) continue;
-        let target = targetAnchors.find(anchor => anchor.titles.includes(edit.anchor));
-        if (!target) {
-          const end = sectionEnd(body, edit.anchor);
-          if (end === undefined) continue;
-          target = [...targetAnchors].reverse().find(anchor => anchor.heading === edit.anchor && anchor.end <= end);
-          if (!target) {
-            target = {start:end, end, titles:[], layout:"reading", heading:edit.anchor};
-            targetAnchors.push(target);
-          }
-        }
-        for (const anchor of targetAnchors) anchor.titles = anchor.titles.filter(title => title !== edit.figure);
-        const index = target.titles.indexOf(edit.anchor);
-        if (index < 0) target.titles.push(edit.figure);
-        else target.titles.splice(index + 1, 0, edit.figure);
-      }
-      targetAnchors.sort((a,b)=>a.start-b.start);
-      const layouts = targetAnchors.map(anchor => {
-        const names = anchor.titles.filter(title => {
-          if (placed.has(title) || exact.get(title) === -1
-            || (!pending && !exact.has(title) && !plan?.includes(title))) return false;
-          placed.add(title);
-          return true;
-        });
-        return {...anchor, names};
-      });
-      const extras = pending ? [] : parts.flatMap((part, index) => placed.has(part.title) ? [] : [index]);
-      const renderNarration = (note: FigureAnchor["narration"], key?: string) => note && (
-        <div key={key} className="reply-card-narration" data-message-copy-body>
-          {note.takeaway && <p className="reply-card-takeaway">{note.takeaway}</p>}
-          {note.note && <p className="reply-card-note">{note.note}</p>}
-        </div>);
-      let offset = 0;
-      return <div className="reply-report" data-card-rail={useRail || undefined}>
-        {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
-        {[...layouts.flatMap(({names, start, end, layout, narration}, section) => {
-          const prose = body.slice(offset, start);
-          offset = end;
-          const groups = names.reduce<{layout: FigureAnchor["layout"]; names: string[]; edited: boolean}[]>((groups, title) => {
-            const width = mainWorkspace ? figureEdits?.widths?.[title]
-              ?? (figureEdits?.after?.some(edit => edit.figure === title) ? "reading" : undefined) : undefined;
-            const actual = width ?? (mainWorkspace ? layout : "reading");
-            const last = groups.at(-1);
-            if (!width && last?.layout === actual && !last.edited) last.names.push(title);
-            else groups.push({layout:actual, names:[title], edited:Boolean(width)});
-            return groups;
-          }, []);
-          // Group narration belongs to the section; a single-figure note follows its stable title.
-          const sharedNote = narration && !anchors.some(anchor => anchor.narration === narration && anchor.titles.length === 1)
-            ? narration : undefined;
-          return [...renderText(clean(prose), section, false, section > 0),
-            ...groups.map(({layout: value, names: group, edited}, index) => {
-              const paired = value === "compare" && group.length === 2;
-              const pair = value === "pair" && group.length === 2;
-              const single = group.length === 1 ? attachedNotes.get(group[0]) : undefined;
-              const narration = single ?? (index === 0 ? sharedNote : undefined);
-              const feature = value === "lead" && group.length === 1 && Boolean(narration);
-              return <div key={`figures-${section}-${group[0]}`} className="reply-section-figures"
-                data-figure-layout={(value === "compare" && !paired) || (value === "pair" && !pair)
-                  || (value === "lead" && !feature) ? "reading" : value}
-                data-figure-edited={edited || undefined}
-                data-paired={paired || undefined} data-side-by-side={pair || undefined}
-                data-feature={feature || undefined}
-                role={group.length > 1 ? "group" : undefined} aria-label={group.length > 1 ? "本节图表" : undefined}>
-                {renderNarration(narration)}
-                {group.map(slot)}
-              </div>;
-            }), ...(groups.length ? [] : [renderNarration(sharedNote, `note-${section}`)])];
-        }), ...(renderText(clean(body.slice(offset)), layouts.length, true, layouts.length > 0))]}
-        {extras.length > 0 && <section className="reply-supplement" aria-label="补充图表">
-          <h2>补充图表</h2>
-          {extras.map(index => <div key={index}>{destination(index)}</div>)}
-        </section>}
-        {others}
-        {parts.map((part, index) => (placed.has(part.title) && exact.get(part.title) === index || extras.includes(index))
-          ? <MovableFigure key={index} part={quarters ? cropChartQuarters(part, quarters) : part}
-            block={index} messageId={messageId} unfinished={unfinished} destinations={destinations} /> : null)}
+    const groups = slots.reduce<{layout: FigureAnchor["layout"]; slots: AnswerSlot[]; edited: boolean}[]>((out,slot)=>{
+      const width = slot.width ?? (slot.moved ? "reading" : undefined);
+      const value = width ?? (mainWorkspace ? layout : "reading");
+      const last = out.at(-1);
+      if (!width && last?.layout === value && !last.edited) last.slots.push(slot);
+      else out.push({layout:value,slots:[slot],edited:Boolean(width)});
+      return out;
+    },[]);
+    const rendered = groups.map(({layout:value,slots:group,edited},index)=>{
+      const paired = value === "compare" && group.length === 2;
+      const pair = value === "pair" && group.length === 2;
+      const note = (group.length === 1 ? composition.notes.get(group[0].title) : undefined) ?? (index === 0 ? narration : undefined);
+      const feature = (value === "lead" && group.length === 1 && Boolean(note)) || Boolean(inlineExplanation && index === 0);
+      const actual = (value === "compare" && !paired) || (value === "pair" && !pair) || (value === "lead" && !feature)
+        ? "reading" : value;
+      return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
+        data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
+        data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
+        role={group.length > 1 ? "group" : undefined} aria-label={group.length > 1 ? "本节图表" : undefined}>
+        {inlineExplanation && index === 0 && <div className="reply-card-narration reply-figure-explanation">{text}</div>}
+        {renderNarration(note)}
+        {group.map(slot=>renderSlot(slot,supplemental))}
       </div>;
-    }
-    const slots = new Set(titles.filter(title => exact.get(title) !== -1));
-    const chartSlots = titles.filter(title => slots.has(title)).map(slot);
-    // Related peers may share a surface; independent charts keep their own.
-    const peers = titles.slice(1).map(title => parts.find(part => part.title === title)?.layout);
-    const axisKey = (node: typeof peers[number]) =>
-      node?.type === "chart" && ["bar","line","area"].includes(node.kind)
-      && node.categories?.length && !node.horizontal
-        ? JSON.stringify([node.x.label, node.x.unit ?? "", node.categories]) : null;
-    const key = axisKey(peers[0]);
-    const grouped = lead && peers.length >= 2 && key !== null && peers.every(node => axisKey(node) === key);
-    return <>
-      {renderText(content, 0, true)}
-      {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
-      <div className={promoted ? "reply-visual-workspace" : "reply-chart-stack"}
-        data-figure-gallery={promoted && (figureGallery || !content.trim()) || undefined}
-        aria-label={promoted ? "图表工作区" : undefined} data-lead-chart={lead || undefined}>
-        {chartSlots[0]}
-        {chartSlots.length > 1 && <div className="reply-chart-tail" data-card-group={grouped || undefined}
-          role={grouped ? "group" : undefined} aria-label={grouped ? "同维度对照" : undefined}>
-          {chartSlots.slice(1)}
-        </div>}
-      </div>
-      {parts.map((part, index) => slots.has(part.title) ? null : <div key={index}>{destination(index)}</div>)}
-      {parts.map((part, index) => <MovableFigure key={`figure-${index}`} block={index} messageId={messageId}
-        part={quarters ? cropChartQuarters(part, quarters) : part} unfinished={unfinished} destinations={destinations} />)}
-      {others}
-    </>;
-  }
-  let cursor = 0;
-  const points = parts.some((part) => part.after !== undefined) ? Array.from(body) : [];
-  const mixedDestinations = new Map<number, HTMLDivElement>();
-  const mixedTargets = parts.map((_,i) => [i]);
-  const edits = assistant && mainWorkspace && !visual ? figureEdits : undefined;
-  for (const {figure,anchor} of edits?.after ?? []) {
-    const index = parts.findIndex(part=>part.title === figure);
-    const at = parts.findIndex(part=>part.title === anchor);
-    if (index < 0 || at < 0 || index === at) continue;
-    const target = mixedTargets.find(group=>group.includes(at));
-    if (!target) continue;
-    for (const group of mixedTargets) {
-      const old = group.indexOf(index);
-      if (old >= 0) group.splice(old,1);
-    }
-    target.splice(target.indexOf(at)+1,0,index);
-  }
-  const mixed = parts.flatMap((part, index) => {
-    const end = part.after ?? (points.length || Array.from(body).length);
-    const text = points.length ? points.slice(cursor, end).join("") : index === 0 ? body : "";
-    cursor = Math.max(cursor, end);
-    return [
-      renderText(clean(text), index),
-      mixedTargets[index].map(block => <div className="reply-inline-figure" key={`visual-destination-${block}`}
-        data-figure-width={edits?.widths?.[parts[block].title]}
-        ref={el=>{if (el) mixedDestinations.set(block,el);}} />),
-    ];
+    });
+    return [...(inlineExplanation ? [] : text), ...(supplemental ? [<section key={key} className="reply-supplement" aria-label="补充图表">
+      <h2>补充图表</h2>{rendered}
+    </section>] : rendered)];
   });
-  const tail = parts.length === 0 ? content : clean(points.slice(cursor).join(""));
-  if (tail.trim()) mixed.push(renderText(tail, parts.length, true));
-  const mixedFigures = parts.map((part, index) => <MovableFigure key={`visual-${index}`} part={part} block={index}
-    messageId={messageId} unfinished={unfinished} destinations={mixedDestinations} />);
-
-  if (visual && assistant) {
-    const href = `resource:${visual.id}/${visual.version}`;
-    return (
-      <>
-        <VisualReply key={href} resource={visual} onOpen={onOpen} />
-        {(content.trim() || parts.length > 0) && (
-          <Disclosure className="visual-notes" label={<>查看说明</>}>
-            {mixed}{mixedFigures}
-          </Disclosure>
-        )}
-        {others}
-      </>
-    );
-  }
-  return <>{mixed}{mixedFigures}{others}</>;
+  const unified = <>
+    {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
+    {ordered}
+    {renderText(clean(body.slice(offset)),offset,true,offset>0)}
+    {parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={`result:${index}`} block={index} messageId={messageId}
+      part={quarters ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations}/> : null)}
+  </>;
+  return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined}>
+    {visual ? <>
+      <VisualReply key={`resource:${visual.id}/${visual.version}`} resource={visual} onOpen={onOpen}/>
+      {(content.trim() || parts.length > 0) && <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure>}
+    </> : unified}
+    {others}
+  </div>;
 }
 
 type Props = {

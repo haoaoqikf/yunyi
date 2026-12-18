@@ -85,7 +85,7 @@ export function inferFigureAnchors(body: string, figures: FigureReference[]): Fi
     }
     offset += line.length + 1;
   }
-  if (sections.length < 2) return [];
+  if (!sections.length) return [];
   for (const figure of figures) {
     const labels = [...new Set(figure.labels.map(labelText))]
       .filter(label => /^[\p{L}\p{N}]/u.test(label) && Array.from(label).length >= 2);

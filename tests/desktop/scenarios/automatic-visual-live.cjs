@@ -19,6 +19,7 @@ exports.automaticVisualLive = async function(page, timeout) {
     const answer=reading.locator('article[data-author="assistant"][data-status="完成"]').last();
     await answer.waitFor({timeout});
     console.log("COMPOSE_TIMING",JSON.stringify({firstBody,firstChart,complete:Date.now()-start}));
+    assert.equal(await answer.locator("[data-answer-composition]").count(),1,"图文报告使用统一结果入口");
     const charts = answer.locator(".panel-chart");
     await charts.nth(2).waitFor();
     const entries = [
@@ -42,6 +43,11 @@ exports.automaticVisualLive = async function(page, timeout) {
     if (cardLayout) {
       const feature = answer.locator(".reply-section-figures[data-feature]");
       const peer = answer.locator(".reply-section-figures[data-paired]");
+      const outline = await answer.locator(".reply-section-figures").evaluateAll(nodes=>nodes.map(n=>({
+        layout:n.dataset.figureLayout, titles:[...n.querySelectorAll("[data-chart-slot]")].map(x=>x.dataset.chartSlot),
+        feature:n.hasAttribute("data-feature"), narration:Boolean(n.querySelector(".reply-card-narration")),
+      })));
+      console.log("COMPOSE_LAYOUT",JSON.stringify(outline));
       await feature.locator(".reply-card-narration").waitFor({timeout:2000});
       await peer.waitFor({timeout:2000});
       const [leadBox, peerBox] = await Promise.all([feature.boundingBox(),peer.boundingBox()]);
@@ -110,12 +116,14 @@ exports.automaticVisualLive = async function(page, timeout) {
     const organized = target.locator(".reply-section-figures");
     const sections = await organized.count();
     const wide = await target.locator("[data-answer-wide]").count();
-    const layout = await grid.count() + Number(sections > 0 || wide > 0);
+    const organizedResult = target.locator("[data-answer-composition]");
+    assert.equal(await organizedResult.count(),1,"纯文字与图表都使用同一个结果编排入口");
+    const layout = Number(await grid.count() > 0 || await organizedResult.locator(".reply-section-figures").count() > 0);
     console.log("AUTO_BENCH", JSON.stringify({id,firstText,firstChart,complete:Date.now()-click,charts,layout}));
     if (!baseline) {
       if (want >= 3) assert(charts >= 3 && charts <= 6, id + " should render distinct charts");
       else assert.equal(charts,want,id);
-      assert.equal(layout,want>=3?1:0,id);
+      assert.equal(layout,want > 0 ? 1 : 0,id);
       if (want>=3) {
         if (id === "finance") {
           const topology = await target.evaluate(el => {
