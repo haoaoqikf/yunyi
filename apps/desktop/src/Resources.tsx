@@ -90,8 +90,8 @@ export function ResourceChip({ resource, onOpen, wide = false, paragraph }: {
 const resourceLink = /!?\[(?:\\.|[^\]\\\n])*\]\((resource:[^)\s]+)\)/g;
 
 /** Markdown 正文和说明共用去重结果，附件尾部也使用同一资源版本键。 */
-export function uniqueResourceLinks(body: string, featured?: ResourceReference) {
-  const seen = new Set<string>(featured ? [resourceKey(featured)] : []);
+export function uniqueResourceLinks(body: string, seen: Set<string>) {
+  if (!body.includes("resource:")) return body;
   return body.replace(resourceLink, (whole, href: string) => {
     const parsed = parseResourceHref(href);
     if (!parsed) return whole;

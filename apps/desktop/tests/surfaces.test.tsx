@@ -115,3 +115,19 @@ it("旧消息槽不重复显示执行进度或停止入口", () => {
   expect(screen.queryByRole("status")).toBeNull();
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });
+
+it("文件卡不重复裸文件名，保留有意义的相对位置和交付定位", () => {
+  const act = vi.fn(async () => {});
+  const file: Surface = {...pending, id:"file:7", kind:"file", phase:"settled", state:"完成",
+    payload:{name:"说明.txt", path:"说明.txt", size:12, state:"就绪"}, actions:[]};
+  const view = render(<SurfaceHost surface={file} act={act} busy={false}/>);
+  expect(screen.getAllByText("说明.txt", {exact:true})).toHaveLength(1);
+  expect(screen.queryByRole("button", {name:"打开所在目录"})).toBeNull();
+  view.rerender(<SurfaceHost surface={{...file, payload:{...file.payload, path:"资料/说明.txt"}}} act={act} busy={false}/>);
+  expect(screen.getByText("资料/说明.txt")).toBeTruthy();
+  view.rerender(<SurfaceHost surface={{...file, id:"delivered:7", payload:{...file.payload, path:"C:\\输出\\说明.txt"},
+    actions:[{id:"reveal",style:"quiet"}]}} act={act} busy={false}/>);
+  expect(screen.getByText("C:\\输出\\说明.txt")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button",{name:"打开所在目录"}));
+  expect(act).toHaveBeenCalledWith("reveal");
+});

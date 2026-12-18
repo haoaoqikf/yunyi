@@ -26,7 +26,7 @@ import type {
   WebEvidence,
 } from "./client";
 import "./web-evidence.css";
-import { allowUrl, findResource, parseResourceHref } from "./resource";
+import { allowUrl, findResource, parseResourceHref, resourceKey } from "./resource";
 import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, type OpenResource } from "./Resources";
 import { jumpToTextParagraph } from "./viewState";
 import { WebLink } from "./webLink";
@@ -297,8 +297,12 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   onOpen: OpenResource;
 }) {
   const visual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
-  const clean = (text: string) => assistant ? uniqueResourceLinks(text, visual) : text;
-  const content = clean(body);
+  const initialLinks = visual ? [resourceKey(visual)] : [];
+  const seenLinks = new Set(initialLinks);
+  const clean = (text: string) => assistant ? uniqueResourceLinks(text, seenLinks) : text;
+  // Attachment visibility needs the whole body; keep that scan independent
+  // of the single ordered pass that renders each prose interval.
+  const content = visual ? uniqueResourceLinks(body, new Set(initialLinks)) : body;
   const others = assistant && (
     <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} assistant />
   );

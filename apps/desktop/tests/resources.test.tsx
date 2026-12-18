@@ -105,3 +105,25 @@ it("查看状态只保存普通参数，不保存凭据字段", () => {
     password: "secret", api_key: "k", nested: { a: 1 }, flag: true,
   })).toEqual({ principal: 10000, years: 20, flag: true });
 });
+
+it("正文插入图文分节后，同一版本图片只出现一次并仍能打开不同版本", async () => {
+  mockCall.mockResolvedValue({
+    resource: { media_type: "image/png", size: 3 },
+    content_base64: "aW1n",
+  });
+  const one = resource({kind:"image", name:"原始截图.png"});
+  const two = {...one, version:2, name:"更新截图.png"};
+  const onOpen = vi.fn();
+  const message: ChatMessage = {
+    id:10, role:"云仪", status:"完成", created:"2026-12-18 10:00:00", item:null,
+    body:`核对资料 ![首次附图](resource:${one.id}/1)\n\n<!-- yunyi-figures: ["复核说明"] -->\n\n再次引用 ![重复附图](resource:${one.id}/1)，随后更新 ![第二版](resource:${two.id}/2)。`,
+    detail:{components:[{type:"panel",title:"复核说明",state:[],computed:[],layout:{type:"text",text:"保存观测"}}]},
+    resources:[one,two],
+  };
+  render(<MessageContent message={message} stream={new ReplyStream()} onGrow={()=>{}} visible resources={message.resources} onOpen={onOpen}/>);
+  await screen.findByAltText("首次附图");
+  const updated = await screen.findByAltText("第二版");
+  expect(screen.queryByAltText("重复附图")).toBeNull();
+  fireEvent.click(updated.closest("button")!);
+  expect(onOpen).toHaveBeenLastCalledWith(two);
+});

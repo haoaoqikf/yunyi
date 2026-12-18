@@ -230,7 +230,7 @@ def register(agent, ctx, *, history_only=False):
             ctx.question,
             {
                 "name": target.name,
-                "path": str(target),
+                "path": target.relative_to(root).as_posix(),
                 "size": target.stat().st_size,
                 "state": "就绪",
             },

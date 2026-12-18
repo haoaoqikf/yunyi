@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from support import harness
 from yunyi_core.surfaces import MODELS
 from yunyi_core.execution_trust import CAPABILITIES
@@ -68,20 +70,26 @@ def test_task_overview_lists_other_active_runs_not_the_viewing_question(tmp_path
         assert tasks["recent"] == []
 
 
-def test_file_card_shows_metadata_only(tmp_path, vault):
+@pytest.mark.parametrize(("relative", "absolute_input"), [
+    ("说明.txt", False), ("资料/说明.txt", False), ("资料/说明.txt", True),
+])
+def test_file_card_shows_metadata_only(tmp_path, vault, relative, absolute_input):
     work = tmp_path / "work"
-    work.mkdir()
-    (work / "说明.txt").write_text("五个字符。", encoding="utf-8")
+    target = work / relative
+    target.parent.mkdir(parents=True)
+    (work / "说明.txt").write_text("同名但大小不同。", encoding="utf-8")
+    target.write_text("五个字符。", encoding="utf-8")
     with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
         app.handlers["workspace.configure"](path=str(work))
         app.trust.grant(0, {key: spec[0] for key, spec in CAPABILITIES.items()})
-        data = ask(app, provider, "show_file", {"path": "说明.txt"})
+        data = ask(app, provider, "show_file", {"path": str(target) if absolute_input else relative})
         files = surface(data, "file")
         assert len(files) == 1
         payload = files[0]["payload"]
         assert payload["name"] == "说明.txt"
-        assert payload["path"] == "说明.txt"
-        assert payload["size"] == (work / "说明.txt").stat().st_size
+        assert payload["path"] == relative
+        assert payload["size"] == target.stat().st_size
         assert files[0]["actions"] == []
 
 

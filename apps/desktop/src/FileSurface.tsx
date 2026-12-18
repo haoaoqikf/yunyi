@@ -12,7 +12,7 @@ export function FileSurface({ surface, act, busy }: SurfaceBodyProps) {
         <Icon name="file" />
         {name}
       </h4>
-      <p>{surface.payload.path}</p>
+      {surface.payload.path && surface.payload.path !== name && <p>{surface.payload.path}</p>}
       <p className="surface-detail">
         {surface.payload.state ?? "就绪"}
         <small>{size} 字节</small>
