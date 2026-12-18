@@ -1052,6 +1052,154 @@
             "legend": {
               "type": "boolean"
             },
+            "appearance": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "palette": {
+                  "enum": [
+                    "blue",
+                    "orange",
+                    "teal",
+                    "purple",
+                    "neutral",
+                    "cool",
+                    "warm"
+                  ]
+                },
+                "colorBy": {
+                  "enum": [
+                    "uniform",
+                    "series",
+                    "category"
+                  ]
+                },
+                "labels": {
+                  "enum": [
+                    "auto",
+                    "all",
+                    "focus",
+                    "none"
+                  ]
+                },
+                "density": {
+                  "enum": [
+                    "compact",
+                    "regular"
+                  ]
+                },
+                "lineStyle": {
+                  "enum": [
+                    "solid",
+                    "dashed",
+                    "dotted"
+                  ]
+                },
+                "pointShape": {
+                  "enum": [
+                    "circle",
+                    "square",
+                    "diamond"
+                  ]
+                },
+                "fill": {
+                  "enum": [
+                    "solid",
+                    "satin",
+                    "light",
+                    "medium"
+                  ]
+                },
+                "ringSize": {
+                  "enum": [
+                    "small",
+                    "medium",
+                    "large"
+                  ]
+                },
+                "colorScale": {
+                  "enum": [
+                    "sequential",
+                    "diverging"
+                  ]
+                },
+                "color": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "blue",
+                        "orange",
+                        "teal",
+                        "purple",
+                        "neutral",
+                        "green",
+                        "red",
+                        "yellow",
+                        "pink",
+                        "gray"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^#[0-9A-Fa-f]{6}$"
+                    }
+                  ]
+                },
+                "colors": {
+                  "type": "object",
+                  "maxProperties": 24,
+                  "propertyNames": {
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "not": {
+                      "enum": [
+                        "__proto__",
+                        "constructor",
+                        "prototype"
+                      ]
+                    }
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "blue",
+                          "orange",
+                          "teal",
+                          "purple",
+                          "neutral",
+                          "green",
+                          "red",
+                          "yellow",
+                          "pink",
+                          "gray"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      }
+                    ]
+                  }
+                },
+                "highlight": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "legend": {
+                  "type": "boolean"
+                },
+                "grid": {
+                  "type": "boolean"
+                },
+                "center": {
+                  "type": "number",
+                  "minimum": -1e+150,
+                  "maximum": 1e+150
+                }
+              }
+            },
             "stack": {
               "type": "boolean"
             },

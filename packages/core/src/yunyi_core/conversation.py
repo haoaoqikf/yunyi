@@ -21,7 +21,7 @@ from .memory_context import (
 )
 from . import panels
 from .panel_presentation import requested_placement, target_panel
-from .components import MAX_COMPONENTS, current_detail
+from .components import MAX_COMPONENTS, current_detail, normalized_component
 from .replies import map_text, parse_reply, presentation_for, references_controls
 from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind
 from .resources import Resources, infer_kind
@@ -33,6 +33,7 @@ from .visual_workspace import (
     numeric_chart_evidence, visual_layout_only,
 )
 from .direct_charts import compile_direct_charts
+from .chart_style import apply_style, assign_default_appearance, style_intent
 from .surfaces import page as surface_page
 
 
@@ -798,7 +799,10 @@ class Conversation:
         elif not (refs or outcome.workspace_view or outcome.web_evidence):
             if not text_only and not re.search(r"只答一句|只用一句|不要分析", text):
                 extra = complete_factual_chart_group(text, answer, components)
-                components.extend({**card, "after":len(answer)} for card in extra)
+                if extra:
+                    start = len(components)
+                    components.extend({**card, "after":len(answer)} for card in extra)
+                    components = assign_default_appearance(components, start=start)
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
@@ -1313,10 +1317,40 @@ class Conversation:
             with self.lock:
                 self._flow_repairs.discard(id)
 
+    def chart_style(self, reply_id, text, block=None):
+        if style_intent(text) is None:
+            return {"handled": False}
+        if type(reply_id) is not int or reply_id < 1 or (block is not None and (type(block) is not int or block < 0)):
+            raise UserError("请选择要调色的图表。")
+        with self.lock, self.store.connect() as db:
+            reply = db.execute(
+                "SELECT detail FROM message WHERE id=? AND role='云仪' AND status='完成'", (reply_id,),
+            ).fetchone()
+            if reply is None:
+                raise UserError("当前回答还未完成，请等图表生成后再调色。")
+            stored = json.loads(reply["detail"] or "{}")
+            detail = current_detail(stored)
+            if stored.get("components", []) != detail.get("components", []):
+                raise UserError("这条旧回答的图表格式不完整，已保留原样。")
+            parts, changed = apply_style(detail.get("components", []), text, block)
+            if changed:
+                if not all((checked := normalized_component(part)) is not None
+                           and checked.get("layout") == part["layout"] for part in parts):
+                    raise UserError("配色未能通过图表校验，已保留原图。")
+                updated = db.execute(
+                    "UPDATE message SET detail=json_set(detail,'$.components',json(?)) WHERE id=? AND detail=?",
+                    (json.dumps(parts, ensure_ascii=False), reply_id, reply["detail"]),
+                ).rowcount
+                if not updated:
+                    raise UserError("这条回答已更新，请再试一次。")
+        if changed:
+            self.emit("timeline", {})
+        return {"handled": True, "changed": changed}
+
     def _settle_known_charts(self, mid, token, text, item, body, cards, source=None):
         from .agent.runtime import Outcome
 
-        parts = [{**part, "after": len(body)} for part in cards]
+        parts = [{**part, "after": len(body)} for part in assign_default_appearance(cards)]
         plan = [part["title"] for part in parts] if visual_layout_only(text) else automatic_chart_plan(parts)
         if token.cancelled:
             self._save_cancelled(mid)

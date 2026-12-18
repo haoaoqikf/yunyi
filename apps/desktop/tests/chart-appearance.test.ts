@@ -1,0 +1,45 @@
+import { expect, it } from "vitest";
+import { barOptions } from "../src/design-system/charts/barOptions";
+import { chartColorPicker, readableChartColor } from "../src/design-system/charts/chartAppearance";
+import { inkOnChartFill, type ChartColors } from "../src/design-system/charts/theme";
+
+const shade = (strong: string) => ({strong, satin:strong, quiet:strong});
+const byName = {blue:shade("#2255bb"), orange:shade("#bb5522"), teal:shade("#128372"), purple:shade("#604ab8")};
+const colors: ChartColors = {
+  bars:byName, line:"#2255bb", caption:"#4c5362", canvas:"#ffffff", grid:"#bebebe", surface:"#ffffff",
+  ink:"#000000", fontFamily:"sans-serif", forcedColors:false,
+  series:Object.values(byName).map(entry=>entry.strong), circular:[], mixedBar:[], treeSwatches:[], stageOutline:"#000000", stages:[],
+};
+
+it("resolves explicit series names independently of ordering and adjusts a low contrast hex", () => {
+  const color = chartColorPicker({palette:"cool", colors:{"微软":"blue","谷歌":"teal"}},colors,colors.series);
+  expect(color(0,"微软")).toEqual(byName.blue.strong);
+  expect(color(1,"微软")).toEqual(byName.blue.strong);
+  expect(color(0,"谷歌")).toEqual(byName.teal.strong);
+  expect(color(2,"谷歌")).toEqual(byName.teal.strong);
+  expect(readableChartColor("#ffffff",colors)).not.toEqual("#ffffff");
+  expect(readableChartColor("#ffffff",{...colors, forcedColors:true})).toEqual(colors.ink);
+  expect(inkOnChartFill("#002244")).toEqual("#fff");
+});
+
+it("colors a named category independently of order and preserves missing and zero values", () => {
+  const run = (categories: string[], values: (number|null)[]) => barOptions({
+    categories, series:[{label:"利润",values}], legend:true,
+    appearance:{colorBy:"category",colors:{"Q2":"teal"},highlight:"Q2",labels:"focus",legend:false,grid:false,fill:"solid"},
+  },colors) as {
+    yAxis: { splitLine:{show:boolean} }; legend: {show:boolean};
+    series: {data:({value:number; itemStyle:{color:string; borderWidth?:number}}|null)[];
+      markLine:{data:unknown[]}; markPoint:{data:{value:string}[]} }[];
+  };
+  const original = run(["Q1","Q2","Q3"],[null,0,20]);
+  const reordered = run(["Q2","Q3","Q1"],[0,20,null]);
+  expect(original.legend.show).toBe(false);
+  expect(original.yAxis.splitLine.show).toBe(false);
+  expect(original.series[0]?.markLine.data).toContainEqual({yAxis:0});
+  expect(original.series[0]?.data[0]).toBeNull();
+  expect(original.series[0]?.markPoint.data.map(mark=>mark.value)).toEqual(["—","0"]);
+  const point = original.series[0]?.data[1];
+  expect(point).toMatchObject({value:0,itemStyle:{color:byName.teal.strong,borderWidth:2}});
+  expect(reordered.series[0]?.data[0]).toEqual(point);
+  expect(reordered.series[0]?.data[2]).toBeNull();
+});

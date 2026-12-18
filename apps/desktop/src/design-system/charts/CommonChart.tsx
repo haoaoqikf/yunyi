@@ -3,7 +3,7 @@ import { AreaChart } from "@openuidev/react-ui/Charts/AreaChart";
 import { ScatterChart } from "@openuidev/react-ui/Charts/ScatterChart";
 import "@openuidev/react-ui/styles/charts.css";
 import "./common.css";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 type Values = Record<string, string | number | null>;
 export type CommonData =
@@ -40,7 +40,8 @@ export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, sele
   const sparseScatter = "sets" in chart && chart.sets.reduce((sum, set) => sum + set.data.length, 0) <= 12;
   const axes = { xAxisLabel: xLabel, yAxisLabel: yLabel, height, customPalette: palette, legend, fitLegendInHeight: false };
   const rowClick = (_: Values, index: number) => select(index, 0);
-  return <div className="common-chart" ref={container} role="group" aria-label={label}>
+  return <div className="common-chart" ref={container} role="group" aria-label={label}
+    style={{"--common-series-primary": palette[0]} as CSSProperties}>
     {chart.kind === "scatter" ? <>
       {yLabel && <div className="chart-axis-label">{yLabel}</div>}
       <div className="scatter-stage">

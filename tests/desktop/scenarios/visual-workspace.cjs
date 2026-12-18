@@ -87,6 +87,15 @@ async function visualWorkspace(page, data) {
   assert.deepEqual(await ready.getByRole("table").locator("tbody tr td:first-child").allTextContents(),
     ["2024Q2","2024Q3","2024Q4"]);
   assert(await revenue.evaluate(el => el.isConnected));
+  const originalTint = await ready.getAttribute("data-chart-accent");
+  assert(originalTint, "初始柱状图的解析色");
+  await editor.fill("把营收换成橙色，其他别动");
+  await editor.press("Enter");
+  await page.getByText("已更新配色：营收。",{exact:true}).waitFor();
+  await page.waitForFunction(({node,tint}) => node.getAttribute("data-chart-accent") !== tint,
+    {node: revenue, tint: originalTint});
+  assert.deepEqual(await ready.getByRole("table").locator("tbody tr td:first-child").allTextContents(),
+    ["2024Q2","2024Q3","2024Q4"],"改色保留当前季度过滤和明细");
   await editor.fill("恢复全部季度");
   await editor.press("Enter");
   await ready.getByRole("table").getByText("2023Q4",{exact:true}).waitFor();
@@ -156,6 +165,43 @@ async function visualWorkspace(page, data) {
   const shared = reading.getByRole("group",{name:"本节图表"});
   assert.equal(await shared.locator(".panel-chart").count(),2);
   assert.equal(await authored.first().locator(".panel-chart").count(),1);
+  const visuals = authored.locator(".panel-chart");
+  const tints = await visuals.evaluateAll(nodes => nodes.map(el => el.getAttribute("data-chart-accent")));
+  assert(tints.every(Boolean) && new Set(tints).size === 3, "同一财报的蓝、青绿、紫分别实际绘制");
+  const profit = visuals.nth(1);
+  const originalPlot = await profit.elementHandle();
+  const inPlace = await reading.locator("article[data-author=assistant]").last().getAttribute("id");
+  await editor.fill("只把净利润改成橙色");
+  await editor.press("Enter");
+  await page.getByText("已更新配色：净利润。",{exact:true}).waitFor();
+  await page.waitForFunction(({node,tint}) => node.getAttribute("data-chart-accent") !== tint,
+    {node:originalPlot,tint:tints[1]});
+  assert.equal(await visuals.nth(0).getAttribute("data-chart-accent"),tints[0]);
+  assert.equal(await visuals.nth(2).getAttribute("data-chart-accent"),tints[2]);
+  assert.equal(await reading.locator("article[data-author=assistant]").last().getAttribute("id"),inPlace);
+  const updatedTint = await profit.getAttribute("data-chart-accent");
+  const lineDot = profit.locator(".openui-line-chart-dot").first();
+  if (await lineDot.count()) assert(await lineDot.evaluate((el) => {
+    const host=el.closest(".common-chart");
+    const sample=document.createElement("span");
+    sample.style.color=host.style.getPropertyValue("--common-series-primary");
+    host.append(sample);
+    const matches=getComputedStyle(sample).color===getComputedStyle(el).stroke;
+    sample.remove();
+    return matches;
+  }),"折线的空心点与所选系列颜色一致");
+  await profit.getByRole("button",{name:"展开图表"}).click();
+  const preview = page.locator("aside.resource-panel");
+  await preview.locator(".panel-chart").waitFor();
+  assert.equal(await preview.locator(".panel-chart").getAttribute("data-chart-accent"),updatedTint);
+  await preview.getByRole("button",{name:"收起",exact:true}).click();
+  await profit.waitFor();
+  assert.equal(await profit.getAttribute("data-chart-accent"),updatedTint);
+  await page.reload();
+  await reading.getByRole("heading",{name:"Q4 营收环比增长 21%"}).waitFor();
+  await profit.waitFor();
+  assert.equal(await profit.getAttribute("data-chart-accent"),updatedTint,"刷新后回读已保存的颜色");
+  console.log("PASS chart appearance: actual three tints, one in-place edit, range, preview and persistence");
   const positions = await authored.locator(".reply-chart-slot").evaluateAll(nodes =>
     nodes.map(el => {const {x,y,width}=el.getBoundingClientRect(); return {x,y,width};}));
   assert(positions[0].width > positions[1].width * 1.5 && positions[1].y === positions[2].y);

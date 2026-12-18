@@ -299,3 +299,21 @@ it("参数变化仅清除值已改变的动态选点，后续引用不再携带�
   fireEvent.change(screen.getByRole("spinbutton", {name: "系数"}), {target: {value: "4"}});
   expect(pick.getAttribute("aria-pressed")).toBe("true");
 });
+
+it("图表只换外观时同一图的选点、明细和已挂载画布不重置", async () => {
+  const part: Panel = { type: "panel", title: "利润", state: [], computed: [], layout: {
+    type: "chart", kind: "bar", x: {label:"季度"}, y: {label:"利润",unit:"亿元"},
+    categories:["Q1","Q2"], series:[{label:"利润",values:[100,150]}], select:"point",
+  }};
+  const view = render(<PanelCard part={part} />);
+  const figure = await screen.findByRole("figure", {name:"利润"});
+  fireEvent.keyDown(within(figure).getByRole("button",{name:"图表选项"}),{key:"ArrowDown"});
+  fireEvent.click(await screen.findByRole("menuitemcheckbox",{name:"查看数据"}));
+  fireEvent.click(within(figure).getByRole("button",{name:/选择 Q2/}));
+  expect(within(figure).getByRole("status",{name:/已选.*Q2/}).textContent).toContain("150");
+  view.rerender(<PanelCard part={{...part,layout:{...part.layout,appearance:{color:"#006887"}} as PanelNode}} />);
+  expect(screen.getByRole("figure",{name:"利润"})).toBe(figure);
+  expect(figure.getAttribute("data-chart-accent")).toBe("#006887");
+  expect(within(figure).getByRole("button",{name:/选择 Q2/}).getAttribute("aria-pressed")).toBe("true");
+  expect(plot.dispose).not.toHaveBeenCalled();
+});

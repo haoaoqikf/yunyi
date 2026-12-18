@@ -2318,3 +2318,12 @@ tr.selectable:focus-visible {
   padding: 0;
 }
 .reply-supplement > h2 { margin-block: var(--space-5) var(--space-3); font-size: 1rem; }
+
+.panel-chart[data-chart-density="compact"] {
+  --chart-height: 260px;
+  --common-chart-max-height: 245px;
+}
+.panel-chart[data-chart-density="regular"] {
+  --chart-height: 320px;
+  --common-chart-max-height: 320px;
+}

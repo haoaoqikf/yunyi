@@ -65,7 +65,7 @@ steps = [
         "title": "营收", "layout": {
             "type": "chart", "kind": "bar", "title": "营收",
             "x": {"label": "季度"}, "y": {"label": "营收", "unit": "亿元"},
-            "categories": ["2023Q3", "2023Q4", "2024Q2", "2024Q3", "2024Q4"],
+            "categories": ["2023Q3", "2023Q4", "2024Q2", "2024Q3", "2024Q4"], "appearance":{"palette":"blue"},
             "series": [{"label": "样例", "values": [5, 6, 7, 0, 9]}],
         },
     }}),
@@ -107,11 +107,11 @@ steps = [
         "title": title, "layout":{
             "type":"chart","kind":kind,"title":title,"x":{"label":"季度"},
             "y":{"label":title,"unit":"亿元"},"categories":["Q1","Q2","Q3","Q4"],
-            "series":[{"label":title,"values":values}],
+            "series":[{"label":title,"values":values}], "appearance":{"palette":palette},
         },
-    }} for title, kind, values in [
-        ("营收", "bar", [90,100,124,150]), ("净利润", "line", [15,19,25,30]),
-        ("经营现金流", "line", [35,41,51,60]),
+    }} for title, kind, values, palette in [
+        ("营收", "bar", [90,100,124,150], "blue"), ("净利润", "line", [15,19,25,30], "teal"),
+        ("经营现金流", "line", [35,41,51,60], "purple"),
     ]],
     {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n营收达到 150 亿元，净利润与经营现金流同步上升。示例数据。"
      '\n\n## 营收趋势\n\n有连续四季数据。\n\n<!-- yunyi-figures: ["营收"] -->'

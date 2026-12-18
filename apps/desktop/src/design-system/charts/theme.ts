@@ -85,7 +85,9 @@ export function chartTooltip(colors: ChartColors) {
 
 /** Choose opaque ink against the resolved RGB fill, not against the page theme. */
 export function inkOnChartFill(fill: string) {
-  const channels = fill.match(/[\d.]+/g)?.slice(0, 3).map(Number);
+  const channels = /^#[0-9a-f]{6}$/i.test(fill)
+    ? [1, 3, 5].map(i => Number.parseInt(fill.slice(i, i + 2), 16))
+    : fill.match(/[\d.]+/g)?.slice(0, 3).map(Number);
   if (!channels || channels.length !== 3) return "#000";
   const linear = channels.map(channel => {
     const srgb = channel / 255;

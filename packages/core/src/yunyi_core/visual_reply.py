@@ -1,10 +1,11 @@
 """只读可视化的模型输出。工具参数不进入普通对话的 Markdown。"""
 
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, WithJsonSchema
 
+from .chart_schema import chart_appearance_schema
 from .components import normalized_component
 from .mortgage import mortgage_presentation
 from .streaming_reply import _Envelope
@@ -57,6 +58,7 @@ class ChartReply(VisualReply):
     unit: Annotated[str, StringConstraints(max_length=24)]
     categories: Annotated[list[Label], Field(min_length=1, max_length=32)]
     series: Annotated[list[Series], Field(min_length=1, max_length=4)]
+    appearance: Annotated[Any, WithJsonSchema(chart_appearance_schema())] = None
     tail: Prose = Field(description="图后的简短说明，可为空，不能包含图形源码")
 
 
@@ -126,9 +128,9 @@ DEFINITION = {
     "flow": "提交一张流程图。按阅读顺序提供 body、title、lanes、nodes、edges、tail。"
             "主干按层顺序向下。分支节点可在同一层用不同列，每个节点位置与 id 唯一。"
             "判断分支在连线上标是和否，source 和 target 引用已有节点。串联只用一列。",
-    "line": "提交一张分类折线图。依次填写 body、title、unit、categories、series、tail；缺值用 null。",
+    "line": "提交一张分类折线图。依次填写 body、title、unit、categories、series、tail；缺值用 null。需要时可用 appearance 指定颜色、线型和强调的分类。",
     "bar": "提交一张分类柱状图。依次填写 body、title、unit、categories、series、tail；缺值用 null，零值用 0。"
-           "可选 palette 仅限 blue、orange、teal、purple。长分类名可用 horizontal=true，"
+           "可选 appearance 用于指定颜色、分色方式、图例、标签和强调的分类。长分类名可用 horizontal=true，"
            "只有同单位的累加分量才用 stack=true，需要点选时用 select=point。单系列可用 highlight 指定需强调的真实分类索引（从 0 开始）。不要声明不存在的周期控件。",
     "table": "提交一个小表格。依次填写 body、title、columns、rows、tail；所有行和列数一致。",
 }
@@ -194,6 +196,8 @@ def _layout(kind, values):
     series = [row for row in _items(Series, values.get("series"), 4) if len(row["values"]) == len(categories)]
     presentation = {key: values[key] for key in ("palette", "highlight", "horizontal", "stack", "select")
                     if kind == "bar" and values.get(key) is not None}
+    if "appearance" in values:
+        presentation["appearance"] = values["appearance"]
     return ({"type": "chart", "kind": kind, "title": title, "x": {"label": "类别"},
              "y": {"label": "数值", "unit": unit}, "categories": categories, "series": series,
              **presentation} if series else None)

@@ -1,3 +1,4 @@
+import type { ChartAppearance } from "./design-system/charts/chartAppearance";
 import type { StructuredSnapshot } from "./StructuredWorkspace";
 import type { WorkbenchSnapshot } from "./DataWorkbench";
 import type { DiagramNode } from "./panel/DiagramNode";
@@ -183,6 +184,7 @@ export type PanelNode =
       horizontal?: boolean;
       palette?: "blue" | "orange" | "teal" | "purple";
       highlight?: number;
+      appearance?: ChartAppearance;
       categories?: string[];
       series: PanelSeries[];
       select?: "point" | "series";

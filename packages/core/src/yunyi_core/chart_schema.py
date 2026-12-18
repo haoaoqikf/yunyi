@@ -1,6 +1,8 @@
 """使用固定数据契约验证声明式面板图表，不接受渲染器配置。"""
 
 import json
+import re
+from itertools import islice
 
 KINDS = ("line", "bar", "area", "scatter", "pie", "ring", "mixed", "histogram", "heatmap", "boxplot",
          "funnel", "waterfall", "sankey", "relation", "treemap")
@@ -10,6 +12,165 @@ NUMBER = {"type": "number", "minimum": -1e150, "maximum": 1e150}
 VALUE = {**NUMBER, "type": ["number", "null"]}
 INDEX = {"type": "integer", "minimum": 0}
 POSITIVE = {"type": "number", "exclusiveMinimum": 0, "maximum": 1e150}
+
+
+CHART_PALETTES = ("blue", "orange", "teal", "purple", "neutral", "cool", "warm")
+CHART_COLORS = ("blue", "orange", "teal", "purple", "neutral", "green", "red", "yellow", "pink", "gray")
+_COLOR_PATTERN = r"^#[0-9A-Fa-f]{6}$"
+_COLOR_VALUE = {"anyOf": [{"enum": list(CHART_COLORS)}, {"type": "string", "pattern": _COLOR_PATTERN}]}
+_APPEARANCE_ENUMS = {
+    "palette": CHART_PALETTES,
+    "colorBy": ("uniform", "series", "category"),
+    "labels": ("auto", "all", "focus", "none"),
+    "density": ("compact", "regular"),
+    "lineStyle": ("solid", "dashed", "dotted"),
+    "pointShape": ("circle", "square", "diamond"),
+    "fill": ("solid", "satin", "light", "medium"),
+    "ringSize": ("small", "medium", "large"),
+    "colorScale": ("sequential", "diverging"),
+}
+_APPEARANCE_KINDS = {
+    "lineStyle": {"line", "area", "mixed"},
+    "pointShape": {"line", "area", "mixed", "scatter"},
+    "fill": {"bar", "area", "mixed"},
+    "ringSize": {"ring"},
+    "colorScale": {"heatmap"},
+    "center": {"heatmap"},
+    "grid": {"line", "bar", "area", "mixed", "scatter", "histogram", "boxplot", "heatmap", "waterfall"},
+}
+_RESERVED_COLOR_LABELS = {"__proto__", "constructor", "prototype"}
+
+
+def chart_appearance_schema():
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            **{key: {"enum": list(values)} for key, values in _APPEARANCE_ENUMS.items()},
+            "color": _COLOR_VALUE,
+            "colors": {
+                "type": "object", "maxProperties": 24,
+                "propertyNames": {"minLength": 1, "maxLength": 60, "not": {"enum": sorted(_RESERVED_COLOR_LABELS)}},
+                "additionalProperties": _COLOR_VALUE,
+            },
+            "highlight": {"type": "string", "minLength": 1, "maxLength": 60},
+            "legend": {"type": "boolean"},
+            "grid": {"type": "boolean"},
+            "center": NUMBER,
+        },
+    }
+
+
+def _chart_labels(node):
+    # The transport may be unvalidated at this point. Only registered data
+    # labels are eligible, and malformed branches cannot make style fatal.
+    labels = set()
+    for key in ("categories", "yCategories", "graphNodes"):
+        values = node.get(key)
+        if isinstance(values, list):
+            labels.update(value for value in values[:32] if isinstance(value, str))
+    series = node.get("series")
+    todo = []
+    if isinstance(series, list):
+        for item in series[:4]:
+            if not isinstance(item, dict):
+                continue
+            if isinstance(item.get("label"), str):
+                labels.add(item["label"])
+            if isinstance(item.get("tree"), list):
+                todo.extend(item["tree"][:16])
+    for _ in range(96):
+        if not todo:
+            break
+        item = todo.pop()
+        if not isinstance(item, dict):
+            continue
+        if isinstance(item.get("label"), str):
+            labels.add(item["label"])
+        if isinstance(item.get("children"), list):
+            todo.extend(item["children"][:16])
+    return labels
+
+
+def clean_chart_appearance(appearance, node=None):
+    """Validate optional intent separately from data; drop only bad style."""
+    if not isinstance(appearance, dict):
+        return {}
+    kind = node.get("kind") if isinstance(node, dict) else None
+    kind = kind if isinstance(kind, str) else None
+    exact = _chart_labels(node) if kind is not None else None
+
+    def allowed(key):
+        return kind is None or key not in _APPEARANCE_KINDS or kind in _APPEARANCE_KINDS[key]
+
+    clean = {key: appearance[key] for key, values in _APPEARANCE_ENUMS.items()
+             if allowed(key) and appearance.get(key) in values}
+
+    def color(value):
+        if not isinstance(value, str):
+            return None
+        if value in CHART_COLORS:
+            return value
+        return value.upper() if re.fullmatch(_COLOR_PATTERN, value) else None
+
+    def label(value):
+        return (
+            isinstance(value, str) and bool(value.strip()) and len(value) <= 60
+            and value not in _RESERVED_COLOR_LABELS and (exact is None or value in exact)
+        )
+
+    if tint := color(appearance.get("color")):
+        clean["color"] = tint
+    entries = appearance.get("colors")
+    if isinstance(entries, dict):
+        kept = {}
+        for key, value in islice(entries.items(), 96):
+            if label(key) and (tint := color(value)):
+                kept[key] = tint
+                if len(kept) >= 24:
+                    break
+        if kept:
+            clean["colors"] = kept
+    if label(appearance.get("highlight")):
+        clean["highlight"] = appearance["highlight"]
+    for key in ("legend", "grid"):
+        if allowed(key) and type(appearance.get(key)) is bool:
+            clean[key] = appearance[key]
+    center = appearance.get("center")
+    if allowed("center") and type(center) in (int, float) and -1e150 <= center <= 1e150:
+        clean["center"] = center
+    return clean
+
+
+def combine_chart_appearance(shared, explicit, node=None):
+    defaults = clean_chart_appearance(shared, node)
+    custom = clean_chart_appearance(explicit, node)
+    colors = dict(custom.get("colors", {}))
+    for key, value in defaults.get("colors", {}).items():
+        colors.setdefault(key, value)
+    return {**defaults, **custom, **({"colors": dict(list(colors.items())[:24])} if colors else {})}
+
+
+_BATCH_SWATCHES = ("blue", "teal", "purple", "orange", "neutral", "pink")
+
+
+def batch_chart_appearance(node, shared, explicit, *, index, count, entities):
+    """Give a 3+ figure batch a coherent fallback without overriding intent."""
+    chosen = combine_chart_appearance(shared, explicit, node)
+    if count < 3 or any(key in chosen for key in ("palette", "color", "colors", "colorBy")):
+        return chosen
+    # A single series follows one color over time, with distinct colors for
+    # distinct figures. Multi-series comparisons preserve entities across
+    # figures even when they appear in a different order.
+    labels = [item["label"] for item in node.get("series", ())
+              if isinstance(item, dict) and isinstance(item.get("label"), str)]
+    if len(labels) < 2:
+        return {"color": _BATCH_SWATCHES[index % len(_BATCH_SWATCHES)], **chosen}
+    for label in labels:
+        if label not in entities:
+            entities[label] = _BATCH_SWATCHES[len(entities) % len(_BATCH_SWATCHES)]
+    colors = {label: entities[label] for label in labels if label not in _RESERVED_COLOR_LABELS}
+    return {"colorBy": "series", "colors": colors, **chosen}
 
 
 def _list(item, minimum, maximum):
@@ -77,6 +238,7 @@ def chart_properties(sequence, text, short):
         "x": axis,
         "y": axis,
         "legend": {"type": "boolean"},
+        "appearance": chart_appearance_schema(),
         "stack": {"type": "boolean"},
         "horizontal": {"type": "boolean"},
         "palette": {"enum": ["blue", "orange", "teal", "purple"]},

@@ -113,8 +113,10 @@ def test_registered_public_series_overrides_wrong_model_numbers(tmp_path, vault,
     question = f"只用这次读取到的记录，给我两张内置图：中国GDP和同比增长率，保留两位。\n{url}"
     bar_unit, rate_unit = ("万亿美元", "%") if declared_units else ("", "")
     bar = {**BAR, "title": "中国 GDP", "unit": bar_unit,
+           "appearance": {"color": "teal", "highlight": "2022"},
            "series": [{"label": "中国", "values": [999, 999, 999]}]}
     line = {**LINE, "title": "GDP 同比增长率", "unit": rate_unit,
+            "appearance": {"color": "purple", "lineStyle": "dashed"},
             "series": [{"label": "中国", "values": [999, 999]}]}
     steps = [
         {"kind": "tool", "name": "web_fetch", "args": {"url": url}},
@@ -134,6 +136,9 @@ def test_registered_public_series_overrides_wrong_model_numbers(tmp_path, vault,
         assert [part["layout"]["series"][0]["values"] for part in parts] == [
             [3, 4, 5] if declared_units else [3_000_000_000_000, 4_000_000_000_000, 5_000_000_000_000],
             [33.33, 25],
+        ]
+        assert [part["layout"]["appearance"] for part in parts] == [
+            {"color": "teal", "highlight": "2022"}, {"color": "purple", "lineStyle": "dashed"},
         ]
         assert len(parts[0]["period_binding"]) == 24
         assert parts[0]["period_binding"] == parts[1]["period_binding"]
@@ -158,3 +163,54 @@ def test_group_count_does_not_misread_twelve_or_explicit_negation():
     assert chart_group_size("给我12张图。") == 0
     assert chart_group_size("给我2张图。") == 2
     assert chart_group_size("用现有数据做一组图表。") is None
+
+
+def test_batch_appearance_uses_named_shared_color_and_keeps_override_and_data(tmp_path, vault):
+    step = batch([
+        {**BAR, "appearance": {"highlight": "2022", "labels": "focus", "foo": 1}},
+        {**LINE, "appearance": {"colors": {"企业": "teal"}, "lineStyle": "dashed", "color": "url(bad)"}},
+    ], [AXIS, GROWTH_AXIS])
+    step["args"]["appearance"] = {"colorBy": "series", "colors": {"企业": "blue", "不存在": "pink"}}
+    with harness(tmp_path, vault, steps=[step]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(QUESTION)
+        parts = app.timeline()["messages"][-1]["detail"]["components"]
+        assert [part["layout"]["appearance"] for part in parts] == [
+            {"colorBy": "series", "colors": {"企业": "blue"}, "highlight": "2022", "labels": "focus"},
+            {"colorBy": "series", "colors": {"企业": "teal"}, "lineStyle": "dashed"},
+        ]
+        assert [part["layout"]["series"][0]["values"] for part in parts] == [[3, 4, 5], [33.33, 25]]
+        assert len([entry for entry in provider.requests if entry["body"].get("stream")]) == 1
+
+
+def test_typed_chart_style_survives_saved_reply(tmp_path, vault):
+    step = {"kind": "tool", "name": "deliver_bar_chart", "args": {
+        "body": "可以这样看。", "title": "示例订单", "unit": "件", "categories": ["甲", "乙"],
+        "series": [{"label": "订单", "values": [4, 6]}], "tail": "",
+        "appearance": {"color": "#007755", "highlight": "乙", "labels": "focus", "different": True},
+    }}
+    with harness(tmp_path, vault, steps=[step]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send("给我一个柱状图示例，改用深青绿并强调乙。")
+        parts = app.timeline()["messages"][-1]["detail"]["components"]
+        assert parts[0]["layout"]["appearance"] == {"color": "#007755", "highlight": "乙", "labels": "focus"}
+        assert parts[0]["layout"]["series"][0]["values"] == [4, 6]
+        assert len([entry for entry in provider.requests if entry["body"].get("stream")]) == 1
+
+
+def test_batch_defaults_distinguish_metrics_but_keep_comparison_identity():
+    from yunyi_core.chart_schema import batch_chart_appearance
+    entities = {}
+    first = {"kind": "bar", "series": [{"label": "A"}, {"label": "B"}]}
+    second = {"kind": "line", "series": [{"label": "B"}, {"label": "A"}]}
+    single = {"kind": "line", "series": [{"label": "A"}]}
+    assert batch_chart_appearance(first, {}, {}, index=0, count=3, entities=entities) == {
+        "colorBy": "series", "colors": {"A": "blue", "B": "teal"},
+    }
+    assert batch_chart_appearance(second, {}, {}, index=1, count=3, entities=entities) == {
+        "colorBy": "series", "colors": {"A": "blue", "B": "teal"},
+    }
+    assert batch_chart_appearance(single, {}, {}, index=2, count=3, entities=entities) == {"color": "purple"}
+    assert batch_chart_appearance(single, {"palette": "teal"}, {"color": "orange"}, index=2, count=3, entities=entities) == {
+        "palette": "teal", "color": "orange",
+    }

@@ -5,14 +5,15 @@ import re
 from hashlib import sha256
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, WithJsonSchema
 
 from pydantic_ai import Agent, ModelRetry, RunCancelled, RunContext, StructuredDict, ToolOutput, ToolReturn
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.usage import UsageLimits
 
+from ..chart_schema import batch_chart_appearance, chart_appearance_schema
 from ..components import MAX_COMPONENTS, normalized_component
 from ..diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, MAX_DIAGRAM_GROUPS
 from ..panels import MAX_MATRIX_CELLS, MAX_MATRIX_COLUMNS, MAX_MATRIX_ROWS
@@ -245,6 +246,21 @@ async def repair_diagram(ctx, resources, run, request, *, body, candidate, issue
 REPORT_MARK = "<!-- yunyi-report -->\n\n"
 
 
+CHART_STYLE_GUIDANCE = (
+    "\n图表外观用可选 appearance：palette，color、colors（实体名/类别名到颜色）、"
+    "colorBy（uniform/series/category）、highlight（确切实体名或类别名）、"
+    "labels（auto/all/focus/none）、legend、grid 和 density（compact/regular）。"
+    "折线、面积可选 lineStyle 和 pointShape，柱图/面积可选 fill，环图用 ringSize，"
+    "热力图用 colorScale（sequential/diverging），发散色阶可给 center。"
+    "指定颜色可用 blue/orange/teal/purple/neutral 或 #RRGGBB；单系列时间趋势用同色，"
+    "需要比较时再区分颜色。多图重复相同公司等实体时使用同一 colors 映射；"
+    "不同指标可选择不同主色。用户指定优先。配色不改变任何源值、来源或统计口径。"
+)
+# The advertised schema helps the model select supported keys. Actual checking
+# is per-property after data is obtained; malformed style never rejects a chart.
+ChartAppearanceInput = Annotated[Any, WithJsonSchema(chart_appearance_schema())]
+
+
 SEMANTIC_VISUAL_GUIDANCE = (
     "\n你有 deliver_visual 工具。是否出图由问题含义和近期问答决定，不靠图名关键词。"
     "当用户说“画一个”“照刚才的形式做”“拿这个例子演示一下”等，结合所指主题确定图种，"
@@ -279,6 +295,7 @@ class ComparisonChart(BaseModel):
     kind: Literal["line", "bar"]
     unit: Annotated[str, StringConstraints(max_length=24)]
     series: Annotated[list[ComparisonSeries], Field(min_length=1, max_length=6)]
+    appearance: ChartAppearanceInput = None
 
 
 class VisualComparison(BaseModel):
@@ -286,6 +303,7 @@ class VisualComparison(BaseModel):
     categories: Annotated[list[Annotated[str, StringConstraints(min_length=1, max_length=40)]],
                           Field(min_length=2, max_length=24)]
     charts: Annotated[list[ComparisonChart], Field(min_length=1, max_length=4)]
+    appearance: ChartAppearanceInput = None
 
 
 class ChartAxis(BaseModel):
@@ -305,6 +323,7 @@ class PublicSeriesChart(BaseModel):
     unit: Annotated[str, StringConstraints(max_length=24)]
     axis: Annotated[str, StringConstraints(min_length=1, max_length=40)]
 
+    appearance: ChartAppearanceInput = None
 
 class ChartNarrativeSection(BaseModel):
     heading: Annotated[str, StringConstraints(min_length=1, max_length=64)]
@@ -367,8 +386,9 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
     retried = False
     intended_count = size
     planned_sections = ()
+    entities = {}
 
-    def finalize(ctx, summary, axes, charts, sections=()):
+    def finalize(ctx, summary, axes, charts, sections=(), appearance=None):
         nonlocal opening, retried, intended_count, planned_sections
         planned_sections = planned_sections or sections
         intended_count = intended_count or max(1 if automatic else 2, len(charts))
@@ -388,20 +408,24 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         by_key = {axis.key: axis for axis in axes}
         failed = []
         nodes = []
-        for chart in charts:
+        for index, chart in enumerate(charts, start=len(accepted)):
             if chart.title in accepted:
                 continue
             axis = by_key.get(chart.axis)
             if axis is None or (targets and ("chart", chart.kind) not in targets):
                 failed.append(chart.title)
                 continue
-            nodes.append({
+            node = {
                 "type": "chart", "title": chart.title, "kind": chart.kind,
                 "x": {"label": axis.label}, "y": {"label": chart.title, "unit": chart.unit},
                 "categories": axis.categories,
                 "series": [series.model_dump() for series in chart.series] if isinstance(chart, BatchChart)
                 else [{"label": chart.title, "values": []}],
-            })
+            }
+            if style := batch_chart_appearance(node, appearance, chart.appearance, index=index,
+                                               count=intended_count, entities=entities):
+                node["appearance"] = style
+            nodes.append(node)
         if nodes and official_series:
             from ..authoritative_charts import verified_chart_values
 
@@ -455,22 +479,25 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
         charts: Annotated[list[BatchChart], Field(max_length=4)],
         sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None = None,
+        appearance: ChartAppearanceInput = None,
     ) -> str:
         """一次交付正文和统计图。summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
         explanation，figures 精确引用同批 charts 的 title。同一主题可并排，不同主题分节；纯出图可省略 sections。
-        共用类别只定义一次横轴；缺值用 null。没有核验数据就改用文字说明。已有有效图时只补未交付的图。
+        共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
+        没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """
-        return finalize(ctx, summary, axes, charts, sections or ())
+        return finalize(ctx, summary, axes, charts, sections or (), appearance)
 
     def deliver_public_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
         charts: Annotated[list[PublicSeriesChart], Field(max_length=4)],
+        appearance: ChartAppearanceInput = None,
     ) -> str:
-        """读取指定来源后一次交付整组图，无须重抄或计算观测数值。只选标题、图种、单位和对应年份。
+        """读取指定来源后一次交付整组图，无须重抄或计算观测数值。只选标题、图种、单位、对应年份和可选 appearance。
         若一张表示同比增长，在标题中明确说“同比”，单位用“%”；程序用同一来源的逐年原值计算。
         未读到数据时用文字说明；若已有有效图，只补未交付的图。
         """
-        return finalize(ctx, summary, axes, charts)
+        return finalize(ctx, summary, axes, charts, appearance=appearance)
 
     from ..discovery_datasets import world_bank_observations_request
 
@@ -629,7 +656,8 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         连续正文不要转成文字卡。
         layout 用与原生面板相同的 chart/diagram/matrix/table 字段。柱图和线图需要 x、y、categories、series；
         x 和 y 各有 label，series 的每项有 label 和 values。
-        比较多项指标时，也可在 comparison 传共享 axis、categories 和 charts，核心逐图校验、编排并展示。
+        比较多项指标时，也可在 comparison 传共享 axis、categories、charts 和可选 appearance。
+        单图可用 layout.appearance；同批 charts 各自提供的 appearance 优先于整批样式。
         opening 可同时提交一句已核实、无需等图的简短结论；没有就留空。
         多图报告用 report=true，图按最终正文的位置引用排布；直接画图、单图和文字卡不需要 report。
         comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
@@ -645,7 +673,8 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
             if layout is not None or web_reason is not None:
                 return ToolReturn("统计对照只提交 comparison，不同时提交布局或网页。", metadata={"yunyi_tool_failed": True})
             verified, rejected = [], []
-            for chart in comparison.charts:
+            entities = {}
+            for index, chart in enumerate(comparison.charts):
                 if turn.failures.get(chart.title, 0) >= 2:
                     rejected.append(chart.title)
                     continue
@@ -654,12 +683,20 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                     "x": {"label": comparison.axis}, "y": {"label": chart.title, "unit": chart.unit},
                     "categories": comparison.categories, "series": [series.model_dump() for series in chart.series],
                 }
+                if style := batch_chart_appearance(node, comparison.appearance, chart.appearance, index=index,
+                                                   count=len(comparison.charts), entities=entities):
+                    node["appearance"] = style
                 card = normalized_component({"type": "panel", "title": chart.title, "layout": node})
                 if card is None or (targets and ("chart", chart.kind) not in targets):
                     turn.failures[chart.title] = turn.failures.get(chart.title, 0) + 1
                     rejected.append(chart.title)
                     continue
-                if card in turn.cards:
+                if any(
+                    card["title"] == previous["title"]
+                    and {key: value for key, value in card["layout"].items() if key != "appearance"}
+                    == {key: value for key, value in previous["layout"].items() if key != "appearance"}
+                    for previous in turn.cards
+                ):
                     continue
                 if len(turn.cards) + len(turn.links) >= MAX_COMPONENTS:
                     turn.failures[chart.title] = 2

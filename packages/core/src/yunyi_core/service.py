@@ -151,6 +151,7 @@ class Service:
             "chat.submission_status": self.submission_receipts.status,
             "chat.retry": self.chat.retry,
             "chat.retry_flowchart": self.chat.retry_flowchart,
+            "chat.chart_style": self.chat.chart_style,
             "chat.stop": self.chat.stop,
             "workbench.update": self.workbenches.update,
             "workbench.get": self.workbenches.get,

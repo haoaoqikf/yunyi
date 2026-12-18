@@ -4,6 +4,47 @@ exports.automaticVisualLive = async function(page, timeout) {
   const editor = page.getByRole("textbox", {name:"消息", exact:true});
   const reading = page.getByRole("region", {name:"当前回答", exact:true});
   await page.setViewportSize({width:1400,height:900});
+  if (process.env.YUNYI_LIVE_STYLED === "1") {
+    await editor.fill("只用下面虚构材料，不联网。按季度交付营收、净利润、经营现金流三张柱状图，标题分别写营收、净利润、经营现金流，分别用蓝、青绿、紫色。先一句总判断，再按经营增长与现金流两节把图排在关联文字附近。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。");
+    await editor.press("Enter");
+    const answer=reading.locator('article[data-author="assistant"][data-status="完成"]').last();
+    await answer.waitFor({timeout});
+    const charts = answer.locator(".panel-chart");
+    await charts.nth(2).waitFor();
+    const entries = [
+      [/^营收|营业收入/, [100,124,150]],
+      [/^净利润/, [12,16,21]],
+      [/现金流/, [15,19,26]],
+    ];
+    const found = [];
+    for (const chart of await charts.all()) {
+      const label = await chart.getAttribute("aria-label") ?? "";
+      if (!entries.some(([match]) => match.test(label))) continue;
+      await chart.getByRole("button",{name:"图表选项"}).click();
+      await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+      const numbers = (await chart.getByRole("table").getByRole("cell").allTextContents())
+        .map(value=>Number.parseFloat(value.replace(/[，,]/g,"")));
+      found.push({chart,label,numbers,tint:await chart.getAttribute("data-chart-accent")});
+    }
+    const wanted = entries.map(([match, numbers]) => found.find(x => match.test(x.label) && numbers.every(n=>x.numbers.includes(n))));
+    assert(wanted.every(Boolean),"原始数据未完整显示：" + JSON.stringify(found.map(({label,numbers})=>({label,numbers}))));
+    assert.equal(new Set(wanted.map(x=>x.tint)).size,3,"三张图的实际主色不同");
+    const node = await wanted[1].chart.elementHandle();
+    await editor.fill("只把净利润换成#B3445A");
+    await editor.press("Enter");
+    await page.getByText(/^已更新配色：/).waitFor({timeout:5000});
+    await page.waitForFunction(({node,tint})=>node.getAttribute("data-chart-accent")!==tint,{node,tint:wanted[1].tint});
+    assert.equal(await wanted[0].chart.getAttribute("data-chart-accent"),wanted[0].tint);
+    assert.equal(await wanted[2].chart.getAttribute("data-chart-accent"),wanted[2].tint);
+    assert(await wanted[1].chart.getByRole("table").isVisible(),"原位置和展开数据保留");
+    const path=process.env.YUNYI_LIVE_REPORT_EVIDENCE;
+    if (path) {
+      await answer.locator(".body").first().evaluate(el=>el.scrollIntoView({block:"start"}));
+      await page.screenshot({path});
+    }
+    console.log("PASS real DeepSeek chart appearance: 3 different mapped colors, same stored reply, unchanged values");
+    return;
+  }
   const cases = [
     ["plain", "季度环比是什么意思？只答一句话，不联网。", 0],
     ["single", "周一12单、周二18单、周三24单，画柱状图，不联网。", 1],

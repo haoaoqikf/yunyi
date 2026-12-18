@@ -1,3 +1,4 @@
+import { possibleChartStyle } from "./chartStyleIntent";
 import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
 import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, type PeriodView } from "./panel/sharedPeriod";
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
@@ -1476,9 +1477,39 @@ export default function App() {
     contentHost.changeLayout(edit);
   }
 
-  function submit() {
+  function submit(skipChartStyle = false) {
     if (inputTooLarge || missingDrafts.length || filesReading || fileReadInProgress.current) return;
     setContentChoices(null);
+    if (!skipChartStyle && !drafts.length && !decisionPending && online && !rootWorkspace && !utility
+        && !sendingQuestion && possibleChartStyle(input)) {
+      const opened = contentHost.panelPreview.open;
+      const scoped = opened && reading.some(message => message.id === opened.messageId) ? opened : undefined;
+      const focused = panelFocus && reading.some(message => message.id === panelFocus.message) ? panelFocus : undefined;
+      const reply = scoped?.messageId ?? focused?.message
+        ?? [...reading].reverse().find(message => message.role === "云仪" && message.status === "完成")?.id;
+      if (reply !== undefined && reading.find(message => message.id === reply)?.detail.components?.length) {
+        const revision = composerRevision.current;
+        const command = input;
+        const block = scoped?.block ?? focused?.block;
+        setNotice("");
+        setInFlight(count => count + 1);
+        void call<{handled:boolean; changed?: string[]}>("chat.chart_style", {
+          reply_id: reply, text: command, ...(block === undefined ? {} : {block}),
+        }).then(result => {
+          if (composerRevision.current !== revision) return;
+          if (!result.handled) {
+            submit(true);
+            return;
+          }
+          composerRevision.current++;
+          setInput("");
+          setNotice(result.changed?.length ? `已更新配色：${result.changed.join("、")}。` : "图表已是这个配色。");
+        }).catch(error => {
+          if (composerRevision.current === revision) setNotice(errorText(error));
+        }).finally(() => setInFlight(count => count - 1));
+        return;
+      }
+    }
     if (!drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
       const recent = readExecutionLocation()?.question;

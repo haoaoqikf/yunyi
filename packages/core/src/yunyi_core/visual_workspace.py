@@ -279,7 +279,8 @@ def compile_numeric_plan(evidence, plan):
     panels = []
     seen, used_refs = set(), set()
     for chart in charts:
-        if not isinstance(chart, dict) or set(chart) != {"title", "kind", "unit", "series"}:
+        if (not isinstance(chart, dict) or not {"title", "kind", "unit", "series"} <= set(chart)
+                or set(chart) - {"title", "kind", "unit", "series", "appearance"}):
             return None
         title, kind, unit, series = (chart[key] for key in ("title", "kind", "unit", "series"))
         if (not isinstance(title, str) or not 1 <= len(title) <= 60 or title in seen
@@ -312,6 +313,7 @@ def compile_numeric_plan(evidence, plan):
             "type": "chart", "kind": kind, "title": title,
             "x": {"label": "年份"}, "y": {"label": title, "unit": unit},
             "categories": categories, "series": values_by_series,
+            **({"appearance": chart["appearance"]} if "appearance" in chart else {}),
         }})
         if not card:
             return None

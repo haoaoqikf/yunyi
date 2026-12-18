@@ -5,6 +5,7 @@ from decimal import Decimal
 from math import isfinite
 
 from .components import normalized_component
+from .chart_style import direct_style
 
 _KIND = r"柱(?:状)?图|条形图|折线图|线图"
 _REQUEST = re.compile(
@@ -38,6 +39,7 @@ _WIDTH = str.maketrans("０１２３４５６７８９＋－．％−", "0123456
 
 
 def _parse_clause(text):
+    text, appearance = direct_style(text)
     intro = _REQUEST.match(text)
     if intro:
         kind = intro.group("prefix") or intro.group("only")
@@ -80,6 +82,8 @@ def _parse_clause(text):
         layout = {"type": "chart", "kind": kind, "title": title,
                   "x": {"label": "类别"}, "y": {"label": name, "unit": next(iter(units)) or ""},
                   "categories": categories, "series": [{"label": name, "values": data}]}
+        if appearance:
+            layout["appearance"] = appearance
         if horizontal:
             layout["horizontal"] = True
         return normalized_component({"type": "panel", "title": title, "layout": layout})

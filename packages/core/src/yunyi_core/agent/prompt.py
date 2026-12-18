@@ -64,7 +64,7 @@ _STATIC_LINE_FORMAT = (
 
 _VISUAL_KIND_GUIDANCE = {
     "line": _STATIC_LINE_FORMAT,
-    "bar": '柱状图可选 palette=blue、orange、teal、purple。配色只表达分类或重点，不改变数据含义。'
+    "bar": '柱状图可选 appearance：例如 {"palette":"teal","colorBy":"uniform","highlight":"Q4"}。配色只表达分类或重点，不改变数据含义。'
            '缺失值用 null，实测为零用 0，不能用 0 填缺失。长类别名称可设 horizontal=true。'
            '只有用户需要点选才提交 select=point；周期筛选不是柱状图自带控件，不要虚构。',
     "flow": "流程图起点和终点的 shape 都使用 terminal，判断节点使用 decision，普通步骤使用 process。",

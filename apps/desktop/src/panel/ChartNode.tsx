@@ -7,6 +7,7 @@ import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, PieChart, 
 import { GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { barOptions } from "../design-system/charts/barOptions";
+import { chartColorPicker, mixChartColor } from "../design-system/charts/chartAppearance";
 import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
 import { CommonChart } from "../design-system/charts/CommonChart";
@@ -94,7 +95,7 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   });
   const value = (name: string, showGrid: boolean, scale: boolean) => ({
     type: "value", name, scale, splitNumber: 4, axisLine: { show: false }, axisLabel: { ...axisLabel, formatter: chartNumber }, ...title,
-    splitLine: { show: showGrid, lineStyle: { color: colors.grid } },
+    splitLine: { show: showGrid && node.appearance?.grid !== false, lineStyle: { color: colors.grid } },
   });
   const count = node.kind === "mixed" || node.kind === "histogram" || node.kind === "waterfall";
   if (data.mode === "numeric") {
@@ -125,11 +126,24 @@ function heatScale(cells: Data["cells"]) {
   return values.length ? [Math.min(...values), Math.max(...values)] as const : null;
 }
 
-function HeatScale({ node, data }: { node: ChartNode; data: Data }) {
+function heatColors(node: ChartNode, colors: ChartColors) {
+  const choose = chartColorPicker(node.appearance, colors, colors.series);
+  return node.appearance?.colorScale === "diverging"
+    ? [choose(1), colors.grid, choose(0)]
+    : [colors.grid, choose(0)];
+}
+
+function HeatScale({ node, data, colors }: { node: ChartNode; data: Data; colors: ChartColors }) {
   const range = heatScale(data.cells);
   const unit = valueUnit(node);
   const columns = node.categories?.length ?? 0, rows = node.yCategories?.length ?? 0;
   const sparse = data.cells.filter(([, , value]) => value !== null).length < columns * rows;
+  const swatches = heatColors(node, colors);
+  const center = range && range[0] !== range[1] && node.appearance?.colorScale === "diverging"
+    ? Math.max(range[0], Math.min(range[1], node.appearance.center ?? 0)) : undefined;
+  const stops = center !== undefined && range
+    ? `${center === range[0] ? swatches[1] : swatches[0]},${swatches[1]} ${(center-range[0])/(range[1]-range[0])*100}%,${center === range[1] ? swatches[1] : swatches[2]}`
+    : swatches.join(",");
   return (
     <div className="panel-heat-key" role="group" aria-label="热力图图例">
       {range && (range[0] === range[1] ? (
@@ -137,20 +151,42 @@ function HeatScale({ node, data }: { node: ChartNode; data: Data }) {
       ) : (
         <span className="panel-heat-range">
           <span>{displayValue(range[0], unit)}</span>
-          <i aria-hidden="true" />
+          <i aria-hidden="true" style={node.appearance?.palette || node.appearance?.color || node.appearance?.colorScale
+            ? {background:`linear-gradient(to right,${stops})`} : undefined} />
           <span>{displayValue(range[1], unit)}</span>
         </span>
       ))}
+      {center !== undefined && <span>中心 {displayValue(center, unit)}</span>}
       {sparse && <span>{columns * rows <= SMALL_MATRIX_CELLS ? "— 无数据" : "空白：无数据"}</span>}
     </div>
   );
 }
 
 function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSlices: ReadonlySet<string>) {
+  const style = node.appearance;
   const palette = colors.series;
-  const color = (i: number) => palette[i % palette.length];
+  const color = chartColorPicker(style, colors, palette);
+  const sliceColor = chartColorPicker(style, colors, colors.circular);
+  const labelShown = (key?: string, series?: string, automatic = false) =>
+    style?.labels === "all" || (style?.labels === "focus" ? !!style.highlight
+      && (style.highlight === key || style.highlight === series) : style?.labels !== "none" && automatic);
+  const pointStyles = (style?.labels && style.labels !== "auto")
+    || style?.colorBy === "category" || Boolean(style?.highlight);
+  const markLabel = (key?: string, series?: string) => ({ show: labelShown(key, series),
+    ...chartText(colors, colors.ink), distance: 5, position: "top" });
+  const pointShape = style?.pointShape === "square" ? "rect" : style?.pointShape ?? "circle";
+  const opacity = style?.fill === "solid" ? .42 : style?.fill === "medium" ? .28 : style?.fill === "light" ? .09 : .14;
+  const mixedFill = (index: number, key: string) => {
+    const swatch = color(index,key);
+    if (style?.fill === "solid") return swatch;
+    if (style?.fill === "light" || style?.fill === "medium" || style?.fill === "satin"
+       || style?.palette || style?.color || style?.colors || style?.colorBy) {
+      return mixChartColor(swatch,colors.surface,style.fill === "light" ? .36 : style.fill === "medium" ? .69 : .52);
+    }
+    return colors.mixedBar[index % palette.length];
+  };
   const legend = {
-    show: node.legend ?? node.series.length > 1,
+    show: style?.legend ?? node.legend ?? node.series.length > 1,
     textStyle: chartText(colors),
     itemHeight: 7,
     itemWidth: 14,
@@ -161,10 +197,12 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   const lineChart = node.kind === "line" || node.kind === "area";
   // Keep comparable plots on the same top baseline whether or not a legend is present.
   const legendBelow = legendBelowPlot(node);
-  const endLabels = node.kind === "line" && node.series.length === 2 && !node.stack;
-  const lineColor = (index: number) => node.kind === "mixed" && node.series.length === 2 ? colors.ink : color(index);
+  const endLabels = node.kind === "line" && node.series.length === 2 && !node.stack && style?.labels !== "none";
+  const lineColor = (index: number) => node.kind === "mixed" && node.series.length === 2 && !style?.palette && !style?.color && !style?.colors && !style?.colorBy
+    ? colors.ink : color(index, node.series[index]?.label);
   const lineMark = (index: number) => ({
-    lineStyle: { color: lineColor(index), width: 2.25, type: (["solid", "dashed", "dotted"] as const)[index % 3] },
+    lineStyle: { color: lineColor(index), width: style?.highlight === node.series[index]?.label ? 3.25 : 2.25,
+      type: style?.lineStyle ?? (["solid", "dashed", "dotted"] as const)[index % 3] },
     endLabel: endLabels ? {
       show: true, formatter: "{a}", color: colors.ink, width: 60, overflow: "truncate" as const,
       fontFamily: colors.fontFamily, fontSize: 12,
@@ -185,7 +223,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
     },
     ...axisOptions(node, data, colors),
   };
-  if (node.kind === "ring" && data.mode === "slices") {
+  if ((node.kind === "ring" || node.kind === "pie") && data.mode === "slices") {
     const entries = data.slices.filter(({ value }) => value !== null);
     const names = distinctLabels(entries.map(({ name }) => name));
     const unit = valueUnit(node);
@@ -198,14 +236,16 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
           return entry ? `${format.encodeHTML(entry.name)} · ${format.encodeHTML(displayValue(entry.value, unit))}` : "";
         } },
       series: [{
-        type: "pie", radius: ["52%", `${circularDiameter * 100}%`],
+        type: "pie", radius: [node.kind === "pie" ? "0%" : style?.ringSize === "small" ? "37%" : style?.ringSize === "large" ? "66%" : "52%", `${circularDiameter * 100}%`],
         stillShowZeroSum: false, showEmptyCircle: false, label: { show: false },
         itemStyle: { borderColor: colors.canvas, borderWidth: 1 },
         emphasis: { scale: false },
         data: entries.map(({ value }, index) => ({
           name: names[index],
           value: hiddenSlices.has(names[index]) ? 0 : value,
-          itemStyle: { color: colors.circular[index % colors.circular.length] },
+          itemStyle: { color: sliceColor(index, entries[index]?.name),
+            ...(style?.highlight === entries[index]?.name ? { borderColor:colors.ink, borderWidth:2 } : {}) },
+          label: { show: labelShown(entries[index]?.name), ...chartText(colors, colors.ink), formatter: "{b}: {c}" },
         })),
       }],
     };
@@ -223,10 +263,11 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         ? (y < 0 ? "top" : "bottom")
         : (x < 0 ? "left" : "right");
       return {
-        name, itemStyle: { color: color(i) },
+        name, itemStyle: { color: color(i, name),
+          ...(style?.highlight === name ? { borderColor: colors.ink, borderWidth:2 } : {}) },
         // 保留长标签省略的上限，不给短名称也画一条很宽的底板。
-        label: sankey ? { width: Math.min(70, 10 + Math.ceil(
-          format.getTextRect(name, `12px ${colors.fontFamily}`).width)) } : { position },
+        label: sankey ? { show:labelShown(name, undefined, true), width: Math.min(70, 10 + Math.ceil(
+          format.getTextRect(name, `12px ${colors.fontFamily}`).width)) } : { position, show:labelShown(name, undefined, true) },
       };
     });
     const pathLabel = {
@@ -292,13 +333,17 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
     };
   }
   if (data.mode === "tree") {
-    function colorTree(nodes: Data["tree"], family?: number): unknown[] {
+    function colorTree(nodes: Data["tree"], family?: number, familyLabel?: string): unknown[] {
       return nodes.map((node, index) => {
         const branch = family ?? index;
         const hues = colors.treeSwatches[branch % colors.treeSwatches.length]!;
-        if (node.children?.length) return { ...node, children: colorTree(node.children, branch) };
-        const fill = hues[(family === undefined ? 0 : index) % hues.length]!;
-        return { ...node, itemStyle: { color: fill }, label: { color: inkOnChartFill(fill) } };
+        if (node.children?.length) return { ...node, children: colorTree(node.children, branch, node.name) };
+        const fill = style?.palette || style?.color || style?.colors || style?.colorBy
+          ? color(branch, style?.colors && Object.hasOwn(style.colors,node.name) ? node.name : familyLabel ?? node.name)
+          : hues[(family === undefined ? 0 : index) % hues.length]!;
+        return { ...node, itemStyle: { color: fill,
+          ...(style?.highlight === node.name ? {borderWidth:3,borderColor:colors.ink} : {}) },
+          label: { show:labelShown(node.name, familyLabel, true),color:inkOnChartFill(fill) } };
       });
     }
     return {
@@ -316,7 +361,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         roam: false,
         nodeClick: false,
         breadcrumb: { show: false },
-        upperLabel: { ...chartText(colors, inkOnChartFill(colors.grid)), show: true, height: 20, fontSize: 12 },
+        upperLabel: { ...chartText(colors, inkOnChartFill(colors.grid)), show: style?.labels !== "none", height: 20, fontSize: 12 },
         label: { ...chartText(colors), fontSize: 12, overflow: "truncate" },
         itemStyle: { borderColor: colors.grid, borderWidth: 2, gapWidth: 2 },
       }],
@@ -339,11 +384,11 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       yAxis: [{
         ...labels, position: "left",
         axisLabel: { ...chartText(colors), interval: 0, width: 70, overflow: "truncate",
-          formatter: (id: string) => stages[Number(id)]?.name ?? "" },
+          formatter: (id: string) => labelShown(stages[Number(id)]?.name, undefined, true) ? stages[Number(id)]?.name ?? "" : "" },
       }, {
         ...labels, position: "right",
         axisLabel: { ...chartText(colors, colors.ink), interval: 0, width: 65, overflow: "truncate",
-          formatter: (id: string) => displayValue(stages[Number(id)]?.value, unit) },
+          formatter: (id: string) => labelShown(stages[Number(id)]?.name, undefined, true) ? displayValue(stages[Number(id)]?.value, unit) : "" },
       }],
       tooltip: { trigger: "item", ...tooltip, renderMode: "html", formatter: ({ dataIndex }: { dataIndex: number }) => {
         const stage = stages[dataIndex];
@@ -356,21 +401,24 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         itemStyle: { color: "transparent" }, emphasis: { disabled: true },
       }, {
         type: "bar", stack: "stage", barMaxWidth: 32,
-        data: widths.map((value) => ({
+        data: widths.map((value, index) => ({
           value,
-          itemStyle: { color: colors.stages[2], borderColor: colors.stageOutline, borderWidth: value > 0 ? 1 : 0, borderRadius: 3 },
+          itemStyle: { color: style?.colorBy || style?.color || style?.colors || style?.palette
+            ? color(style.colorBy === "category" ? index : 0, stages[index]?.name) : colors.stages[2],
+            borderColor: style?.highlight === stages[index]?.name ? colors.ink : colors.stageOutline,
+            borderWidth: value > 0 ? style?.highlight === stages[index]?.name ? 2 : 1 : 0, borderRadius: 3 },
         })),
       }],
     };
   }
   if (data.mode === "waterfall") {
     // 同一柱位的正负方向独立堆叠；跨零时拆成两段，不把下跌误画为绝对柱。
-    const split = data.waterfall.map(({ from, total, change }) => {
+    const split = data.waterfall.map(({ from, total, change }, index) => {
       const low = Math.min(from, total), high = Math.max(from, total);
       return { pos: Math.max(low, 0), neg: Math.min(high, 0),
         up: Math.max(0, high) - Math.max(0, low),
         down: Math.min(low, 0) - Math.min(high, 0),
-        color: change >= 0 ? color(0) : color(1) };
+        color: color(change >= 0 ? 0 : 1, data.categories[index]) };
     });
     const unit = valueUnit(node);
     const signed = (value: number) => `${value > 0 ? "+" : ""}${chartNumber(value)}`;
@@ -404,10 +452,10 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         type: "scatter", name: "变化量", silent: true, tooltip: { show: false },
         symbolSize: 0, emphasis: { disabled: true },
         data: data.waterfall.map(({ from, total }, index) => [index, Math.max(from, total)]),
-        label: { ...chartText(colors, colors.ink), show: true, position: "top", distance: 4,
+        label: { ...chartText(colors, colors.ink), show: style?.labels !== "none", position: "top", distance: 4,
           formatter: ({ dataIndex }: { dataIndex: number }) => {
             const step = data.waterfall[dataIndex];
-            return !step ? "" : dataIndex === 0 ? chartNumber(step.total) : signed(step.change);
+            return !step || !labelShown(data.categories[dataIndex], undefined, true) ? "" : dataIndex === 0 ? chartNumber(step.total) : signed(step.change);
           } },
         labelLayout: { hideOverlap: true },
       }],
@@ -416,11 +464,18 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   if (data.mode === "heatmap") {
     const cells = data.cells.filter((cell) => cell[2] !== null);
     const range = heatScale(data.cells);
+    const swatches = heatColors(node, colors);
+    const center = range ? Math.max(range[0],Math.min(range[1],style?.center ?? 0)) : 0;
     const coloredCells = cells.map((cell) => {
-      const fill = range && range[0] !== range[1]
-        ? chartColor.lerp(((cell[2] ?? range[0]) - range[0]) / (range[1] - range[0]), [colors.grid, color(0)])
-        : colors.stages[2];
-      const label = { color: inkOnChartFill(fill), textBorderWidth: 0 };
+      const value = cell[2]!;
+      const weight = !range || range[0] === range[1] ? 1 : swatches.length === 3
+        ? value === center ? .5 : value < center ? .5 * (value - range[0]) / (center-range[0])
+          : .5 + .5 * (value-center) / (range[1]-center)
+        : (value - range[0]) / (range[1] - range[0]);
+      const fill = !style?.color && !style?.palette && !style?.colorScale && range?.[0] === range?.[1]
+        ? colors.stages[2] : chartColor.lerp(weight, swatches);
+      const label = { show:labelShown(node.categories?.[cell[0]], node.yCategories?.[cell[1]], cells.length <= 20),
+        color: inkOnChartFill(fill), textBorderWidth: 0 };
       return { value: cell, itemStyle: { color: fill }, label,
         // Keep the same readable foreground/background when the tooltip appears.
         emphasis: { itemStyle: { color: fill }, label } };
@@ -442,7 +497,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         type: "heatmap",
         name: node.series[0]?.label,
         data: coloredCells,
-        label: { ...chartText(colors), show: cells.length <= 20 },
+        label: { ...chartText(colors), show: style?.labels === "all" || cells.length <= 20 },
       }, ...(missing.length ? [{
         type: "scatter",
         data: missing,
@@ -476,7 +531,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         name: node.series[0]?.label,
         data: data.boxes,
         // Keep the median legible on the tinted box, including between device pixels.
-        itemStyle: { borderColor: colors.line, borderWidth: 2, color: colors.mixedBar[0] },
+        itemStyle: { borderColor: color(0,node.series[0]?.label), borderWidth: 2, color: style?.palette || style?.color || style?.colors ? color(0,node.series[0]?.label) : colors.mixedBar[0] },
       }],
     };
   }
@@ -507,7 +562,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         name: node.y?.label ?? "频数",
         data: data.bins.map(({ count }) => count),
         barWidth: "100%",
-        itemStyle: { color: colors.mixedBar[0], borderColor: color(0), borderWidth: 1 },
+        itemStyle: { color: style?.palette || style?.color || style?.colors ? color(0,node.series[0]?.label) : colors.mixedBar[0], borderColor: color(0,node.series[0]?.label), borderWidth: 1 },
       }],
     };
   }
@@ -516,43 +571,58 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       ...cartesian,
       tooltip: { trigger: "axis", ...tooltip },
       series: data.points.map((series, index) => ({
-        type: "line",
+        type: node.kind === "scatter" ? "scatter" : "line",
         name: series.label,
-        data: series.values,
+        data: pointStyles ? series.values.map((value, point) => ({
+          value, label:markLabel(String(value[0]),series.label),
+          ...(style?.colorBy === "category" ? {itemStyle:{color:color(point,String(value[0]))}} : {}),
+        })) : series.values,
         connectNulls: false,
-        symbolSize: 5,
-        ...lineMark(index),
+        symbol: pointShape,
+        symbolSize: node.kind === "scatter" ? 7 : 5,
+        ...(node.kind === "scatter" ? {} : lineMark(index)),
         stack: node.stack ? "total" : undefined,
-        itemStyle: { color: color(index) },
-        areaStyle: node.kind === "area" ? { opacity: .14 } : undefined,
+        itemStyle: { color: color(index, series.label) },
+        areaStyle: node.kind === "area" ? { opacity } : undefined,
       })),
     };
   }
   return {
     ...cartesian,
     series: data.series.map((series, index) => {
-      const type = series.kind ?? "line";
+      const type = series.kind ?? (node.kind === "scatter" ? "scatter" : "line");
       const mixedBar = node.kind === "mixed" && type === "bar";
       return {
         type,
         name: series.label,
-        data: mixedBar ? series.values.map(value => value === 0
-          ? { value, itemStyle: { borderWidth: 0 } } : value) : series.values,
+        data: pointStyles || mixedBar ? series.values.map((value, point) => {
+          if (value === null) return null;
+          if (!pointStyles) return value === 0 ? {value,itemStyle:{borderWidth:0}} : value;
+          const label = data.categories[point];
+          const categoryColor = style?.colorBy === "category" ? color(point,label) : undefined;
+          return { value, label:markLabel(label,series.label),
+            itemStyle:{
+              ...(mixedBar && value === 0 ? {borderWidth:0} : {}),
+              ...(categoryColor ? {color:categoryColor} : {}),
+              ...(style?.highlight && (style.highlight === label || style.highlight === series.label)
+                ? {borderColor:colors.ink,borderWidth:2} : {}),
+            } };
+        }) : series.values,
         stack: node.stack ? "total" : undefined,
         connectNulls: false,
-        symbol: "circle",
+        symbol: pointShape,
         symbolSize: node.kind === "mixed" ? 6 : 5,
         barMaxWidth: 44,
         tooltip: {
           valueFormatter: (value: number) => displayValue(value, valueUnit(node, series.unit)),
         },
         itemStyle: {
-          color: type === "line" ? lineColor(index) : color(index),
-          ...(mixedBar ? { color: colors.mixedBar[index % palette.length], borderColor: color(index), borderWidth: 1 } : {}),
+          color: type === "line" ? lineColor(index) : color(index, series.label),
+          ...(mixedBar ? { color: mixedFill(index,series.label), borderColor: color(index,series.label), borderWidth: 1 } : {}),
           borderRadius: type === "bar" ? [4, 4, 0, 0] : undefined,
         },
         ...(type === "line" ? lineMark(index) : {}),
-        areaStyle: node.kind === "area" ? { opacity: .14 } : undefined,
+        areaStyle: node.kind === "area" ? { opacity } : undefined,
       };
     }),
   };
@@ -717,15 +787,23 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const title = node.title ?? outerTitle;
   const preview = useContext(FigurePreviewContext);
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
-  const comparison = useMemo(() => comparisonFrom(node, data), [node, data]);
+  const style = node.appearance;
+  const geometry = !!(style?.lineStyle || style?.pointShape || style?.colorBy === "category" ||
+    style?.grid !== undefined || style?.labels && style.labels !== "auto" || style?.highlight || style?.fill);
+  const comparison = useMemo(() => geometry || style?.legend !== undefined ? null : comparisonFrom(node, data), [node, data, geometry, style?.legend]);
   const colors = useChartColors();
+  const styledPalette = useMemo(() => {
+    const choose = chartColorPicker(style, colors, colors.series);
+    return node.series.map((item, index) => choose(index,item.label));
+  },[style,colors,node.series]);
+  const legend = style?.legend ?? node.legend;
   const annual = useMemo(() => {
-    if (comparison || node.kind !== "line") return null;
+    if (geometry || comparison || node.kind !== "line") return null;
     if (data.mode === "numeric" && (/年份|年度|year/i.test(node.x.label) || node.x.unit === "年")) {
       const years = [...new Set(data.points.flatMap(item => item.values.map(([year]) => year)))].sort((a,b) => a-b);
       if (years.length < 9 || years.some(year => !Number.isInteger(year) || year < 1800 || year > 2199)) return null;
       return { years, series: data.points.map((item, index) => ({
-        name: item.label, color: colors.series[index % colors.series.length]!, dash: index % 2 === 1,
+        name: item.label, color: styledPalette[index] ?? colors.line, dash: index % 2 === 1,
         points: item.values,
       })) };
     }
@@ -738,40 +816,48 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     return {
       years,
       series: data.series.map((item, index) => ({
-        name: item.label, color: colors.series[index % colors.series.length]!, dash: index % 2 === 1,
+        name: item.label, color: styledPalette[index] ?? colors.line, dash: index % 2 === 1,
         points: years.map((year, point) => [year, item.values[point] ?? null] as [number, number | null]),
       })),
     };
-  }, [comparison, node.kind, node.x.label, node.x.unit, data, colors.series]);
-  const common = useMemo(() => comparison || annual ? null : commonChartData(node, data), [comparison, annual, node, data]);
-  const hasLegend = node.legend ?? node.series.length > 1;
+  }, [comparison, geometry, node.kind, node.x.label, node.x.unit, data, styledPalette, colors.line]);
+  const common = useMemo(() => comparison || annual || geometry ? null : commonChartData(node, data), [comparison, annual, geometry, node, data]);
+  const hasLegend = legend ?? node.series.length > 1;
   const cartesianFrame = !hasCartesianFooter(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";
-  const pie = node.kind === "pie" && data.mode === "slices";
+  const pie = node.kind === "pie" && data.mode === "slices" && !(style?.highlight || style?.labels && style.labels !== "auto");
   const periodIndex = sharedPeriod?.year === undefined ? -1
     : data.categories.findIndex(label => canonicalYear(label) === sharedPeriod.year);
   const activeSelection = sharedPeriod
     ? periodIndex < 0 ? null : {path, label: data.categories[periodIndex]!, itemIndex: periodIndex, seriesIndex: 0}
     : selection?.path === path ? selection : null;
   const bar = node.kind === "bar";
-  const focusIndex = activeSelection?.itemIndex ?? node.highlight;
+  const styledIndex = style?.highlight ? data.categories.indexOf(style.highlight) : -1;
+  const focusIndex = activeSelection?.itemIndex ?? (styledIndex >= 0 ? styledIndex : node.highlight);
   const focusSeries = activeSelection?.seriesIndex ?? 0;
   const focusValue = focusIndex !== undefined ? data.series[focusSeries]?.values[focusIndex] : undefined;
   const barHasValues = bar && data.series.some(item => item.values.some(value => value != null));
   const options = useMemo(() => {
     if (bar) return barHasValues ? barOptions({
       categories: data.categories, series: data.series, horizontal: node.horizontal, stacked: node.stack,
-      palette: node.palette, legend: node.legend ?? data.series.length > 1,
+      palette: node.palette, appearance:style, legend: hasLegend,
       unit: valueUnit(node), selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
     }, colors) : null;
     return comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices);
-  }, [bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices]);
-  const entries = (pie || node.kind === "ring") && data.mode === "slices"
+  }, [bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend]);
+  const entries = (node.kind === "pie" || node.kind === "ring") && data.mode === "slices"
     ? data.slices.filter(({ value }) => value !== null) : [];
   const names = distinctLabels(entries.map(({ name }) => name));
-  const slices = entries.map(({ value }, index) => ({
-    label: names[index], value: value!, color: colors.circular[index % colors.circular.length]!, index,
+  const sliceColor = chartColorPicker(style, colors, colors.circular);
+  const firstCategory = data.categories[0];
+  const accentsCategory = style?.colorBy === "category" || (!style?.colorBy && firstCategory !== undefined &&
+    style?.colors && Object.hasOwn(style.colors, firstCategory));
+  const accent = bar ? chartColorPicker(style, colors, [colors.bars[node.palette ?? "purple"].strong])(
+    0, accentsCategory ? firstCategory : node.series[0]?.label)
+    : node.kind === "ring" || node.kind === "pie" ? sliceColor(0, entries[0]?.name) : styledPalette[0];
+  const slices = entries.map(({ value, name }, index) => ({
+    label: names[index], value: value!, color: sliceColor(index, name), index,
   }));
-  const circularLegend = (node.legend ?? true) && slices.length > 0 && (
+  const circularLegend = (legend ?? true) && slices.length > 0 && (
     <CircularLegend label={`${labels[node.kind]}图例`} slices={slices} hidden={hiddenSlices}
       unit={valueUnit(node)}
       onToggle={(name) => setHiddenSlices(previous => {
@@ -835,7 +921,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       </div>
   );
   return (
-    <figure className={comparison ? "panel-chart has-trend" : "panel-chart"} data-chart-kind={node.kind}
+    <figure className={comparison ? "panel-chart has-trend" : "panel-chart"} data-chart-kind={node.kind} data-chart-accent={accent} data-chart-density={style?.density}
       data-reading-figure={!comparison && node.series.length === 1 && (node.kind === "line" || node.kind === "area") || undefined}
       aria-label={title ?? labels[node.kind]}>
       {!comparison && <figcaption className="figure-heading">
@@ -849,20 +935,20 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             <TabsTrigger value="trend">趋势</TabsTrigger>
             <TabsTrigger value="data">数据</TabsTrigger>
           </TabsList>
-          <TabsContent value="trend"><TrendComparison {...comparison} title={plotLabel} preview
+          <TabsContent value="trend"><TrendComparison {...comparison} palette={style && [styledPalette[comparison.highIndex] ?? colors.line, styledPalette[1-comparison.highIndex] ?? colors.line]} title={plotLabel} preview
             onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
           </TabsContent>
           <TabsContent value="data">{dataTable}</TabsContent>
         </Tabs>
       ) : comparison ? (
-        <TrendComparison {...comparison} title={title ?? "双系列对比"}
+        <TrendComparison {...comparison} palette={style && [styledPalette[comparison.highIndex] ?? colors.line, styledPalette[1-comparison.highIndex] ?? colors.line]} title={title ?? "双系列对比"}
           actions={<FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen} toggle={() => setReadoutOpen(open => !open)} />}
           onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
       ) : annual ? (
         <div className="annual-plot">
           <div className="panel-chart-axis">{axisNames(node).y}</div>
           <AnnualTrendChart first={annual.years[0]!} last={annual.years[annual.years.length - 1]!}
-            series={annual.series} label={plotLabel} legend={node.legend ?? annual.series.length > 1}
+            series={annual.series} label={plotLabel} legend={legend ?? annual.series.length > 1}
             linkedYear={sharedPeriod ? periodIndex >= 0 ? Number(sharedPeriod.year) : null : undefined}
             onYear={(year, seriesIndex) => {
               const dataIndex = data.mode === "numeric" ? data.points[seriesIndex]?.values.findIndex(p => p[0] === year)
@@ -874,9 +960,9 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         <PiePlot slices={slices} hidden={hiddenSlices} label={plotLabel}
           onPick={(dataIndex) => selectPoint({ dataIndex })} />
       </CircularComposition> : common ? (
-        <CommonChart chart={common} label={plotLabel} colors={colors.series}
+        <CommonChart chart={common} label={plotLabel} colors={styledPalette}
           xLabel={node.x.label === "类别" && !node.x.unit ? "" : axisTitle(node.x.label, node.x.unit)} yLabel={axisTitle(node.y?.label ?? "数值", valueUnit(node))}
-          legend={node.legend ?? (node.series.length > 1)}
+          legend={hasLegend}
           select={(dataIndex, seriesIndex) => selectPoint({ dataIndex, seriesIndex })} />
       ) : bar ? <>
         {focusIndex !== undefined && focusValue != null
@@ -896,7 +982,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       ) : options && <>
         {data.mode === "heatmap" ? <div className="panel-chart-meta">
           <span className="panel-chart-axis">{axisNames(node)[node.horizontal ? "x" : "y"]}</span>
-          <HeatScale node={node} data={data} />
+          <HeatScale node={node} data={data} colors={colors} />
         </div> : waterfallTotal !== undefined ? <div className="panel-chart-meta">
           <span className="panel-chart-axis">{axisNames(node).y}</span>
           <span className="panel-chart-axis waterfall-total">
