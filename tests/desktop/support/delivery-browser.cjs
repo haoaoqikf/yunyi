@@ -292,7 +292,7 @@ async function main() {
         },
       };
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
-    }, {orchestrate:runOrchestration || runDiscoveryLive || runVisualLive && ["unified-answer-live", "workspace-online-live"].includes(process.env.YUNYI_VISUAL_CASE)});
+    }, {orchestrate:runOrchestration || runDiscovery || runDiscoveryLive || runVisualLive && ["unified-answer-live", "workspace-online-live"].includes(process.env.YUNYI_VISUAL_CASE)});
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
       if (roles) {

@@ -229,3 +229,65 @@ def test_chat_stop_between_model_response_and_commit(tmp_path, vault, monkeypatc
             assert len(provider.requests) == 1
         finally:
             app.close()
+
+
+def test_empty_failed_retry_restores_previous_unfinished_reply(live_chat, tmp_path, vault):
+    import json
+    import sqlite3
+
+    service, frames = live_chat
+
+    def interrupted(prompt, on_text):
+        on_text(json.dumps({"body": "原来已经取得的结果", "components": [
+            {"type": "panel", "title": "原来已取回的资料", "layout": {
+                "type": "disclosure", "items": [{"label": "来源", "detail": "本地夹具"}],
+            }},
+        ]}, ensure_ascii=False))
+        raise UserError("首次连接中断")
+
+    service.chat.runtime = StubRuntime(interrupted)
+    question = service.handlers["chat.send"](text="分析本轮进展")["id"]
+    first, = service.handlers["timeline"]()["messages"]
+    previous = first["detail"]["partial"]
+    assert previous["components"][0]["title"] == "原来已取回的资料"
+    restarted_dir = tmp_path / "restart-snapshot"
+    restarted_dir.mkdir()
+
+    def offline(prompt, on_text):
+        assert frames[-1]["body"] == ""
+        assert service.handlers["timeline"]()["messages"][0]["detail"] == {}
+        with service.store.connect() as db, sqlite3.connect(restarted_dir / "yunyi.sqlite3") as snapshot:
+            db.backup(snapshot)
+        raise UserError("重试未能连接")
+
+    service.chat.runtime = StubRuntime(offline)
+    assert service.handlers["chat.retry"](id=question) == {"id": question}
+    failed, = service.handlers["timeline"]()["messages"]
+    assert failed["id"] == question and failed["status"] == "失败"
+    assert failed["detail"]["partial"] == previous
+    assert "重试未能连接" in failed["detail"]["error"]
+    assert "保留上次未完成" in failed["detail"]["error"]
+    restarted = Service(restarted_dir, lambda *_: None, vault, defer_polling=True)
+    try:
+        recovered, = restarted.handlers["timeline"]()["messages"]
+        assert recovered["id"] == question and recovered["status"] == "失败"
+        assert recovered["detail"]["partial"] == previous
+        assert recovered["detail"]["error"] == "上次请求已中断，可重试。"
+    finally:
+        restarted.close()
+
+    def next_partial(prompt, on_text):
+        on_text("新的独立进展")
+        raise UserError("再次中断")
+
+    service.chat.runtime = StubRuntime(next_partial)
+    service.handlers["chat.retry"](id=question)
+    newer, = service.handlers["timeline"]()["messages"]
+    assert newer["detail"]["partial"] == {"body": "新的独立进展", "components": []}
+    assert newer["detail"]["error"] == "再次中断"
+
+    service.chat.runtime = StubRuntime(lambda prompt, on_text: "最终回答")
+    result = service.handlers["chat.retry"](id=question)
+    user, answer = service.handlers["timeline"]()["messages"]
+    assert user["detail"] == {} and answer["id"] == result["reply_id"]
+    assert answer["body"] == "最终回答" and answer["reply_to"] == question

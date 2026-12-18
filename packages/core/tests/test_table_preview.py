@@ -222,3 +222,52 @@ def test_registered_table_marks_clipped_cell_without_changing_original(tmp_path,
         assert app.resources.read(ref["id"], ref["version"]) == raw
     finally:
         app.close()
+
+
+@pytest.mark.parametrize("suffix", ["csv", "xlsx"])
+def test_filtered_table_analysis_receives_original_source_row_starts(tmp_path, vault, monkeypatch, suffix):
+    import re
+
+    from yunyi_core.agent.runtime import Outcome
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    if suffix == "csv":
+        raw = ('月份,金额,备注\n2026-11,9,"旧备注\n续行"\n'
+               '2026-12,3,"第一笔\n续行"\n2026-12,4,第二笔\n').encode()
+    else:
+        workbook = Workbook()
+        for row in (
+            ("月份", "金额", "备注"), ("2026-11", 9, "旧备注"), (None, None, None),
+            ("2026-12", 3, "第一笔"), (None, None, None), ("2026-12", 4, "第二笔"),
+        ):
+            workbook.active.append(row)
+        stream = BytesIO()
+        workbook.save(stream)
+        raw = stream.getvalue()
+
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        ref = app.resources.register(raw, f"实绩.{suffix}")
+        with app.store.connect() as db:
+            original = message(db, "云仪", "已登记原表")
+        app.resources.attach(original, ref["id"])
+        args = {"id": ref["id"], "version": ref["version"], "sheet": 0, "months": 1}
+        shown = app.handlers["resource.preview_table"](**args)
+        assert [row[1] for row in shown["rows"]] == ["3", "4"]
+
+        received = []
+
+        def answer(_id, prompt, **_kwargs):
+            received.append(prompt)
+            return Outcome(text="已核对表中这两笔。")
+
+        app.chat.runtime.answer = answer
+        sent = app.handlers["chat.send"](text="分析可见的两笔金额，并标出原表行号。", table_context=args)
+        assert received
+        assert re.search(r'"sample_row_starts"\s*:\s*\[\s*4\s*,\s*6\s*\]', received[0])
+        assert shown["source_rows"] == [4, 6]
+        assert not provider.requests
+        with app.store.connect() as db:
+            assert "sample_row_starts" in db.execute("SELECT detail FROM message WHERE id=?", (sent["id"],)).fetchone()[0]
+        assert app.resources.read(ref["id"], ref["version"]) == raw

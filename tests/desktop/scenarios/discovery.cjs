@@ -141,6 +141,16 @@ async function discovery(page, { calls, request, restart, events, deliverDiscove
   await page.getByRole("button",{name:/^发现 \d+$/}).press("Enter");
   const discoveryList=page.getByRole("region",{name:"发现列表",exact:true});
   await checkDetailReturn(discoveryList);
+  const evidenceLink = discoveryList.getByRole("link",{name:`查看来源：${headline}`,exact:true});
+  const sourcePreview = page.getByRole("complementary",{name:"网页预览",exact:true});
+  await evidenceLink.focus();
+  await evidenceLink.press("Enter");
+  await sourcePreview.waitFor({timeout:3500}).catch(()=>assert.fail("在发现列表直接打开来源，网页预览必须显示"));
+  await page.waitForFunction(url=>window.__nativePreviewOps.some(operation=>operation.action==="open" && operation.url===url), change.source.url);
+  await sourcePreview.getByRole("button",{name:"收起",exact:true}).press("Enter");
+  await evidenceLink.waitFor();
+  assert(await evidenceLink.evaluate(el=>el===document.activeElement),"收起来源回到发现列表中的原链接");
+  assert.equal(calls.filter(call=>call.method==="browser.open").length,0);
   await page.keyboard.press("Escape");
   await panel.waitFor();
   assert.equal(writes(), before, "查看发现不提交问题");

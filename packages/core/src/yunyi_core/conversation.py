@@ -511,6 +511,10 @@ def _record_failure(store, mid, warning, partial=None):
         except ValueError:
             detail = {}
         detail.pop("partial", None)
+        previous = detail.pop("retry_partial", None)
+        if partial is None and isinstance(previous, dict):
+            partial = previous
+            warning += " 已保留上次未完成的内容。"
         detail["error"] = warning
         if partial is not None:
             detail["partial"] = partial
@@ -518,6 +522,16 @@ def _record_failure(store, mid, warning, partial=None):
             "UPDATE message SET status='失败',detail=? WHERE id=?",
             (json.dumps(detail, ensure_ascii=False), mid),
         )
+
+
+def _restore_retry_partial(db, mid=None):
+    """A stopped/recovered retry can still show its original unfinished content."""
+    db.execute(
+        """UPDATE message SET detail=json_remove(
+               json_set(detail,'$.partial',json_extract(detail,'$.retry_partial')), '$.retry_partial')
+           WHERE ((? IS NULL AND status='发送中') OR id=?)
+             AND json_type(detail,'$.retry_partial')='object'""", (mid, mid),
+    )
 
 
 INCOMPLETE_INPUT = "附件或引用资料未完整保存，请重新选择后发送。"
@@ -539,6 +553,7 @@ class Conversation:
         self._resources_cache = {}
         self._sequence = time_ns() // 1000
         with store.connect() as db:
+            _restore_retry_partial(db)
             db.execute(
                 """UPDATE message SET status='失败',
                    detail=json_set(COALESCE(detail,'{}'),'$.error',?) WHERE status='发送中'""",
@@ -642,7 +657,7 @@ class Conversation:
                 with self.store.connect() as db:
                     db.execute(
                         """UPDATE message
-                           SET detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?))
+                           SET detail=json_remove(json_set(COALESCE(detail,'{}'),'$.partial',json(?)), '$.retry_partial')
                            WHERE id=? AND status='发送中'""",
                         (json.dumps(partial, ensure_ascii=False), mid),
                     )
@@ -774,7 +789,7 @@ class Conversation:
                 reply_id = message(db, "云仪", outcome.error, item, reply_to=mid)
                 db.execute(
                     "UPDATE message SET status='完成',"
-                    "detail=json_remove(COALESCE(detail,'{}'),'$.partial') WHERE id=?",
+                    "detail=json_remove(COALESCE(detail,'{}'),'$.partial','$.retry_partial') WHERE id=?",
                     (mid,),
                 )
             self.emit("timeline", {})
@@ -859,7 +874,7 @@ class Conversation:
             )
             db.execute(
                 "UPDATE message SET status='完成',"
-                "detail=json_remove(COALESCE(detail,'{}'),'$.partial') WHERE id=?",
+                "detail=json_remove(COALESCE(detail,'{}'),'$.partial','$.retry_partial') WHERE id=?",
                 (mid,),
             )
         self.emit("timeline", {})
@@ -871,10 +886,11 @@ class Conversation:
         partial = self._partial(self._stream(mid))
         with self.store.connect() as db:
             if partial is None:
+                _restore_retry_partial(db, mid)
                 db.execute("UPDATE message SET status='已取消' WHERE id=?", (mid,))
             else:
                 db.execute("UPDATE message SET status='已取消',"
-                           "detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?)) WHERE id=?",
+                           "detail=json_remove(json_set(COALESCE(detail,'{}'),'$.partial',json(?)), '$.retry_partial') WHERE id=?",
                            (json.dumps(partial, ensure_ascii=False), mid))
         self.emit("timeline", {})
 
@@ -1298,11 +1314,14 @@ class Conversation:
                 ).fetchone()
                 if incomplete:
                     raise UserError(INCOMPLETE_INPUT)
-                # 焦点属于这一轮问题；重试只清除同一条问题的上次失败和半截回答。
+                # Live generation starts blank; retain the prior unfinished
+                # reply privately until fresh content replaces it.
                 if not db.execute(
-                    "UPDATE message SET status='发送中',"
-                    "detail=json_remove(detail,'$.error','$.partial') "
-                    "WHERE id=? AND role='用户' AND status='失败'",
+                    """UPDATE message SET status='发送中',detail=json_remove(
+                       CASE WHEN json_type(detail,'$.partial')='object'
+                            THEN json_set(detail,'$.retry_partial',json_extract(detail,'$.partial'))
+                            ELSE detail END, '$.error','$.partial')
+                       WHERE id=? AND role='用户' AND status='失败'""",
                     (id,),
                 ).rowcount:
                     raise UserError("仅可重试失败的问题。")

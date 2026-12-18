@@ -33,6 +33,7 @@ def preview(name, raw, sheet=0, months=0):
     scan = 5000 if months else MAX_ROWS
     size_truncated = False
     filter_header = None
+    source_rows = None
     try:
         if PurePath(name).suffix.lower() == ".xlsx":
             with ZipFile(io.BytesIO(raw)) as archive:
@@ -69,10 +70,17 @@ def preview(name, raw, sheet=0, months=0):
             if sheet:
                 raise UserError("CSV 只有一张表。")
             names = ["数据"]
-            rows = list(islice(csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True),
-                               scan + 2))
+            reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+            rows, source_rows = [], []
+            start_line = 1
+            for row in islice(reader, scan + 2):
+                rows.append(row)
+                source_rows.append(start_line)
+                start_line = reader.line_num + 1
     except (BadZipFile, InvalidFileException, csv.Error, UnicodeError, ValueError, OSError, KeyError, SyntaxError) as error:
         raise UserError("无法读取此表格，可以下载原文件查看。") from error
+    if source_rows is None:
+        source_rows = list(range(1, len(rows) + 1))
     header = rows[0] if rows else ()
     filter_note = ""
     if months:
@@ -100,12 +108,15 @@ def preview(name, raw, sheet=0, months=0):
                 return None
             return year * 12 + part - 1
 
-        values = [(row, month(row)) for row in rows[1:] if any(cell is not None and cell != "" for cell in row)]
-        if not values or any(at is None for _, at in values):
+        values = [(row, source_row, month(row)) for row, source_row in zip(rows[1:], source_rows[1:])
+                  if any(cell is not None and cell != "" for cell in row)]
+        if not values or any(at is None for _, _, at in values):
             raise UserError("日期列包含空值或无法识别的日期，未筛选原表。")
-        last = max(at for _, at in values)
+        last = max(at for _, _, at in values)
         start = last - months + 1
-        rows = [header, *(row for row, at in values if at >= start)]
+        selected = [(row, source_row) for row, source_row, at in values if at >= start]
+        rows = [header, *(row for row, _ in selected)]
+        source_rows = [source_rows[0], *(source_row for _, source_row in selected)]
         filter_note = f"{start // 12:04d}-{start % 12 + 1:02d} 至 {last // 12:04d}-{last % 12 + 1:02d}（按表内最后月份）"
     width = min(MAX_COLUMNS, max(map(len, rows), default=0))
     truncated = size_truncated or len(rows) > MAX_ROWS + 1 or any(len(row) > width for row in rows)
@@ -120,4 +131,4 @@ def preview(name, raw, sheet=0, months=0):
     header = rows[0] if rows else ()
     return {"sheet": sheet, "sheets": names, "columns": [value(header, i) or f"列 {i + 1}" for i in range(width)],
             "rows": [[value(row, i) for i in range(width)] for row in rows[1:MAX_ROWS + 1]],
-            "truncated": truncated, "filter_note": filter_note}
+            "source_rows": source_rows[1:MAX_ROWS + 1], "truncated": truncated, "filter_note": filter_note}

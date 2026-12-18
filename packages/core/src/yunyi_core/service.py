@@ -750,6 +750,7 @@ class Service:
                 "name": table["name"], "sheet": shown["sheets"][shown["sheet"]],
                 "columns": [name[:60] for name in shown["columns"][:12]], "filter": shown["filter_note"],
                 "sample": [[value[:48] for value in row[:12]] for row in shown["rows"][:16]],
+                "sample_row_starts": shown["source_rows"][:16],
                 "partial": shown["truncated"] or len(shown["rows"]) > 16 or len(shown["columns"]) > 12
                 or any(len(value) > 48 for row in shown["rows"][:16] for value in row[:12]),
             })

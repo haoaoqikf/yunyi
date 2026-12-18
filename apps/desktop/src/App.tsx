@@ -357,7 +357,14 @@ export default function App() {
     return () => observer.disconnect();
   },[]);
   const focusedPreview = Boolean(contentHost.session && (!utility || showUtilityResource));
-  const { invalidatePresentation, isPresentationCurrent, presentPanel } = contentHost;
+  const { invalidatePresentation, isPresentationCurrent, presentPanel, openWeb } = contentHost;
+  const hasUtility = Boolean(utility);
+  const openWebLink = useCallback((url: string) => {
+    // User-opened links from a utility have the same child-preview behavior
+    // as its file and evidence buttons, so returning keeps that surface.
+    if (hasUtility) setShowUtilityResource(true);
+    openWeb(url);
+  }, [hasUtility, openWeb]);
   const workspaceTaskRevision = useRef(0);
   function focusWorkspaceTask(task: WorkspaceTask | null) {
     workspaceTaskRevision.current++;
@@ -2151,7 +2158,7 @@ export default function App() {
   const floatingEntry = threadVisible && !welcome && !focusedPreview && !utility && !rootWorkspace;
   useFloatingEntry(floatingEntry, thread, conversationEntry, followTail);
   return (
-    <WebLinkContext.Provider value={contentHost.openWeb}>
+    <WebLinkContext.Provider value={openWebLink}>
     <WorkspaceLayout
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
@@ -2400,7 +2407,7 @@ export default function App() {
         {utility.kind === "discovery" && <DiscoveryDetail
           item={data.discovery?.items.find(item => item.id === utility.item)}
           draftBlocked={Boolean(input || drafts.length || focus || panelFocus)}
-          onSource={url => { setShowUtilityResource(true); contentHost.openWeb(url); }}
+          onSource={openWebLink}
           onChoose={draft => { chooseSuggestion(draft); closeUtility(); discoveryReturn.current = undefined; requestAnimationFrame(() => editor.current?.focus()); }} />}
         {utility.kind === "background" && <WorkspaceBackground key={utility.visit}
           initial={utility.task} online={online} tasks={data.background ?? []}
