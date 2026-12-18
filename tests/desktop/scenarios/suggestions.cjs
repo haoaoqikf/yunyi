@@ -146,10 +146,17 @@ async function suggestions(page, { calls, data, events, python }) {
   await editor.fill("草稿不能被覆盖");
   assert.equal(await task.getByRole("button",{name:"修改任务",exact:true}).isDisabled(),true);
   await editor.clear();
-  await task.getByRole("button",{name:"修改任务",exact:true}).click();
+  await close();
+  const fromReminder = page.getByRole("button", {name:"查看监控任务", exact:true});
+  await fromReminder.focus();
+  await fromReminder.press("Enter");
+  await task.getByRole("button",{name:"修改任务",exact:true}).press("Enter");
   await board.waitFor({state:"detached"});
   assert.match(await editor.inputValue(), new RegExp("修改后台任务.*" + taskId));
-  assert.equal(await editor.evaluate(el => document.activeElement === el), true);
+  assert.equal(await editor.evaluate(el => document.activeElement === el), true,
+    "从提醒入口打开任务再选择修改，焦点应在已填好的输入框，不应回到提醒按钮");
+  await page.keyboard.type("把阈值调到 85%");
+  assert.match(await editor.inputValue(), /：把阈值调到 85%$/);
   assert.equal(sent().length, 2, "修改入口只能填草稿，不能自动提交");
   await editor.clear();
   console.log("PASS 工作台独立打开，能运行、暂停、恢复、定位通知样本；关闭不停止任务，修改只填草稿");

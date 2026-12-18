@@ -2409,6 +2409,10 @@ export default function App() {
             if (input || drafts.length || focus || panelFocus || !online) return;
             composerRevision.current++;
             setInput(`修改后台任务「${task.name}」（任务编号：${task.id}）：`);
+            // Editing continues in the composer; keep the saved reading
+            // position but don't restore focus to the reminder that opened it.
+            if (utilityPosition.current) utilityPosition.current.trigger = undefined;
+            editor.current?.focus({preventScroll:true});
             closeUtility();
           }}
           onReply={jumpFromUtility} onReconnect={() => void connect(true)} onRefresh={refresh} />}

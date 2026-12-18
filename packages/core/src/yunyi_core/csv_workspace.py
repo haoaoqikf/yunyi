@@ -209,6 +209,10 @@ def _number(value, column, line):
     value = value.strip()
     if not value:
         return None
+    # Values pasted from reports can use the mathematical minus. Normalize
+    # only the leading sign for arithmetic; original cells remain unchanged.
+    if value.startswith("−"):
+        value = "-" + value[1:]
     if not _DECIMAL.fullmatch(value):
         raise UserError(f"第 {line} 行「{column}」不是受支持的十进制数；本次未生成汇总。")
     return Decimal(value)

@@ -328,22 +328,25 @@ class Delegations:
         return {}
 
     def _dispatch(self, id, path, exe, operation, revision, stopped):
-        with self.store.connect() as db:
-            if not db.execute(
-                """UPDATE delegation SET state='执行中', directory=?
-                              WHERE id=? AND state IN ('等待确认','中断','已取消')""",
-                (path, id),
-            ).rowcount:
-                raise UserError("该委托当前无法启动。")
-            row = dict(
-                db.execute("SELECT * FROM delegation WHERE id=?", (id,)).fetchone()
-            )
-        turn = Turn(self, row)
+        # Publish a cancellable turn before the asynchronous executor handoff.
+        # Cancellation sees the durable running transition and the Turn together.
+        with self.pending_lock:
+            with self.store.connect() as db:
+                if not db.execute(
+                    """UPDATE delegation SET state='执行中', directory=?
+                                  WHERE id=? AND state IN ('等待确认','中断','已取消')""",
+                    (path, id),
+                ).rowcount:
+                    raise UserError("该委托当前无法启动。")
+                row = dict(
+                    db.execute("SELECT * FROM delegation WHERE id=?", (id,)).fetchone()
+                )
+            turn = Turn(self, row)
+            self.running[id] = turn
 
         async def start():
             result = "待核实"
             try:
-                self.running[id] = turn
                 if stopped.is_set() or (
                     self.trust and not self.trust.still_permits("delegation", revision)
                 ):
@@ -369,7 +372,8 @@ class Delegations:
 
     def decide(self, id, permission=None, allow=False, *, option=None):
         async def act():
-            turn = self.running.get(id)
+            with self.pending_lock:
+                turn = self.running.get(id)
             if not turn:
                 raise UserError("执行已结束。")
             if permission is None:

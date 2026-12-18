@@ -202,3 +202,48 @@ def test_grant_stays_valid_when_followup_preflight_fails_and_task_can_retry(
             ]
         finally:
             app.close()
+
+
+def test_cancel_delegation_between_confirmation_and_executor_start(tmp_path, vault, monkeypatch):
+    import asyncio
+    from concurrent.futures import Future
+
+    from yunyi_core.delegation import Turn
+    from yunyi_core.service import Service
+
+    app = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+    original_schedule = asyncio.run_coroutine_threadsafe
+    deferred = []
+    launched = []
+
+    def schedule(coro, loop):
+        if loop is app.tasks.loop and coro.cr_code.co_name == "start":
+            deferred.append(coro)
+            return Future()
+        return original_schedule(coro, loop)
+
+    async def record_launch(turn, executable):
+        launched.append(executable)
+
+    monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", schedule)
+    monkeypatch.setattr(Turn, "run", record_launch)
+    try:
+        adapter = tmp_path / "fixture.exe"
+        adapter.write_bytes(b"fixture only; never executed")
+        app.handlers["adapter.configure"](path=str(adapter))
+        task = app.handlers["task.prepare"](goal="本地演示任务")["id"]
+        app.trust.grant(0, scope())
+        app.handlers["task.confirm"](id=task, directory=str(tmp_path))
+        assert len(deferred) == 1
+        assert app.handlers["timeline"]()["tasks"][0]["state"] == "执行中"
+        assert app.handlers["task.cancel"](id=task) == {}
+        original_schedule(deferred.pop(), app.tasks.loop).result(timeout=5)
+        assert not launched
+        view = app.handlers["timeline"]()
+        assert view["tasks"][0]["state"] == "已取消"
+        assert sum(m["role"] == "委托" and m["body"] == "已取消" for m in view["messages"]) == 1
+        assert app.trust.permits("delegation")
+    finally:
+        for coro in deferred:
+            coro.close()
+        app.close()
