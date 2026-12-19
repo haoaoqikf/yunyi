@@ -54,8 +54,8 @@ def describe(config, granted, workdir, compact):
         ),
         "定时任务、持续观察与会话投递": availability("background", True, ""),
         "方案整理、数据分析、交互展示与长期偏好": "已支持",
-        "Claude Code 委托": availability(
-            "delegation", config["acp_adapter"], "需配置 ACP 适配器"
+        "本地执行器委托（Claude Code / Codex）": (
+            availability("delegation", True, "") + "；首次可选择、安装执行器并确认目录"
         ),
         "公开网络搜索与网页读取": (
             "紧凑模式，切换到更大窗口的模型后可用" if compact

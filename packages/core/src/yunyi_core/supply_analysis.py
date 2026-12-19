@@ -106,22 +106,33 @@ def _evidence(source, locator, excerpt=None, page=None):
 
 
 def _table(source, sheet, iterator):
-    iterator = enumerate(iterator, 1)
+    iterator = iter(iterator)
     head = next(iterator, None)
     if not head:
         return None
-    headers = [_clean(x).casefold() for x in head[1]]
+    headers = [_clean(x).casefold() for x in head]
     while headers and not headers[-1]:
         headers.pop()
-    role = next((key for key, fields in SCHEMAS.items() if set(fields).issubset(headers)), None)
-    if not role:
+    header_fields = set(headers)
+    roles = [key for key, fields in SCHEMAS.items() if header_fields.issuperset(fields)]
+    if not roles:
         return None
-    if len(headers) > 80 or len(set(headers)) != len(headers):
+    if len(headers) > 80 or len(header_fields) != len(headers):
         raise UserError("表头字段重复或过多。")
+    if len(roles) > 1:
+        filename = source["resource"]["name"]
+        where = f"{filename} · {sheet}" if sheet else filename
+        raise UserError(f"来源表「{where}」同时匹配{'、'.join(roles)}。请将不同业务数据拆成单独的表。")
+    role, = roles
     fields = SCHEMAS[role]
     indices = {key: headers.index(key) for key in fields}
     rows = []
-    for index, row in iterator:
+    previous_line = getattr(iterator, "line_num", 1)
+    for index, row in enumerate(iterator, 2):
+        # A quoted CSV record can occupy several physical lines. The read
+        # limit counts records, while evidence points to the record's start.
+        source_line = previous_line + 1
+        previous_line = getattr(iterator, "line_num", index)
         if index > MAX_ROWS + 1:
             raise UserError("单张表超出 5000 条来源记录。")
         if not any(_clean(x) for x in row):
@@ -129,7 +140,7 @@ def _table(source, sheet, iterator):
         if any(offset >= len(row) for offset in indices.values()):
             raise UserError("来源表存在不完整的记录。")
         rows.append(({key: row[offset] for key, offset in indices.items()},
-                     _evidence(source, f"{sheet} · 第 {index} 行" if sheet else f"第 {index} 行")))
+                     _evidence(source, f"{sheet} · 第 {source_line} 行" if sheet else f"第 {source_line} 行")))
     return role, rows
 
 
@@ -151,12 +162,21 @@ def _source_rows(source, data):
                 if len(workbook.worksheets) > 16:
                     raise UserError("工作簿的工作表数量过多。")
                 result = []
+                hidden = False
                 for sheet in workbook.worksheets:
+                    # Use the same visible worksheets that can be audited in
+                    # the original-workbook preview. Archived tabs are not input.
+                    if sheet.sheet_state != "visible":
+                        hidden = True
+                        continue
                     if (sheet.max_column or 0) > 80 or (sheet.max_row or 0) > MAX_ROWS + 1:
                         raise UserError("工作表范围过大。")
                     value = _table(source, sheet.title, sheet.iter_rows(values_only=True, max_col=80))
                     if value:
                         result.append(value)
+                if not result and hidden:
+                    raise UserError(f"「{source['resource']['name']}」没有可用的可见业务工作表。"
+                                    "如需使用隐藏表，请先取消隐藏再提交。")
                 return result
             finally:
                 workbook.close()
@@ -469,7 +489,7 @@ class SupplyAnalyses:
         target = self.get(id, version)["structuredAnalyses"][0]
         if (target["domain"] != "csv" or target["status"] != "complete"
                 or not target["selection"].get("group") or not target["selection"].get("value")
-                or not target.get("export") or len(target["rows"]) >= csv_workspace.VISIBLE_ROWS):
+                or not target.get("export") or not csv_workspace.complete_group_snapshot(target)):
             return {"comparison": None}
         digest = target["evidence"][0]["sha256"]
         with self.store.connect() as db:
@@ -484,7 +504,7 @@ class SupplyAnalyses:
             if (known.get("export") and known["selection"] == target["selection"]
                     and known["columns"] == target["columns"]
                     and known["evidence"][0]["sha256"] != digest
-                    and len(known["rows"]) < csv_workspace.VISIBLE_ROWS):
+                    and csv_workspace.complete_group_snapshot(known)):
                 previous = known
                 break
         if previous is None:
@@ -511,12 +531,12 @@ class SupplyAnalyses:
                                "oldExport": previous["export"], "newExport": target["export"],
                                "changes": changes, "unchanged": unchanged}}
 
-    def handoff_draft(self, text, id):
-        """Use one completed immutable result, without model or send tools."""
+    def handoff_draft(self, text, id, *, version=None):
+        """Use the selected completed immutable result, without model or send tools."""
         if type(id) is not int or id < 1:
             raise UserError("请先打开要交接的工作台。")
         with self.lock:
-            snapshot = self.get(id)["structuredAnalyses"][0]
+            snapshot = self.get(id, version)["structuredAnalyses"][0]
             export = snapshot.get("export")
             if snapshot["status"] != "complete" or not export:
                 raise UserError("这版分析还没有完成，请等待结果后再生成交接草稿。")
@@ -601,7 +621,11 @@ class SupplyAnalyses:
                 serial = _json(exported)
             except (TypeError, ValueError, RecursionError) as exc:
                 raise UserError("工作台结果格式无效。本版未生成结论或导出。") from exc
-            if payload["status"] in {"complete", "partial"} and payload["rows"]:
+            # An empty grouped CSV result is still comparable evidence: it proves
+            # that a previous group's observations no longer match this version.
+            empty_csv_group = (payload.get("domain") == "csv" and payload["status"] == "complete"
+                               and payload["selection"].get("group") and payload["selection"].get("value"))
+            if payload["status"] in {"complete", "partial"} and (payload["rows"] or empty_csv_group):
                 export_data = serial.encode("utf-8")
         except UserError as error:
             payload = {**seed, "status": "failed", "summary": str(error)}
@@ -647,7 +671,7 @@ class SupplyAnalyses:
             raise UserError("一次只创建一个工作台，请分别提交不同类型的材料。")
         kind = matched[0] if matched else None
         if type(id) is int and files is not None:
-            if (result := self._revise_domain(id, text, new_uploads=files)) is not None:
+            if (result := self._revise_domain(id, text, new_uploads=files, expected=version)) is not None:
                 return result
         if kind:
             domain = self.domains.get(kind)
@@ -748,6 +772,8 @@ class SupplyAnalyses:
                 append_matches = getattr(domain, "append_matches", lambda _text: False)
                 if not getattr(domain, "ACCEPTS_APPEND", False) or not append_matches(text):
                     return None
+                if expected is not None and row["version"] != expected:
+                    raise UserError("工作台已更新，请查看最新版本后重试。")
                 batch = _uploaded_files(new_uploads, getattr(domain, "SUPPORTED", SUPPORTED))
                 if kind == "csv":
                     batch = csv_workspace.validate_upload(batch, previous)

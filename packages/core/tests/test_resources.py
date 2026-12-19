@@ -76,6 +76,30 @@ def test_same_source_gets_new_version_and_keeps_old_content(tmp_path):
     assert third["version"] == 2
 
 
+def test_relabeling_saved_file_keeps_original_history_label(tmp_path):
+    resources = Resources(Store(tmp_path / "data"))
+    file = tmp_path / "图.pdf"
+    file.write_bytes(b"%PDF example")
+    first = resources.register_path(file, workdir=tmp_path, name="原参考")
+    renamed = resources.register_path(file, workdir=tmp_path, name="对照报告")
+    same = resources.register_path(file, workdir=tmp_path, name="对照报告")
+    assert first["id"] == renamed["id"]
+    assert (first["version"], renamed["version"], same["version"]) == (1, 2, 2)
+    assert resources.metadata(first["id"], 1)["name"] == "原参考"
+    assert resources.metadata(first["id"], 2)["name"] == "对照报告"
+    assert renamed["kind"] == "pdf"
+    assert resources.read(first["id"], 2) == file.read_bytes()
+
+
+def test_file_card_preserves_unknown_and_exact_byte_size():
+    from yunyi_core.surfaces import payload_of
+
+    file = {"name": "交付.txt", "path": "交付.txt"}
+    assert "size" not in payload_of("file", file)
+    assert payload_of("file", {**file, "size": 0})["size"] == 0
+    assert payload_of("file", {**file, "size": 1536})["size"] == 1536
+
+
 def test_resource_survives_restart(tmp_path):
     first = Resources(Store(tmp_path)).register(b"persisted", "note.md", source="user")
     reopened = Resources(Store(tmp_path))
@@ -181,6 +205,25 @@ def test_resource_get_returns_ranges_only_for_linked_content(tmp_path, vault):
         loose = app.resources.register(b"secret", "b.txt")
         with pytest.raises(UserError, match="尚未关联"):
             app.handlers["resource.get"](id=loose["id"], version=1, start=0, length=3)
+
+
+def test_resource_get_rejects_incomplete_registered_file(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, _provider):
+        with app.store.connect() as db:
+            question = message(db, "用户", "看附件")
+        linked = app.resources.register_for_message(question, b"abcdef", "a.txt")
+        asset = app.resources.root / app.resources.metadata(linked["id"])["path"]
+        get = app.handlers["resource.get"]
+
+        for damaged in (b"", b"abc", b"abcdefg"):
+            asset.write_bytes(damaged)
+            with pytest.raises(UserError, match="资源文件不完整"):
+                get(id=linked["id"], start=0, length=10)
+
+        asset.write_bytes(b"abcdef")
+        for start, length, expected in ((0, 3, b"abc"), (3, 10, b"def"), (6, 10, b"")):
+            result = get(id=linked["id"], start=start, length=length)
+            assert base64.b64decode(result["content_base64"]) == expected
 
 
 def test_timeline_only_carries_resource_metadata(tmp_path):
@@ -346,3 +389,229 @@ def test_web_delivery_respects_explicit_conversation_presentation(tmp_path, vaul
             assert artifact["kind"] == "web"
             assert bool(artifact.get("inline_visual")) is expect_inline
             assert app.resources.read(artifact["id"], artifact["version"]).startswith(b"<!doctype html>")
+
+
+def test_retry_cannot_send_only_some_attachments_after_registration_failed(tmp_path, vault, monkeypatch):
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.service import Service
+
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW1sAAAAASUVORK5CYII="
+    attachments = [{"name": name, "media_type": "image/png", "content_base64": png}
+                   for name in ("first.png", "second.png")]
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    with FakeProvider("openai", [{"kind": "text", "text": "已比较。"}]) as provider:
+        app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            app.handlers["provider.save"](
+                config={"name": "回环", "api": "openai", "base_url": provider.base_url,
+                        "models": [{"id": "fake", "image_input": "supported"}]},
+                key="fixture-key", active_model="fake",
+            )
+            register = app.resources.register_for_message
+
+            def fail_second(mid, data, name, **kwargs):
+                if name == "second.png":
+                    raise OSError("fixture disk unavailable")
+                return register(mid, data, name, **kwargs)
+
+            send = app.handlers["chat.send"]
+            with monkeypatch.context() as patch:
+                patch.setattr(app.resources, "register_for_message", fail_second)
+                with pytest.raises((OSError, UserError)):
+                    send(text="比较这两张图", attachments=attachments)
+
+            failed = app.handlers["timeline"]()["messages"][0]
+            assert failed["status"] == "失败"
+            assert len(failed["resources"]) == 1
+            assert not provider.requests
+            with pytest.raises(UserError, match="重新"):
+                app.handlers["chat.retry"](id=failed["id"])
+            assert not provider.requests
+            assert "重新" in failed["detail"]["error"]
+
+            send(text="比较这两张图", attachments=attachments)
+            assert len(provider.requests) == 1
+            mixed = [item for row in provider.requests[0]["body"]["messages"]
+                     if isinstance(row["content"], list) for item in row["content"]]
+            assert sum(item["type"] == "image_url" for item in mixed) == 2
+        finally:
+            app.close()
+
+
+@pytest.mark.parametrize("kind", ["document", "table", "chunked"])
+def test_same_length_resource_changes_cannot_replace_the_original(tmp_path, vault, monkeypatch, kind):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    table = kind == "table"
+    original = b"month,amount\n2022-12,100\n" if table else b"0123456789abcdef"
+    if kind == "chunked":
+        original *= 327_681
+    changed = original.replace(b"100", b"900") if table else b"X" + original[1:]
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        ref = app.resources.register(original, "cost.csv" if table else "report.txt")
+        with app.store.connect() as db:
+            mid = message(db, "云仪", "来自已登记的材料")
+        app.resources.attach(mid, ref["id"])
+        metadata = app.resources.metadata(ref["id"], ref["version"])
+        source = app.resources.root / metadata["path"]
+        args = {"id": ref["id"], "version": ref["version"]}
+        read = app.handlers["resource.get"]
+        assert base64.b64decode(read(**args, start=0, length=5)["content_base64"]) == original[:5]
+        assert base64.b64decode(read(**args, start=5, length=4)["content_base64"]) == original[5:9]
+        if table:
+            assert app.handlers["resource.preview_table"](**args)["rows"] == [["2022-12", "100"]]
+        source.write_bytes(changed)
+        assert source.stat().st_size == len(original)
+        with pytest.raises(UserError, match="不完整或已变化"):
+            read(**args, start=5, length=4)
+        if table:
+            with pytest.raises(UserError, match="不完整或已变化"):
+                app.handlers["resource.preview_table"](**args)
+        source.write_bytes(original)
+        assert base64.b64decode(read(**args, start=5, length=4)["content_base64"]) == original[5:9]
+        if table:
+            assert app.handlers["resource.preview_table"](**args)["rows"] == [["2022-12", "100"]]
+        assert not provider.requests
+
+
+def test_retry_requires_every_registered_image_until_original_is_restored(
+    tmp_path, vault, monkeypatch,
+):
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.service import Service
+
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jW1sAAAAASUVORK5CYII="
+    attachments = [{"name": name, "media_type": "image/png", "content_base64": png}
+                   for name in ("first.png", "second.png")]
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    with FakeProvider("openai", [{"kind": "text", "text": "两张图已比较。"}]) as provider:
+        app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            def configure(capability, id=None):
+                return app.handlers["provider.save"](
+                    config={"name": "回环", "api": "openai", "base_url": provider.base_url,
+                            "models": [{"id": "fake", "image_input": capability}]},
+                    key="fixture-key" if id is None else None, id=id, active_model="fake",
+                )["id"]
+
+            id = configure("unsupported")
+            first = app.handlers["chat.send"](text="比较这两张图", attachments=attachments)
+            question = first["id"]
+            rejected = app.handlers["timeline"]()["messages"][0]
+            assert rejected["status"] == "失败"
+            assert len(rejected["resources"]) == 2 and not provider.requests
+            broken = rejected["resources"][1]
+            metadata = app.resources.metadata(broken["id"], broken["version"])
+            asset = app.resources.root / metadata["path"]
+            asset.write_bytes(b"damaged fixture image")
+
+            configure("supported", id)
+            retry = app.handlers["chat.retry"]
+            result = retry(id=question)
+            assert "reply_id" not in result
+            damaged = app.handlers["timeline"]()["messages"][0]
+            assert damaged["status"] == "失败" and "恢复原件后重试" in damaged["detail"]["error"]
+            assert str(asset) not in damaged["detail"]["error"]
+            assert damaged["resources"] == rejected["resources"]
+            assert not provider.requests
+
+            asset.write_bytes(base64.b64decode(png))
+            restored = retry(id=question)
+            assert restored["id"] == question and restored["reply_id"]
+            assert len(provider.requests) == 1
+            mixed = [item for row in provider.requests[0]["body"]["messages"]
+                     if isinstance(row["content"], list) for item in row["content"]]
+            assert sum(item["type"] == "image_url" for item in mixed) == 2
+        finally:
+            app.close()
+
+
+@pytest.mark.parametrize("damage", ["missing", "same-size"])
+def test_sharing_same_verified_original_restores_existing_resource(tmp_path, vault, monkeypatch, damage):
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    work = tmp_path / "workspace"
+    work.mkdir()
+    original = b"year,gdp\n2025,14\n"
+    (work / "facts.csv").write_bytes(original)
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.handlers["workspace.configure"](path=str(work))
+        app.trust.grant(0, {key: spec[0] for key, spec in CAPABILITIES.items()})
+
+        def share(text):
+            provider.steps.extend([
+                {"kind": "tool", "name": "share_resource", "args": {"path": "facts.csv"}},
+                {"kind": "text", "text": "原表已附上。"},
+            ])
+            sent = app.handlers["chat.send"](text=text)
+            reply = next(m for m in app.handlers["timeline"]()["messages"] if m["reply_to"] == sent["id"])
+            reference, = reply["resources"]
+            return reference
+
+        first = share("把这份原表附在回复里。")
+        args = {"id": first["id"], "version": first["version"]}
+        saved = app.resources.metadata(first["id"], first["version"])
+        target = app.resources.root / saved["path"]
+        intact = target.stat().st_mtime_ns
+        assert share("再附一次相同的原表。") == first
+        assert target.stat().st_mtime_ns == intact
+
+        if damage == "missing":
+            target.unlink()
+        else:
+            target.write_bytes(original.replace(b"14", b"99"))
+        with pytest.raises(UserError):
+            app.handlers["resource.get"](**args)
+
+        assert share("重新附上同一份原表。") == first
+        checked = app.handlers["resource.get"](**args)
+        assert base64.b64decode(checked["content_base64"]) == original
+        assert target.read_bytes() == original
+        assert app.resources.metadata(first["id"], first["version"])["digest"] == saved["digest"]
+        with app.store.connect() as db:
+            assert db.execute("SELECT count(*) FROM resource_version WHERE id=?", (first["id"],)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("alias", ["季度报告", "季度报告.txt"])
+def test_sharing_pdf_with_display_name_keeps_pdf_preview(tmp_path, vault, monkeypatch, alias):
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    work = tmp_path / "workspace"
+    work.mkdir()
+    writer = PdfWriter()
+    writer.add_blank_page(width=96, height=96)
+    buffer = BytesIO()
+    writer.write(buffer)
+    original = buffer.getvalue()
+    (work / "report.pdf").write_bytes(original)
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.handlers["workspace.configure"](path=str(work))
+        app.trust.grant(0, {key: spec[0] for key, spec in CAPABILITIES.items()})
+        provider.steps.extend([
+            {"kind": "tool", "name": "share_resource", "args": {"path": "report.pdf", "name": alias}},
+            {"kind": "text", "text": "已附报告。"},
+        ])
+        sent = app.handlers["chat.send"](text="把现有 PDF 用指定名称附上。")
+        reply = next(m for m in app.handlers["timeline"]()["messages"] if m["reply_to"] == sent["id"])
+        ref, = reply["resources"]
+        assert ref["name"] == alias
+        assert ref["kind"] == "pdf"
+        fetched = app.handlers["resource.get"](id=ref["id"], version=ref["version"])
+        assert fetched["resource"]["media_type"] == "application/pdf"
+        assert base64.b64decode(fetched["content_base64"]) == original
+        opened = app.handlers["workspace.open_content"](
+            text="打开这个 PDF", kind="document", target={"kind": "resource", "id": ref["id"], "version": ref["version"]},
+        )
+        assert opened["target"] == {"kind": "resource", "resource": ref}

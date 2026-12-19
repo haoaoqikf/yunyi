@@ -29,7 +29,7 @@ const cases = [
 
 async function openChartData(chart) {
   await chart.locator("[aria-label=图表选项]").click();
-  await chart.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
+  await chart.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
 }
 
 async function reportRenderedFonts(page, reply) {
@@ -56,26 +56,42 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
   });
   const chartElement = await chart.elementHandle();
   const lane = await reply.evaluate((article, figure) => {
-    const before = article.querySelector(":scope > .body");
-    const after = [...article.querySelectorAll(":scope > .body")].at(-1);
-    const caption = figure?.querySelector(".trend-result") || figure?.querySelector("figcaption h3, figcaption") || figure?.closest(".panel")?.querySelector(".panel-head h3");
+    const result = article.querySelector(":scope > [data-answer-composition]");
+    const bodies = [...result.querySelectorAll(":scope > .body")];
+    const frame = figure.closest(".reply-section-figures");
+    const caption = figure.querySelector(".trend-result") || figure.querySelector("figcaption h3, figcaption") || figure.closest(".panel")?.querySelector(".panel-head h3");
     const composer = document.querySelector(".composer");
     const box = (element) => {
       const {left, right, width} = element.getBoundingClientRect();
       return {left, right, width};
     };
-    return {before: box(before), after: box(after), figure: box(figure), title: box(caption), composer: box(composer),
+    return {result: box(result), bodies: bodies.map(box), frame: box(frame), figure: box(figure),
+      sizing:frame.dataset.adaptive, report:result.hasAttribute("data-card-rail"),
+      title: caption ? box(caption) : null, composer: box(composer),
       viewport: document.documentElement.clientWidth, page: document.documentElement.scrollWidth};
   }, chartElement);
   const near = (a, b) => Math.abs(a - b) <= 1.5;
-  assert(near(lane.before.left, lane.figure.left) && near(lane.before.left, lane.title.left)
-    && near(lane.before.left, lane.after.left) && near(lane.before.left, lane.composer.left), "正文、图、图题和输入区没有沿同一条左边线");
-  assert(near(lane.before.right, lane.figure.right) && near(lane.before.right, lane.after.right), "图文没有共享右边线");
-  assert(lane.before.width <= 961 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
+  const contained = (outer, inner) => outer.left <= inner.left + 1.5 && outer.right >= inner.right - 1.5;
+  const center = box => (box.left+box.right)/2;
+  const limit = lane.sizing==="single" ? 880 : lane.sizing==="wide" ? lane.viewport*.94 : 1440;
+  assert(near(center(lane.frame),center(lane.composer)) && near(center(lane.result),center(lane.composer))
+    && lane.composer.width<=736 && (lane.report || near(lane.result.width,lane.composer.width))
+    && lane.bodies.every(body => near(body.left,lane.result.left) && body.width<=736 && contained(lane.result,body)),
+    "正文保持阅读宽度，图卡与输入区居中："+JSON.stringify(lane));
+  assert(lane.sizing ? contained(lane.frame,lane.result) && lane.frame.width<=Math.max(lane.result.width,limit)+1
+    : near(lane.frame.width,lane.result.width),"图卡宽度应符合内容类型："+JSON.stringify(lane));
+  assert(contained(lane.frame, lane.figure) && (!lane.title || contained(lane.frame, lane.title)),
+    "图表及其标题必须留在图卡边界内");
+  assert(lane.result.width <= 1440 && lane.frame.left>=0 && lane.frame.right<=lane.viewport+1
+    && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
 }
 
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead, verifyOnlineWorkspace }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
+  const webBatch = /^web-batch-(sources|search|pipeline-fixture)-live$/.exec(process.env.YUNYI_VISUAL_CASE);
+  if (process.env.YUNYI_VISUAL_CASE === "automatic-visual-live") return require("./automatic-visual-live.cjs").automaticVisualLive(page, timeout);
+  if (webBatch) return require("./web-batch-live.cjs").webBatchLive(page, webBatch[1], timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "unified-answer-live") return require("./unified-answer-live.cjs").unifiedAnswerLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "release-live") return require("./release-live.cjs").releaseLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "supplier-facts-live") {
     return require("./supplier-facts-live.cjs").supplierFactsLive(page, { workspaceRoot, timeout, verifyWorkspaceRead });
@@ -99,10 +115,27 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       page.getByRole("button", {name:"重试", exact:true}).first().waitFor({timeout}).then(() => "failed"),
     ]);
     assert.notEqual(first, "failed", "本次实际联网模型请求失败");
+    if (first !== "chart") await page.locator(".panel-chart").first().waitFor({timeout:10000});
+    console.log("FIRST_ONLINE_CHART_MS", Date.now() - sent);
     await final.waitFor({timeout});
+    console.log("FINAL_ONLINE_WORKSPACE_MS", Date.now() - sent);
     const readings = verifyOnlineWorkspace();
     if (!readings.ok) throw new Error("本次没有成功读取官方原始数据：" + readings.state);
+    assert.equal(readings.fetches, 1, "同一来源只读取一次");
+    assert.equal(readings.chart_deliveries, 0, "不再逐张请求 deliver_visual");
+    assert.equal(readings.model_requests, 2, "一轮取数决定，取到后只用一轮完成整组");
+    console.log("VERIFIED_WORKSPACE_ROUNDS", JSON.stringify(readings));
     const figures = final.locator(".panel-chart");
+    await figures.nth(1).waitFor({timeout:10000}).catch(async error => {
+      // Diagnostic counts, not provider responses or generated answer text.
+      console.log("ONLINE_CHART_DOM", JSON.stringify(await page.evaluate(() => ({
+        all: document.querySelectorAll(".panel-chart").length,
+        linked: document.querySelectorAll(".reply-linked-period").length,
+        completed: document.querySelectorAll("article[data-author=assistant][data-status=完成]").length,
+        failures: document.querySelectorAll(".thread article[data-status=失败]").length,
+      }))));
+      throw error;
+    });
     assert.equal(await figures.count(), 2, "真实联网后应交付总量和同比两张图");
     const facts = [[/GDP|总量/i, ["15", "18.20", "18.32"]], [/同比|增长率/, ["21.37", "0.63"]]];
     for (const [metric, values] of facts) {
@@ -114,7 +147,54 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     }
     const hrefs = await final.locator("a").evaluateAll(links => links.map(link => link.getAttribute("href")));
     assert(hrefs.some(link => link === url || link?.includes("api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD")), "正式回答应带核验的官方数据地址");
+    const linked = final.getByRole("region", {name:"同源数据联动"});
+    const select = linked.getByRole("combobox", {name:"查看年份"});
+    const readout = linked.getByRole("table", {name:"所选年份的数据"});
+    assert.match(await readout.innerText(), /0\.63/);
+    const linking = Date.now();
+    await select.selectOption("2021");
+    assert.match(await readout.innerText(), /21\.37/);
+    console.log("LINKED_SELECTION_MS", Date.now() - linking);
+    const sourcePlot = figures.filter({hasText:/GDP|总量/i}).first();
+    const yearButton = sourcePlot.getByRole("button", {name:/选择 2022/}).first();
+    await yearButton.click();
+    assert.equal(await select.inputValue(), "2022", "图的数据点和共享年份应双向同步");
+    assert.match(await readout.innerText(), /0\.63/);
+    const source = "https://example.com/gdp-source-note";
+    const openAt = Date.now();
+    await editor.fill("在旁边打开网页 " + source + " 并排对照");
+    await editor.press("Enter");
+    await page.waitForFunction(url => window.__nativePreviewOps?.some(op => op.action === "open" && op.url === url), source, {timeout});
+    console.log("LAYOUT_ATTACH_MS", Date.now() - openAt);
+    await page.setViewportSize({width:1380,height:900});
+    const beforeNarrow = await sourcePlot.elementHandle();
+    await editor.fill("把网页放到下面");
+    await editor.press("Enter");
+    await page.waitForFunction(() => document.querySelector(".scene-grid")?.getAttribute("data-placement") === "stack");
+    const rangeAt = Date.now();
+    await editor.fill("只看最近两年");
+    await editor.press("Enter");
+    await linked.getByText("最近 2 年 · 2021–2022").waitFor({timeout:4000});
+    console.log("LINKED_RANGE_MS", Date.now() - rangeAt);
+    assert.deepEqual(await select.locator("option").allTextContents(), ["2021","2022"]);
+    assert(await beforeNarrow.evaluate(el => el.isConnected), "局部重排不重挂原图表");
+    assert.equal(await page.evaluate(() => window.__nativePreviewOps.filter(op => op.action === "open").length), 1,
+      "调布局和筛选不能重新加载网页");
+    await page.setViewportSize({width:700,height:900});
+    await page.getByRole("navigation", {name:"切换工作区内容"}).waitFor();
+    await page.getByRole("button",{name:"工作内容",exact:true}).click();
+    assert.equal(await select.inputValue(),"2022");
+    await page.setViewportSize({width:1380,height:900});
     console.log("PASS workspace-online-live", Date.now() - sent, "ms");
+    const metricAt = Date.now();
+    await editor.fill("真实读取以下世界银行官方接口，计算中国2022年名义GDP的同比，只回答数值和依据，不用画图，保留两位小数。\n" + url);
+    await editor.press("Enter");
+    const exact = page.getByRole("region", {name:"当前回答", exact:true}).getByText("计算依据（原值）：", {exact:true});
+    await exact.waitFor({timeout});
+    const verifiedAnswer = exact.locator("xpath=ancestor::article");
+    assert.match(await verifiedAnswer.innerText(), /0\.63%/);
+    assert(await verifiedAnswer.getByRole("link", {name:/CHN:NY\.GDP\.MKTP\.CD · 2021/}).count(), "应可核对计算基期");
+    console.log("PASS verified-metric-live", Date.now() - metricAt, "ms");
     return;
   }
   if (process.env.YUNYI_VISUAL_CASE === "workspace-reuse-live") {
@@ -123,7 +203,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
     await editor.fill(question);
     const sent = Date.now();
     await editor.press("Enter");
-    const grid = page.getByRole("region", {name: "当前回答", exact: true}).locator(".reply-visual-workspace");
+    const grid = page.getByRole("region", {name: "当前回答", exact: true}).locator("[data-figure-gallery]");
     await grid.locator(".panel-chart").first().waitFor({timeout: 10000});
     const first = Date.now() - sent;
     assert.equal(await grid.locator(".panel-chart").count(), 3);

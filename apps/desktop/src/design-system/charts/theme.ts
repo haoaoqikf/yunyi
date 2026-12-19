@@ -19,6 +19,7 @@ function readChartTheme() {
   const probe = document.createElement("span");
   probe.hidden = true;
   probe.style.forcedColorAdjust = "none";
+  probe.style.font = "var(--text-secondary) var(--font-ui)";
   document.body.append(probe);
   const resolve = (value: string) => {
     probe.style.color = value;
@@ -30,18 +31,31 @@ function readChartTheme() {
   const color = (variable: string) => resolve(`var(${variable})`);
   const series = ["--data-primary", "--data-secondary", "--data-tertiary", "--data-quaternary"];
   try {
+    const font = getComputedStyle(probe);
     return {
+      fontFamily: font.fontFamily,
+      fontSize: Number.parseFloat(font.fontSize) || 13,
+      lineHeight: Number.parseFloat(font.lineHeight) || 20,
+      forcedColors: !!window.matchMedia?.("(forced-colors: active)").matches,
       bars: Object.fromEntries((["blue", "orange", "teal", "purple"] as const).map(name => [name, {
         strong: color(`--data-bar-${name}`),
+        satin: resolve(`color-mix(in srgb, var(--data-bar-${name}) 84%, var(--figure-surface))`),
         quiet: name === "purple" ? color("--data-bar-purple-quiet") : resolve(`color-mix(in srgb, var(--data-bar-${name}) var(--data-bar-quiet-weight), var(--figure-surface))`),
-      }])) as Record<"blue" | "orange" | "teal" | "purple", { strong: string; quiet: string }>,
+      }])) as Record<"blue" | "orange" | "teal" | "purple", { strong: string; quiet: string; satin: string }>,
+      named: {
+        green: color("--data-green"), red: color("--data-red"), yellow: color("--data-yellow"),
+        pink: color("--data-pink"), neutral: color("--data-neutral"),
+      },
+      continuous: [color("--data-continuous-low"), color("--data-continuous-high")],
+      diverging: [color("--data-diverging-negative"), color("--data-diverging-center"), color("--data-diverging-positive")],
+      change: { gain: color("--data-change-gain"), loss: color("--data-change-loss") },
       line: color("--data-primary"),
+      readingLine: color("--data-reading-line"),
       caption: color("--muted"),
-      grid: color("--data-grid"),
+      grid: resolve("var(--yy-plot-rule, var(--data-grid))"),
       surface: color("--surface"),
       canvas: color("--canvas"),
       ink: color("--ink"),
-      fontFamily: getComputedStyle(probe).fontFamily,
       series: series.map(color),
       circular: ["--data-pie-iris", "--data-pie-mint", "--data-pie-apricot", "--data-pie-periwinkle"].map(color),
       mixedBar: series.map(variable => resolve(
@@ -66,7 +80,7 @@ export function useChartColors() {
 export type ChartColors = ReturnType<typeof useChartColors>;
 
 export function chartText(colors: ChartColors, color = colors.caption) {
-  return { fontSize: 13, lineHeight: 20, fontFamily: colors.fontFamily, color };
+  return { fontSize: colors.fontSize, lineHeight: colors.lineHeight, fontFamily: colors.fontFamily, color };
 }
 
 export function chartTooltip(colors: ChartColors) {
@@ -83,7 +97,9 @@ export function chartTooltip(colors: ChartColors) {
 
 /** Choose opaque ink against the resolved RGB fill, not against the page theme. */
 export function inkOnChartFill(fill: string) {
-  const channels = fill.match(/[\d.]+/g)?.slice(0, 3).map(Number);
+  const channels = /^#[0-9a-f]{6}$/i.test(fill)
+    ? [1, 3, 5].map(i => Number.parseInt(fill.slice(i, i + 2), 16))
+    : fill.match(/[\d.]+/g)?.slice(0, 3).map(Number);
   if (!channels || channels.length !== 3) return "#000";
   const linear = channels.map(channel => {
     const srgb = channel / 255;

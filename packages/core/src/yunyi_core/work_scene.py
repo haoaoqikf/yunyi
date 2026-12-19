@@ -5,6 +5,7 @@ import json
 from .agent.progress import steps_for_runs
 from .components import current_detail
 from .errors import UserError
+from .memory_context import history_filter
 from .resources import Resources
 from .task_board import chat_task_state
 
@@ -30,22 +31,26 @@ def resolve(db, question):
     return row
 
 
-def _questions(db, root, limit=MAX_TURNS - 1):
+def _questions(db, root):
     related = db.execute("""SELECT * FROM message
         WHERE role='用户' AND json_valid(detail) AND json_extract(detail,'$.work_scene')=?
-        ORDER BY id DESC LIMIT ?""", (root["id"], limit)).fetchall()
+        ORDER BY id DESC LIMIT ?""", (root["id"], MAX_TURNS - 1)).fetchall()
     return [root, *reversed(related)]
 
 
 def context(db, question, scene):
     root = resolve(db, scene)
-    recent = [q for q in _questions(db, root, limit=6) if q["id"] < question]
-    if not recent:
+    if root["id"] >= question:
         return None
-    ids = [row["id"] for row in recent]
-    slots = ",".join("?" for _ in ids)
-    answers = db.execute(f"""SELECT id,reply_to,body FROM message WHERE role='云仪'
-        AND reply_to IN ({slots}) ORDER BY id DESC LIMIT 3""", ids).fetchall()
+    # Filter by scene, the original reply boundary, and current memory
+    # dependencies before limiting. Failed/pending turns cannot consume slots
+    # reserved for usable conclusions, unlike the display list in inspect().
+    where, args = history_filter(db, root["item"], question)
+    answers = db.execute(f"""SELECT id,reply_to,body {where} AND role='云仪'
+        AND (reply_to=? OR EXISTS (
+            SELECT 1 FROM message q WHERE q.id=m.reply_to AND q.role='用户'
+              AND q.id<? AND json_valid(q.detail) AND json_extract(q.detail,'$.work_scene')=?
+        )) ORDER BY id DESC LIMIT 3""", (*args, root["id"], question, root["id"])).fetchall()
     refs = Resources.message_refs(db, [row["id"] for row in answers])
     return {"目标": root["body"][:400],
             "已经得到的结论": [{"摘要": row["body"][:600],

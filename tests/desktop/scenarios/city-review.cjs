@@ -66,7 +66,7 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
   assert.equal(exported.rows[1].values.reported,"未报");
   const reports=ws.getByRole("figure",{name:"新增报告数量",exact:true});
   await reports.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await reports.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await reports.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   const readout=reports.getByRole("table",{name:"图表数据",exact:true});
   for (const [district,value] of [["东区","0"],["南区","—"]]) {
     await readout.getByRole("row").filter({has:page.getByRole("cell",{name:district,exact:true})})
@@ -264,7 +264,7 @@ exports.cityReview = async function cityReview(page,{files,request,restart,holdR
     await go("查看历史记录");
     const history=page.getByRole("region", { name: "历史记录"});
     await history.getByRole("button").filter({hasText:"打开海岚市演练"}).first().click();
-    await history.getByRole("button",{name:"继续此分析",exact:true}).click();
+    await history.getByRole("button",{name:"继续这一项",exact:true}).click();
     await heading.waitFor();
   }
   await go("公交一线暂时恢复");

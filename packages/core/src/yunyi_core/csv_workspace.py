@@ -1,8 +1,8 @@
 """Read-only CSV projections over immutable local source revisions."""
 import csv
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, localcontext
 import hashlib
 import io
 import re
@@ -17,14 +17,40 @@ ACTION_LABELS = {"csv_view": "应用 CSV 筛选和汇总"}
 MAX_ROWS = 5000
 VISIBLE_ROWS = 80
 EVIDENCE_PER_ROW = 20
+_CHART_PRECISION_NOTE = "\n图表无法保留这些数值的精度；请查看下方明细和原始依据。"
 _FIELDS = ("group", "value", "subtract", "target", "filter", "equals", "bucket", "currencyUnit")
 _COLUMN_FIELDS = _FIELDS[:5]
 _CURRENCY = re.compile(r"[(（](万元|元)[)）]$")
 _CURRENCY_SCALE = {"元": Decimal(1), "万元": Decimal(10000)}
+# Only recognized unit suffixes count: parentheses can also contain ordinary
+# qualifiers such as （实际） and （计划）. Aliases use the same scale; different
+# scales are not automatically converted (except the established currency path).
+_UNIT_SUFFIX = re.compile(r"(?:\(([^()]+)\)|（([^（）]+)）)$")
+_UNIT_ALIASES = {
+    alias: group[0]
+    for group in (
+        ("千克", "公斤", "kg"), ("克", "g"), ("毫克", "mg"), ("吨", "t"),
+        ("米", "m"), ("厘米", "cm"), ("毫米", "mm"), ("千米", "公里", "km"),
+        ("平方米", "平米", "m²", "m2"), ("立方米", "m³", "m3"),
+        ("升", "L", "l"), ("毫升", "mL", "ml"),
+        ("瓦", "W"), ("千瓦", "kW"), ("兆瓦", "MW"),
+        ("千瓦时", "度电", "kWh"), ("兆瓦时", "MWh"),
+        ("秒", "s"), ("分钟", "min"), ("小时", "h"), ("天", "d"),
+        ("%", "％", "百分比"), ("百分点", "pp"),
+        ("元",), ("万元",), ("亿元",), ("美元", "USD"), ("欧元", "EUR"),
+    )
+    for alias in group
+}
 _INTERVALS = {"5", "10", "15", "30", "60"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
-_TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})", re.ASCII)
+# fromisoformat normalizes invalid offsets such as +00:99 into +01:39.
+# Validate the offset before interpreting timestamps or assigning UTC windows.
+_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
+    r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", re.ASCII,
+)
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]{1,14}(?:\.[0-9]{1,6})?|\.[0-9]{1,6})", re.ASCII)
+_GROUPED_DECIMAL = re.compile(r"[+-]?[0-9]{1,3}(?:,[0-9]{3}){1,4}(?:\.[0-9]{1,6})?", re.ASCII)
 _REVISION = re.compile(r"(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?", re.I)
 
 
@@ -45,7 +71,7 @@ def _read(raw):
         raise UserError("CSV 包含无效的空字符。")
     try:
         reader = csv.reader(io.StringIO(text, newline=""), strict=True)
-        header = [item.strip() for item in next(reader, [])]
+        header = [item.strip() for item in next((row for row in reader if row), [])]
         if (not 1 <= len(header) <= 20 or len(set(header)) != len(header)
                 or any(not value or len(value) > 60 or any(ord(ch) < 32 for ch in value) for value in header)):
             raise UserError("CSV 首行必须是 1 至 20 个不同的非空列名，每个最多 60 字。")
@@ -103,6 +129,15 @@ def _options(args, header):
     if ((currency_columns and len(currency_columns) != len(amounts))
             or (result["currencyUnit"] and (result["currencyUnit"] not in _CURRENCY_SCALE or not currency_columns))):
         raise UserError("金额换算只用于明确标为（元）或（万元）的金额列；不能混用未知单位。")
+    if len(amounts) > 1 and not currency_columns:
+        declared = {}
+        for column in amounts:
+            match = _UNIT_SUFFIX.search(column)
+            if match is not None and (unit := _UNIT_ALIASES.get((match[1] or match[2]).strip())):
+                declared[column] = unit
+        if len(set(declared.values())) > 1:
+            columns = "、".join(f"「{column}」" for column in declared)
+            raise UserError(f"{columns}的单位不同。请先统一单位，再扣减或对照。")
     return result
 
 
@@ -159,10 +194,28 @@ def _format(value):
     return raw.rstrip("0").rstrip(".") if "." in raw else raw
 
 
+def _chart_values(values):
+    # The browser draws double-precision numbers, while the workbench table
+    # retains exact decimal strings. Do not silently round chart values on handoff.
+    result = []
+    for value in values:
+        plotted = None if value is None else float(value)
+        if plotted is not None and Decimal(str(plotted)) != value:
+            return None
+        result.append(plotted)
+    return result
+
+
 def _number(value, column, line):
     value = value.strip()
     if not value:
         return None
+    # Values pasted from reports can use the mathematical minus. Normalize
+    # only the leading sign for arithmetic; original cells remain unchanged.
+    if value.startswith("−"):
+        value = "-" + value[1:]
+    if _GROUPED_DECIMAL.fullmatch(value):
+        value = value.replace(",", "")
     if not _DECIMAL.fullmatch(value):
         raise UserError(f"第 {line} 行「{column}」不是受支持的十进制数；本次未生成汇总。")
     return Decimal(value)
@@ -191,6 +244,32 @@ def _trim(value, limit=180):
     return value if len(value) <= limit else value[:limit - 1] + "…"
 
 
+def _group_labels(categories, blank_label):
+    """Disambiguate visually colliding elisions without changing source keys."""
+    limit, tail = 60, 12
+    labels = {category: _trim(category, limit) if category else blank_label for category in categories}
+    collisions = Counter(labels.values())
+    used = set(labels.values())
+    for category, label in labels.items():
+        if len(category) <= limit or collisions[label] < 2:
+            continue
+        suffix = ""
+        index = 1
+        while True:
+            prefix = limit - tail - len(suffix) - 1
+            candidate = f"{category[:prefix]}…{category[-tail:]}{suffix}"
+            if candidate not in used:
+                break
+            suffix = f"（{index}）"
+            index += 1
+        used.add(candidate)
+        labels[category] = candidate
+    return labels
+
+
+# Coordinates have at most three significant integer digits after the
+# Decimal range check, so GPS fractions can retain up to twelve places.
+_COORDINATE = re.compile(r"[+-]?(?:[0-9]{1,14}(?:\.[0-9]{1,12})?|\.[0-9]{1,12})", re.ASCII)
 _LATITUDE = {"lat", "latitude", "纬度", "北纬"}
 _LONGITUDE = {"lon", "lng", "long", "longitude", "经度", "东经"}
 _LOCATION_LABEL = {"name", "label", "site", "名称", "站点", "站点名称", "项目", "项目名称"}
@@ -214,11 +293,35 @@ def _geo_rows(headers, visible):
         if not x or not y:
             unlocated.append({"rowKey": key, "label": label, "reason": "missing"})
             continue
-        if not _DECIMAL.fullmatch(x) or not _DECIMAL.fullmatch(y) or abs(Decimal(x)) > 180 or abs(Decimal(y)) > 90:
+        if (not _COORDINATE.fullmatch(x) or not _COORDINATE.fullmatch(y)
+                or abs(Decimal(x)) > 180 or abs(Decimal(y)) > 90):
             unlocated.append({"rowKey": key, "label": label, "reason": "invalid"})
             continue
         points.append({"rowKey": key, "label": label, "longitude": float(x), "latitude": float(y)})
     return {"points": points, "unlocated": unlocated}
+
+
+def _calculation_evidence(records, evidence):
+    """Show contributing rows before context-only rows, covering both totals."""
+    usable = [record for record in records if record[2] or record[3]]
+    selected = (usable or records)[:EVIDENCE_PER_ROW]
+    # A sparse target or actual measure can fall outside the evidence limit.
+    # Keep one contributor for each reported metric whenever possible.
+    for field in (2, 3):
+        if selected and not any(record[field] for record in selected):
+            witness = next((record for record in usable if record[field]), None)
+            if witness is not None:
+                selected[-1] = witness
+    return [evidence(line, cells) for line, cells, _, _ in sorted(selected, key=lambda row: row[0])]
+
+
+def complete_group_snapshot(snapshot):
+    """Only compare a complete group result, including a full-size untruncated page."""
+    displayed = len(snapshot["rows"])
+    total = snapshot.get("state", {}).get("csv", {}).get("groupCount")
+    # Older versions did not record a count. A smaller page remains safe;
+    # a full legacy page may still have excluded additional groups.
+    return displayed < VISIBLE_ROWS if total is None else total == displayed
 
 
 def _time_buckets(filtered, indices, options, fields, summary, evidence):
@@ -245,27 +348,39 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
             if value is not None:
                 entry["sum"] += value
                 entry["count"] += 1
-            entry["sources"].append((line, cells))
+            entry["sources"].append((line, cells, value is not None, False))
     except UserError as exc:
         return {"status": "failed", "columns": [], "rows": [], "state": fields, "summary": str(exc)}
+
+    fields["csv"]["groupCount"] = len(windows)
+    decimals = 6
+    if currency:
+        source_unit = _CURRENCY.search(measure)[1]
+        decimals += max(0, _CURRENCY_SCALE[currency].adjusted() - _CURRENCY_SCALE[source_unit].adjusted())
+    quantum = Decimal(1).scaleb(-decimals)
 
     rows, labels, averages = [], [], []
     for start, entry in sorted(windows.items())[:VISIBLE_ROWS]:
         label = start.isoformat(timespec="minutes").replace("T", " ").replace("+00:00", "Z")
-        value = (entry["sum"] / entry["count"]).quantize(Decimal("0.000001")) if entry["count"] else None
+        average = entry["sum"] / entry["count"] if entry["count"] else None
+        value = average.quantize(quantum) if average is not None else None
+        # Window division can add decimal places beyond even the scaled input.
+        # Keep a small signed observation distinct from a true measured zero.
+        if average and not value:
+            value = average.quantize(Decimal(1).scaleb(average.adjusted() - 1))
         labels.append(label)
-        averages.append(float(value) if value is not None else None)
+        averages.append(value)
         rows.append({"key": hashlib.sha256(label.encode()).hexdigest(),
                      "values": {"group": label, "value": _format(value) if value is not None else "—",
                                 "count": str(entry["count"])},
-                     "evidence": [evidence(line, cells) for line, cells in entry["sources"][:EVIDENCE_PER_ROW]]})
+                     "evidence": _calculation_evidence(entry["sources"], evidence)})
     label_measure = _amount_label(measure, currency)
     summary += f"\n每 {minutes} 分钟 · {len(windows)} 个窗口 · 按 UTC 窗口起点分组，计算「{label_measure}」平均值。"
     summary += "\n无样本的窗口不填补；空数值不作为零。"
     if len(windows) > len(rows):
         summary += f" 仅显示前 {len(rows)} 个窗口。"
     if any(len(entry["sources"]) > EVIDENCE_PER_ROW for entry in windows.values()):
-        summary += f" 每组展示前 {EVIDENCE_PER_ROW} 条依据；完整内容见原始 CSV。"
+        summary += f" 每组最多展示 {EVIDENCE_PER_ROW} 条依据，优先展示参与计算的原始行；完整内容见原始 CSV。"
     result = {"state": fields, "rows": rows, "summary": summary,
               "columns": [{"key": k, "label": v} for k, v in
                           [("group", "窗口起点（UTC）"), ("value", f"{label_measure}平均值"), ("count", "样本数")]]}
@@ -277,12 +392,16 @@ def _time_buckets(filtered, indices, options, fields, summary, evidence):
             "bucketMinutes": minutes,
         }
     if 2 <= len(rows) <= 24 and any(value is not None for value in averages):
+        values = _chart_values(averages)
+        if values is None:
+            result["summary"] += _CHART_PRECISION_NOTE
+            return result
         # Bars do not imply a continuous value across intervals with no observations.
         result["visual"] = {"type": "panel", "title": "分时均值", "layout": {
             "type": "chart", "kind": "bar", "title": "分时均值", "x": {"label": "窗口起点（UTC）"},
             "y": {"label": _trim(_CURRENCY.sub("", measure) if currency else measure, 24),
                   **({"unit": currency} if currency else {})}, "categories": labels,
-            "series": [{"label": "平均值", "values": averages}], "select": "point"}}
+            "series": [{"label": "平均值", "values": values}], "select": "point"}}
         result["visualEvidence"] = [{"path": "", "index": i, "rowKey": row["key"]} for i, row in enumerate(rows)]
     return result
 
@@ -305,10 +424,21 @@ def project(sources, selection, read):
         if refs:
             fields["batchRefs"] = list(refs)
 
-    def evidence(line, cells):
-        bits = (f"{key}：{_trim(cells[indices[key]], 72)}" for key in headers)
+    def evidence(line, cells, priority=()):
+        # Give every selected field room before showing supplementary columns.
+        # With at most five bounded headers this leaves enough for each exact
+        # numeric input, even on a wide row full of long comments.
+        maximum = 520
+        share = (maximum - 3 * (len(priority) - 1)) // len(priority) if priority else maximum
+        bits = [f"{key}：{_trim(cells[indices[key]], min(72, share - len(key) - 1))}" for key in priority]
+        bits.extend(f"{key}：{_trim(cells[indices[key]], 72)}" for key in headers if key not in priority)
         return {"label": resource["name"], "locator": f"CSV 第 {line} 行",
-                "resource": resource, "sha256": source["sha256"], "excerpt": _trim(" · ".join(bits), 520)}
+                "resource": resource, "sha256": source["sha256"], "excerpt": _trim(" · ".join(bits), maximum)}
+
+    calculation_columns = tuple(dict.fromkeys(key for key in (group, measure, subtract, target, filter_col) if key))
+
+    def computed_evidence(line, cells):
+        return evidence(line, cells, calculation_columns)
 
     binding_names = [name for name in headers if name.casefold() in {"关联材料", "material_file"}]
     material_column = indices[binding_names[0]] if len(binding_names) == 1 else None
@@ -333,11 +463,13 @@ def project(sources, selection, read):
     base_summary = f"{resource['name']} · {len(filtered)} / {len(input_rows)} 行"
     if filter_col:
         base_summary += f" · {filter_col} = {equal or '（空白）'}"
-    if not measure or not filtered:
+    if not filtered:
+        base_summary += "\n没有匹配的记录。"
+    if not measure:
         cols = [{"key": f"c{i}", "label": label} for i, label in enumerate(headers)]
         rows = [{"key": f"line_{line}", "values": {f"c{i}": _trim(value) or "—" for i, value in enumerate(values)},
                  "evidence": raw_evidence(line, values)} for line, values in filtered[:VISIBLE_ROWS]]
-        result = base_summary + ("\n没有匹配的记录。" if not filtered else "\n原始视图，尚未汇总。")
+        result = base_summary + ("\n原始视图，尚未汇总。" if filtered else "")
         if len(filtered) > len(rows):
             result += f" 界面显示前 {len(rows)} 行，完整内容见原始 CSV。"
         geo = _geo_rows(headers, filtered[:VISIBLE_ROWS]) if not measure and rows else None
@@ -345,7 +477,7 @@ def project(sources, selection, read):
                 **({"geography": geo} if geo is not None else {})}
 
     if options["bucket"]:
-        return _time_buckets(filtered, indices, options, fields, base_summary, evidence)
+        return _time_buckets(filtered, indices, options, fields, base_summary, computed_evidence)
 
     currency = _currency_unit(options)
     buckets = defaultdict(lambda: {"amount": Decimal(0), "plan": Decimal(0), "count": 0, "plans": 0, "rows": []})
@@ -357,13 +489,14 @@ def project(sources, selection, read):
             offset = _amount(cells[indices[subtract]], subtract, line, currency) if subtract else Decimal(0)
             planned = _amount(cells[indices[target]], target, line, currency) if target else None
             # A blank operand is unknown, never an implicit zero.
-            if actual is not None and offset is not None:
+            contributes = actual is not None and offset is not None
+            if contributes:
                 b["amount"] += actual - offset
                 b["count"] += 1
             if planned is not None:
                 b["plan"] += planned
                 b["plans"] += 1
-            b["rows"].append((line, cells))
+            b["rows"].append((line, cells, contributes, planned is not None))
     except UserError as exc:
         return {"status": "failed", "columns": [], "rows": [], "state": fields, "summary": str(exc)}
     displayed_measure, displayed_subtract, displayed_target = (
@@ -373,34 +506,61 @@ def project(sources, selection, read):
     total_target = sum((b["plan"] for b in buckets.values()), Decimal(0))
     inputs = sum(b["count"] for b in buckets.values())
     target_inputs = sum(b["plans"] for b in buckets.values())
+    fields["csv"]["groupCount"] = len(buckets)
+    blank_label = "（空白）"
+    if group and "" in buckets and blank_label in buckets:
+        # A fixed missing-value label can also be a legitimate CSV value.
+        # Keep the literal group untouched and choose one name for the table
+        # and chart from outside the current set of source categories.
+        blank_label = "（空白单元格）"
+        index = 2
+        while blank_label in buckets:
+            blank_label = f"（空白单元格 {index}）"
+            index += 1
     rows = []
-    for category, b in list(buckets.items())[:VISIBLE_ROWS]:
-        label = (_trim(category, 60) or "（空白）") if group else "全部"
+    visible = list(buckets.items())[:VISIBLE_ROWS]
+    labels = _group_labels([category for category, _ in visible], blank_label) if group else {}
+    for category, b in visible:
+        label = labels.get(category, "全部")
         row = {"group": label, "value": _format(b["amount"]) if b["count"] else "—",
                "count": str(b["count"])}
         if target:
             row["target"] = _format(b["plan"]) if b["plans"] else "—"
         rows.append({"key": hashlib.sha256(category.encode()).hexdigest(), "values": row,
-                     "evidence": [evidence(line, cells) for line, cells in b["rows"][:EVIDENCE_PER_ROW]]})
+                     "evidence": _calculation_evidence(b["rows"], computed_evidence)})
     summary = f"{base_summary}\n{metric}合计：{_format(total) if inputs else '—'}"
     if target:
         summary += f" · {displayed_target}合计：{_format(total_target) if target_inputs else '—'}"
         if inputs == len(filtered) == target_inputs and total_target != 0:
-            summary += f" · 比值：{_format((total * 100 / total_target).quantize(Decimal('0.01')))}%"
+            # A small but valid target after currency conversion can produce a
+            # percentage wider than the default Decimal context allows.
+            # This covers the bounded CSV inputs and retains two-decimal percentage rounding.
+            with localcontext() as context:
+                context.prec = 80
+                ratio = (total * 100 / total_target).quantize(Decimal("0.01"))
+            summary += f" · 比值：{_format(ratio)}%"
+        elif filtered and target_inputs == len(filtered) and total_target == 0:
+            summary += "\n对照合计为零，不计算比值。"
     if inputs < len(filtered) or (target and target_inputs < len(filtered)):
         summary += "\n缺失值不计入各自的合计；有缺值时不计算比值。"
     if len(buckets) > len(rows):
         summary += f"\n界面列出前 {len(rows)} 组；合计按全部匹配行。"
     if any(len(b["rows"]) > EVIDENCE_PER_ROW for b in buckets.values()):
-        summary += f"\n每组列出前 {EVIDENCE_PER_ROW} 条依据；完整内容见原始 CSV。"
+        summary += f"\n每组最多展示 {EVIDENCE_PER_ROW} 条依据，优先展示参与计算的原始行；完整内容见原始 CSV。"
     result = {"columns": [{"key": k, "label": v} for k, v in
                           [("group", group or "范围"), ("value", _trim(metric, 100)),
                            *((("target", displayed_target),) if target else ()), ("count", "参与计算行数")]],
               "rows": rows, "summary": summary, "state": fields}
-    names = [category or "（空白）" for category in buckets]
-    if (group and 2 <= len(buckets) <= 24 and inputs and len(names) == len(set(names))
+    names = [category or blank_label for category in buckets]
+    if (group and 2 <= len(buckets) <= 24 and (inputs or target_inputs) and len(names) == len(set(names))
             and all(len(name) <= 40 for name in names)):
-        valid = list(buckets.values())
+        totals = _chart_values(b["amount"] if b["count"] else None for b in buckets.values())
+        targets = (_chart_values(b["plan"] if b["plans"] else None for b in buckets.values())
+                   if target else [])
+        if totals is None or targets is None:
+            result["summary"] += _CHART_PRECISION_NOTE
+            return result
+
         def chart_label(column):
             return _CURRENCY.sub("", column) if currency else column
 
@@ -408,13 +568,16 @@ def project(sources, selection, read):
         if subtract:
             metric_label += f" − {chart_label(subtract)}"
         series = [{"label": _trim(f"汇总 · {metric_label}", 60) if target else "汇总",
-                   "values": [float(b["amount"]) if b["count"] else None for b in valid]}]
+                   "values": totals}]
         if target:
             series.append({"label": _trim(f"对照 · {chart_label(target)}", 60),
-                           "values": [float(b["plan"]) if b["plans"] else None for b in valid]})
+                           "values": targets})
+        # When one measured column is plotted, keep its declared header: a
+        # label such as 负荷（兆瓦） must not become the unitless “数值”.
+        axis_label = metric_label if not target and not subtract else "数值"
         result["visual"] = {"type": "panel", "title": "分组汇总", "layout": {
             "type": "chart", "kind": "bar", "x": {"label": group},
-            "y": {"label": "数值", **({"unit": currency} if currency else {})}, "categories": names, "series": series, "select": "point"}}
+            "y": {"label": axis_label, **({"unit": currency} if currency else {})}, "categories": names, "series": series, "select": "point"}}
         result["visualEvidence"] = [{"path": "", "index": index, "rowKey": row["key"]}
                                     for index, row in enumerate(rows)]
     return result

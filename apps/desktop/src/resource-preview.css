@@ -79,10 +79,10 @@
 }
 .scene-grid > .resource-panel { grid-area: base; }
 .scene-grid[data-placement="compare"] {
-  grid: "base preview" minmax(0, 1fr) / minmax(380px, 1fr) minmax(360px, min(var(--preview-share), calc(100% - 380px)));
+  grid: "base preview" minmax(0, 1fr) / minmax(var(--split-base-min), 1fr) minmax(var(--split-preview-min), min(var(--preview-share), calc(100% - var(--split-base-min))));
 }
 .scene-grid[data-placement="stack"] {
-  grid: "base" minmax(200px, 1fr) "preview" minmax(250px, min(var(--preview-share), calc(100% - 200px))) / minmax(0, 1fr);
+  grid: "base" minmax(var(--split-base-min), 1fr) "preview" minmax(var(--split-preview-min), min(var(--preview-share), calc(100% - var(--split-base-min)))) / minmax(0, 1fr);
 }
 .scene-grid[data-placement] > .resource-panel { grid-area: preview; }
 .scene-grid[data-placement="compare"] > .resource-panel { border-inline-start: 1px solid var(--group-divider); }
@@ -99,12 +99,12 @@
 .scene-divider {
   position: absolute; z-index: 2; touch-action: none; outline-offset: -2px;
   cursor: col-resize; inset-block: 0;
-  inset-inline-end: max(360px, min(var(--preview-share), calc(100% - 380px)));
+  inset-inline-end: max(var(--split-preview-min), min(var(--preview-share), calc(100% - var(--split-base-min))));
   inline-size: 8px;
 }
 .scene-grid[data-placement="stack"] .scene-divider {
   cursor: row-resize; inset-inline: 0; inset-block-start: auto;
-  inset-block-end: max(250px, min(var(--preview-share), calc(100% - 200px)));
+  inset-block-end: max(var(--split-preview-min), min(var(--preview-share), calc(100% - var(--split-base-min))));
   inline-size: auto; block-size: 8px;
 }
 .scene-divider:is(:hover,:focus-visible,:active) {

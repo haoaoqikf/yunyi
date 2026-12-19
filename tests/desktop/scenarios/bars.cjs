@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -22,12 +23,18 @@ async function bars(page) {
   async function geometry(figure, top = 0) {
     return marks(figure).evaluateAll((nodes, top) => nodes.flatMap(node => {
       const {x,y,width,height} = node.getBBox();
-      return width > 2 && height > 2 && y >= top ? [{x,y,width,height,fill:node.getAttribute("fill")}] : [];
+      const raw = node.getAttribute("fill");
+      const gradient = /^url\(#([^)]*)\)$/.exec(raw ?? "");
+      const stops = gradient ? [...node.ownerSVGElement.querySelectorAll("linearGradient")]
+        .find(item => item.id === gradient[1])?.querySelectorAll("stop") : null;
+      const fill = stops?.[stops.length-1]?.getAttribute("stop-color") ?? raw;
+      const highlight = stops?.[0]?.getAttribute("stop-color");
+      return width > 2 && height > 2 && y >= top ? [{x,y,width,height,fill,highlight,gradient:!!gradient}] : [];
     }), top);
   }
   async function data(figure) {
     await figure.getByLabel("图表选项", {exact:true}).click();
-    await figure.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+    await figure.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
     return figure.getByRole("table",{name:"图表数据"});
   }
   async function before(title, count, legend = false) {
@@ -52,7 +59,37 @@ async function bars(page) {
     assert.match(columns[4].fill,/^(?:#d86615|rgba?\(216, ?102, ?21(?:, ?1)?\))$/i);
     await figure.getByRole("status").getByText("周五",{exact:true}).waitFor();
     assert(columns[4].height > columns[0].height);
+    assert(columns[4].gradient && columns[4].highlight !== columns[4].fill,
+      "主柱保留语义主色，高光在柱体内且不改变轮廓");
+    const expand = figure.getByRole("button",{name:"展开图表",exact:true});
+    const options = figure.getByRole("button",{name:"图表选项",exact:true});
+    const measure = async () => {
+      const right = await options.boundingBox(), card = await figure.boundingBox();
+      assert(right && card && await expand.count() === 0, "图表没有常驻展开按钮");
+      assert(right.width >= 36 && right.height >= 36);
+      assert(card.x+card.width-right.x-right.width >= 7, "按钮内收到卡片边缘以内");
+    };
+    await measure();
     await shot("B01-timeline",figure);
+    await options.hover();
+    await page.getByRole("tooltip",{name:"图表选项",exact:true}).waitFor();
+    await expandFigure(figure, true);
+    const preview = page.locator("aside.resource-panel");
+    await preview.getByRole("figure",{name:"专注时间",exact:true}).waitFor();
+    await preview.getByRole("button",{name:"收起",exact:true}).click();
+    assert(await options.evaluate(el=>el===document.activeElement),"收起后焦点回到原图表菜单");
+    await page.context().grantPermissions(["clipboard-read","clipboard-write"]);
+    await options.press("Enter");
+    await page.getByRole("menuitem",{name:"复制数据",exact:true}).press("Enter");
+    await figure.getByText("已复制数据",{exact:true}).waitFor();
+    const grid = await page.evaluate(()=>navigator.clipboard.readText());
+    assert(grid.includes("周五\t6"),"复制的是表格原值");
+    assert(!grid.includes("展开图表"));
+    assert.match(await figure.getByRole("status").innerText(), /周五.*6/s);
+    await page.setViewportSize({width:390,height:845});
+    await measure();
+    await page.setViewportSize({width:1440,height:960});
+    console.log("PASS chart header: one menu, keyboard expand, restored focus, data copy and narrow inset");
   }
   {
     const figure = await before("项目投入",3);
@@ -142,7 +179,7 @@ async function bars(page) {
   {
     const chart = await before("各仓发货量",4);
     const columns = await geometry(chart);
-    assert.deepEqual([...new Set(columns.map(item=>item.fill.toLowerCase()))].sort(),["rgb(102, 85, 217)","rgb(206, 197, 247)"]);
+    assert.deepEqual([...new Set(columns.map(item=>item.fill.toLowerCase()))].sort(),["rgb(206, 197, 247)","rgb(97, 85, 184)"]);
     await chart.getByText("东区",{exact:true}).first().waitFor();
     await shot("V2-bar",chart);
     await editor.fill("画一个饼图展示维修支出构成");
@@ -158,7 +195,15 @@ async function bars(page) {
     await wedges.nth(2).waitFor();
     assert.deepEqual((await wedges.evaluateAll(paths=>paths.map(path=>getComputedStyle(path).fill))).sort(),
       ["rgb(120, 104, 222)","rgb(121, 205, 173)","rgb(246, 184, 135)"].sort());
-    assert((await details.boundingBox()).x > (await pie.locator(".circular-plot").boundingBox()).x);
+    const ringWidth = await pie.evaluate(el => {
+      const style = getComputedStyle(el);
+      return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    });
+    const plotBox = await pie.locator(".circular-plot").boundingBox();
+    const detailsBox = await details.boundingBox();
+    if (ringWidth >= 480) assert(detailsBox.x > plotBox.x);
+    else assert(detailsBox.y >= plotBox.y + plotBox.height - 1,
+      "在较窄的图文卡中，即使是宽窗，饼图明细也按组件实际宽度纵排");
     await shot("V2-pie",pie);
     await page.setViewportSize({width:390,height:845});
     await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});

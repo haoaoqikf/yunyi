@@ -1,3 +1,4 @@
+const {openDiscoveries} = require("../support/discovery-view.cjs");
 const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -22,7 +23,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   // Open the history reader explicitly before using an older registered card.
   const showRecorded = async target => {
     if (await target.isVisible()) return;
-    await page.getByRole("button",{name:"对话记录",exact:true}).click();
+    { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
     await target.waitFor();
   };
   const openRecordedPdf = async () => {
@@ -76,26 +77,74 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   assert.equal(await slider(inChat).getAttribute("aria-valuetext"), "30 年");
   const graph = inChat.getByRole("figure", { name: "累计方案对比", exact: true });
   await graph.getByLabel("图表选项", { exact: true }).click();
-  await page.getByRole("menuitemcheckbox", { name: "数据", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "查看数据", exact: true }).click();
   const series = graph.getByRole("table", { name: "图表数据" });
   const selection = series.getByRole("row").nth(2).getByRole("button", { name: /^选择 .*60$/ });
-  await selection.click();
-  const selectedText = await graph.locator(".panel-selection").innerText();
-  assert.match(selectedText, /60/);
   const previousFocus = page.getByRole("button", { name: "移除界面焦点", exact: true });
   await previousFocus.waitFor();
-  await previousFocus.press("Enter");
-  await previousFocus.waitFor({ state: "detached" });
+  assert.match(await previousFocus.innerText(), /30 年/);
+  assert.doesNotMatch(await previousFocus.innerText(), /已选/);
+  // Widen the real 120 ms focus window just for this comparison; user and chart
+  // interactions still run through the production DOM and PanelShell.
+  const holdPanelFocus = () => page.evaluate(() => {
+    const schedule = window.setTimeout, cancel = window.clearTimeout;
+    let ticket = -1;
+    const pending = new Map();
+    window.__yunyiPendingFocus = pending;
+    window.setTimeout = (fn, delay, ...args) => {
+      if (delay !== 120 || typeof fn !== "function") return schedule(fn, delay, ...args);
+      const id = ticket--;
+      pending.set(id, () => fn(...args));
+      return id;
+    };
+    window.clearTimeout = id => { if (!pending.delete(id)) cancel(id); };
+    window.__yunyiReleaseFocus = () => {
+      window.setTimeout = schedule;
+      window.clearTimeout = cancel;
+      const callbacks = [...pending.values()];
+      pending.clear();
+      for (const callback of callbacks) callback();
+      window.__yunyiReleaseFocus = null;
+    };
+  });
+  const releasePanelFocus = () => page.evaluate(() => window.__yunyiReleaseFocus?.());
+  await holdPanelFocus();
+  try {
+    await selection.click();
+    assert.match(await graph.locator(".panel-selection").innerText(), /60/);
+    await page.waitForFunction(() => window.__yunyiPendingFocus.size > 0);
+    await previousFocus.press("Enter");
+    await previousFocus.waitFor({ state: "detached" });
+  } finally {
+    await releasePanelFocus();
+  }
+  await settle();
+  assert.equal(await previousFocus.count(), 0, "移除焦点后，迟到的选点不能重新挂回输入框");
   await selection.click();
   await previousFocus.waitFor(); // 主动再选同一点仍然是一次新的上下文选择。
-
+  assert.match(await previousFocus.innerText(), /已选.*60/);
   const command = "展开刚才的对比图";
   const probe = holdResponse(r => r.method === "chat.send" && r.params.text === command);
+  const nextSelection = series.getByRole("row").nth(3).getByRole("button", { name: /^选择 .*90$/ });
+  let selectedText;
+  await holdPanelFocus();
   try {
+    await nextSelection.focus();
+    await nextSelection.press("Enter");
+    await graph.locator(".panel-selection").filter({ hasText: /90/ }).waitFor();
+    selectedText = await graph.locator(".panel-selection").innerText();
+    await page.waitForFunction(() => window.__yunyiPendingFocus.size > 0);
     await send(command);
     const req = await probe.arrived;
     assert.equal(req.result?.presentation?.message, original.id, "对话指令只引用登记的原面板");
-  } finally { probe.release(); }
+    await previousFocus.waitFor({ state: "detached" });
+    await releasePanelFocus();
+    await settle();
+    assert.equal(await previousFocus.count(), 0, "发送后，迟到的选点不能重新挂回输入框");
+  } finally {
+    await releasePanelFocus();
+    probe.release();
+  }
   await comparison.waitFor();
   await slider(comparison).waitFor();
   assert.equal(await page.getByRole("slider", { name: "试算年限", exact: true }).count(), 1);
@@ -272,6 +321,10 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const [release] = changes;
   assert.match(release.title, /LumenMesh v?3\.1\.0/);
   assert.match(release.source.url, /^https:\/\/(?:example|other)\.test\/release-notes$/);
+  // The confirmation was opened from transcript; discoveries belong to the
+  // live answer plane, not to a historical timeline.
+  await page.getByRole("button", {name:"返回现场", exact:true}).click();
+  await openDiscoveries(page);
   const fillDiscovery = show(rail, `深入研究：${release.title}`);
   assert.equal(await editor.inputValue(), draft);
   assert.equal(await fillDiscovery.isDisabled(), true, "发现不能覆盖打开 PDF 前写的草稿");
@@ -287,11 +340,12 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const scoped = `${release.draft}\n只分析与 Windows 打包有关的变化`;
   await editor.fill(scoped);
   assert.equal(sends(), sentBeforeDiscovery, "选择发现、编辑范围都不自动发送");
+  await openDiscoveries(page);
   await show(rail, "全部忽略").click();
   await rail.waitFor({ state: "detached" });
   assert.equal(await editor.inputValue(), scoped, "忽略发现不能覆盖编辑中的草稿");
   assert.equal((await discoveryChanges()).length, 0);
-  assert.equal(await layout.getAttribute("data-discovery-visible"), null);
+  assert.equal(await layout.locator(".thread .discovery-panel").count(),0);
   await businessShot(page, "C09", "follow-up-ignored-editable-draft");
   fs.writeFileSync(path.join(data, "feed-replay"), "");
   await restart();
@@ -302,8 +356,10 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     "持久忽略按发布版本跨标题生效，不误伤真正的新版本");
   assert.ok(Date.parse(replayed[0].source.time) - Date.parse(release.source.time) > 23 * 3600e3,
     "常驻发布说明地址上的新版本必须使用自己的发布时间");
+  await openDiscoveries(page);
   await show(rail, `深入研究：${replayed[0].title}`).waitFor();
   await businessShot(page, "C09", "follow-up-replay-new-version-only");
+  await openDiscoveries(page);
   await show(rail, "全部忽略").click();
   await rail.waitFor({ state: "detached" });
   console.log("PASS C09 跨来源合并、取消不改文件、草稿只编辑不代发、重启重投旧新闻保持忽略且新版本可见");
@@ -489,7 +545,17 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
   await businessShot(page, "C01", "revoke-confirmation");
-  await revoke.getByRole("button", { name: "确认撤回" }).click();
+  const withdrawing = holdResponse(packet => packet.method === "surface.act"
+    && packet.params?.action === "revoke_all", {holdEvents:true});
+  try {
+    await revoke.getByRole("button", { name: "确认撤回" }).click();
+    const result = await withdrawing.arrived;
+    assert.equal(result.error,undefined);
+    assert(await revoke.getByRole("button",{name:"确认撤回",exact:true}).isDisabled());
+    assert.deepEqual(await revoke.getByRole("status").allInnerTexts(),["正在提交授权决定…"],
+      "本次已提交的撤回卡片应显示等待授权回执");
+    assert.equal(await revoke.getByText("15 分钟内未确认，此请求自动过期。",{exact:true}).count(),0);
+  } finally { withdrawing.release(); }
   await send("查看你的权限");
   await trust.getByText("未授权", { exact: true }).waitFor();
   await send("开启全局执行授权");
@@ -574,14 +640,14 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     await openRecordedPdf();
     await pdf.waitFor();
   } finally { navigation.release(); }
-  await waitFor(async () => (await timeline()).messages.some(message => message.body === "已请求展示历史记录。"));
+  await waitFor(async () => (await timeline()).messages.some(message => message.detail?.workspace_view === "history" && message.body === ""));
   await editor.fill("暂不发送");
   await enabled();
   await editor.clear();
   assert(await pdf.isVisible(), "在等待期间打开的 PDF 保有焦点");
   assert.equal(await history.count(), 0, "迟到的模型展示请求不打开历史页");
   await show(pdf,"收起").click();
-  await reply("已请求展示历史记录。");
+  assert.equal(await page.getByText("已请求展示历史记录。", {exact:true}).count(), 0);
   console.log("PASS 模型工具可展示任务，迟到的展示请求不能盖住手动打开的文档");
 
 }

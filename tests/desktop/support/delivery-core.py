@@ -21,15 +21,22 @@ if sys.platform != "win32":
 from yunyi_core import file_delivery, service
 from yunyi_core.agent import runtime, tools
 from yunyi_core.__main__ import main
+from local_fixture_network import install as protect_local_fixture
 
 
 class FixtureVault:
     """假供应商凭据，不接触用户 Windows 凭据。"""
     def __init__(self, _namespace):
-        pass
+        self.keys = {"delivery-test": "fixture-not-a-secret"}
 
     def get(self, key):
-        return "fixture-not-a-secret" if key == "delivery-test" else None
+        return self.keys.get(key)
+
+    def put(self, key, value):
+        if value:
+            self.keys[key] = value
+        else:
+            self.keys.pop(key, None)
 
 
 if __name__ == "__main__":
@@ -46,6 +53,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     data = args.data_dir.resolve(strict=True)
     assert data.parent.name.startswith("yunyi-delivery-")
+    protect_local_fixture()
     for key in list(os.environ):
         if key.lower() in {"all_proxy", "http_proxy", "https_proxy", "no_proxy"}:
             os.environ.pop(key, None)
@@ -108,6 +116,18 @@ if __name__ == "__main__":
                 out.write(target.name + "\n")
 
         tools.send2trash = fixture_trash
+
+    if not (args.discovery or args.discovery_value or args.global_surface or args.ceo_review):
+        from importlib import import_module
+
+        class LocalDeliveryService(service.Service):
+            def __init__(self, *args, **kwargs):
+                # Outside the explicit discovery fixtures, keep the controlled
+                # browser regressions local; do not start production RSS/search.
+                super().__init__(*args, **kwargs, discovery_feeds=(), discovery_explore=False)
+
+        service.Service = LocalDeliveryService
+        import_module("yunyi_core.__main__").Service = LocalDeliveryService
 
     if args.discovery or args.discovery_value or args.global_surface or args.ceo_review:
         from datetime import datetime, timedelta, timezone

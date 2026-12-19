@@ -1,13 +1,20 @@
+import { AcpButtons, executorLabel, useAcpStatus } from "./AcpTaskControls";
+import type { AcpExecutor } from "./client";
+import { figureAndSource, possibleFigureLayout } from "./figureLayoutIntent";
+import { possibleChartStyle } from "./chartStyleIntent";
+import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
+import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, type PeriodView } from "./panel/sharedPeriod";
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail } from "./Discovery";
 import { DiscoveryNotice } from "./DiscoveryNotice";
-import { useDiscoveryNotice } from "./discoveryNotice";
+import { useDiscoveryNotice } from "./useDiscoveryNotice";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
 import { useThreadResize } from "./threadResize";
+import { useFloatingEntry } from "./floatingEntry";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink, WebLinkContext } from "./webLink";
-import { boundedShare, contentCommand, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, opensChart, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
+import { boundedShare, contentCommand, contextualSources, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, opensChart, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
 import type { ReactNode } from "react";
 import {
   lazy,
@@ -21,6 +28,7 @@ import {
 } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { composerLimits } from "virtual:yunyi-protocol";
 import {
   call,
   errorText,
@@ -56,6 +64,7 @@ import {
   withPendingReplies,
 } from "./StreamingReply";
 import { MessageResources, ActiveResourcePreview } from "./Resources";
+import { resourceKey } from "./resource";
 import { PanelExpandContext } from "./panel/expand";
 import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./WorkspaceRoot";
@@ -63,7 +72,8 @@ import type { EvidenceLocation, StructuredSnapshot } from "./StructuredWorkspace
 import { jumpToPdfPage, readViewState } from "./viewState";
 import { referencesOpenTable, tableIntent, tableMonthIntent, workspaceIntent } from "./workspaceIntent";
 import { forgetExecutionLocation, initialWorkspace, readExecutionLocation, readPrimaryDocument, rememberExecutionLocation, rememberPrimaryDocument } from "./workspaceStartup";
-import { historicalIntent, WorkspaceHistory } from "./WorkspaceHistory";
+import { historicalIntent, WorkspaceHistory, type HistoryPresentation } from "./WorkspaceHistory";
+import { QuestionPreview, useHistoryQuestionBodies } from "./historyQuestionBodies";
 import { executionIntent, WorkspaceExecution, type WorkScene } from "./WorkspaceExecution";
 import { taskBoardIntent, WorkspaceTasks } from "./WorkspaceTasks";
 import { backgroundBoardIntent, WorkspaceBackground } from "./WorkspaceBackground";
@@ -73,6 +83,7 @@ import type { ResultArrangement } from "./design-system/components/ResultBlocks"
 import { IconButton } from "./design-system/components/IconButton";
 import { Textarea } from "./design-system/components/Textarea";
 import { Icon } from "./design-system/icons/Icon";
+import { readAttachmentReminders, resolveAttachmentReminders, writeAttachmentReminders } from "./composerAttachmentDraft";
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -94,10 +105,16 @@ function WorkDirectory({
   run: (fn: () => Promise<unknown>) => void;
 }) {
   const [dir, setDir] = useState(task.directory);
+  const [override, setOverride] = useState<AcpExecutor | "">("");
+  const controller = useAcpStatus(task.state !== "完成" && task.state !== "执行中");
+  const {status,pending,notice,act} = controller;
+  const executor = override || task.executor || "";
+  const agent = status?.agents.find(row=>row.id === executor);
+  const canStart = agent && agent.state !== "missing" && agent.state !== "login_required" && !pending;
   if (task.state === "完成") return null;
   return (
     <div className="task" id={`delegation-${task.id}`} tabIndex={-1}>
-      <strong>{task.goal}</strong> · {task.state}
+      <strong>{task.goal}</strong> · {task.state}{executor && <> · {executorLabel(executor)}</>}
       {task.state === "执行中" ? (
         <Button variant="bare" onClick={() => run(() => call("task.cancel", { id: task.id }))}>
           取消委托
@@ -106,9 +123,23 @@ function WorkDirectory({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => call("task.confirm", { id: task.id, directory: dir }));
+            if (executor && canStart) run(() => call("task.confirm", { id: task.id, directory: dir, executor }));
           }}
         >
+          <label>
+            本次执行器
+            <select value={executor} onChange={e=>setOverride(e.target.value as AcpExecutor | "")} disabled={Boolean(pending)}>
+              <option value="" disabled>选择执行器</option>
+              <option value="claude">Claude Code</option>
+              <option value="codex">Codex</option>
+            </select>
+          </label>
+          {executor && <>
+            <AcpButtons controller={controller} executor={executor} />
+            {status && status.default !== executor && <Button type="button" variant="quiet" disabled={Boolean(pending)}
+              onClick={()=>void act("acp.default",executor)}>设为默认执行器</Button>}
+          </>}
+          {(notice || pending) && <p role="status">{pending ?? notice}</p>}
           <label>
             工作目录
             <input
@@ -117,7 +148,7 @@ function WorkDirectory({
               onChange={(e) => setDir(e.target.value)}
             />
           </label>
-          <Button variant="bare">确认目录并执行</Button>
+          <Button variant="bare" disabled={!canStart}>确认目录并执行</Button>
         </form>
       )}
     </div>
@@ -140,7 +171,9 @@ interface ComposerDraft {
   preview: string;
 }
 
-const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const mib = 1024 * 1024;
+const encoder = new TextEncoder();
+const draftKey = "yunyi:composer-draft";
 
 function readDraft(file: File, kind: ComposerDraft["kind"]): Promise<ComposerDraft> {
   return new Promise((resolve, reject) => {
@@ -185,33 +218,76 @@ export default function App() {
   const suppressedReplies = useRef(new Set<number>());
   const sendingQuestion = inFlight > 0;
   const [data, setData] = useState(empty);
+  const historicalQuestions = useHistoryQuestionBodies();
   const [stream] = useState(() => new ReplyStream());
   const [settings, setSettings] = useState<SettingsData | null>(
     readCachedSettings,
   );
+  const [settingsReadFailed, setSettingsReadFailed] = useState(false);
+  const settingsRequest = useRef(0);
   const [panel, setPanel] = useState("对话");
   const [settingsOpened, setSettingsOpened] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
-  const toolbar = useRef<HTMLElement>(null);
+  const titlebarPalette = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (toolbar.current) return syncNativeTitlebar(toolbar.current);
+    if (titlebarPalette.current) return syncNativeTitlebar(titlebarPalette.current);
   }, []);
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
+  const panelFocusRevision = useRef(0);
+  const panelFocusPublisher = useMemo(() => ({
+    publish: setPanelFocus,
+    revision: () => panelFocusRevision.current,
+  }), []);
+  function clearPanelFocus() {
+    panelFocusRevision.current++;
+    setPanelFocus(null);
+  }
   const [input, setInput] = useState(() => {
-    try { return (sessionStorage.getItem("yunyi:composer-draft") ?? "").slice(0, 12000); }
+    try { return sessionStorage.getItem(draftKey) ?? ""; }
     catch { return ""; }
   });
+  const inputTooLarge = useMemo(() => input.length > composerLimits.inputBytes / 3
+    && encoder.encode(input).byteLength > composerLimits.inputBytes, [input]);
+  const [draftNotSaved, setDraftNotSaved] = useState(false);
   useEffect(() => {
     try {
-      if (input) sessionStorage.setItem("yunyi:composer-draft", input.slice(0, 12000));
-      else sessionStorage.removeItem("yunyi:composer-draft");
-    } catch { /* draft persistence must not interrupt composing */ }
+      if (input) sessionStorage.setItem(draftKey, input);
+      else sessionStorage.removeItem(draftKey);
+      setDraftNotSaved(false);
+    } catch {
+      // Avoid restoring a previous shorter version as if it were the whole draft.
+      try { sessionStorage.removeItem(draftKey); } catch { /* storage unavailable */ }
+      setDraftNotSaved(Boolean(input));
+    }
   }, [input]);
-  const [drafts, setDrafts] = useState<ComposerDraft[]>([]);
+  const [drafts, renderDrafts] = useState<ComposerDraft[]>([]);
+  const [missingDrafts, renderMissingDrafts] = useState(() => {
+    try { return readAttachmentReminders(sessionStorage); } catch { return []; }
+  });
+  const currentDrafts = useRef(drafts);
+  const currentMissingDrafts = useRef(missingDrafts);
+  function setDrafts(update: ComposerDraft[] | ((current: ComposerDraft[]) => ComposerDraft[])) {
+    currentDrafts.current = typeof update === "function" ? update(currentDrafts.current) : update;
+    renderDrafts(currentDrafts.current);
+  }
+  function setMissingDrafts(update: (current: typeof missingDrafts) => typeof missingDrafts) {
+    currentMissingDrafts.current = update(currentMissingDrafts.current);
+    renderMissingDrafts(currentMissingDrafts.current);
+  }
+  const [filesReading, setFilesReading] = useState(false);
+  const fileReadInProgress = useRef(false);
+  const pendingFileBatches = useRef<{ files: File[]; workspaceImage: boolean }[]>([]);
+  useLayoutEffect(() => {
+    try { writeAttachmentReminders(sessionStorage, [...drafts, ...missingDrafts]); }
+    catch { /* inaccessible session storage is not a composition failure */ }
+  }, [drafts, missingDrafts]);
   const composerRevision = useRef(0);
   const filePicker = useRef<HTMLInputElement>(null);
   const [notice, setNotice] = useState("");
+  const [parallelChildren, setParallelChildren] = useState(readParallelChildren);
+  const pendingParallel = useRef(parallelChildren);
+  const parallelOperations = useRef(new Set<string>());
   const [surfaceError, setSurfaceError] = useState<{ id: string; text: string } | null>(null);
   const [connection, setConnection] = useState<
     "starting" | "ready" | "offline"
@@ -246,17 +322,24 @@ export default function App() {
   const transcriptFromPreview = useRef(false);
   const [relatedReading, setRelatedReading] = useState<number>();
   const [submittedIntent, setSubmittedIntent] = useState<SubmittedIntent>();
+  const [periodViews, setPeriodViews] = useState<ReadonlyMap<number, PeriodView>>(new Map());
+  function setReplyPeriod(id: number, view: PeriodView) {
+    setPeriodViews(previous => new Map(previous).set(id, view));
+  }
   const [tableMonths, setTableMonths] = useState<ReadonlyMap<string, number>>(new Map());
-  const [tableFollow, setTableFollow] = useState<{key: string; text: string; after: number}>();
+  const [tableFollow, setTableFollow] = useState<{key: string; text: string; after: number; question?: number}>();
   const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
-  const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; visit: number }
+  const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; presentation?: HistoryPresentation; visit: number }
     | { kind: "tasks" } | { kind:"execution"; question:number } | { kind:"discoveries" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
-  const discoveryFromList = useRef(false);
+  const discoveryEntry = useRef<HTMLButtonElement>(null);
+  const discoveryReturn = useRef<string | undefined>(undefined);
   const beforeDiscoveries = useRef<typeof utility>(null);
-  const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number; trigger?: HTMLElement } | null>(null);
+  const discoveryPausedPreview = useRef(false);
+  const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number; trigger?: HTMLElement; returnToDiscoveryEntry?: boolean } | null>(null);
   const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
+  const conversationEntry = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const decisionPending = modals.length > 0 || (data.surfaces ?? []).some(requiresDecision);
   const startupCanPresent = useRef(false);
@@ -279,6 +362,9 @@ export default function App() {
   const [visiblePane,setVisiblePane] = useState<"content"|"preview">("preview");
   const switchOrigin = useRef<{analysis:boolean; preview:boolean; utility:typeof utility} | undefined>(undefined);
   const sceneGrid = useRef<HTMLDivElement>(null);
+  const sceneDivider = useRef<HTMLDivElement>(null);
+  const scenePanes = useRef<HTMLElement>(null);
+  const resizingFocus = useRef<HTMLElement | null>(null);
   const [dragShare,setDragShare] = useState<number>();
   const drag = useRef<{id:number;share:number} | undefined>(undefined);
   useLayoutEffect(() => {
@@ -286,6 +372,9 @@ export default function App() {
     if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
+      const focused = document.activeElement;
+      resizingFocus.current = focused instanceof HTMLElement &&
+        (focused === sceneDivider.current || scenePanes.current?.contains(focused)) ? focused : null;
       setSceneWidth(Math.round(entry.contentRect.width));
       setSceneHeight(Math.round(entry.contentRect.height));
     });
@@ -293,7 +382,14 @@ export default function App() {
     return () => observer.disconnect();
   },[]);
   const focusedPreview = Boolean(contentHost.session && (!utility || showUtilityResource));
-  const { invalidatePresentation, isPresentationCurrent, presentPanel } = contentHost;
+  const { invalidatePresentation, isPresentationCurrent, presentPanel, openWeb } = contentHost;
+  const hasUtility = Boolean(utility);
+  const openWebLink = useCallback((url: string) => {
+    // User-opened links from a utility have the same child-preview behavior
+    // as its file and evidence buttons, so returning keeps that surface.
+    if (hasUtility) setShowUtilityResource(true);
+    openWeb(url);
+  }, [hasUtility, openWeb]);
   const workspaceTaskRevision = useRef(0);
   function focusWorkspaceTask(task: WorkspaceTask | null) {
     workspaceTaskRevision.current++;
@@ -520,19 +616,20 @@ export default function App() {
   const pageEnd = useRef<number | null>(null);
   const windowStart = useRef(0);
   const retrying = useRef(new Set<number>());
+  const [pendingRetries, setPendingRetries] = useState<ReadonlySet<number>>(() => new Set());
   const [flowRetries, setFlowRetries] = useState<ReadonlySet<number>>(new Set());
   const keepHistory = useRef(false);
   const refresh = useCallback(async () => {
     const id = ++sequence.current;
     const seen = stream.revision;
-    const value = await call<TimelineData>("timeline", { at: pageEnd.current });
+    const value = await call<TimelineData>("timeline", { at: pageEnd.current, compact: true });
     const updated = new Map<number, ChatMessage>();
     if (keepHistory.current) {
       const start = value.messages[0]?.id ?? 0;
       // 最新页之外仍可有正在重试的原提问；各自读对应页，不能覆盖别的流。
       const olderPages = await Promise.all(Array.from(retrying.current)
         .filter(question => question < start)
-        .map(async question => ({ question, page: await call<TimelineData>("timeline", { at: question }) })));
+        .map(async question => ({ question, page: await call<TimelineData>("timeline", { at: question, compact: true }) })));
       for (const { question, page } of olderPages) {
         const message = page.messages.find(m => m.id === question);
         if (message) updated.set(question, message);
@@ -592,9 +689,17 @@ export default function App() {
     return value;
   }, [enqueue, rememberModal, stream]);
   const readSettings = useCallback(async () => {
-    const value = await call<SettingsData>("settings");
-    saveCachedSettings(value);
-    setSettings(value);
+    const request = ++settingsRequest.current;
+    setSettingsReadFailed(false);
+    try {
+      const value = await call<SettingsData>("settings");
+      if (request !== settingsRequest.current) return;
+      saveCachedSettings(value);
+      setSettings(value);
+    } catch (error) {
+      if (request === settingsRequest.current) setSettingsReadFailed(true);
+      throw error;
+    }
   }, []);
   const connect = useCallback(
     async (restart = false) => {
@@ -618,7 +723,7 @@ export default function App() {
   );
   useEffect(() => {
     if (panel === "设置" && online)
-      void readSettings().catch((e) => setNotice(errorText(e)));
+      void readSettings().catch(() => {});
   }, [online, panel, readSettings]);
   useEffect(() => {
     let active = true;
@@ -753,47 +858,74 @@ export default function App() {
     if (!saved || !restoreReadingAnchor(thread.current, saved)) followOutput();
   }, [data.messages, lastMessage?.status, followOutput, panel, focusedPreview, analysisView, utility, transcript]);
 
-  async function addFiles(files: File[]) {
-    if (!files.length) return;
+  async function readFileBatch(files: File[], workspaceImage: boolean) {
+    const ready = currentDrafts.current;
+    const missing = currentMissingDrafts.current;
     const analysisMedia = /\.(?:xlsx|csv|pdf|json)$/i;
-    const imageInWorkspace = taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input);
     const photoBatch = files.some(file => /\.json$/i.test(file.name))
-      || drafts.some(file => /\.json$/i.test(file.name)) || imageInWorkspace;
+      || [...ready, ...missing].some(file => /\.json$/i.test(file.name)) || workspaceImage;
     const analysis = files.filter(file => analysisMedia.test(file.name)
       || (photoBatch && /\.(?:png|jpe?g)$/i.test(file.name)));
     const images = files.filter(file => file.type.startsWith("image/") && !analysis.includes(file));
-    if (analysis.length && (images.length || drafts.some(draft => draft.kind === "image"))
-        || images.length && drafts.some(draft => draft.kind === "analysis")) {
-      setNotice("图片和分析材料请分开提交。");
-      return;
+    if (analysis.length && (images.length || ready.some(draft => draft.kind === "image"))
+        || images.length && ready.some(draft => draft.kind === "analysis")) {
+      return "图片和分析材料请分开提交。";
     }
     const kind = analysis.length ? "analysis" : "image";
     const selected = analysis.length ? analysis : images;
     const limit = analysis.length ? 12 : 4;
-    if (selected.length !== files.length || !selected.length || drafts.length + selected.length > limit) {
-      setNotice(analysis.length ? "一次最多添加 12 份分析材料。" : "请选择图片，或使用 XLSX、CSV、PDF、JSON 分析材料。");
-      return;
+    if (selected.length !== files.length || !selected.length) {
+      return "请选择图片，或使用 XLSX、CSV、PDF、JSON 分析材料。";
+    }
+    if (ready.length + selected.length > limit) return `一次最多添加 ${limit} ${kind === "image" ? "张图片" : "份分析材料"}。`;
+    const unresolved = resolveAttachmentReminders(missing, selected.map(file => ({
+      kind, name: file.name || "截图.png", size: file.size,
+    })));
+    if (ready.length + selected.length + unresolved.length > 12) {
+      return "请先移除不再需要的附件，再添加新文件。";
     }
     if (analysis.length && (analysis.some(file => file.size <= 0 || file.size > 5 * 1024 * 1024)
-        || [...drafts, ...analysis].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)) {
-      setNotice("分析材料单份最多 5 MB，合计最多 12 MB，不能为空。");
+        || [...ready, ...analysis].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)) {
+      return "分析材料单份最多 5 MB，合计最多 12 MB，不能为空。";
+    }
+    if (!analysis.length && images.some(file => !file.size || file.size > composerLimits.imageBytes)) {
+      return `图片不能为空，单张最多 ${composerLimits.imageBytes / mib} MB。`;
+    }
+    const next = await Promise.all(selected.map(file => readDraft(file, kind)));
+    composerRevision.current++;
+    setDrafts(current => [...current, ...next]);
+    setMissingDrafts(current => resolveAttachmentReminders(current, next));
+  }
+
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    // Paste can occur while the picker and send button are disabled. Keep its
+    // File objects in order until the current batch has finished reading.
+    if (files.length + pendingFileBatches.current.reduce((count, batch) => count + batch.files.length, 0) > 12) {
+      setNotice("最多同时排队读取 12 份附件，请减少文件或等当前附件读完。");
       return;
     }
-    if (!analysis.length && images.some(file => file.size > MAX_IMAGE_BYTES)) {
-      setNotice("单张图片须小于 12 MB。");
-      return;
-    }
+    pendingFileBatches.current.push({
+      files, workspaceImage: Boolean(taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input)),
+    });
+    composerRevision.current++;
+    if (fileReadInProgress.current) return;
+    fileReadInProgress.current = true;
+    setFilesReading(true);
+    setNotice("");
     try {
-      const next = await Promise.all(selected.map(file => readDraft(file, kind)));
-      composerRevision.current++;
-      setDrafts(current => {
-        if (current.some(file => file.kind !== kind) || current.length + next.length > limit) return current;
-        if (kind === "analysis" && [...current, ...next].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)
-          return current;
-        return [...current, ...next];
-      });
-    } catch (error) {
-      setNotice(errorText(error));
+      let batch;
+      while ((batch = pendingFileBatches.current.shift())) {
+        try {
+          const warning = await readFileBatch(batch.files, batch.workspaceImage);
+          if (warning) setNotice(warning);
+        } catch (error) {
+          setNotice(errorText(error));
+        }
+      }
+    } finally {
+      fileReadInProgress.current = false;
+      setFilesReading(false);
     }
   }
   function invalidateNavigation() {
@@ -839,22 +971,31 @@ export default function App() {
     setRestoredExecution(undefined);
   }
   function showDiscoveries() {
-    if (utility?.kind === "discoveries" || utility?.kind === "discovery" && discoveryFromList.current) return;
+    if (utility?.kind === "discoveries" || utility?.kind === "discovery") return;
     beforeDiscoveries.current = utility;
+    if (focusedPreview) {
+      discoveryPausedPreview.current = true;
+      contentHost.pausePreview();
+    }
     setRestoredExecution(undefined);
+    const fromDiscoveryControl = document.activeElement?.closest(".discovery-notice, [data-discovery-entry]");
     openUtility({kind:"discoveries"});
+    if (!utility && utilityPosition.current && fromDiscoveryControl) utilityPosition.current.returnToDiscoveryEntry = true;
   }
   function leaveDiscoveries() {
-    setShowUtilityResource(false);
-    setUtility(beforeDiscoveries.current);
+    const previous = beforeDiscoveries.current;
+    const resume = discoveryPausedPreview.current;
+    discoveryPausedPreview.current = false;
+    setShowUtilityResource(Boolean(previous && resume));
+    setUtility(previous);
     beforeDiscoveries.current = null;
+    if (resume) contentHost.resumePreview();
   }
   function closeUtility() { invalidateNavigation();
+    if (utility?.kind === "discovery") discoveryReturn.current = utility.item;
     if (utility?.kind === "discoveries") { leaveDiscoveries(); return; }
-    if (utility?.kind === "discovery" && discoveryFromList.current) {
-      discoveryFromList.current = false;
-      if (data.discovery?.items.length) setUtility({kind:"discoveries"});
-      else leaveDiscoveries();
+    if (utility?.kind === "discovery") {
+      setUtility({kind:"discoveries"});
       return;
     }
     if (utility?.kind === "execution") { rememberExecutionLocation(); setRestoredExecution(undefined); }
@@ -865,7 +1006,10 @@ export default function App() {
       rememberExecutionLocation(); setRestoredExecution(undefined);
     }
     beforeDiscoveries.current = null;
-    discoveryFromList.current = false;
+    if (discoveryPausedPreview.current) {
+      discoveryPausedPreview.current = false;
+      contentHost.discardParked();
+    }
     utilityPosition.current = null; setShowUtilityResource(false); setUtility(null);
   }
   function jumpFromUtility(id: number) {
@@ -877,11 +1021,22 @@ export default function App() {
   }
   useLayoutEffect(() => {
     if (utility || !utilityPosition.current) return;
-    const { anchor: previous, top, trigger } = utilityPosition.current;
+    const { anchor: previous, top, trigger, returnToDiscoveryEntry } = utilityPosition.current;
     utilityPosition.current = null;
     const view = thread.current;
     if (view && (!previous || !restoreReadingAnchor(view, previous))) view.scrollTop = top;
-    (trigger?.isConnected ? trigger : editor.current)?.focus({ preventScroll: true });
+    (trigger?.isConnected ? trigger : (returnToDiscoveryEntry && discoveryEntry.current) || editor.current)?.focus({ preventScroll: true });
+  }, [utility]);
+  useLayoutEffect(() => {
+    const id = discoveryReturn.current;
+    const root = layoutRoot.current;
+    if (utility?.kind !== "discoveries" || !root) return;
+    discoveryReturn.current = undefined;
+    const target = Array.from(root.querySelectorAll<HTMLElement>("[data-discovery-inspect]"))
+      .find(el => id && el.dataset.discoveryInspect === id && el.getClientRects().length);
+    const heading = Array.from(root.querySelectorAll<HTMLElement>("[data-discovery-heading]"))
+      .find(el => el.getClientRects().length);
+    (target ?? heading)?.focus({ preventScroll: true });
   }, [utility]);
   useEffect(() => {
     if (utility?.kind === "history" && decisionPending) setUtility(null);
@@ -892,10 +1047,6 @@ export default function App() {
       if (event.isComposing || event.defaultPrevented) return;
       if (event.key === "Escape" && utility && !focusedPreview) {
         event.preventDefault(); closeUtility();
-      } else if (online && !decisionPending && !event.repeat && event.code === "KeyH" &&
-                 (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
-        event.preventDefault();
-        if (utility?.kind !== "history") openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
       }
     };
     window.addEventListener("keydown", key);
@@ -908,7 +1059,7 @@ export default function App() {
   }
   function backToChat() {
     setPanel("对话");
-    requestAnimationFrame(() => settingsEntry.current?.focus());
+    requestAnimationFrame(() => settingsEntry.current?.focus({preventScroll: true}));
   }
   function changeAppearance(next: Appearance) {
     saveAppearance(next);
@@ -937,7 +1088,7 @@ export default function App() {
     setAnchor(null);
     setLoadingEarlier(true);
     try {
-      const older = await call<TimelineData>("timeline", { at: first.id - 1 });
+      const older = await call<TimelineData>("timeline", { at: first.id - 1, compact: true });
       if (pageEnd.current !== at || !keepHistory.current) return;
       restoreScroll.current = readAnchor(thread.current);
       setData((current) =>
@@ -978,7 +1129,7 @@ export default function App() {
       const snapshot = await refresh();
       if (changedId && keepHistory.current) {
         // 反馈或重试可能作用于最新一页以外的消息。
-        const updated = await call<TimelineData>("timeline", { at: changedId });
+        const updated = await call<TimelineData>("timeline", { at: changedId, compact: true });
         const changed = updated.messages.at(-1);
         if (changed?.id === changedId)
           setData((current) => ({
@@ -1013,16 +1164,21 @@ export default function App() {
       return false;
     }
   }, [refresh]);
-  async function retry(question: number) {
-    if (retrying.current.has(question)) return;
+  async function retry(question: number, inPlace = false) {
+    if (!online || retrying.current.has(question)) return;
     invalidatePresentation();
+    if (inPlace) {
+      setNotice("");
+      editor.current?.focus({preventScroll:true});
+    }
     const at = pageEnd.current;
     const submission = latestSubmission.current;
     const oldPage = at !== null || question < windowStart.current;
     retrying.current.add(question);
+    setPendingRetries(new Set(retrying.current));
     try {
       const result = await call<{ reply_id?: number }>("chat.retry", { id: question });
-      if (result.reply_id && oldPage && pageEnd.current === at && latestSubmission.current === submission) {
+      if (!inPlace && result.reply_id && oldPage && pageEnd.current === at && latestSubmission.current === submission) {
         if (at !== null) {
           keepHistory.current = false;
           pageEnd.current = result.reply_id;
@@ -1034,7 +1190,20 @@ export default function App() {
       setNotice(errorText(e));
     } finally {
       retrying.current.delete(question);
+      setPendingRetries(new Set(retrying.current));
     }
+  }
+  function retryFeedback(question: ChatMessage, inPlace = false) {
+    const pending = pendingRetries.has(question.id);
+    return <>
+      <span role="status">{pending ? "正在重试…" : question.detail.error
+        || (inPlace ? "这条追问没有完成。" : "这条回答没有完成。")}</span>{" "}
+      <Button variant={inPlace ? "quiet" : "bare"} type="button" disabled={!online || busy || pending}
+        aria-label={inPlace ? "重试当前追问" : undefined} onClick={() => void retry(question.id, inPlace)}>重试</Button>
+    </>;
+  }
+  function failedFollowUp(question: ChatMessage) {
+    return <div className="workspace-retry">{retryFeedback(question, true)}</div>;
   }
   async function retryFlowchart(id: number) {
     if (!online || flowRetries.has(id)) return;
@@ -1049,6 +1218,51 @@ export default function App() {
       setFlowRetries(current => new Set([...current].filter(active => active !== id)));
     }
   }
+  function storeParallel(children: ParallelChild[]) {
+    saveParallelChildren(children);
+    pendingParallel.current = children;
+    setParallelChildren(children);
+  }
+  function updateParallel(child: ParallelChild, record: SubmissionReceipt) {
+    const state: ParallelChild["state"] = record.state === "pending" ? "checking" : record.state;
+    const children = pendingParallel.current.map(item => item.key === child.key
+      ? { ...item, state, question: record.id } : item);
+    // Resolved, wholly successful groups should leave no extra interface.
+    storeParallel(children.every(item => item.state === "registered") ? [] : children);
+  }
+  async function resolveParallel(child: ParallelChild) {
+    const receipt = await call<SubmissionReceipt>("chat.submission_status", { submission_id: child.key });
+    updateParallel(child, receipt);
+  }
+  async function checkParallel(child: ParallelChild) {
+    if (!online || parallelOperations.current.has(child.key)) return;
+    parallelOperations.current.add(child.key);
+    try { await resolveParallel(child); }
+    catch { setNotice("暂时查不到这条任务是否已登记，原文已保留。连接后可重新核对。"); }
+    finally { parallelOperations.current.delete(child.key); }
+  }
+  async function sendParallel(child: ParallelChild) {
+    if (parallelOperations.current.has(child.key)) return;
+    parallelOperations.current.add(child.key);
+    setInFlight(count => count + 1);
+    try {
+      updateParallel(child, {state:"pending"});
+      const receipt = await call<ChatSendResult & {submission_pending?: boolean}>("chat.send", {
+        text: child.text, submission_id: child.key,
+        ...(child.workScene ? {work_scene_id:child.workScene} : {}),
+      });
+      if (receipt.id) updateParallel(child, {state:"registered", id:receipt.id});
+      else await resolveParallel(child);
+    } catch {
+      // Both a transport error before delivery and a lost reply after durable
+      // registration reach here. Only the core may disambiguate them.
+      try { await resolveParallel(child); }
+      catch { setNotice("暂时查不到这条任务是否已登记，原文已保留。连接后可重新核对。"); }
+    } finally {
+      parallelOperations.current.delete(child.key);
+      setInFlight(count => count - 1);
+    }
+  }
   function submitParallel(text: string, workScene?:number) {
     const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (!/^并行处理[：:]$/.test(lines[0] ?? "")) return false;
@@ -1059,6 +1273,19 @@ export default function App() {
     }
     if (drafts.length || focus || panelFocus) {
       setNotice("并行任务请分别注明材料；先清除当前附件或引用再发送。");
+      return true;
+    }
+    if (pendingParallel.current.length) {
+      setNotice("请先在下方处理上一批并行任务的未确认提交。");
+      return true;
+    }
+    let children: ParallelChild[];
+    try {
+      children = jobs.map(job => ({key:crypto.randomUUID(), text:job!, workScene, state:"checking"}));
+      storeParallel(children);
+    }
+    catch {
+      setNotice("无法保存并行提交的恢复信息。草稿保留，请缩短任务文字或逐条发送。");
       return true;
     }
     followTail.current = true;
@@ -1072,18 +1299,11 @@ export default function App() {
     setSubmittedIntent(undefined);
     setInput("");
     setNotice("");
-    setInFlight(count => count + jobs.length);
-    void Promise.allSettled(jobs.map(job => call<ChatSendResult>("chat.send", { text: job, ...(workScene ? {work_scene_id:workScene} : {}) })))
-      .then(async outcomes => {
-        const failures = outcomes.flatMap(outcome => outcome.status === "rejected"
-          ? [errorText(outcome.reason)] : []);
-        if (failures.length)
-          setNotice(`${failures.length} 项未收到正常回执：${failures[0]}。先查看任务面板；系统不会重新提交任何一项。`);
-        await refresh();
-      }).catch(error => setNotice(errorText(error)))
-      .finally(() => setInFlight(count => count - jobs.length));
+    void Promise.allSettled(children.map(sendParallel))
+      .then(() => refresh()).catch(error => setNotice(errorText(error)));
     return true;
   }
+
   function handleWorkspaceIntent(intent: NonNullable<ReturnType<typeof workspaceIntent>>) {
     composerRevision.current++;
     setInput("");
@@ -1093,8 +1313,31 @@ export default function App() {
       return;
     }
     if (intent.kind === "discoveries") {
-      if (data.discovery?.items.length) showDiscoveries();
-      else setNotice("眼下没有新的发现。");
+      showDiscoveries();
+      return;
+    }
+    if (intent.kind === "back") {
+      if (utility) {
+        if (showUtilityResource) dismissContent();
+        closeUtility();
+      } else if (transcript) showTranscript(false);
+      else if (focusedPreview) {
+        invalidateNavigation();
+        dismissContent();
+      } else if (pausedScene) resumeScene();
+      else if (rootWorkspace) exitAnalysisView();
+      else {
+        const current = foregroundQuestion(data.messages, submittedIntent);
+        const earlier = current && [...data.messages].reverse().find(message => message.role === "用户"
+          && message.id < current.id && !message.detail.navigation
+          && data.messages.some(reply => reply.reply_to === message.id && presentableReply(reply)));
+        if (earlier) {
+          invalidateNavigation();
+          setRelatedReading(undefined);
+          setSubmittedIntent({text:earlier.body,after:earlier.id-1,previous:earlier.id});
+          setStandby(false);
+        } else setNotice("没有更早的内容可返回。");
+      }
       return;
     }
     if (intent.kind === "conversation") {
@@ -1212,7 +1455,6 @@ export default function App() {
       return;
     }
     const [target] = matches;
-    const text = input.trim();
     openContentRequest(input.trim(), "table", "temporary", {kind:"resource",id:target.id,version:target.version});
   }
   function placeContent(target:ContentTarget, placement:Placement, automatic = false) {
@@ -1248,7 +1490,7 @@ export default function App() {
       if (result.target) {
         setStandby(false);
         setTranscript(false);
-        placeContent(result.target,result.placement ?? placement);
+        placeContent(result.target,placement === "temporary" ? result.placement ?? placement : placement);
       } else {
         setContentChoices(result.choices?.length ? {text,kind,placement,items:result.choices} : null);
         setNotice(result.notice || "找到多个可能目标，选一个在云仪里打开。");
@@ -1287,8 +1529,78 @@ export default function App() {
     contentHost.changeLayout(edit);
   }
 
-  function submit() {
+  function submit(skipChartStyle = false) {
+    if (inputTooLarge || missingDrafts.length || filesReading || fileReadInProgress.current) return;
     setContentChoices(null);
+    if (!skipChartStyle && !drafts.length && !decisionPending && online && !rootWorkspace && !utility
+        && !sendingQuestion) {
+      const opened = contentHost.panelPreview.open;
+      const scoped = opened && reading.some(message => message.id === opened.messageId) ? opened : undefined;
+      const focused = panelFocus && reading.some(message => message.id === panelFocus.message) ? panelFocus : undefined;
+      const reply = scoped?.messageId ?? focused?.message
+        ?? [...reading].reverse().find(message => message.role === "云仪" && message.status === "完成")?.id;
+      const figures = reply === undefined ? [] : reading.find(message => message.id === reply)?.detail.components ?? [];
+      const chartTitles = figures.filter(part => part.layout.type === "chart").map(part => part.title);
+      const compound = figureAndSource(input, chartTitles);
+      if (reply !== undefined && compound) {
+        const {figure, open} = compound;
+        const target = contextualTarget(open, data.messages, undefined, reply);
+        if (!target) {
+          setNotice("请给出具体的财报链接。当前图表和阅读位置已保留。");
+          return;
+        }
+        const placement = open.placement === "stack" ? "stack" : "compare";
+        const revision = composerRevision.current;
+        const ticket = invalidatePresentation();
+        const block = scoped?.block ?? focused?.block;
+        const current = () => composerRevision.current === revision && isPresentationCurrent(ticket);
+        setNotice("");
+        setInFlight(count => count + 1);
+        setPresentationWait({ticket,label:"正在调整图表和打开资料"});
+        void call<{target?:ContentTarget;notice?:string}>("workspace.open_content",{text:open.text,kind:open.kind,placement,target})
+          .then(async evidence => {
+            if (!current()) return;
+            if (!evidence.target) { setNotice(evidence.notice || "没有找到可打开的资料。"); return; }
+            const result = await call<{handled:boolean;notice?:string}>("chat.figure_layout",{
+              reply_id:reply,text:figure,...(block === undefined ? {} : {block}),
+            });
+            if (!current()) return;
+            if (!result.handled) { setNotice("请说出要调整的完整图表标题。"); return; }
+            composerRevision.current++;
+            setInput("");
+            setNotice("");
+            placeContent(evidence.target,placement);
+          }).catch(error=>{ if (current()) setNotice(errorText(error)); })
+          .finally(()=>{
+            setInFlight(count=>count-1);
+            setPresentationWait(value=>value?.ticket === ticket ? undefined : value);
+          });
+        return;
+      }
+      const figureEdit = possibleFigureLayout(input, chartTitles);
+      if (reply !== undefined && figures.length && (figureEdit || possibleChartStyle(input))) {
+        const revision = composerRevision.current;
+        const command = input;
+        const block = scoped?.block ?? focused?.block;
+        setNotice("");
+        setInFlight(count => count + 1);
+        void call<{handled:boolean; changed?: string[]; notice?:string}>(figureEdit ? "chat.figure_layout" : "chat.chart_style", {
+          reply_id: reply, text: command, ...(block === undefined ? {} : {block}),
+        }).then(result => {
+          if (composerRevision.current !== revision) return;
+          if (!result.handled) {
+            submit(true);
+            return;
+          }
+          composerRevision.current++;
+          setInput("");
+          setNotice(result.notice ?? (result.changed?.length ? `已更新配色：${result.changed.join("、")}。` : "图表已是这个配色。"));
+        }).catch(error => {
+          if (composerRevision.current === revision) setNotice(errorText(error));
+        }).finally(() => setInFlight(count => count - 1));
+        return;
+      }
+    }
     if (!drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
       const recent = readExecutionLocation()?.question;
@@ -1305,6 +1617,28 @@ export default function App() {
       setInput("");
       openUtility(background ? { kind: "background", visit: ++utilityVisit.current } : { kind: "tasks" });
       return;
+    }
+    if (!drafts.length && !decisionPending && !utility && !transcript && !rootWorkspace
+        && (!focusedPreview || joined)) {
+      const rangeYears = linkedRangeCommand(input);
+      const rangeQuarters = quarterRangeCommand(input);
+      if (rangeYears !== undefined || rangeQuarters !== undefined) {
+        const lastAnswer = [...reading].reverse().find(message => message.role === "云仪");
+        if (lastAnswer?.status === "完成") {
+          const detail = lastAnswer.detail;
+          const range = rangeYears !== undefined && linkedPeriods(detail.components ?? [])
+            ? {years: rangeYears || undefined}
+            : rangeQuarters !== undefined && canFilterQuarters(detail.components ?? [], detail.visual_plan)
+              ? {quarters: rangeQuarters || undefined} : null;
+          if (range) {
+            composerRevision.current++;
+            setReplyPeriod(lastAnswer.id, {...periodViews.get(lastAnswer.id), ...range});
+            setInput("");
+            setNotice("");
+            return;
+          }
+        }
+      }
     }
     const viewedTable = !drafts.length && !decisionPending && online ? activeTable() : undefined;
     const months = viewedTable ? tableMonthIntent(input) : undefined;
@@ -1338,9 +1672,14 @@ export default function App() {
         setNotice("请给出要外开的网页链接，或点网页预览里的「在浏览器中打开」。");
         return;
       }
+      const text = input;
+      const revision = ++composerRevision.current;
       setInput("");
       setNotice("");
-      void openExternal(url).catch(error=>setNotice(errorText(error)));
+      void openExternal(url).catch(error => {
+        if (composerRevision.current === revision) setInput(draft => draft || text);
+        setNotice(errorText(error));
+      });
       return;
     }
     const open = !drafts.length ? contentCommand(input) : null;
@@ -1355,7 +1694,52 @@ export default function App() {
         if (open.placement === "compare" || open.placement === "stack") changeContentLayout(open.placement);
         return;
       }
-      const explicit = contextualTarget(open, data.messages, current, anchor ?? undefined);
+      const focusedResult = rootWorkspace?.snapshot.id;
+      const sourceMessage = focusedResult !== undefined && data.messages.some(message => message.id === focusedResult && message.role === "云仪")
+        ? focusedResult : anchor ?? ([...reading].reverse().find(message => message.role === "云仪" && message.status === "完成")?.id);
+      // A structured workbench's original is its evidence, never its exported
+      // internal snapshot. Prefer evidence from the current version.
+      const structuredSource = !open.url && open.kind === "source" && open.recent
+        && rootWorkspace?.kind === "structured" ? rootWorkspace.snapshot : undefined;
+      const sources = new Map<string,ResourceReference>();
+      if (structuredSource) {
+        for (const item of [...(structuredSource.evidence ?? []), ...structuredSource.rows.flatMap(row => row.evidence)]) {
+          const ref = item.resource;
+          if (ref && ["web", "pdf", "document", "code"].includes(ref.kind)) sources.set(resourceKey(ref), ref);
+        }
+        // Empty-result CSV workbenches still have their registered original attachment.
+        if (!sources.size && structuredSource.domain === "csv")
+          for (const ref of data.messages.find(message => message.id === structuredSource.id)?.resources ?? [])
+            if (/\.(?:csv|xlsx)$/i.test(ref.name)) sources.set(resourceKey(ref), ref);
+      }
+      const evidenceOptions = Array.from(sources.values(), resource => ({
+        target:{kind:"resource" as const,resource},label:resource.name,source:structuredSource!.id,
+      }));
+      const explicit = structuredSource ? (evidenceOptions.length === 1 ? {
+        kind:"resource" as const,id:evidenceOptions[0].target.resource.id,version:evidenceOptions[0].target.resource.version,
+      } : undefined) : contextualTarget(open, data.messages, current, sourceMessage);
+      if (!explicit && open.kind === "source" && open.recent) {
+        const options = structuredSource ? evidenceOptions : contextualSources(data.messages, sourceMessage);
+        if (options.length > 1) {
+          invalidatePresentation();
+          setInput("");
+          setNotice("当前内容关联了多份原文，请选一份打开。");
+          setContentChoices({text:open.text,kind:open.kind,placement:open.placement,items:options.slice(0,8)});
+          return;
+        }
+        if (current?.kind === "web") {
+          setInput("");
+          setNotice("");
+          setVisiblePane("preview");
+          changeContentLayout(open.placement === "compare" || open.placement === "stack" ? open.placement : "temporary");
+          return;
+        }
+        if (structuredSource) {
+          setInput("");
+          setNotice("当前报告没有可打开的原始文件。可以提供原文链接或打开已有文件。");
+          return;
+        }
+      }
       openContentRequest(input.trim(),open.kind,open.placement,explicit,!open.recent);
       return;
     }
@@ -1433,9 +1817,8 @@ export default function App() {
     const leavePreviewOnResult = focusedPreview && !keepJoinedContent && !decisionPending && !explicitChat
       && !panelFocus && !(sending.length === 0 && opensChart(text));
     const tableContext = viewedTable && !explicitChat && referencesOpenTable(text) ? viewedTable : undefined;
-    if (tableContext) {
-      setTableFollow({key: tableContext.key, text, after: latestQuestion(data.messages)?.id ?? 0});
-    }
+    const tableSubmission = tableContext && {key: tableContext.key, text, after: latestQuestion(data.messages)?.id ?? 0};
+    if (tableSubmission) setTableFollow(tableSubmission);
     const ticket = invalidatePresentation();
     const submission = ++latestSubmission.current;
     setRetainUntilResult(leavePreviewOnResult && !tableContext ? {ticket,submission} : undefined);
@@ -1460,11 +1843,12 @@ export default function App() {
       setTranscript(false);
       if (rootWorkspace) exitAnalysisView();
     }
-    setSubmittedIntent({
+    const submitted = {
       text,
       after: latestQuestion(data.messages)?.id ?? 0,
       previous: foregroundQuestion(data.messages, submittedIntent)?.id,
-    });
+    };
+    setSubmittedIntent(submitted);
     const continuation = /^(?:继续(?:讲|说|解释|展开)|(?:再)?举(?:个|一[个些])例子|能(?:再)?详细(?:讲|说)不?)/.test(text);
     const previousReading = continuation
       ? [...data.messages].reverse().find(message => message.role === "云仪")?.id : undefined;
@@ -1472,7 +1856,7 @@ export default function App() {
     setInput("");
     setDrafts([]);
     setFocus(null);
-    setPanelFocus(null);
+    clearPanelFocus();
     setInFlight(count => count + 1);
     setNotice("");
     editor.current?.focus();
@@ -1502,6 +1886,10 @@ export default function App() {
       throw error;
     }).then(async result => {
       if (suppressedReplies.current.has(result.id)) return;
+      if (Number.isInteger(result.id)) {
+        setSubmittedIntent(current => current === submitted ? { ...submitted, question: result.id } : current);
+        if (tableSubmission) setTableFollow(current => current === tableSubmission ? { ...tableSubmission, question: result.id } : current);
+      }
       if (change?.target) {
         const update = result.panel_change;
         const applied = update && update.revision === change.target.revision &&
@@ -1517,6 +1905,12 @@ export default function App() {
           placeContent(companion.target, companion.placement, true);
         }
       };
+      if (intent.kind === "extend" && canPresent()) {
+        const previous = foregroundQuestion(data.messages, submittedIntent);
+        const reply = [...data.messages].reverse().find(message => message.role === "云仪"
+          && message.reply_to === previous?.id && presentableReply(message));
+        if (reply) setRelatedReading(reply.id);
+      }
       if (intent.kind === "composition") {
         if (canPresent() && sameWorkspaceScope(visibleWorkspace.current, intent.scope)) {
           arrangeResults(intent.arrangement);
@@ -1544,21 +1938,22 @@ export default function App() {
       // target once without republishing the timeline or overwriting a newer view.
       const refreshed = await refresh();
       const snapshot = refreshed ?? (canPresent() && (intent.kind === "panel" || intent.kind === "utility" || companion)
-        ? await call<TimelineData>("timeline", {at:pageEnd.current}) : undefined);
+        ? await call<TimelineData>("timeline", {at:pageEnd.current, compact: true}) : undefined);
       if (!canPresent() || suppressedReplies.current.has(result.id)) return;
       if (intent.kind === "locate") {
         locate(intent.id);
       } else if (intent.kind === "utility") {
         if (!snapshot || snapshot.newer || !snapshot.messages.some(message => message.role === "用户" && message.id === result.id)
             || (snapshot.surfaces ?? []).some(requiresDecision)) return;
+        setRelatedReading(relatedReading);
         if (intent.view === "tasks") openUtility({ kind: "tasks" });
         else if (intent.view === "background") openUtility({kind:"background",visit:++utilityVisit.current});
         else if (intent.view === "discoveries") {
-          if (snapshot.discovery?.items.length) showDiscoveries();
-          else setNotice("眼下没有新的发现。");
+          showDiscoveries();
         }
-        else if (intent.view === "history") {
-          openUtility({ kind: "history", query: "", direct: false, visit: ++utilityVisit.current });
+        else if (intent.view === "history" || intent.view === "resume_history") {
+          openUtility({ kind: "history", query: intent.query, direct: false,
+            presentation: intent.view === "resume_history" ? "resume" : "inspect", visit: ++utilityVisit.current });
         } else if (rootWorkspace) {
           const matchesVersion = rootWorkspace.kind === "structured"
             ? snapshot.structuredAnalyses?.some(item => item.id === rootWorkspace.snapshot.id
@@ -1770,10 +2165,9 @@ export default function App() {
     : undefined;
   const discoveryItems = data.discovery?.items ?? [];
   const discoveryEligible = loaded && online && !decisionPending && !data.newer && !transcript && discoveryItems.length > 0;
-  const inlineDiscovery = discoveryEligible && !utility && !focusedPreview && !rootWorkspace && anchor === null;
   const welcome = !focusedPreview && !utility && !rootWorkspace && !startupDecision && loaded && online
     && !transcript && (standby || (messages.length === 0 && !data.older && !data.newer))
-    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending && !inlineDiscovery;
+    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending;
 
   const nativeCaption = isTauri();
   const workspacePending = analysisView && Boolean(workspaceTask) && !selectedWorkspace && loaded
@@ -1785,6 +2179,26 @@ export default function App() {
     hasContent:canKeepBase, preview:focusedPreview, placement:place, width:sceneWidth, height:sceneHeight, pane:visiblePane,
   });
   const {joined, compactPair, baseVisible, previewVisible, expanded} = scene;
+  const stack = place === "stack";
+  const baseMinimum = stack ? 200 : 380;
+  const previewMinimum = stack ? 250 : 360;
+  const span = Math.max(1, stack ? sceneHeight : sceneWidth);
+  const minPreviewPercent = Math.max(34, 100 * previewMinimum / span);
+  const maxPreviewPercent = Math.min(66, 100 * (span - baseMinimum) / span);
+  const visibleShare = (share: number) => Math.min(maxPreviewPercent, Math.max(minPreviewPercent, share));
+  const shownShare = visibleShare(dragShare ?? contentHost.layout.share);
+  const reportedPercent = (share: number) => Math.round(share * 10) / 10;
+  useLayoutEffect(() => {
+    const previous = resizingFocus.current;
+    resizingFocus.current = null;
+    // The compact selector and the wide divider replace one another on resize.
+    // Only recover focus lost with that control, never interrupt other input.
+    if (!previous || previous.isConnected || document.activeElement !== document.body) return;
+    const replacement = compactPair
+      ? scenePanes.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+      : sceneDivider.current;
+    replacement?.focus({ preventScroll: true });
+  }, [sceneWidth, sceneHeight, compactPair]);
   const threadVisible = panel === "对话" && scene.readingVisible;
   const arrangement = workspaceTask ? arrangements.get(workspaceTaskKey(workspaceTask)) : undefined;
   const canArrange = rootWorkspace?.kind === "analysis" || Boolean(rootWorkspace?.kind === "structured"
@@ -1813,38 +2227,46 @@ export default function App() {
   const backgroundHandoff = submittedIntent && candidate && resultCandidate?.status === "完成" && resultCandidate.detail.background_task
     ? candidate.id+":"+resultCandidate.detail.background_task : undefined;
   const tableQuestion = tableFollow && tableFollow.key === activeTable()?.key
-    ? messages.find(message => message.role === "用户" && message.id > tableFollow.after && message.body === tableFollow.text)
+    ? messages.find(message => message.role === "用户" && message.id > tableFollow.after && (tableFollow.question === undefined
+      ? !message.body_preview && message.body === tableFollow.text : message.id === tableFollow.question))
     : undefined;
   const tableAnswer = tableQuestion && messages.find(m => m.id === answerByQuestion.get(tableQuestion.id));
   const reviewingDiscovery = utility?.kind === "discoveries" || utility?.kind === "discovery";
-  const discoveryAsAction = discoveryEligible && !reviewingDiscovery;
+  const discoveryAvailable = discoveryEligible && !reviewingDiscovery;
   const discoveryNotice = useDiscoveryNotice(discoveryItems,
-    discoveryAsAction && panel === "对话" && !(nativeCaption && focusedPreview && contentHost.session?.view.kind === "web"),
+    discoveryAvailable && panel === "对话" && !(nativeCaption && focusedPreview && contentHost.session?.view.kind === "web"),
     Boolean(reviewingDiscovery && online && !decisionPending));
+  // The card and the toolbar entry are two states of the same inbox.
+  const showingDiscoveryNotice = discoveryNotice.items.length > 0;
+  const discoveryAsAction = discoveryAvailable && !showingDiscoveryNotice;
+  const hadDiscoveryItems = useRef(false);
   useEffect(() => {
-    if (utility?.kind === "discoveries" && discoveryItems.length === 0 && !busy) leaveDiscoveries();
+    if (utility?.kind !== "discoveries") { hadDiscoveryItems.current = false; return; }
+    if (discoveryItems.length) hadDiscoveryItems.current = true;
+    else if (hadDiscoveryItems.current && !busy) leaveDiscoveries();
   }, [utility, discoveryItems.length, busy]);
-  const showExecutionShortcut = foreground && byMessage.get(foreground.id)?.some(surface => surface.kind === "run");
   const onThreadScroll = useThreadResize(thread, followTail, threadVisible);
+  // Keep WebView2 and the detachable preview out of the floating layer.
+  const floatingEntry = threadVisible && !welcome && !focusedPreview && !utility && !rootWorkspace;
+  useFloatingEntry(floatingEntry, thread, conversationEntry, followTail);
   return (
-    <WebLinkContext.Provider value={contentHost.openWeb}>
+    <WebLinkContext.Provider value={openWebLink}>
     <WorkspaceLayout
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
-      showDiscovery={threadVisible && inlineDiscovery}
       expanded={panel === "对话" && expanded}
       showProgress={threadVisible && showWorkspaceProgress}
-      data-utility-workspace={utility?.kind}
       dialogOpen={online && modals.length > 0}
       data-connection={connection}
     >
       <CopyContextMenu />
-      <header className="toolbar" data-native-caption={nativeCaption || undefined} ref={toolbar}>
+      <header className="toolbar" data-native-caption={nativeCaption || undefined}>
+        <span className="native-caption-palette" ref={titlebarPalette} hidden />
         {!nativeCaption && <div className="brand"><BrandMark />云仪</div>}
         {!focusedPreview && !utility && !transcript && rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
         {panel === "对话" ? <div className="toolbar-actions">
           {focusedPreview ? null : utility ? <Button variant="quiet" className="workspace-root-exit" onClick={closeUtility}>
-            <Icon name="back" size="toolbar" />{utility.kind === "discoveries" || (utility.kind === "discovery" && discoveryFromList.current) ? "返回" : "返回对话"}
+            <Icon name="back" size="toolbar" />{utility.kind === "discoveries" || utility.kind === "discovery" ? "返回" : "返回对话"}
           </Button> : transcript ? <Button variant="quiet" className="workspace-root-exit" onClick={() => showTranscript(false)}>
             <Icon name="back" size="toolbar" />返回现场
           </Button> : rootWorkspace
@@ -1852,16 +2274,11 @@ export default function App() {
             : pausedScene && !decisionPending && <Button variant="quiet" className="workspace-root-exit" onClick={resumeScene}>
               {pausedScene === "work" ? "继续工作" : "继续查看"}
             </Button>}
-          {discoveryAsAction && <Button variant="quiet" className="workspace-root-exit" onClick={showDiscoveries}>发现 {discoveryItems.length}</Button>}
-          {!transcript && !focusedPreview && !utility && !rootWorkspace && !decisionPending && showExecutionShortcut &&
-            <Button variant="quiet" className="workspace-root-exit" onClick={() => openExecution(foreground.id)}>工作现场</Button>}
+          {discoveryAsAction && <Button variant="quiet" className="workspace-root-exit" data-discovery-entry ref={discoveryEntry}
+            onClick={showDiscoveries}>发现 {discoveryItems.length}</Button>}
           {!transcript && !focusedPreview && !utility && canArrange && !decisionPending &&
             <Button variant="quiet" className="workspace-root-exit" onClick={() => arrangeResults(displayArrangement === "compare" ? "flow" : "compare")}>
               {displayArrangement === "compare" ? "上下阅读" : "并排对照"}
-            </Button>}
-          {!transcript && !decisionPending && messages.length > 0 &&
-            <Button variant="quiet" className="toolbar-icon" aria-label="对话记录" title="对话记录" onClick={() => showTranscript()}>
-              <Icon name="history" size="toolbar" />
             </Button>}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
@@ -1871,21 +2288,23 @@ export default function App() {
         </Button>}
       </header>
       <main id="chat-pane" className="chat-view" data-welcome={welcome || undefined}
+        data-floating-entry={floatingEntry || undefined}
         data-workspace-layout={!utility && !focusedPreview && !transcript ? rootWorkspace?.kind : undefined}
-        data-intent-view={transcript ? "transcript" : rootWorkspace ? "analysis" : "reading"}
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
-        {discoveryNotice.items.length > 0 && <DiscoveryNotice items={discoveryNotice.items} count={discoveryItems.length}
+        {showingDiscoveryNotice && <DiscoveryNotice items={discoveryNotice.items} count={discoveryItems.length}
           onClose={discoveryNotice.close} onOpen={showDiscoveries} />}
-        {compactPair && <nav className="scene-panes" aria-label="切换工作区内容">
+        {compactPair && <nav ref={scenePanes} className="scene-panes" aria-label="切换工作区内容">
           <Button variant="quiet" aria-pressed={visiblePane === "content"} onClick={() => setVisiblePane("content")}>工作内容</Button>
           <Button variant="quiet" aria-pressed={visiblePane === "preview"} onClick={() => setVisiblePane("preview")}>预览内容</Button>
         </nav>}
         <div ref={sceneGrid} className="scene-grid" data-placement={joined && !compactPair ? place : undefined}
           data-preview={previewVisible || undefined}
-          style={{"--preview-share":(dragShare ?? contentHost.layout.share) + "%"} as import("react").CSSProperties}>
-        {joined && !compactPair && <div className="scene-divider" role="separator" tabIndex={0}
+          style={{"--preview-share":(dragShare ?? contentHost.layout.share) + "%",
+            "--split-base-min":baseMinimum + "px", "--split-preview-min":previewMinimum + "px"} as import("react").CSSProperties}>
+        {joined && !compactPair && <div ref={sceneDivider} className="scene-divider" role="separator" tabIndex={0}
           aria-label="调整预览大小" aria-orientation={place === "stack" ? "horizontal" : "vertical"}
-          aria-valuemin={34} aria-valuemax={66} aria-valuenow={dragShare ?? contentHost.layout.share}
+          aria-valuemin={reportedPercent(minPreviewPercent)} aria-valuemax={reportedPercent(maxPreviewPercent)}
+          aria-valuenow={reportedPercent(shownShare)}
           onPointerDown={event=>{
             if (event.button !== 0) return;
             invalidatePresentation();
@@ -1914,8 +2333,12 @@ export default function App() {
             const wider = place === "stack" ? "ArrowUp" : "ArrowLeft";
             const smaller = place === "stack" ? "ArrowDown" : "ArrowRight";
             const next = event.key === "Home" ? 34 : event.key === "End" ? 66
-              : event.key === wider ? contentHost.layout.share+4 : event.key === smaller ? contentHost.layout.share-4 : undefined;
-            if (next !== undefined) {event.preventDefault();contentHost.changeLayout(next);}
+              : event.key === wider ? shownShare+4 : event.key === smaller ? shownShare-4 : undefined;
+            if (next !== undefined) {
+              event.preventDefault();
+              const requested = boundedShare(next);
+              if (visibleShare(requested) !== shownShare) contentHost.changeLayout(requested);
+            }
           }} />}
 
         <WorkspaceSurfaces host={contentHost} visible={panel === "对话" && previewVisible}
@@ -1925,12 +2348,12 @@ export default function App() {
             <h2>表格分析</h2>
             {tableAnswer ? <MessageContent message={tableAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={focusedPreview} resources={tableAnswer.resources} onOpen={contentHost.openResource}
-              />
-              : tableQuestion.status === "失败" && <p role="status">{tableQuestion.detail.error || "分析未完成，可从对话记录重试。"}</p>}
+              /> : null}
+            {tableQuestion.status === "失败" && failedFollowUp(tableQuestion)}
           </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
         <div className="scene-base" hidden={!baseVisible}>
-        <PanelFocusContext.Provider value={setPanelFocus}>
+        <PanelFocusContext.Provider value={panelFocusPublisher}>
           <PanelExpandContext.Provider value={contentHost.panelPreview}>
           <ActiveResourcePreview.Provider value={contentHost.resourcePreview}>
         {!focusedPreview && !utility && !transcript && workspacePending &&
@@ -1947,9 +2370,8 @@ export default function App() {
           response={showFollowQuestion && !localAnalysisReply && (presentableReply(followAnswer) || hasLiveResult || showFollowQuestion.status === "失败") && <section className="workspace-follow-answer" aria-label="当前追问">
             {followAnswer ? <MessageContent message={followAnswer} stream={stream} onGrow={ignoreGrowth}
               visible={!transcript && !focusedPreview && !utility && panel === "对话"} resources={followAnswer.resources}
-              onOpen={contentHost.openResource} />
-              : showFollowQuestion.status === "失败" ? <p role="status">{showFollowQuestion.detail.error || "回答未完成，可从对话记录重试。"}</p>
-              : null}
+              onOpen={contentHost.openResource} /> : null}
+            {showFollowQuestion.status === "失败" && failedFollowUp(showFollowQuestion)}
           </section>} /></WorkspaceReveal>}
           <section
             className="thread" data-transcript={transcript || undefined} hidden={!threadVisible}
@@ -1959,12 +2381,6 @@ export default function App() {
             onScroll={onThreadScroll}
           >
           <WorkspaceProgressSummary progress={showWorkspaceProgress ? workspaceProgress : []} />
-          {inlineDiscovery && <Discovery items={discoveryItems}
-              draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
-              onChoose={chooseSuggestion}
-              onInspect={item => openUtility({kind:"discovery", item})}
-              onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id }))}
-            />}
           {transcript && data.older && (
             <Button variant="bare" disabled={loadingEarlier} onClick={loadEarlier}>
               更早的记录
@@ -1973,7 +2389,9 @@ export default function App() {
           {transcript && data.newer && (
             <Button variant="bare" onClick={() => page(null)}>返回最新记录</Button>
           )}
-          {reading.map((m) => {
+          {reading.map((original) => {
+            const full = original.body_preview ? historicalQuestions.bodies.get(original.id) : undefined;
+            const m = full?.body === undefined ? original : { ...original, body: full.body, body_preview: undefined };
             const userMessage = m.role === "用户";
             const actions = messageSurfaces(m.id);
             const controlsOnly = userMessage && !transcript;
@@ -1981,7 +2399,7 @@ export default function App() {
             if (controlsOnly && !hasActions && m.status !== "失败") return null;
             if (!transcript && m.role === "云仪" && m.status === "生成中" && !presentableReply(m)
                 && !(m.reply_to === candidate?.id && hasLiveFrame)) return null;
-            const copyable = (userMessage || m.role === "云仪") && m.status !== "生成中" && m.body.trim();
+            const copyable = (userMessage || m.role === "云仪") && m.status !== "生成中" && !m.body_preview && m.body.trim();
             const messageMeta = <div className="meta">
               {!userMessage && <BrandMark />}
               {!userMessage && <b>{m.role}</b>}
@@ -2003,15 +2421,19 @@ export default function App() {
               {transcript && !userMessage && messageMeta}
               {!transcript && (m.status === "回答中断" || m.status === "已停止") &&
                 <p className="reply-terminal" role="status">{m.status}</p>}
-              {!controlsOnly && <MessageContent
+              {!controlsOnly && (m.body_preview ? <QuestionPreview
+                text={m.body} id={m.id} state={full} load={historicalQuestions.load}
+              /> : <MessageContent
                 message={m}
                 stream={stream}
                 onGrow={followOutput}
                 visible={panel === "对话"}
                 mainWorkspace={!transcript}
+                periodView={periodViews.get(m.id)}
+                onPeriod={m.detail.components?.some(part => part.period_binding) ? view => setReplyPeriod(m.id, view) : undefined}
                 resources={m.resources}
                 onOpen={contentHost.openResource}
-              />}
+              />)}
               {!controlsOnly && m.role !== "云仪" && <MessageResources
                 resources={m.resources}
                 body={m.body}
@@ -2027,14 +2449,7 @@ export default function App() {
               {m.detail.structured && <Button variant="quiet" onClick={() => revealStructured(m.detail.structured!)}>打开结构化分析</Button>}
               {m.detail.workbench && <Button variant="quiet" data-preview-trigger={`workbench-${m.detail.workbench}`}
                 onClick={() => void revealWorkbench(m.detail.workbench!)}>打开数据工作台</Button>}
-              {m.status === "失败" && (
-                <p>
-                  <span>{m.detail.error}</span>{" "}
-                  <Button variant="bare" disabled={busy} onClick={() => void retry(m.id)}>
-                    重试
-                  </Button>
-                </p>
-              )}
+              {m.status === "失败" && <p>{retryFeedback(m)}</p>}
               {m.detail.source && <p>来源：{m.detail.source}</p>}
               {m.detail.observation && m.detail.background_task && <Button variant="quiet"
                 onClick={() => openUtility({ kind: "background", task: m.detail.background_task!, visit: ++utilityVisit.current })}>
@@ -2075,17 +2490,18 @@ export default function App() {
         {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={baseVisible}>
         {utility.kind === "discoveries" && <section className="workspace-utility" aria-label="发现列表">
           <div className="utility-reading">
-            <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
+            {discoveryItems.length === 0 ? <><h2 data-discovery-heading tabIndex={-1}>发现</h2><p role="status">暂无新发现</p></>
+            : <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
               onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? {all:true} : {id}))}
-              onInspect={item => { discoveryFromList.current = true; setUtility({kind:"discovery",item}); }}
-              onChoose={draft => { chooseSuggestion(draft); leaveDiscoveries(); requestAnimationFrame(() => editor.current?.focus()); }} />
+              onInspect={item => setUtility({kind:"discovery",item})}
+              onChoose={draft => { chooseSuggestion(draft); leaveDiscoveries(); requestAnimationFrame(() => editor.current?.focus()); }} />}
           </div>
         </section>}
         {utility.kind === "discovery" && <DiscoveryDetail
           item={data.discovery?.items.find(item => item.id === utility.item)}
           draftBlocked={Boolean(input || drafts.length || focus || panelFocus)}
-          onSource={url => { setShowUtilityResource(true); contentHost.openWeb(url); }}
-          onChoose={draft => { chooseSuggestion(draft); closeUtility(); requestAnimationFrame(() => editor.current?.focus()); }} />}
+          onSource={openWebLink}
+          onChoose={draft => { chooseSuggestion(draft); closeUtility(); discoveryReturn.current = undefined; requestAnimationFrame(() => editor.current?.focus()); }} />}
         {utility.kind === "background" && <WorkspaceBackground key={utility.visit}
           initial={utility.task} online={online} tasks={data.background ?? []}
           canEdit={!input && !drafts.length && !focus && !panelFocus}
@@ -2093,6 +2509,10 @@ export default function App() {
             if (input || drafts.length || focus || panelFocus || !online) return;
             composerRevision.current++;
             setInput(`修改后台任务「${task.name}」（任务编号：${task.id}）：`);
+            // Editing continues in the composer; keep the saved reading
+            // position but don't restore focus to the reminder that opened it.
+            if (utilityPosition.current) utilityPosition.current.trigger = undefined;
+            editor.current?.focus({preventScroll:true});
             closeUtility();
           }}
           onReply={jumpFromUtility} onReconnect={() => void connect(true)} onRefresh={refresh} />}
@@ -2115,12 +2535,15 @@ export default function App() {
           onReply={jumpFromUtility} onExecution={openExecution}
           onAnalysis={id => { leaveUtilityForResult(); void revealWorkbench(id); }} />}
         {utility?.kind === "history" && <WorkspaceHistory key={utility.visit}
-          initial={utility.query} direct={utility.direct} onTranscript={showTranscript} onExecution={openExecution}
+          initial={utility.query} direct={utility.direct} presentation={utility.presentation} onTranscript={showTranscript}
           onJump={jumpFromUtility}
           onResume={(id, kind) => {
-            leaveUtilityForResult();
-            if (kind === "structured") revealStructured(id);
-            else void revealWorkbench(id);
+            if (kind === "turn") openExecution(id);
+            else {
+              leaveUtilityForResult();
+              if (kind === "structured") revealStructured(id);
+              else void revealWorkbench(id);
+            }
           }}
           onResource={resource => { setShowUtilityResource(true); contentHost.openResource(resource); }} />}
         </WorkspaceReveal>}
@@ -2129,12 +2552,36 @@ export default function App() {
         </PanelFocusContext.Provider>
         </div>
         </div>
+        {welcome && <div className="welcome-copy">
+          <span className="welcome-mark"><BrandMark /></span>
+          <h1>今天想做什么？</h1>
+          <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
+        </div>}
+        <div className="conversation-entry" ref={conversationEntry}>
         {contentChoices && <section className="chat-notice" aria-label="选择要打开的内容">
           {contentChoices.items.map(({target,label,source},index) => <Button key={index} variant="quiet" onClick={() => {
             if (decisionPending || !online) return;
             openContentRequest(contentChoices.text, contentChoices.kind, contentChoices.placement, target.kind === "web"
               ? {kind:"web",url:target.url,source} : {kind:"resource",id:target.resource.id,version:target.resource.version});
           }}>{label}</Button>)}
+        </section>}
+        {parallelChildren.some(child => child.state !== "registered") && <section className="chat-notice parallel-submission-notice" aria-label="并行提交状态">
+          <ul>{parallelChildren.map(child => <li key={child.key}>
+            {child.text.length > 96 ? <Disclosure label={child.text.slice(0, 96) + "…"}><p>{child.text}</p></Disclosure>
+              : <span>{child.text}</span>}
+            <small role="status">{child.state === "registered" ? " · 已登记" : child.state === "missing" ? " · 未登记" : " · 待核对"}</small>
+            {child.state === "checking" && <Button variant="quiet" type="button" disabled={!online}
+              onClick={() => void checkParallel(child)}>核对登记</Button>}
+            {child.state === "missing" && <>
+              <Button variant="quiet" type="button" disabled={!online} onClick={() => void sendParallel(child)}>仅重试这条</Button>
+              <Button variant="quiet" type="button" onClick={() => {
+                if (parallelOperations.current.has(child.key)) return;
+                const remaining = pendingParallel.current.filter(item => item.key !== child.key);
+                try { storeParallel(remaining.some(item => item.state !== "registered") ? remaining : []); }
+                catch { setNotice("暂时无法清除这条恢复记录，任务原文仍保留。"); }
+              }}>放弃重试</Button>
+            </>}
+          </li>)}</ul>
         </section>}
         {(notice || connection === "offline") && (
           <div className="chat-notice" role="status">
@@ -2177,12 +2624,6 @@ export default function App() {
             </ul>
           </Disclosure>
         )}
-        <div className="conversation-entry">
-        {welcome && <div className="welcome-copy">
-          <span className="welcome-mark"><BrandMark /></span>
-          <h1>今天想做什么？</h1>
-          <p>从一个问题开始，也可以交给云仪一件要跟进的事。</p>
-        </div>}
         <CommandStatus stream={stream} online={online} sending={(presentationWait ? inFlight > 1 : sendingQuestion) || workspacePending || foregroundWaiting}
           local={presentationWait && !presentationWait.cancelled && isPresentationCurrent(presentationWait.ticket) ? {
             label:presentationWait.label,cancel:()=>{
@@ -2194,10 +2635,9 @@ export default function App() {
           question={activeCommand} step={activeStep(activeCommand)}
           waiting={foregroundWaiting} count={activeCommands.length}
           background={backgroundHandoff}
-          onStop={async id=>{
-            const confirmed=await stopReply(id);
+          onStop={id=>{
             editor.current?.focus({preventScroll:true});
-            return confirmed;
+            return stopReply(id);
           }}
           onTasks={()=>openUtility({kind:"tasks"})}
           onBackground={key=>openUtility({kind:"background",task:key.slice(key.indexOf(":")+1),visit:++utilityVisit.current})} />
@@ -2208,15 +2648,32 @@ export default function App() {
             submit();
           }}
         >
-          {drafts.length > 0 && (
-            <div className="attachment-drafts" aria-label={drafts[0]?.kind === "analysis" ? "待分析的材料" : "待发送的图片"}>
+          {(drafts.length > 0 || missingDrafts.length > 0) && (
+            <div className="attachment-drafts" aria-label={missingDrafts.length ? "待发送附件"
+              : drafts[0]?.kind === "analysis" ? "待分析的材料" : "待发送的图片"}>
+              {missingDrafts.length > 0 && <p className="attachment-missing-hint" role="status" id="composer-attachment-hint">
+                附件未随草稿恢复。请重新选择，或移除不再需要的附件。
+              </p>}
+              {missingDrafts.map((draft, index) => (
+                <div className="attachment-draft attachment-draft-missing" key={`missing-${draft.name}-${index}`}>
+                  <span className="analysis-file-draft" title={draft.name}><Icon name="file" size="small" />{draft.name}</span>
+                  <small>需要重新选择</small>
+                  <IconButton compact variant="default" icon="close" label={`移除待重新选择的 ${draft.name}`}
+                    onClick={event => {
+                      if (event.detail === 0) editor.current?.focus({preventScroll:true});
+                      composerRevision.current++;
+                      setMissingDrafts(current => current.filter((_, i) => i !== index));
+                    }} />
+                </div>
+              ))}
               {drafts.map((draft, index) => (
                 <div className="attachment-draft" key={`${draft.name}-${index}`}>
                   {draft.kind === "image" ? <img src={draft.preview} alt={draft.name} />
                     : <span className="analysis-file-draft" title={draft.name}><Icon name="file" size="small" />{draft.name}</span>}
                   <IconButton compact variant="default" icon="close"
                     label={`移除 ${draft.name}`}
-                    onClick={() => {
+                    onClick={event => {
+                      if (event.detail === 0) editor.current?.focus({preventScroll:true});
                       composerRevision.current++;
                       setDrafts((current) => current.filter((_, i) => i !== index));
                     }}
@@ -2248,7 +2705,7 @@ export default function App() {
                 <Button variant="bare"
                   className="reference panel-focus"
                   type="button"
-                  onClick={() => setPanelFocus(null)}
+                  onClick={clearPanelFocus}
                   aria-label="移除界面焦点"
                 >
                   界面：{panelFocus.label} ×
@@ -2269,15 +2726,27 @@ export default function App() {
             }}
           />
           <IconButton className="attach-image" icon="add" label="添加图片或分析文件"
-            disabled={!online || busy || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
+            disabled={!online || busy || filesReading || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
             onClick={() => filePicker.current?.click()}
           />
+          {(inputTooLarge || draftNotSaved || filesReading) && <p className="composer-draft-status" id="composer-draft-status" role="status">
+            {inputTooLarge && `指令超过 ${composerLimits.inputBytes / mib} MB，原文未截断、未发送。请拆分后再试。`}
+            {draftNotSaved && " 无法保存到草稿，刷新前请先复制原文。"}
+            {filesReading && " 正在读取附件…"}
+          </p>}
           <Textarea variant="composer"
             ref={editor}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files);
               if (files.some(file => file.type.startsWith("image/") || /\.(?:xlsx|csv|pdf|json)$/i.test(file.name))) {
                 event.preventDefault();
+                const plain = event.clipboardData.getData("text/plain");
+                if (plain) {
+                  const target = event.currentTarget;
+                  target.setRangeText(plain, target.selectionStart, target.selectionEnd, "end");
+                  composerRevision.current++;
+                  setInput(target.value);
+                }
                 void addFiles(files);
               }
             }}
@@ -2293,14 +2762,16 @@ export default function App() {
               }
             }}
             aria-label="消息"
-            maxLength={12000}
+            aria-invalid={inputTooLarge || undefined}
+            aria-describedby={inputTooLarge || draftNotSaved || filesReading ? "composer-draft-status" : undefined}
             value={input}
             onChange={(e) => { composerRevision.current++; setInput(e.target.value); }}
             placeholder={activeTable() ? "筛选或询问这份表格…" : !utility && !focusedPreview && rootWorkspace ? "继续调整这项分析…" : "输入指令或提问…"}
           />
           <IconButton variant="primary" icon="up" label="发送"
             type="submit"
-            disabled={busy || (!online && (drafts.length > 0 || modals.length > 0 ||
+            aria-describedby={missingDrafts.length ? "composer-attachment-hint" : undefined}
+            disabled={inputTooLarge || busy || filesReading || missingDrafts.length > 0 || (!online && (drafts.length > 0 || modals.length > 0 ||
               !(backgroundBoardIntent(input) || taskBoardIntent(input) || executionIntent(input) || (!decisionPending && (historicalIntent(input) || workspaceIntent(input)))))) ||
               (!input.trim() && !drafts.length)}
           />
@@ -2315,6 +2786,7 @@ export default function App() {
             changeAppearance={changeAppearance}
             settings={settings}
             refresh={readSettings}
+            settingsReadFailed={settingsReadFailed}
             connection={connection}
             retry={() => void connect(true)}
             onClose={backToChat}

@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import pytest
 
 from yunyi_core.agent.tools import register
-from yunyi_core.errors import UserError
 from yunyi_core.storage import message
 
 from support import harness
@@ -32,8 +31,12 @@ def test_history_tools_scope_and_completed_messages(store):
     assert [r["id"] for r in tools["search_history"]("共同条件")["历史资料"]] == [current, public]
     assert tools["read_history"]([hidden, pending, 999])["不可读取"] == [hidden, pending, 999]
     assert tools["read_history"]([public])["历史资料"][0]["text"] == "共同条件"
-    with pytest.raises(UserError):
-        tools["search_history"]("共同条件", "o/r#2")
+    assert tools["search_history"]("共同条件", "o/r#2") == {
+        "历史资料": [], "错误": "只能检索当前事项和通用对话。",
+    }
+    assert tools["read_history"]([2**63]) == {
+        "历史资料": [], "错误": "请输入 1 至 4 个有效消息编号。",
+    }
 
 
 def test_history_tools_return_facts_without_credentials_or_approval_parameters(store):
@@ -91,3 +94,40 @@ def test_history_command_text_does_not_trigger_tools(tmp_path, vault):
             assert db.execute(
                 "SELECT COUNT(*) FROM surface WHERE kind='approval'"
             ).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(("tool", "invalid", "correction"), [
+    ("search_history", {"query": "核对标记", "limit": 50}, "结果数须在 1 至 8 之间"),
+    ("search_history", {"query": "   "}, "请输入 1 至 200 字的检索词"),
+    ("search_history", {"query": "核对标记", "item": "sample/hidden#1"}, "只能检索当前事项和通用对话"),
+    ("read_history", {"ids": []}, "请输入 1 至 4 个有效消息编号"),
+])
+def test_invalid_history_tool_arguments_allow_same_answer_to_continue(tmp_path, vault, tool, invalid, correction):
+    from yunyi_core.replies import _SIMPLE
+
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        with app.store.connect() as db:
+            db.execute("INSERT INTO item(id,reason) VALUES (?,?)", ("sample/hidden#1", "隔离事项"))
+            visible = message(db, "用户", "核对标记：方案一 120 元，方案二 90 元。")
+            message(db, "用户", "核对标记：跨事项的保留资料。", item="sample/hidden#1")
+        valid = {"query": "核对标记", "limit": 1} if tool == "search_history" else {"ids": [visible]}
+        provider.steps.extend([
+            {"kind": "tool", "name": tool, "args": invalid},
+            {"kind": "tool", "name": tool, "args": valid},
+            {"kind": "text", "text": "两种方案的成本差距已核对。\n" + json.dumps({"component": _SIMPLE}, ensure_ascii=False)},
+        ])
+        sent = app.handlers["chat.send"](text="根据先前讨论的方案做成本对比，展示内置图表。")
+        rows = app.handlers["timeline"]()["messages"]
+        question = next(row for row in rows if row["id"] == sent["id"])
+        assert question["status"] == "完成"
+        reply = next(row for row in rows if row.get("reply_to") == question["id"])
+        assert reply["body"] == "两种方案的成本差距已核对。"
+        assert reply["detail"]["components"][0]["layout"]["series"][0]["values"] == [120, 90]
+        assert len(provider.requests) == 3
+        messages = [request["body"]["messages"] for request in provider.requests]
+        retry_output = json.dumps(messages[1], ensure_ascii=False)
+        assert correction in retry_output
+        assert "跨事项的保留资料" not in json.dumps(messages, ensure_ascii=False)
+        corrected_output = json.dumps(messages[2], ensure_ascii=False)
+        assert "方案一 120 元" in corrected_output

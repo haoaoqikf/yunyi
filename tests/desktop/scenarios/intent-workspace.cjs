@@ -38,7 +38,7 @@ async function intentWorkspace(page, holdResponse, calls) {
     assert.equal(await thread.getByText("同比是和去年同期比较。",{exact:true}).count(), 0);
     await capture("01-reading");
     start = now();
-    await page.getByRole("button",{name:"对话记录",exact:true}).click();
+    { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
     await thread.getByText("同比是和去年同期比较。",{exact:true}).waitFor();
     timings.olderReading = now()-start;
     await page.getByRole("button",{name:"返回现场",exact:true}).click();
@@ -48,7 +48,7 @@ async function intentWorkspace(page, holdResponse, calls) {
   const pdf = execFileSync(process.env.YUNYI_TEST_PYTHON || "python", ["-c",
     "import runpy,sys; sys.stdout.buffer.write(runpy.run_path(sys.argv[1])['pdf_three_pages']())", pdfScript]);
   await page.locator('input[type=file][accept*="csv"]').setInputFiles([
-    {name:"销售样本.csv", mimeType:"text/csv", buffer:Buffer.from("地区,销售额,关联材料,材料页码,月份\n华东,120,凭证.pdf,2,2026-09\n华北,80,凭证.pdf,1,2026-07\n华东,150,凭证.pdf,2,2026-12\n")},
+    {name:"销售样本.csv", mimeType:"text/csv", buffer:Buffer.from("\n地区,销售额,关联材料,材料页码,月份\n华东,120,凭证.pdf,2,2026-09\n\n华北,80,凭证.pdf,1,2026-07\n华东,150,凭证.pdf,2,2026-12\n")},
     {name:"凭证.pdf", mimeType:"application/pdf", buffer:pdf},
   ]);
   await page.getByRole("button",{name:"移除 销售样本.csv"}).waitFor();
@@ -73,6 +73,21 @@ async function intentWorkspace(page, holdResponse, calls) {
   await analyses.getByText(/销售样本.csv.*1 \/ 3 行.*华北/).first().waitFor();
   await sent("只保留华东")();
   await analyses.getByText(/销售样本.csv.*2 \/ 3 行.*华东/).first().waitFor();
+  const filters = analyses.locator(".structured-csv-controls");
+  await filters.getByRole("button",{name:/筛选与汇总/}).click();
+  const filterColumn = filters.getByRole("combobox",{name:"筛选列",exact:true});
+  const filterValue = filters.getByRole("textbox",{name:"等于",exact:true});
+  assert.equal(await filterValue.inputValue(),"华东");
+  await filterColumn.selectOption("月份");
+  assert.equal(await filterValue.inputValue(),"");
+  await filterValue.fill("2026-09");
+  await capture("07-csv-filter-draft");
+  await filters.getByRole("button",{name:"放弃未应用修改",exact:true}).click();
+  assert.equal(await filterColumn.inputValue(),"地区");
+  assert.equal(await filterValue.inputValue(),"华东");
+  assert.equal(await filters.getByRole("button",{name:"应用",exact:true}).isEnabled(), false);
+  assert.equal(await analyses.getByText(/销售样本.csv.*2 \/ 3 行.*华东/).first().isVisible(),true);
+  await filters.getByRole("button",{name:/筛选与汇总/}).click();
   const latest = "口径要用同样的区间，不能把单月和季度放在一起。";
   start = now();
   await sent("顺便解释一下为什么统计周期要一致？")();
@@ -104,7 +119,7 @@ async function intentWorkspace(page, holdResponse, calls) {
   await sent(lateText)();
   const result = await late.arrived;
   assert.equal(result.result.workspace_view, "sources");
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await thread.getByText("同比是和去年同期比较。",{exact:true}).waitFor();
   late.release();
   await page.getByRole("button",{name:"返回现场",exact:true}).click();
@@ -136,6 +151,21 @@ async function intentWorkspace(page, holdResponse, calls) {
   assert(await readerElement.evaluate(el=>el.isConnected),"同一张表的解释不重挂表格");
   assert.equal(calls.findLast(call=>call.method==="chat.send").params.table_context.months,3);
   await capture("06-table-with-analysis");
+  if (!baseline) {
+    const tableFollow = tableView.getByRole("region",{name:"表格分析"});
+    await sent("解释这张表里各月原始数据的统计口径")();
+    const partialTable = tableFollow.getByText("原表中有三条数据已经核对。", {exact:true});
+    await partialTable.waitFor();
+    const recoverTable = tableFollow.getByRole("button",{name:"重试当前追问"});
+    await recoverTable.waitFor({timeout:5000}).catch(() => assert.fail("CSV 原表里的中断结果必须能在原处重试"));
+    assert(await partialTable.isVisible());
+    await recoverTable.focus();
+    await recoverTable.press("Enter");
+    await tableFollow.getByText("已完成原表核对。", {exact:true}).waitFor();
+    assert.equal(await partialTable.count(),0);
+    assert(await readerElement.evaluate(el=>el.isConnected));
+    await tableView.getByLabel("日期筛选").getByText(/2026-10 至 2026-12/).waitFor();
+  }
   await sent("护城河是什么意思？")();
   await thread.getByText("护城河是企业抵抗竞争的能力。").waitFor();
   assert.equal(await tableView.isVisible(),false);
@@ -143,7 +173,7 @@ async function intentWorkspace(page, holdResponse, calls) {
   await tableView.getByLabel("日期筛选").getByText(/2026-10 至 2026-12/).waitFor();
   assert(await readerElement.evaluate(el=>el.isConnected),"返回应恢复同一预览");
   await tableView.getByRole("button",{name:"收起",exact:true}).click();
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await thread.getByText("打开这个表格",{exact:true}).waitFor();
   assert.equal(await thread.getByText("只看最近三个月",{exact:true}).count(),1);
   assert.equal(await thread.locator(".command-status").count(),0);

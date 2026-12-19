@@ -1,6 +1,8 @@
 const TOOL_LABELS: Record<string, string> = {
   search_web: "搜索网页",
+  search_web_batch: "并行搜索网页",
   web_fetch: "读取网页",
+  read_web_batch: "核对多个来源",
   read_file: "读取文件",
   write_file: "写入文件",
   edit_file: "编辑文件",

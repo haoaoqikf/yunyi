@@ -1,9 +1,11 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
 async function approvedDesign(page) {
   await page.setViewportSize({width: 1440, height: 1040});
+  await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息" });
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
@@ -14,7 +16,23 @@ async function approvedDesign(page) {
   };
   const welcome = page.getByRole("heading", {name:"今天想做什么？"});
   await welcome.waitFor();
-  assert((await editor.boundingBox()).y - (await welcome.boundingBox()).y < 155, "开场标题、说明和输入形成一组");
+  assert((await editor.boundingBox()).y > 920, "待命和回答共用底部输入入口");
+  const toolbar = page.locator(".toolbar");
+  const gear = toolbar.getByRole("button",{name:"设置",exact:true});
+  const caption = async (rgb, ink) => {
+    await page.waitForFunction(({ rgb, ink }) =>
+      window.__nativeCaptionOps.at(-1)?.caption.join() === rgb &&
+      window.__nativeCaptionOps.at(-1)?.text.join() === ink, {rgb, ink}, {timeout:6000});
+  };
+  const quiet = async () => {
+    const colors = await toolbar.evaluate(el => {
+      const {backgroundColor, borderBottomWidth} = getComputedStyle(el);
+      return [backgroundColor, borderBottomWidth];
+    });
+    assert.deepEqual(colors, ["rgba(0, 0, 0, 0)", "0px"], "普通页只有齿轮，不另画灰底与分隔线");
+  };
+  await quiet();
+  await caption("233,238,247","29,29,31");
   await shot("01-生产空态.png");
   await editor.fill("10 万元放 20 年，年化 5% 和 7% 会差多少？请用内置折线图。");
   await editor.press("Enter");
@@ -40,18 +58,72 @@ async function approvedDesign(page) {
   assert.equal(await chart.getAttribute("aria-valuenow"), "20");
   await chart.blur();
   await reply.getByRole("heading",{ name:"为什么差距越拉越大？"}).waitFor();
-  const lane = await figure.evaluate((el) => [
-    el.getBoundingClientRect().width,
-    el.getBoundingClientRect().left - document.querySelector(".composer").getBoundingClientRect().left,
-    document.querySelector(".toolbar").getBoundingClientRect().height,
-    document.querySelector(".composer").getBoundingClientRect().height,
-  ]);
-  assert(lane[0] === 736 && Math.abs(lane[1]) <= 1 && lane[2] === 48 && lane[3] >= 48, `桌面布局：${lane}`);
+  await expandFigure(figure, true);
+  const expanded = page.locator("aside.resource-panel");
+  await expanded.getByRole("tab",{name:"数据",exact:true}).press("Enter");
+  await expanded.getByRole("table",{name:"图表数据"}).waitFor();
+  await expanded.getByRole("button",{name:"收起",exact:true}).press("Enter");
+  await figure.waitFor();
+  assert.equal(await figure.getByRole("table",{name:"图表数据"}).count(),1,
+    "从趋势对比的‘数据’返回正文，当前的数据阅读状态应保留");
+  await expandFigure(figure, true);
+  await expanded.getByRole("tab",{name:"数据",exact:true}).waitFor();
+  assert.equal(await expanded.getByRole("tab",{name:"数据",exact:true}).getAttribute("aria-selected"),"true",
+    "再次展开应进入刚读的数据页");
+  await expanded.getByRole("tab",{name:"趋势",exact:true}).press("Enter");
+  await expanded.getByRole("slider",{name:"查看年份数据"}).waitFor();
+  await expanded.getByRole("button",{name:"收起",exact:true}).press("Enter");
+  await figure.waitFor();
+  assert.equal(await figure.getByRole("table",{name:"图表数据"}).count(),0);
+  console.log("PASS 趋势对比的数据/趋势视图在正文、展开、收起之间连续");
+  const lane = await figure.evaluate(el => {
+    const card = el.closest(".reply-section-figures").getBoundingClientRect();
+    const drawing = el.getBoundingClientRect();
+    const entry = document.querySelector(".composer").getBoundingClientRect();
+    return {width:card.width, inputWidth:entry.width, alignment:(card.left+card.right-entry.left-entry.right)/2,
+      drawingInside:drawing.left>=card.left && drawing.right<=card.right,
+      toolbar:document.querySelector(".toolbar").getBoundingClientRect().height, entry:entry.height};
+  });
+  assert(lane.inputWidth === 736 && lane.width >= 1340 && lane.width <= 1440*.94 && Math.abs(lane.alignment) <= 1
+    && lane.drawingInside && lane.toolbar === 40 && lane.entry >= 48,
+    `桌面布局：${JSON.stringify(lane)}`);
   await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});
   const lastParagraph = await reply.getByText("按固定年化收益率计算，不追加投入，不计税费。",{exact:true}).boundingBox();
   const composer = await page.locator(".composer").boundingBox();
   assert(lastParagraph.y + lastParagraph.height < composer.y, "完整回答应能在 1440×1040 阅读");
   await shot("02-生产阅读.png");
+  await editor.fill("保留这条未发送的草稿");
+  const scroll = page.locator(".thread");
+  const oldHeight = await reply.evaluate(el => { const old = el.style.minHeight; el.style.minHeight = "2200px"; return old; });
+  await scroll.evaluate(el => {el.scrollTop = 180;});
+  const readAt = await scroll.evaluate(el=>el.scrollTop);
+  assert(readAt > 100);
+  await gear.press("Enter");
+  const appearance = page.locator("#preferences .appearance").getByRole("combobox");
+  await appearance.selectOption("dark",{timeout:5000});
+  await caption("30,32,44","245,245,247");
+  await appearance.selectOption("system");
+  await caption("233,238,247","29,29,31");
+  await page.emulateMedia({colorScheme:"dark"});
+  await caption("30,32,44","245,245,247");
+  const beforeForced = await page.evaluate(()=>window.__nativeCaptionOps.length);
+  await page.emulateMedia({forcedColors:"active"});
+  await page.waitForFunction(count=>window.__nativeCaptionOps.length > count,beforeForced,{timeout:6000});
+  assert.notDeepEqual(await page.evaluate(()=>window.__nativeCaptionOps.at(-1).caption),[30,32,44],"强制颜色采用系统底色");
+  await page.emulateMedia({forcedColors:"none"});
+  await toolbar.getByRole("button",{name:"返回对话"}).press("Enter");
+  await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="设置",undefined,{timeout:6000});
+  assert.equal(await editor.inputValue(),"保留这条未发送的草稿");
+  assert.equal(await scroll.evaluate(el=>el.scrollTop),readAt,"关设置后保留原滚动位置");
+  await quiet();
+  await reply.evaluate((el,h)=>{el.style.minHeight=h;},oldHeight);
+  await editor.fill("");
+  await editor.blur();
+  await scroll.evaluate(el=>{el.scrollTop=0;});
+  await shot("02b-生产阅读-深色.png");
+  await page.emulateMedia({colorScheme:"light"});
+  console.log("PASS 顶部背景、设置草稿与阅读位置、混合色之外的实色 Windows IPC 及浅深与系统强制色");
+
   await page.setViewportSize({width:1024,height:768});
   await page.waitForFunction(() => document.querySelector(".composer").getBoundingClientRect().bottom < 768);
   await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});
@@ -59,14 +131,13 @@ async function approvedDesign(page) {
   assert(smallEnd.y + smallEnd.height < (await page.locator(".composer").boundingBox()).y, "结论、图及图后解释都应进入小窗首屏");
   await shot("04-生产小窗.png");
   await page.setViewportSize({width:1440,height:1040});
-  await figure.getByRole("button",{name:"查看明细"}).click();
+  await expandFigure(figure);
   const preview = page.locator("aside.resource-panel");
   await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
-  await reply.getByText("已展开",{exact:true}).waitFor();
+  await reply.getByText("已展开",{exact:true}).waitFor({state:"attached"});
   assert.equal(await preview.locator(":scope > header strong").innerText(),"预览");
   assert.equal(await preview.getByRole("heading",{name:"资产增长明细",exact:true}).count(),1);
   assert.equal(await figure.count(),0,"左侧不重复绘制同一张图");
-  await reply.getByRole("heading",{name:/20 年后，相差/}).waitFor();
   await shot("03-生产预览.png");
   await preview.getByRole("tab",{name:"数据",exact:true}).click();
   await preview.getByRole("table",{name:"图表数据"}).waitFor();
@@ -75,7 +146,7 @@ async function approvedDesign(page) {
   await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
   await preview.getByRole("button",{name:"收起",exact:true}).click();
   await figure.waitFor();
-  assert.equal(await figure.getByRole("button",{name:"查看明细"}).evaluate(el => el === document.activeElement),true);
+  assert.equal(await figure.getByRole("button",{name:"图表选项"}).evaluate(el => el === document.activeElement),true);
   await page.setViewportSize({width:390,height:845});
   await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
   await figure.getByText(/72% 的差额/).waitFor();
@@ -86,7 +157,6 @@ async function approvedDesign(page) {
   await editor.fill("比较两组复利，但其中缺失一个中点。请用内置折线图。");
   await editor.press("Enter");
   const fallback = reply.getByRole("figure", {name:"资产增长趋势"});
-  await page.waitForFunction(() => document.querySelectorAll('article[data-author=assistant][id^=msg-]').length === 2);
   await fallback.locator(".common-chart .openui-line-chart-line").first().waitFor();
   assert.equal(await fallback.getByRole("complementary", {name:"核心洞察"}).count(),0);
   await page.setViewportSize({width:1440,height:1040});
@@ -137,7 +207,7 @@ async function approvedDesign(page) {
   const rate = reply.getByRole("slider", {name: "年利率", exact: true});
   await years.waitFor();
   await mortgage.locator("button[aria-haspopup=menu][aria-label=图表选项]").click();
-  await mortgage.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
+  await mortgage.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
   const rows = mortgage.getByRole("table", {name: "图表数据"}).getByRole("row");
   const value = (series, year) => rows
     .filter({has: page.getByRole("cell", {name: series, exact: true})})

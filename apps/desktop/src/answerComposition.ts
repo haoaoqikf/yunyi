@@ -1,0 +1,281 @@
+import type { FigureLayoutEdits, ReplyComponent } from "./client";
+import { figureAnchors, inferFigureAnchors, reportPlotSpace, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
+
+export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean; insight?: string };
+export type FigureScale = { min: number; max: number; interval: number };
+export type AnswerSection = {
+  key: string; start: number; end: number; slots: AnswerSlot[];
+  layout: FigureAnchor["layout"]; share?: FigureAnchor["share"]; narration?: FigureAnchor["narration"];
+  planned?: boolean; gallery?: boolean; supplemental?: boolean; linked?: boolean; companion?: boolean;
+  adaptive?: "single" | "wide" | "grid";
+  prose?: {start: number; end: number};
+  context?: string;
+  comparison?: FigureScale;
+};
+type Inputs = {
+  body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
+  gallery?: boolean; edits?: FigureLayoutEdits; linked?: Set<number>; resourceFocus?: boolean;
+};
+
+/** Only merge legends for the two-series grouped bar path whose swatches
+ * are known to match. Category and custom legends stay on their own charts. */
+export function sharedBarLegend(slots: AnswerSlot[], parts: ReplyComponent[]) {
+  if (slots.length !== 2) return;
+  const [first,second] = slots.map(s=>s.block === undefined ? undefined : parts[s.block]?.layout);
+  if (first?.type !== "chart" || second?.type !== "chart" || first.kind !== "bar" || second.kind !== "bar" ||
+    first.stack || second.stack || first.appearance || second.appearance || first.legend === false || second.legend === false ||
+    first.series.length !== 2 || second.series.length !== 2 ||
+    (first.palette ?? "purple") !== (second.palette ?? "purple")) return;
+  const labels = first.series.map(s=>s.label);
+  if (new Set(labels).size !== 2 || !labels.every((label,index)=>label === second.series[index]?.label)) return;
+  return {labels,palette:first.palette ?? "purple"};
+}
+
+// Move only an existing short paragraph; keep Markdown structure and sources in the flow.
+function shortProse(body: string, start: number, end: number) {
+  const text = body.slice(start,end).trim();
+  return text && text.length <= 240 && !/\n\s*\n|^\s*(?:#{1,6}\s|[|><]|[-*+]\s|\d+[.)]\s|`{3}|~{3}|!\[)|\]\(|https?:\/\//m.test(text);
+}
+
+// Only peers at one existing insertion point may share a row. A grid does
+// not imply matching axes, a common legend or a primary chart.
+function adaptiveWidth(slots: AnswerSlot[], parts: ReplyComponent[]): AnswerSection["adaptive"] {
+  if (!slots.length) return;
+  for (const {block, width, moved} of slots) {
+    if (block === undefined || width || moved) return;
+    const part = parts[block];
+    if (!part || part.state.length || part.computed.length) return;
+    const node = part.layout;
+    if (node.type !== "chart" && reportPlotSpace(node) !== "wide") return;
+    if (slots.length === 1) {
+      if (node.type === "diagram" && node.nodes.length <= 3) return;
+      return reportPlotSpace(node) === "wide" ? "wide" : "single";
+    }
+  }
+  return "grid";
+}
+
+/** Direct visual comparison is safe only for verified, static, like-for-like axes. */
+export function comparisonScale(slots: AnswerSlot[], parts: ReplyComponent[]): FigureScale | undefined {
+  if (slots.length !== 2 || slots.some(s=>s.block === undefined || s.width || s.moved)) return;
+  const [left,right] = slots.map(s=>parts[s.block!]);
+  if (!left || !right || [left,right].some(p=>p.state.length || p.computed.length || p.period_binding)) return;
+  const a = left.layout, b = right.layout;
+  if (a.type !== "chart" || b.type !== "chart" || a.kind !== b.kind || !["bar","line"].includes(a.kind)) return;
+  if ([a,b].some(p=>p.stack || p.horizontal || reportPlotSpace(p) === "wide")) return;
+  if (!a.categories?.length || a.categories.length !== b.categories?.length ||
+    a.x.label !== b.x.label || (a.x.unit ?? "") !== (b.x.unit ?? "") ||
+    a.categories.some((label,i)=>label !== b.categories?.[i])) return;
+  const unit = (p: typeof a) => p.y?.unit?.trim() || p.series[0]?.unit?.trim();
+  const u = unit(a);
+  // An axis display label often includes the entity name. The authored relation
+  // supplies the semantic assertion; the renderer validates units and periods.
+  if (!u || u !== unit(b)) return;
+  let lo = a.kind === "bar" ? 0 : Infinity, hi = a.kind === "bar" ? 0 : -Infinity;
+  for (const p of [a,b]) {
+    let observed = false;
+    for (const series of p.series) {
+      if ((series.unit?.trim() && series.unit.trim() !== u) || series.points ||
+        !Array.isArray(series.values) || series.values.length !== p.categories?.length) return;
+      for (const value of series.values) {
+        if (typeof value !== "number" || !Number.isFinite(value)) continue;
+        observed = true;
+        lo = Math.min(lo, value); hi = Math.max(hi, value);
+      }
+    }
+    if (!observed) return;
+  }
+  if (lo === hi) {
+    const pad = lo === 0 ? 1 : Math.abs(lo) * .1;
+    if (a.kind === "line" || hi < 0) lo -= pad;
+    hi += pad;
+  }
+  const raw = (hi - lo) / 4;
+  if (!Number.isFinite(raw) || raw <= 0) return;
+  const scale = 10 ** Math.floor(Math.log10(raw));
+  const multiple = [1,2,5,10].find(n=>n * scale >= raw);
+  if (multiple === undefined) return;
+  const interval = multiple * scale;
+  const min = Math.floor(lo / interval) * interval;
+  const max = Math.ceil(hi / interval) * interval;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
+  const stable = (n: number) => Number(n.toPrecision(12));
+  const bounds = {min:stable(min),max:stable(max),interval:stable(interval)};
+  return bounds.min <= lo && bounds.max >= hi && bounds.max > bounds.min ? bounds
+    : {min,max,interval};
+}
+
+/** Normalize all current reply evidence into one ordered document. Storage
+ * offsets are Unicode scalars; renderer slices use UTF-16. Title references
+ * only resolve uniquely to an already validated part or a declared slot. */
+export function composeAnswer({body, parts, plan, pending, unfinished, gallery, edits, linked, resourceFocus}: Inputs) {
+  const linkedNames = new Set(parts.flatMap((part,block)=>linked?.has(block) ? [part.title] : []));
+  const available = parts.flatMap((part, block)=>linked?.has(block) ? [] : [{part, block}]);
+  const byTitle = new Map<string, number>();
+  for (const {part,block} of available) byTitle.set(part.title, byTitle.has(part.title) ? -1 : block);
+  const known = (title: string) => (byTitle.get(title) ?? -1) >= 0;
+  const namedSlot = (title: string): AnswerSlot => {
+    const block = byTitle.get(title);
+    return {title, block, key: `slot:${title}`};
+  };
+  const directSlot = ({part,block}: typeof available[number]): AnswerSlot => ({block, title:part.title, key:`block:${block}`});
+  const declared = !resourceFocus && body.includes("<!-- yunyi-figures:") ? figureAnchors(body) : [];
+  const report = !resourceFocus && body.startsWith("<!-- yunyi-report -->");
+  // Build the scalar→UTF-16 mapping once, only for items with explicit positions.
+  const positions = [0];
+  if (available.some(({part})=>part.after !== undefined)) {
+    let offset = 0;
+    for (const char of body) { offset += char.length; positions.push(offset); }
+  }
+  const boundedOffset = (part: ReplyComponent) => part.after === undefined ? body.length
+    : positions[Math.min(positions.length-1, Math.max(0,Math.floor(part.after)))] ?? body.length;
+  const preciseInline = available.some(({part}) => boundedOffset(part) < body.length);
+  const inferred = available.some(({part})=>part.layout.type==="chart") && !declared.length && !resourceFocus && !unfinished && !preciseInline && !linked
+    ? inferFigureAnchors(body, available.flatMap(({part}) => part.layout.type === "chart"
+      && byTitle.get(part.title) !== -1 && (!plan?.length || plan.includes(part.title))
+      ? [{title:part.title,labels:[part.title,part.layout.y?.label ?? ""]}] : []))
+    : [];
+  // Explicit offsets still win. On a completed report use the owning chapter
+  // only to bring its short prose into the card, without relocating the chart.
+  const positioned = preciseInline && report && !unfinished && !linked && !declared.length
+    ? inferFigureAnchors(body,available.flatMap(({part})=>part.layout.type === "chart" && known(part.title) && part.after !== undefined
+      ? [{title:part.title,labels:[part.title,part.layout.y?.label ?? ""]}] : []))
+      .flatMap(anchor=> {
+        const offsets = anchor.titles.map(title=>boundedOffset(parts[byTitle.get(title)!]));
+        return offsets.every(offset=>offset===offsets[0] && offset >= anchor.proseStart! && offset <= anchor.end)
+          ? [{...anchor,start:offsets[0],end:offsets[0]}] : [];
+      })
+    : [];
+  const anchors = declared.length ? declared : preciseInline ? positioned : inferred;
+  const authored = report || !!anchors.length;
+  const occupied = new Set<number>(), usedTitles = new Set<string>();
+  const notes = new Map<string, FigureAnchor["narration"]>();
+  const sections: AnswerSection[] = [];
+  if (linked?.size) {
+    const anchor = declared.find(item=>item.titles.some(title=>linkedNames.has(title)));
+    const position = anchor?.start ?? body.length;
+    sections.push({key:"linked-period",start:position,end:position,slots:[],layout:"reading",linked:true});
+  }
+  for (const anchor of anchors) {
+    const slots = anchor.titles.filter(title => {
+      if (linkedNames.has(title) || usedTitles.has(title) || byTitle.get(title) === -1
+          || !(known(title) || pending || plan?.includes(title))) return false;
+      usedTitles.add(title);
+      return true;
+    }).map(namedSlot);
+    for (const slot of slots) if (slot.block !== undefined) {
+      occupied.add(slot.block);
+      if (["chart","diagram"].includes(parts[slot.block].layout.type)) slot.insight = anchor.insights?.get(slot.title);
+    }
+    if (anchor.titles.length === 1 && anchor.narration) notes.set(anchor.titles[0],anchor.narration);
+    sections.push({key:`anchor:${anchor.start}`, start:anchor.start,end:anchor.end, slots,layout:anchor.layout,share:anchor.share,
+      narration:anchor.titles.length === 1 ? undefined : anchor.narration, context:anchor.context});
+  }
+  if (!authored && !preciseInline && !resourceFocus && plan?.length) {
+    const slots = [...new Set(plan)].filter(title=>!linkedNames.has(title) && byTitle.get(title) !== -1)
+      .map(namedSlot);
+    for (const slot of slots) if (slot.block !== undefined) occupied.add(slot.block);
+    if (slots.length) sections.push({key:"plan",start:body.length,end:body.length,slots,layout:"reading",planned:true,gallery:Boolean(gallery)});
+  }
+  for (const entry of available) {
+    if (occupied.has(entry.block) || (pending && authored)) continue;
+    const offset = boundedOffset(entry.part);
+    const supplemental = authored && (report || !!declared.length) && (!preciseInline || !!declared.length);
+    const key = supplemental ? "supplemental" : `position:${offset}`;
+    let section = sections.find(value=>value.key===key);
+    if (!section) {
+      const position = supplemental ? body.length : offset;
+      section = {key,start:position,end:position,slots:[],layout:"reading",supplemental,
+        gallery:Boolean(gallery && !resourceFocus && !preciseInline && !authored)};
+      sections.push(section);
+    }
+    section.slots.push(directSlot(entry));
+  }
+  // A short preface explicitly attached to one chart is its explanation,
+  // not an unrelated message above it. Longer prose stays a document block.
+  if (!authored && !resourceFocus && !linked?.size && !plan?.length && available.length === 1
+      && available[0].part.layout.type === "chart" && available[0].part.after !== undefined && sections.length === 1) {
+    const section = sections[0];
+    const explanation = body.slice(0,section.start).trim();
+    section.companion = Boolean(explanation && Array.from(explanation).length <= 240
+      && !/\n\s*\n|^\s*(?:#{1,6}\s|[|>]|[-*]\s|```|~~~)/m.test(explanation));
+  }
+  const contextual = anchors.filter(anchor=>anchor.heading && sections.some(
+    section=>section.key === `anchor:${anchor.start}` && section.slots.some(slot=>slot.block !== undefined)));
+  if (!pending && !unfinished && !resourceFocus && !linked?.size && !gallery && (report || contextual.length > 1 || contextual.some(anchor=>anchor.relation === "explain"))) {
+    for (const section of sections) {
+      const anchor = contextual.find(item=>section.key === `anchor:${item.start}`);
+      const explicit = anchor?.relation === "explain";
+      if (!(anchor?.auto || explicit) || anchor.proseStart === undefined || anchor.narration ||
+        section.slots.length !== 1 || section.slots.some(({block,title,insight})=>
+          block === undefined || !!insight || parts[block].layout.type !== "chart" || edits?.widths?.[title] ||
+          edits?.after?.some(edit=>edit.figure === title || edit.anchor === title || edit.anchor === anchor.heading))) continue;
+      if (sections.some(other=>other !== section && other.start >= anchor.proseStart! && other.start <= anchor.start)) continue;
+      // One unambiguous figure can borrow its short prose. Multiple unlabeled
+      // peers retain their recorded section and order; matching dates alone
+      // do not turn them into a comparison.
+      let prose: AnswerSection["prose"];
+      if (shortProse(body,anchor.proseStart,anchor.start)) {
+        prose = {start:anchor.proseStart,end:anchor.start};
+      } else if (!body.slice(anchor.proseStart,anchor.start).trim()) {
+        // A generated marker may immediately follow the heading, followed by
+        // the explanation. Take only the first safe paragraph, before any section.
+        const next = body.slice(anchor.end).match(/^\s*([^\n][\s\S]*?)(?=\n[ \t]*\n|\n(?= {0,3}#|<!--)|$)/);
+        if (next && shortProse(body,anchor.end,anchor.end+next[0].length)) {
+          const end = anchor.end+next[0].length;
+          if (!sections.some(other=>other !== section && other.start >= anchor.end && other.start < end)) {
+            prose = {start:anchor.end,end};
+          }
+        }
+      }
+      if (!prose) continue;
+      section.prose = prose;
+      section.layout = "lead";
+    }
+  }
+  for (const {figure,anchor} of edits?.after ?? []) {
+    if (!known(figure) || figure === anchor) continue;
+    const from = sections.find(s=>s.slots.some(slot=>slot.title===figure && slot.block===byTitle.get(figure)));
+    if (!from) continue;
+    let to = known(anchor) ? sections.find(s=>s.slots.some(slot=>slot.title===anchor && slot.block===byTitle.get(anchor))) : undefined;
+    if (!to) {
+      const end = sectionEnd(body,anchor);
+      if (end === undefined) continue;
+      to = [...sections].reverse().find(s=>s.end <= end && anchors.some(a=>a.heading===anchor && a.start===s.start));
+      if (!to) {
+        to={key:`section-end:${end}`,start:end,end,slots:[],layout:"reading"};
+        sections.push(to);
+      }
+    }
+    const source = from.slots.findIndex(slot=>slot.title===figure && slot.block===byTitle.get(figure));
+    const [slot] = from.slots.splice(source,1);
+    slot.moved = true;
+    const index = to.slots.findIndex(s=>s.title===anchor);
+    if (index < 0) to.slots.push(slot);
+    else to.slots.splice(index+1,0,slot);
+  }
+  for (const {slots} of sections) for (const slot of slots) {
+    if (known(slot.title) && slot.block === byTitle.get(slot.title)) slot.width = edits?.widths?.[slot.title];
+  }
+  const declarations = new Map(declared.map(anchor=>[`anchor:${anchor.start}`, anchor]));
+  for (const section of sections) {
+    const declaration = declarations.get(section.key);
+    if (declaration?.relation !== "compare") continue;
+    // Reserve the original slots during streaming; only a complete, compatible pair
+    // can acquire shared scale and equal columns. A user's edits remain authoritative.
+    section.comparison = comparisonScale(section.slots, parts);
+    if (!section.comparison) section.layout = "reading";
+  }
+  sections.sort((a,b)=>a.start-b.start || a.end-b.end);
+  const wideRail = sections.some(({layout,slots,prose}) =>
+    (layout === "wide" && slots.length > 0)
+    || ((layout === "compare" || layout === "pair" || layout === "support") && slots.length === 2)
+    || (layout === "overview" && slots.length === 3)
+    || (layout === "lead" && slots.length === 1 && (notes.has(slots[0].title) || Boolean(prose))));
+  // Inferred Markdown headings locate figures but do not specify a layout.
+  // Leave authored reports and their supplementary figures on their own rail.
+  if (!pending && !unfinished && !gallery && !linked?.size && !resourceFocus && !declared.length && !report && !wideRail) {
+    for (const section of sections) section.adaptive = adaptiveWidth(section.slots,parts);
+  }
+  return {sections,notes,wideRail};
+}

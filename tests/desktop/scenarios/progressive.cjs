@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -21,10 +22,20 @@ async function checkContrast(locator, background, name) {
   try {
     const [ink, canvas] = await locator.evaluate((el, background) => new Promise(resolve => {
       // 外观切换和 Chromium 绘制异步；在同一帧取前景与背景，避免读到两套主题。
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve([
-        getComputedStyle(el).color,
-        getComputedStyle(background).backgroundColor,
-      ])));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const pixel = document.createElement("canvas");
+        pixel.width = pixel.height = 1;
+        const context = pixel.getContext("2d");
+        const layers = [];
+        for(let layer = background; layer; layer = layer.parentElement)
+          layers.unshift(getComputedStyle(layer).backgroundColor);
+        for(const color of layers) {
+          context.fillStyle = color;
+          context.fillRect(0,0,1,1);
+        }
+        const rgb = Array.from(context.getImageData(0,0,1,1).data).slice(0,3).join(",");
+        resolve([getComputedStyle(el).color, "rgb(" + rgb + ")"]);
+      }));
     }), surface);
     assert(contrast(ink, canvas) >= 4.5, `${name}: ${ink} / ${canvas} 必须达到 4.5:1`);
   } finally {
@@ -46,7 +57,8 @@ async function progressive(page, { data, holdResponse }) {
 
   const pending = page.locator("article[id^='reply-in-progress-']");
   const heading = reply.getByRole("heading", {name: "杠杆实验原理", exact: true});
-  await pending.getByRole("status").getByText("等待模型响应", {exact: true}).waitFor();
+  await page.locator(".command-status").getByText("正在处理", {exact: true}).waitFor();
+  assert.equal(await pending.count(), 0, "等待应留在输入条，而非插入空回答");
   assert.equal(await heading.count(), 0, "没收到模型内容时不能显示正文或伪造进度");
   await businessShot(page, "A01", "motion-waiting-for-model");
   advance(0);
@@ -91,7 +103,7 @@ async function progressive(page, { data, holdResponse }) {
   const bar = reply.getByRole("region", { name: "三组配重" });
   const dataTable = bar.locator(".panel-readout");
   await bar.locator("[aria-label=图表选项]").click();
-  await bar.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
+  await bar.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
   await dataTable.getByRole("cell", { name: "乙", exact: true }).waitFor();
   assert.equal(await dataTable.getByRole("cell", { name: "丙", exact: true }).count(), 0, "未配对的分类不补零");
   assert.equal(await slider.getAttribute("aria-valuenow"), selected, "补充说明到达后不重置已操作参数");
@@ -156,7 +168,13 @@ async function progressive(page, { data, holdResponse }) {
   // Chromium 可能下一帧才把仿真的系统配色应用到 CSS；仍检查最终精确颜色。
   await page.waitForFunction(() => {
     const element = document.querySelector(".toolbar");
-    return element && getComputedStyle(element).backgroundColor === "rgb(27, 28, 30)";
+    if (!element) return false;
+    const pixel = document.createElement("canvas");
+    pixel.width = pixel.height = 1;
+    const context = pixel.getContext("2d");
+    context.fillStyle = getComputedStyle(element).backgroundColor;
+    context.fillRect(0,0,1,1);
+    return Array.from(context.getImageData(0,0,1,1).data).slice(0,3).every(channel => channel < 64);
   });
   const nativeCaption = await page.evaluate(() => window.isTauri === true);
   assert.equal(await toolbar.locator(".brand").count(), nativeCaption ? 0 : 1, "原生标题栏与 Web 品牌只出现其一");
@@ -184,13 +202,13 @@ async function progressive(page, { data, holdResponse }) {
   await page.emulateMedia({colorScheme: "light", reducedMotion: "no-preference", forcedColors: "none"});
   const chartMenu = bar.locator("[aria-label=图表选项]");
   await chartMenu.click();
-  await bar.page().getByRole("menuitemcheckbox",{name:"数据", exact: true}).click();
+  await bar.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
   await chartMenu.focus();
   await page.keyboard.press("ArrowDown");
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "数据");
+  await page.waitForFunction(() => document.activeElement?.textContent === "展开图表");
   await page.keyboard.press("Escape");
-  assert(await chartMenu.evaluate((trigger) => trigger === document.activeElement), "Escape 将焦点还给图表入口");
-  await bar.getByRole("button",{name:"查看明细",exact:true}).click();
+  await page.waitForFunction(trigger => trigger === document.activeElement, await chartMenu.elementHandle(), {timeout:3000});
+  await expandFigure(bar, true);
   const side = page.locator("aside.resource-panel");
   await side.waitFor();
   await page.locator('.layout[data-content-mode="expanded"]').waitFor();
@@ -209,14 +227,23 @@ async function progressive(page, { data, holdResponse }) {
   if (evidence) {
     await page.screenshot({path: path.join(evidence, "chat-light-expanded.png")});
   }
+  const lightPreview = await side.evaluate(el => getComputedStyle(el).backgroundColor);
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
-  await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(22, 23, 25)");
+  await page.waitForFunction((light) => {
+    const panel = document.querySelector(".resource-panel");
+    if (!panel || getComputedStyle(panel).backgroundColor === light) return false;
+    const sample = document.createElement("span");
+    sample.style.background = "var(--canvas)";
+    panel.append(sample);
+    try { return getComputedStyle(panel).backgroundColor === getComputedStyle(sample).backgroundColor; }
+    finally { sample.remove(); }
+  }, lightPreview);
   await checkContrast(side.locator(".resource-title strong"), side, "深色预览标题");
   if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-expanded.png")});
 
   assert.equal(await side.locator("header").evaluate(node => getComputedStyle(node).transform), "none");
   await side.getByRole("button", {name: "收起", exact: true}).click();
-  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "查看明细");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "图表选项");
   assert.equal(await page.locator(".surface-transition-trace").count(), 0, "减少动效时没有离场轨迹");
   await page.getByRole("button", {name: "设置", exact: true}).click();
   const preferences = page.getByRole("main", {name: "设置"});
@@ -239,6 +266,16 @@ async function progressive(page, { data, holdResponse }) {
   await dialog.getByRole("textbox", {name:"显示名称"}).fill("前端验收供应商");
   await dialog.getByRole("textbox", {name:"API 地址"}).fill("https://example.test");
   await dialog.getByRole("textbox", {name:"模型 ID"}).fill("acceptance-test-model");
+  const modelIds = dialog.getByRole("textbox", { name: "模型 ID", exact: true });
+  await dialog.getByRole("button", { name: "添加模型", exact: true }).press("Enter");
+  const newModel = modelIds.nth(1);
+  await newModel.waitFor();
+  assert.ok(await newModel.evaluate(node => node === document.activeElement),
+    "键盘添加模型后应可在新行直接输入");
+  await page.keyboard.type("second-draft-model");
+  assert.equal(await newModel.inputValue(), "second-draft-model");
+  assert.equal(await modelIds.first().inputValue(), "acceptance-test-model");
+  console.log("PASS 键盘添加模型立即进入新模型 ID，原草稿保留");
   await page.setViewportSize({width:390,height:740});
   assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
   await businessShot(page, "S02", "narrow-provider-editor");
@@ -338,6 +375,26 @@ async function progressive(page, { data, holdResponse }) {
   await businessShot(page, "S03", "saved-model-id");
   await editing.getByRole("button", {name:"取消"}).click();
   console.log("PASS 设置小窗表单无横向溢出，关闭归还焦点，保存并重开核对真实核心配置");
+  // Remove only the seeded provider in this isolated fixture to recreate the first-model flow.
+  assert.equal(await preferences.getByRole("combobox", {name:"默认模型"}).inputValue(), "fake");
+  page.once("dialog", event => event.accept());
+  await preferences.locator(".provider").filter({hasText:"节点流式夹具"})
+    .getByRole("button", {name:"删除", exact:true}).click();
+  await preferences.getByText("已删除供应商", {exact:true}).waitFor();
+  await savedProvider.getByRole("button", {name:"编辑"}).click();
+  const setupKey = editing.getByLabel("API 密钥", {exact:true});
+  await setupKey.fill("acceptance-fixture-key");
+  await editing.getByRole("button", {name:"测试连接", exact:true}).click();
+  const activate = editing.getByRole("button", {name:"保存并设为当前", exact:true});
+  await activate.waitFor();
+  await setupKey.fill("revised-after-test");
+  await activate.waitFor({state:"detached"});
+  await setupKey.fill("acceptance-fixture-key");
+  await editing.getByRole("button", {name:"测试连接", exact:true}).click();
+  await activate.click();
+  await preferences.getByText("已保存并设为当前模型：acceptance-test-model", {exact:true}).waitFor();
+  assert.equal(await preferences.getByRole("combobox", {name:"默认模型"}).inputValue(), "acceptance-test-model");
+  console.log("PASS 首个模型通过实际连接测试后一步保存并启用；修改密钥会取消旧测试结果");
   await appearance.selectOption("system");
   await page.getByRole("button", {name: "返回对话"}).click();
   await editor.waitFor();

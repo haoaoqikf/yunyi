@@ -10,22 +10,30 @@ from time import monotonic, time_ns
 from pydantic_ai import CancellationToken
 
 from . import work_scene
-from .workspace_views import LAYOUT_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
+from .workspace_views import LAYOUT_VIEWS, NAVIGATION_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
 from .errors import UserError
 from .context_budget import estimate_tokens
+from .composer_input import validate_text
+from .protocol import COMPOSER_LIMITS
 from . import basic_memory, checkpoints
 from .memory_context import (
     MEMORY_GUIDANCE, history_filter, memory_dependencies, normalize_rule,
 )
 from . import panels
 from .panel_presentation import requested_placement, target_panel
-from .components import MAX_COMPONENTS, current_detail
+from .components import MAX_COMPONENTS, current_detail, normalized_component
 from .replies import map_text, parse_reply, presentation_for, references_controls
-from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind
+from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind, wants_native_panel
 from .resources import Resources, infer_kind
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
-from .visual_workspace import existing_visual_workspace, previous_numeric_evidence
+from .agent.visual_delivery import REPORT_MARK
+from .visual_workspace import (
+    automatic_chart_plan, existing_visual_workspace, extend_visual_plan, complete_factual_chart_group,
+    numeric_chart_evidence, visual_layout_only,
+)
+from .direct_charts import compile_direct_charts
+from .chart_style import apply_style, assign_default_appearance, style_intent
 from .surfaces import page as surface_page
 
 
@@ -72,6 +80,19 @@ def timeline(db, at=None):
         "tasks": [dict(r) for r in db.execute("SELECT * FROM delegation ORDER BY id")],
         "surfaces": surface_page(db, page),
     }
+
+
+def compact_timeline_messages(messages, *, keep_latest=False):
+    """Project older prompts for a desktop reader after all core consumers."""
+    latest = next((m["id"] for m in reversed(messages)
+                   if m["role"] == "用户" and not m["detail"].get("navigation")), None) if keep_latest else None
+    return [
+        {**m, "body": m["body"][:512], "body_preview": True}
+        if m["role"] == "用户" and m["id"] != latest and m["status"] != "发送中"
+        and len(m["body"]) > 2048
+        else m
+        for m in messages
+    ]
 
 
 _topic_transition = re.compile(
@@ -181,33 +202,37 @@ def _panel_outline(card, limit, terms):
                              for axis in (x, y) if axis.get("label"))
             head.append(label)
             for s in node["series"]:
+                prefix = f'{s["label"]}｜' if len(node["series"]) > 1 else ""
+                # Rows can be independently excerpted; keep each value's
+                # series on the same line, rather than in a separate header.
                 if "points" in s:
-                    pairs.extend(f"{point[0]}｜{point[1]}" for point in s["points"])
+                    pairs.extend(f"{prefix}{point[0]}｜{point[1]}" for point in s["points"])
                 elif isinstance(s.get("values"), list):
-                    pairs.extend(f"{label}｜{value}" for label, value in zip(node.get("categories", []), s["values"]))
+                    pairs.extend(f"{prefix}{label}｜{value if value is not None else '暂无数据'}"
+                                 for label, value in zip(node.get("categories", []), s["values"]))
                 elif isinstance(s.get("values"), dict):
                     head.append(f'{s["label"]}：按参数由表达式计算')
                 elif "cells" in s:
-                    pairs.extend(f'{node["categories"][column]}｜{node["yCategories"][row]}｜{value}'
+                    pairs.extend(f'{prefix}{node["categories"][column]}｜{node["yCategories"][row]}｜{value}'
                                  for column, row, value in s["cells"])
                 elif "boxes" in s:
                     head.append("类别｜下须｜Q1｜中位数｜Q3｜上须")
-                    pairs.extend("｜".join([category, *map(str, box)])
+                    pairs.extend(prefix + "｜".join([category, *map(str, box)])
                                  for category, box in zip(node["categories"], s["boxes"]))
                 elif "links" in s:
                     labels = node["graphNodes"]
-                    pairs.extend(f"{labels[src]}｜{labels[dest]}｜{weight}" for src, dest, weight in s["links"])
+                    pairs.extend(f"{prefix}{labels[src]}｜{labels[dest]}｜{weight}" for src, dest, weight in s["links"])
                 elif "tree" in s:
-                    def leaves(entries, prefix=""):
+                    def leaves(entries, parent=""):
                         for item in entries:
-                            path = f'{prefix}/{item["label"]}' if prefix else item["label"]
+                            path = f'{parent}/{item["label"]}' if parent else item["label"]
                             if item.get("children"):
                                 yield from leaves(item["children"], path)
                             else:
-                                yield f'{path}｜{item["value"]}'
+                                yield f'{prefix}{path}｜{item["value"]}'
                     pairs.extend(leaves(s["tree"]))
                 elif "samples" in s:
-                    pairs.extend(str(value) for value in s["samples"])
+                    pairs.extend(f"{prefix}{value}" for value in s["samples"])
         elif kind in ("timeline", "disclosure"):
             textual = True
             pairs.extend(item["label"] + ("｜" + item["detail"] if item.get("detail") else "")
@@ -486,6 +511,10 @@ def _record_failure(store, mid, warning, partial=None):
         except ValueError:
             detail = {}
         detail.pop("partial", None)
+        previous = detail.pop("retry_partial", None)
+        if partial is None and isinstance(previous, dict):
+            partial = previous
+            warning += " 已保留上次未完成的内容。"
         detail["error"] = warning
         if partial is not None:
             detail["partial"] = partial
@@ -495,6 +524,17 @@ def _record_failure(store, mid, warning, partial=None):
         )
 
 
+def _restore_retry_partial(db, mid=None):
+    """A stopped/recovered retry can still show its original unfinished content."""
+    db.execute(
+        """UPDATE message SET detail=json_remove(
+               json_set(detail,'$.partial',json_extract(detail,'$.retry_partial')), '$.retry_partial')
+           WHERE ((? IS NULL AND status='发送中') OR id=?)
+             AND json_type(detail,'$.retry_partial')='object'""", (mid, mid),
+    )
+
+
+INCOMPLETE_INPUT = "附件或引用资料未完整保存，请重新选择后发送。"
 MAX_ACTIVE_ANSWERS = 3
 
 
@@ -513,6 +553,7 @@ class Conversation:
         self._resources_cache = {}
         self._sequence = time_ns() // 1000
         with store.connect() as db:
+            _restore_retry_partial(db)
             db.execute(
                 """UPDATE message SET status='失败',
                    detail=json_set(COALESCE(detail,'{}'),'$.error',?) WHERE status='发送中'""",
@@ -541,7 +582,15 @@ class Conversation:
         with self.lock:
             active = self._active.get(question)
             if active is not None:
-                active[0].cancel()
+                with self.store.connect() as db:
+                    terminal = db.execute(
+                        "SELECT 1 FROM message WHERE id=? AND status IN ('完成','失败','已取消')",
+                        (question,),
+                    ).fetchone()
+                if terminal:
+                    active = None
+                else:
+                    active[0].cancel()
         return {"requested": active is not None}
 
     def active_stages(self):
@@ -594,7 +643,7 @@ class Conversation:
 
     def _agent_answer(self, mid, question, prompt, item, token, *, resume=None, images=()):
         preview = ReplyPreview(question)
-        visual_preview, progressive_cards, visual_plan, opening = None, [], [], ""
+        visual_preview, progressive_cards, visual_plan, opening, visual_report = None, [], [], "", False
         next_frame = next_save = 0
         frame_timer = None
         frame_lock = Lock()
@@ -608,7 +657,7 @@ class Conversation:
                 with self.store.connect() as db:
                     db.execute(
                         """UPDATE message
-                           SET detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?))
+                           SET detail=json_remove(json_set(COALESCE(detail,'{}'),'$.partial',json(?)), '$.retry_partial')
                            WHERE id=? AND status='发送中'""",
                         (json.dumps(partial, ensure_ascii=False), mid),
                     )
@@ -620,6 +669,9 @@ class Conversation:
             body, parts = preview.snapshot()
             if not body and opening:
                 body = opening
+            if visual_report:
+                body = REPORT_MARK + body
+                parts = [{**part, "after": part["after"] + len(REPORT_MARK)} for part in parts]
             seen = {part.get("title") for part in parts}
             return body, [*parts, *(
                 {**part, "after": len(body)} for part in progressive_cards if part.get("title") not in seen
@@ -638,7 +690,7 @@ class Conversation:
                 now = monotonic()
                 body, parts = composed()
                 current = self._stream(mid)
-                if current is None and not (body or parts):
+                if current is None and not (body or parts or visual_plan):
                     return
                 same_parts = current is not None and parts == current["components"]
                 same_plan = current is not None and visual_plan == current.get("visual_plan", [])
@@ -680,14 +732,12 @@ class Conversation:
                 self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
 
         def on_activity(data):
-            nonlocal stage, run, visual_plan, opening, progressive_cards
-            if "visual_plan" in data:
-                visual_plan = data["visual_plan"]
-                opening = data.get("opening", "")
-                flush(force=True)
-                return
-            if "visual_cards" in data:
-                progressive_cards = data["visual_cards"]
+            nonlocal stage, run, visual_plan, opening, progressive_cards, visual_report
+            if "visual_plan" in data or "visual_cards" in data:
+                visual_plan = data.get("visual_plan", visual_plan)
+                opening = data.get("opening") or opening
+                visual_report = visual_report or data.get("visual_report") is True
+                progressive_cards = data.get("visual_cards", progressive_cards)
                 flush(force=True)
                 return
             if "stage" in data:
@@ -739,24 +789,43 @@ class Conversation:
                 reply_id = message(db, "云仪", outcome.error, item, reply_to=mid)
                 db.execute(
                     "UPDATE message SET status='完成',"
-                    "detail=json_remove(COALESCE(detail,'{}'),'$.partial') WHERE id=?",
+                    "detail=json_remove(COALESCE(detail,'{}'),'$.partial','$.retry_partial') WHERE id=?",
                     (mid,),
                 )
             self.emit("timeline", {})
             return reply_id
         if outcome.error:
             raise UserError(outcome.error)
+        from .agent.visual_delivery import no_visual_requested
+
+        text_only = no_visual_requested(text)
         if outcome.presentation is not None:
             answer, components = outcome.presentation
             reported = []
         else:
             answer, components, reported = parse_reply(outcome.text, text)
+        for part in components:
+            if "period_binding" in part:
+                # Only in-process exact-source chart compilation can link siblings.
+                # Preserving user-visible charts must not accept a forged model binding.
+                unplaced = {key:value for key,value in part.items() if key != "after"}
+                if unplaced not in (outcome.verified_period_cards or ()):
+                    part.pop("period_binding", None)
+        refs = (self.resources.for_run(outcome.run)
+                if self.resources is not None and outcome.run is not None else [])
+        if outcome.workspace_view in NAVIGATION_VIEWS:
+            answer, components, reported = "", [], []
+        elif not (refs or outcome.workspace_view or outcome.web_evidence):
+            if not text_only and not re.search(r"只答一句|只用一句|不要分析", text):
+                extra = complete_factual_chart_group(text, answer, components)
+                if extra:
+                    start = len(components)
+                    components.extend({**card, "after":len(answer)} for card in extra)
+                    components = assign_default_appearance(components, start=start)
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
         # 保存回复和资源引用应是同一笔提交，避免已出现的预览在流结束时闪退。
-        refs = (self.resources.for_run(outcome.run)
-                if self.resources is not None and outcome.run is not None else [])
         body = answer
         if self.resources is not None:
             body, components = map_text(answer, components, lambda text: self.resources.link_body(text, mid))
@@ -770,6 +839,10 @@ class Conversation:
                 detail["background_task"] = setup["task"]
             if outcome.workspace_view:
                 detail["workspace_view"] = outcome.workspace_view
+                if outcome.workspace_history_query:
+                    detail["workspace_history_query"] = outcome.workspace_history_query
+                if outcome.workspace_view in NAVIGATION_VIEWS:
+                    db.execute("UPDATE message SET detail=json_set(COALESCE(detail,'{}'),'$.navigation','view') WHERE id=?", (mid,))
             if outcome.workspace_companion:
                 detail["workspace_companion"] = outcome.workspace_companion
             question = db.execute("SELECT detail FROM message WHERE id=?", (mid,)).fetchone()
@@ -784,8 +857,14 @@ class Conversation:
                 detail["memory_sources"] = dependencies
             if components:
                 detail["components"] = components
-            if outcome.visual_plan:
-                detail["visual_plan"] = outcome.visual_plan
+            plan = (extend_visual_plan(outcome.visual_plan, automatic_chart_plan(components))
+                    if not text_only and outcome.workspace_view not in NAVIGATION_VIEWS else [])
+            if plan:
+                detail["visual_plan"] = plan
+                if visual_layout_only(text):
+                    detail["figure_gallery"] = True
+            if outcome.web_evidence and outcome.workspace_view not in NAVIGATION_VIEWS:
+                detail["web_evidence"] = outcome.web_evidence
             if body and outcome.presentation is None and _missing_static_flow(text, body, components):
                 detail["retry_flowchart"] = True
             reply_id = message(db, "云仪", body, item, reply_to=mid, detail=detail)
@@ -795,7 +874,7 @@ class Conversation:
             )
             db.execute(
                 "UPDATE message SET status='完成',"
-                "detail=json_remove(COALESCE(detail,'{}'),'$.partial') WHERE id=?",
+                "detail=json_remove(COALESCE(detail,'{}'),'$.partial','$.retry_partial') WHERE id=?",
                 (mid,),
             )
         self.emit("timeline", {})
@@ -807,10 +886,11 @@ class Conversation:
         partial = self._partial(self._stream(mid))
         with self.store.connect() as db:
             if partial is None:
+                _restore_retry_partial(db, mid)
                 db.execute("UPDATE message SET status='已取消' WHERE id=?", (mid,))
             else:
                 db.execute("UPDATE message SET status='已取消',"
-                           "detail=json_set(COALESCE(detail,'{}'),'$.partial',json(?)) WHERE id=?",
+                           "detail=json_remove(json_set(COALESCE(detail,'{}'),'$.partial',json(?)), '$.retry_partial') WHERE id=?",
                            (json.dumps(partial, ensure_ascii=False), mid))
         self.emit("timeline", {})
 
@@ -860,7 +940,12 @@ class Conversation:
                 "标题": basis["title"], "版本": basis["version"], "摘要": basis["summary"],
             }
         presentation = presentation_for(visual=bool(typed_calculation_kind(text) or typed_visual_kind(text)))
-        if budget is not None and budget.compact:
+        if budget is not None and (budget.compact or (
+            budget.window <= 65536 and not (
+                typed_calculation_kind(text) or typed_visual_kind(text) or wants_native_panel(text)
+                or requested_native_visuals(text)
+            )
+        )):
             # 小窗口把额度留给证据：只保留回答形式和事实口径的必要说明。
             prompt = (
                 "用简短中文回答。" + MEMORY_GUIDANCE
@@ -890,8 +975,9 @@ class Conversation:
             from .agent.prompt import COMPACT_TOOLS, TOOLS
 
             instructions = (
-                self.runtime.instructions(budget.compact)
-                if hasattr(self.runtime, "instructions")
+                self.runtime.preflight_instructions(budget, text)
+                if hasattr(self.runtime, "preflight_instructions")
+                else self.runtime.instructions(budget.compact) if hasattr(self.runtime, "instructions")
                 else COMPACT_TOOLS if budget.compact else TOOLS
             )
 
@@ -953,13 +1039,16 @@ class Conversation:
                 content = self.resources.read(
                     attachment["id"], attachment["version"], 0, 20 * 1024 * 1024
                 )
-            except UserError:
-                continue
+                media_type = self.resources.metadata(
+                    attachment["id"], attachment["version"]
+                )["media_type"]
+            except (UserError, OSError):
+                # An answer must not be generated from only some of the
+                # requested images; the same turn can retry after repair.
+                raise UserError("部分图片暂时无法读取，请恢复原件后重试。") from None
             images.append({
                 "name": attachment["name"],
-                "media_type": self.resources.metadata(
-                    attachment["id"], attachment["version"]
-                )["media_type"],
+                "media_type": media_type,
                 "data": content,
             })
         return text, item, facts, sources, prompt, images
@@ -1007,6 +1096,29 @@ class Conversation:
                 ) else "reminder"
             if category not in basic_memory.KINDS:
                 raise UserError("未知的偏好类型。")
+            # An explicit edit may land on a rule that is already active in
+            # the same category and scope. Keep its stable source and retire
+            # the edited identity with an auditable merge, before capacity work.
+            duplicate = None
+            if id is not None and enabled:
+                normalized = normalize_rule(new_rule)
+                duplicate = next((row for row in records
+                                  if row["enabled"] and row["id"] != id and row["item"] == scope
+                                  and row["kind"] == category and normalize_rule(row["rule"]) == normalized), None)
+            if duplicate:
+                with self.store.connect() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if basic_memory.version(db) != revision or setting(db, "model") != choice:
+                        continue
+                    source = question if question is not None else message(
+                        db, "用户", "确认偏好：" + new_rule, scope, detail={"memory": True},
+                    )
+                    basic_memory.retire(db, old, "duplicate", (source,), merged_into=duplicate["id"])
+                    if duplicate["origin"] != "explicit":
+                        db.execute("UPDATE memory SET origin='explicit',updated=CURRENT_TIMESTAMP WHERE id=?",
+                                   (duplicate["id"],))
+                self.emit("timeline", {})
+                return {"id": duplicate["id"]}
             unchanged = bool(old and old["rule"] == new_rule and bool(old["enabled"]) == enabled
                              and old["kind"] == category and (not enabled or old["origin"] == "explicit"))
             if unchanged and original is None and question is None:
@@ -1023,11 +1135,11 @@ class Conversation:
                 db.execute("BEGIN IMMEDIATE")
                 if basic_memory.version(db) != revision or setting(db, "model") != choice:
                     continue
-                basic_memory.apply_capacity(db, records, capacity)
                 source = question if question is not None else message(
                     db, "用户", original if original is not None else ("确认偏好：" if enabled else "停用偏好：") + new_rule,
                     scope, detail={"memory": True},
                 )
+                basic_memory.apply_capacity(db, records, capacity, evidence=(source,))
                 if old is None:
                     memory_id = db.execute(
                         "INSERT INTO memory(item,rule,enabled,source,kind) VALUES (?,?,?,?,?)",
@@ -1075,8 +1187,11 @@ class Conversation:
                 data = base64.b64decode(content, validate=True)
             except (binascii.Error, ValueError):
                 raise UserError("附件内容编码无效。") from None
-            if not data or len(data) > 20 * 1024 * 1024:
-                raise UserError("每张图片须小于 20 MB。")
+            if not data:
+                raise UserError("图片不能为空。")
+            if len(data) > COMPOSER_LIMITS["imageBytes"]:
+                limit = COMPOSER_LIMITS["imageBytes"] // (1024 * 1024)
+                raise UserError(f"单张图片最多 {limit} MB。")
             if infer_kind(name, item.get("media_type")) != "image":
                 raise UserError("当前只支持发送图片。")
             clean.append((name, data, item.get("media_type")))
@@ -1094,8 +1209,7 @@ class Conversation:
         return {"id": question, "panel_change": update}
 
     def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None, scene=None, table_context=None):
-        if not isinstance(text, str) or not 0 < len(text.strip()) <= 12000:
-            raise UserError("请输入 1 至 12000 字的问题。")
+        validate_text(text)
         attachments = self._attachments(attachments)
         placement = requested_placement(text)
         result, token = None, None
@@ -1149,11 +1263,16 @@ class Conversation:
             # 附件登记失败时不把半轮问题留在“发送中”或继续占用答案槽。
             try:
                 with self.store.connect() as db:
-                    db.execute("UPDATE message SET status='失败' WHERE id=?", (mid,))
+                    db.execute(
+                        """UPDATE message SET status='失败',detail=json_set(
+                               COALESCE(detail,'{}'),'$.input_incomplete',json('true'),'$.error',?)
+                           WHERE id=?""",
+                        (INCOMPLETE_INPUT, mid),
+                    )
             finally:
                 self._release(mid)
             self.emit("timeline", {})
-            raise
+            raise UserError(INCOMPLETE_INPUT) from None
         self.emit("timeline", {})
         reply = self._answer(mid, token) if token is not None else None
         result = {"id": mid}
@@ -1172,13 +1291,15 @@ class Conversation:
                     result["workspace_companion"] = json.loads(companion[0])
                 # A completed tool call is a one-shot navigation hint, never replayed by history or retry.
                 if "presentation" not in result:
-                    row = db.execute("SELECT json_extract(detail,'$.workspace_view') FROM message WHERE id=?", (reply,)).fetchone()
+                    row = db.execute("SELECT json_extract(detail,'$.workspace_view'),json_extract(detail,'$.workspace_history_query') FROM message WHERE id=?", (reply,)).fetchone()
                     if row and row[0] in LAYOUT_VIEWS:
                         scope = confirmed_layout_scope(self.store, mid, row[0])
                         if scope:
                             result.update(workspace_view=row[0], workspace_scope=scope)
                     elif row and row[0] in WORKSPACE_VIEWS:
                         result["workspace_view"] = row[0]
+                        if row[1]:
+                            result["workspace_history_query"] = row[1]
         return result
 
     def retry(self, id):
@@ -1187,11 +1308,20 @@ class Conversation:
                 raise UserError("这条消息仍在收尾，请等它结束后再重试。")
             self._assert_capacity()
             with self.store.connect() as db:
-                # 焦点属于这一轮问题；重试只清除同一条问题的上次失败和半截回答。
+                incomplete = db.execute(
+                    """SELECT 1 FROM message WHERE id=? AND role='用户'
+                       AND json_extract(detail,'$.input_incomplete')=1""", (id,),
+                ).fetchone()
+                if incomplete:
+                    raise UserError(INCOMPLETE_INPUT)
+                # Live generation starts blank; retain the prior unfinished
+                # reply privately until fresh content replaces it.
                 if not db.execute(
-                    "UPDATE message SET status='发送中',"
-                    "detail=json_remove(detail,'$.error','$.partial') "
-                    "WHERE id=? AND role='用户' AND status='失败'",
+                    """UPDATE message SET status='发送中',detail=json_remove(
+                       CASE WHEN json_type(detail,'$.partial')='object'
+                            THEN json_set(detail,'$.retry_partial',json_extract(detail,'$.partial'))
+                            ELSE detail END, '$.error','$.partial')
+                       WHERE id=? AND role='用户' AND status='失败'""",
                     (id,),
                 ).rowcount:
                     raise UserError("仅可重试失败的问题。")
@@ -1241,6 +1371,96 @@ class Conversation:
             with self.lock:
                 self._flow_repairs.discard(id)
 
+    def figure_layout(self, reply_id, text, block=None):
+        from .figure_layout import apply_figure_layout, figure_headings, figure_layout_intent
+
+        operation = figure_layout_intent(text)
+        if operation is None:
+            return {"handled": False}
+        if type(reply_id) is not int or reply_id < 1 or (block is not None and (type(block) is not int or block < 0)):
+            raise UserError("请选择当前回答中的图表。")
+        with self.lock, self.store.connect() as db:
+            row = db.execute(
+                "SELECT body,detail FROM message WHERE id=? AND role='云仪' AND status='完成'", (reply_id,),
+            ).fetchone()
+            if row is None:
+                raise UserError("等当前图表生成完毕后再调整。")
+            stored = json.loads(row["detail"] or "{}")
+            detail = current_detail(stored)
+            previous = detail.get("figure_layout_edits", {})
+            parts = detail.get("components", [])
+            authored = "<!-- yunyi-figures:" in row["body"] or row["body"].startswith("<!-- yunyi-report -->")
+            if (operation[0] != "reset" and not authored
+                    and sum(bool(part.get("period_binding")) for part in parts) >= 2):
+                raise UserError("这组图共用一个年份选择。可以逐张展开查看，暂不支持拆开重排。")
+            edits, notice = apply_figure_layout(
+                parts, previous, operation, block, figure_headings(row["body"]) if authored else (),
+            )
+            if edits != previous:
+                changed = db.execute(
+                    "UPDATE message SET detail=json_set(detail,'$.figure_layout_edits',json(?)) WHERE id=? AND detail=?",
+                    (json.dumps(edits, ensure_ascii=False), reply_id, row["detail"]),
+                ).rowcount
+                if not changed:
+                    raise UserError("这条回答刚更新，请再试一次。")
+        if edits != previous:
+            self.emit("timeline", {})
+        return {"handled": True, "notice": notice}
+
+    def chart_style(self, reply_id, text, block=None):
+        if style_intent(text) is None:
+            return {"handled": False}
+        if type(reply_id) is not int or reply_id < 1 or (block is not None and (type(block) is not int or block < 0)):
+            raise UserError("请选择要调色的图表。")
+        with self.lock, self.store.connect() as db:
+            reply = db.execute(
+                "SELECT detail FROM message WHERE id=? AND role='云仪' AND status='完成'", (reply_id,),
+            ).fetchone()
+            if reply is None:
+                raise UserError("当前回答还未完成，请等图表生成后再调色。")
+            stored = json.loads(reply["detail"] or "{}")
+            detail = current_detail(stored)
+            if stored.get("components", []) != detail.get("components", []):
+                raise UserError("这条旧回答的图表格式不完整，已保留原样。")
+            parts, changed = apply_style(detail.get("components", []), text, block)
+            if changed:
+                if not all((checked := normalized_component(part)) is not None
+                           and checked.get("layout") == part["layout"] for part in parts):
+                    raise UserError("配色未能通过图表校验，已保留原图。")
+                updated = db.execute(
+                    "UPDATE message SET detail=json_set(detail,'$.components',json(?)) WHERE id=? AND detail=?",
+                    (json.dumps(parts, ensure_ascii=False), reply_id, reply["detail"]),
+                ).rowcount
+                if not updated:
+                    raise UserError("这条回答已更新，请再试一次。")
+        if changed:
+            self.emit("timeline", {})
+        return {"handled": True, "changed": changed}
+
+    def _settle_known_charts(self, mid, token, text, item, body, cards, source=None):
+        from .agent.runtime import Outcome
+
+        parts = [{**part, "after": len(body)} for part in assign_default_appearance(cards)]
+        plan = [part["title"] for part in parts] if visual_layout_only(text) else automatic_chart_plan(parts)
+        if token.cancelled:
+            self._save_cancelled(mid)
+            return None
+        self._publish(mid, body, parts, stage="responding", visual_plan=plan)
+        return self._commit_outcome(mid, token, text, item, [],
+                                    [{"id": source, "body": ""}] if source is not None else [],
+                                    Outcome(presentation=(body, parts), visual_plan=plan))
+
+    def _commit_outcome(self, mid, token, text, item, facts, sources, outcome):
+        # Serialize final publication with an accepted chat.stop. In
+        # particular, model completion does not yet mean the reply is saved.
+        with self.lock:
+            if token.cancelled:
+                if outcome.pending is not None:
+                    self.runtime.cancel(outcome.run)
+                self._save_cancelled(mid)
+                return None
+            return self._settle(mid, text, item, facts, sources, outcome)
+
     def _answer(self, mid, token):
         reply_id = None
         images = []
@@ -1249,31 +1469,29 @@ class Conversation:
             if token.cancelled:
                 self._save_cancelled(mid)
             else:
-                # A local re-layout needs neither a provider nor fresh model data.
+                # Consume only this turn's full, literal chart request. Contextual
+                # analysis, attachments, and editable state keep their existing routes.
                 with self.store.connect() as db:
-                    reused = existing_visual_workspace(db, mid)
-                if reused and not token.cancelled:
+                    current = db.execute("SELECT body,item,detail FROM message WHERE id=?", (mid,)).fetchone()
+                    detail = json.loads(current["detail"] or "{}")
+                    plain = not any(detail.get(key) for key in
+                                    ("work_scene", "table_context", "analysis_basis", "workspace", "focus"))
+                    attached = db.execute("SELECT 1 FROM message_resource WHERE message=? LIMIT 1", (mid,)).fetchone()
+                    direct = plain and not attached and compile_direct_charts(current["body"])
+                    reused = None if direct else existing_visual_workspace(db, mid)
+                    evidence = None if direct or reused else numeric_chart_evidence(db, mid)
+                if direct:
+                    return self._settle_known_charts(mid, token, current["body"], current["item"],
+                                                    "按给定数据绘制。", direct)
+                if reused:
                     text, item, source, cards = reused
-                    body = "已展开上一轮的图表，数据和统计口径不变。"
-                    parts = [{**part, "after": len(body)} for part in cards]
-                    plan = [part["title"] for part in parts]
-                    self._publish(mid, body, parts, stage="responding", visual_plan=plan)
-                    if token.cancelled:
-                        self._save_cancelled(mid)
-                        return None
-                    from .agent.runtime import Outcome
-                    return self._settle(mid, text, item, [],
-                                        [{"id": source, "body": ""}],
-                                        Outcome(presentation=(body, parts), visual_plan=plan))
-                if hasattr(self.runtime, "numeric_workspace") and not token.cancelled:
-                    with self.store.connect() as db:
-                        evidence = previous_numeric_evidence(db, mid)
-                        current = db.execute("SELECT body,item FROM message WHERE id=?", (mid,)).fetchone()
-                    if evidence and (planned := self.runtime.numeric_workspace(current["body"], evidence, token)):
+                    return self._settle_known_charts(mid, token, text, item,
+                                                    "已展开上一轮的图表，数据和统计口径不变。", cards, source)
+                if evidence and hasattr(self.runtime, "numeric_workspace") and not token.cancelled:
+                    if planned := self.runtime.numeric_workspace(current["body"], evidence, token):
                         body, parts = planned.presentation
-                        self._publish(mid, body, parts, stage="responding", visual_plan=planned.visual_plan)
-                        return self._settle(mid, current["body"], current["item"], [],
-                                            [{"id": evidence["message"], "body": ""}], planned)
+                        return self._settle_known_charts(mid, token, current["body"], current["item"],
+                                                        body, parts, evidence["message"])
                 text, item, facts, sources, prompt, images = self._prepare(mid)
                 if token.cancelled:
                     self._save_cancelled(mid)
@@ -1285,11 +1503,7 @@ class Conversation:
                     )
                 else:
                     outcome = self._agent_answer(mid, text, prompt, item, token, images=images)
-                    if token.cancelled and outcome.pending is not None:
-                        self.runtime.cancel(outcome.run)
-                        self._save_cancelled(mid)
-                    else:
-                        reply_id = self._settle(mid, text, item, facts, sources, outcome)
+                    reply_id = self._commit_outcome(mid, token, text, item, facts, sources, outcome)
         except Exception as exc:
             logging.getLogger(__name__).exception("对话请求失败 (%s)", type(exc).__name__)
             if token.cancelled:
@@ -1324,7 +1538,11 @@ class Conversation:
                 self._changed.wait_for(lambda: mid not in self._active)
                 token = self._claim(mid, resumed=True)
             try:
-                text, item, facts, sources, prompt, _images = self._prepare(mid)
+                try:
+                    text, item, facts, sources, prompt, _images = self._prepare(mid)
+                except UserError as exc:
+                    self.runtime.fail_waiting(run, str(exc))
+                    raise
                 if token.cancelled:
                     self.runtime.cancel(run)
                     outcome = None
@@ -1341,7 +1559,7 @@ class Conversation:
                         self._settle(mid, text, item, facts, sources, outcome)
                         return {"pending": True}
                 else:
-                    reply_id = self._settle(mid, text, item, facts, sources, outcome)
+                    reply_id = self._commit_outcome(mid, token, text, item, facts, sources, outcome)
             except UserError as exc:
                 with self.store.connect() as db:
                     current = db.execute("SELECT status FROM message WHERE id=?", (mid,)).fetchone()

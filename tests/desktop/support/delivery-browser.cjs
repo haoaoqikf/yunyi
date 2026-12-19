@@ -26,6 +26,7 @@ const runParallelChat = process.argv[2] === "parallel-chat";
 const runGlobalSurface = process.argv[2] === "global-surface";
 const runDiscoveryValue = process.argv[2] === "discovery-value";
 const runDiscovery = process.argv[2] === "discovery";
+const runAcp = process.argv[2] === "acp-default";
 const runSuggestions = process.argv[2] === "suggestions";
 const runBusinessShell = process.argv[2] === "business-shell";
 const runClipboard = process.argv[2] === "clipboard";
@@ -41,6 +42,7 @@ const pairGroup = /^pairs-(statistical|mixed|engineering)$/.exec(process.argv[2]
 const runOrchestration = process.argv[2] === "surface-orchestration";
 const runExecutionScene = process.argv[2] === "execution-scene";
 const runIntentComposition = process.argv[2] === "intent-composition";
+const runWorkflowRecovery = process.argv[2] === "workflow-recovery";
 const runIntentWorkspace = process.argv[2] === "intent-workspace";
 const runScrollPerformance = process.argv[2] === "scroll-performance";
 const runReadingPolish = process.argv[2] === "reading-polish";
@@ -49,7 +51,7 @@ const runCoordinateVisual = process.argv[2] === "coordinate-visual";
 const runStatistics = process.argv[2] === "statistics";
 const runVisualWorkspace = process.argv[2] === "visual-workspace";
 const runVisualLive = process.argv[2] === "visual-live";
-const runDiscoveryLive = runVisualLive && process.env.YUNYI_VISUAL_CASE === "discovery-live";
+const runDiscoveryLive = runVisualLive && /^discovery-(?:indicator-)?live$/.test(process.env.YUNYI_VISUAL_CASE);
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
 if (runVisualLive && !liveKey) throw new Error("缺少 OPENCODE_GO_API_KEY，未运行真实模型");
 delete process.env.OPENCODE_GO_API_KEY;
@@ -65,7 +67,11 @@ function start(script, data, onEvent = () => {}, extra = []) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     !/^(all|no)_proxy$/i.test(key) && (script === "visual-live-core.py" || !/^https?_proxy$/i.test(key))));
   env.NO_PROXY = "127.0.0.1,localhost";
-  if (script === "visual-live-core.py") env.OPENCODE_GO_API_KEY = liveKey;
+  if (script === "visual-live-core.py") {
+    env.OPENCODE_GO_API_KEY = liveKey;
+    if (env.YUNYI_VISUAL_CASE === "automatic-visual-live" && env.YUNYI_AUTO_BASELINE_SOURCE)
+      env.PYTHONPATH = [path.resolve(env.YUNYI_AUTO_BASELINE_SOURCE),env.PYTHONPATH].filter(Boolean).join(path.delimiter);
+  }
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
     ...(runSuggestions ? ["--suggestions"] : []),
     ...(runDiscovery ? ["--discovery"] : []),
@@ -84,6 +90,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
     ...(runExecutionScene && script === "statistics-fixture.py" ? ["--execution-scene"] : []),
     ...(runIntentComposition && script === "statistics-fixture.py" ? ["--intent-composition"] : []),
     ...(runIntentWorkspace && script === "statistics-fixture.py" ? ["--intent-workspace"] : []),
+    ...(runWorkflowRecovery && script === "statistics-fixture.py" ? ["--workflow-recovery"] : []),
     ...(runScrollPerformance && script === "statistics-fixture.py" ? ["--scroll-performance"] : []),
     ...(runReadingPolish && script === "statistics-fixture.py" ? ["--reading-polish"] : []),
     ...(runCoordinateVisual && script === "statistics-fixture.py" ? ["--coordinate-visual"] : []),
@@ -98,9 +105,14 @@ function start(script, data, onEvent = () => {}, extra = []) {
   const stdout = readline.createInterface({ input: child.stdout });
   if (!runVisualLive) child.stderr.pipe(process.stderr);
   else readline.createInterface({ input: child.stderr }).on("line", (line) => {
-    if (/^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
+    if (/^AUTO_BENCH verified baseline core import$/.test(line)
+      || /^VISUAL_DIAG error=[A-Za-z]+ http=(?:[0-9]{3}|none) tool=(?:create_web_artifact|create_text_artifact|none)$/.test(line)
+      || /^VISUAL_SPEED chart batch retry missing=\d+ invalid=\d+ accepted=\d+$/.test(line)
+      || /^VISUAL_SPEED tools=[0-9]+ bytes=[0-9]+ thinking=(?:True|False)$/.test(line)
       || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line)
       || /^VISUAL_POLICY thinking=(?:True|False) explicit_cap=(?:True|False) stream=(?:True|False)$/.test(line)
+      || /^WEB_LIVE (?:search_web|web_fetch) (?:start|(?:usable|empty|unavailable) ms=\d+)$/.test(line)
+      || /^WEB_BATCH_LIVE public web (?:foreground|discovery)-(?:search|read|pipeline) requested=\d+ usable=\d+ finished=\d+ first_ms=(?:none|\d+) total_ms=\d+$/.test(line)
       || /^DISCOVERY_LIVE tool=(?:search_web|web_fetch|fetch_world_bank) stage=[A-Za-z]+$/.test(line)
       || /^DISCOVERY_LIVE discovery (?:exploration|intent|rank): [A-Za-z0-9,:-]+$/.test(line)
       || /^VISUAL_PANEL native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+$/.test(line))
@@ -202,7 +214,7 @@ async function main() {
       assert.equal(supplyFiles.length, 6);
     }
     if (!runVisualLive && !runVisualWorkspace && !runSupplyReview && !roles) {
-      provider = start((runOrchestration || runExecutionScene || runIntentComposition || runIntentWorkspace || runScrollPerformance || runReadingPolish || runBars || runCoordinateVisual || runStatistics || runComposition || matrixGroup || pairGroup || soloGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
+      provider = start((runOrchestration || runExecutionScene || runIntentComposition || runIntentWorkspace || runWorkflowRecovery || runScrollPerformance || runReadingPolish || runBars || runCoordinateVisual || runStatistics || runComposition || matrixGroup || pairGroup || soloGroup) ? "statistics-fixture.py" : (runApprovedDesign || runProgressive || runOpenUI || runFlowDesign) ? "structured-fixture.py" : "delivery-fixture.py", data);
       await provider.ready;
     }
     core = start(runVisualWorkspace ? "visual-workspace-core.py" : runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
@@ -227,7 +239,7 @@ async function main() {
     }
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runOrchestration || roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell || runIntentWorkspace || runExecutionScene) calls.push(request);
+      if (runOrchestration || roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell || runIntentWorkspace || runWorkflowRecovery || runExecutionScene) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -258,6 +270,7 @@ async function main() {
     await page.addInitScript(({orchestrate}) => {
       if (window !== window.top) return;
       window.__nativePreviewOps = [];
+      window.__nativeCaptionOps = [];
       let callback = 0;
       const callbacks = new Map(), listeners = new Map();
       window.__deliveryDispatch = (payload, name = "core-event") => {
@@ -276,12 +289,13 @@ async function main() {
             return;
           }
           if (cmd === "startup_snapshot") return null;
-          if (["reconnect", "sync_titlebar", "plugin:event|unlisten"].includes(cmd)) return;
+          if (cmd === "sync_titlebar") { window.__nativeCaptionOps.push(args); return; }
+          if (["reconnect", "plugin:event|unlisten"].includes(cmd)) return;
           throw new Error("未声明的宿主命令：" + cmd);
         },
       };
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
-    }, {orchestrate:runOrchestration || runDiscoveryLive});
+    }, {orchestrate:runOrchestration || runVisualWorkspace || runDiscovery || runDiscoveryLive || runVisualLive && ["unified-answer-live", "workspace-online-live"].includes(process.env.YUNYI_VISUAL_CASE)});
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     try {
       if (roles) {
@@ -416,6 +430,7 @@ async function main() {
         await require("../scenarios/visual-workspace.cjs").visualWorkspace(page, data);
       } else if (runDiscoveryLive) {
         await require("../scenarios/discovery-live.cjs").discoveryLive(page, {
+          indicatorOnly: process.env.YUNYI_VISUAL_CASE === "discovery-indicator-live",
           request: packet => core.request(packet),
           evidence: process.env.YUNYI_VISUAL_EVIDENCE,
           state() {
@@ -463,7 +478,7 @@ async function main() {
           },
         });
       } else if (runProgress) {
-        await require("../scenarios/progress.cjs").progress(page);
+        await require("../scenarios/progress.cjs").progress(page, {holdResponse});
       } else if (soloGroup) {
         await require("../scenarios/solo-charts.cjs").runSoloCharts(page, data, soloGroup);
       } else if (pairGroup) {
@@ -494,6 +509,8 @@ async function main() {
         await require("../scenarios/intent-composition.cjs").intentComposition(page, holdResponse);
       } else if (runOrchestration) {
         await require("../scenarios/surface-orchestration.cjs").verifyOrchestration(page, {calls,holdResponse,data});
+      } else if (runWorkflowRecovery) {
+        await require("../scenarios/workflow-recovery.cjs").workflowRecovery(page, {calls, holdResponse, request: packet => core.request(packet)});
       } else if (runIntentWorkspace) {
         await require("../scenarios/intent-workspace.cjs").intentWorkspace(page, holdResponse, calls);
       } else if (runScrollPerformance) {
@@ -510,8 +527,10 @@ async function main() {
         await require("../scenarios/approved-design.cjs").approvedDesign(page);
       } else if (runProgressive) {
         await require("../scenarios/progressive.cjs").progressive(page, {data, holdResponse});
+      } else if (runAcp) {
+        await require("../scenarios/acp-default.cjs").acpDefault(page);
       } else if (runSuggestions) {
-        await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events });
+        await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events, python });
       } else {
         await delivery(page, {data});
         await core.close();

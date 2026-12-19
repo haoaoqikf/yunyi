@@ -41,8 +41,10 @@ export function indexSurfaces(surfaces: Surface[]) {
   return byMessage;
 }
 
-/** Read-only status cards can offer an action without demanding a decision now. */
+const DECISION_KINDS = new Set(["approval", "decision", "config", "execution_trust"]);
+
+/** Only real confirmations demand a decision; actionable cards such as file deliveries do not. */
 export function requiresDecision(surface: Surface) {
-  return surface.phase === "pending" && surface.kind !== "run" && surface.actions.length > 0
+  return surface.phase === "pending" && DECISION_KINDS.has(surface.kind) && surface.actions.length > 0
     && !(surface.kind === "execution_trust" && surface.payload.mode === "status");
 }

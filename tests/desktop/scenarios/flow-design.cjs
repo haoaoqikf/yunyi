@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -71,8 +72,7 @@ async function flowDesign(page, { evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDE
   await figure.locator("[aria-label=图形选项]").click();
   await figure.page().getByRole("menuitemcheckbox",{name:"查看文字结构"}).click();
   assert.match(await figure.locator(".diagram-transcript").innerText(), /补充数据或标记缺失 → 数据齐备吗/);
-  await figure.locator("[aria-label=图形选项]").click();
-  await figure.getByRole("button", {name:"查看明细"}).click();
+  await expandFigure(figure);
   await page.locator(".resource-panel").locator('[data-flow-layout="elk"]').waitFor();
   await page.locator(".resource-panel").getByRole("button", {name:"收起", exact:true}).click();
   if (!native) await page.setViewportSize({width: 420, height: 790});

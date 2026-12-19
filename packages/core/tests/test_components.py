@@ -21,6 +21,8 @@ def test_protocol_mirror_matches_registry():
     assert SCHEMA["definitions"]["components"] == components_definition()
     assert SCHEMA["definitions"]["panelNode"] == panel_node_definition()
     assert components_definition()["maxItems"] == MAX_COMPONENTS
+    # 图块计划最多列出同一条回复可登记的全部图块。
+    assert SCHEMA["definitions"]["visualPlan"]["maxItems"] == MAX_COMPONENTS
 
 
 def test_model_examples_match_the_runtime_contract():
@@ -28,3 +30,21 @@ def test_model_examples_match_the_runtime_contract():
         assert normalized_component(example) is not None
     for kind in ("steps", "comparison", "curve", "bar", "linear_motion"):
         assert normalized_component({"type": kind, "title": "旧组件"}) is None
+
+
+def test_chart_appearance_keeps_checked_properties_without_losing_values():
+    chart = {**_SIMPLE["layout"], "appearance": {
+        "palette": "cool", "colorBy": "category", "colors": {"一": "#190abc", "二": "url(file:x)", "三": "blue"},
+        "highlight": "二", "labels": "focus", "legend": False, "grid": True, "density": "compact",
+        "fill": "satin", "ringSize": "large", "center": 0, "__proto__": {"color": "invalid"},
+    }}
+    result = normalized_component({**_SIMPLE, "layout": chart})
+    assert result["layout"]["appearance"] == {
+        "palette": "cool", "colorBy": "category", "colors": {"一": "#190ABC"},
+        "highlight": "二", "labels": "focus", "legend": False, "grid": True, "density": "compact", "fill": "satin",
+    }
+    assert result["layout"]["series"] == _SIMPLE["layout"]["series"]
+    assert normalized_component({**_SIMPLE, "layout": {**chart, "appearance": "x" * 1_000_000}}) == normalized_component(_SIMPLE)
+    # Even valid outfit must not suppress a chart when only the original data fits.
+    max_chars = len(json.dumps(normalized_component(_SIMPLE), ensure_ascii=False))
+    assert normalized_component({**_SIMPLE, "layout": chart}, max_chars=max_chars) == normalized_component(_SIMPLE)

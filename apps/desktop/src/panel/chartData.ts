@@ -58,34 +58,77 @@ interface ChartData {
   truncated: boolean;
 }
 
-function sequenceValues(sequence: PanelSequence, scope: Scope): Value[] {
+function sequenceCoordinates(sequence: PanelSequence, scope: Scope): number[] {
   const end = evaluate(
     typeof sequence.to === "number" ? sequence.to : sequence.to.ast ?? sequence.to,
     scope,
   );
-  if (typeof end !== "number" || !Number.isFinite(end)) return [];
-  const values: Value[] = [];
-  for (let index = 0; index <= MAX_POINTS; index++) {
-    const x = sequence.from + index * sequence.step;
-    if (sequence.step > 0 && x > end + 1e-9) break;
-    if (sequence.step < 0 && x < end - 1e-9) break;
-    const value = evaluate(sequence.ast, { ...scope, [sequence.each]: x });
-    values.push(typeof value === "number" && Number.isFinite(value) ? value : null);
+  if (typeof end !== "number" || !Number.isFinite(end) || sequence.step === 0) return [];
+  // Use the actual decimal bounds; a fixed absolute epsilon extends a tiny
+  // requested interval by many extra points and can trigger false truncation.
+  const { steps: [start, stop, step], decode } = amounts([sequence.from, end, sequence.step]);
+  const values: number[] = [];
+  for (let index = 0, x = start; index <= MAX_POINTS; index++, x += step) {
+    if (step > 0n ? x > stop : x < stop) break;
+    values.push(decode(x));
   }
   return values;
 }
 
-function boundaryLabel(value: number, exact: boolean) {
-  if (exact || !value) return String(value);
+function evaluateSequenceAt(sequence: PanelSequence, scope: Scope, coordinate: number): Value {
+  const value = evaluate(sequence.ast, { ...scope, [sequence.each]: coordinate });
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function sequenceLabel(value: number) {
+  if (!value) return String(value);
   if (Math.abs(value) >= 10 ** 7 || Math.abs(value) < 10 ** -5) return value.toExponential(3);
   return Number(value.toPrecision(7)).toLocaleString("zh-CN", { maximumSignificantDigits: 7 });
+}
+
+function decimalEdge(value: bigint, scale: number): string {
+  if (!value) return "0";
+  const sign = value < 0 ? "-" : "";
+  const digits = (value < 0 ? -value : value).toString();
+  const exponent = digits.length - scale - 1;
+  const significant = digits.replace(/0+$/, "");
+  if (exponent >= 7 || exponent < -5) {
+    const mantissa = significant[0] + (significant.length > 1 ? "." + significant.slice(1) : "");
+    return sign + mantissa + "e" + (exponent >= 0 ? "+" : "") + exponent;
+  }
+  const point = exponent + 1;
+  if (point <= 0) return sign + "0." + "0".repeat(-point) + significant;
+  if (point >= significant.length) return sign + significant.padEnd(point, "0");
+  return sign + significant.slice(0, point) + "." + significant.slice(point);
+}
+
+function rationalBoundaryLabel(numerator: bigint, denominator: bigint, scale: number): string {
+  let a = numerator < 0 ? -numerator : numerator;
+  let b = denominator;
+  while (b) [a, b] = [b, a % b];
+  numerator /= a;
+  denominator /= a;
+
+  let remainder = denominator;
+  while (remainder % 2n === 0n) remainder /= 2n;
+  while (remainder % 5n === 0n) remainder /= 5n;
+  // A decimal approximation can appear to exclude a real sample already in
+  // the bin. Show a fraction rather than implying that a rounded edge is exact.
+  if (remainder !== 1n) return decimalEdge(numerator, scale) + "/" + denominator;
+
+  let multiplier = 1n;
+  while (multiplier % denominator !== 0n) {
+    multiplier *= 10n;
+    scale++;
+  }
+  return decimalEdge(numerator * multiplier / denominator, scale);
 }
 
 function histogram(samples: number[], binCount?: number): Bin[] {
   if (!samples.length) return [];
   const low = Math.min(...samples);
   const high = Math.max(...samples);
-  if (low === high) return [{ label: boundaryLabel(low, false), count: samples.length }];
+  if (low === high) return [{ label: String(low), count: samples.length }];
   const bins = binCount ?? Math.min(20, Math.max(2, Math.ceil(Math.sqrt(samples.length))));
   // Compare with exact decimal edges. A sample of 0.3 belongs in the
   // upper bin for [0.2, 0.4] split in two, regardless of IEEE-754 rounding.
@@ -98,31 +141,12 @@ function histogram(samples: number[], binCount?: number): Bin[] {
   for (const sample of steps) {
     counts[Math.min(bins - 1, Number((sample - min) * size / range))]++;
   }
-  const extraPrecision = 20;
-  const edges = Array.from({ length: bins + 1 }, (_, i) => {
-    const quotient = (min * size + range * BigInt(i)) * 10n ** BigInt(extraPrecision) / size;
-    return Number(quotient.toString() + "e-" + (scale + extraPrecision));
-  });
-  // Some intervals are smaller than the closest representable number. Merge
-  // adjacent visual bins with the same numeric edge, without losing samples.
-  const visible = [{ edge: edges[0], count: 0 }];
-  let carried = 0;
-  for (let i = 0; i < counts.length; i++) {
-    carried += counts[i];
-    if (edges[i + 1] > visible.at(-1)!.edge) {
-      visible.at(-1)!.count = carried;
-      visible.push({ edge: edges[i + 1], count: 0 });
-      carried = 0;
-    }
-  }
-  visible[visible.length - 2].count += carried;
-  const rounded = visible.map(({ edge }) => boundaryLabel(edge, false));
-  const labels = new Set(rounded).size === rounded.length
-    ? rounded : visible.map(({ edge }) => boundaryLabel(edge, true));
-  return visible.slice(0, -1).map(({ count }, i) => {
+  const labels = Array.from({ length: bins + 1 }, (_, i) =>
+    rationalBoundaryLabel(min * size + range * BigInt(i), size, scale));
+  return counts.map((count, i) => {
     const left = labels[i];
     const right = labels[i + 1];
-    return { label: `[${left}, ${right}${i === visible.length - 2 ? "]" : ")"}`, left, right, count };
+    return { label: `[${left}, ${right}${i === counts.length - 1 ? "]" : ")"}`, left, right, count };
   });
 }
 
@@ -138,16 +162,28 @@ function amounts(values: number[]) {
   return { steps, scale, decode: (value: bigint) => Number(value + "e-" + scale) };
 }
 
-function hierarchy(nodes: ChartTreeItem[], prefix = ""): Hierarchy[] {
-  return nodes.map((node, index) => {
-    const id = prefix + index;
-    const children = node.children ? hierarchy(node.children, id + "/") : undefined;
-    const value = children ? (() => {
-      const { steps, decode } = amounts(children.map((child) => child.value));
-      return decode(steps.reduce((sum, contribution) => sum + contribution, 0n));
-    })() : node.value ?? 0;
-    return { id, name: node.label, value, children };
-  });
+function hierarchy(nodes: ChartTreeItem[]): Hierarchy[] {
+  function leafValues(list: ChartTreeItem[]): number[] {
+    return list.flatMap(node => node.children ? leafValues(node.children) : [node.value ?? 0]);
+  }
+
+  // Keep all subtotals in the same exact decimal scale. A rounded value for
+  // rendering one group must not become an input to the next group's total.
+  const { steps, decode } = amounts(leafValues(nodes));
+  let leaf = 0;
+  function visit(list: ChartTreeItem[], prefix: string): { node: Hierarchy; total: bigint }[] {
+    return list.map((item, index) => {
+      const id = prefix + index;
+      const children = item.children ? visit(item.children, id + "/") : undefined;
+      const total = children ? children.reduce((sum, child) => sum + child.total, 0n) : steps[leaf++];
+      return {
+        total,
+        node: { id, name: item.label, value: decode(total), children: children?.map(child => child.node) },
+      };
+    });
+  }
+
+  return visit(nodes, "").map(item => item.node);
 }
 
 function hierarchyReadout(tree: Hierarchy[], parent: string[] = []): ChartData["treeReadout"] {
@@ -218,29 +254,29 @@ export function buildChartData(node: ChartNode, scope: Scope): ChartData {
       !!series.values && !Array.isArray(series.values),
   );
   if (sequences.length) {
-    const first = sequences[0].values;
-    const samples = sequenceValues(first, scope);
-    const length = Math.min(MAX_POINTS, samples.length);
+    const samples = sequenceCoordinates(sequences[0].values, scope);
+    const coordinates = samples.slice(0, MAX_POINTS);
+    const truncated = samples.length > MAX_POINTS;
     // 声明式数列来自同一 x 值域，保留实际横坐标而非按字符串排序。
     if (node.kind === "line" || node.kind === "area") {
-      return { ...empty, mode: "numeric", truncated: samples.length > MAX_POINTS,
-        points: sequences.map((item, index) => ({
+      return { ...empty, mode: "numeric", truncated,
+        points: sequences.map((item) => ({
           label: item.label,
           unit: item.unit,
-          values: (index === 0 ? samples : sequenceValues(item.values, scope)).slice(0, length)
-            .map((value, i) => [first.from + i * first.step, value]),
+          values: coordinates.map((x) => [x, evaluateSequenceAt(item.values, scope, x)]),
         })),
       };
     }
+    const shortLabels = coordinates.map(sequenceLabel);
+    const categories = new Set(shortLabels).size < shortLabels.length
+      ? coordinates.map(String) : shortLabels;
     return {
-      ...empty,
-      categories: samples.slice(0, length).map((_, index) => boundaryLabel(first.from + index * first.step, false)),
-      series: sequences.map((item, index) => ({
+      ...empty, categories, truncated,
+      series: sequences.map((item) => ({
         label: item.label,
         unit: item.unit,
-        values: (index === 0 ? samples : sequenceValues(item.values, scope)).slice(0, length),
+        values: coordinates.map((x) => evaluateSequenceAt(item.values, scope, x)),
       })),
-      truncated: samples.length > MAX_POINTS,
     };
   }
   return { ...empty, categories: node.categories ?? [], series: node.series.map((series) => ({

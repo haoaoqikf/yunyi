@@ -1,5 +1,6 @@
 """Bounded web downloads and non-overwriting exports for first-party resources."""
 
+import codecs
 import ctypes
 import http.client
 import ipaddress
@@ -13,6 +14,7 @@ import tempfile
 import time
 from dataclasses import dataclass
 from email.message import Message
+from email.utils import collapse_rfc2231_value
 from pathlib import Path
 from urllib.parse import unquote, urljoin, urlsplit
 from uuid import UUID
@@ -94,7 +96,17 @@ def _response_name(response, path: str, media_type: str):
     disposition = response.getheader("Content-Disposition")
     if disposition:
         parsed["Content-Disposition"] = disposition
-    for value in (parsed.get_filename(), unquote(path.rsplit("/", 1)[-1])):
+    names = [value for key, value in parsed.get_params(header="Content-Disposition", failobj=[])
+             if key.casefold() == "filename"]
+    # An encoded Unicode name is more specific than the plain compatibility
+    # name. The email parser preserves both but get_filename picks the plain one.
+    for value in [name for name in names if isinstance(name, tuple)]:
+        try:
+            codecs.lookup(value[0] or "us-ascii")
+            return safe_filename(collapse_rfc2231_value(value, errors="strict", fallback_charset="us-ascii"))
+        except (LookupError, UnicodeError, UserError):
+            continue
+    for value in [name for name in names if isinstance(name, str)] + [unquote(path.rsplit("/", 1)[-1])]:
         if value:
             try:
                 return safe_filename(value)

@@ -1,15 +1,30 @@
 .common-chart { min-width: 0; }
 .common-chart :is(.openui-line-chart-grid, .openui-area-chart-grid) line {
-  stroke: var(--data-grid);
+  stroke: var(--yy-plot-rule, var(--data-grid));
   stroke-dasharray: none;
 }
+.common-chart[data-reading-line] .openui-line-chart-grid line { stroke-dasharray: 2 4; }
 .common-chart :is(.openui-line-chart-line, .openui-area-chart-area-line) {
   stroke-width: 2.25px;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 /* OpenUI 默认渐变峰值为 60%；降低填充权重，保留曲线、坐标与交互。 */
-.common-chart .openui-area-chart-area-path { fill-opacity: var(--data-area-fill-weight); }
+.common-chart .openui-area-chart-area-path { fill-opacity: var(--yy-area-fill-weight); }
+.common-chart .openui-area-chart-area-line { stroke-width: 2.5px; }
+.common-chart .openui-area-chart-grid line { stroke-dasharray: 2 4; }
+@media (forced-colors: none) {
+  .common-chart .openui-area-chart-area-path { fill-opacity: calc(var(--yy-area-fill-weight) + .09); }
+  /* The vendor owns position and hover size. This outline only separates
+     marks at intersections; it does not replace point or hover geometry. */
+  .common-chart .openui-scatter-chart-dot { stroke: var(--figure-surface); stroke-width: 1px; }
+}
+.common-chart[data-reading-line] .openui-line-chart-line { stroke-width: 2.6px; }
+.common-chart[data-line-endpoint] .openui-line-chart-dot:nth-last-child(1 of .openui-line-chart-dot) {
+  fill: var(--common-series-primary, var(--data-reading-line));
+  stroke: var(--figure-surface);
+  filter: drop-shadow(0 0 2px var(--common-series-primary, var(--data-reading-line)));
+}
 .common-chart .openui-line-chart-lines > g:nth-child(2) path { stroke-dasharray: 5 3; }
 @media (prefers-reduced-motion: no-preference) {
   .common-chart .openui-line-chart-lines,
@@ -39,17 +54,22 @@
 /* Few real observations deserve a readable mark; dense lines keep their continuous reading. */
 .common-chart .openui-line-chart-dot {
   fill: var(--figure-surface);
-  stroke: var(--data-primary);
+  stroke: var(--common-series-primary, var(--data-primary));
   stroke-width: 1.55px;
 }
 .common-chart :is(.openui-scatter-chart-grid, .openui-scatter-chart-grid-vertical) line {
-  stroke: var(--data-grid);
+  stroke: var(--yy-plot-rule, var(--data-grid));
   stroke-dasharray: none;
 }
 
 /* Visible wedge boundaries must survive similar series colors and monochrome. */
 .circular-plot .openui-pie-chart-svg-wrapper path[fill]:not([fill="transparent"], [fill="none"]) {
-  stroke: var(--canvas);
-  stroke-width: 1.5px;
+  stroke: var(--figure-surface);
+  stroke-width: 2px;
   stroke-linejoin: round;
+}
+@media (forced-colors: active) {
+  .circular-plot .openui-pie-chart-svg-wrapper path[fill]:not([fill="transparent"], [fill="none"]) {
+    stroke: CanvasText;
+  }
 }

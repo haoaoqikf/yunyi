@@ -12,7 +12,7 @@ export type OpenResource = (resource: ResourceReference) => void;
 export const ActiveResourcePreview = createContext<string | null>(null);
 
 function ResourcePreviewLink({resource, onOpen}: {resource: ResourceReference; onOpen: OpenResource}) {
-  return <Button variant="bare" className="preview-link" type="button" onClick={() => onOpen(resource)}>
+  return <Button variant="bare" className="preview-link" type="button" data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)}>
     <KindIcon kind={resource.kind} /><span>{resource.name}</span><small>已展开</small>
   </Button>;
 }
@@ -90,8 +90,8 @@ export function ResourceChip({ resource, onOpen, wide = false, paragraph }: {
 const resourceLink = /!?\[(?:\\.|[^\]\\\n])*\]\((resource:[^)\s]+)\)/g;
 
 /** Markdown 正文和说明共用去重结果，附件尾部也使用同一资源版本键。 */
-export function uniqueResourceLinks(body: string, featured?: ResourceReference) {
-  const seen = new Set<string>(featured ? [resourceKey(featured)] : []);
+export function uniqueResourceLinks(body: string, seen: Set<string>) {
+  if (!body.includes("resource:")) return body;
   return body.replace(resourceLink, (whole, href: string) => {
     const parsed = parseResourceHref(href);
     if (!parsed) return whole;
@@ -176,7 +176,7 @@ function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: Op
   const [failedUrl, setFailedUrl] = useState("");
   if (error || url && failedUrl === url) {
     return (
-      <Button variant="bare" type="button" className="resource-chip" onClick={() => onOpen(resource)}>
+      <Button variant="bare" type="button" className="resource-chip" data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)}>
         <KindIcon kind="video" />
         <span>{resource.name}</span>
         <small>无法播放</small>
@@ -198,7 +198,7 @@ function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: Op
         <span className="resource-loading">正在加载视频…</span>
       )}
       <figcaption>
-        <Button variant="bare" type="button" data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)}>展开播放</Button>
+        <Button variant="bare" type="button" data-preview-trigger={resourceKey(resource)} aria-label={`展开播放：${resource.name}`} onClick={() => onOpen(resource)}>展开播放</Button>
       </figcaption>
     </figure>
   );

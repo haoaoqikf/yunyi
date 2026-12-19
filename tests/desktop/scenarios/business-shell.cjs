@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { businessShot } = require("../support/business-evidence.cjs");
@@ -11,10 +12,11 @@ async function businessShell(page, { data, calls, holdResponse }) {
   const history = page.getByRole("region", { name: "连续对话", exact: true });
   const old = page.getByText("历史验收第 001 条", { exact: true });
   const latest = page.getByText("历史验收第 102 条", { exact: true });
+  await editor.fill("查看连续对话");
+  await editor.press("Enter");
+  await history.waitFor();
   await latest.waitFor();
   assert.equal(await old.count(), 0);
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
-  await history.waitFor();
   await openOld.click();
   await old.waitFor({ state: "attached" });
   assert.equal(await latest.count(), 1, "向前加载后仍保留原记录");
@@ -25,8 +27,8 @@ async function businessShell(page, { data, calls, holdResponse }) {
   await page.waitForFunction(node => node.classList.contains("highlight"), await oldArticle.elementHandle());
   // Reload to reset the loaded history, then route to the same old message from outside the current page.
   await page.reload();
-  await latest.waitFor();
-  assert.equal(await old.count(), 0);
+  await page.getByText("本地核心已连接", {exact:true}).waitFor();
+  assert.equal(await old.isVisible(), false);
   await page.evaluate((message) => window.__deliveryDispatch({message, item:null}, "open-reminder"), oldId);
   await old.waitFor();
   const recent = page.getByRole("button", { name: "返回最新记录", exact: true });
@@ -137,14 +139,20 @@ async function businessShell(page, { data, calls, holdResponse }) {
     const article = card.closest("article");
     return {
       descriptionAligned: Math.abs(range.getBoundingClientRect().left - heading.getBoundingClientRect().left) <= 1,
-      questionStillRight: Math.abs(article.querySelector(".body").getBoundingClientRect().right - article.getBoundingClientRect().right) <= 1,
+      noPromptEcho: !article.querySelector(".body"),
     };
-  }), { descriptionAligned: true, questionStillRight: true });
+  }), { descriptionAligned: true, noPromptEcho: true });
   await businessShot(page, "C03", "workspace-config-form");
   const saving = holdResponse(packet => packet.method === "surface.act" && packet.params?.action === "submit", { holdEvents: true });
+  let saveDeadline;
   try {
-    await form.getByRole("button", {name:"保存", exact:true}).press("Enter");
-    const response = await saving.arrived;
+    await form.getByRole("textbox", {name:"本地工作目录"}).press("Enter");
+    const response = await Promise.race([
+      saving.arrived,
+      new Promise((_, reject) => {
+        saveDeadline = setTimeout(() => reject(Error("配置输入框按 Enter 未提交保存")), 4000);
+      }),
+    ]);
     assert.equal(response.error, undefined);
     assert.equal(await form.locator(".surface-state").innerText(), "正在保存…",
       "等待核心响应时，不应继续显示等待填写");
@@ -152,12 +160,13 @@ async function businessShell(page, { data, calls, holdResponse }) {
     assert.equal(await page.getByText("正在保存…", {exact:true}).count(), 1, "只在当前卡片上显示进度");
     await businessShot(page, "C03", "workspace-config-saving");
   } finally {
+    clearTimeout(saveDeadline);
     saving.release();
   }
   await page.locator(".surface-config[data-state='已完成']").filter({hasText:"本地工作目录"}).waitFor();
   assert.equal(await form.getByRole("button", {name:"保存", exact:true}).count(),0);
   await businessShot(page, "C03", "workspace-config-saved");
-  console.log("PASS C03 从对话发起目录配置，真实核心提交后清除待保存操作");
+  console.log("PASS C03 输入框按 Enter 提交目录配置，真实核心保存后清除待保存操作");
 
   await editor.fill("输出一份交付长文，带分层标题和列表");
   await editor.press("Enter");
@@ -188,6 +197,105 @@ async function businessShell(page, { data, calls, holdResponse }) {
   }
   await businessShot(page, "A02", "long-document-narrow-tail");
   console.log("PASS A02 长文多级 Markdown 标题、列表、重点与窄窗滚动");
+
+  // Seed older grants only in this test's isolated SQLite. The real core
+  // still builds the status snapshot and does not execute any permission action.
+  const python = process.env.YUNYI_TEST_PYTHON || "python";
+  const database = path.join(data, "yunyi.sqlite3");
+  const updateTrust = `import sqlite3,sys,json
+with sqlite3.connect(sys.argv[1]) as db:
+ row=db.execute("SELECT value FROM settings WHERE name='execution_trust'").fetchone()
+ print(row[0])
+ if len(sys.argv)>2:
+  db.execute("UPDATE settings SET value=? WHERE name='execution_trust'", (sys.argv[2],))
+`;
+  const originalTrust = JSON.parse(execFileSync(python, ["-c", updateTrust, database], {encoding:"utf8"}));
+  const applyTrustFixture = value => execFileSync(python, ["-c", updateTrust, database, JSON.stringify(value)]);
+  const checkStatus = async (label, covered) => {
+    await editor.fill("查看当前授权");
+    await editor.press("Enter");
+    const trust = page.getByRole("region", {name:"当前执行授权",exact:true});
+    const scope = trust.getByRole("list",{name:"授权范围",exact:true});
+    await scope.waitFor();
+    await page.waitForFunction(({count}) => {
+      const lists = [...document.querySelectorAll("[aria-label='授权范围']")].filter(el=>el.getClientRects().length);
+      const current = lists.at(-1);
+      return !!current && [...current.querySelectorAll("small")].filter(item=>item.textContent==="已授权").length===count;
+    }, {count:covered});
+    const state = trust.locator(".execution-trust-state");
+    assert.equal(await state.innerText(), label, "摘要必须反映当前版本的有效授权，不能把旧版本写成全局授权");
+    assert.equal(await scope.getByText("已授权",{exact:true}).count(),covered);
+    assert.equal(await scope.getByText("未覆盖",{exact:true}).count(),4-covered);
+    assert.equal(await trust.getByRole("button").count(),0,"查看授权不生成审批按钮");
+  };
+  const actions = calls.filter(call => call.method === "surface.act").length;
+  try {
+    await checkStatus("已全局授权",4);
+    const stale = Object.fromEntries(Object.entries(originalTrust.granted).map(([name,version])=>[name,version-1]));
+    applyTrustFixture({...originalTrust, granted:{...stale,files:originalTrust.granted.files}});
+    await checkStatus("部分已授权",1);
+    applyTrustFixture({...originalTrust, granted:stale});
+    await checkStatus("未授权",0);
+    assert.equal(calls.filter(call => call.method === "surface.act").length,actions);
+  } finally {
+    applyTrustFixture(originalTrust);
+  }
+  console.log("PASS C01 只读授权摘要与逐项当前版本一致：全量、部分及全旧版本");
+  const externalDraft = "用系统浏览器打开 https://example.test/deferred?id=7";
+  const nextDraft = "我正在编辑另一条尚未发送的指令";
+  const restoreNative = async () => page.evaluate(() => window.__restoreExternalProbe());
+  await page.evaluate(() => {
+    const tauri = window.__TAURI_INTERNALS__;
+    const original = tauri.invoke;
+    window.__externalProbe = {urls:[], mode:"fail"};
+    window.__restoreExternalProbe = () => { tauri.invoke = original; };
+    tauri.invoke = (kind, args) => {
+      if (kind !== "core_request" || args.request.method !== "browser.open") return original(kind,args);
+      const probe = window.__externalProbe;
+      probe.urls.push(args.request.params.url);
+      const packet = {version:1,kind:"response",id:args.request.id,result:{}};
+      const failure = () => Promise.reject(new Error("验收：系统浏览器未能打开"));
+      if (probe.mode === "fail") return failure();
+      if (probe.mode === "delay") return new Promise((_, reject) => {
+        probe.reject = () => reject(new Error("验收：稍后打开失败"));
+      });
+      return Promise.resolve(packet);
+    };
+  });
+  const modelCalls = () => calls.filter(call=>call.method==="chat.send").length;
+  const beforeExternal = modelCalls();
+  try {
+    await editor.fill(externalDraft);
+    await editor.press("Enter");
+    await page.getByText("验收：系统浏览器未能打开",{exact:true}).waitFor();
+    assert.equal(await editor.inputValue(), externalDraft, "系统浏览器打开失败后应恢复原指令");
+    await page.evaluate(() => { window.__externalProbe.mode = "delay"; });
+    await editor.press("Enter");
+    await page.waitForFunction(() => typeof window.__externalProbe.reject === "function");
+    await editor.fill(nextDraft);
+    await page.evaluate(() => window.__externalProbe.reject());
+    await page.getByText("验收：稍后打开失败",{exact:true}).waitFor();
+    assert.equal(await editor.inputValue(), nextDraft,"较迟的失败不能盖掉新草稿");
+    await page.evaluate(() => { window.__externalProbe.mode = "success"; });
+    await editor.fill(externalDraft);
+    await editor.press("Enter");
+    assert.equal(await editor.inputValue(),"","成功交付后清空已提交指令");
+    await page.evaluate(() => { window.__externalProbe.mode = "delay"; delete window.__externalProbe.reject; });
+    await editor.fill(externalDraft);
+    await editor.press("Enter");
+    await page.waitForFunction(() => typeof window.__externalProbe.reject === "function");
+    await page.evaluate(() => { window.__externalProbe.mode = "success"; });
+    await editor.fill("在系统浏览器中打开 https://example.test/new");
+    await editor.press("Enter");
+    await page.evaluate(() => window.__externalProbe.reject());
+    await page.getByText("验收：稍后打开失败",{exact:true}).waitFor();
+    assert.equal(await editor.inputValue(),"","更晚完成的失败不能恢复已被新指令取代的原文");
+    assert.deepEqual(await page.evaluate(() => window.__externalProbe.urls),
+      [...Array(4).fill("https://example.test/deferred?id=7"),"https://example.test/new"], "每次明确提交只外开一次");
+    assert.equal(modelCalls(),beforeExternal,"明确外开不消耗模型调用");
+  } finally { await restoreNative(); }
+  console.log("PASS 系统浏览器外开失败恢复原草稿，延迟失败保留新草稿，成功只发送一次");
+
 }
 
 module.exports = { businessShell };

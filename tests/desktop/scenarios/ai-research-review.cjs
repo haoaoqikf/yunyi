@@ -1,3 +1,4 @@
+const {openDiscoveries} = require("../support/discovery-view.cjs");
 /** Chromium production view + real core + small synthetic point-in-time dossier. */
 const assert = require("node:assert/strict");
 const { createHash, randomUUID } = require("node:crypto");
@@ -70,7 +71,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   pass(66, "多重关系保留，不合并成一条匿名边", "真实期望的角色例在核心协议已验；浏览器独立验证了三种关系，未验指定客户/投资者双角色", "partial");
   const capacity = ws.getByRole("figure", {name:"约束与可交付量",exact:true});
   await capacity.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await capacity.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await capacity.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   await capacity.getByRole("button",{name:/选择 可交付.*70/}).click();
   const proof = page.getByRole("complementary", {name: "分析依据",exact:true});
   const item = proof.locator("[data-slot=disclosure]").filter({hasText:"容量样本 · 第 2 页"});
@@ -161,10 +162,10 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   assert.equal(await left.count(),0,"打开证据时发现不抢占阅读区域");
   await evidencePane.getByRole("button",{name:"关闭",exact:true}).click();
   await evidencePane.waitFor({state:"detached"});
+  await openDiscoveries(page);
   const action=left.getByRole("button",{name:"深入研究："+noticeTitle,exact:true});
   await action.waitFor({timeout:6500});
-  const leftBox=await left.boundingBox(), workspaceBox=await ws.boundingBox();
-  assert(leftBox && workspaceBox && leftBox.x < workspaceBox.x, "建议位于实际左栏，不遮盖报告");
+  assert.equal(await page.locator(".thread .discovery-panel").count(),0,"建议不占报告空间");
   const beforeClick=await rpc("timeline");
   await edit.fill("这是我正在写的草稿");
   assert(await action.isDisabled(),"已有草稿不可覆写");
@@ -214,7 +215,7 @@ exports.aiResearchReview = async function aiResearchReview(page, { files, reques
   await send("查看历史记录");
   const history=page.getByRole("region", { name: "历史记录"});
   await history.getByRole("button").filter({hasText:"启动 AI 产业演练"}).first().click();
-  await history.getByRole("button",{name:"继续此分析",exact:true}).click();
+  await history.getByRole("button",{name:"继续这一项",exact:true}).click();
   await ws.getByText("待核对草稿（未发送）",{exact:true}).waitFor();
   assert.deepEqual((await read(v1.id,selected.version)).drafts, exported.drafts);
   pass(116, "重开后从历史恢复项目和草稿", "杀进程后同一工作台及草稿可恢复；未验证公司、时段及右栏完全恢复", "partial");

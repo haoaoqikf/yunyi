@@ -62,6 +62,8 @@ def diagram_issue(node):
     groups = [group["id"] for group in node.get("groups", ())]
     ids = [item["id"] for item in node["nodes"]]
     group_ids, node_ids = set(groups), set(ids)
+    if not ids:
+        return "图形至少需要一个节点"
     if len(node_ids) != len(ids):
         return "nodes 中每个 id 必须唯一"
     if len(group_ids) != len(groups):
@@ -72,12 +74,16 @@ def diagram_issue(node):
     lanes = node.get("flowLanes")
     if lanes is not None:
         if kind != "flow":
-            return False
+            return "flowLanes 只用于流程图"
         slots = {(item.get("rank"), item.get("lane")) for item in node["nodes"]}
-        if len(slots) != len(ids) or any(rank is None or lane is None or lane >= lanes for rank, lane in slots):
-            return False
-    elif not ids or any(item.keys() & {"rank", "lane"} for item in node["nodes"]):
-        return False
+        if any(rank is None or lane is None for rank, lane in slots):
+            return "声明 flowLanes 后每个节点都需要 rank 和 lane"
+        if any(lane >= lanes for _, lane in slots):
+            return "节点 lane 不能越界，须小于 flowLanes"
+        if len(slots) != len(ids):
+            return "流程图节点的 rank 和 lane 位置不能重叠"
+    elif any(item.keys() & {"rank", "lane"} for item in node["nodes"]):
+        return "rank 和 lane 仅用于已声明泳道的流程图"
     initial = [item["id"] for item in node["nodes"] if item.get("shape") == "initial"]
     final = {item["id"] for item in node["nodes"] if item.get("shape") == "final"}
     if kind == "state":

@@ -61,8 +61,16 @@ async function run({page, ask, verify, shot}) {
       return groups.map(group => {
         const text = group.querySelector("text");
         const style = getComputedStyle(text);
-        const fg = luminance(style.fill), bg = luminance(getComputedStyle(group.querySelector("rect")).fill);
-        return {text: text.textContent, contrast:(Math.max(fg,bg) + 0.05) / (Math.min(fg,bg) + 0.05),
+        const fg = luminance(style.fill);
+        const rect = group.querySelector("rect");
+        const gradient = /^url\(#(.+)\)$/.exec(rect.getAttribute("fill"));
+        const stops = gradient ? [...document.getElementById(gradient[1]).querySelectorAll("stop")]
+          .map(stop => getComputedStyle(stop).stopColor) : [getComputedStyle(rect).fill];
+        const contrast = Math.min(...stops.map(stop => {
+          const bg = luminance(stop);
+          return (Math.max(fg,bg) + 0.05) / (Math.min(fg,bg) + 0.05);
+        }));
+        return {text: text.textContent, contrast,
           size: parseFloat(style.fontSize), weight: Number(style.fontWeight)};
       });
     });
@@ -85,9 +93,17 @@ async function run({page, ask, verify, shot}) {
   await page.setViewportSize({width:390,height:845});
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
   await fitsDiagram(page, sequence);
+  assert.equal(await sequence.locator(".diagram-viewport").getAttribute("tabindex"),null,
+    "无溢出的时序图不占键盘停靠点");
+  assert(await sequence.locator("[data-sequence-message] tspan:nth-child(2)").count() > 0,
+    "窄窗仍展示较长消息的第二行");
   assert.equal(await diagramNodes(sequence).count(), 3);
   assert.equal(await diagramEdges(sequence).count(), 4);
   await shot("E03-sequence-compact", sequence);
+  if (process.env.YUNYI_AUDIT_DIAGRAM_SCREENSHOT) {
+    await sequence.evaluate(el => el.scrollIntoView({block:"center"}));
+    await page.screenshot({path:process.env.YUNYI_AUDIT_DIAGRAM_SCREENSHOT});
+  }
   await page.setViewportSize({width:1440,height:1040});
   await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
 
@@ -141,7 +157,7 @@ async function run({page, ask, verify, shot}) {
   const funnel = figure(reply, "开放日阶段转化");
   await funnel.locator("canvas").waitFor();
   await funnel.getByLabel("图表选项",{exact:true}).click();
-  await funnel.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await funnel.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   const readout = funnel.getByRole("table");
   await readout.getByRole("row",{name:/确认.*72/}).waitFor();
   await readout.getByRole("row",{name:/到场.*63/}).waitFor();
@@ -154,6 +170,8 @@ async function run({page, ask, verify, shot}) {
     const wide = figure(reply,name);
     const viewport = wide.locator(".diagram-viewport");
     await wide.getByText("↔ 左右滚动查看", {exact:true}).waitFor();
+    assert.equal(await viewport.getAttribute("role"),"region");
+    assert.equal(await viewport.getAttribute("tabindex"),"0");
     await viewport.scrollIntoViewIfNeeded();
     await viewport.focus();
     await viewport.press("ArrowRight");

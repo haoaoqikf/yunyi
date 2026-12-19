@@ -57,11 +57,62 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   const trend = work.getByRole("group", { name: "人均国内生产总值趋势" });
   await trend.locator("canvas").waitFor();
   await progress.getByText("已取回 1 / 3 个序列", { exact: true }).waitFor();
+  if (process.env.YUNYI_VERIFY_LINKED_YEARS === "1") {
+    release(gdp, "JPN"); release(gdp, "KOR");
+    await wait(async () => (await snapshot()).phase === "complete");
+    await rawButton.click();
+    await table.waitFor();
+    const readout = work.getByRole("combobox", { name: "读取年份", exact: true });
+    const readYear = year => table.getByRole("button", {name:`读取 ${year} 年`, exact:true});
+    async function assertYear(year, chineseValue) {
+      assert.equal(await readout.inputValue(), year);
+      assert.equal(await trend.getAttribute("data-selected-year"), year);
+      assert.equal(await readYear(year).getAttribute("aria-pressed"), "true");
+      const values = work.locator(".bench-values");
+      assert.equal(await values.getAttribute("aria-label"), `${year} 年读数`);
+      assert.equal(await values.locator("[data-country=CHN] dd").textContent(), chineseValue);
+    }
+    await readout.selectOption("2022");
+    await assertYear("2022", "12,200");
+    assert.equal(await readYear("2021").count(), 0, "缺失年份不可被选作读数");
+    // Fixture plot uses 0–4万 and a 10/42/14/10 CSS-pixel grid inset.
+    const plot = trend.locator("canvas");
+    const { width, height } = await plot.boundingBox();
+    await plot.click({position: {
+      x: Math.round(10 + (2020 - first.start) / (first.end - first.start) * (width - 52)),
+      y: Math.round(14 + (1 - 12000 / 40000) * (height - 24)),
+    }});
+    await assertYear("2020", "12,000");
+    await readYear("2023").focus();
+    await readYear("2023").press("Enter");
+    await assertYear("2023", "12,300");
+    await work.locator(".bench-summary").scrollIntoViewIfNeeded();
+    await businessShot(page, "W04", "linked-annual-readouts");
+
+    const originalCanvas = await trend.locator("canvas").elementHandle();
+    await page.getByRole("button", {name:"上下阅读",exact:true}).click();
+    await assertYear("2023", "12,300");
+    assert(await originalCanvas.evaluate(canvas => canvas.isConnected), "上下布局不能重挂趋势");
+    await page.setViewportSize({width: 680, height: 900});
+    await assertYear("2023", "12,300");
+    assert.equal(await work.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true, "窄窗不溢出");
+    await page.setViewportSize({width: 1440, height: 940});
+    await send("打开设置");
+    await page.getByRole("main",{name:"设置",exact:true}).waitFor();
+    await work.waitFor({state:"hidden"});
+    await page.getByRole("button",{name:"返回对话",exact:true}).click();
+    await work.waitFor();
+    await table.waitFor();
+    await assertYear("2023", "12,300");
+    assert.equal((await snapshot()).version, first.version, "只改查看年份，不生成新版本");
+    console.log("PASS 年度读数：图表、指标、原始表共享选择，忽略缺失数据，重排/窄窗/返回保留选择");
+    return;
+  }
   // One continuous user flow: keep an actual registered PDF and the pending analysis, switch
   // to chat, and get back to that document without recreating either the file or the task.
   await page.getByRole("button",{name:"返回对话",exact:true}).click();
   const pdf = page.getByRole("complementary",{name:"three-pages.pdf 资源面板",exact:true});
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   await page.getByRole("button",{name:/three-pages\.pdf/}).click();
   await pdf.getByText("1 / 3",{exact:true}).waitFor();
   const nextPage = pdf.getByRole("button",{name:"下一页",exact:true});
@@ -99,9 +150,8 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await pdf.waitFor({state:"hidden"});
   assert.equal(await editor.inputValue(),"跨现场暂存草稿");
   await send("聊聊周末安排");
-  const casual = history.locator('article[data-author="user"]').filter({hasText:"聊聊周末安排"});
-  await casual.waitFor();
-  const answer = casual.locator('xpath=following-sibling::article[@data-author="assistant"][1]');
+  const answer = page.getByRole("region", {name:"当前回答", exact:true})
+    .locator('article[data-author="assistant"][data-status="完成"]').filter({hasText:"闲聊不改变所在分析。"}).last();
   await answer.locator(".body").first().waitFor();
   assert((await answer.locator(".body").first().innerText()).trim(), "闲聊正常答复");
   assert.equal((await snapshot()).id, first.id, "闲聊没有更换活跃分析");
@@ -307,7 +357,7 @@ async function workbench(page, { data, request, restart, holdResponse }) {
   await work.locator(`[data-workbench-id="${second.id}"]`).waitFor();
   await send("找上次的 把日本去掉");
   await initialEntry.click();
-  await historyDialog.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await historyDialog.getByRole("button", { name: "继续这一项", exact: true }).click();
   await work.locator(`[data-workbench-id="${first.id}"]`).waitFor();
   await work.getByRole("heading", { name: "人均国民总收入", exact: true }).waitFor();
   await raw.waitFor();

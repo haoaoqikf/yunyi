@@ -3,6 +3,7 @@
 import argparse
 import importlib
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -19,12 +20,28 @@ def chart(kind, title, x, series, **fields):
             "series": series, "select": "point", **fields}
 
 
+def sequence_audit():
+    def series(label, start, end, step, expr="x"):
+        return [{"label": label, "values": {"each": "x", "from": start, "to": end, "step": step, "expr": expr}}]
+
+    return "数列验收如下。\n\n" + json.dumps({"component": {
+        "type": "panel", "title": "连续采样验收", "state": [
+            {"name": "limit", "kind": "number", "label": "门槛", "default": 3, "min": 0, "max": 3, "step": 1},
+        ], "layout": {"type": "vstack", "children": [
+            chart("line", "微小区间", "横坐标", series("结果", 0, 2e-10, 1e-10)),
+            chart("bar", "精细柱距", "横坐标", series("结果", 1.00000001, 1.00000003, 1e-8)),
+            {"type": "slider", "bind": "limit"},
+            chart("area", "门槛响应", "横坐标", series("结果", 0, 2, 1, "sqrt(x-limit)")),
+        ]},
+    }}, ensure_ascii=False)
+
+
 def panel():
     return {
         "type": "panel", "title": "统计方式验收",
         "layout": {"type": "vstack", "children": [
             chart("line", "不等间隔检测", "小时", [{"label": "检查值", "points": [
-                [1, 8], [2, None], [10, 18], [12, 17],
+                [-1, 8], [2, None], [10, 18], [12, 17],
             ]}], y={"label": "浓度", "unit": "毫克"}),
             chart("mixed", "预估与实测", "日期", [
                 {"label": "实测", "kind": "bar", "values": [5, 0, 6]},
@@ -49,8 +66,8 @@ def panel():
             ]}], y={"label": "区域"}, categories=["上午", "晚上", "夜班"], yCategories=["甲区", "乙区"]),
             chart("pie", "配比构成", "分类", [{"label": "吨数", "values": [1, None, 3]}],
                   y={"label": "重量", "unit": "吨"}, categories=["材料乙", "材料丙", "材料甲"]),
-            chart("ring", "比例圆环", "分类", [{"label": "吨数", "values": [3, 1, None]}],
-                  y={"label": "重量", "unit": "吨"}, categories=["材料甲", "材料乙", "材料丙"]),
+            chart("ring", "比例圆环", "分类", [{"label": "吨数", "values": [3, 1, None, 0]}],
+                  y={"label": "重量", "unit": "吨"}, categories=["材料甲", "材料乙", "材料丙", "材料丁"]),
             chart("heatmap", "非法单元不展示", "日期", [{"label": "评分", "cells": [[4, 0, 8]]}],
                   categories=["周一", "周二"], yCategories=["甲区", "乙区"]),
             chart("boxplot", "两处养护分布", "区域", [{"label": "耗时", "boxes": [
@@ -88,6 +105,31 @@ def panel():
             ]},
         ]},
     }
+
+
+def histogram_boundary():
+    layout = chart("histogram", "循环小数分界", "耗时",
+                   [{"label": "样本", "samples": [0, 0.3333333, 0.3333333333333333, 1]}],
+                   y={"label": "频数", "unit": "单"}, binCount=3)
+    return "三组样本分布。\n\n" + json.dumps(
+        {"component": {"type": "panel", "title": "循环小数分界", "layout": layout}}, ensure_ascii=False,
+    )
+
+
+def tree_budget():
+    large = {"label": "主体", "value": 9_000_000_000_000_000}
+    first = {"label": "补差甲", "value": 0.5}
+    second = {"label": "补差乙", "value": 0.5}
+    layout = chart("treemap", "对照层级预算", "项目",
+                   [{"label": "预算", "tree": [
+                       {"label": "扁平总计", "children": [large, first, second]},
+                       {"label": "分层总计", "children": [
+                           {"label": "小计", "children": [large, first]}, second,
+                       ]},
+                   ]}], y={"label": "金额", "unit": "元"})
+    return "同一组预算分层对照。\n\n" + json.dumps(
+        {"component": {"type": "panel", "title": "对照层级预算", "layout": layout}}, ensure_ascii=False,
+    )
 
 
 def multi_series_readout():
@@ -189,6 +231,15 @@ def bars():
 
 
 
+def narrow_legend():
+    spec = chart("ring", "跨境结算份额", "区域",
+                 [{"label": "结算金额", "values": [1234567890123456, 123456789012345]}],
+                 y={"label": "金额", "unit": "USD-constant-2020-dollar"},
+                 categories=["亚太直接渠道收入", "其他渠道收入"])
+    return json.dumps({"body":"跨境渠道结算对照。","component":{"type":"panel","title":"结算对照","layout":spec}},
+                      ensure_ascii=False)
+
+
 def reading_polish():
     bar = chart("bar", "专注时间", "日期",
                 [{"label": "专注时间", "values": [2, 4, 3, 5, 6]}],
@@ -198,7 +249,9 @@ def reading_polish():
              "columns": ["供应商", "报价（万元）", "交付范围"],
              "rows": [["东湾设备", "18", "逐批验收"],
                       ["滨浦工程", "18", "厂门交货，不含安装服务且保留完整验收条款"],
-                      ["西湖运维", "22", "现场联调与项目结束后的维护"]]}
+                      ["西湖运维", "22", "现场联调与项目结束后的维护"],
+                      ["远海工程", "-1.5", "预付款抵扣"],
+                      ["新桥建设", "−12.5", "已确认的合同返款"]]}
     def reply(body, panel_title, layout):
         return json.dumps({"body":body, "component":{"type":"panel", "title":panel_title, "layout":layout}},
                           ensure_ascii=False)
@@ -221,6 +274,7 @@ def main():
     parser.add_argument("--reading-polish", action="store_true")
     parser.add_argument("--scroll-performance", action="store_true")
     parser.add_argument("--intent-workspace", action="store_true")
+    parser.add_argument("--workflow-recovery", action="store_true")
     parser.add_argument("--intent-composition", action="store_true")
     parser.add_argument("--surface-orchestration", action="store_true")
     parser.add_argument("--execution-scene", action="store_true")
@@ -248,6 +302,15 @@ def main():
             {"kind":"tool", "name":"present_workspace", "args":{"view":"compare_results"}},
             "换回并排布局。",
         ]
+    elif args.workflow_recovery:
+        responses = [
+            "已保留查找历史和对比的两个要求。",
+            {"kind": "http_error", "status": 400},
+            "已在原筛选条件下补齐这条追问。",
+            {"kind": "cutoff", "text": "这段来自断线前已经收到的内容。",
+             "await_cutoff": lambda: time.sleep(0.6)},
+            "已补齐上次断线后的完整结论。",
+        ]
     elif args.intent_workspace:
         responses = [
             {"kind":"text", "text":"同比是和去年同期比较。", "delay":0.9},
@@ -258,6 +321,11 @@ def main():
             {"kind":"tool", "name":"present_workspace", "args":{"view":"sources"}},
             "这条数据的出处可以在当前工作台核对。",
             "十二月的原表金额为 150。",
+            *([] if os.getenv("YUNYI_INTENT_BASELINE") == "1" else [
+                {"kind": "cutoff", "text": "原表中有三条数据已经核对。",
+                 "await_cutoff": lambda: time.sleep(0.6)},
+                "已完成原表核对。",
+            ]),
             "护城河是企业抵抗竞争的能力。",
         ]
     elif args.scroll_performance:
@@ -274,9 +342,13 @@ def main():
         responses = importlib.import_module(f"matrix_{args.matrix}").replies()
     elif args.composition:
         responses = [composition()]
+    elif os.getenv("YUNYI_STATISTICS_SEQUENCES_ONLY") == "1":
+        responses = [sequence_audit()]
+    elif os.getenv("YUNYI_STATISTICS_LEGEND_ONLY") == "1":
+        responses = [narrow_legend()]
     else:
         responses = [
-            "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(),
+            "统计图如下。\n\n" + json.dumps({"component": panel()}, ensure_ascii=False), multi_series_readout(), histogram_boundary(), tree_budget(),
         ]
     def background_response(request):
         # Discovery is tested separately. Its non-streaming calls must not take a
@@ -344,7 +416,7 @@ def main():
     steps = [{"kind": "text", "text": reply} if isinstance(reply, str) else reply for reply in responses]
     with FakeProvider("openai", steps,
                       extra_response=(orchestration_response if args.surface_orchestration else work_scene_response if args.execution_scene else background_response
-                          if args.matrix == "interaction" or args.scroll_performance or args.intent_workspace or args.intent_composition else None)) as provider:
+                          if args.matrix == "interaction" or args.scroll_performance or args.intent_workspace or args.workflow_recovery or args.intent_composition else None)) as provider:
         with Store(data).connect() as db:
             db.execute("INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
                        ("delivery-test", "统计验收夹具", "openai", provider.base_url,

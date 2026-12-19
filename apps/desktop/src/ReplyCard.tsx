@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { PanelExpandContext, panelKey } from "./panel/expand";
 import { Button } from "./design-system/components/Button";
 import type { ReplyComponent } from "./client";
+import { SharedPeriodContext } from "./panel/sharedPeriod";
 
 // Inline and preview must share the same resolved lazy component.
 export const LazyPanelCard = lazy(() =>
@@ -13,6 +14,7 @@ export function ReplyCard({ part, messageId, block, inProgress }: {
   part: ReplyComponent; messageId?: number; block?: number; inProgress?: boolean;
 }) {
   const manager = useContext(PanelExpandContext);
+  const period = useContext(SharedPeriodContext);
   const inline = useRef<HTMLDivElement>(null);
   const [host] = useState(() => typeof document !== "undefined" ? document.createElement("div") : null);
   const key = part.type === "panel" && messageId && messageId > 0 ? panelKey(messageId, part.title, block) : null;
@@ -31,7 +33,7 @@ export function ReplyCard({ part, messageId, block, inProgress }: {
   }, [host, target]);
   if (part.type !== "panel") return null;
   const content = <Suspense fallback={<p className="panel-note">正在加载图形…</p>}>
-    <LazyPanelCard part={part} messageId={messageId} block={block} inProgress={inProgress} />
+    <LazyPanelCard part={part} messageId={messageId} block={block} inProgress={inProgress} boundPeriod={Boolean(period)} />
   </Suspense>;
   return <>
     <div className="panel-inline-anchor" ref={inline} />

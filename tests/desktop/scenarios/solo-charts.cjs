@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -88,7 +89,7 @@ async function runSoloCharts(page, data, group) {
     const menu = figure.locator("button[aria-haspopup=menu]");
     await menu.press("ArrowDown");
     const isDiagram = item.type==="diagram";
-    const button = figure.page().getByRole("menuitemcheckbox",{name:isDiagram?"查看文字结构":"数据",exact:true});
+    const button = figure.page().getByRole("menuitemcheckbox",{name:isDiagram?"查看文字结构":"查看数据",exact:true});
     assert(await button.isVisible(), "键盘应能打开实际图形菜单");
     await button.press("Enter");
     const panel = isDiagram ? figure.locator(".diagram-transcript") : figure.getByRole("table",{name:"图表数据",exact:true});
@@ -121,12 +122,47 @@ async function runSoloCharts(page, data, group) {
       for (const mode of ["wide","narrow"]) {
         await move(mode);
         await figure.scrollIntoViewIfNeeded();
-        result[mode]=await auditPair(panel,{figureCount:1,narrow:mode==="narrow",expectedWidth:mode==="wide"?736:390});
+        const dense = ["heatmap","sankey","treemap","relation","flow"].includes(item.kind);
+        const limit = dense ? viewport.wide.width*.94 : item.type==="diagram" ? 736 : 880;
+        result[mode]=await auditPair(panel,{figureCount:1,narrow:mode==="narrow",expectedWidth:mode==="wide"?limit:390});
+        if (mode==="wide") {
+          const section = await panel.evaluate(el=>el.closest(".reply-section-figures").getBoundingClientRect().width);
+          assert(Math.abs(section-limit)<4,`${item.kind} 宽窗卡片宽度 ${section}，预期约 ${limit}`);
+        }
         if (["pie","ring"].includes(item.kind)) result[mode].legend = await verifyCircularLegend(figure, mode);
         if (item.kind === "bar") await assertShortBarTicks(figure);
         await save(figure,item,mode);
       }
       await move("wide");
+      const structuralMarks = {
+        flow: [[".flow-node[data-kind=decision]", 1]],
+        architecture: [["[data-architecture-rail]", 3]],
+        state: [["[data-state-band]", 1]],
+        sequence: [["[data-sequence-tab]", 3], ["[data-sequence-origin]", 4]],
+        gantt: [["[data-gantt-header]", 1]],
+        er: [["[data-er-key]", 3]],
+      };
+      for (const [mark, count] of structuralMarks[item.kind] ?? []) {
+        await figure.locator(mark).first().waitFor({state:"attached"});
+        assert.equal(await figure.locator(mark).count(), count, `${item.kind} 的新标记保留实际结构数量`);
+        assert(await figure.locator(mark).evaluateAll(nodes => nodes.every(el => {
+          const style = getComputedStyle(el);
+          return style.display !== "none" && style.visibility !== "hidden" &&
+            (el.tagName.toLowerCase() !== "path" || style.stroke !== "none" && parseFloat(style.strokeWidth) > 0);
+        })), `${item.kind} 标记具有实际可用的填充或描边`);
+      }
+      if (item.kind === "heatmap") {
+        const legend = figure.getByRole("group",{name:"热力图图例"});
+        await legend.getByText("— 无数据",{exact:true}).waitFor();
+        const rail = legend.locator(".panel-heat-range");
+        assert.notEqual(await rail.evaluate(el => getComputedStyle(el).borderTopStyle),"none");
+        assert.match(await rail.locator("i").evaluate(el => getComputedStyle(el).backgroundImage),/^linear-gradient/);
+      }
+      if (item.kind === "pie") {
+        await figure.locator(".circular-plot svg path[fill]:not([fill=none],[fill=transparent])").first().waitFor();
+        assert(await figure.locator(".circular-plot svg path[fill]:not([fill=none],[fill=transparent])").evaluateAll(paths =>
+          paths.every(path => parseFloat(getComputedStyle(path).strokeWidth) >= 2)), "扇区有清楚分界");
+      }
       assert(await figure.evaluate(el => el.getAnimations({subtree:true}).every(a => a.playState!=="running")),
         "系统减少动效时图形不应有 CSS 动画正在播放");
       if (item.kind==="line") {
@@ -136,21 +172,35 @@ async function runSoloCharts(page, data, group) {
           const {stroke,fill,strokeWidth}=getComputedStyle(dot);
           return stroke!=="none" && stroke!==fill && parseFloat(strokeWidth)>0;
         })),"采样点要有可见边线，不能在曲线上留下假断点");
+        assert.equal(await figure.locator("[data-line-endpoint]").count(),1);
+        assert.notEqual(await dots.last().evaluate(el=>getComputedStyle(el).filter),"none","真实末点有单独反馈");
       }
       if (item.kind==="pie" || item.kind==="ring") {
         const shares = figure.locator(".circular-legend .circular-share");
         assert.deepEqual(await shares.allInnerTexts(),item.kind==="pie"?["50%","30%","20%"]:["60%","25%","15%"]);
+        const center = figure.locator(".ring-focus");
+        if (item.kind==="ring") {
+          assert.equal(await center.getAttribute("aria-label"),"完成，占当前显示数据 60%");
+          const featuredRow = figure.getByRole("button",{name:"完成",exact:true});
+          assert.notEqual(await featuredRow.evaluate(el => getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)",
+            "圆心的重点在图例找到同一项");
+          assert.equal(await figure.locator(".circular-amount").count(),0,"原始百分比与份额完全一致时只显示一次");
+        }
         const hide = figure.locator(".circular-legend button").last();
         await hide.press("Enter");
-        await figure.getByText(item.kind==="pie"?"62.5%":"70.6%",{exact:true}).waitFor();
+        if (item.kind==="ring") {
+          await center.getByText("70.6%",{exact:true}).waitFor();
+          assert.deepEqual(await figure.locator(".circular-amount").allTextContents(),["60 %","25 %","15 %"],
+            "隐藏扇区后，原始百分比与可见份额不同时两者都保留");
+        } else await figure.getByText("62.5%",{exact:true}).waitFor();
         await hide.press("Enter");
         assert.equal(await hide.getAttribute("aria-pressed"),"true");
       }
       await read(figure,item);
       await save(figure,item,"interaction");
       await move("preview");
-      const open = figure.getByRole("button",{name:"查看明细",exact:true});
-      await open.click();
+      const open = figure.getByRole("button",{name:item.type==="diagram"?"图形选项":"图表选项",exact:true});
+      await expandFigure(figure);
       const aside = page.locator(".resource-panel[data-figure]");
       const copy = aside.getByRole("figure",{name:item.title,exact:true});
       await copy.waitFor();

@@ -18,7 +18,7 @@ exports.supplyReview = async function supplyReview(page, { files, request }) {
     await editor.press("Enter");
   };
   const table = page.getByRole("table", { name: "分析结果", exact: true });
-  const panel = page.getByRole("complementary", { name: "分析依据", exact: true });
+  const panel = page.getByRole("region", { name: "当前分析依据", exact: true });
   const cells = row => table.getByRole("row").filter({ has: page.getByRole("rowheader", { name: row, exact: true }) });
   const status = async (a, b) => {
     await cells("A").getByRole("cell", { name: String(a), exact: true }).first().waitFor();
@@ -48,7 +48,7 @@ exports.supplyReview = async function supplyReview(page, { files, request }) {
   const pdf = page.getByRole("complementary", { name: "approval.pdf 资源面板" });
   await pdf.getByText("1 / 1", { exact: true }).waitFor();
   assert(await pdf.locator("canvas").isVisible(), "Exact evidence resource should render as an actual PDF");
-  await pdf.getByRole("button", { name: "关闭", exact: true }).click();
+  await pdf.getByRole("button", { name: "收起", exact: true }).click();
   await cells("A").getByRole("button", { name: "核对", exact: true }).click();
   await panel.getByText("当前分析 · 第 1 版").waitFor();
   await send("不使用已批准替代，把在途 PO-17 推迟到 2026-12-20");
@@ -75,7 +75,7 @@ exports.supplyReview = async function supplyReview(page, { files, request }) {
   await history.getByRole("button").filter({ hasText: "分析缺料" }).first().click();
   await history.getByText(/缺料分析 · 第 1 版。/).waitFor();
   await history.getByText(/缺料分析 · 第 2 版。/).waitFor();
-  await history.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await history.getByRole("button", { name: "继续这一项", exact: true }).click();
   await table.waitFor();
   await status(120, 60);
   // No path entry: desktop-picked bytes go through the same import, and

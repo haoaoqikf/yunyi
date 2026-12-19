@@ -23,7 +23,7 @@ from jsonschema.exceptions import best_match
 
 from . import expressions
 from .errors import UserError
-from .chart_schema import chart_ok, chart_properties
+from .chart_schema import chart_ok, chart_properties, clean_chart_appearance
 from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, diagram_issue
 
 MAX_PANELS = 1
@@ -160,7 +160,8 @@ NODES = {
                    ("title", "children")),
     "text": _node("text", {
         "text": _text(400),
-        "tone": {"enum": ["body", "muted", "strong"]},
+        "role": {"enum": ["headline", "key_number", "body", "caption", "source"]},
+        "tone": {"enum": ["body", "muted", "strong", "positive", "warning"]},
     }, ("text",)),
     "metric": _node("metric", {
         "label": _text(40),
@@ -284,6 +285,7 @@ def panel_schema():
             "layout": {"$ref": "#/definitions/panelNode"},
             "note": _short(240),
             "after": {"type": "integer", "minimum": 0},
+            "period_binding": {"type": "string", "pattern": "^[0-9a-f]{24}$"},
         },
     }
 
@@ -588,6 +590,22 @@ def _ordered(computed, state_names):
     return [candidates[name] for name in order]
 
 
+def _chart_style_for_budget(node, *, strip=False, depth=0):
+    if depth > MAX_DEPTH or not isinstance(node, dict):
+        return node
+    clean = node
+    if node.get("type") == "chart" and "appearance" in node:
+        clean = {key: value for key, value in node.items() if key != "appearance"}
+        if not strip and (appearance := clean_chart_appearance(node["appearance"], node)):
+            clean["appearance"] = appearance
+    children = node.get("children")
+    if isinstance(children, list):
+        normalized = [_chart_style_for_budget(child, strip=strip, depth=depth + 1) for child in children]
+        if any(before is not after for before, after in zip(children, normalized)):
+            clean = {**clean, "children": normalized}
+    return clean
+
+
 def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
     """裁剪、编译、排序；返回可被协议校验的形态，失败时返回空对象。"""
     if not isinstance(part, dict):
@@ -597,9 +615,16 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
             if issues is not None:
                 issues.append(f"{key} 必须是数组")
             return {}
-    source = json.dumps(part, ensure_ascii=False)
-    if len(source) > max_chars:
-        return {}
+    layout = _chart_style_for_budget(part.get("layout"))
+    if layout is not part.get("layout"):
+        part = {**part, "layout": layout}
+    if len(json.dumps(part, ensure_ascii=False)) > max_chars:
+        without_style = _chart_style_for_budget(layout, strip=True)
+        if without_style is layout:
+            return {}
+        part = {**part, "layout": without_style}
+        if len(json.dumps(part, ensure_ascii=False)) > max_chars:
+            return {}
     state, kinds = [], {}
     for declaration in part.get("state") or []:
         if not isinstance(declaration, dict) or not _STATE_VALIDATOR.is_valid(declaration) or not _state_ok(declaration):
@@ -628,6 +653,10 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
     }
     if isinstance(part.get("note"), str):
         compiled["note"] = part["note"]
+    if layout["type"] == "chart" and layout.get("kind") in {"line", "bar"} and not state:
+        binding = part.get("period_binding")
+        if isinstance(binding, str) and re.fullmatch(r"[0-9a-f]{24}", binding):
+            compiled["period_binding"] = binding
     for item in computed:
         entry = _compile_values({"name": item["name"], "expr": item["expr"]}, names)
         if entry is None:
@@ -635,6 +664,9 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
         if "format" in item:
             entry["format"] = item["format"]
         compiled["computed"].append(entry)
+    base_layout = _chart_style_for_budget(compiled["layout"], strip=True)
+    if base_layout is not compiled["layout"] and len(json.dumps(_strip_ast(compiled), ensure_ascii=False)) > max_chars:
+        compiled["layout"] = base_layout
     return compiled
 
 

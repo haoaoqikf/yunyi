@@ -2,13 +2,89 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { join } = require("node:path");
 
+async function narrowLegend(page, input) {
+  await page.setViewportSize({width:390,height:845});
+  await input.fill("画环形图比较亚太与其他渠道的美元份额。");
+  await input.press("Enter");
+  const settlement = page.getByRole("figure",{name:"跨境结算份额",exact:true});
+  const legend = settlement.getByRole("button",{name:"亚太直接渠道收入",exact:true});
+  await legend.waitFor();
+  const measure = () => legend.evaluate(el => {
+    const item = el.getBoundingClientRect();
+    const category = el.querySelector(".circular-category").getBoundingClientRect();
+    const amount = el.querySelector(".circular-amount").getBoundingClientRect();
+    const share = el.querySelector(".circular-share").getBoundingClientRect();
+    return {category:category.width, lineOverflow:el.scrollWidth-el.clientWidth,
+      amount:amount.right-item.right, share:share.right-item.right};
+  });
+  for (const [width,height] of [[390,845],[1440,960]]) {
+    await page.setViewportSize({width,height});
+    const geometry = await measure();
+    assert(geometry.category >= 65 && geometry.lineOverflow <= 1 && geometry.amount <= 1 && geometry.share <= 1,
+      width + "px 时图例的分类名、原值和份额均可读：" + JSON.stringify(geometry));
+  }
+  const details = await legend.getAttribute("aria-description");
+  assert.match(details, /1234567890123456 USD-constant-2020-dollar/);
+  assert.match(details, /90.9%/);
+  const renderedAmount = await legend.locator(".circular-amount").innerText();
+  assert.equal(renderedAmount, "1234567890123456 USD-constant-2020-dollar");
+  await legend.press("Space");
+  assert.equal(await legend.getAttribute("aria-pressed"), "false");
+  await legend.press("Space");
+  assert.equal(await legend.getAttribute("aria-pressed"), "true");
+  console.log("PASS 390px 与宽窗的环图图例：保留完整分类、精确金额与份额，可用键盘切换");
+}
+
+async function sequences(page, input) {
+  await input.fill("给我对照显示连续数列在微小横轴间隔、接近采样和门槛限制下的响应。");
+  await input.press("Enter");
+  await page.getByText("数列验收如下。",{exact:true}).waitFor();
+  const figure = (name) => page.getByRole("figure",{name,exact:true});
+  async function cells(name) {
+    await figure(name).getByRole("button",{name:"图表选项",exact:true}).click();
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+    return figure(name).getByRole("table").locator("tbody tr").evaluateAll(rows =>
+      rows.map(row => [...row.cells].map(cell => cell.textContent.trim())));
+  }
+  assert.deepEqual(await cells("微小区间"), [["结果","0","0"],["结果","1e-10","1e-10"],["结果","2e-10","2e-10"]]);
+  assert.deepEqual((await cells("精细柱距")).map(([x]) => x), ["1.00000001","1.00000002","1.00000003"]);
+  const response = figure("门槛响应");
+  const empty = response.getByText("当前参数下暂无可绘制的数据。",{exact:true});
+  await empty.waitFor();
+  assert.equal(await response.locator("canvas, .common-chart svg").count(),0);
+  await page.getByRole("slider",{name:"门槛"}).press("Home");
+  await empty.waitFor({state:"detached"});
+  await response.locator("canvas, .common-chart svg").first().waitFor();
+  if (process.env.YUNYI_AUDIT_CHART_SCREENSHOT) {
+    await response.evaluate(el => el.scrollIntoView({block:"center"}));
+    await page.screenshot({path:process.env.YUNYI_AUDIT_CHART_SCREENSHOT});
+  }
+  console.log("PASS 连续数列：微小区间不过界、精细坐标不重名、无值状态随用户参数变化恢复");
+}
+
 async function statistics(page) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const input = page.getByRole("textbox", { name: "消息" });
+  if (process.env.YUNYI_STATISTICS_SEQUENCES_ONLY === "1") return sequences(page, input);
+  if (process.env.YUNYI_STATISTICS_LEGEND_ONLY === "1") return narrowLegend(page, input);
   await input.fill("展示组合图、分布、热力图和构成，并让我查看实际数据。");
   await input.press("Enter");
   const reply = page.locator("article[id^='msg-'][data-author=assistant]").first();
+  await reply.getByText("统计图如下。").waitFor({timeout:12000}).catch(async error => {
+    assert.equal(await page.getByText("核心返回了不兼容的消息。", {exact:true}).count(),0,
+      "多个独立图表属于一个组合位时，桌面不能把已完成回答判为协议不兼容");
+    throw error;
+  });
+  assert.equal(await page.getByText("核心返回了不兼容的消息。", {exact:true}).count(),0);
+  await page.reload();
+  await page.getByText("本地核心已连接", {exact:true}).waitFor();
   await reply.getByText("统计图如下。").waitFor();
+  await reply.getByRole("figure", {name:"不等间隔检测",exact:true}).waitFor();
+  await reply.getByRole("figure", {name:"比例圆环",exact:true}).waitFor();
+  assert.equal(await reply.locator('[data-chart-slot="统计方式验收"]').count(),1,
+    "重开后多个子图继续由同一个组合位呈现");
+  console.log("PASS 多个独立图表共用一个展示位：生成可完成，重新打开保留同一个组合位");
+  if (process.env.YUNYI_STATISTICS_GROUP_ONLY === "1") return;
   const figure = (name) => reply.getByRole("figure", { name, exact: true });
   async function table(name) {
     const parent = figure(name);
@@ -22,7 +98,7 @@ async function statistics(page) {
       return pixels.some((value, i) => i % 4 === 3 && value !== 0);
     }, await drawing.elementHandle());
     await parent.locator("[aria-label=图表选项]").click();
-    await parent.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+    await parent.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
     return parent.getByRole("table");
   }
   const numeric = await table("不等间隔检测");
@@ -32,6 +108,17 @@ async function statistics(page) {
   assert.equal(await missing.getByRole("button").count(), 0, "缺失的观测点不能选成零");
   await numeric.getByRole("button", { name: /检查值 · 10 .*18/ }).click();
   await figure("不等间隔检测").getByText(/已选：检查值.*10.*18 毫克/).waitFor();
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {configurable:true, value:async text => {
+      window.__auditCopiedChartData = text;
+    }});
+  });
+  await figure("不等间隔检测").locator("[aria-label=图表选项]").click();
+  await page.getByRole("menuitem", {name:"复制数据",exact:true}).click();
+  await page.waitForFunction(() => !!window.__auditCopiedChartData);
+  assert.match(await page.evaluate(() => window.__auditCopiedChartData), /(?:^|\t)-1\t8(?:\n|$)/, "负坐标按原始数值粘贴");
+  await page.evaluate(() => delete navigator.clipboard.writeText);
 
   const mixed = await table("预估与实测");
   await mixed.getByRole("columnheader", { name: "预估（吨）" }).waitFor();
@@ -168,9 +255,23 @@ async function statistics(page) {
       const d = Math.min(el.width,el.height) * .30 / Math.sqrt(2);
       return [...el.getContext("2d").getImageData(Math.round(el.width/2-d), Math.round(el.height/2-d),1,1).data].join(",") === preserved;
     }, {el:await ringCanvas.elementHandle(),preserved:geometry.first});
+    const ringLegend = ring.getByRole("group", {name:"环形图图例"});
+    const finalPositive = ringLegend.getByRole("button", {name:"材料甲",exact:true});
+    const zeroSlice = ringLegend.getByRole("button", {name:"材料丁",exact:true});
+    assert.equal(await zeroSlice.getAttribute("aria-pressed"), "true", "原始值为零的记录依然可见");
+    await finalPositive.press("Space");
+    assert.equal(await finalPositive.getAttribute("aria-pressed"), "true",
+      "即使零值仍可见，最后一个有面积的环段也不能关闭");
+    await page.waitForFunction(({el,preserved}) => {
+      const d = Math.min(el.width,el.height) * .30 / Math.sqrt(2);
+      return [...el.getContext("2d").getImageData(Math.round(el.width/2-d), Math.round(el.height/2-d),1,1).data].join(",") === preserved;
+    }, {el:await ringCanvas.elementHandle(),preserved:geometry.first});
+    await zeroSlice.press("Space");
+    assert.equal(await zeroSlice.getAttribute("aria-pressed"), "false", "零值仍可手动隐藏");
+    await zeroSlice.press("Space");
+    assert.equal(await zeroSlice.getAttribute("aria-pressed"), "true", "零值仍可手动恢复");
     await toggle.press("Space");
-    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
-
+    assert.equal(await toggle.getAttribute("aria-pressed"), "true", "其他正值仍可手动恢复");
   }
   await page.setViewportSize({width:1360,height:900});
   await page.emulateMedia({colorScheme:null,reducedMotion:null});
@@ -192,6 +293,8 @@ async function statistics(page) {
   const singleReadout = await table("检测散点");
   assert.deepEqual(await singleReadout.getByRole("columnheader").allTextContents(), ["系列", "分钟", "数值"],
     "含独立语义的单系列名称仍保留");
+  const pickedPoint = singleReadout.getByRole("button",{name:/13.*42$/});
+  assert.equal(await pickedPoint.getAttribute("aria-pressed"),"true","从图上点选也要在明细中显示");
   for (const [name, selector] of [["投入面积", ".openui-area-chart-container"], ["分类柱状", ".plot svg"]]) {
     await figure(name).locator(selector).waitFor();
   }
@@ -231,9 +334,15 @@ async function statistics(page) {
   const waterfall = await table("利润桥接");
   assert.deepEqual(await waterfall.getByRole("row").evaluateAll((rows) =>
     rows.slice(1).map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))), [
-    ["期初", "0.1", "0.1"], ["增收", "0.2", "0.3"], ["冲销", "-1.3", "-1"], ["持平", "0", "-1"], ["结转", "2", "1"],
+    ["期初", "—", "0.1"], ["增收", "0.2", "0.3"], ["冲销", "-1.3", "-1"], ["持平", "0", "-1"], ["结转", "2", "1"],
   ], "累计按十进制样本计算，跨零和小数保持准确");
-  await waterfall.getByRole("button", { name: /冲销 · 累计值（万元） -1/ }).click();
+  assert.equal(await waterfall.getByRole("row",{name:/期初/}).getByRole("button").count(),1);
+  await waterfall.getByRole("button", {name:/期初 · 累计值/}).click();
+  await figure("利润桥接").getByText(/已选：期初 · 起点 0.1 万元/).waitFor();
+  const cumulative = waterfall.getByRole("button", { name: /冲销 · 累计值（万元） -1/ });
+  await cumulative.click();
+  assert.equal(await cumulative.getAttribute("aria-pressed"),"true");
+  assert.equal(await waterfall.getByRole("button", { name: /冲销 · 变化量/ }).getAttribute("aria-pressed"),"false");
   await figure("利润桥接").getByText(/已选：冲销 · 累计 -1 万元/).waitFor();
 
   const sankey = await table("物流流向");
@@ -250,6 +359,13 @@ async function statistics(page) {
   await figure("费用层级").getByText(/已选：工程 · 0.3 万元/).waitFor();
   await treemap.getByRole("button", { name: /运营 \/ 材料.*2/ }).click();
   await figure("费用层级").getByText(/已选：运营 \/ 材料 · 2 万元/).waitFor();
+
+  assert.equal(await treemap.getByRole("button", {name:/运营 \/ 材料.*2/}).getAttribute("aria-pressed"),"true");
+  assert.equal(await treemap.getByRole("button", {name:/工程 · 费用（万元） 0.3/}).getAttribute("aria-pressed"),"false");
+  if (process.env.YUNYI_AUDIT_CHART_SCREENSHOT) {
+    await figure("利润桥接").evaluate(el => el.scrollIntoView({block:"center"}));
+    await page.screenshot({path:process.env.YUNYI_AUDIT_CHART_SCREENSHOT});
+  }
 
   const contrast = await page.evaluateHandle(() => {
     // Capture ECharts' actual glyph fill and the pixels behind it, after composition.
@@ -328,7 +444,7 @@ async function statistics(page) {
 
     await canvasReady.dispose();
     const paints = await contrast.evaluate(probe => probe.values);
-    for (const [kind, words] of [["treemap", ["服务", "材料"]], ["sankey", ["分拨", "终点"]]]) {
+    for (const [kind, words] of [["treemap", ["运营", "服务", "材料"]], ["sankey", ["分拨", "终点"]]]) {
       for (const word of words) {
         const latest = paints.filter(p => p.kind === kind && p.text === word).at(-1);
         assert(latest?.contrast >= 4.5, `${colorScheme} ${kind} ${word} 字色对实际填充：${JSON.stringify(latest ?? paints)}`);
@@ -465,13 +581,74 @@ async function statistics(page) {
   await input.press("Enter");
   const dual = page.getByRole("figure",{name:"两班检测",exact:true});
   await dual.getByLabel("图表选项",{exact:true}).click();
-  await dual.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+  await dual.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
   const dualReadout = dual.getByRole("table",{name:"图表数据",exact:true});
   assert.deepEqual(await dualReadout.getByRole("columnheader").allTextContents(), ["系列", "时长（分钟）", "读数（次）"]);
   assert.deepEqual(await dualReadout.locator("tbody tr").evaluateAll(rows => rows.map(row =>
     Array.from(row.cells, cell => cell.textContent.trim()))), [["甲班","1","8"],["甲班","3","—"],["乙班","1","11"],["乙班","3","16"]]);
-  await dualReadout.getByRole("button",{name:/^选择 乙班 · 1 · 读数（次） 11$/}).press("Enter");
+  const firstSeriesDatum = dualReadout.getByRole("button",{name:/^选择 甲班 · 1 · 读数（次） 8$/});
+  const secondSeriesDatum = dualReadout.getByRole("button",{name:/^选择 乙班 · 1 · 读数（次） 11$/});
+  await secondSeriesDatum.press("Enter");
   await dual.getByText(/已选：乙班.*1.*11/).waitFor();
+  assert.equal(await secondSeriesDatum.getAttribute("aria-pressed"),"true",
+    "同一横轴读数选中了乙班，数据明细应标记乙班，不能把选中状态藏在图表下方");
+  assert.equal(await firstSeriesDatum.getAttribute("aria-pressed"),"false");
+  assert.equal(await secondSeriesDatum.locator("xpath=ancestor::tr").getAttribute("data-selected"),"true");
+  assert.equal(await firstSeriesDatum.locator("xpath=ancestor::tr").getAttribute("data-selected"),null);
+  await firstSeriesDatum.press("Enter");
+  await dual.getByText(/已选：甲班.*1.*8/).waitFor();
+  assert.equal(await firstSeriesDatum.getAttribute("aria-pressed"),"true");
+  assert.equal(await secondSeriesDatum.getAttribute("aria-pressed"),"false");
+  const selectedRow = firstSeriesDatum.locator("xpath=ancestor::tr").getByRole("cell").first();
+  const unselectedRow = secondSeriesDatum.locator("xpath=ancestor::tr").getByRole("cell").first();
+  const selectedPaint = await selectedRow.evaluate(el => getComputedStyle(el).backgroundColor);
+  const unselectedPaint = await unselectedRow.evaluate(el => getComputedStyle(el).backgroundColor);
+  assert.notEqual(selectedPaint, unselectedPaint, "选中的明细行需要可见标记");
+  console.log("PASS 同一横轴多个系列：明细可见地标记精确到系列的选中项");
+  await page.evaluate(() => {
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    window.HistogramPaintedIntervals = new Set();
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
+      if (this.canvas.closest('figure[aria-label="循环小数分界"]')) {
+        window.HistogramPaintedIntervals.add(text);
+      }
+      return fill.call(this, text, ...args);
+    };
+  });
+  await input.fill("显示三个区间的样本频数。");
+  await input.press("Enter");
+  const recurringFigure = page.getByRole("figure", {name: "循环小数分界", exact: true});
+  await recurringFigure.getByLabel("图表选项", {exact: true}).click();
+  await page.getByRole("menuitemcheckbox", {name: "查看数据", exact: true}).click();
+  const recurring = recurringFigure.getByRole("table", {name: "图表数据", exact: true});
+  assert.deepEqual(await recurring.getByRole("row").evaluateAll(rows =>
+    rows.slice(1).map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent))), [
+    ["[0, 1/3)", "3"], ["[1/3, 2/3)", "0"], ["[2/3, 1]", "1"],
+  ], "循环小数边界不能舍入为被分到左箱的真实样本");
+  await recurring.getByRole("button", { name: /1\/3.*3$/ }).first().press("Enter");
+  await recurringFigure.getByText("已选：[0, 1/3) · 3 单", { exact: true }).waitFor();
+  const recurringCanvas = recurringFigure.locator(".plot canvas").first();
+  await recurringCanvas.waitFor();
+  const bounds = await recurringCanvas.boundingBox();
+  await recurringCanvas.hover({position: {x: bounds.width / 5, y: bounds.height / 2}});
+  await page.waitForFunction(() => window.HistogramPaintedIntervals.has("[0, 1/3)"));
+  console.log("PASS 直方图循环小数箱线分界：读取、悬浮和选中显示同一个精确区间");
+
+  await input.fill("用矩形树图展示相同预算明细的两种层级。");
+  await input.press("Enter");
+  const budget = page.getByRole("figure", {name: "对照层级预算", exact: true});
+  await budget.getByLabel("图表选项", {exact: true}).click();
+  await page.getByRole("menuitemcheckbox", {name: "查看数据", exact: true}).click();
+  const budgetData = budget.getByRole("table", {name: "图表数据", exact: true});
+  const budgets = Object.fromEntries(await budgetData.locator("tbody tr").evaluateAll(rows =>
+    rows.map(row => Array.from(row.cells, cell => cell.textContent.trim()))));
+  assert.equal(budgets["扁平总计"], "9000000000000001");
+  assert.equal(budgets["分层总计"], budgets["扁平总计"], "相同原值不能因增加层级丢掉总额");
+  assert.equal(budgets["分层总计 / 小计 / 补差甲"], "0.5");
+  await budgetData.getByRole("button", {name: /^选择 分层总计.*9000000000000001$/}).press("Enter");
+  await budget.getByText("已选：分层总计 · 9000000000000001 元", {exact: true}).waitFor();
+  console.log("PASS 矩形树保留逐层原始费用和总额，相同叶子不受分组层级影响");
+
   console.log("PASS 真实核心统计面板：不等距折线、组合图、直方图精确计数、热力图缺失、饼/环、箱线、漏斗、瀑布、桑基、关系和矩形树图；数据和选择带单位");
 }
 

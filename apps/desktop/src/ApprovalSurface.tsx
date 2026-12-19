@@ -1,6 +1,7 @@
 import { Card } from "./design-system/components/Card";
 import { ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { Button } from "./design-system/components/Button";
+import { executorLabel } from "./AcpTaskControls";
 import type { SurfaceBodyProps } from "./SurfaceHost";
 
 const STATES: Record<string, string> = {
@@ -37,6 +38,8 @@ export function ApprovalSurface({ surface, act, busy }: SurfaceBodyProps) {
         ? ShieldCheck
         : ShieldX;
 
+  const executor = surface.payload?.executor;
+  const target = describe(surface);
   return (
     <Card
       className="surface-approval"
@@ -47,7 +50,8 @@ export function ApprovalSurface({ surface, act, busy }: SurfaceBodyProps) {
         <Icon size={16} aria-hidden="true" />
         {surface.payload?.tool_name || "本地操作"}
       </h4>
-      <p>{describe(surface) || "本地操作"}</p>
+      {executor && <p className="surface-state">请求来源：{executorLabel(executor)}</p>}
+      <p>{target || (executor ? "执行器未提供具体操作目标。" : "本地操作")}</p>
       <p className="surface-state">
         {STATES[surface.state] ?? surface.state}
         {surface.outcome && surface.outcome !== STATES[surface.state] && (

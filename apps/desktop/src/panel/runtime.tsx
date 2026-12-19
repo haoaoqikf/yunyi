@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { Panel, PanelStateDecl, PanelValue } from "../client";
 import { evaluate } from "./expr";
+import { usePanelFocus } from "./focus";
 import type { PanelSelection } from "./selection";
 
 export type PanelValues = Record<string, number | boolean>;
@@ -23,7 +24,7 @@ export interface PanelRuntime {
   derived: Record<string, number | null>;
   scope: PanelScope;
   changed: boolean;
-  interaction: number;
+  interaction: { id: number; focusRevision: number };
   set: (name: string, value: number | boolean) => void;
   reset: () => void;
   declaration: (name: string) => PanelStateDecl | undefined;
@@ -36,7 +37,7 @@ interface PanelStore {
   subscribe: (notify: () => void) => () => void;
   snapshot: () => Snapshot;
   set: (name: string, value: number | boolean) => void;
-  select: (next: PanelSelection | null) => void;
+  select: (next: PanelSelection | null, matches?: (values: PanelValues) => boolean) => void;
   reset: (defaults: PanelValues) => void;
   compareSet: (revision: number, name: string, value: number) => boolean;
 }
@@ -48,6 +49,12 @@ function createStore(defaults: PanelValues): PanelStore {
     state = { ...next, revision: state.revision + 1 };
     listeners.forEach(notify => notify());
   };
+  let selectionMatches: ((values: PanelValues) => boolean) | undefined;
+  function replaceValues(values: PanelValues) {
+    const keep = !selectionMatches || selectionMatches(values);
+    if (!keep) selectionMatches = undefined;
+    publish({ values, selection: keep ? state.selection : null });
+  }
   return {
     subscribe: (notify) => {
       listeners.add(notify);
@@ -56,12 +63,18 @@ function createStore(defaults: PanelValues): PanelStore {
     snapshot: () => state,
     compareSet: (revision, name, value) => {
       if (state.revision !== revision || typeof state.values[name] !== "number") return false;
-      if (state.values[name] !== value) publish({ ...state, values: { ...state.values, [name]: value } });
+      if (state.values[name] !== value) replaceValues({ ...state.values, [name]: value });
       return true;
     },
-    set: (name, value) => publish({ ...state, values: { ...state.values, [name]: value } }),
-    select: (next) => { if (state.selection !== next) publish({ ...state, selection: next }); },
-    reset: (values) => publish({ values, selection: null }),
+    set: (name, value) => replaceValues({ ...state.values, [name]: value }),
+    select: (next, matches) => {
+      selectionMatches = matches;
+      if (state.selection !== next) publish({ ...state, selection: next });
+    },
+    reset: (values) => {
+      selectionMatches = undefined;
+      publish({ values, selection: null });
+    },
   };
 }
 
@@ -81,6 +94,19 @@ function sharedStore(key: string, initial: PanelStore) {
     shared.set(key, store);
   }
   return store;
+}
+
+function resolveScope(panel: Panel, values: PanelValues) {
+  // 核心已按依赖排好顺序，这里顺序求值即可。
+  const scope: PanelScope = { ...values };
+  const derived: Record<string, number | null> = {};
+  for (const item of panel.computed) {
+    const value = evaluate(item.ast, scope);
+    const number = typeof value === "number" ? value : null;
+    derived[item.name] = number;
+    scope[item.name] = number;
+  }
+  return {scope, derived};
 }
 
 export function PanelRuntimeProvider({
@@ -104,25 +130,23 @@ export function PanelRuntimeProvider({
   // 后续节点或脚注到达不会重置用户已经拖动的参数。
   const store = storageKey ? sharedStore(storageKey, local) : local;
   // 共享状态可能由预览或旧消息恢复，只有本实例的显式操作才改变这个编号。
-  const [interaction, setInteraction] = useState(0);
+  const [interaction, setInteraction] = useState({ id: 0, focusRevision: 0 });
+  const focus = usePanelFocus();
   const { values, selection } = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   const runtime = useMemo<PanelRuntime>(() => {
-    // 核心已按依赖排好顺序，这里顺序求值即可。
-    const scope: PanelScope = { ...values };
-    const derived: Record<string, number | null> = {};
-    for (const item of panel.computed) {
-      const value = evaluate(item.ast, scope);
-      const number = typeof value === "number" ? value : null;
-      derived[item.name] = number;
-      scope[item.name] = number;
+    const {scope, derived} = resolveScope(panel, values);
+    function recordInteraction() {
+      const focusRevision = focus?.revision() ?? 0;
+      setInteraction(({ id }) => ({ id: id + 1, focusRevision }));
     }
     return {
       panel,
       values,
       selection,
       select: (next) => {
-        store.select(next);
-        setInteraction((count) => count + 1);
+        const isCurrent = next?.isCurrent;
+        store.select(next, isCurrent ? updated => isCurrent(resolveScope(panel, updated).scope) : undefined);
+        recordInteraction();
       },
       derived,
       scope,
@@ -132,15 +156,15 @@ export function PanelRuntimeProvider({
       interaction,
       set: (name, value) => {
         store.set(name, value);
-        setInteraction((count) => count + 1);
+        recordInteraction();
       },
       reset: () => {
         store.reset(defaults);
-        setInteraction((count) => count + 1);
+        recordInteraction();
       },
       declaration: (name) => panel.state.find((item) => item.name === name),
     };
-  }, [panel, values, selection, defaults, store, interaction]);
+  }, [panel, values, selection, defaults, store, interaction, focus]);
   return <Runtime.Provider value={runtime}>{children}</Runtime.Provider>;
 }
 

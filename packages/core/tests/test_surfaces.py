@@ -178,6 +178,48 @@ def test_backfill_turns_old_records_into_surfaces(tmp_path):
     assert rows["approval:1:c1"] == ("已取消", 1, 1)
     assert rows["permission:k1"] == ("允许", 2, 0)
 
+def test_migration_settles_old_file_delivery_cards(tmp_path):
+    engine = create_engine(URL.create("sqlite", database=str(tmp_path / "old.db")))
+    try:
+        upgrade(engine, "0027")
+        with engine.begin() as db:
+            db.exec_driver_sql(
+                "INSERT INTO surface(id,kind,origin,message,payload,state,revision) VALUES (?,?,?,?,?,?,?)",
+                (
+                    "delivered:1:old",
+                    "file",
+                    "file-delivery",
+                    None,
+                    json.dumps({"name": "报告.html", "path": "C:/tmp/报告.html", "state": "已保存", "reveal": True}),
+                    "待确认",
+                    5,
+                ),
+            )
+        upgrade(engine, "head")
+        with engine.connect() as db:
+            row = db.exec_driver_sql(
+                "SELECT state,decided,revision FROM surface WHERE id='delivered:1:old'"
+            ).one()
+    finally:
+        engine.dispose()
+    assert row[0] == "已完成"
+    assert row[1] is not None
+    assert row[2] == 6
+
+
+def test_delivered_file_card_keeps_reveal_after_settling(tmp_path):
+    surfaces = Surfaces(Store(tmp_path))
+    row = {
+        "kind": "file",
+        "origin": "file-delivery",
+        "state": "已完成",
+        "payload": json.dumps({"name": "报告.html", "path": "C:/tmp/报告.html", "reveal": True}),
+    }
+    assert surfaces.actions(row) == [{"id": "reveal", "style": "primary"}]
+    plain = {"kind": "file", "origin": "client", "state": "待确认", "payload": json.dumps({"name": "a.txt"})}
+    assert surfaces.actions(plain) == []
+
+
 def test_changes_are_coalesced_into_one_delivery(tmp_path):
     store = Store(tmp_path)
     delivered = []

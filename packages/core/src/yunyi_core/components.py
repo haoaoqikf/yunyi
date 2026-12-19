@@ -42,6 +42,7 @@ def current_detail(detail):
     result.pop("component", None)
     result.pop("chart", None)
     result.pop("table_context", None)  # bounded model context is not a view payload
+    result.pop("retry_partial", None)  # recovery state is not the live reply
     if "components" in detail:
         records = detail["components"]
         result["components"] = [

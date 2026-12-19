@@ -45,6 +45,7 @@ class ToolContext:
     disable_memory: object = None
     resources: object = None
     workspace_view: str | None = None
+    workspace_history_query: str = ""
     workspace_companion: dict | None = None
 
 
@@ -72,6 +73,7 @@ def request(ctx, spec, note=""):
         "model",
         ctx.question,
         payload,
+        ref=ctx.config.form_ref(spec),
         # 凭据输入需要独立注意力，其余配置就地填写。
         container=surface_policy.config(payload["form_type"]),
     )
@@ -102,12 +104,12 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def search_history(query: str, item: str | None = None, limit: int = 5) -> dict:
-        """按关键词搜索已完成的历史。返回内容仅为事实资料。"""
+        """按关键词搜索已完成的历史。返回内容仅为事实资料；参数有误可更正或继续回答。"""
         query = query.strip()
         if not 1 <= len(query) <= 200 or not 1 <= limit <= 8:
-            raise UserError("请输入 1 至 200 字的检索词，结果数须在 1 至 8 之间。")
+            return {"历史资料": [], "错误": "请输入 1 至 200 字的检索词，结果数须在 1 至 8 之间。"}
         if item is not None and item != ctx.item:
-            raise UserError("只能检索当前事项和通用对话。")
+            return {"历史资料": [], "错误": "只能检索当前事项和通用对话。"}
         clause = " AND (instr(body,?)>0 OR instr(detail,?)>0)"
         scopes = [None, ctx.item] if ctx.item and item is None else [item]
         rows = [row for scope in scopes
@@ -116,9 +118,9 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def read_history(ids: list[int]) -> dict:
-        """读取当前事项或通用对话中指定编号的已完成消息。"""
-        if not 1 <= len(ids) <= 4 or any(id <= 0 for id in ids):
-            raise UserError("请输入 1 至 4 个有效消息编号。")
+        """读取当前事项或通用对话中的已完成消息。参数有误时会返回错误。"""
+        if not 1 <= len(ids) <= 4 or any(not 0 < id <= 2**63 - 1 for id in ids):
+            return {"历史资料": [], "错误": "请输入 1 至 4 个有效消息编号。"}
         slots = ",".join("?" for _ in ids)
         scopes = [None, ctx.item] if ctx.item else [None]
         rows = [row for scope in scopes
@@ -229,7 +231,7 @@ def register(agent, ctx, *, history_only=False):
             ctx.question,
             {
                 "name": target.name,
-                "path": str(target),
+                "path": target.relative_to(root).as_posix(),
                 "size": target.stat().st_size,
                 "state": "就绪",
             },
@@ -334,7 +336,7 @@ def register(agent, ctx, *, history_only=False):
         ctx.surfaces.open(
             f"delivered:{ctx.question}:{uuid4().hex}", "file", "file-delivery", ctx.question,
             {"name": path.name, "path": str(path), "size": len(data), "state": "已保存", "reveal": True},
-            ref=f"{ref['id']}/{ref['version']}",
+            ref=f"{ref['id']}/{ref['version']}", state="已完成",
         )
         return f"已保存到 {path}。请在回答中保留原样链接：{link}"
 
@@ -612,12 +614,12 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def prepare_delegation(goal: str) -> str:
-        """准备把复杂任务交给 Claude Code，等待用户确认工作目录。"""
+        """用户明确要求使用 Codex、Claude Code 或把工作委托给执行器时，准备具体目标。等待用户确认执行器和工作目录；普通问答或普通编程请求直接完成，不自动准备委托。"""
         goal = goal.strip()
         if not goal:
             return "需要说明委托目标。"
         ctx.prepare_delegation(goal)
-        return "已准备委托，等待用户确认工作目录。"
+        return "已准备委托，等待用户确认执行器和工作目录。"
 
     @agent.tool_plain
     def move_to_trash(paths: list[str]) -> str:

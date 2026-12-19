@@ -1,3 +1,4 @@
+import type { ChartAppearance } from "./design-system/charts/chartAppearance";
 import type { StructuredSnapshot } from "./StructuredWorkspace";
 import type { WorkbenchSnapshot } from "./DataWorkbench";
 import type { DiagramNode } from "./panel/DiagramNode";
@@ -55,6 +56,12 @@ export interface ConfigInfo {
   hint: string;
   configured: boolean;
   value: string;
+}
+export type AcpExecutor = "claude" | "codex";
+export interface AcpStatus {
+  default: AcpExecutor | "";
+  agents: { id: AcpExecutor; label: string; version: string;
+    state: "missing" | "available" | "connected" | "authenticated" | "login_required" }[];
 }
 export interface SettingsData {
   providers: Provider[];
@@ -134,7 +141,8 @@ export type PanelNode =
   | { type: "grid"; children: PanelNode[]; columns?: number }
   | { type: "divider" }
   | { type: "group"; title: string; children: PanelNode[] }
-  | { type: "text"; text: string; tone?: "body" | "muted" | "strong" }
+  | { type: "text"; text: string; role?: "headline" | "key_number" | "body" | "caption" | "source";
+      tone?: "body" | "muted" | "strong" | "positive" | "warning" }
   | {
       type: "metric";
       label: string;
@@ -183,6 +191,7 @@ export type PanelNode =
       horizontal?: boolean;
       palette?: "blue" | "orange" | "teal" | "purple";
       highlight?: number;
+      appearance?: ChartAppearance;
       categories?: string[];
       series: PanelSeries[];
       select?: "point" | "series";
@@ -200,6 +209,7 @@ export interface Panel {
   layout: PanelNode;
   note?: string;
   after?: number;
+  period_binding?: string;
 }
 
 /** 用户操作面板后随下一次提问上送的焦点。 */
@@ -220,7 +230,8 @@ export interface ChatSendResult {
   locate_message?: number;
   workbench?: number;
   structured?: number;
-  workspace_view?: "tasks" | "background" | "history" | "discoveries" | "sources" | "compare_results" | "stack_results";
+  workspace_view?: "tasks" | "background" | "history" | "resume_history" | "extend_current" | "discoveries" | "sources" | "compare_results" | "stack_results";
+  workspace_history_query?: string;
   workspace_companion?: { target: import("./contentNavigation").ContentTarget; placement: "compare" | "stack" };
   workspace_scope?: {kind:"analysis" | "structured"; id:number; version:number};
   panel_change?: { value: number; revision: number; label: string; display: string };
@@ -231,7 +242,7 @@ export interface ReplyContent {
   body: string;
   components: ReplyComponent[];
 }
-export type ReplyStage = "waiting_model" | "thinking" | "generating_web" | "preview_ready" | "responding";
+export type ReplyStage = "waiting_model" | "thinking" | "generating_web" | "preview_ready" | "responding" | "reading_web" | "summarizing_web";
 export interface ReplySnapshot extends ReplyContent {
   question: number;
   seq: number;
@@ -241,10 +252,22 @@ export interface ReplySnapshot extends ReplyContent {
   resources?: ResourceReference[];
 }
 
+export interface WebEvidence {
+  verified: number;
+  unavailable: number;
+  reasons: Partial<Record<"dns" | "timeout" | "denied" | "rate-limited" | "unsupported-content" | "deferred" | "other", number>>;
+}
+
+export type FigureLayoutEdits = {
+  widths?: Record<string, "reading" | "wide">;
+  after?: Array<{figure: string; anchor: string}>;
+};
+
 export interface ChatMessage {
   id: number;
   role: string;
   body: string;
+  body_preview?: true;
   status: string;
   reply_to?: number | null;
   item: string | null;
@@ -259,12 +282,16 @@ export interface ChatMessage {
     error?: string;
     components?: ReplyComponent[];
     visual_plan?: string[];
+    figure_layout_edits?: FigureLayoutEdits;
+    figure_gallery?: true;
+    web_evidence?: WebEvidence;
     sources?: number[];
     task?: number;
     workbench?: number;
     structured?: number;
     retry_flowchart?: true;
-    navigation?: "table" | "content";
+    workspace_view?: ChatSendResult["workspace_view"];
+    navigation?: "table" | "content" | "view";
     content_url?: string;
     table_panel?: {id: number; block: number; title: string};
     work_scene?: number;
@@ -298,6 +325,7 @@ export interface Item {
 }
 export interface Task {
   id: number;
+  executor?: AcpExecutor | "";
   goal: string;
   directory: string;
   state: string;
@@ -318,6 +346,7 @@ export interface Surface {
     granted?: Record<string, number>;
     choices?: string[];
     preview?: string | null;
+    executor?: AcpExecutor | null;
     executor_options?: { id: string; label: string }[] | null;
     capabilities?: { id: string; label: string; description: string; version: number }[];
     tool_name?: string;
@@ -350,6 +379,7 @@ export interface Surface {
     name?: string;
     path?: string;
     size?: number;
+    reveal?: boolean;
   };
   state: string;
   outcome?: string | null;
@@ -393,6 +423,7 @@ export interface BackgroundTask {
   name: string;
   source: number | null;
   due: string | null;
+  last_missed?: string | null;
   state: string;
   revision: number;
   blocked: boolean;

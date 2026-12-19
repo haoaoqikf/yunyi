@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { call, type ChatMessage, type ResourceReference } from "../src/client";
-import { MessageResources } from "../src/Resources";
+import { ResourceContent } from "../src/ResourcePanel";
+import { loadResourceText } from "../src/resource";
+import { ActiveResourcePreview, InlineVideo, MessageResources, VisualReply } from "../src/Resources";
 import { MessageContent, ReplyStream } from "../src/StreamingReply";
 import { cleanWebParams } from "../src/viewState";
 
@@ -32,13 +34,6 @@ function resource(overrides: Partial<ResourceReference> = {}): ResourceReference
     ...overrides,
   };
 }
-
-const encode = (text: string) => {
-  const bytes = new TextEncoder().encode(text);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-};
 
 it("消息里的图片先显示缩略图，点击打开同一资源版本", async () => {
   mockCall.mockResolvedValue({
@@ -111,4 +106,92 @@ it("查看状态只保存普通参数，不保存凭据字段", () => {
     principal: 10000, years: 20, note: "x".repeat(300),
     password: "secret", api_key: "k", nested: { a: 1 }, flag: true,
   })).toEqual({ principal: 10000, years: 20, flag: true });
+});
+
+it("正文插入图文分节后，同一版本图片只出现一次并仍能打开不同版本", async () => {
+  mockCall.mockResolvedValue({
+    resource: { media_type: "image/png", size: 3 },
+    content_base64: "aW1n",
+  });
+  const one = resource({kind:"image", name:"原始截图.png"});
+  const two = {...one, version:2, name:"更新截图.png"};
+  const onOpen = vi.fn();
+  const message: ChatMessage = {
+    id:10, role:"云仪", status:"完成", created:"2026-12-18 10:00:00", item:null,
+    body:`核对资料 ![首次附图](resource:${one.id}/1)\n\n<!-- yunyi-figures: ["复核说明"] -->\n\n再次引用 ![重复附图](resource:${one.id}/1)，随后更新 ![第二版](resource:${two.id}/2)。`,
+    detail:{components:[{type:"panel",title:"复核说明",state:[],computed:[],layout:{type:"text",text:"保存观测"}}]},
+    resources:[one,two],
+  };
+  render(<MessageContent message={message} stream={new ReplyStream()} onGrow={()=>{}} visible resources={message.resources} onOpen={onOpen}/>);
+  await screen.findByAltText("首次附图");
+  const updated = await screen.findByAltText("第二版");
+  expect(screen.queryByAltText("重复附图")).toBeNull();
+  fireEvent.click(updated.closest("button")!);
+  expect(onOpen).toHaveBeenLastCalledWith(two);
+});
+
+it("截短的资源不展示，重试才读取完整内容", async () => {
+  const ref = resource({ kind: "code", name: "说明.txt" });
+  mockCall
+    .mockResolvedValueOnce({ resource: { media_type: "text/plain", size: 5 }, content_base64: "YWJj" })
+    .mockResolvedValueOnce({ resource: { media_type: "text/plain", size: 5 }, content_base64: "YWJjZGU=" });
+  await expect(loadResourceText(ref)).rejects.toThrow("资源内容不完整");
+  await expect(loadResourceText(ref)).resolves.toBe("abcde");
+});
+
+it("切换图片版本时清除旧缩放和像素，等待新版本", async () => {
+  const ref = resource({ kind: "image", name: "第一版.png" });
+  mockCall
+    .mockResolvedValueOnce({ resource: { media_type: "image/png", size: 3 }, content_base64: "aW1n" })
+    .mockImplementationOnce(() => new Promise(() => {}));
+  const view = render(<ResourceContent resource={ref} />);
+  const image = await screen.findByAltText(ref.name);
+  Object.defineProperty(image, "naturalWidth", { value: 100 });
+  fireEvent.click(screen.getByRole("button", { name: "放大图片" }));
+  expect(screen.getByRole("button", { name: "还原图片大小" })).toBeTruthy();
+  view.rerender(<ResourceContent resource={{ ...ref, version: 2, name: "第二版.png" }} />);
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.queryByRole("button", { name: "还原图片大小" })).toBeNull();
+  expect(screen.getByText("正在加载图片…")).toBeTruthy();
+});
+
+it("图片已读到但无法解码时可以下载原图", async () => {
+  const ref = resource({ kind: "image", name: "编码不兼容.png" });
+  mockCall.mockResolvedValueOnce({ resource: { media_type: "image/png", size: 3 }, content_base64: "aW1n" });
+  render(<ResourceContent resource={ref} />);
+  fireEvent.error(await screen.findByAltText(ref.name));
+  expect(screen.getByRole("link", { name: "下载原图" }).getAttribute("download")).toBe(ref.name);
+  expect(screen.getByRole("status").textContent).toContain("图片无法解码");
+});
+
+it("视频或交互演示展开后保持可用于返回聚焦的资源版本锚点", () => {
+  const video = resource({ kind: "video", name: "演示.webm" });
+  const web = resource({ kind: "web", name: "演示.html" });
+  const open = vi.fn();
+  for (const [ref, View] of [[video, InlineVideo], [web, VisualReply]] as const) {
+    const { unmount } = render(<ActiveResourcePreview.Provider value={ref.id + "/1"}>
+      <View resource={ref} onOpen={open} />
+    </ActiveResourcePreview.Provider>);
+    const trigger = screen.getByRole("button", { name: /已展开/ });
+    expect(trigger.getAttribute("data-preview-trigger")).toBe(ref.id + "/1");
+    fireEvent.click(trigger);
+    expect(open).toHaveBeenLastCalledWith(ref);
+    unmount();
+  }
+});
+
+it("压缩包等二进制附件不转换成乱码，直接提供原件下载", async () => {
+  const ref = resource({ kind: "document", name: "报告附件.zip" });
+  mockCall.mockResolvedValueOnce({ resource: { media_type: "application/zip", size: 3 }, content_base64: "UEsD" });
+  const decode = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok:true, headers:new Headers({"Content-Type":"application/zip"}), text:decode })));
+  try {
+    render(<ResourceContent resource={ref} />);
+    const link = await screen.findByRole("link", { name: "下载原文件" });
+    expect(link.getAttribute("download")).toBe(ref.name);
+    expect(decode).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toContain("此格式无法在云仪中预览");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

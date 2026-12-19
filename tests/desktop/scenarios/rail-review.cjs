@@ -153,7 +153,7 @@ exports.railReview = async function railReview(page, { files, request, restart }
     await send("查看历史记录");
     const historyPanel = page.getByRole("region", { name: "历史记录"});
     await historyPanel.getByRole("button").filter({hasText: "开展云岭铁路演练"}).first().click();
-    await historyPanel.getByRole("button", {name: "继续此分析", exact: true}).click();
+    await historyPanel.getByRole("button", {name: "继续这一项", exact: true}).click();
   }
   await send("结束受控慢计算");
   await cell("P04", "复验已签认").waitFor();

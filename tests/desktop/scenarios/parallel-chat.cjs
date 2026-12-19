@@ -125,7 +125,7 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
 
   await back.click();
   await pending(first.id).waitFor({ state: "detached" });
-  await page.getByRole("button", {name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   const stopped = page.locator(`#reply-in-progress-${first.id}[data-status='回答中断']`);
   await stopped.getByText(firstText, { exact: true }).waitFor();
   assert.equal(await stopped.getByRole("button", { name: "停止", exact: true }).count(), 0);
@@ -180,6 +180,59 @@ async function parallelChat(page, { calls, data, request, disconnect, reconnect,
   assert.equal(await row("未完成任务", crashPrompt).getByRole("button", { name: "停止", exact: true }).count(), 0);
   assert.equal(fs.readFileSync(path.join(data, "parallel-crash-probe"), "utf8"), "requested\n");
   console.log("PASS 任务面板热重连后继续显示实时状态、独立停止；核心强制退出后显示已中断且不重放");
+
+  // Inject transport faults around the real core's durable registration:
+  // one before submit, the other after processing but before the UI gets a reply.
+  await page.evaluate(() => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    let failBefore = true;
+    let unconfirmed;
+    window.__TAURI_INTERNALS__.invoke = async (cmd, args) => {
+      const packet = args?.request;
+      if (packet?.method === "chat.submission_status" && packet.params.submission_id === unconfirmed)
+        throw Error("controlled failure checking receipt");
+      if (cmd !== "core_request" || packet.method !== "chat.send" || !packet.params.submission_id)
+        return invoke(cmd, args);
+      if (packet.params.text === "查看当前授权" && failBefore) {
+        failBefore = false;
+        throw Error("controlled failure before delivery");
+      }
+      const response = await invoke(cmd, args);
+      if (packet.params.text === "查看你的权限") {
+        unconfirmed = packet.params.submission_id;
+        throw Error("controlled failure after reply");
+      }
+      return response;
+    };
+  });
+  await send("并行处理：\n- 查看你的权限\n- 查看当前授权");
+  const recovery = page.getByRole("region", {name:"并行提交状态"});
+  const unknown = recovery.getByRole("listitem").filter({hasText:"查看当前授权"});
+  const delivered = recovery.getByRole("listitem").filter({hasText:"查看你的权限"});
+  await unknown.getByText(/未登记/).waitFor();
+  await delivered.getByText(/待核对/).waitFor();
+  const before = await page.evaluate(() => JSON.parse(sessionStorage.getItem("yunyi:parallel-submission")));
+  assert.equal((await timeline()).messages.filter(row => row.role === "用户" && row.body === "查看当前授权").length, 0);
+  assert.equal((await timeline()).messages.filter(row => row.role === "用户" && row.body === "查看你的权限").length, 1);
+  assert.equal(await delivered.getByRole("button", {name:"仅重试这条"}).count(), 0);
+  await editor.fill("这条新草稿不能被恢复任务覆盖");
+  await page.reload();
+  await page.getByText("本地核心已连接", {exact:true}).waitFor();
+  await delivered.getByRole("button", {name:"核对登记"}).click();
+  await delivered.getByText(/已登记/).waitFor();
+  assert.equal(await delivered.getByRole("button", {name:"仅重试这条"}).count(), 0);
+  await unknown.getByRole("button", {name:"仅重试这条"}).click();
+  await recovery.waitFor({state:"detached"});
+  assert.equal(await editor.inputValue(),"这条新草稿不能被恢复任务覆盖");
+  for (const actual of before) {
+    const sent = calls.filter(call => call.method === "chat.send" && call.params.text === actual.text);
+    assert.equal(sent.at(-1).params.submission_id, actual.key);
+    const duplicate = await request({version:1,kind:"request",id:randomUUID(),method:"chat.send",
+      params:{text:actual.text,submission_id:actual.key}});
+    assert.equal(duplicate.error, undefined);
+    assert.equal((await timeline()).messages.filter(row => row.role === "用户" && row.body === actual.text).length,1);
+  }
+  console.log("PASS 并行提交缺失前置回执可刷新后仅重试一条；已登记却丢回执可查证，同编号重试不重复登记");
 
 }
 

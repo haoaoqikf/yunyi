@@ -325,6 +325,18 @@ def _near_title(first, second):
             and len(left & right) / len(left | right) >= 0.8)
 
 
+def _same_visible_change(item, other):
+    same_url = item["source"]["url"] == other.get("source", {}).get("url")
+    if same_url:
+        release = _release_identity(item["title"])
+        previous = _release_identity(other["title"])
+        if release and previous and release[0] == previous[0] and release[1] != previous[1]:
+            # A stable release-notes page can announce multiple distinct
+            # versions. Keep the pinned version and surface the newer one.
+            return False
+    return same_url or _near_title(item["title"], other["title"])
+
+
 def _key(title, release=None):
     identity = "\0".join(("release", *release)) if release else _fingerprint(title)
     return "change:" + hashlib.sha256(identity.encode()).hexdigest()[:24]
@@ -560,7 +572,8 @@ class Discovery:
         with self.store.connect() as db:
             now = self.now()
             users = _recent([dict(row) for row in db.execute(
-                "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
+                "SELECT id,role,body,created FROM message WHERE role='用户'"
+                " AND json_extract(detail,'$.memory_capacity_audit') IS NULL ORDER BY id DESC LIMIT 24"
             )][::-1], now)
             focus = self._current_exploration_focus(db)
             if not focus or not focus.model:
@@ -572,7 +585,8 @@ class Discovery:
 
     def _dialogue(self, db):
         return _recent([dict(row) for row in db.execute(
-            "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 8"
+            "SELECT id,role,body,created FROM message WHERE role='用户'"
+            " AND json_extract(detail,'$.memory_capacity_audit') IS NULL ORDER BY id DESC LIMIT 8"
         )][::-1], self.now(), local_boundary=False)
 
     def _current_exploration_focus(self, db):
@@ -758,9 +772,7 @@ class Discovery:
                 if len(additions) >= slots:
                     break
                 if item["id"] not in known and not any(
-                    _near_title(item["title"], old["title"])
-                    or item["source"]["url"] == old.get("source", {}).get("url")
-                    for old in (*shown, *additions)
+                    _same_visible_change(item, old) for old in (*shown, *additions)
                 ):
                     additions.append(item)
             if additions:
@@ -1003,7 +1015,8 @@ class Discovery:
                 if stamp < self.next_scan:
                     return
                 users = _recent([dict(row) for row in db.execute(
-                    "SELECT id,role,body,created FROM message WHERE role='用户' ORDER BY id DESC LIMIT 24"
+                    "SELECT id,role,body,created FROM message WHERE role='用户'"
+                    " AND json_extract(detail,'$.memory_capacity_audit') IS NULL ORDER BY id DESC LIMIT 24"
                 )][::-1], now)
                 if not self._current_exploration_focus(db) and not _interests(users):
                     return
@@ -1019,6 +1032,7 @@ class Discovery:
         now = self.now()
         has_rows = False
         ranking_changed = False
+        completed = not self.feeds
         for feed in self.feeds:
             if self.stopping.is_set():
                 return
@@ -1026,6 +1040,7 @@ class Discovery:
                 rows = tuple(parse_feed(feed, self.fetch(feed.url), now))
             except (OSError, ValueError, ParseError):
                 continue
+            completed = True  # 合法的空订阅与读取失败是两种结果。
             if self.stopping.is_set():
                 return
             with self.store.connect() as db:
@@ -1065,7 +1080,12 @@ class Discovery:
             with self.inbox_lock, self.store.connect() as db:
                 inbox = setting(db, INBOX, {})
                 if inbox.get("due") == due and not inbox.get("items"):
-                    save_setting(db, INBOX, {"due": (now + EMPTY_INTERVAL).isoformat()})
+                    if completed:
+                        save_setting(db, INBOX, {"due": (now + EMPTY_INTERVAL).isoformat()})
+                    else:
+                        failures = min(inbox.get("feed_failures", 0) + 1, 4)
+                        retry = now + timedelta(seconds=retry_delay(failures))
+                        save_setting(db, INBOX, {"due": retry.isoformat(), "feed_failures": failures})
         if (has_rows or due) and not self.stopping.is_set():
             if ranking_changed:
                 self.changed()

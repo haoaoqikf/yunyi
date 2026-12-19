@@ -1,4 +1,6 @@
 import json
+
+import pytest
 from types import SimpleNamespace
 from threading import Event
 
@@ -43,7 +45,7 @@ def test_semantic_repeat_uses_two_quotes_and_keeps_secrets_on_device(store):
     assert learn(store, SimpleNamespace(answer=answer), lambda *args: events.append(args))
     assert not learn(store, SimpleNamespace(answer=answer), lambda *_: None)
     with store.connect() as db:
-        assert setting(db, CURSOR) == ids[-1]
+        assert setting(db, CURSOR) == ids[-1] + 1
         row = memory.enabled_rows(db)
         assert [(r["rule"], r["origin"]) for r in row] == [("周报先写结论", "automatic")]
         assert json.loads(db.execute("SELECT evidence FROM memory_candidate").fetchone()[0]) == ids[:2]
@@ -55,7 +57,7 @@ def test_idle_and_previous_batch_are_used_only_with_new_evidence(store):
     ids = batch(store, words, idle=True)
     assert learn(store, SimpleNamespace(answer=lambda *_: "[]"), lambda *_: None)
     with store.connect() as db:
-        assert setting(db, CURSOR) == ids[-1]
+        assert setting(db, CURSOR) == ids[-1] + 1
     new = batch(store, ["请一直用中文答复我"], idle=True)
     def answer(prompt, *_):
         assert words[0] in prompt and "请一直用中文答复我" in prompt
@@ -84,18 +86,41 @@ def test_failure_and_shutdown_do_not_advance_or_duplicate_after_restart(store):
     assert learn(reopened, providers, lambda *_: None)
     assert calls[0] == calls[1] == calls[2]
     with reopened.connect() as db:
-        assert setting(db, CURSOR) == ids[-1]
+        assert setting(db, CURSOR) == ids[-1] + 1
 
 
-def test_completed_shorter_parallel_turn_does_not_hide_earlier_evidence(store):
+@pytest.mark.parametrize("status", ["发送中", "等待授权", "失败"])
+def test_completed_shorter_parallel_turn_does_not_hide_earlier_evidence(store, status):
+    earlier = "我一直希望周报先给结论"
+    newer = "每次周报都先给结论"
     with store.connect() as db:
-        pending = message(db, "用户", "甲", status="发送中")
-    batch(store, ["乙"] * 8)
-    assert not learn(store, SimpleNamespace(answer=lambda *_: "[]"), lambda *_: None)
+        pending = message(db, "用户", earlier, status=status)
+    recent = batch(store, [newer] + ["普通问题"] * 7)
+    seen = []
+
+    def answer(prompt, *_):
+        data = json.loads(prompt.split("\n", 1)[1])
+        seen.append(data)
+        if len(seen) == 1:
+            assert earlier not in prompt
+            return "[]"
+        return json.dumps([proposal("周报先给结论", [(pending, earlier), (recent[0], newer)])])
+
+    providers = SimpleNamespace(answer=answer)
+    assert learn(store, providers, lambda *_: None)
     with store.connect() as db:
+        first_cursor = setting(db, CURSOR)
         db.execute("UPDATE message SET status='完成' WHERE id=?", (pending,))
-        message(db,"云仪","甲已完成",reply_to=pending)
-    assert learn(store, SimpleNamespace(answer=lambda *_: "[]"), lambda *_: None)
+        reply = message(db, "云仪", "甲已完成", reply_to=pending)
+        db.execute("UPDATE message SET created=datetime('now','-3 minutes') WHERE id=?", (reply,))
+    assert learn(store, providers, lambda *_: None)
+    assert len(seen) == 2 and seen[-1]["new_turn_ids"] == [pending]
+    assert [row["id"] for row in seen[-1]["turns"]] == sorted(row["id"] for row in seen[-1]["turns"])
+    with store.connect() as db:
+        assert setting(db, CURSOR) == reply > first_cursor
+        rows = memory.enabled_rows(db)
+        assert [(row["rule"], row["source"]) for row in rows] == [("周报先给结论", pending)]
+    assert not learn(store, providers, lambda *_: None)
 
 
 def test_late_background_result_does_not_overwrite_manual_change(store):
@@ -125,3 +150,29 @@ def test_retired_rule_does_not_reactivate_after_restart(store):
     assert learn(reopened, SimpleNamespace(answer=lambda *_: out), lambda *_: None)
     with reopened.connect() as db:
         assert not memory.enabled_rows(db)
+
+
+def test_legacy_cursor_picks_up_late_reply_without_overwriting_newer_memory(store):
+    earlier = "周报先写过程"
+    newer = "从今往后周报先写结论"
+    with store.connect() as db:
+        old_question = message(db, "用户", earlier, status="等待授权")
+    current_questions = batch(store, [newer, "汇报时请先讲结论"] + ["普通问题"] * 6)
+    response = [proposal("周报先给结论", [(current_questions[0], newer),
+                                       (current_questions[1], "汇报时请先讲结论")])]
+    providers = SimpleNamespace(answer=lambda *_: json.dumps(response))
+    assert learn(store, providers, lambda *_: None)
+    with store.connect() as db:
+        existing = dict(memory.enabled_rows(db)[0])
+        # Legacy installs persisted the last processed *question* ID.
+        save_setting(db, CURSOR, current_questions[-1])
+        db.execute("UPDATE message SET status='完成' WHERE id=?", (old_question,))
+        answer = message(db, "云仪", "迟到的回复", reply_to=old_question)
+        db.execute("UPDATE message SET created=datetime('now','-3 minutes') WHERE id=?", (answer,))
+    response[:] = [proposal("周报改为先写过程", [(old_question, earlier),
+                                                (current_questions[0], newer)],
+                            target=existing["id"])]
+    assert learn(Store(store.path.parent), providers, lambda *_: None)
+    with store.connect() as db:
+        assert setting(db, CURSOR) == answer
+        assert [dict(row) for row in memory.enabled_rows(db)] == [existing]

@@ -1,6 +1,6 @@
-import { ArrowRight, ArrowUp, Check, CircleHelp, ChevronDown, ChevronLeft, Copy, Ellipsis, FileText, ImagePlus, History, Inbox, ListChecks, Maximize2, Minimize2, Plus, Settings2, SunMoon, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Check, CircleCheck, CircleHelp, ChevronDown, ChevronLeft, Copy, Ellipsis, FileText, ImagePlus, History, Inbox, ListChecks, Maximize2, Minimize2, Plus, Settings, SunMoon, TriangleAlert, X } from "lucide-react";
 
-const glyphs = { forward: ArrowRight, down: ChevronDown, up: ArrowUp, check: Check, copy: Copy, help: CircleHelp, more: Ellipsis, add: Plus, addImage: ImagePlus, settings: Settings2, close: X, inbox: Inbox, tasks: ListChecks, history: History, file: FileText, back: ChevronLeft, appearance: SunMoon, expand: Maximize2, collapse: Minimize2 };
+const glyphs = { forward: ArrowRight, down: ChevronDown, up: ArrowUp, check: Check, copy: Copy, help: CircleHelp, more: Ellipsis, add: Plus, addImage: ImagePlus, settings: Settings, close: X, inbox: Inbox, tasks: ListChecks, history: History, file: FileText, back: ChevronLeft, appearance: SunMoon, expand: Maximize2, collapse: Minimize2, positive: CircleCheck, warning: TriangleAlert };
 const sizes = { tiny: 12, small: 15, toolbar: 20, action: 20 } as const;
 export type IconName = keyof typeof glyphs;
 

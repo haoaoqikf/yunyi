@@ -38,7 +38,7 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
   const budget = tasks.getByRole("figure", { name: "分组汇总", exact: true });
   const menu = budget.locator('button[aria-haspopup=menu][aria-label="图表选项"]');
   await menu.press("Enter");
-  await budget.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).press("Enter");
+  await budget.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).press("Enter");
   const budgetData = budget.getByRole("table", { name: "图表数据", exact: true });
   await budgetData.getByRole("columnheader", { name: /对照.*预算.*万元/ }).waitFor();
   const pick = async (supplier, amount, line, other, clause) => {
@@ -73,7 +73,7 @@ exports.reviewSuppliers = async function reviewSuppliers(page, { ask, upload, re
   const plot = page.getByRole("figure", { name: "预算调整桥接", exact: true });
   await plot.waitFor();
   await plot.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await plot.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+  await plot.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
   const values = plot.getByRole("table", { name: "图表数据", exact: true });
   await values.getByRole("columnheader", { name: /累计值.*万元/ }).waitFor();
   assert.equal(await values.getByRole("row", { name: /基准/ }).getByRole("cell").last().innerText(), String(sourceYuan / 10000));

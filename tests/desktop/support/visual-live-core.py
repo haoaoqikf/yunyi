@@ -1,4 +1,4 @@
-"""真实供应商的浏览器验收入口：仅替换凭据取得方式，不替换模型和工具。"""
+"""真实供应商的浏览器验收入口；命名的联网夹具场景才替换搜索和读取网络。"""
 
 import argparse
 import json
@@ -7,8 +7,10 @@ import re
 import os
 import sqlite3
 from contextlib import closing
+from functools import wraps
 from pathlib import Path
 import sys
+from time import monotonic
 from types import ModuleType
 from uuid import uuid4
 
@@ -28,6 +30,10 @@ from yunyi_core.agent import runtime
 from yunyi_core.storage import Store, save_setting
 from yunyi_core.execution_trust import CAPABILITIES
 
+if os.environ.get("YUNYI_VISUAL_CASE") == "automatic-visual-live" and os.environ.get("YUNYI_AUTO_BASELINE_SOURCE"):
+    assert Path(runtime.__file__).resolve().is_relative_to(Path(os.environ["YUNYI_AUTO_BASELINE_SOURCE"]).resolve())
+    print("AUTO_BENCH verified baseline core import", file=sys.stderr, flush=True)
+
 MODEL = "deepseek-v4.1-flash"
 PROVIDER = str(uuid4())
 
@@ -45,6 +51,11 @@ def report_error(error):
 
 class SafeDiagnostics(logging.Handler):
     def emit(self, record):
+        if record.name == "yunyi_core.agent.web_batch" and re.fullmatch(
+            r"public web (?:foreground|discovery)-(?:search|read|pipeline) requested=\d+ usable=\d+ finished=\d+ "
+            r"first_ms=(?:none|\d+) total_ms=\d+", record.getMessage(),
+        ):
+            print("WEB_BATCH_LIVE " + record.getMessage(), file=sys.stderr, flush=True)
         if record.name == "yunyi_core.discovery_value" and re.fullmatch(
             r"discovery (?:exploration|intent|rank): [A-Za-z0-9,:-]+", record.getMessage(),
         ):
@@ -53,6 +64,10 @@ class SafeDiagnostics(logging.Handler):
             message = record.getMessage()
             if re.fullmatch(r"native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+", message):
                 print("VISUAL_PANEL " + message, file=sys.stderr, flush=True)
+        if record.name == "yunyi_core.agent.visual_delivery" and re.fullmatch(
+            r"chart batch retry missing=\d+ invalid=\d+ accepted=\d+", record.getMessage(),
+        ):
+            print("VISUAL_SPEED " + record.getMessage(), file=sys.stderr, flush=True)
         if record.exc_info and record.exc_info[1] is not None:
             report_error(record.exc_info[1])
 
@@ -100,6 +115,11 @@ def trace_model():
         return mapped
 
     async def request_started(request):
+        if os.environ.get("YUNYI_LIVE_STYLED") == "1":
+            body = json.loads(request.content)
+            thinking = body.get("thinking") == {"type": "enabled"}
+            print(f"VISUAL_SPEED tools={len(body.get('tools',[]))} bytes={len(request.content)} thinking={thinking}",
+                  file=sys.stderr, flush=True)
         if os.environ.get("YUNYI_VISUAL_CASE") in ("multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live"):
             body = json.loads(request.content)
             thinking = body.get("thinking") == {"type": "enabled"}
@@ -190,6 +210,69 @@ def install_compact_visual_probe():
 
     runtime.Runtime._agent = agent_for
 
+def install_pipeline_fixture():
+    """Only this named live model test uses deterministic public-page fixtures."""
+    import asyncio
+    from yunyi_core.agent import web
+
+    values = {"blueoak": ("https://example.org/blueoak", 137),
+              "silverbirch": ("https://example.com/silverbirch", 283),
+              "whitepine": ("https://example.net/whitepine", 421)}
+    denied = "https://example.edu/blueoak"
+
+    async def search(query):
+        word = next((name for name in values if name in query.casefold()), "")
+        if not word:
+            return []
+        await asyncio.sleep({"blueoak":.10, "silverbirch":.20, "whitepine":.45}[word])
+        url, _ = values[word]
+        return [{"href": item, "title": word + " public quarterly report", "body": "report index"}
+                for item in ([denied,url] if word == "blueoak" else [url])]
+
+    async def fetch(url):
+        if url == denied:
+            raise web.PublicFetchFailed("fixture refusal", "denied")
+        for name, (link, value) in values.items():
+            if url == link:
+                await asyncio.sleep(.32)
+                return {"url":link, "title":name+" public quarterly report",
+                        "content":f"Isolated fixture official-style quarterly report: {name} had {value} confirmed orders in Q2."}
+        raise web.PublicFetchFailed("fixture missing", "unsupported-content")
+
+    web.search_web = search
+    web.web_fetch = fetch
+
+
+def trace_foreground_web():
+    # The real browser uses the unchanged real tools. Log only stage and
+    # latency, never queries, URLs, model payloads, or returned text.
+    from yunyi_core.agent import web
+
+    def wrap(name):
+        operation = getattr(web, name)
+
+        @wraps(operation)
+        async def traced(*args, **kwargs):
+            start = monotonic()
+            status = "unavailable"
+            print(f"WEB_LIVE {name} start", file=sys.stderr, flush=True)
+            try:
+                result = await operation(*args, **kwargs)
+                usable = bool(result) if isinstance(result, list) else (
+                    isinstance(result, dict) and bool(str(result.get("content") or "").strip())
+                )
+                status = "usable" if usable else "empty"
+                return result
+            finally:
+                print(f"WEB_LIVE {name} {status} ms={round((monotonic()-start)*1000)}",
+                      file=sys.stderr, flush=True)
+
+        setattr(web, name, traced)
+
+    for name in ("search_web", "web_fetch"):
+        wrap(name)
+
+
 def trace_discovery_tools():
     from yunyi_core import discovery_explore
 
@@ -262,13 +345,23 @@ if __name__ == "__main__":
         with closing(sqlite3.connect((data / "yunyi.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
             rows = list(db.execute("""SELECT title,kind,state,detail FROM agent_step
                                     WHERE run=(SELECT max(id) FROM agent_run)
-                                    AND title IN ('web_fetch','fetch_world_bank','search_web') ORDER BY id"""))
+                                    AND title IN ('web_fetch','fetch_world_bank','search_web','deliver_visual','plan_visual_workspace') ORDER BY id"""))
             target = "api.worldbank.org/v2/country/CHN/indicator/NY.GDP.MKTP.CD"
             found = any(title == "web_fetch" and kind == "tool" and target in detail
                         for title,kind,state,detail in rows)
             verified = any(title == "web_fetch" and kind == "result" and state == "完成"
                            and "18316765021690" in detail for title,kind,state,detail in rows)
-            print(json.dumps({"ok": found and verified, "state": ";".join(f"{t}:{k}:{s}" for t,k,s,_ in rows)}))
+            run = db.execute("SELECT usage FROM agent_run ORDER BY id DESC LIMIT 1").fetchone()
+            usage = json.loads(run[0]) if run and run[0] else {}
+            components = list(db.execute(
+                "SELECT json_extract(c.value,'$.layout.kind'),json_type(c.value,'$.period_binding') "
+                "FROM message m,json_each(m.detail,'$.components') c "
+                "WHERE m.reply_to=(SELECT question FROM agent_run ORDER BY id DESC LIMIT 1)"
+            ))
+            print(json.dumps({"ok": found and verified, "stored_visuals": components, "state": ";".join(f"{t}:{k}:{s}" for t,k,s,_ in rows),
+                              "model_requests": usage.get("requests"),
+                              "fetches": sum(k == "tool" and t in ("web_fetch", "fetch_world_bank") for t,k,_,_ in rows),
+                              "chart_deliveries": sum(k == "tool" and t == "deliver_visual" for t,k,_,_ in rows)}))
         raise SystemExit(0)
     if args.report_discovery:
         with closing(sqlite3.connect((data / "yunyi.sqlite3").as_uri() + "?mode=ro", uri=True)) as db:
@@ -291,9 +384,19 @@ if __name__ == "__main__":
     logging.getLogger().handlers[:] = [SafeDiagnostics()]
     logging.getLogger().setLevel(logging.ERROR)
     logging.getLogger("yunyi_core.panel_output").setLevel(logging.WARNING)
-    if os.environ.get("YUNYI_VISUAL_CASE") == "discovery-live":
+    if os.environ.get("YUNYI_LIVE_STYLED") == "1":
+        logging.getLogger("yunyi_core.agent.visual_delivery").setLevel(logging.INFO)
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("discovery-live", "discovery-indicator-live"):
         logging.getLogger("yunyi_core.discovery_value").setLevel(logging.WARNING)
         trace_discovery_tools()
+
+    if os.environ.get("YUNYI_VISUAL_CASE", "").startswith("web-batch-") or os.environ.get("YUNYI_VISUAL_CASE") in ("discovery-live", "discovery-indicator-live"):
+        logging.getLogger("yunyi_core.agent.web_batch").setLevel(logging.DEBUG)
+
+    if os.environ.get("YUNYI_VISUAL_CASE") == "web-batch-pipeline-fixture-live":
+        install_pipeline_fixture()
+    if os.environ.get("YUNYI_VISUAL_CASE", "").startswith("web-batch-"):
+        trace_foreground_web()
 
     class LiveVault:
         def __init__(self, _namespace):
@@ -310,11 +413,19 @@ if __name__ == "__main__":
     if sys.platform != "win32":
         from pydantic_ai.capabilities import LocalWorkspace
         runtime.WindowsWorkspace = LocalWorkspace
+    configured_window = os.environ.get("YUNYI_LIVE_CONTEXT_WINDOW")
+    if configured_window not in (None, "8192", "32768"):
+        raise SystemExit("真实模型验收的临时窗口只支持 8192 或 32768")
+    window = int(configured_window) if configured_window else (
+        1000000 if os.environ.get("YUNYI_VISUAL_CASE") in (
+            "multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live"
+        ) else 262144
+    )
     with Store(data).connect() as db:
         db.execute(
             "INSERT INTO provider(id,name,api,base_url,models) VALUES (?,?,?,?,?)",
             (PROVIDER, "OpenCode Go", "openai", "https://opencode.ai/inference/go/openai/v1",
-             json.dumps([{"id": MODEL, "context_window": 1000000 if os.environ.get("YUNYI_VISUAL_CASE") in ("multi-chart-budget", "multi-chart-plan-probe", "workspace-numeric-live") else 262144}])),
+             json.dumps([{"id": MODEL, "context_window": window}])),
         )
         save_setting(db, "model", {"id": PROVIDER, "model": MODEL})
         if os.environ.get("YUNYI_VISUAL_CASE") == "workspace-numeric-live":
@@ -349,5 +460,20 @@ if __name__ == "__main__":
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},
             })
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live"):
+        # This scenario asks a real model about synthetic local inputs only.
+        # Keep the background RSS/search jobs out of this focused acceptance run.
+        import importlib
+
+        entry = importlib.import_module("yunyi_core.__main__")
+
+        class LocalInputService(service.Service):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, discovery_feeds=(), **kwargs)
+                self.discovery.tick = lambda: None
+                self.discovery.ranking.tick = lambda: None
+
+        entry.Service = LocalInputService
+
     sys.argv = [sys.argv[0], "--data-dir", str(data)]
     main()

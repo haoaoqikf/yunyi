@@ -1,13 +1,17 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 async function coordinateVisual(page) {
   const editor = page.getByRole("textbox", {name:"消息", exact:true});
-  const replies = page.locator('article[data-author="assistant"][id^="msg-"]');
+  const reading = page.getByRole("region", {name:"当前回答", exact:true});
+  const assistant = 'article[data-author="assistant"][id^="msg-"]';
+  const replies = reading.locator(assistant);
   const send = async (text, expected) => {
-    const count = await replies.count();
+    const previous = await replies.count() ? await replies.last().getAttribute("id") : null;
     await editor.fill(text);
     await editor.press("Enter");
-    const reply = replies.nth(count);
+    const reply = reading.locator(assistant + (previous ? `:not(#${previous})` : "")).last();
     await reply.getByText(expected, {exact:true}).first().waitFor({timeout:20000});
     return reply;
   };
@@ -27,15 +31,26 @@ async function coordinateVisual(page) {
   assert.equal(new Set(cells.flat().filter(Boolean)).size,118);
   assert.equal(cells.flat().filter(Boolean).length,118);
   assert.equal(cells[0][0],"H");
+  await periodic.locator(".matrix-meta").getByText("118 个填充项",{exact:true}).waitFor();
+  const materials = await table.locator("tr").first().locator("td").evaluateAll(cells =>
+    cells.slice(0,2).map(cell=>getComputedStyle(cell).backgroundImage));
+  assert.match(materials[0], /linear-gradient/, "实际单元格复用玻璃表面");
+  assert.equal(materials[1],"none", "空坐标保持无填充");
   assert.equal(cells[0][17],"He");
   assert(cells[0].slice(1,17).every(text=>text===""));
   assert.deepEqual([cells[7][2],cells[7][16],cells[8][2],cells[8][16]],["La","Lu","Ac","Lr"]);
+  if (process.env.YUNYI_COORDINATE_VISUAL_EVIDENCE) {
+    const folder = process.env.YUNYI_COORDINATE_VISUAL_EVIDENCE;
+    fs.mkdirSync(folder,{recursive:true});
+    await periodic.locator(".matrix-frame").first().screenshot({path:path.join(folder,"C22-matrix-wide.png"),animations:"disabled"});
+  }
   await page.setViewportSize({width:390,height:760});
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
   await periodic.getByText(/9 行 × 18 列/).waitFor();
   assert.equal(await table.count(),0);
   await periodic.getByRole("button",{name:"展开",exact:true}).press("Enter");
-  const preview = page.locator("aside.resource-panel");
+  // The workspace keeps previously visited resources mounted but hidden.
+  const preview = page.locator("aside.resource-panel:not([hidden])");
   assert.equal(await preview.locator(".coordinate-matrix td[data-filled]").count(),118);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
   await page.keyboard.press("Escape");
@@ -45,8 +60,39 @@ async function coordinateVisual(page) {
   console.log("PASS 118 个元素经核心进入实际矩阵，核对坐标、空位和窄窗预览");
   const room = await send("给我画一下这个会场座位图。", "过道留空。");
   const row = room.locator(".coordinate-matrix tr").first();
-  assert.deepEqual(await row.locator("td").allTextContents(),["A1","A2","","A3",""]);
-  console.log("PASS 不同题材复用矩阵，过道不被补格");
+  assert.deepEqual((await row.locator("td").allTextContents()).slice(0,5),["A1","A2","","A3",""]);
+  async function categoryCodes(scope) {
+    const known = scope.getByRole("cell", {name:"A1 · 已订",exact:true});
+    const pending = scope.getByRole("cell", {name:"B6 · 待确认",exact:true});
+    assert.equal(await known.getAttribute("data-tone"), await pending.getAttribute("data-tone"),
+      "验收应包含复用底色的两个分类");
+    const key = scope.getByRole("list", {name:"分类",exact:true});
+    assert.equal(await key.getByRole("listitem").count(),5);
+    for (const [cell, name, ordinal] of [[known,"已订","1"], [pending,"待确认","5"]]) {
+      const marker = cell.locator(".matrix-category-code");
+      assert.equal(await marker.count(), 1, "同色分类必须有独立可见编号");
+      const keyMarker = key.getByText(name,{exact:true}).locator(".matrix-category-code");
+      for (const code of [marker, keyMarker]) {
+        assert(await code.isVisible());
+        assert.equal(await code.evaluate(el=>getComputedStyle(el,"::after").content), JSON.stringify(ordinal));
+      }
+    }
+    assert.equal(await scope.getByRole("cell", {name:"B4",exact:true})
+      .locator(".matrix-category-code").count(),0,"没有类别的格子不添加标记");
+  }
+  await categoryCodes(room);
+  await page.setViewportSize({width:390,height:760});
+  await room.getByText(/2 行 × 14 列/).waitFor();
+  await room.getByRole("button",{name:"展开",exact:true}).press("Enter");
+  await categoryCodes(preview);
+  const narrowMatrix = preview.locator(".matrix-scroll");
+  await narrowMatrix.focus();
+  await narrowMatrix.press("ArrowRight");
+  await page.waitForFunction(el=>el.scrollLeft>0, await narrowMatrix.elementHandle());
+  await page.keyboard.press("Escape");
+  await preview.waitFor({state:"detached"});
+  await page.setViewportSize({width:1360,height:900});
+  console.log("PASS 不同题材复用矩阵，过道不被补格；宽窄视图同色类别编号与图例一致，支持键盘平移");
   const oversized = await send("给我画一下这个施工点的排布。", "按位置标注施工点。");
   const link = oversized.getByRole("button", {name: /位置排布\.html/});
   await link.waitFor();
@@ -60,6 +106,12 @@ async function coordinateVisual(page) {
   const mixed = await send("给我画一下对照的场地布局，两张图。", "已有座位图可以照看。");
   await mixed.getByRole("button", {name: /跨格施工图\.html/}).waitFor();
   assert.equal(await mixed.locator(".coordinate-matrix").count(),1);
+  assert.equal(await mixed.locator(".matrix-category-code:visible").count(),0,
+    "底色未复用的简单矩阵不增加编号");
+  await page.emulateMedia({forcedColors:"active"});
+  assert(await mixed.locator(".coordinate-matrix .matrix-category-code:visible").count() > 0,
+    "系统强制配色抹去底色后，分类编号仍可见");
+  await page.emulateMedia({forcedColors:"none"});
   assert.match(await mixed.innerText(),/此说明独立成立/);
   assert.doesNotMatch(await mixed.innerText(),/看这张图时/);
   console.log("PASS 超限补图不重跑任务，既有内置图和正文保持；网页真实可打开");
@@ -75,7 +127,7 @@ async function coordinateVisual(page) {
   const figure = sankey.locator('figure[data-chart-kind="sankey"]');
   await figure.waitFor();
   await figure.locator("button[aria-haspopup=menu]").press("ArrowDown");
-  await figure.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).press("Enter");
+  await figure.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
   const tab = figure.getByRole("table",{name:"图表数据"});
   assert.deepEqual(await tab.locator("tbody tr").evaluateAll(rows=>rows.map(row=>
     [...row.querySelectorAll("td")].map(cell=>cell.innerText))), [["来源","去向甲","7"],["来源","去向乙","3"]]);
@@ -100,7 +152,7 @@ async function coordinateVisual(page) {
   const followFigure=followup.locator('figure[data-chart-kind="sankey"]');
   await followFigure.waitFor();
   await followFigure.locator("button[aria-haspopup=menu]").press("ArrowDown");
-  await followFigure.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).press("Enter");
+  await followFigure.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
   const followTable=followFigure.getByRole("table",{name:"图表数据"});
   assert.deepEqual(await followTable.locator("tbody tr").evaluateAll(rows=>rows.map(row=>
     [...row.querySelectorAll("td")].map(cell=>cell.innerText))), [["收入","房租","70"],["收入","吃饭","30"]]);
@@ -157,9 +209,15 @@ async function coordinateVisual(page) {
   assert.equal(await toggles.count(),2);
   const names = [];
   for (const [index, expected] of [13,12].entries()) {
-    await toggles.first().click();
+    await toggles.first().focus();
+    await toggles.first().press("Enter");
     const graph = noPage.locator('[data-diagram-kind=architecture]').nth(index);
     await graph.locator(`[data-diagram-node="n${index === 0 ? 12 : 24}"]`).waitFor();
+    assert(await graph.evaluate(el => el.closest(".panel-body").contains(document.activeElement)),
+      "用键盘展开密集架构图后，焦点应留在刚打开的图区域");
+    await page.keyboard.press("Tab");
+    assert(await graph.evaluate(el => el.contains(document.activeElement)),
+      "展开后下一次 Tab 应进入新图自己的操作");
     assert.equal(await graph.locator('[data-diagram-node]').count(),expected);
     names.push(...await graph.locator('[data-diagram-node] > title').allTextContents());
   }

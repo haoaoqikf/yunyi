@@ -2,16 +2,27 @@ import asyncio
 import contextlib
 import json
 import logging
-import os
 from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
+from .acp_catalog import AdapterCatalog, CATALOG, clean_env
 from .config import Config
 from .errors import UserError
 from .process_tree import spawn_executor
-from .storage import message, setting
+from .storage import message, save_setting, setting
 from .surfaces import Surfaces
+
+
+def default_executor(db):
+    selected = setting(db, "acp_default_executor")
+    if selected is None:
+        return "claude" if setting(db, "adapter") else ""
+    return selected
+
+
+class SetupCancelled(Exception):
+    """The user cancelled before a task prompt was submitted."""
 
 
 class Turn:
@@ -59,21 +70,31 @@ class Turn:
             self.record(text, chunk=kind == "agent_message_chunk")
 
     async def auth_status_update(self, state, accounts=None, **kwargs):
-        if state == "unauthenticated":
-            self.record("Claude Code 尚未认证，请检查执行配置。")
+        executor = self.task.get("executor")
+        if executor:
+            self.owner.connection_state[executor] = {
+                "unauthenticated": "login_required", "authenticated": "authenticated", "not_required": "authenticated",
+            }.get(state, "connected")
+        if state == "unauthenticated" and self.task.get("id"):
+            self.record(f"{CATALOG[executor][0]} 需要登录，请在任务卡上处理登录后重试。")
 
     async def request_permission(self, session_id, tool_call, options, **kwargs):
         from acp.schema import AllowedOutcome, DeniedOutcome, RequestPermissionResponse
 
         if self.cancelled or session_id != self.session:
             return RequestPermissionResponse(outcome=DeniedOutcome())
-        key = str(uuid4())
         choices = {o.option_id: o for o in options}
+        if (not options or len(choices) != len(options)
+                or any(not o.option_id.strip() or not o.name.strip() for o in options)):
+            self.record("执行器未提供可辨认的审批选项，本次工具操作已取消。")
+            return RequestPermissionResponse(outcome=DeniedOutcome())
+        key = str(uuid4())
         future = asyncio.get_running_loop().create_future()
         with self.owner.pending_lock:
             self.pending[key] = (future, choices)
-        target = [loc.path for loc in tool_call.locations or []]
-        target = target or [json.dumps(tool_call.raw_input, ensure_ascii=False)[:2000]]
+        target = [loc.path for loc in tool_call.locations or [] if loc.path.strip()]
+        if not target and tool_call.raw_input:
+            target = [json.dumps(tool_call.raw_input, ensure_ascii=False)[:2000]]
         mid = self.record(
             tool_call.title or "工具操作",
             permission=key,
@@ -89,6 +110,7 @@ class Turn:
                 "tool_name": tool_call.title or "工具操作",
                 "target": target,
                 "task": self.task["id"],
+                "executor": self.task["executor"],
                 "permission": key,
                 "executor_options": [
                     {"id": option.option_id, "label": option.name}
@@ -112,44 +134,58 @@ class Turn:
             self.record(text, resolved=key)
             outcome = AllowedOutcome(optionId=option.option_id) if option else DeniedOutcome()
             return RequestPermissionResponse(outcome=outcome)
+        except asyncio.CancelledError:
+            self.owner.close_surface(
+                f"permission:{key}", "已取消" if self.cancelled else "已中断",
+                "任务已取消" if self.cancelled else "执行器已退出，权限请求未执行",
+            )
+            raise
         finally:
             with self.owner.pending_lock:
                 self.pending.pop(key, None)
 
-    async def run(self, executable):
+    async def during_setup(self, operation):
+        work = asyncio.ensure_future(operation)
+        stop = asyncio.create_task(self.cancel_requested.wait())
+        try:
+            await asyncio.wait([work, stop], return_when=asyncio.FIRST_COMPLETED)
+            if self.cancelled:
+                raise SetupCancelled
+            return work.result()
+        finally:
+            for task in (work, stop):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(work, stop, return_exceptions=True)
+
+    async def run(self, launch):
+        executor = self.task["executor"]
+        executable, args = launch
         state = "中断"
         stage = "启动"
         try:
             from acp.schema import TextContentBlock
 
-            env = {
-                k: os.environ[k]
-                for k in (
-                    "CLAUDE_CONFIG_DIR",
-                    "CLAUDE_CODE_OAUTH_TOKEN",
-                    "HTTP_PROXY",
-                    "HTTPS_PROXY",
-                    "ALL_PROXY",
-                    "NO_PROXY",
-                )
-                if k in os.environ
-            }
             async with self.owner.spawn(
                 self,
                 executable,
+                *args,
                 cwd=self.task["directory"],
-                env=env,
+                env=clean_env(executor),
                 transport_kwargs={"stderr": asyncio.subprocess.DEVNULL},
             ) as (conn, process):
                 self.connection = conn
                 stage = "握手"
-                hello = await asyncio.wait_for(conn.initialize(protocol_version=1), 30)
-                if hello.protocol_version != 1:
-                    raise UserError("适配器不支持 ACP v1。")
+                hello = await self.during_setup(self.owner.initialize(conn))
+                auth = await self.during_setup(self.owner.auth_state(conn, hello))
+                self.owner.connection_state[executor] = auth
+                if auth == "login_required":
+                    from acp.exceptions import RequestError
+                    raise RequestError.auth_required()
                 stage = "创建会话"
-                session = await asyncio.wait_for(
+                session = await self.during_setup(asyncio.wait_for(
                     conn.new_session(cwd=self.task["directory"], mcp_servers=[]), 60
-                )
+                ))
                 self.session = session.session_id
                 with self.owner.store.connect() as db:
                     db.execute(
@@ -174,11 +210,17 @@ class Turn:
                         )
                         if call in done:
                             result = call.result()
-                            state = (
-                                "已取消"
-                                if self.cancelled or result.stop_reason == "cancelled"
-                                else "完成"
-                            )
+                            reason = result.stop_reason
+                            if self.cancelled or reason == "cancelled":
+                                state = "已取消"
+                            elif reason == "end_turn":
+                                state = "完成"
+                            else:
+                                self.record({
+                                    "max_tokens": "执行器达到输出上限，委托未完成。",
+                                    "max_turn_requests": "执行器达到步骤请求上限，委托未完成。",
+                                    "refusal": "执行器拒绝继续，委托未完成。",
+                                }.get(reason, "执行器未确认完成，请查看已有进度。"))
                         elif deadline in done:
                             state = "已取消"
                     finally:
@@ -188,6 +230,8 @@ class Turn:
                         await asyncio.gather(
                             call, ended, deadline, return_exceptions=True
                         )
+        except SetupCancelled:
+            state = "已取消"
         except Exception as exc:
             logging.getLogger(__name__).warning(
                 "ACP %s失败 (%s, code=%s)",
@@ -195,7 +239,11 @@ class Turn:
                 type(exc).__name__,
                 getattr(exc, "winerror", getattr(exc, "code", None)),
             )
-            self.record(f"执行器{stage}失败，请检查独立适配器与 Claude Code 配置。")
+            if getattr(exc, "code", None) == -32000 and "auth" in str(exc).casefold():
+                self.owner.connection_state[executor] = "login_required"
+                self.record(f"{CATALOG[executor][0]} 需要登录。请登录后明确重试，云仪没有切换执行器。")
+            else:
+                self.record(f"{CATALOG[executor][0]} {stage}失败。请在任务卡上检查连接。")
         finally:
             self.owner.running.pop(self.task["id"], None)
             with self.owner.store.connect() as db:
@@ -229,6 +277,9 @@ class Delegations:
         # 适配器路径不是凭据，缺省配置不接触系统凭据存储。
         self.config = config or Config(store, None)
         self.surfaces = surfaces or Surfaces(store)
+        self.catalog = AdapterCatalog(store.path.parent)
+        self.connection_state = {}
+        self.setup_lock = Lock()
         self.running = {}
         # 待决授权由 asyncio 线程写入，时间线在核心线程读取，读写都要经过这把锁。
         self.pending_lock = Lock()
@@ -278,36 +329,146 @@ class Delegations:
         self.config.set("acp_adapter", path or "")
         return {}
 
-    def prepare(self, goal, directory="", item=None):
+    @staticmethod
+    def check_executor(executor, empty=False):
+        if not isinstance(executor, str) or (executor not in CATALOG and not (empty and executor == "")):
+            raise UserError("请选择 Claude Code 或 Codex。")
+        return executor
+
+    def choose_default(self, executor):
+        self.check_executor(executor, empty=True)
+        with self.store.connect() as db:
+            save_setting(db, "acp_default_executor", executor)
+        return self.status()
+
+    def _settings(self):
+        with self.store.connect() as db:
+            return default_executor(db), setting(db, "adapter")
+
+    def status(self):
+        default, manual = self._settings()
+        return {"default": default, "agents": [
+            {"id": agent, "label": CATALOG[agent][0],
+             "state": self.connection_state.get(agent, "available") if self.catalog.resolve(agent, manual) else "missing",
+             "version": CATALOG[agent][3]}
+            for agent in CATALOG]}
+
+    @staticmethod
+    async def initialize(conn):
+        hello = await asyncio.wait_for(conn.initialize(protocol_version=1), 20)
+        if hello.protocol_version != 1:
+            raise UserError("适配器不支持 ACP v1。")
+        return hello
+
+    @staticmethod
+    async def auth_state(conn, hello):
+        from acp.exceptions import RequestError
+
+        auth = getattr(hello.agent_capabilities, "auth", None)
+        if getattr(auth, "status", None) is not None:
+            try:
+                status = (await asyncio.wait_for(conn.auth_status(), 8)).state
+            except RequestError as exc:
+                if exc.code != -32601:
+                    raise
+            else:
+                if status in ("authenticated", "not_required"):
+                    return "authenticated"
+                if status == "unauthenticated":
+                    return "login_required"
+        return "connected"
+
+    def install(self, executor):
+        self.check_executor(executor)
+        self.catalog.install(executor, self._settings()[1])
+        return self.probe(executor)
+
+    def probe(self, executor, login=False):
+        self.check_executor(executor)
+        if type(login) is not bool:
+            raise UserError("连接操作无效。")
+        launch = self.catalog.resolve(executor, self._settings()[1])
+        if not launch:
+            raise UserError(f"请先安装 {CATALOG[executor][0]} 适配器。")
+        if not self.setup_lock.acquire(blocking=False):
+            raise UserError("正在检查连接或等待登录。")
+        from acp.exceptions import RequestError
+        from acp.schema import AuthMethodAgent
+
+        async def connect():
+            exe, args = launch
+            # A check is not a project session. It sends no files, prompt or directory.
+            probe = Turn(self, {"executor":executor})
+            async with self.spawn(probe, exe, *args, cwd=str(self.store.path.parent),
+                                  env=clean_env(executor), transport_kwargs={"stderr":asyncio.subprocess.DEVNULL}) as (conn, _):
+                hello = await self.initialize(conn)
+                if login:
+                    safe_id = "chat-gpt" if executor == "codex" else "claude-login"
+                    method = next((m for m in hello.auth_methods or ()
+                                   if isinstance(m, AuthMethodAgent) and m.id == safe_id), None)
+                    if not method:
+                        raise UserError(f"请先在 {CATALOG[executor][0]} 自带的登录界面完成登录，然后返回检查连接。")
+                    await asyncio.wait_for(conn.authenticate(method_id=safe_id), 100)
+                state = await self.auth_state(conn, hello)
+                return "authenticated" if login and state == "connected" else state
+
+        future = None
+        try:
+            future = asyncio.run_coroutine_threadsafe(connect(), self.loop)
+            self.connection_state[executor] = future.result(timeout=135 if login else 45)
+        except RequestError as exc:
+            if exc.code == -32000 and "auth" in str(exc).casefold():
+                self.connection_state[executor] = "login_required"
+            else:
+                raise UserError(f"{CATALOG[executor][0]} 连接或登录没有完成。请检查该执行器后重试。") from exc
+        except (TimeoutError, OSError, RuntimeError) as exc:
+            if future is not None:
+                future.cancel()
+            raise UserError(f"{CATALOG[executor][0]} 没有完成连接或登录。请稍后重试。") from exc
+        finally:
+            self.setup_lock.release()
+        return self.status()
+
+    def prepare(self, goal, directory="", item=None, executor="", *, source_text=None):
         if not goal.strip():
             raise UserError("请输入委托的任务目标。")
+        self.check_executor(executor, empty=True)
         with self.store.connect() as db:
+            selected = executor or default_executor(db)
             id = db.execute(
-                "INSERT INTO delegation(goal,directory,state,item) VALUES (?,?,?,?)",
-                (goal, directory, "等待确认", item),
+                "INSERT INTO delegation(goal,directory,state,item,executor) VALUES (?,?,?,?,?)",
+                (goal, directory, "等待确认", item, selected),
             ).lastrowid
-            message(db, "用户", goal, item, detail={"task": id})
+            question = message(db, "用户", source_text or goal, item, detail={"task": id})
+            reply = (message(db, "云仪", "请确认执行器和工作目录，再启动委托。", item, reply_to=question, detail={"task":id})
+                     if source_text else None)
         self.surfaces.refresh_all("tasks")
         self.emit("timeline", {})
-        return {"id": id}
+        return {"id":question, "reply_id":reply} if reply is not None else {"id":id}
 
-    def check_directory(self, directory):
+    def check_directory(self, directory, id=None, executor=None):
         path = Path(directory)
         if not path.is_absolute() or not path.is_dir():
             raise UserError("请确认有效的本地工作目录。")
         with self.store.connect() as db:
-            exe = setting(db, "adapter")
-        if not exe:
-            raise UserError("还没有配置 ACP 适配器路径。告诉我可执行文件位置，我在对话里配置。")
-        return str(path.resolve()), exe
+            manual = setting(db, "adapter")
+            row = db.execute("SELECT executor,state FROM delegation WHERE id=?", (id,)).fetchone() if id else None
+            if id is not None and (row is None or row["state"] not in ("等待确认", "中断", "已取消")):
+                raise UserError("该委托当前无法启动。")
+            selected = executor if executor is not None else (row["executor"] if row else default_executor(db))
+        selected = self.check_executor(selected)
+        launch = self.catalog.resolve(selected, manual)
+        if not launch:
+            raise UserError(f"还没安装 {CATALOG[selected][0]} 适配器。请在任务卡上安装，或本次明确改用另一个执行器。")
+        return str(path.resolve()), launch, selected
 
-    def confirm(self, id, directory):
-        path, exe = self.check_directory(directory)
+    def confirm(self, id, directory, executor=None):
+        path, launch, selected = self.check_directory(directory, id, executor)
         stopped = Event()
 
         def dispatch(operation):
             revision = self.trust.snapshot()["revision"] if self.trust else None
-            return self._dispatch(id, path, exe, operation, revision, stopped)
+            return self._dispatch(id, path, launch, selected, operation, revision, stopped)
 
         def cancel():
             stopped.set()
@@ -321,23 +482,26 @@ class Delegations:
         self.emit("timeline", {})
         return {}
 
-    def _dispatch(self, id, path, exe, operation, revision, stopped):
-        with self.store.connect() as db:
-            if not db.execute(
-                """UPDATE delegation SET state='执行中', directory=?
-                              WHERE id=? AND state IN ('等待确认','中断','已取消')""",
-                (path, id),
-            ).rowcount:
-                raise UserError("该委托当前无法启动。")
-            row = dict(
-                db.execute("SELECT * FROM delegation WHERE id=?", (id,)).fetchone()
-            )
-        turn = Turn(self, row)
+    def _dispatch(self, id, path, launch, selected, operation, revision, stopped):
+        # Publish a cancellable turn before the asynchronous executor handoff.
+        # Cancellation sees the durable running transition and the Turn together.
+        with self.pending_lock:
+            with self.store.connect() as db:
+                if not db.execute(
+                    """UPDATE delegation SET state='执行中', directory=?, executor=?, session=NULL
+                                  WHERE id=? AND state IN ('等待确认','中断','已取消')""",
+                    (path, selected, id),
+                ).rowcount:
+                    raise UserError("该委托当前无法启动。")
+                row = dict(
+                    db.execute("SELECT * FROM delegation WHERE id=?", (id,)).fetchone()
+                )
+            turn = Turn(self, row)
+            self.running[id] = turn
 
         async def start():
             result = "待核实"
             try:
-                self.running[id] = turn
                 if stopped.is_set() or (
                     self.trust and not self.trust.still_permits("delegation", revision)
                 ):
@@ -348,7 +512,7 @@ class Delegations:
                         db.execute("UPDATE delegation SET state='已取消' WHERE id=?", (id,))
                     turn.record("已取消")
                 else:
-                    await turn.run(exe)
+                    await turn.run(launch)
                 with self.store.connect() as db:
                     result = db.execute("SELECT state FROM delegation WHERE id=?", (id,)).fetchone()[0]
             finally:
@@ -363,7 +527,8 @@ class Delegations:
 
     def decide(self, id, permission=None, allow=False, *, option=None):
         async def act():
-            turn = self.running.get(id)
+            with self.pending_lock:
+                turn = self.running.get(id)
             if not turn:
                 raise UserError("执行已结束。")
             if permission is None:

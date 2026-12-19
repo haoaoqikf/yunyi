@@ -143,3 +143,107 @@ def test_old_status_and_expired_grant_do_not_change_permission(tmp_path, vault):
             assert db.execute("SELECT COUNT(*) FROM execution_audit").fetchone()[0] == 0
     finally:
         service.close()
+
+
+def test_grant_stays_valid_when_followup_preflight_fails_and_task_can_retry(
+    tmp_path, vault, monkeypatch,
+):
+    from fixtures.fake_provider import FakeProvider
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    work = tmp_path / "work"
+    work.mkdir()
+    target = work / "验收笔记.md"
+    write = {"kind": "tool", "name": "write_file",
+             "args": {"path": target.name, "content": "结论已核实"}}
+
+    with FakeProvider("openai", [write, write, {"kind": "text", "text": "已写入。"}]) as provider:
+        app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
+        app.discovery.changed = lambda: None
+        try:
+            def configure(window, id=None):
+                return app.handlers["provider.save"](
+                    config={"name": "回环模型", "base_url": provider.base_url, "api": "openai",
+                            "models": [{"id": "fake", "context_window": window}]},
+                    id=id, key="fixture-key" if id is None else None, active_model="fake",
+                )["id"]
+
+            id = configure(262144)
+            app.handlers["workspace.configure"](path=str(work))
+            question = app.handlers["chat.send"](
+                text="把结论写到 验收笔记.md。\n" + "与本任务有关的资料。" * 600,
+            )["id"]
+            timeline = app.handlers["timeline"]()
+            grant = next(s for s in timeline["surfaces"] if s["kind"] == "execution_trust")
+            assert [a["id"] for a in grant["actions"]] == ["grant_all", "cancel_task"]
+            assert len(provider.requests) == 1 and not target.exists()
+
+            configure(8192, id)
+            with pytest.raises(UserError, match="超出模型窗口"):
+                app.handlers["surface.act"](id=grant["id"], action="grant_all", revision=grant["revision"])
+            after = app.handlers["timeline"]()
+            original = next(m for m in after["messages"] if m["id"] == question)
+            assert original["status"] == "失败" and "超出模型窗口" in original["detail"]["error"]
+            assert app.trust.permits("files") and not target.exists() and len(provider.requests) == 1
+            assert not next(s for s in after["surfaces"] if s["id"] == grant["id"])["actions"]
+            board = app.handlers["runs.overview"]()["taskBoard"]
+            assert board["active"] == []
+            assert next(row for row in board["recent"] if row["question"] == question)["state"] == "failed"
+
+            configure(262144, id)
+            result = app.handlers["chat.retry"](id=question)
+            assert result["id"] == question and result["reply_id"]
+            assert target.read_text(encoding="utf-8") == "结论已核实"
+            assert len(provider.requests) == 3
+            assert not [
+                s for s in app.handlers["timeline"]()["surfaces"]
+                if s["kind"] == "execution_trust" and s["actions"]
+            ]
+        finally:
+            app.close()
+
+
+def test_cancel_delegation_between_confirmation_and_executor_start(tmp_path, vault, monkeypatch):
+    import asyncio
+    from concurrent.futures import Future
+
+    from yunyi_core.delegation import Turn
+    from yunyi_core.service import Service
+
+    app = Service(tmp_path, lambda *_: None, vault, defer_polling=True)
+    original_schedule = asyncio.run_coroutine_threadsafe
+    deferred = []
+    launched = []
+
+    def schedule(coro, loop):
+        if loop is app.tasks.loop and coro.cr_code.co_name == "start":
+            deferred.append(coro)
+            return Future()
+        return original_schedule(coro, loop)
+
+    async def record_launch(turn, executable):
+        launched.append(executable)
+
+    monkeypatch.setattr(asyncio, "run_coroutine_threadsafe", schedule)
+    monkeypatch.setattr(Turn, "run", record_launch)
+    try:
+        adapter = tmp_path / "fixture.exe"
+        adapter.write_bytes(b"fixture only; never executed")
+        app.handlers["adapter.configure"](path=str(adapter))
+        task = app.handlers["task.prepare"](goal="本地演示任务")["id"]
+        app.trust.grant(0, scope())
+        app.handlers["task.confirm"](id=task, directory=str(tmp_path))
+        assert len(deferred) == 1
+        assert app.handlers["timeline"]()["tasks"][0]["state"] == "执行中"
+        assert app.handlers["task.cancel"](id=task) == {}
+        original_schedule(deferred.pop(), app.tasks.loop).result(timeout=5)
+        assert not launched
+        view = app.handlers["timeline"]()
+        assert view["tasks"][0]["state"] == "已取消"
+        assert sum(m["role"] == "委托" and m["body"] == "已取消" for m in view["messages"]) == 1
+        assert app.trust.permits("delegation")
+    finally:
+        for coro in deferred:
+            coro.close()
+        app.close()

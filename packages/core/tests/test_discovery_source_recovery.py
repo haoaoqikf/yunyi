@@ -191,7 +191,7 @@ def test_adapter_calls_only_official_endpoint_with_small_requests(monkeypatch):
     assert len(requested) == 2
     for url in requested:
         assert url.scheme == "https" and url.host == "api.worldbank.org"
-        assert dict(url.params) == {"date": "2024:2024", "format": "json", "per_page": "25", "source": "2"}
+        assert dict(url.params) == {"date": "2024:2024", "format": "json"}
 
 
 def test_official_429_stops_next_batch_and_reads_retry_after(monkeypatch):
@@ -265,3 +265,201 @@ def test_foreground_tool_verifies_official_rows_without_redirects(monkeypatch):
     payload[1][0]["countryiso3code"] = "USA"
     with pytest.raises(discovery_datasets.PublicFetchFailed, match="无法核验"):
         asyncio.run(web_fetch(url))
+
+
+def test_value_ranking_close_waits_for_worker_start(monkeypatch):
+    from threading import Event, Thread, current_thread
+
+    from yunyi_core import discovery_value
+
+    started, unblock_start, joined, close_waiting = Event(), Event(), Event(), Event()
+    errors = []
+
+    class PausedStart:
+        def __init__(self, **kwargs):
+            pass
+
+        def start(self):
+            started.set()
+            if not unblock_start.wait(3):
+                raise AssertionError("test did not unblock worker start")
+
+        def join(self, timeout):
+            if not unblock_start.is_set():
+                raise RuntimeError("cannot join thread before it is started")
+            joined.set()
+
+    monkeypatch.setattr(discovery_value, "Thread", PausedStart)
+    ranking = discovery_value.ValueRanking(None, lambda: (None, []), lambda *_: None)
+    real_lock = ranking.lock
+
+    class ProbeLock:
+        def __enter__(self):
+            if current_thread() is closer:
+                close_waiting.set()
+            return real_lock.__enter__()
+
+        def __exit__(self, *exc):
+            return real_lock.__exit__(*exc)
+
+    def close():
+        try:
+            ranking.close()
+        except RuntimeError as exc:
+            errors.append(exc)
+            close_waiting.set()
+
+    starter = Thread(target=ranking.tick, daemon=True)
+    closer = Thread(target=close, daemon=True)
+    ranking.lock = ProbeLock()
+    starter.start()
+    try:
+        assert started.wait(2)
+        closer.start()
+        assert close_waiting.wait(2)
+        # The lock is held until the start operation finishes.
+        assert not joined.is_set()
+    finally:
+        unblock_start.set()
+        starter.join(timeout=2)
+        if closer.ident is not None:
+            closer.join(timeout=2)
+    assert not errors
+    assert joined.is_set()
+
+
+
+def test_intent_drops_invalid_optional_interest_but_requires_public_task():
+    import json
+    from yunyi_core.discovery_value import Focus, infer_intent
+
+    focus = Focus("", "", (0, 1), None, "")
+    turns = [{"body": "在发现后台查中美 GDP 口径，不登记提醒。"}]
+    task = "查询中美现价美元 GDP 的公开统计口径"
+    response = {"action": "explore", "task": task, "interest": "带入私密邮箱 hidden@example.com"}
+    def answer(prompt, *_):
+        assert "不是「不要搜索」" in prompt
+        return json.dumps(response)
+    assert infer_intent(answer, turns, "", "", focus, lambda: True) == (task, "", "explore")
+    response.update(action="pause", task="", interest=task)
+    assert infer_intent(answer, turns, "", "", focus, lambda: True) == ("", "", "pause")
+    response.update(action="explore", task="带入私密邮箱 hidden@example.com")
+    with pytest.raises(ValueError, match="Invalid public topic"):
+        infer_intent(answer, turns, "", "", focus, lambda: True)
+
+
+def test_registered_indicator_skips_directory_lookup_but_requires_real_observation():
+    async def scenario():
+        async def no_search(_):
+            pytest.fail("registered indicator should not need search")
+        async def no_page(_):
+            pytest.fail("registered indicator should not need a web page")
+        calls = []
+        async def data(indicator, countries, start, end, current):
+            calls.append((indicator, countries, start, end, current()))
+            return [OBS]
+        def respond(history, _):
+            returned = [p for m in history for p in m.parts if isinstance(p, ToolReturnPart)]
+            if not returned:
+                return ModelResponse(parts=[ToolCallPart("read_official_data", {
+                    "id": "https://unregistered.example.org/private", "countries": ["CHN"], "start": 2024, "end": 2024,
+                }, "bad")])
+            if len(returned) == 1:
+                assert returned[-1].content["status"] == "invalid-request"
+                return ModelResponse(parts=[ToolCallPart("read_official_data", {
+                    "id": "worldbank-gdp-usd", "countries": ["CHN"], "start": 2024, "end": 2024,
+                }, "data")])
+            assert returned[-1].content["kind"] == "official-data"
+            return ModelResponse(parts=[TextPart(json.dumps([{
+                "id": returned[-1].content["id"], "evidence": OBS, "next_step": "核对同一口径下的历年指标数据",
+            }]))])
+        found = await explore(FunctionModel(respond), FOCUS, [], lambda: True,
+                              search=no_search, fetch=no_page, fetch_data=data)
+        assert calls == [("NY.GDP.MKTP.CD", ("CHN",), 2024, 2024, True)]
+        assert found[0]["url"] == BANK and found[0]["evidence"] == OBS
+    asyncio.run(scenario())
+
+
+def test_empty_discovery_rechecks_after_all_feeds_fail_and_resets_after_a_valid_empty_feed(
+    tmp_path, vault, monkeypatch,
+):
+    from datetime import datetime, timedelta, timezone
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from yunyi_core.discovery import Discovery, EMPTY_INTERVAL, INBOX
+    from yunyi_core.discovery_feeds import Feed
+    from yunyi_core.service import Service
+    from yunyi_core.storage import save_setting, setting
+
+    original = datetime(2026, 12, 19, tzinfo=timezone.utc)
+    stamp = original
+    requests = []
+    first = (503, b"temporary error")
+    second = (200, b"not RSS")
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            status, body = first if self.path == "/first" else second
+            self.send_response(status)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    monkeypatch.setattr(Discovery, "now", staticmethod(lambda: stamp))
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+
+        def start():
+            app = Service(
+                tmp_path / "data", lambda *_: None, vault, defer_polling=True,
+                discovery_feeds=[Feed("fixture 1", base + "/first", ("127.0.0.1",)),
+                                 Feed("fixture 2", base + "/second", ("127.0.0.1",))],
+            )
+            app.discovery.changed = lambda: None
+            return app
+
+        def scan(app):
+            app.discovery.tick()
+            active = app.discovery.feed_worker
+            if active:
+                active.join(5)
+                assert not active.is_alive()
+            with app.store.connect() as db:
+                return setting(db, INBOX)
+
+        app = start()
+        try:
+            with app.store.connect() as db:
+                save_setting(db, INBOX, {"due": stamp.isoformat()})
+            retry_at = original + timedelta(minutes=1)
+            assert scan(app)["due"] == retry_at.isoformat()
+            assert requests == ["/first", "/second"]
+
+            app.close()
+            app = start()
+            stamp = retry_at - timedelta(seconds=1)
+            assert scan(app)["due"] == retry_at.isoformat()
+            assert len(requests) == 2
+            app.discovery.next_check = 0
+            stamp = retry_at
+            retry_again = retry_at + timedelta(minutes=5)
+            assert scan(app)["due"] == retry_again.isoformat()
+            assert len(requests) == 4
+
+            app.discovery.next_check = 0
+            stamp = retry_again
+            second = (200, b"<rss><channel></channel></rss>")
+            assert scan(app) == {"due": (stamp + EMPTY_INTERVAL).isoformat()}
+            assert requests == ["/first", "/second"] * 3
+            assert app.handlers["timeline"]()["discovery"]["items"] == []
+        finally:
+            app.close()
+            server.shutdown()
+            worker.join(5)

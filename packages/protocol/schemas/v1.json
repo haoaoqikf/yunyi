@@ -20,6 +20,11 @@
               "config"
             ],
             "properties": {
+              "active_model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
               "config": {
                 "type": "object",
                 "required": [
@@ -136,6 +141,20 @@
               }
             },
             "historyDetail": { "$ref": "#/definitions/historyDetailPage" },
+            "answerBody": {
+              "type": "object", "additionalProperties": false, "required": ["id", "body"],
+              "properties": {
+                "id": { "type": "integer", "minimum": 1 },
+                "body": { "type": "string" }
+              }
+            },
+            "questionBody": {
+              "type": "object", "additionalProperties": false, "required": ["id", "body"],
+              "properties": {
+                "id": { "type": "integer", "minimum": 1 },
+                "body": { "type": "string" }
+              }
+            },
             "structured": { "type": "integer", "minimum": 1 },
             "unchanged": { "type": "boolean" },
             "structuredAnalyses": {
@@ -594,11 +613,22 @@
               "maxLength": 400,
               "pattern": "\\S"
             },
+            "role": {
+              "enum": [
+                "headline",
+                "key_number",
+                "body",
+                "caption",
+                "source"
+              ]
+            },
             "tone": {
               "enum": [
                 "body",
                 "muted",
-                "strong"
+                "strong",
+                "positive",
+                "warning"
               ]
             }
           }
@@ -1039,6 +1069,154 @@
             },
             "legend": {
               "type": "boolean"
+            },
+            "appearance": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "palette": {
+                  "enum": [
+                    "blue",
+                    "orange",
+                    "teal",
+                    "purple",
+                    "neutral",
+                    "cool",
+                    "warm"
+                  ]
+                },
+                "colorBy": {
+                  "enum": [
+                    "uniform",
+                    "series",
+                    "category"
+                  ]
+                },
+                "labels": {
+                  "enum": [
+                    "auto",
+                    "all",
+                    "focus",
+                    "none"
+                  ]
+                },
+                "density": {
+                  "enum": [
+                    "compact",
+                    "regular"
+                  ]
+                },
+                "lineStyle": {
+                  "enum": [
+                    "solid",
+                    "dashed",
+                    "dotted"
+                  ]
+                },
+                "pointShape": {
+                  "enum": [
+                    "circle",
+                    "square",
+                    "diamond"
+                  ]
+                },
+                "fill": {
+                  "enum": [
+                    "solid",
+                    "satin",
+                    "light",
+                    "medium"
+                  ]
+                },
+                "ringSize": {
+                  "enum": [
+                    "small",
+                    "medium",
+                    "large"
+                  ]
+                },
+                "colorScale": {
+                  "enum": [
+                    "sequential",
+                    "diverging"
+                  ]
+                },
+                "color": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "blue",
+                        "orange",
+                        "teal",
+                        "purple",
+                        "neutral",
+                        "green",
+                        "red",
+                        "yellow",
+                        "pink",
+                        "gray"
+                      ]
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^#[0-9A-Fa-f]{6}$"
+                    }
+                  ]
+                },
+                "colors": {
+                  "type": "object",
+                  "maxProperties": 24,
+                  "propertyNames": {
+                    "minLength": 1,
+                    "maxLength": 60,
+                    "not": {
+                      "enum": [
+                        "__proto__",
+                        "constructor",
+                        "prototype"
+                      ]
+                    }
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "blue",
+                          "orange",
+                          "teal",
+                          "purple",
+                          "neutral",
+                          "green",
+                          "red",
+                          "yellow",
+                          "pink",
+                          "gray"
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      }
+                    ]
+                  }
+                },
+                "highlight": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "legend": {
+                  "type": "boolean"
+                },
+                "grid": {
+                  "type": "boolean"
+                },
+                "center": {
+                  "type": "number",
+                  "minimum": -1e+150,
+                  "maximum": 1e+150
+                }
+              }
             },
             "stack": {
               "type": "boolean"
@@ -1756,11 +1934,35 @@
       ]
     },
     "visualPlan": {
+      "description": "Rendered layout slots; one validated group may contain several independent charts.",
       "type": "array",
-      "minItems": 2,
-      "maxItems": 4,
+      "minItems": 1,
+      "maxItems": 6,
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 60 }
+    },
+    "webEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verified", "unavailable", "reasons"],
+      "properties": {
+        "verified": { "type": "integer", "minimum": 0 },
+        "unavailable": { "type": "integer", "minimum": 1 },
+        "reasons": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "dns": { "type": "integer", "minimum": 1 },
+            "timeout": { "type": "integer", "minimum": 1 },
+            "denied": { "type": "integer", "minimum": 1 },
+            "rate-limited": { "type": "integer", "minimum": 1 },
+            "unsupported-content": { "type": "integer", "minimum": 1 },
+            "deferred": { "type": "integer", "minimum": 1 },
+            "other": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
     },
     "streamSnapshot": {
       "type": "object",
@@ -1790,7 +1992,7 @@
           "$ref": "#/definitions/visualPlan"
         },
         "stage": {
-          "enum": ["waiting_model", "thinking", "generating_web", "preview_ready", "responding"]
+          "enum": ["waiting_model", "thinking", "generating_web", "preview_ready", "responding", "reading_web", "summarizing_web"]
         },
         "run": {
           "type": "integer",
@@ -2028,7 +2230,9 @@
             "type": "object", "additionalProperties": false, "required": ["id", "question", "answer", "created", "resources"],
             "properties": {
               "id": { "type": "integer", "minimum": 1 },
-              "question": { "type": "string", "maxLength": 12000 },
+              "question": { "type": "string", "maxLength": 2048 },
+              "question_preview": { "const": true },
+              "answer_preview": { "type": "integer", "minimum": 1 },
               "answer": { "type": "string", "maxLength": 20000 },
               "created": { "type": "string" },
               "resources": {
@@ -2090,11 +2294,41 @@
         "body": {
           "type": "string"
         },
+        "body_preview": { "const": true },
         "detail": {
           "type": "object",
           "properties": {
             "visual_plan": {
               "$ref": "#/definitions/visualPlan"
+            },
+            "figure_gallery": { "const": true },
+            "figure_layout_edits": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "widths": {
+                  "type": "object",
+                  "maxProperties": 6,
+                  "propertyNames": { "minLength": 1, "maxLength": 80 },
+                  "additionalProperties": { "enum": ["reading", "wide"] }
+                },
+                "after": {
+                  "type": "array",
+                  "maxItems": 6,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["figure", "anchor"],
+                    "properties": {
+                      "figure": { "type": "string", "minLength": 1, "maxLength": 80 },
+                      "anchor": { "type": "string", "minLength": 1, "maxLength": 80 }
+                    }
+                  }
+                }
+              }
+            },
+            "web_evidence": {
+              "$ref": "#/definitions/webEvidence"
             },
             "partial": {
               "type": "object",
@@ -2393,6 +2627,10 @@
         "after": {
           "type": "integer",
           "minimum": 0
+        },
+        "period_binding": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{24}$"
         }
       }
     },
@@ -2402,6 +2640,10 @@
       "items": {
         "$ref": "#/definitions/component"
       }
+    },
+    "composerLimits": {
+      "description": "UTF-8 bytes for one complete instruction; raw bytes for one newly uploaded image. Model windows are enforced separately.",
+      "default": { "inputBytes": 4194304, "imageBytes": 12582912 }
     },
     "providerModels": {
       "type": "array",

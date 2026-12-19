@@ -66,7 +66,7 @@ def replies():
                 _node("desktop", "桌面"), _node("worker", "执行器"), _node("disk", "本地文件"),
             ], [
                 _edge("desktop", "worker", "开始导出"), _edge("worker", "disk", "写入文件"),
-                _edge("disk", "worker", "确认写入"), _edge("worker", "desktop", "发送完成回执"),
+                _edge("disk", "worker", "确认写入"), _edge("worker", "desktop", "发送完成回执并保留原始任务编号供后续核对"),
             ]),
         ),
         _reply(

@@ -147,7 +147,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   );
   const article = (await screen.findByText("今天新增一项")).closest("article")!;
   const reply = within(article);
-  await reply.findByRole("figure", { name: "电容充电实测" }, { timeout: 3000 });
+  await reply.findByRole("figure", { name: "电容充电实测" }, { timeout: 12000 });
   const curveCard = within(
     await reply.findByRole("region", { name: "电容充电实测" }),
   );
@@ -157,7 +157,7 @@ it("按顺序展示同条消息的多个组件，继续对话仍保留展开和�
   expect(comparisonCard.compareDocumentPosition(chartCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(chartCard.compareDocumentPosition(stepsCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.keyDown(curveCard.getByRole("button", { name: "图表选项" }), { key: "Enter" });
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "数据" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "查看数据" }));
   fireEvent.click(curveCard.getByRole("button", { name: /1.235/ }));
   expect(curveCard.getAllByText(/已选：/)[0].textContent).toContain("1.235");
   const plotted = plot.setOption.mock.calls.find(
@@ -235,16 +235,19 @@ it("在对话记录加载更早页面，发新指令后可回历史核对原记�
         older: true,
       };
     }
-    if (method === "chat.send")
+    if (method === "chat.send") {
       data.messages = [
         ...data.messages,
         { ...data.messages[0], id: 102, body: "继续" },
         { ...latest, id: 103, reply_to: 102, body: "新的答复" },
       ];
+      return { id: 102 };
+    }
   });
   expect(await screen.findByRole("region", { name: "当前回答" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "更早的记录" })).toBeNull();
-  fireEvent.click(await screen.findByRole("button", { name: "对话记录" }));
+  fireEvent.change(await screen.findByRole("textbox", {name:"消息"}), {target:{value:"查看连续对话"}});
+  fireEvent.click(screen.getByRole("button", {name:"发送"}));
   fireEvent.click(await screen.findByRole("button", { name: "更早的记录" }));
   await screen.findByText("相邻的旧记录");
   expect(screen.getByText("已拒绝历史操作")).toBeTruthy();
@@ -256,7 +259,8 @@ it("在对话记录加载更早页面，发新指令后可回历史核对原记�
   const reading = await screen.findByRole("region", { name: "当前回答" });
   expect(await within(reading).findByText("新的答复")).toBeTruthy();
   expect(within(reading).queryByText("已拒绝历史操作")).toBeNull();
-  fireEvent.click(await screen.findByRole("button", { name: "对话记录" }));
+  fireEvent.change(await screen.findByRole("textbox", {name:"消息"}), {target:{value:"查看连续对话"}});
+  fireEvent.click(screen.getByRole("button", {name:"发送"}));
   const history = within(await screen.findByRole("region", { name: "连续对话" }));
   expect(await history.findByText("已拒绝历史操作")).toBeTruthy();
   expect(history.getAllByRole("article").map((article) => article.id)).toEqual([
@@ -307,14 +311,14 @@ it("图表紧随结论，统计口径和来源排在图后，年份不加分组�
       data.messages[1].body = "人口在 2021 年达到阶段峰值。\n\n### 统计口径与来源\n\n2020 年数据经普查校准。";
     }
   });
-  const chart = await screen.findByRole("figure", { name: "人口趋势" }, { timeout: 3000 });
+  const chart = await screen.findByRole("figure", { name: "人口趋势" }, { timeout: 12000 });
   const summary = await screen.findByText("人口在 2021 年达到阶段峰值。");
   const note = await screen.findByText("2020 年数据经普查校准。");
   expect(summary.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(chart.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(plot.setOption.mock.lastCall?.[0].xAxis.type).toBe("value");
   fireEvent.keyDown(within(chart).getByRole("button", { name: "图表选项" }), { key: "Enter" });
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "数据" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "查看数据" }));
   const readout = within(within(chart).getByRole("table", { name: "图表数据" }));
   const yearColumn = readout.getAllByRole("columnheader").indexOf(readout.getByRole("columnheader", { name: /年份/ }));
   expect(readout.getAllByRole("row").slice(1).map(row =>

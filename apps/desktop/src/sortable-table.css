@@ -11,70 +11,91 @@
 }
 
 /* 宽表和窄记录使用同一份数据、同一个排序；不把选择或排序变成不同功能。 */
+.sortable-table-records { display: none; }
 @container (width < 420px) {
-  .compact-table-records ol { padding: 0; margin: var(--space-1) 0 0; list-style: none; }
-  .compact-table-records li { border-block-end: 1px solid var(--group-divider); }
-  .compact-table-records  .disclosure-trigger {
-    cursor: pointer;
-    list-style: none;
-    border-radius: var(--radius-1);
-  }
-  .compact-table-record > .disclosure-trigger {
-    width: 100%;
-    text-align: start;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    align-items: baseline;
-    align-content: center;
-    gap: var(--space-2);
-    min-block-size: 44px;
-    padding: var(--space-2) var(--space-2);
-  }
-  .compact-table-record > .disclosure-trigger svg { grid-column: 3; align-self: center; color: var(--muted); }
-  .compact-table-record > .disclosure-trigger strong { font: 600 var(--text-ui) var(--font-ui); overflow-wrap: anywhere; }
-  .compact-table-summary-value {
-    color: var(--ink);
-    font-variant-numeric: tabular-nums;
-    font-weight: 550;
-    text-align: end;
-    overflow-wrap: anywhere;
-  }
-  .compact-table-record[data-state=open] > .disclosure-trigger { background: var(--selected-surface); }
-  .compact-table-record[data-state=open] > .disclosure-trigger svg { rotate: 90deg; }
-  .compact-table-record dl {
-    margin: 0;
-    padding: var(--space-3) var(--space-2);
-    display: grid;
-    gap: var(--space-2);
-    font: var(--text-ui) var(--font-ui);
-  }
-  .compact-table-record dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
-  .compact-table-record dt { color: var(--muted); }
-  .compact-table-records :is(dt,dd) { margin: 0; overflow-wrap: anywhere; }
-  .compact-table-controls {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
-    align-items: start;
-    gap: var(--space-2);
-    padding-inline-end: calc(14px + 2 * var(--space-2));
-    margin-block-end: var(--space-1);
-  }
-  .compact-table-metric-heading {
-    margin: 0;
-    padding-block: 6px;
-    color: var(--muted);
-    font: var(--text-secondary) var(--font-ui);
-    text-align: end;
-    overflow-wrap: anywhere;
-  }
-  .compact-table-sort { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
-  .compact-table-sort > .disclosure-trigger { min-block-size: 32px; align-content: center; width: fit-content; padding-inline: var(--space-2); text-align: start; }
-  .compact-table-sort [aria-label="排序字段"] { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-  .compact-table-records button:not(.disclosure-trigger) {
-    color: var(--blue); background: var(--field-surface); border: 1px solid var(--line);
-    border-radius: var(--radius-1); padding: var(--space-1) var(--space-2);
-    min-block-size: 32px; font: var(--text-secondary) var(--font-ui); cursor: pointer;
-  }
-  .compact-table-records button[aria-pressed="true"] { background: var(--selected-surface); }
-  .compact-table-select { margin: 0 var(--space-2) var(--space-3); }
+  [data-table-density] > .full-sortable-table { display: none; }
+  [data-table-density] > .sortable-table-records { display: block; }
+}
+@container (width < 510px) {
+  [data-table-density="medium"] > .full-sortable-table { display: none; }
+  [data-table-density="medium"] > .sortable-table-records { display: block; }
+}
+@container (width < 640px) {
+  [data-table-density="dense"] > .full-sortable-table { display: none; }
+  [data-table-density="dense"] > .sortable-table-records { display: block; }
+}
+@container (width < 780px) {
+  [data-table-density="wide"] > .full-sortable-table { display: none; }
+  [data-table-density="wide"] > .sortable-table-records { display: block; }
+}
+
+.compact-table-records ol { padding: 0; margin: var(--space-1) 0 0; list-style: none; }
+.compact-table-records li { border-block-end: 1px solid var(--group-divider); }
+.compact-table-records .disclosure-trigger {
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-1);
+}
+.compact-table-record > .disclosure-trigger {
+  width: 100%;
+  text-align: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%) auto;
+  align-items: baseline;
+  align-content: center;
+  gap: var(--space-2);
+  min-block-size: 44px;
+  padding: var(--space-2) var(--space-2);
+}
+.compact-table-record > .disclosure-trigger svg { grid-column: 3; align-self: center; color: var(--muted); }
+.compact-table-record > .disclosure-trigger strong { font: 600 var(--text-ui) var(--font-ui); overflow-wrap: anywhere; }
+.compact-table-summary-value {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.compact-table-record[data-state=open] > .disclosure-trigger { background: var(--selected-surface); }
+.compact-table-record[data-state=open] > .disclosure-trigger svg { rotate: 90deg; }
+.compact-table-record dl {
+  margin: 0;
+  padding: var(--space-3) var(--space-2);
+  display: grid;
+  gap: var(--space-2);
+  font: var(--text-ui) var(--font-ui);
+}
+.compact-table-record dl > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-3); }
+.compact-table-record dt { color: var(--muted); }
+.compact-table-records :is(dt,dd) { margin: 0; overflow-wrap: anywhere; }
+.compact-table-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
+  align-items: start;
+  gap: var(--space-2);
+  padding-inline-end: calc(14px + 2 * var(--space-2));
+  margin-block-end: var(--space-1);
+}
+.compact-table-metric-heading {
+  margin: 0;
+  padding-block: 6px;
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.compact-table-sort { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.compact-table-sort > .disclosure-trigger { min-block-size: 32px; align-content: center; width: fit-content; padding-inline: var(--space-2); text-align: start; }
+.compact-table-sort [aria-label="排序字段"] { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.sortable-table-records button:not(.disclosure-trigger) {
+  color: var(--blue); background: var(--field-surface); border: 1px solid var(--line);
+  border-radius: var(--radius-1); padding: var(--space-1) var(--space-2);
+  min-block-size: 32px; font: var(--text-secondary) var(--font-ui); cursor: pointer;
+}
+.sortable-table-records button[aria-pressed="true"] { background: var(--selected-surface); }
+.compact-table-records .compact-table-row-actions {
+  padding: 0 var(--space-2) var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }

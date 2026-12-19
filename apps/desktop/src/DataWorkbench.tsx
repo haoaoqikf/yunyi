@@ -5,7 +5,6 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from ".
 import { WebLinkContext } from "./webLink";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { readWorkspaceYear, saveWorkspaceYear } from "./workspaceTask";
-import { call } from "./client";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { Button } from "./design-system/components/Button";
 import { useChartColors } from "./design-system/charts/theme";
@@ -37,7 +36,9 @@ const metrics = {
 } as const;
 const names = { CHN: "中国", JPN: "日本", KOR: "韩国" } as const;
 const countries: Country[] = ["CHN", "JPN", "KOR"];
-const figures = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 });
+// The workbench source retains up to cents. Keep that precision in the
+// summary and chart readout without adding trailing zeroes to whole values.
+const figures = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
 
 export function WorkbenchFilters({ snapshot, update }: { snapshot: WorkbenchSnapshot; update: WorkbenchUpdate }) {
   const [first, setFirst] = useState(String(snapshot.start));
@@ -106,7 +107,9 @@ function useWorkbenchSeries(snapshot: WorkbenchSnapshot) {
   }), [snapshot, colors.series]);
 }
 
-export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
+function WorkbenchRows({ snapshot, selectedYear, selectYear }: {
+  snapshot: WorkbenchSnapshot; selectedYear?: number; selectYear: (year: number) => void;
+}) {
   const rows = new Map(snapshot.countries.map(code => [code, new Map(snapshot.series[code] ?? [])]));
   const years = Array.from({ length: snapshot.end - snapshot.start + 1 }, (_, i) => snapshot.end - i);
   return <div className="bench-raw-data" tabIndex={0} role="region" aria-label="原始数据滚动区"
@@ -114,7 +117,12 @@ export function WorkbenchRows({ snapshot }: { snapshot: WorkbenchSnapshot }) {
     <Table aria-label="原始数据">
       <caption>{metrics[snapshot.metric][0]} · {units}</caption>
       <TableHeader><TableRow><TableHead scope="col">年份</TableHead>{snapshot.countries.map(code => <TableHead scope="col" key={code}>{names[code]}</TableHead>)}</TableRow></TableHeader>
-      <TableBody>{years.map(year => <TableRow key={year}><TableHead scope="row">{year}</TableHead>
+      <TableBody>{years.map(year => <TableRow key={year} data-selected={year === selectedYear || undefined}><TableHead scope="row">
+        {snapshot.countries.some(code => rows.get(code)?.has(year))
+          ? <Button type="button" variant="bare" className="bench-row-year" aria-label={`读取 ${year} 年`}
+              aria-pressed={year === selectedYear} onClick={() => selectYear(year)}>{year}</Button>
+          : year}
+        </TableHead>
         {snapshot.countries.map(code => {
           const value = rows.get(code)?.get(year);
           return <TableCell key={code} data-missing={value === undefined || undefined}>{value === undefined ? "—" : String(value)}</TableCell>;
@@ -157,18 +165,23 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
   const hasYearGaps = (snapshot.phase === "complete" || snapshot.phase === "partial") && series.some(item =>
     item.points.some(([, value]) => value !== null) && item.points.some(([, value]) => value === null));
   const pointYear = selectedYear !== null && available.includes(selectedYear) ? selectedYear : latest;
+  const pickedYear = selectedYear !== null && selectedYear === pointYear ? selectedYear : undefined;
   const started = snapshot.phase === "loading";
   const endOfSource = Math.max(1960, Math.min(new Date().getFullYear() - 1,
     Math.max(snapshot.end, ...active.map(c => snapshot.series[c]?.at(-1)?.[0] ?? 1960))));
   const spans = [10, 20, 40, 0].map(span => ({
     label: span ? `${span} 年` : "全部", first: span ? Math.max(1960, endOfSource - span + 1) : 1960,
   }));
-  const comparisons = series.flatMap(item => {
-    const n = item.points.find(([year]) => year === pointYear)?.[1];
-    return typeof n === "number" ? [{ name: item.name, value: n }] : [];
-  }).sort((a,b) => b.value - a.value);
+  const readings = series.map(({code, dash, name, points}) => ({
+    code, dash, name, value: points.find(([year]) => year === pointYear)?.[1],
+  }));
+  const comparisons = readings.flatMap(item =>
+    typeof item.value === "number" ? [{ name: item.name, value: item.value }] : []
+  ).sort((a,b) => b.value - a.value);
+  const missingReadings = readings.filter(item => typeof item.value !== "number").map(item => item.name);
   const high = comparisons[0], low = comparisons.at(-1);
-  const gap = high && low && comparisons.length > 1 ? high.value - low.value : undefined;
+  const gap = high && low && comparisons.length > 1
+    ? (Math.round(high.value * 100) - Math.round(low.value * 100)) / 100 : undefined;
   const action = async (patch: WorkbenchPatch) => {
     setWaiting(true); setNotice("");
     try { await update(patch); }
@@ -200,7 +213,7 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
       </div>
       </div>
     </header>
-    <ContentComparison detailVisible={rawVisible} detailLabel="原始数据" detail={<WorkbenchRows snapshot={snapshot} />} arrangement={arrangement}>
+    <ContentComparison detailVisible={rawVisible} detailLabel="原始数据" detail={<WorkbenchRows snapshot={snapshot} selectedYear={pickedYear} selectYear={selectYear} />} arrangement={arrangement}>
       {response}
     <section className="bench-panel" aria-label="趋势与年度读数">
       <div className="bench-segmented" role="group" aria-label="快速选择时间范围">
@@ -209,16 +222,19 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
           disabled={waiting} onClick={() => void action({ start: first, end: endOfSource })}>{label}</Button>)}
       </div>
       {pointYear !== undefined && <div className="bench-summary">
-        {gap !== undefined
-          ? <div className="bench-hero">
-            <p>最高与最低相差</p>
-            <p className="bench-total">{figures.format(gap)} <span>美元</span></p>
-            <p className="bench-description">{high.name}与{low!.name} · {pointYear} 年</p>
-          </div>
-          : <div className="bench-hero">
-            <p>{high?.name ?? ""} · {pointYear} 年</p>
-            <p className="bench-total">{high ? figures.format(high.value) : "暂无"} <span>{high ? "美元" : ""}</span></p>
-          </div>}
+        <div className="bench-hero">
+          {gap !== undefined
+            ? <>
+              <p>{missingReadings.length ? "有数据国家的最高与最低相差" : "最高与最低相差"}</p>
+              <p className="bench-total">{figures.format(gap)} <span>美元</span></p>
+              <p className="bench-description">{high.name}与{low!.name} · {pointYear} 年</p>
+            </>
+            : <>
+              <p>{high?.name ?? ""} · {pointYear} 年</p>
+              <p className="bench-total">{high ? figures.format(high.value) : "暂无"} <span>{high ? "美元" : ""}</span></p>
+            </>}
+          {missingReadings.length > 0 && <p className="bench-description">{missingReadings.join("、")}暂无 {pointYear} 年数据。</p>}
+        </div>
         <div className="bench-readout">
           <label htmlFor={`bench-year-${snapshot.id}`}>读数年份</label>
           <Select compact tone="canvas" id={`bench-year-${snapshot.id}`} aria-label="读取年份" value={String(pointYear)}
@@ -230,16 +246,13 @@ export function WorkbenchResults({ snapshot, update, rawVisible, onInspectRows, 
       {hasYearGaps && <p className="bench-status">有些年份没有数据，曲线不会跨过缺口连线。</p>}
       {latest !== undefined && <Suspense fallback={<p className="bench-status">正在绘制趋势…</p>}>
         <AnnualTrendChart first={snapshot.start} last={snapshot.end} series={series} label={`${title}趋势`} includeZero
-          onYear={selectYear} />
+          onYear={selectYear} linkedYear={pickedYear ?? null} />
       </Suspense>}
       {pointYear !== undefined && <dl className="bench-values" aria-label={`${pointYear} 年读数`}>
-        {series.map(item => {
-          const value = item.points.find(([year]) => year === pointYear)?.[1];
-          return <div key={item.code} data-country={item.code}>
-            <dt><i aria-hidden="true" data-dash={item.dash || undefined} />{item.name}</dt>
-            <dd>{typeof value === "number" ? figures.format(value) : "暂无"}</dd>
-          </div>;
-        })}
+        {readings.map(({code, dash, name, value}) => <div key={code} data-country={code}>
+          <dt><i aria-hidden="true" data-dash={dash || undefined} />{name}</dt>
+          <dd>{typeof value === "number" ? figures.format(value) : "暂无"}</dd>
+        </div>)}
       </dl>}
       <div className="bench-status" role="status" data-ready={snapshot.phase === "complete" && latest !== undefined || undefined}>
         {started ? `已收到 ${Object.keys(snapshot.series).length} / ${active.length} 个国家的数据`

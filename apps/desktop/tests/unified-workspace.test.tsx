@@ -1,3 +1,4 @@
+import { historicalIntent } from "../src/WorkspaceHistory";
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -71,9 +72,112 @@ it("用户已进入历史时忽略后来抵达的配对资料", async () => {
   await screen.findByText("先前结论");
   send(draft);
   await waitFor(()=>expect(mock.mock.calls.some(([method])=>method==="chat.send")).toBe(true));
-  fireEvent.click(screen.getByRole("button",{name:"对话记录"}));
+  fireEvent.change(await screen.findByRole("textbox", {name:"消息"}), {target:{value:"查看连续对话"}});
+  fireEvent.click(screen.getByRole("button", {name:"发送"}));
   await screen.findByRole("region",{name:"连续对话"});
   await act(async()=>release());
   expect(screen.queryByTestId("companion-instance")).toBeNull();
   expect(screen.getByRole("region",{name:"连续对话"})).toBeTruthy();
+});
+
+it("指明话题查原话无需开新模型任务，复合和开放式追问仍保留", () => {
+  expect(historicalIntent("把之前关于青屿实验的原话翻出来看看")).toEqual({
+    query:"青屿实验", direct:false, presentation:"inspect",
+  });
+  expect(historicalIntent("帮我把上次关于「年度图表」的原回答找出来")).toMatchObject({query:"年度图表"});
+  expect(historicalIntent("把之前关于青屿实验的原话翻出来，再总结一下")).toBeUndefined();
+  expect(historicalIntent("上次我们聊过哪些关于青屿实验的问题？")).toBeUndefined();
+});
+
+const compoundHistoryCommands = [
+  "搜索历史里英伟达，然后总结我的观点",
+  "找一下之前聊的英伟达，再跟微软对比",
+  "回到刚才的报价表并导出 CSV",
+];
+
+it("单独的历史操作仍走本地，公开搜索和复合操作不被历史查询截获", () => {
+  expect(historicalIntent("打开历史")).toEqual({query:"", direct:false});
+  expect(historicalIntent("搜索历史里关于英伟达的记录")).toEqual({query:"关于英伟达", direct:false});
+  expect(historicalIntent("回到刚才的报价表")).toEqual({query:"报价表", direct:true});
+  expect(historicalIntent("找一下上次的「查资料并导出 CSV」的记录")).toBeDefined();
+  for (const command of [...compoundHistoryCommands, "搜索英伟达最新财报"]) {
+    expect(historicalIntent(command), command).toBeUndefined();
+  }
+});
+
+it.each(compoundHistoryCommands)("把复合历史指令整句发给模型：%s", async command => {
+  const {send,mock}=setup();
+  await screen.findByText("先前结论");
+  send(command);
+  await waitFor(() => expect(mock).toHaveBeenCalledWith("chat.send", expect.objectContaining({text:command})));
+  expect(mock.mock.calls.some(([method]) => method === "history.search")).toBe(false);
+});
+
+it("语义查历史从同一个输入到只读内容，返回到刚才的答案而不展示导航回执", async () => {
+  const base = [msg(1, "用户", "原问题"), msg(2, "云仪", "先前结论", 1)];
+  let messages = base;
+  const request = "把我们以前聊过的青屿原话翻出来";
+  const mock = vi.mocked(call);
+  mock.mockImplementation(async (method, args) => {
+    if (method === "status") return {ready:true};
+    if (method === "timeline") return {messages,items:[],memories:[],tasks:[]};
+    if (method === "chat.send") {
+      messages = [...base, {...msg(3,"用户",request), detail:{navigation:"view"}},
+        {...msg(4,"云仪","",3), detail:{workspace_view:"history"}}];
+      return {id:3, workspace_view:"history",workspace_history_query:"青屿"};
+    }
+    if (method === "history.search") {
+      expect(args).toMatchObject({query:"青屿"});
+      return {history:{before:null,items:[{kind:"turn",id:1,title:"青屿",updated:"2026-12-15T00:00:00Z",turns:1,match:"question",excerpt:"原问题",filename:null,reply:2}]}};
+    }
+    if (method === "history.inspect") return {historyDetail:{before:null,
+      items:[{id:1,question:"原问题",answer:"青屿原答复",created:"2026-12-15T00:00:00Z",resources:[]}]}};
+    return {providers:[],default:null};
+  });
+  render(<TooltipProvider><App/></TooltipProvider>);
+  const input = await screen.findByRole("textbox",{name:"消息"});
+  const send=(text:string)=>{
+    fireEvent.change(input,{target:{value:text}});
+    fireEvent.click(screen.getByRole("button",{name:"发送"}));
+  };
+  await screen.findByText("先前结论");
+  expect(screen.queryByRole("button",{name:"对话记录"})).toBeNull();
+  expect(screen.queryByRole("button",{name:"工作现场"})).toBeNull();
+  send(request);
+  await screen.findByText("青屿原答复");
+  send("回到刚才");
+  await waitFor(()=>expect(screen.queryByRole("region",{name:"历史记录"})).toBeNull());
+  expect(screen.getByText("先前结论")).toBeTruthy();
+  expect(screen.queryByText(request)).toBeNull();
+  send("打开发现");
+  expect(await screen.findByText("暂无新发现")).toBeTruthy();
+  expect(mock.mock.calls.filter(([method])=>method==="chat.send")).toHaveLength(1);
+});
+
+it("语义恢复唯一的旧项，只读恢复已登记执行而不重发任务", async () => {
+  const request = "接着做上次的青屿分析";
+  const question = msg(1,"用户","青屿分析");
+  let messages = [question,msg(2,"云仪","原结果",1)];
+  const mock = vi.mocked(call);
+  mock.mockImplementation(async (method, args) => {
+    if (method === "status") return {ready:true};
+    if (method === "timeline") return {messages,items:[],memories:[],tasks:[]};
+    if (method === "chat.send") {
+      messages = [...messages, {...msg(3,"用户",request),detail:{navigation:"view"}}];
+      return {id:3, workspace_view:"resume_history",workspace_history_query:"青屿"};
+    }
+    if (method === "history.search") return {history:{before:null,
+      items:[{kind:"turn",id:1,title:"青屿分析",updated:"2026-12-15T00:00:00Z",turns:1,match:"question",excerpt:"",filename:null,reply:2}]}};
+    if (method === "runs.inspect") {
+      expect(args).toMatchObject({question:1});
+      return {workScene:{root:1,title:"青屿分析",messages:[question,msg(2,"云仪","原结果",1)],progress:[],streams:[]}};
+    }
+    return {providers:[],default:null};
+  });
+  render(<TooltipProvider><App/></TooltipProvider>);
+  await screen.findByText("原结果");
+  fireEvent.change(screen.getByRole("textbox",{name:"消息"}),{target:{value:request}});
+  fireEvent.click(screen.getByRole("button",{name:"发送"}));
+  await screen.findByRole("heading",{name:"任务执行"});
+  expect(mock.mock.calls.filter(([method])=>method==="chat.send")).toHaveLength(1);
 });

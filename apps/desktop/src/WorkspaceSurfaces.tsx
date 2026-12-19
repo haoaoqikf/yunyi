@@ -68,7 +68,8 @@ export function useWorkspaceSurfaces({
   const layout = session ? layouts.get(session.id)?.now ?? initialLayout : initialLayout;
   const [recent, setRecent] = useState<Session[]>([]);
   const cached = useRef<Session[]>([]);
-  const parents = useRef<Parked[]>([]);
+  const parents = useRef<(Parked & { trigger: HTMLElement | null })[]>([]);
+  const parentFocus = useRef<{ id: number; trigger: HTMLElement } | null>(null);
   const [returnTrace, setReturnTrace] = useState<SharedContentTrace | null>(null);
   const clearReturnTrace = useCallback(() => setReturnTrace(null), []);
   const [panelOutlet, setPanelOutlet] = useState<HTMLDivElement | null>(null);
@@ -92,7 +93,7 @@ export function useWorkspaceSurfaces({
     setRecent(cached.current);
   }, []);
 
-  const open = useCallback((view: Surface, automatic = false, placement?:Placement, retainCurrent=false) => {
+  const open = useCallback((view: Surface, automatic = false, placement?:Placement, retainCurrent=false, opener?:HTMLElement|null) => {
     const visible = current.current;
     if (visible?.view.kind === view.kind && visible.view.key === view.key) {
       if (placement && !automatic) setLayouts(previous => {
@@ -102,7 +103,9 @@ export function useWorkspaceSurfaces({
       });
       return;
     }
-    const active = document.activeElement;
+    parentFocus.current = null;
+    const active = opener ?? document.activeElement;
+    const parentTrigger = active instanceof HTMLElement && active.closest(".resource-panel:not([hidden])") ? active : null;
     const trigger = active instanceof HTMLElement && Boolean(root.current?.contains(active) && !active.closest(".resource-panel")) ? active : null;
     const entry = !automatic && visibleRect(trigger) || undefined;
     setReturnTrace(null);
@@ -117,8 +120,9 @@ export function useWorkspaceSurfaces({
       origin.current = { anchor: readAnchor(thread.current), trigger, messageId, keepTriggerVisible, key: view.key, entry };
     } else {
       remember(visible);
-      if (retainCurrent || active instanceof HTMLElement && active.closest(".resource-panel:not([hidden])"))
-        parents.current = [...parents.current.filter(item => item.session.view.key !== view.key), {session:visible, origin:origin.current}].slice(-2);
+      if (retainCurrent || parentTrigger)
+        parents.current = [...parents.current.filter(item => item.session.view.key !== view.key),
+          {session:visible, origin:origin.current, trigger:parentTrigger}].slice(-2);
       else parents.current = [];
       if (trigger && origin.current)
         origin.current = { ...origin.current, trigger, messageId, keepTriggerVisible, key: view.key, entry };
@@ -147,6 +151,7 @@ export function useWorkspaceSurfaces({
     remember(expected);
     const previous = parents.current.pop();
     if (previous) {
+      parentFocus.current = previous.trigger ? { id: previous.session.id, trigger: previous.trigger } : null;
       origin.current = previous.origin;
       current.current = previous.session;
       setSession(previous.session);
@@ -155,13 +160,16 @@ export function useWorkspaceSurfaces({
     const from = visibleRect(root.current?.querySelector(".resource-panel:not([hidden]) .resource-title"));
     if (from && origin.current?.entry && expected.view.kind !== "web")
       setReturnTrace({from, to: origin.current.entry, key: expected.id});
-    captureLayoutAnchor();
-    restoreScroll.current = origin.current?.anchor ?? restoreScroll.current;
-    returnTo.current = origin.current;
+    // In a split view the reader may have moved since opening the preview.
+    // Keep that newer place; a hidden base will still fall back to its saved anchor.
+    const latest = readAnchor(thread.current);
+    const saved = origin.current;
+    returnTo.current = saved && latest ? { ...saved, anchor: latest, keepTriggerVisible: false } : saved;
+    restoreScroll.current = latest ?? saved?.anchor ?? restoreScroll.current;
     origin.current = null;
     current.current = null;
     setSession(null);
-  }, [captureLayoutAnchor, restoreScroll, invalidatePresentation, remember, root]);
+  }, [restoreScroll, invalidatePresentation, remember, root, thread]);
 
   function pausePreview() {
     if (!current.current) return;
@@ -198,6 +206,14 @@ export function useWorkspaceSurfaces({
     setSession(pending.session);
     discardParked();
   }
+
+  useLayoutEffect(() => {
+    const focus = parentFocus.current;
+    parentFocus.current = null;
+    // Wait until the returned content is visible and its normal entry focus has run.
+    if (focus && focus.id === session?.id && focus.trigger.isConnected &&
+        !focus.trigger.closest("[hidden], [inert]")) focus.trigger.focus({ preventScroll: true });
+  }, [session]);
 
   useLayoutEffect(() => {
     if (session || !chatVisible || !returnTo.current) return;
@@ -281,6 +297,10 @@ export function useWorkspaceSurfaces({
     const active = current.current;
     if (!active) return;
     invalidatePresentation();
+    if (edit === "temporary" && origin.current) {
+      const latest = readAnchor(thread.current);
+      if (latest) origin.current = { ...origin.current, anchor: latest, keepTriggerVisible: false };
+    }
     setLayouts(previous => {
       const before = previous.get(active.id) ?? {now:initialLayout,past:[]};
       const now = typeof edit === "number" ? {...before.now,share:boundedShare(edit)}
@@ -289,11 +309,11 @@ export function useWorkspaceSurfaces({
       return new Map(previous).set(active.id,{now,past:edit === "undo" ? before.past.slice(0,-1)
         : [...before.past,before.now].slice(-12)});
     });
-  }, [invalidatePresentation]);
-  const openPanel = useCallback((part: Panel, messageId: number, block?: number) => {
+  }, [invalidatePresentation, thread]);
+  const openPanel = useCallback((part: Panel, messageId: number, block?: number, opener?: HTMLElement | null) => {
     if (messageId <= 0) return;
     invalidatePresentation();
-    open({ kind: "panel", key: panelKey(messageId, part.title, block), panel: { part, messageId, block } });
+    open({ kind: "panel", key: panelKey(messageId, part.title, block), panel: { part, messageId, block } },false,undefined,false,opener);
   }, [open, invalidatePresentation]);
   const presentPanel = useCallback((ticket: number, result: ChatSendResult | undefined, timeline: TimelineData | undefined) => {
     if (ticket !== intent.current || !result || !timeline || timeline.newer) return;
@@ -328,7 +348,6 @@ type WorkspaceLayoutProps = ComponentPropsWithoutRef<"div"> & {
   root: RefObject<HTMLDivElement | null>;
   thread: RefObject<HTMLElement | null>;
   editor: RefObject<HTMLTextAreaElement | null>;
-  showDiscovery: boolean;
   showProgress: boolean;
   expanded: boolean;
   dialogOpen: boolean;
@@ -345,20 +364,20 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
       this.beforeDialog = focused instanceof HTMLElement && this.props.root.current?.contains(focused)
         ? focused : null;
     }
-    if (previous.showDiscovery === this.props.showDiscovery && previous.showProgress === this.props.showProgress
+    if (previous.showProgress === this.props.showProgress
         || previous.expanded || this.props.expanded) return null;
     const thread = this.props.thread.current;
     if (!thread || thread.closest("[hidden]")) return null;
     return {
       anchor: readAnchor(thread),
       tail: this.props.followTail.current,
-      discoveryFocused: Boolean(document.activeElement?.closest(".discovery-panel, .workspace-progress")),
+      progressFocused: Boolean(document.activeElement?.closest(".workspace-progress")),
     };
   }
 
   componentDidUpdate(_previous: WorkspaceLayoutProps, _state: unknown,
     saved: ReturnType<WorkspaceLayout["getSnapshotBeforeUpdate"]>) {
-    const { thread, editor, dialogOpen, showDiscovery, showProgress, expanded, root } = this.props;
+    const { thread, editor, dialogOpen, showProgress, expanded, root } = this.props;
     if (_previous.dialogOpen && !dialogOpen) {
       const prior = this.beforeDialog;
       this.beforeDialog = null;
@@ -371,13 +390,13 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
       if (saved.tail) scroll.scrollTop = scroll.scrollHeight;
       else if (saved.anchor) restoreReadingAnchor(scroll, saved.anchor);
     }
-    if (!showDiscovery && !showProgress && !dialogOpen && saved.discoveryFocused && !editor.current?.closest("[hidden]"))
+    if (!showProgress && !dialogOpen && saved.progressFocused && !editor.current?.closest("[hidden]"))
       editor.current?.focus({ preventScroll: true });
   }
 
   render() {
-    const { root, thread, editor, showDiscovery, showProgress, expanded, dialogOpen, followTail, ...props } = this.props;
-    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-workspace-progress={showProgress || undefined} data-content-mode={expanded ? "expanded" : "inline"} />;
+    const { root, thread, editor, showProgress: _showProgress, expanded, dialogOpen, followTail, ...props } = this.props;
+    return <div {...props} ref={root} data-content-mode={expanded ? "expanded" : "inline"} />;
   }
 }
 

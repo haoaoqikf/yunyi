@@ -306,7 +306,8 @@ it.each(["展开更早的记录", "定位旧记录"])(
           }
         },
       );
-      fireEvent.click(await screen.findByRole("button",{name:"对话记录"}));
+      fireEvent.change(await screen.findByRole("textbox", {name:"消息"}), {target:{value:"查看连续对话"}});
+  fireEvent.click(screen.getByRole("button", {name:"发送"}));
       await screen.findByText("历史记录 120");
       if (mode === "定位旧记录") {
         reminder(10, "course#8");

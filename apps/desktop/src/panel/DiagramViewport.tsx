@@ -36,10 +36,26 @@ export function DiagramViewport({label, children, flow}: {
   }, []);
   return <>
     {overflow && <p className="diagram-scroll-hint" aria-hidden="true">↔ 左右滚动查看</p>}
-    <div ref={viewport} className={flow ? "diagram-viewport flow-viewport" : "diagram-viewport"} tabIndex={0}
-      aria-label={`${label}图形；图较大时可滚动查看`}
+    <div ref={viewport} className={flow ? "diagram-viewport flow-viewport" : "diagram-viewport"} tabIndex={overflow ? 0 : undefined}
+      role={overflow ? "region" : undefined}
+      aria-label={overflow ? `${label}图形；可左右滚动查看` : undefined}
       data-flow-layout={flow?.layout} data-flow-stream={flow?.streaming ? "true" : undefined}>
       {children}
     </div>
+  </>;
+}
+
+/** 静态材质只改变填充；各图保留原有的尺寸、端口和箭头布局。 */
+export function DiagramMaterials({id}: {id: string}) {
+  return <>
+    <linearGradient id={id + "-node"} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor="color-mix(in srgb, var(--yy-figure-node, var(--figure-surface)) 78%, var(--surface-edge))" />
+      <stop offset="70%" stopColor="var(--yy-figure-node, var(--figure-surface))" />
+      <stop offset="100%" stopColor="color-mix(in srgb, var(--yy-figure-node, var(--figure-surface)) 82%, var(--yy-figure-group, var(--fill)))" />
+    </linearGradient>
+    <linearGradient id={id + "-group"} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor="var(--yy-figure-group, var(--fill))" />
+      <stop offset="100%" stopColor="color-mix(in srgb, var(--yy-figure-group, var(--fill)) 53%, var(--figure-surface))" />
+    </linearGradient>
   </>;
 }

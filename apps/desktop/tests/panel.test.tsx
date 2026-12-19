@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Panel, PanelNode } from "../src/client";
@@ -158,7 +158,7 @@ it("表格行与时间线可以选中", () => {
 it("操作后把参数与读数交给焦点上送", async () => {
   const publish = vi.fn();
   render(
-    <PanelFocusContext.Provider value={publish}>
+    <PanelFocusContext.Provider value={{publish, revision: () => 0}}>
       <PanelCard part={panel} messageId={7} />
     </PanelFocusContext.Provider>,
   );
@@ -173,6 +173,27 @@ it("操作后把参数与读数交给焦点上送", async () => {
   const focus = publish.mock.calls.at(-1)?.[0];
   expect(focus.label).toContain("复利估算");
   expect(focus.metrics[0]).toEqual({ label: "累计本金", text: "¥1,440,000" });
+});
+
+it("清除已预约的焦点发布，但保留面板状态和之后的主动操作", () => {
+  vi.useFakeTimers();
+  try {
+    let revision = 0;
+    const publish = vi.fn();
+    render(<PanelFocusContext.Provider value={{publish, revision: () => revision}}>
+      <PanelCard part={panel} messageId={7} />
+    </PanelFocusContext.Provider>);
+    const years = screen.getByLabelText("年限") as HTMLInputElement;
+    fireEvent.change(years, { target: { value: "24" } });
+    revision++;
+    act(() => vi.advanceTimersByTime(120));
+    expect(publish).not.toHaveBeenCalled();
+    expect(years.value).toBe("24");
+    fireEvent.change(years, { target: { value: "25" } });
+    act(() => vi.advanceTimersByTime(120));
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish.mock.calls[0][0].state.years).toBe(25);
+  } finally { vi.useRealTimers(); }
 });
 
 it("未知节点不会阻止同一面板的有效节点渲染", () => {
@@ -202,7 +223,7 @@ it("序列边界 AST 随参数扩展数据并在重置时还原", async () => {
   const chart = await screen.findByRole("group", { name: "逐年读数（折线图）" }, { timeout: 8000 });
   const figure = chart.closest("figure")!;
   fireEvent.keyDown(within(figure).getByRole("button", { name: "图表选项" }), { key: "ArrowDown" });
-  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "数据" }));
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "查看数据" }));
   await waitFor(() => expect(within(figure).getAllByRole("row")).toHaveLength(21));
   const input = screen.getByRole("spinbutton", { name: "年限" });
   fireEvent.change(input, { target: { value: "21" } });
@@ -238,4 +259,81 @@ it("内嵌与右侧面板共享同一版本的参数状态", () => {
   expect(fields[1].value).toBe("24");
   fireEvent.click(screen.getAllByRole("button", { name: "重置参数" })[1]);
   expect(fields[0].value).toBe("20");
+});
+
+it("参数变化仅清除值已改变的动态选点，后续引用不再携带旧数", async () => {
+  const testPanel: Panel = {
+    type: "panel", title: "动态选点",
+    state: [
+      { name: "scale", kind: "number", label: "系数", default: 2, min: 1, max: 10, step: 1 },
+      { name: "other", kind: "number", label: "无关参数", default: 1, min: 1, max: 10, step: 1 },
+    ],
+    computed: [{name: "factor", expr: "scale + 1", ast: ["+", ["v", "scale"], 1]}],
+    layout: {type: "vstack", children: [{type: "number", bind: "scale"}, {type: "number", bind: "other"},
+      {type: "chart", kind: "line", title: "动态读数", select: "point", x: {label: "横轴"},
+       series: [{label: "观测", values: {each: "x", from: 1, to: 3, step: 1,
+         expr: "x * factor", ast: ["*", ["v", "x"], ["v", "factor"]]}}]},
+      {type: "chart", kind: "bar", title: "固定读数", select: "point", x: {label: "类别"},
+       categories: ["甲", "乙"], series: [{label: "固定", values: [10, 20]}]},
+    ]},
+  };
+  const publish = vi.fn();
+  render(<PanelFocusContext.Provider value={{publish, revision: () => 0}}><PanelCard part={testPanel} messageId={4726} /></PanelFocusContext.Provider>);
+  const dynamic = (await screen.findByRole("group", {name: "动态读数（折线图）"}, {timeout: 8000})).closest("figure")!;
+  fireEvent.keyDown(within(dynamic).getByRole("button", {name: "图表选项"}), {key: "ArrowDown"});
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", {name: "查看数据"}));
+  fireEvent.click(await within(dynamic).findByRole("button", {name: /^选择.*2.*6$/}));
+  await within(dynamic).findByText(/已选：观测.*2, 6/);
+  fireEvent.change(screen.getByRole("spinbutton", {name: "无关参数"}), {target: {value: "2"}});
+  expect(within(dynamic).getByText(/已选：观测.*2, 6/)).toBeTruthy();
+  fireEvent.change(screen.getByRole("spinbutton", {name: "系数"}), {target: {value: "3"}});
+  await within(dynamic).findByRole("button", {name: /^选择.*2.*8$/});
+  expect(within(dynamic).queryByText(/已选：观测.*2, 6/)).toBeNull();
+  await waitFor(() => expect(publish.mock.lastCall?.[0]).toMatchObject({state: {scale: 3, other: 2}, selection: undefined}));
+
+  const fixed = (await screen.findByRole("img", {name: "固定读数（柱状图）"}, {timeout: 8000})).closest("figure")!;
+  fireEvent.keyDown(within(fixed).getByRole("button", {name: "图表选项"}), {key: "ArrowDown"});
+  fireEvent.click(await screen.findByRole("menuitemcheckbox", {name: "查看数据"}));
+  const pick = await within(fixed).findByRole("button", {name: /^选择 甲.*10$/});
+  fireEvent.click(pick);
+  fireEvent.change(screen.getByRole("spinbutton", {name: "系数"}), {target: {value: "4"}});
+  expect(pick.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("图表只换外观时同一图的选点、明细和已挂载画布不重置", async () => {
+  const part: Panel = { type: "panel", title: "利润", state: [], computed: [], layout: {
+    type: "chart", kind: "bar", x: {label:"季度"}, y: {label:"利润",unit:"亿元"},
+    categories:["Q1","Q2"], series:[{label:"利润",values:[100,150]}], select:"point",
+  }};
+  const view = render(<PanelCard part={part} />);
+  const figure = await screen.findByRole("figure", {name:"利润"});
+  fireEvent.keyDown(within(figure).getByRole("button",{name:"图表选项"}),{key:"ArrowDown"});
+  fireEvent.click(await screen.findByRole("menuitemcheckbox",{name:"查看数据"}));
+  fireEvent.click(within(figure).getByRole("button",{name:/选择 Q2/}));
+  expect(within(figure).getByRole("status",{name:/已选.*Q2/}).textContent).toContain("150");
+  view.rerender(<PanelCard part={{...part,layout:{...part.layout,appearance:{color:"#006887"}} as PanelNode}} />);
+  expect(screen.getByRole("figure",{name:"利润"})).toBe(figure);
+  expect(figure.getAttribute("data-chart-accent")).toBe("#006887");
+  expect(within(figure).getByRole("button",{name:/选择 Q2/}).getAttribute("aria-pressed")).toBe("true");
+  expect(plot.dispose).not.toHaveBeenCalled();
+});
+
+it("renders semantic text and quiet status icons without promoting all copy to headings", () => {
+  const { container } = render(<PanelCard part={{
+    type:"panel",title:"经营摘要",state:[],computed:[],layout:{type:"vstack",children:[
+      {type:"text",role:"headline",text:"营收回升"},
+      {type:"text",role:"key_number",tone:"positive",text:"+21%"},
+      {type:"text",role:"caption",text:"环比"},
+      {type:"text",role:"source",text:"四季度报告"},
+      {type:"text",role:"body",tone:"warning",text:"现金流波动"},
+      {type:"text",tone:"strong",text:"原有普通内容"},
+    ]},
+  }} />);
+  expect(screen.getByRole("heading",{name:"营收回升",level:4})).toBeTruthy();
+  expect(container.querySelector('[data-text-role="key_number"]')?.textContent).toBe("+21%");
+  expect(container.querySelector('[data-text-role="source"]')?.textContent).toBe("四季度报告");
+  expect(container.querySelector('[data-text-role="caption"]')?.textContent).toBe("环比");
+  expect(screen.getByText("原有普通内容").parentElement?.dataset.textRole).toBe("body");
+  expect(screen.getByText("现金流波动").parentElement?.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
+  expect(container.querySelectorAll(".panel-text > svg")).toHaveLength(2);
 });

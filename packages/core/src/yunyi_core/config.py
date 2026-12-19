@@ -98,7 +98,7 @@ ITEMS = (
         "boundary",
         "adapter",
         form="path",
-        hint="Claude Code 独立适配器的可执行文件位置。",
+        hint="高级覆盖：指定自带的 Claude Code ACP 适配器；留空使用自动发现。",
         validate=_adapter,
     ),
     Item(
@@ -177,6 +177,17 @@ class Config:
             lines.append(f"- {view['label']}（{view['name']}）：{detail}")
         return "当前配置：\n" + "\n".join(lines[:limit])
 
+    def form_ref(self, item):
+        # Plain settings are versioned by audit identity, not by value: undo
+        # or changing A → B → A still invalidates a card opened before B.
+        if item.secret:
+            return None
+        with self.store.connect() as db:
+            revision = db.execute(
+                "SELECT COALESCE(MAX(id),0) FROM config_change WHERE item=?", (item.name,),
+            ).fetchone()[0]
+        return f"config-change:{revision}"
+
     def history(self, limit=20):
         with self.store.connect() as db:
             return [
@@ -197,31 +208,25 @@ class Config:
         item = self.item(name)
         normalized = self._validate(item, value)
         with self.lock, self.store.connect() as db:
-            before = self._state(db, item)
             if item.secret:
                 previous = self.vault.get(item.field)
                 self.vault.put(item.field, normalized)
-                changed = before["configured"] != bool(normalized)
-                old, new = _secret_label(before["configured"]), _secret_label(bool(normalized))
-                if changed:
-                    db.execute(
-                        "INSERT INTO config_change(item,origin,old,new) VALUES (?,?,?,?)",
-                        (item.name, origin, old, new),
-                    )
+                changed = bool(previous) != bool(normalized)
+                old, new = _secret_label(bool(previous)), _secret_label(bool(normalized))
                 try:
+                    if changed:
+                        db.execute(
+                            "INSERT INTO config_change(item,origin,old,new) VALUES (?,?,?,?)",
+                            (item.name, origin, old, new),
+                        )
                     db.commit()
                 except Exception:
                     # 凭据与数据库不一致时回退凭据，避免写入看似成功。
                     self.vault.put(item.field, previous or "")
                     raise
             else:
-                save_setting(db, item.field, normalized)
-                changed = before["value"] != normalized
-                if changed:
-                    db.execute(
-                        "INSERT INTO config_change(item,origin,old,new) VALUES (?,?,?,?)",
-                        (item.name, origin, before["value"], normalized),
-                    )
+                before = self._state(db, item)
+                changed = self._set_plain(db, item, normalized, before["value"], origin)
         return {
             "item": item.name,
             "label": item.label,
@@ -230,11 +235,23 @@ class Config:
             "configured": bool(normalized),
         }
 
+    @staticmethod
+    def _set_plain(db, item, value, previous, origin):
+        save_setting(db, item.field, value)
+        if value == previous:
+            return False
+        db.execute(
+            "INSERT INTO config_change(item,origin,old,new) VALUES (?,?,?,?)",
+            (item.name, origin, previous, value),
+        )
+        return True
+
     def clear(self, name, origin="用户"):
         return self.set(name, "", origin)
 
     def undo(self, change=None):
         with self.lock, self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             if change is None:
                 row = db.execute(
                     "SELECT * FROM config_change ORDER BY id DESC LIMIT 1"
@@ -243,17 +260,20 @@ class Config:
                 row = db.execute(
                     "SELECT * FROM config_change WHERE id=?", (change,)
                 ).fetchone()
-            if row is None:
+            if row is None or row["origin"] == "撤销":
                 raise UserError("没有可撤销的配置变更。")
             item = self.item(row["item"])
             if item.secret:
                 raise UserError("凭据类配置无法撤销，请重新填写或清除。")
+            # 用记录身份判定，不能用值相等代替，较新的变更可能恰好回到同一个值。
+            latest = db.execute(
+                "SELECT MAX(id) FROM config_change WHERE item=?", (item.name,),
+            ).fetchone()[0]
             current = self._state(db, item)["value"]
-        result = self.set(item.name, row["old"], origin="撤销")
-        with self.store.connect() as db:
+            if latest != row["id"] or current != row["new"]:
+                raise UserError("这项配置已变化，请重新查看最新变更。")
+            previous = self._validate(item, row["old"])
+            changed = self._set_plain(db, item, previous, current, "撤销")
             db.execute("DELETE FROM config_change WHERE id=?", (row["id"],))
-            db.execute(
-                "INSERT INTO config_change(item,origin,old,new) VALUES (?,?,?,?)",
-                (item.name, "撤销", current, row["old"]),
-            )
-        return {**result, "undone": row["id"]}
+            return {"item": item.name, "label": item.label, "changed": changed,
+                    "value": previous, "configured": bool(previous), "undone": row["id"]}

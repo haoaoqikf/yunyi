@@ -43,6 +43,7 @@ class Approval(BaseModel):
     tool_call_id: str | None = None
     task: int | None = None
     permission: str | None = None
+    executor: Literal["claude", "codex"] | None = None
     executor_options: list[ExecutorOption] | None = None
 
 
@@ -107,7 +108,7 @@ class FileCard(BaseModel):
 
     name: str
     path: str
-    size: int = 0
+    size: int | None = Field(default=None, ge=0)
     state: str = "就绪"
     reveal: bool = False
 
@@ -137,6 +138,7 @@ class TrustPanel(BaseModel):
     capabilities: list[TrustCapability]
     task: int | None = None
     directory: str | None = None
+    executor: Literal["claude", "codex"] | None = None
     standalone: bool | None = None
 
 
@@ -183,7 +185,7 @@ def payload_of(kind, value):
     if model is None:
         raise UserError("这个交互类型尚未登记。")
     try:
-        return model.model_validate(value).model_dump()
+        return model.model_validate(value).model_dump(exclude_none=kind == "file")
     except ValidationError as exc:
         raise UserError("交互内容不符合该类型的要求。") from exc
 
@@ -469,6 +471,12 @@ class Surfaces:
 
     def actions(self, row, pending=()):
         """能否操作只取决于权威状态；界面只渲染这里返回的列表。"""
+        # 已交付文件卡是保留的只读入口，不是待用户决定的确认。
+        if row["kind"] == "file":
+            payload = json.loads(row["payload"] or "{}")
+            if row["origin"] == "file-delivery" and payload.get("reveal"):
+                return [{"id": "reveal", "style": PRIMARY}]
+            return []
         if row["state"] != PENDING:
             return []
         if row["kind"] == "run":
@@ -489,10 +497,6 @@ class Surfaces:
             ):
                 return []
             actions = actions[:len(json.loads(row["payload"])["choices"])]
-        if row["kind"] == "file" and (
-            row["origin"] != "file-delivery" or not json.loads(row["payload"]).get("reveal")
-        ):
-            return []
         if row["kind"] == "approval":
             options = json.loads(row["payload"]).get("executor_options")
             if options is not None:

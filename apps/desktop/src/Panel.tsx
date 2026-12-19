@@ -1,3 +1,4 @@
+import { ActionMenu } from "./design-system/components/ActionMenu";
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 /** 面板外壳：标题、重置、脚注，以及焦点上送。 */
@@ -64,12 +65,13 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
 }) {
   const { values, scope, changed, reset, selection, select, interaction } = usePanel();
   const expand = useContext(PanelExpandContext);
-  const publish = usePanelFocus();
+  const focus = usePanelFocus();
   const published = useRef(false);
   const handledInteraction = useRef(0);
   const isStatic = !part.state.length && !part.computed.length;
   const dense = part.layout.type === "diagram" && part.layout.flowLanes == null && part.layout.nodes.length > 8;
   const [showFull, setShowFull] = useState(false);
+  const inlineDiagram = useRef<HTMLDivElement>(null);
   const key = messageId !== undefined && messageId > 0 ? panelKey(messageId, part.title, block) : undefined;
   const opened = expand?.open;
   const expanded = preview || Boolean(opened && key === panelKey(opened.messageId, opened.part.title, opened.block));
@@ -78,9 +80,14 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
   const figureVisible = figure !== null && !(dense && !expanded && !showFull);
   const titleFallback = (isStatic || expanded) && figureVisible && !figure.title ? part.title : undefined;
   const innerLabel = figureVisible && (figure.title === part.title || titleFallback !== undefined || (isStatic && figure.type === "chart"));
-  const showPanelExpand = canExpand && !figureVisible;
-  const expandPanel = useCallback(() => {
-    if (expand && messageId !== undefined && messageId > 0) expand.show(part, messageId, block);
+  const rootGroup = part.layout.type === "group" ? part.layout : null;
+  const groupOwnsTitle = rootGroup?.title === part.title;
+  const showPanelExpand = canExpand && !figureVisible
+    && !(rootGroup && rootGroup.children.every(child => child.type === "text"))
+    && !(part.layout.type === "row" && part.layout.children.every(child =>
+      child.type === "group" && child.children.every(item => item.type === "text")));
+  const expandPanel = useCallback((trigger?: HTMLButtonElement | null) => {
+    if (expand && messageId !== undefined && messageId > 0) expand.show(part, messageId, block, trigger);
   }, [expand, messageId, part, block]);
 
   const metrics = useMemo(() => {
@@ -93,19 +100,21 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
     [part, values, selection],
   );
   useEffect(() => {
-    if (!publishFocus || publish === null || messageId === undefined || messageId <= 0) return;
-    if (handledInteraction.current === interaction) return;
+    if (!publishFocus || focus === null || messageId === undefined || messageId <= 0) return;
+    if (handledInteraction.current === interaction.id || interaction.focusRevision !== focus.revision()) return;
     if (!changed && selection === null) {
       // 参数还在默认值且没有选中项时，不应把焦点挂在输入框上。
-      handledInteraction.current = interaction;
-      if (published.current) publish(null);
+      handledInteraction.current = interaction.id;
+      if (published.current) focus.publish(null);
       published.current = false;
       return;
     }
     const timer = window.setTimeout(() => {
-      handledInteraction.current = interaction;
+      handledInteraction.current = interaction.id;
+      // A clear or submit after the interaction wins, without altering the panel itself.
+      if (interaction.focusRevision !== focus.revision()) return;
       published.current = true;
-      publish({
+      focus.publish({
         message: messageId,
         block,
         title: part.title,
@@ -116,23 +125,26 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
       });
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [publishFocus, publish, messageId, block, part.title, values, metrics, selection, label, changed, interaction]);
+  }, [publishFocus, focus, messageId, block, part.title, values, metrics, selection, label, changed, interaction]);
 
   return (
     <SelectionContext.Provider value={{ selection, select: point => { select(point); onSelect?.(point); } }}>
-      <FigureActionsContext.Provider value={canExpand && figureVisible && key ? { show: expandPanel, key } : null}>
+      <FigureActionsContext.Provider value={canExpand && figureVisible && key ? { show: expandPanel, key, label: figure?.type === "diagram" ? "展开图解" : "展开图表" } : null}>
       <FigureTitleContext.Provider value={titleFallback}>
       <FigurePreviewContext.Provider value={expanded && figure !== null}>
       <PanelPreviewContext.Provider value={expanded}>
-      <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}>
-        {(!innerLabel || showPanelExpand || !isStatic) && <header className="panel-head">
-          {!innerLabel && <h3>{part.title}</h3>}
+      <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}
+        data-card-subject={isStatic && ["chart","diagram","matrix","table","metric"].includes(part.layout.type) || undefined}>
+        {((!innerLabel && !groupOwnsTitle) || showPanelExpand || !isStatic) && <header className="panel-head">
+          {!innerLabel && !groupOwnsTitle && <h3>{part.title}</h3>}
           <div className="panel-actions">
-            {showPanelExpand && (
+            {showPanelExpand && figure?.type === "diagram" && <ActionMenu label="图形选项" previewKey={key}
+              actions={[{id:"expand",label:"展开图解",run:expandPanel,transferFocus:true}]} />}
+            {showPanelExpand && figure?.type !== "diagram" && (
               <Button variant="bare"
                 type="button"
                 className="quiet" data-preview-trigger={key}
-                onClick={expandPanel}
+                onClick={event => expandPanel(event.currentTarget)}
               >
                 展开
               </Button>
@@ -146,9 +158,13 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
             </Button>}
           </div>
         </header>}
-        <div className="panel-body">
+        <div className="panel-body" ref={inlineDiagram} tabIndex={dense ? -1 : undefined}
+          role={dense ? "group" : undefined} aria-label={dense ? part.title : undefined}>
           {dense && !expanded && !showFull ? (
-            <Button variant="bare" type="button" className="quiet" onClick={() => setShowFull(true)}>在对话中展开图</Button>
+            <Button variant="bare" type="button" className="quiet" onClick={event => {
+              if (event.detail === 0) inlineDiagram.current?.focus({preventScroll:true});
+              setShowFull(true);
+            }}>在对话中展开图</Button>
           ) : <PanelLayout root={part.layout} />}
 
         </div>
@@ -178,11 +194,13 @@ export function PanelCard({
   side = false,
   inProgress = false,
   onSelect,
+  boundPeriod = false,
 }: {
   part: Panel;
   messageId?: number;
   block?: number;
   side?: boolean;
+  boundPeriod?: boolean;
   inProgress?: boolean;
   onSelect?: (point: PanelSelection) => void;
 }) {
@@ -193,7 +211,7 @@ export function PanelCard({
   return (
     <DiagramProgress.Provider value={inProgress}>
     <PanelRuntimeProvider panel={part} storageKey={storageKey}>
-      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side} preview={side} onSelect={onSelect} />
+      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side && !boundPeriod} preview={side} onSelect={onSelect} />
     </PanelRuntimeProvider>
     </DiagramProgress.Provider>
   );

@@ -168,7 +168,8 @@ pub async fn core_request(
         return rx.await.map_err(|_| "与核心的连接已断开".to_owned());
     }
     let wait_seconds = match request["method"].as_str() {
-        Some("provider.test") => 240,
+        Some("provider.test" | "acp.probe") => 240,
+        Some("acp.install") => 420,
         Some("status") => 12,
         _ => 120,
     };

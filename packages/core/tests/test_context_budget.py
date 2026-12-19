@@ -52,6 +52,39 @@ def test_later_truncation_preserves_the_delivered_chart(tmp_path, vault):
             assert db.execute("SELECT COUNT(*) FROM agent_step WHERE title='deliver_visual' AND kind='tool'").fetchone()[0] == 1
 
 
+def test_context_exhaustion_after_valid_chart_keeps_it_visible(tmp_path, vault, monkeypatch):
+    from pydantic_ai.exceptions import UsageLimitExceeded
+    from pydantic_ai.messages import ModelRequest, ToolReturnPart
+    from yunyi_core.agent.models import BudgetedModel
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda self: None)
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    original = BudgetedModel.count_tokens
+
+    async def count(model, messages, *args, **kwargs):
+        if any(isinstance(part, ToolReturnPart) and part.tool_name == "deliver_visual"
+               for msg in messages if isinstance(msg, ModelRequest) for part in msg.parts):
+            raise UsageLimitExceeded("模拟后续推理已占满窗口")
+        return await original(model, messages, *args, **kwargs)
+
+    monkeypatch.setattr(BudgetedModel, "count_tokens", count)
+    chart = {"kind": "tool", "name": "deliver_visual", "args": {
+        "title": "订单", "layout": {"type": "chart", "kind": "bar", "title": "订单",
+                                   "x": {"label": "周"}, "y": {"label": "单"},
+                                   "categories": ["第一周", "第二周"],
+                                   "series": [{"label": "订单", "values": [3, 5]}]},
+    }}
+    # 32K still uses a continuing function tool; 8K has a terminal output.
+    with harness(tmp_path, vault, steps=[chart], context_window=32768) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send("订单第一周 3 单，第二周 5 单；看看变化。")
+        reply = app.timeline()["messages"][-1]
+        assert "上下文容量" in reply["body"]
+        assert reply["detail"]["components"][0]["layout"]["series"][0]["values"] == [3, 5]
+        assert sum(bool(entry["body"].get("stream")) for entry in provider.requests) == 1
+
+
 def test_shared_comparison_data_validates_each_chart(tmp_path, vault):
     charts = [
         {"title": "营收", "kind": "bar", "unit": "亿元", "series": [{"label": "甲", "values": [5, None, 9]}]},
@@ -290,3 +323,64 @@ def test_full_memory_document_preserves_revision(store):
         assert version(db) == 2
         revision = db.execute("SELECT source,rule FROM memory_revision").fetchone()
         assert tuple(revision) == (first, "周报目标")
+
+
+@pytest.mark.parametrize("window", [8192, 32768])
+@pytest.mark.parametrize("valid", [True, False])
+def test_small_model_can_choose_a_checked_chart_without_being_asked(tmp_path, vault, monkeypatch, window, valid):
+    import json
+
+    from yunyi_core.service import Service
+
+    monkeypatch.setattr(Service, "start_polling", lambda self: None)
+    monkeypatch.setattr(Service, "_cognition_pass", lambda self: None)
+    layout = {
+        "type": "chart", "kind": "line", "title": "两组变化",
+        "x": {"label": "年度"}, "y": {"label": "数值"},
+        "categories": ["2022", "2023"],
+        "series": [{"label": "甲", "values": [10, 15] if valid else [10, 15, 20]},
+                   {"label": "乙", "values": [20, 25]}],
+    }
+    args = {"title": "两组变化", "layout": layout}
+    if window == 8192:
+        args["summary"] = "以上是对照结果。"
+    steps = [{"kind": "tool", "name": "deliver_visual", "args": args},
+             {"kind": "text", "text": "以上是对照结果。"}]
+    with harness(tmp_path, vault, steps=steps, context_window=window) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.handlers["chat.send"](text="比较甲乙两组，甲在2022年是10、2023年是15，乙分别是20和25。")
+        wire = [row["body"] for row in provider.requests if row["body"].get("stream")]
+        assert len(wire) == (1 if window == 8192 and valid else 2)
+        tool = next(tool["function"] for tool in wire[0]["tools"] if tool["function"]["name"] == "deliver_visual")
+        expected_fields = {"title", "layout", "summary"} if window == 8192 else {"title", "layout"}
+        assert set(tool["parameters"]["properties"]) == expected_fields
+        assert any(t["function"]["name"] == "read_history" for t in wire[0]["tools"])
+        assert len(json.dumps(tool, ensure_ascii=False).encode()) < 1000
+        reply = app.handlers["timeline"]()["messages"][-1]
+        assert "以上是对照结果。" in reply["body"]
+        parts = reply["detail"].get("components", [])
+        assert bool(parts) is valid
+        if valid:
+            assert parts[0]["layout"]["series"][0]["values"] == [10, 15]
+        else:
+            retry_messages = json.dumps(wire[1]["messages"], ensure_ascii=False)
+            assert "已校验并交付" not in retry_messages
+            if window == 8192:
+                assert "统计图未通过校验" in retry_messages
+
+
+def test_budget_counts_duplicate_standing_instructions_only_once():
+    from pydantic_ai.messages import ModelRequest, SystemPromptPart, UserPromptPart
+    from yunyi_core.agent.models import message_bytes
+
+    first = "长期指令" * 1000
+    other = "不同指令" * 1000
+    latest = ModelRequest(parts=[UserPromptPart("第二问")], instructions=first)
+    payload = [UserPromptPart("第一问"), SystemPromptPart("前段独立系统提示仍要计费")]
+    duplicate = message_bytes([ModelRequest(parts=payload, instructions=first), latest])
+    unique = message_bytes([ModelRequest(parts=payload, instructions=other), latest])
+    assert unique - duplicate >= len(first.encode())
+    without_inline_system = message_bytes([
+        ModelRequest(parts=payload[:1], instructions=first), latest,
+    ])
+    assert duplicate > without_inline_system

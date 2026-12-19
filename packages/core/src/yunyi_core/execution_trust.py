@@ -15,7 +15,7 @@ CAPABILITIES = {
     "files": (1, "本地文件", "在已配置的目录内读取、编辑及移入回收站。"),
     "terminal": (1, "PowerShell", "以当前 Windows 用户权限运行命令，可访问工作目录以外的资源。"),
     "background": (1, "后台任务", "运行已登记脚本，使用当前 Windows 用户权限。"),
-    "delegation": (1, "Claude Code 委托", "发起委托，执行器使用自身权限配置。"),
+    "delegation": (1, "本地执行器委托", "发起委托，执行器使用自身权限配置。"),
 }
 
 

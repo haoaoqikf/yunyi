@@ -79,7 +79,7 @@ async function composition(page) {
   await sideBySide(revenue,orders);
   const tableBlock = overview.locator(".panel-table").filter({has:page.getByRole("table",{name:"渠道明细"})});
   await sideBySide(mix,tableBlock);
-  await mix.getByText("自营", {exact:true}).waitFor(); // 配色必须能对应到可见的分类
+  await mix.getByRole("button", {name:"自营", exact:true}).waitFor(); // 配色必须能对应到可见的分类
   const regions = await overview.locator(".panel-grid").evaluateAll(grids =>
     grids.map(grid => getComputedStyle(grid).gridTemplateColumns.split(" ").length));
   assert.deepEqual(regions,[3,2],"数值仍按三列，图表与数据表实际占满两列");
@@ -87,7 +87,7 @@ async function composition(page) {
   const setting = experiment.getByRole("region",{name:"试算参数"});
   assert((await box(slider)).y-(await box(setting)).y<86,"控件紧跟参数标题");
   assert.equal(await overview.getByRole("button",{name:"展开"}).count(),1);
-  assert.equal(await overview.getByRole("button",{name:"查看明细"}).count(),0);
+  assert.equal(await overview.getByRole("button",{name:"展开图表"}).count(),0);
 
   await table.getByRole("button",{name:"金额（万元）"}).click();
   assert.match(await table.getByRole("row").nth(1).innerText(), /其他/);
@@ -98,7 +98,7 @@ async function composition(page) {
   const predicted = experiment.getByRole("figure",{name:"接下来六个月的新增收入"});
   const options = predicted.getByRole("button", {name:"图表选项", exact:true});
   const menu = page.getByRole("menu");
-  const data = menu.getByRole("menuitemcheckbox", {name:"数据", exact:true});
+  const data = menu.getByRole("menuitemcheckbox", {name:"查看数据", exact:true});
   await options.press("ArrowDown");
   const {x,y,width,height} = await box(menu);
   const viewportSize = page.viewportSize();
@@ -227,7 +227,9 @@ async function composition(page) {
     const thread = document.querySelector(".thread");
     const top = thread.getBoundingClientRect().top;
     const first = Array.from(thread.querySelectorAll("article[id^=msg-]")).find(el => el.getBoundingClientRect().bottom > top);
-    return first?.id === id && Math.abs(first.getBoundingClientRect().top - top - offset) <= 1;
+    // Capture rounds to a CSS pixel; after resize, browser subpixel
+    // layout can round the same anchor to the neighbouring pixel.
+    return first?.id === id && Math.abs(Math.round(first.getBoundingClientRect().top - top) - offset) <= 1;
   }, before);
   assert.equal((await anchor())[0],before[0],"关闭后恢复原消息与线程内偏移");
   assert(await trigger.evaluate(el => el === document.activeElement));

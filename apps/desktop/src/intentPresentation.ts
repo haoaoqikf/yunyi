@@ -11,17 +11,18 @@ export function latestQuestion(messages: ChatMessage[], after = 0, includeNaviga
 
 // Both reading and transcript use the same message renderer and records.
 // Bound the live reading scene to the current turn and independently streaming turns.
-export type SubmittedIntent = { text: string; after: number; previous?: number };
+export type SubmittedIntent = { text: string; after: number; previous?: number; question?: number };
 
 export function foregroundQuestion(messages: ChatMessage[], submitted?: SubmittedIntent) {
   if (!submitted) return latestQuestion(messages, 0, false);
-  return messages.find(m => m.role === "用户" && m.id > submitted.after && m.body === submitted.text)
+  return messages.find(m => m.role === "用户" && m.id > submitted.after && !m.detail.navigation
+    && (submitted.question === undefined ? !m.body_preview && m.body === submitted.text : m.id === submitted.question))
     ?? messages.find(m => m.role === "用户" && m.id === submitted.previous);
 }
 
 export function readingMessages(messages: ChatMessage[], contextMessage?: number, intent?: SubmittedIntent) {
   const latest = foregroundQuestion(messages, intent);
-  if (!latest) return messages.filter(message => message.role !== "用户").slice(-1);
+  if (!latest) return messages.filter(message => message.role !== "用户" && !message.detail.workspace_view).slice(-1);
   const ids = new Set([latest.id]);
   if (contextMessage !== undefined) {
     const associated = messages.find(message => message.id === contextMessage);
@@ -35,7 +36,8 @@ export function decidePresentation(result: ChatSendResult, current: { structured
   if (result.locate_message !== undefined) return { kind: "locate", id: result.locate_message } as const;
   if (result.workspace_view === "compare_results" || result.workspace_view === "stack_results")
     return { kind: "composition", scope: result.workspace_scope, arrangement: result.workspace_view === "compare_results" ? "compare" : "flow" } as const;
-  if (result.workspace_view) return { kind: "utility", view: result.workspace_view } as const;
+  if (result.workspace_view === "extend_current") return { kind: "extend" } as const;
+  if (result.workspace_view) return { kind: "utility", view: result.workspace_view, query: result.workspace_history_query ?? "" } as const;
   if (result.presentation) return { kind: "panel" } as const;
   if (result.structured && result.structured !== current.structured)
     return { kind: "workspace", task: { kind: "structured", id: result.structured } } as const;

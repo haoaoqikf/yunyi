@@ -11,6 +11,7 @@ import { Button } from "./design-system/components/Button";
 import { Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
 import { CsvLocationMap, type CsvGeography } from "./CsvLocationMap";
+import { CompactTableRecord, tableSummaryColumn } from "./Table";
 import { useResourceUrl } from "./resource";
 import "./structured-workspace.css";
 
@@ -59,18 +60,54 @@ const csvLabels = {
   filter: "筛选列", equals: "等于", group: "按列分组", value: "汇总数值列", subtract: "逐行减去", target: "对照列", bucket: "时间窗口", currencyUnit: "显示金额单位",
 } as const;
 
+function CsvResultRecords({ snapshot, selected, onInspect, onAction }: {
+  snapshot: StructuredSnapshot;
+  selected?: string | null;
+  onInspect: (key: string) => void;
+  onAction: StructuredAction;
+}) {
+  const [first, ...rest] = snapshot.columns;
+  if (!first) return null;
+  const metric = rest.find(col => col.key === "value")
+    ?? rest[tableSummaryColumn(rest, snapshot.rows.map(row =>
+      rest.map(col => String(row.values[col.key] ?? "—"))), 0)];
+  return <section className="structured-csv-records compact-table-records" aria-label="分析结果">
+    {metric && <div className="compact-table-controls structured-csv-record-heading">
+      <span>{first.label}</span><p className="compact-table-metric-heading">{metric.label}</p>
+    </div>}
+    <ol>{snapshot.rows.map(row => {
+      const value = (key: string) => String(row.values[key] ?? "—");
+      const locator = row.evidence[0]?.locator;
+      return <li key={row.key}>
+        <CompactTableRecord selected={selected === row.key}
+          title={`${locator ? locator + " · " : ""}${first.label}：${value(first.key)}`}
+          metric={metric && {label:metric.label, value:value(metric.key)}}
+          fields={rest.map(column => ({label:column.label, value:value(column.key)}))}>
+          <Button variant="quiet" aria-pressed={selected === row.key} disabled={!row.evidence.length}
+            onClick={() => onInspect(row.key)}>核对</Button>
+          {snapshot.controls?.filter(entry => entry.rowKey === row.key).map((entry, i) =>
+            <Button key={i} variant="quiet" onClick={() => onAction(entry.id, entry.payload)}>{entry.label}</Button>)}
+        </CompactTableRecord>
+      </li>;
+    })}</ol>
+  </section>;
+}
+
 function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; action: StructuredAction }) {
   const columns = snapshot.state?.csv?.columns ?? [];
   const settings = Object.fromEntries(csvFields.map(key => [key, snapshot.selection?.[key] ?? ""])) as CsvSelection;
   const [edit, setEdit] = useState<{ version: number; fields: CsvSelection }>();
   const fields = edit?.version === snapshot.version ? edit.fields : settings;
-  const busy = snapshot.status === "loading";
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
+  const busy = pending || snapshot.status === "loading";
+  const unchanged = csvFields.every(key => fields[key] === settings[key]);
   const isCurrency = (name: string) => /[(（](万元|元)[)）]$/u.test(name);
   const eligible = (value: CsvSelection) => Boolean(value.value) && [value.value, value.subtract, value.target].filter(Boolean).every(isCurrency);
   function change(key: keyof CsvSelection, value: string) {
     const next = { ...fields, [key]: value };
     if (key === "value" && !value) Object.assign(next, { group: "", subtract: "", target: "", bucket: "" });
-    if (key === "filter" && !value) next.equals = "";
+    if (key === "filter" && value !== fields.filter) next.equals = "";
     if (key === "group" && !value) next.bucket = "";
     if (key === "bucket" && value) Object.assign(next, { subtract: "", target: "" });
     if (!eligible(next)) next.currencyUnit = "";
@@ -85,9 +122,17 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
     </label>;
   }
   return <Disclosure className="structured-csv-controls" label={<>筛选与汇总</>}>
-    <form onSubmit={event => {
+    <form onSubmit={async event => {
       event.preventDefault();
-      action("csv_view", fields);
+      if (submitting.current || busy || columns.length === 0 || unchanged) return;
+      submitting.current = true;
+      setPending(true);
+      try {
+        await action("csv_view", fields);
+      } finally {
+        submitting.current = false;
+        setPending(false);
+      }
     }}>
       <fieldset disabled={busy || columns.length === 0}>
         <legend className="sr-only">筛选与汇总设置</legend>
@@ -110,8 +155,8 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
           </Select>
         </label>}
       </fieldset>
-      <div><Button type="submit" disabled={busy || columns.length === 0
-        || csvFields.every(key => fields[key] === settings[key])}>应用</Button>
+      <div><Button type="submit" disabled={busy || columns.length === 0 || unchanged}>应用</Button>
+        {!unchanged && <Button type="button" variant="quiet" disabled={busy} onClick={() => setEdit(undefined)}>放弃未应用修改</Button>}
         {busy && <small role="status">正在计算…</small>}
       </div>
     </form>
@@ -119,7 +164,7 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
 }
 
 type WorkspaceControl = { id: string; label: string; payload: Record<string, string>; rowKey?: string };
-export type StructuredAction = (action: string, payload: Record<string, string>) => void;
+export type StructuredAction = (action: string, payload: Record<string, string>) => void | Promise<void>;
 
 type OpenEvidence = (entry: EvidenceLocation) => void;
 
@@ -128,15 +173,15 @@ export function EvidenceDetails({ snapshot, rowKey, onOpen }: {
 }) {
   const selected = rowKey ? snapshot.rows.find(row => row.key === rowKey) : undefined;
   const occurrences = selected ? selected.evidence
-    : rowKey && snapshot.domain !== "csv" ? []
+    : rowKey ? []
     : [...(snapshot.evidence ?? []), ...snapshot.rows.flatMap(row => row.evidence), ...(snapshot.audit ?? [])];
-  const items = Array.from(new Map(occurrences.map(entry => [
+  const items = new Map(occurrences.map(entry => [
     JSON.stringify([entry.label, entry.locator, entry.page, entry.resource?.id, entry.resource?.version, entry.excerpt]), entry,
-  ])).values());
+  ] as const));
   return <section className="structured-evidence" aria-label="当前分析依据" data-task-version={snapshot.version}>
     <p>当前分析 · 第 {snapshot.version} 版</p>
-    {items.length === 0 && <p>尚无可查看的依据。</p>}
-    {items.map((entry, index) => <Disclosure key={index} label={<><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 && !entry.locator.includes(entry.sha256.slice(0, 8)) ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></>}>
+    {items.size === 0 && <p>{rowKey && !selected ? "当前结果中没有这条记录，可改选一行或查看整份依据。" : "尚无可查看的依据。"}</p>}
+    {Array.from(items, ([key, entry]) => <Disclosure key={key} label={<><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 && !entry.locator.includes(entry.sha256.slice(0, 8)) ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></>}>
       {entry.excerpt && <p>{entry.excerpt}</p>}
       {entry.resource && <Button variant="quiet" onClick={() => onOpen(entry)}>打开对应原件</Button>}
     </Disclosure>)}
@@ -197,6 +242,7 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
   evidenceVisible: boolean; evidenceRow?: string; onOpen: OpenEvidence; action: StructuredAction;
 }) {
   const heading = useId();
+  const trackEvidenceSelection = snapshot.domain === "csv" || Boolean(snapshot.geography);
   const lastComplete = useRef<{ id: number; version: number; summary: string } | undefined>(undefined);
   useLayoutEffect(() => {
     if (snapshot.status === "complete" && snapshot.summary
@@ -206,6 +252,13 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
   }, [snapshot.id, snapshot.version, snapshot.status, snapshot.summary]);
   const previous = snapshot.status === "loading" && lastComplete.current?.id === snapshot.id
     && lastComplete.current.version < snapshot.version ? lastComplete.current : undefined;
+  const [revealDetail, setRevealDetail] = useState(0);
+  const openRowEvidence = (key: string) => {
+    // Choosing the same row can still be an explicit request to show its
+    // evidence, without replacing the selected record or its expanded source.
+    setRevealDetail(value => value + 1);
+    inspect(key);
+  };
   const locationMaterial = snapshot.geography?.points.some(point => point.rowKey === evidenceRow)
     ? snapshot.rows.find(row => row.key === evidenceRow)?.evidence.find(item => item.resource?.kind === "pdf")
     : undefined;
@@ -214,7 +267,7 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
       <div><h2 id={heading}>{snapshot.title}</h2><p>第 {snapshot.version} 版</p></div>
       <Button variant="quiet" aria-pressed={evidenceVisible} onClick={() => inspect()}>{evidenceVisible ? "收起原始依据" : "查看原始依据"}</Button>
     </header>
-    <ContentComparison detailVisible={evidenceVisible} detailLabel="分析依据" selection={evidenceRow}
+    <ContentComparison detailVisible={evidenceVisible} detailLabel="分析依据" selection={evidenceRow} revealDetail={revealDetail}
       detail={<EvidenceDetails snapshot={snapshot} rowKey={evidenceRow} onOpen={onOpen} />}>
     {snapshot.summary && snapshot.status !== "loading" && <p className="structured-summary">{snapshot.summary}</p>}
     {response}
@@ -274,26 +327,18 @@ export function StructuredWorkspace({ snapshot, inspect, evidenceVisible, eviden
       }} />
     </Suspense>)}] : []),
       ...(snapshot.rows.length > 0 ? [{key:"table", content: (<div className={snapshot.domain === "csv" ? "structured-csv-results" : undefined}
-      data-many-columns={snapshot.domain === "csv" && snapshot.columns.length > 5 || undefined}>
-      {snapshot.domain === "csv" && <div className="structured-csv-records" role="region" aria-label="分析结果">
-        {snapshot.rows.map(row => {
-          const [first, ...rest] = snapshot.columns;
-          return <Disclosure key={row.key} selected={evidenceRow === row.key} label={<>{row.evidence[0]?.locator} · {first.label}：{row.values[first.key]}</>}>
-            <dl>{rest.map(column => <div key={column.key}>
-              <dt>{column.label}</dt><dd>{row.values[column.key] ?? "—"}</dd>
-            </div>)}</dl>
-            <Button variant="quiet" aria-pressed={evidenceRow === row.key} onClick={() => inspect(row.key)}>核对</Button>
-          </Disclosure>;
-        })}
-      </div>}
+      data-column-density={snapshot.domain === "csv"
+        ? snapshot.columns.length > 5 ? "wide" : snapshot.columns.length > 3 ? "medium" : "standard"
+        : undefined}>
+      {snapshot.domain === "csv" && <CsvResultRecords snapshot={snapshot} selected={evidenceRow} onInspect={openRowEvidence} onAction={action} />}
       {!(snapshot.domain === "csv" && snapshot.columns.length > 5) && <div className="structured-table-scroll" tabIndex={0} role="region" aria-label="分析结果滚动区">
       <Table aria-label="分析结果">
         <TableHeader><TableRow>{snapshot.columns.map(column => <TableHead key={column.key}>{column.label}</TableHead>)}<TableHead>原始依据</TableHead></TableRow></TableHeader>
-        <TableBody>{snapshot.rows.map(row => <TableRow key={row.key} data-selected={snapshot.geography && evidenceRow === row.key || undefined}>
+        <TableBody>{snapshot.rows.map(row => <TableRow key={row.key} data-selected={trackEvidenceSelection && evidenceRow === row.key || undefined}>
           {snapshot.columns.map((column, i) => i === 0
             ? <TableHead key={column.key} scope="row">{row.values[column.key] ?? "—"}</TableHead>
             : <TableCell key={column.key}>{row.values[column.key] ?? "—"}</TableCell>)}
-          <TableCell><Button variant="quiet" aria-pressed={snapshot.geography ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => inspect(row.key)}>核对</Button>
+          <TableCell><Button variant="quiet" aria-pressed={trackEvidenceSelection ? evidenceRow === row.key : undefined} disabled={row.evidence.length === 0} onClick={() => openRowEvidence(row.key)}>核对</Button>
               {snapshot.controls?.filter(entry => entry.rowKey === row.key).map((entry, i) =>
                 <Button key={i} variant="quiet" onClick={() => action(entry.id, entry.payload)}>{entry.label}</Button>)}
             </TableCell>

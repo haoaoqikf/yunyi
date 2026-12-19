@@ -11,7 +11,9 @@ type Props = {
   secondary: string;
   title: string;
   preview?: boolean;
+  palette?: string[];
   actions?: ReactNode;
+  insight?: ReactNode;
   onPick?: (index: number, upper: boolean) => void;
 };
 const valueFormat = new Intl.NumberFormat("zh-CN", {maximumFractionDigits: 2, minimumFractionDigits: 2});
@@ -24,7 +26,7 @@ function subscribeHeight(notify: () => void) {
 }
 
 /** 展现相同起点的确定性双系列数据，不独立计算收益或调用模型。 */
-export function TrendComparison({samples, half, unit, primary, secondary, title, preview = false, actions, onPick}: Props) {
+export function TrendComparison({samples, half, unit, primary, secondary, title, preview = false, palette, actions, onPick, insight}: Props) {
   const [width, setWidth] = useState(0);
   const [reading, setReading] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
@@ -85,6 +87,7 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
           <div><h3>{preview ? "资产增长明细" : title}</h3><p>期末资产 · {unit}</p></div>
           {actions}
         </header>
+        {insight}
         {preview && <div className="trend-preview-metrics">
           <div><span>期末差额</span><strong>{show(allGap)} <small>{unit}</small></strong></div>
           <div><span>{primary}</span><strong>{show(last.primary)} <small>{unit}</small></strong></div>
@@ -122,7 +125,7 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
           }}>
           <LineChart data={rows} categoryKey={category} variant="linear" condensed legend={false}
             height={h} yTickCount={3} showDots crosshair
-            customPalette={["var(--data-primary)", "var(--data-comparison)"]}
+            customPalette={palette ?? ["var(--data-primary)", "var(--data-comparison)"]}
             onClick={(_, index) => {
               const high = coordinate(index, 0), low = coordinate(index, 1), y = pickingY.current;
               setReading(index);
@@ -133,8 +136,8 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
         <span className="trend-axis-year" aria-hidden="true">年</span>
       </div>
         <dl className="trend-values" aria-label={reading === null ? "期末数据" : `第 ${current.year} 年数据`}>
-          <div><dt><i aria-hidden="true" />{primary}</dt><dd>{show(current.primary)}<small>{unit}</small></dd></div>
-          <div><dt><i aria-hidden="true" />{secondary}</dt><dd>{show(current.secondary)}<small>{unit}</small></dd></div>
+          <div><dt><i aria-hidden="true" style={palette?.[0] ? {backgroundColor:palette[0]} : undefined} />{primary}</dt><dd>{show(current.primary)}<small>{unit}</small></dd></div>
+          <div><dt><i aria-hidden="true" style={palette?.[1] ? {backgroundColor:palette[1]} : undefined} />{secondary}</dt><dd>{show(current.secondary)}<small>{unit}</small></dd></div>
         </dl>
       </div>
       <aside className="trend-insight" aria-label="核心洞察">

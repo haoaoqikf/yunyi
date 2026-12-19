@@ -1,14 +1,20 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
+import type { Components } from "react-markdown";
 const TableResource = lazy(() => import("./TableResource").then(module => ({default: module.TableResource})));
 const Markdown = lazy(() => import("react-markdown"));
 import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import { WebLink } from "./webLink";
-import { allowUrl, injectViewParams, useResourceText, useResourceUrl } from "./resource";
+import { allowUrl, injectViewParams, resourceKey, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 import { useVideoPosition } from "./useVideoPosition";
+
+const documentMarkdownComponents: Components = {
+  a: ({ node: _node, href, children, ...link }) => <WebLink {...link} href={href}>{children}</WebLink>,
+};
+
 export function ResourceContent({ resource, active = true, tableMonths }: { resource: ResourceReference; active?: boolean; tableMonths?: number }) {
   const [attempt, setAttempt] = useState(0);
   const content = useRef<HTMLDivElement>(null);
@@ -19,7 +25,7 @@ export function ResourceContent({ resource, active = true, tableMonths }: { reso
   }
   return (
     <div ref={content} className="resource-content" role="region" aria-label="资源预览内容" tabIndex={-1}>
-      <ResourceView key={attempt} resource={resource} onRetry={retry} active={active} tableMonths={tableMonths} />
+      <ResourceView key={resourceKey(resource) + ":" + attempt} resource={resource} onRetry={retry} active={active} tableMonths={tableMonths} />
     </div>
   );
 }
@@ -60,18 +66,29 @@ function ResourceView({ resource, onRetry, active, tableMonths }: {
 
 function ImageView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
   const { url, error } = useResourceUrl(resource);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomWidth, setZoomWidth] = useState<number>();
+  const zoomed = zoomWidth !== undefined;
+  const image = useRef<HTMLImageElement>(null);
   const [broken, setBroken] = useState(false);
-  if (error || broken) return <Failure text={error ?? "图片无法解码，文件可能已损坏。"} onRetry={onRetry} />;
+  if (error || broken) return <Failure text={error ?? "图片无法解码，文件可能已损坏。"} onRetry={onRetry}
+    alternative={url && <a href={url} download={resource.name}>下载原图</a>} />;
   if (!url) return <Loading text="正在加载图片…" />;
   return (
     <Button variant="bare"
       type="button"
       className={`image-view${zoomed ? " zoomed" : ""}`}
-      onClick={() => setZoomed((value) => !value)}
+      onClick={() => {
+        if (zoomed) { setZoomWidth(undefined); return; }
+        const img = image.current;
+        if (!img?.naturalWidth) return;
+        const fitted = img.getBoundingClientRect().width;
+        // Oversized images return to native pixels; already-fitted small
+        // images need an explicit enlargement for Zoom to have an effect.
+        setZoomWidth(img.naturalWidth > fitted + 1 ? img.naturalWidth : Math.ceil(fitted * 2));
+      }}
       aria-label={zoomed ? "还原图片大小" : "放大图片"}
     >
-      <img src={url} alt={resource.name} onError={() => setBroken(true)} />
+      <img ref={image} src={url} alt={resource.name} style={zoomed ? {width:zoomWidth, height:"auto"} : undefined} onError={() => setBroken(true)} />
     </Button>
   );
 }
@@ -113,8 +130,21 @@ function VideoView({ resource, onRetry, active }: { resource: ResourceReference;
 function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: () => void }) {
   const { url, error } = useResourceUrl(resource);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const pageScroller = useRef<HTMLDivElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => readViewState(resource).page ?? 1);
+  const [renderedPage, setRenderedPage] = useState<number | null>(null);
+  const initialPosition = useRef(readViewState(resource).pdfPosition);
+  const [pageFailure, setPageFailure] = useState<{ page: number; scale: number }>();
+  useLayoutEffect(() => {
+    // Start a newly painted page at its top. Zoom only repaints the same
+    // page, and reopening the preserved preview does not change its page.
+    if (renderedPage === null || !pageScroller.current) return;
+    const saved = initialPosition.current;
+    initialPosition.current = undefined;
+    pageScroller.current.scrollTop = saved?.page === renderedPage ? saved.top : 0;
+    pageScroller.current.scrollLeft = saved?.page === renderedPage ? saved.left : 0;
+  }, [renderedPage]);
   useEffect(() => subscribePdfPage(resource, target => {
     setPage(document ? Math.min(target, document.numPages) : target);
   }), [resource, document]);
@@ -181,8 +211,10 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
       visible.height = next.height;
       visible.style.width = `${Math.floor(viewport.width / ratio)}px`;
       visible.getContext("2d")!.drawImage(next, 0, 0);
+      setPageFailure(undefined);
+      setRenderedPage(target);
     }).catch(() => {
-      if (active) setFailure("这一页无法显示。");
+      if (active) setPageFailure({ page: target, scale });
     });
     saveViewState(resource, { page: target, zoom: scale });
     return () => {
@@ -205,17 +237,30 @@ function PdfView({ resource, onRetry }: { resource: ResourceReference; onRetry: 
       </div>
     );
   }
+  // The page selector can advance before the worker supplies its image. Never
+  // show pixels from the previous page together with the new page's identity.
+  const failedPage = pageFailure?.page === page && pageFailure.scale === scale;
+  const loadingPage = renderedPage !== page && !failedPage;
   return (
     <div className="pdf-view">
-      <div className="pdf-canvas">
-        <canvas ref={canvas} aria-label={resource.name} />
+      <div ref={pageScroller} className="pdf-canvas" aria-busy={loadingPage}
+        onScroll={(event) => {
+          if (!loadingPage && !failedPage) saveViewState(resource, { pdfPosition: {
+            page, top: Math.max(0, event.currentTarget.scrollTop), left: Math.max(0, event.currentTarget.scrollLeft),
+          } });
+        }}>
+        <canvas ref={canvas} aria-label={resource.name} aria-hidden={loadingPage || failedPage}
+          style={failedPage ? {display:"none"} : {visibility: loadingPage ? "hidden" : undefined}} />
+        {failedPage && <Failure text={`第 ${page} 页无法显示，可翻页、重试或下载原件。`}
+          onRetry={onRetry} retryLabel="重试本页" />}
       </div>
       <div className="pdf-toolbar">
         <Button variant="bare" type="button" className="quiet" aria-label="上一页" disabled={page <= 1}
           onClick={() => setPage((value) => Math.max(1, value - 1))}>
           <ChevronLeft size={16} aria-hidden="true" />
         </Button>
-        <span>{document ? `${page} / ${document.numPages}` : "加载中…"}</span>
+        <span role="status">{!document ? "加载中…" : failedPage ? `第 ${page} 页 / 共 ${document.numPages} 页` : loadingPage
+          ? `正在加载第 ${page} 页…` : `${page} / ${document.numPages}`}</span>
         <Button variant="bare" type="button" className="quiet" aria-label="下一页" disabled={!document || page >= document.numPages}
           onClick={() => setPage((value) => Math.min(document?.numPages ?? value, value + 1))}>
           <ChevronRight size={16} aria-hidden="true" />
@@ -387,20 +432,23 @@ function TextView({ resource, onRetry, markdown }: {
 }) {
   // Display and download from the same registered version, without reencoding its bytes.
   const { url, error: urlError } = useResourceUrl(resource);
-  const [view, setView] = useState<{ source: string; text?: string; error?: string }>();
+  const [view, setView] = useState<{ source: string; text?: string; error?: string; downloadOnly?: boolean }>();
   useEffect(() => {
     if (!url) return;
     const controller = new AbortController();
-    void fetch(url, { signal: controller.signal }).then(response => {
+    void fetch(url, { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error("资源当前不可读取。");
-      return response.text();
-    }).then(text => {
-      if (!controller.signal.aborted) setView({ source: url, text });
+      const type = (response.headers.get("Content-Type") ?? "").split(";")[0].trim().toLowerCase();
+      const knownText = resource.kind === "code" || /\.(?:txt|md|markdown|log|ini|cfg|rst)$/i.test(resource.name)
+        || /^(?:text\/|application\/(?:json|xml|javascript|x-yaml)$)/.test(type);
+      return knownText ? { source: url, text: await response.text() } : { source: url, downloadOnly: true };
+    }).then(result => {
+      if (!controller.signal.aborted) setView(result);
     }).catch(() => {
       if (!controller.signal.aborted) setView({ source: url, error: "资源当前不可读取。" });
     });
     return () => controller.abort();
-  }, [url]);
+  }, [url, resource.kind, resource.name]);
   const text = view?.source === url ? view?.text : undefined;
   const error = urlError ?? (view?.source === url ? view?.error : undefined);
   const scroller = useRef<HTMLDivElement>(null);
@@ -422,9 +470,24 @@ function TextView({ resource, onRetry, markdown }: {
     // Scroll only the preview, not the conversation that supplied the citation.
     const top = marker.getBoundingClientRect().top - container.getBoundingClientRect().top;
     container.scrollTop += top - 12;
-    marker.focus({ preventScroll: true });
-  }, [text, citation?.ticket]);
+    // Let the enclosing preview assign its entry focus first, including
+    // when a cached file paints the cited paragraph in the same layout pass.
+    const frame = requestAnimationFrame(() => {
+      const active = window.document.activeElement;
+      const preview = container.closest(".resource-panel");
+      // A delayed file read must not override focus moved to another control.
+      if (!container.closest("[hidden], [inert]") && (active === window.document.body
+          || preview?.contains(active)
+          || active?.closest("[data-preview-trigger]")?.getAttribute("data-preview-trigger") === resourceKey(resource)))
+        marker.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [text, citation?.ticket, resource.id, resource.version]);
   if (error) return <Failure text={error} onRetry={onRetry} />;
+  if (url && view?.source === url && view.downloadOnly) return <div className="resource-failure">
+    <p role="status">此格式无法在云仪中预览，可下载原文件。</p>
+    <a href={url} download={resource.name}>下载原文件</a>
+  </div>;
   if (text === undefined) return <Loading text="正在加载内容…" />;
   return (
     <>
@@ -436,11 +499,7 @@ function TextView({ resource, onRetry, markdown }: {
         {markdown ? (
           <div className="body markdown">
             <Suspense fallback={<pre>{text}</pre>}>
-              <Markdown skipHtml urlTransform={allowUrl} components={{
-                a: ({ node: _node, href, children, ...link }) => (
-                  <WebLink {...link} href={href}>{children}</WebLink>
-                ),
-              }}>{text}</Markdown>
+              <Markdown skipHtml urlTransform={allowUrl} components={documentMarkdownComponents}>{text}</Markdown>
             </Suspense>
           </div>
         ) : (

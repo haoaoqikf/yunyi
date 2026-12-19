@@ -14,8 +14,11 @@ from .agent.trust import RULES_SETTING, TRASH_OPERATION
 from . import work_scene
 from . import basic_memory, checkpoints, memory_learning, task_board, workspace_history
 from .config import Config
-from .conversation import Conversation, locate, timeline
-from .delegation import Delegations
+from .conversation import Conversation, compact_timeline_messages, locate, timeline
+from .composer_input import validate_text
+from .submission_receipts import SubmissionReceipts
+from .acp_catalog import CATALOG as ACP_EXECUTORS, default_preference, explicit_agent, explicit_request
+from .delegation import Delegations, default_executor
 from .data_workbench import DataWorkbenches
 from .supply_analysis import SupplyAnalyses
 from .errors import UserError
@@ -99,7 +102,7 @@ class Service:
             surfaces=self.surfaces,
             trust=self.trust,
             background=self.background,
-            prepare_delegation=lambda goal, item: self.tasks.prepare(goal, item=item),
+            prepare_delegation=self._prepare_agent_delegation,
             remember=lambda rule, item, question: self.chat.remember_tool(
                 rule, item, question
             ),
@@ -120,11 +123,14 @@ class Service:
         self.cognition = Thread(target=self._compact_history, daemon=True)
         self.cognition.start()
         self.cognition_wake.set()
+        self.submission_receipts = SubmissionReceipts(self.store)
         self.handlers = {
             "status": lambda: {"ready": True},
             "timeline": self.timeline,
             "history.search": self.history_search,
             "history.inspect": self.history_inspect,
+            "history.question_body": self.history_question_body,
+            "history.answer_body": self.history_answer_body,
             "runs.overview": self.runs_overview,
             "runs.inspect": self.runs_inspect,
             "background.stop_run": self.background.stop_run,
@@ -144,8 +150,11 @@ class Service:
             "background.action": self.background.action,
             "discovery.dismiss": self.dismiss_discovery,
             "chat.send": self.send,
+            "chat.submission_status": self.submission_receipts.status,
             "chat.retry": self.chat.retry,
             "chat.retry_flowchart": self.chat.retry_flowchart,
+            "chat.chart_style": self.chat.chart_style,
+            "chat.figure_layout": self.chat.figure_layout,
             "chat.stop": self.chat.stop,
             "workbench.update": self.workbenches.update,
             "workbench.get": self.workbenches.get,
@@ -160,6 +169,10 @@ class Service:
             "surface.act": self.act,
             "agent.cancel": self.cancel,
             "trust.emergency_stop": self.emergency_stop,
+            "acp.status": self.tasks.status,
+            "acp.default": self.tasks.choose_default,
+            "acp.install": self.tasks.install,
+            "acp.probe": self.tasks.probe,
             "adapter.configure": self.tasks.configure,
             "task.prepare": self.tasks.prepare,
             "task.confirm": self.confirm_delegation,
@@ -358,14 +371,14 @@ class Service:
             return self._act_executor(row, action, revision)
         if action not in ACTION_IDS.get(row["kind"], ()):
             raise UserError("这个操作无法在这里处理。")
-        if row["state"] != PENDING:
-            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
         payload = json.loads(row["payload"] or "{}")
         if row["kind"] == "file":
             if revision != row["revision"] or not self.surfaces.actions(row):
                 return {"applied": False, "surface": self.surfaces.project(row)}
             self._reveal_delivery(payload["path"])
             return {"applied": True, "surface": self.surfaces.project(row)}
+        if row["state"] != PENDING:
+            return {"applied": False, "surface": self.surfaces.project(row, self.tasks.pending_keys())}
         if row["kind"] == "decision" and row["origin"] == "high-impact":
             return self._act_high_impact(id, action, revision)
         if row["kind"] == "decision":
@@ -401,10 +414,16 @@ class Service:
             "surface": self.surfaces.project(self.surfaces.get(row["id"]), self.tasks.pending_keys()),
         }
 
-    def confirm_delegation(self, id, directory):
+    def _prepare_agent_delegation(self, goal, item, question):
+        with self.store.connect() as db:
+            row = db.execute("SELECT body FROM message WHERE id=? AND role='用户'", (question,)).fetchone()
+        target = explicit_agent(row["body"]) if row else None
+        return self.tasks.prepare(goal, item=item, executor=target or "")
+
+    def confirm_delegation(self, id, directory, executor=None):
         with self.trust_actions:
             if not self.trust.permits("delegation"):
-                path, _ = self.tasks.check_directory(directory)
+                path, _, selected = self.tasks.check_directory(directory, id, executor)
                 with self.store.connect() as db:
                     task = db.execute("SELECT item,state FROM delegation WHERE id=?", (id,)).fetchone()
                     if task is None or task["state"] not in ("等待确认", "中断", "已取消"):
@@ -412,11 +431,11 @@ class Service:
                     anchor = message(db, "委托", "等待全局执行授权。", task["item"], detail={"task": id})
                 self.surfaces.open(
                     f"trust-delegation:{id}", "execution_trust", "execution_trust", anchor,
-                    {"mode": "grant", "task": id, "directory": path, **self.trust.snapshot()},
+                    {"mode": "grant", "task": id, "directory": path, "executor": selected, **self.trust.snapshot()},
                 )
                 self.emit("timeline", {})
                 return {}
-            result = self.tasks.confirm(id, directory)
+            result = self.tasks.confirm(id, directory, executor)
             card = self.surfaces.get(f"trust-delegation:{id}")
             if card and card["state"] == PENDING:
                 self.surfaces.finish(card["id"], "已完成", "已使用当前全局授权启动委托。")
@@ -514,7 +533,7 @@ class Service:
             self.discovery.changed()
             self.poll_wake.set()
             self.surfaces.finish(id, "已完成", "已永久授权全部功能。")
-            continuation = (payload["task"], payload["directory"]) if payload.get("task") else row["run"]
+            continuation = (payload["task"], payload["directory"], payload.get("executor")) if payload.get("task") else row["run"]
             applied = True
         elif action == "revoke_all":
             self._revoke_execution(payload["revision"])
@@ -572,6 +591,8 @@ class Service:
     def _configure(self, row, payload, action, value, via):
         """配置实例的唯一写入通道：值由界面直接提交，不经过模型。"""
         with self.config.lock:
+            # 旧窗口直接提交也必须先校验表单期限，不依赖时间线刷新。
+            self.surfaces.expire_configs()
             current = self.surfaces.get(row["id"])
             if current["state"] != PENDING or current["revision"] != row["revision"]:
                 return False
@@ -592,6 +613,10 @@ class Service:
                     if item.secret
                     else "这项配置不需要安全输入。"
                 )
+            if not item.secret and row["ref"] != self.config.form_ref(item):
+                self.surfaces.finish(row["id"], "已过期", "配置已变化，请重新打开表单。")
+                self.emit("timeline", {})
+                return False
             result = self.config.set(item.name, value, origin="用户")
             body = (
                 f"已保存{item.label}。"
@@ -694,14 +719,36 @@ class Service:
         self.emit("timeline", {})
         return {"id": question, "reply_id": reply}
 
-    def send(self, text, *args, **kwargs):
-        result = self._send(text, *args, **kwargs)
+    def _memory_capacity_report(self, text, item, before):
+        with self.store.connect() as db:
+            body = basic_memory.capacity_audit(db, item, before)
+            question = message(db, "用户", text, item, detail={"memory": True, "memory_capacity_audit": True})
+            reply = message(db, "云仪", body, item, reply_to=question, detail={"memory": True})
+        self.emit("timeline", {})
+        return {"id": question, "reply_id": reply}
+
+    def send(self, text, *args, submission_id=None, **kwargs):
+        if submission_id is None:
+            result = self._send(text, *args, **kwargs)
+        else:
+            # Only plain, independent children carry a registration key. Attachments
+            # and special focused sends still use their existing paths.
+            if args or set(kwargs) - {"work_scene_id"}:
+                raise UserError("并行任务不能携带附件或界面引用。")
+            validate_text(text)
+            fingerprint = hashlib.sha256(json.dumps(
+                [text, kwargs.get("work_scene_id")], ensure_ascii=False
+            ).encode("utf-8")).hexdigest()
+            result = self.submission_receipts.submit(
+                submission_id, fingerprint, lambda: self._send(text, **kwargs)
+            )
         if result.get("id") is not None:
             self.discovery.changed()
             self.poll_wake.set()
         return result
 
     def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None, table_context=None):
+        validate_text(text)
         if table_context is not None:
             if attachments or structured_files is not None or panel_change is not None or not isinstance(table_context, dict):
                 raise UserError("请单独发送当前表格的分析请求。")
@@ -714,6 +761,7 @@ class Service:
                 "name": table["name"], "sheet": shown["sheets"][shown["sheet"]],
                 "columns": [name[:60] for name in shown["columns"][:12]], "filter": shown["filter_note"],
                 "sample": [[value[:48] for value in row[:12]] for row in shown["rows"][:16]],
+                "sample_row_starts": shown["source_rows"][:16],
                 "partial": shown["truncated"] or len(shown["rows"]) > 16 or len(shown["columns"]) > 12
                 or any(len(value) > 48 for row in shown["rows"][:16] for value in row[:12]),
             })
@@ -722,9 +770,10 @@ class Service:
                 raise UserError("一次只能调整一张面板的一个参数。")
             return self.chat.change_panel(text, panel_change)
         if structured_files is not None:
-            if attachments or not isinstance(text, str) or len(text.strip()) > 12000:
+            if attachments:
                 raise UserError("本地分析来源不能和其他附件混用，且需要有效的分析问题。")
-            return self.supply_analyses.from_chat(text, id=structured_id, files=structured_files)
+            return self.supply_analyses.from_chat(text, id=structured_id, files=structured_files,
+                                                   version=structured_version)
         scene = None
         if work_scene_id is not None:
             with self.store.connect() as db:
@@ -732,13 +781,32 @@ class Service:
         if attachments:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
             return self.chat.send(text, item, reference, focus, attachments, scene=scene)
-        if not isinstance(text, str) or len(text.strip()) > 12000:
-            return self.chat.send(text, item, reference, focus)
         intent = text.strip().rstrip("。！？?!")
+        if preference := default_preference(intent):
+            action, target = preference
+            with self.store.connect() as db:
+                if action == "status":
+                    target = default_executor(db)
+                else:
+                    save_setting(db, "acp_default_executor", target)
+                if target in ACP_EXECUTORS:
+                    response = f"编程委托默认使用 {ACP_EXECUTORS[target][0]}。"
+                elif action == "clear":
+                    response = "已清除默认执行器。下次委托时可在任务卡上选择。"
+                else:
+                    response = "还没有设置默认执行器。下次委托时可在任务卡上选择。"
+                question = message(db, "用户", text, item)
+                reply = message(db, "云仪", response, item, reply_to=question)
+            self.emit("timeline", {})
+            return {"id":question, "reply_id":reply}
+        if (scene is None and reference is None and focus is None and structured_id is None
+                and workbench_id is None and (delegation := explicit_request(intent))):
+            executor, goal = delegation
+            return self.tasks.prepare(goal, item=item, executor=executor, source_text=text)
         if DISCOVERY_VALUE_COMMAND.fullmatch(intent):
             return self._discovery_value_command(text, intent)
         if re.fullmatch(r"(?:请)?(?:根据|按)(?:这份|当前)(?:分析|结果)(?:写|生成|起草)(?:一份)?交接草稿", intent):
-            return self.supply_analyses.handoff_draft(text, structured_id)
+            return self.supply_analyses.handoff_draft(text, structured_id, version=structured_version)
         if intent == "开启全局执行授权" and not self.trust.permits("background"):
             return self._show_trust(text, "grant")
         if not re.search(r"[?？]", text) and (command := DISCOVERY_REQUEST.fullmatch(intent)):
@@ -751,6 +819,8 @@ class Service:
             return self._set_trash_confirmation(text, True)
         if intent in {"取消移入回收站的强制确认", "移入回收站前不必再确认"}:
             return self._set_trash_confirmation(text, False)
+        if (audit := basic_memory.capacity_audit_request(intent)) and reference is None:
+            return self._memory_capacity_report(text, item, int(audit[1]) if audit[1] else None)
         preference = explicit_preference(text)
         if preference:
             if reference and not item:
@@ -765,7 +835,7 @@ class Service:
             if (analysis := self.supply_analyses.from_chat(text, structured_id, version=structured_version)) is not None:
                 return analysis
         if workbench_id is not None or (item is None and reference is None and focus is None):
-            if (workbench := self.workbenches.from_chat(text, workbench_id)) is not None:
+            if (workbench := self.workbenches.from_chat(text, workbench_id, version=workbench_version)) is not None:
                 return workbench
         basis = None
         if structured_id is not None and re.match(r"^(?:请)?(?:根据|按|基于|以|用)(?:这份|当前)(?:分析|结果|工作台)", intent):
@@ -824,13 +894,36 @@ class Service:
         with self.store.connect() as db:
             return workspace_history.inspect(db, kind, id, before)
 
+    def history_question_body(self, id):
+        if type(id) is not int or not 0 < id <= 9223372036854775807:
+            raise UserError("历史提问编号无效。")
+        with self.store.connect() as db:
+            row = db.execute("SELECT body FROM message WHERE id=? AND role='用户'", (id,)).fetchone()
+        if row is None:
+            raise UserError("这条历史提问已找不到。")
+        return {"questionBody": {"id": id, "body": row["body"]}}
+
+    def history_answer_body(self, id):
+        if type(id) is not int or not 0 < id <= 9223372036854775807:
+            raise UserError("历史回答编号无效。")
+        with self.store.connect() as db:
+            row = db.execute(
+                """SELECT a.body FROM message a JOIN message q ON q.id=a.reply_to
+                   WHERE a.id=? AND a.role='云仪' AND q.role='用户'""", (id,),
+            ).fetchone()
+        if row is None:
+            raise UserError("这条历史回答已找不到。")
+        return {"answerBody": {"id": id, "body": row["body"]}}
+
     def structured_get(self, id, version=None):
         result = self.supply_analyses.get(id, version)
         with self.store.connect() as db:
             self.discovery.batch_reminders(db, result["structuredAnalyses"], historical=version is not None)
         return result
 
-    def timeline(self, at=None):
+    def timeline(self, at=None, compact=False):
+        if type(compact) is not bool:
+            raise UserError("时间线显示选项无效。")
         self._expire_trust()
         with self.config.lock:
             self.surfaces.expire_configs()
@@ -851,6 +944,8 @@ class Service:
         })
         result["workbenches"] = self.workbenches.snapshot()
         result["structuredAnalyses"] = analyses
+        if compact:
+            result["messages"] = compact_timeline_messages(result["messages"], keep_latest=at is None)
         return result
 
     def _registered_table(self, id, version):
@@ -865,7 +960,8 @@ class Service:
         return table
 
     def open_workspace_content(self, text, target=None, kind="any", placement="temporary", assist=False):
-        from .content_navigation import KINDS, PLACEMENTS, URL, category, http_url, known_targets, record, resource_view
+        from .content_navigation import (KINDS, PLACEMENTS, URL, category, category_matches,
+                                         http_url, known_targets, record, recorded_web_url, resource_view)
 
         if (not isinstance(text, str) or not 0 < len(text.strip()) <= 2048 or not isinstance(kind, str)
                 or kind not in KINDS or not isinstance(placement, str) or placement not in PLACEMENTS):
@@ -877,14 +973,20 @@ class Service:
             if target.get("kind") == "web" and set(target) in ({"kind", "url"}, {"kind", "url", "source"}):
                 url = http_url(target["url"])
                 evidence = text
+                remembered = None
                 if "source" in target:
                     if type(target["source"]) is not int or target["source"] <= 0:
                         raise UserError("网页出处无效。")
                     with self.store.connect() as db:
-                        row = db.execute("SELECT body FROM message WHERE id=? AND status='完成' AND role IN ('用户','云仪')",
-                                         (target["source"],)).fetchone()
+                        row = db.execute(
+                            "SELECT role,body,detail FROM message WHERE id=? AND status='完成' AND role IN ('用户','云仪')",
+                            (target["source"],),
+                        ).fetchone()
                     evidence = row["body"] if row else ""
-                if not url or url not in [m[0].rstrip(").]，。！？") for m in URL.finditer(evidence[:16000])]:
+                    remembered = recorded_web_url(row)
+                if not url or (url != remembered and url not in [
+                    m[0].rstrip(").]，。！？") for m in URL.finditer(evidence[:16000])
+                ]):
                     raise UserError("只能打开指令或已保存对话中明确出现的链接。")
                 selected = {"kind": "web", "url": url}
             elif target.get("kind") == "resource" and set(target) == {"kind", "id", "version"}:
@@ -893,7 +995,7 @@ class Service:
                 selected = resource_view(self.resources.metadata(target["id"], target["version"]))
             else:
                 raise UserError("打开目标无效。")
-            if kind not in ("any", category(selected)):
+            if not category_matches(kind, category(selected)):
                 raise UserError("目标类型与指令不符。")
         else:
             from .content_navigation import select

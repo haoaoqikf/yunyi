@@ -253,7 +253,7 @@ def test_send_stores_and_prepare_injects_focus(store):
         "label": "复利估算：10 年",
     }
     chat = Conversation(store, None, lambda *_: None, None)
-    chat._answer = lambda mid: None
+    chat._answer = lambda mid, _token: chat._release(mid)
     result = chat.send("如果改成 5 年呢", focus=focus)
     with store.connect() as db:
         stored = db.execute(
@@ -518,6 +518,39 @@ def test_requested_visual_retries_with_specific_validation_issue(tmp_path, vault
         part, = answer["detail"]["components"]
         assert part["layout"] == valid["layout"]
 
+@pytest.mark.parametrize(("damage", "diagnostic"), [
+    (lambda layout: layout.update(nodes=[], edges=[]), "至少需要一个节点"),
+    (lambda layout: layout.update(nodes=[], edges=[], flowLanes=2), "至少需要一个节点"),
+    (lambda layout: layout["nodes"][1].update(rank=0, lane=0), "不能重叠"),
+    (lambda layout: layout["nodes"][1].update(lane=2), "不能越界"),
+    (lambda layout: layout.pop("flowLanes"), "仅用于已声明泳道的流程图"),
+])
+def test_native_flow_repairs_missing_nodes_and_invalid_lanes(tmp_path, vault, monkeypatch, damage, diagnostic):
+    from support import harness
+    from yunyi_core.service import Service
+
+    valid = {"type": "panel", "title": "订单流转", "layout": {
+        "type": "diagram", "kind": "flow", "flowLanes": 2,
+        "nodes": [{"id": "entry", "label": "进入队列", "rank": 0, "lane": 0},
+                  {"id": "review", "label": "审核", "rank": 1, "lane": 1}],
+        "edges": [{"from": "entry", "to": "review"}],
+    }}
+    broken = copy.deepcopy(valid)
+    damage(broken["layout"])
+    steps = [{"kind": "text", "text": json.dumps({"body": "先排队，再审核。", "component": panel}, ensure_ascii=False)}
+             for panel in (broken, valid)]
+
+    monkeypatch.setattr(Service, "start_polling", lambda _: None)
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        app.discovery.changed = lambda: None
+        sent = app.handlers["chat.send"](text="用内置面板画一个流程图")["id"]
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        part, = answer["detail"]["components"]
+        assert part["layout"] == valid["layout"]
+        assert len(provider.requests) == 2
+        assert diagnostic in json.dumps(provider.requests[1]["body"], ensure_ascii=False)
+
+
 def test_requested_visual_can_follow_another_panel(tmp_path, vault):
     from support import harness
     from yunyi_core.replies import _FLOW, _SIMPLE
@@ -657,3 +690,99 @@ def test_numeric_panel_tool_builds_layout_and_retries_invalid_formula(tmp_path, 
         assert find(panel["layout"], "slider")["bind"] == "hours"
         assert find(panel["layout"], "metric")["value"]["ast"] == ["*", ["v", "hours"], 60]
         assert len(provider.requests) == 2
+
+
+@pytest.mark.parametrize("kind", ["bar", "area", "line", "mixed"])
+def test_chart_does_not_borrow_one_series_unit_for_other_series(kind):
+    node = {"type": "chart", "kind": kind, "title": "两项数据", "x": {"label": "月份"},
+            "y": {"label": "数值"}, "categories": ["一月", "二月"],
+            "series": [{"label": "费用", "unit": "元", "values": [10, 20]},
+                       {"label": "订单", "values": [2, 3]}]}
+    if kind in {"bar", "area"}:
+        node["stack"] = True
+    if kind == "mixed":
+        node["series"][0]["kind"] = "bar"
+        node["series"][1]["kind"] = "line"
+
+    def compile_node():
+        return compile({"type": "panel", "title": node["title"], "layout": node})
+
+    assert compile_node() is None
+
+    # A single unit on the axis deliberately applies to all series.
+    node["y"]["unit"] = "元"
+    assert compile_node() is not None
+
+    # The same unit declared on every series also works without an axis unit.
+    del node["y"]["unit"]
+    node["series"][1]["unit"] = "元"
+    assert compile_node() is not None
+
+    # Truly unitless charts need not supply a unit.
+    for series in node["series"]:
+        del series["unit"]
+    assert compile_node() is not None
+
+
+def test_separate_charts_in_one_panel_keep_their_distinct_axis_units():
+    def node(label, unit):
+        return {"type": "chart", "kind": "bar", "title": label, "x": {"label": "月份"},
+                "y": {"label": label, "unit": unit}, "categories": ["一月", "二月"],
+                "series": [{"label": label, "values": [10, 20]}]}
+
+    panel = compile({"type": "panel", "title": "销售规模", "layout":
+                     {"type": "row", "children": [node("费用", "元"), node("订单", "笔")]}})
+    assert [chart["y"]["unit"] for chart in panel["layout"]["children"]] == ["元", "笔"]
+
+
+@pytest.mark.parametrize("repair_format", ["tool", "text", "malformed", "wrong-kind", "bad-edge"])
+def test_native_diagram_repair_keeps_primary_answer_and_validates_all_formats(tmp_path, vault, repair_format):
+    from support import harness
+    from yunyi_core.replies import _FLOW
+
+    original_text = "先核对目录，再决定保存位置。"
+    broken = copy.deepcopy(_FLOW)
+    broken["layout"]["nodes"][0]["shape"] = "unsupported"
+    diagram = {key: value for key, value in copy.deepcopy(_FLOW["layout"]).items() if key != "type"}
+    candidate = {"diagrams": [diagram]}
+    if repair_format == "wrong-kind":
+        diagram["kind"] = "architecture"
+    if repair_format == "bad-edge":
+        diagram["edges"][0]["to"] = "unavailable"
+    repair = (
+        {"kind": "tool", "name": "repair_native_diagram", "args": candidate}
+        if repair_format == "tool" else {"kind": "text", "text":
+            "一段非 JSON 的任意文字" if repair_format == "malformed" else json.dumps(candidate, ensure_ascii=False)}
+    )
+    steps = [{"kind": "text", "text": json.dumps({"body": original_text, "component": broken}, ensure_ascii=False)},
+             repair]
+    with harness(tmp_path, vault, steps=steps) as (app, provider):
+        sent = app.handlers["chat.send"](text="用内置面板画一个流程图，不要生成网页。")["id"]
+        answer = next(row for row in app.timeline()["messages"] if row.get("reply_to") == sent)
+        assert len(provider.requests) == 2
+        tool_names = {tool["function"]["name"] for tool in provider.requests[1]["body"]["tools"]}
+        assert tool_names == {"repair_native_diagram"}
+        assert original_text in answer["body"]
+        assert "一段非 JSON 的任意文字" not in answer["body"]
+        if repair_format in {"tool", "text"}:
+            part, = answer["detail"]["components"]
+            assert part["layout"] == _FLOW["layout"]
+        else:
+            assert not answer["detail"].get("components")
+
+
+def test_text_typography_keeps_semantics_and_rejects_free_style_fields():
+    part = {"type": "panel", "title": "经营摘要", "state": [], "computed": [], "layout": {
+        "type": "vstack", "children": [
+            {"type": "text", "role": "headline", "text": "营收回升"},
+            {"type": "text", "role": "key_number", "tone": "positive", "text": "+21%"},
+            {"type": "text", "role": "caption", "text": "环比"},
+            {"type": "text", "role": "source", "tone": "muted", "text": "四季度报告"},
+            {"type": "text", "tone": "strong", "text": "旧格式"},
+            {"type": "text", "role": "h1", "text": "无效角色"},
+            {"type": "text", "role": "body", "tone": "rainbow", "text": "无效语义色"},
+            {"type": "text", "role": "body", "text": "任意样式", "style": {"fontSize": 99}},
+        ],
+    }}
+    compiled = compile(part)
+    assert compiled["layout"]["children"] == part["layout"]["children"][:5]

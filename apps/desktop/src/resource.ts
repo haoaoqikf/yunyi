@@ -38,7 +38,8 @@ export function findResource(
 async function fetchBlob(ref: ResourceReference): Promise<Blob> {
   const parts: BlobPart[] = [];
   let offset = 0;
-  let type = "";
+  let type: string | undefined;
+  let size: number | undefined;
   for (let guard = 0; guard < 4096; guard++) {
     const result = await call<{
       resource: { media_type: string; size: number };
@@ -49,15 +50,20 @@ async function fetchBlob(ref: ResourceReference): Promise<Blob> {
       start: offset,
       length: CHUNK,
     });
-    type = result.resource.media_type;
+    const { media_type, size: declared } = result.resource;
+    const invalid = () => new Error("资源内容不完整，请重试。");
+    if (!Number.isSafeInteger(declared) || declared < 0 || (size !== undefined && (size !== declared || type !== media_type))) throw invalid();
+    size = declared;
+    type = media_type;
     const binary = atob(result.content_base64);
+    if (binary.length !== Math.min(CHUNK, size - offset)) throw invalid();
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     parts.push(bytes);
     offset += bytes.length;
-    if (!bytes.length || offset >= result.resource.size) break;
+    if (offset === size) return new Blob(parts, { type });
   }
-  return new Blob(parts, { type });
+  throw new Error("资源超出可预览范围。");
 }
 
 function remember(key: string, value: Promise<string>, cache: Map<string, Promise<string>>) {
@@ -65,13 +71,20 @@ function remember(key: string, value: Promise<string>, cache: Map<string, Promis
   const previous = order.indexOf(key);
   if (previous !== -1) order.splice(previous, 1);
   order.push(key);
-  if (order.length <= CACHE_LIMIT) return;
-  const oldest = order.shift();
-  if (!oldest) return;
-  const stale = urls.get(oldest);
-  urls.delete(oldest);
-  texts.delete(oldest);
-  void stale?.then((url) => URL.revokeObjectURL(url)).catch(() => {});
+  trimResourceCache();
+}
+
+function trimResourceCache() {
+  // 活跃预览、下载与播放共用 URL。容量限制只淘汰没有挂载使用者的资源。
+  while (order.length > CACHE_LIMIT) {
+    const index = order.findIndex((key) => !urlObservers.has(key));
+    if (index < 0) return;
+    const [oldest] = order.splice(index, 1);
+    const stale = urls.get(oldest);
+    urls.delete(oldest);
+    texts.delete(oldest);
+    void stale?.then((url) => URL.revokeObjectURL(url)).catch(() => {});
+  }
 }
 
 export function loadResourceUrl(ref: ResourceReference) {
@@ -83,12 +96,14 @@ export function loadResourceUrl(ref: ResourceReference) {
       const url = URL.createObjectURL(blob);
       // 右侧重试成功时，同一版本的既有缩略图要退出错误态。
       // 只同步实际读取到的 URL，显示组件仍各自判断能否解码。
-      for (const update of urlObservers.get(key) ?? []) update(url);
+      if (urls.get(key) === promise) {
+        for (const update of urlObservers.get(key) ?? []) update(url);
+      }
       return url;
     })
     .catch((error) => {
       // 失败不留在缓存里，重试仍会重新读取。
-      urls.delete(key);
+      if (urls.get(key) === promise) urls.delete(key);
       throw error;
     });
   remember(key, promise, urls);
@@ -100,7 +115,7 @@ export function loadResourceText(ref: ResourceReference) {
   const cached = texts.get(key);
   if (cached) return cached;
   const promise = fetchBlob(ref).then(readBlobText).catch((error) => {
-    texts.delete(key);
+    if (texts.get(key) === promise) texts.delete(key);
     throw error;
   });
   remember(key, promise, texts);
@@ -119,52 +134,57 @@ function readBlobText(blob: Blob): Promise<string> {
 }
 
 export function useResourceUrl(ref: ResourceReference | null) {
-  const [state, setState] = useState<{ url?: string; error?: string }>({});
+  const key = ref && resourceKey(ref);
+  const [state, setState] = useState<{ key?: string; url?: string; error?: string }>({});
   useEffect(() => {
     if (!ref) return;
     let active = true;
     const key = resourceKey(ref);
     const observers = urlObservers.get(key) ?? new Set();
     const recover = (url: string) => {
-      if (active) setState((previous) => previous.error ? { url } : previous);
+      if (active) setState((previous) => previous.error ? { key, url } : previous);
     };
     observers.add(recover);
     urlObservers.set(key, observers);
     setState({});
     void loadResourceUrl(ref)
       .then((url) => {
-        if (active) setState({ url });
+        if (active) setState({ key, url });
       })
       .catch((error: Error) => {
-        if (active) setState({ error: error.message || "资源当前不可读取。" });
+        if (active) setState({ key, error: error.message || "资源当前不可读取。" });
       });
     return () => {
       active = false;
       observers.delete(recover);
-      if (!observers.size) urlObservers.delete(key);
+      if (!observers.size) {
+        urlObservers.delete(key);
+        trimResourceCache();
+      }
     };
   }, [ref?.id, ref?.version]);
-  return state;
+  return key && state.key === key ? state : {};
 }
 
 export function useResourceText(ref: ResourceReference | null) {
-  const [state, setState] = useState<{ text?: string; error?: string }>({});
+  const key = ref && resourceKey(ref);
+  const [state, setState] = useState<{ key?: string; text?: string; error?: string }>({});
   useEffect(() => {
-    if (!ref) return;
+    if (!ref || !key) return;
     let active = true;
     setState({});
     void loadResourceText(ref)
       .then((text) => {
-        if (active) setState({ text });
+        if (active) setState({ key, text });
       })
       .catch((error: Error) => {
-        if (active) setState({ error: error.message || "资源当前不可读取。" });
+        if (active) setState({ key, error: error.message || "资源当前不可读取。" });
       });
     return () => {
       active = false;
     };
   }, [ref?.id, ref?.version]);
-  return state;
+  return key && state.key === key ? state : {};
 }
 
 

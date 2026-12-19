@@ -119,8 +119,24 @@ npm run test:e2e:desktop -- delivery
 
 - 主区直开已登记 CSV/XLSX 或内置表格：运行 `browser intent-workspace` 核对切换、原表、日期筛选与查看状态；设置 `YUNYI_VERIFY_INLINE_TABLE=1` 后运行 `browser reading-polish` 核对已有内置表格演进到主区及对话记录恢复。两个直开动作都不得发新模型请求。详细步骤从「工作现场」检查，旧消息旁不再有执行折叠。
 
-- `browser surface-orchestration` 验证生成网页原位直开、语义查找、工作区对照、原状态保留及迟到拦截。使用现有隔离 iframe；外站在 Chromium 下仅验证 WebView2 宿主命令，不访问公网、不发系统外开。设置 `YUNYI_ORCHESTRATION_EVIDENCE` 可留浏览器证据。完整场景打印普通问答、回答与资料同屏、返回现场、预览大小调整的耗时。仅对照改前已有的路径时，`YUNYI_ORCHESTRATION_TIMING_ONLY=1` 只运行直开和普通问答；前后保持相同浏览器和受控 HTTP 夹具，分别用 `YUNYI_E2E_DIST` 和 `PYTHONPATH` 指向对应构建产物及核心代码，多轮交替执行。
+- `browser surface-orchestration` 验证生成网页原位直开、语义查找、「右边打开原文」复用当前报告来源、「只看原文」与恢复布局不丢筛选或图表实例，以及迟到拦截。使用现有隔离 iframe；外站在 Chromium 下仅验证 WebView2 宿主命令，不访问公网、不发系统外开。设置 `YUNYI_ORCHESTRATION_EVIDENCE` 可留浏览器证据。完整场景打印普通问答、回答与资料同屏、返回现场、预览大小调整的耗时。仅对照改前已有的路径时，`YUNYI_ORCHESTRATION_TIMING_ONLY=1` 只运行直开和普通问答；前后保持相同浏览器和受控 HTTP 夹具，分别用 `YUNYI_E2E_DIST` 和 `PYTHONPATH` 指向对应构建产物及核心代码，多轮交替执行。
 
 用 `npm run test:e2e:browser -- progress` 核对指令反馈、流式预览、窄窗与停止；用 `-- surface-orchestration` 核对等待打开网页时保留现场，停止后迟到响应不覆盖现场。
 
-`YUNYI_VISUAL_CASE=workspace-online-live` 从空白现场要求读取世界银行公开的中国名义 GDP 原始观测，展示总量和同比两图。用本次真实读取结果、图表数值和来源一起验收；仅显示链接、只靠模型预训练资料或未取到原始记录均不算通过。
+`YUNYI_VISUAL_CASE=unified-answer-live` 通过真实模型走统一输入：普通文字、核对柱图数值、应用内对照网页宿主、调宽和窄窗、用自然语言打开历史再回到原图。浏览器只验证原生网页宿主调用，不代替 Windows WebView2 验收。
+
+`npm run test:e2e:browser -- visual-workspace` 核对无模型单图与双图、三图和四图随主区宽度换列、宽表、季度裁切及跨断点保留图表实例和明细、缺数据占位。设置 `YUNYI_VISUAL_EVIDENCE` 可保存季度四图等截图。真实模型的 `automatic-visual-live` 再对照普通文字、两种多指标语义请求与原始数值，记录首段、首图、完成和实际布局。
+
+`YUNYI_VISUAL_CASE=workspace-online-live` 从空白现场要求读取世界银行公开的中国名义 GDP 原始观测，展示总量和同比两图。用本次真实读取结果、图表数值和来源一起验收；仅显示链接、只靠模型预训练资料或未取到原始记录均不算通过。该用例还要求一次取数、两轮模型（请求数据和交付整组）、不逐图请求交付；同比由原始观测计算。
+
+
+年度同源图组复用 `workspace-online-live`：核对真实图表和独立同比一致、选择年份、局部范围调整不重挂图表、网页宿主不重开，以及窄窗页签。受控 `visual-workspace` 验证不同年份窗口的天然缺值不会错配，`YUNYI_VERIFY_LINKED_YEARS=1` 的 `workbench` 验证工作台从图点、键盘和原始表联动读数。
+
+
+### 公开联网对照
+
+- `packages/core/tests/test_web_batch.py` 验证并行、首个可用证据、慢站取消、逐条私密审核、主备搜索和摘要不算证据，网络使用受控响应，不当成真实提速。
+- 将 `YUNYI_VISUAL_CASE` 设置为 `web-batch-sources-live` 或 `web-batch-search-live`，运行 `npm run test:e2e:visual:live`。前者对比同时读取三个官方网站时实际可见的世界银行原数及来源，允许如实标出无法读取的站点；后者验证三条独立搜索的官网证据。都需要本地已有的 OpenCode Go 测试凭据，不要把密钥写入仓库。
+- `WEB_BATCH_LIVE` 只输出批次数量、首个可用结果和阶段总耗时；`WEB_LIVE` 对照真实单次网络调用。网页候选出现、获取正文、最后给出回答是三种不同指标；网页拒绝或网络故障应单独记录，不能用引用个数证明读到了正文。
+
+- 速度对照给每个版本各跑至少五轮，分别记录可核对的原数及有效来源数量、最终回答的中位耗时和最慢一轮。超时、无证据或错误引用分别计为失败，不当成更短的成功。 `discovery-indicator-live` 使用实际官方指标与模型，核查原始值能否进入发现卡，和依赖通用网页 DNS 的多站场景分开。

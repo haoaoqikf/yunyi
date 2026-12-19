@@ -27,6 +27,9 @@ def replies():
     periodic = panel("元素周期表", {"type":"matrix","rows":9,"columns":18,"cells":_symbols()})
     seats = panel("会场座位", {"type":"matrix","rows":2,"columns":5,
                            "cells":[[1,1,"A1","已订"],[1,2,"A2","空闲"],[1,4,"A3","空闲"],[2,5,"B4"]]})
+    categorized_seats = panel("会场座位", {"type":"matrix","rows":2,"columns":14,
+        "cells":[[1,1,"A1","已订"],[1,2,"A2","空闲"],[1,4,"A3","空闲"],[2,1,"B1","无障碍"],
+                 [2,5,"B4"],[2,11,"B5","保留"],[2,14,"B6","待确认"]]})
     first = panel("位置排布", {"type":"diagram","kind":"architecture","groups":[{"id":"a","label":"群组"}]})
     too_many = panel("位置排布", {"type":"diagram","kind":"architecture","nodes":[
         {"id":f"n{i}","label":f"位{i}"} for i in range(120)],"groups":[{"id":f"g{i}","label":str(i)} for i in range(9)]})
@@ -123,7 +126,7 @@ def replies():
     return [
         wire({"body":"按行列展示。","component":first,"tail":"看这张图时，先看第一行。"}),
         wire({"component":periodic,"body":"坐标矩阵已交付。"}),
-        wire({"body":"过道留空。","component":seats}),
+        wire({"body":"过道留空。","component":categorized_seats}),
         wire({"body":"已标注施工点。","component":first}),
         wire({"body":"按位置标注施工点。","component":too_many,"tail":"看这张图时，先看第一行。\n\n甲乙相邻。"}),
         html,

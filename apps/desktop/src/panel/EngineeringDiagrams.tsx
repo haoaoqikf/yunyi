@@ -1,5 +1,5 @@
-import { useState, type ReactNode, type Ref } from "react";
-import { DiagramViewport, useDiagramWidth } from "./DiagramViewport";
+import { useId, useState, type ReactNode, type Ref } from "react";
+import { DiagramMaterials, DiagramViewport, useDiagramWidth } from "./DiagramViewport";
 import { FigureActions } from "./figureActions";
 import type { DiagramAttribute, DiagramNode } from "./DiagramNode";
 
@@ -56,13 +56,16 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
   const firstYear = isoDay(first).slice(0, 4);
   const simpleLabels = parsed.every(task => short(task.label, 12) === task.label &&
     (!task.group || short(groups.get(task.group) ?? "", 16) === groups.get(task.group)));
-  const compact = available >= 330 && available < 650 && span <= 14 && parsed.length <= 5 &&
+  // Budget for four short month-day labels before falling back to scrolling.
+  const compactLabelWidth = 96, plotEndGutter = 23, tickAdvance = 41;
+  const compactMinWidth = compactLabelWidth + plotEndGutter + 4 * tickAdvance;
+  const compact = available >= compactMinWidth && available < 650 && span <= 14 && parsed.length <= 5 &&
     firstYear === isoDay(last - 1).slice(0, 4) && simpleLabels;
-  const labelWidth = compact ? 96 : 166;
-  const plotWidth = compact ? available - labelWidth - 23 : 650;
-  const width = labelWidth + plotWidth + 23;
+  const labelWidth = compact ? compactLabelWidth : 166;
+  const plotWidth = compact ? available - labelWidth - plotEndGutter : 650;
+  const width = labelWidth + plotWidth + plotEndGutter;
   // Keep real day coordinates; thin the labels instead of squeezing them.
-  const tickBudget = compact ? Math.max(3, Math.floor(plotWidth / 41)) : 7;
+  const tickBudget = compact ? Math.max(3, Math.floor(plotWidth / tickAdvance)) : 7;
   const interval = [1, 2, 3, 7, 14, 21, 30, 45, 60, 90, 180, 365]
     .find(value => Math.ceil(span / value) <= tickBudget) ?? 365;
   const ticks = Array.from({ length: Math.ceil(span / interval) }, (_, n) => first + interval * n);
@@ -82,11 +85,16 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
         </li>)}</ol>}
       </>}>
       <defs>
+        <linearGradient id={arrow + "-progress"} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="color-mix(in srgb, var(--data-primary) 82%, var(--figure-surface))" />
+          <stop offset="100%" stopColor="var(--data-primary)" />
+        </linearGradient>
         <marker id={arrow} viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse"
           markerWidth="8" markerHeight="8" orient="auto">
           <path d="M0,1 L10,5 L0,9 Z" fill="var(--muted)" />
         </marker>
       </defs>
+      <rect data-gantt-header x="1" y="7" width={width - 12} height="27" rx="8" fill="var(--yy-figure-group, var(--fill))" />
       <text x="10" y="27" fill="var(--muted)" fontSize="13">任务</text>
       {parsed.map((task) => (
         <g key={task.id}>
@@ -122,10 +130,11 @@ export function GanttDiagram({ node, label, arrow }: { node: DiagramNode; label:
           <text x="10" y={y(task.row) + (group ? -1 : 4)} fill="var(--ink)" fontSize="13">{short(task.label, 22)}</text>
           {group && <text x="10" y={y(task.row) + 11} fill="var(--muted)" fontSize="9">{short(group, 28)}</text>}
           <rect data-gantt-band x={left} y={y(task.row) - 8} width={length} height="16" rx="8"
-            fill="var(--blue)" opacity={task.progress !== undefined ? ".25" : ".8"} />
+            fill={task.progress !== undefined ? "var(--data-primary)" : `url(#${arrow}-progress)`}
+            opacity={task.progress !== undefined ? ".25" : ".91"} />
           {task.progress !== undefined && task.progress > 0 && <rect data-gantt-progress
             x={left} y={y(task.row) - 8} width={length * (task.progress / 100)}
-            height="16" rx="8" fill="var(--blue)" />}
+            height="16" rx="8" fill={`url(#${arrow}-progress)`} />}
         </g>;
       })}
     </DiagramBody>
@@ -139,6 +148,7 @@ const KeyNames: Record<NonNullable<DiagramAttribute["key"]>, string> = {
 /** 表格按输入顺序排版，关系通过列间空隙与行间空隙连接，不穿过实体正文。 */
 export function EntityDiagram({ node, label }: { node: DiagramNode; label: string }) {
   const {figureRef, available} = useDiagramWidth();
+  const material = useId();
   const relationship = node.nodes.length === 2 && node.edges.length === 1 && node.edges[0].from !== node.edges[0].to
     ? node.edges[0] : undefined;
   const fieldHeight = 23, head = 38, itemWidth = 218, gutter = 77, rowGap = 58;
@@ -178,6 +188,7 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
           {edge.label ? ` · ${edge.label}` : ""}
         </li>)}</ol>}
       </>}>
+      <defs><DiagramMaterials id={material} /></defs>
       {node.edges.map((edge, index) => {
         const origin = entities.get(edge.from)!, target = entities.get(edge.to)!;
         if (compact) {
@@ -217,8 +228,8 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
         <g data-diagram-node={entity.id} key={entity.id}>
           <title>{[entity.label, entity.detail].filter(Boolean).join(" · ")}</title>
           <rect x={entity.left} y={entity.top} width={itemWidth} height={itemHeight(entity)}
-            rx="8" fill="var(--surface)" stroke="var(--line)" />
-          <rect x={entity.left + 1} y={entity.top + 1} width={itemWidth - 2} height={head - 1} rx="8" fill="var(--fill)" />
+            rx="8" fill={`url(#${material}-node)`} stroke="var(--yy-figure-outline, var(--line))" />
+          <rect x={entity.left + 1} y={entity.top + 1} width={itemWidth - 2} height={head - 1} rx="8" fill={`url(#${material}-group)`} />
           <text x={entity.left + 12} y={entity.top + 25} fill="var(--ink)" fontSize="14" fontWeight="650">
             {short(entity.label, 26)}
           </text>
@@ -227,7 +238,11 @@ export function EntityDiagram({ node, label }: { node: DiagramNode; label: strin
             return <g key={column.name} data-er-field={column.name}>
               <title>{[column.key && KeyNames[column.key], column.name, column.data_type].filter(Boolean).join(" · ")}</title>
               <line x1={entity.left + 1} y1={top} x2={entity.left + itemWidth - 1} y2={top} stroke="var(--line)" />
-              {column.key && <text x={entity.left + 9} y={top + 15} fill="var(--blue)" fontSize="9" fontWeight="600">{KeyNames[column.key]}</text>}
+              {column.key && <g data-er-key={column.key}>
+                <rect x={entity.left + 7} y={top + 4} width="25" height="15" rx="5"
+                  fill={column.key === "primary" ? "var(--data-flow-iris)" : column.key === "foreign" ? "var(--data-flow-mint)" : "var(--data-flow-apricot)"} />
+                <text x={entity.left + 19.5} y={top + 15} textAnchor="middle" fill="var(--ink)" fontSize="9" fontWeight="650">{KeyNames[column.key]}</text>
+              </g>}
               <text x={entity.left + 37} y={top + 15} fill="var(--ink)" fontSize="12">{short(column.name, 16)}</text>
               {column.data_type && <text x={entity.left + itemWidth - 8} y={top + 15} textAnchor="end"
                 fill="var(--muted)" fontSize="10">{short(column.data_type, 10)}</text>}

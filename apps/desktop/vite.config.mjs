@@ -31,7 +31,7 @@ export default defineConfig({
           .replace(
             '"use strict";',
             'import unicodeLength from "ajv/dist/runtime/ucs2length.js";',
-          );
+          ) + `\nexport const composerLimits = ${JSON.stringify(schema.definitions.composerLimits.default)};`;
       },
     },
   ],

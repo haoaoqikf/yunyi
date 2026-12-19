@@ -65,9 +65,10 @@ function startCore(data) {
   };
 }
 
-async function main() {
+async function main(fixture = "") {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "yunyi-resource-e2e-"));
-  const seed = JSON.parse(execFileSync(python, [path.join(__dirname, "../support", "seed-resource-browser.py"), data], { encoding: "utf8" }));
+  const seed = JSON.parse(execFileSync(python, [path.join(__dirname, "../support", "seed-resource-browser.py"),
+    data, ...(fixture ? [fixture] : [])], { encoding: "utf8" }));
   let core = startCore(data);
   const server = http.createServer((req, res) => {
     const pathname = new URL(req.url, "http://localhost").pathname;
@@ -94,9 +95,32 @@ async function main() {
     page.setDefaultTimeout(16000);
     page.on("pageerror", (error) => pageErrors.push(error.message));
     let pendingPdf;
+    let olderHistoryRequests = 0;
+    let pendingHistoryPage;
+    let pendingCitation;
+    let tableReads = 0;
     await page.exposeBinding("__yunyiTestRequest", async ({ frame }, request) => {
       if (frame !== page.mainFrame()) throw new Error("only the application may use the bridge");
       const result = await core.request(request);
+      if (request.method === "resource.get" && request.params.id === seed.tableDownload && ++tableReads === 1) return {
+        kind: result.kind, version: result.version, id: result.id, error: "原表暂时不可读取。",
+      };
+      if (seed.historyPagination && request.method === "history.search" && request.params.before &&
+          [2, 4].includes(++olderHistoryRequests)) return {
+        kind: result.kind, version: result.version, id: result.id, error: "历史分页暂时不可用。",
+      };
+      if (pendingHistoryPage && request.method === "history.search" && request.params.before) {
+        const gate = pendingHistoryPage;
+        pendingHistoryPage = null;
+        gate.read();
+        await gate.release;
+      }
+      if (pendingCitation && request.method === "resource.get" && request.params.id === seed.citation) {
+        const gate = pendingCitation;
+        pendingCitation = null;
+        gate.read();
+        await gate.release;
+      }
       if (pendingPdf && request.method === "resource.get" && request.params.id === seed.broken_pdf) {
         const gate = pendingPdf;
         pendingPdf = null;
@@ -107,6 +131,26 @@ async function main() {
     });
     await page.addInitScript(() => {
       if (window !== window.top) return;
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (window.__yunyiFailPdfPage === message?.data?.pageIndex + 1 && message.action === "GetPage") {
+          window.__yunyiFailPdfPage = null;
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: {
+            callback: 2, callbackId: message.callbackId, sourceName:message.targetName,
+            targetName:message.sourceName, reason:{ name:"Error", message:"Fixture page could not render" },
+          } })));
+          return;
+        }
+        if (window.__yunyiHoldPdfPage === message?.data?.pageIndex + 1 && message.action === "GetPage") {
+          window.__yunyiHoldPdfPage = null;
+          window.__yunyiReleasePdfPage = () => {
+            window.__yunyiReleasePdfPage = null;
+            post.call(this, message, ...args);
+          };
+          return;
+        }
+        return post.call(this, message, ...args);
+      };
       let callback = 0;
       const callbacks = new Map();
       const events = new Map();
@@ -127,6 +171,14 @@ async function main() {
             if (args.action === "open") {
               window.__webEvent({ id: args.id, phase: "loading", url: args.url });
             }
+            if (args.action === "retry" && window.__holdNextWebRetry) {
+              window.__holdNextWebRetry = false;
+              await new Promise(resolve => { window.__releaseWebRetry = resolve; });
+            }
+            if (args.action === "retry" && window.__rejectNextWebRetry) {
+              window.__rejectNextWebRetry = false;
+              throw new Error("预览重试未被接收");
+            }
             return;
           }
           if (command === "startup_snapshot") return null;
@@ -138,12 +190,146 @@ async function main() {
     });
     const url = `http://127.0.0.1:${server.address().port}/`;
     await page.goto(url);
-    const transcript = () => page.getByRole("button", {name:"对话记录",exact:true}).click();
+    if (seed.historyPagination) {
+      await page.setViewportSize({ width: 690, height: 800 });
+      await page.getByText("本地核心已连接", { exact: true }).waitFor({ state: "attached" });
+      const input = page.getByRole("textbox", { name: "消息" });
+      await input.fill("打开历史");
+      await input.press("Enter");
+      const history = page.getByRole("region", { name: "历史记录" });
+      await history.getByRole("searchbox", { name: "搜索历史" }).fill("分页验收");
+      const row = (n) => history.getByText(`分页验收记录 ${n}`, { exact: true });
+      const older = history.getByRole("button", { name: "加载更早的记录" });
+      await row(52).waitFor();
+      const entries = history.locator("button[data-history-entry]");
+      const previouslyShown = await entries.count();
+      await older.focus();
+      await older.press("Enter");
+      await row("05").waitFor();
+      assert(await entries.nth(previouslyShown).evaluate(el => el === document.activeElement),
+        "键盘加载下一页，焦点应该进入首条新增历史记录");
+      const retained = await row("05").elementHandle();
+      await older.click();
+      await history.getByRole("alert").getByText("历史分页暂时不可用。").waitFor();
+      const searches = () => core.calls.filter(call => call.method === "history.search");
+      const failed = searches().at(-1);
+      assert.ok(failed.params.before);
+      const beforeRetry = searches().length;
+      await history.getByRole("button", { name: "重试" }).click();
+      // Wait for retry completion without depending on which page the old UI chose.
+      await history.locator('[aria-busy="false"]').waitFor();
+      assert.equal(searches().length, beforeRetry + 1);
+      assert.deepEqual(searches().at(-1).params, failed.params, "重试必须保留同一查询和同一游标");
+      assert.equal(await retained.evaluate(node => node.isConnected), true, "保留此前已经加载的记录");
+      await row("01").waitFor();
+      assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(), 52);
+      assert.equal(await older.count(), 0);
+
+      const search = history.getByRole("searchbox", { name: "搜索历史" });
+      const draft = "看完旧记录后继续修改这份草稿";
+      await input.fill(draft);
+      async function verifyDetailReturn(trigger, expectedQuery, count) {
+        const previousRequests = searches().length;
+        await trigger.focus();
+        await trigger.press("Enter");
+        const back = history.getByRole("button", {name:"返回列表",exact:true});
+        await back.waitFor();
+        await history.locator(".history-answer").filter({hasText:"分页验收正文。"}).waitFor();
+        const shown = await history.locator(".history-answer").innerText();
+        assert.doesNotMatch(shown,/yunyi-report|"figures":/,"历史预览不能展示内部排版协议");
+        assert.match(shown,/实际结论保留。/);
+        assert.match(shown,/原说明保留。/);
+        assert.match(shown,/<!-- yunyi-figures: 此行是代码示例 -->/);
+        assert(await back.evaluate(el=>el===document.activeElement), "进入详情应着陆在返回按钮");
+        await page.keyboard.press("Enter");
+        await trigger.waitFor();
+        assert(await trigger.evaluate(el=>el===document.activeElement),
+          "返回历史列表应聚焦刚打开的条目，不能退回搜索框");
+        assert(await trigger.evaluate(el=>{
+          const viewport=el.closest(".workspace-history").getBoundingClientRect();
+          const box=el.getBoundingClientRect();
+          return box.bottom > viewport.top && box.top < viewport.bottom;
+        }), "回到长列表后，原条目仍在阅读视口内");
+        assert.equal(await search.inputValue(), expectedQuery);
+        assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(),count);
+        assert.equal(searches().length,previousRequests,"详情返回应保留已加载列表，不重新搜索");
+        assert.equal(await input.inputValue(),draft, "浏览历史不改写当前指令草稿");
+      }
+      await verifyDetailReturn(history.getByRole("button",{name:/分页验收记录 01/}),"分页验收",52);
+
+      // A fresh query must never inherit the old query's retry cursor.
+      await search.fill("记录");
+      await row(52).waitFor();
+      await older.click();
+      await history.getByRole("alert").waitFor();
+      await search.fill("分页验收记录 01");
+      assert.equal(await history.getByRole("alert").count(), 0);
+      assert.equal(await history.getByRole("button", { name: "重试" }).count(), 0);
+      await row("01").waitFor();
+      assert.deepEqual(searches().at(-1).params, { query: "分页验收记录 01" });
+      assert.equal(await history.getByText(/^分页验收记录 \d{2}$/).count(), 1);
+      await verifyDetailReturn(history.getByRole("button",{name:"查看详情：分页验收记录 01",exact:true}),"分页验收记录 01",1);
+      await search.fill("分页验收");
+      await row(52).waitFor();
+      let releasePage;
+      const release = new Promise(resolve => { releasePage = resolve; });
+      const reading = new Promise(read => { pendingHistoryPage = {read, release}; });
+      const requestCount = searches().length;
+      try {
+        await older.focus();
+        await older.press("Enter");
+        await reading;
+        assert.equal(await older.getAttribute("aria-disabled"), "true");
+        await page.keyboard.press("Enter");
+        assert.equal(searches().length, requestCount + 1, "等待分页时，重复按键不可发起重复请求");
+        await search.focus();
+      } finally { releasePage(); }
+      await row("05").waitFor();
+      assert(await search.evaluate(el => el === document.activeElement), "迟到的分页不能夺走用户主动移走的焦点");
+
+      assert.deepEqual(pageErrors, []);
+      pass("窄窗历史分页保留 52 条和重试游标；键盘进入新增条目，等待时保护用户焦点");
+      return;
+    }
+    const transcript = async () => { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); };
     await transcript();
     const editor = page.locator(".composer textarea");
     const mode = () => page.locator("[data-content-mode]").getAttribute("data-content-mode");
     const chip = (name) => page.getByRole("button", { name, exact: false });
     const panel = (name) => page.getByRole("complementary", { name: name + " 资源面板", exact: true });
+    if (seed.tableDownload) {
+      await chip("营收明细.csv").click();
+      const reader = panel("营收明细.csv").getByRole("region", { name: "只读表格" });
+      const row = reader.getByRole("row").filter({ hasText: "上海" });
+      await row.waitFor();
+      const rowNode = await row.elementHandle();
+      const prepare = reader.getByRole("button", { name: "下载原表" });
+      await prepare.focus();
+      await prepare.press("Enter");
+      await reader.getByRole("status").getByText("原表暂时不可读取。").waitFor();
+      const retry = reader.getByRole("button", { name: "重试下载" });
+      assert.equal(await retry.count(), 1, "原表读取失败后须在同一预览提供重试");
+      await page.keyboard.press("Tab");
+      assert.equal(await retry.evaluate(button => document.activeElement === button), true);
+      await retry.press("Enter");
+      const save = reader.getByRole("link", { name: "保存原表" });
+      await save.waitFor();
+      await page.keyboard.press("Tab");
+      assert.equal(await save.evaluate(link => document.activeElement === link), true);
+      const download = page.waitForEvent("download");
+      await save.press("Enter");
+      const file = await download;
+      assert.equal(file.suggestedFilename(), "营收明细.csv");
+      assert.deepEqual(fs.readFileSync(await file.path()), Buffer.from(seed.tableContent));
+      assert.equal(await rowNode.evaluate(node => node.isConnected), true, "重试不重建已打开的表格");
+      assert.equal(core.calls.filter(call => call.method === "resource.get" &&
+        call.params.id === seed.tableDownload).length, 2);
+      assert.equal(core.calls.filter(call => call.method === "resource.preview_table" &&
+        call.params.id === seed.tableDownload).length, 1);
+      assert.deepEqual(pageErrors, []);
+      pass("只读表格原表下载失败可用键盘就地重试，表格与原始字节完整");
+      return;
+    }
     const close = async (pane) => {
       await pane.getByRole("button", { name: "收起", exact: true }).click();
       await pane.waitFor({ state: "hidden" });
@@ -155,6 +341,32 @@ async function main() {
       const expected = {red:[255,0,0], blue:[0,0,255], green:[0,255,0]}[color];
       return a === 255 && [r,g,b].every((channel, index) => Math.abs(channel - expected[index]) < 10);
     }, { name: "three-pages.pdf", color });
+
+    if (seed.gallery) {
+      const thumbnails = page.locator('button[data-preview-trigger] img[alt^="图库 "]');
+      await page.waitForFunction(() => {
+        const buttons = document.querySelectorAll('button[data-preview-trigger]');
+        return buttons.length >= 10 && [...buttons].slice(0, 10)
+          .every(button => !button.textContent.includes("正在加载图片") &&
+            (!button.querySelector("img") || button.querySelector("img").complete));
+      });
+      assert.equal(await thumbnails.count(), 10, "同一回答中的十张图片均应可预览");
+      const first = page.getByRole("img", { name: "图库 1", exact: true });
+      const url = await first.getAttribute("src");
+      await first.click();
+      const preview = panel("gallery-1.png");
+      await preview.getByRole("img").waitFor();
+      assert.equal(await preview.getByRole("img").getAttribute("src"), url);
+      const decoded = await preview.getByRole("img").evaluate(img => img.decode().then(() => img.naturalWidth));
+      assert.equal(decoded, 13);
+      await close(preview);
+      assert.equal(await first.getAttribute("src"), url);
+      assert.equal(core.calls.filter(call => call.method === "resource.get" &&
+        call.params.id === seed.gallery[0]).length, 1);
+      assert.deepEqual(pageErrors, []);
+      pass("十张图同时展示，第一张仍能原位放大和收起，无坏链接或重复读取");
+      return;
+    }
 
     const inline = page.getByRole("img", { name: "正文图片" });
     await inline.waitFor();
@@ -169,8 +381,24 @@ async function main() {
     assert.equal(await image.getByRole("img").getAttribute("src"), originalUrl);
     assert.equal(await inline.count(),0,"原位替换为轻入口，不重复画图");
     assert.equal(core.calls.filter((r) => r.method === "resource.get" && r.params.id === seed.image).length, 1);
-    await image.getByRole("button", { name: "放大图片" }).click();
+    const shownImage = image.getByRole("img");
+    await page.waitForFunction(el=>el.complete && el.naturalWidth===96, await shownImage.elementHandle());
+    const imageSize = () => shownImage.evaluate(el=>{
+      const box=el.getBoundingClientRect();
+      return [box.width,box.height];
+    });
+    const fitted = await imageSize();
+    const zoomIn = image.getByRole("button", { name: "放大图片" });
+    await zoomIn.press("Enter");
     const imageZoom = image.getByRole("button", { name: "还原图片大小" });
+    await imageZoom.waitFor();
+    const enlarged = await imageSize();
+    assert(enlarged[0] >= fitted[0] * 1.95,"原本已完整显示的小图也必须实际变大");
+    assert(Math.abs(enlarged[0]/enlarged[1]-fitted[0]/fitted[1])<0.02,"放大保留原宽高比");
+    await imageZoom.press("Enter");
+    await zoomIn.waitFor();
+    assert.deepEqual(await imageSize(),fitted,"缩回恢复原适配尺寸");
+    await zoomIn.press("Enter");
     await imageZoom.waitFor();
     assert.equal(await mode(), "expanded");
     assert.equal(await page.getByRole("separator").count(), 0);
@@ -180,6 +408,8 @@ async function main() {
     const scrollBefore = await page.locator(".thread").evaluate(el => el.scrollTop);
     await inlineButton.click();
     await imageZoom.waitFor();
+    assert.deepEqual(await imageSize(),enlarged,"收起并重开保留同样的实际缩放尺寸");
+    assert.equal(core.calls.filter((r) => r.method === "resource.get" && r.params.id === seed.image).length,1);
     await editor.fill("保留这段验收草稿");
     await page.keyboard.press("Escape");
     await image.waitFor({ state: "hidden" });
@@ -187,6 +417,22 @@ async function main() {
     assert.ok(Math.abs(await page.locator(".thread").evaluate((el) => el.scrollTop) - scrollBefore) <= 1);
     assert.equal(await inlineButton.evaluate((el) => document.activeElement === el), true);
     pass("图片从单一入口放大，收起后保留缩放状态、草稿、焦点和阅读位置");
+    await page.getByRole("button",{name:"宽幅验收图",exact:true}).click();
+    const wideImage=panel("wide-picture.png");
+    const wideGraphic=wideImage.getByRole("img");
+    await page.waitForFunction(el=>el.complete&&el.naturalWidth===1800,await wideGraphic.elementHandle());
+    const fitLarge=await wideGraphic.evaluate(el=>el.getBoundingClientRect().width);
+    assert(fitLarge<1800,"窗口内大图起初按可用宽度适配");
+    await wideImage.getByRole("button",{name:"放大图片",exact:true}).press("Enter");
+    const native=await wideGraphic.evaluate(el=>{
+      const box=el.getBoundingClientRect(); return [box.width,box.height];
+    });
+    assert.deepEqual(native,[1800,600],"大图放大仍在原始像素和比例查看");
+    const wideScroller=wideImage.locator(".resource-body");
+    assert(await wideScroller.evaluate(el=>el.scrollWidth>el.clientWidth));
+    assert(await wideScroller.evaluate(el=>{el.scrollLeft=150;return el.scrollLeft>0;}));
+    await close(wideImage);
+
 
     await page.setViewportSize({ width: 680, height: 780 });
     await inlineButton.click();
@@ -233,13 +479,30 @@ async function main() {
     const document = panel("note.md");
     await document.getByRole("button", { name: "重试" }).waitFor();
     const docFile = path.join(data, "resources", seed.document, "1.bin");
-    fs.renameSync(docFile.replace(/\.bin$/, ".saved"), docFile);
+    const originalDocument = fs.readFileSync(docFile.replace(/\.bin$/, ".saved"));
+    const truncatedDocument = originalDocument.subarray(0, originalDocument.indexOf("\n"));
+    fs.writeFileSync(docFile, truncatedDocument);
+    const readCalls = () => core.calls.filter(call => call.method === "resource.get" &&
+      call.params.id === seed.document).length;
+    const beforeRetry = readCalls();
+    await document.getByRole("button", { name: "重试" }).click();
+    await page.waitForFunction(() => document.querySelector("aside:not([hidden])")?.textContent
+      ?.includes("资源文件不完整"));
+    assert.ok(readCalls() > beforeRetry, "重试走实际核心资源读取");
+    assert.equal(await document.getByRole("link", { name: "下载文件" }).count(), 0);
+    assert.equal(await document.getByRole("heading", { name: "验收文档" }).count(), 0);
+    fs.writeFileSync(docFile, originalDocument);
     await document.getByRole("button", { name: "重试" }).click();
     await document.getByRole("heading", { name: "验收文档" }).waitFor();
     await document.getByText("完整正文。", { exact: true }).waitFor();
+    const documentDownload = page.waitForEvent("download");
+    await document.getByRole("link", { name: "下载文件" }).click();
+    const savedDocument = await documentDownload;
+    assert.equal(savedDocument.suggestedFilename(), "note.md");
+    assert.deepEqual(fs.readFileSync(await savedDocument.path()), originalDocument);
     await businessShot(page, "R03", "markdown-restored");
     await close(document);
-    pass("Markdown 文档首次读取失败后可恢复，并呈现标题及完整正文");
+    pass("Markdown 拒绝残缺预览和下载，恢复后可下载逐字节一致的原文件");
 
     await page.setViewportSize({ width: 680, height: 780 });
     await chip("three-pages.pdf").click();
@@ -247,20 +510,56 @@ async function main() {
     assert.equal(await mode(), "expanded");
     assert.equal(await page.getByRole("separator").count(), 0);
     assert(await editor.isVisible(), "窄窗文档预览仍保留意图输入");
-    await pdf.getByText("1 / 3").waitFor();
+    await pdf.getByText("1 / 3").waitFor().catch(async error => { console.error(await pdf.innerText(), pageErrors); throw error; });
     await pdf.getByText("100%", {exact: true}).waitFor();
     await pixels("red");
     assert.equal(await pdf.getByRole("button", { name: "上一页" }).isDisabled(), true);
-    const width = await pdf.locator("canvas").evaluate((el) => el.width);
+    await page.setViewportSize({ width: 680, height: 460 });
+    for (let i = 0; i < 8; i++) await pdf.getByRole("button", { name: "放大", exact: true }).click();
+    await pdf.getByText("300%", {exact: true}).waitFor();
+    const pdfScroller = pdf.locator(".pdf-canvas");
+    await page.waitForFunction(el => el.scrollHeight - el.clientHeight > 100, await pdfScroller.elementHandle());
+    const pdfCanvas = pdf.locator("canvas");
+    await page.waitForFunction(el => el.style.width === "900px", await pdfCanvas.elementHandle());
+    const oldScroll = await pdfScroller.evaluate(el => { el.scrollTop = 90; return el.scrollTop; });
+    assert.equal(oldScroll, 90, "验收需要先读到当前页下方");
+    await pdf.getByRole("button", { name: "缩小", exact: true }).click();
+    await page.waitForFunction(el => el.style.width === "825px", await pdfCanvas.elementHandle());
+    assert.equal(await pdfScroller.evaluate(el => el.scrollTop), oldScroll, "同页缩放仍停留在当前阅读位置");
+    await close(pdf);
+    await chip("three-pages.pdf").click();
+    await pdf.getByText("1 / 3", {exact: true}).waitFor();
+    assert.equal(await pdfScroller.evaluate(el => el.scrollTop), oldScroll, "收起再打开同页保留阅读位置");
+    await page.evaluate(() => { window.__yunyiHoldPdfPage = 2; });
     await pdf.getByRole("button", { name: "下一页" }).click();
+    await page.waitForFunction(() => typeof window.__yunyiReleasePdfPage === "function");
+    try {
+      assert.equal(await pdfCanvas.isVisible(), false, "第 2 页准备时不能继续展示第 1 页的内容");
+      assert.equal(await pdf.getByRole("status").filter({ hasText: "正在加载第 2 页…" }).count(), 1);
+      assert.equal(await pdf.getByText("2 / 3", { exact: true }).count(), 0, "完成绘制后才显示页码");
+    } finally {
+      await page.evaluate(() => window.__yunyiReleasePdfPage?.());
+    }
     await pdf.getByText("2 / 3").waitFor();
     await pixels("blue");
+    assert.equal(await pdfScroller.evaluate(el => el.scrollTop), 0, "翻到第 2 页要从页首开始读");
+    for (let i = 0; i < 7; i++) await pdf.getByRole("button", { name: "缩小", exact: true }).click();
+    await pdf.getByText("100%", {exact: true}).waitFor();
+    await page.waitForFunction(el => el.style.width === "300px", await pdfCanvas.elementHandle());
+    const normalWidth = await pdfCanvas.evaluate(el => el.width);
+    await page.setViewportSize({ width: 680, height: 780 });
+    await page.evaluate(() => { window.__yunyiFailPdfPage = 3; });
     await pdf.getByRole("button", { name: "下一页" }).click();
+    await pdf.getByText(/第 3 页无法显示/).waitFor();
+    assert.equal(await pdf.getByRole("button", { name: "上一页" }).isEnabled(), true);
+    await pdf.getByRole("link", { name: "下载 PDF" }).waitFor();
+    await businessShot(page, "R04", "page-error-recovery");
+    await pdf.getByRole("button", { name: "重试本页" }).click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
     assert.equal(await pdf.getByRole("button", { name: "下一页" }).isDisabled(), true);
     await pdf.getByRole("button", { name: "放大", exact: true }).click();
-    await page.waitForFunction((w) => document.querySelector("aside:not([hidden]) canvas")?.width > w, width);
+    await page.waitForFunction((w) => document.querySelector("aside:not([hidden]) canvas")?.width > w, normalWidth);
     await pdf.getByText("125%", {exact: true}).waitFor();
     await pixels("green");
     for (const name of ["上一页", "缩小", "下一页", "放大"]) {
@@ -270,6 +569,7 @@ async function main() {
     await pixels("green");
 
     const activeCanvas = await pdf.locator("canvas").elementHandle();
+    const readsAfterRetry = core.calls.filter(call => call.method === "resource.get" && call.params.id === seed.pdf).length;
     await businessShot(page, "R04", "narrow-page-three");
     await page.setViewportSize({ width: 1400, height: 900 });
     await pdf.getByText("3 / 3").waitFor();
@@ -280,7 +580,7 @@ async function main() {
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
     assert.equal(await activeCanvas.evaluate(node => node.isConnected), true, "布局变化不得换掉原 PDF 视图");
-    assert.equal(core.calls.filter(call => call.method === "resource.get" && call.params.id === seed.pdf).length, 1);
+    assert.equal(core.calls.filter(call => call.method === "resource.get" && call.params.id === seed.pdf).length, readsAfterRetry);
     const download = page.waitForEvent("download");
     await pdf.getByRole("link", { name: "下载 PDF" }).click();
     assert.equal((await download).suggestedFilename(), "three-pages.pdf");
@@ -457,6 +757,41 @@ async function main() {
       await close(textPanel);
     }
     pass("纯文本与代码由真实资源接口读取，在对应预览保留内容和缩进");
+    const source = page.getByRole("button", { name: /delivery-evidence\.txt · 第 29 段/ });
+    const cited = panel("delivery-evidence.txt");
+    let releaseCitation;
+    const citationReleased = new Promise(resolve => { releaseCitation = resolve; });
+    const citationReading = new Promise(read => { pendingCitation = {read, release:citationReleased}; });
+    try {
+      await source.focus();
+      await source.press("Enter");
+      await citationReading;
+      await editor.fill("等资料时继续写的草稿");
+      await editor.evaluate(el => el.setSelectionRange(2,5));
+    } finally { releaseCitation(); }
+    const marker = cited.getByLabel("引用位置：第 29 段", {exact:true});
+    await marker.waitFor();
+    assert.match(await marker.innerText(), /第 29 段约定交付验收/);
+    assert(await marker.evaluate(el => {
+      const area = el.closest(".text-view"), bounds = area.getBoundingClientRect();
+      const target = el.getBoundingClientRect();
+      return area.scrollTop > 0 && target.top >= bounds.top && target.bottom <= bounds.bottom;
+    }), "即使保留输入焦点，也要把引用位置滚到可读区域");
+    await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert(await editor.evaluate(el => el === document.activeElement),
+      "资料读取回执到达时不能从正在编辑的草稿夺走键盘焦点");
+    assert.deepEqual(await editor.evaluate(el=>[el.selectionStart, el.selectionEnd]),[2,5]);
+    assert.equal(await editor.inputValue(),"等资料时继续写的草稿");
+    await close(cited);
+    await editor.fill("");
+    await source.focus();
+    await source.press("Enter");
+    await marker.waitFor();
+    await page.waitForFunction(el=>el===document.activeElement, await marker.elementHandle(), {timeout:3500})
+      .catch(() => assert.fail("正常键盘打开时，焦点仍可跟随引用位置"));
+    await close(cited);
+    pass("延迟的文本引用精确定位，保留编辑器焦点、草稿、选区");
+
 
     if (seed.video) {
       const preview = page.locator("article", { hasText: "视频演示" });
@@ -567,8 +902,35 @@ async function main() {
       window.__webEvent({id, phase:"failed"});
     }, start.id);
     await web.getByText("网页加载失败。").waitFor();
-    await web.getByRole("button", {name:"重试"}).click();
+    await page.evaluate(() => { window.__holdNextWebRetry = true; });
+    const reload = web.getByRole("button", {name:/^(重试|刷新|正在重试…)$/});
+    await reload.focus();
+    await reload.press("Enter");
+    await page.waitForFunction(() => typeof window.__releaseWebRetry === "function");
+    let disabledWhilePending;
+    try {
+      await page.keyboard.press("Enter");
+      disabledWhilePending = await reload.getAttribute("aria-disabled");
+      assert(await reload.evaluate(element => element === document.activeElement), "等待期间键盘焦点保持在当前按钮");
+    } finally { await page.evaluate(() => window.__releaseWebRetry()); }
+    await page.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.equal(await page.evaluate(id => window.__webSteps.filter(step =>
+      step.id === id && ["retry","reload"].includes(step.action)).length, start.id),1,
+      "原生预览还没接收第一次重试时，重复按键不可再排队一个刷新");
+    assert.equal(disabledWhilePending, "true", "等待接收时要提示操作暂不可重复");
     await page.waitForFunction(id => window.__webSteps.some(step => step.action === "retry" && step.id === id && step.url === "https://example.test/next"), start.id);
+    await page.evaluate(id => window.__webEvent({id, phase:"ready", url:"https://example.test/next", back:true}), start.id);
+    await web.getByRole("button", {name:"刷新",exact:true}).waitFor();
+    await page.evaluate(id => {
+      window.__rejectNextWebRetry = true;
+      window.__webEvent({id, phase:"failed"});
+    }, start.id);
+    await web.getByRole("button", {name:"重试",exact:true}).press("Enter");
+    await web.getByRole("status").getByText("无法完成操作，请重试。", {exact:true}).waitFor();
+    assert.equal(await web.getByRole("button", {name:"重试",exact:true}).getAttribute("aria-disabled"),null,
+      "失败回执也必须释放重试能力");
+
+
     assert.equal(fs.existsSync(handoff), false);
     await web.getByRole("button", {name:"在浏览器中打开"}).click();
     for (let i = 0; !fs.existsSync(handoff) && i < 50; i++) {
@@ -594,16 +956,40 @@ async function main() {
     await page.evaluate(() => { window.__webUnavailable = false; });
     await chip("note.md").click();
     const docPreview = panel("note.md");
-    await docPreview.getByRole("link", { name: "文档里的外链" }).click();
+    const documentLink = docPreview.getByRole("link", { name: "文档里的外链" });
+    await documentLink.focus();
+    await documentLink.press("Enter");
     await web.waitFor();
     await page.waitForFunction(() => window.__webSteps.some(step =>
       step.action === "open" && step.url === "https://example.test/note-source"));
     assert.equal(core.calls.filter(call => call.method === "browser.open").length, 1);
     await close(web);
     await docPreview.waitFor();
+    assert.equal(await documentLink.evaluate(link => document.activeElement === link), true,
+      "从子网页返回原文档后，键盘焦点应回到刚才打开的来源链接");
     await close(docPreview);
-    pass("文档正文里的外链收起后回到原文档，不代用户外开");
+    pass("键盘打开文档外链后，关闭网页返回原文档和原链接，不代用户外开");
 
+    await chip("delivery.zip").click();
+    const archive = panel("delivery.zip");
+    await archive.getByText(/此格式无法在云仪中预览/).waitFor();
+    assert.equal(await archive.locator("pre").count(), 0);
+    const archiveDownload = page.waitForEvent("download");
+    await archive.getByRole("link", { name: "下载原文件" }).click();
+    const exported = await archiveDownload;
+    assert.equal(exported.suggestedFilename(), "delivery.zip");
+    assert.deepEqual(fs.readFileSync(await exported.path()), fs.readFileSync(path.join(data, "resources", seed.archive, "1.bin")));
+    await businessShot(page, "R03", "archive-download");
+    await close(archive);
+    pass("二进制附件以下载呈现，原件逐字节一致");
+
+    await page.setViewportSize({ width: 680, height: 460 });
+    await chip("three-pages.pdf").click();
+    for (let i = 0; i < 3; i++) await pdf.getByRole("button", { name: "放大", exact: true }).click();
+    await pdf.getByText("200%", {exact: true}).waitFor();
+    await page.waitForFunction(el => el.scrollHeight - el.clientHeight > 100, await pdfScroller.elementHandle());
+    await pdfScroller.evaluate(el => { el.scrollTop = 85; });
+    await page.waitForFunction(id => JSON.parse(localStorage.getItem("yunyi:resource:" + id + "/1") ?? "{}")?.pdfPosition?.top === 85, seed.pdf);
     const previousCalls = core.calls;
     await core.close();
     core = startCore(data);
@@ -617,7 +1003,8 @@ async function main() {
     await chip("three-pages.pdf").click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
-    assert.ok(await pdf.locator("canvas").evaluate((el) => el.width) > width);
+    assert.ok(await pdf.locator("canvas").evaluate((el) => el.width) > normalWidth);
+    assert.equal(await pdfScroller.evaluate(el => el.scrollTop), 85, "重启后恢复当前页内阅读位置");
     assert.equal([...previousCalls, ...core.calls].some((call) => call.method.startsWith("chat.")), false);
     assert.deepEqual(pageErrors, []);
     pass("重启核心后旧版网页和 PDF 状态恢复；预览未发起模型调用、无未处理页面错误");
@@ -628,4 +1015,9 @@ async function main() {
     fs.rmSync(data, { recursive: true, force: true });
   }
 }
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+const stressFixtures = ["--cache-pressure", "--history-pagination", "--table-download"];
+const selectedFixture = stressFixtures.find(flag => process.argv.includes(flag));
+async function runScenarios() {
+  for (const fixture of selectedFixture ? [selectedFixture] : ["", ...stressFixtures]) await main(fixture);
+}
+runScenarios().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -9,7 +9,7 @@ from .errors import UserError
 from .storage import message
 
 PLACEMENTS = {"temporary", "compare", "stack", "switch"}
-KINDS = {"web", "document", "table", "any"}
+KINDS = {"web", "document", "table", "source", "any"}
 URL = re.compile(r"https?://[^\s<>\x00-\x1f“”\"，。！？]+", re.I)
 
 
@@ -26,6 +26,19 @@ def http_url(value):
     return None
 
 
+def recorded_web_url(row):
+    """The accepted URL of a previous in-app open, saved by record()."""
+    if row is None or row["role"] != "用户":
+        return None
+    try:
+        detail = json.loads(row["detail"] or "{}")
+    except (ValueError, TypeError):
+        return None
+    if isinstance(detail, dict) and detail.get("navigation") == "content":
+        return http_url(detail.get("content_url"))
+    return None
+
+
 def resource_view(row):
     return {"kind": "resource", "resource": {field: row[field] for field in ("id", "version", "kind", "name")}}
 
@@ -34,29 +47,46 @@ def category(view):
     if view["kind"] == "web":
         return "web"
     ref = view["resource"]
-    if ref["kind"] == "web":
+    return _resource_category(ref["kind"], ref["name"])
+
+
+def category_matches(kind, actual):
+    return kind in ("any", actual) or kind == "source" and actual in ("web", "document", "table")
+
+
+def _resource_category(kind, name):
+    if kind == "web":
         return "web"
-    if PurePath(ref["name"]).suffix.lower() in {".csv", ".xlsx"} and ref["kind"] == "document":
+    if kind == "document" and PurePath(name).suffix.lower() in {".csv", ".xlsx"}:
         return "table"
-    return "document" if ref["kind"] in {"pdf", "document", "code"} else "any"
+    return "document" if kind in {"pdf", "document", "code"} else "any"
 
 
 def known_targets(db, kind):
     # Bound the selector. URLs are from recorded conversation, not a model's
     # free-form tool argument. The client does not execute them until selected.
     views = {}
-    rows = db.execute("""SELECT r.id,v.version,v.name,v.kind,mr.message,m.created
-        FROM message_resource mr JOIN resource r ON r.id=mr.resource
-        JOIN resource_version v ON v.id=r.id AND v.version=mr.version
+    # Count each eligible version once, using its latest complete association.
+    db.create_function("navigation_category", 2, _resource_category, deterministic=True)
+    db.create_function("navigation_matches", 2, category_matches, deterministic=True)
+    rows = db.execute("""WITH eligible AS (
+        SELECT v.id,v.version,v.name,v.kind,MAX(m.id) AS message
+        FROM resource_version v JOIN message_resource mr ON mr.resource=v.id AND mr.version=v.version
         JOIN message m ON m.id=mr.message
-        WHERE m.status='完成' ORDER BY mr.message DESC LIMIT 60""").fetchall()
+        WHERE m.status='完成' AND navigation_matches(?,navigation_category(v.kind,v.name))
+        GROUP BY v.id,v.version
+        ORDER BY message DESC,v.id,v.version LIMIT 60
+    )
+    SELECT eligible.*,m.created FROM eligible JOIN message m ON m.id=eligible.message
+    ORDER BY eligible.message DESC,eligible.id,eligible.version""", (kind,)).fetchall()
     for row in rows:
         view = resource_view(row)
-        if kind in ("any", category(view)):
-            views.setdefault(("resource", row["id"], row["version"]), (view, row["name"], row["message"], row["created"]))
-    if kind in ("any", "web"):
-        for row in db.execute("""SELECT id,body,created FROM message WHERE status='完成'
+        views[("resource", row["id"], row["version"])] = (view, row["name"], row["message"], row["created"])
+    if kind in ("any", "web", "source"):
+        for row in db.execute("""SELECT id,role,body,detail,created FROM message WHERE status='完成'
                 AND role IN ('用户','云仪') ORDER BY id DESC LIMIT 36"""):
+            if url := recorded_web_url(row):
+                views.setdefault(("web", url), ({"kind": "web", "url": url}, url, row["id"], row["created"]))
             for match in list(URL.finditer(row["body"][:8000]))[:8]:
                 value = match[0].rstrip(").]，。！？")
                 if url := http_url(value):

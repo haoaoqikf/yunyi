@@ -1,3 +1,4 @@
+const {openDiscoveries} = require("../support/discovery-view.cjs");
 /** 首段真实入口验收。受控 HTTP 只提供模型回复，不注册 CEO 专用领域或绕过业务判断。 */
 const assert = require("node:assert/strict");
 const { randomUUID, createHash } = require("node:crypto");
@@ -93,6 +94,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
 
   fs.writeFileSync(path.join(data, "feed-ready"), "");
   const headline = "NOVAFLEET 交付异常：北区 A 批次暂缓";
+  await openDiscoveries(page);
   const item = discovery.getByRole("button", { name: "深入研究：" + headline, exact: true });
   await item.waitFor();
   assert(fs.existsSync(path.join(data, "ceo-feed-1-read")));
@@ -172,7 +174,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   const briefReply = page.locator('article[data-author="assistant"][data-status="完成"]').filter({ has: brief });
   await briefReply.getByText("交付摘要已生成，是模拟资料。", { exact: true }).waitFor();
   assert.equal(await briefReply.locator(".command-status").count(), 0);
-  await page.getByRole("button", {name:"工作现场",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看工作现场"); await input.press("Enter"); }
   const workScene = page.getByRole("region",{name:"工作现场",exact:true});
   const stepControl = workScene.getByRole("button",{name:/查看执行步骤/}).first();
   await stepControl.focus();
@@ -198,10 +200,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await page.getByText(/附录第 12 条/).waitFor();
   record(9, "步骤收起保留焦点", "在工作现场按键展开和收起，返回后仍可继续原结果。");
   const layout = page.locator(".layout");
-  assert.equal(await layout.getAttribute("data-discovery-visible"), "true");
+  await openDiscoveries(page);
+  assert.equal(await layout.locator(".thread .discovery-panel").count(),0);
   await discovery.getByRole("button", { name: "全部忽略", exact: true }).click();
   await discovery.waitFor({ state: "hidden" });
-  assert.equal(await layout.getAttribute("data-discovery-visible"), null);
+  assert.equal(await layout.getByRole("button",{name:/^发现 \d+$/}).count(),0);
   const pane = page.locator("#chat-pane");
   const paneBounds = await pane.boundingBox(), layoutBounds = await layout.boundingBox();
   assert(paneBounds && layoutBounds && Math.abs(paneBounds.x - layoutBounds.x) <= 1);
@@ -230,7 +233,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.equal((await snapshot()).domain, "csv");
   const rawA = tasks.getByRole("region", { name: "分析结果", exact: true }).locator("[data-slot=disclosure]").filter({ hasText: "CSV 第 2 行 · factory：A" });
   await rawA.locator(".disclosure-trigger").press("Enter");
-  await rawA.getByText("540", { exact: true }).waitFor();
+  await rawA.locator("dl").getByText("540", { exact: true }).waitFor();
   await rawA.getByText("A-960", { exact: true }).waitFor();
   await rawA.locator(".disclosure-trigger").press("Enter");
   record(11, "通用 CSV 进入交付工作台", "上传 UI 到真实核心，直接显示可核对原始数据，输入不消失");
@@ -271,7 +274,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
     await menu.press("Shift");
     await assertContrast(menu, true);
     await menu.press("ArrowDown");
-    const dataButton = themeFigure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true });
+    const dataButton = themeFigure.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true });
     await assertContrast(dataButton);
     await dataButton.press("Escape");
     await page.waitForFunction(el => el === document.activeElement && el.getAttribute("aria-expanded") === "false",
@@ -328,11 +331,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
 
   const figure = tasks.getByRole("figure", { name: "分组汇总", exact: true });
   await figure.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await figure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+  await figure.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
   await figure.getByRole("button", { name: /选择 A · .*540/ }).press("Enter");
   await evidence.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
   await figure.locator('button[aria-haspopup=menu][aria-label="图表选项"]').click();
-  await figure.page().getByRole("menuitemcheckbox",{name:"数据", exact: true }).click();
+  await figure.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true }).click();
   record(21, "图表数字可通过键盘定位原始行", "从图表数据读数选 A=540，右侧定位 CSV 第 2 行");
 
   await page.setViewportSize({width:1290,height:890});
@@ -562,7 +565,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert(await editor.isVisible());
   const compact = tasks.getByRole("region", { name: "分析结果", exact: true });
   await compact.locator(".disclosure-trigger").filter({ hasText: "factory：A" }).click();
-  await compact.getByText("500", { exact: true }).waitFor();
+  await compact.locator("dl").getByText("500", { exact: true }).waitFor();
   await compact.getByRole("button", { name: "核对", exact: true }).click();
   await tasks.getByText("CSV 第 2 行", { exact: false }).first().waitFor();
   assert(await fit(), "row and evidence disclosures must not create a horizontal page scrollbar");
@@ -621,7 +624,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   assert.deepEqual(beforeTerms, ["540", "420"]);
   assert.deepEqual(afterTerms, ["500", "420"]);
 
-  await auditHistory.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await auditHistory.getByRole("button", { name: "继续这一项", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   record(93, "历史继续恢复最新 920", "原任务和新版汇总在中央工作台显示");
   await tasks.getByText("查看版本差异", {exact:true}).click();
@@ -710,17 +713,8 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await ordinary.waitFor();
   assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
-  const beforeHistoryShortcut = sent();
-  await editor.press("Control+Shift+H");
-  await history.waitFor();
-  assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
-  assert.equal(sent(), beforeHistoryShortcut);
-  await search.press("Escape");
-  await ordinary.waitFor();
-  await page.waitForFunction(el => document.activeElement === el, await editor.elementHandle());
-  assert.equal(await editor.inputValue(), "这是一条未发送的交接草稿");
-  record(70, "从有草稿的对话进出历史不覆盖草稿",
-    "Ctrl+Shift+H 可从正在编辑的对话打开历史，Esc 返回原输入框，草稿逐字保留且未提交");
+  assert.equal(await page.locator(".toolbar").getByRole("button", {name:"对话记录", exact:true}).count(), 0);
+  record(70, "历史返回不覆盖草稿", "口头调出历史后输入草稿，返回主区时草稿逐字保留；顶部不设历史入口");
   await ask("打开历史");
   await search.fill("不存在的验收记录 73XY");
   await history.getByText("没有找到历史记录。", { exact: true }).waitFor();
@@ -729,11 +723,12 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   record(95, "无匹配提示明确，清除能返回列表", "历史搜索没有结果；清除后晨间问答重新可见");
   await page.getByRole("button", { name: "返回对话", exact: true }).click();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.getByRole("button",{name:"对话记录",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   const answer = page.locator('article[data-author="assistant"]').filter({ hasText: "交付摘要已生成，是模拟资料。" });
-  const copy = answer.getByRole("button", { name: "复制回答", exact: true });
+  const copy = answer.getByRole("button", { name: "回答操作", exact: true });
   await copy.focus();
   await copy.press("Enter");
+  await page.getByRole("menuitem",{name:"复制全文",exact:true}).press("Enter");
   await answer.getByRole("status").filter({ hasText: "已复制" }).waitFor();
   for (const theme of ["dark", "light"]) {
     await switchAppearance(theme);
@@ -803,7 +798,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await storageRecords.getByText(/东,区/).click();
   await storageRecords.getByText("001", { exact: true }).waitFor();
   await storageRecords.locator("[data-slot=disclosure][data-state=open]").getByText("负荷（兆瓦）", { exact: true }).waitFor();
-  await storageRecords.getByText("-1.25", { exact: true }).waitFor();
+  await storageRecords.locator("dl").getByText("-1.25", { exact: true }).waitFor();
   await storageRecords.getByText(/北区/).click();
   assert.equal(await storageRecords.locator('[data-slot=disclosure][data-state=open]').count(), 2);
   assert(await storageRecords.getByText("0", { exact: true }).count() >= 2);
@@ -900,7 +895,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await ask("打开历史");
   await search.fill("今日交付.csv");
   await history.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
-  await history.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await history.getByRole("button", { name: "继续这一项", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   assert.equal((await snapshot()).id, id);
   record(31, "独立的储能现场不妨碍恢复交付", "储能有另一任务 ID，经历史继续后恢复原交付 920");
@@ -936,7 +931,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await ask("打开历史");
   await search.fill("今日交付.csv");
   await history.getByRole("button", { name: "查看详情：今日交付.csv", exact: true }).click();
-  await history.getByRole("button", { name: "继续此分析", exact: true }).click();
+  await history.getByRole("button", { name: "继续这一项", exact: true }).click();
   await summary.getByText(correctedSummary).waitFor();
   const forecastSource = await snapshot();
   await ask("根据当前分析，以今天 920 的已确认交付展示缺口和补回数量的情景推演。");

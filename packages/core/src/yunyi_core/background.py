@@ -13,6 +13,8 @@ from threading import RLock, Thread
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from keyring.errors import KeyringError
+
 from . import discovery, observation
 from .agent.capabilities import background_capability, use_capability
 from .background_protocol import release_rows
@@ -23,7 +25,13 @@ from .storage import message, setting
 
 log = logging.getLogger(__name__)
 TASK_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+ONCE_TIME = re.compile(
+    r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d{1,6})?)?"
+    r"(?:Z|[+-](?:[01]\d|2[0-3])(?::?[0-5]\d)?)",
+    re.ASCII,
+)
 DEFAULT_MEMORY_INTERVAL_SECONDS = 60
+DAILY_GRACE = timedelta(hours=2)
 
 
 _SETUP_VIEW = """SELECT s.task,s.source,s.revision,s.first_run,s.start_error,
@@ -57,16 +65,26 @@ def now():
     return datetime.now(timezone.utc)
 
 
+def _daily_slot(schedule, stamp):
+    local = stamp.astimezone(ZoneInfo(schedule["zone"]))
+    hour, minute = map(int, schedule["time"].split(":"))
+    return local.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+
+
+def _latest_daily_time(schedule, stamp):
+    due = _daily_slot(schedule, stamp)
+    if due.astimezone(timezone.utc) > stamp:
+        due -= timedelta(days=1)
+    return due.astimezone(timezone.utc)
+
+
 def next_time(schedule, stamp):
     kind = schedule["kind"]
     if kind == "interval":
         return stamp + timedelta(seconds=schedule["seconds"])
     if kind == "once":
         return None
-    zone = ZoneInfo(schedule["zone"])
-    local = stamp.astimezone(zone)
-    hour, minute = map(int, schedule["time"].split(":"))
-    due = local.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+    due = _daily_slot(schedule, stamp)
     if due.astimezone(timezone.utc) <= stamp:
         due += timedelta(days=1)
     return due.astimezone(timezone.utc)
@@ -108,10 +126,12 @@ def validate_schedule(schedule):
             ZoneInfo(schedule["zone"])
             return {"kind": kind, "time": schedule["time"], "zone": schedule["zone"]}
         if kind == "once":
-            date = datetime.fromisoformat(schedule["at"])
-            if date.tzinfo is not None:
+            stamp = schedule["at"]
+            # fromisoformat normalizes malformed offsets such as +00:99.
+            if ONCE_TIME.fullmatch(stamp):
+                date = datetime.fromisoformat(stamp)
                 return {"kind": kind, "at": date.astimezone(timezone.utc).isoformat()}
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, OverflowError):
         pass
     raise UserError("计划需要带时区的指定时间、每日时间，或 30 至 86400 秒的间隔。")
 
@@ -262,6 +282,7 @@ class BackgroundTasks:
                    VALUES (?,?,?,?,?,?,?,?,?, '启用',1)
                    ON CONFLICT(id) DO UPDATE SET name=excluded.name,script=excluded.script,digest=excluded.digest,
                      schedule=excluded.schedule,timeout=excluded.timeout,delivery=excluded.delivery,
+                     last_missed=CASE WHEN background_task.schedule=excluded.schedule THEN background_task.last_missed END,
                      due=excluded.due,revision=background_task.revision+1""",
                 (id, name.strip(), script, digest, json.dumps(schedule), timeout, delivery, source, due),
             )
@@ -305,6 +326,7 @@ class BackgroundTasks:
                 key: row[f"latest_{key}"] for key in ("state", "started", "finished")
             }}
         return {**view, "schedule": json.loads(row["schedule"]),
+                "due": row["due"] if row["state"] == "启用" else None,
                 "blocked": blocked, "first_sample": first_sample,
                 "error": self.failures.get(row["id"], (None, None))[1]}
 
@@ -314,15 +336,31 @@ class BackgroundTasks:
             if row["revision"] != revision:
                 raise UserError("任务已变化，请重新查看。")
             if action == "run":
+                if row["state"] != "启用":
+                    raise UserError("只有启用的后台任务可以立即运行。")
                 self._start(row, manual=True)
             elif action in {"pause", "resume", "stop"}:
+                if action == "resume" and row["state"] == "启用":
+                    # Redundant resume must retain both the next slot and the
+                    # revision that a currently executing run will deliver against.
+                    return row
                 state = {"pause": "暂停", "resume": "启用", "stop": "已停止"}[action]
                 due = None
-                if action == "resume":
-                    stamp = now()
-                    schedule = row["schedule"]
-                    due = schedule.get("at") if schedule["kind"] == "once" else next_time(schedule, stamp).isoformat()
                 with self.store.connect() as db:
+                    schedule = row["schedule"]
+                    if schedule["kind"] == "once":
+                        # 保留尚未执行的一次性时刻。任务状态控制能否运行和是否展示下次时间；
+                        # 单凭失败的运行记录无法区分进程已执行与从未启动。
+                        due = db.execute("SELECT due FROM background_task WHERE id=?", (id,)).fetchone()["due"]
+                        if action == "resume" and due is None:
+                            # 旧版本暂停时清除了 due，使用已登记的调度运行区分是否已执行。
+                            at = schedule["at"]
+                            if not db.execute(
+                                "SELECT 1 FROM background_run WHERE task=? AND scheduled=? LIMIT 1", (id, at),
+                            ).fetchone():
+                                due = at
+                    elif action == "resume":
+                        due = next_time(schedule, now()).isoformat()
                     db.execute("UPDATE background_task SET state=?,due=?,revision=revision+1 WHERE id=?", (state, due, id))
                 if action != "resume" and id in self.running:
                     self.running[id][1]()
@@ -349,27 +387,38 @@ class BackgroundTasks:
             rows = db.execute(
                 "SELECT * FROM background_task WHERE state='启用' AND due<=? ORDER BY due", (stamp.isoformat(),)
             ).fetchall()
+        missed_changed = False
         for row in rows:
             with self.lock:
-                if self.closed or row["id"] in self.running or len(self.running) >= 2:
+                if self.closed or row["id"] in self.running:
                     continue
                 current = self.get(row["id"])
                 if current["revision"] != row["revision"] or current["due"] != row["due"]:
                     continue
                 due = datetime.fromisoformat(row["due"])
                 if current["schedule"]["kind"] == "daily" and not self._pending_sample(current):
-                    latest = next_time(current["schedule"], stamp - timedelta(hours=2, microseconds=1))
+                    cutoff = stamp - DAILY_GRACE - timedelta(microseconds=1)
+                    latest = next_time(current["schedule"], cutoff)
+                    missed = _latest_daily_time(current["schedule"], cutoff)
+                    skipped = missed.isoformat() if missed >= due else current["last_missed"]
                     if latest > stamp:
                         with self.store.connect() as db:
-                            db.execute("UPDATE background_task SET due=? WHERE id=?", (latest.isoformat(), row["id"]))
+                            db.execute("UPDATE background_task SET due=?,last_missed=? WHERE id=?",
+                                       (latest.isoformat(), skipped, row["id"]))
+                        missed_changed = True
                         continue
+                    if skipped != current["last_missed"]:
+                        with self.store.connect() as db:
+                            db.execute("UPDATE background_task SET last_missed=? WHERE id=?", (skipped, row["id"]))
+                        missed_changed = True
                     current["due"] = latest.isoformat()
+                if len(self.running) >= 2:
+                    continue
                 failure = self.failures.get(row["id"])
                 if failure and failure[0] > stamp:
                     continue
                 try:
                     self._start(current)
-                    self.failures.pop(row["id"], None)
                 except (UserError, OSError) as exc:
                     reason = str(exc) if isinstance(exc, UserError) else "PowerShell 无法启动"
                     self.failures[row["id"]] = (stamp + timedelta(seconds=60), reason)
@@ -379,11 +428,13 @@ class BackgroundTasks:
                             db.execute("UPDATE background_setup SET start_error=? WHERE first_run=?", (reason, sample))
                     log.warning("后台任务 %s 暂时无法启动", row["id"])
                     self.emit("timeline", {})
+        if missed_changed:
+            self.emit("timeline", {})
 
     def _pending_sample(self, row):
         with self.store.connect() as db:
             pending = db.execute("""SELECT first_run FROM background_setup s
-                WHERE task=? AND revision=? AND first_run IS NOT NULL AND start_error IS NULL
+                WHERE task=? AND revision=? AND first_run IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM background_run WHERE id=s.first_run)""",
                 (row["id"], row["revision"])).fetchone()
         return pending["first_run"] if pending else None
@@ -402,15 +453,18 @@ class BackgroundTasks:
         secret = None
         trust_revision = None
 
-        def cancel():
-            nonlocal cancelled
-            cancelled = True
+        def terminate_process():
             if process and process.poll() is None:
                 if os.name == "nt":
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
                                    capture_output=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
                 if process.poll() is None:
                     process.kill()
+
+        def cancel():
+            nonlocal cancelled
+            cancelled = True
+            terminate_process()
 
         def launch(_):
             nonlocal process, secret, trust_revision
@@ -425,24 +479,41 @@ class BackgroundTasks:
                 db.execute("INSERT INTO background_run(id,task,state,scheduled) VALUES (?,?,'运行中',?)",
                            (run, id, stamp.isoformat() if manual else row["due"]))
                 if not manual:
+                    # The reserved first sample now has a real run record.
+                    # A previous pre-launch error is no longer authoritative.
+                    db.execute("UPDATE background_setup SET start_error=NULL WHERE first_run=? AND start_error IS NOT NULL",
+                               (run,))
                     db.execute("UPDATE background_task SET due=? WHERE id=?", (due.isoformat() if due else None, id))
             try:
-                env = os.environ.copy()
-                env.pop("YUNYI_TASK_SECRET", None)
                 secret = self.vault.get(f"task_secret:{id}")
-                if secret:
-                    env["YUNYI_TASK_SECRET"] = secret
+            except (KeyringError, OSError):
+                reason = "暂时无法读取后台任务凭据。"
+                self._settle(row, run, "失败", None, diagnostic=reason, retry_slot=not manual)
+                raise UserError(reason) from None
+            env = os.environ.copy()
+            env.pop("YUNYI_TASK_SECRET", None)
+            if secret:
+                env["YUNYI_TASK_SECRET"] = secret
+            try:
                 process = subprocess.Popen(
                     [shell, "-NoProfile", "-NonInteractive", "-File", str(path)],
                     cwd=self.directory(id), env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                 )
             except OSError:
-                self._settle(row, run, "失败", None, diagnostic="无法启动 PowerShell。")
+                self._settle(row, run, "失败", None, diagnostic="无法启动 PowerShell。",
+                             retry_slot=not manual)
                 raise
             return process
 
         operation, _ = self.trust.start("background", launch, cancel, task=id)
+        # A confirmed manual launch supersedes the visible error but does
+        # not expedite the pending automatic retry of the same slot.
+        prior_failure = self.failures.get(id)
+        if manual and prior_failure is not None:
+            self.failures[id] = (prior_failure[0], None)
+        else:
+            self.failures.pop(id, None)
 
         def collect():
             state, result, diagnostic = "失败", None, None
@@ -465,7 +536,7 @@ class BackgroundTasks:
             except subprocess.TimeoutExpired:
                 state, diagnostic = "超时", "脚本运行超过任务超时限制。"
                 try:
-                    cancel()
+                    terminate_process()
                     process.communicate(timeout=5)
                 except (OSError, subprocess.SubprocessError):
                     log.warning("后台任务 %s 超时后停止状态待核实", id)
@@ -473,7 +544,13 @@ class BackgroundTasks:
                 result, diagnostic = None, "脚本没有返回可校验的 UTF-8 JSON 结果。"
             finally:
                 try:
-                    state = self._settle(row, run, state, result, trust_revision, diagnostic=diagnostic)
+                    # A stop can arrive after the process exits but while its
+                    # output is being decoded. Serialize the final check with
+                    # stopping a particular run as well as stopping its plan.
+                    with self.lock:
+                        if cancelled:
+                            state, result, diagnostic = "已停止", None, None
+                        state = self._settle(row, run, state, result, trust_revision, diagnostic=diagnostic)
                 finally:
                     self.trust.finish(operation, state)
                     with self.lock:
@@ -501,13 +578,13 @@ class BackgroundTasks:
             raise ValueError("invalid delivery")
         return result
 
-    def _settle(self, row, run, state, result, trust_revision=None, *, diagnostic=None):
+    def _settle(self, row, run, state, result, trust_revision=None, *, diagnostic=None, retry_slot=False):
         alert = None
         with self.store.connect() as db:
             is_event = result is not None and result["kind"] == "event"
             is_discovery = result is not None and result["kind"] == "project-releases"
-            if is_event or is_discovery:
-                # 与暂停、重新登记及撤权的数据库更新串行；拒绝已失效运行的迟到结果。
+            if result is not None:
+                # 普通消息、提醒、观察和发现统一与任务变更、撤权串行。
                 db.execute("BEGIN IMMEDIATE")
                 current = db.execute(
                     "SELECT state,revision FROM background_task WHERE id=?", (row["id"],),
@@ -515,9 +592,20 @@ class BackgroundTasks:
                 authorization = setting(db, TRUST_SETTING, {})
                 if (current is None or current["state"] != "启用" or current["revision"] != row["revision"]
                         or authorization.get("revision") != trust_revision):
-                    state, result = "已停止", None
+                    state, result, diagnostic = "已停止", None, None
             db.execute("UPDATE background_run SET state=?,finished=CURRENT_TIMESTAMP,result=?,diagnostic=? WHERE id=?",
                        (state, json.dumps(result, ensure_ascii=False) if result is not None else None, diagnostic, run))
+            if retry_slot:
+                # 只有确定未启动进程才恢复同一期；已执行的脚本可能有副作用。
+                db.execute("UPDATE background_task SET due=? WHERE id=? AND revision=? AND state='启用'",
+                           (row["due"], row["id"], row["revision"]))
+                # Preserve the failed run, but keep the first sample pending
+                # for this same slot until a process actually starts.
+                db.execute(
+                    """UPDATE background_setup SET first_run=?,start_error=?
+                       WHERE task=? AND revision=? AND first_run=?""",
+                    (uuid4().hex, diagnostic, row["id"], row["revision"], run),
+                )
             if state == "完成" and result and is_event:
                 alert = observation.record(db, row, run, result)
                 use_capability(db, "observe")

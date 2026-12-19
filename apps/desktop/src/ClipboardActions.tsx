@@ -1,41 +1,13 @@
+import { ActionMenu } from "./design-system/components/ActionMenu";
+import { writeClipboard } from "./clipboard";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import "./clipboard-actions.css";
 
-async function writeClipboard(value: string) {
-  try {
-    await navigator.clipboard.writeText(value);
-    return;
-  } catch {
-    // WebView2 或当前页面不提供 Clipboard API 时，仍可用用户触发的浏览器复制。
-  }
-  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const selection = window.getSelection();
-  const ranges = selection && Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i).cloneRange());
-  const scratch = document.createElement("textarea");
-  scratch.className = "clipboard-scratch";
-  scratch.tabIndex = -1;
-  scratch.setAttribute("aria-hidden", "true");
-  scratch.value = value;
-  (previous?.closest("[role=dialog][data-state=open]") ?? document.body).appendChild(scratch);
-  try {
-    scratch.focus({ preventScroll: true });
-    scratch.select();
-    if (!document.execCommand("copy")) throw new Error("无法复制");
-  } finally {
-    scratch.remove();
-    previous?.focus({ preventScroll: true });
-    if (selection && ranges?.length) {
-      selection.removeAllRanges();
-      for (const range of ranges) selection.addRange(range);
-    }
-  }
-}
-
 const ignored = "button, img, svg, figure, [hidden], .resource-loading, .resource-missing";
-const block = /^(P|H[1-6]|BLOCKQUOTE|DIV|SECTION|PRE|OL|UL|TABLE|HR)$/;
+const block = /^(P|H[1-6]|BLOCKQUOTE|DIV|SECTION|PRE|OL|UL|DL|DT|DD|TABLE|HR)$/;
 
 function prose(children: Iterable<Node>): string {
   const pieces: string[] = [];
@@ -61,9 +33,13 @@ function prose(children: Iterable<Node>): string {
         pieces.push(Array.from(child.rows, (row) =>
           Array.from(row.cells, (cell) => prose(cell.childNodes)).join("\t")).join("\n"));
       } else if (tag === "UL" || tag === "OL") {
-        const start = child instanceof HTMLOListElement ? child.start : 1;
-        pieces.push(Array.from(child.children, (item, index) => {
-          const bullet = tag === "OL" ? `${start + index}. ` : "• ";
+        const items = Array.from(child.children).filter(item => item.tagName === "LI" && !item.matches(ignored));
+        const ordered = child instanceof HTMLOListElement ? child : null;
+        let ordinal = ordered?.hasAttribute("start") ? ordered.start : ordered?.reversed ? items.length : 1;
+        pieces.push(items.map(item => {
+          if (ordered && item instanceof HTMLLIElement && item.hasAttribute("value")) ordinal = item.value;
+          const bullet = ordered ? `${ordinal}. ` : "• ";
+          ordinal += ordered?.reversed ? -1 : 1;
           return bullet + prose(item.childNodes).replace(/\n/g, "\n   ");
         }).join("\n"));
       } else {
@@ -88,10 +64,14 @@ function inlineText(element: HTMLElement): string {
 }
 
 export function MessageCopy({ author }: { author: "user" | "assistant" }) {
-  const ref = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const [status, setStatus] = useState("");
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const attempt = useRef(0);
+  useEffect(() => () => {
+    attempt.current++;
+    window.clearTimeout(timer.current);
+  }, []);
   async function copy() {
     const message = ref.current?.closest<HTMLElement>("article[data-author]");
     if (!message) return;
@@ -99,26 +79,31 @@ export function MessageCopy({ author }: { author: "user" | "assistant" }) {
     const value = Array.from(message.querySelectorAll<HTMLElement>("[data-message-copy-body]"), node =>
       author === "user" ? (node.textContent ?? "") : prose(node.childNodes),
     ).filter(text => text.trim()).join("\n\n");
+    const current = ++attempt.current;
     window.clearTimeout(timer.current);
     if (!value) {
       setStatus("没有可复制的正文");
     } else {
       try {
         await writeClipboard(value);
+        if (current !== attempt.current) return;
         setStatus("已复制");
       } catch {
+        if (current !== attempt.current) return;
         setStatus("复制失败");
       }
     }
     timer.current = window.setTimeout(() => setStatus(""), 1800);
   }
-  const label = author === "user" ? "复制提问" : "复制回答";
+
   return (
-    <div className="message-copy" data-feedback={status ? "" : undefined}>
-      <Button ref={ref} variant="quiet" onClick={() => void copy()} aria-label={label} title={status || label}>
-        <Icon name={status === "已复制" ? "check" : "copy"} size="tiny" />
-      </Button>
-      <span className={!status || status === "已复制" ? "sr-only" : undefined} role="status">{status}</span>
+    <div ref={ref} className={author === "user" ? "message-copy" : "answer-actions"} data-feedback={status ? "" : undefined}>
+      {author === "assistant" ?
+        <ActionMenu label="回答操作" actions={[{id:"copy-answer", label:"复制全文",run:() => void copy()}]} />
+        : <Button variant="quiet" onClick={() => void copy()} aria-label="复制提问" title={status || "复制提问"}>
+          <Icon name={status === "已复制" ? "check" : "copy"} size="tiny" />
+        </Button>}
+      <span className={!status || (author === "user" && status === "已复制") ? "sr-only" : undefined} role="status">{status}</span>
     </div>
   );
 }
@@ -200,6 +185,11 @@ export function CopyContextMenu() {
         event.preventDefault();
         event.stopPropagation();
         close(true);
+      } else if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
+        && event.key.toLowerCase() === "c" && node.current?.contains(document.activeElement)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) void copy();
       } else if (event.key === "Tab") {
         close(true);
       }
@@ -235,15 +225,17 @@ export function CopyContextMenu() {
     return () => cancelAnimationFrame(frame);
   }, [menu]);
   async function copy() {
-    const selected = live.current?.text;
-    if (!selected) return;
+    const opened = live.current;
+    if (!opened?.text) return;
     try {
-      await writeClipboard(selected);
+      await writeClipboard(opened.text);
       setStatus("已复制所选文字");
     } catch {
       setStatus("复制失败");
     } finally {
-      close(true);
+      // Clipboard acknowledgement can arrive after a different selection
+      // menu opened. Only the original button may close/restore its menu.
+      if (live.current === opened) close(true);
       window.clearTimeout(announcement.current);
       announcement.current = window.setTimeout(() => setStatus(""), 1600);
     }

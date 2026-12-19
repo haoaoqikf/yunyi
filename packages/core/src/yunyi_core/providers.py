@@ -46,6 +46,12 @@ class Provider(BaseModel):
             )
         ):
             raise ValueError("请输入 HTTPS 地址或本机 HTTP 地址")
+        try:
+            port = parts.port
+        except ValueError:
+            raise UserError("API 地址的端口必须是 1 到 65535 的整数，或省略端口。") from None
+        if port == 0 or parts.netloc.endswith(":"):
+            raise UserError("API 地址的端口必须是 1 到 65535 的整数，或省略端口。")
         return value.rstrip("/")
 
     @field_validator("models")
@@ -71,6 +77,15 @@ class Vault:
             self.backend.set_password(self.namespace + "/" + key, "token", value)
         elif self.get(key) is not None:
             self.backend.delete_password(self.namespace + "/" + key, "token")
+
+
+def _normalize_key(value):
+    # None 保留现有密钥，显式空串才表示移除；纯空白不是移除指令。
+    if value is None or value == "":
+        return value
+    if not isinstance(value, str) or not (key := value.strip()):
+        raise UserError("请填写 API 密钥。")
+    return key
 
 
 class Providers:
@@ -117,8 +132,12 @@ class Providers:
                 "default": setting(db, "model"),
             }
 
-    def save(self, config, id=None, key=None):
+    def save(self, config, id=None, key=None, active_model=None):
         provider = Provider.model_validate(config)
+        key = _normalize_key(key)
+        model_ids = {entry.id for entry in provider.models}
+        if active_model is not None and (not isinstance(active_model, str) or active_model not in model_ids):
+            raise UserError("请选择供应商配置中的模型。")
         with self.lock, self.store.connect() as db:
             if (
                 id
@@ -129,6 +148,8 @@ class Providers:
                 raise UserError("供应商已删除。")
             id = id or str(uuid4())
             before = self._existing_key(db, id, provider, key)
+            if active_model is not None and not (before if key is None else key):
+                raise UserError("请填写 API 密钥。")
             db.execute(
                 """INSERT INTO provider VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                        name=excluded.name, api=excluded.api, base_url=excluded.base_url, models=excluded.models""",
@@ -141,10 +162,12 @@ class Providers:
                 ),
             )
             default = setting(db, "model")
-            if (
+            if active_model is not None:
+                save_setting(db, "model", {"id": id, "model": active_model})
+            elif (
                 default
                 and default["id"] == id
-                and default["model"] not in {entry.id for entry in provider.models}
+                and default["model"] not in model_ids
             ):
                 save_setting(db, "model", None)
             self._commit(db, id, before, key)
@@ -187,6 +210,8 @@ class Providers:
     def select(self, id, model):
         with self.lock, self.store.connect() as db:
             self._selected(db, id, model)
+            if not self.vault.get(id):
+                raise UserError("请先在该供应商的设置中配置 API 密钥，再切换默认模型。")
             save_setting(db, "model", {"id": id, "model": model})
         return {}
 
@@ -264,6 +289,7 @@ class Providers:
             self.answer("请回复 OK。", id, model)
         else:
             provider = Provider.model_validate(config)
+            key = _normalize_key(key)
             if key is None and id:
                 with self.lock:
                     with self.store.connect() as db:

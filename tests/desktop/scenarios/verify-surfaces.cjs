@@ -93,10 +93,9 @@ async function main() {
   await shot("trust-before");
 
   await trust.getByRole("button", { name: "永久授权全部功能" }).click();
-  await page.getByRole("button", { name: "工作现场", exact: true }).waitFor({timeout:45000});
   check(fs.readFileSync(target, "utf8") === "界面验收写入。", "授权后写入生效");
   check((await trust.getByRole("button").count()) === 0, "决定后不再可操作");
-  await page.getByRole("button", {name:"工作现场",exact:true}).click();
+  { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看工作现场"); await input.press("Enter"); }
   const scene = page.getByRole("region",{name:"工作现场",exact:true});
   await scene.getByRole("button",{name:/查看执行步骤/}).first().click();
   await scene.getByText(/写入文件/).waitFor();

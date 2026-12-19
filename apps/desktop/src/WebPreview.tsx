@@ -27,6 +27,8 @@ export function WebPreview({ id, url, enabled }: { id: number; url: string; enab
   const [slow, setSlow] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const started = useRef(false);
+  const commandInFlight = useRef(false);
+  const [pendingCommand, setPendingCommand] = useState<"back" | "reload" | "retry">();
   const latest = useRef(url);
   const subscribed = useRef<Promise<unknown>>(Promise.resolve());
   useLayoutEffect(() => {
@@ -98,6 +100,7 @@ export function WebPreview({ id, url, enabled }: { id: number; url: string; enab
   }, [nav, failure]);
 
   const command = (action: "back" | "reload") => {
+    if (commandInFlight.current) return;
     setOperation("");
     if (!started.current) {
       setFailure("");
@@ -106,10 +109,16 @@ export function WebPreview({ id, url, enabled }: { id: number; url: string; enab
       return;
     }
     const retry = action === "reload" && nav.phase === "failed";
+    const next = retry ? "retry" : action;
+    commandInFlight.current = true;
+    setPendingCommand(next);
     if (action === "reload") setNav(value => ({ ...value, phase: "loading" }));
-    void send(id, retry ? "retry" : action, retry ? { url: latest.current } : {}).catch(() => {
+    void send(id, next, retry ? { url: latest.current } : {}).catch(() => {
       setNav(value => ({ ...value, phase: "failed" }));
       setOperation("无法完成操作，请重试。");
+    }).finally(() => {
+      commandInFlight.current = false;
+      setPendingCommand(undefined);
     });
   };
   const external = () => {
@@ -120,8 +129,12 @@ export function WebPreview({ id, url, enabled }: { id: number; url: string; enab
     : nav.phase === "blocked" ? "已阻止网页打开新窗口、下载或跳转到不支持的地址。" : "");
   return <div className="web-preview" data-web-state={failure ? "unavailable" : nav.phase}>
     <div className="web-preview-tools">
-      <Button variant="quiet" onClick={() => command("back")} disabled={!nav.back || Boolean(failure)}>返回</Button>
-      <Button variant="quiet" onClick={() => command("reload")}>{failure || nav.phase === "failed" ? "重试" : "刷新"}</Button>
+      <Button variant="quiet" onClick={() => command("back")} disabled={!nav.back || Boolean(failure)}
+        aria-disabled={pendingCommand ? true : undefined}>返回</Button>
+      <Button variant="quiet" onClick={() => command("reload")} aria-disabled={pendingCommand ? true : undefined}>
+        {pendingCommand === "retry" ? "正在重试…" : pendingCommand === "reload" ? "正在刷新…"
+          : failure || nav.phase === "failed" ? "重试" : "刷新"}
+      </Button>
       <span className="web-preview-address" title={latest.current}>{new URL(latest.current).host}</span>
       <Button variant="quiet" onClick={external}>在浏览器中打开</Button>
     </div>

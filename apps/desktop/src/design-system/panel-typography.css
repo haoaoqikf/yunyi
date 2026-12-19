@@ -1,0 +1,38 @@
+/* Semantic content roles reuse the application type and numeric scales. */
+.panel-text[data-text-role] {
+  font: var(--text-content-card) var(--font-ui);
+  color: var(--content-prose);
+  overflow-wrap: anywhere;
+}
+.panel-text[data-text-role="headline"] {
+  font: var(--text-content-weight) var(--text-content-card-title) var(--font-ui);
+  color: var(--ink);
+  text-wrap: balance;
+}
+.panel-text[data-text-role="key_number"] {
+  font: var(--text-content-weight) var(--text-content-stat) var(--numeric-font);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.panel-text[data-text-role="caption"],
+.panel-text[data-text-role="source"] {
+  font: var(--text-content-caption) var(--font-ui);
+  color: var(--muted);
+}
+.panel-text[data-text-role][data-tone="strong"] { font-weight: 600; }
+.panel-text[data-text-role][data-tone="muted"] { color: var(--muted); }
+.panel-text[data-text-role]:is([data-tone="positive"], [data-tone="warning"]) {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.panel-text[data-text-role]:is([data-tone="positive"], [data-tone="warning"]) > svg {
+  flex: none;
+  align-self: flex-start;
+  margin-block-start: .25em;
+}
+.panel-text[data-text-role][data-tone="positive"] { color: var(--success); }
+.panel-text[data-text-role][data-tone="warning"] { color: var(--warning); }
+@media (forced-colors: active) {
+  .panel-text[data-text-role]:is([data-tone="positive"], [data-tone="warning"]) { color: CanvasText; }
+}

@@ -44,6 +44,15 @@ def compact(store, providers, item, before, *, force=False, stopping=None):
             current = latest(db, item, before)
             if (current["id"] if current else None) != (parent["id"] if parent else None):
                 return False
+            # A source can become ineligible while the model is summarizing
+            # even when the previous checkpoint is still valid.
+            where, args = history_filter(db, item, before)
+            still_eligible = db.execute(
+                "SELECT COUNT(*) " + where + " AND id IN (SELECT value FROM json_each(?))",
+                (*args, json.dumps([row["id"] for row in rows])),
+            ).fetchone()[0]
+            if still_eligible != len(rows):
+                return False
             return save(db, item, parent, rows, result, choice["id"], choice["model"], usage)
     except Exception as exc:
         logging.getLogger(__name__).warning("会话压缩未完成 (%s)", type(exc).__name__)

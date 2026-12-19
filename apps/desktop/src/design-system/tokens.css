@@ -1,10 +1,42 @@
 /* CSS 与 Canvas 共用语义色。每种颜色按用途定义，而不是按页面命名。 */
 :root {
   color-scheme: light dark;
-  --canvas: light-dark(#fbfbfc, #161719);
-  --toolbar: light-dark(#f8f8fa, #1b1c1e);
-  --welcome-surface: light-dark(#f4f4f7, #1b1c1f);
-  --toolbar-rule: color-mix(in srgb, var(--line), transparent 20%);
+  /* Brand primitives: medium violet lights the material, stronger tones draw the mark. */
+  --cloud-violet-500: #9284c6;
+  --cloud-violet-700: #6c52a3;
+  --cloud-violet-300: #b7a6ef;
+  --brand-ink: light-dark(var(--cloud-violet-700), var(--cloud-violet-300));
+  --brand-light: light-dark(var(--cloud-violet-500), var(--cloud-violet-300));
+  --brand-plaque: color-mix(in srgb, var(--brand-light) 9%, var(--intent-surface));
+  /* 空间玻璃：同一光源照亮阅读底板与悬浮交互；模糊只属于输入。 */
+  --canvas: light-dark(#f5f6f8, #17191e);
+  --ambient-background-light:
+    radial-gradient(ellipse 94% 76% at -10% -13%,
+      rgb(157 181 222 / 38%) 0%, rgb(178 194 226 / 25%) 34%, rgb(198 207 232 / 10%) 59%, transparent 79%),
+    radial-gradient(ellipse 56% 47% at 101% 96%, rgb(197 197 227 / 14%), transparent 85%),
+    linear-gradient(156deg, #fafcfe 12%, #f5f8fb 45%, #dfe8f2 100%);
+  --ambient-background-dark:
+    radial-gradient(ellipse 56% 52% at 0% -8%, #222433, transparent),
+    radial-gradient(ellipse 58% 44% at 82% 4%, #1d232c, transparent),
+    linear-gradient(164deg, #17191e 36%, #13151a);
+  --ambient-background: var(--ambient-background-light);
+  --surface-edge: light-dark(rgb(255 255 255 / 86%), rgb(203 216 240 / 13%));
+  --surface-lift: 0 2px 6px light-dark(rgb(43 49 75 / 7%), rgb(0 0 0 / 28%)),
+                  0 12px 32px -8px light-dark(rgb(51 59 83 / 23%), rgb(0 0 0 / 58%));
+  --intent-surface: light-dark(#fbfcfe, #252933);
+  --glass-input: linear-gradient(160deg, var(--surface-edge), transparent 62%),
+                 light-dark(rgb(247 250 255 / 95%), rgb(34 39 49 / 94%));
+  --composer-lift: inset 0 1px var(--surface-edge), var(--surface-lift);
+  --composer-focus: light-dark(#5d7fa7, #94acd1);
+  --composer-focus-halo: 0 0 0 3px light-dark(rgb(85 132 184 / 14%), rgb(151 182 230 / 16%));
+  --composer-state: light-dark(#eef4fb, #293346);
+  --composer-state-ink: light-dark(#3a5473, #c3d5ee);
+  --glass-notice: linear-gradient(162deg, var(--surface-edge), transparent 66%), var(--intent-surface);
+  --glass-line: light-dark(#c6ccd8, #535d70);
+  --glass-blur: 14px;
+  --native-caption-surface: light-dark(#e9eef7, #1e202c);
+  --native-caption-ink: var(--ink);
+  --context-toolbar-surface: color-mix(in srgb, var(--native-caption-surface) 48%, transparent);
   --workspace-surface: light-dark(#f5f5f7, #1d1f22);
   --table-heading: light-dark(#f5f5f7, #25272b);
   --composer-surface: light-dark(#ececf0, #25272b);
@@ -13,7 +45,18 @@
   --selected-surface: color-mix(in srgb, var(--accent) 7%, var(--surface));
   --reading-top: clamp(var(--space-5), 4.5vh, var(--space-8));
   --reading-group-gap: clamp(var(--space-5), 3.6vh, var(--space-7));
-  --figure-surface: light-dark(#f5f6f8, #202226);
+  --figure-surface: light-dark(#f9fafc, #20242c);
+  --figure-tint: light-dark(rgb(250 252 255 / 74%), rgb(34 39 49 / 88%));
+  --figure-tint-feature: light-dark(rgb(249 252 255 / 88%), rgb(37 44 56 / 94%));
+  --figure-light: linear-gradient(151deg, light-dark(rgb(255 255 255 / 70%), rgb(178 204 252 / 6%)), transparent 62%);
+  --figure-material: var(--figure-light), var(--figure-tint);
+  --figure-material-feature: var(--figure-light), var(--figure-tint-feature);
+  --figure-edge: light-dark(rgb(255 255 255 / 93%), rgb(218 231 255 / 14%));
+  --figure-line: light-dark(rgb(91 117 158 / 15%), rgb(178 196 226 / 16%));
+  --figure-shadow: 0 1px 3px light-dark(rgb(36 56 88 / 5%), rgb(0 0 0 / 20%)),
+                   0 16px 32px -18px light-dark(rgb(54 82 129 / 24%), rgb(0 0 0 / 45%));
+  --figure-radius: 22px;
+  --figure-inset: clamp(var(--space-3), 2cqi, 22px);
   --overlay: light-dark(rgb(24 27 34 / 25%), rgb(0 0 0 / 57%));
   --preview-surface: light-dark(#f5f5f7, #1d1f22);
   --surface: light-dark(#fff, #25272b);
@@ -21,7 +64,7 @@
   --ink-light: #1d1d1f;
   --ink-dark: #f5f5f7;
   --ink: var(--ink-light);
-  --muted: light-dark(#6e6e73, #a1a1aa);
+  --muted: light-dark(#636771, #adb3c0);
   --line: light-dark(#e5e5ea, #35383f);
   --control-line: light-dark(#8a8f98, #747d8a);
   --blue: light-dark(#0066cc, #66b2ff);
@@ -36,10 +79,30 @@
   --data-secondary: light-dark(#687486, #a4aebe);
   --data-tertiary: light-dark(#26725b, #7bc9ad);
   --data-quaternary: light-dark(#8154a7, #c9a6f2);
+  /* Content names are chart marks, independent of system success/warning. */
+  --data-green: light-dark(#278650, #80cb9c);
+  --data-red: light-dark(#b74953, #f098aa);
+  --data-yellow: light-dark(#a47b13, #dfc17a);
+  --data-pink: light-dark(#bc538b, #efa1cd);
+  --data-neutral: light-dark(#636771, #adb3c0);
+  --data-continuous-low: var(--data-grid);
+  --data-continuous-high: var(--data-primary);
+  --data-change-gain: var(--data-bar-teal);
+  --data-change-loss: var(--data-bar-orange);
+  --data-diverging-negative: var(--data-red);
+  --data-diverging-center: var(--data-grid);
+  --data-diverging-positive: var(--data-tertiary);
+  --data-group-blue: var(--data-primary);
+  --data-group-amber: var(--data-yellow);
+  --data-group-neutral: var(--data-neutral);
+  --data-group-teal: var(--data-tertiary);
+  --data-location-point: var(--data-primary);
+  --data-location-cluster: color-mix(in srgb, var(--data-location-point) 10%, var(--figure-surface));
+  --data-reading-line: light-dark(#366e9f, #8ec2f6);
   --data-bar-blue: var(--data-primary);
   --data-bar-orange: light-dark(#d86615, #ff9c53);
   --data-bar-teal: light-dark(#197a75, #6ec9bd);
-  --data-bar-purple: light-dark(#6655d9, #bcadff);
+  --data-bar-purple: light-dark(#6155b8, #bcadff);
   --data-bar-purple-quiet: light-dark(#cec5f7, #5d518e);
   --data-pie-iris: light-dark(#7868de, #b2a3ff);
   --data-pie-mint: light-dark(#79cdad, #79cbb0);
@@ -49,9 +112,13 @@
   --data-flow-mint: light-dark(#e3f6ee, #25473b);
   --data-flow-apricot: light-dark(#fff0e1, #48382a);
   --data-bar-quiet-weight: 60%;
-  --data-grid: light-dark(#eaeaf0, #35383f);
+  --data-grid: light-dark(#e6e9ef, #383f4c);
+  --yy-plot-rule: var(--data-grid);
+  --yy-figure-node: light-dark(#fcfdff, #272e3b);
+  --yy-figure-group: light-dark(#edf1f7, #202633);
+  --yy-figure-outline: light-dark(#8390a5, #69778e);
   --data-comparison: light-dark(#8e8e93, #a4aebe);
-  --data-area-fill-weight: .26;
+  --yy-area-fill-weight: .22;
   --data-mixed-fill-weight: 24%;
   --data-stage-1: light-dark(#e9edf4, #293441);
   --data-stage-2: light-dark(#c5daf1, #3d5672);
@@ -62,8 +129,8 @@
 
   --content-width: 736px;
   --settings-width: 640px;
-  --entry-width: 650px;
   --toolbar-height: 48px;
+  --toolbar-quiet-height: 40px;
   --chart-height: 320px;
   --panel-visual-min: 304px;
   --panel-control-min: 152px;
@@ -91,6 +158,9 @@
   --gutter: clamp(var(--space-4), 4vw, var(--space-6));
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", system-ui, sans-serif;
   --font-code: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --single-figure-width: 880px;
+  --report-max-width: 1440px;
+  --report-compact-plot: 590px;
   --text-title: 1.875rem/1.2;
   --text-main: 1.5rem/1.36;
   --text-reading-title: clamp(1.5rem, 4cqi, 2rem)/1.27;
@@ -103,8 +173,20 @@
   --text-body: 1rem/1.65;
   --text-value-label: 1.25rem/1.3;
   --numeric-font: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "Lato", sans-serif;
-  --text-secondary: .8125rem/1.25rem;
+  --text-data-label-size: .8125rem;
+  --text-data-label-line: 1.25rem;
+  --text-secondary: var(--text-data-label-size)/var(--text-data-label-line);
   --text-meta: .8125rem/1.375rem;
+  /* Result typography: one scale for markdown, structured text and card narration. */
+  --content-prose: light-dark(#363c4d, #dde3ef);
+  --text-content-long: 1rem/1.75;
+  --text-content-card: .9375rem/1.6;
+  --text-content-card-title: 1.1875rem/1.4;
+  --text-content-caption: var(--text-secondary);
+  --text-content-stat: var(--text-value);
+  --text-content-weight: 650;
+  --text-content-measure: 40rem;
+
 
   color: var(--ink);
   background: var(--canvas);
@@ -114,18 +196,70 @@
 
 /* 用实际前景值参与继承，避免 WebView/Chromium 切换时背景和继承文字不同步。 */
 @media (prefers-color-scheme: dark) {
-  :root { --ink: var(--ink-dark); }
+  :root { --ink: var(--ink-dark); --ambient-background: var(--ambient-background-dark); }
 }
-:root[data-appearance="light"] { color-scheme: light; --ink: var(--ink-light); }
-:root[data-appearance="dark"] { color-scheme: dark; --ink: var(--ink-dark); }
+:root[data-appearance="light"] { color-scheme: light; --ink: var(--ink-light); --ambient-background: var(--ambient-background-light); }
+:root[data-appearance="dark"] { color-scheme: dark; --ink: var(--ink-dark); --ambient-background: var(--ambient-background-dark); }
+
+@media (max-width: 600px) {
+  :root { --figure-radius: 20px; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --figure-tint: var(--figure-surface);
+    --figure-tint-feature: var(--intent-surface);
+  }
+}
 
 @media (forced-colors: active) {
   :root, :root[data-appearance] {
+    --native-caption-surface: Canvas;
+    --native-caption-ink: CanvasText;
+    --brand-ink: CanvasText;
+    --brand-plaque: Canvas;
     --figure-surface: Canvas;
+    --ambient-background: Canvas;
+    --glass-input: Canvas;
+    --glass-notice: Canvas;
+    --glass-line: ButtonText;
+    --glass-blur: 0px;
+    --composer-focus: Highlight;
+    --composer-focus-halo: 0 0 0 transparent;
+    --composer-state: Canvas;
+    --composer-state-ink: CanvasText;
+    --figure-material: Canvas;
+    --figure-material-feature: Canvas;
+    --figure-edge: transparent;
+    --figure-line: GrayText;
+    --figure-shadow: none;
+    --surface-edge: ButtonText;
+    --surface-lift: none;
+    --intent-surface: Canvas;
     --data-primary: Highlight;
     --data-secondary: CanvasText;
     --data-tertiary: LinkText;
     --data-quaternary: CanvasText;
+    /* Content names are chart marks, independent of system success/warning. */
+  --data-green: light-dark(#278650, #80cb9c);
+  --data-red: light-dark(#b74953, #f098aa);
+  --data-yellow: light-dark(#a47b13, #dfc17a);
+  --data-pink: light-dark(#bc538b, #efa1cd);
+  --data-neutral: light-dark(#636771, #adb3c0);
+  --data-continuous-low: var(--data-grid);
+  --data-continuous-high: var(--data-primary);
+  --data-change-gain: var(--data-bar-teal);
+  --data-change-loss: var(--data-bar-orange);
+  --data-diverging-negative: var(--data-red);
+  --data-diverging-center: var(--data-grid);
+  --data-diverging-positive: var(--data-tertiary);
+  --data-group-blue: var(--data-primary);
+  --data-group-amber: var(--data-yellow);
+  --data-group-neutral: var(--data-neutral);
+  --data-group-teal: var(--data-tertiary);
+  --data-location-point: var(--data-primary);
+  --data-location-cluster: color-mix(in srgb, var(--data-location-point) 10%, var(--figure-surface));
+  --data-reading-line: Highlight;
     --data-bar-orange: CanvasText;
     --data-bar-teal: CanvasText;
     --data-bar-purple: Highlight;
@@ -139,6 +273,10 @@
     --data-flow-apricot: Canvas;
     --data-bar-quiet-weight: 100%;
     --data-grid: GrayText;
+    --yy-figure-node: Canvas;
+    --yy-figure-group: Canvas;
+    --yy-figure-outline: CanvasText;
+    --yy-area-fill-weight: .4;
     --data-comparison: CanvasText;
     --data-stage-1: Canvas;
     --data-stage-2: Canvas;

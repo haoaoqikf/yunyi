@@ -8,7 +8,7 @@ async function run({page, ask, verify, shot, lastRequest}) {
     const table = chart.getByRole("table",{name:"图表数据",exact:true});
     if (!await table.isVisible()) {
       await chart.getByLabel("图表选项",{exact:true}).click();
-      await chart.page().getByRole("menuitemcheckbox",{name:"数据",exact:true}).click();
+      await chart.page().getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
     }
     await table.waitFor();
     return table;

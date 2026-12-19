@@ -21,6 +21,7 @@
       "id": "save-model",
       "method": "provider.save",
       "params": {
+        "active_model": "默认窗口",
         "config": {
           "name": "测试",
           "api": "openai",

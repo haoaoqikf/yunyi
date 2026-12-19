@@ -146,9 +146,9 @@ def main():
 
         def do_POST(self):
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if request.get("model") == "acceptance-test-model" and not request.get("stream"):
+            if (request.get("model") == "acceptance-test-model" and not request.get("stream")
+                    and "请回复 OK。" in json.dumps(request, ensure_ascii=False)):
                 assert self.headers.get("Authorization") == "Bearer acceptance-fixture-key"
-                assert "请回复 OK。" in json.dumps(request, ensure_ascii=False)
                 response = encode({"id":"probe", "object":"chat.completion", "created":0,
                                    "model":"acceptance-test-model", "choices":[{"index":0,
                                    "finish_reason":"stop", "message":{"role":"assistant", "content":"OK"}}]}).encode()
@@ -284,9 +284,15 @@ def main():
             save_setting(db, "vault", "delivery-fixture")
         # 通用浏览器核心入口要求该记录，纯结构化场景不会下载 PDF。
         (data / "delivery-fixture.json").write_text(encode({"pdf": origin + "/delivery.pdf"}), encoding="utf-8")
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        print("ready", flush=True)
-        sys.stdin.read()
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            print("ready", flush=True)
+            sys.stdin.read()
+        finally:
+            # Stop polling before the context closes the socket on Windows.
+            server.shutdown()
+            worker.join()
 
 
 if __name__ == "__main__":

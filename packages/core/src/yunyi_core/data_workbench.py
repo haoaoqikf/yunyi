@@ -13,7 +13,13 @@ from .storage import message
 
 COUNTRIES = {"CHN": "中国", "JPN": "日本", "KOR": "韩国"}
 METRICS = {"gdp": "NY.GDP.PCAP.KD", "gni": "NY.GNP.PCAP.KD"}
-_METRIC = r"人均\s*(?:国内生产总值|GDP|国民总收入|国民收入|GNI)"
+_MEASURE = r"国内生产总值|国民总收入|国民收入|(?<![A-Za-z])(?:GDP|GNI)(?![A-Za-z])"
+_METRIC = rf"人均\s*(?:{_MEASURE})"
+_NOT_LEVEL_WORKBENCH = re.compile(
+    r"名义|当年|现价|人民币|购买力|PPP|报告|工作目录|网页|下载|文件"
+    r"|同比|环比|增速|增长率|增幅|年化|(?<![A-Za-z])(?:YoY|QoQ|MoM|CAGR)(?![A-Za-z])",
+    re.I,
+)
 _COUNTRY = "|".join(COUNTRIES.values())
 _REMOVE = re.compile(rf"(?:把|将)?({_COUNTRY})(?:去掉|移除|删掉|排除)|(?:去掉|移除|排除)({_COUNTRY})")
 _ADD = re.compile(rf"(?:把|将)?({_COUNTRY})(?:加上|加回来)|(?:加上|加入)({_COUNTRY})")
@@ -46,10 +52,15 @@ def _fetch(metric, country, year):
         if (type(value) in (int, float) and math.isfinite(value) and value >= 0
                 and isinstance(text_year, str) and re.fullmatch(r"[0-9]{4}", text_year)
                 and 1960 <= int(text_year) <= year):
-            points[int(text_year)] = round(value, 2)
+            period = int(text_year)
+            if period in points and points[period] != value:
+                # Conflicting source rows cannot become valid cached data by
+                # changing their order or rounding them to the same display.
+                raise ValueError("World Bank returned conflicting observations")
+            points[period] = value
     if not points:
         raise ValueError("World Bank series is empty")
-    return [[y, v] for y, v in sorted(points.items())]
+    return [[y, round(v, 2)] for y, v in sorted(points.items())]
 
 
 class DataWorkbenches:
@@ -209,7 +220,7 @@ class DataWorkbenches:
             {"id": mid, "reply_id": reply, "workbench": id} if mid is not None else {}
         )}
 
-    def from_chat(self, text, workbench_id):
+    def from_chat(self, text, workbench_id, *, version=None):
         if not isinstance(text, str) or len(text) > 280 or re.search(r"[？?]", text):
             return None
         normalized = text.strip().rstrip("。！!")
@@ -217,8 +228,11 @@ class DataWorkbenches:
         all_countries = bool(re.search(r"中\s*日\s*韩", normalized))
         countries = [key for key, name in COUNTRIES.items() if all_countries or name in normalized]
         if _START.match(normalized) and metric and len(countries) >= 2:
-            # Narrow pilot: do not silently answer requests for another currency, index or output.
-            if re.search(r"名义|当年|现价|现价美元|人民币|购买力|PPP|报告|工作目录|网页|下载|文件", normalized, re.I):
+            # This shortcut draws one level series per country. Preserve the
+            # full request for the agent if it asks for a derived or second
+            # measure, rather than returning only a level for the first one.
+            measures = {_metric(match[0]) for match in re.finditer(_MEASURE, normalized, re.I)}
+            if len(measures) != 1 or _NOT_LEVEL_WORKBENCH.search(normalized):
                 return None
             end = date.today().year - 1
             period = _RANGE.search(normalized)
@@ -261,6 +275,8 @@ class DataWorkbenches:
                     patch["countries"].append(key)
             else:
                 return None
+        if version is not None and (type(version) is not int or version != current["version"]):
+            raise UserError("筛选刚刚改变，请重新查看工作台后重试这句话。")
         out = self._update(workbench_id, current["version"], **patch, text=text)
         if not out.get("applied"):
             raise UserError("筛选刚刚改变，请重试这句话。")

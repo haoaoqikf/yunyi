@@ -1,6 +1,7 @@
 """配置类交互实例与凭据通道的端到端回归。"""
 
 import json
+import sqlite3
 
 import pytest
 from support import harness
@@ -77,6 +78,40 @@ def test_secret_must_use_the_secure_channel(tmp_path, vault):
         )
         assert ended["applied"] is False
         assert vault.get("task_secret:sample") == "ghp_secret_value"
+
+
+@pytest.mark.parametrize(
+    ("previous", "submitted"), [(None, "fixture-value"), ("fixture-value", "")]
+)
+def test_failed_audit_preserves_existing_secret_and_can_retry(tmp_path, vault, previous, submitted):
+    with harness(tmp_path, vault) as (app, provider):
+        app.discovery.changed = lambda: None
+        name = "task_secret:sample"
+        if previous is not None:
+            vault.put(name, previous)
+        surface = ask(app, provider, "request_config", {"item": name})["surfaces"][0]
+        with app.store.connect() as db:
+            db.execute("""
+                CREATE TRIGGER reject_audit BEFORE INSERT ON config_change
+                BEGIN SELECT RAISE(ABORT, 'test audit unavailable'); END
+            """)
+
+        with pytest.raises(sqlite3.IntegrityError, match="test audit unavailable"):
+            act(app, surface, "submit", value=submitted, via="secret")
+        assert vault.get(name) == previous
+        assert app.handlers["config.history"]()["items"] == []
+        pending = app.handlers["timeline"]()["surfaces"][0]
+        assert (pending["phase"], pending["revision"]) == ("pending", surface["revision"])
+
+        with app.store.connect() as db:
+            db.execute("DROP TRIGGER reject_audit")
+        result = act(app, surface, "submit", value=submitted, via="secret")
+        assert result["applied"] is True
+        assert result["surface"]["phase"] == "settled"
+        assert vault.get(name) == (submitted or None)
+        history = app.handlers["config.history"]()["items"]
+        assert len(history) == 1
+        assert "fixture-value" not in json.dumps(history, ensure_ascii=False)
 
 
 def test_submitted_value_never_reaches_the_model(tmp_path, vault):
@@ -205,3 +240,22 @@ def test_memories_are_listed_revised_and_disabled_in_conversation(tmp_path, vaul
         assert act(app, approval, "allow")["applied"] is True
         assert app.handlers["timeline"]()["memories"][0]["enabled"] == 0
         assert [s for s in listed["surfaces"] if s["kind"] == "config"] == []
+
+
+def test_submit_expired_credential_without_refresh_is_rejected(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        data = ask(app, provider, "request_config", {"item": "task_secret:sample"})
+        surface = data["surfaces"][0]
+        vault.put("task_secret:sample", "fixture-current-value")
+        with app.store.connect() as db:
+            db.execute(
+                "UPDATE surface SET created=datetime('now','-2 hours') WHERE id=?",
+                (surface["id"],),
+            )
+
+        # The user can leave the form open without refreshing the timeline.
+        result = act(app, surface, "submit", value="fixture-stale-value", via="secret")
+        assert vault.get("task_secret:sample") == "fixture-current-value"
+        assert result["applied"] is False
+        assert result["surface"]["state"] == "已过期"
+        assert result["surface"]["actions"] == []

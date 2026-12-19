@@ -88,6 +88,8 @@ class Resources:
         self.root = (store.path.parent / "resources").resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = RLock()
+        self._verified_ranges = {}
+
 
     # ---- 登记 ----
 
@@ -130,14 +132,17 @@ class Resources:
                     if row is not None:
                         resource_id = row["id"]
                         latest = db.execute(
-                            "SELECT version,digest,inline_visual,kind FROM resource_version"
+                            "SELECT version,digest,inline_visual,kind,name,media_type FROM resource_version"
                             " WHERE id=? ORDER BY version DESC LIMIT 1",
                             (resource_id,),
                         ).fetchone()
                         if (latest is not None and latest["digest"] == digest
                                 and latest["inline_visual"] == int(inline_visual)
-                                and latest["kind"] == kind):
-                            return self._metadata(db, resource_id, latest["version"])
+                                and latest["kind"] == kind and latest["name"] == name
+                                and latest["media_type"] == media_type):
+                            item = self._metadata(db, resource_id, latest["version"])
+                            self._restore_original(item, data)
+                            return item
                         version = (latest["version"] if latest else 0) + 1
                         db.execute(
                             "UPDATE resource SET kind=? WHERE id=?", (kind, resource_id)
@@ -163,6 +168,23 @@ class Resources:
                     target.unlink(missing_ok=True)
                     raise
             return self.metadata(resource_id, version)
+
+    def _restore_original(self, item, data):
+        # Only called after matching incoming bytes to the immutable version's
+        # digest. Reuse ordinary verification, including the bounded range cache.
+        try:
+            self.read(item["id"], item["version"], length=0)
+            return
+        except UserError:
+            expected = f"{item['id']}/{item['version']}.bin"
+            target = self.root / expected
+            if item["path"] != expected or target.resolve() != target:
+                raise
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            self._write(target, data)
+        except OSError as exc:
+            raise UserError("无法恢复这份资源，请检查本地存储。") from exc
 
     def register_for_message(
         self, message_id, data, name, kind=None, media_type=None, source="user"
@@ -255,7 +277,11 @@ class Resources:
                 raise UserError("资源超过 100 MB。")
             data = target.read_bytes()
         key = "file:" + os.path.normcase(str(target))
-        ref = self.register(data, name or target.name, source=source, source_key=key)
+        # The optional label changes what users see, not the type or bytes of
+        # the source file. Keep typed previews even for an extensionless label.
+        media_type = _clean_media_type(None, target.name)
+        ref = self.register(data, name or target.name, kind=infer_kind(target.name, media_type),
+                            media_type=media_type, source=source, source_key=key)
         if run is not None:
             self.attach_run(run, ref["id"], ref["version"])
         return ref
@@ -290,8 +316,46 @@ class Resources:
         if self.root not in path.parents or not path.is_file():
             raise UserError("此资源当前不可读取。")
         with path.open("rb") as stream:
-            stream.seek(min(start, item["size"]))
-            return stream.read(min(length, MAX_RESOURCE_BYTES))
+            size = item["size"]
+            offset = min(start, size)
+            count = min(length, MAX_RESOURCE_BYTES, size - offset)
+            # Check the exact opened file, not a pathname that might change between
+            # preflight and read. Bound verification to the registered byte count.
+            def signature():
+                stat = os.fstat(stream.fileno())
+                return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+            initial = signature()
+            failure = "资源文件不完整或已变化，恢复原文件后可重试。"
+            if initial[2] != size:
+                raise UserError(failure)
+
+            full = offset == 0 and count == size
+            key = (item["id"], item["version"], item["digest"])
+            with self.lock:
+                verified = not full and self._verified_ranges.get(key) == initial
+            if not full and not verified:
+                hasher = hashlib.sha256()
+                remaining = size
+                while remaining:
+                    block = stream.read(min(remaining, 1024 * 1024))
+                    if not block:
+                        raise UserError(failure)
+                    hasher.update(block)
+                    remaining -= len(block)
+                if hasher.hexdigest() != item["digest"]:
+                    raise UserError(failure)
+
+            stream.seek(offset)
+            data = stream.read(count)
+            if len(data) != count or (full and hashlib.sha256(data).hexdigest() != item["digest"]) or signature() != initial:
+                raise UserError(failure)
+            if not full and not verified:
+                with self.lock:
+                    if key not in self._verified_ranges and len(self._verified_ranges) >= 64:
+                        self._verified_ranges.pop(next(iter(self._verified_ranges)))
+                    self._verified_ranges[key] = initial
+            return data
 
     def allowed(self, resource_id, version=1):
         """资源是否已关联到对话或正在执行的回答。"""
