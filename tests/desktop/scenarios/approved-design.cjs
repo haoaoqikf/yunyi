@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -57,7 +58,7 @@ async function approvedDesign(page) {
   assert.equal(await chart.getAttribute("aria-valuenow"), "20");
   await chart.blur();
   await reply.getByRole("heading",{ name:"为什么差距越拉越大？"}).waitFor();
-  await figure.getByRole("button",{name:"展开图表"}).press("Enter");
+  await expandFigure(figure, true);
   const expanded = page.locator("aside.resource-panel");
   await expanded.getByRole("tab",{name:"数据",exact:true}).press("Enter");
   await expanded.getByRole("table",{name:"图表数据"}).waitFor();
@@ -65,7 +66,7 @@ async function approvedDesign(page) {
   await figure.waitFor();
   assert.equal(await figure.getByRole("table",{name:"图表数据"}).count(),1,
     "从趋势对比的‘数据’返回正文，当前的数据阅读状态应保留");
-  await figure.getByRole("button",{name:"展开图表"}).press("Enter");
+  await expandFigure(figure, true);
   await expanded.getByRole("tab",{name:"数据",exact:true}).waitFor();
   assert.equal(await expanded.getByRole("tab",{name:"数据",exact:true}).getAttribute("aria-selected"),"true",
     "再次展开应进入刚读的数据页");
@@ -128,7 +129,7 @@ async function approvedDesign(page) {
   assert(smallEnd.y + smallEnd.height < (await page.locator(".composer").boundingBox()).y, "结论、图及图后解释都应进入小窗首屏");
   await shot("04-生产小窗.png");
   await page.setViewportSize({width:1440,height:1040});
-  await figure.getByRole("button",{name:"展开图表"}).click();
+  await expandFigure(figure);
   const preview = page.locator("aside.resource-panel");
   await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
   await reply.getByText("已展开",{exact:true}).waitFor({state:"attached"});
@@ -143,7 +144,7 @@ async function approvedDesign(page) {
   await preview.getByRole("slider",{name:"查看年份数据"}).waitFor();
   await preview.getByRole("button",{name:"收起",exact:true}).click();
   await figure.waitFor();
-  assert.equal(await figure.getByRole("button",{name:"展开图表"}).evaluate(el => el === document.activeElement),true);
+  assert.equal(await figure.getByRole("button",{name:"图表选项"}).evaluate(el => el === document.activeElement),true);
   await page.setViewportSize({width:390,height:845});
   await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
   await figure.getByText(/72% 的差额/).waitFor();

@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -192,8 +193,8 @@ async function runSoloCharts(page, data, group) {
       await read(figure,item);
       await save(figure,item,"interaction");
       await move("preview");
-      const open = figure.getByRole("button",{name:item.type==="diagram"?"展开图解":"展开图表",exact:true});
-      await open.click();
+      const open = figure.getByRole("button",{name:item.type==="diagram"?"图形选项":"图表选项",exact:true});
+      await expandFigure(figure);
       const aside = page.locator(".resource-panel[data-figure]");
       const copy = aside.getByRole("figure",{name:item.title,exact:true});
       await copy.waitFor();

@@ -1,3 +1,4 @@
+import { ActionMenu } from "./design-system/components/ActionMenu";
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 /** 面板外壳：标题、重置、脚注，以及焦点上送。 */
@@ -85,8 +86,8 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
     && !(rootGroup && rootGroup.children.every(child => child.type === "text"))
     && !(part.layout.type === "row" && part.layout.children.every(child =>
       child.type === "group" && child.children.every(item => item.type === "text")));
-  const expandPanel = useCallback(() => {
-    if (expand && messageId !== undefined && messageId > 0) expand.show(part, messageId, block);
+  const expandPanel = useCallback((trigger?: HTMLButtonElement | null) => {
+    if (expand && messageId !== undefined && messageId > 0) expand.show(part, messageId, block, trigger);
   }, [expand, messageId, part, block]);
 
   const metrics = useMemo(() => {
@@ -137,11 +138,13 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
         {((!innerLabel && !groupOwnsTitle) || showPanelExpand || !isStatic) && <header className="panel-head">
           {!innerLabel && !groupOwnsTitle && <h3>{part.title}</h3>}
           <div className="panel-actions">
-            {showPanelExpand && (
+            {showPanelExpand && figure?.type === "diagram" && <ActionMenu label="图形选项" previewKey={key}
+              actions={[{id:"expand",label:"展开图解",run:expandPanel,transferFocus:true}]} />}
+            {showPanelExpand && figure?.type !== "diagram" && (
               <Button variant="bare"
                 type="button"
                 className="quiet" data-preview-trigger={key}
-                onClick={expandPanel}
+                onClick={event => expandPanel(event.currentTarget)}
               >
                 展开
               </Button>

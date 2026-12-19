@@ -1,38 +1,10 @@
+import { ActionMenu } from "./design-system/components/ActionMenu";
+import { writeClipboard } from "./clipboard";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import "./clipboard-actions.css";
-
-async function writeClipboard(value: string) {
-  try {
-    await navigator.clipboard.writeText(value);
-    return;
-  } catch {
-    // WebView2 或当前页面不提供 Clipboard API 时，仍可用用户触发的浏览器复制。
-  }
-  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const selection = window.getSelection();
-  const ranges = selection && Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i).cloneRange());
-  const scratch = document.createElement("textarea");
-  scratch.className = "clipboard-scratch";
-  scratch.tabIndex = -1;
-  scratch.setAttribute("aria-hidden", "true");
-  scratch.value = value;
-  (previous?.closest("[role=dialog][data-state=open]") ?? document.body).appendChild(scratch);
-  try {
-    scratch.focus({ preventScroll: true });
-    scratch.select();
-    if (!document.execCommand("copy")) throw new Error("无法复制");
-  } finally {
-    scratch.remove();
-    previous?.focus({ preventScroll: true });
-    if (selection && ranges?.length) {
-      selection.removeAllRanges();
-      for (const range of ranges) selection.addRange(range);
-    }
-  }
-}
 
 const ignored = "button, img, svg, figure, [hidden], .resource-loading, .resource-missing";
 const block = /^(P|H[1-6]|BLOCKQUOTE|DIV|SECTION|PRE|OL|UL|TABLE|HR)$/;
@@ -88,7 +60,7 @@ function inlineText(element: HTMLElement): string {
 }
 
 export function MessageCopy({ author }: { author: "user" | "assistant" }) {
-  const ref = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const [status, setStatus] = useState("");
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -112,13 +84,15 @@ export function MessageCopy({ author }: { author: "user" | "assistant" }) {
     }
     timer.current = window.setTimeout(() => setStatus(""), 1800);
   }
-  const label = author === "user" ? "复制提问" : "复制回答";
+
   return (
-    <div className="message-copy" data-feedback={status ? "" : undefined}>
-      <Button ref={ref} variant="quiet" onClick={() => void copy()} aria-label={label} title={status || label}>
-        <Icon name={status === "已复制" ? "check" : "copy"} size="tiny" />
-      </Button>
-      <span className={!status || status === "已复制" ? "sr-only" : undefined} role="status">{status}</span>
+    <div ref={ref} className={author === "user" ? "message-copy" : "answer-actions"} data-feedback={status ? "" : undefined}>
+      {author === "assistant" ?
+        <ActionMenu label="回答操作" actions={[{id:"copy-answer", label:"复制全文",run:() => void copy()}]} />
+        : <Button variant="quiet" onClick={() => void copy()} aria-label="复制提问" title={status || "复制提问"}>
+          <Icon name={status === "已复制" ? "check" : "copy"} size="tiny" />
+        </Button>}
+      <span className={!status || (author === "user" && status === "已复制") ? "sr-only" : undefined} role="status">{status}</span>
     </div>
   );
 }

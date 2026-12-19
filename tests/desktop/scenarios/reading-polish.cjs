@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
@@ -60,7 +61,7 @@ async function readingPolish(page, calls) {
   if (glassOn.preference) assert.match(glassOn.input, /^blur\(/);
   await capture("02-normal-dialogue");
   const originalFigure = await chart.elementHandle();
-  await chart.getByRole("button",{name:"展开图表",exact:true}).click();
+  await expandFigure(chart);
   const preview = page.locator(".resource-panel[data-figure]");
   await preview.waitFor();
   assert.equal(await page.locator(".layout").getAttribute("data-content-mode"),"expanded");

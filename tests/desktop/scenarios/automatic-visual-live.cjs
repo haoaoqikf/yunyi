@@ -116,6 +116,28 @@ exports.automaticVisualLive = async function(page, timeout) {
     assert.equal(await wanted[0].chart.getAttribute("data-chart-accent"),wanted[0].tint);
     assert.equal(await wanted[2].chart.getAttribute("data-chart-accent"),wanted[2].tint);
     assert(await wanted[1].chart.getByRole("table").isVisible(),"原位置和展开数据保留");
+    if (process.env.YUNYI_LIVE_RESULT_MENU === "1") {
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      const chart = wanted[0].chart;
+      const menu = chart.getByRole("button",{name:"图表选项",exact:true});
+      assert.equal(await chart.getByRole("button",{name:"展开图表",exact:true}).count(),0);
+      await menu.press("Enter");
+      await page.getByRole("menuitem",{name:"复制数据",exact:true}).press("Enter");
+      await chart.getByText("已复制数据",{exact:true}).waitFor();
+      assert.match(await page.evaluate(()=>navigator.clipboard.readText()), /2025[^\t]*\t150/);
+      await menu.press("Enter");
+      await page.getByRole("menuitem",{name:"展开图表",exact:true}).press("Enter");
+      const preview = page.locator("aside.resource-panel");
+      await preview.getByRole("figure",{name:wanted[0].label,exact:true}).waitFor();
+      await preview.getByRole("button",{name:"收起",exact:true}).press("Enter");
+      await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="图表选项");
+      await answer.getByRole("button",{name:"回答操作",exact:true}).press("Enter");
+      await page.getByRole("menuitem",{name:"复制全文",exact:true}).press("Enter");
+      await answer.getByRole("status").filter({hasText:"已复制"}).waitFor();
+      const text = await page.evaluate(()=>navigator.clipboard.readText());
+      assert(text.length>10 && !text.includes("复制全文"));
+      console.log("PASS real DeepSeek result menus: chart data, expand/return focus and full answer copy");
+    }
     const path=process.env.YUNYI_LIVE_REPORT_EVIDENCE;
     if (path) {
       await answer.locator(".body").first().evaluate(el=>el.scrollIntoView({block:"start"}));

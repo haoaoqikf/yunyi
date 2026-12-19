@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -277,7 +278,7 @@ async function visualWorkspace(page, data) {
     sample.remove();
     return matches;
   }),"折线的空心点与所选系列颜色一致");
-  await profit.getByRole("button",{name:"展开图表"}).click();
+  await expandFigure(profit);
   const preview = page.locator("aside.resource-panel");
   await preview.locator(".panel-chart").waitFor();
   assert.equal(await preview.locator(".panel-chart").getAttribute("data-chart-accent"),updatedTint);

@@ -1339,6 +1339,7 @@ th button {
   @apply ms-auto flex flex-none items-center gap-ui-1;
   margin-inline-end: var(--space-2);
 }
+.figure-action-status { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
 .figure-action {
   display: grid;
   place-items: center;

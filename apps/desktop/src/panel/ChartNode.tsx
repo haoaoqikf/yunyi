@@ -1,7 +1,8 @@
+import { writeClipboard } from "../clipboard";
 /** 声明式统计图：仅由验证后的数据生成 ECharts 配置。 */
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../design-system/components/Tabs";
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { color as chartColor, format, use } from "echarts/core";
 import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, PieChart, SankeyChart, ScatterChart, TreemapChart } from "echarts/charts";
 import { GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent } from "echarts/components";
@@ -930,6 +931,28 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     });
   }
   const readout = useMemo(() => readChart(node, data), [data, node]);
+  const [copyStatus, setCopyStatus] = useState("");
+  const copyTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  const copy = readout.rows.length ? {
+    status: copyStatus, run: () => {
+      // Keep the exact numeric values; absent data stays empty. Text cells
+      // are safe to paste into spreadsheet applications as literals.
+      const textCell = (value: string) => {
+        const cell = value.replace(/[\t\r\n]+/g, " ").trim();
+        return /^[=+@-]/.test(cell) ? "'" + cell : cell;
+      };
+      const text = [readout.columns.map(textCell),
+        ...readout.rows.map(({labels,values}) => [...labels.map(textCell),...values.map(({value}) => value == null ? "" : String(value))])]
+        .map(row => row.join("\t")).join("\n");
+      window.clearTimeout(copyTimer.current);
+      void writeClipboard(text).then(() => setCopyStatus("已复制数据"), () => setCopyStatus("复制失败"))
+        .finally(() => {
+          window.clearTimeout(copyTimer.current);
+          copyTimer.current = window.setTimeout(() => setCopyStatus(""), 1800);
+        });
+    },
+  } : undefined;
   const waterfallTotal = data.mode === "waterfall" ? data.waterfall.at(-1)?.total : undefined;
 
   const isSelectedPoint = (point: Point) => activeSelection !== null
@@ -971,7 +994,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       aria-label={title ?? labels[node.kind]}>
       {!comparison && <figcaption className="figure-heading">
         {title && <h3>{title}</h3>}
-        <FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen}
+        <FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen} copy={copy}
           toggle={() => setReadoutOpen((open) => !open)} />
       </figcaption>}
       {!comparison && <FigureInsight />}
@@ -989,7 +1012,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         </Tabs>
       ) : comparison ? (
         <TrendComparison {...comparison} insight={<FigureInsight />} palette={style && [styledPalette[comparison.highIndex] ?? colors.line, styledPalette[1-comparison.highIndex] ?? colors.line]} title={title ?? "双系列对比"}
-          actions={<FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen} toggle={() => setReadoutOpen(open => !open)} />}
+          actions={<FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen} copy={copy} toggle={() => setReadoutOpen(open => !open)} />}
           onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
       ) : annual ? (
         <div className="annual-plot">

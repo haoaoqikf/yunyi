@@ -1,12 +1,9 @@
 import { createContext, useContext } from "react";
 import { ActionMenu } from "../design-system/components/ActionMenu";
-import { Button } from "../design-system/components/Button";
-import { Hint } from "../design-system/components/Hint";
-import { Icon } from "../design-system/icons/Icon";
 
 export const DiagramProgress = createContext(false);
 
-export const FigureActionsContext = createContext<{ show: () => void; key: string; label: string } | null>(null);
+export const FigureActionsContext = createContext<{ show: (trigger: HTMLButtonElement | null) => void; key: string; label: string } | null>(null);
 
 export const FigureTitleContext = createContext<string | undefined>(undefined);
 
@@ -22,15 +19,17 @@ export function FigureInsight() {
 export const FigurePreviewContext = createContext(false);
 export const PanelPreviewContext = createContext(false);
 
-export function FigureActions({ label, disclosure, open, toggle }: {
+export function FigureActions({ label, disclosure, open, toggle, copy }: {
   label: string; disclosure: string; open: boolean; toggle: () => void;
+  copy?: {run: () => void; status: string};
 }) {
   const expand = useContext(FigureActionsContext);
   return <div className="figure-tools">
-    {expand && <Hint label={expand.label}>
-      <Button variant="bare" className="figure-action" aria-label={expand.label} onClick={expand.show}
-        data-preview-trigger={expand.key}><Icon name="expand" size="small" /></Button>
-    </Hint>}
-    <ActionMenu label={label} actions={[{ id: "disclosure", label: disclosure, pressed: open, run: toggle }]} />
+    {copy && <span aria-live="polite" className={copy.status ? "figure-action-status" : "sr-only"}>{copy.status}</span>}
+    <ActionMenu label={label} previewKey={expand?.key} actions={[
+      ...(expand ? [{id:"expand", label:expand.label, run:expand.show, transferFocus:true}] : []),
+      {id:"disclosure", label:disclosure, pressed:open, run:toggle},
+      ...(copy ? [{id:"copy-data", label:"复制数据", run:copy.run}] : []),
+    ]} />
   </div>;
 }

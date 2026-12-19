@@ -93,7 +93,7 @@ export function useWorkspaceSurfaces({
     setRecent(cached.current);
   }, []);
 
-  const open = useCallback((view: Surface, automatic = false, placement?:Placement, retainCurrent=false) => {
+  const open = useCallback((view: Surface, automatic = false, placement?:Placement, retainCurrent=false, opener?:HTMLElement|null) => {
     const visible = current.current;
     if (visible?.view.kind === view.kind && visible.view.key === view.key) {
       if (placement && !automatic) setLayouts(previous => {
@@ -104,7 +104,7 @@ export function useWorkspaceSurfaces({
       return;
     }
     parentFocus.current = null;
-    const active = document.activeElement;
+    const active = opener ?? document.activeElement;
     const parentTrigger = active instanceof HTMLElement && active.closest(".resource-panel:not([hidden])") ? active : null;
     const trigger = active instanceof HTMLElement && Boolean(root.current?.contains(active) && !active.closest(".resource-panel")) ? active : null;
     const entry = !automatic && visibleRect(trigger) || undefined;
@@ -310,10 +310,10 @@ export function useWorkspaceSurfaces({
         : [...before.past,before.now].slice(-12)});
     });
   }, [invalidatePresentation, thread]);
-  const openPanel = useCallback((part: Panel, messageId: number, block?: number) => {
+  const openPanel = useCallback((part: Panel, messageId: number, block?: number, opener?: HTMLElement | null) => {
     if (messageId <= 0) return;
     invalidatePresentation();
-    open({ kind: "panel", key: panelKey(messageId, part.title, block), panel: { part, messageId, block } });
+    open({ kind: "panel", key: panelKey(messageId, part.title, block), panel: { part, messageId, block } },false,undefined,false,opener);
   }, [open, invalidatePresentation]);
   const presentPanel = useCallback((ticket: number, result: ChatSendResult | undefined, timeline: TimelineData | undefined) => {
     if (ticket !== intent.current || !result || !timeline || timeline.newer) return;

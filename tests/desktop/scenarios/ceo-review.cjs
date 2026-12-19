@@ -722,9 +722,10 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); }
   const answer = page.locator('article[data-author="assistant"]').filter({ hasText: "交付摘要已生成，是模拟资料。" });
-  const copy = answer.getByRole("button", { name: "复制回答", exact: true });
+  const copy = answer.getByRole("button", { name: "回答操作", exact: true });
   await copy.focus();
   await copy.press("Enter");
+  await page.getByRole("menuitem",{name:"复制全文",exact:true}).press("Enter");
   await answer.getByRole("status").filter({ hasText: "已复制" }).waitFor();
   for (const theme of ["dark", "light"]) {
     await switchAppearance(theme);

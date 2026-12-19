@@ -1,3 +1,4 @@
+const {expandFigure} = require("../support/figure-menu.cjs");
 const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -204,10 +205,10 @@ async function progressive(page, { data, holdResponse }) {
   await bar.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
   await chartMenu.focus();
   await page.keyboard.press("ArrowDown");
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), "查看数据");
+  await page.waitForFunction(() => document.activeElement?.textContent === "展开图表");
   await page.keyboard.press("Escape");
   await page.waitForFunction(trigger => trigger === document.activeElement, await chartMenu.elementHandle(), {timeout:3000});
-  await bar.getByRole("button",{name:"展开图表",exact:true}).click();
+  await expandFigure(bar, true);
   const side = page.locator("aside.resource-panel");
   await side.waitFor();
   await page.locator('.layout[data-content-mode="expanded"]').waitFor();
@@ -226,14 +227,23 @@ async function progressive(page, { data, holdResponse }) {
   if (evidence) {
     await page.screenshot({path: path.join(evidence, "chat-light-expanded.png")});
   }
+  const lightPreview = await side.evaluate(el => getComputedStyle(el).backgroundColor);
   await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
-  await page.waitForFunction(() => getComputedStyle(document.querySelector(".resource-panel")).backgroundColor === "rgb(22, 23, 25)");
+  await page.waitForFunction((light) => {
+    const panel = document.querySelector(".resource-panel");
+    if (!panel || getComputedStyle(panel).backgroundColor === light) return false;
+    const sample = document.createElement("span");
+    sample.style.background = "var(--canvas)";
+    panel.append(sample);
+    try { return getComputedStyle(panel).backgroundColor === getComputedStyle(sample).backgroundColor; }
+    finally { sample.remove(); }
+  }, lightPreview);
   await checkContrast(side.locator(".resource-title strong"), side, "深色预览标题");
   if (evidence) await page.screenshot({path: path.join(evidence, "chat-dark-expanded.png")});
 
   assert.equal(await side.locator("header").evaluate(node => getComputedStyle(node).transform), "none");
   await side.getByRole("button", {name: "收起", exact: true}).click();
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "展开图表");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "图表选项");
   assert.equal(await page.locator(".surface-transition-trace").count(), 0, "减少动效时没有离场轨迹");
   await page.getByRole("button", {name: "设置", exact: true}).click();
   const preferences = page.getByRole("main", {name: "设置"});

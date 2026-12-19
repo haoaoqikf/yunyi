@@ -111,14 +111,16 @@ async function clipboard(page, { alreadyDelivered = false } = {}) {
   await paste(question);
 
   await reply.hover();
-  const replyCopy = reply.getByRole("button", { name: "复制回答", exact: true });
-  await replyCopy.click();
+  assert.equal(await reply.getByRole("button", { name: "复制回答", exact: true }).count(),0);
+  const replyActions = reply.getByRole("button", { name: "回答操作", exact: true });
+  await replyActions.press("Enter");
+  await page.getByRole("menuitem", { name: "复制全文", exact: true }).press("Enter");
   await reply.getByRole("status").filter({ hasText: "已复制" }).waitFor();
   await businessShot(page, "A02", "rich-reply-copy-feedback");
   // 仅保留渲染过的正文；不能带 Markdown 星号、资源入口或图形协议。
   await paste("网页已生成，可以预览。\n\n校验代码：\n\nfor i in range(2):\n    print(i)");
   await editor.fill("");
-  console.log("PASS 提问/回答均可一键复制，保留段落、代码缩进与换行");
+  console.log("PASS 提问复制与回答菜单复制，保留段落、代码缩进与换行");
 
   if (!alreadyDelivered) {
     const item = menu.getByRole("menuitem", { name: "复制", exact: true });
