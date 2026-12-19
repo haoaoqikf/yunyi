@@ -44,6 +44,21 @@ def default_command(text):
     return named_agent(match[1]) if match else None
 
 
+_DEFAULT_STATUS = re.compile(r"(?:请)?(?:(?:现在|目前)?默认(?:用|使用)(?:哪个|哪一个)(?:编程)?执行器|查看(?:当前)?默认(?:编程)?执行器)")
+_DEFAULT_CLEAR = re.compile(r"(?:请)?(?:清除|取消)(?:当前)?默认(?:编程)?执行器")
+
+
+def default_preference(text):
+    value = text.strip().rstrip("。！？?!")
+    if (executor := default_command(value)) is not None:
+        return "set", executor
+    if _DEFAULT_STATUS.fullmatch(value):
+        return "status", ""
+    if _DEFAULT_CLEAR.fullmatch(value):
+        return "clear", ""
+    return None
+
+
 def explicit_request(text):
     value = text.strip()
     match = _NAMED.fullmatch(value)

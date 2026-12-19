@@ -4,7 +4,6 @@ import { Select } from "./design-system/components/FormControls";
 import { Icon } from "./design-system/icons/Icon";
 import type { Appearance } from "./appearance";
 import type { SettingsData } from "./client";
-import { AcpSettings } from "./AcpSettings";
 import { Settings } from "./Settings";
 
 interface Props {
@@ -84,7 +83,6 @@ export default function Preferences(props: Props) {
         {props.settings ? (
           <>
             <Settings data={props.settings} refresh={props.refresh} disabled={offline} />
-            {props.settings.acp && <AcpSettings initial={props.settings.acp} disabled={offline} />}
           </>
         ) : (
           <p className="setting-hint">

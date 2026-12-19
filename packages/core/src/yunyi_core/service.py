@@ -17,8 +17,8 @@ from .config import Config
 from .conversation import Conversation, compact_timeline_messages, locate, timeline
 from .composer_input import validate_text
 from .submission_receipts import SubmissionReceipts
-from .acp_catalog import CATALOG as ACP_EXECUTORS, default_command, explicit_agent, explicit_request
-from .delegation import Delegations
+from .acp_catalog import CATALOG as ACP_EXECUTORS, default_preference, explicit_agent, explicit_request
+from .delegation import Delegations, default_executor
 from .data_workbench import DataWorkbenches
 from .supply_analysis import SupplyAnalyses
 from .errors import UserError
@@ -782,11 +782,21 @@ class Service:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
             return self.chat.send(text, item, reference, focus, attachments, scene=scene)
         intent = text.strip().rstrip("。！？?!")
-        if (target := default_command(intent)) is not None:
+        if preference := default_preference(intent):
+            action, target = preference
             with self.store.connect() as db:
-                save_setting(db, "acp_default_executor", target)
+                if action == "status":
+                    target = default_executor(db)
+                else:
+                    save_setting(db, "acp_default_executor", target)
+                if target in ACP_EXECUTORS:
+                    response = f"编程委托默认使用 {ACP_EXECUTORS[target][0]}。"
+                elif action == "clear":
+                    response = "已清除默认执行器。下次委托时可在任务卡上选择。"
+                else:
+                    response = "还没有设置默认执行器。下次委托时可在任务卡上选择。"
                 question = message(db, "用户", text, item)
-                reply = message(db, "云仪", f"编程委托默认使用 {ACP_EXECUTORS[target][0]}。", item, reply_to=question)
+                reply = message(db, "云仪", response, item, reply_to=question)
             self.emit("timeline", {})
             return {"id":question, "reply_id":reply}
         if (scene is None and reference is None and focus is None and structured_id is None
@@ -1085,7 +1095,6 @@ class Service:
         return {
             **self.providers.settings(),
             "config": self.config.snapshot(),
-            "acp": self.tasks.status(),
         }
 
     def _change_provider(self, change, **params):

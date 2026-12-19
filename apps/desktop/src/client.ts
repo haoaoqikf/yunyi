@@ -67,7 +67,6 @@ export interface SettingsData {
   providers: Provider[];
   default: { id: string; model: string } | null;
   config?: ConfigInfo[];
-  acp?: AcpStatus;
 }
 /** 面板：模型现场组合的界面。字段与核心 `panels.py` 的登记一一对应。 */
 export interface PanelFormat {

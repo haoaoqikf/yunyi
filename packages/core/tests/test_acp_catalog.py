@@ -5,15 +5,18 @@ from zipfile import ZipFile
 
 import pytest
 
-from yunyi_core.acp_catalog import AdapterCatalog, CATALOG, NODE, _unpack_runtime, clean_env, default_command, explicit_agent
+from yunyi_core.acp_catalog import AdapterCatalog, CATALOG, NODE, _unpack_runtime, clean_env, default_command, default_preference, explicit_agent
 from yunyi_core.delegation import Delegations
 from yunyi_core.errors import UserError
-from yunyi_core.storage import setting
+from yunyi_core.storage import save_setting, setting
 
 
 def test_strict_named_executor_and_defaults():
     assert default_command("以后编程任务默认用 Codex。") == "codex"
     assert default_command("Codex 和 Claude Code 默认哪个？") is None
+    assert default_preference("现在默认用哪个编程执行器？") == ("status", "")
+    assert default_preference("清除默认执行器") == ("clear", "")
+    assert default_preference("如何清除默认执行器？") is None
     assert explicit_agent("让 Claude Code 检查这个项目") == "claude"
     assert explicit_agent("把这件事交给 Codex") == "codex"
     assert explicit_agent("用 Codex 怎么接入？") is None
@@ -87,11 +90,29 @@ def test_named_task_skips_ordinary_qa_and_preserves_default(store, vault):
 
     app = Service(store.path.parent, lambda *_: None, vault, defer_polling=True)
     try:
+        with store.connect() as db:
+            save_setting(db, "adapter", str(Path(sys.executable)))
         app.send("以后编程任务默认用 Claude Code")
         app.send("让 Codex 检查这个项目的测试")
         task = app.timeline()["tasks"][0]
         assert task["executor"] == "codex" and task["state"] == "等待确认"
         assert task["goal"] == "检查这个项目的测试"
         assert app.tasks.status()["default"] == "claude"
+        assert "acp" not in app.settings()
+        read = app.send("现在默认用哪个编程执行器？")["reply_id"]
+        cleared = app.send("清除默认执行器")["reply_id"]
+        empty = app.send("查看当前默认编程执行器")["reply_id"]
+        assert app.tasks.status()["default"] == ""
+        assert app.timeline()["tasks"][0]["executor"] == "codex"
+        with store.connect() as db:
+            replies = {k: db.execute("SELECT body FROM message WHERE id=?", (k,)).fetchone()[0]
+                       for k in (read, cleared, empty)}
+        assert replies[read] == "编程委托默认使用 Claude Code。"
+        assert replies[cleared].startswith("已清除默认执行器")
+        assert replies[empty].startswith("还没有设置默认执行器")
+        prepared = app.tasks.prepare("新的未点名任务")["id"]
+        assert next(task for task in app.timeline()["tasks"] if task["id"] == prepared)["executor"] == ""
+        with pytest.raises(UserError, match="请选择"):
+            app.tasks.check_directory(str(store.path.parent), prepared)
     finally:
         app.close()

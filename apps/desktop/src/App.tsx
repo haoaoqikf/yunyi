@@ -1,4 +1,4 @@
-import { AcpButtons, executorLabel, useAcpStatus } from "./AcpSettings";
+import { AcpButtons, executorLabel, useAcpStatus } from "./AcpTaskControls";
 import type { AcpExecutor } from "./client";
 import { figureAndSource, possibleFigureLayout } from "./figureLayoutIntent";
 import { possibleChartStyle } from "./chartStyleIntent";
@@ -106,10 +106,11 @@ function WorkDirectory({
 }) {
   const [dir, setDir] = useState(task.directory);
   const [override, setOverride] = useState<AcpExecutor | "">("");
-  const controller = useAcpStatus(undefined, task.state !== "完成" && task.state !== "执行中");
+  const controller = useAcpStatus(task.state !== "完成" && task.state !== "执行中");
   const {status,pending,notice,act} = controller;
-  const executor = override || task.executor || status?.default || "";
+  const executor = override || task.executor || "";
   const agent = status?.agents.find(row=>row.id === executor);
+  const canStart = agent && agent.state !== "missing" && agent.state !== "login_required" && !pending;
   if (task.state === "完成") return null;
   return (
     <div className="task" id={`delegation-${task.id}`} tabIndex={-1}>
@@ -122,7 +123,7 @@ function WorkDirectory({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (executor) run(() => call("task.confirm", { id: task.id, directory: dir, executor }));
+            if (executor && canStart) run(() => call("task.confirm", { id: task.id, directory: dir, executor }));
           }}
         >
           <label>
@@ -135,7 +136,7 @@ function WorkDirectory({
           </label>
           {executor && <>
             <AcpButtons controller={controller} executor={executor} />
-            {status?.default !== executor && <Button type="button" variant="quiet" disabled={Boolean(pending)}
+            {status && status.default !== executor && <Button type="button" variant="quiet" disabled={Boolean(pending)}
               onClick={()=>void act("acp.default",executor)}>设为默认执行器</Button>}
           </>}
           {(notice || pending) && <p role="status">{pending ?? notice}</p>}
@@ -147,7 +148,7 @@ function WorkDirectory({
               onChange={(e) => setDir(e.target.value)}
             />
           </label>
-          <Button variant="bare" disabled={!executor || Boolean(pending) || agent?.state === "missing" || agent?.state === "login_required"}>确认目录并执行</Button>
+          <Button variant="bare" disabled={!canStart}>确认目录并执行</Button>
         </form>
       )}
     </div>

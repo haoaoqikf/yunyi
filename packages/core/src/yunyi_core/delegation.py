@@ -14,6 +14,13 @@ from .storage import message, save_setting, setting
 from .surfaces import Surfaces
 
 
+def default_executor(db):
+    selected = setting(db, "acp_default_executor")
+    if selected is None:
+        return "claude" if setting(db, "adapter") else ""
+    return selected
+
+
 class Turn:
     def __init__(self, owner, task):
         self.owner, self.task = owner, task
@@ -65,7 +72,7 @@ class Turn:
                 "unauthenticated": "login_required", "authenticated": "authenticated", "not_required": "authenticated",
             }.get(state, "connected")
         if state == "unauthenticated" and self.task.get("id"):
-            self.record(f"{CATALOG[executor][0]} 需要登录，请在执行器设置中登录后重试。")
+            self.record(f"{CATALOG[executor][0]} 需要登录，请在任务卡上处理登录后重试。")
 
     async def request_permission(self, session_id, tool_call, options, **kwargs):
         from acp.schema import AllowedOutcome, DeniedOutcome, RequestPermissionResponse
@@ -204,7 +211,7 @@ class Turn:
                 self.owner.connection_state[executor] = "login_required"
                 self.record(f"{CATALOG[executor][0]} 需要登录。请登录后明确重试，云仪没有切换执行器。")
             else:
-                self.record(f"{CATALOG[executor][0]} {stage}失败。请在执行器设置中检查连接。")
+                self.record(f"{CATALOG[executor][0]} {stage}失败。请在任务卡上检查连接。")
         finally:
             self.owner.running.pop(self.task["id"], None)
             with self.owner.store.connect() as db:
@@ -304,7 +311,7 @@ class Delegations:
 
     def _settings(self):
         with self.store.connect() as db:
-            return setting(db, "acp_default_executor", ""), setting(db, "adapter")
+            return default_executor(db), setting(db, "adapter")
 
     def status(self):
         default, manual = self._settings()
@@ -395,7 +402,7 @@ class Delegations:
             raise UserError("请输入委托的任务目标。")
         self.check_executor(executor, empty=True)
         with self.store.connect() as db:
-            selected = executor or setting(db, "acp_default_executor", "") or ("claude" if setting(db, "adapter") else "")
+            selected = executor or default_executor(db)
             id = db.execute(
                 "INSERT INTO delegation(goal,directory,state,item,executor) VALUES (?,?,?,?,?)",
                 (goal, directory, "等待确认", item, selected),
@@ -416,12 +423,11 @@ class Delegations:
             row = db.execute("SELECT executor,state FROM delegation WHERE id=?", (id,)).fetchone() if id else None
             if id is not None and (row is None or row["state"] not in ("等待确认", "中断", "已取消")):
                 raise UserError("该委托当前无法启动。")
-            selected = executor if executor is not None else (row["executor"] if row else "")
-            selected = selected or setting(db, "acp_default_executor", "") or ("claude" if manual else "")
+            selected = executor if executor is not None else (row["executor"] if row else default_executor(db))
         selected = self.check_executor(selected)
         launch = self.catalog.resolve(selected, manual)
         if not launch:
-            raise UserError(f"还没安装 {CATALOG[selected][0]} 适配器。请在执行器设置里安装，或本次明确改用另一个执行器。")
+            raise UserError(f"还没安装 {CATALOG[selected][0]} 适配器。请在任务卡上安装，或本次明确改用另一个执行器。")
         return str(path.resolve()), launch, selected
 
     def confirm(self, id, directory, executor=None):

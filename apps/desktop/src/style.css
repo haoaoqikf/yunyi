@@ -2446,8 +2446,6 @@ tr.selectable:focus-visible {
   --common-chart-max-height: 320px;
 }
 
-.acp-settings { display: grid; gap: var(--space-3); margin-block: var(--space-6); }
-.acp-settings h2, .acp-settings p { margin: 0; }
-.acp-settings label, .acp-entry, .acp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.acp-entry { justify-content: space-between; border-top: 1px solid var(--line); padding-block-start: var(--space-2); }
 .acp-controls > span { color: var(--muted); }
+
+.acp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
