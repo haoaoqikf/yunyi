@@ -535,6 +535,52 @@ async function visualWorkspace(page, data) {
   }
   await page.setViewportSize({width:1440,height:960});
   console.log("PASS 双图独立解读、共用图例、图后完整正文及宽窄布局");
+
+  await editor.fill("排版验收：趋势与原表。按虚构资料把图与来源表一起展示。");
+  await editor.press("Enter");
+  const support = reading.locator('[data-figure-layout="support"]');
+  const dataSlot = support.locator('[data-chart-slot="季度原表"]');
+  await dataSlot.getByRole("table").getByText("170",{exact:true}).waitFor();
+  const trendSlot = support.locator('[data-chart-slot="核心营收"]');
+  const [trendSpace, dataSpace] = await Promise.all([trendSlot.boundingBox(),dataSlot.boundingBox()]);
+  assert(trendSpace.width > dataSpace.width && Math.abs(trendSpace.y-dataSpace.y)<2);
+  await page.setViewportSize({width:700,height:980});
+  const [stackTrend, stackData] = await Promise.all([trendSlot.boundingBox(), dataSlot.boundingBox()]);
+  assert(Math.abs(stackTrend.x-stackData.x)<2 && stackData.y>=stackTrend.y+stackTrend.height-1);
+  await page.setViewportSize({width:1440,height:960});
+  console.log("PASS 异构主辅块：图与原表宽窗对齐、窄窗原序");
+
+  await editor.fill("排版验收：主模块和双辅模块。使用虚构指标演示一个主模块和两个辅助模块。");
+  await editor.press("Enter");
+  const overview = reading.locator('article[data-status="完成"] [data-figure-layout="overview"]');
+  await overview.getByText("第三季度营收为 170 亿元。",{exact:true}).waitFor();
+  const overviewSlots = overview.locator("[data-chart-slot]");
+  await overviewSlots.nth(2).locator(".panel-chart").waitFor();
+  const main = overviewSlots.nth(0);
+  const [lead,left,right] = await Promise.all([main.boundingBox(),overviewSlots.nth(1).boundingBox(),overviewSlots.nth(2).boundingBox()]);
+  assert(Math.abs(lead.x-left.x)<2 && Math.abs(left.y-right.y)<2 && lead.y<left.y);
+  assert(Math.abs(lead.x+lead.width-right.x-right.width)<2);
+  const plot = main.locator(".panel-chart");
+  await plot.getByRole("button",{name:"图表选项"}).click();
+  await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+  const existing = await plot.elementHandle();
+  await page.setViewportSize({width:690,height:950});
+  const [a,b] = await Promise.all([overviewSlots.nth(1).boundingBox(), overviewSlots.nth(2).boundingBox()]);
+  assert(Math.abs(a.x-b.x)<2 && a.y+a.height<=b.y+1);
+  await page.setViewportSize({width:1440,height:960});
+  if (screenshots) {
+    await overview.evaluate(el=>{ el.closest(".thread").scrollTop=0; });
+    await shot("13-核心与辅助模块-宽窗.png");
+  }
+  await editor.fill("把核心营收放大，再打开 https://example.com/report");
+  await editor.press("Enter");
+  await reading.locator('[data-chart-slot="核心营收"][data-figure-width="wide"]').waitFor({timeout:7000});
+  await page.waitForFunction(() => window.__nativePreviewOps.some(event =>
+    event.action === "open" && event.url === "https://example.com/report"), null, {timeout:7000});
+  const preserved = await existing.evaluate(el => el.isConnected && el.querySelector("table")?.textContent?.includes("170"));
+  assert(preserved,"打开资料并放大主图时，图表实例及其展开数据保留");
+  console.log("PASS 语义主次、宽窄对齐、放大加资料与图表状态保留");
+
 }
 
 module.exports = {visualWorkspace};

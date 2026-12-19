@@ -340,12 +340,12 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   const expanded = mainWorkspace && composition.wideRail && !visual;
   const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
   const isCompound = (part: ReplyComponent) => ["vstack","grid","row","group"].includes(part.layout.type);
-  const renderSlot = (slot: AnswerSlot, supplemental = false) => {
+  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false) => {
     const block = slot.block;
     const part = block === undefined ? null : parts[block];
     const space = part ? reportPlotSpace(part.layout) : "regular";
     return <section className="reply-chart-slot" key={slot.key} data-result-block={slot.key}
-      data-chart-slot={supplemental ? undefined : slot.title}
+      data-primary-figure={primary || undefined} data-chart-slot={supplemental ? undefined : slot.title}
       data-compact-plot={space === "compact" || undefined} data-dense-plot={space === "wide" || undefined}
       data-compound-slot={part && isCompound(part) || undefined}
       data-figure-width={slot.width} data-figure-reordered={slot.moved || undefined}>
@@ -362,7 +362,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   const blocks = new Map<number, string | undefined>();
   const sharedLegends = new Set<number>();
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,narration,planned,gallery,supplemental,linked:linkedSection,companion,prose:localProse,context})=>{
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,supplemental,linked:linkedSection,companion,prose:localProse,context})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
@@ -384,10 +384,15 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     },[]);
     const rendered = groups.map(({layout:value,slots:group,edited},index)=>{
       const paired = value === "compare" && group.length === 2;
-      const pair = value === "pair" && group.length === 2;
+      // Resizing the main block must not pull its two untouched peers out of their row.
+      const peerRemainder = value === "overview" && group.length === 2 && slots.length === 3 && group[0] !== slots[0];
+      const pair = (value === "pair" || peerRemainder) && group.length === 2;
+      const support = value === "support" && group.length === 2;
+      const overview = value === "overview" && group.length === 3;
       const note = (group.length === 1 ? composition.notes.get(group[0].title) : undefined) ?? (index === 0 ? narration : undefined);
       const feature = (value === "lead" && group.length === 1 && Boolean(note || arrangedText.some(Boolean))) || Boolean(inlineExplanation && index === 0);
-      const actual = (value === "compare" && !paired) || (value === "pair" && !pair) || (value === "lead" && !feature)
+      const actual = peerRemainder ? "pair" : (value === "compare" && !paired) || (value === "pair" && !pair) || (value === "lead" && !feature)
+        || (value === "support" && !support) || (value === "overview" && !overview)
         ? "reading" : value;
       const shared = paired && group.every(slot=>slot.block !== undefined && reportPlotSpace(parts[slot.block].layout) !== "wide")
         ? sharedBarLegend(group,parts) : undefined;
@@ -396,6 +401,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
         data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
+        data-figure-share={support || feature ? share : undefined}
         data-figure-insights={group.some(slot=>slot.insight) || undefined} data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
         role={group.length > 1 || planned || explicitGallery ? "group" : undefined}
         aria-label={planned || explicitGallery ? "图表工作区" : group.length > 1 ? "本节图表" : undefined}>
@@ -406,7 +412,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
           {shared && <SharedReportLegend legend={shared} />}
         </div>}
         {renderNarration(note)}
-        {group.map(slot=>renderSlot(slot,supplemental))}
+        {group.map((slot,i)=>renderSlot(slot,supplemental,overview && i === 0))}
       </div>;
     });
     return [...(inlineExplanation ? [] : text), ...(supplemental ? [<section key={key} className="reply-supplement" aria-label="补充图表">

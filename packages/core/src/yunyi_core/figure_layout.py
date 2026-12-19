@@ -8,6 +8,7 @@ from .errors import UserError
 _NAME = r"[\w .·（）()—-]{1,72}?"
 _MOVE = re.compile(rf"(?:把|将)?\s*(?P<figure>{_NAME})\s*(?:挪到|移到|放到|移至|挪至|放至)\s*(?P<anchor>{_NAME})(?:的)?(?:下面|下方|后面|之后|后边)")
 _SIZE = re.compile(rf"(?:把|将)?\s*(?P<figure>{_NAME})\s*(?:调|变|放)?(?P<size>全宽(?:显示)?|放宽|放大|宽点|宽一点|宽一些|收窄|缩小|窄点|窄一点|窄一些|和正文同宽|恢复默认宽度)(?:一点|一些)?")
+_SIZE_FIRST = re.compile(rf"(?P<size>放大|放宽|缩小|收窄)\s*(?P<figure>{_NAME})(?:一点|一些)?")
 _OTHER = re.compile(r"然后|顺便|同时|并且|重新|再画|生成|导出|保存|搜索|计算|\n|[；;，,]")
 _THIS = {"这张图", "当前图", "当前这张图", "它", "这张图表", "这幅图"}
 _RESET = {"恢复图表布局", "重置图表布局", "还原图表布局"}
@@ -23,7 +24,7 @@ def figure_layout_intent(text):
         return ("reset", "", "")
     if match := _MOVE.fullmatch(text):
         return ("after", match["figure"].strip(), match["anchor"].strip())
-    if (match := _SIZE.fullmatch(text)) and (
+    if (match := _SIZE.fullmatch(text) or _SIZE_FIRST.fullmatch(text)) and (
         match["figure"] not in ("网页", "原文", "预览", "左边", "右边", "工作台")
     ):
         width = ("default" if match["size"] == "恢复默认宽度" else

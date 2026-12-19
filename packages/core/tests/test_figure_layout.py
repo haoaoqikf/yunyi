@@ -35,6 +35,7 @@ def test_checked_layout_operations_are_separate_from_data():
     assert apply_figure_layout(parts, exact, figure_layout_intent("恢复图表布局"))[0] == {}
     assert figure_layout_intent("把现金流图放宽，然后重新计算同比") is None
     assert figure_layout_intent("把网页放大一点") is None
+    assert figure_layout_intent("放大这张图一点") == ("width", "这张图", "wide")
     assert [part["layout"]["series"][0]["values"] for part in parts] == [[6,8],[2,3],[1,4]]
 
 

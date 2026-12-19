@@ -135,3 +135,33 @@ describe("figure reading units",()=>{
     expect(sharedBarLegend(slots,parts)).toBeUndefined();
   });
 });
+
+describe("semantic relationships", () => {
+  const relationBody = (spec: object) => "已核对。\n\n## 关键指标\n\n<!-- yunyi-figures: " + JSON.stringify(spec) + " -->\n\n完整分析。";
+  it("uses the declared primary and explicit reading order before every peer has arrived", () => {
+    const names = ["营收","利润","现金流"];
+    const body = relationBody({figures:names,relation:"overview"});
+    const pending = composeAnswer({body,parts:[chart("营收")],pending:true,unfinished:true});
+    const done = composeAnswer({...base,body,parts:names.map(name=>chart(name))});
+    expect(pending.sections[0]).toMatchObject({layout:"overview",slots:names.map(title=>({title}))});
+    expect(pending.sections[0].slots.map(s=>s.key)).toEqual(done.sections[0].slots.map(s=>s.key));
+    expect(done.wideRail).toBe(true);
+    expect(body.slice(done.sections[0].end).trim()).toBe("完整分析。");
+  });
+  it("groups a verified table beside a chart and never duplicates a block", () => {
+    const table: ReplyComponent = {...chart("原始数据"),layout:{type:"table",columns:["季度","营收"],rows:[["Q1","9"],["Q2","12"]]}};
+    const body = relationBody({figures:["营收","原始数据"],relation:"support",share:8})
+      + "\n\n" + relationBody({figures:["营收","虚构表"],relation:"support",share:99});
+    const out = composeAnswer({...base,body,parts:[chart("营收"),table]});
+    expect(out.sections[0]).toMatchObject({layout:"support",share:8,slots:[{block:0},{block:1}]});
+    expect(out.sections[1].share).toBeUndefined();
+    expect(out.sections[1].slots).toEqual([]);
+  });
+  it("stacks an invalid semantic group without swallowing long prose", () => {
+    const body = relationBody({figures:["营收","另一轮图"],relation:"overview",share:8});
+    const out = composeAnswer({...base,body,parts:[chart("营收")]});
+    expect(out.sections[0]).toMatchObject({layout:"reading",slots:[{block:0}]});
+    expect(out.wideRail).toBe(false);
+    expect(body.slice(out.sections[0].end).trim()).toBe("完整分析。");
+  });
+});

@@ -410,3 +410,15 @@ def test_figure_placement_only_matches_current_verified_visual_outside_fences():
     assert not has_figure_placement(pair, [chart("旧图", [1, 2])])
     assert not has_figure_placement("````markdown\n```\n" + pair + "\n````", panels)
     assert not has_figure_placement("普通解读，不指定位置。", panels)
+
+
+def test_semantic_narrative_preserves_order_but_flattens_incomplete_overview():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+
+    section = ChartNarrativeSection(heading="经营质量", relation="overview", figures=["核心", "辅一", "辅二"],
+                                    explanation="图后分析。")
+    start = chart_narrative("本轮结论。", [section], ["核心", "辅一", "辅二"])
+    assert '"figures": ["核心", "辅一", "辅二"], "relation": "overview"' in start
+    partial = chart_narrative("本轮结论。", [section], ["核心", "辅一"])
+    assert '"figures": ["核心", "辅一"], "relation": "sequence"' in partial
+    assert partial.endswith("图后分析。")

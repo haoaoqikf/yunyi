@@ -139,6 +139,7 @@
 | 对话、预览和动态界面 | 组合公共组件；持有相应数据、约束、事件和选择状态。OpenUI 只编排已登记节点；通用界面直接复用设计系统的对应组件，不使用插件自带的第二套通用控件。排序、窄栏详情、任务与授权遵循产品规则。模型只选择已登记节点及数据，不可提交任意 CSS 及宿主操作。OpenUI 目录不提供工具、查询、外链动作或脚本。 |
 
 - Tailwind CSS 通过 Vite 编译应用布局和控件样式，不启用 Preflight；主题变量只映射现有设计令牌。优先以实际容器宽度排版，图表引擎、长文排版和承载几何保留专用 CSS，不在同一状态并用两套样式。
+- 同一结果组可用短关系字段表达纵读、解释、同级、对照、主辅或概览；引用按当前已验证模块绑定，所列顺序即阅读顺序。宽窗按共享十二列对齐（主辅允许有限的 6/7/8 跨度建议），不足时保持原顺序收为单列。图表密度和显示操作优先于建议跨度；卡片大小与绘图区宽度分别约束。长分析保留在关联组后。打开资料复用现有预览，并保留分析及已展开明细。
 - 修改视觉变量需同时核对普通对话及动态面板。主题变化更新同一图表容器，不重置用户已操作的值；图表配置中的业务口径仍由调用方负责。
 - [App.tsx](../apps/desktop/src/App.tsx) 负责会话布局和交互编排。将提交直送本地核心，按问题编号渲染核心快照。回答块先由 [answerComposition](../apps/desktop/src/answerComposition.ts) 整理成一份有序结果；静态图形和受限面板由 [PanelLayout](../apps/desktop/src/openui/PanelLayout.tsx) 组织布局并复用同一套图表、选项和设计令牌。设置、图表和面板沿用现有的按需加载入口。部分折线、面积、饼图及散点使用 OpenUI Charts；柱图、环形图、组合图和专项统计使用 ECharts。选择渲染器以保留轴、数据和交互语义为准。流程图由 React Flow/ELK 布局。
 - [Resources.tsx](../apps/desktop/src/Resources.tsx) 渲染消息内的资源入口与内嵌媒体，[ResourcePanel.tsx](../apps/desktop/src/ResourcePanel.tsx) 按类型分派展开视图。读取逻辑集中在 [resource.ts](../apps/desktop/src/resource.ts)：按 4 MB 分块获取内容、组装 Blob，并复用同一资源版本的缓存；查看位置由 [viewState.ts](../apps/desktop/src/viewState.ts) 按版本保存。新增资源类型时同步协议枚举、核心登记和两端视图。

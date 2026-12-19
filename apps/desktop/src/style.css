@@ -438,7 +438,7 @@ button:disabled {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  container-type: inline-size;
+  container: result-rail / inline-size;
 }
 @supports (width: 1cqi) {
   /* 用聊天列宽而不是滚动区内宽；两边预留的滚动条不改变正文和输入框的对齐。 */
@@ -2322,15 +2322,31 @@ tr.selectable:focus-visible {
 .reply-result[data-card-rail] :is(.reply-section-figures[data-figure-layout="reading"], .reply-section-figures[data-figure-layout="wide"]) {
   padding: var(--figure-inset);
 }
-.reply-section-figures:is([data-paired], [data-side-by-side], [data-figure-gallery]) {
+.reply-section-figures[data-figure-gallery] {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--report-peer-min)), 1fr));
 }
 .reply-section-figures[data-figure-gallery] > .reply-chart-slot:is([data-compound-slot], [data-dense-plot], [data-figure-reordered]) {
   grid-column: 1 / -1;
 }
-.reply-section-figures:is([data-paired], [data-side-by-side]):has(> .reply-chart-slot[data-dense-plot]) {
-  grid-template-columns: minmax(0, 1fr);
+/* Percentages are resolved against the report rail, even inside a split preview.
+   Full-width children stay in logical DOM order. No visual-only reordering. */
+@container result-rail (min-width: 54rem) {
+  .reply-section-figures:is([data-paired], [data-side-by-side], [data-figure-layout="support"], [data-figure-layout="overview"]):not(:has(> [data-dense-plot]:not([data-primary-figure]))) {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .reply-section-figures:is([data-paired], [data-side-by-side], [data-figure-layout="support"], [data-figure-layout="overview"]):not(:has(> [data-dense-plot]:not([data-primary-figure]))) > .reply-chart-slot { grid-column: span var(--result-slot-span, 6); }
+  .reply-section-figures[data-figure-layout="overview"]:not(:has(> [data-dense-plot]:not([data-primary-figure]))) > [data-primary-figure] { grid-column: 1 / -1; }
 }
+@container result-rail (min-width: 64rem) {
+  .reply-section-figures[data-figure-layout="support"]:not([data-figure-share="6"]) > .reply-chart-slot { --result-slot-span: 5; }
+  .reply-section-figures[data-figure-layout="support"]:not([data-figure-share="6"]) > .reply-chart-slot:first-of-type { --result-slot-span: 7; }
+}
+@container result-rail (min-width: 72rem) {
+  .reply-section-figures[data-figure-layout="support"][data-figure-share="8"] > .reply-chart-slot { --result-slot-span: 4; }
+  .reply-section-figures[data-figure-layout="support"][data-figure-share="8"] > .reply-chart-slot:first-of-type { --result-slot-span: 8; }
+}
+.reply-section-figures[data-figure-share="6"] { --primary-span: 6fr; --secondary-span: 6fr; }
+.reply-section-figures[data-figure-share="8"] { --primary-span: 8fr; --secondary-span: 4fr; }
 .reply-section-figures .panel[data-card-subject] { margin: 0; padding: var(--space-4); min-inline-size: 0; }
 .reply-section-figures[data-side-by-side] .panel[data-card-subject] { border-inline: 1px solid var(--group-divider); }
 .reply-section-figures[data-side-by-side] > .reply-chart-slot { min-inline-size: 0; display: grid; }
@@ -2370,12 +2386,8 @@ tr.selectable:focus-visible {
   margin: 0 0 var(--space-2);
   overflow-wrap: anywhere;
 }
-@container (min-width: 900px) {
-  .reply-section-figures[data-paired][data-figure-insights]:not(:has([data-dense-plot])) .panel-chart > .reply-figure-context p { margin: 0; }
-.reply-shared-legend { margin: 0 0 0 auto; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); list-style: none; }
-.reply-shared-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
-.reply-shared-legend li > span { inline-size: 10px; block-size: 9px; border-radius: 2px; outline: 1px solid var(--control-line); }
-.reply-figure-insight {
+@container result-rail (min-width: 56.25rem) {
+  .reply-section-figures[data-paired][data-figure-insights]:not(:has([data-dense-plot])) .reply-figure-insight {
     min-block-size: 3lh;
   }
 }
@@ -2389,9 +2401,9 @@ tr.selectable:focus-visible {
 .reply-card-note { margin: 0; color: var(--content-prose); font: var(--text-content-card) var(--font-ui); }
 .reply-figure-explanation > .body { margin: 0; overflow-wrap: anywhere; }
 .reply-section-figures[data-paired] > .reply-card-narration,
-.reply-section-figures[data-side-by-side] > .reply-card-narration { grid-column: 1 / -1; }
-.reply-section-figures[data-feature] .reply-chart-slot:not([data-compact-plot]) { grid-column: 1 / -1; }
-.reply-section-figures[data-feature]:has(.reply-chart-slot:not([data-compact-plot])) .reply-card-narration { grid-column: 1 / -1; }
+.reply-section-figures:is([data-side-by-side], [data-figure-layout="support"], [data-figure-layout="overview"]) > .reply-card-narration { grid-column: 1 / -1; }
+.reply-section-figures[data-feature] .reply-chart-slot[data-dense-plot] { grid-column: 1 / -1; }
+.reply-section-figures[data-feature]:has(.reply-chart-slot[data-dense-plot]) .reply-card-narration { grid-column: 1 / -1; }
 .reply-result[data-card-rail] .reply-chart-slot[data-compact-plot] .panel-chart {
   inline-size: min(100%, var(--report-compact-plot));
   margin-inline: auto;
@@ -2403,9 +2415,9 @@ tr.selectable:focus-visible {
 .reply-result[data-card-rail] .reply-section-figures[data-figure-edited][data-figure-layout="reading"] {
   max-inline-size: var(--content-width);
 }
-@container (min-width: 940px) {
+@container result-rail (min-width: 56rem) {
   .reply-section-figures[data-feature] {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-columns: minmax(0, var(--secondary-span, 2fr)) minmax(0, var(--primary-span, 3fr));
     gap: var(--space-6);
   }
   .reply-section-figures .reply-chart-slot:not([data-compound-slot]) {

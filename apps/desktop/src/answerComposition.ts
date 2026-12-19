@@ -4,7 +4,7 @@ import { figureAnchors, inferFigureAnchors, reportPlotSpace, sectionEnd, type Fi
 export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean; insight?: string };
 export type AnswerSection = {
   key: string; start: number; end: number; slots: AnswerSlot[];
-  layout: FigureAnchor["layout"]; narration?: FigureAnchor["narration"];
+  layout: FigureAnchor["layout"]; share?: FigureAnchor["share"]; narration?: FigureAnchor["narration"];
   planned?: boolean; gallery?: boolean; supplemental?: boolean; linked?: boolean; companion?: boolean;
   prose?: {start: number; end: number};
   context?: string;
@@ -97,7 +97,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
       if (["chart","diagram"].includes(parts[slot.block].layout.type)) slot.insight = anchor.insights?.get(slot.title);
     }
     if (anchor.titles.length === 1 && anchor.narration) notes.set(anchor.titles[0],anchor.narration);
-    sections.push({key:`anchor:${anchor.start}`, start:anchor.start,end:anchor.end, slots,layout:anchor.layout,
+    sections.push({key:`anchor:${anchor.start}`, start:anchor.start,end:anchor.end, slots,layout:anchor.layout,share:anchor.share,
       narration:anchor.titles.length === 1 ? undefined : anchor.narration, context:anchor.context});
   }
   if (!authored && !preciseInline && !resourceFocus && plan?.length) {
@@ -199,7 +199,8 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   sections.sort((a,b)=>a.start-b.start || a.end-b.end);
   const wideRail = sections.some(({layout,slots,prose}) =>
     (layout === "wide" && slots.length > 0)
-    || ((layout === "compare" || layout === "pair") && slots.length === 2)
+    || ((layout === "compare" || layout === "pair" || layout === "support") && slots.length === 2)
+    || (layout === "overview" && slots.length === 3)
     || (layout === "lead" && slots.length === 1 && (notes.has(slots[0].title) || Boolean(prose))));
   return {sections,notes,wideRail};
 }

@@ -44,8 +44,10 @@ exports.automaticVisualLive = async function(page, timeout) {
   }
   if (process.env.YUNYI_LIVE_STYLED === "1") {
     const cardLayout = process.env.YUNYI_LIVE_CARD_LAYOUT === "1";
-    await editor.fill("只用下面虚构材料，不联网。按所给年度交付营收、净利润、经营现金流三张柱状图，标题分别写营收、净利润、经营现金流，分别用蓝、青绿、紫色。先一句总判断，再按经营增长与现金流两节把图排在关联文字附近。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。"
-      + (cardLayout ? "把营收作为跨两列的主卡，卡片左侧写短结论和说明（不用和开头重复），右侧放营收图；净利润和经营现金流合在下面一张对照卡内，保留两张独立图，附简短的卡内说明。" : ""));
+    const overviewLayout = process.env.YUNYI_LIVE_SEMANTIC === "1";
+    await editor.fill("只用下面虚构材料，不联网。按所给年度交付营收、净利润、经营现金流三张柱状图，标题分别写营收、净利润、经营现金流，分别用蓝、青绿、紫色。先一句总判断。2023/2024/2025 年，营收 100/124/150 亿元，净利润 12/16/21 亿元，经营现金流 15/19/26 亿元。"
+      + (cardLayout ? "把营收作为跨两列的主卡，卡片左侧写短结论和说明（不用和开头重复），右侧放营收图；净利润和经营现金流合在下面一张对照卡内，保留两张独立图，附简短的卡内说明。" : "")
+      + (overviewLayout ? "请只用一个章节展示这三张图：营收是主图，放在第一行并占全宽；净利润和经营现金流是在第二行并排的两个辅图。三个模块属于同一图组，完整分析写在这组图之后。" : "按经营增长与现金流两节把图排在关联文字附近。"));
     const start = Date.now();
     await editor.press("Enter");
     const current = reading.locator('article[data-author="assistant"]').last();
@@ -78,6 +80,17 @@ exports.automaticVisualLive = async function(page, timeout) {
     const wanted = entries.map(([match, numbers]) => found.find(x => match.test(x.label) && numbers.every(n=>x.numbers.includes(n))));
     assert(wanted.every(Boolean),"原始数据未完整显示：" + JSON.stringify(found.map(({label,numbers})=>({label,numbers}))));
     assert.equal(new Set(wanted.map(x=>x.tint)).size,3,"三张图的实际主色不同");
+    if (overviewLayout) {
+      const group = answer.locator('[data-figure-layout="overview"]');
+      const outline = await answer.locator(".reply-section-figures").evaluateAll(nodes=>nodes.map(n=>({
+        layout:n.dataset.figureLayout, titles:[...n.querySelectorAll("[data-chart-slot]")].map(x=>x.dataset.chartSlot),
+      })));
+      console.log("SEMANTIC_LAYOUT",JSON.stringify(outline));
+      await group.locator('[data-primary-figure]').waitFor({timeout:3000});
+      assert.match(await group.locator('[data-primary-figure]').getAttribute("data-chart-slot"), /^营收|营业收入/);
+      assert.equal(await group.locator('[data-chart-slot]').count(),3);
+      console.log("PASS real DeepSeek semantic overview: verified primary and two peers");
+    }
     if (cardLayout) {
       const feature = answer.locator(".reply-section-figures[data-feature]");
       const peer = answer.locator(".reply-section-figures[data-paired]");

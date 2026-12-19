@@ -1,4 +1,4 @@
-import { possibleFigureLayout } from "./figureLayoutIntent";
+import { figureAndSource, possibleFigureLayout } from "./figureLayoutIntent";
 import { possibleChartStyle } from "./chartStyleIntent";
 import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
 import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, type PeriodView } from "./panel/sharedPeriod";
@@ -1496,7 +1496,44 @@ export default function App() {
       const reply = scoped?.messageId ?? focused?.message
         ?? [...reading].reverse().find(message => message.role === "云仪" && message.status === "完成")?.id;
       const figures = reply === undefined ? [] : reading.find(message => message.id === reply)?.detail.components ?? [];
-      const figureEdit = possibleFigureLayout(input, figures.filter(part => part.layout.type === "chart").map(part => part.title));
+      const chartTitles = figures.filter(part => part.layout.type === "chart").map(part => part.title);
+      const compound = figureAndSource(input, chartTitles);
+      if (reply !== undefined && compound) {
+        const {figure, open} = compound;
+        const target = contextualTarget(open, data.messages, undefined, reply);
+        if (!target) {
+          setNotice("请给出具体的财报链接。当前图表和阅读位置已保留。");
+          return;
+        }
+        const placement = open.placement === "stack" ? "stack" : "compare";
+        const revision = composerRevision.current;
+        const ticket = invalidatePresentation();
+        const block = scoped?.block ?? focused?.block;
+        const current = () => composerRevision.current === revision && isPresentationCurrent(ticket);
+        setNotice("");
+        setInFlight(count => count + 1);
+        setPresentationWait({ticket,label:"正在调整图表和打开资料"});
+        void call<{target?:ContentTarget;notice?:string}>("workspace.open_content",{text:open.text,kind:open.kind,placement,target})
+          .then(async evidence => {
+            if (!current()) return;
+            if (!evidence.target) { setNotice(evidence.notice || "没有找到可打开的资料。"); return; }
+            const result = await call<{handled:boolean;notice?:string}>("chat.figure_layout",{
+              reply_id:reply,text:figure,...(block === undefined ? {} : {block}),
+            });
+            if (!current()) return;
+            if (!result.handled) { setNotice("请说出要调整的完整图表标题。"); return; }
+            composerRevision.current++;
+            setInput("");
+            setNotice("");
+            placeContent(evidence.target,placement);
+          }).catch(error=>{ if (current()) setNotice(errorText(error)); })
+          .finally(()=>{
+            setInFlight(count=>count-1);
+            setPresentationWait(value=>value?.ticket === ticket ? undefined : value);
+          });
+        return;
+      }
+      const figureEdit = possibleFigureLayout(input, chartTitles);
       if (reply !== undefined && figures.length && (figureEdit || possibleChartStyle(input))) {
         const revision = composerRevision.current;
         const command = input;

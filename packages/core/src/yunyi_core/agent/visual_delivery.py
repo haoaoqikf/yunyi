@@ -265,8 +265,12 @@ FIGURE_PLACEMENT_GUIDANCE = (
     "\n分析报告先交付可核对的总判断和关键指标，再把主图与短解读同卡；只把同一议题下需要对照的图并排。"
     "只画图或没有相关解释时，保持原有简洁展示。首个相关 deliver_visual 可传 report=true；"
     "在相关解释后另起一行（前后空行），如 "
-    '<!-- yunyi-figures: {"figures":["营收趋势"],"layout":"lead"} -->'
-    "。引用本轮已交付的完整标题，每图只用一次，最多三个/行；只有确实对照的两张图用 compare。图组共同的口径写 context，一图一句的解读用 insights（完整图名到短句），详细分析和来源写在图组标记之后。"
+    '<!-- yunyi-figures: {"figures":["营收趋势"],"relation":"explain"} -->'
+    "。按阅读顺序引用本轮已交付的完整模块标题，每块只用一次，最多三个/组。"
+    "relation: sequence=纵读，explain=主图与短说明，parallel=同级双卡，compare=两图直接对照，"
+    "support=主模块带核对表或短辅卡，overview=主模块在前、两个次要模块随后。"
+    "support 或 explain 可建议主模块 share=6/7/8（12列网格），前端自行适配。"
+    "共用口径写 context，每图一句短解读用 insights，详细分析和来源写在对应组之后。"
 )
 
 
@@ -275,7 +279,7 @@ def has_figure_placement(body, parts):
     titles = {
         part["title"] for part in parts
         if part.get("type") == "panel" and part.get("title")
-        and part.get("layout", {}).get("type") in {"chart", "diagram", "matrix", "table"}
+        and part.get("layout", {}).get("type") in {"chart", "diagram", "matrix", "table", "group", "grid", "row", "vstack", "text"}
     }
     if not titles or "<!-- yunyi-figures:" not in body:
         return False
@@ -323,10 +327,9 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "tone 可用 body、muted、strong、positive、warning。只有实际正向或风险才用状态色；每卡只突出一个焦点。"
     "不要指定字体、字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
     + FIGURE_PLACEMENT_GUIDANCE
-    + "简单或明确要求纵向阅读用 reading；未指定版式时可省略 layout，让前端按章节关系编排。"
-    "主图与关键解读同卡用 lead，takeaway 写卡内一句短结论（60 字内），note 写不同的短注释（180 字内）；不在正文重复。"
-    "两张独立的同级图卡可用 pair；确实要直接对照的两张图用 compare，共用一张卡，可写一条 note；"
-    "wide 只给标签密集或真正需要空间的图；长文和来源链接仍留在正文。"
+    + "简单说明沿用连续阅读；只有语义明确的相邻块才编组，观看空间由前端计算。"
+    "explain 可用 takeaway 写一句短结论、note 写补充；compare 共用容器，parallel 保留独立卡。"
+    "长文和来源链接留在正文，简短解读放进相关图卡。"
     "风险图留在风险解释之后，表格、口径和来源紧邻相关章节。"
     "不要写“见上方四张图”等假定位置，不要用代码块包放图位置，不要回显图的数据结构。"
     "直接要一张图或只要一组图时，可按原有简洁展示。"
@@ -405,6 +408,8 @@ class ChartNarrativeSection(BaseModel):
     insights: Annotated[dict[str, Annotated[str, StringConstraints(max_length=80)]], Field(max_length=3)] = Field(
         default_factory=dict, description="已交付的完整图名对应一条短解读")
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
+    relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview"] | None = None
+    share: Literal[6, 7, 8] | None = None
     layout: Literal["reading", "lead", "pair", "compare", "wide"] | None = None
     takeaway: Annotated[str, StringConstraints(max_length=60)] = ""
     note: Annotated[str, StringConstraints(max_length=180)] = ""
@@ -427,7 +432,13 @@ def chart_narrative(opening, sections, titles):
             if (layout in ("pair", "compare") and len(names) != 2) or (layout == "lead" and len(names) != 1):
                 layout = "reading"
             references = {"figures": names}
-            if layout:
+            if section.relation:
+                expected = {"explain": 1, "parallel": 2, "compare": 2, "support": 2, "overview": 3}
+                relation = section.relation if expected.get(section.relation, len(names)) == len(names) else "sequence"
+                references["relation"] = relation
+                if relation in ("explain", "support") and section.share is not None:
+                    references["share"] = section.share
+            elif layout:
                 references["layout"] = layout
             for key in ("takeaway", "note", "context"):
                 value = " ".join(getattr(section, key).split())
@@ -661,10 +672,9 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
     ) -> str:
         """一次交付正文和统计图。按 summary、axes、sections、charts 顺序输出字段，让图在对应位置逐张出现。
         summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
-        explanation，figures 精确引用同批 charts 的 title。文字与图表按观点分卡。独立图默认 reading。
-        主图与一句具体解读用 lead（takeaway 为短结论，note 为不同的补充，和正文去重）。
-        两张各自独立的同级图可用 pair；一起支持同个结论的两张图用 compare（可写共用 note）。
-        密集时间轴或复杂图才用 wide；纯出图可省略 sections。
+        explanation，figures 精确引用同批 charts 的 title。文字与图表按观点分组；独立图可纵向阅读。
+        relation 选 sequence、explain、parallel、compare、support 或 overview；overview 的主图放在图名列表首位。
+        explain 用短 takeaway；详细解释在图后。纯出图可省略 sections。
         共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
         没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """
@@ -676,7 +686,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         charts: Annotated[list[KnownBatchChart], Field(max_length=4)],
     ) -> str:
         """一次给出结论和图组，按 summary、sections、charts 顺序；sections 可为 null。
-        sections 先按观点安排：lead 主图须给短 takeaway，compare 两图共卡，pair 两图独立并排。
+        sections 先按观点安排：relation=explain 主图配短 takeaway；compare 两图共卡；parallel 两图独立；overview 主图加两个次要图。
         figures 和 charts 的 title 一致。每张图的 metric 逐字引用用户提供的指标名，不重抄数值、单位或横轴。
         charts 只用 title、kind、metric 和可选 appearance。相同指标只提交一张；修复时只补尚未交付的指标。
         """

@@ -2,9 +2,10 @@
 // content, supplies data, or runs a command. Ignore examples in code fences.
 const prefix = "<!-- yunyi-figures:";
 const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide";
+export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide" | "support" | "overview";
+export type ColumnShare = 6 | 7 | 8;
 export type FigureNarration = { takeaway?: string; note?: string };
-export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; narration?: FigureNarration};
+export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string; share?: ColumnShare; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; narration?: FigureNarration};
 export function figureAnchors(body: string) {
   const anchors: FigureAnchor[] = [];
   let fence = "", start = 0, heading: string | undefined, proseStart: number | undefined;
@@ -23,15 +24,26 @@ export function figureAnchors(body: string) {
         try {
           const input: unknown = JSON.parse(value.slice(prefix.length, -3));
           const descriptor = input && typeof input === "object" && !Array.isArray(input)
-            ? input as {figures?: unknown; layout?: unknown; takeaway?: unknown; note?: unknown; context?: unknown; insights?: unknown} : undefined;
+            ? input as {figures?: unknown; layout?: unknown; relation?: unknown; share?: unknown; takeaway?: unknown; note?: unknown; context?: unknown; insights?: unknown} : undefined;
           const titles = descriptor ? descriptor.figures : input;
           if (Array.isArray(titles) && titles.length >= 1 && titles.length <= 3
             && titles.every((title: unknown) => typeof title === "string" && title.trim()
               && Array.from(title).length <= 80)) {
             const names = [...new Set(titles.map((title: string) => title.trim()))];
             const hint = descriptor?.layout;
-            const layout = hint === "wide" || hint === "compare" || hint === "lead" || hint === "pair" ? hint
+            const relation = descriptor?.relation;
+            const semantic: FigureLayout | undefined = relation === "sequence" ? "reading"
+              : relation === "explain" && names.length === 1 ? "lead"
+              : relation === "compare" && names.length === 2 ? "compare"
+              : relation === "parallel" && names.length === 2 ? "pair"
+              : relation === "support" && names.length === 2 ? "support"
+              : relation === "overview" && names.length === 3 ? "overview" : undefined;
+            const layout = relation !== undefined ? semantic ?? "reading"
+              : hint === "wide" || hint === "compare" || hint === "lead" || hint === "pair" ? hint
               : Array.isArray(input) && names.length === 2 ? "compare" : "reading";
+            const share = descriptor?.share;
+            const columnShare = (layout === "support" || layout === "lead") && (share === 6 || share === 7 || share === 8)
+              ? share : undefined;
             const bounded = (text: unknown, limit: number) => typeof text === "string"
               && text.trim() && Array.from(text).length <= limit ? text.trim() : undefined;
             const takeaway = bounded(descriptor?.takeaway, 60);
@@ -47,7 +59,7 @@ export function figureAnchors(body: string) {
               }
             }
             anchors.push({start, end, titles: names, layout, heading, proseStart,
-              auto: layout === "reading" && hint !== "reading", context, insights,
+              auto: relation === undefined && layout === "reading" && hint !== "reading", share: columnShare, context, insights,
               ...(takeaway || note ? {narration: {takeaway, note}} : {})});
           }
         } catch { /* Malformed HTML comments are omitted by Markdown. */ }
@@ -61,6 +73,7 @@ export function figureAnchors(body: string) {
 /** Width is a renderer concern: a prominent card may contain a small drawing. */
 export function reportPlotSpace(chart: import("../client").PanelNode) {
   if (chart.type === "diagram" || chart.type === "matrix") return "wide";
+  if (chart.type === "table" && chart.columns.length > 4) return "wide";
   if (chart.type !== "chart") return "regular";
   if (["heatmap", "sankey", "treemap", "relation", "map"].some(kind => kind === chart.kind)) return "wide";
   const labels = chart.categories ?? [];

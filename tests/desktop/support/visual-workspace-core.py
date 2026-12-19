@@ -162,15 +162,54 @@ comparison_steps = [
 ]
 
 
+semantic_steps = [
+    *[{"kind":"tool","name":"deliver_visual","args":{
+        "title": title, "report": True, "layout": {
+            "type":"chart", "kind":"bar", "title":title, "x":{"label":"季度"},
+            "y":{"label":"金额","unit":"亿元"}, "categories":["一季度","二季度","三季度"],
+            "series":[{"label":title,"values":values}],
+        },
+    }} for title, values in [("核心营收", [100,150,170]),("净利对照",[2,3,5]),("现金对照",[1,4,8])]],
+    {"kind":"text", "text":"## 三个指标各自增长\n\n"
+     '<!-- yunyi-figures: {"figures":["核心营收","净利对照","现金对照"],"relation":"overview","insights":{"核心营收":"第三季度营收为 170 亿元。"}} -->'
+     "\n\n这三个指标使用同一财年。逐项分析放在图组之后。"},
+]
+
+
+support_steps = [
+    semantic_steps[0],
+    {"kind":"tool","name":"deliver_visual","args":{
+        "title":"季度原表","report":True,
+        "layout":{"type":"table","title":"季度原表","columns":["季度","营收"],
+                  "rows":[["一季度","100"],["二季度","150"],["三季度","170"]]},
+    }},
+    {"kind":"text", "text":"## 营收与核对表\n\n"
+     '<!-- yunyi-figures: {"figures":["核心营收","季度原表"],"relation":"support","share":7} -->'
+     "\n\n这里保留完整的经营分析。"},
+]
+
+
 def batch_response(request):
     messages = request["messages"]
     last = messages[-1] if messages else {}
     content = last.get("content")
     if request.get("stream"):
         matching = next((i for i in reversed(range(len(messages))) if messages[i].get("role") == "user"), None)
-        if matching is not None and "版式回归：读一下样例甲" in str(messages[matching].get("content", "")):
-            delivered = sum(m.get("role") == "tool" for m in messages[matching+1:])
-            return comparison_steps[min(delivered, len(comparison_steps)-1)]
+        if matching is not None:
+            request_text = str(messages[matching].get("content", ""))
+            # Context can include an earlier case inside the same user field.
+            probes = (
+                ("排版验收：趋势与原表", support_steps),
+                ("排版验收：主模块和双辅模块", semantic_steps),
+                ("版式回归：读一下样例甲", comparison_steps),
+            )
+            index, steps_for_case = max(
+                ((request_text.rfind(phrase), cases) for phrase, cases in probes),
+                key=lambda row: row[0],
+            )
+            if index >= 0:
+                delivered = sum(m.get("role") == "tool" for m in messages[matching+1:])
+                return steps_for_case[min(delivered, len(steps_for_case)-1)]
     if request.get("stream") and last.get("role") == "user" and isinstance(content, str) and "用虚构材料做设备分析" in content:
         assert any(tool.get("function", {}).get("name") == "deliver_chart_group" for tool in request.get("tools", []))
         return progressive_batch()
