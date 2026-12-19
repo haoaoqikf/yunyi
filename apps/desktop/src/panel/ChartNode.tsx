@@ -19,7 +19,7 @@ import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
-import { FigureActions, FigureInsight, FigureTitleContext, FigurePreviewContext, SharedFigureLegendContext, SharedFigureScaleContext } from "./figureActions";
+import { FigureActions, FigureInsight, FigureTitleContext, FigurePreviewContext, SharedFigureLegendContext, SharedFigureScaleContext, SharedFigureSeriesContext } from "./figureActions";
 import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 import { canonicalYear, SharedPeriodContext } from "./sharedPeriod";
@@ -820,7 +820,12 @@ function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | n
   } : null;
 }
 
-export function PanelChartNode({ node, path }: { node: ChartNode; path: string }) {
+export function PanelChartNode({ node: original, path }: { node: ChartNode; path: string }) {
+  const visibleSeries = useContext(SharedFigureSeriesContext);
+  const filteredIndex = original.kind === "bar" && original.series.length === 2 && visibleSeries
+    ? original.series.findIndex(series=>series.label===visibleSeries) : -1;
+  const node = useMemo(()=>filteredIndex < 0 ? original : {...original,series:[original.series[filteredIndex]!]},
+    [original,filteredIndex]);
   const { scope } = usePanel();
   const { selection, select } = useSelection();
   const sharedPeriod = useContext(SharedPeriodContext);
@@ -878,21 +883,22 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     : data.categories.findIndex(label => canonicalYear(label) === sharedPeriod.year);
   const activeSelection = sharedPeriod
     ? periodIndex < 0 ? null : {path, label: data.categories[periodIndex]!, itemIndex: periodIndex, seriesIndex: 0}
-    : selection?.path === path ? selection : null;
+    : selection?.path === path && (filteredIndex < 0 || (selection.seriesIndex ?? 0) === filteredIndex)
+      ? selection : null;
   const bar = node.kind === "bar";
   const styledIndex = style?.highlight ? data.categories.indexOf(style.highlight) : -1;
   const focusIndex = activeSelection?.itemIndex ?? (styledIndex >= 0 ? styledIndex : node.highlight);
-  const focusSeries = activeSelection?.seriesIndex ?? 0;
+  const focusSeries = filteredIndex >= 0 ? 0 : activeSelection?.seriesIndex ?? 0;
   const focusValue = focusIndex !== undefined ? data.series[focusSeries]?.values[focusIndex] : undefined;
   const barHasValues = bar && data.series.some(item => item.values.some(value => value != null));
   const options = useMemo(() => {
     if (bar) return barHasValues ? barOptions({
       categories: data.categories, series: data.series, horizontal: node.horizontal, stacked: node.stack,
       palette: node.palette, appearance:style, legend: hasLegend,
-      unit: valueUnit(node), scale: sharedScale, selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
+      unit: valueUnit(node), scale: sharedScale, pairedSeriesIndex: filteredIndex >= 0 ? filteredIndex : undefined, selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
     }, colors) : null;
     return dynamicPlotEmpty || comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices, sharedScale);
-  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend, sharedScale]);
+  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend, sharedScale, filteredIndex]);
   const entries = (node.kind === "pie" || node.kind === "ring") && data.mode === "slices"
     ? data.slices.filter(({ value }) => value !== null) : [];
   const names = distinctLabels(entries.map(({ name }) => name));
@@ -932,8 +938,9 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     if (year) { sharedPeriod.pick(year); return; }
     if (!choice) return;
     const label = (node.select === "series" && choice.series) || choice.label;
-    select({ path, label, itemIndex: point.dataIndex, seriesIndex: point.seriesIndex ?? 0,
-      datumKey: pointKey(point),
+    const originalPoint = filteredIndex >= 0 ? {...point,seriesIndex:filteredIndex} : point;
+    select({ path, label, itemIndex: point.dataIndex, seriesIndex: originalPoint.seriesIndex ?? 0,
+      datumKey: pointKey(originalPoint),
       ...(dynamic ? { isCurrent: next => {
         const updated = describeChoice(node, buildChartData(node, next), point);
         return !!updated && ((node.select === "series" && updated.series) || updated.label) === label;
@@ -967,7 +974,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
 
   const isSelectedPoint = (point: Point) => activeSelection !== null && (sharedPeriod
     ? activeSelection.itemIndex === point.dataIndex && (point.seriesIndex ?? 0) === 0
-    : pointKey(point) === (activeSelection as import("./selection").PanelSelection).datumKey);
+    : pointKey(filteredIndex < 0 ? point : {...point,seriesIndex:filteredIndex}) ===
+      (activeSelection as import("./selection").PanelSelection).datumKey);
   const dataTable = (
     <div className="panel-readout">
         <div className="table-scroll">

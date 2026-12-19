@@ -227,3 +227,31 @@ def test_summary_distinguishes_deferred_and_unsupported_without_replacing_known_
     assert evidence.summary() == {
         "verified": 1, "unavailable": 3, "reasons": {"unsupported-content": 1, "denied": 1, "deferred": 1},
     }
+
+
+def test_source_recheck_reads_only_the_supplied_failed_page(tmp_path, vault, monkeypatch):
+    good = "https://good.example/report"
+    late = "https://late.example/report"
+    attempts = []
+
+    async def fetch(url):
+        attempts.append(url)
+        if url == late and attempts.count(late) == 1:
+            raise web.PublicFetchFailed("timed out", "timeout")
+        return {"url": url, "title": "公开数据", "content": "补读正文" if url == late else "先读正文"}
+
+    monkeypatch.setattr(web, "web_fetch", fetch)
+    with harness(tmp_path, vault, steps=[{"kind": "text", "text": f"原结论 <{good}>。"}]) as (app, provider):
+        app.discovery.changed = lambda: None
+        app.send(f"同时读取以下两个公开网址。\n来源甲：{good}\n来源乙：{late}")
+        answer = app.timeline()["messages"][-1]
+        assert answer["detail"]["web_recheck"] == [late]
+        before = len(provider.requests)
+        duplicate = app.handlers["chat.retry_web_source"](id=answer["id"], index=0)
+        assert duplicate == {"status": "read", "url": late, "title": "公开数据", "excerpt": "补读正文"}
+        assert len(provider.requests) == before
+        assert attempts.count(late) == 2 and attempts.count(good) == 1
+        assert app.timeline()["messages"][-1]["body"] == answer["body"]
+
+    signed = "https://late.example/source?access_token=one"
+    assert web.supplied_recheck_urls(f"读一下 {signed}", [signed, late]) == []

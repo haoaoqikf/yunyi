@@ -475,6 +475,8 @@ async function main() {
             const counts = lines.find((line) => /^VISUAL_COMPONENTS panels=\d+$/.test(line));
             console.error(state ?? "VISUAL_STATE unavailable");
             if (counts) console.error(counts);
+            const usage = lines.find(line => /^VISUAL_USAGE \{[0-9,":_a-z]*\}$/.test(line));
+            if (usage) console.log(usage);
           },
         });
       } else if (runProgress) {

@@ -102,6 +102,13 @@ def report_state(data):
             "AND json_extract(c.value,'$.type')='panel'", (run[0],),
         ).fetchone()[0]
         print(f"VISUAL_COMPONENTS panels={panel_count}")
+        raw_usage = db.execute("SELECT usage FROM agent_run WHERE id=?", (run[0],)).fetchone()[0]
+        if raw_usage:
+            usage = json.loads(raw_usage)
+            print("VISUAL_USAGE " + json.dumps({
+                key: value for key in ("requests", "tool_calls", "input_tokens", "output_tokens")
+                if type(value := usage.get(key)) is int
+            }, separators=(",", ":")))
 
 
 def trace_model():

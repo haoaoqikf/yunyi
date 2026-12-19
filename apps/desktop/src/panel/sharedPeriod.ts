@@ -12,6 +12,7 @@ export function linkedPeriods(parts: readonly Panel[]) {
     const chart = part.layout;
     if (!part.period_binding || chart.type !== "chart" || !["bar", "line"].includes(chart.kind) ||
         !chart.categories?.length || !chart.categories.every(canonicalYear) ||
+        new Set(chart.categories.map(canonicalYear)).size !== chart.categories.length ||
         chart.series.length !== 1 || !Array.isArray(chart.series[0]?.values)
         || chart.series[0].values.length !== chart.categories.length) continue;
     const group = groups.get(part.period_binding) ?? [];
@@ -25,6 +26,10 @@ export function linkedPeriods(parts: readonly Panel[]) {
   const years = [...new Set(group.flatMap(part => part.layout.type === "chart"
     ? part.layout.categories!.map(label => canonicalYear(label)!) : []))].sort();
   return { group, years };
+}
+
+export function referencesSelectedPeriod(text: string) {
+  return /(?:我[刚所]?选[中定]?的|刚[才刚]?选[中定]?的|当前选[中定]?的|(?:当前|这个|这组|所选|上面的)(?:时段|时间范围|年份|年度|区间|范围|季度)|(?:这一|这几|那一|那几)年)/.test(text);
 }
 
 const number: Record<string, number> = {一:1, 二:2, 两:2, 三:3, 四:4, 五:5, 六:6, 七:7, 八:8, 九:9, 十:10};
@@ -52,7 +57,9 @@ export function canFilterQuarters(parts: readonly Panel[], plan?: readonly strin
   let categories: string[] | undefined;
   let matched = 0;
   for (const title of plan) {
-    const part = parts.find(value => value.title === title);
+    const matches = parts.filter(value => value.title === title);
+    if (matches.length > 1) return false;
+    const part = matches[0];
     if (!part) continue; // A missing planned chart stays missing.
     const node = part.layout;
     if (node.type !== "chart" || !["bar", "line", "area"].includes(node.kind)
@@ -76,7 +83,10 @@ export function cropChartQuarters(part: Panel, count: number): Panel {
   const node = part.layout;
   if (node.type !== "chart" || !node.categories?.length) return part;
   const stamps = node.categories.map(quarterStamp);
-  const start = stamps.findIndex(value => value !== undefined && value > stamps.at(-1)! - count);
+  const last = stamps.at(-1);
+  if (last === undefined || stamps.some((value,index) =>
+    value === undefined || (index > 0 && value <= stamps[index-1]!))) return part;
+  const start = stamps.findIndex(value => value! > last - count);
   if (start <= 0) return part;
   return {...part, layout:{...node, categories:node.categories.slice(start), series:node.series.map(line => ({
     ...line, values:Array.isArray(line.values) ? line.values.slice(start) : line.values,

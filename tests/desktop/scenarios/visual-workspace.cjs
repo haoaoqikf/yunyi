@@ -277,6 +277,16 @@ async function visualWorkspace(page, data) {
   assert.match(await readout.innerText(), /100 美元/);
   assert.match(await readout.innerText(), /无数据/);
   const first = await linked.locator(".panel-chart").first().elementHandle();
+  const rangeControl = linked.getByRole("combobox", {name:"时间范围"});
+  await rangeControl.selectOption("2");
+  assert.equal(await select.inputValue(),"2022","屏蔽的年份自动回到实际可见的最新年份");
+  assert.match(await readout.innerText(), /132 美元/);
+  await page.getByRole("button", {name:"移除界面焦点"}).getByText("界面：同源数据 · 2022 年 ×").waitFor();
+  await linked.evaluate(el=>el.scrollIntoView({block:"start"}));
+  await shot("06-同源年份与范围.png");
+  await rangeControl.selectOption("0");
+  assert.equal(await select.inputValue(),"2022","恢复范围时仍保留视口内的年份");
+  await select.selectOption("2020");
   await editor.fill("只看最近两年");
   await editor.press("Enter");
   await linked.getByText("最近 2 年 · 2021–2022").waitFor();
@@ -559,6 +569,21 @@ async function visualWorkspace(page, data) {
   assert.equal(await companyGroup.getByText("财季不同，仅作量级参照").count(),1);
   const sampleProfit = companyGroup.locator('[data-chart-slot="盈利表现"]');
   const sampleCash = companyGroup.locator('[data-chart-slot="投入与现金流"]');
+  const objectFilter = companyGroup.getByRole("combobox",{name:"对照对象"});
+  for (const slot of [sampleProfit, sampleCash]) {
+    await slot.getByRole("button",{name:"图表选项"}).click();
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+  }
+  const originalObjects = await companyGroup.getByRole("figure").elementHandles();
+  await objectFilter.selectOption("样例乙 2025Q3");
+  for (const slot of [sampleProfit,sampleCash]) {
+    const details = slot.getByRole("table");
+    assert.equal(await details.getByRole("columnheader",{name:/样例甲/}).count(),0);
+    assert.equal(await details.getByRole("columnheader",{name:/样例乙/}).count(),1);
+  }
+  await objectFilter.selectOption("");
+  assert.equal(await companyGroup.getByRole("columnheader",{name:/样例甲/}).count(),2);
+  assert((await Promise.all(originalObjects.map(node=>node.evaluate(el=>el.isConnected)))).every(Boolean));
   await sampleProfit.getByText("样例甲归母净利高于营业利润，样例乙相反。",{exact:true}).waitFor();
   await sampleCash.getByText("样例乙自由现金流为 33 亿元；样例甲留空。",{exact:true}).waitFor();
   const details = matched.getByText(/盈利指标的差异需要结合/);
@@ -676,6 +701,25 @@ async function visualWorkspace(page, data) {
   const preserved = await existing.evaluate(el => el.isConnected && el.querySelector("table")?.textContent?.includes("170"));
   assert(preserved,"打开资料并放大主图时，图表实例及其展开数据保留");
   console.log("PASS 语义主次、宽窄对齐、放大加资料与图表状态保留");
+  const sourcePreview = page.locator("aside.resource-panel").getByRole("button",{name:"关闭",exact:true});
+  if (await sourcePreview.count()) await sourcePreview.click();
+  await editor.fill("同时读取以下两个公开网址。\n补读验收来源： https://good.example/report\n资料乙： https://late.example/report");
+  await editor.press("Enter");
+  const result = reading.locator('article[data-status="完成"][data-author="assistant"]').filter({hasText:"初始核对"}).last();
+  await result.getByText("初始核对：样本数值为 70。",{exact:false}).waitFor();
+  const before = await result.locator(".body").first().textContent();
+  const reportId = await result.getAttribute("id");
+  await result.getByRole("button",{name:"核实 1 个来源，另 1 个网页未读到"}).click();
+  const retries = result.getByRole("list",{name:"可单独重读的来源"});
+  assert.equal(await retries.getByRole("button",{name:"重读此来源"}).count(),1);
+  assert.equal(await retries.getByRole("link").count(),0);
+  await retries.getByRole("button",{name:"重读此来源"}).press("Enter");
+  await retries.getByText("补读公开样本：记录为 108。",{exact:true}).waitFor();
+  assert.equal(await result.getAttribute("id"),reportId);
+  assert.equal(await result.locator(".body").first().textContent(),before);
+  await shot("14-原位补读.png");
+  console.log("PASS 单独补读暂时超时的已指定来源，原回答不重写");
+
 
 }
 

@@ -766,6 +766,57 @@ def control_change(db, text, target):
             "display": raw + (f" {declaration['unit']}" if declaration.get("unit") else "")}
 
 
+def _period_focus(detail, panel, period, message):
+    from .components import current_detail
+
+    if not isinstance(period, dict) or not set(period) <= {"year", "years"}:
+        return None
+    year, years = period.get("year"), period.get("years")
+    if (not isinstance(year, str) or not re.fullmatch(r"[0-9]{4}", year)
+            or (years is not None and (type(years) is not int or not 1 <= years <= 24))):
+        return None
+    binding = panel.get("period_binding")
+    if not binding:
+        return None
+    groups = {}
+    for part in current_detail(detail).get("components", []):
+        chart = part["layout"]
+        if not part.get("period_binding") or chart["type"] != "chart" or chart.get("kind") not in ("bar", "line"):
+            continue
+        dates, series = chart.get("categories", []), chart.get("series", [])
+        if (not dates or not all(re.fullmatch(r"[0-9]{4}年?", d) for d in dates)
+                or len({d[:4] for d in dates}) != len(dates)
+                or len(series) != 1 or not isinstance(series[0].get("values"), list)
+                or len(series[0]["values"]) != len(dates)):
+            continue
+        groups.setdefault(part["period_binding"], []).append((part, dates, series[0]))
+    linked = [key for key, parts in groups.items() if len(parts) > 1]
+    if linked != [binding]:
+        return None
+    group = groups[binding]
+    available = sorted({d[:4] for _, dates, _ in group for d in dates})
+    visible = [d for d in available if years is None or int(d) >= int(available[-1]) - years + 1]
+    if year not in visible:
+        return None
+    metrics, range_series = [], []
+    for part, dates, series in group:
+        values = {date[:4]: value for date, value in zip(dates, series["values"])}
+        value = values.get(year)
+        unit = series.get("unit") or part["layout"].get("y", {}).get("unit", "")
+        metrics.append({"label": part["title"][:40], "text": "无数据" if value is None else f"{value} {unit}".strip()})
+        if years is not None:
+            # The explicit time window contains at most 24 years. Nulls and
+            # observed zeros stay distinct in series sent with the follow-up.
+            range_series.append({"label": part["title"][:40], "unit": unit,
+                                 "values": [values.get(label) for label in visible]})
+    viewport = {"year": year, "visible_years": visible}
+    if range_series:
+        viewport["range_series"] = range_series
+    return {"message": message, "title": panel["title"], "state": {}, "metrics": metrics,
+            "label": f"同源数据：所选 {year} 年；可见年份：{visible[0]}–{visible[-1]}",
+            "period": viewport}
+
+
 def validate_focus(db, focus):
     """校验并规范化焦点；任何不成立都返回 None，调用方按无焦点处理。"""
     if not isinstance(focus, dict):
@@ -785,6 +836,8 @@ def validate_focus(db, focus):
     panel = _panel_in(detail, focus.get("title"), focus.get("block"))
     if panel is None:
         return None
+    if "period" in focus:
+        return _period_focus(detail, panel, focus["period"], message)
     state = focus.get("state")
     declarations = {item["name"]: item for item in panel.get("state") or []}
     if not isinstance(state, dict) or len(state) > MAX_STATE:

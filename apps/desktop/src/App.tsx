@@ -3,7 +3,7 @@ import type { AcpExecutor } from "./client";
 import { figureAndSource, possibleFigureLayout } from "./figureLayoutIntent";
 import { possibleChartStyle } from "./chartStyleIntent";
 import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
-import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, type PeriodView } from "./panel/sharedPeriod";
+import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, referencesSelectedPeriod, type PeriodView } from "./panel/sharedPeriod";
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail } from "./Discovery";
@@ -1632,7 +1632,19 @@ export default function App() {
               ? {quarters: rangeQuarters || undefined} : null;
           if (range) {
             composerRevision.current++;
-            setReplyPeriod(lastAnswer.id, {...periodViews.get(lastAnswer.id), ...range});
+            const next = {...periodViews.get(lastAnswer.id), ...range};
+            const parts = detail.components ?? [];
+            const linked = rangeYears !== undefined ? linkedPeriods(parts) : null;
+            if (linked) {
+              const end = Number(linked.years.at(-1));
+              next.year = next.year && (!next.years || Number(next.year) >= end - next.years + 1)
+                ? next.year : linked.years.at(-1);
+              const first = linked.group[0]!;
+              if (next.year) setPanelFocus({message:lastAnswer.id, block:parts.indexOf(first),
+                title:first.title, state:{}, metrics:[], label:`同源数据 · ${next.year} 年`,
+                period:{year:next.year, ...(next.years ? {years:next.years} : {})}});
+            }
+            setReplyPeriod(lastAnswer.id, next);
             setInput("");
             setNotice("");
             return;
@@ -1808,7 +1820,8 @@ export default function App() {
       if (rootWorkspace) exitAnalysisView();
     }
     const sending = drafts;
-    const change = !sending.length && !focus && !decisionPending ? panelCommand(text, data.messages, panelFocus) : null;
+    const replyFocus = panelFocus?.period && !referencesSelectedPeriod(text) ? null : panelFocus;
+    const change = !sending.length && !focus && !decisionPending ? panelCommand(text, data.messages, replyFocus) : null;
     if (change?.error) {
       setNotice(change.error);
       return;
@@ -1852,7 +1865,7 @@ export default function App() {
     const continuation = /^(?:继续(?:讲|说|解释|展开)|(?:再)?举(?:个|一[个些])例子|能(?:再)?详细(?:讲|说)不?)/.test(text);
     const previousReading = continuation
       ? [...data.messages].reverse().find(message => message.role === "云仪")?.id : undefined;
-    setRelatedReading(panelFocus?.message ?? previousReading);
+    setRelatedReading(replyFocus?.message ?? previousReading);
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -1871,7 +1884,7 @@ export default function App() {
         ...(rootWorkspace?.kind === "analysis" ? { workbench_version: rootWorkspace.snapshot.version } : {}),
       } : {}),
       ...(selectedStructured ? { structured_id: selectedStructured, structured_version: taskStructured?.version } : {}),
-      ...(change?.target ? { panel_change: change.target } : panelFocus ? { focus: panelFocus } : {}),
+      ...(change?.target ? { panel_change: change.target } : replyFocus ? { focus: replyFocus } : {}),
       ...(structuredSubmission ? {
         structured_files: sending.map(({ name, content_base64 }) => ({ name, content_base64 })),
       } : sending.length ? {

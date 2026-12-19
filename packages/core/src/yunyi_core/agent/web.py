@@ -116,6 +116,11 @@ class BatchEvidence:
                 reasons[reason] = reasons.get(reason, 0) + 1
         return {"verified": len(self.read), "unavailable": sum(reasons.values()), "reasons": reasons}
 
+    def retry_sources(self):
+        return [url for url, reason in self.missing.items()
+                if reason in ("timeout", "dns", "deferred")
+                and url not in self.read and _automatic_public_url(url)][:16]
+
     def checked_links(self, text):
         # Keep the labels readable, but an unverified URL must not look like
         # a source link. This is used only for partial multi-page answers.
@@ -248,6 +253,12 @@ def explicit_page_reads(text):
     except ValueError:
         return ()
     return urls
+
+
+def supplied_recheck_urls(text, candidates):
+    """A retry selector may expose only URLs the user originally supplied."""
+    supplied = {result_url(match.group(1)) for match in _BARE_LINK.finditer(text)}
+    return [url for url in candidates if url in supplied and _automatic_public_url(url)][:4]
 
 
 async def web_fetch(url: str) -> WebFetchResult | BinaryContent:

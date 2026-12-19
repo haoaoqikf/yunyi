@@ -1,4 +1,6 @@
 import { Disclosure } from "./design-system/components/Disclosure";
+import { Button } from "./design-system/components/Button";
+import { call } from "./client";
 import {
   createContext,
   memo,
@@ -10,8 +12,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { FigureInsightContext, SharedFigureLegendContext, SharedFigureScaleContext } from "./panel/figureActions";
+import { FigureInsightContext, SharedFigureLegendContext, SharedFigureScaleContext, SharedFigureSeriesContext } from "./panel/figureActions";
 import { ReplyCard } from "./ReplyCard";
+import { preserveReplyBlocks, replyBlockKeys } from "./replyBlocks";
+import { usePanelFocus } from "./panel/focus";
 import { Select } from "./design-system/components/FormControls";
 import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
 import Markdown, { type Components } from "react-markdown";
@@ -70,7 +74,15 @@ export class ReplyStream {
     }
     this.observedAt.set(snapshot.question, ++this.revision);
     this.sequences.set(snapshot.question, snapshot.seq);
-    this.latest.set(snapshot.question, snapshot);
+    const previous = this.latest.get(snapshot.question);
+    const plan = snapshot.visual_plan;
+    this.latest.set(snapshot.question, previous ? {
+      ...snapshot,
+      components: preserveReplyBlocks(previous.components,snapshot.components)!,
+      resources: preserveReplyBlocks(previous.resources,snapshot.resources),
+      visual_plan: plan && previous.visual_plan?.length === plan.length &&
+        plan.every((slot,index)=>slot===previous.visual_plan![index]) ? previous.visual_plan : plan,
+    } : snapshot);
     this.changed(snapshot.question);
   }
   reconcile(data: TimelineData, requestedAt: number) {
@@ -149,9 +161,9 @@ type FigureEdits = import("./client").FigureLayoutEdits;
 
 // Attach an existing subtree at its new location, rather than unmounting the
 // chart and resetting zoom or selection when the user adjusts the layout.
-function MovableFigure({ part, block, messageId, unfinished, destinations, insight, sharedLegend, scale }: {
+function MovableFigure({ part, block, messageId, unfinished, destinations, insight, sharedLegend, scale, selectedSeries }: {
   part: ReplyComponent; block: number; messageId?: number; unfinished?: boolean;
-  destinations: Map<number, HTMLDivElement>; insight?: string; sharedLegend?: boolean; scale?: FigureScale;
+  destinations: Map<number, HTMLDivElement>; insight?: string; sharedLegend?: boolean; scale?: FigureScale; selectedSeries?: string;
 }) {
   const [host] = useState(() => Object.assign(document.createElement("div"), {className:"reply-figure-mount"}));
   const {min,max,interval} = scale ?? {};
@@ -167,9 +179,11 @@ function MovableFigure({ part, block, messageId, unfinished, destinations, insig
   useLayoutEffect(() => () => host.remove(), [host]);
   return createPortal(<FigureInsightContext.Provider value={insight}>
     <SharedFigureLegendContext.Provider value={Boolean(sharedLegend)}>
+      <SharedFigureSeriesContext.Provider value={selectedSeries}>
       <SharedFigureScaleContext.Provider value={stableScale}>
         <Card part={part} messageId={messageId} block={block} inProgress={unfinished} />
       </SharedFigureScaleContext.Provider>
+      </SharedFigureSeriesContext.Provider>
     </SharedFigureLegendContext.Provider>
   </FigureInsightContext.Provider>, host);
 }
@@ -246,16 +260,36 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
   parts: ReplyComponent[]; year?: string; years?: number; setPeriod: (view: PeriodView) => void; messageId?: number;
 }) {
   const linked = useMemo(() => linkedPeriods(parts), [parts]);
+  const focus = usePanelFocus();
   if (!linked) return null;
   const last = Number(linked.years.at(-1));
   const earliest = years ? last - years + 1 : -Infinity;
   const shown = linked.years.filter(value => Number(value) >= earliest);
   const selected = year && shown.includes(year) ? year : shown.at(-1);
-  const pick = (value: string) => { if (shown.includes(value)) setPeriod({year:value, years}); };
+  const rangeChoices = [2, 3, 5, 10].filter(n => n < last - Number(linked.years[0]) + 1);
+  if (years && !rangeChoices.includes(years)) rangeChoices.push(years);
+  rangeChoices.sort((a,b) => a-b);
+  const update = (nextYear: string | undefined, nextYears: number | undefined) => {
+    if (!nextYear) return;
+    setPeriod({year:nextYear, years:nextYears});
+    const first = linked.group[0]!;
+    if (messageId && focus) focus.publish({message:messageId, block:parts.indexOf(first),
+      title:first.title, state:{}, metrics:[], label:`同源数据 · ${nextYear} 年`,
+      period:{year:nextYear, ...(nextYears ? {years:nextYears} : {})}});
+  };
+  const pick = (value: string) => { if (shown.includes(value)) update(value, years); };
   return <section className="reply-linked-period" aria-label="同源数据联动">
     <div className="reply-linked-period-controls">
       <label>查看年份 <Select compact value={selected ?? ""} onChange={event => pick(event.currentTarget.value)}>
         {shown.map(value => <option key={value} value={value}>{value}</option>)}
+      </Select></label>
+      <label>时间范围 <Select compact value={years ?? 0} onChange={event => {
+        const next = Number(event.currentTarget.value) || undefined;
+        const nextYear = selected && (!next || Number(selected) >= last - next + 1) ? selected : linked.years.at(-1);
+        update(nextYear, next);
+      }}>
+        <option value={0}>全部年份</option>
+        {rangeChoices.map(n => <option key={n} value={n}>最近 {n} 年</option>)}
       </Select></label>
       <span>{years ? `最近 ${years} 年` : "全部年份"} · {shown[0]}{shown.length > 1 ? "–" + shown.at(-1) : ""}</span>
     </div>
@@ -283,7 +317,7 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
           const at = chart.categories!.findIndex(label => canonicalYear(label) === selected);
           const values = chart.series[0]?.values;
           const value = at < 0 || !Array.isArray(values) ? null : values[at];
-          const unit = chart.y?.unit ?? "";
+          const unit = chart.series[0]?.unit ?? chart.y?.unit ?? "";
           return <tr key={parts.indexOf(part)}>
             <th scope="row">{part.title}</th><td>{value == null ? "无数据" : `${value.toLocaleString("zh-CN", {maximumFractionDigits:12})}${unit ? " " + unit : ""}`}</td>
           </tr>;
@@ -293,13 +327,22 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
   </section>;
 }
 
-function SharedReportLegend({legend}: {legend: NonNullable<ReturnType<typeof sharedBarLegend>>}) {
+function SharedReportLegend({legend, active, onChange}: {legend: NonNullable<ReturnType<typeof sharedBarLegend>>;
+  active?: string; onChange?: (value: string | undefined) => void}) {
   const colors = useChartColors().bars[legend.palette];
-  return <ul className="reply-shared-legend" aria-label="共用图例">{legend.labels.map((label,index)=>
-    <li key={label}><span aria-hidden="true" style={{background:index ? colors.strong : colors.quiet}}/>{label}</li>)}</ul>;
+  return <div className="reply-shared-legend-wrap">
+    {onChange && <label>对照对象 <Select compact value={active ?? ""} onChange={event=>onChange(event.currentTarget.value || undefined)}>
+      <option value="">全部对象</option>
+      {legend.labels.map(label=><option key={label} value={label}>{label}</option>)}
+    </Select></label>}
+    <ul className="reply-shared-legend" aria-label="共用图例">{legend.labels.map((label,index)=>
+      <li key={label} data-filtered={active !== undefined && active !== label || undefined}>
+        <span aria-hidden="true" style={{background:index ? colors.strong : colors.quiet}}/>{label}
+      </li>)}</ul>
+  </div>;
 }
 
-function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod, pending, figureEdits, figureGallery }: {
+const Content = memo(function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod, pending, figureEdits, figureGallery }: {
   body: string;
   parts: ReplyComponent[];
   assistant: boolean;
@@ -315,6 +358,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   resources?: ResourceReference[];
   onOpen: OpenResource;
 }) {
+  const [objectFilters,setObjectFilters] = useState<ReadonlyMap<string,string>>(new Map());
   const visual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
   const initialLinks = visual ? [resourceKey(visual)] : [];
   const seenLinks = new Set(initialLinks);
@@ -367,6 +411,10 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   const blocks = new Map<number, string | undefined>();
   const sharedLegends = new Set<number>();
   const sharedScales = new Map<number, FigureScale>();
+  const sharedSelections = new Map<number, string>();
+  // A repaired earlier slot changes array offsets, not the identity of
+  // already-interactive charts. Distinguish repeated names by occurrence.
+  const blockKeys = replyBlockKeys(parts);
   let offset = 0;
   const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
@@ -402,7 +450,15 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         ? "reading" : value;
       const shared = paired && group.every(slot=>slot.block !== undefined && reportPlotSpace(parts[slot.block].layout) !== "wide")
         ? sharedBarLegend(group,parts) : undefined;
-      if (shared) for (const slot of group) sharedLegends.add(slot.block!);
+      const filterKey = shared && !unfinished && group.every(slot => {
+        const part = parts[slot.block!];
+        return !part.state.length && !part.computed.length && !part.period_binding;
+      }) ? JSON.stringify([group.map(slot=>slot.title), shared.labels]) : undefined;
+      const active = filterKey ? objectFilters.get(filterKey) : undefined;
+      if (shared) for (const slot of group) {
+        sharedLegends.add(slot.block!);
+        if (active) sharedSelections.set(slot.block!,active);
+      }
       if (paired && comparison) for (const slot of group) sharedScales.set(slot.block!,comparison);
       const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
       const sizing = explicitGallery ? "grid" : mainWorkspace && !edited ? adaptive : undefined;
@@ -419,7 +475,13 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         {((index === 0 && context) || shared || (paired && comparison)) && <div className="reply-figure-context">
           {index === 0 && context && <p data-message-copy-body>{context}</p>}
           {paired && comparison && <span>统一纵轴刻度</span>}
-          {shared && <SharedReportLegend legend={shared} />}
+          {shared && <SharedReportLegend legend={shared} active={active} onChange={filterKey ? (value=>{
+            setObjectFilters(previous=>{
+              const next = new Map(previous);
+              if (value) next.set(filterKey,value); else next.delete(filterKey);
+              return next;
+            });
+          }) : undefined} />}
         </div>}
         {renderNarration(note)}
         {group.map((slot,i)=>renderSlot(slot,supplemental,overview && i === 0))}
@@ -437,8 +499,8 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     {[
       ...ordered,
       ...renderText(clean(body.slice(offset)),offset,true,offset>0),
-      ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={`result:${index}`} block={index} messageId={messageId}
-        part={quarters ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)}/> : null),
+      ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={blockKeys[index]} block={index} messageId={messageId}
+        part={quarters && plan?.includes(part.title) ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)} selectedSeries={sharedSelections.get(index)}/> : null),
     ]}
   </>;
   return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined}>
@@ -448,7 +510,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     </> : unified}
     {others}
   </div>;
-}
+});
 
 type Props = {
   message: ChatMessage;
@@ -474,7 +536,33 @@ const webReasonLabels = {
   other: "未完成读取",
 } as const;
 
-export function WebEvidenceStatus({ evidence }: {evidence?: WebEvidence}) {
+type SourceRetry = {status: "loading" | "error" | "read" | keyof WebEvidence["reasons"];
+  url?: string; title?: string; excerpt?: string};
+
+function SourceRetryRow({messageId,index,target}: {messageId: number; index: number; target: string}) {
+  const [result,setResult] = useState<SourceRetry>();
+  let source: URL;
+  try { source = new URL(target); } catch { return null; }
+  const pending = result?.status === "loading";
+  const recovered = result?.status === "read";
+  return <li className="web-evidence-retry">
+    <span title={target}>{source.hostname}{source.pathname === "/" ? "" : source.pathname}</span>
+    {!recovered && <Button type="button" variant="quiet" disabled={pending ||
+      result?.status === "denied" || result?.status === "unsupported-content" || result?.status === "rate-limited"}
+      onClick={()=>{
+        setResult({status:"loading"});
+        void call<SourceRetry>("chat.retry_web_source", {id:messageId, index}).then(setResult,()=>setResult({status:"error"}));
+      }}>{pending ? "正在重读…" : "重读此来源"}</Button>}
+    {result && !pending && <div role="status">
+      {recovered ? <>
+        <p>{result.url ? <WebLink href={result.url}>{result.title}</WebLink> : result.title} · 补读成功，原回答和图表未改动</p>
+        {result.excerpt && <p>{result.excerpt}</p>}
+      </> : (webReasonLabels[result.status as keyof typeof webReasonLabels] ?? "这次未能读取，请稍后再试")}
+    </div>}
+  </li>;
+}
+
+export function WebEvidenceStatus({ evidence, messageId, recheck }: {evidence?: WebEvidence; messageId?: number; recheck?: string[]}) {
   if (!evidence || evidence.unavailable < 1) return null;
   const label = evidence.verified === 0
     ? `未核实到来源，${evidence.unavailable} 个网页未读到`
@@ -487,6 +575,10 @@ export function WebEvidenceStatus({ evidence }: {evidence?: WebEvidence}) {
           return count ? <li key={reason}>{label}：{count} 个</li> : null;
         })}
       </ul>
+      {messageId && recheck?.length ? <ul className="web-evidence-reasons" aria-label="可单独重读的来源">
+        {recheck.map((target,index) =>
+          <SourceRetryRow key={`${messageId}:${target}`} messageId={messageId} index={index} target={target}/>)}
+      </ul> : null}
     </Disclosure>
   );
 }
@@ -544,7 +636,7 @@ export const MessageContent = memo(function MessageContent({
         resources={shownResources}
         onOpen={onOpen}
       />
-      <WebEvidenceStatus evidence={webEvidence} />
+      <WebEvidenceStatus evidence={webEvidence} messageId={message.id > 0 ? message.id : undefined} recheck={message.detail.web_recheck} />
     </>
   );
 });

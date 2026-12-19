@@ -11,6 +11,7 @@ type BarOptions = {
   horizontal?: boolean;
   stacked?: boolean;
   palette?: BarPalette;
+  pairedSeriesIndex?: number;
   appearance?: ChartAppearance;
   legend: boolean;
   selected?: { category?: number; series?: number };
@@ -28,8 +29,9 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
   const primary = colors.bars[spec.palette ?? "purple"];
   const alternative = spec.palette === "orange" ? colors.bars.blue : colors.bars.orange;
   const shades = [primary, alternative, ...Object.values(colors.bars).filter(shade => shade !== primary && shade !== alternative)];
-  const seriesColors = series.length === 2 && !stacked
-    ? [primary.quiet, primary.strong]
+  const seriesColors = spec.pairedSeriesIndex !== undefined
+    ? [spec.pairedSeriesIndex === 0 ? primary.quiet : primary.strong]
+    : series.length === 2 && !stacked ? [primary.quiet, primary.strong]
     : shades.map(shade => stacked ? shade.quiet : shade.strong);
   const byCategory = appearance?.colorBy === "category";
   const styleKey = (seriesLabel: string, category: string) =>

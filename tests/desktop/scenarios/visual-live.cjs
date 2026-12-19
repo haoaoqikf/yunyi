@@ -89,7 +89,11 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead, verifyOnlineWorkspace }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const webBatch = /^web-batch-(sources|search|pipeline-fixture)-live$/.exec(process.env.YUNYI_VISUAL_CASE);
-  if (process.env.YUNYI_VISUAL_CASE === "automatic-visual-live") return require("./automatic-visual-live.cjs").automaticVisualLive(page, timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "automatic-visual-live") {
+    await require("./automatic-visual-live.cjs").automaticVisualLive(page, timeout);
+    report();
+    return;
+  }
   if (webBatch) return require("./web-batch-live.cjs").webBatchLive(page, webBatch[1], timeout);
   if (process.env.YUNYI_VISUAL_CASE === "unified-answer-live") return require("./unified-answer-live.cjs").unifiedAnswerLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "release-live") return require("./release-live.cjs").releaseLive(page, timeout);
@@ -307,6 +311,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           : `这个目录是干嘛的？ "${project}"`;
       }
       console.log("START", id);
+      const sentAt = Date.now();
       const previous = page.locator("article[data-author=assistant] .visual-reply");
       const index = await previous.count();
       await editor.fill(prompt);
@@ -321,6 +326,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         await body.waitFor({ timeout });
         assert((await body.innerText()).trim().length > 3, "缺少回答正文");
         assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
+        console.log("PLAIN_TIMING",JSON.stringify({complete:Date.now()-sentAt}));
+        report();
         console.log("PASS OpenCode Go / deepseek-v4.1-flash: 普通问答返回正文");
         continue;
       }
@@ -340,9 +347,13 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       const question = page.locator("article[data-author=user]").filter({
         has: page.getByText(prompt, {exact: true}),
       });
-      await question.waitFor();
-      const failed = question.getByRole("button", { name: "重试", exact: true });
-      const currentReply = question.locator(`xpath=following-sibling::article[1][@data-author='assistant' and starts-with(@id,'msg-')]`);
+      const interactive = ["mixed-panel","compound"].includes(id);
+      if (!interactive) await question.waitFor();
+      const reading = page.getByRole("region", {name:"当前回答",exact:true});
+      const failed = (interactive ? reading.locator('[data-status="失败"]') : question)
+        .getByRole("button", { name: "重试", exact: true });
+      const currentReply = interactive ? reading.locator('article[data-author="assistant"][data-status="完成"]').last()
+        : question.locator(`xpath=following-sibling::article[1][@data-author='assistant' and starts-with(@id,'msg-')]`);
       async function finalReply() {
         const result = await Promise.race([
           currentReply.waitFor({ timeout }).then(() => "ready"),
@@ -458,9 +469,12 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "完整网页只在点击后进入沙箱预览");
         continue;
       }
-      if (["mixed-panel", "compound"].includes(id)) {
-        // 真实模型验收形态；流的精确先后和保持控件状态由可控节奏的浏览器回归验证。
+      if (interactive) {
+        const liveReply = reading.locator('article[data-author="assistant"]').last();
+        const firstText = liveReply.locator(".body").first().waitFor({timeout}).then(()=>Date.now()-sentAt,()=>null);
+        const firstControl = liveReply.getByRole("slider").first().waitFor({timeout}).then(()=>Date.now()-sentAt,()=>null);
         const reply = await finalReply();
+        const complete = Date.now()-sentAt;
         assert.equal(await failed.count(), 0);
         const text = reply.locator(".body").first();
         await text.waitFor();
@@ -496,6 +510,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           fs.mkdirSync(evidence, {recursive: true});
           await reply.screenshot({path: path.join(evidence, id + ".png")});
         }
+        console.log("INTERACTIVE_TIMING",JSON.stringify({firstText:await firstText,firstControl:await firstControl,complete}));
+        report();
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "同条回复有正文、图和有效联动的滑杆");
         continue;
       }

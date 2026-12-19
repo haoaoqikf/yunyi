@@ -550,6 +550,7 @@ class Conversation:
         self._active = {}
         self._streams = {}
         self._flow_repairs = set()
+        self._source_retries = set()
         self._resources_cache = {}
         self._sequence = time_ns() // 1000
         with store.connect() as db:
@@ -865,6 +866,10 @@ class Conversation:
                     detail["figure_gallery"] = True
             if outcome.web_evidence and outcome.workspace_view not in NAVIGATION_VIEWS:
                 detail["web_evidence"] = outcome.web_evidence
+                if outcome.web_recheck:
+                    from .agent.web import supplied_recheck_urls
+                    if recheck := supplied_recheck_urls(text, outcome.web_recheck):
+                        detail["web_recheck"] = recheck
             if body and outcome.presentation is None and _missing_static_flow(text, body, components):
                 detail["retry_flowchart"] = True
             reply_id = message(db, "云仪", body, item, reply_to=mid, detail=detail)
@@ -1329,6 +1334,45 @@ class Conversation:
         self.emit("timeline", {})
         reply_id = self._answer(id, token)
         return {"id": id, "reply_id": reply_id} if reply_id is not None else {"id": id}
+
+    def retry_web_source(self, id, index):
+        """Retry exactly one stored, transient public-source failure, without the model."""
+        from urllib.parse import urlsplit
+        from .agent.web import WebReads, _automatic_public_url, result_url, supplied_recheck_urls
+
+        if type(id) is not int or id < 1 or type(index) is not int or not 0 <= index < 4:
+            raise UserError("请选择这条回答中未读到的来源。")
+        with self.store.connect() as db:
+            row = db.execute(
+                """SELECT a.detail, q.body AS question FROM message a JOIN message q ON q.id=a.reply_to
+                   WHERE a.id=? AND a.role='云仪' AND a.status='完成' AND q.role='用户'""", (id,),
+            ).fetchone()
+        detail = json.loads(row["detail"] or "{}") if row else {}
+        targets = detail.get("web_recheck", [])
+        if (index >= len(targets) or not (url := result_url(targets[index]))
+                or not supplied_recheck_urls(row["question"], [url])):
+            raise UserError("此来源没有可重试的读取记录。")
+        key = (id, index)
+        with self.lock:
+            if key in self._source_retries or len(self._source_retries) >= 2:
+                raise UserError("已有来源正在重新读取，请稍候。")
+            self._source_retries.add(key)
+
+        async def read():
+            return await asyncio.wait_for(WebReads().read_source(urlsplit(url).hostname, url, retry_timeout=False), 12)
+
+        try:
+            page = asyncio.run(read())
+            if page["status"] != "read":
+                return {"status": page["status"]}
+            validated_url = result_url(page.get("url"))
+            return {"status": "read", "url": validated_url if validated_url and _automatic_public_url(validated_url) else None,
+                    "title": page.get("title") or urlsplit(url).hostname, "excerpt": page["content"][:320].strip()}
+        except TimeoutError:
+            return {"status": "timeout"}
+        finally:
+            with self.lock:
+                self._source_retries.discard(key)
 
     def retry_flowchart(self, id):
         if type(id) is not int or id < 1:

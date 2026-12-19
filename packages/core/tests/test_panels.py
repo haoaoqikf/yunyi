@@ -238,6 +238,39 @@ def test_focus_validation(store):
             assert panels.validate_focus(db, bad) is None
 
 
+def test_same_source_period_focus_uses_only_stored_values(store):
+    from yunyi_core.conversation import Conversation
+
+    def bound(title, dates, values, unit):
+        return compile({"type": "panel", "title": title, "period_binding": "a" * 24,
+                        "layout": {"type": "chart", "kind": "line", "x": {"label": "年份"},
+                                   "categories": dates, "y": {"label": title, "unit": unit},
+                                   "series": [{"label": title, "values": values, "unit": unit}]}})
+
+    cards = [bound("总量", ["2020", "2021", "2022"], [10, 0, 14], "美元"),
+             bound("同比", ["2021", "2022"], [None, 5], "%")]
+    with store.connect() as db:
+        m = message(db, "云仪", "来源：世界银行", detail={"components": cards})
+        focus = {"message": m, "block": 0, "title": "总量", "period": {"year": "2021", "years": 2},
+                 "metrics": [{"label": "同比", "text": "999"}], "label": "客户端标签"}
+        vetted = panels.validate_focus(db, focus)
+        assert vetted["period"] == {"year": "2021", "visible_years": ["2021", "2022"], "range_series": [
+            {"label": "总量", "unit": "美元", "values": [0, 14]},
+            {"label": "同比", "unit": "%", "values": [None, 5]},
+        ]}
+        assert vetted["metrics"] == [{"label": "总量", "text": "0 美元"}, {"label": "同比", "text": "无数据"}]
+        assert panels.validate_focus(db, {**focus, "period": {"year": "2020", "years": 2}}) is None
+        assert panels.validate_focus(db, {**focus, "period": {"year": "2021", "years": True}}) is None
+        assert panels.validate_focus(db, {**focus, "block": 1}) is None
+
+    chat = Conversation(store, None, lambda *_: None, None)
+    chat._answer = lambda mid, _token: chat._release(mid)
+    sent = chat.send("解释我选中的年份", focus=focus)
+    prompt = chat._prepare(sent["id"])[4]
+    assert "所选 2021 年" in prompt and "0 美元" in prompt and "无数据" in prompt
+    assert "999" not in prompt and "客户端标签" not in prompt
+
+
 def test_send_stores_and_prepare_injects_focus(store):
     from yunyi_core.conversation import Conversation
 

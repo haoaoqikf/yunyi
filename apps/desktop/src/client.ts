@@ -220,6 +220,7 @@ export interface PanelFocus {
   state: Record<string, number | boolean>;
   metrics: { label: string; text: string }[];
   selection?: { path: string; label: string };
+  period?: {year: string; years?: number};
   label: string;
 }
 
@@ -285,6 +286,7 @@ export interface ChatMessage {
     figure_layout_edits?: FigureLayoutEdits;
     figure_gallery?: true;
     web_evidence?: WebEvidence;
+    web_recheck?: string[];
     sources?: number[];
     task?: number;
     workbench?: number;

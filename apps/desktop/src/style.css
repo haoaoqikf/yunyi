@@ -2403,6 +2403,9 @@ tr.selectable:focus-visible {
   overflow-wrap: anywhere;
 }
 .reply-figure-context p { margin: 0; }
+.reply-shared-legend-wrap { display: flex; gap: var(--space-2) var(--space-4); align-items: center; flex-wrap: wrap; }
+.reply-shared-legend-wrap label { display: inline-flex; align-items: center; gap: var(--space-2); }
+.reply-shared-legend li[data-filtered] { text-decoration: line-through; }
 .reply-shared-legend { margin: 0 0 0 auto; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); list-style: none; }
 .reply-shared-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
 .reply-shared-legend li > span { inline-size: 10px; block-size: 9px; border-radius: 2px; outline: 1px solid var(--control-line); }

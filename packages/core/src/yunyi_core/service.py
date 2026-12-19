@@ -153,6 +153,7 @@ class Service:
             "chat.submission_status": self.submission_receipts.status,
             "chat.retry": self.chat.retry,
             "chat.retry_flowchart": self.chat.retry_flowchart,
+            "chat.retry_web_source": self.chat.retry_web_source,
             "chat.chart_style": self.chat.chart_style,
             "chat.figure_layout": self.chat.figure_layout,
             "chat.stop": self.chat.stop,

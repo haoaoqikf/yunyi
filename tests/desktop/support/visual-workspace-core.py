@@ -14,7 +14,7 @@ from fixtures.fake_provider import FakeProvider
 from yunyi_core import discovery, discovery_datasets, service
 from local_fixture_network import install as protect_local_fixture
 from yunyi_core.__main__ import main
-from yunyi_core.agent import runtime
+from yunyi_core.agent import runtime, web
 from yunyi_core.storage import Store, save_setting
 
 parser = argparse.ArgumentParser()
@@ -54,6 +54,22 @@ async def read_fixture_indicators(url):
 
 
 discovery_datasets.read_public_indicator = read_fixture_indicators
+RECHECK_OK = "https://good.example/report"
+RECHECK_LATE = "https://late.example/report"
+fixture_web_fetch = web.web_fetch
+recheck_requests = []
+
+async def recheck_fixture_fetch(url):
+    if url not in (RECHECK_OK, RECHECK_LATE):
+        return await fixture_web_fetch(url)
+    recheck_requests.append(url)
+    if url == RECHECK_LATE and recheck_requests.count(url) == 1:
+        raise web.PublicFetchFailed("模拟首次读取超时", "timeout")
+    return {"url":url, "title":"核对资料", "content":("补读公开样本：记录为 108。"
+        if url == RECHECK_LATE else "已核对公开样本：记录为 70。")}
+
+web.web_fetch = recheck_fixture_fetch
+
 
 def progressive_batch():
     """Physically withhold tool argument bytes until the browser checks each phase."""
@@ -253,6 +269,8 @@ def batch_response(request):
             # Context can include an earlier case inside the same user field.
             probes = (
                 ("语义排版验收：同口径与解释", semantic_comparison()),
+                ("补读验收来源", [{"kind":"text","text":
+                    f"初始核对：样本数值为 70。来源：<{RECHECK_OK}>。另一份尚未读到。"}]),
                 ("季度排版验收三图", quarterly_three),
                 ("季度排版验收四图", quarterly_four),
                 ("排版验收：趋势与原表", support_steps),
