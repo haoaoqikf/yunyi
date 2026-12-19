@@ -1450,12 +1450,17 @@ th button {
   align-content: start;
   gap: var(--space-3);
 }
+/* Card headings and short notes share the reply type scale. */
 .panel-group > h4, .panel-table-title {
   margin: 0;
   font: var(--text-figure) var(--font-ui);
   font-weight: 620;
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+.panel-group:has(> .panel-text):not(:has(> :not(h4, .panel-text, .panel-divider))) > h4 {
+  font: var(--text-content-weight) var(--text-content-card-title) var(--font-ui);
+  text-wrap: balance;
 }
 .panel-table {
   display: grid;
@@ -1484,8 +1489,8 @@ th button {
 }
 .panel-metric-value {
   color: var(--ink);
-  font: var(--text-value) var(--numeric-font);
-  font-weight: 600;
+  font: var(--text-content-stat) var(--numeric-font);
+  font-weight: var(--text-content-weight);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -2262,6 +2267,32 @@ tr.selectable:focus-visible {
   margin-inline: calc((100% - max(100%, var(--report-width))) / 2);
 }
 .reply-result > .body { max-inline-size: var(--content-width); }
+/* Narrow just the prose, not the table, wide cards or workspace rail. */
+.reply-result > .body.markdown > :is(h1,h2,h3,h4,h5,h6,p,ul,ol,blockquote):not(:has(img, video)) {
+  max-inline-size: var(--text-content-measure);
+  max-inline-size: min(var(--text-content-measure), 40ic);
+  overflow-wrap: anywhere;
+}
+.reply-result > .body.markdown > :is(p,ul,ol,blockquote) {
+  font: var(--text-content-long) var(--font-ui);
+  color: var(--content-prose);
+}
+.reply-result > .body.markdown > blockquote {
+  color: var(--muted);
+}
+.reply-result > .body.markdown strong { color: var(--ink); }
+.reply-result > .body.markdown > :is(h2,h3):not(:first-child) { margin-block-start: var(--space-6); }
+.content-measure {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.content-measure-unit { color: var(--muted); font-size: .56em; font-weight: 550; }
+@media (forced-colors: active) {
+  .reply-result > .body.markdown > :is(p,ul,ol,blockquote), .panel-text[data-text-role],
+  .content-measure-unit { color: CanvasText; }
+}
 .reply-section-figures {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2311,8 +2342,14 @@ tr.selectable:focus-visible {
   --chart-height: 246px;
 }
 .reply-card-narration { display: grid; align-content: center; gap: var(--space-2); overflow-wrap: anywhere; }
-.reply-card-takeaway { margin: 0; color: var(--ink); font: var(--text-reading-title) var(--font-ui); font-weight: 660; }
-.reply-card-note { margin: 0; color: var(--muted); font: var(--text-ui) var(--font-ui); }
+.reply-card-takeaway {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-content-weight) var(--text-content-card-title) var(--font-ui);
+  text-wrap: balance;
+}
+.reply-card-takeaway:has(> .content-measure) { font: var(--text-content-weight) var(--text-content-stat) var(--numeric-font); }
+.reply-card-note { margin: 0; color: var(--content-prose); font: var(--text-content-card) var(--font-ui); }
 .reply-figure-explanation > .body { margin: 0; overflow-wrap: anywhere; }
 .reply-section-figures[data-paired] > .reply-card-narration,
 .reply-section-figures[data-side-by-side] > .reply-card-narration { grid-column: 1 / -1; }

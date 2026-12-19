@@ -32,7 +32,28 @@ async function visualWorkspace(page, data) {
   const plain = reading.locator(composition);
   assert.equal(await plain.count(),1,"纯文字使用同一个回答编排根");
   assert.equal(await plain.locator(".panel-group,.reply-chart-slot").count(),0,"普通说明不套卡片或图表工作区");
+  const longParagraph = plain.locator(".body.markdown > p").nth(1);
+  const proseStyle = await longParagraph.evaluate(el=>{
+    const css = getComputedStyle(el);
+    return {width:el.clientWidth, rail:el.parentElement.clientWidth,
+      size:parseFloat(css.fontSize), leading:parseFloat(css.lineHeight)};
+  });
+  assert(proseStyle.width < proseStyle.rail && proseStyle.width / proseStyle.size <= 40.5,
+    "只收窄中文正文，宽屏最多约 40 字，阅读区域继续独立");
+  assert(proseStyle.leading / proseStyle.size >= 1.7,"长文留出足够行距");
   await shot("02-纯文字.png");
+  await page.setViewportSize({width:768,height:960});
+  await page.evaluate(() => {document.documentElement.style.fontSize="200%";});
+  await page.emulateMedia({colorScheme:"dark"});
+  await page.waitForFunction(el=>getComputedStyle(el).fontSize==="32px", await longParagraph.elementHandle());
+  assert(await longParagraph.evaluate(el=>el.scrollWidth <= el.clientWidth + 1),
+    "放大文字到两倍后可以纵向阅读，不发生横向溢出");
+  await longParagraph.scrollIntoViewIfNeeded();
+  await shot("08-纯文字-深色放大.png");
+  await page.evaluate(() => {document.documentElement.style.fontSize="";});
+  await page.setViewportSize({width:1440,height:960});
+  await page.emulateMedia({colorScheme:"light"});
+
   for (const [text, expected] of [
     ["周一12单、周二18单、周三24单，画柱状图，不联网。", [[12,18,24]]],
     ["用柱状图展示订单：周一12单、周二18单；用折线图展示退款：周一0单、周二2单。", [[12,18],[0,2]]],
@@ -230,6 +251,17 @@ async function visualWorkspace(page, data) {
   assert(positions[0].width < leadFrame.width * .7 && positions[0].x > leadFrame.x + 200,
     "只有四个点的图在主卡右侧，没有被整卡拉伸");
   await authored.first().getByText("150 亿元",{exact:true}).waitFor();
+  const amount = authored.first().locator(".content-measure");
+  assert.equal(await amount.textContent(),"150 亿元","数字和单位分层时保持复制文本逐字不变");
+  assert(await amount.evaluate(el=>{
+    const unit=el.querySelector(".content-measure-unit");
+    return parseFloat(getComputedStyle(unit).fontSize) < parseFloat(getComputedStyle(el).fontSize)
+      && getComputedStyle(el).fontVariantNumeric.includes("tabular-nums");
+  }),"图文卡用等宽数字，单位较轻");
+  const chartNote = authored.first().locator(".reply-card-note");
+  const noteSize = await chartNote.evaluate(el=>{
+    const css=getComputedStyle(el);return [css.fontSize,css.lineHeight,css.color];
+  });
   await shared.getByText(/各图保留独立刻度/).waitFor();
   const plate = locator => locator.evaluate(el => {
     const css = getComputedStyle(el);
@@ -356,6 +388,13 @@ async function visualWorkspace(page, data) {
   assert.equal(textPlate.blur,"none");
   assert.equal(await textCards.first().locator('[data-text-role="headline"]').count(), 1);
   assert.equal(await textCards.first().locator('[data-tone="warning"] svg').count(),1);
+  const cardBody = textCards.first().locator('[data-text-role="body"]').first();
+  assert.deepEqual(await cardBody.evaluate(el=>{
+    const css=getComputedStyle(el);return [css.fontSize,css.lineHeight,css.color];
+  }),noteSize,"独立文字卡的正文与图文卡解读共用语义字阶与墨色");
+  assert(await textCards.first().locator('[data-text-role="headline"]').evaluate(el=>
+    parseFloat(getComputedStyle(el).fontSize) > parseFloat(getComputedStyle(el.parentElement.querySelector('[data-text-role="body"]')).fontSize)));
+
   const light = await textCards.first().locator('[data-tone="warning"]').evaluate(el => getComputedStyle(el).color);
   await page.emulateMedia({colorScheme:"dark"});
   const dark = await textCards.first().locator('[data-tone="warning"]').evaluate(el => getComputedStyle(el).color);

@@ -149,6 +149,16 @@
   --text-data-label-line: 1.25rem;
   --text-secondary: var(--text-data-label-size)/var(--text-data-label-line);
   --text-meta: .8125rem/1.375rem;
+  /* Result typography: one scale for markdown, structured text and card narration. */
+  --content-prose: light-dark(#363c4d, #dde3ef);
+  --text-content-long: 1rem/1.75;
+  --text-content-card: .9375rem/1.6;
+  --text-content-card-title: 1.1875rem/1.4;
+  --text-content-caption: var(--text-secondary);
+  --text-content-stat: var(--text-value);
+  --text-content-weight: 650;
+  --text-content-measure: 40rem;
+
 
   color: var(--ink);
   background: var(--canvas);

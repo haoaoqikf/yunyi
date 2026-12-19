@@ -79,7 +79,7 @@ async function composition(page) {
   await sideBySide(revenue,orders);
   const tableBlock = overview.locator(".panel-table").filter({has:page.getByRole("table",{name:"渠道明细"})});
   await sideBySide(mix,tableBlock);
-  await mix.getByText("自营", {exact:true}).waitFor(); // 配色必须能对应到可见的分类
+  await mix.getByRole("button", {name:"自营", exact:true}).waitFor(); // 配色必须能对应到可见的分类
   const regions = await overview.locator(".panel-grid").evaluateAll(grids =>
     grids.map(grid => getComputedStyle(grid).gridTemplateColumns.split(" ").length));
   assert.deepEqual(regions,[3,2],"数值仍按三列，图表与数据表实际占满两列");

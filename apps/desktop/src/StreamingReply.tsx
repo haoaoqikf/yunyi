@@ -14,6 +14,7 @@ import { ReplyCard } from "./ReplyCard";
 import { Select } from "./design-system/components/FormControls";
 import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
 import Markdown, { type Components } from "react-markdown";
+import { ContentMeasure } from "./design-system/components/ContentMeasure";
 import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remend from "remend";
@@ -342,7 +343,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   };
   const renderNarration = (note: FigureAnchor["narration"], key?: string) => note && (
     <div key={key} className="reply-card-narration" data-message-copy-body>
-      {note.takeaway && <p className="reply-card-takeaway">{note.takeaway}</p>}
+      {note.takeaway && <p className="reply-card-takeaway"><ContentMeasure text={note.takeaway} /></p>}
       {note.note && <p className="reply-card-note">{note.note}</p>}
     </div>);
   const blocks = new Set<number>();
