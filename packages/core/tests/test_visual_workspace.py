@@ -340,7 +340,7 @@ def test_chart_narrative_places_only_available_figures_once():
     assert body.index("## 风险") < body.index('["承诺"]')
     assert "未校验" not in body
     assert '"layout": "compare"' in body
-    assert '"layout": "reading"' in body
+    assert '{"figures": ["承诺"]}' in body  # No styling directive: the UI may compose the section.
 
 
 def test_report_card_narration_is_bounded_to_verified_figures():
@@ -373,7 +373,7 @@ def test_batch_report_keeps_markdown_and_placements_in_one_final_tool(tmp_path, 
         assert "经营数据改善" in result["body"], result
         assert result["body"].index("经营数据改善") < result["body"].index("## 盈利")
         assert result["body"].index('["营收", "利润"]') < result["body"].index("## 现金流")
-        assert result["body"].endswith('<!-- yunyi-figures: {"figures": ["现金流"], "layout": "reading"} -->')
+        assert result["body"].endswith('<!-- yunyi-figures: {"figures": ["现金流"]} -->')
         assert [card["title"] for card in result["detail"]["components"]] == ["现金流", "营收", "利润"]
 
 

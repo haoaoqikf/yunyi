@@ -64,3 +64,47 @@ describe("unified answer document", ()=>{
     expect(out.sections.flatMap(x=>x.slots.map(y=>y.title))).toEqual(["其他"]);
   });
 });
+
+describe("semantic report fallback", ()=>{
+  const heading = "## 财报摘要";
+  const short = "营收比上一季度多。";
+  const peers = "利润与现金流都增加。";
+  const body = `${heading}\n\n整体结论和数据来源。\n\n## 营收\n\n${short}\n\n## 利润与现金流\n\n${peers}\n\n## 口径\n\n本例使用虚构数据。`;
+  const parts = [chart("营收"),chart("利润"),chart("现金流")];
+  it("organizes default roles from uniquely matched chapters, keeping original text", ()=>{
+    const out = composeAnswer({...base,body,parts});
+    expect(out.wideRail).toBe(true);
+    expect(out.sections.map(({layout,slots,prose})=>[layout,slots.map(s=>s.title),body.slice(prose?.start,prose?.end).trim()]))
+      .toEqual([["lead",["营收"],short],["compare",["利润","现金流"],peers]]);
+  });
+  it("pairs text after an implicit marker, while honoring a deliberate reading layout", ()=>{
+    const intro = "<!-- yunyi-report -->\n\n## 指标\n\n";
+    const marker = (extra = "")=>`<!-- yunyi-figures: {"figures":["营收"]${extra}} -->\n\n`;
+    const sample = intro + marker() + short + "\n\n## 来源\n\n[公开资料](https://example.com)";
+    const out = composeAnswer({...base,body:sample,parts:[chart("营收")]});
+    expect(out.sections[0].layout).toBe("lead");
+    expect(sample.slice(out.sections[0].prose?.start,out.sections[0].prose?.end).trim()).toBe(short);
+    const manual = composeAnswer({...base,body:intro+marker(',"layout":"reading"')+short,parts:[chart("营收")]});
+    expect(manual.wideRail).toBe(false);
+  });
+  it("never replaces a user's width, groups unrelated charts, or absorbs structural Markdown", ()=>{
+    const edited = composeAnswer({...base,body,parts,edits:{widths:{"营收":"reading"}}});
+    expect(edited.sections.find(s=>s.slots[0].title==="营收")).toMatchObject({layout:"reading"});
+    const unpaired = composeAnswer({...base,body:body.replace("## 利润与现金流","## 两份材料")
+      .replace(peers,"不具备对应关系。"),parts});
+    expect(unpaired.sections.some(s=>s.layout==="compare")).toBe(false);
+    const incompatible = chart("现金流");
+    if (incompatible.layout.type === "chart") incompatible.layout.categories = ["年度一","年度二"];
+    expect(composeAnswer({...base,body,parts:[...parts.slice(0,2),incompatible]}).sections.some(s=>s.layout==="compare")).toBe(false);
+    const long = composeAnswer({...base,body:body.replace(short,"> 引用中的营收。"),parts});
+    expect(long.sections.find(s=>s.slots[0].title==="营收")?.prose).toBeUndefined();
+  });
+  it("keeps an explicitly positioned chart in its chapter", ()=>{
+    const sample = "<!-- yunyi-report -->\n\n## 营收\n\n" + short + "\n\n## 风险\n\n仅供示例。";
+    const start = sample.indexOf("## 风险");
+    const later = start + "## 风险\n\n".length;
+    const out = composeAnswer({...base,body:sample,parts:[chart("营收",start),chart("承诺",later)]});
+    expect(out.sections[0]).toMatchObject({start,layout:"lead"});
+    expect(out.sections[1]).toMatchObject({start:later,supplemental:false});
+  });
+});

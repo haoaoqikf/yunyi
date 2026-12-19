@@ -164,6 +164,39 @@ async function visualWorkspace(page, data) {
     [...el.querySelectorAll("h2,[data-chart-slot]")].map(node=>node.dataset.chartSlot ?? node.textContent.trim()));
   assert.deepEqual(order, ["试验结论","产量变化","产量","其他观测","耗水","损耗"]);
   assert.equal(await reading.getByText("yunyi-figures:",{exact:false}).count(),0);
+  const fallback = reading.locator("article[data-author=assistant]").last();
+  const autoLead = fallback.locator(".reply-section-figures[data-feature]");
+  const autoPair = fallback.locator(".reply-section-figures[data-paired]");
+  await autoLead.getByText("产量比第一周多。",{exact:true}).waitFor({timeout:6000});
+  await autoPair.getByText("耗水和损耗同步下降。",{exact:true}).waitFor({timeout:6000});
+  assert.equal(await fallback.getByText("产量比第一周多。",{exact:true}).count(),1);
+  assert.equal(await fallback.locator(".reply-result[data-card-rail]").count(),1);
+  const position = async () => {
+    const [text,plot,water,loss] = await Promise.all([
+      autoLead.locator(".reply-card-narration").boundingBox(),
+      autoLead.locator(".reply-chart-slot").boundingBox(),
+      autoPair.locator('[data-chart-slot="耗水"]').boundingBox(),
+      autoPair.locator('[data-chart-slot="损耗"]').boundingBox(),
+    ]);
+    return {text,plot,water,loss};
+  };
+  const wideFallback = await position();
+  assert(wideFallback.text.x < wideFallback.plot.x && wideFallback.water.x < wideFallback.loss.x);
+  const originalChart = await autoLead.locator(".panel-chart").elementHandle();
+  if (screenshots) {
+    await page.setViewportSize({width:1440,height:1240});
+    await fallback.evaluate(el=>{ const thread=el.closest(".thread"); if (thread) thread.scrollTop=0; });
+    await shot("09-自动报告-宽窗.png");
+  }
+  await page.setViewportSize({width:650,height:885});
+  const narrowFallback = await position();
+  assert(narrowFallback.plot.y > narrowFallback.text.y && narrowFallback.loss.y > narrowFallback.water.y);
+  assert(await originalChart.evaluate(el=>el.isConnected),"重排保持图表");
+  if (screenshots) {
+    await fallback.evaluate(el=>{ const thread=el.closest(".thread"); if (thread) thread.scrollTop=0; });
+    await shot("10-自动报告-窄窗.png");
+  }
+
   await page.setViewportSize({width:1440,height:960});
   assert.deepEqual(await frame(),shell,"多图回答保持输入框位置与材质");
   await page.setViewportSize({width:700,height:900});

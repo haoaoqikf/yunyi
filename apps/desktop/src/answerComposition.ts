@@ -1,16 +1,23 @@
 import type { FigureLayoutEdits, ReplyComponent } from "./client";
-import { figureAnchors, inferFigureAnchors, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
+import { figureAnchors, inferFigureAnchors, reportPlotSpace, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
 
 export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean };
 export type AnswerSection = {
   key: string; start: number; end: number; slots: AnswerSlot[];
   layout: FigureAnchor["layout"]; narration?: FigureAnchor["narration"];
   planned?: boolean; gallery?: boolean; supplemental?: boolean; linked?: boolean; companion?: boolean;
+  prose?: {start: number; end: number};
 };
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
   gallery?: boolean; edits?: FigureLayoutEdits; linked?: Set<number>; resourceFocus?: boolean;
 };
+
+// Move only an existing short paragraph; keep Markdown structure and sources in the flow.
+function shortProse(body: string, start: number, end: number) {
+  const text = body.slice(start,end).trim();
+  return text && text.length <= 240 && !/\n\s*\n|^\s*(?:#{1,6}\s|[|><]|[-*+]\s|\d+[.)]\s|`{3}|~{3}|!\[)|\]\(|https?:\/\//m.test(text);
+}
 
 /** Normalize all current reply evidence into one ordered document. Storage
  * offsets are Unicode scalars; renderer slices use UTF-16. Title references
@@ -42,7 +49,18 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
       && byTitle.get(part.title) !== -1 && (!plan?.length || plan.includes(part.title))
       ? [{title:part.title,labels:[part.title,part.layout.y?.label ?? ""]}] : []))
     : [];
-  const anchors = declared.length ? declared : inferred;
+  // Explicit offsets still win. On a completed report use the owning chapter
+  // only to bring its short prose into the card, without relocating the chart.
+  const positioned = preciseInline && report && !unfinished && !linked && !declared.length
+    ? inferFigureAnchors(body,available.flatMap(({part})=>part.layout.type === "chart" && known(part.title) && part.after !== undefined
+      ? [{title:part.title,labels:[part.title,part.layout.y?.label ?? ""]}] : []))
+      .flatMap(anchor=> {
+        const offsets = anchor.titles.map(title=>boundedOffset(parts[byTitle.get(title)!]));
+        return offsets.every(offset=>offset===offsets[0] && offset >= anchor.proseStart! && offset <= anchor.end)
+          ? [{...anchor,start:offsets[0],end:offsets[0]}] : [];
+      })
+    : [];
+  const anchors = declared.length ? declared : preciseInline ? positioned : inferred;
   const authored = report || !!anchors.length;
   const occupied = new Set<number>(), usedTitles = new Set<string>();
   const notes = new Map<string, FigureAnchor["narration"]>();
@@ -73,7 +91,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   for (const entry of available) {
     if (occupied.has(entry.block) || (pending && authored)) continue;
     const offset = boundedOffset(entry.part);
-    const supplemental = authored && (report || !!declared.length);
+    const supplemental = authored && (report || !!declared.length) && (!preciseInline || !!declared.length);
     const key = supplemental ? "supplemental" : `position:${offset}`;
     let section = sections.find(value=>value.key===key);
     if (!section) {
@@ -92,6 +110,43 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     const explanation = body.slice(0,section.start).trim();
     section.companion = Boolean(explanation && Array.from(explanation).length <= 240
       && !/\n\s*\n|^\s*(?:#{1,6}\s|[|>]|[-*]\s|```|~~~)/m.test(explanation));
+  }
+  const contextual = anchors.filter(anchor=>anchor.heading && sections.some(
+    section=>section.key === `anchor:${anchor.start}` && section.slots.some(slot=>slot.block !== undefined)));
+  if (!pending && !unfinished && !resourceFocus && !linked?.size && !gallery && (report || contextual.length > 1)) {
+    for (const section of sections) {
+      const anchor = contextual.find(item=>section.key === `anchor:${item.start}`);
+      if (!anchor?.auto || anchor.proseStart === undefined || anchor.narration ||
+        section.slots.length === 0 || section.slots.length > 2 || section.slots.some(({block,title})=>
+          block === undefined || parts[block].layout.type !== "chart" || edits?.widths?.[title] ||
+          edits?.after?.some(edit=>edit.figure === title || edit.anchor === title || edit.anchor === anchor.heading))) continue;
+      if (sections.some(other=>other !== section && other.start >= anchor.proseStart! && other.start <= anchor.start)) continue;
+      const plots = section.slots.map(({block})=>parts[block!].layout);
+      // Compare only charts the response explicitly colocated and that share an axis.
+      const [first, peer] = plots;
+      if (peer && !(first?.type === "chart" && peer.type === "chart" &&
+        reportPlotSpace(first) !== "wide" && reportPlotSpace(peer) !== "wide" &&
+        first.x.label === peer.x.label && first.x.unit === peer.x.unit &&
+        first.categories?.length && first.categories.length === peer.categories?.length &&
+        first.categories.every((name,index)=>name===peer.categories?.[index]))) continue;
+      let prose: AnswerSection["prose"];
+      if (shortProse(body,anchor.proseStart,anchor.start)) {
+        prose = {start:anchor.proseStart,end:anchor.start};
+      } else if (!body.slice(anchor.proseStart,anchor.start).trim()) {
+        // A generated marker may immediately follow the heading, followed by
+        // the explanation. Take only the first safe paragraph, before any section.
+        const next = body.slice(anchor.end).match(/^\s*([^\n][\s\S]*?)(?=\n[ \t]*\n|\n(?= {0,3}#|<!--)|$)/);
+        if (next && shortProse(body,anchor.end,anchor.end+next[0].length)) {
+          const end = anchor.end+next[0].length;
+          if (!sections.some(other=>other !== section && other.start >= anchor.end && other.start < end)) {
+            prose = {start:anchor.end,end};
+          }
+        }
+      }
+      if (!prose) continue;
+      section.prose = prose;
+      section.layout = plots.length === 2 ? "compare" : "lead";
+    }
   }
   for (const {figure,anchor} of edits?.after ?? []) {
     if (!known(figure) || figure === anchor) continue;
@@ -118,9 +173,9 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     if (known(slot.title) && slot.block === byTitle.get(slot.title)) slot.width = edits?.widths?.[slot.title];
   }
   sections.sort((a,b)=>a.start-b.start || a.end-b.end);
-  const wideRail = sections.some(({layout,slots}) =>
+  const wideRail = sections.some(({layout,slots,prose}) =>
     (layout === "wide" && slots.length > 0)
     || ((layout === "compare" || layout === "pair") && slots.length === 2)
-    || (layout === "lead" && slots.length === 1 && notes.has(slots[0].title)));
+    || (layout === "lead" && slots.length === 1 && (notes.has(slots[0].title) || Boolean(prose))));
   return {sections,notes,wideRail};
 }

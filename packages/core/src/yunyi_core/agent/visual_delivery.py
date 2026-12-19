@@ -262,7 +262,7 @@ ChartAppearanceInput = Annotated[Any, WithJsonSchema(chart_appearance_schema())]
 
 
 FIGURE_PLACEMENT_GUIDANCE = (
-    "\n有图支撑解释时，按问题组织章节，不按图数决定排版：一张也可放到相关解释下，两张可并排或分节。"
+    "\n分析报告先交付可核对的总判断和关键指标，再把主图与短解读同卡；只把同一议题下需要对照的图并排。"
     "只画图或没有相关解释时，保持原有简洁展示。首个相关 deliver_visual 可传 report=true；"
     "在相关解释后另起一行（前后空行），如 "
     '<!-- yunyi-figures: {"figures":["营收趋势"],"layout":"lead"} -->'
@@ -323,7 +323,7 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "tone 可用 body、muted、strong、positive、warning。只有实际正向或风险才用状态色；每卡只突出一个焦点。"
     "不要指定字体、字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
     + FIGURE_PLACEMENT_GUIDANCE
-    + "layout=reading 是默认阅读宽，"
+    + "简单或明确要求纵向阅读用 reading；未指定版式时可省略 layout，让前端按章节关系编排。"
     "主图与关键解读同卡用 lead，takeaway 写卡内一句短结论（60 字内），note 写不同的短注释（180 字内）；不在正文重复。"
     "两张独立的同级图卡可用 pair；确实要直接对照的两张图用 compare，共用一张卡，可写一条 note；"
     "wide 只给标签密集或真正需要空间的图；长文和来源链接仍留在正文。"
@@ -402,7 +402,7 @@ class ChartNarrativeSection(BaseModel):
     heading: Annotated[str, StringConstraints(min_length=1, max_length=64)]
     explanation: Annotated[str, StringConstraints(max_length=1200)] = ""
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
-    layout: Literal["reading", "lead", "pair", "compare", "wide"] = "reading"
+    layout: Literal["reading", "lead", "pair", "compare", "wide"] | None = None
     takeaway: Annotated[str, StringConstraints(max_length=60)] = ""
     note: Annotated[str, StringConstraints(max_length=180)] = ""
 
@@ -423,7 +423,9 @@ def chart_narrative(opening, sections, titles):
             layout = section.layout
             if (layout in ("pair", "compare") and len(names) != 2) or (layout == "lead" and len(names) != 1):
                 layout = "reading"
-            references = {"figures": names, "layout": layout}
+            references = {"figures": names}
+            if layout:
+                references["layout"] = layout
             for key in ("takeaway", "note"):
                 value = " ".join(getattr(section, key).split())
                 if value:

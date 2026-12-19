@@ -112,8 +112,8 @@ steps = [
         },
     }}),
     {"kind": "text", "text": "## 试验结论\n\n样例产量增加。\n\n## 产量变化\n\n产量比第一周多。\n\n"
-     '<!-- yunyi-figures: ["产量"] -->\n\n## 其他观测\n\n耗水和损耗同步下降。\n\n'
-     '<!-- yunyi-figures: ["耗水","损耗"] -->' },
+     '<!-- yunyi-figures: {"figures":["产量"]} -->\n\n## 其他观测\n\n耗水和损耗同步下降。\n\n'
+     '<!-- yunyi-figures: {"figures":["耗水","损耗"]} -->' },
     {"kind": "tool", "name": "web_fetch", "args": {"url": URL}},
     {"kind": "tool", "name": "deliver_chart_group", "args": {
         "summary": "据已核验来源。",

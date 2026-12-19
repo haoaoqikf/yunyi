@@ -348,12 +348,14 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     </div>);
   const blocks = new Set<number>();
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,narration,planned,gallery,supplemental,linked:linkedSection,companion})=>{
-    const prose = body.slice(offset, Math.max(offset,start));
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,narration,planned,gallery,supplemental,linked:linkedSection,companion,prose:localProse})=>{
+    const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
+    const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
-    offset = Math.max(offset,end);
+    offset = Math.max(offset,end,arranged?.end ?? end);
     for (const slot of slots) if (slot.block !== undefined) blocks.add(slot.block);
     const text = renderText(clean(prose),previous,false,previous>0);
+    const arrangedText = arranged ? renderText(clean(body.slice(arranged.start,arranged.end)),arranged.start,false,true) : [];
     const inlineExplanation = companion && slots.length === 1 && text.some(Boolean);
     if (linkedSection && onPeriod) return [...text,<LinkedCharts key={key} parts={parts} {...periodView}
       setPeriod={onPeriod} messageId={messageId}/>];
@@ -370,7 +372,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       const paired = value === "compare" && group.length === 2;
       const pair = value === "pair" && group.length === 2;
       const note = (group.length === 1 ? composition.notes.get(group[0].title) : undefined) ?? (index === 0 ? narration : undefined);
-      const feature = (value === "lead" && group.length === 1 && Boolean(note)) || Boolean(inlineExplanation && index === 0);
+      const feature = (value === "lead" && group.length === 1 && Boolean(note || arrangedText.some(Boolean))) || Boolean(inlineExplanation && index === 0);
       const actual = (value === "compare" && !paired) || (value === "pair" && !pair) || (value === "lead" && !feature)
         ? "reading" : value;
       const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
@@ -381,6 +383,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         role={group.length > 1 || planned || explicitGallery ? "group" : undefined}
         aria-label={planned || explicitGallery ? "图表工作区" : group.length > 1 ? "本节图表" : undefined}>
         {inlineExplanation && index === 0 && <div className="reply-card-narration reply-figure-explanation">{text}</div>}
+        {arrangedText.some(Boolean) && index === 0 && <div className="reply-card-narration reply-figure-explanation">{arrangedText}</div>}
         {renderNarration(note)}
         {group.map(slot=>renderSlot(slot,supplemental))}
       </div>;

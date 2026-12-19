@@ -4,10 +4,10 @@ const prefix = "<!-- yunyi-figures:";
 const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide";
 export type FigureNarration = { takeaway?: string; note?: string };
-export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string; narration?: FigureNarration};
+export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string; proseStart?: number; auto?: boolean; narration?: FigureNarration};
 export function figureAnchors(body: string) {
   const anchors: FigureAnchor[] = [];
-  let fence = "", start = 0, heading: string | undefined;
+  let fence = "", start = 0, heading: string | undefined, proseStart: number | undefined;
   for (const line of body.split("\n")) {
     const end = start + line.length;
     const fenceMatch = line.match(fenceLine);
@@ -17,7 +17,8 @@ export function figureAnchors(body: string) {
         && !fenceMatch[2].trim()) fence = "";
     } else if (!fence && anchors.length < 16) {
       const value = line.trim();
-      heading = value.match(/^#{1,6}\s+(.+)$/)?.[1]?.trim() ?? heading;
+      const title = value.match(/^#{1,6}\s+(.+)$/)?.[1]?.trim();
+      if (title) { heading = title; proseStart = end + 1; }
       if (value.startsWith(prefix) && value.endsWith("-->") && value.length <= 960) {
         try {
           const input: unknown = JSON.parse(value.slice(prefix.length, -3));
@@ -35,7 +36,8 @@ export function figureAnchors(body: string) {
               && text.trim() && Array.from(text).length <= limit ? text.trim() : undefined;
             const takeaway = bounded(descriptor?.takeaway, 60);
             const note = bounded(descriptor?.note, 180);
-            anchors.push({start, end, titles: names, layout, heading,
+            anchors.push({start, end, titles: names, layout, heading, proseStart,
+              auto: layout === "reading" && hint !== "reading",
               ...(takeaway || note ? {narration: {takeaway, note}} : {})});
           }
         } catch { /* Malformed HTML comments are omitted by Markdown. */ }
@@ -65,7 +67,7 @@ type FigureReference = {title: string; labels: string[]};
 // written in its Markdown: section title, exact table row label, or a unique
 // occurrence in a section. Ignore the opening summary and never match code.
 export function inferFigureAnchors(body: string, figures: FigureReference[]): FigureAnchor[] {
-  const sections: {title: string; start: number; end: number; text: string; rows: string[]; figures: string[]}[] = [];
+  const sections: {title: string; start: number; end: number; proseStart: number; text: string; rows: string[]; figures: string[]}[] = [];
   let fence = "", offset = 0;
   const labelText = (value: string) => value.replace(/[*_`]/g, "").replace(/\s*[（(][^）)]*[）)]\s*$/, "").trim();
   for (const line of body.split("\n")) {
@@ -74,7 +76,7 @@ export function inferFigureAnchors(body: string, figures: FigureReference[]): Fi
     const heading = !fence && !block && line.match(/^ {0,3}#{1,6}[ \t]+(.+)$/);
     if (heading) {
       if (current) current.end = offset;
-      sections.push({title: labelText(heading[1]), start: offset, end: body.length, text: "", rows: [], figures: []});
+      sections.push({title: labelText(heading[1]), start: offset, end: body.length, proseStart: offset + line.length + 1, text: "", rows: [], figures: []});
     } else if (block) {
       if (!fence) fence = block[1];
       else if (block[1][0] === fence[0] && block[1].length >= fence.length && !block[2].trim()) fence = "";
@@ -101,7 +103,7 @@ export function inferFigureAnchors(body: string, figures: FigureReference[]): Fi
     // These are existing validated blocks stacked in one reading section; the
     // model-authored placement marker limit does not cap inferred charts.
     return section.figures.length && section.text.trim()
-      ? [{start:end, end, titles:section.figures, layout:"reading", heading:section.title}] : [];
+      ? [{start:end, end, titles:section.figures, layout:"reading", heading:section.title, proseStart:section.proseStart, auto:true}] : [];
   });
 }
 
