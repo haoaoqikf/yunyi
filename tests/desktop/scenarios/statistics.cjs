@@ -35,9 +35,37 @@ async function narrowLegend(page, input) {
   console.log("PASS 390px 与宽窗的环图图例：保留完整分类、精确金额与份额，可用键盘切换");
 }
 
+async function sequences(page, input) {
+  await input.fill("给我对照显示连续数列在微小横轴间隔、接近采样和门槛限制下的响应。");
+  await input.press("Enter");
+  await page.getByText("数列验收如下。",{exact:true}).waitFor();
+  const figure = (name) => page.getByRole("figure",{name,exact:true});
+  async function cells(name) {
+    await figure(name).getByRole("button",{name:"图表选项",exact:true}).click();
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+    return figure(name).getByRole("table").locator("tbody tr").evaluateAll(rows =>
+      rows.map(row => [...row.cells].map(cell => cell.textContent.trim())));
+  }
+  assert.deepEqual(await cells("微小区间"), [["结果","0","0"],["结果","1e-10","1e-10"],["结果","2e-10","2e-10"]]);
+  assert.deepEqual((await cells("精细柱距")).map(([x]) => x), ["1.00000001","1.00000002","1.00000003"]);
+  const response = figure("门槛响应");
+  const empty = response.getByText("当前参数下暂无可绘制的数据。",{exact:true});
+  await empty.waitFor();
+  assert.equal(await response.locator("canvas, .common-chart svg").count(),0);
+  await page.getByRole("slider",{name:"门槛"}).press("Home");
+  await empty.waitFor({state:"detached"});
+  await response.locator("canvas, .common-chart svg").first().waitFor();
+  if (process.env.YUNYI_AUDIT_CHART_SCREENSHOT) {
+    await response.evaluate(el => el.scrollIntoView({block:"center"}));
+    await page.screenshot({path:process.env.YUNYI_AUDIT_CHART_SCREENSHOT});
+  }
+  console.log("PASS 连续数列：微小区间不过界、精细坐标不重名、无值状态随用户参数变化恢复");
+}
+
 async function statistics(page) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const input = page.getByRole("textbox", { name: "消息" });
+  if (process.env.YUNYI_STATISTICS_SEQUENCES_ONLY === "1") return sequences(page, input);
   if (process.env.YUNYI_STATISTICS_LEGEND_ONLY === "1") return narrowLegend(page, input);
   await input.fill("展示组合图、分布、热力图和构成，并让我查看实际数据。");
   await input.press("Enter");
@@ -80,6 +108,17 @@ async function statistics(page) {
   assert.equal(await missing.getByRole("button").count(), 0, "缺失的观测点不能选成零");
   await numeric.getByRole("button", { name: /检查值 · 10 .*18/ }).click();
   await figure("不等间隔检测").getByText(/已选：检查值.*10.*18 毫克/).waitFor();
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {configurable:true, value:async text => {
+      window.__auditCopiedChartData = text;
+    }});
+  });
+  await figure("不等间隔检测").locator("[aria-label=图表选项]").click();
+  await page.getByRole("menuitem", {name:"复制数据",exact:true}).click();
+  await page.waitForFunction(() => !!window.__auditCopiedChartData);
+  assert.match(await page.evaluate(() => window.__auditCopiedChartData), /(?:^|\t)-1\t8(?:\n|$)/, "负坐标按原始数值粘贴");
+  await page.evaluate(() => delete navigator.clipboard.writeText);
 
   const mixed = await table("预估与实测");
   await mixed.getByRole("columnheader", { name: "预估（吨）" }).waitFor();
@@ -295,9 +334,15 @@ async function statistics(page) {
   const waterfall = await table("利润桥接");
   assert.deepEqual(await waterfall.getByRole("row").evaluateAll((rows) =>
     rows.slice(1).map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))), [
-    ["期初", "0.1", "0.1"], ["增收", "0.2", "0.3"], ["冲销", "-1.3", "-1"], ["持平", "0", "-1"], ["结转", "2", "1"],
+    ["期初", "—", "0.1"], ["增收", "0.2", "0.3"], ["冲销", "-1.3", "-1"], ["持平", "0", "-1"], ["结转", "2", "1"],
   ], "累计按十进制样本计算，跨零和小数保持准确");
-  await waterfall.getByRole("button", { name: /冲销 · 累计值（万元） -1/ }).click();
+  assert.equal(await waterfall.getByRole("row",{name:/期初/}).getByRole("button").count(),1);
+  await waterfall.getByRole("button", {name:/期初 · 累计值/}).click();
+  await figure("利润桥接").getByText(/已选：期初 · 起点 0.1 万元/).waitFor();
+  const cumulative = waterfall.getByRole("button", { name: /冲销 · 累计值（万元） -1/ });
+  await cumulative.click();
+  assert.equal(await cumulative.getAttribute("aria-pressed"),"true");
+  assert.equal(await waterfall.getByRole("button", { name: /冲销 · 变化量/ }).getAttribute("aria-pressed"),"false");
   await figure("利润桥接").getByText(/已选：冲销 · 累计 -1 万元/).waitFor();
 
   const sankey = await table("物流流向");
@@ -314,6 +359,13 @@ async function statistics(page) {
   await figure("费用层级").getByText(/已选：工程 · 0.3 万元/).waitFor();
   await treemap.getByRole("button", { name: /运营 \/ 材料.*2/ }).click();
   await figure("费用层级").getByText(/已选：运营 \/ 材料 · 2 万元/).waitFor();
+
+  assert.equal(await treemap.getByRole("button", {name:/运营 \/ 材料.*2/}).getAttribute("aria-pressed"),"true");
+  assert.equal(await treemap.getByRole("button", {name:/工程 · 费用（万元） 0.3/}).getAttribute("aria-pressed"),"false");
+  if (process.env.YUNYI_AUDIT_CHART_SCREENSHOT) {
+    await figure("利润桥接").evaluate(el => el.scrollIntoView({block:"center"}));
+    await page.screenshot({path:process.env.YUNYI_AUDIT_CHART_SCREENSHOT});
+  }
 
   const contrast = await page.evaluateHandle(() => {
     // Capture ECharts' actual glyph fill and the pixels behind it, after composition.

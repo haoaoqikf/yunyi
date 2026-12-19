@@ -48,7 +48,7 @@ async function intentWorkspace(page, holdResponse, calls) {
   const pdf = execFileSync(process.env.YUNYI_TEST_PYTHON || "python", ["-c",
     "import runpy,sys; sys.stdout.buffer.write(runpy.run_path(sys.argv[1])['pdf_three_pages']())", pdfScript]);
   await page.locator('input[type=file][accept*="csv"]').setInputFiles([
-    {name:"销售样本.csv", mimeType:"text/csv", buffer:Buffer.from("地区,销售额,关联材料,材料页码,月份\n华东,120,凭证.pdf,2,2026-09\n华北,80,凭证.pdf,1,2026-07\n华东,150,凭证.pdf,2,2026-12\n")},
+    {name:"销售样本.csv", mimeType:"text/csv", buffer:Buffer.from("\n地区,销售额,关联材料,材料页码,月份\n华东,120,凭证.pdf,2,2026-09\n\n华北,80,凭证.pdf,1,2026-07\n华东,150,凭证.pdf,2,2026-12\n")},
     {name:"凭证.pdf", mimeType:"application/pdf", buffer:pdf},
   ]);
   await page.getByRole("button",{name:"移除 销售样本.csv"}).waitFor();
@@ -73,6 +73,21 @@ async function intentWorkspace(page, holdResponse, calls) {
   await analyses.getByText(/销售样本.csv.*1 \/ 3 行.*华北/).first().waitFor();
   await sent("只保留华东")();
   await analyses.getByText(/销售样本.csv.*2 \/ 3 行.*华东/).first().waitFor();
+  const filters = analyses.locator(".structured-csv-controls");
+  await filters.getByRole("button",{name:/筛选与汇总/}).click();
+  const filterColumn = filters.getByRole("combobox",{name:"筛选列",exact:true});
+  const filterValue = filters.getByRole("textbox",{name:"等于",exact:true});
+  assert.equal(await filterValue.inputValue(),"华东");
+  await filterColumn.selectOption("月份");
+  assert.equal(await filterValue.inputValue(),"");
+  await filterValue.fill("2026-09");
+  await capture("07-csv-filter-draft");
+  await filters.getByRole("button",{name:"放弃未应用修改",exact:true}).click();
+  assert.equal(await filterColumn.inputValue(),"地区");
+  assert.equal(await filterValue.inputValue(),"华东");
+  assert.equal(await filters.getByRole("button",{name:"应用",exact:true}).isEnabled(), false);
+  assert.equal(await analyses.getByText(/销售样本.csv.*2 \/ 3 行.*华东/).first().isVisible(),true);
+  await filters.getByRole("button",{name:/筛选与汇总/}).click();
   const latest = "口径要用同样的区间，不能把单月和季度放在一起。";
   start = now();
   await sent("顺便解释一下为什么统计周期要一致？")();

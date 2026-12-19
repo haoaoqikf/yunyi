@@ -30,3 +30,13 @@ it("does not add a status to an ordinary complete reply", () => {
   render(<MessageContent {...props} message={{...reply, body: "普通回答。", detail: {}}} />);
   expect(screen.queryByRole("button", {name: /个网页未读到/})).toBeNull();
 });
+
+it("区分无法提取正文和主动结束的读取，单独说明全无可核验证据", () => {
+  render(<MessageContent {...props} message={{...reply,detail:{web_evidence:{
+    verified:0,unavailable:2,reasons:{deferred:1,"unsupported-content":1},
+  }}}} />);
+  fireEvent.click(screen.getByRole("button",{name:"未核实到来源，2 个网页未读到"}));
+  const reasons = screen.getByRole("list",{name:"未读到的原因"});
+  expect(reasons.textContent).toContain("网页没有可读取的正文：1 个");
+  expect(reasons.textContent).toContain("本轮未继续读取：1 个");
+});

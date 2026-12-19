@@ -132,13 +132,14 @@ class Resources:
                     if row is not None:
                         resource_id = row["id"]
                         latest = db.execute(
-                            "SELECT version,digest,inline_visual,kind FROM resource_version"
+                            "SELECT version,digest,inline_visual,kind,name,media_type FROM resource_version"
                             " WHERE id=? ORDER BY version DESC LIMIT 1",
                             (resource_id,),
                         ).fetchone()
                         if (latest is not None and latest["digest"] == digest
                                 and latest["inline_visual"] == int(inline_visual)
-                                and latest["kind"] == kind):
+                                and latest["kind"] == kind and latest["name"] == name
+                                and latest["media_type"] == media_type):
                             item = self._metadata(db, resource_id, latest["version"])
                             self._restore_original(item, data)
                             return item

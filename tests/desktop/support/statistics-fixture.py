@@ -20,12 +20,28 @@ def chart(kind, title, x, series, **fields):
             "series": series, "select": "point", **fields}
 
 
+def sequence_audit():
+    def series(label, start, end, step, expr="x"):
+        return [{"label": label, "values": {"each": "x", "from": start, "to": end, "step": step, "expr": expr}}]
+
+    return "数列验收如下。\n\n" + json.dumps({"component": {
+        "type": "panel", "title": "连续采样验收", "state": [
+            {"name": "limit", "kind": "number", "label": "门槛", "default": 3, "min": 0, "max": 3, "step": 1},
+        ], "layout": {"type": "vstack", "children": [
+            chart("line", "微小区间", "横坐标", series("结果", 0, 2e-10, 1e-10)),
+            chart("bar", "精细柱距", "横坐标", series("结果", 1.00000001, 1.00000003, 1e-8)),
+            {"type": "slider", "bind": "limit"},
+            chart("area", "门槛响应", "横坐标", series("结果", 0, 2, 1, "sqrt(x-limit)")),
+        ]},
+    }}, ensure_ascii=False)
+
+
 def panel():
     return {
         "type": "panel", "title": "统计方式验收",
         "layout": {"type": "vstack", "children": [
             chart("line", "不等间隔检测", "小时", [{"label": "检查值", "points": [
-                [1, 8], [2, None], [10, 18], [12, 17],
+                [-1, 8], [2, None], [10, 18], [12, 17],
             ]}], y={"label": "浓度", "unit": "毫克"}),
             chart("mixed", "预估与实测", "日期", [
                 {"label": "实测", "kind": "bar", "values": [5, 0, 6]},
@@ -326,6 +342,8 @@ def main():
         responses = importlib.import_module(f"matrix_{args.matrix}").replies()
     elif args.composition:
         responses = [composition()]
+    elif os.getenv("YUNYI_STATISTICS_SEQUENCES_ONLY") == "1":
+        responses = [sequence_audit()]
     elif os.getenv("YUNYI_STATISTICS_LEGEND_ONLY") == "1":
         responses = [narrow_legend()]
     else:

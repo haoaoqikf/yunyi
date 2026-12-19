@@ -50,6 +50,7 @@ _TIMESTAMP = re.compile(
     r"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])", re.ASCII,
 )
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]{1,14}(?:\.[0-9]{1,6})?|\.[0-9]{1,6})", re.ASCII)
+_GROUPED_DECIMAL = re.compile(r"[+-]?[0-9]{1,3}(?:,[0-9]{3}){1,4}(?:\.[0-9]{1,6})?", re.ASCII)
 _REVISION = re.compile(r"(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?", re.I)
 
 
@@ -70,7 +71,7 @@ def _read(raw):
         raise UserError("CSV 包含无效的空字符。")
     try:
         reader = csv.reader(io.StringIO(text, newline=""), strict=True)
-        header = [item.strip() for item in next(reader, [])]
+        header = [item.strip() for item in next((row for row in reader if row), [])]
         if (not 1 <= len(header) <= 20 or len(set(header)) != len(header)
                 or any(not value or len(value) > 60 or any(ord(ch) < 32 for ch in value) for value in header)):
             raise UserError("CSV 首行必须是 1 至 20 个不同的非空列名，每个最多 60 字。")
@@ -213,6 +214,8 @@ def _number(value, column, line):
     # only the leading sign for arithmetic; original cells remain unchanged.
     if value.startswith("−"):
         value = "-" + value[1:]
+    if _GROUPED_DECIMAL.fullmatch(value):
+        value = value.replace(",", "")
     if not _DECIMAL.fullmatch(value):
         raise UserError(f"第 {line} 行「{column}」不是受支持的十进制数；本次未生成汇总。")
     return Decimal(value)
@@ -536,6 +539,8 @@ def project(sources, selection, read):
                 context.prec = 80
                 ratio = (total * 100 / total_target).quantize(Decimal("0.01"))
             summary += f" · 比值：{_format(ratio)}%"
+        elif filtered and target_inputs == len(filtered) and total_target == 0:
+            summary += "\n对照合计为零，不计算比值。"
     if inputs < len(filtered) or (target and target_inputs < len(filtered)):
         summary += "\n缺失值不计入各自的合计；有缺值时不计算比值。"
     if len(buckets) > len(rows):
@@ -547,7 +552,7 @@ def project(sources, selection, read):
                            *((("target", displayed_target),) if target else ()), ("count", "参与计算行数")]],
               "rows": rows, "summary": summary, "state": fields}
     names = [category or blank_label for category in buckets]
-    if (group and 2 <= len(buckets) <= 24 and inputs and len(names) == len(set(names))
+    if (group and 2 <= len(buckets) <= 24 and (inputs or target_inputs) and len(names) == len(set(names))
             and all(len(name) <= 40 for name in names)):
         totals = _chart_values(b["amount"] if b["count"] else None for b in buckets.values())
         targets = (_chart_values(b["plan"] if b["plans"] else None for b in buckets.values())

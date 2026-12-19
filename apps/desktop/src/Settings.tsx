@@ -45,8 +45,12 @@ export function Settings({ data, refresh, disabled = false }: {
     setStatus("");
     try {
       await action();
-      await refresh();
       setStatus(note);
+      try {
+        await refresh();
+      } catch {
+        setStatus(`${note}。列表尚未更新，请重新读取模型配置。`);
+      }
     } catch (e) {
       setStatus(errorText(e));
     } finally {
@@ -97,17 +101,18 @@ export function Settings({ data, refresh, disabled = false }: {
         ))}
       </fieldset>
       {editor && <ProviderEditor provider={editor.provider} offerFirstModel={!data.default} close={() => setEditor(undefined)}
-        saved={async (model) => {
-          await refresh();
+        saved={(model) => {
+          const outcome = model ? `已保存并设为当前模型：${model}` : "已保存供应商";
           setEditor(undefined);
-          setStatus(model ? `已保存并设为当前模型：${model}` : "已保存供应商");
+          setStatus(outcome);
+          void refresh().catch(() => setStatus(`${outcome}。列表尚未更新，请重新读取模型配置。`));
         }} />}
     </section>
   );
 }
 
 function ProviderEditor({ provider, offerFirstModel, close, saved }: {
-  provider?: Provider; offerFirstModel: boolean; close: () => void; saved: (model?: string) => Promise<void>;
+  provider?: Provider; offerFirstModel: boolean; close: () => void; saved: (model?: string) => void;
 }) {
   const [draft, setDraft] = useState(() => provider ? {
     name: provider.name, api: provider.api, base_url: provider.base_url,
@@ -143,13 +148,14 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
     addedModel.current = null;
     document.getElementById(`${fieldBase}-model-${index}`)?.focus();
   }, [draft.models.length, fieldBase]);
-  type NumericField = "size" | "output";
-  const [fieldError, setFieldError] = useState<{ index: number; field: NumericField; message: string }>();
-  const fieldId = (index: number, field: NumericField) => `${fieldBase}-${index}-${field}`;
+  type ModelField = "id" | "size" | "output";
+  const [fieldError, setFieldError] = useState<{ index: number; field: ModelField; message: string }>();
+  const fieldId = (index: number, field: ModelField) => field === "id"
+    ? `${fieldBase}-model-${index}` : `${fieldBase}-${index}-${field}`;
   useEffect(() => {
     if (!fieldError) return;
-    const input = document.getElementById(`${fieldBase}-${fieldError.index}-${fieldError.field}`);
-    input?.closest("label")?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    const input = document.getElementById(fieldId(fieldError.index, fieldError.field));
+    input?.closest("label")?.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
     input?.focus({ preventScroll: true });
   }, [fieldBase, fieldError]);
 
@@ -157,12 +163,12 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
     if (fieldError?.index === index && (fieldError.field in change || "unit" in change)) setFieldError(undefined);
     setDraft({ ...draft, models: draft.models.map((m, i) => i === index ? { ...m, ...change } : m) });
   }
-  function errorProps(index: number, field: NumericField) {
+  function errorProps(index: number, field: ModelField) {
     const invalid = fieldError?.index === index && fieldError.field === field;
     return { id: fieldId(index, field), "aria-invalid": invalid || undefined,
       "aria-describedby": invalid ? `${fieldId(index, field)}-error` : undefined };
   }
-  function inlineError(index: number, field: NumericField) {
+  function inlineError(index: number, field: ModelField) {
     return fieldError?.index === index && fieldError.field === field &&
       <span id={`${fieldId(index, field)}-error`} role="alert" className="settings-field-error">{fieldError.message}</span>;
   }
@@ -171,7 +177,13 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
     setStatus("");
     if (test) setVerified(undefined);
     const models = [];
+    const ids = new Set<string>();
     for (const [index, m] of draft.models.entries()) {
+      const id = m.id.trim();
+      if (ids.has(id)) {
+        setFieldError({ index, field: "id", message: "模型 ID 已存在，请给这一行填写不同的 ID。" }); return;
+      }
+      ids.add(id);
       const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
       const context_window = Math.round(tokens);
       if (!Number.isSafeInteger(context_window) || context_window < 8192 ||
@@ -182,7 +194,7 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
       if (max_output_tokens !== undefined && (!Number.isSafeInteger(max_output_tokens) || max_output_tokens < 1)) {
         setFieldError({ index, field: "output", message: "最大输出须为正整数 Token。" }); return;
       }
-      models.push({ id: m.id.trim(), context_window, max_output_tokens, image_input: m.image_input });
+      models.push({ id, context_window, max_output_tokens, image_input: m.image_input });
     }
     setFieldError(undefined);
     const activate = test ? undefined : activeModel;
@@ -196,7 +208,7 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
       if (test) {
         setVerified({ draft, credential, model: models[0].id });
         setStatus("");
-      } else await saved(activate);
+      } else saved(activate);
     } catch (error) {
       setStatus(errorText(error));
     } finally {
@@ -247,13 +259,13 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
           </details>
           <h4>模型配置</h4>
           {draft.models.map((m, i) => <div className="settings-model" key={i}>
-            <label>模型 ID<Input id={`${fieldBase}-model-${i}`} required value={m.id}
-              onChange={(e) => changeModel(i, { id: e.target.value })} /></label>
+            <label>模型 ID<Input {...errorProps(i, "id")} aria-label="模型 ID" required value={m.id}
+              onChange={(e) => changeModel(i, { id: e.target.value })} />{inlineError(i, "id")}</label>
             <label>上下文窗口<NumberInput {...errorProps(i, "size")} aria-label="上下文窗口" step="any" min="0" placeholder="256" value={m.size}
               onChange={(e) => changeModel(i, { size: e.target.value })} />{inlineError(i, "size")}</label>
             <label>单位<Select value={m.unit} onChange={(e) => {
               const unit = e.target.value as Unit;
-              const tokens = m.size ? Math.round(Number(m.size) * units[m.unit]) : 262144;
+              const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
               changeModel(i, { unit, size: String(tokens / units[unit]) });
             }}><option>K</option><option>M</option></Select></label>
             <label>最大输出（Token）<NumberInput {...errorProps(i, "output")} aria-label="最大输出（Token）" min="1" placeholder="留空使用供应商默认" value={m.output}

@@ -183,3 +183,24 @@ it("设置页不再提供其他配置入口", () => {
   expect(screen.queryByText("记忆与记录")).toBeNull();
   expect(screen.queryByText("关注事项")).toBeNull();
 });
+
+it("首次离线时不声称已缓存模型配置，外观仍可调整", () => {
+  const changeAppearance = vi.fn();
+  render(<Preferences open appearance="system" changeAppearance={changeAppearance}
+    settings={null} refresh={async () => {}} connection="offline" retry={() => {}} onClose={() => {}} />);
+  expect(screen.getByText("本地核心未连接。")).toBeTruthy();
+  expect(screen.queryByText(/上次读取/)).toBeNull();
+  fireEvent.change(screen.getByRole("combobox", { name: "外观" }), { target: { value: "dark" } });
+  expect(changeAppearance).toHaveBeenCalledWith("dark");
+});
+
+it("模型配置读取失败时在设置内重读，缓存模型不可误改", () => {
+  const refresh = vi.fn(async () => {});
+  render(<Preferences open appearance="system" changeAppearance={() => {}}
+    settings={settings} refresh={refresh} settingsReadFailed connection="ready" retry={() => {}} onClose={() => {}} />);
+  expect(screen.getByText("模型配置读取失败，当前显示上次读取的配置。")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "添加供应商" }).closest("fieldset")?.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "重新读取模型配置" }));
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/编程执行器/)).toBeNull();
+});

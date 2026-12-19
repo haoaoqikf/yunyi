@@ -345,14 +345,17 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
             const x1 = columns.get(edge.from)!, x2 = columns.get(edge.to)!;
             const y = eventTop + index * eventStep;
             const self = x1 === x2;
+            const messageLines = lines(edge.label ?? "", compact ? Math.floor((Math.abs(x2 - x1) - 12) / 6) : 22);
+            const messageX = (x1 + x2) / 2 + (self ? 23 : 0);
             return <g key={index}>
               <title>{`${names.get(edge.from)}→${names.get(edge.to)}${edge.label ? "：" + edge.label : ""}`}</title>
               <path data-diagram-edge d={self ? `M${x1},${y} h46 v18 h-46` : `M${x1},${y} L${x2},${y}`}
                 fill="none" stroke="var(--muted)" strokeWidth="1.4" markerEnd={`url(#${arrow})`} />
               {x1 !== x2 && <circle data-sequence-origin cx={x1} cy={y} r="2.3" fill="var(--figure-surface)" stroke="var(--muted)" />}
-              {edge.label && <text x={(x1 + x2) / 2 + (self ? 23 : 0)} y={y - 6} textAnchor="middle"
-                paintOrder="stroke" stroke="var(--surface)" strokeWidth="5" fill="var(--ink)" fontSize="11">
-                {lines(edge.label, compact ? Math.floor((Math.abs(x2 - x1) - 12) / 6) : 22)[0]}
+              {messageLines.length > 0 && <text x={messageX} y={y - 6 - 13 * (messageLines.length - 1)}
+                data-sequence-message textAnchor="middle" paintOrder="stroke" stroke="var(--surface)" strokeWidth="5"
+                fill="var(--ink)" fontSize="11">
+                {messageLines.map((part, line) => <tspan key={line} x={messageX} dy={line ? 13 : 0}>{part}</tspan>)}
               </text>}
             </g>;
           })}

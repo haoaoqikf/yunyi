@@ -150,6 +150,13 @@ async function discovery(page, { calls, request, restart, events, deliverDiscove
     await inspect(scope).press("Enter");
     await heading.waitFor();
     assert(await heading.evaluate(el=>el===document.activeElement),"键盘打开发现详情后焦点应落在标题");
+    if (change.source?.time) {
+      const publication = detail.locator("time");
+      await publication.waitFor();
+      assert.equal(await publication.getAttribute("datetime"),change.source.time,
+        "切到详情后仍保留来源日期");
+      await businessShot(page,"W03","discovery-dated-detail");
+    }
     await page.keyboard.press("Escape");
     await inspect(scope).waitFor();
     assert(await inspect(scope).evaluate(el=>el===document.activeElement),"离开发现详情后回到原推荐卡");

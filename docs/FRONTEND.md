@@ -144,7 +144,7 @@
 - 同一结果组可用短关系字段表达纵读、解释、同级、对照、主辅或概览；引用按当前已验证模块绑定，所列顺序即阅读顺序。宽窗按共享十二列对齐（主辅允许有限的 6/7/8 跨度建议），不足时保持原顺序收为单列。图表密度和显示操作优先于建议跨度；卡片大小与绘图区宽度分别约束。长分析保留在关联组后。打开资料复用现有预览，并保留分析及已展开明细。
 - 修改视觉变量需同时核对普通对话及动态面板。主题变化更新同一图表容器，不重置用户已操作的值；图表配置中的业务口径仍由调用方负责。
 - [App.tsx](../apps/desktop/src/App.tsx) 负责会话布局和交互编排。将提交直送本地核心，按问题编号渲染核心快照。回答块先由 [answerComposition](../apps/desktop/src/answerComposition.ts) 整理成一份有序结果；静态图形和受限面板由 [PanelLayout](../apps/desktop/src/openui/PanelLayout.tsx) 组织布局并复用同一套图表、选项和设计令牌。设置、图表和面板沿用现有的按需加载入口。部分折线、面积、饼图及散点使用 OpenUI Charts；柱图、环形图、组合图和专项统计使用 ECharts。选择渲染器以保留轴、数据和交互语义为准。流程图由 React Flow/ELK 布局。
-- [Resources.tsx](../apps/desktop/src/Resources.tsx) 渲染消息内的资源入口与内嵌媒体，[ResourcePanel.tsx](../apps/desktop/src/ResourcePanel.tsx) 按类型分派展开视图。读取逻辑集中在 [resource.ts](../apps/desktop/src/resource.ts)：按 4 MB 分块获取内容、组装 Blob，并复用同一资源版本的缓存；查看位置由 [viewState.ts](../apps/desktop/src/viewState.ts) 按版本保存。新增资源类型时同步协议枚举、核心登记和两端视图。
+- [Resources.tsx](../apps/desktop/src/Resources.tsx) 渲染消息内的资源入口与内嵌媒体，[ResourcePanel.tsx](../apps/desktop/src/ResourcePanel.tsx) 按类型分派展开视图。读取逻辑集中在 [resource.ts](../apps/desktop/src/resource.ts)：按 4 MB 分块获取内容、核对所有分块完整后组装 Blob，并复用同一版本的缓存；切到另一版本先清空旧画面，图片解码失败时仍可下载已经读取的原件；查看位置由 [viewState.ts](../apps/desktop/src/viewState.ts) 按版本保存。新增资源类型时同步协议枚举、核心登记和两端视图。
 - [WorkspaceSurfaces.tsx](../apps/desktop/src/WorkspaceSurfaces.tsx) 管理内容展开与收起、原位返回、有限的活跃资源缓存。表格与依据的窄宽布局由 ContentComparison 管理；[SurfaceHost.tsx](../apps/desktop/src/SurfaceHost.tsx) 负责业务实例，[ModalHost.tsx](../apps/desktop/src/ModalHost.tsx) 独立承载可信确认。
 - [面板运行时](../apps/desktop/src/panel/) 依据核心编译的表达式树在本地计算。参数、读数和选择属于当前查看状态。业务写入及授权由核心处理。
 - 跨进程消息通过 [client.ts](../apps/desktop/src/client.ts) 交换，遵循[共享协议](../packages/protocol/schemas/v1.json)。修改组件时核对协议类型、视图登记和对应测试。界面回归使用 `npm test`，桌面链路通过[桌面验证脚本](../tests/desktop/verify-desktop-ui.cjs)按场景检查。
@@ -207,6 +207,9 @@
 CSV 按时间分组可选固定分钟窗口，用 UTC 起点、采样条数与均值解释口径，图表不跨空窗口制造连续值。当前分析支持通过对话生成未发送的交接草稿，草稿显示版本且附原版结果，不改变已确认事实。
 
 明确的 TXT 段落引文在文件名旁显示段落编号；进入后只滚动预览并高亮目标，同时把键盘焦点带到原文。普通附件仍恢复上次阅读位置，不凭内容自动切换段落。
+PDF 按文件版本恢复当前页和页内阅读位置；单页无法渲染时仍可翻页或下载原件。内嵌视频与演示保留用于返回及键盘聚焦的资源锚点。
+不可预览的二进制附件直接提供原文件下载，不把字节解释成乱码；文件卡显示便于阅读的体积与精确字节，未知大小留空。
+
 
 CSV 金额列明确标为「（元）」或「（万元）」时，先统一计算单位，再同步显示图、表及摘要。显示切换不更改原始证据；不同或未知单位不猜测。
 

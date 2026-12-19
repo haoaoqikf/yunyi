@@ -21,6 +21,10 @@ def default_executor(db):
     return selected
 
 
+class SetupCancelled(Exception):
+    """The user cancelled before a task prompt was submitted."""
+
+
 class Turn:
     def __init__(self, owner, task):
         self.owner, self.task = owner, task
@@ -79,13 +83,18 @@ class Turn:
 
         if self.cancelled or session_id != self.session:
             return RequestPermissionResponse(outcome=DeniedOutcome())
-        key = str(uuid4())
         choices = {o.option_id: o for o in options}
+        if (not options or len(choices) != len(options)
+                or any(not o.option_id.strip() or not o.name.strip() for o in options)):
+            self.record("执行器未提供可辨认的审批选项，本次工具操作已取消。")
+            return RequestPermissionResponse(outcome=DeniedOutcome())
+        key = str(uuid4())
         future = asyncio.get_running_loop().create_future()
         with self.owner.pending_lock:
             self.pending[key] = (future, choices)
-        target = [loc.path for loc in tool_call.locations or []]
-        target = target or [json.dumps(tool_call.raw_input, ensure_ascii=False)[:2000]]
+        target = [loc.path for loc in tool_call.locations or [] if loc.path.strip()]
+        if not target and tool_call.raw_input:
+            target = [json.dumps(tool_call.raw_input, ensure_ascii=False)[:2000]]
         mid = self.record(
             tool_call.title or "工具操作",
             permission=key,
@@ -101,6 +110,7 @@ class Turn:
                 "tool_name": tool_call.title or "工具操作",
                 "target": target,
                 "task": self.task["id"],
+                "executor": self.task["executor"],
                 "permission": key,
                 "executor_options": [
                     {"id": option.option_id, "label": option.name}
@@ -124,9 +134,29 @@ class Turn:
             self.record(text, resolved=key)
             outcome = AllowedOutcome(optionId=option.option_id) if option else DeniedOutcome()
             return RequestPermissionResponse(outcome=outcome)
+        except asyncio.CancelledError:
+            self.owner.close_surface(
+                f"permission:{key}", "已取消" if self.cancelled else "已中断",
+                "任务已取消" if self.cancelled else "执行器已退出，权限请求未执行",
+            )
+            raise
         finally:
             with self.owner.pending_lock:
                 self.pending.pop(key, None)
+
+    async def during_setup(self, operation):
+        work = asyncio.ensure_future(operation)
+        stop = asyncio.create_task(self.cancel_requested.wait())
+        try:
+            await asyncio.wait([work, stop], return_when=asyncio.FIRST_COMPLETED)
+            if self.cancelled:
+                raise SetupCancelled
+            return work.result()
+        finally:
+            for task in (work, stop):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(work, stop, return_exceptions=True)
 
     async def run(self, launch):
         executor = self.task["executor"]
@@ -146,16 +176,16 @@ class Turn:
             ) as (conn, process):
                 self.connection = conn
                 stage = "握手"
-                hello = await self.owner.initialize(conn)
-                auth = await self.owner.auth_state(conn, hello)
+                hello = await self.during_setup(self.owner.initialize(conn))
+                auth = await self.during_setup(self.owner.auth_state(conn, hello))
                 self.owner.connection_state[executor] = auth
                 if auth == "login_required":
                     from acp.exceptions import RequestError
                     raise RequestError.auth_required()
                 stage = "创建会话"
-                session = await asyncio.wait_for(
+                session = await self.during_setup(asyncio.wait_for(
                     conn.new_session(cwd=self.task["directory"], mcp_servers=[]), 60
-                )
+                ))
                 self.session = session.session_id
                 with self.owner.store.connect() as db:
                     db.execute(
@@ -200,6 +230,8 @@ class Turn:
                         await asyncio.gather(
                             call, ended, deadline, return_exceptions=True
                         )
+        except SetupCancelled:
+            state = "已取消"
         except Exception as exc:
             logging.getLogger(__name__).warning(
                 "ACP %s失败 (%s, code=%s)",
@@ -456,7 +488,7 @@ class Delegations:
         with self.pending_lock:
             with self.store.connect() as db:
                 if not db.execute(
-                    """UPDATE delegation SET state='执行中', directory=?, executor=?
+                    """UPDATE delegation SET state='执行中', directory=?, executor=?, session=NULL
                                   WHERE id=? AND state IN ('等待确认','中断','已取消')""",
                     (path, selected, id),
                 ).rowcount:

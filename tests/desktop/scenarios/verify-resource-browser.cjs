@@ -133,6 +133,14 @@ async function main(fixture = "") {
       if (window !== window.top) return;
       const post = Worker.prototype.postMessage;
       Worker.prototype.postMessage = function (message, ...args) {
+        if (window.__yunyiFailPdfPage === message?.data?.pageIndex + 1 && message.action === "GetPage") {
+          window.__yunyiFailPdfPage = null;
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", { data: {
+            callback: 2, callbackId: message.callbackId, sourceName:message.targetName,
+            targetName:message.sourceName, reason:{ name:"Error", message:"Fixture page could not render" },
+          } })));
+          return;
+        }
         if (window.__yunyiHoldPdfPage === message?.data?.pageIndex + 1 && message.action === "GetPage") {
           window.__yunyiHoldPdfPage = null;
           window.__yunyiReleasePdfPage = () => {
@@ -502,7 +510,7 @@ async function main(fixture = "") {
     assert.equal(await mode(), "expanded");
     assert.equal(await page.getByRole("separator").count(), 0);
     assert(await editor.isVisible(), "窄窗文档预览仍保留意图输入");
-    await pdf.getByText("1 / 3").waitFor();
+    await pdf.getByText("1 / 3").waitFor().catch(async error => { console.error(await pdf.innerText(), pageErrors); throw error; });
     await pdf.getByText("100%", {exact: true}).waitFor();
     await pixels("red");
     assert.equal(await pdf.getByRole("button", { name: "上一页" }).isDisabled(), true);
@@ -540,7 +548,13 @@ async function main(fixture = "") {
     await page.waitForFunction(el => el.style.width === "300px", await pdfCanvas.elementHandle());
     const normalWidth = await pdfCanvas.evaluate(el => el.width);
     await page.setViewportSize({ width: 680, height: 780 });
+    await page.evaluate(() => { window.__yunyiFailPdfPage = 3; });
     await pdf.getByRole("button", { name: "下一页" }).click();
+    await pdf.getByText(/第 3 页无法显示/).waitFor();
+    assert.equal(await pdf.getByRole("button", { name: "上一页" }).isEnabled(), true);
+    await pdf.getByRole("link", { name: "下载 PDF" }).waitFor();
+    await businessShot(page, "R04", "page-error-recovery");
+    await pdf.getByRole("button", { name: "重试本页" }).click();
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
     assert.equal(await pdf.getByRole("button", { name: "下一页" }).isDisabled(), true);
@@ -555,6 +569,7 @@ async function main(fixture = "") {
     await pixels("green");
 
     const activeCanvas = await pdf.locator("canvas").elementHandle();
+    const readsAfterRetry = core.calls.filter(call => call.method === "resource.get" && call.params.id === seed.pdf).length;
     await businessShot(page, "R04", "narrow-page-three");
     await page.setViewportSize({ width: 1400, height: 900 });
     await pdf.getByText("3 / 3").waitFor();
@@ -565,7 +580,7 @@ async function main(fixture = "") {
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
     assert.equal(await activeCanvas.evaluate(node => node.isConnected), true, "布局变化不得换掉原 PDF 视图");
-    assert.equal(core.calls.filter(call => call.method === "resource.get" && call.params.id === seed.pdf).length, 1);
+    assert.equal(core.calls.filter(call => call.method === "resource.get" && call.params.id === seed.pdf).length, readsAfterRetry);
     const download = page.waitForEvent("download");
     await pdf.getByRole("link", { name: "下载 PDF" }).click();
     assert.equal((await download).suggestedFilename(), "three-pages.pdf");
@@ -955,6 +970,26 @@ async function main(fixture = "") {
     await close(docPreview);
     pass("键盘打开文档外链后，关闭网页返回原文档和原链接，不代用户外开");
 
+    await chip("delivery.zip").click();
+    const archive = panel("delivery.zip");
+    await archive.getByText(/此格式无法在云仪中预览/).waitFor();
+    assert.equal(await archive.locator("pre").count(), 0);
+    const archiveDownload = page.waitForEvent("download");
+    await archive.getByRole("link", { name: "下载原文件" }).click();
+    const exported = await archiveDownload;
+    assert.equal(exported.suggestedFilename(), "delivery.zip");
+    assert.deepEqual(fs.readFileSync(await exported.path()), fs.readFileSync(path.join(data, "resources", seed.archive, "1.bin")));
+    await businessShot(page, "R03", "archive-download");
+    await close(archive);
+    pass("二进制附件以下载呈现，原件逐字节一致");
+
+    await page.setViewportSize({ width: 680, height: 460 });
+    await chip("three-pages.pdf").click();
+    for (let i = 0; i < 3; i++) await pdf.getByRole("button", { name: "放大", exact: true }).click();
+    await pdf.getByText("200%", {exact: true}).waitFor();
+    await page.waitForFunction(el => el.scrollHeight - el.clientHeight > 100, await pdfScroller.elementHandle());
+    await pdfScroller.evaluate(el => { el.scrollTop = 85; });
+    await page.waitForFunction(id => JSON.parse(localStorage.getItem("yunyi:resource:" + id + "/1") ?? "{}")?.pdfPosition?.top === 85, seed.pdf);
     const previousCalls = core.calls;
     await core.close();
     core = startCore(data);
@@ -969,6 +1004,7 @@ async function main(fixture = "") {
     await pdf.getByText("3 / 3").waitFor();
     await pixels("green");
     assert.ok(await pdf.locator("canvas").evaluate((el) => el.width) > normalWidth);
+    assert.equal(await pdfScroller.evaluate(el => el.scrollTop), 85, "重启后恢复当前页内阅读位置");
     assert.equal([...previousCalls, ...core.calls].some((call) => call.method.startsWith("chat.")), false);
     assert.deepEqual(pageErrors, []);
     pass("重启核心后旧版网页和 PDF 状态恢复；预览未发起模型调用、无未处理页面错误");

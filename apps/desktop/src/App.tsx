@@ -223,6 +223,8 @@ export default function App() {
   const [settings, setSettings] = useState<SettingsData | null>(
     readCachedSettings,
   );
+  const [settingsReadFailed, setSettingsReadFailed] = useState(false);
+  const settingsRequest = useRef(0);
   const [panel, setPanel] = useState("对话");
   const [settingsOpened, setSettingsOpened] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
@@ -687,9 +689,17 @@ export default function App() {
     return value;
   }, [enqueue, rememberModal, stream]);
   const readSettings = useCallback(async () => {
-    const value = await call<SettingsData>("settings");
-    saveCachedSettings(value);
-    setSettings(value);
+    const request = ++settingsRequest.current;
+    setSettingsReadFailed(false);
+    try {
+      const value = await call<SettingsData>("settings");
+      if (request !== settingsRequest.current) return;
+      saveCachedSettings(value);
+      setSettings(value);
+    } catch (error) {
+      if (request === settingsRequest.current) setSettingsReadFailed(true);
+      throw error;
+    }
   }, []);
   const connect = useCallback(
     async (restart = false) => {
@@ -713,7 +723,7 @@ export default function App() {
   );
   useEffect(() => {
     if (panel === "设置" && online)
-      void readSettings().catch((e) => setNotice(errorText(e)));
+      void readSettings().catch(() => {});
   }, [online, panel, readSettings]);
   useEffect(() => {
     let active = true;
@@ -2776,6 +2786,7 @@ export default function App() {
             changeAppearance={changeAppearance}
             settings={settings}
             refresh={readSettings}
+            settingsReadFailed={settingsReadFailed}
             connection={connection}
             retry={() => void connect(true)}
             onClose={backToChat}

@@ -78,3 +78,16 @@ it("混合科学计数法和普通十进制按精确数值排序，原文和缺�
   expect(tableNumericColumns(["换算"], [["3%"], ["1e-6%"], ["—"]])).toEqual([true]);
   expect(tableNumericColumns(["混合量纲"], [["3%"], ["1e-6"]])).toEqual([false]);
 });
+
+it("更换表头时不会把旧列位置当成新列的排序", () => {
+  const rows = [["甲", "20"], ["乙", "5"]];
+  const { rerender } = render(<SortableTable label="表头更新" columns={["地区", "实绩"]} rows={rows} />);
+  const body = () => within(screen.getByRole("table", {name: "表头更新"}));
+  const first = () => within(body().getAllByRole("row")[1]).getAllByRole("cell")[0].textContent;
+  fireEvent.click(body().getByRole("button", {name: "实绩"}));
+  expect(first()).toBe("乙");
+  rerender(<SortableTable label="表头更新" columns={["地区", "目标"]} rows={rows} />);
+  expect(first()).toBe("甲");
+  fireEvent.click(body().getByRole("button", {name: "目标"}));
+  expect(first()).toBe("乙");
+});

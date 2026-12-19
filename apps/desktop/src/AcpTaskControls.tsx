@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { call, errorText, type AcpExecutor, type AcpStatus } from "./client";
 import { Button } from "./design-system/components/Button";
 
@@ -13,40 +13,70 @@ export function useAcpStatus(enabled: boolean) {
   const [pending, setPending] = useState<string>();
   const [notice, setNotice] = useState("");
   const busy = useRef(false);
-  useEffect(() => {
-    if (!enabled) return;
-    let current = true;
-    void call<AcpStatus>("acp.status").then(data=>{
-      if (current && data?.agents) setStatus(data);
-    }).catch(error=>{ if (current) setNotice(errorText(error)); });
-    return () => { current = false; };
+  const readRevision = useRef(0);
+  const [statusUnavailable, setStatusUnavailable] = useState(false);
+  const refresh = useCallback(async () => {
+    if (!enabled || busy.current) return;
+    const revision = ++readRevision.current;
+    setStatusUnavailable(false);
+    setNotice("");
+    try {
+      const data = await call<AcpStatus>("acp.status");
+      if (revision !== readRevision.current) return;
+      if (!data?.agents) throw Error("未收到执行器状态，请重试。");
+      setStatus(data);
+    } catch (error) {
+      if (revision !== readRevision.current) return;
+      setStatusUnavailable(true);
+      setNotice(errorText(error));
+    }
   }, [enabled]);
-  async function act(method: string, executor: AcpExecutor, login?: boolean) {
+  useEffect(() => {
+    void refresh();
+    return () => { readRevision.current++; };
+  }, [refresh]);
+  async function act(method: "acp.default" | "acp.install" | "acp.probe", executor: AcpExecutor, login?: boolean) {
     if (!enabled || busy.current) return;
     busy.current = true;
+    readRevision.current++;
     setPending(login ? "请完成执行器的登录流程…" : method === "acp.install" ? "正在安装执行器…" : "正在检查或保存…");
     setNotice("");
     try {
       const data = await call<AcpStatus>(method,{executor,...(login === undefined ? {} : {login})});
       setStatus(data);
       if (method === "acp.default") setNotice(`默认执行器已改为 ${labels[executor]}。`);
-      if (method === "acp.install") setNotice("安装和首次连接检查已结束。");
+      const state = data.agents.find(agent => agent.id === executor)?.state;
+      if (method === "acp.install" && state !== "missing")
+        setNotice(state === "login_required" ? `${labels[executor]} 已安装，登录后即可继续。` : `${labels[executor]} 已安装并通过连接检查。`);
+      if (method === "acp.probe" && state)
+        setNotice(`${labels[executor]}：${states[state]}。`);
     } catch (error) {
+      // Installation can succeed while its first connection check fails.
+      // Read the actual inventory rather than leaving the install button stale.
+      if (method === "acp.install" || method === "acp.probe") {
+        try {
+          const data = await call<AcpStatus>("acp.status");
+          if (data?.agents) setStatus(data);
+        } catch { /* preserve the actionable error from the original call */ }
+      }
       setNotice(errorText(error));
     } finally {
       busy.current = false;
       setPending(undefined);
     }
   }
-  return {status, notice, pending, act};
+  return {status, statusUnavailable, refresh, notice, pending, act};
 }
 
 export function AcpButtons({controller, executor, disabled = false}: {
   controller: ReturnType<typeof useAcpStatus>; executor: AcpExecutor; disabled?: boolean;
 }) {
-  const {status, pending, act} = controller;
+  const {status, statusUnavailable, refresh, pending, act} = controller;
   const entry = status?.agents.find(agent=>agent.id === executor);
-  if (!entry) return null;
+  if (!entry) return statusUnavailable
+    ? <Button type="button" variant="quiet" disabled={disabled || Boolean(pending)}
+        onClick={() => void refresh()}>重新读取执行器状态</Button>
+    : null;
   return <div className="acp-controls">
     <span>{states[entry.state]}</span>
     {entry.state === "missing" ?

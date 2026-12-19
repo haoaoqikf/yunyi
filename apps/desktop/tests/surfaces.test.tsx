@@ -131,3 +131,19 @@ it("文件卡不重复裸文件名，保留有意义的相对位置和交付定�
   fireEvent.click(screen.getByRole("button",{name:"打开所在目录"}));
   expect(act).toHaveBeenCalledWith("reveal");
 });
+
+it("执行器审批明确标记请求来源，并解释未提供的目标", () => {
+  render(<ApprovalSurface surface={{
+    ...pending,
+    payload: {
+      tool_name: "写入文件",
+      target: [],
+      executor: "codex",
+      executor_options: [{id: "deny", label: "拒绝"}],
+    },
+    actions: [{id: "executor_0", style: "quiet"}],
+  }} act={vi.fn(async () => {})} busy={false} />);
+  expect(screen.getByText("请求来源：Codex")).toBeTruthy();
+  expect(screen.getByText("执行器未提供具体操作目标。")).toBeTruthy();
+  expect(screen.getByRole("button", {name: "拒绝"})).toBeTruthy();
+});

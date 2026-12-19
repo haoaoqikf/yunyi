@@ -43,8 +43,22 @@ function reported(raw?: string | null) {
   try {
     const value = JSON.parse(raw);
     return ["conversation", "notification"].includes(value?.kind) && typeof value.text === "string"
-      ? Array.from(value.text.replace(/\s+/g, " ").trim()).slice(0, 180).join("") : "";
+      ? value.text.trim() : "";
   } catch { return ""; }
+}
+
+function RunReport({ raw }: { raw?: string | null }) {
+  const [expanded,setExpanded] = useState(false);
+  const full = reported(raw);
+  if (!full) return null;
+  const compact = Array.from(full.replace(/\s+/g, " "));
+  if (compact.length <= 180) return <p>{full}</p>;
+  return <>
+    {!expanded && <p>{compact.slice(0, 180).join("")}…</p>}
+    <Disclosure label="查看完整运行结果" open={expanded} onOpenChange={setExpanded}>
+      <p className="background-full-result">{full}</p>
+    </Disclosure>
+  </>;
 }
 
 type Action = "run" | "pause" | "resume" | "stop";
@@ -127,7 +141,8 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
           const last = fromDetails && (!task.last_run || fromDetails.id === task.last_run.id &&
             (fromDetails.state !== "运行中" || task.last_run.state === "运行中"))
             ? fromDetails : task.last_run;
-          const state = task.blocked ? "等待授权" : task.state;
+          const waitingAuthorization = task.blocked && task.state === "启用";
+          const state = waitingAuthorization ? "等待授权" : task.state;
           const problem = task.error || (last && ["失败", "中断", "超时"].includes(last.state));
           const missedAt = time(task.last_missed);
           const disabled = !online || Boolean(pending);
@@ -137,7 +152,7 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
             <p className="utility-kicker" data-state={problem ? "failed" : undefined}>
               {state} · {plan(task)} · {deliveryLabel[task.delivery]}
             </p>
-            <p className="utility-kicker">下次：{task.blocked ? "等待授权" : time(task.due) || "暂无计划"}
+            <p className="utility-kicker">下次：{waitingAuthorization ? "等待授权" : time(task.due) || "暂无计划"}
               {" · "}上次：{last ? `${last.state} ${time(last.finished ?? last.started)}` : "未运行"}</p>
             {missedAt && <p className="utility-kicker">
               最近错过：{missedAt} · 超过补跑时限，未执行
@@ -157,13 +172,14 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
             }}>
               {open && readError && <p role="status">
                 {current ? "暂时无法刷新，仍显示上次记录：" : "读取失败："}{readError}
+                {online && <Button type="button" variant="quiet" onClick={() => { setReadError(""); setRequest(value => value + 1); }}>重试读取</Button>}
               </p>}
               {open && (!current ? !readError && <p role="status">{online ? "正在读取…" : "重新连接后可查看运行记录。"}</p> : <>
                 <h4>最近运行</h4>
                 {current.runs.length ? <ul aria-label="最近运行">{current.runs.map(run => <li key={run.id}>
                   <div className="workspace-task-info"><strong>{run.state}</strong>
                     <small>{time(run.finished ?? run.started)}{run.diagnostic && ` · ${run.diagnostic}`}</small>
-                    {reported(run.result) && <p>{reported(run.result)}</p>}</div>
+                    <RunReport raw={run.result} /></div>
                 </li>)}</ul> : <p>还没有运行记录。</p>}
                 {current.observations.length > 0 && <><h4>观察结果</h4><ul aria-label="观察记录">{current.observations.map(event =>
                   <li key={`${event.source}:${event.id}`}>

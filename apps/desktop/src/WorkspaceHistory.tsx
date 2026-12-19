@@ -101,7 +101,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
   const focusBack = useRef(false);
   const loadEarlier = useRef<HTMLButtonElement>(null);
   const retryPage = useRef<HTMLButtonElement>(null);
-  const pageFocus = useRef<{ticket: number; count: number} | null>(null);
+  const pageFocus = useRef<{ticket: number; count: number; detail: boolean} | null>(null);
   useLayoutEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
   useLayoutEffect(() => {
     if (selected) back.current?.focus();
@@ -119,14 +119,15 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
     if (loading || !pageFocus.current) return;
     const pending = pageFocus.current;
     pageFocus.current = null;
-    if (pending.ticket !== request.current || selected) return;
+    if (pending.ticket !== request.current || pending.detail !== Boolean(selected)) return;
     const active = document.activeElement;
     // Leave the user's later focus changes alone. A removed load button
     // (last page or error) returns the active element to the document body.
     if (active !== loadEarlier.current && active !== document.body) return;
-    const nextEntry = list.current?.querySelectorAll<HTMLButtonElement>("button[data-history-entry]")[pending.count];
+    const selector = pending.detail ? "li[data-history-turn]" : "button[data-history-entry]";
+    const nextEntry = list.current?.querySelectorAll<HTMLElement>(selector)[pending.count];
     (notice ? retryPage.current : nextEntry ?? loadEarlier.current)?.focus();
-  }, [loading, notice, results, selected]);
+  }, [loading, notice, results, detail, selected]);
 
   async function load(before: number | null, ticket: number) {
     setNotice(null); setLoading(true);
@@ -156,7 +157,10 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
               callbacks.current.onResume(match.id, match.kind);
               return;
             }
-            if (presentation === "inspect") setSelected(match);
+            if (presentation === "inspect") {
+              lastEntry.current = entryKey(match);
+              setSelected(match);
+            }
             else if (match.reply && match.match !== "file") {
               callbacks.current.onJump(match.reply);
               return;
@@ -221,9 +225,9 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
         <Button variant="quiet" onClick={() => onTranscript()}>查看连续对话</Button>
       </div>}
       <div ref={list} className="history-content" aria-busy={loading}>
-        {selected ? <ol className="history-turns">{detail.items.map(item => <li key={item.id}>
+        {selected ? <ol className="history-turns">{detail.items.map(item => <li key={item.id} data-history-turn tabIndex={-1}>
           <time>{timeLabel(item.created)}</time>
-          {item.question_preview && historicalQuestions.bodies.get(item.id)?.body === undefined
+          {item.question_preview
             ? <QuestionPreview text={item.question} id={item.id}
               state={historicalQuestions.bodies.get(item.id)} load={historicalQuestions.load} />
             : <p className="history-question">{historicalQuestions.bodies.get(item.id)?.body ?? item.question}</p>}
@@ -257,7 +261,7 @@ export function WorkspaceHistory({ initial, direct, presentation, onJump, onResu
           <Button variant="quiet" ref={loadEarlier} aria-disabled={loading} onClick={event => {
             if (loading) return;
             const ticket = ++request.current;
-            pageFocus.current = !selected && event.detail === 0 ? {ticket, count: results.items.length} : null;
+            pageFocus.current = event.detail === 0 ? {ticket, count: selected ? detail.items.length : results.items.length, detail: Boolean(selected)} : null;
             void load(before, ticket);
           }}>加载更早的记录</Button>}
       </div>

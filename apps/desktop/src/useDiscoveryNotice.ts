@@ -35,7 +35,7 @@ export function useDiscoveryNotice(items: readonly DiscoveryItem[], allowed: boo
     };
   }, []);
   useEffect(() => {
-    if (!allowed || reviewing || !foreground) setShown(current => current.length ? [] : current);
+    if (!allowed || reviewing) setShown(current => current.length ? [] : current);
     if (!foreground || (!allowed && !reviewing) || !items.length) return;
     seen.current ??= readSeen();
     const incoming = items.map(item => item.id).filter(id => !seen.current!.includes(id));

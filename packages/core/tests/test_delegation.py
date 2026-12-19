@@ -193,3 +193,77 @@ def test_service_delegation_only_marks_normal_end_as_complete(
         assert texts == (["已收到任务", notice, state] if notice else ["已收到任务", state])
     finally:
         app.close()
+
+
+@pytest.mark.parametrize("case", ["握手时取消", "等待授权时退出", "重试时清空旧会话", "无审批选项", "无详细目标"])
+def test_delegation_setup_and_approval_lifecycle(store, tmp_path, vault, case):
+    from yunyi_core.service import Service
+
+    script = Path(__file__).parent / "fixtures/acp_agent.py"
+    exe = Path(sys.executable)
+    if exe.suffix.lower() != ".exe":
+        alias = tmp_path / "fixture-acp.exe"
+        alias.symlink_to(exe)
+        exe = alias
+    app = Service(store.path.parent, lambda *_: None, vault, defer_polling=True)
+
+    def spawn(client, executable, **kwargs):
+        if os.name == "nt":
+            return spawn_executor(client, executable, str(script), **kwargs)
+        from acp import spawn_agent_process
+
+        return spawn_agent_process(client, executable, str(script), use_unstable_protocol=True, **kwargs)
+
+    app.tasks.spawn = spawn
+
+    def wait(check, seconds=5):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            result = check()
+            if result:
+                return result
+            time.sleep(0.025)
+        pytest.fail(f"委托状态未更新：{case}")
+
+    try:
+        app.trust.grant(0, {entry["id"]: entry["version"] for entry in app.trust.snapshot()["capabilities"]})
+        app.tasks.configure(str(exe))
+        goal = {"等待授权时退出": "授权中断", "无审批选项": case, "无详细目标": case}.get(case, "中断")
+        task = app.tasks.prepare(goal)["id"]
+        start = lambda: app.handlers["task.confirm"](id=task, directory=str(tmp_path))
+        state = lambda value: any(t["id"] == task and t["state"] == value for t in app.timeline()["tasks"])
+        if case == "等待授权时退出":
+            start()
+            wait(lambda: state("中断"))
+            card = wait(lambda: next((x for x in app.timeline()["surfaces"] if x["kind"] == "approval"), None))
+            assert card["state"] == "已中断"
+            assert not card["actions"]
+            assert card["outcome"] == "执行器已退出，权限请求未执行"
+        elif case == "无审批选项":
+            start()
+            wait(lambda: state("完成"))
+            history = app.timeline()
+            assert not (tmp_path / "result.txt").exists()
+            assert not any(x["kind"] == "approval" for x in history["surfaces"])
+            assert any("未提供可辨认的审批选项" in x["body"] for x in history["messages"])
+        elif case == "无详细目标":
+            start()
+            card = wait(lambda: next((x for x in app.timeline()["surfaces"] if x["kind"] == "approval"), None))
+            assert card["payload"]["executor"] == "claude"
+            assert card["payload"]["target"] == []
+            assert app.act(card["id"], "executor_1", card["revision"])["applied"]
+            wait(lambda: state("完成"))
+            assert not (tmp_path / "result.txt").exists()
+        else:
+            if case == "重试时清空旧会话":
+                start()
+                wait(lambda: state("中断"))
+                assert app.timeline()["tasks"][0]["session"] == "mock-session"
+            (tmp_path / "pause-init").touch()
+            start()
+            wait(lambda: (tmp_path / "handshake-started").is_file())
+            assert app.timeline()["tasks"][0]["session"] is None
+            app.handlers["task.cancel"](id=task)
+            wait(lambda: state("已取消"), seconds=3)
+    finally:
+        app.close()

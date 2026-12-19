@@ -43,6 +43,7 @@ class Approval(BaseModel):
     tool_call_id: str | None = None
     task: int | None = None
     permission: str | None = None
+    executor: Literal["claude", "codex"] | None = None
     executor_options: list[ExecutorOption] | None = None
 
 
@@ -107,7 +108,7 @@ class FileCard(BaseModel):
 
     name: str
     path: str
-    size: int = 0
+    size: int | None = Field(default=None, ge=0)
     state: str = "就绪"
     reveal: bool = False
 
@@ -184,7 +185,7 @@ def payload_of(kind, value):
     if model is None:
         raise UserError("这个交互类型尚未登记。")
     try:
-        return model.model_validate(value).model_dump()
+        return model.model_validate(value).model_dump(exclude_none=kind == "file")
     except ValidationError as exc:
         raise UserError("交互内容不符合该类型的要求。") from exc
 

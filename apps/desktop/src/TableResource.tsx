@@ -58,6 +58,9 @@ export function TableResource({resource, months: changedMonths}: {resource: Reso
     <div hidden={!currentPage}>
       {page && (page.columns.length ? <SortableTable key={page.sheet} label={page.sheets[page.sheet]} columns={page.columns} rows={currentPage?.rows ?? []} />
         : <p>这张表没有内容。</p>)}
+      {currentPage?.columns.length && currentPage.rows.length === 0 ? <p className="table-reader-note">
+        {currentPage.filter_note ? "这个日期范围没有匹配记录。" : "这张表只有列名，没有数据行。"}
+      </p> : null}
     </div>
     {!failure && page?.truncated && <p className="table-reader-note">仅预览前 120 条数据和 20 列；可下载原表查看全部。</p>}
   </section>;

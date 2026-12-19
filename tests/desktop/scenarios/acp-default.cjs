@@ -37,6 +37,8 @@ async function acpDefault(page) {
   const missing = task.getByRole("button", {name:"安装并连接 Claude Code",exact:true});
   if (await missing.isVisible())
     assert.equal(await task.getByRole("button", {name:"确认目录并执行"}).isDisabled(),true);
+  if (process.env.YUNYI_ACP_EVIDENCE)
+    await page.screenshot({path: process.env.YUNYI_ACP_EVIDENCE});
   await say("现在默认用哪个编程执行器", "编程委托默认使用 Codex。");
   await say("以后编程任务默认用 Claude Code", "编程委托默认使用 Claude Code。");
   await say("清除默认执行器", "已清除默认执行器。下次委托时可在任务卡上选择。");

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { call } from "./client";
 import { Button } from "./design-system/components/Button";
 
@@ -42,10 +42,22 @@ export function useHistoryQuestionBodies(kind: "question" | "answer" = "question
 export function QuestionPreview({ text, id, state, load }: {
   text: string; id: number; state?: BodyState; load: (id: number) => Promise<void>;
 }) {
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const restoreFocus = useRef(false);
+  const body = state?.body;
+  useLayoutEffect(() => {
+    if (body === undefined || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (document.activeElement === document.body) paragraph.current?.focus({preventScroll: true});
+  }, [body]);
   return <>
-    <p className="body history-question">{text}…</p>
-    <Button variant="quiet" type="button" disabled={state?.pending}
-      onClick={() => void load(id)}>{state?.pending ? "正在读取原文…" : "查看完整提问"}</Button>
+    <p className="body history-question" ref={paragraph} tabIndex={-1}>{body ?? `${text}…`}</p>
+    {body === undefined && <Button variant="quiet" type="button" aria-disabled={state?.pending}
+      onClick={event => {
+        if (state?.pending) return;
+        restoreFocus.current = event.detail === 0;
+        void load(id);
+      }}>{state?.pending ? "正在读取原文…" : "查看完整提问"}</Button>}
     {state?.failed && <p role="status">暂时无法读取完整提问，请重试。</p>}
   </>;
 }

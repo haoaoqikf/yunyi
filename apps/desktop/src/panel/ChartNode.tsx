@@ -47,6 +47,12 @@ type Point = {
 };
 const boxDimensions = ["下须", "第一四分位", "中位数", "第三四分位", "上须"];
 type Choice = { label: string; series?: string };
+function pointKey(point: Point) {
+  const data = point.data;
+  const id = point.key ?? (data && typeof data === "object" && "id" in data && typeof data.id === "string" ? data.id : undefined);
+  return id ? JSON.stringify([id])
+    : JSON.stringify([point.dataIndex, point.seriesIndex ?? 0, point.dimension, point.dataType === "node" ? "node" : undefined]);
+}
 type TableRow = { labels: string[]; values: { value: number | null; point?: Point }[] };
 
 function axisTitle(label: string, unit?: string) {
@@ -687,7 +693,7 @@ function readChart(node: ChartNode, data: Data) {
     const unit = valueUnit(node);
     columns = [x, axisTitle("变化量", unit), axisTitle("累计值", unit)];
     rows = data.waterfall.map(({ name, change, total }, i) => ({
-      labels: [name], values: [toCell(change, { dataIndex: i, dimension: 0 }),
+      labels: [name], values: [toCell(i === 0 ? null : change, { dataIndex: i, dimension: 0 }),
         toCell(total, { dataIndex: i, dimension: 1 })],
     }));
   } else if (data.mode === "funnel") {
@@ -771,6 +777,7 @@ function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | n
     const item = data.waterfall[index];
     if (!item) return null;
     const unit = valueUnit(node);
+    if (index === 0) return { label: `${item.name} · 起点 ${displayValue(item.total, unit)}` };
     if (clicked.dimension === 0) return { label: `${item.name} · 变化 ${displayValue(item.change, unit)}` };
     if (clicked.dimension === 1) return { label: `${item.name} · 累计 ${displayValue(item.total, unit)}` };
     return { label: `${item.name} · 变化 ${displayValue(item.change, unit)} · 累计 ${displayValue(item.total, unit)}` };
@@ -823,6 +830,9 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const title = node.title ?? outerTitle;
   const preview = useContext(FigurePreviewContext);
   const data = useMemo(() => buildChartData(node, scope), [node, scope]);
+  const dynamic = node.series.some(({values}) => values && !Array.isArray(values));
+  const dynamicPlotEmpty = dynamic && data.mode === "numeric" &&
+    !data.points.some(series => series.values.some(([, value]) => value !== null));
   const style = node.appearance;
   const geometry = !!(style?.lineStyle || style?.pointShape || style?.colorBy === "category" ||
     style?.grid !== undefined || style?.labels && style.labels !== "auto" || style?.highlight || style?.fill);
@@ -836,7 +846,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   },[style,colors,node.kind,node.series]);
   const legend = style?.legend ?? node.legend;
   const annual = useMemo(() => {
-    if (geometry || comparison || node.kind !== "line") return null;
+    if (dynamicPlotEmpty || geometry || comparison || node.kind !== "line") return null;
     if (data.mode === "numeric" && (/年份|年度|year/i.test(node.x.label) || node.x.unit === "年")) {
       const years = [...new Set(data.points.flatMap(item => item.values.map(([year]) => year)))].sort((a,b) => a-b);
       if (years.length < 9 || years.some(year => !Number.isInteger(year) || year < 1800 || year > 2199)) return null;
@@ -858,7 +868,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         points: years.map((year, point) => [year, item.values[point] ?? null] as [number, number | null]),
       })),
     };
-  }, [comparison, geometry, node.kind, node.x.label, node.x.unit, data, styledPalette, colors.line]);
+  }, [dynamicPlotEmpty, comparison, geometry, node.kind, node.x.label, node.x.unit, data, styledPalette, colors.line]);
   const common = useMemo(() => comparison || annual || geometry ? null : commonChartData(node, data), [comparison, annual, geometry, node, data]);
   const hasLegend = !useContext(SharedFigureLegendContext) && (legend ?? node.series.length > 1);
   const cartesianFrame = !hasCartesianFooter(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";
@@ -869,7 +879,6 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     ? periodIndex < 0 ? null : {path, label: data.categories[periodIndex]!, itemIndex: periodIndex, seriesIndex: 0}
     : selection?.path === path ? selection : null;
   const bar = node.kind === "bar";
-  const numericSelection = data.mode === "numeric" && node.select === "point";
   const styledIndex = style?.highlight ? data.categories.indexOf(style.highlight) : -1;
   const focusIndex = activeSelection?.itemIndex ?? (styledIndex >= 0 ? styledIndex : node.highlight);
   const focusSeries = activeSelection?.seriesIndex ?? 0;
@@ -881,8 +890,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
       palette: node.palette, appearance:style, legend: hasLegend,
       unit: valueUnit(node), selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
     }, colors) : null;
-    return comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices);
-  }, [bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend]);
+    return dynamicPlotEmpty || comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices);
+  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend]);
   const entries = (node.kind === "pie" || node.kind === "ring") && data.mode === "slices"
     ? data.slices.filter(({ value }) => value !== null) : [];
   const names = distinctLabels(entries.map(({ name }) => name));
@@ -922,8 +931,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     if (year) { sharedPeriod.pick(year); return; }
     if (!choice) return;
     const label = (node.select === "series" && choice.series) || choice.label;
-    const dynamic = node.series.some(({values}) => values && !Array.isArray(values));
-    select({ path, label, itemIndex: point.dataIndex, ...(bar || numericSelection ? { seriesIndex: point.seriesIndex ?? 0 } : {}),
+    select({ path, label, itemIndex: point.dataIndex, seriesIndex: point.seriesIndex ?? 0,
+      datumKey: pointKey(point),
       ...(dynamic ? { isCurrent: next => {
         const updated = describeChoice(node, buildChartData(node, next), point);
         return !!updated && ((node.select === "series" && updated.series) || updated.label) === label;
@@ -943,7 +952,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         return /^[=+@-]/.test(cell) ? "'" + cell : cell;
       };
       const text = [readout.columns.map(textCell),
-        ...readout.rows.map(({labels,values}) => [...labels.map(textCell),...values.map(({value}) => value == null ? "" : String(value))])]
+        ...readout.rows.map(({labels,values}) => [...labels.map((label, column) => column >= readout.labelColumns ? label : textCell(label)),...values.map(({value}) => value == null ? "" : String(value))])]
         .map(row => row.join("\t")).join("\n");
       window.clearTimeout(copyTimer.current);
       void writeClipboard(text).then(() => setCopyStatus("已复制数据"), () => setCopyStatus("复制失败"))
@@ -955,11 +964,11 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   } : undefined;
   const waterfallTotal = data.mode === "waterfall" ? data.waterfall.at(-1)?.total : undefined;
 
-  const isSelectedPoint = (point: Point) => activeSelection !== null
-    && activeSelection.itemIndex === point.dataIndex
-    && (activeSelection.seriesIndex ?? 0) === (point.seriesIndex ?? 0);
+  const isSelectedPoint = (point: Point) => activeSelection !== null && (sharedPeriod
+    ? activeSelection.itemIndex === point.dataIndex && (point.seriesIndex ?? 0) === 0
+    : pointKey(point) === (activeSelection as import("./selection").PanelSelection).datumKey);
   const dataTable = (
-    <div className="panel-readout" data-numeric-selection={numericSelection || undefined}>
+    <div className="panel-readout">
         <div className="table-scroll">
           <table aria-label="图表数据">
             <thead>
@@ -967,15 +976,14 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             </thead>
             <tbody>
               {readout.rows.map(({ labels, values }, index) => (
-                <tr key={index} data-selected={((bar || sharedPeriod) && activeSelection?.itemIndex === index
-                  || numericSelection && values.some(({point}) => point && isSelectedPoint(point))) || undefined}>
+                <tr key={index} data-selected={values.some(({point}) => point && isSelectedPoint(point)) || undefined}>
                   {labels.map((label, column) => <td key={column} data-numeric={column >= readout.labelColumns}>{label}</td>)}
                   {values.map(({ value, point }, column) => {
                     const cell = chartNumber(value);
                     return <td key={labels.length + column} data-numeric>
                       {node.select && point
                         ? <Button variant="quiet" className="chart-data-point"
-                          aria-pressed={bar || sharedPeriod || numericSelection ? isSelectedPoint(point) : undefined}
+                          aria-pressed={isSelectedPoint(point)}
                           aria-label={`选择 ${labels.join(" · ")} · ${readout.columns[labels.length + column]} ${cell}`}
                           onClick={() => selectPoint(point)}>{cell}</Button>
                         : cell}
@@ -1014,7 +1022,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         <TrendComparison {...comparison} insight={<FigureInsight />} palette={style && [styledPalette[comparison.highIndex] ?? colors.line, styledPalette[1-comparison.highIndex] ?? colors.line]} title={title ?? "双系列对比"}
           actions={<FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen} copy={copy} toggle={() => setReadoutOpen(open => !open)} />}
           onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
-      ) : annual ? (
+      ) : dynamicPlotEmpty ? <p role="status" className="panel-note">当前参数下暂无可绘制的数据。</p>
+      : annual ? (
         <div className="annual-plot">
           <div className="panel-chart-axis">{axisNames(node).y}</div>
           <AnnualTrendChart first={annual.years[0]!} last={annual.years[annual.years.length - 1]!}

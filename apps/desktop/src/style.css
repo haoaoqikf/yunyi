@@ -1741,12 +1741,10 @@ th button {
   letter-spacing: normal;
 }
 .panel-chart[data-chart-kind="bar"] .bar-empty { padding-block: var(--space-5); }
-.panel-chart[data-chart-kind="bar"] .panel-readout tr[data-selected] td,
-.panel-readout[data-numeric-selection] tr[data-selected] td {
+.panel-readout tr[data-selected] td {
   background: var(--figure-surface);
 }
-.panel-chart[data-chart-kind="bar"] .panel-readout [aria-pressed="true"],
-.panel-readout[data-numeric-selection] [aria-pressed="true"] { font-weight: 650; }
+.panel-readout [aria-pressed="true"] { font-weight: 650; }
 .panel-chart[data-chart-kind="bar"] .panel-readout table { table-layout: fixed; }
 .panel-chart[data-chart-kind="bar"] .panel-readout :is(th, td) { overflow-wrap: anywhere; }
 /* 饼、环共用绘图区和独立图例，图例换行也不挪动圆心。 */

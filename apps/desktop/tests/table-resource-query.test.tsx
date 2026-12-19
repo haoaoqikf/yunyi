@@ -41,3 +41,12 @@ it.each(["sheet", "months"] as const)("原表 %s 变化期间及失败后不展�
     id: ref.id, version: 1, sheet: next.sheet, months: change === "months" ? 3 : 2,
   });
 });
+
+it("只有表头时明确说明没有数据行", async () => {
+  const ref: ResourceReference = {id: crypto.randomUUID(), version: 1, kind: "document", name: "空模板.csv"};
+  vi.mocked(call).mockResolvedValue({sheet:0, sheets:["数据"], columns:["地区","金额"],
+    rows:[], truncated:false, filter_note:""});
+  render(<TableResource resource={ref} />);
+  await screen.findByText("这张表只有列名，没有数据行。");
+  expect(screen.getByRole("button", {name:"下载原表"})).toBeTruthy();
+});

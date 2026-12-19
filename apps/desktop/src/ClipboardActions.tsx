@@ -7,7 +7,7 @@ import { Icon } from "./design-system/icons/Icon";
 import "./clipboard-actions.css";
 
 const ignored = "button, img, svg, figure, [hidden], .resource-loading, .resource-missing";
-const block = /^(P|H[1-6]|BLOCKQUOTE|DIV|SECTION|PRE|OL|UL|TABLE|HR)$/;
+const block = /^(P|H[1-6]|BLOCKQUOTE|DIV|SECTION|PRE|OL|UL|DL|DT|DD|TABLE|HR)$/;
 
 function prose(children: Iterable<Node>): string {
   const pieces: string[] = [];
@@ -33,9 +33,13 @@ function prose(children: Iterable<Node>): string {
         pieces.push(Array.from(child.rows, (row) =>
           Array.from(row.cells, (cell) => prose(cell.childNodes)).join("\t")).join("\n"));
       } else if (tag === "UL" || tag === "OL") {
-        const start = child instanceof HTMLOListElement ? child.start : 1;
-        pieces.push(Array.from(child.children, (item, index) => {
-          const bullet = tag === "OL" ? `${start + index}. ` : "• ";
+        const items = Array.from(child.children).filter(item => item.tagName === "LI" && !item.matches(ignored));
+        const ordered = child instanceof HTMLOListElement ? child : null;
+        let ordinal = ordered?.hasAttribute("start") ? ordered.start : ordered?.reversed ? items.length : 1;
+        pieces.push(items.map(item => {
+          if (ordered && item instanceof HTMLLIElement && item.hasAttribute("value")) ordinal = item.value;
+          const bullet = ordered ? `${ordinal}. ` : "• ";
+          ordinal += ordered?.reversed ? -1 : 1;
           return bullet + prose(item.childNodes).replace(/\n/g, "\n   ");
         }).join("\n"));
       } else {
@@ -63,7 +67,11 @@ export function MessageCopy({ author }: { author: "user" | "assistant" }) {
   const ref = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const [status, setStatus] = useState("");
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const attempt = useRef(0);
+  useEffect(() => () => {
+    attempt.current++;
+    window.clearTimeout(timer.current);
+  }, []);
   async function copy() {
     const message = ref.current?.closest<HTMLElement>("article[data-author]");
     if (!message) return;
@@ -71,14 +79,17 @@ export function MessageCopy({ author }: { author: "user" | "assistant" }) {
     const value = Array.from(message.querySelectorAll<HTMLElement>("[data-message-copy-body]"), node =>
       author === "user" ? (node.textContent ?? "") : prose(node.childNodes),
     ).filter(text => text.trim()).join("\n\n");
+    const current = ++attempt.current;
     window.clearTimeout(timer.current);
     if (!value) {
       setStatus("没有可复制的正文");
     } else {
       try {
         await writeClipboard(value);
+        if (current !== attempt.current) return;
         setStatus("已复制");
       } catch {
+        if (current !== attempt.current) return;
         setStatus("复制失败");
       }
     }

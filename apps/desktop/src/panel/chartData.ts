@@ -58,21 +58,26 @@ interface ChartData {
   truncated: boolean;
 }
 
-function sequenceValues(sequence: PanelSequence, scope: Scope): Value[] {
+function sequenceCoordinates(sequence: PanelSequence, scope: Scope): number[] {
   const end = evaluate(
     typeof sequence.to === "number" ? sequence.to : sequence.to.ast ?? sequence.to,
     scope,
   );
-  if (typeof end !== "number" || !Number.isFinite(end)) return [];
-  const values: Value[] = [];
-  for (let index = 0; index <= MAX_POINTS; index++) {
-    const x = sequence.from + index * sequence.step;
-    if (sequence.step > 0 && x > end + 1e-9) break;
-    if (sequence.step < 0 && x < end - 1e-9) break;
-    const value = evaluate(sequence.ast, { ...scope, [sequence.each]: x });
-    values.push(typeof value === "number" && Number.isFinite(value) ? value : null);
+  if (typeof end !== "number" || !Number.isFinite(end) || sequence.step === 0) return [];
+  // Use the actual decimal bounds; a fixed absolute epsilon extends a tiny
+  // requested interval by many extra points and can trigger false truncation.
+  const { steps: [start, stop, step], decode } = amounts([sequence.from, end, sequence.step]);
+  const values: number[] = [];
+  for (let index = 0, x = start; index <= MAX_POINTS; index++, x += step) {
+    if (step > 0n ? x > stop : x < stop) break;
+    values.push(decode(x));
   }
   return values;
+}
+
+function evaluateSequenceAt(sequence: PanelSequence, scope: Scope, coordinate: number): Value {
+  const value = evaluate(sequence.ast, { ...scope, [sequence.each]: coordinate });
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function sequenceLabel(value: number) {
@@ -249,29 +254,29 @@ export function buildChartData(node: ChartNode, scope: Scope): ChartData {
       !!series.values && !Array.isArray(series.values),
   );
   if (sequences.length) {
-    const first = sequences[0].values;
-    const samples = sequenceValues(first, scope);
-    const length = Math.min(MAX_POINTS, samples.length);
+    const samples = sequenceCoordinates(sequences[0].values, scope);
+    const coordinates = samples.slice(0, MAX_POINTS);
+    const truncated = samples.length > MAX_POINTS;
     // 声明式数列来自同一 x 值域，保留实际横坐标而非按字符串排序。
     if (node.kind === "line" || node.kind === "area") {
-      return { ...empty, mode: "numeric", truncated: samples.length > MAX_POINTS,
-        points: sequences.map((item, index) => ({
+      return { ...empty, mode: "numeric", truncated,
+        points: sequences.map((item) => ({
           label: item.label,
           unit: item.unit,
-          values: (index === 0 ? samples : sequenceValues(item.values, scope)).slice(0, length)
-            .map((value, i) => [first.from + i * first.step, value]),
+          values: coordinates.map((x) => [x, evaluateSequenceAt(item.values, scope, x)]),
         })),
       };
     }
+    const shortLabels = coordinates.map(sequenceLabel);
+    const categories = new Set(shortLabels).size < shortLabels.length
+      ? coordinates.map(String) : shortLabels;
     return {
-      ...empty,
-      categories: samples.slice(0, length).map((_, index) => sequenceLabel(first.from + index * first.step)),
-      series: sequences.map((item, index) => ({
+      ...empty, categories, truncated,
+      series: sequences.map((item) => ({
         label: item.label,
         unit: item.unit,
-        values: (index === 0 ? samples : sequenceValues(item.values, scope)).slice(0, length),
+        values: coordinates.map((x) => evaluateSequenceAt(item.values, scope, x)),
       })),
-      truncated: samples.length > MAX_POINTS,
     };
   }
   return { ...empty, categories: node.categories ?? [], series: node.series.map((series) => ({

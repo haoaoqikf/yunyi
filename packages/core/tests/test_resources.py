@@ -76,6 +76,30 @@ def test_same_source_gets_new_version_and_keeps_old_content(tmp_path):
     assert third["version"] == 2
 
 
+def test_relabeling_saved_file_keeps_original_history_label(tmp_path):
+    resources = Resources(Store(tmp_path / "data"))
+    file = tmp_path / "图.pdf"
+    file.write_bytes(b"%PDF example")
+    first = resources.register_path(file, workdir=tmp_path, name="原参考")
+    renamed = resources.register_path(file, workdir=tmp_path, name="对照报告")
+    same = resources.register_path(file, workdir=tmp_path, name="对照报告")
+    assert first["id"] == renamed["id"]
+    assert (first["version"], renamed["version"], same["version"]) == (1, 2, 2)
+    assert resources.metadata(first["id"], 1)["name"] == "原参考"
+    assert resources.metadata(first["id"], 2)["name"] == "对照报告"
+    assert renamed["kind"] == "pdf"
+    assert resources.read(first["id"], 2) == file.read_bytes()
+
+
+def test_file_card_preserves_unknown_and_exact_byte_size():
+    from yunyi_core.surfaces import payload_of
+
+    file = {"name": "交付.txt", "path": "交付.txt"}
+    assert "size" not in payload_of("file", file)
+    assert payload_of("file", {**file, "size": 0})["size"] == 0
+    assert payload_of("file", {**file, "size": 1536})["size"] == 1536
+
+
 def test_resource_survives_restart(tmp_path):
     first = Resources(Store(tmp_path)).register(b"persisted", "note.md", source="user")
     reopened = Resources(Store(tmp_path))

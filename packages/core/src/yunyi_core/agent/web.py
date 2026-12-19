@@ -83,8 +83,13 @@ class BatchEvidence:
                 self.read.add(url)
             else:
                 status = row.get("status")
-                reason = status if status in ("dns", "timeout", "denied", "rate-limited") else "other"
-                if reason != "other" or url not in self.missing:
+                if status in ("deferred", "same-host-deferred"):
+                    reason = "deferred"
+                else:
+                    reason = status if status in ("dns", "timeout", "denied", "rate-limited", "unsupported-content") else "other"
+                # A later scheduling decision is not a better explanation
+                # than a concrete failure already observed for this page.
+                if reason not in ("deferred", "other") or self.missing.get(url) in (None, "deferred", "other"):
                     self.missing[url] = reason
 
     @property

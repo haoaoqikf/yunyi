@@ -36,8 +36,9 @@ export function DiagramViewport({label, children, flow}: {
   }, []);
   return <>
     {overflow && <p className="diagram-scroll-hint" aria-hidden="true">↔ 左右滚动查看</p>}
-    <div ref={viewport} className={flow ? "diagram-viewport flow-viewport" : "diagram-viewport"} tabIndex={0}
-      aria-label={`${label}图形；图较大时可滚动查看`}
+    <div ref={viewport} className={flow ? "diagram-viewport flow-viewport" : "diagram-viewport"} tabIndex={overflow ? 0 : undefined}
+      role={overflow ? "region" : undefined}
+      aria-label={overflow ? `${label}图形；可左右滚动查看` : undefined}
       data-flow-layout={flow?.layout} data-flow-stream={flow?.streaming ? "true" : undefined}>
       {children}
     </div>

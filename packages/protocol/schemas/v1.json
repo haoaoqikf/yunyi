@@ -1957,6 +1957,8 @@
             "timeout": { "type": "integer", "minimum": 1 },
             "denied": { "type": "integer", "minimum": 1 },
             "rate-limited": { "type": "integer", "minimum": 1 },
+            "unsupported-content": { "type": "integer", "minimum": 1 },
+            "deferred": { "type": "integer", "minimum": 1 },
             "other": { "type": "integer", "minimum": 1 }
           }
         }

@@ -107,7 +107,7 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
   function change(key: keyof CsvSelection, value: string) {
     const next = { ...fields, [key]: value };
     if (key === "value" && !value) Object.assign(next, { group: "", subtract: "", target: "", bucket: "" });
-    if (key === "filter" && !value) next.equals = "";
+    if (key === "filter" && value !== fields.filter) next.equals = "";
     if (key === "group" && !value) next.bucket = "";
     if (key === "bucket" && value) Object.assign(next, { subtract: "", target: "" });
     if (!eligible(next)) next.currencyUnit = "";
@@ -156,6 +156,7 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
         </label>}
       </fieldset>
       <div><Button type="submit" disabled={busy || columns.length === 0 || unchanged}>应用</Button>
+        {!unchanged && <Button type="button" variant="quiet" disabled={busy} onClick={() => setEdit(undefined)}>放弃未应用修改</Button>}
         {busy && <small role="status">正在计算…</small>}
       </div>
     </form>
@@ -172,14 +173,14 @@ export function EvidenceDetails({ snapshot, rowKey, onOpen }: {
 }) {
   const selected = rowKey ? snapshot.rows.find(row => row.key === rowKey) : undefined;
   const occurrences = selected ? selected.evidence
-    : rowKey && snapshot.domain !== "csv" ? []
+    : rowKey ? []
     : [...(snapshot.evidence ?? []), ...snapshot.rows.flatMap(row => row.evidence), ...(snapshot.audit ?? [])];
   const items = new Map(occurrences.map(entry => [
     JSON.stringify([entry.label, entry.locator, entry.page, entry.resource?.id, entry.resource?.version, entry.excerpt]), entry,
   ] as const));
   return <section className="structured-evidence" aria-label="当前分析依据" data-task-version={snapshot.version}>
     <p>当前分析 · 第 {snapshot.version} 版</p>
-    {items.size === 0 && <p>尚无可查看的依据。</p>}
+    {items.size === 0 && <p>{rowKey && !selected ? "当前结果中没有这条记录，可改选一行或查看整份依据。" : "尚无可查看的依据。"}</p>}
     {Array.from(items, ([key, entry]) => <Disclosure key={key} label={<><strong>{entry.label}</strong><span>{entry.locator}{entry.sha256 && !entry.locator.includes(entry.sha256.slice(0, 8)) ? ` · ${entry.sha256.slice(0, 8)}` : ""}</span></>}>
       {entry.excerpt && <p>{entry.excerpt}</p>}
       {entry.resource && <Button variant="quiet" onClick={() => onOpen(entry)}>打开对应原件</Button>}

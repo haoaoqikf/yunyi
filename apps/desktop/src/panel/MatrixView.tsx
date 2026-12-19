@@ -23,10 +23,9 @@ export function MatrixView({node}: {node: Extract<PanelNode, {type: "matrix"}>})
   for (const [row, column, label, category] of node.cells) entries[row - 1]?.set(column, {label, category});
   const groups = [...new Set(node.cells.flatMap(cell => cell[3] ? [cell[3]] : []))];
   const categoryIndices = new Map(groups.map((group, index) => [group, index]));
-  const showCategoryCodes = groups.length > 4;
-  const categoryCode = (index: number) => showCategoryCodes
-    ? <span aria-hidden="true" className="matrix-category-code" data-code={index + 1} /> : null;
-  return <div ref={frame} className="matrix-frame">
+  const categoryCode = (index: number) =>
+    <span aria-hidden="true" className="matrix-category-code" data-code={index + 1} />;
+  return <div ref={frame} className="matrix-frame" data-category-codes={groups.length <= 4 ? "forced" : undefined}>
     {!fits && !preview ? <p className="matrix-summary">{node.rows} 行 × {node.columns} 列 · 打开预览查看完整布局</p> :
       <>
         <div className="matrix-meta">

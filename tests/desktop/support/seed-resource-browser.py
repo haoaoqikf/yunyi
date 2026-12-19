@@ -1,10 +1,12 @@
 """Isolated real-core fixtures for the browser resource acceptance suite."""
 
+import io
 import json
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from zipfile import ZipFile
 
 from runpy import run_path
 
@@ -102,6 +104,11 @@ missing = resources.register(png_bytes(12, 8), "temporarily-missing.png", kind="
 reply("暂时找不到的图片。", (missing,))
 file = resources.root / missing["id"] / "1.bin"
 file.rename(file.with_suffix(".saved"))
+archive_bytes = io.BytesIO()
+with ZipFile(archive_bytes, "w") as handle:
+    handle.writestr("note.txt", "有原样保留的交付文件。")
+archive = resources.register(archive_bytes.getvalue(), "delivery.zip", kind="document")
+reply("压缩包原件如下。", (archive,))
 document = resources.register("# 验收文档\n\n完整正文。\n\n[文档里的外链](https://example.test/note-source)".encode(), "note.md", kind="document")
 reply("暂时找不到的 Markdown 文档。", (document,))
 doc_file = resources.root / document["id"] / "1.bin"
@@ -131,4 +138,4 @@ if shutil.which("ffmpeg"):
         video_ok = True
 
 reply("查看 [外部验收链接](https://example.test/yunyi-resource-audit)。")
-print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"], "broken_pdf": broken_pdf["id"], "pdf": pdf["id"], "video": video_ok, "citation": citation_ref["id"]}))
+print(json.dumps({"image": image["id"], "missing": missing["id"], "document": document["id"], "demo": demo["id"], "wide": wide["id"], "web": web["id"], "broken_pdf": broken_pdf["id"], "pdf": pdf["id"], "video": video_ok, "citation": citation_ref["id"], "archive": archive["id"]}))

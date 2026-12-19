@@ -86,10 +86,13 @@ export function SortableTable({
   rows: string[][];
   onSelect?: (row: string[]) => void;
 }) {
-  const [sort, setSort] = useState<{
+  const columnsKey = JSON.stringify(columns);
+  const [selection, setSort] = useState<{
+    columnsKey: string;
     column: number;
     descending: boolean;
   } | null>(null);
+  const sort = selection?.columnsKey === columnsKey ? selection : null;
   const numeric = useMemo(() => tableNumericColumns(columns, rows), [columns, rows]);
   const prose = useMemo(() => columns.map((_, column) =>
     rows.some(row => (row[column]?.trim().length ?? 0) >= 36)), [columns, rows]);
@@ -134,7 +137,8 @@ export function SortableTable({
   }, [compact, Boolean(onSelect)]);
 
   function toggleSort(index: number) {
-    setSort(current => ({column:index, descending:current?.column === index && !current.descending}));
+    setSort(current => ({columnsKey, column:index,
+      descending:current?.columnsKey === columnsKey && current.column === index && !current.descending}));
   }
   // 说明列优先；数值列比普通短文本多保留一些空间给字段名、单位和排序图标。
   const weights = prose.map((isProse, column) => isProse ? 2.7 : numeric[column] ? 1.35 : 1);

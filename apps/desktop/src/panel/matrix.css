@@ -73,6 +73,9 @@
 .matrix-category-code::after { content: attr(data-code); }
 .coordinate-matrix .matrix-category-code { display: block; }
 .matrix-legend .matrix-category-code { display: inline-block; margin-inline-end: var(--space-1); }
+@media (forced-colors: none) {
+  .matrix-frame[data-category-codes="forced"] .matrix-category-code { display: none; }
+}
 @media (forced-colors: active) {
   .coordinate-matrix td[data-filled], .matrix-legend li { background: Canvas; border-color: ButtonText; }
 }

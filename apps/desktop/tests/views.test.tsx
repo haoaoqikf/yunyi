@@ -150,3 +150,17 @@ it("高影响确认展示确切内容并只转发选择", () => {
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
   expect(act).toHaveBeenCalledExactlyOnceWith("choose_1");
 });
+
+it("文件卡区分未知与真正的零，较大文件保留精确字节数", () => {
+  const card = (size?: number) => <SurfaceHost
+    surface={surface("file", { name: "交付.txt", state: "就绪", ...(size === undefined ? {} : {size}) })}
+    act={noop} busy={false} />;
+  const view = render(card());
+  expect(screen.queryByText("0 字节")).toBeNull();
+  view.rerender(card(0));
+  expect(screen.getByText("0 字节")).toBeTruthy();
+  view.rerender(card(1536));
+  const size = screen.getByText("1.5 KiB");
+  expect(size.getAttribute("title")).toBe("1,536 字节");
+  expect(size.getAttribute("aria-label")).toBe("1,536 字节");
+});

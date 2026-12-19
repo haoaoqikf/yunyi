@@ -98,9 +98,13 @@ async function suggestions(page, { calls, data, events, python }) {
     assert.match(await readFailure.innerText(), /仍显示上次记录/);
     assert(await task.getByRole("button", {name:"停止计划",exact:true}).isDisabled(),
       "只读旧快照期间不可停止计划");
+    await readFailure.getByRole("button",{name:"重试读取",exact:true}).waitFor();
+    await businessShot(page,"T04","history-retry");
   } finally {
     await page.evaluate(() => window.__resumeBackgroundReads());
   }
+  const retryRead = readFailure.getByRole("button",{name:"重试读取",exact:true});
+  if (await retryRead.isVisible()) await retryRead.click();
   await readFailure.waitFor({state:"hidden"});
   assert(await task.getByText(/当前使用率：77%；阈值：90%/).isVisible());
   assert(await task.getByRole("button", {name:"停止计划",exact:true}).isEnabled());

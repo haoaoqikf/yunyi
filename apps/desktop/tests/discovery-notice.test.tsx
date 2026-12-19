@@ -76,3 +76,21 @@ it("小卡十秒收起，鼠标停留或键盘聚焦时不抢走操作", () => {
   act(() => vi.advanceTimersByTime(1));
   expect(dismiss).toHaveBeenCalledOnce();
 });
+
+it("切到其他应用时隐藏提示，回来继续展示尚未关闭的推荐", () => {
+  const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const {result} = renderHook(() => useDiscoveryNotice([one], true, false));
+  expect(result.current.items).toEqual([one]);
+  focused.mockReturnValue(false);
+  act(() => window.dispatchEvent(new Event("blur")));
+  expect(result.current.items).toEqual([]);
+  focused.mockReturnValue(true);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(result.current.items).toEqual([one]);
+  act(() => result.current.close());
+  focused.mockReturnValue(false);
+  act(() => window.dispatchEvent(new Event("blur")));
+  focused.mockReturnValue(true);
+  act(() => window.dispatchEvent(new Event("focus")));
+  expect(result.current.items).toEqual([]);
+});

@@ -36,6 +36,26 @@ export function asksForAnswerAndSource(text:string) {
     && /打开|放在|放到|一起看|一起对照|同屏|并排/.test(text);
 }
 
+function linkedUrls(text: string) {
+  return [...new Set(Array.from(
+    text.matchAll(/https?:\/\/[^\s<>“”"。，！？？」】）〉》]+/gi),
+    ([raw]) => {
+      if (raw.length > 2052) return "";
+      let url = raw.replace(/\.+$/, "");
+      // Sentence / Markdown delimiters are outside the address; a balanced
+      // parenthesized path (or bracketed IPv6 host) belongs to the address.
+      while (/[)\]]$/.test(url)) {
+        const closer = url.at(-1);
+        const opener = closer === ")" ? "(" : "[";
+        const depth = Array.from(url).reduce((n, ch) => n + (ch === opener ? 1 : ch === closer ? -1 : 0), 0);
+        if (depth >= 0) break;
+        url = url.slice(0, -1).replace(/\.+$/, "");
+      }
+      return url;
+    },
+  ).filter(value => webUrl(value)))];
+}
+
 export function contentCommand(input:string) {
   const text = input.trim();
   // Reject quotes, examples, questions about mechanics, and commands with a
@@ -45,8 +65,7 @@ export function contentCommand(input:string) {
       || /(?:然后|并且|并|顺便|再)(?:帮我|把它)?\s*(?:下载|导出|写入|生成|创建|覆盖|执行)/.test(text))
     return null;
   if (/外部浏览器|系统浏览器/.test(text)) return null; // Existing explicit toolbar action remains available.
-  const urls = [...text.matchAll(/https?:\/\/[^\s<>“”"。，！？」]+/gi)]
-    .map(entry => entry[0].replace(/[).\]]+$/, "")).filter(value => webUrl(value));
+  const urls = linkedUrls(text);
   if (urls.length > 1) return null;
   const url = urls[0];
   const source = /(?:原文|原始(?:文档|文件))/.test(text);
@@ -83,8 +102,7 @@ export function contextualSources(messages: ChatMessage[], selected?: number): S
       if (!refs.has(key)) refs.set(key, {target:{kind:"resource", resource},label:resource.name,source:message.id});
     }
   }
-  const urls = new Set((recent.body.match(/https?:\/\/[^\s<>“”"。，！？」)\]]+/gi) ?? [])
-    .map(url => url.replace(/[.)\]]+$/, "")).filter(url => webUrl(url)));
+  const urls = linkedUrls(recent.body);
   return [...refs.values(), ...Array.from(urls, url => ({target:{kind:"web" as const,url},label:url,source:recent.id}))];
 }
 
@@ -95,9 +113,15 @@ export function contextualTarget(command: NonNullable<ReturnType<typeof contentC
   const refs = [...(recent?.resources ?? []), ...(messages.find(m=>m.id === recent?.reply_to)?.resources ?? [])];
   if (command.kind !== "source" && command.recent && current?.kind === "resource" && matches(current.resource,command.kind))
     return {kind:"resource",id:current.resource.id,version:current.resource.version};
-  const named = [...new Map(messages.flatMap(message=>message.resources ?? [])
+  const namedRefs = (resources: ResourceReference[]) => [...new Map(resources
     .filter(ref=>matches(ref,command.kind) && command.text.toLocaleLowerCase().includes(ref.name.toLocaleLowerCase()))
     .map(ref=>[ref.id+"/"+ref.version,ref])).values()];
+  const allNamed = namedRefs(messages.flatMap(message=>message.resources ?? []));
+  // The open result owns its own revision. Repeated generations of the same
+  // resource should not make an explicit filename unusable within that result.
+  const here = namedRefs(refs);
+  const sameResource = allNamed.every(ref => ref.id === here[0]?.id);
+  const named = here.length === 1 && sameResource ? here : allNamed;
   if (named.length === 1) return {kind:"resource",id:named[0].id,version:named[0].version};
   if (named.length > 1 || !command.recent) return undefined;
   if (command.kind === "source") {
@@ -109,7 +133,7 @@ export function contextualTarget(command: NonNullable<ReturnType<typeof contentC
   }
   const targets = [...new Map(refs.filter(r=>matches(r,command.kind)).map(r=>[r.id+"/"+r.version,r])).values()];
   const urls = command.kind === "web" && !targets.length
-    ? [...new Set(recent?.body.match(/https?:\/\/[^\s<>“”"。，！？」)\]]+/gi) ?? [])].filter(value=>webUrl(value)) : [];
+    ? linkedUrls(recent?.body ?? "") : [];
   if (targets.length === 1 && !urls.length) return {kind:"resource",id:targets[0].id,version:targets[0].version};
   if (urls.length === 1 && recent && !targets.length) return {kind:"web",url:urls[0],source:recent.id};
   return undefined;
@@ -121,12 +145,12 @@ export const initialLayout: PreviewLayout = {placement:"temporary",share:48};
 
 export function layoutCommand(text:string): LayoutEdit | undefined {
   text = text.trim().replace(/[。！!]$/, "");
-  if (!text || hasAdditionalWork(text) || /^(?:为什么|怎么|如何|假如|能否|不要|例子|比如)|(?:打开|查看|调出).*?(?:网页|文件|表格)/.test(text)) return;
+  if (!text || /[?？]/.test(text) || hasAdditionalWork(text) || /^(?:为什么|怎么|如何|假如|能否|不要|例子|比如)|(?:打开|查看|调出).*?(?:网页|文件|表格)/.test(text)) return;
   if (/恢复(?:刚才|之前|上次)?(?:的)?布局|撤销(?:刚才的)?布局(?:调整)?/.test(text)) return "undo";
   if (/只看(?:这个|该)?(?:网页|预览|原文)|(?:网页|预览|原文)(?:用|改为|改成)?全(?:宽|屏)/.test(text)) return "temporary";
   if (below.test(text) || /(?:放|挪|移)到下面|上下(?:排列|排布)/.test(text)) return "stack";
   // A request to compare data or open a comparison chart is not a layout edit.
-  if (!/[?？]/.test(text) && !/^(?:请(?:帮我)?|帮我)?\s*(?:展开|打开|查看|生成|绘制|分析|比较|对比)/.test(text)
+  if (!/^(?:请(?:帮我)?|帮我)?\s*(?:展开|打开|查看|生成|绘制|分析|比较|对比)/.test(text)
       && /并排|放在(?:旁边|右边)|一边.*一边|^(?:一起|同时|对照)看$/.test(text)) return "compare";
   const delta = /(?:大|宽|高|放大|拉宽|拉高)(?:一?点|一些)?$/.test(text) ? "wider"
     : /(?:小|窄|矮|缩小|缩窄|收窄)(?:一?点|一些)?$/.test(text) ? "narrower" : undefined;
@@ -152,7 +176,7 @@ export function needsLayoutPlanner(text:string) {
 
 export function externalContentCommand(text:string) {
   if (!/^(?:请(?:帮我)?|帮我)?\s*(?:(?:用|在)(?:系统|默认|外部)浏览器(?:中)?\s*打开|打开.+(?:在|用)(?:系统|默认|外部)浏览器)/.test(text.trim())) return null;
-  const urls = (text.match(/https?:\/\/[^\s<>“”"。，！？」)\]]+/gi) ?? []).filter(value=>webUrl(value));
+  const urls = linkedUrls(text);
   return {url:urls.length === 1 ? urls[0] : undefined,ambiguous:urls.length > 1};
 }
 

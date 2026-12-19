@@ -213,3 +213,17 @@ def test_explicit_next_read_recovers_one_temporary_timeout_without_repeating_den
         }
         assert f"]({good})" in answer["body"] and f"]({slow})" in answer["body"]
         assert len(provider.requests) == 4
+
+
+def test_summary_distinguishes_deferred_and_unsupported_without_replacing_known_failure():
+    evidence = web.BatchEvidence()
+    evidence.observe_batch([
+        {"url": "https://example.com/missing", "status": "unsupported-content"},
+        {"url": "https://example.org/denied", "status": "denied"},
+        {"url": "https://example.org/denied", "status": "deferred"},
+        {"url": "https://example.net/queued", "status": "same-host-deferred"},
+        {"url": "https://example.edu/first", "status": "read", "content": "已核实的正文"},
+    ])
+    assert evidence.summary() == {
+        "verified": 1, "unavailable": 3, "reasons": {"unsupported-content": 1, "denied": 1, "deferred": 1},
+    }

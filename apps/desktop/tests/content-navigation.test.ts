@@ -66,3 +66,24 @@ describe("in-app content navigation",()=>{
     expect(editLayout({placement:"stack",share:65},"wider")).toEqual({placement:"stack",share:66});
   });
 });
+
+it("保留网页地址内部的小括号，仅剔除句子和 Markdown 的外括号", () => {
+  const url = "https://example.org/spec_(guide)";
+  expect(contentCommand(`打开（${url}）`)?.url).toBe(url);
+  expect(contextualTarget(contentCommand("查看原文")!,[{...answer,body:`参见 [指南](${url})。`}]))
+    .toEqual({kind:"web",url,source:10});
+});
+it("按文件名打开当前结果引用的版本，同名无关资源仍保留选项", () => {
+  const original = {id:"doc",kind:"pdf",version:1,name:"核对.pdf"} as const;
+  const current = {...original,version:2};
+  const command = contentCommand("打开核对.pdf")!;
+  const withVersions = [{...answer,resources:[original]},{...answer,id:11,resources:[current]}];
+  expect(contextualTarget(command,withVersions,undefined,11)).toEqual({kind:"resource",id:"doc",version:2});
+  expect(contextualTarget(command,[...withVersions,{...answer,id:12,resources:[{...current,id:"other"}]}],undefined,11)).toBeUndefined();
+});
+it("带问号的布局询问不直接改变打开的页面", () => {
+  expect(layoutCommand("网页能不能宽一点？")).toBeUndefined();
+  expect(layoutCommand("把网页挪到下面？")).toBeUndefined();
+  expect(layoutCommand("恢复之前的布局？")).toBeUndefined();
+  expect(layoutCommand("网页宽一点。")).toBe("wider");
+});

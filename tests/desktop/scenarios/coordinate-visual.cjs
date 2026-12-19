@@ -106,8 +106,12 @@ async function coordinateVisual(page) {
   const mixed = await send("给我画一下对照的场地布局，两张图。", "已有座位图可以照看。");
   await mixed.getByRole("button", {name: /跨格施工图\.html/}).waitFor();
   assert.equal(await mixed.locator(".coordinate-matrix").count(),1);
-  assert.equal(await mixed.locator(".matrix-category-code").count(),0,
+  assert.equal(await mixed.locator(".matrix-category-code:visible").count(),0,
     "底色未复用的简单矩阵不增加编号");
+  await page.emulateMedia({forcedColors:"active"});
+  assert(await mixed.locator(".coordinate-matrix .matrix-category-code:visible").count() > 0,
+    "系统强制配色抹去底色后，分类编号仍可见");
+  await page.emulateMedia({forcedColors:"none"});
   assert.match(await mixed.innerText(),/此说明独立成立/);
   assert.doesNotMatch(await mixed.innerText(),/看这张图时/);
   console.log("PASS 超限补图不重跑任务，既有内置图和正文保持；网页真实可打开");

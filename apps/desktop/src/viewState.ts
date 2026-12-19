@@ -5,6 +5,7 @@ export interface ResourceViewState {
   time?: number;
   scroll?: number;
   page?: number;
+  pdfPosition?: {page: number; top: number; left: number};
   zoom?: number;
   webParams?: WebParams;
   sheet?: number;

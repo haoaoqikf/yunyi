@@ -118,3 +118,8 @@
 .background-task > p { padding-inline-start: 0; }
 .background-task .background-run-action:not(:disabled) { color: var(--blue); }
 .background-task h4 { margin: var(--space-2) 0 0; color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+
+.background-full-result {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

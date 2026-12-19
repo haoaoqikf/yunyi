@@ -30,8 +30,26 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onIn
   const heading = useRef<HTMLHeadingElement>(null);
   const { view } = useSurfaceTiming();
   const rowMotion = railRowMotion(view);
+  const pendingDismissal = useRef<{ id: string; candidates: string[] } | null>(null);
+  const rowActions = useRef(new Map<string, HTMLButtonElement>());
+  useLayoutEffect(() => {
+    const dismissed = pendingDismissal.current;
+    if (!dismissed || items.some(item => item.id === dismissed.id)) return;
+    pendingDismissal.current = null;
+    if (document.activeElement !== document.body && document.activeElement !== heading.current &&
+      !(document.activeElement instanceof HTMLElement && document.activeElement.closest("[data-discovery-item]")?.getAttribute("data-discovery-item") === dismissed.id)) return;
+    const next = dismissed.candidates.map(id => rowActions.current.get(id)).find(button => button && !button.disabled);
+    (next ?? heading.current)?.focus({ preventScroll: true });
+  }, [items, busy]);
   function dismiss(id?: string) {
-    heading.current?.focus({ preventScroll: true });
+    if (id !== undefined) {
+      const ordered = groups.flatMap(({ kind }) => items.filter(item => item.kind === kind).map(item => item.id));
+      const index = ordered.indexOf(id);
+      pendingDismissal.current = { id, candidates: [...ordered.slice(index + 1), ...ordered.slice(0, index).reverse()] };
+    } else {
+      pendingDismissal.current = null;
+      heading.current?.focus({ preventScroll: true });
+    }
     onDismiss(id);
   }
   return (
@@ -67,6 +85,7 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onIn
                 </Button>
                 <div className="discovery-secondary">
                   <Button variant="quiet" className="discovery-ignore" aria-label={`查看发现：${item.title}`} data-discovery-inspect={item.id}
+                    ref={node => { if (node) rowActions.current.set(item.id, node); else rowActions.current.delete(item.id); }}
                     onClick={() => onInspect(item.id)}>详情</Button>
                   <Button variant="quiet" className="discovery-ignore" disabled={busy}
                     aria-label={`忽略：${item.title}`} onClick={() => dismiss(item.id)}>忽略</Button>
@@ -88,6 +107,7 @@ export function DiscoveryDetail({item, draftBlocked, onChoose, onSource}: {
   onSource: (url: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const published = dateLabel(item?.source?.time);
   useLayoutEffect(() => { heading.current?.focus({preventScroll:true}); },[item?.id]);
   return <section className="workspace-utility" aria-label="发现详情">
     <div className="utility-reading discovery-detail">
@@ -96,6 +116,7 @@ export function DiscoveryDetail({item, draftBlocked, onChoose, onSource}: {
       {item && <>
         <p>{item.reason}</p>
         {item.evidence && <div className="discovery-detail-evidence"><h3>依据</h3><p>{item.evidence}</p></div>}
+        {item.source && published && <p className="utility-kicker">来源日期：<time dateTime={item.source.time}>{published}</time></p>}
         {item.source?.url && <Button variant="quiet" type="button" onClick={() => onSource(item.source!.url!)}>
           查看来源 · {item.source.label}
         </Button>}

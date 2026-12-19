@@ -53,3 +53,24 @@ describe("矩形树图层级小计", () => {
     expect(data.treeReadout.find(row => row.path === "分层总计 / 小计 / 补差甲")?.value).toBe(0.5);
   });
 });
+
+function sequence(kind: "line" | "bar", from: number, to: number, step: number) {
+  const node: ChartNode = {
+    type: "chart", kind, x: { label: "横轴" },
+    series: [{ label: "观测", values: { from, to, step, each:"x", expr:"x", ast:["v","x"] } }],
+  };
+  return buildChartData(node, {});
+}
+
+describe("声明式图表采样", () => {
+  it("窄区间在真实终点结束，双向采样保留精确端点", () => {
+    expect(sequence("line", 0, 2e-10, 1e-10).points[0].values).toEqual([[0,0],[1e-10,1e-10],[2e-10,2e-10]]);
+    expect(sequence("line", .3, .1, -.1).points[0].values).toEqual([[.3,.3],[.2,.2],[.1,.1]]);
+    expect(sequence("line", .1, .3, .1).points[0].values).toEqual([[.1,.1],[.2,.2],[.3,.3]]);
+  });
+
+  it("柱状图的横轴在简写发生碰撞时保留不同的真实坐标", () => {
+    expect(sequence("bar", 1.00000001, 1.00000003, .00000001).categories)
+      .toEqual(["1.00000001", "1.00000002", "1.00000003"]);
+  });
+});

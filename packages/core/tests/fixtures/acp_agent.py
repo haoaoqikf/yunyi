@@ -17,6 +17,9 @@ for line in sys.stdin:
     if method == "initialize":
         assert req["params"]["protocolVersion"] == 1
         assert "OPENAI_API_KEY" not in os.environ
+        if Path("pause-init").is_file():
+            Path("handshake-started").touch()
+            continue
         send(id=req["id"], result={"protocolVersion": 1, "agentCapabilities": {}})
     elif method == "session/new":
         assert Path(req["params"]["cwd"]).resolve() == Path.cwd()
@@ -72,15 +75,18 @@ for line in sys.stdin:
                 "toolCall": {
                     "toolCallId": "test-write",
                     "title": "写入确认",
-                    "locations": [{"path": "result.txt"}],
+                    "locations": [] if goal == "无详细目标" else [{"path": "result.txt"}],
                 },
-                "options": [
+                "options": [] if goal == "无审批选项" else [
                     {"optionId": "yes", "kind": "allow_once", "name": "允许"},
                     {"optionId": "no", "kind": "reject_once", "name": "拒绝"},
                     {"optionId": "custom-always", "kind": "allow_always", "name": "信任此目录"},
                 ],
             },
         )
+        if goal == "授权中断":
+            time.sleep(0.3)
+            sys.exit(2)
     elif method == "session/cancel":
         if goal != "忽略取消":
             send(id=prompt_id, result={"stopReason": "cancelled"})

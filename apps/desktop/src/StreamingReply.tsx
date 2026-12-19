@@ -461,12 +461,16 @@ const webReasonLabels = {
   timeout: "读取超时",
   denied: "站点拒绝访问",
   "rate-limited": "站点限制访问频率",
+  "unsupported-content": "网页没有可读取的正文",
+  deferred: "本轮未继续读取",
   other: "未完成读取",
 } as const;
 
 export function WebEvidenceStatus({ evidence }: {evidence?: WebEvidence}) {
   if (!evidence || evidence.unavailable < 1) return null;
-  const label = `核实 ${evidence.verified} 个来源，另 ${evidence.unavailable} 个网页未读到`;
+  const label = evidence.verified === 0
+    ? `未核实到来源，${evidence.unavailable} 个网页未读到`
+    : `核实 ${evidence.verified} 个来源，另 ${evidence.unavailable} 个网页未读到`;
   return (
     <Disclosure className="web-evidence-status" label={label} triggerLabel={label}>
       <ul className="web-evidence-reasons" aria-label="未读到的原因">

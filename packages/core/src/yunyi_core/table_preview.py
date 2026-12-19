@@ -73,9 +73,12 @@ def preview(name, raw, sheet=0, months=0):
             reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
             rows, source_rows = [], []
             start_line = 1
-            for row in islice(reader, scan + 2):
-                rows.append(row)
-                source_rows.append(start_line)
+            for row in reader:
+                if row:
+                    rows.append(row)
+                    source_rows.append(start_line)
+                    if len(rows) >= scan + 2:
+                        break
                 start_line = reader.line_num + 1
     except (BadZipFile, InvalidFileException, csv.Error, UnicodeError, ValueError, OSError, KeyError, SyntaxError) as error:
         raise UserError("无法读取此表格，可以下载原文件查看。") from error

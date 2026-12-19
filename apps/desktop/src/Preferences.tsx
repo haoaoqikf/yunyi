@@ -12,6 +12,7 @@ interface Props {
   changeAppearance: (appearance: Appearance) => void;
   settings: SettingsData | null;
   refresh: () => Promise<void>;
+  settingsReadFailed?: boolean;
   /** 本地核心不可用时仍显示上次读到的模型配置与重试入口。 */
   connection: "starting" | "ready" | "offline";
   retry: () => void;
@@ -50,11 +51,11 @@ export default function Preferences(props: Props) {
       <div className="preferences-inner">
         <header className="preferences-heading">
           <h1 ref={title} tabIndex={-1}>设置</h1>
-          <p>调整外观，管理问答模型和编程执行器。</p>
+          <p>调整外观，管理问答模型。</p>
         </header>
         {offline && (
           <p className="notice">
-            <span role="status">{connecting ? "正在连接本地核心…" : "本地核心未连接，显示的是上次读取的模型配置。"}</span>
+            <span role="status">{connecting ? "正在连接本地核心…" : props.settings ? "本地核心未连接，显示的是上次读取的模型配置。" : "本地核心未连接。"}</span>
             <Button className="settings-reconnect"
               aria-disabled={connecting}
               onClick={() => {
@@ -63,6 +64,14 @@ export default function Preferences(props: Props) {
                 props.retry();
               }}>
               重新连接
+            </Button>
+          </p>
+        )}
+        {!offline && props.settingsReadFailed && (
+          <p className="notice">
+            <span role="status">{props.settings ? "模型配置读取失败，当前显示上次读取的配置。" : "模型配置读取失败。"}</span>
+            <Button className="settings-reconnect" onClick={() => void props.refresh().catch(() => {})}>
+              重新读取模型配置
             </Button>
           </p>
         )}
@@ -81,16 +90,14 @@ export default function Preferences(props: Props) {
           </Select>
         </label>
         {props.settings ? (
-          <>
-            <Settings data={props.settings} refresh={props.refresh} disabled={offline} />
-          </>
-        ) : (
+          <Settings data={props.settings} refresh={props.refresh} disabled={offline || props.settingsReadFailed} />
+        ) : !props.settingsReadFailed || offline ? (
           <p className="setting-hint">
             {offline
               ? "还没有读取到模型配置，重新连接后再试。"
               : "正在读取模型配置…"}
           </p>
-        )}
+        ) : null}
       </div>
     </main>
   );

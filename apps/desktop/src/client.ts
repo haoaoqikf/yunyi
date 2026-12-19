@@ -255,7 +255,7 @@ export interface ReplySnapshot extends ReplyContent {
 export interface WebEvidence {
   verified: number;
   unavailable: number;
-  reasons: Partial<Record<"dns" | "timeout" | "denied" | "rate-limited" | "other", number>>;
+  reasons: Partial<Record<"dns" | "timeout" | "denied" | "rate-limited" | "unsupported-content" | "deferred" | "other", number>>;
 }
 
 export type FigureLayoutEdits = {
@@ -346,6 +346,7 @@ export interface Surface {
     granted?: Record<string, number>;
     choices?: string[];
     preview?: string | null;
+    executor?: AcpExecutor | null;
     executor_options?: { id: string; label: string }[] | null;
     capabilities?: { id: string; label: string; description: string; version: number }[];
     tool_name?: string;
