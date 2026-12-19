@@ -1,4 +1,4 @@
-"""真实供应商的浏览器验收入口：仅替换凭据取得方式，不替换模型和工具。"""
+"""真实供应商的浏览器验收入口；命名的联网夹具场景才替换搜索和读取网络。"""
 
 import argparse
 import json
@@ -52,7 +52,7 @@ def report_error(error):
 class SafeDiagnostics(logging.Handler):
     def emit(self, record):
         if record.name == "yunyi_core.agent.web_batch" and re.fullmatch(
-            r"public web (?:foreground|discovery)-(?:search|read) requested=\d+ usable=\d+ finished=\d+ "
+            r"public web (?:foreground|discovery)-(?:search|read|pipeline) requested=\d+ usable=\d+ finished=\d+ "
             r"first_ms=(?:none|\d+) total_ms=\d+", record.getMessage(),
         ):
             print("WEB_BATCH_LIVE " + record.getMessage(), file=sys.stderr, flush=True)
@@ -210,6 +210,39 @@ def install_compact_visual_probe():
 
     runtime.Runtime._agent = agent_for
 
+def install_pipeline_fixture():
+    """Only this named live model test uses deterministic public-page fixtures."""
+    import asyncio
+    from yunyi_core.agent import web
+
+    values = {"blueoak": ("https://example.org/blueoak", 137),
+              "silverbirch": ("https://example.com/silverbirch", 283),
+              "whitepine": ("https://example.net/whitepine", 421)}
+    denied = "https://example.edu/blueoak"
+
+    async def search(query):
+        word = next((name for name in values if name in query.casefold()), "")
+        if not word:
+            return []
+        await asyncio.sleep({"blueoak":.10, "silverbirch":.20, "whitepine":.45}[word])
+        url, _ = values[word]
+        return [{"href": item, "title": word + " public quarterly report", "body": "report index"}
+                for item in ([denied,url] if word == "blueoak" else [url])]
+
+    async def fetch(url):
+        if url == denied:
+            raise web.PublicFetchFailed("fixture refusal", "denied")
+        for name, (link, value) in values.items():
+            if url == link:
+                await asyncio.sleep(.32)
+                return {"url":link, "title":name+" public quarterly report",
+                        "content":f"Isolated fixture official-style quarterly report: {name} had {value} confirmed orders in Q2."}
+        raise web.PublicFetchFailed("fixture missing", "unsupported-content")
+
+    web.search_web = search
+    web.web_fetch = fetch
+
+
 def trace_foreground_web():
     # The real browser uses the unchanged real tools. Log only stage and
     # latency, never queries, URLs, model payloads, or returned text.
@@ -360,6 +393,8 @@ if __name__ == "__main__":
     if os.environ.get("YUNYI_VISUAL_CASE", "").startswith("web-batch-") or os.environ.get("YUNYI_VISUAL_CASE") in ("discovery-live", "discovery-indicator-live"):
         logging.getLogger("yunyi_core.agent.web_batch").setLevel(logging.DEBUG)
 
+    if os.environ.get("YUNYI_VISUAL_CASE") == "web-batch-pipeline-fixture-live":
+        install_pipeline_fixture()
     if os.environ.get("YUNYI_VISUAL_CASE", "").startswith("web-batch-"):
         trace_foreground_web()
 

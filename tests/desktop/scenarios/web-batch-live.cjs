@@ -9,6 +9,21 @@ const series = ["世界银行中国 2022 年现价美元 GDP（逐字给出未�
 const pythonStyle = ["Python PEP 8 Style Guide", "https://peps.python.org/pep-0008/", "python.org"];
 
 async function webBatchLive(page, mode, timeout) {
+  if (mode === "pipeline-fixture") {
+    const editor = page.getByRole("textbox",{name:"消息",exact:true});
+    await editor.fill("这是隔离的网页检索验收，三项都要核对。调用一次 search_web_batch，read_top=true，三条查询分别包含 BlueOak、SilverBirch、WhitePine。仅用实际读到的正文给出每项 Q2 订单数和可点击来源，不猜数。");
+    const start = Date.now();
+    await editor.press("Enter");
+    const answer = page.locator('article[data-author="assistant"][data-status="完成"]').last();
+    await answer.waitFor({timeout});
+    const body = await answer.innerText();
+    for (const value of [137,283,421]) assert(body.includes(String(value)), "须用隔离网页实际证据中的订单数");
+    const links = await answer.locator("a").evaluateAll(nodes => nodes.map(n => n.getAttribute("href")));
+    for (const url of ["https://example.org/blueoak","https://example.com/silverbirch","https://example.net/whitepine"])
+      assert(links.includes(url), "须引用取证结果");
+    console.log("WEB_BATCH_CONTROLLED_LIVE_MODEL", JSON.stringify({wall_ms:Date.now()-start,verified:3}));
+    return;
+  }
   const subjects = [mode === "sources" ? series : pythonStyle, ...other];
   const editor = page.getByRole("textbox", {name:"消息"});
   const article = page.getByRole("region", {name:"当前回答", exact:true})

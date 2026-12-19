@@ -112,7 +112,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
       || /^VISUAL_HTTP (?:request|response=[0-9]{3})$/.test(line)
       || /^VISUAL_POLICY thinking=(?:True|False) explicit_cap=(?:True|False) stream=(?:True|False)$/.test(line)
       || /^WEB_LIVE (?:search_web|web_fetch) (?:start|(?:usable|empty|unavailable) ms=\d+)$/.test(line)
-      || /^WEB_BATCH_LIVE public web (?:foreground|discovery)-(?:search|read) requested=\d+ usable=\d+ finished=\d+ first_ms=(?:none|\d+) total_ms=\d+$/.test(line)
+      || /^WEB_BATCH_LIVE public web (?:foreground|discovery)-(?:search|read|pipeline) requested=\d+ usable=\d+ finished=\d+ first_ms=(?:none|\d+) total_ms=\d+$/.test(line)
       || /^DISCOVERY_LIVE tool=(?:search_web|web_fetch|fetch_world_bank) stage=[A-Za-z]+$/.test(line)
       || /^DISCOVERY_LIVE discovery (?:exploration|intent|rank): [A-Za-z0-9,:-]+$/.test(line)
       || /^VISUAL_PANEL native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+$/.test(line))

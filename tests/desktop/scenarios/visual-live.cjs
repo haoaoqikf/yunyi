@@ -88,7 +88,7 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
 
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead, verifyOnlineWorkspace }) {
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
-  const webBatch = /^web-batch-(sources|search)-live$/.exec(process.env.YUNYI_VISUAL_CASE);
+  const webBatch = /^web-batch-(sources|search|pipeline-fixture)-live$/.exec(process.env.YUNYI_VISUAL_CASE);
   if (process.env.YUNYI_VISUAL_CASE === "automatic-visual-live") return require("./automatic-visual-live.cjs").automaticVisualLive(page, timeout);
   if (webBatch) return require("./web-batch-live.cjs").webBatchLive(page, webBatch[1], timeout);
   if (process.env.YUNYI_VISUAL_CASE === "unified-answer-live") return require("./unified-answer-live.cjs").unifiedAnswerLive(page, timeout);

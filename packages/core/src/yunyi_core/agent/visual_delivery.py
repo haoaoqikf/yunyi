@@ -482,6 +482,10 @@ def received_chart_source(part, url):
         pages = [part.content]
     elif part.tool_name == "read_web_batch" and isinstance(part.content, list):
         pages = [row for row in part.content if isinstance(row, dict) and row.get("status") == "read"]
+    elif part.tool_name == "search_web_batch" and isinstance(part.content, list):
+        pages = [row for group in part.content if isinstance(group, dict) and group.get("status") == "evidence"
+                 and isinstance(group.get("sources"), list)
+                 for row in group["sources"] if isinstance(row, dict) and row.get("status") == "read"]
     else:
         return False
     return any(isinstance(page, dict) and page.get("url") == url

@@ -298,3 +298,123 @@ def test_signed_or_same_host_urls_do_not_start_automatic_reads():
     intro = "请同时读取以下两个公开网址。\n"
     assert not web.explicit_page_reads(intro + "甲：https://example.com/\n乙：https://example.org/a?signature=mock")
     assert not web.explicit_page_reads(intro + "甲：https://example.com/\n乙：https://www.example.com/b")
+
+
+def test_pipeline_reads_early_query_while_other_search_is_waiting(monkeypatch):
+    async def scenario():
+        started_read = asyncio.Event()
+
+        async def search(query):
+            if query == "second subject":
+                await asyncio.wait_for(started_read.wait(), 0.5)
+            return [{"href": "https://fast.example.com/a" if query == "first subject" else "https://later.example.org/b"}]
+
+        async def fetch(url):
+            if "fast." in url:
+                started_read.set()
+            return {"url": url, "content": "Real body in fixture"}
+
+        monkeypatch.setattr(web, "search_web", search)
+        monkeypatch.setattr(web, "web_fetch", fetch)
+        rows = await through_agent("search_web_batch", {"queries":["first subject","second subject"],"read_top":True})
+        assert [page["query_index"] for page in rows[-1]["sources"]] == [1,2]
+        assert [page["status"] for page in rows[-1]["sources"]] == ["read","read"]
+
+    asyncio.run(scenario())
+
+
+def test_pipeline_uses_independent_backup_without_reading_signed_candidate(monkeypatch):
+    async def scenario():
+        seen = []
+        unavailable = "https://example.com/report"
+        alternative = "https://example.org/report"
+
+        async def search(query):
+            return [{"href": unavailable}, {"href":"https://www.example.com/same"},
+                    {"href": "https://signed.example.net/page?token=test"}, {"href": alternative}]
+
+        async def fetch(url):
+            seen.append(url)
+            if url == unavailable:
+                raise web.PublicFetchFailed("fixture refusal", "denied")
+            return {"url":url,"content":"Source with independently readable proof."}
+
+        monkeypatch.setattr(web, "search_web", search)
+        monkeypatch.setattr(web, "web_fetch", fetch)
+        rows = await through_agent("search_web_batch", {"queries":["report"],"read_top":True})
+        assert seen == [unavailable,alternative]
+        assert [page["url"] for page in rows[-1]["sources"]] == [alternative]
+        assert rows[-1]["sources"][0]["status"] == "read"
+
+    asyncio.run(scenario())
+
+
+def test_pipeline_early_stop_for_one_fact_is_opt_in(monkeypatch):
+    async def scenario():
+        stopped = asyncio.Event()
+
+        async def search(query):
+            if query == "slow alternate":
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    stopped.set()
+            return [{"href":"https://example.org/report","title":"Report"}]
+
+        async def fetch(url):
+            return {"url":url,"content":"Independently readable fact."}
+
+        monkeypatch.setattr(web,"READ_GRACE",0.005)
+        monkeypatch.setattr(web,"search_web",search)
+        monkeypatch.setattr(web,"web_fetch",fetch)
+        rows = await asyncio.wait_for(through_agent("search_web_batch", {
+            "queries":["one fact","slow alternate"],"read_top":True,"minimum":1,
+        }),1)
+        assert stopped.is_set()
+        assert rows[1]["status"] == "deferred"
+        assert rows[-1]["sources"][0]["status"] == "read"
+
+    asyncio.run(scenario())
+
+
+def test_same_turn_queries_reuse_success_and_failed_attempt_across_tools(monkeypatch):
+    async def scenario():
+        calls = []
+
+        async def search(query):
+            calls.append(query)
+            if query.casefold().startswith("unavailable"):
+                raise web.ToolFailed("fixture fails")
+            return [{"href": "https://example.com/report"}]
+
+        def respond(history, _):
+            count = sum(isinstance(p, ToolReturnPart) for message in history for p in message.parts)
+            if count == 0:
+                return ModelResponse(parts=[ToolCallPart("search_web_batch", {
+                    "queries":["one fact","unavailable source"],
+                }, "batch")])
+            if count == 1:
+                return ModelResponse(parts=[ToolCallPart("search_web", {"query":"ONE   FACT"}, "solo")])
+            if count == 2:
+                return ModelResponse(parts=[ToolCallPart("search_web_batch", {
+                    "queries":["UNAVAILABLE   SOURCE"],
+                }, "repeat")])
+            return ModelResponse(parts=[TextPart("done")])
+
+        monkeypatch.setattr(web,"search_web",search)
+        await Agent(FunctionModel(respond),capabilities=web.web_capabilities()).run("核对")
+        assert calls == ["one fact","unavailable source"]
+
+    asyncio.run(scenario())
+
+
+def test_chart_reuses_verified_pipeline_body_but_not_search_candidate():
+    from yunyi_core.agent.visual_delivery import received_chart_source
+
+    good, unverified = "https://example.org/verified", "https://example.com/snippet"
+    tool = ToolReturnPart("search_web_batch", [
+        {"status":"found","results":[{"url":unverified,"snippet":"not a source"}]},
+        {"status":"evidence","sources":[{"url":good,"status":"read","content":"Verified body"}]},
+    ], "test")
+    assert received_chart_source(tool, good)
+    assert not received_chart_source(tool, unverified)
