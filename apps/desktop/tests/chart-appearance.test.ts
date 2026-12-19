@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { barOptions } from "../src/design-system/charts/barOptions";
-import { chartColorPicker, readableChartColor } from "../src/design-system/charts/chartAppearance";
+import { chartColorPicker, chartHeatPalette, readableChartColor } from "../src/design-system/charts/chartAppearance";
 import { inkOnChartFill, type ChartColors } from "../src/design-system/charts/theme";
 
 const shade = (strong: string) => ({strong, satin:strong, quiet:strong});
@@ -8,6 +8,9 @@ const byName = {blue:shade("#2255bb"), orange:shade("#bb5522"), teal:shade("#128
 const colors: ChartColors = {
   bars:byName, line:"#2255bb", readingLine:"#366e9f", caption:"#4c5362", canvas:"#ffffff", grid:"#bebebe", surface:"#ffffff",
   ink:"#000000", fontFamily:"sans-serif", fontSize:13, lineHeight:20, forcedColors:false,
+  named:{green:"#218452",red:"#a73b52",yellow:"#956d13",pink:"#a65382",neutral:"#657180"},
+  continuous:["#e7ecf3","#2255bb"], diverging:["#a73b52","#e7ecf3","#128372"],
+  change:{gain:"#128372",loss:"#bb5522"},
   series:Object.values(byName).map(entry=>entry.strong), circular:[], mixedBar:[], treeSwatches:[], stageOutline:"#000000", stages:[],
 };
 
@@ -42,4 +45,19 @@ it("colors a named category independently of order and preserves missing and zer
   expect(point).toMatchObject({value:0,itemStyle:{color:byName.teal.strong,borderWidth:2}});
   expect(reordered.series[0]?.data[0]).toEqual(point);
   expect(reordered.series[0]?.data[2]).toBeNull();
+});
+
+it("uses theme-specific named data colors and still checks their plot contrast", () => {
+  expect(readableChartColor("pink", colors)).toBe(colors.named.pink);
+  const dark = {...colors, surface:"#181b24", named:{...colors.named,pink:"rgb(239, 161, 205)"}};
+  expect(readableChartColor("pink", dark)).toBe(dark.named.pink);
+  expect(readableChartColor("pink", {...dark, forcedColors:true})).toBe(dark.ink);
+  expect(readableChartColor("gray", colors)).toBe(colors.named.neutral);
+});
+
+it("separates magnitude and deviation scales, and keeps both ends with a uniform content color", () => {
+  expect(chartHeatPalette(undefined, colors)).toEqual(colors.continuous);
+  const appearance = {colorScale:"diverging",color:"blue",colorBy:"uniform"} as const;
+  expect(chartHeatPalette(appearance, colors)).toEqual([colors.diverging[0], colors.diverging[1], byName.blue.strong]);
+  expect(chartHeatPalette(appearance, {...colors, forcedColors:true})).toEqual(colors.diverging);
 });

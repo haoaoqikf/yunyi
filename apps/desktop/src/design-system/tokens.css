@@ -1,6 +1,13 @@
 /* CSS 与 Canvas 共用语义色。每种颜色按用途定义，而不是按页面命名。 */
 :root {
   color-scheme: light dark;
+  /* Brand primitives: medium violet lights the material, stronger tones draw the mark. */
+  --cloud-violet-500: #9284c6;
+  --cloud-violet-700: #6c52a3;
+  --cloud-violet-300: #b7a6ef;
+  --brand-ink: light-dark(var(--cloud-violet-700), var(--cloud-violet-300));
+  --brand-light: light-dark(var(--cloud-violet-500), var(--cloud-violet-300));
+  --brand-plaque: color-mix(in srgb, var(--brand-light) 9%, var(--intent-surface));
   /* 空间玻璃：同一光源照亮阅读底板与悬浮交互；模糊只属于输入。 */
   --canvas: light-dark(#f5f6f8, #17191e);
   --ambient-background-light:
@@ -71,6 +78,25 @@
   --data-secondary: light-dark(#687486, #a4aebe);
   --data-tertiary: light-dark(#26725b, #7bc9ad);
   --data-quaternary: light-dark(#8154a7, #c9a6f2);
+  /* Content names are chart marks, independent of system success/warning. */
+  --data-green: light-dark(#278650, #80cb9c);
+  --data-red: light-dark(#b74953, #f098aa);
+  --data-yellow: light-dark(#a47b13, #dfc17a);
+  --data-pink: light-dark(#bc538b, #efa1cd);
+  --data-neutral: light-dark(#636771, #adb3c0);
+  --data-continuous-low: var(--data-grid);
+  --data-continuous-high: var(--data-primary);
+  --data-change-gain: var(--data-bar-teal);
+  --data-change-loss: var(--data-bar-orange);
+  --data-diverging-negative: var(--data-red);
+  --data-diverging-center: var(--data-grid);
+  --data-diverging-positive: var(--data-tertiary);
+  --data-group-blue: var(--data-primary);
+  --data-group-amber: var(--data-yellow);
+  --data-group-neutral: var(--data-neutral);
+  --data-group-teal: var(--data-tertiary);
+  --data-location-point: var(--data-primary);
+  --data-location-cluster: color-mix(in srgb, var(--data-location-point) 10%, var(--figure-surface));
   --data-reading-line: light-dark(#366e9f, #8ec2f6);
   --data-bar-blue: var(--data-primary);
   --data-bar-orange: light-dark(#d86615, #ff9c53);
@@ -186,6 +212,8 @@
 
 @media (forced-colors: active) {
   :root, :root[data-appearance] {
+    --brand-ink: CanvasText;
+    --brand-plaque: Canvas;
     --figure-surface: Canvas;
     --ambient-background: Canvas;
     --glass-input: Canvas;
@@ -208,7 +236,26 @@
     --data-secondary: CanvasText;
     --data-tertiary: LinkText;
     --data-quaternary: CanvasText;
-    --data-reading-line: Highlight;
+    /* Content names are chart marks, independent of system success/warning. */
+  --data-green: light-dark(#278650, #80cb9c);
+  --data-red: light-dark(#b74953, #f098aa);
+  --data-yellow: light-dark(#a47b13, #dfc17a);
+  --data-pink: light-dark(#bc538b, #efa1cd);
+  --data-neutral: light-dark(#636771, #adb3c0);
+  --data-continuous-low: var(--data-grid);
+  --data-continuous-high: var(--data-primary);
+  --data-change-gain: var(--data-bar-teal);
+  --data-change-loss: var(--data-bar-orange);
+  --data-diverging-negative: var(--data-red);
+  --data-diverging-center: var(--data-grid);
+  --data-diverging-positive: var(--data-tertiary);
+  --data-group-blue: var(--data-primary);
+  --data-group-amber: var(--data-yellow);
+  --data-group-neutral: var(--data-neutral);
+  --data-group-teal: var(--data-tertiary);
+  --data-location-point: var(--data-primary);
+  --data-location-cluster: color-mix(in srgb, var(--data-location-point) 10%, var(--figure-surface));
+  --data-reading-line: Highlight;
     --data-bar-orange: CanvasText;
     --data-bar-teal: CanvasText;
     --data-bar-purple: Highlight;

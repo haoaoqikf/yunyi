@@ -42,6 +42,13 @@ function readChartTheme() {
         satin: resolve(`color-mix(in srgb, var(--data-bar-${name}) 84%, var(--figure-surface))`),
         quiet: name === "purple" ? color("--data-bar-purple-quiet") : resolve(`color-mix(in srgb, var(--data-bar-${name}) var(--data-bar-quiet-weight), var(--figure-surface))`),
       }])) as Record<"blue" | "orange" | "teal" | "purple", { strong: string; quiet: string; satin: string }>,
+      named: {
+        green: color("--data-green"), red: color("--data-red"), yellow: color("--data-yellow"),
+        pink: color("--data-pink"), neutral: color("--data-neutral"),
+      },
+      continuous: [color("--data-continuous-low"), color("--data-continuous-high")],
+      diverging: [color("--data-diverging-negative"), color("--data-diverging-center"), color("--data-diverging-positive")],
+      change: { gain: color("--data-change-gain"), loss: color("--data-change-loss") },
       line: color("--data-primary"),
       readingLine: color("--data-reading-line"),
       caption: color("--muted"),

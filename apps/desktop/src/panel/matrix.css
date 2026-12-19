@@ -1,8 +1,8 @@
 .matrix-frame {
-  --matrix-blue: var(--data-primary);
-  --matrix-amber: var(--warning);
-  --matrix-slate: var(--muted);
-  --matrix-teal: var(--data-tertiary);
+  --matrix-blue: var(--data-group-blue);
+  --matrix-amber: var(--data-group-amber);
+  --matrix-slate: var(--data-group-neutral);
+  --matrix-teal: var(--data-group-teal);
   min-width: 0;
 }
 .matrix-meta {

@@ -41,13 +41,14 @@ export function mixChartColor(value: string, surface: string, weight: number) {
 export function readableChartColor(value: string, colors: ChartColors) {
   const fallback = colors.ink;
   if (colors.forcedColors) return fallback;
-  if (value === "neutral" || value === "gray") return colors.caption;
-  const extras: Record<string, string> = {green: "#278650", red: "#b74953", yellow: "#a47b13", pink: "#bc538b"};
-  if (!/^#[0-9a-f]{6}$/i.test(value) && Object.hasOwn(extras, value)) value = extras[value]!;
+  const alias = value === "gray" ? "neutral" : value;
+  const extra = Object.hasOwn(colors.named, alias) ? colors.named[alias as keyof ChartColors["named"]] : undefined;
   const token = named.find(name => name === value);
   if (token) return colors.bars[token].strong;
-  if (!/^#[0-9a-f]{6}$/i.test(value)) return undefined;
-  const channels = rgb(value)!;
+  if (!extra && !/^#[0-9a-f]{6}$/i.test(value)) return undefined;
+  value = extra ?? value;
+  const channels = rgb(value);
+  if (!channels) return value;
   const surface = rgb(colors.surface) ?? rgb(colors.canvas);
   if (!surface) return value;
   const background = luminance(surface);
@@ -81,4 +82,14 @@ export function chartColorPicker(appearance: ChartAppearance | undefined, colors
     const at = appearance?.colorBy === "uniform" ? 0 : index;
     return (at === 0 && base) || shades[at % shades.length] || colors.ink;
   };
+}
+
+/** Scale roles retain their meaning when a content palette chooses a different high swatch. */
+export function chartHeatPalette(appearance: ChartAppearance | undefined, colors: ChartColors) {
+  const diverging = appearance?.colorScale === "diverging";
+  const scale = diverging ? colors.diverging : colors.continuous;
+  if (colors.forcedColors || (!appearance?.color && !appearance?.palette)) return scale;
+  const high = chartColorPicker(appearance, colors, [scale.at(-1)!])(0);
+  if (!diverging) return [scale[0]!, high];
+  return [scale[0] === high ? colors.bars.purple.strong : scale[0]!, scale[1]!, high];
 }

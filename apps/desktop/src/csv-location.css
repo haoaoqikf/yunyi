@@ -55,10 +55,10 @@
   inline-size: 9px;
   block-size: 9px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--data-location-point);
 }
 .csv-location-pin[data-pin="cluster"] {
-  background: color-mix(in srgb, var(--accent) 10%, var(--figure-surface));
+  background: var(--data-location-cluster);
   font-weight: 650;
 }
 .csv-location-pin[aria-pressed="true"] {

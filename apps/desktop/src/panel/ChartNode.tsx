@@ -7,7 +7,7 @@ import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, PieChart, 
 import { GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { barOptions } from "../design-system/charts/barOptions";
-import { chartColorPicker, mixChartColor } from "../design-system/charts/chartAppearance";
+import { chartColorPicker, chartHeatPalette, mixChartColor } from "../design-system/charts/chartAppearance";
 import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
 import { CommonChart } from "../design-system/charts/CommonChart";
@@ -126,19 +126,12 @@ function heatScale(cells: Data["cells"]) {
   return values.length ? [Math.min(...values), Math.max(...values)] as const : null;
 }
 
-function heatColors(node: ChartNode, colors: ChartColors) {
-  const choose = chartColorPicker(node.appearance, colors, colors.series);
-  return node.appearance?.colorScale === "diverging"
-    ? [choose(1), colors.grid, choose(0)]
-    : [colors.grid, choose(0)];
-}
-
 function HeatScale({ node, data, colors }: { node: ChartNode; data: Data; colors: ChartColors }) {
   const range = heatScale(data.cells);
   const unit = valueUnit(node);
   const columns = node.categories?.length ?? 0, rows = node.yCategories?.length ?? 0;
   const sparse = data.cells.filter(([, , value]) => value !== null).length < columns * rows;
-  const swatches = heatColors(node, colors);
+  const swatches = chartHeatPalette(node.appearance, colors);
   const center = range && range[0] !== range[1] && node.appearance?.colorScale === "diverging"
     ? Math.max(range[0], Math.min(range[1], node.appearance.center ?? 0)) : undefined;
   const stops = center !== undefined && range
@@ -438,7 +431,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         down: Math.min(low, 0) - Math.min(high, 0),
         color: style?.colorBy || style?.palette || style?.color || style?.colors || colors.forcedColors
           ? color(change >= 0 ? 0 : 1, data.categories[index])
-          : index === 0 ? colors.caption : change < 0 ? colors.bars.orange.strong : colors.bars.teal.strong };
+          : index === 0 ? colors.caption : change < 0 ? colors.change.loss : colors.change.gain };
     });
     const unit = valueUnit(node);
     const signed = (value: number) => `${value > 0 ? "+" : ""}${chartNumber(value)}`;
@@ -488,7 +481,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   if (data.mode === "heatmap") {
     const cells = data.cells.filter((cell) => cell[2] !== null);
     const range = heatScale(data.cells);
-    const swatches = heatColors(node, colors);
+    const swatches = chartHeatPalette(node.appearance, colors);
     const center = range ? Math.max(range[0],Math.min(range[1],style?.center ?? 0)) : 0;
     const coloredCells = cells.map((cell) => {
       const value = cell[2]!;
