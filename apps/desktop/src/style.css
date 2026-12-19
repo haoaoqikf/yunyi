@@ -2119,12 +2119,6 @@ tr.selectable:focus-visible {
 }
 .reply-figure-mount { display: contents; }
 .reply-chart-slot[data-figure-width="reading"] { max-inline-size: var(--content-width); justify-self: center; inline-size: 100%; }
-.thread .panel[data-card-subject], .thread .panel-group {
-  background: var(--figure-material);
-  border: 1px solid var(--group-divider);
-  border-radius: var(--figure-radius);
-  box-shadow: inset 0 1px var(--surface-edge), var(--figure-shadow);
-}
 .thread .panel-group { padding: var(--figure-inset); }
 .thread .panel-row:has(> .panel-group) { align-items: stretch; }
 .thread .panel-group .panel-group {
@@ -2137,9 +2131,6 @@ tr.selectable:focus-visible {
 .thread .panel-group .panel-chart[data-reading-figure] {
   padding: 0;
   background: transparent;
-}
-@media (forced-colors: active) {
-  .thread .panel[data-card-subject], .thread .panel-group { border-color: GrayText; }
 }
 @media (prefers-reduced-motion: reduce) {
   .composer { transition: none; }
@@ -2251,15 +2242,20 @@ tr.selectable:focus-visible {
   margin-block: var(--space-3) var(--space-6);
   min-inline-size: 0;
 }
-.reply-section-figures[data-paired],
-.reply-section-figures[data-feature],
-.reply-section-figures:has(> .reply-card-narration),
+/* One material for reply figures and semantic text groups. No backdrop work
+   on the scrolling surface; grouped children use their parent's plate. */
+.thread .panel[data-card-subject],
+.thread .panel-group,
+.reply-section-figures:is([data-paired], [data-feature], :has(> .reply-card-narration)),
+.reply-result[data-card-rail] :is(.reply-section-figures[data-figure-layout="reading"], .reply-section-figures[data-figure-layout="wide"]) {
+  background: var(--figure-material);
+  border: 1px solid var(--figure-line);
+  border-radius: var(--figure-radius);
+  box-shadow: inset 0 1px var(--figure-edge), var(--figure-shadow);
+}
+.reply-section-figures:is([data-paired], [data-feature], :has(> .reply-card-narration)),
 .reply-result[data-card-rail] :is(.reply-section-figures[data-figure-layout="reading"], .reply-section-figures[data-figure-layout="wide"]) {
   padding: var(--figure-inset);
-  background: var(--figure-material);
-  border: 1px solid var(--group-divider);
-  border-radius: var(--figure-radius);
-  box-shadow: inset 0 1px var(--surface-edge), var(--figure-shadow);
 }
 .reply-section-figures:is([data-paired], [data-side-by-side], [data-figure-gallery]) {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--report-peer-min)), 1fr));
@@ -2282,6 +2278,7 @@ tr.selectable:focus-visible {
 }
 .reply-section-figures .panel-chart[data-reading-figure] { background: transparent; padding: 0; }
 .reply-section-figures[data-feature] {
+  background: var(--figure-material-feature);
   align-items: center;
   padding: var(--space-5);
   --chart-height: 246px;

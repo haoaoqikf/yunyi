@@ -38,11 +38,16 @@
   --reading-top: clamp(var(--space-5), 4.5vh, var(--space-8));
   --reading-group-gap: clamp(var(--space-5), 3.6vh, var(--space-7));
   --figure-surface: light-dark(#f9fafc, #20242c);
-  --figure-material: linear-gradient(155deg, light-dark(rgb(255 255 255 / 75%), rgb(222 234 255 / 6%)), transparent 56%),
-                     var(--figure-surface);
-  --figure-shadow: 0 1px 3px light-dark(rgb(35 45 70 / 7%), rgb(0 0 0 / 17%)),
-                   0 8px 20px -10px light-dark(rgb(42 54 76 / 14%), rgb(0 0 0 / 46%));
-  --figure-radius: 18px;
+  --figure-tint: light-dark(rgb(250 252 255 / 74%), rgb(34 39 49 / 88%));
+  --figure-tint-feature: light-dark(rgb(249 252 255 / 88%), rgb(37 44 56 / 94%));
+  --figure-light: linear-gradient(151deg, light-dark(rgb(255 255 255 / 70%), rgb(178 204 252 / 6%)), transparent 62%);
+  --figure-material: var(--figure-light), var(--figure-tint);
+  --figure-material-feature: var(--figure-light), var(--figure-tint-feature);
+  --figure-edge: light-dark(rgb(255 255 255 / 93%), rgb(218 231 255 / 14%));
+  --figure-line: light-dark(rgb(91 117 158 / 15%), rgb(178 196 226 / 16%));
+  --figure-shadow: 0 1px 3px light-dark(rgb(36 56 88 / 5%), rgb(0 0 0 / 20%)),
+                   0 16px 32px -18px light-dark(rgb(54 82 129 / 24%), rgb(0 0 0 / 45%));
+  --figure-radius: 22px;
   --figure-inset: clamp(var(--space-3), 2cqi, 22px);
   --overlay: light-dark(rgb(24 27 34 / 25%), rgb(0 0 0 / 57%));
   --preview-surface: light-dark(#f5f5f7, #1d1f22);
@@ -157,6 +162,17 @@
 :root[data-appearance="light"] { color-scheme: light; --ink: var(--ink-light); --ambient-background: var(--ambient-background-light); }
 :root[data-appearance="dark"] { color-scheme: dark; --ink: var(--ink-dark); --ambient-background: var(--ambient-background-dark); }
 
+@media (max-width: 600px) {
+  :root { --figure-radius: 20px; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --figure-tint: var(--figure-surface);
+    --figure-tint-feature: var(--intent-surface);
+  }
+}
+
 @media (forced-colors: active) {
   :root, :root[data-appearance] {
     --figure-surface: Canvas;
@@ -170,6 +186,9 @@
     --composer-state: Canvas;
     --composer-state-ink: CanvasText;
     --figure-material: Canvas;
+    --figure-material-feature: Canvas;
+    --figure-edge: transparent;
+    --figure-line: GrayText;
     --figure-shadow: none;
     --surface-edge: ButtonText;
     --surface-lift: none;

@@ -231,6 +231,40 @@ async function visualWorkspace(page, data) {
     "只有四个点的图在主卡右侧，没有被整卡拉伸");
   await authored.first().getByText("150 亿元",{exact:true}).waitFor();
   await shared.getByText(/各图保留独立刻度/).waitFor();
+  const plate = locator => locator.evaluate(el => {
+    const css = getComputedStyle(el);
+    return {color:css.backgroundColor, light:css.backgroundImage, depth:css.boxShadow,
+      rim:css.borderTopStyle, radius:css.borderTopLeftRadius, blur:css.backdropFilter};
+  });
+  const leadPlate = authored.first();
+  const lightLead = await plate(leadPlate);
+  const lightPeer = await plate(shared);
+  assert.equal(lightLead.light, lightPeer.light,"主卡和对照卡继承同一光源");
+  assert.notEqual(lightLead.color, lightPeer.color,"重点卡有更清晰的底板");
+  for (const card of [lightLead,lightPeer]) {
+    assert.equal(card.radius,"22px");
+    assert.equal(card.rim,"solid");
+    assert.equal(card.blur,"none","滚动卡片不使用实时模糊");
+  }
+  const inner = await plate(shared.locator(".panel[data-card-subject]").first());
+  assert.equal(inner.color,"rgba(0, 0, 0, 0)","对照卡内部不再套一层底板");
+  assert.equal(inner.depth,"none");
+  await page.emulateMedia({colorScheme:"dark"});
+  assert.notEqual((await plate(leadPlate)).color,lightLead.color);
+  if (screenshots) {
+    await page.setViewportSize({width:1440,height:1150});
+    await leadPlate.evaluate(el => {
+      for (let node=el.parentElement; node; node=node.parentElement) node.scrollTop=0;
+    });
+    await shot("06-财务三图-深色.png");
+    await page.setViewportSize({width:1440,height:960});
+  }
+  await page.emulateMedia({colorScheme:"light", forcedColors:"active"});
+  assert.equal((await plate(shared)).light,"none");
+  assert.equal((await plate(shared)).depth,"none");
+  assert.equal((await plate(shared)).rim,"solid","高对比模式保留实体边界");
+  await page.emulateMedia({forcedColors:"none"});
+
   assert(positions[1].y === positions[2].y && positions[1].x < positions[2].x, "只让明确对照的两图并排");
   if (screenshots) {
     const viewport = page.viewportSize();
@@ -254,6 +288,7 @@ async function visualWorkspace(page, data) {
     const zone = document.querySelector(".reply-section-figures[data-paired]");
     return !!zone && zone.scrollWidth <= zone.clientWidth + 1;
   });
+  assert.equal((await plate(shared)).radius,"20px");
   assert.equal(await shared.getByRole("table").count(),2,"调整窗口不损失已展开明细");
   const compact = await authored.locator(".reply-chart-slot").evaluateAll(nodes => nodes.map(el=>el.getBoundingClientRect().y));
   assert(compact[0] < compact[1] && compact[1] < compact[2], "窄窗三图保持原顺序");
@@ -315,6 +350,10 @@ async function visualWorkspace(page, data) {
   await reading.locator('article[data-author="assistant"][data-status="完成"]').getByText("按恢复速度与故障范围选择。").waitFor();
   const textCards = reading.locator(".panel-row > .panel-group");
   await textCards.first().getByText("恢复快",{exact:true}).waitFor();
+  const textPlate = await plate(textCards.first());
+  assert.equal(textPlate.color,lightPeer.color,"纯文字卡和对照卡共用相同底板");
+  assert.equal(textPlate.light,lightPeer.light);
+  assert.equal(textPlate.blur,"none");
   assert.equal(await textCards.first().locator('[data-text-role="headline"]').count(), 1);
   assert.equal(await textCards.first().locator('[data-tone="warning"] svg').count(),1);
   const light = await textCards.first().locator('[data-tone="warning"]').evaluate(el => getComputedStyle(el).color);
