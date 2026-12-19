@@ -122,7 +122,13 @@ async function runSoloCharts(page, data, group) {
       for (const mode of ["wide","narrow"]) {
         await move(mode);
         await figure.scrollIntoViewIfNeeded();
-        result[mode]=await auditPair(panel,{figureCount:1,narrow:mode==="narrow",expectedWidth:mode==="wide"?736:390});
+        const dense = ["heatmap","sankey","treemap","relation","flow"].includes(item.kind);
+        const limit = dense ? viewport.wide.width*.94 : item.type==="diagram" ? 736 : 880;
+        result[mode]=await auditPair(panel,{figureCount:1,narrow:mode==="narrow",expectedWidth:mode==="wide"?limit:390});
+        if (mode==="wide") {
+          const section = await panel.evaluate(el=>el.closest(".reply-section-figures").getBoundingClientRect().width);
+          assert(Math.abs(section-limit)<4,`${item.kind} 宽窗卡片宽度 ${section}，预期约 ${limit}`);
+        }
         if (["pie","ring"].includes(item.kind)) result[mode].legend = await verifyCircularLegend(figure, mode);
         if (item.kind === "bar") await assertShortBarTicks(figure);
         await save(figure,item,mode);

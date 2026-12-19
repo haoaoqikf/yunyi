@@ -537,6 +537,56 @@ async function visualWorkspace(page, data) {
   await page.setViewportSize({width:1440,height:960});
   console.log("PASS 双图独立解读、共用图例、图后完整正文及宽窄布局");
 
+  for (const count of [3,4]) {
+    await editor.fill(`季度排版验收${count===4?"四":"三"}图，分析虚构公司的经营情况，使用样例数据。`);
+    await editor.press("Enter");
+    const answer = reading.locator('article[data-status="完成"]').filter({
+      has:page.locator(`.reply-chart-slot:nth-of-type(${count})`),
+      hasText:"示例公司营收与利润逐季增长",
+    }).last();
+    const cards = answer.locator(".reply-chart-slot");
+    await cards.nth(count-1).locator(".panel-chart").waitFor();
+    assert.equal(await cards.count(),count);
+    const chart = cards.first().locator(".panel-chart");
+    const instance = await chart.elementHandle();
+    async function checkGrid(width, columns) {
+      await page.setViewportSize({width,height:1040});
+      const boxes = await cards.evaluateAll(nodes=>nodes.map(el=>{
+        const {x,y,width,height}=el.getBoundingClientRect();
+        return {x,y,width,height};
+      }));
+      for (const [i,box] of boxes.entries()) {
+        assert(box.x >= 0 && box.x+box.width <= width+1 && box.width >= 320,JSON.stringify(boxes));
+        assert(Math.abs(box.x-boxes[i%columns].x)<1 && Math.abs(box.y-boxes[i-i%columns].y)<1,JSON.stringify(boxes));
+        if (i%columns) assert(box.x >= boxes[i-1].x+boxes[i-1].width,JSON.stringify(boxes));
+        if (i>=columns) assert(box.y >= boxes[i-columns].y+boxes[i-columns].height,JSON.stringify(boxes));
+      }
+      assert(await instance.evaluate(el=>el.isConnected),"缩放保留原图");
+      assert(await answer.evaluate(el=>{const t=el.closest(".thread");return t.scrollWidth<=t.clientWidth+1;}));
+    }
+    await checkGrid(1707,count===4?2:3);
+    assert.equal((await composer.boundingBox()).width,736);
+    assert((await answer.locator(".body").first().boundingBox()).width<=736);
+    assert.equal((await answer.locator(".reply-section-figures").boundingBox()).width,1440);
+    if (count===3) {
+      const table = await answer.locator(".body table").boundingBox();
+      assert(table.width>1500 && Math.abs(table.x*2+table.width-1707)<2,JSON.stringify(table));
+    }
+    if (count===4) {
+      await answer.evaluate(el=>{el.closest(".thread").scrollTop=0;});
+      await shot("13-季度四图.png");
+    }
+    await chart.getByRole("button",{name:"图表选项"}).click();
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+    const value = chart.getByRole("table").getByText("221",{exact:true});
+    await value.waitFor();
+    await checkGrid(960,2);
+    await checkGrid(390,1);
+    await checkGrid(1440,count===4?2:3);
+    assert(await value.isVisible(),"跨断点保留已打开的原始数据");
+    console.log("PASS 自适应季度图组",count,"张，1707 → 960 → 390 → 1440");
+  }
+
   await editor.fill("排版验收：趋势与原表。按虚构资料把图与来源表一起展示。");
   await editor.press("Enter");
   const support = reading.locator('[data-figure-layout="support"]');

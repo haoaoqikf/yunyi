@@ -80,10 +80,12 @@ async function approvedDesign(page) {
     const card = el.closest(".reply-section-figures").getBoundingClientRect();
     const drawing = el.getBoundingClientRect();
     const entry = document.querySelector(".composer").getBoundingClientRect();
-    return {width:card.width, alignment:card.left-entry.left, drawingInside:drawing.left>=card.left && drawing.right<=card.right,
+    return {width:card.width, inputWidth:entry.width, alignment:(card.left+card.right-entry.left-entry.right)/2,
+      drawingInside:drawing.left>=card.left && drawing.right<=card.right,
       toolbar:document.querySelector(".toolbar").getBoundingClientRect().height, entry:entry.height};
   });
-  assert(lane.width === 736 && Math.abs(lane.alignment) <= 1 && lane.drawingInside && lane.toolbar === 40 && lane.entry >= 48,
+  assert(lane.inputWidth === 736 && lane.width >= 1340 && lane.width <= 1440*.94 && Math.abs(lane.alignment) <= 1
+    && lane.drawingInside && lane.toolbar === 40 && lane.entry >= 48,
     `桌面布局：${JSON.stringify(lane)}`);
   await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});
   const lastParagraph = await reply.getByText("按固定年化收益率计算，不追加投入，不计税费。",{exact:true}).boundingBox();

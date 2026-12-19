@@ -6,6 +6,7 @@ export type AnswerSection = {
   key: string; start: number; end: number; slots: AnswerSlot[];
   layout: FigureAnchor["layout"]; share?: FigureAnchor["share"]; narration?: FigureAnchor["narration"];
   planned?: boolean; gallery?: boolean; supplemental?: boolean; linked?: boolean; companion?: boolean;
+  adaptive?: "single" | "wide" | "grid";
   prose?: {start: number; end: number};
   context?: string;
 };
@@ -32,6 +33,24 @@ export function sharedBarLegend(slots: AnswerSlot[], parts: ReplyComponent[]) {
 function shortProse(body: string, start: number, end: number) {
   const text = body.slice(start,end).trim();
   return text && text.length <= 240 && !/\n\s*\n|^\s*(?:#{1,6}\s|[|><]|[-*+]\s|\d+[.)]\s|`{3}|~{3}|!\[)|\]\(|https?:\/\//m.test(text);
+}
+
+// Only peers at one existing insertion point may share a row. A grid does
+// not imply matching axes, a common legend or a primary chart.
+function adaptiveWidth(slots: AnswerSlot[], parts: ReplyComponent[]): AnswerSection["adaptive"] {
+  if (!slots.length) return;
+  for (const {block, width, moved} of slots) {
+    if (block === undefined || width || moved) return;
+    const part = parts[block];
+    if (!part || part.state.length || part.computed.length) return;
+    const node = part.layout;
+    if (node.type !== "chart" && reportPlotSpace(node) !== "wide") return;
+    if (slots.length === 1) {
+      if (node.type === "diagram" && node.nodes.length <= 3) return;
+      return reportPlotSpace(node) === "wide" ? "wide" : "single";
+    }
+  }
+  return "grid";
 }
 
 /** Normalize all current reply evidence into one ordered document. Storage
@@ -202,5 +221,10 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     || ((layout === "compare" || layout === "pair" || layout === "support") && slots.length === 2)
     || (layout === "overview" && slots.length === 3)
     || (layout === "lead" && slots.length === 1 && (notes.has(slots[0].title) || Boolean(prose))));
+  // Inferred Markdown headings locate figures but do not specify a layout.
+  // Leave authored reports and their supplementary figures on their own rail.
+  if (!pending && !unfinished && !gallery && !linked?.size && !resourceFocus && !declared.length && !report && !wideRail) {
+    for (const section of sections) section.adaptive = adaptiveWidth(section.slots,parts);
+  }
   return {sections,notes,wideRail};
 }

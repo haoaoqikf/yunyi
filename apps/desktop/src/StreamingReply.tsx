@@ -362,7 +362,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
   const blocks = new Map<number, string | undefined>();
   const sharedLegends = new Set<number>();
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,supplemental,linked:linkedSection,companion,prose:localProse,context})=>{
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
@@ -398,7 +398,9 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         ? sharedBarLegend(group,parts) : undefined;
       if (shared) for (const slot of group) sharedLegends.add(slot.block!);
       const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
+      const sizing = explicitGallery ? "grid" : mainWorkspace && !edited ? adaptive : undefined;
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
+        data-adaptive={sizing}
         data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
         data-figure-share={support || feature ? share : undefined}

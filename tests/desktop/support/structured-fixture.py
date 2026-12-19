@@ -284,9 +284,15 @@ def main():
             save_setting(db, "vault", "delivery-fixture")
         # 通用浏览器核心入口要求该记录，纯结构化场景不会下载 PDF。
         (data / "delivery-fixture.json").write_text(encode({"pdf": origin + "/delivery.pdf"}), encoding="utf-8")
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        print("ready", flush=True)
-        sys.stdin.read()
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            print("ready", flush=True)
+            sys.stdin.read()
+        finally:
+            # Stop polling before the context closes the socket on Windows.
+            server.shutdown()
+            worker.join()
 
 
 if __name__ == "__main__":

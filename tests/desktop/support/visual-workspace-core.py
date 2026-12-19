@@ -189,6 +189,34 @@ support_steps = [
 ]
 
 
+def quarterly_steps(count):
+    charts = [
+        ("单季营业收入", "bar", "亿元", [150, 195, 221], "blue"),
+        ("单季归母净利润", "bar", "亿元", [4, 8, 10], "teal"),
+        ("单季毛利率", "line", "%", [17, 19, 18], "purple"),
+        ("季度销量与海外销量", "bar", "万辆", [41, 54, 63], "blue"),
+    ]
+    steps = []
+    for title, kind, unit, values, palette in charts[:count]:
+        series = [{"label": title, "values": values}]
+        if title == "季度销量与海外销量":
+            series.append({"label": "海外销量", "values": [8, 13, 15]})
+        steps.append({"kind": "tool", "name": "deliver_visual", "args": {
+            "title": title, "layout": {
+                "type": "chart", "kind": kind, "title": title, "x": {"label": "季度"},
+                "y": {"label": title, "unit": unit}, "categories": ["2026Q1", "2026Q2", "2026Q3"],
+                "series": series, "appearance": {"palette": palette},
+            },
+        }})
+    summary = "示例公司营收与利润逐季增长，第三季度毛利率略有回落。"
+    if count == 3:
+        summary += "\n\n|指标|单位|第一季|第二季|第三季|\n|---|---|---|---|---|\n|营收|亿元|150|195|221|"
+    return [*steps, {"kind": "text", "text": summary}]
+
+
+quarterly_three, quarterly_four = quarterly_steps(3), quarterly_steps(4)
+
+
 def batch_response(request):
     messages = request["messages"]
     last = messages[-1] if messages else {}
@@ -199,6 +227,8 @@ def batch_response(request):
             request_text = str(messages[matching].get("content", ""))
             # Context can include an earlier case inside the same user field.
             probes = (
+                ("季度排版验收三图", quarterly_three),
+                ("季度排版验收四图", quarterly_four),
                 ("排版验收：趋势与原表", support_steps),
                 ("排版验收：主模块和双辅模块", semantic_steps),
                 ("版式回归：读一下样例甲", comparison_steps),

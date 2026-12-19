@@ -46,11 +46,12 @@ async function readingPolish(page, calls) {
     const f = figure.getBoundingClientRect();
     const frame = figure.closest(".panel").getBoundingClientRect();
     const c = document.querySelector(".composer").getBoundingClientRect();
-    return {contentWidth:b.width, frame:frame.x-b.x, frameRight:frame.right-b.right,
+    return {contentWidth:b.width, cardWidth:frame.width, center:(frame.x+frame.right-b.x-b.right)/2,
       inside:f.x >= frame.x && f.right <= frame.right, input:c.x-b.x, page:document.documentElement.scrollWidth, view:innerWidth};
   });
   assert.equal(edges.contentWidth, 736);
-  assert(Math.abs(edges.frame)<=1 && Math.abs(edges.frameRight)<=1 && edges.inside && Math.abs(edges.input)<=1 && edges.page<=edges.view);
+  assert(edges.cardWidth===880 && Math.abs(edges.center)<=1
+    && edges.inside && Math.abs(edges.input)<=1 && edges.page<=edges.view,JSON.stringify(edges));
   const glassOn = await page.evaluate(() => ({
     input: getComputedStyle(document.querySelector(".composer")).backdropFilter,
     plot: getComputedStyle(document.querySelector(".panel")).backdropFilter,

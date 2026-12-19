@@ -2156,12 +2156,20 @@ tr.selectable:focus-visible {
   }
 }
 
-/* Only an explicit presentation or local width edit breaks the reading lane. */
-.thread:not([data-transcript]) > article[data-result="answer"] > .reply-result > .reply-section-figures[data-figure-gallery],
-.thread:not([data-transcript]) > article[data-result="answer"] > .reply-result:not([data-card-rail]) .reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
-  --visual-width: min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px);
+/* Expand just the figure section. The surrounding prose and entry keep their measure. */
+.thread > article[data-result="answer"] > .reply-result > .reply-section-figures[data-adaptive],
+.thread > article[data-result="answer"] > .reply-result .reply-section-figures[data-figure-edited][data-figure-layout="wide"],
+.thread > article[data-result="answer"] > .reply-result:not([data-card-rail]) > .body.markdown > .table-scroll:has(th:nth-child(5)) {
+  --visual-width: min(var(--figure-available), var(--figure-limit, var(--report-max-width)));
   width: max(100%, var(--visual-width));
   margin-inline: calc((100% - max(100%, var(--visual-width))) / 2);
+}
+.reply-section-figures[data-adaptive="single"] { --figure-limit: var(--single-figure-width); }
+.reply-section-figures[data-adaptive="wide"],
+.reply-section-figures[data-figure-edited][data-figure-layout="wide"],
+.reply-result > .body.markdown > .table-scroll:has(th:nth-child(5)) {
+  --figure-limit: 94cqi;
+  max-inline-size: none;
 }
 .reply-figure-mount { display: contents; }
 .reply-chart-slot[data-figure-width="reading"] { max-inline-size: var(--content-width); justify-self: center; inline-size: 100%; }
@@ -2273,7 +2281,8 @@ tr.selectable:focus-visible {
 
 /* All report rows share the same outer edges. Only the drawings have their own width. */
 .reply-result {
-  --report-width: min(calc(100cqi - 2 * var(--gutter) - 24px), var(--report-max-width));
+  --figure-available: calc(100cqi - 2 * var(--gutter) - 24px);
+  --report-width: min(var(--figure-available), var(--report-max-width));
   min-inline-size: 0;
 }
 .reply-result[data-card-rail] {
@@ -2329,11 +2338,23 @@ tr.selectable:focus-visible {
 .reply-result[data-card-rail] :is(.reply-section-figures[data-figure-layout="reading"], .reply-section-figures[data-figure-layout="wide"]) {
   padding: var(--figure-inset);
 }
-.reply-section-figures[data-figure-gallery] {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--report-peer-min)), 1fr));
+.reply-section-figures[data-adaptive="grid"] > .reply-chart-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
-.reply-section-figures[data-figure-gallery] > .reply-chart-slot:is([data-compound-slot], [data-dense-plot], [data-figure-reordered]) {
+.reply-section-figures[data-adaptive="grid"] > .reply-chart-slot:is([data-compound-slot], [data-dense-plot], [data-figure-reordered]) {
   grid-column: 1 / -1;
+}
+@container result-rail (min-width: 52.5rem) {
+  .reply-section-figures[data-adaptive="grid"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container result-rail (min-width: 75rem) {
+  /* Keep four peers in two equal rows. A dense plot always starts its own row. */
+  .reply-section-figures[data-adaptive="grid"]:has(> .reply-chart-slot:nth-of-type(3)):not(:has(> .reply-chart-slot:nth-of-type(3n + 1):last-of-type)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 /* Percentages are resolved against the report rail, even inside a split preview.
    Full-width children stay in logical DOM order. No visual-only reordering. */
@@ -2414,10 +2435,6 @@ tr.selectable:focus-visible {
 .reply-result[data-card-rail] .reply-chart-slot[data-compact-plot] .panel-chart {
   inline-size: min(100%, var(--report-compact-plot));
   margin-inline: auto;
-}
-.reply-result[data-card-rail] .reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
-  inline-size: max(100%, min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px));
-  margin-inline: calc((100% - max(100%, min(calc(100cqi - 2 * var(--gutter) - 24px), 1160px))) / 2);
 }
 .reply-result[data-card-rail] .reply-section-figures[data-figure-edited][data-figure-layout="reading"] {
   max-inline-size: var(--content-width);

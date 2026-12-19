@@ -66,18 +66,24 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
       return {left, right, width};
     };
     return {result: box(result), bodies: bodies.map(box), frame: box(frame), figure: box(figure),
+      sizing:frame.dataset.adaptive, report:result.hasAttribute("data-card-rail"),
       title: caption ? box(caption) : null, composer: box(composer),
       viewport: document.documentElement.clientWidth, page: document.documentElement.scrollWidth};
   }, chartElement);
   const near = (a, b) => Math.abs(a - b) <= 1.5;
   const contained = (outer, inner) => outer.left <= inner.left + 1.5 && outer.right >= inner.right - 1.5;
-  assert(near(lane.result.left, lane.frame.left) && near(lane.result.right, lane.frame.right)
-    && near(lane.result.left, lane.composer.left)
-    && lane.bodies.every(body => near(body.left, lane.result.left) && contained(lane.result, body)),
-    "正文、图卡与输入区没有沿同一阅读列");
+  const center = box => (box.left+box.right)/2;
+  const limit = lane.sizing==="single" ? 880 : lane.sizing==="wide" ? lane.viewport*.94 : 1440;
+  assert(near(center(lane.frame),center(lane.composer)) && near(center(lane.result),center(lane.composer))
+    && lane.composer.width<=736 && (lane.report || near(lane.result.width,lane.composer.width))
+    && lane.bodies.every(body => near(body.left,lane.result.left) && body.width<=736 && contained(lane.result,body)),
+    "正文保持阅读宽度，图卡与输入区居中："+JSON.stringify(lane));
+  assert(lane.sizing ? contained(lane.frame,lane.result) && lane.frame.width<=Math.max(lane.result.width,limit)+1
+    : near(lane.frame.width,lane.result.width),"图卡宽度应符合内容类型："+JSON.stringify(lane));
   assert(contained(lane.frame, lane.figure) && (!lane.title || contained(lane.frame, lane.title)),
     "图表及其标题必须留在图卡边界内");
-  assert(lane.result.width <= 961 && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
+  assert(lane.result.width <= 1440 && lane.frame.left>=0 && lane.frame.right<=lane.viewport+1
+    && lane.page <= lane.viewport, "内容列过宽或造成整页横向滚动");
 }
 
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead, verifyOnlineWorkspace }) {

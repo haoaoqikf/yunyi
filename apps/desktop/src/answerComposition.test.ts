@@ -38,6 +38,7 @@ describe("unified answer document", ()=>{
     expect(out.sections).toHaveLength(1);
     expect(out.sections[0].start).toBe(body.indexOf("## 下周安排"));
     expect(out.sections[0].slots.map(slot => slot.title)).toEqual(titles);
+    expect(out.sections[0].adaptive).toBe("grid");
   });
   it("ranks an exact heading above a heading that merely contains the chart name", () => {
     const body = "## 云营收\n云业务单列。\n\n## 营收\n总营收口径。\n\n## 下周安排\n整理数据。";
@@ -62,6 +63,41 @@ describe("unified answer document", ()=>{
       linked:new Set([0]),plan:["已绑定","其他"]});
     expect(out.sections.filter(x=>x.linked)).toHaveLength(1);
     expect(out.sections.flatMap(x=>x.slots.map(y=>y.title))).toEqual(["其他"]);
+  });
+});
+
+describe("adaptive result width", () => {
+  const body = "前三季度经营摘要。";
+  const plan = ["营业收入","归母净利润","毛利率","销量与海外销量"];
+  const parts = plan.map(title=>chart(title,body.length));
+  const input = {...base, body, plan, parts};
+  it("widens completed peers locally without changing their identity or promoting a primary", () => {
+    const output = composeAnswer(input);
+    expect(output.wideRail).toBe(false);
+    expect(output.sections).toHaveLength(1);
+    expect(output.sections[0]).toMatchObject({adaptive:"grid",gallery:false});
+    expect(output.sections[0].slots.map(slot=>slot.title)).toEqual(plan);
+    for (const count of [2,3,4]) {
+      expect(composeAnswer({...base,body,parts:parts.slice(0,count)}).sections[0].adaptive).toBe("grid");
+    }
+  });
+  it("keeps explicit order, edited positions, pending or missing figures and resource surfaces intact", () => {
+    for (const override of [
+      {pending:true}, {unfinished:true}, {parts:parts.slice(1)}, {gallery:true}, {resourceFocus:true},
+      {linked:new Set([1])}, {edits:{widths:{营业收入:"reading" as const}}},
+      {edits:{after:[{figure:plan[2],anchor:plan[0]}]}},
+      {body:'<!-- yunyi-figures: {"figures":["营业收入","归母净利润"],"relation":"sequence"} -->'},
+    ]) expect(composeAnswer({...input,...override}).sections.every(s=>!s.adaptive)).toBe(true);
+  });
+  it("separates prose positions and gives dense results a full row", () => {
+    const separate = composeAnswer({...base,body,parts:[chart("营收",2),chart("利润",body.length)]});
+    expect(separate.sections.map(s=>s.adaptive)).toEqual(["single","single"]);
+    const table: ReplyComponent = {...chart("明细"),layout:{type:"table",columns:["季度","甲","乙","丙","丁"],rows:[]}};
+    expect(composeAnswer({...base,body,parts:[table]}).sections[0].adaptive).toBe("wide");
+    const dense = chart("长序列");
+    if (dense.layout.type === "chart") dense.layout.categories = Array.from({length:24},(_,i)=>String(i));
+    expect(composeAnswer({...base,body,parts:[dense]}).sections[0].adaptive).toBe("wide");
+    expect(composeAnswer({...base,body,parts:[dense,...parts]}).sections[0].adaptive).toBe("grid");
   });
 });
 
