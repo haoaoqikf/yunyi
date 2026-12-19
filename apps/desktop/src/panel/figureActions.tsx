@@ -10,6 +10,15 @@ export const FigureActionsContext = createContext<{ show: () => void; key: strin
 
 export const FigureTitleContext = createContext<string | undefined>(undefined);
 
+export const SharedFigureLegendContext = createContext(false);
+
+export const FigureInsightContext = createContext<string | undefined>(undefined);
+
+export function FigureInsight() {
+  const insight = useContext(FigureInsightContext);
+  return insight ? <p className="reply-figure-insight" data-message-copy-body>{insight}</p> : null;
+}
+
 export const FigurePreviewContext = createContext(false);
 export const PanelPreviewContext = createContext(false);
 

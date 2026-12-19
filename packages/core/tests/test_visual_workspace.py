@@ -363,7 +363,8 @@ def test_batch_report_keeps_markdown_and_placements_in_one_final_tool(tmp_path, 
     charts = [{"title": title, "kind": "bar", "axis": "q", "unit": "亿元", "series": [{"label": title, "values": values}]}
               for title, values in [("现金流", [4, 5]), ("营收", [10, 20]), ("利润", [2, 3])]]
     sections = [{"heading": "盈利", "explanation": "营收和利润增长。", "figures": ["营收", "利润"]},
-                {"heading": "现金流", "explanation": "增加一亿。", "figures": ["现金流"]}]
+                {"heading": "现金流", "explanation": "详细分析：增加一亿。", "figures": ["现金流"],
+                 "context": "只对照所给季度。", "insights": {"现金流":"现金流增加。","利润":"这一句属于另一张图。"}}]
     event = {"kind": "tool", "name": "deliver_chart_group",
              "args": {"summary": "经营数据改善。", "axes": axes, "charts": charts, "sections": sections}}
     with harness(tmp_path, vault, steps=[event]) as (app, _):
@@ -373,7 +374,10 @@ def test_batch_report_keeps_markdown_and_placements_in_one_final_tool(tmp_path, 
         assert "经营数据改善" in result["body"], result
         assert result["body"].index("经营数据改善") < result["body"].index("## 盈利")
         assert result["body"].index('["营收", "利润"]') < result["body"].index("## 现金流")
-        assert result["body"].endswith('<!-- yunyi-figures: {"figures": ["现金流"]} -->')
+        assert result["body"].endswith("详细分析：增加一亿。")
+        assert '"insights": {"现金流": "现金流增加。"}' in result["body"]
+        assert "这一句属于另一张图" not in result["body"]
+        assert result["body"].index("只对照所给季度。") < result["body"].index("详细分析：增加一亿。")
         assert [card["title"] for card in result["detail"]["components"]] == ["现金流", "营收", "利润"]
 
 

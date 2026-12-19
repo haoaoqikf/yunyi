@@ -18,7 +18,7 @@ import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
-import { FigureActions, FigureTitleContext, FigurePreviewContext } from "./figureActions";
+import { FigureActions, FigureInsight, FigureTitleContext, FigurePreviewContext, SharedFigureLegendContext } from "./figureActions";
 import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 import { canonicalYear, SharedPeriodContext } from "./sharedPeriod";
@@ -49,7 +49,7 @@ type Choice = { label: string; series?: string };
 type TableRow = { labels: string[]; values: { value: number | null; point?: Point }[] };
 
 function axisTitle(label: string, unit?: string) {
-  return unit ? `${label}（${unit}）` : label;
+  return unit && !label.endsWith(`（${unit}）`) && !label.endsWith(`(${unit})`) ? `${label}（${unit}）` : label;
 }
 
 function chartNumber(value: number | null | undefined) {
@@ -859,7 +859,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     };
   }, [comparison, geometry, node.kind, node.x.label, node.x.unit, data, styledPalette, colors.line]);
   const common = useMemo(() => comparison || annual || geometry ? null : commonChartData(node, data), [comparison, annual, geometry, node, data]);
-  const hasLegend = legend ?? node.series.length > 1;
+  const hasLegend = !useContext(SharedFigureLegendContext) && (legend ?? node.series.length > 1);
   const cartesianFrame = !hasCartesianFooter(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";
   const pie = node.kind === "pie" && data.mode === "slices" && !(style?.highlight || style?.labels && style.labels !== "auto");
   const periodIndex = sharedPeriod?.year === undefined ? -1
@@ -974,6 +974,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         <FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen}
           toggle={() => setReadoutOpen((open) => !open)} />
       </figcaption>}
+      {!comparison && <FigureInsight />}
       {comparison && preview ? (
         <Tabs className="trend-preview-tabs" value={readoutOpen ? "data" : "trend"}
           onValueChange={value => setReadoutOpen(value === "data")}>
@@ -981,13 +982,13 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
             <TabsTrigger value="trend">趋势</TabsTrigger>
             <TabsTrigger value="data">数据</TabsTrigger>
           </TabsList>
-          <TabsContent value="trend"><TrendComparison {...comparison} palette={style && [styledPalette[comparison.highIndex] ?? colors.line, styledPalette[1-comparison.highIndex] ?? colors.line]} title={plotLabel} preview
+          <TabsContent value="trend"><TrendComparison {...comparison} insight={<FigureInsight />} palette={style && [styledPalette[comparison.highIndex] ?? colors.line, styledPalette[1-comparison.highIndex] ?? colors.line]} title={plotLabel} preview
             onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
           </TabsContent>
           <TabsContent value="data">{dataTable}</TabsContent>
         </Tabs>
       ) : comparison ? (
-        <TrendComparison {...comparison} palette={style && [styledPalette[comparison.highIndex] ?? colors.line, styledPalette[1-comparison.highIndex] ?? colors.line]} title={title ?? "双系列对比"}
+        <TrendComparison {...comparison} insight={<FigureInsight />} palette={style && [styledPalette[comparison.highIndex] ?? colors.line, styledPalette[1-comparison.highIndex] ?? colors.line]} title={title ?? "双系列对比"}
           actions={<FigureActions label="图表选项" disclosure="查看数据" open={readoutOpen} toggle={() => setReadoutOpen(open => !open)} />}
           onPick={node.select ? (index, upper) => selectPoint({dataIndex: index, seriesIndex: upper ? comparison.highIndex : 1 - comparison.highIndex}) : undefined} />
       ) : annual ? (

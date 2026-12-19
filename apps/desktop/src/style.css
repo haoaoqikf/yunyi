@@ -2349,6 +2349,36 @@ tr.selectable:focus-visible {
   --chart-height: 246px;
 }
 .reply-card-narration { display: grid; align-content: center; gap: var(--space-2); overflow-wrap: anywhere; }
+/* Shared reading conditions live across the group; each insight stays with its figure. */
+.reply-figure-context {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-4);
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font: var(--text-content-caption) var(--font-ui);
+  margin: 0;
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--figure-line);
+  overflow-wrap: anywhere;
+}
+.reply-figure-context p { margin: 0; }
+.reply-shared-legend { margin: 0 0 0 auto; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); list-style: none; }
+.reply-shared-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
+.reply-shared-legend li > span { inline-size: 10px; block-size: 9px; border-radius: 2px; outline: 1px solid var(--control-line); }
+.reply-figure-insight {
+  color: var(--content-prose);
+  font: var(--text-content-card) var(--font-ui);
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+@container (min-width: 900px) {
+  .reply-section-figures[data-paired][data-figure-insights]:not(:has([data-dense-plot])) .panel-chart > .reply-figure-context p { margin: 0; }
+.reply-shared-legend { margin: 0 0 0 auto; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); list-style: none; }
+.reply-shared-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
+.reply-shared-legend li > span { inline-size: 10px; block-size: 9px; border-radius: 2px; outline: 1px solid var(--control-line); }
+.reply-figure-insight {
+    min-block-size: 3lh;
+  }
+}
 .reply-card-takeaway {
   margin: 0;
   color: var(--ink);

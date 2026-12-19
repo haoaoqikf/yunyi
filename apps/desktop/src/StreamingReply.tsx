@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { FigureInsightContext, SharedFigureLegendContext } from "./panel/figureActions";
 import { ReplyCard } from "./ReplyCard";
 import { Select } from "./design-system/components/FormControls";
 import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
@@ -33,7 +34,7 @@ import { jumpToTextParagraph } from "./viewState";
 import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
 import { reportPlotSpace, type FigureAnchor } from "./openui/figureAnchors";
-import { composeAnswer, type AnswerSlot } from "./answerComposition";
+import { composeAnswer, sharedBarLegend, type AnswerSlot } from "./answerComposition";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -138,6 +139,8 @@ export function withPendingReplies(messages: ChatMessage[]) {
   });
 }
 
+import { useChartColors } from "./design-system/charts/theme";
+
 const emptyParts: ReplyComponent[] = [];
 const emptyResources: ResourceReference[] = [];
 const Card = memo(ReplyCard);
@@ -146,9 +149,9 @@ type FigureEdits = import("./client").FigureLayoutEdits;
 
 // Attach an existing subtree at its new location, rather than unmounting the
 // chart and resetting zoom or selection when the user adjusts the layout.
-function MovableFigure({ part, block, messageId, unfinished, destinations }: {
+function MovableFigure({ part, block, messageId, unfinished, destinations, insight, sharedLegend }: {
   part: ReplyComponent; block: number; messageId?: number; unfinished?: boolean;
-  destinations: Map<number, HTMLDivElement>;
+  destinations: Map<number, HTMLDivElement>; insight?: string; sharedLegend?: boolean;
 }) {
   const [host] = useState(() => Object.assign(document.createElement("div"), {className:"reply-figure-mount"}));
   useLayoutEffect(() => {
@@ -159,7 +162,11 @@ function MovableFigure({ part, block, messageId, unfinished, destinations }: {
     if (active instanceof HTMLElement) active.focus({preventScroll: true});
   });
   useLayoutEffect(() => () => host.remove(), [host]);
-  return createPortal(<Card part={part} messageId={messageId} block={block} inProgress={unfinished} />, host);
+  return createPortal(<FigureInsightContext.Provider value={insight}>
+    <SharedFigureLegendContext.Provider value={Boolean(sharedLegend)}>
+      <Card part={part} messageId={messageId} block={block} inProgress={unfinished} />
+    </SharedFigureLegendContext.Provider>
+  </FigureInsightContext.Provider>, host);
 }
 const markdownPlugins = [remarkGfm, remarkCjkFriendly];
 type ReplyMarkdownValue = {
@@ -281,6 +288,12 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
   </section>;
 }
 
+function SharedReportLegend({legend}: {legend: NonNullable<ReturnType<typeof sharedBarLegend>>}) {
+  const colors = useChartColors().bars[legend.palette];
+  return <ul className="reply-shared-legend" aria-label="共用图例">{legend.labels.map((label,index)=>
+    <li key={label}><span aria-hidden="true" style={{background:index ? colors.strong : colors.quiet}}/>{label}</li>)}</ul>;
+}
+
 function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod, pending, figureEdits, figureGallery }: {
   body: string;
   parts: ReplyComponent[];
@@ -346,20 +359,21 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       {note.takeaway && <p className="reply-card-takeaway"><ContentMeasure text={note.takeaway} /></p>}
       {note.note && <p className="reply-card-note">{note.note}</p>}
     </div>);
-  const blocks = new Set<number>();
+  const blocks = new Map<number, string | undefined>();
+  const sharedLegends = new Set<number>();
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,narration,planned,gallery,supplemental,linked:linkedSection,companion,prose:localProse})=>{
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,narration,planned,gallery,supplemental,linked:linkedSection,companion,prose:localProse,context})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
     offset = Math.max(offset,end,arranged?.end ?? end);
-    for (const slot of slots) if (slot.block !== undefined) blocks.add(slot.block);
+    for (const slot of slots) if (slot.block !== undefined) blocks.set(slot.block,slot.insight);
     const text = renderText(clean(prose),previous,false,previous>0);
     const arrangedText = arranged ? renderText(clean(body.slice(arranged.start,arranged.end)),arranged.start,false,true) : [];
     const inlineExplanation = companion && slots.length === 1 && text.some(Boolean);
     if (linkedSection && onPeriod) return [...text,<LinkedCharts key={key} parts={parts} {...periodView}
       setPeriod={onPeriod} messageId={messageId}/>];
-    if (!slots.length) return [...text,renderNarration(narration,`note-${key}`)];
+    if (!slots.length) return [...text,context && <p key={`context-${key}`} className="reply-figure-context" data-message-copy-body>{context}</p>,renderNarration(narration,`note-${key}`)];
     const groups = slots.reduce<{layout: FigureAnchor["layout"]; slots: AnswerSlot[]; edited: boolean}[]>((out,slot)=>{
       const width = slot.width ?? (slot.moved ? "reading" : undefined);
       const value = width ?? (mainWorkspace ? layout : "reading");
@@ -375,15 +389,22 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       const feature = (value === "lead" && group.length === 1 && Boolean(note || arrangedText.some(Boolean))) || Boolean(inlineExplanation && index === 0);
       const actual = (value === "compare" && !paired) || (value === "pair" && !pair) || (value === "lead" && !feature)
         ? "reading" : value;
+      const shared = paired && group.every(slot=>slot.block !== undefined && reportPlotSpace(parts[slot.block].layout) !== "wide")
+        ? sharedBarLegend(group,parts) : undefined;
+      if (shared) for (const slot of group) sharedLegends.add(slot.block!);
       const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
         data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
-        data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
+        data-figure-insights={group.some(slot=>slot.insight) || undefined} data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
         role={group.length > 1 || planned || explicitGallery ? "group" : undefined}
         aria-label={planned || explicitGallery ? "图表工作区" : group.length > 1 ? "本节图表" : undefined}>
         {inlineExplanation && index === 0 && <div className="reply-card-narration reply-figure-explanation">{text}</div>}
         {arrangedText.some(Boolean) && index === 0 && <div className="reply-card-narration reply-figure-explanation">{arrangedText}</div>}
+        {((index === 0 && context) || shared) && <div className="reply-figure-context">
+          {index === 0 && context && <p data-message-copy-body>{context}</p>}
+          {shared && <SharedReportLegend legend={shared} />}
+        </div>}
         {renderNarration(note)}
         {group.map(slot=>renderSlot(slot,supplemental))}
       </div>;
@@ -401,7 +422,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       ...ordered,
       ...renderText(clean(body.slice(offset)),offset,true,offset>0),
       ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={`result:${index}`} block={index} messageId={messageId}
-        part={quarters ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations}/> : null),
+        part={quarters ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)} sharedLegend={sharedLegends.has(index)}/> : null),
     ]}
   </>;
   return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined}>

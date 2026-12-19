@@ -13,6 +13,7 @@ type Props = {
   preview?: boolean;
   palette?: string[];
   actions?: ReactNode;
+  insight?: ReactNode;
   onPick?: (index: number, upper: boolean) => void;
 };
 const valueFormat = new Intl.NumberFormat("zh-CN", {maximumFractionDigits: 2, minimumFractionDigits: 2});
@@ -25,7 +26,7 @@ function subscribeHeight(notify: () => void) {
 }
 
 /** 展现相同起点的确定性双系列数据，不独立计算收益或调用模型。 */
-export function TrendComparison({samples, half, unit, primary, secondary, title, preview = false, palette, actions, onPick}: Props) {
+export function TrendComparison({samples, half, unit, primary, secondary, title, preview = false, palette, actions, onPick, insight}: Props) {
   const [width, setWidth] = useState(0);
   const [reading, setReading] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
@@ -86,6 +87,7 @@ export function TrendComparison({samples, half, unit, primary, secondary, title,
           <div><h3>{preview ? "资产增长明细" : title}</h3><p>期末资产 · {unit}</p></div>
           {actions}
         </header>
+        {insight}
         {preview && <div className="trend-preview-metrics">
           <div><span>期末差额</span><strong>{show(allGap)} <small>{unit}</small></strong></div>
           <div><span>{primary}</span><strong>{show(last.primary)} <small>{unit}</small></strong></div>

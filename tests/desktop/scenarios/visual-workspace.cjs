@@ -313,6 +313,17 @@ async function visualWorkspace(page, data) {
     const css=getComputedStyle(el);return [css.fontSize,css.lineHeight,css.color];
   });
   await shared.getByText(/各图保留独立刻度/).waitFor();
+  const profitInsight = shared.locator('[data-chart-slot="净利润"] .reply-figure-insight');
+  const cashInsight = shared.locator('[data-chart-slot="经营现金流"] .reply-figure-insight');
+  await profitInsight.getByText("利润连续四季走高。",{exact:true}).waitFor();
+  await cashInsight.getByText("经营现金流增至 60 亿元。",{exact:true}).waitFor();
+  assert.equal(await shared.getByText(/详细解读：继续核对/).count(),0);
+  const analysis = reading.getByText(/详细解读：继续核对/);
+  await analysis.waitFor();
+  const sharedBox=await shared.boundingBox(), analysisBox=await analysis.boundingBox();
+  assert(analysisBox.y >= sharedBox.y + sharedBox.height - 2,"完整正文在图组之后");
+  assert.equal(await shared.getByRole("list",{name:"共用图例"}).count(),0,"不同指标默认不合并图例");
+
   const plate = locator => locator.evaluate(el => {
     const css = getComputedStyle(el);
     return {color:css.backgroundColor, light:css.backgroundImage, depth:css.boxShadow,
@@ -492,6 +503,38 @@ async function visualWorkspace(page, data) {
   console.log("PASS streamed chart group: no partial chart, first usable before later bytes and stable final chart/table");
 
 
+  await editor.fill("版式回归：读一下样例甲和样例乙的盈利与投入。这是一个新问题，与上一份设备分析无关。");
+  await editor.press("Enter");
+  const matched = reading.locator("article[data-author=assistant]").last();
+  const companyGroup = matched.locator(".reply-section-figures[data-paired]");
+  const mergedLegend = companyGroup.getByRole("list",{name:"共用图例"});
+  await mergedLegend.waitFor();
+  assert.deepEqual(await mergedLegend.locator("li").allTextContents(),["样例甲 2026Q3","样例乙 2025Q3"]);
+  assert.equal(await companyGroup.getByText("财季不同，仅作量级参照").count(),1);
+  const sampleProfit = companyGroup.locator('[data-chart-slot="盈利表现"]');
+  const sampleCash = companyGroup.locator('[data-chart-slot="投入与现金流"]');
+  await sampleProfit.getByText("样例甲归母净利高于营业利润，样例乙相反。",{exact:true}).waitFor();
+  await sampleCash.getByText("样例乙自由现金流为 33 亿元；样例甲留空。",{exact:true}).waitFor();
+  const details = matched.getByText(/盈利指标的差异需要结合/);
+  await details.waitFor();
+  assert((await details.boundingBox()).y >= (await companyGroup.boundingBox()).y+(await companyGroup.boundingBox()).height-2);
+  const chartsPlaced = async () => [await sampleProfit.boundingBox(),await sampleCash.boundingBox()];
+  const [wideA,wideB]=await chartsPlaced();
+  assert(wideA.x<wideB.x && Math.abs(wideA.y-wideB.y)<2);
+  if (screenshots) {
+    await page.setViewportSize({width:1440,height:1040});
+    await matched.evaluate(el=>{el.closest(".thread").scrollTop=0;});
+    await shot("11-双图共享图例-宽窗.png");
+  }
+  await page.setViewportSize({width:650,height:1220});
+  const [narrowA,narrowB]=await chartsPlaced();
+  assert(Math.abs(narrowA.x-narrowB.x)<2 && narrowA.y+narrowA.height<=narrowB.y+1);
+  if (screenshots) {
+    await matched.evaluate(el=>{el.closest(".thread").scrollTop=0;});
+    await shot("12-双图共享图例-窄窗.png");
+  }
+  await page.setViewportSize({width:1440,height:960});
+  console.log("PASS 双图独立解读、共用图例、图后完整正文及宽窄布局");
 }
 
 module.exports = {visualWorkspace};

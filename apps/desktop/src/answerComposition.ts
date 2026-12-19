@@ -1,17 +1,32 @@
 import type { FigureLayoutEdits, ReplyComponent } from "./client";
 import { figureAnchors, inferFigureAnchors, reportPlotSpace, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
 
-export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean };
+export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean; insight?: string };
 export type AnswerSection = {
   key: string; start: number; end: number; slots: AnswerSlot[];
   layout: FigureAnchor["layout"]; narration?: FigureAnchor["narration"];
   planned?: boolean; gallery?: boolean; supplemental?: boolean; linked?: boolean; companion?: boolean;
   prose?: {start: number; end: number};
+  context?: string;
 };
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
   gallery?: boolean; edits?: FigureLayoutEdits; linked?: Set<number>; resourceFocus?: boolean;
 };
+
+/** Only merge legends for the two-series grouped bar path whose swatches
+ * are known to match. Category and custom legends stay on their own charts. */
+export function sharedBarLegend(slots: AnswerSlot[], parts: ReplyComponent[]) {
+  if (slots.length !== 2) return;
+  const [first,second] = slots.map(s=>s.block === undefined ? undefined : parts[s.block]?.layout);
+  if (first?.type !== "chart" || second?.type !== "chart" || first.kind !== "bar" || second.kind !== "bar" ||
+    first.stack || second.stack || first.appearance || second.appearance || first.legend === false || second.legend === false ||
+    first.series.length !== 2 || second.series.length !== 2 ||
+    (first.palette ?? "purple") !== (second.palette ?? "purple")) return;
+  const labels = first.series.map(s=>s.label);
+  if (new Set(labels).size !== 2 || !labels.every((label,index)=>label === second.series[index]?.label)) return;
+  return {labels,palette:first.palette ?? "purple"};
+}
 
 // Move only an existing short paragraph; keep Markdown structure and sources in the flow.
 function shortProse(body: string, start: number, end: number) {
@@ -77,10 +92,13 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
       usedTitles.add(title);
       return true;
     }).map(namedSlot);
-    for (const slot of slots) if (slot.block !== undefined) occupied.add(slot.block);
+    for (const slot of slots) if (slot.block !== undefined) {
+      occupied.add(slot.block);
+      if (["chart","diagram"].includes(parts[slot.block].layout.type)) slot.insight = anchor.insights?.get(slot.title);
+    }
     if (anchor.titles.length === 1 && anchor.narration) notes.set(anchor.titles[0],anchor.narration);
     sections.push({key:`anchor:${anchor.start}`, start:anchor.start,end:anchor.end, slots,layout:anchor.layout,
-      narration:anchor.titles.length === 1 ? undefined : anchor.narration});
+      narration:anchor.titles.length === 1 ? undefined : anchor.narration, context:anchor.context});
   }
   if (!authored && !preciseInline && !resourceFocus && plan?.length) {
     const slots = [...new Set(plan)].filter(title=>!linkedNames.has(title) && byTitle.get(title) !== -1)
@@ -129,6 +147,12 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
         first.x.label === peer.x.label && first.x.unit === peer.x.unit &&
         first.categories?.length && first.categories.length === peer.categories?.length &&
         first.categories.every((name,index)=>name===peer.categories?.[index]))) continue;
+      // Structured short insights already belong to their figures. Do not
+      // pull any post-chart paragraphs up into the card a second time.
+      if (section.slots.some(slot=>slot.insight)) {
+        if (plots.length === 2) section.layout = "compare";
+        continue;
+      }
       let prose: AnswerSection["prose"];
       if (shortProse(body,anchor.proseStart,anchor.start)) {
         prose = {start:anchor.proseStart,end:anchor.start};

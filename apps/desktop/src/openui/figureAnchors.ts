@@ -4,7 +4,7 @@ const prefix = "<!-- yunyi-figures:";
 const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide";
 export type FigureNarration = { takeaway?: string; note?: string };
-export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string; proseStart?: number; auto?: boolean; narration?: FigureNarration};
+export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; narration?: FigureNarration};
 export function figureAnchors(body: string) {
   const anchors: FigureAnchor[] = [];
   let fence = "", start = 0, heading: string | undefined, proseStart: number | undefined;
@@ -19,11 +19,11 @@ export function figureAnchors(body: string) {
       const value = line.trim();
       const title = value.match(/^#{1,6}\s+(.+)$/)?.[1]?.trim();
       if (title) { heading = title; proseStart = end + 1; }
-      if (value.startsWith(prefix) && value.endsWith("-->") && value.length <= 960) {
+      if (value.startsWith(prefix) && value.endsWith("-->") && value.length <= 2048) {
         try {
           const input: unknown = JSON.parse(value.slice(prefix.length, -3));
           const descriptor = input && typeof input === "object" && !Array.isArray(input)
-            ? input as {figures?: unknown; layout?: unknown; takeaway?: unknown; note?: unknown} : undefined;
+            ? input as {figures?: unknown; layout?: unknown; takeaway?: unknown; note?: unknown; context?: unknown; insights?: unknown} : undefined;
           const titles = descriptor ? descriptor.figures : input;
           if (Array.isArray(titles) && titles.length >= 1 && titles.length <= 3
             && titles.every((title: unknown) => typeof title === "string" && title.trim()
@@ -36,8 +36,18 @@ export function figureAnchors(body: string) {
               && text.trim() && Array.from(text).length <= limit ? text.trim() : undefined;
             const takeaway = bounded(descriptor?.takeaway, 60);
             const note = bounded(descriptor?.note, 180);
+            const context = bounded(descriptor?.context, 100);
+            const insights = new Map<string,string>();
+            const inputInsights = descriptor?.insights;
+            if (inputInsights && typeof inputInsights === "object" && !Array.isArray(inputInsights)) {
+              const records = inputInsights as Record<string,unknown>;
+              for (const name of names) {
+                const insight = Object.hasOwn(records,name) && bounded(records[name],80);
+                if (insight) insights.set(name,insight);
+              }
+            }
             anchors.push({start, end, titles: names, layout, heading, proseStart,
-              auto: layout === "reading" && hint !== "reading",
+              auto: layout === "reading" && hint !== "reading", context, insights,
               ...(takeaway || note ? {narration: {takeaway, note}} : {})});
           }
         } catch { /* Malformed HTML comments are omitted by Markdown. */ }

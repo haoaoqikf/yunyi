@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { composeAnswer } from "./answerComposition";
+import { composeAnswer, sharedBarLegend } from "./answerComposition";
 import type { ReplyComponent } from "./client";
 const chart = (title:string, after?:number): ReplyComponent => ({
   type:"panel",title,after,state:[],computed:[],layout:{type:"chart",kind:"bar",x:{label:"季度"},categories:["Q1","Q2"],
@@ -106,5 +106,32 @@ describe("semantic report fallback", ()=>{
     const out = composeAnswer({...base,body:sample,parts:[chart("营收",start),chart("承诺",later)]});
     expect(out.sections[0]).toMatchObject({start,layout:"lead"});
     expect(out.sections[1]).toMatchObject({start:later,supplemental:false});
+  });
+});
+
+describe("figure reading units",()=>{
+  const marker = '## 对照\n\n<!-- yunyi-figures: {"figures":["营收","利润"],"layout":"compare","context":"财季不同","insights":{"营收":"左图解释。","利润":"右图解释。","未交付":"不呈现"}} -->\n\n详细正文。';
+  it("binds each short explanation to a validated figure and retains the analysis after the marker",()=>{
+    const result=composeAnswer({...base,body:marker,parts:[chart("营收"),chart("利润")]});
+    const section=result.sections[0];
+    expect(section.context).toBe("财季不同");
+    expect(section.slots.map(x=>[x.title,x.insight])).toEqual([["营收","左图解释。"],["利润","右图解释。"]]);
+    expect(marker.slice(section.end).trim()).toBe("详细正文。");
+  });
+  it("only merges grouped-bar legends when both labels and default color roles match",()=>{
+    const parts=[chart("营收"),chart("利润")];
+    const set=(index:number, labels:string[])=>{
+      const plot=parts[index].layout;
+      if(plot.type==="chart") plot.series=labels.map(label=>({label,values:[9,12]}));
+    };
+    set(0,["公司甲","公司乙"]);set(1,["公司甲","公司乙"]);
+    const slots=composeAnswer({...base,body:marker,parts}).sections[0].slots;
+    expect(sharedBarLegend(slots,parts)).toEqual({labels:["公司甲","公司乙"],palette:"purple"});
+    set(1,["公司乙","公司甲"]);
+    expect(sharedBarLegend(slots,parts)).toBeUndefined();
+    set(1,["公司甲","公司乙"]);
+    const plot=parts[1].layout;
+    if(plot.type==="chart") plot.appearance={colors:{"公司甲":"orange"}};
+    expect(sharedBarLegend(slots,parts)).toBeUndefined();
   });
 });

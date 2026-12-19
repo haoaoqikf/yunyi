@@ -134,7 +134,7 @@ steps = [
     ]],
     {"kind":"text", "text":"## Q4 营收环比增长 21%\n\n净利润和经营现金流也同步上升。示例数据。"
      '\n\n## 营收趋势\n\n<!-- yunyi-figures: {"figures":["营收"],"layout":"lead","takeaway":"150 亿元","note":"Q4 营收由上一季度的 124 亿元升至 150 亿元。"} -->'
-     '\n\n## 利润和现金流\n\n<!-- yunyi-figures: {"figures":["净利润","经营现金流"],"layout":"compare","note":"Q4 净利润 30 亿元，经营现金流 60 亿元。各图保留独立刻度。"} -->' },
+     '\n\n## 利润和现金流\n\n<!-- yunyi-figures: {"figures":["净利润","经营现金流"],"layout":"compare","context":"同一财季，各图保留独立刻度。","insights":{"净利润":"利润连续四季走高。","经营现金流":"经营现金流增至 60 亿元。"}} -->\n\n详细解读：继续核对收入结构、成本及现金流的变动来源；这段解释与图组相连，但不占据并排图的绘图区。' },
     {"kind":"tool","name":"deliver_visual","args":{
         "title":"两个备份方案","layout":{"type":"row","children":[
             {"type":"group","title":"本地备份","children":[{"type":"text","text":"恢复快","role":"headline"},{"type":"text","text":"适合频繁回滚。"},{"type":"text","text":"备份盘与主机一起损坏时无法恢复。","role":"caption","tone":"warning"}]},
@@ -144,11 +144,33 @@ steps = [
     {"kind":"text","text":"按恢复速度与故障范围选择。"},
 ]
 
+comparison_steps = [
+    *[{"kind":"tool","name":"deliver_visual","args":{
+        "title": title, "report": True, "layout": {
+            "type": "chart", "kind": "bar", "title": title, "x":{"label":"指标"},
+            "y":{"label":"金额","unit":"亿元"}, "categories": categories,
+            "series": [{"label":"样例甲 2026Q3","values":a},{"label":"样例乙 2025Q3","values":b}],
+        },
+    }} for title, categories, a, b in [
+        ("盈利表现", ["营业利润","归母净利"], [27.91,44], [16.24,7.87]),
+        ("投入与现金流", ["资本开支","自由现金流"], [195.9,None], [154.1,33]),
+    ]],
+    {"kind":"text","text":"## 两家公司资本开支均高于营业利润\n\n样例乙现金流为正；样例甲的自由现金流未披露。\n\n## 盈利与投入对照\n\n"
+     '<!-- yunyi-figures: {"figures":["盈利表现","投入与现金流"],"layout":"compare","context":"财季不同，仅作量级参照","insights":{"盈利表现":"样例甲归母净利高于营业利润，样例乙相反。","投入与现金流":"样例乙自由现金流为 33 亿元；样例甲留空。"}} -->'
+     "\n\n**详细分析**：盈利指标的差异需要结合非经营项目核对。两家公司的投入不可仅凭图中单季金额比较效率。"
+     "\n\n口径与来源：版式验收样例。两张图分别保留自己的纵轴刻度。"},
+]
+
 
 def batch_response(request):
     messages = request["messages"]
     last = messages[-1] if messages else {}
     content = last.get("content")
+    if request.get("stream"):
+        matching = next((i for i in reversed(range(len(messages))) if messages[i].get("role") == "user"), None)
+        if matching is not None and "版式回归：读一下样例甲" in str(messages[matching].get("content", "")):
+            delivered = sum(m.get("role") == "tool" for m in messages[matching+1:])
+            return comparison_steps[min(delivered, len(comparison_steps)-1)]
     if request.get("stream") and last.get("role") == "user" and isinstance(content, str) and "用虚构材料做设备分析" in content:
         assert any(tool.get("function", {}).get("name") == "deliver_chart_group" for tool in request.get("tools", []))
         return progressive_batch()

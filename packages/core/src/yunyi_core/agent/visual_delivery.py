@@ -266,7 +266,7 @@ FIGURE_PLACEMENT_GUIDANCE = (
     "只画图或没有相关解释时，保持原有简洁展示。首个相关 deliver_visual 可传 report=true；"
     "在相关解释后另起一行（前后空行），如 "
     '<!-- yunyi-figures: {"figures":["营收趋势"],"layout":"lead"} -->'
-    "。引用本轮已交付的完整标题，每图只用一次，最多三个/行；只有确实对照的两张图用 compare。"
+    "。引用本轮已交付的完整标题，每图只用一次，最多三个/行；只有确实对照的两张图用 compare。图组共同的口径写 context，一图一句的解读用 insights（完整图名到短句），详细分析和来源写在图组标记之后。"
 )
 
 
@@ -293,7 +293,7 @@ def has_figure_placement(body, parts):
             continue
         line = line.strip()
         prefix = "<!-- yunyi-figures:"
-        if len(line) > 960 or not line.startswith(prefix) or not line.endswith("-->"):
+        if len(line) > 2048 or not line.startswith(prefix) or not line.endswith("-->"):
             continue
         try:
             descriptor = json.loads(line[len(prefix):-3])
@@ -400,7 +400,10 @@ def _known_chart(chart, provided):
 
 class ChartNarrativeSection(BaseModel):
     heading: Annotated[str, StringConstraints(min_length=1, max_length=64)]
-    explanation: Annotated[str, StringConstraints(max_length=1200)] = ""
+    explanation: Annotated[str, StringConstraints(max_length=1200)] = Field("", description="图后完整正文，保留长分析和来源，不复述卡内短解读")
+    context: Annotated[str, StringConstraints(max_length=100)] = Field("", description="图组共用口径或阅读限制")
+    insights: Annotated[dict[str, Annotated[str, StringConstraints(max_length=80)]], Field(max_length=3)] = Field(
+        default_factory=dict, description="已交付的完整图名对应一条短解读")
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
     layout: Literal["reading", "lead", "pair", "compare", "wide"] | None = None
     takeaway: Annotated[str, StringConstraints(max_length=60)] = ""
@@ -418,7 +421,7 @@ def chart_narrative(opening, sections, titles):
         explanation = section.explanation.strip()
         if not heading:
             continue
-        blocks.extend((f"## {heading}", explanation))
+        blocks.append(f"## {heading}")
         if names:
             layout = section.layout
             if (layout in ("pair", "compare") and len(names) != 2) or (layout == "lead" and len(names) != 1):
@@ -426,15 +429,19 @@ def chart_narrative(opening, sections, titles):
             references = {"figures": names}
             if layout:
                 references["layout"] = layout
-            for key in ("takeaway", "note"):
+            for key in ("takeaway", "note", "context"):
                 value = " ".join(getattr(section, key).split())
                 if value:
                     references[key] = value
+            insights = {name: " ".join(section.insights[name].split()) for name in names if section.insights.get(name, "").strip()}
+            if insights:
+                references["insights"] = insights
             # Escape angle brackets so prose inside a placement cannot close its HTML comment.
             marker = json.dumps(references, ensure_ascii=False).replace("<", r"\u003c").replace(">", r"\u003e")
             blocks.append("<!-- yunyi-figures: " + marker + " -->")
         else:
-            blocks.extend((section.takeaway.strip(), section.note.strip()))
+            blocks.extend((section.takeaway.strip(), section.note.strip(), section.context.strip()))
+        blocks.append(explanation)
     return "\n\n".join(block for block in blocks if block)
 
 

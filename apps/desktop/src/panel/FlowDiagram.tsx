@@ -9,7 +9,7 @@ import { keepWheelPassive } from "../design-system/charts/nativeWheel";
 import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import type { DiagramNode } from "./DiagramNode";
-import { DiagramProgress, FigureActions, FigureTitleContext } from "./figureActions";
+import { DiagramProgress, FigureActions, FigureInsight, FigureTitleContext } from "./figureActions";
 import { edgeId, layoutFlow, logicalReturns, staging, type FlowRoute, type Geometry } from "./flowLayout";
 
 type PointNode = Node<{
@@ -136,6 +136,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
       <h3>{label}</h3>
       <FigureActions label="图形选项" disclosure="查看文字结构" open={open} toggle={() => setOpen(value => !value)} />
     </figcaption>
+      <FigureInsight />
     <DiagramViewport label={label} flow={{layout:geometry.engine, streaming:active}}>
       <div className="flow-canvas" style={{width: geometry.width, height: geometry.height}}>
         {nodes.length > 0 && <ReactFlow<PointNode, Link>
