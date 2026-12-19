@@ -1,3 +1,4 @@
+const {openDiscoveries} = require("../support/discovery-view.cjs");
 /** 首段真实入口验收。受控 HTTP 只提供模型回复，不注册 CEO 专用领域或绕过业务判断。 */
 const assert = require("node:assert/strict");
 const { randomUUID, createHash } = require("node:crypto");
@@ -93,6 +94,7 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
 
   fs.writeFileSync(path.join(data, "feed-ready"), "");
   const headline = "NOVAFLEET 交付异常：北区 A 批次暂缓";
+  await openDiscoveries(page);
   const item = discovery.getByRole("button", { name: "深入研究：" + headline, exact: true });
   await item.waitFor();
   assert(fs.existsSync(path.join(data, "ceo-feed-1-read")));
@@ -198,10 +200,11 @@ exports.ceoReview = async function ceoReview(page, { calls, data, events, reques
   await page.getByText(/附录第 12 条/).waitFor();
   record(9, "步骤收起保留焦点", "在工作现场按键展开和收起，返回后仍可继续原结果。");
   const layout = page.locator(".layout");
-  assert.equal(await layout.getAttribute("data-discovery-visible"), "true");
+  await openDiscoveries(page);
+  assert.equal(await layout.locator(".thread .discovery-panel").count(),0);
   await discovery.getByRole("button", { name: "全部忽略", exact: true }).click();
   await discovery.waitFor({ state: "hidden" });
-  assert.equal(await layout.getAttribute("data-discovery-visible"), null);
+  assert.equal(await layout.getByRole("button",{name:/^发现 \d+$/}).count(),0);
   const pane = page.locator("#chat-pane");
   const paneBounds = await pane.boundingBox(), layoutBounds = await layout.boundingBox();
   assert(paneBounds && layoutBounds && Math.abs(paneBounds.x - layoutBounds.x) <= 1);

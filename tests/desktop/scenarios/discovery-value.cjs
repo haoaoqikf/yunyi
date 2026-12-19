@@ -1,3 +1,4 @@
+const {openDiscoveries} = require("../support/discovery-view.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -67,17 +68,22 @@ async function discoveryValue(page, { data, events, request, restart }) {
     advance(14600);
     await waitScan(2);
     const a = "CSS scrolling fix lands", b = "CSS keyboard focus restored";
+    await openDiscoveries(page);
     await entry(a).waitFor();
+    await openDiscoveries(page);
     await entry(b).waitFor();
     await entry(a).click();
     assert.match(await box.inputValue(), /css-scroll/);
     await box.clear();
+    await openDiscoveries(page);
     await ignore(a);
     await entry(a).waitFor({ state: "detached" });
+    await openDiscoveries(page);
     await entry(b).waitFor();
     await send("换个话题，我正在研究 Dagre 和 DiagramLab 的工作流。", "已收到，继续处理。");
     advance(14600 + 10 * 86400);
     await restart();
+    await openDiscoveries(page);
     await entry(b).waitFor();
     assert.deepEqual((await read()).result.discovery.items.map(i => i.title), [b],
       "跨话题、来源过期和重启保留原卡，点击不算忽略");
@@ -112,6 +118,7 @@ async function discoveryValue(page, { data, events, request, restart }) {
     const context = "我正在用 CSS 和 WebView 修复侧栏滚动。";
     await send(context, "已收到，继续处理。");
     await marker(mode);
+    await openDiscoveries(page);
     await entry(heading).waitFor();
     assert.equal(await page.getByRole("button", { name: "允许主动探索" }).count(), 0);
     assert.equal(await page.getByText("1 项等待你的确认", { exact: true }).count(), 0);
@@ -124,9 +131,11 @@ async function discoveryValue(page, { data, events, request, restart }) {
     assert.deepEqual((await read()).result.discovery.items.filter(x => x.kind === "change"), []);
     fs.writeFileSync(path.join(data, "new-public-candidate"), "");
     await restart();
+    await openDiscoveries(page);
     await entry(later).waitFor();
     assert.equal(await entry(heading).count(), 0, "忽略不因重启复现");
     await send("换个话题，我正在研究海水淡化的维护成本。", "已收到，继续处理。");
+    await openDiscoveries(page);
     await entry(later).waitFor();
     await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
     await panel.waitFor({ state: "detached" });
@@ -145,6 +154,7 @@ async function discoveryValue(page, { data, events, request, restart }) {
   await send("我正在做 CSS 侧栏，怎么恢复任务？ https://private.test/fixture-private-phrase",
     "收到，先核对界面恢复。");
   await marker("first");
+  await openDiscoveries(page);
   await entry(explored).waitFor();
   assert.match(await panel.innerText(), /依据：regression test reopens the inspector/);
   assert.equal(await panel.getByRole("link", { name: `查看来源：${explored}` }).count(), 1);
@@ -154,27 +164,33 @@ async function discoveryValue(page, { data, events, request, restart }) {
   assert.match(await box.inputValue(), /^请核实.*https:\/\/(?:example|other)\.test\/state$/);
   await box.clear();
   await page.reload();
+  await openDiscoveries(page);
   await entry(explored).waitFor();
   await send("清除发现目标", "已清除发现目标。");
+  await openDiscoveries(page);
   await entry(explored).waitFor(); // 无目标文本变化，复用同一判断。
   await read();
   assert.equal(count(), 1);
   await send("设定发现任务：CSS 复核旧任务", "已设定发现任务：CSS 复核旧任务。");
   await marker("late");
   await send("设定发现任务：CSS 新话题任务", "已设定发现任务：CSS 新话题任务。");
+  await openDiscoveries(page);
   await entry(explored).waitFor(); // 已展示的卡片不因切换任务而消失。
   fs.writeFileSync(path.join(data, "discovery-release"), "");
   await marker("new");
+  await openDiscoveries(page);
   await page.waitForTimeout(400);
   assert.equal(await entry(explored).count(), 1, "晚到结果不可替换保留中的卡片");
   assert.equal(await entry(baseline).count(), 0);
   await send("设定发现任务：CSS 核对故障边界", "已设定发现任务：CSS 核对故障边界。");
   await marker("fallback");
+  await openDiscoveries(page);
   await page.waitForTimeout(500);
   assert.equal(await entry(baseline).count(), 0, "无效证据不能显示，也不回退旧新闻");
   assert.equal(await entry(explored).count(), 1);
   await send("设定发现任务：CSS 模型服务不可用", "已设定发现任务：CSS 模型服务不可用。");
   await marker("offline");
+  await openDiscoveries(page);
   await page.waitForTimeout(500);
   assert.equal(await entry(baseline).count(), 0, "供应商失败也不回退旧新闻");
   assert.equal(await entry(explored).count(), 1);
@@ -182,6 +198,7 @@ async function discoveryValue(page, { data, events, request, restart }) {
   assert.equal(count(), 5, "闲聊和刷新不应重发判断");
   await send("设定发现任务：CSS 恢复任务", "已设定发现任务：CSS 恢复任务。");
   await marker("returned");
+  await openDiscoveries(page);
   await entry(explored).waitFor();
   await panel.getByRole("button", { name: "全部忽略", exact: true }).click();
   await panel.waitFor({ state: "detached" });

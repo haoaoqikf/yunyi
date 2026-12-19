@@ -1970,7 +1970,7 @@ tr.selectable:focus-visible {
   .markdown :is(p, ul, ol, blockquote) { margin-block-end:var(--space-2); }
 }
 /* Context cards occupy only their place in the reading stream. */
-.thread > :is(.discovery-panel, .workspace-progress) {
+.thread > .workspace-progress {
   width: var(--reading-width);
   max-inline-size: 100%;
   margin: 0 auto var(--space-5);
@@ -1979,7 +1979,13 @@ tr.selectable:focus-visible {
   border-radius: var(--radius-2);
   overflow-wrap: anywhere;
 }
-.discovery-panel { position: relative; }
+.discovery-panel {
+  position: relative;
+  min-inline-size: 0;
+  padding: var(--space-4) clamp(var(--space-3), 3cqi, var(--space-5));
+  background: var(--figure-surface);
+  border-radius: var(--radius-2);
+}
 .discovery-header {
   @apply flex items-center justify-between gap-ui-2;
   margin-block-end: var(--space-5);

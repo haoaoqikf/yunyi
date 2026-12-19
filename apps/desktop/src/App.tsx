@@ -307,10 +307,11 @@ export default function App() {
   const [workspaceFollow, setWorkspaceFollow] = useState<{key: string; after: number}>();
   const [utility, setUtility] = useState<{ kind: "history"; query: string; direct: boolean; presentation?: HistoryPresentation; visit: number }
     | { kind: "tasks" } | { kind:"execution"; question:number } | { kind:"discoveries" } | { kind: "discovery"; item: string } | { kind: "background"; task?: string; visit: number } | null>(null);
-  const discoveryFromList = useRef(false);
+  const discoveryEntry = useRef<HTMLButtonElement>(null);
   const discoveryReturn = useRef<string | undefined>(undefined);
   const beforeDiscoveries = useRef<typeof utility>(null);
-  const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number; trigger?: HTMLElement } | null>(null);
+  const discoveryPausedPreview = useRef(false);
+  const utilityPosition = useRef<{ anchor: ReadingAnchor | null; top: number; trigger?: HTMLElement; returnToDiscoveryEntry?: boolean } | null>(null);
   const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
@@ -938,23 +939,31 @@ export default function App() {
     setRestoredExecution(undefined);
   }
   function showDiscoveries() {
-    if (utility?.kind === "discoveries" || utility?.kind === "discovery" && discoveryFromList.current) return;
+    if (utility?.kind === "discoveries" || utility?.kind === "discovery") return;
     beforeDiscoveries.current = utility;
+    if (focusedPreview) {
+      discoveryPausedPreview.current = true;
+      contentHost.pausePreview();
+    }
     setRestoredExecution(undefined);
+    const fromDiscoveryControl = document.activeElement?.closest(".discovery-notice, [data-discovery-entry]");
     openUtility({kind:"discoveries"});
+    if (!utility && utilityPosition.current && fromDiscoveryControl) utilityPosition.current.returnToDiscoveryEntry = true;
   }
   function leaveDiscoveries() {
-    setShowUtilityResource(false);
-    setUtility(beforeDiscoveries.current);
+    const previous = beforeDiscoveries.current;
+    const resume = discoveryPausedPreview.current;
+    discoveryPausedPreview.current = false;
+    setShowUtilityResource(Boolean(previous && resume));
+    setUtility(previous);
     beforeDiscoveries.current = null;
+    if (resume) contentHost.resumePreview();
   }
   function closeUtility() { invalidateNavigation();
     if (utility?.kind === "discovery") discoveryReturn.current = utility.item;
     if (utility?.kind === "discoveries") { leaveDiscoveries(); return; }
-    if (utility?.kind === "discovery" && discoveryFromList.current) {
-      discoveryFromList.current = false;
-      if (data.discovery?.items.length) setUtility({kind:"discoveries"});
-      else leaveDiscoveries();
+    if (utility?.kind === "discovery") {
+      setUtility({kind:"discoveries"});
       return;
     }
     if (utility?.kind === "execution") { rememberExecutionLocation(); setRestoredExecution(undefined); }
@@ -965,7 +974,10 @@ export default function App() {
       rememberExecutionLocation(); setRestoredExecution(undefined);
     }
     beforeDiscoveries.current = null;
-    discoveryFromList.current = false;
+    if (discoveryPausedPreview.current) {
+      discoveryPausedPreview.current = false;
+      contentHost.discardParked();
+    }
     utilityPosition.current = null; setShowUtilityResource(false); setUtility(null);
   }
   function jumpFromUtility(id: number) {
@@ -977,22 +989,22 @@ export default function App() {
   }
   useLayoutEffect(() => {
     if (utility || !utilityPosition.current) return;
-    const { anchor: previous, top, trigger } = utilityPosition.current;
+    const { anchor: previous, top, trigger, returnToDiscoveryEntry } = utilityPosition.current;
     utilityPosition.current = null;
     const view = thread.current;
     if (view && (!previous || !restoreReadingAnchor(view, previous))) view.scrollTop = top;
-    (trigger?.isConnected ? trigger : editor.current)?.focus({ preventScroll: true });
+    (trigger?.isConnected ? trigger : (returnToDiscoveryEntry && discoveryEntry.current) || editor.current)?.focus({ preventScroll: true });
   }, [utility]);
   useLayoutEffect(() => {
     const id = discoveryReturn.current;
     const root = layoutRoot.current;
-    if (!id || utility?.kind === "discovery" || !root) return;
+    if (utility?.kind !== "discoveries" || !root) return;
     discoveryReturn.current = undefined;
     const target = Array.from(root.querySelectorAll<HTMLElement>("[data-discovery-inspect]"))
-      .find(el => el.dataset.discoveryInspect === id && el.getClientRects().length);
+      .find(el => id && el.dataset.discoveryInspect === id && el.getClientRects().length);
     const heading = Array.from(root.querySelectorAll<HTMLElement>("[data-discovery-heading]"))
       .find(el => el.getClientRects().length);
-    (target ?? heading)?.focus();
+    (target ?? heading)?.focus({ preventScroll: true });
   }, [utility]);
   useEffect(() => {
     if (utility?.kind === "history" && decisionPending) setUtility(null);
@@ -2121,10 +2133,9 @@ export default function App() {
     : undefined;
   const discoveryItems = data.discovery?.items ?? [];
   const discoveryEligible = loaded && online && !decisionPending && !data.newer && !transcript && discoveryItems.length > 0;
-  const inlineDiscovery = discoveryEligible && !utility && !focusedPreview && !rootWorkspace && anchor === null;
   const welcome = !focusedPreview && !utility && !rootWorkspace && !startupDecision && loaded && online
     && !transcript && (standby || (messages.length === 0 && !data.older && !data.newer))
-    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending && !inlineDiscovery;
+    && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending;
 
   const nativeCaption = isTauri();
   const workspacePending = analysisView && Boolean(workspaceTask) && !selectedWorkspace && loaded
@@ -2189,10 +2200,13 @@ export default function App() {
     : undefined;
   const tableAnswer = tableQuestion && messages.find(m => m.id === answerByQuestion.get(tableQuestion.id));
   const reviewingDiscovery = utility?.kind === "discoveries" || utility?.kind === "discovery";
-  const discoveryAsAction = discoveryEligible && !reviewingDiscovery;
+  const discoveryAvailable = discoveryEligible && !reviewingDiscovery;
   const discoveryNotice = useDiscoveryNotice(discoveryItems,
-    discoveryAsAction && panel === "对话" && !(nativeCaption && focusedPreview && contentHost.session?.view.kind === "web"),
+    discoveryAvailable && panel === "对话" && !(nativeCaption && focusedPreview && contentHost.session?.view.kind === "web"),
     Boolean(reviewingDiscovery && online && !decisionPending));
+  // The card and the toolbar entry are two states of the same inbox.
+  const showingDiscoveryNotice = discoveryNotice.items.length > 0;
+  const discoveryAsAction = discoveryAvailable && !showingDiscoveryNotice;
   const hadDiscoveryItems = useRef(false);
   useEffect(() => {
     if (utility?.kind !== "discoveries") { hadDiscoveryItems.current = false; return; }
@@ -2208,7 +2222,6 @@ export default function App() {
     <WorkspaceLayout
       className="layout"
       root={layoutRoot} thread={thread} editor={editor} followTail={followTail}
-      showDiscovery={threadVisible && inlineDiscovery}
       expanded={panel === "对话" && expanded}
       showProgress={threadVisible && showWorkspaceProgress}
       dialogOpen={online && modals.length > 0}
@@ -2221,7 +2234,7 @@ export default function App() {
         {!focusedPreview && !utility && !transcript && rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
         {panel === "对话" ? <div className="toolbar-actions">
           {focusedPreview ? null : utility ? <Button variant="quiet" className="workspace-root-exit" onClick={closeUtility}>
-            <Icon name="back" size="toolbar" />{utility.kind === "discoveries" || (utility.kind === "discovery" && discoveryFromList.current) ? "返回" : "返回对话"}
+            <Icon name="back" size="toolbar" />{utility.kind === "discoveries" || utility.kind === "discovery" ? "返回" : "返回对话"}
           </Button> : transcript ? <Button variant="quiet" className="workspace-root-exit" onClick={() => showTranscript(false)}>
             <Icon name="back" size="toolbar" />返回现场
           </Button> : rootWorkspace
@@ -2229,7 +2242,8 @@ export default function App() {
             : pausedScene && !decisionPending && <Button variant="quiet" className="workspace-root-exit" onClick={resumeScene}>
               {pausedScene === "work" ? "继续工作" : "继续查看"}
             </Button>}
-          {discoveryAsAction && <Button variant="quiet" className="workspace-root-exit" onClick={showDiscoveries}>发现 {discoveryItems.length}</Button>}
+          {discoveryAsAction && <Button variant="quiet" className="workspace-root-exit" data-discovery-entry ref={discoveryEntry}
+            onClick={showDiscoveries}>发现 {discoveryItems.length}</Button>}
           {!transcript && !focusedPreview && !utility && canArrange && !decisionPending &&
             <Button variant="quiet" className="workspace-root-exit" onClick={() => arrangeResults(displayArrangement === "compare" ? "flow" : "compare")}>
               {displayArrangement === "compare" ? "上下阅读" : "并排对照"}
@@ -2245,7 +2259,7 @@ export default function App() {
         data-floating-entry={floatingEntry || undefined}
         data-workspace-layout={!utility && !focusedPreview && !transcript ? rootWorkspace?.kind : undefined}
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
-        {discoveryNotice.items.length > 0 && <DiscoveryNotice items={discoveryNotice.items} count={discoveryItems.length}
+        {showingDiscoveryNotice && <DiscoveryNotice items={discoveryNotice.items} count={discoveryItems.length}
           onClose={discoveryNotice.close} onOpen={showDiscoveries} />}
         {compactPair && <nav ref={scenePanes} className="scene-panes" aria-label="切换工作区内容">
           <Button variant="quiet" aria-pressed={visiblePane === "content"} onClick={() => setVisiblePane("content")}>工作内容</Button>
@@ -2335,12 +2349,6 @@ export default function App() {
             onScroll={onThreadScroll}
           >
           <WorkspaceProgressSummary progress={showWorkspaceProgress ? workspaceProgress : []} />
-          {inlineDiscovery && <Discovery items={discoveryItems}
-              draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
-              onChoose={chooseSuggestion}
-              onInspect={item => openUtility({kind:"discovery", item})}
-              onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? { all: true } : { id }))}
-            />}
           {transcript && data.older && (
             <Button variant="bare" disabled={loadingEarlier} onClick={loadEarlier}>
               更早的记录
@@ -2450,11 +2458,11 @@ export default function App() {
         {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={baseVisible}>
         {utility.kind === "discoveries" && <section className="workspace-utility" aria-label="发现列表">
           <div className="utility-reading">
-            {discoveryItems.length === 0 && <><h2>发现</h2><p role="status">暂无新发现</p></>}
-            <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
+            {discoveryItems.length === 0 ? <><h2 data-discovery-heading tabIndex={-1}>发现</h2><p role="status">暂无新发现</p></>
+            : <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
               onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? {all:true} : {id}))}
-              onInspect={item => { discoveryFromList.current = true; setUtility({kind:"discovery",item}); }}
-              onChoose={draft => { chooseSuggestion(draft); leaveDiscoveries(); requestAnimationFrame(() => editor.current?.focus()); }} />
+              onInspect={item => setUtility({kind:"discovery",item})}
+              onChoose={draft => { chooseSuggestion(draft); leaveDiscoveries(); requestAnimationFrame(() => editor.current?.focus()); }} />}
           </div>
         </section>}
         {utility.kind === "discovery" && <DiscoveryDetail

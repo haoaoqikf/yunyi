@@ -348,7 +348,6 @@ type WorkspaceLayoutProps = ComponentPropsWithoutRef<"div"> & {
   root: RefObject<HTMLDivElement | null>;
   thread: RefObject<HTMLElement | null>;
   editor: RefObject<HTMLTextAreaElement | null>;
-  showDiscovery: boolean;
   showProgress: boolean;
   expanded: boolean;
   dialogOpen: boolean;
@@ -365,20 +364,20 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
       this.beforeDialog = focused instanceof HTMLElement && this.props.root.current?.contains(focused)
         ? focused : null;
     }
-    if (previous.showDiscovery === this.props.showDiscovery && previous.showProgress === this.props.showProgress
+    if (previous.showProgress === this.props.showProgress
         || previous.expanded || this.props.expanded) return null;
     const thread = this.props.thread.current;
     if (!thread || thread.closest("[hidden]")) return null;
     return {
       anchor: readAnchor(thread),
       tail: this.props.followTail.current,
-      discoveryFocused: Boolean(document.activeElement?.closest(".discovery-panel, .workspace-progress")),
+      progressFocused: Boolean(document.activeElement?.closest(".workspace-progress")),
     };
   }
 
   componentDidUpdate(_previous: WorkspaceLayoutProps, _state: unknown,
     saved: ReturnType<WorkspaceLayout["getSnapshotBeforeUpdate"]>) {
-    const { thread, editor, dialogOpen, showDiscovery, showProgress, expanded, root } = this.props;
+    const { thread, editor, dialogOpen, showProgress, expanded, root } = this.props;
     if (_previous.dialogOpen && !dialogOpen) {
       const prior = this.beforeDialog;
       this.beforeDialog = null;
@@ -391,13 +390,13 @@ export class WorkspaceLayout extends Component<WorkspaceLayoutProps> {
       if (saved.tail) scroll.scrollTop = scroll.scrollHeight;
       else if (saved.anchor) restoreReadingAnchor(scroll, saved.anchor);
     }
-    if (!showDiscovery && !showProgress && !dialogOpen && saved.discoveryFocused && !editor.current?.closest("[hidden]"))
+    if (!showProgress && !dialogOpen && saved.progressFocused && !editor.current?.closest("[hidden]"))
       editor.current?.focus({ preventScroll: true });
   }
 
   render() {
-    const { root, thread, editor, showDiscovery, showProgress: _showProgress, expanded, dialogOpen, followTail, ...props } = this.props;
-    return <div {...props} ref={root} data-discovery-visible={showDiscovery || undefined} data-content-mode={expanded ? "expanded" : "inline"} />;
+    const { root, thread, editor, showProgress: _showProgress, expanded, dialogOpen, followTail, ...props } = this.props;
+    return <div {...props} ref={root} data-content-mode={expanded ? "expanded" : "inline"} />;
   }
 }
 

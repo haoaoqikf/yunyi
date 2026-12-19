@@ -1,3 +1,4 @@
+const {openDiscoveries} = require("../support/discovery-view.cjs");
 const { businessShot } = require("../support/business-evidence.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -323,6 +324,7 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   // The confirmation was opened from transcript; discoveries belong to the
   // live answer plane, not to a historical timeline.
   await page.getByRole("button", {name:"返回现场", exact:true}).click();
+  await openDiscoveries(page);
   const fillDiscovery = show(rail, `深入研究：${release.title}`);
   assert.equal(await editor.inputValue(), draft);
   assert.equal(await fillDiscovery.isDisabled(), true, "发现不能覆盖打开 PDF 前写的草稿");
@@ -338,11 +340,12 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
   const scoped = `${release.draft}\n只分析与 Windows 打包有关的变化`;
   await editor.fill(scoped);
   assert.equal(sends(), sentBeforeDiscovery, "选择发现、编辑范围都不自动发送");
+  await openDiscoveries(page);
   await show(rail, "全部忽略").click();
   await rail.waitFor({ state: "detached" });
   assert.equal(await editor.inputValue(), scoped, "忽略发现不能覆盖编辑中的草稿");
   assert.equal((await discoveryChanges()).length, 0);
-  assert.equal(await layout.getAttribute("data-discovery-visible"), null);
+  assert.equal(await layout.locator(".thread .discovery-panel").count(),0);
   await businessShot(page, "C09", "follow-up-ignored-editable-draft");
   fs.writeFileSync(path.join(data, "feed-replay"), "");
   await restart();
@@ -353,8 +356,10 @@ async function globalSurface(page, { calls, data, events, request, holdResponse,
     "持久忽略按发布版本跨标题生效，不误伤真正的新版本");
   assert.ok(Date.parse(replayed[0].source.time) - Date.parse(release.source.time) > 23 * 3600e3,
     "常驻发布说明地址上的新版本必须使用自己的发布时间");
+  await openDiscoveries(page);
   await show(rail, `深入研究：${replayed[0].title}`).waitFor();
   await businessShot(page, "C09", "follow-up-replay-new-version-only");
+  await openDiscoveries(page);
   await show(rail, "全部忽略").click();
   await rail.waitFor({ state: "detached" });
   console.log("PASS C09 跨来源合并、取消不改文件、草稿只编辑不代发、重启重投旧新闻保持忽略且新版本可见");
