@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 
 async function coordinateVisual(page) {
   const editor = page.getByRole("textbox", {name:"消息", exact:true});
@@ -29,9 +31,19 @@ async function coordinateVisual(page) {
   assert.equal(new Set(cells.flat().filter(Boolean)).size,118);
   assert.equal(cells.flat().filter(Boolean).length,118);
   assert.equal(cells[0][0],"H");
+  await periodic.locator(".matrix-meta").getByText("118 个填充项",{exact:true}).waitFor();
+  const materials = await table.locator("tr").first().locator("td").evaluateAll(cells =>
+    cells.slice(0,2).map(cell=>getComputedStyle(cell).backgroundImage));
+  assert.match(materials[0], /linear-gradient/, "实际单元格复用玻璃表面");
+  assert.equal(materials[1],"none", "空坐标保持无填充");
   assert.equal(cells[0][17],"He");
   assert(cells[0].slice(1,17).every(text=>text===""));
   assert.deepEqual([cells[7][2],cells[7][16],cells[8][2],cells[8][16]],["La","Lu","Ac","Lr"]);
+  if (process.env.YUNYI_COORDINATE_VISUAL_EVIDENCE) {
+    const folder = process.env.YUNYI_COORDINATE_VISUAL_EVIDENCE;
+    fs.mkdirSync(folder,{recursive:true});
+    await periodic.locator(".matrix-frame").first().screenshot({path:path.join(folder,"C22-matrix-wide.png"),animations:"disabled"});
+  }
   await page.setViewportSize({width:390,height:760});
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
   await periodic.getByText(/9 行 × 18 列/).waitFor();

@@ -43,3 +43,18 @@ export function DiagramViewport({label, children, flow}: {
     </div>
   </>;
 }
+
+/** 静态材质只改变填充；各图保留原有的尺寸、端口和箭头布局。 */
+export function DiagramMaterials({id}: {id: string}) {
+  return <>
+    <linearGradient id={id + "-node"} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor="color-mix(in srgb, var(--yy-figure-node, var(--figure-surface)) 78%, var(--surface-edge))" />
+      <stop offset="70%" stopColor="var(--yy-figure-node, var(--figure-surface))" />
+      <stop offset="100%" stopColor="color-mix(in srgb, var(--yy-figure-node, var(--figure-surface)) 82%, var(--yy-figure-group, var(--fill)))" />
+    </linearGradient>
+    <linearGradient id={id + "-group"} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stopColor="var(--yy-figure-group, var(--fill))" />
+      <stop offset="100%" stopColor="color-mix(in srgb, var(--yy-figure-group, var(--fill)) 53%, var(--figure-surface))" />
+    </linearGradient>
+  </>;
+}

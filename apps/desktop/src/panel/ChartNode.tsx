@@ -151,13 +151,12 @@ function HeatScale({ node, data, colors }: { node: ChartNode; data: Data; colors
       ) : (
         <span className="panel-heat-range">
           <span>{displayValue(range[0], unit)}</span>
-          <i aria-hidden="true" style={node.appearance?.palette || node.appearance?.color || node.appearance?.colorScale
-            ? {background:`linear-gradient(to right,${stops})`} : undefined} />
+          <i aria-hidden="true" style={{background:`linear-gradient(to right,${stops})`}} />
           <span>{displayValue(range[1], unit)}</span>
         </span>
       ))}
       {center !== undefined && <span>中心 {displayValue(center, unit)}</span>}
-      {sparse && <span>{columns * rows <= SMALL_MATRIX_CELLS ? "— 无数据" : "空白：无数据"}</span>}
+      {sparse && <span className="panel-heat-missing">{columns * rows <= SMALL_MATRIX_CELLS ? "— 无数据" : "空白：无数据"}</span>}
     </div>
   );
 }
@@ -175,7 +174,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   const markLabel = (key?: string, series?: string) => ({ show: labelShown(key, series),
     ...chartText(colors, colors.ink), distance: 5, position: "top" });
   const pointShape = style?.pointShape === "square" ? "rect" : style?.pointShape ?? "circle";
-  const opacity = style?.fill === "solid" ? .42 : style?.fill === "medium" ? .28 : style?.fill === "light" ? .09 : .14;
+  const opacity = style?.fill === "solid" ? .42 : style?.fill === "medium" ? .28 : style?.fill === "light" ? .09
+    : colors.forcedColors ? .14 : .23;
   const mixedFill = (index: number, key: string) => {
     const swatch = color(index,key);
     if (style?.fill === "solid") return swatch;
@@ -185,6 +185,14 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
     }
     return colors.mixedBar[index % palette.length];
   };
+  // Histogram bins share exact boundaries. Lighten only the fill, keeping
+  // adjacent bins visually distinct without widening, moving or rounding them.
+  const histogramFill = (swatch: string) => ({
+    type: "linear" as const, x: 0, y: 0, x2: 0, y2: 1,
+    colorStops: [{ offset: 0, color: mixChartColor(swatch, colors.surface, .64) },
+      { offset: 1, color: mixChartColor(swatch, colors.surface, .35) }],
+  });
+  const scatterRim = colors.forcedColors ? {} : { borderColor: colors.surface, borderWidth: 1 };
   const legend = {
     show: style?.legend ?? node.legend ?? node.series.length > 1,
     textStyle: chartText(colors),
@@ -201,7 +209,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   const lineColor = (index: number) => node.kind === "mixed" && node.series.length === 2 && !style?.palette && !style?.color && !style?.colors && !style?.colorBy
     ? colors.ink : color(index, node.series[index]?.label);
   const lineMark = (index: number) => ({
-    lineStyle: { color: lineColor(index), width: style?.highlight === node.series[index]?.label ? 3.25 : 2.25,
+    lineStyle: { color: lineColor(index), width: style?.highlight === node.series[index]?.label ? 3.25 : node.kind === "mixed" ? 2.7 : 2.25,
       type: style?.lineStyle ?? (["solid", "dashed", "dotted"] as const)[index % 3] },
     endLabel: endLabels ? {
       show: true, formatter: "{a}", color: colors.ink, width: 60, overflow: "truncate" as const,
@@ -238,7 +246,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       series: [{
         type: "pie", radius: [node.kind === "pie" ? "0%" : style?.ringSize === "small" ? "37%" : style?.ringSize === "large" ? "66%" : "52%", `${circularDiameter * 100}%`],
         stillShowZeroSum: false, showEmptyCircle: false, label: { show: false },
-        itemStyle: { borderColor: colors.canvas, borderWidth: 1 },
+        itemStyle: { borderColor: colors.canvas, borderWidth: node.kind === "pie" ? 2 : 1 },
         emphasis: { scale: false },
         data: entries.map(({ value }, index) => ({
           name: names[index],
@@ -264,6 +272,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         : (x < 0 ? "left" : "right");
       return {
         name, itemStyle: { color: color(i, name),
+          ...(!sankey ? {borderColor: colors.forcedColors ? colors.ink : colors.surface, borderWidth: 1.5} : {}),
           ...(style?.highlight === name ? { borderColor: colors.ink, borderWidth:2 } : {}) },
         // 保留长标签省略的上限，不给短名称也画一条很宽的底板。
         label: sankey ? { show:labelShown(name, undefined, true), width: Math.min(70, 10 + Math.ceil(
@@ -274,21 +283,25 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       ...chartText(colors, colors.ink),
       fontSize: 12,
       backgroundColor: colors.surface,
-      padding: [2, 4],
-      borderRadius: 3,
+      padding: [2, 5],
+      borderRadius: 5,
       width: 70,
       overflow: "truncate" as const,
     };
     const nodeColors = new Map(vertices.map(entry => [entry.name, entry.itemStyle.color]));
+    const endpointInk = (name: string) => nodeColors.get(name) ?? colors.line;
     const tint = (name: string) =>
-      chartColor.modifyAlpha(nodeColors.get(name) ?? colors.line, .31) ?? colors.surface;
+      chartColor.modifyAlpha(endpointInk(name), .36) ?? colors.surface;
     const links = data.flow.map((item) => ({
       ...item,
-      lineStyle: sankey ? {
+      lineStyle: sankey ? colors.forcedColors ? {color: colors.surface} : {
         // Keep the band quiet, but draw an independent boundary where bands cross.
         color: {
           type: "linear" as const, x: 0, y: 0, x2: 1, y2: 0,
-          colorStops: [{ offset: 0, color: tint(item.source) }, { offset: 1, color: tint(item.target) }],
+          colorStops: [{ offset: 0, color: tint(item.source) },
+            { offset: .48, color: chartColor.modifyAlpha(
+              mixChartColor(endpointInk(item.source), endpointInk(item.target), .52), .29) ?? colors.surface },
+            { offset: 1, color: tint(item.target) }],
         },
       } : { width: 1 + 3 * item.value / maximum },
     }));
@@ -308,7 +321,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         nodeWidth: 14,
         label: pathLabel,
         lineStyle: { opacity: 1, borderColor: colors.caption, borderWidth: 1.5, borderJoin: "round" },
-        emphasis: { focus: "adjacency" },
+        emphasis: { focus: "adjacency", lineStyle: { borderColor: colors.ink, borderWidth: 2 } },
       } : {
         type: "graph",
         name: node.series[0]?.label,
@@ -328,7 +341,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         edgeSymbolSize: 11,
         // Direction is data, not grid decoration. Keep edges neutral but readable.
         lineStyle: { color: colors.caption, opacity: .86, curveness: .18 },
-        emphasis: { focus: "adjacency" },
+        emphasis: { focus: "adjacency", lineStyle: { color: colors.ink, opacity: 1 } },
       }],
     };
   }
@@ -361,7 +374,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         roam: false,
         nodeClick: false,
         breadcrumb: { show: false },
-        upperLabel: { ...chartText(colors, inkOnChartFill(colors.grid)), show: style?.labels !== "none", height: 20, fontSize: 12 },
+        upperLabel: { ...chartText(colors, inkOnChartFill(colors.grid)), show: style?.labels !== "none", height: 22, fontSize: 12,
+          fontWeight: 600, lineHeight: 16, padding: [0, 4] },
         label: { ...chartText(colors), fontSize: 12, overflow: "truncate" },
         itemStyle: { borderColor: colors.grid, borderWidth: 2, gapWidth: 2 },
       }],
@@ -400,14 +414,18 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         data: widths.map((value) => (1 - value) / 2),
         itemStyle: { color: "transparent" }, emphasis: { disabled: true },
       }, {
-        type: "bar", stack: "stage", barMaxWidth: 32,
-        data: widths.map((value, index) => ({
-          value,
-          itemStyle: { color: style?.colorBy || style?.color || style?.colors || style?.palette
-            ? color(style.colorBy === "category" ? index : 0, stages[index]?.name) : colors.stages[2],
+        type: "bar", stack: "stage", barMaxWidth: 28,
+        data: widths.map((value, index) => {
+          const custom = style?.colorBy || style?.color || style?.colors || style?.palette;
+          const fill = custom ? color(style.colorBy === "category" ? index : 0, stages[index]?.name) : colors.stages[2];
+          const satin = !custom && !colors.forcedColors ? {
+            type: "linear" as const, x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [{offset: 0, color: mixChartColor(fill, colors.surface, .68)}, {offset: 1, color: fill}],
+          } : fill;
+          return {value, itemStyle: { color: satin,
             borderColor: style?.highlight === stages[index]?.name ? colors.ink : colors.stageOutline,
-            borderWidth: value > 0 ? style?.highlight === stages[index]?.name ? 2 : 1 : 0, borderRadius: 3 },
-        })),
+            borderWidth: value > 0 ? style?.highlight === stages[index]?.name ? 2 : 1 : 0, borderRadius: 5 }};
+        }),
       }],
     };
   }
@@ -418,7 +436,9 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       return { pos: Math.max(low, 0), neg: Math.min(high, 0),
         up: Math.max(0, high) - Math.max(0, low),
         down: Math.min(low, 0) - Math.min(high, 0),
-        color: color(change >= 0 ? 0 : 1, data.categories[index]) };
+        color: style?.colorBy || style?.palette || style?.color || style?.colors || colors.forcedColors
+          ? color(change >= 0 ? 0 : 1, data.categories[index])
+          : index === 0 ? colors.caption : change < 0 ? colors.bars.orange.strong : colors.bars.teal.strong };
     });
     const unit = valueUnit(node);
     const signed = (value: number) => `${value > 0 ? "+" : ""}${chartNumber(value)}`;
@@ -439,7 +459,11 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       series: [...(["pos", "neg", "up", "down"] as const).map((part, i) => ({
         type: "bar", stack: "waterfall", stackStrategy: "samesign", silent: i < 2,
         tooltip: { show: i >= 2 }, barMaxWidth: 32,
-        data: split.map((item) => ({ value: item[part], itemStyle: { color: i < 2 ? "transparent" : item.color } })),
+        data: split.map((item) => ({ value: item[part], itemStyle: {
+          color: i < 2 ? "transparent" : item.color,
+          ...(!colors.forcedColors && i === 2 && item.pos > 0 ? {borderRadius:[3,3,0,0]} : {}),
+          ...(!colors.forcedColors && i === 3 && item.neg < 0 ? {borderRadius:[0,0,3,3]} : {}),
+        } })),
         markLine: i === 2 ? { silent: true, symbol: "none", animation: false, tooltip: {show:false},
           // The dashed connector carries the running total, not a background grid.
           label: {show:false}, lineStyle: {color:colors.caption, opacity:.86, type:"dashed", width:2},
@@ -476,9 +500,9 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         ? colors.stages[2] : chartColor.lerp(weight, swatches);
       const label = { show:labelShown(node.categories?.[cell[0]], node.yCategories?.[cell[1]], cells.length <= 20),
         color: inkOnChartFill(fill), textBorderWidth: 0 };
-      return { value: cell, itemStyle: { color: fill }, label,
+      return { value: cell, itemStyle: { color: fill, borderColor: colors.surface, borderWidth: 1 }, label,
         // Keep the same readable foreground/background when the tooltip appears.
-        emphasis: { itemStyle: { color: fill }, label } };
+        emphasis: { itemStyle: { color: fill, borderColor: colors.ink, borderWidth: 1.5 }, label } };
     });
     const columns = node.categories ?? [], rows = node.yCategories ?? [];
     // 稀疏小图用独立的无值标记，完全不参与数值颜色、悬停与选中。
@@ -512,6 +536,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
   }
   if (data.mode === "boxplot") {
     const unit = valueUnit(node);
+    const swatch = color(0, node.series[0]?.label);
     return {
       ...cartesian,
       tooltip: { trigger: "item", ...tooltip, renderMode: "html",
@@ -531,11 +556,15 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         name: node.series[0]?.label,
         data: data.boxes,
         // Keep the median legible on the tinted box, including between device pixels.
-        itemStyle: { borderColor: color(0,node.series[0]?.label), borderWidth: 2, color: style?.palette || style?.color || style?.colors ? color(0,node.series[0]?.label) : colors.mixedBar[0] },
+        itemStyle: { borderColor: swatch, borderWidth: 2, color: colors.forcedColors
+          ? colors.surface : mixChartColor(swatch, colors.surface, .24) },
+        emphasis: { itemStyle: { color: colors.forcedColors ? colors.surface
+          : mixChartColor(swatch, colors.surface, .39), borderColor: swatch, borderWidth: 2.35 } },
       }],
     };
   }
   if (data.mode === "histogram") {
+    const swatch = color(0, node.series[0]?.label);
     const first = data.bins[0]?.left;
     const boundaries = first === undefined ? [] : [first, ...data.bins.map(({ right }) => right!)];
     // Bars still use their full interval labels for tooltips and selection. Show each shared
@@ -562,7 +591,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         name: node.y?.label ?? "频数",
         data: data.bins.map(({ count }) => count),
         barWidth: "100%",
-        itemStyle: { color: style?.palette || style?.color || style?.colors ? color(0,node.series[0]?.label) : colors.mixedBar[0], borderColor: color(0,node.series[0]?.label), borderWidth: 1 },
+        itemStyle: { color: colors.forcedColors ? swatch : histogramFill(swatch), borderColor: swatch, borderWidth: 1 },
+        emphasis: { itemStyle: { color: colors.forcedColors ? swatch : mixChartColor(swatch, colors.surface, .65), borderColor: swatch } },
       }],
     };
   }
@@ -582,7 +612,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         symbolSize: node.kind === "scatter" ? 7 : 5,
         ...(node.kind === "scatter" ? {} : lineMark(index)),
         stack: node.stack ? "total" : undefined,
-        itemStyle: { color: color(index, series.label) },
+        itemStyle: { color: color(index, series.label), ...(node.kind === "scatter" ? scatterRim : {}) },
         areaStyle: node.kind === "area" ? { opacity, color: colors.forcedColors || style?.fill === "solid"
           ? color(index, series.label) : {
             type: "linear" as const, x: 0, y: 0, x2: 0, y2: 1,
@@ -599,6 +629,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       const mixedBar = node.kind === "mixed" && type === "bar";
       return {
         type,
+        z: node.kind === "mixed" ? type === "line" ? 4 : 2 : undefined,
         name: series.label,
         data: pointStyles || mixedBar ? series.values.map((value, point) => {
           if (value === null) return null;
@@ -623,6 +654,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
         },
         itemStyle: {
           color: type === "line" ? lineColor(index) : color(index, series.label),
+          ...(type === "scatter" ? scatterRim : {}),
           ...(mixedBar ? { color: mixedFill(index,series.label), borderColor: color(index,series.label), borderWidth: 1 } : {}),
           borderRadius: type === "bar" ? [4, 4, 0, 0] : undefined,
         },

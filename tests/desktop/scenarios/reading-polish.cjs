@@ -418,6 +418,10 @@ async function readingPolish(page, calls) {
   await pin.waitFor();
   const grid = mapRegion.getByRole("group", {name:"按经纬度查看记录"});
   assert.match(await grid.evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
+  await mapRegion.getByText("已定位 2 条",{exact:true}).waitFor();
+  assert.equal(await grid.locator(".csv-location-north").innerText(),"↑ 北");
+  assert.equal(await grid.locator(".csv-location-east").innerText(),"东 →");
+  assert.equal(await pin.getAttribute("data-pin"),"point");
   await pin.press("Enter");
   assert.equal(await pin.getAttribute("aria-pressed"), "true");
   await mapRegion.getByRole("status").filter({hasText:"已选：东点"}).waitFor();

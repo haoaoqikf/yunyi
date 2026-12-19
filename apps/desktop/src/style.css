@@ -1657,7 +1657,7 @@ th button {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-4);
+  gap: var(--space-1) var(--space-3);
   color: var(--muted);
   font: var(--text-secondary) var(--font-ui);
   font-variant-numeric: tabular-nums;
@@ -1667,13 +1667,26 @@ th button {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--figure-line);
+  border-radius: var(--radius-1);
+  background: var(--figure-surface);
 }
 .panel-heat-range i {
-  width: 3.5rem;
-  height: 6px;
+  width: clamp(2.75rem, 10cqi, 4.25rem);
+  height: 7px;
   border: 1px solid var(--line);
   border-radius: var(--radius-1);
-  background: linear-gradient(90deg, var(--data-grid), var(--data-primary));
+}
+.panel-heat-missing {
+  color: var(--muted);
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .panel-heat-range i {
+    border-color: CanvasText;
+    forced-color-adjust: none;
+  }
 }
 .panel-chart-axis {
   color: var(--muted);

@@ -27,9 +27,10 @@
   gap: var(--space-2);
   padding: 8px 12px;
   color: var(--ink);
-  background: var(--yy-figure-node, var(--figure-surface));
+  background: linear-gradient(154deg, color-mix(in srgb, var(--surface-edge) 45%, transparent), transparent 53%),
+    var(--yy-figure-node, var(--figure-surface));
   border: 1px solid var(--yy-figure-outline, var(--line));
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
+  box-shadow: inset 0 1px 0 var(--surface-edge), 0 3px 7px -4px color-mix(in srgb, var(--ink) 26%, transparent);
   border-radius: 12px;
   font: 550 14px/21px var(--font-ui);
   text-align: start;
@@ -39,6 +40,7 @@
   inline-size: 28px; block-size: 28px;
   border-radius: 8px;
   background: var(--flow-icon-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
 }
 .flow-node[data-kind=decision] { --flow-icon-surface: var(--data-flow-mint); font-weight: 610; }
 .flow-node:is([data-kind=terminal], [data-kind=initial], [data-kind=final]) {
@@ -57,7 +59,13 @@
 }
 .flow-node:has(.flow-node-action) { padding: 0; }
 .flow-node-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: inherit; }
-.flow-node[data-inspected] { border-color: var(--accent); }
+.flow-node[data-inspected] {
+  border-color: var(--accent);
+  background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 68%),
+    var(--yy-figure-node, var(--figure-surface));
+}
+.flow-node[data-kind=decision] .flow-node-icon { border-radius: 10px 5px; }
+.flow-node:is([data-kind=terminal], [data-kind=initial], [data-kind=final]) .flow-node-icon { border-radius: 14px; }
 .flow-impact { margin-block-start: var(--space-3); padding-inline-start: var(--space-3); border-inline-start: 1px solid var(--line); }
 .flow-impact h4 { margin: 0 0 var(--space-1); font: var(--text-ui) var(--font-ui); font-weight: 600; }
 .flow-impact p, .flow-impact ul { margin-block: var(--space-1); }
@@ -85,7 +93,8 @@
   font: 550 var(--text-secondary) var(--font-ui);
 }
 @media (forced-colors: active) {
-  .flow-node { border-color: CanvasText; }
+  .flow-node, .flow-node[data-inspected] { background: Canvas; border-color: CanvasText; box-shadow: none; }
+  .flow-node[data-inspected] { border-color: Highlight; }
   .flow-node-icon { outline: 1px solid CanvasText; }
   .flow-link .react-flow__edge-path { stroke: CanvasText; }
 }

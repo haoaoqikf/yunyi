@@ -11,6 +11,14 @@
 }
 /* OpenUI 默认渐变峰值为 60%；降低填充权重，保留曲线、坐标与交互。 */
 .common-chart .openui-area-chart-area-path { fill-opacity: var(--yy-area-fill-weight); }
+.common-chart .openui-area-chart-area-line { stroke-width: 2.5px; }
+.common-chart .openui-area-chart-grid line { stroke-dasharray: 2 4; }
+@media (forced-colors: none) {
+  .common-chart .openui-area-chart-area-path { fill-opacity: calc(var(--yy-area-fill-weight) + .09); }
+  /* The vendor owns position and hover size. This outline only separates
+     marks at intersections; it does not replace point or hover geometry. */
+  .common-chart .openui-scatter-chart-dot { stroke: var(--figure-surface); stroke-width: 1px; }
+}
 .common-chart[data-reading-line] .openui-line-chart-line { stroke-width: 2.6px; }
 .common-chart[data-line-endpoint] .openui-line-chart-dot:nth-last-child(1 of .openui-line-chart-dot) {
   fill: var(--common-series-primary, var(--data-reading-line));
@@ -56,7 +64,12 @@
 
 /* Visible wedge boundaries must survive similar series colors and monochrome. */
 .circular-plot .openui-pie-chart-svg-wrapper path[fill]:not([fill="transparent"], [fill="none"]) {
-  stroke: var(--canvas);
-  stroke-width: 1.5px;
+  stroke: var(--figure-surface);
+  stroke-width: 2px;
   stroke-linejoin: round;
+}
+@media (forced-colors: active) {
+  .circular-plot .openui-pie-chart-svg-wrapper path[fill]:not([fill="transparent"], [fill="none"]) {
+    stroke: CanvasText;
+  }
 }

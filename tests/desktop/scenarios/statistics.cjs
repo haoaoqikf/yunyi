@@ -392,7 +392,7 @@ async function statistics(page) {
 
     await canvasReady.dispose();
     const paints = await contrast.evaluate(probe => probe.values);
-    for (const [kind, words] of [["treemap", ["服务", "材料"]], ["sankey", ["分拨", "终点"]]]) {
+    for (const [kind, words] of [["treemap", ["运营", "服务", "材料"]], ["sankey", ["分拨", "终点"]]]) {
       for (const word of words) {
         const latest = paints.filter(p => p.kind === kind && p.text === word).at(-1);
         assert(latest?.contrast >= 4.5, `${colorScheme} ${kind} ${word} 字色对实际填充：${JSON.stringify(latest ?? paints)}`);

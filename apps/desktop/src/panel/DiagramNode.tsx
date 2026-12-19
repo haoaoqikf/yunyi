@@ -1,5 +1,5 @@
 import { useContext, useId, useMemo, useState } from "react";
-import { DiagramViewport, useDiagramWidth } from "./DiagramViewport";
+import { DiagramMaterials, DiagramViewport, useDiagramWidth } from "./DiagramViewport";
 import { FigureActions, FigureTitleContext } from "./figureActions";
 import { logicalReturns } from "./flowLayout";
 import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
@@ -216,6 +216,7 @@ export function DiagramView({ node }: { node: DiagramNode }) {
         <svg role="img" aria-label={label} viewBox={`0 0 ${shape.width} ${shape.height}`}
           style={{ width: `${shape.width}px`, minWidth: `${Math.min(460, shape.width)}px`, maxWidth: shape.width > 900 ? "none" : "100%" }}>
           <defs>
+            <DiagramMaterials id={arrow} />
             <marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse"
               markerWidth="8" markerHeight="8" orient="auto-start-reverse">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" />
@@ -224,7 +225,9 @@ export function DiagramView({ node }: { node: DiagramNode }) {
           {shape.layers.map((layer) => (
             <g key={layer.rank} data-diagram-layer>
               <rect x={layer.x} y={layer.y} width={layer.width} height={layer.height}
-                rx="12" fill="var(--yy-figure-group, var(--fill))" stroke="var(--yy-figure-outline, var(--line))" />
+                rx="12" fill={`url(#${arrow}-group)`} stroke="var(--yy-figure-outline, var(--line))" />
+              <path data-architecture-rail d={`M${layer.x+6} ${layer.y+8}v14`} fill="none"
+                stroke="var(--data-primary)" strokeWidth="2" strokeLinecap="round" />
               <text x={layer.x + 12} y={layer.y + 17} fontSize="13" fontWeight="600" fill="var(--ink)">
                 {lines(layer.label, Math.min(40, Math.floor((layer.width - 24) / 7)))[0]}
               </text>
@@ -241,17 +244,21 @@ export function DiagramView({ node }: { node: DiagramNode }) {
             const x = at.x - boxWidth / 2, y = at.y - boxHeight / 2;
             const terminalState = item.shape === "initial" || item.shape === "final";
             return (
-              <g data-diagram-node={item.id} key={item.id}>
+              <g data-diagram-node={item.id} data-diagram-shape={item.shape} key={item.id}>
                 <title>{[item.label, item.detail].filter(Boolean).join(" · ")}</title>
                 {terminalState ? (<>
-                  {item.shape === "final" && <circle cx={at.x} cy={at.y} r="10" stroke="var(--data-primary)" fill="none" />}
+                  {item.shape === "final" && <circle cx={at.x} cy={at.y} r="10" stroke="var(--data-primary)" strokeWidth="1.7" fill="none" />}
                   <circle cx={at.x} cy={at.y} r={item.shape === "final" ? 6 : 10} fill="var(--data-primary)" />
                 </>) : item.shape === "decision" ? (
                   <path d={`M ${at.x} ${y} L ${x + boxWidth} ${at.y} L ${at.x} ${y + boxHeight} L ${x} ${at.y} Z`}
-                    fill="var(--yy-figure-node, var(--figure-surface))" stroke="var(--data-primary)" />
+                    fill={`url(#${arrow}-node)`} stroke="var(--data-primary)" />
                 ) : (
                   <rect x={x} y={y} width={boxWidth} height={boxHeight} rx={item.shape === "terminal" || node.kind === "state" ? 24 : 10}
-                    fill="var(--yy-figure-node, var(--figure-surface))" stroke={item.shape === "terminal" ? "var(--data-primary)" : "var(--yy-figure-outline, var(--line))"} />
+                    fill={`url(#${arrow}-node)`} stroke={item.shape === "terminal" ? "var(--data-primary)" : "var(--yy-figure-outline, var(--line))"} />
+                )}
+                {node.kind === "state" && (!item.shape || item.shape === "process") && (
+                  <path data-state-band d={`M ${at.x - 13} ${y + 8} h26`} fill="none"
+                    stroke="var(--data-primary)" strokeWidth="1.6" strokeLinecap="round" />
                 )}
                 <text x={at.x + (terminalState ? 15 : 0)} y={at.y + (summary.length > 1 ? -4 : 5)}
                   textAnchor={terminalState ? "start" : "middle"} fill="var(--ink)" fontSize="12">
@@ -311,6 +318,7 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
         <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`}
           style={{ width: `${width}px`, minWidth: `${Math.min(460, width)}px`, maxWidth: width > 900 ? "none" : "100%" }}>
           <defs>
+            <DiagramMaterials id={arrow} />
             <marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse"
               markerWidth="8" markerHeight="8" orient="auto">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted)" />
@@ -323,8 +331,9 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
               <title>{[item.label, item.detail].filter(Boolean).join(" · ")}</title>
               <line x1={x} y1="54" x2={x} y2={height - 8}
                 stroke="color-mix(in srgb, var(--control-line) 75%, var(--muted))"
-                strokeWidth="1.25" strokeDasharray="5 4" />
-              <rect x={x - cardWidth / 2} y="12" width={cardWidth} height="42" rx="10" fill="var(--yy-figure-node, var(--figure-surface))" stroke="var(--yy-figure-outline, var(--line))" />
+                strokeWidth="1.25" strokeDasharray="3 5" />
+              <rect x={x - cardWidth / 2} y="12" width={cardWidth} height="42" rx="10" fill={`url(#${arrow}-node)`} stroke="var(--yy-figure-outline, var(--line))" />
+              <path data-sequence-tab d={`M${x - 10} 17h20`} stroke="var(--data-primary)" strokeWidth="1.6" strokeLinecap="round" />
               <text x={x} y={titleLines.length === 1 ? 37 : 30} textAnchor="middle" fontSize="12" fill="var(--ink)">
                 {titleLines.map((part, i) => <tspan key={i} x={x} dy={i ? 14 : 0}>{part}</tspan>)}
               </text>
@@ -338,6 +347,7 @@ function SequenceDiagram({ node, label, arrow }: { node: DiagramNode; label: str
               <title>{`${names.get(edge.from)}→${names.get(edge.to)}${edge.label ? "：" + edge.label : ""}`}</title>
               <path data-diagram-edge d={self ? `M${x1},${y} h46 v18 h-46` : `M${x1},${y} L${x2},${y}`}
                 fill="none" stroke="var(--muted)" strokeWidth="1.4" markerEnd={`url(#${arrow})`} />
+              {x1 !== x2 && <circle data-sequence-origin cx={x1} cy={y} r="2.3" fill="var(--figure-surface)" stroke="var(--muted)" />}
               {edge.label && <text x={(x1 + x2) / 2 + (self ? 23 : 0)} y={y - 6} textAnchor="middle"
                 paintOrder="stroke" stroke="var(--surface)" strokeWidth="5" fill="var(--ink)" fontSize="11">
                 {lines(edge.label, compact ? Math.floor((Math.abs(x2 - x1) - 12) / 6) : 22)[0]}

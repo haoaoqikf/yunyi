@@ -127,6 +127,35 @@ async function runSoloCharts(page, data, group) {
         await save(figure,item,mode);
       }
       await move("wide");
+      const structuralMarks = {
+        flow: [[".flow-node[data-kind=decision]", 1]],
+        architecture: [["[data-architecture-rail]", 3]],
+        state: [["[data-state-band]", 1]],
+        sequence: [["[data-sequence-tab]", 3], ["[data-sequence-origin]", 4]],
+        gantt: [["[data-gantt-header]", 1]],
+        er: [["[data-er-key]", 3]],
+      };
+      for (const [mark, count] of structuralMarks[item.kind] ?? []) {
+        await figure.locator(mark).first().waitFor({state:"attached"});
+        assert.equal(await figure.locator(mark).count(), count, `${item.kind} 的新标记保留实际结构数量`);
+        assert(await figure.locator(mark).evaluateAll(nodes => nodes.every(el => {
+          const style = getComputedStyle(el);
+          return style.display !== "none" && style.visibility !== "hidden" &&
+            (el.tagName.toLowerCase() !== "path" || style.stroke !== "none" && parseFloat(style.strokeWidth) > 0);
+        })), `${item.kind} 标记具有实际可用的填充或描边`);
+      }
+      if (item.kind === "heatmap") {
+        const legend = figure.getByRole("group",{name:"热力图图例"});
+        await legend.getByText("— 无数据",{exact:true}).waitFor();
+        const rail = legend.locator(".panel-heat-range");
+        assert.notEqual(await rail.evaluate(el => getComputedStyle(el).borderTopStyle),"none");
+        assert.match(await rail.locator("i").evaluate(el => getComputedStyle(el).backgroundImage),/^linear-gradient/);
+      }
+      if (item.kind === "pie") {
+        await figure.locator(".circular-plot svg path[fill]:not([fill=none],[fill=transparent])").first().waitFor();
+        assert(await figure.locator(".circular-plot svg path[fill]:not([fill=none],[fill=transparent])").evaluateAll(paths =>
+          paths.every(path => parseFloat(getComputedStyle(path).strokeWidth) >= 2)), "扇区有清楚分界");
+      }
       assert(await figure.evaluate(el => el.getAnimations({subtree:true}).every(a => a.playState!=="running")),
         "系统减少动效时图形不应有 CSS 动画正在播放");
       if (item.kind==="line") {
