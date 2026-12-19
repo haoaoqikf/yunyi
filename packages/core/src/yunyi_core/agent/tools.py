@@ -614,12 +614,12 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def prepare_delegation(goal: str) -> str:
-        """准备把复杂任务交给 Claude Code，等待用户确认工作目录。"""
+        """用户明确要求使用 Codex、Claude Code 或把工作委托给执行器时，准备具体目标。等待用户确认执行器和工作目录；普通问答或普通编程请求直接完成，不自动准备委托。"""
         goal = goal.strip()
         if not goal:
             return "需要说明委托目标。"
         ctx.prepare_delegation(goal)
-        return "已准备委托，等待用户确认工作目录。"
+        return "已准备委托，等待用户确认执行器和工作目录。"
 
     @agent.tool_plain
     def move_to_trash(paths: list[str]) -> str:

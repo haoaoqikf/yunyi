@@ -57,10 +57,17 @@ export interface ConfigInfo {
   configured: boolean;
   value: string;
 }
+export type AcpExecutor = "claude" | "codex";
+export interface AcpStatus {
+  default: AcpExecutor | "";
+  agents: { id: AcpExecutor; label: string; version: string;
+    state: "missing" | "available" | "connected" | "authenticated" | "login_required" }[];
+}
 export interface SettingsData {
   providers: Provider[];
   default: { id: string; model: string } | null;
   config?: ConfigInfo[];
+  acp?: AcpStatus;
 }
 /** 面板：模型现场组合的界面。字段与核心 `panels.py` 的登记一一对应。 */
 export interface PanelFormat {
@@ -319,6 +326,7 @@ export interface Item {
 }
 export interface Task {
   id: number;
+  executor?: AcpExecutor | "";
   goal: string;
   directory: string;
   state: string;

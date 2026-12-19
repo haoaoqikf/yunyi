@@ -26,6 +26,7 @@ const runParallelChat = process.argv[2] === "parallel-chat";
 const runGlobalSurface = process.argv[2] === "global-surface";
 const runDiscoveryValue = process.argv[2] === "discovery-value";
 const runDiscovery = process.argv[2] === "discovery";
+const runAcp = process.argv[2] === "acp-default";
 const runSuggestions = process.argv[2] === "suggestions";
 const runBusinessShell = process.argv[2] === "business-shell";
 const runClipboard = process.argv[2] === "clipboard";
@@ -526,6 +527,8 @@ async function main() {
         await require("../scenarios/approved-design.cjs").approvedDesign(page);
       } else if (runProgressive) {
         await require("../scenarios/progressive.cjs").progressive(page, {data, holdResponse});
+      } else if (runAcp) {
+        await require("../scenarios/acp-default.cjs").acpDefault(page);
       } else if (runSuggestions) {
         await require("../scenarios/suggestions.cjs").suggestions(page, { calls, data, events, python });
       } else {

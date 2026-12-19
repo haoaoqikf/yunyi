@@ -347,7 +347,7 @@ class Runtime:
             question=question,
             run=run,
             background=self.background,
-            prepare_delegation=lambda goal: self.prepare_delegation(goal, item),
+            prepare_delegation=lambda goal: self.prepare_delegation(goal, item, question),
             remember=lambda rule: self.remember(rule, item, question),
             workdir=workdir,
             config=self.config,

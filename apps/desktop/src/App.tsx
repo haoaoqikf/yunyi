@@ -1,3 +1,5 @@
+import { AcpButtons, executorLabel, useAcpStatus } from "./AcpSettings";
+import type { AcpExecutor } from "./client";
 import { figureAndSource, possibleFigureLayout } from "./figureLayoutIntent";
 import { possibleChartStyle } from "./chartStyleIntent";
 import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
@@ -103,10 +105,15 @@ function WorkDirectory({
   run: (fn: () => Promise<unknown>) => void;
 }) {
   const [dir, setDir] = useState(task.directory);
+  const [override, setOverride] = useState<AcpExecutor | "">("");
+  const controller = useAcpStatus(undefined, task.state !== "完成" && task.state !== "执行中");
+  const {status,pending,notice,act} = controller;
+  const executor = override || task.executor || status?.default || "";
+  const agent = status?.agents.find(row=>row.id === executor);
   if (task.state === "完成") return null;
   return (
     <div className="task" id={`delegation-${task.id}`} tabIndex={-1}>
-      <strong>{task.goal}</strong> · {task.state}
+      <strong>{task.goal}</strong> · {task.state}{executor && <> · {executorLabel(executor)}</>}
       {task.state === "执行中" ? (
         <Button variant="bare" onClick={() => run(() => call("task.cancel", { id: task.id }))}>
           取消委托
@@ -115,9 +122,23 @@ function WorkDirectory({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => call("task.confirm", { id: task.id, directory: dir }));
+            if (executor) run(() => call("task.confirm", { id: task.id, directory: dir, executor }));
           }}
         >
+          <label>
+            本次执行器
+            <select value={executor} onChange={e=>setOverride(e.target.value as AcpExecutor | "")} disabled={Boolean(pending)}>
+              <option value="" disabled>选择执行器</option>
+              <option value="claude">Claude Code</option>
+              <option value="codex">Codex</option>
+            </select>
+          </label>
+          {executor && <>
+            <AcpButtons controller={controller} executor={executor} />
+            {status?.default !== executor && <Button type="button" variant="quiet" disabled={Boolean(pending)}
+              onClick={()=>void act("acp.default",executor)}>设为默认执行器</Button>}
+          </>}
+          {(notice || pending) && <p role="status">{pending ?? notice}</p>}
           <label>
             工作目录
             <input
@@ -126,7 +147,7 @@ function WorkDirectory({
               onChange={(e) => setDir(e.target.value)}
             />
           </label>
-          <Button variant="bare">确认目录并执行</Button>
+          <Button variant="bare" disabled={!executor || Boolean(pending) || agent?.state === "missing" || agent?.state === "login_required"}>确认目录并执行</Button>
         </form>
       )}
     </div>

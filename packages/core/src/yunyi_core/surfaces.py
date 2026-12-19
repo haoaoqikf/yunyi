@@ -137,6 +137,7 @@ class TrustPanel(BaseModel):
     capabilities: list[TrustCapability]
     task: int | None = None
     directory: str | None = None
+    executor: Literal["claude", "codex"] | None = None
     standalone: bool | None = None
 
 

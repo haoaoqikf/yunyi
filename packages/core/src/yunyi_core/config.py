@@ -98,7 +98,7 @@ ITEMS = (
         "boundary",
         "adapter",
         form="path",
-        hint="Claude Code 独立适配器的可执行文件位置。",
+        hint="高级覆盖：指定自带的 Claude Code ACP 适配器；留空使用自动发现。",
         validate=_adapter,
     ),
     Item(

@@ -4,6 +4,7 @@ import { Select } from "./design-system/components/FormControls";
 import { Icon } from "./design-system/icons/Icon";
 import type { Appearance } from "./appearance";
 import type { SettingsData } from "./client";
+import { AcpSettings } from "./AcpSettings";
 import { Settings } from "./Settings";
 
 interface Props {
@@ -50,7 +51,7 @@ export default function Preferences(props: Props) {
       <div className="preferences-inner">
         <header className="preferences-heading">
           <h1 ref={title} tabIndex={-1}>设置</h1>
-          <p>调整外观，管理云仪使用的问答模型。</p>
+          <p>调整外观，管理问答模型和编程执行器。</p>
         </header>
         {offline && (
           <p className="notice">
@@ -81,11 +82,10 @@ export default function Preferences(props: Props) {
           </Select>
         </label>
         {props.settings ? (
-          <Settings
-            data={props.settings}
-            refresh={props.refresh}
-            disabled={offline}
-          />
+          <>
+            <Settings data={props.settings} refresh={props.refresh} disabled={offline} />
+            {props.settings.acp && <AcpSettings initial={props.settings.acp} disabled={offline} />}
+          </>
         ) : (
           <p className="setting-hint">
             {offline

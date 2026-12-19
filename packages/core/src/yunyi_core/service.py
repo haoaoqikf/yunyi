@@ -17,6 +17,7 @@ from .config import Config
 from .conversation import Conversation, compact_timeline_messages, locate, timeline
 from .composer_input import validate_text
 from .submission_receipts import SubmissionReceipts
+from .acp_catalog import CATALOG as ACP_EXECUTORS, default_command, explicit_agent, explicit_request
 from .delegation import Delegations
 from .data_workbench import DataWorkbenches
 from .supply_analysis import SupplyAnalyses
@@ -101,7 +102,7 @@ class Service:
             surfaces=self.surfaces,
             trust=self.trust,
             background=self.background,
-            prepare_delegation=lambda goal, item: self.tasks.prepare(goal, item=item),
+            prepare_delegation=self._prepare_agent_delegation,
             remember=lambda rule, item, question: self.chat.remember_tool(
                 rule, item, question
             ),
@@ -168,6 +169,10 @@ class Service:
             "surface.act": self.act,
             "agent.cancel": self.cancel,
             "trust.emergency_stop": self.emergency_stop,
+            "acp.status": self.tasks.status,
+            "acp.default": self.tasks.choose_default,
+            "acp.install": self.tasks.install,
+            "acp.probe": self.tasks.probe,
             "adapter.configure": self.tasks.configure,
             "task.prepare": self.tasks.prepare,
             "task.confirm": self.confirm_delegation,
@@ -409,10 +414,16 @@ class Service:
             "surface": self.surfaces.project(self.surfaces.get(row["id"]), self.tasks.pending_keys()),
         }
 
-    def confirm_delegation(self, id, directory):
+    def _prepare_agent_delegation(self, goal, item, question):
+        with self.store.connect() as db:
+            row = db.execute("SELECT body FROM message WHERE id=? AND role='用户'", (question,)).fetchone()
+        target = explicit_agent(row["body"]) if row else None
+        return self.tasks.prepare(goal, item=item, executor=target or "")
+
+    def confirm_delegation(self, id, directory, executor=None):
         with self.trust_actions:
             if not self.trust.permits("delegation"):
-                path, _ = self.tasks.check_directory(directory)
+                path, _, selected = self.tasks.check_directory(directory, id, executor)
                 with self.store.connect() as db:
                     task = db.execute("SELECT item,state FROM delegation WHERE id=?", (id,)).fetchone()
                     if task is None or task["state"] not in ("等待确认", "中断", "已取消"):
@@ -420,11 +431,11 @@ class Service:
                     anchor = message(db, "委托", "等待全局执行授权。", task["item"], detail={"task": id})
                 self.surfaces.open(
                     f"trust-delegation:{id}", "execution_trust", "execution_trust", anchor,
-                    {"mode": "grant", "task": id, "directory": path, **self.trust.snapshot()},
+                    {"mode": "grant", "task": id, "directory": path, "executor": selected, **self.trust.snapshot()},
                 )
                 self.emit("timeline", {})
                 return {}
-            result = self.tasks.confirm(id, directory)
+            result = self.tasks.confirm(id, directory, executor)
             card = self.surfaces.get(f"trust-delegation:{id}")
             if card and card["state"] == PENDING:
                 self.surfaces.finish(card["id"], "已完成", "已使用当前全局授权启动委托。")
@@ -522,7 +533,7 @@ class Service:
             self.discovery.changed()
             self.poll_wake.set()
             self.surfaces.finish(id, "已完成", "已永久授权全部功能。")
-            continuation = (payload["task"], payload["directory"]) if payload.get("task") else row["run"]
+            continuation = (payload["task"], payload["directory"], payload.get("executor")) if payload.get("task") else row["run"]
             applied = True
         elif action == "revoke_all":
             self._revoke_execution(payload["revision"])
@@ -771,6 +782,17 @@ class Service:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
             return self.chat.send(text, item, reference, focus, attachments, scene=scene)
         intent = text.strip().rstrip("。！？?!")
+        if (target := default_command(intent)) is not None:
+            with self.store.connect() as db:
+                save_setting(db, "acp_default_executor", target)
+                question = message(db, "用户", text, item)
+                reply = message(db, "云仪", f"编程委托默认使用 {ACP_EXECUTORS[target][0]}。", item, reply_to=question)
+            self.emit("timeline", {})
+            return {"id":question, "reply_id":reply}
+        if (scene is None and reference is None and focus is None and structured_id is None
+                and workbench_id is None and (delegation := explicit_request(intent))):
+            executor, goal = delegation
+            return self.tasks.prepare(goal, item=item, executor=executor, source_text=text)
         if DISCOVERY_VALUE_COMMAND.fullmatch(intent):
             return self._discovery_value_command(text, intent)
         if re.fullmatch(r"(?:请)?(?:根据|按)(?:这份|当前)(?:分析|结果)(?:写|生成|起草)(?:一份)?交接草稿", intent):
@@ -1063,6 +1085,7 @@ class Service:
         return {
             **self.providers.settings(),
             "config": self.config.snapshot(),
+            "acp": self.tasks.status(),
         }
 
     def _change_provider(self, change, **params):
