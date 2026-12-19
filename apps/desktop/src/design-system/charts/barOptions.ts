@@ -15,6 +15,7 @@ type BarOptions = {
   legend: boolean;
   selected?: { category?: number; series?: number };
   unit?: string;
+  scale?: {min: number; max: number; interval: number};
 };
 
 export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOption {
@@ -63,6 +64,7 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
     return signed && value > 0 ? `+${number}` : number;
   };
   const valueAxis = {
+    ...spec.scale,
     type: "value", position: horizontal ? "bottom" : "left", splitNumber: dense ? 3 : 4,
     axisLine: { show: false }, axisTick: { show: false },
     axisLabel: { ...text, hideOverlap: true, overflow: "truncate", width: 68, showMinLabel: true, showMaxLabel: true,

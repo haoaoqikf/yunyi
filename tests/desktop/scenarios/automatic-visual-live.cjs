@@ -4,6 +4,40 @@ exports.automaticVisualLive = async function(page, timeout) {
   const editor = page.getByRole("textbox", {name:"消息", exact:true});
   const reading = page.getByRole("region", {name:"当前回答", exact:true});
   await page.setViewportSize({width:1400,height:900});
+  if (process.env.YUNYI_LIVE_ONLY === "semantic-compare") {
+    await editor.fill("只用下列虚构数据，不联网。我要读两家公司的营收对照，甲公司和乙公司分别绘制一张柱状图，请勿合为一张。两家同口径、同单位亿元、同时间轴2023、2024、2025；甲公司营收10、20、30；乙公司营收60、80、100。请把同指标两图放在同一章节并在宽屏并排直接对照，注明相同口径。");
+    const start = Date.now();
+    await editor.press("Enter");
+    const report = reading.locator('article[data-author="assistant"][data-status="完成"]').last();
+    await report.waitFor({timeout});
+    const group = report.locator('[data-shared-scale="true"]');
+    await group.getByText("统一纵轴刻度",{exact:true}).waitFor({timeout:6000}).catch(async error => {
+      const detail = await page.evaluate(async () => {
+        const reply = await window.__TAURI_INTERNALS__.invoke("core_request",{request:{
+          version:1,kind:"request",id:"semantic-diagnostic",method:"timeline",params:{},
+        }});
+        const answer = reply.result?.messages?.findLast(item=>item.role==="云仪" && item.status==="完成");
+        return answer && {markers:answer.body?.split("\n").filter(l=>l.includes("yunyi-figures")),
+          panels:answer.detail?.components?.map(({title,period_binding,layout})=>({
+            title,period_binding,kind:layout.kind,x:layout.x,y:layout.y,categories:layout.categories,
+            units:layout.series?.map(series=>series.unit ?? null),
+          }))};
+      });
+      console.error("SEMANTIC_COMPARE_DIAG",JSON.stringify(detail));
+      throw error;
+    });
+    assert.equal(await group.getByRole("figure").count(),2);
+    const shown = [];
+    for (const plot of await group.getByRole("figure").all()) {
+      await plot.getByRole("button",{name:"图表选项"}).click();
+      await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+      shown.push((await plot.getByRole("table").getByRole("cell").allTextContents()).map(t=>Number.parseFloat(t)));
+    }
+    assert(shown.some(values=>[10,20,30].every(v=>values.includes(v))));
+    assert(shown.some(values=>[60,80,100].every(v=>values.includes(v))));
+    console.log("PASS real DeepSeek semantic comparison with shared scale and source values",Date.now()-start);
+    return;
+  }
   if (process.env.YUNYI_LIVE_ONLY === "compact") {
     assert(["8192","32768"].includes(process.env.YUNYI_LIVE_CONTEXT_WINDOW), "需要明确的隔离测试窗口");
     const replies = reading.locator('article[data-author="assistant"]');

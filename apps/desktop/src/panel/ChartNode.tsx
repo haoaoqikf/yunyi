@@ -19,7 +19,7 @@ import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
-import { FigureActions, FigureInsight, FigureTitleContext, FigurePreviewContext, SharedFigureLegendContext } from "./figureActions";
+import { FigureActions, FigureInsight, FigureTitleContext, FigurePreviewContext, SharedFigureLegendContext, SharedFigureScaleContext } from "./figureActions";
 import { usePanel } from "./runtime";
 import { useSelection } from "./selection";
 import { canonicalYear, SharedPeriodContext } from "./sharedPeriod";
@@ -91,7 +91,7 @@ function legendBelowPlot(node: ChartNode) {
   return node.kind === "line" || node.kind === "area" || node.kind === "mixed" || node.kind === "scatter";
 }
 
-function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
+function axisOptions(node: ChartNode, data: Data, colors: ChartColors, scale?: import("../answerComposition").FigureScale) {
   const type = chartText(colors);
   const axisLabel = { ...type, hideOverlap: true, margin: 8 };
   const title = { nameTextStyle: type, axisTick: { show: false } };
@@ -116,7 +116,7 @@ function axisOptions(node: ChartNode, data: Data, colors: ChartColors) {
   }
   const names = data.mode === "histogram" ? data.bins.map(({ label }) => label) : data.categories;
   const categories = category(names, xTitle);
-  const verticalValue = value("", true, !count);
+  const verticalValue = { ...value("", true, !count), ...scale };
   // 柱线共用轴，图例和横轴会占掉短画布的一部分：优先保留真实量程，减少中间刻度。
   const yAxis = node.kind === "mixed" ? {
     ...verticalValue, splitNumber: 3,
@@ -161,7 +161,7 @@ function HeatScale({ node, data, colors }: { node: ChartNode; data: Data; colors
   );
 }
 
-function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSlices: ReadonlySet<string>) {
+function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSlices: ReadonlySet<string>, scale?: import("../answerComposition").FigureScale) {
   const style = node.appearance;
   const palette = colors.series;
   const color = chartColorPicker(style, colors, palette);
@@ -229,7 +229,7 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
       bottom: legendBelow && legend.show ? 58 : 36,
       containLabel: true,
     },
-    ...axisOptions(node, data, colors),
+    ...axisOptions(node, data, colors, scale),
   };
   if ((node.kind === "ring" || node.kind === "pie") && data.mode === "slices") {
     const entries = data.slices.filter(({ value }) => value !== null);
@@ -824,6 +824,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const { scope } = usePanel();
   const { selection, select } = useSelection();
   const sharedPeriod = useContext(SharedPeriodContext);
+  const sharedScale = useContext(SharedFigureScaleContext);
   const [readoutOpen, setReadoutOpen] = useState(false);
   const [hiddenSlices, setHiddenSlices] = useState<ReadonlySet<string>>(() => new Set());
   const outerTitle = useContext(FigureTitleContext);
@@ -836,7 +837,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const style = node.appearance;
   const geometry = !!(style?.lineStyle || style?.pointShape || style?.colorBy === "category" ||
     style?.grid !== undefined || style?.labels && style.labels !== "auto" || style?.highlight || style?.fill);
-  const comparison = useMemo(() => geometry || style?.legend !== undefined ? null : comparisonFrom(node, data), [node, data, geometry, style?.legend]);
+  const comparison = useMemo(() => sharedScale || geometry || style?.legend !== undefined ? null : comparisonFrom(node, data), [node, data, geometry, style?.legend, sharedScale]);
   const colors = useChartColors();
   const styledPalette = useMemo(() => {
     const palette = node.kind === "line" && node.series.length === 1
@@ -846,7 +847,7 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   },[style,colors,node.kind,node.series]);
   const legend = style?.legend ?? node.legend;
   const annual = useMemo(() => {
-    if (dynamicPlotEmpty || geometry || comparison || node.kind !== "line") return null;
+    if (sharedScale || dynamicPlotEmpty || geometry || comparison || node.kind !== "line") return null;
     if (data.mode === "numeric" && (/年份|年度|year/i.test(node.x.label) || node.x.unit === "年")) {
       const years = [...new Set(data.points.flatMap(item => item.values.map(([year]) => year)))].sort((a,b) => a-b);
       if (years.length < 9 || years.some(year => !Number.isInteger(year) || year < 1800 || year > 2199)) return null;
@@ -868,8 +869,8 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
         points: years.map((year, point) => [year, item.values[point] ?? null] as [number, number | null]),
       })),
     };
-  }, [dynamicPlotEmpty, comparison, geometry, node.kind, node.x.label, node.x.unit, data, styledPalette, colors.line]);
-  const common = useMemo(() => comparison || annual || geometry ? null : commonChartData(node, data), [comparison, annual, geometry, node, data]);
+  }, [sharedScale, dynamicPlotEmpty, comparison, geometry, node.kind, node.x.label, node.x.unit, data, styledPalette, colors.line]);
+  const common = useMemo(() => sharedScale || comparison || annual || geometry ? null : commonChartData(node, data), [sharedScale, comparison, annual, geometry, node, data]);
   const hasLegend = !useContext(SharedFigureLegendContext) && (legend ?? node.series.length > 1);
   const cartesianFrame = !hasCartesianFooter(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";
   const pie = node.kind === "pie" && data.mode === "slices" && !(style?.highlight || style?.labels && style.labels !== "auto");
@@ -888,10 +889,10 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
     if (bar) return barHasValues ? barOptions({
       categories: data.categories, series: data.series, horizontal: node.horizontal, stacked: node.stack,
       palette: node.palette, appearance:style, legend: hasLegend,
-      unit: valueUnit(node), selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
+      unit: valueUnit(node), scale: sharedScale, selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
     }, colors) : null;
-    return dynamicPlotEmpty || comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices);
-  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend]);
+    return dynamicPlotEmpty || comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices, sharedScale);
+  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend, sharedScale]);
   const entries = (node.kind === "pie" || node.kind === "ring") && data.mode === "slices"
     ? data.slices.filter(({ value }) => value !== null) : [];
   const names = distinctLabels(entries.map(({ name }) => name));

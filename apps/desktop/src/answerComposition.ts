@@ -2,6 +2,7 @@ import type { FigureLayoutEdits, ReplyComponent } from "./client";
 import { figureAnchors, inferFigureAnchors, reportPlotSpace, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
 
 export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean; insight?: string };
+export type FigureScale = { min: number; max: number; interval: number };
 export type AnswerSection = {
   key: string; start: number; end: number; slots: AnswerSlot[];
   layout: FigureAnchor["layout"]; share?: FigureAnchor["share"]; narration?: FigureAnchor["narration"];
@@ -9,6 +10,7 @@ export type AnswerSection = {
   adaptive?: "single" | "wide" | "grid";
   prose?: {start: number; end: number};
   context?: string;
+  comparison?: FigureScale;
 };
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
@@ -51,6 +53,56 @@ function adaptiveWidth(slots: AnswerSlot[], parts: ReplyComponent[]): AnswerSect
     }
   }
   return "grid";
+}
+
+/** Direct visual comparison is safe only for verified, static, like-for-like axes. */
+export function comparisonScale(slots: AnswerSlot[], parts: ReplyComponent[]): FigureScale | undefined {
+  if (slots.length !== 2 || slots.some(s=>s.block === undefined || s.width || s.moved)) return;
+  const [left,right] = slots.map(s=>parts[s.block!]);
+  if (!left || !right || [left,right].some(p=>p.state.length || p.computed.length || p.period_binding)) return;
+  const a = left.layout, b = right.layout;
+  if (a.type !== "chart" || b.type !== "chart" || a.kind !== b.kind || !["bar","line"].includes(a.kind)) return;
+  if ([a,b].some(p=>p.stack || p.horizontal || reportPlotSpace(p) === "wide")) return;
+  if (!a.categories?.length || a.categories.length !== b.categories?.length ||
+    a.x.label !== b.x.label || (a.x.unit ?? "") !== (b.x.unit ?? "") ||
+    a.categories.some((label,i)=>label !== b.categories?.[i])) return;
+  const unit = (p: typeof a) => p.y?.unit?.trim() || p.series[0]?.unit?.trim();
+  const u = unit(a);
+  // An axis display label often includes the entity name. The authored relation
+  // supplies the semantic assertion; the renderer validates units and periods.
+  if (!u || u !== unit(b)) return;
+  let lo = a.kind === "bar" ? 0 : Infinity, hi = a.kind === "bar" ? 0 : -Infinity;
+  for (const p of [a,b]) {
+    let observed = false;
+    for (const series of p.series) {
+      if ((series.unit?.trim() && series.unit.trim() !== u) || series.points ||
+        !Array.isArray(series.values) || series.values.length !== p.categories?.length) return;
+      for (const value of series.values) {
+        if (typeof value !== "number" || !Number.isFinite(value)) continue;
+        observed = true;
+        lo = Math.min(lo, value); hi = Math.max(hi, value);
+      }
+    }
+    if (!observed) return;
+  }
+  if (lo === hi) {
+    const pad = lo === 0 ? 1 : Math.abs(lo) * .1;
+    if (a.kind === "line" || hi < 0) lo -= pad;
+    hi += pad;
+  }
+  const raw = (hi - lo) / 4;
+  if (!Number.isFinite(raw) || raw <= 0) return;
+  const scale = 10 ** Math.floor(Math.log10(raw));
+  const multiple = [1,2,5,10].find(n=>n * scale >= raw);
+  if (multiple === undefined) return;
+  const interval = multiple * scale;
+  const min = Math.floor(lo / interval) * interval;
+  const max = Math.ceil(hi / interval) * interval;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return;
+  const stable = (n: number) => Number(n.toPrecision(12));
+  const bounds = {min:stable(min),max:stable(max),interval:stable(interval)};
+  return bounds.min <= lo && bounds.max >= hi && bounds.max > bounds.min ? bounds
+    : {min,max,interval};
 }
 
 /** Normalize all current reply evidence into one ordered document. Storage
@@ -150,28 +202,18 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   }
   const contextual = anchors.filter(anchor=>anchor.heading && sections.some(
     section=>section.key === `anchor:${anchor.start}` && section.slots.some(slot=>slot.block !== undefined)));
-  if (!pending && !unfinished && !resourceFocus && !linked?.size && !gallery && (report || contextual.length > 1)) {
+  if (!pending && !unfinished && !resourceFocus && !linked?.size && !gallery && (report || contextual.length > 1 || contextual.some(anchor=>anchor.relation === "explain"))) {
     for (const section of sections) {
       const anchor = contextual.find(item=>section.key === `anchor:${item.start}`);
-      if (!anchor?.auto || anchor.proseStart === undefined || anchor.narration ||
-        section.slots.length === 0 || section.slots.length > 2 || section.slots.some(({block,title})=>
-          block === undefined || parts[block].layout.type !== "chart" || edits?.widths?.[title] ||
+      const explicit = anchor?.relation === "explain";
+      if (!(anchor?.auto || explicit) || anchor.proseStart === undefined || anchor.narration ||
+        section.slots.length !== 1 || section.slots.some(({block,title,insight})=>
+          block === undefined || !!insight || parts[block].layout.type !== "chart" || edits?.widths?.[title] ||
           edits?.after?.some(edit=>edit.figure === title || edit.anchor === title || edit.anchor === anchor.heading))) continue;
       if (sections.some(other=>other !== section && other.start >= anchor.proseStart! && other.start <= anchor.start)) continue;
-      const plots = section.slots.map(({block})=>parts[block!].layout);
-      // Compare only charts the response explicitly colocated and that share an axis.
-      const [first, peer] = plots;
-      if (peer && !(first?.type === "chart" && peer.type === "chart" &&
-        reportPlotSpace(first) !== "wide" && reportPlotSpace(peer) !== "wide" &&
-        first.x.label === peer.x.label && first.x.unit === peer.x.unit &&
-        first.categories?.length && first.categories.length === peer.categories?.length &&
-        first.categories.every((name,index)=>name===peer.categories?.[index]))) continue;
-      // Structured short insights already belong to their figures. Do not
-      // pull any post-chart paragraphs up into the card a second time.
-      if (section.slots.some(slot=>slot.insight)) {
-        if (plots.length === 2) section.layout = "compare";
-        continue;
-      }
+      // One unambiguous figure can borrow its short prose. Multiple unlabeled
+      // peers retain their recorded section and order; matching dates alone
+      // do not turn them into a comparison.
       let prose: AnswerSection["prose"];
       if (shortProse(body,anchor.proseStart,anchor.start)) {
         prose = {start:anchor.proseStart,end:anchor.start};
@@ -188,7 +230,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
       }
       if (!prose) continue;
       section.prose = prose;
-      section.layout = plots.length === 2 ? "compare" : "lead";
+      section.layout = "lead";
     }
   }
   for (const {figure,anchor} of edits?.after ?? []) {
@@ -214,6 +256,15 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   }
   for (const {slots} of sections) for (const slot of slots) {
     if (known(slot.title) && slot.block === byTitle.get(slot.title)) slot.width = edits?.widths?.[slot.title];
+  }
+  const declarations = new Map(declared.map(anchor=>[`anchor:${anchor.start}`, anchor]));
+  for (const section of sections) {
+    const declaration = declarations.get(section.key);
+    if (declaration?.relation !== "compare") continue;
+    // Reserve the original slots during streaming; only a complete, compatible pair
+    // can acquire shared scale and equal columns. A user's edits remain authoritative.
+    section.comparison = comparisonScale(section.slots, parts);
+    if (!section.comparison) section.layout = "reading";
   }
   sections.sort((a,b)=>a.start-b.start || a.end-b.end);
   const wideRail = sections.some(({layout,slots,prose}) =>

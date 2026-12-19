@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { FigureInsightContext, SharedFigureLegendContext } from "./panel/figureActions";
+import { FigureInsightContext, SharedFigureLegendContext, SharedFigureScaleContext } from "./panel/figureActions";
 import { ReplyCard } from "./ReplyCard";
 import { Select } from "./design-system/components/FormControls";
 import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
@@ -34,7 +34,7 @@ import { jumpToTextParagraph } from "./viewState";
 import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
 import { reportPlotSpace, type FigureAnchor } from "./openui/figureAnchors";
-import { composeAnswer, sharedBarLegend, type AnswerSlot } from "./answerComposition";
+import { composeAnswer, sharedBarLegend, type AnswerSlot, type FigureScale } from "./answerComposition";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -149,11 +149,14 @@ type FigureEdits = import("./client").FigureLayoutEdits;
 
 // Attach an existing subtree at its new location, rather than unmounting the
 // chart and resetting zoom or selection when the user adjusts the layout.
-function MovableFigure({ part, block, messageId, unfinished, destinations, insight, sharedLegend }: {
+function MovableFigure({ part, block, messageId, unfinished, destinations, insight, sharedLegend, scale }: {
   part: ReplyComponent; block: number; messageId?: number; unfinished?: boolean;
-  destinations: Map<number, HTMLDivElement>; insight?: string; sharedLegend?: boolean;
+  destinations: Map<number, HTMLDivElement>; insight?: string; sharedLegend?: boolean; scale?: FigureScale;
 }) {
   const [host] = useState(() => Object.assign(document.createElement("div"), {className:"reply-figure-mount"}));
+  const {min,max,interval} = scale ?? {};
+  const stableScale = useMemo(() => min === undefined || max === undefined || interval === undefined
+    ? undefined : {min,max,interval}, [min,max,interval]);
   useLayoutEffect(() => {
     const destination = destinations.get(block);
     if (!destination || host.parentElement === destination) return;
@@ -164,7 +167,9 @@ function MovableFigure({ part, block, messageId, unfinished, destinations, insig
   useLayoutEffect(() => () => host.remove(), [host]);
   return createPortal(<FigureInsightContext.Provider value={insight}>
     <SharedFigureLegendContext.Provider value={Boolean(sharedLegend)}>
-      <Card part={part} messageId={messageId} block={block} inProgress={unfinished} />
+      <SharedFigureScaleContext.Provider value={stableScale}>
+        <Card part={part} messageId={messageId} block={block} inProgress={unfinished} />
+      </SharedFigureScaleContext.Provider>
     </SharedFigureLegendContext.Provider>
   </FigureInsightContext.Provider>, host);
 }
@@ -361,8 +366,9 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
     </div>);
   const blocks = new Map<number, string | undefined>();
   const sharedLegends = new Set<number>();
+  const sharedScales = new Map<number, FigureScale>();
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context})=>{
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
@@ -397,6 +403,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       const shared = paired && group.every(slot=>slot.block !== undefined && reportPlotSpace(parts[slot.block].layout) !== "wide")
         ? sharedBarLegend(group,parts) : undefined;
       if (shared) for (const slot of group) sharedLegends.add(slot.block!);
+      if (paired && comparison) for (const slot of group) sharedScales.set(slot.block!,comparison);
       const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
       const sizing = explicitGallery ? "grid" : mainWorkspace && !edited ? adaptive : undefined;
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
@@ -404,13 +411,14 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
         data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
         data-figure-share={support || feature ? share : undefined}
-        data-figure-insights={group.some(slot=>slot.insight) || undefined} data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
+        data-figure-insights={group.some(slot=>slot.insight) || undefined} data-shared-scale={paired && comparison ? "true" : undefined} data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
         role={group.length > 1 || planned || explicitGallery ? "group" : undefined}
         aria-label={planned || explicitGallery ? "图表工作区" : group.length > 1 ? "本节图表" : undefined}>
         {inlineExplanation && index === 0 && <div className="reply-card-narration reply-figure-explanation">{text}</div>}
         {arrangedText.some(Boolean) && index === 0 && <div className="reply-card-narration reply-figure-explanation">{arrangedText}</div>}
-        {((index === 0 && context) || shared) && <div className="reply-figure-context">
+        {((index === 0 && context) || shared || (paired && comparison)) && <div className="reply-figure-context">
           {index === 0 && context && <p data-message-copy-body>{context}</p>}
+          {paired && comparison && <span>统一纵轴刻度</span>}
           {shared && <SharedReportLegend legend={shared} />}
         </div>}
         {renderNarration(note)}
@@ -430,7 +438,7 @@ function Content({ body, parts, messageId, resources = emptyResources, onOpen, a
       ...ordered,
       ...renderText(clean(body.slice(offset)),offset,true,offset>0),
       ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={`result:${index}`} block={index} messageId={messageId}
-        part={quarters ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)} sharedLegend={sharedLegends.has(index)}/> : null),
+        part={quarters ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)}/> : null),
     ]}
   </>;
   return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined}>

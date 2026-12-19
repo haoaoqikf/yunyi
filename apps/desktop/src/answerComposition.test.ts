@@ -110,8 +110,8 @@ describe("semantic report fallback", ()=>{
   it("organizes default roles from uniquely matched chapters, keeping original text", ()=>{
     const out = composeAnswer({...base,body,parts});
     expect(out.wideRail).toBe(true);
-    expect(out.sections.map(({layout,slots,prose})=>[layout,slots.map(s=>s.title),body.slice(prose?.start,prose?.end).trim()]))
-      .toEqual([["lead",["营收"],short],["compare",["利润","现金流"],peers]]);
+    expect(out.sections.map(({layout,slots,prose})=>[layout,slots.map(s=>s.title),prose ? body.slice(prose.start,prose.end).trim() : ""]))
+      .toEqual([["lead",["营收"],short],["reading",["利润","现金流"],""]]);
   });
   it("pairs text after an implicit marker, while honoring a deliberate reading layout", ()=>{
     const intro = "<!-- yunyi-report -->\n\n## 指标\n\n";
@@ -199,5 +199,35 @@ describe("semantic relationships", () => {
     expect(out.sections[0]).toMatchObject({layout:"reading",slots:[{block:0}]});
     expect(out.wideRail).toBe(false);
     expect(body.slice(out.sections[0].end).trim()).toBe("完整分析。");
+  });
+});
+
+describe("safe semantic comparisons", () => {
+  const body = '## 同口径对照\n\n<!-- yunyi-figures: {"figures":["甲","乙"],"relation":"compare"} -->\n\n接着读完整分析。';
+  const item = (title: string, values: number[], unit = "亿元", categories = ["Q1","Q2"]): ReplyComponent => ({
+    ...chart(title), layout:{type:"chart",kind:"bar",x:{label:"季度"},y:{label:`${title}公司营收`,unit},
+      categories,series:[{label:title,values}]},
+  });
+  const a = item("甲",[10,20]), b = item("乙",[80,100]);
+  it("keeps a partial group in order and gives a complete compatible pair one scale", () => {
+    const partial = composeAnswer({body,parts:[a],pending:true,unfinished:true}).sections[0];
+    const complete = composeAnswer({...base,body,parts:[a,b]}).sections[0];
+    expect(partial).toMatchObject({layout:"reading",slots:[{key:"slot:甲",block:0},{key:"slot:乙"}]});
+    expect(complete).toMatchObject({layout:"compare",comparison:{min:0,max:100,interval:50}});
+    expect(partial.slots.map(s=>s.key)).toEqual(complete.slots.map(s=>s.key));
+    expect(body.slice(complete.end).trim()).toBe("接着读完整分析。");
+  });
+  it("keeps mixed units, different periods and missing values in their chapter without a common scale", () => {
+    const missing = item("乙", [80,100]);
+    if (missing.layout.type === "chart") missing.layout.series[0].values = [null,null];
+    for (const peer of [item("乙",[80,100],"%"),item("乙",[80,100],"亿元",["Q2","Q3"]),missing]) {
+      expect(composeAnswer({...base,body,parts:[a,peer]}).sections[0]).toMatchObject({
+        layout:"reading",comparison:undefined,slots:[{key:"slot:甲"},{key:"slot:乙"}],
+      });
+    }
+  });
+  it("preserves a local user's explicit move or width rather than enforcing the comparison", () => {
+    const out = composeAnswer({...base,body,parts:[a,b],edits:{widths:{甲:"wide"}}}).sections[0];
+    expect(out).toMatchObject({layout:"reading",comparison:undefined,slots:[{key:"slot:甲",width:"wide"},{key:"slot:乙"}]});
   });
 });

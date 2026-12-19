@@ -217,6 +217,31 @@ def quarterly_steps(count):
 quarterly_three, quarterly_four = quarterly_steps(3), quarterly_steps(4)
 
 
+def semantic_comparison():
+    plots = [
+        ("甲公司营收", "营收", "亿元", [10, 20, 30]),
+        ("乙公司营收", "营收", "亿元", [60, 80, 100]),
+        ("现金流", "经营现金流", "亿元", [9, 11, 16]),
+        ("净利率", "净利率", "%", [4, 5, 6]),
+    ]
+    out = []
+    for title, metric, unit, values in plots:
+        out.append({"kind":"tool","name":"deliver_visual","args":{
+            "title":title, "report":True, "layout":{"type":"chart","kind":"bar",
+                "x":{"label":"财季"}, "y":{"label":title if metric == "营收" else metric,"unit":unit}, "select":"point",
+                "categories":["Q1","Q2","Q3"], "series":[{"label":title,"values":values}]}}})
+    def anchor(figures, relation, **extra):
+        return "<!-- yunyi-figures: " + json.dumps(
+            {"figures":figures,"relation":relation,**extra}, ensure_ascii=False) + " -->"
+    out.append({"kind":"text","text":"示例结论：两家公司营收均增长。"
+        + "\n\n## 同指标比较\n\n" + anchor(["甲公司营收","乙公司营收"],"compare",context="同一财季、同一营收口径。")
+        + "\n\n## 现金流解读\n\n" + anchor(["现金流"],"explain",takeaway="现金流逐期改善。")
+        + "\n\n完整分析：回款周期和采购节奏仍需结合原表核对。"
+        + "\n\n## 其他口径\n\n" + anchor(["净利率"],"sequence")
+        + "\n\n净利率是百分比，应沿本节单独阅读。"})
+    return out
+
+
 def batch_response(request):
     messages = request["messages"]
     last = messages[-1] if messages else {}
@@ -227,6 +252,7 @@ def batch_response(request):
             request_text = str(messages[matching].get("content", ""))
             # Context can include an earlier case inside the same user field.
             probes = (
+                ("语义排版验收：同口径与解释", semantic_comparison()),
                 ("季度排版验收三图", quarterly_three),
                 ("季度排版验收四图", quarterly_four),
                 ("排版验收：趋势与原表", support_steps),

@@ -3,6 +3,49 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
+async function semanticComparison(page, editor, shot) {
+  await editor.fill("语义排版验收：同口径与解释");
+  await editor.press("Enter");
+  const reply = page.locator('article[data-status="完成"][data-author="assistant"]').last();
+  const group = reply.locator('[data-shared-scale="true"]');
+  await group.getByText("统一纵轴刻度", {exact:true}).waitFor();
+  const charts = group.getByRole("figure");
+  const first = charts.nth(0);
+  const second = charts.nth(1);
+  await first.getByRole("button",{name:"图表选项"}).click();
+  await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+  const table = first.getByRole("table");
+  await table.waitFor();
+  const selected = table.getByRole("button",{name:/选择.*Q2.*20/});
+  await selected.click();
+  assert.equal(await selected.getAttribute("aria-pressed"),"true");
+  const original = await first.elementHandle();
+  const measure = async () => Promise.all([first.boundingBox(),second.boundingBox()]);
+  let [a,b] = await measure();
+  assert(a.x < b.x && Math.abs(a.y-b.y) < 2 && Math.abs(a.width-b.width) < 2);
+  const explanation = reply.locator('[data-figure-layout="lead"]').filter({hasText:"现金流逐期改善。"});
+  await explanation.waitFor();
+  await reply.getByText("完整分析：回款周期和采购节奏仍需结合原表核对。",{exact:true}).waitFor();
+  assert.equal(await reply.locator('[data-figure-layout="reading"] [data-chart-slot="净利率"]').count(),1);
+  await group.evaluate(el=>el.scrollIntoView({block:"start"}));
+  await shot("语义对照-宽窗.png");
+  await page.setViewportSize({width:760,height:900});
+  await page.waitForFunction(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length === 1, await group.elementHandle());
+  await page.setViewportSize({width:430,height:900});
+  [a,b] = await measure();
+  assert(Math.abs(a.x-b.x)<2 && a.y < b.y);
+  assert(await table.isVisible());
+  assert.equal(await selected.getAttribute("aria-pressed"),"true");
+  await shot("语义对照-窄窗.png");
+  await page.setViewportSize({width:1440,height:960});
+  [a,b] = await measure();
+  assert(a.x < b.x && Math.abs(a.y-b.y)<2);
+  assert(await original.evaluate(el=>el.isConnected && el.querySelector("table")?.textContent?.includes("20")));
+  assert.equal(await selected.getAttribute("aria-pressed"),"true");
+  console.log("PASS 同口径共享刻度、短结论与长文分层、宽中窄往返保留图和明细");
+}
+
+
 async function visualWorkspace(page, data) {
   await page.getByText("本地核心已连接", {exact:true}).waitFor();
   const editor = page.getByRole("textbox", {name:"消息"});
@@ -22,6 +65,7 @@ async function visualWorkspace(page, data) {
     await editor.blur();
     await page.screenshot({path:path.join(screenshots,name),animations:"disabled"});
   }
+  if (process.env.YUNYI_SEMANTIC_COMPARE_ONLY === "1") return semanticComparison(page,editor,shot);
   await page.getByRole("heading",{name:"今天想做什么？"}).waitFor();
   const shell = await frame();
   assert(shell[2] >= 910, "待命输入框与阅读输入框共用底部位置");
@@ -167,9 +211,10 @@ async function visualWorkspace(page, data) {
   assert.equal(await reading.getByText("yunyi-figures:",{exact:false}).count(),0);
   const fallback = reading.locator("article[data-author=assistant]").last();
   const autoLead = fallback.locator(".reply-section-figures[data-feature]");
-  const autoPair = fallback.locator(".reply-section-figures[data-paired]");
+  const autoPair = fallback.locator(".reply-section-figures").filter({has:page.locator('[data-chart-slot="耗水"]')});
   await autoLead.getByText("产量比第一周多。",{exact:true}).waitFor({timeout:6000});
-  await autoPair.getByText("耗水和损耗同步下降。",{exact:true}).waitFor({timeout:6000});
+  await fallback.getByText("耗水和损耗同步下降。",{exact:true}).waitFor({timeout:6000});
+  assert.equal(await fallback.locator("[data-paired]").count(),0, "共同章节和横轴不能替模型声明对照");
   assert.equal(await fallback.getByText("产量比第一周多。",{exact:true}).count(),1);
   assert.equal(await fallback.locator(".reply-result[data-card-rail]").count(),1);
   const position = async () => {
@@ -182,7 +227,7 @@ async function visualWorkspace(page, data) {
     return {text,plot,water,loss};
   };
   const wideFallback = await position();
-  assert(wideFallback.text.x < wideFallback.plot.x && wideFallback.water.x < wideFallback.loss.x);
+  assert(wideFallback.text.x < wideFallback.plot.x && wideFallback.water.y < wideFallback.loss.y);
   const originalChart = await autoLead.locator(".panel-chart").elementHandle();
   if (screenshots) {
     await page.setViewportSize({width:1440,height:1240});

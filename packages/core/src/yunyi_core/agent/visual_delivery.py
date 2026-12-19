@@ -262,15 +262,16 @@ ChartAppearanceInput = Annotated[Any, WithJsonSchema(chart_appearance_schema())]
 
 
 FIGURE_PLACEMENT_GUIDANCE = (
-    "\n分析报告先交付可核对的总判断和关键指标，再把主图与短解读同卡；只把同一议题下需要对照的图并排。"
+    "\n分析报告先给总判断，再按阅读顺序组织章节：要比较什么、哪句话解释哪张图、哪些内容应依次阅读。"
     "只画图或没有相关解释时，保持原有简洁展示。首个相关 deliver_visual 可传 report=true；"
     "在相关解释后另起一行（前后空行），如 "
     '<!-- yunyi-figures: {"figures":["营收趋势"],"relation":"explain"} -->'
     "。按阅读顺序引用本轮已交付的完整模块标题，每块只用一次，最多三个/组。"
     "relation: sequence=纵读，explain=主图与短说明，parallel=同级双卡，compare=两图直接对照，"
     "support=主模块带核对表或短辅卡，overview=主模块在前、两个次要模块随后。"
-    "support 或 explain 可建议主模块 share=6/7/8（12列网格），前端自行适配。"
-    "共用口径写 context，每图一句短解读用 insights，详细分析和来源写在对应组之后。"
+    "两个实体的同口径同时间轴优先画成一图多系列；拆开时，只有图种、横轴及单位一致才用 compare。"
+    "不同指标各有长分析时按章节 sequence，用户要总览才用 overview；首图是主项。布局尺寸交给前端。"
+    "图上短结论用 explain 的 takeaway，配套解读用 insights，共用口径写 context；完整分析和来源保留在图后正文。"
 )
 
 
@@ -408,7 +409,8 @@ class ChartNarrativeSection(BaseModel):
     insights: Annotated[dict[str, Annotated[str, StringConstraints(max_length=80)]], Field(max_length=3)] = Field(
         default_factory=dict, description="已交付的完整图名对应一条短解读")
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
-    relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview"] | None = None
+    relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview"] | None = Field(
+        None, description="描述阅读关系。compare 仅同图种、横轴、单位；sequence 按原顺序；explain 用短结论；overview 只用于总览，首图为主")
     share: Literal[6, 7, 8] | None = None
     layout: Literal["reading", "lead", "pair", "compare", "wide"] | None = None
     takeaway: Annotated[str, StringConstraints(max_length=60)] = ""

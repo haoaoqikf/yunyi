@@ -5,7 +5,7 @@ const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide" | "support" | "overview";
 export type ColumnShare = 6 | 7 | 8;
 export type FigureNarration = { takeaway?: string; note?: string };
-export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; heading?: string; share?: ColumnShare; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; narration?: FigureNarration};
+export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; relation?: "compare" | "explain" | "sequence" | "parallel" | "support" | "overview"; heading?: string; share?: ColumnShare; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; narration?: FigureNarration};
 export function figureAnchors(body: string) {
   const anchors: FigureAnchor[] = [];
   let fence = "", start = 0, heading: string | undefined, proseStart: number | undefined;
@@ -59,6 +59,8 @@ export function figureAnchors(body: string) {
               }
             }
             anchors.push({start, end, titles: names, layout, heading, proseStart,
+              relation: relation === "compare" || relation === "sequence" || relation === "explain"
+                || relation === "parallel" || relation === "support" || relation === "overview" ? relation : undefined,
               auto: relation === undefined && layout === "reading" && hint !== "reading", share: columnShare, context, insights,
               ...(takeaway || note ? {narration: {takeaway, note}} : {})});
           }

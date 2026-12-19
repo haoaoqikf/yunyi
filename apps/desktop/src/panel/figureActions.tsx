@@ -8,6 +8,7 @@ export const FigureActionsContext = createContext<{ show: (trigger: HTMLButtonEl
 export const FigureTitleContext = createContext<string | undefined>(undefined);
 
 export const SharedFigureLegendContext = createContext(false);
+export const SharedFigureScaleContext = createContext<import("../answerComposition").FigureScale | undefined>(undefined);
 
 export const FigureInsightContext = createContext<string | undefined>(undefined);
 
