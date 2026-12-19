@@ -376,18 +376,24 @@ button:disabled {
   justify-content: space-between;
   min-height: var(--toolbar-height);
   padding: var(--space-1) var(--gutter);
-  background: color-mix(in srgb, var(--toolbar) 76%, transparent);
-  border-bottom: 1px solid var(--toolbar-rule);
+  background: var(--context-toolbar-surface);
 }
 
-.toolbar[data-native-caption] {
-  justify-content: flex-end;
-  min-height: 40px;
+.toolbar[data-native-caption] { justify-content: flex-end; min-height: var(--toolbar-quiet-height); padding-block: 2px; }
+.toolbar:has(.toolbar-icon):not(:has(.workspace-root-exit, .workspace-objective)) {
+  /* Reserve a safe top margin for the gear, without painting a second titlebar. */
+  min-height: var(--toolbar-quiet-height);
   padding-block: 2px;
+  background: transparent;
+}
+.native-caption-palette {
+  background-color: var(--native-caption-surface);
+  color: var(--native-caption-ink);
+  forced-color-adjust: none;
 }
 
 .toolbar-actions { display:flex; align-items:center; gap:var(--space-2); }
-.toolbar-icon { min-width:34px; min-height:32px; justify-content:center; }
+.toolbar-icon { min-width:36px; min-height:34px; justify-content:center; }
 .toolbar-back { min-height:32px; color:var(--blue); }
 
 .brand,

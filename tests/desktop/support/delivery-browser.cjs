@@ -269,6 +269,7 @@ async function main() {
     await page.addInitScript(({orchestrate}) => {
       if (window !== window.top) return;
       window.__nativePreviewOps = [];
+      window.__nativeCaptionOps = [];
       let callback = 0;
       const callbacks = new Map(), listeners = new Map();
       window.__deliveryDispatch = (payload, name = "core-event") => {
@@ -287,7 +288,8 @@ async function main() {
             return;
           }
           if (cmd === "startup_snapshot") return null;
-          if (["reconnect", "sync_titlebar", "plugin:event|unlisten"].includes(cmd)) return;
+          if (cmd === "sync_titlebar") { window.__nativeCaptionOps.push(args); return; }
+          if (["reconnect", "plugin:event|unlisten"].includes(cmd)) return;
           throw new Error("未声明的宿主命令：" + cmd);
         },
       };

@@ -34,8 +34,9 @@
   --glass-notice: linear-gradient(162deg, var(--surface-edge), transparent 66%), var(--intent-surface);
   --glass-line: light-dark(#c6ccd8, #535d70);
   --glass-blur: 14px;
-  --toolbar: light-dark(#f8f8fa, #1b1c1e);
-  --toolbar-rule: color-mix(in srgb, var(--line), transparent 20%);
+  --native-caption-surface: light-dark(#e9eef7, #1e202c);
+  --native-caption-ink: var(--ink);
+  --context-toolbar-surface: color-mix(in srgb, var(--native-caption-surface) 48%, transparent);
   --workspace-surface: light-dark(#f5f5f7, #1d1f22);
   --table-heading: light-dark(#f5f5f7, #25272b);
   --composer-surface: light-dark(#ececf0, #25272b);
@@ -129,6 +130,7 @@
   --content-width: 736px;
   --settings-width: 640px;
   --toolbar-height: 48px;
+  --toolbar-quiet-height: 40px;
   --chart-height: 320px;
   --panel-visual-min: 304px;
   --panel-control-min: 152px;
@@ -212,6 +214,8 @@
 
 @media (forced-colors: active) {
   :root, :root[data-appearance] {
+    --native-caption-surface: Canvas;
+    --native-caption-ink: CanvasText;
     --brand-ink: CanvasText;
     --brand-plaque: Canvas;
     --figure-surface: Canvas;

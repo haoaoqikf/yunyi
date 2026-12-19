@@ -4,6 +4,7 @@ const path = require("node:path");
 
 async function approvedDesign(page) {
   await page.setViewportSize({width: 1440, height: 1040});
+  await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const editor = page.getByRole("textbox", { name: "消息" });
   const evidence = process.env.YUNYI_CHAT_LAYOUT_EVIDENCE;
@@ -15,6 +16,22 @@ async function approvedDesign(page) {
   const welcome = page.getByRole("heading", {name:"今天想做什么？"});
   await welcome.waitFor();
   assert((await editor.boundingBox()).y > 920, "待命和回答共用底部输入入口");
+  const toolbar = page.locator(".toolbar");
+  const gear = toolbar.getByRole("button",{name:"设置",exact:true});
+  const caption = async (rgb, ink) => {
+    await page.waitForFunction(({ rgb, ink }) =>
+      window.__nativeCaptionOps.at(-1)?.caption.join() === rgb &&
+      window.__nativeCaptionOps.at(-1)?.text.join() === ink, {rgb, ink}, {timeout:6000});
+  };
+  const quiet = async () => {
+    const colors = await toolbar.evaluate(el => {
+      const {backgroundColor, borderBottomWidth} = getComputedStyle(el);
+      return [backgroundColor, borderBottomWidth];
+    });
+    assert.deepEqual(colors, ["rgba(0, 0, 0, 0)", "0px"], "普通页只有齿轮，不另画灰底与分隔线");
+  };
+  await quiet();
+  await caption("233,238,247","29,29,31");
   await shot("01-生产空态.png");
   await editor.fill("10 万元放 20 年，年化 5% 和 7% 会差多少？请用内置折线图。");
   await editor.press("Enter");
@@ -65,13 +82,45 @@ async function approvedDesign(page) {
     return {width:card.width, alignment:card.left-entry.left, drawingInside:drawing.left>=card.left && drawing.right<=card.right,
       toolbar:document.querySelector(".toolbar").getBoundingClientRect().height, entry:entry.height};
   });
-  assert(lane.width === 736 && Math.abs(lane.alignment) <= 1 && lane.drawingInside && lane.toolbar === 48 && lane.entry >= 48,
+  assert(lane.width === 736 && Math.abs(lane.alignment) <= 1 && lane.drawingInside && lane.toolbar === 40 && lane.entry >= 48,
     `桌面布局：${JSON.stringify(lane)}`);
   await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});
   const lastParagraph = await reply.getByText("按固定年化收益率计算，不追加投入，不计税费。",{exact:true}).boundingBox();
   const composer = await page.locator(".composer").boundingBox();
   assert(lastParagraph.y + lastParagraph.height < composer.y, "完整回答应能在 1440×1040 阅读");
   await shot("02-生产阅读.png");
+  await editor.fill("保留这条未发送的草稿");
+  const scroll = page.locator(".thread");
+  const oldHeight = await reply.evaluate(el => { const old = el.style.minHeight; el.style.minHeight = "2200px"; return old; });
+  await scroll.evaluate(el => {el.scrollTop = 180;});
+  const readAt = await scroll.evaluate(el=>el.scrollTop);
+  assert(readAt > 100);
+  await gear.press("Enter");
+  const appearance = page.locator("#preferences .appearance").getByRole("combobox");
+  await appearance.selectOption("dark",{timeout:5000});
+  await caption("30,32,44","245,245,247");
+  await appearance.selectOption("system");
+  await caption("233,238,247","29,29,31");
+  await page.emulateMedia({colorScheme:"dark"});
+  await caption("30,32,44","245,245,247");
+  const beforeForced = await page.evaluate(()=>window.__nativeCaptionOps.length);
+  await page.emulateMedia({forcedColors:"active"});
+  await page.waitForFunction(count=>window.__nativeCaptionOps.length > count,beforeForced,{timeout:6000});
+  assert.notDeepEqual(await page.evaluate(()=>window.__nativeCaptionOps.at(-1).caption),[30,32,44],"强制颜色采用系统底色");
+  await page.emulateMedia({forcedColors:"none"});
+  await toolbar.getByRole("button",{name:"返回对话"}).press("Enter");
+  await page.waitForFunction(()=>document.activeElement?.getAttribute("aria-label")==="设置",undefined,{timeout:6000});
+  assert.equal(await editor.inputValue(),"保留这条未发送的草稿");
+  assert.equal(await scroll.evaluate(el=>el.scrollTop),readAt,"关设置后保留原滚动位置");
+  await quiet();
+  await reply.evaluate((el,h)=>{el.style.minHeight=h;},oldHeight);
+  await editor.fill("");
+  await editor.blur();
+  await scroll.evaluate(el=>{el.scrollTop=0;});
+  await shot("02b-生产阅读-深色.png");
+  await page.emulateMedia({colorScheme:"light"});
+  console.log("PASS 顶部背景、设置草稿与阅读位置、混合色之外的实色 Windows IPC 及浅深与系统强制色");
+
   await page.setViewportSize({width:1024,height:768});
   await page.waitForFunction(() => document.querySelector(".composer").getBoundingClientRect().bottom < 768);
   await page.locator(".thread").evaluate(el => {el.scrollTop = 0;});

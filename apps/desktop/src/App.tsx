@@ -204,9 +204,9 @@ export default function App() {
   const [panel, setPanel] = useState("对话");
   const [settingsOpened, setSettingsOpened] = useState(false);
   const [appearance, setAppearance] = useState(readAppearance);
-  const toolbar = useRef<HTMLElement>(null);
+  const titlebarPalette = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (toolbar.current) return syncNativeTitlebar(toolbar.current);
+    if (titlebarPalette.current) return syncNativeTitlebar(titlebarPalette.current);
   }, []);
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
@@ -1015,7 +1015,7 @@ export default function App() {
   }
   function backToChat() {
     setPanel("对话");
-    requestAnimationFrame(() => settingsEntry.current?.focus());
+    requestAnimationFrame(() => settingsEntry.current?.focus({preventScroll: true}));
   }
   function changeAppearance(next: Appearance) {
     saveAppearance(next);
@@ -2178,7 +2178,8 @@ export default function App() {
       data-connection={connection}
     >
       <CopyContextMenu />
-      <header className="toolbar" data-native-caption={nativeCaption || undefined} ref={toolbar}>
+      <header className="toolbar" data-native-caption={nativeCaption || undefined}>
+        <span className="native-caption-palette" ref={titlebarPalette} hidden />
         {!nativeCaption && <div className="brand"><BrandMark />云仪</div>}
         {!focusedPreview && !utility && !transcript && rootWorkspace && panel === "对话" && <WorkspaceObjective key={rootWorkspace.snapshot.id} workspace={rootWorkspace} />}
         {panel === "对话" ? <div className="toolbar-actions">

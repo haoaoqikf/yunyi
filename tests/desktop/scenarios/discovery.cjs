@@ -83,6 +83,9 @@ async function discovery(page, { calls, request, restart, events, deliverDiscove
   const wide = page.viewportSize();
   await page.setViewportSize({width: 420, height: 760});
   const narrow = await notice.boundingBox();
+  const gear = await page.getByRole("button",{name:"设置",exact:true}).boundingBox();
+  assert.ok(gear && narrow && gear.y + gear.height < narrow.y && gear.x + gear.width < 420,
+    "窄窗的发现浮卡不遮住右上角设置");
   assert.ok(narrow && narrow.x >= 8 && narrow.x + narrow.width <= 412, "窄窗浮卡两侧仍留空");
   await page.setViewportSize(wide);
   const scrollBefore = await thread.evaluate(el => el.scrollTop);

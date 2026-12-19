@@ -32,10 +32,11 @@ function rgb(color: string) {
   return channels?.slice(1).map(Number);
 }
 
-export function syncNativeTitlebar(toolbar: HTMLElement) {
+export function syncNativeTitlebar(palette: HTMLElement) {
   if (!("__TAURI_INTERNALS__" in window)) return;
   const update = () => {
-    const style = getComputedStyle(toolbar);
+    // The dedicated opaque palette resolves independently of transparent web chrome.
+    const style = getComputedStyle(palette);
     const caption = rgb(style.backgroundColor);
     const text = rgb(style.color);
     if (caption && text) {
