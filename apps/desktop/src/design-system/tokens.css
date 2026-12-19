@@ -71,6 +71,7 @@
   --data-secondary: light-dark(#687486, #a4aebe);
   --data-tertiary: light-dark(#26725b, #7bc9ad);
   --data-quaternary: light-dark(#8154a7, #c9a6f2);
+  --data-reading-line: light-dark(#366e9f, #8ec2f6);
   --data-bar-blue: var(--data-primary);
   --data-bar-orange: light-dark(#d86615, #ff9c53);
   --data-bar-teal: light-dark(#197a75, #6ec9bd);
@@ -197,6 +198,7 @@
     --data-secondary: CanvasText;
     --data-tertiary: LinkText;
     --data-quaternary: CanvasText;
+    --data-reading-line: Highlight;
     --data-bar-orange: CanvasText;
     --data-bar-teal: CanvasText;
     --data-bar-purple: Highlight;

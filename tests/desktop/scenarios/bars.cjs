@@ -24,11 +24,11 @@ async function bars(page) {
       const {x,y,width,height} = node.getBBox();
       const raw = node.getAttribute("fill");
       const gradient = /^url\(#([^)]*)\)$/.exec(raw ?? "");
-      const fill = gradient
-        ? [...node.ownerSVGElement.querySelectorAll("linearGradient")].find(item => item.id === gradient[1])
-            ?.querySelector("stop")?.getAttribute("stop-color") ?? raw
-        : raw;
-      return width > 2 && height > 2 && y >= top ? [{x,y,width,height,fill,gradient:!!gradient}] : [];
+      const stops = gradient ? [...node.ownerSVGElement.querySelectorAll("linearGradient")]
+        .find(item => item.id === gradient[1])?.querySelectorAll("stop") : null;
+      const fill = stops?.[stops.length-1]?.getAttribute("stop-color") ?? raw;
+      const highlight = stops?.[0]?.getAttribute("stop-color");
+      return width > 2 && height > 2 && y >= top ? [{x,y,width,height,fill,highlight,gradient:!!gradient}] : [];
     }), top);
   }
   async function data(figure) {
@@ -58,7 +58,8 @@ async function bars(page) {
     assert.match(columns[4].fill,/^(?:#d86615|rgba?\(216, ?102, ?21(?:, ?1)?\))$/i);
     await figure.getByRole("status").getByText("周五",{exact:true}).waitFor();
     assert(columns[4].height > columns[0].height);
-    assert(columns[4].gradient, "主柱的高光在柱体内，不改变轮廓");
+    assert(columns[4].gradient && columns[4].highlight !== columns[4].fill,
+      "主柱保留语义主色，高光在柱体内且不改变轮廓");
     const expand = figure.getByRole("button",{name:"展开图表",exact:true});
     const options = figure.getByRole("button",{name:"图表选项",exact:true});
     const measure = async () => {

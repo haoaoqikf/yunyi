@@ -37,10 +37,13 @@ export function CommonChart({ chart, label, xLabel, yLabel, colors, legend, sele
   const count = "key" in chart ? chart.rows.length ? Object.keys(chart.rows[0]!).length - 1 : 0 : chart.sets.length;
   const palette = count <= 1 ? colors.slice(0, 1) : count === 2 ? colors.slice(0, 2) : colors;
   const sparseLine = "key" in chart && chart.rows.length <= 8 && count === 1;
+  const lastIsObserved = chart.kind === "line" && sparseLine && chart.rows.length > 1 &&
+    Object.entries(chart.rows.at(-1)!).some(([key, value]) => key !== chart.key && typeof value === "number");
   const sparseScatter = "sets" in chart && chart.sets.reduce((sum, set) => sum + set.data.length, 0) <= 12;
   const axes = { xAxisLabel: xLabel, yAxisLabel: yLabel, height, customPalette: palette, legend, fitLegendInHeight: false };
   const rowClick = (_: Values, index: number) => select(index, 0);
   return <div className="common-chart" ref={container} role="group" aria-label={label}
+    data-reading-line={chart.kind === "line" || undefined} data-line-endpoint={lastIsObserved || undefined}
     style={{"--common-series-primary": palette[0]} as CSSProperties}>
     {chart.kind === "scatter" ? <>
       {yLabel && <div className="chart-axis-label">{yLabel}</div>}

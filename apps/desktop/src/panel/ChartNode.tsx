@@ -12,7 +12,7 @@ import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
 import { CommonChart } from "../design-system/charts/CommonChart";
 import AnnualTrendChart from "../design-system/charts/AnnualTrendChart";
-import { CircularComposition, CircularLegend, circularDiameter, PiePlot } from "../design-system/charts/CircularChart";
+import { CircularComposition, CircularLegend, circularDiameter, PiePlot, RingFocus, ringFocus } from "../design-system/charts/CircularChart";
 import { commonChartData, distinctLabels } from "./commonChartData";
 import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
@@ -803,9 +803,11 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const comparison = useMemo(() => geometry || style?.legend !== undefined ? null : comparisonFrom(node, data), [node, data, geometry, style?.legend]);
   const colors = useChartColors();
   const styledPalette = useMemo(() => {
-    const choose = chartColorPicker(style, colors, colors.series);
+    const palette = node.kind === "line" && node.series.length === 1
+      ? [colors.readingLine] : colors.series;
+    const choose = chartColorPicker(style, colors, palette);
     return node.series.map((item, index) => choose(index,item.label));
-  },[style,colors,node.series]);
+  },[style,colors,node.kind,node.series]);
   const legend = style?.legend ?? node.legend;
   const annual = useMemo(() => {
     if (geometry || comparison || node.kind !== "line") return null;
@@ -868,9 +870,13 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
   const slices = entries.map(({ value, name }, index) => ({
     label: names[index], value: value!, color: sliceColor(index, name), index,
   }));
+  const ringSummary = node.kind === "ring" && style?.labels !== "none"
+    ? ringFocus(slices, hiddenSlices,
+      (activeSelection?.itemIndex === undefined ? undefined : slices[activeSelection.itemIndex]?.label) ?? style?.highlight)
+    : undefined;
   const circularLegend = (legend ?? true) && slices.length > 0 && (
     <CircularLegend label={`${labels[node.kind]}图例`} slices={slices} hidden={hiddenSlices}
-      unit={valueUnit(node)}
+      unit={valueUnit(node)} focus={ringSummary?.label} compactPercent={node.kind === "ring"}
       onToggle={(name) => setHiddenSlices(previous => {
         const next = new Set(previous);
         if (next.delete(name)) return next;
@@ -992,7 +998,10 @@ export function PanelChartNode({ node, path }: { node: ChartNode; path: string }
           <p className="panel-note">— 表示缺失数据，不是 0。</p>}
       </> : node.kind === "ring" && options ? (
         <CircularComposition legend={circularLegend}>
-          <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
+          <div className="ring-stage">
+            <ChartView options={options} onPointClick={selectPoint} label={plotLabel} />
+            <RingFocus focus={ringSummary} />
+          </div>
         </CircularComposition>
       ) : options && <>
         {data.mode === "heatmap" ? <div className="panel-chart-meta">

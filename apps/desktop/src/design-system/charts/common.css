@@ -3,6 +3,7 @@
   stroke: var(--yy-plot-rule, var(--data-grid));
   stroke-dasharray: none;
 }
+.common-chart[data-reading-line] .openui-line-chart-grid line { stroke-dasharray: 2 4; }
 .common-chart :is(.openui-line-chart-line, .openui-area-chart-area-line) {
   stroke-width: 2.25px;
   stroke-linecap: round;
@@ -10,6 +11,12 @@
 }
 /* OpenUI 默认渐变峰值为 60%；降低填充权重，保留曲线、坐标与交互。 */
 .common-chart .openui-area-chart-area-path { fill-opacity: var(--yy-area-fill-weight); }
+.common-chart[data-reading-line] .openui-line-chart-line { stroke-width: 2.6px; }
+.common-chart[data-line-endpoint] .openui-line-chart-dot:nth-last-child(1 of .openui-line-chart-dot) {
+  fill: var(--common-series-primary, var(--data-reading-line));
+  stroke: var(--figure-surface);
+  filter: drop-shadow(0 0 2px var(--common-series-primary, var(--data-reading-line)));
+}
 .common-chart .openui-line-chart-lines > g:nth-child(2) path { stroke-dasharray: 5 3; }
 @media (prefers-reduced-motion: no-preference) {
   .common-chart .openui-line-chart-lines,

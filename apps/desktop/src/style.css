@@ -2098,6 +2098,20 @@ tr.selectable:focus-visible {
 }
 .circular-details .ds-button.quiet + .ds-button.quiet { border-block-start: 1px solid var(--line); }
 .circular-details .circular-category { color: var(--ink); }
+.circular-details .ds-button.quiet[data-circular-focus]:not(:hover) { background: var(--selected-surface); }
+.circular-details [data-share-only] .circular-share { grid-column: 4; }
+.ring-stage { position: relative; min-inline-size: 0; }
+.ring-focus {
+  position: absolute; inset: 0; margin: auto;
+  inline-size: min(30%, 100px); block-size: max-content;
+  display: grid; justify-items: center; pointer-events: none;
+  color: var(--ink); line-height: 1.25; font-variant-numeric: tabular-nums;
+}
+.ring-focus > span {
+  max-inline-size: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: var(--muted); font-size: 12px;
+}
+.ring-focus > strong { font-size: clamp(16px, 5cqi, 25px); font-weight: 680; }
 .circular-details .circular-amount { min-inline-size: 0; text-align: end; }
 .circular-details .circular-amount, .circular-details .circular-share {
   justify-self: end;

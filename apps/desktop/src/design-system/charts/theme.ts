@@ -43,6 +43,7 @@ function readChartTheme() {
         quiet: name === "purple" ? color("--data-bar-purple-quiet") : resolve(`color-mix(in srgb, var(--data-bar-${name}) var(--data-bar-quiet-weight), var(--figure-surface))`),
       }])) as Record<"blue" | "orange" | "teal" | "purple", { strong: string; quiet: string; satin: string }>,
       line: color("--data-primary"),
+      readingLine: color("--data-reading-line"),
       caption: color("--muted"),
       grid: resolve("var(--yy-plot-rule, var(--data-grid))"),
       surface: color("--surface"),

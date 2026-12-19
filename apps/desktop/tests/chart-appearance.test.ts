@@ -6,7 +6,7 @@ import { inkOnChartFill, type ChartColors } from "../src/design-system/charts/th
 const shade = (strong: string) => ({strong, satin:strong, quiet:strong});
 const byName = {blue:shade("#2255bb"), orange:shade("#bb5522"), teal:shade("#128372"), purple:shade("#604ab8")};
 const colors: ChartColors = {
-  bars:byName, line:"#2255bb", caption:"#4c5362", canvas:"#ffffff", grid:"#bebebe", surface:"#ffffff",
+  bars:byName, line:"#2255bb", readingLine:"#366e9f", caption:"#4c5362", canvas:"#ffffff", grid:"#bebebe", surface:"#ffffff",
   ink:"#000000", fontFamily:"sans-serif", fontSize:13, lineHeight:20, forcedColors:false,
   series:Object.values(byName).map(entry=>entry.strong), circular:[], mixedBar:[], treeSwatches:[], stageOutline:"#000000", stages:[],
 };

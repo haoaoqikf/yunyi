@@ -10,22 +10,50 @@ type Slices = { slices: Slice[]; hidden: ReadonlySet<string>; label: string };
 
 const portion = new Intl.NumberFormat("zh-CN", { style: "percent", maximumFractionDigits: 1 });
 
-export function CircularLegend({ slices, hidden, label, onToggle, unit }: Slices & { onToggle: (name: string) => void; unit?: string }) {
-  const scale = Math.max(0, ...slices.filter(slice => !hidden.has(slice.label)).map(slice => slice.value));
-  const visibleTotal = scale ? slices.reduce((total, slice) => hidden.has(slice.label) ? total : total + slice.value / scale, 0) : 0;
+function visibleProportions(slices: Slice[], hidden: ReadonlySet<string>) {
+  const visible = slices.filter(slice => !hidden.has(slice.label));
+  const scale = Math.max(0, ...visible.map(slice => slice.value));
+  if (!scale) return [];
+  const normalizedTotal = visible.reduce((total, slice) => total + slice.value / scale, 0);
+  return visible.map(slice => ({...slice, share: slice.value / scale / normalizedTotal}));
+}
+
+export function ringFocus(slices: Slice[], hidden: ReadonlySet<string>, preferred?: string) {
+  const visible = visibleProportions(slices, hidden).filter(slice => slice.value > 0);
+  const selected = visible.find(slice => slice.label === preferred);
+  const maximum = Math.max(0, ...visible.map(slice => slice.value));
+  const leaders = visible.filter(slice => slice.value === maximum);
+  return selected ?? (leaders.length === 1 ? leaders[0] : undefined);
+}
+
+export function CircularLegend({ slices, hidden, label, onToggle, unit, focus, compactPercent }: Slices & {
+  onToggle: (name: string) => void; unit?: string; focus?: string; compactPercent?: boolean;
+}) {
+  const shares = new Map(visibleProportions(slices, hidden).map(slice => [slice.label, slice.share]));
   return <div className="circular-legend circular-details" role="group" aria-label={label}>
     {slices.map(({ label: name, color, value }) => {
       const shown = !hidden.has(name);
-      const share = shown && visibleTotal > 0 ? portion.format(value / scale / visibleTotal) : undefined;
+      const ratio = shares.get(name);
+      const share = ratio === undefined ? undefined : portion.format(ratio);
+      const samePercent = compactPercent && unit?.trim() === "%" && share === `${value}%`;
       return <Button key={name} variant="quiet" aria-pressed={shown} aria-label={name}
-        aria-description={[`${value}${unit ? " " + unit : ""}`, share ? `占当前显示数据 ${share}` : ""].filter(Boolean).join("，") || undefined} onClick={() => onToggle(name)}>
+        data-circular-focus={name === focus ? "" : undefined} data-share-only={samePercent ? "" : undefined}
+        aria-description={[samePercent ? undefined : `${value}${unit ? " " + unit : ""}`, share ? `占当前显示数据 ${share}` : undefined].filter(Boolean).join("，") || undefined} onClick={() => onToggle(name)}>
         <i aria-hidden="true" style={{ backgroundColor: color }} />
         <span className="circular-category">{name}</span>
-        <span className="circular-amount" aria-hidden="true">{value}{unit ? ` ${unit}` : ""}</span>
+        {!samePercent && <span className="circular-amount" aria-hidden="true">{value}{unit ? ` ${unit}` : ""}</span>}
         {share && <span className="circular-share" aria-hidden="true">{share}</span>}
       </Button>;
     })}
   </div>;
+}
+
+export function RingFocus({focus}: {focus: ReturnType<typeof ringFocus>}) {
+  if (!focus) return null;
+  return <span className="ring-focus" role="img" aria-label={`${focus.label}，占当前显示数据 ${portion.format(focus.share)}`}>
+    <span title={focus.label}>{focus.label}</span>
+    <strong>{portion.format(focus.share)}</strong>
+  </span>;
 }
 
 export function CircularComposition({children, legend}: {children:ReactNode; legend:ReactNode}) {

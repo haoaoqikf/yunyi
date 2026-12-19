@@ -136,13 +136,27 @@ async function runSoloCharts(page, data, group) {
           const {stroke,fill,strokeWidth}=getComputedStyle(dot);
           return stroke!=="none" && stroke!==fill && parseFloat(strokeWidth)>0;
         })),"采样点要有可见边线，不能在曲线上留下假断点");
+        assert.equal(await figure.locator("[data-line-endpoint]").count(),1);
+        assert.notEqual(await dots.last().evaluate(el=>getComputedStyle(el).filter),"none","真实末点有单独反馈");
       }
       if (item.kind==="pie" || item.kind==="ring") {
         const shares = figure.locator(".circular-legend .circular-share");
         assert.deepEqual(await shares.allInnerTexts(),item.kind==="pie"?["50%","30%","20%"]:["60%","25%","15%"]);
+        const center = figure.locator(".ring-focus");
+        if (item.kind==="ring") {
+          assert.equal(await center.getAttribute("aria-label"),"完成，占当前显示数据 60%");
+          const featuredRow = figure.getByRole("button",{name:"完成",exact:true});
+          assert.notEqual(await featuredRow.evaluate(el => getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)",
+            "圆心的重点在图例找到同一项");
+          assert.equal(await figure.locator(".circular-amount").count(),0,"原始百分比与份额完全一致时只显示一次");
+        }
         const hide = figure.locator(".circular-legend button").last();
         await hide.press("Enter");
-        await figure.getByText(item.kind==="pie"?"62.5%":"70.6%",{exact:true}).waitFor();
+        if (item.kind==="ring") {
+          await center.getByText("70.6%",{exact:true}).waitFor();
+          assert.deepEqual(await figure.locator(".circular-amount").allTextContents(),["60 %","25 %","15 %"],
+            "隐藏扇区后，原始百分比与可见份额不同时两者都保留");
+        } else await figure.getByText("62.5%",{exact:true}).waitFor();
         await hide.press("Enter");
         assert.equal(await hide.getAttribute("aria-pressed"),"true");
       }
