@@ -12,6 +12,7 @@ if sys.platform != "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/tests"))
 from fixtures.fake_provider import FakeProvider
 from spatial_canvas_fixture import spatial_canvas_probes
+from spatial_composition_fixture import spatial_composition_probes
 from yunyi_core import discovery, discovery_datasets, service
 from local_fixture_network import install as protect_local_fixture
 from yunyi_core.__main__ import main
@@ -270,6 +271,7 @@ def batch_response(request):
             # Context can include an earlier case inside the same user field.
             probes = (
                 *spatial_canvas_probes(),
+                *spatial_composition_probes(),
                 ("作品卡过宽验收", [
                     {"kind":"tool", "name":"create_web_artifact", "args":{
                         "name":"复利效应.html", "inline_visual":True,

@@ -1,3 +1,4 @@
+import { readingCell, type CompositionCell } from "./openui/compositionPlacement";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { Button } from "./design-system/components/Button";
 import { call } from "./client";
@@ -391,7 +392,11 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   const expanded = mainWorkspace && composition.wideRail && !visual;
   const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
   const isCompound = (part: ReplyComponent) => ["vstack","grid","row","group"].includes(part.layout.type);
-  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false, focused = false) => {
+  const cellStyle = (placement: CompositionCell) => ({
+    "--composition-column": `${placement.col} / span ${placement.span}`,
+    "--composition-row": `${placement.row} / span ${placement.rows}`,
+  }) as React.CSSProperties;
+  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false, focused = false, placement?: CompositionCell) => {
     const block = slot.block;
     const part = block === undefined ? null : parts[block];
     const space = part ? reportPlotSpace(part.layout) : "regular";
@@ -402,7 +407,9 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       data-primary-figure={primary || undefined} data-spatial-focus={focused || undefined} data-chart-slot={supplemental ? undefined : slot.title}
       data-compact-plot={space === "compact" || undefined} data-dense-plot={space === "wide" || undefined}
       data-compound-slot={part && isCompound(part) || undefined} data-long-bar-labels={longBarLabels || undefined}
-      data-figure-width={slot.width} data-figure-reordered={slot.moved || undefined}>
+      data-figure-width={slot.width} data-figure-reordered={slot.moved || undefined}
+      data-composition-tight={placement && space === "wide" && placement.span < 7 || undefined}
+      style={placement ? cellStyle(placement) : undefined}>
       {block === undefined ? <div className="reply-chart-placeholder">
         <span>{slot.title}</span><small>{pending ? "等待数据" : "未生成"}</small>
       </div> : <div className="reply-figure-mount" ref={el=>{if (el) destinations.set(block,el);}}/>}
@@ -421,7 +428,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // already-interactive charts. Distinguish repeated names by occurrence.
   const blockKeys = replyBlockKeys(parts);
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus})=>{
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus,placements})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
@@ -433,6 +440,19 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     if (linkedSection && onPeriod) return [...text,<LinkedCharts key={key} parts={parts} {...periodView}
       setPeriod={onPeriod} messageId={messageId}/>];
     if (!slots.length) return [...text,context && <p key={`context-${key}`} className="reply-figure-context" data-message-copy-body>{context}</p>,renderNarration(narration,`note-${key}`)];
+    if (mainWorkspace && placements) {
+      return [...text,<div key={key} className="reply-section-figures" data-figure-layout="composition"
+        role="group" aria-label="分析构图">
+        {placements.map(cell => {
+          if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>
+            {renderNarration(narration)}
+            {context && <p className="reply-figure-context" data-message-copy-body>{context}</p>}
+          </aside>;
+          const slot = slots.find(candidate => candidate.title === cell.item);
+          return slot && renderSlot(slot,false,false,false,cell);
+        })}
+      </div>];
+    }
     const groups = slots.reduce<{layout: FigureAnchor["layout"]; slots: AnswerSlot[]; edited: boolean}[]>((out,slot)=>{
       const width = slot.width ?? (slot.moved ? "reading" : undefined);
       const value = width ?? (mainWorkspace ? layout : "reading");
@@ -515,7 +535,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>section.layout==="canvas") || undefined}>
+  return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}

@@ -14,6 +14,7 @@ from .workspace_views import LAYOUT_VIEWS, NAVIGATION_VIEWS, WORKSPACE_VIEWS, co
 from .errors import UserError
 from .local_reminder import local_reminder_plan, local_time_label, requested_local_reminder
 from .context_budget import estimate_tokens
+from .viewport import validate_viewport
 from .composer_input import validate_text
 from .protocol import COMPOSER_LIMITS
 from . import basic_memory, checkpoints
@@ -1216,8 +1217,9 @@ class Conversation:
         self.emit("timeline", {})
         return {"id": question, "panel_change": update}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None, scene=None, table_context=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None, scene=None, table_context=None, viewport=None):
         validate_text(text)
+        viewport = validate_viewport(viewport)
         attachments = self._attachments(attachments)
         placement = requested_placement(text)
         result, token = None, None
@@ -1242,6 +1244,8 @@ class Conversation:
                         clean = panels.validate_focus(db, focus)
                         if clean is not None:
                             detail = {"focus": clean}
+                    if viewport is not None and not clarification:
+                        detail = {**(detail or {}), "viewport": viewport}
                     if scene is not None and not clarification:
                         detail = {**(detail or {}), "work_scene": scene}
                     if workspace is not None and not clarification:

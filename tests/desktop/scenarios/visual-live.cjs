@@ -96,6 +96,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
   }
   if (webBatch) return require("./web-batch-live.cjs").webBatchLive(page, webBatch[1], timeout);
   if (process.env.YUNYI_VISUAL_CASE === "unified-answer-live") return require("./unified-answer-live.cjs").unifiedAnswerLive(page, timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "desktop-composition-live") return require("./desktop-composition-live.cjs").desktopCompositionLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "spatial-canvas-live") return require("./spatial-canvas-live.cjs").spatialCanvasLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "release-live") return require("./release-live.cjs").releaseLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "supplier-facts-live") {

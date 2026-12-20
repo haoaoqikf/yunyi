@@ -86,6 +86,7 @@ async function chartReadoutReturn(page, editor, reading, shot) {
 }
 
 async function visualWorkspace(page, data) {
+  if (process.env.YUNYI_SPATIAL_COMPOSITION_ONLY === "1") return require("./spatial-composition.cjs").spatialComposition(page);
   if (process.env.YUNYI_SPATIAL_CANVAS_ONLY === "1") return require("./spatial-canvas.cjs").spatialCanvas(page);
   await page.getByText("本地核心已连接", {exact:true}).waitFor();
   const editor = page.getByRole("textbox", {name:"消息"});

@@ -1,3 +1,4 @@
+import { readingCell } from "./openui/compositionPlacement";
 import type { FigureLayoutEdits, ReplyComponent } from "./client";
 import { figureAnchors, inferFigureAnchors, reportPlotSpace, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
 
@@ -12,6 +13,7 @@ export type AnswerSection = {
   context?: string;
   comparison?: FigureScale;
   focus?: string;
+  placements?: FigureAnchor["placements"];
 };
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
@@ -174,9 +176,9 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
       occupied.add(slot.block);
       if (["chart","diagram"].includes(parts[slot.block].layout.type)) slot.insight = anchor.insights?.get(slot.title);
     }
-    if (anchor.titles.length === 1 && anchor.narration) notes.set(anchor.titles[0],anchor.narration);
+    if (anchor.titles.length === 1 && anchor.layout !== "composition" && anchor.narration) notes.set(anchor.titles[0],anchor.narration);
     sections.push({key:`anchor:${anchor.start}`, start:anchor.start,end:anchor.end, slots,layout:anchor.layout,share:anchor.share,
-      narration:anchor.titles.length === 1 ? undefined : anchor.narration, context:anchor.context});
+      narration:anchor.titles.length === 1 && anchor.layout !== "composition" ? undefined : anchor.narration, context:anchor.context, placements:anchor.placements});
   }
   if (!authored && !narrative && !preciseInline && !resourceFocus && plan?.length) {
     const slots = [...new Set(plan)].filter(title=>!linkedNames.has(title) && byTitle.get(title) !== -1)
@@ -267,6 +269,24 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   }
   const declarations = new Map(declared.map(anchor=>[`anchor:${anchor.start}`, anchor]));
   for (const section of sections) {
+    if (section.layout === "composition" && section.placements &&
+      section.placements.filter(cell=>cell.item!==readingCell).length === section.slots.length &&
+      !section.slots.some(slot=>slot.moved || slot.width==="reading")) {
+      const widened = section.slots.filter(slot=>slot.width==="wide");
+      if (widened.length <= 1) {
+        const target = widened[0] && section.placements.find(cell=>cell.item===widened[0].title);
+        if (target) {
+          // The explicit "放大" command takes one row for the chosen visual.
+          // Keep all peers' authored relative geometry and chart identity.
+          section.placements = [
+            {...target,col:1,span:12,row:1,rows:1},
+            ...section.placements.filter(cell=>cell!==target).map(cell=>({...cell,row:cell.row+1})),
+          ];
+        }
+        continue;
+      }
+    }
+    if (section.layout === "composition") { section.layout = "reading"; section.placements = undefined; }
     if (section.layout === "canvas" && section.slots.some(slot => slot.title === edits?.focus)) section.focus = edits?.focus;
     const declaration = declarations.get(section.key);
     if (declaration?.relation !== "compare") continue;
@@ -277,7 +297,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   }
   sections.sort((a,b)=>a.start-b.start || a.end-b.end);
   const wideRail = sections.some(({layout,slots,prose}) =>
-    (layout === "wide" && slots.length > 0)
+    ((layout === "wide" || layout === "composition") && slots.length > 0)
     || ((layout === "compare" || layout === "pair" || layout === "support") && slots.length === 2)
     || ((layout === "overview" || layout === "canvas") && slots.length === 3)
     || (layout === "lead" && slots.length === 1 && (notes.has(slots[0].title) || Boolean(prose))));

@@ -69,7 +69,9 @@ from ..replies import (
 from ..workspace_views import NAVIGATION_VIEWS, register_workspace_view
 from ..visual_workspace import automatic_chart_plan, compile_numeric_plan, extend_visual_plan, visual_layout_only
 from ..visual_reply import DEFINITION, OUTPUTS, OUTPUT_NAMES, VisualDraft, project_visual
+from ..viewport import question_viewport
 from . import models, tools
+from .desktop_composition import DESKTOP_COMPOSITION_GUIDANCE, desktop_viewport_guidance
 from .visual_delivery import (
     TERMINAL_VISUAL_GUIDANCE, THIN_VISUAL_GUIDANCE, terminal_visual_output,
     CHART_STYLE_GUIDANCE, FIGURE_PLACEMENT_GUIDANCE, MATRIX_GUIDANCE, SEMANTIC_VISUAL_GUIDANCE, WEB_GUIDANCE, VisualTurn,
@@ -477,6 +479,7 @@ class Runtime:
         if not targets and panel_followup:
             targets = requested_native_visuals(panel_followup["原问题"])
         semantic_visual = not (inquiry or visual or audio_task or LITERAL_REQUEST.search(requested))
+        viewport_notes = desktop_viewport_guidance(question_viewport(self.store, ctx.question)) if semantic_visual else ""
         if semantic_visual and prior_conversation is not None:
             visual_turn.restore(prior_conversation)
 
@@ -507,7 +510,7 @@ class Runtime:
             "\n简单问题直接答。有核验数据且图比文字更清楚时，可用 deliver_visual；多图共享数据时批量交付，不凑数。明确只要文字就不出图；只有独立短摘要、风险或方案比较才用带标题的文字卡，长文用正文。独立图默认阅读宽，禁止按图数拉宽整篇。"
             + FIGURE_PLACEMENT_GUIDANCE
             if small_window else SEMANTIC_VISUAL_GUIDANCE
-        ) + CHART_STYLE_GUIDANCE
+        ) + CHART_STYLE_GUIDANCE + viewport_notes
         group_size = chart_group_size(requested) if (
             semantic_visual and not (compact or has_controls or no_visual_requested(requested))
             and not re.search(r"明细表|数据表|饼图|散点图|流程图|桑基图|热力图|箱线图|瀑布图|面积图|雷达图|矩阵图", requested)
@@ -551,8 +554,8 @@ class Runtime:
                 "你是云仪。只按本轮材料中的年度、原始数值与单位分析；不要估算或扩充数据。"
                 "用 deliver_chart_group 一次交付独立的三张图和分析，保留材料中各指标的原始名称。"
                 "每张图通过 metric 引用原样指标名；不用重复生成数值和坐标。响应用户指定的标题、配色与排版。"
-                "如果三个互补指标一起回答同一个分析问题，summary 写首屏短结论，sections 可用 relation=canvas 布置三张证据，explanation 放在图后。仅画图时允许省略 sections。"
-                + target_guidance + CHART_STYLE_GUIDANCE
+                "分析用 summary 写首屏短结论，sections 用 relation=composition 布置图和短说明，explanation 在图后；对照和解释应给出不同的面积权重。仅画图时允许省略 sections。"
+                + target_guidance + CHART_STYLE_GUIDANCE + DESKTOP_COMPOSITION_GUIDANCE + viewport_notes
             ), capabilities=[OutputRecovery(on_retry)])
         if use_group or semantic_group:
             outputs.append(chart_group_output(
@@ -582,12 +585,12 @@ class Runtime:
                    "用 deliver_metric 交付，程序负责计算与引用；未取到或无法核对则说明，不能自行估算。"
                    if metric_sources else "")
                 + ("\n正文型问题直接回答；有三个或四个不同的、各自有可核对时间点或分类的数值指标需要比较时，"
-                   "首选 deliver_chart_group 一次交付总结与所有指标的独立图；分析题用 sections 明确组织图文；若三图都支撑同一结论，使用 canvas 让结论和三张证据先同屏，长分析放在证据后。不要把不同单位或量级塞在同一张图。"
+                   "首选 deliver_chart_group 一次交付总结与所有指标的独立图；分析题用 sections 明确组织图文；使用 composition 安排首屏主体和辅助证据；只在信息同权时对称。长分析放在证据后。不要把不同单位或量级塞在同一张图。"
                    "只使用提供或读到的观测，百分数保留原尺度；简单解释、一两张图、数据不足、明确只用文字时不要用此输出。"
                    "若先排过占位或已交部分图，使用 deliver_visual 补原位置，不用此输出。"
                    if semantic_group else "")
                 + (f"\n有足够核验数据后，直接以 deliver_chart_group 最终输出一次交付 {group_size or '2–4'} 张统计图及正文；"
-                   "分析须填写 sections；三项互补证据可用 canvas，详细分析放在图后。只画图可省略 sections。"
+                   "分析须填写 sections；需要组织整屏时优先用 composition，详细分析放在证据后。只画图可省略 sections。"
                    "不要先逐图调用工具，也不要重复取数。确实没有数据就用文字说明。"
                    if use_group else "")
 

@@ -257,3 +257,26 @@ describe("spatial canvas", () => {
     expect(out.sections[0].slots.map(slot=>slot.title)).toEqual(names);
   });
 });
+
+describe("desktop composition with checked slots",()=>{
+  const titles=["甲","乙","丙"];
+  const description={figures:titles,relation:"composition",takeaway:"先看乙的变化。",placements:[
+    {item:"乙",col:1,span:8,row:1,rows:2},{item:"$reading",col:9,span:4,row:1,rows:1},
+    {item:"丙",col:9,span:4,row:2,rows:1},{item:"甲",col:1,span:5,row:3,rows:1},
+  ]};
+  const body="开场。\n\n<!-- yunyi-figures: "+JSON.stringify(description)+" -->\n\n详细分析。";
+  it("keeps the first confirmed plot in its authored position and reserves known peers",()=>{
+    const initial=composeAnswer({body,parts:[chart("乙")],plan:titles,pending:true,unfinished:true});
+    const done=composeAnswer({...base,body,parts:titles.map(t=>chart(t))});
+    expect(initial.sections[0].placements).toEqual(done.sections[0].placements);
+    expect(initial.sections[0].slots.map(s=>s.key)).toEqual(done.sections[0].slots.map(s=>s.key));
+    expect(initial.sections[0].slots.map(s=>s.block)).toEqual([undefined,0,undefined]);
+    expect(done.wideRail).toBe(true);
+  });
+  it("promotes only the explicitly enlarged chart and keeps the relative geometry of peers",()=>{
+    const result=composeAnswer({...base,body,parts:titles.map(t=>chart(t)),edits:{widths:{"丙":"wide"}}});
+    expect(result.sections[0].layout).toBe("composition");
+    expect(result.sections[0].placements?.[0]).toMatchObject({item:"丙",col:1,span:12,row:1});
+    expect(result.sections[0].placements?.find(p=>p.item==="乙")).toMatchObject({row:2,span:8});
+  });
+});

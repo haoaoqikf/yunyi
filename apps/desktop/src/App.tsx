@@ -316,6 +316,7 @@ export default function App() {
   const modalVersions = useRef(new Map<string, Pick<Surface, "revision" | "phase">>());
   const startupModalVersions = useRef(new Map<string, number>());
   const thread = useRef<HTMLElement>(null);
+  const mainContent = useRef<HTMLDivElement>(null);
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
   const [transcript, setTranscript] = useState(false);
@@ -1883,8 +1884,15 @@ export default function App() {
     setNotice("");
     editor.current?.focus();
     const tableView = tableContext ? readViewState(tableContext.resource) : undefined;
+    // The first submit can happen while the answer lane is still hidden.
+    const measured = [mainContent.current, sceneGrid.current].find(lane=>lane?.clientWidth && lane.clientHeight);
+    const viewport = {
+      width: Math.min(8192, Math.max(1, measured?.clientWidth || window.innerWidth)),
+      height: Math.min(8192, Math.max(1, measured?.clientHeight || window.innerHeight - 96)),
+    };
     void call<ChatSendResult>("chat.send", {
       text,
+      viewport,
       reference: focus,
       ...(tableContext ? {table_context: {id: tableContext.resource.id, version: tableContext.resource.version,
         sheet: tableView?.sheet ?? 0, months: tableView?.months ?? 0}} : {}),
@@ -2374,7 +2382,7 @@ export default function App() {
             {tableQuestion.status === "失败" && failedFollowUp(tableQuestion)}
           </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
-        <div className="scene-base" hidden={!baseVisible}>
+        <div ref={mainContent} className="scene-base" hidden={!baseVisible}>
         <PanelFocusContext.Provider value={panelFocusPublisher}>
           <PanelExpandContext.Provider value={contentHost.panelPreview}>
           <ActiveResourcePreview.Provider value={contentHost.resourcePreview}>

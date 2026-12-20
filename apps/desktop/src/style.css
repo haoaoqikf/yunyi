@@ -2533,3 +2533,29 @@ tr.selectable:focus-visible {
 .reply-section-figures[data-figure-layout="canvas"] > [data-spatial-focus] .panel[data-card-subject] {
   border-color: var(--accent);
 }
+
+/* The model owns row/column placement and logical order. Small render targets
+   use the declared reading order when the two-dimensional scene is unsafe. */
+.reply-section-figures[data-figure-layout="composition"] > .reply-chart-slot { min-inline-size: 0; display: grid; }
+.reply-section-figures[data-figure-layout="composition"] > [data-composition-reading] {
+  min-inline-size: 0;
+  align-self: center;
+  padding: var(--space-3) var(--space-4);
+  overflow-wrap: anywhere;
+}
+.reply-section-figures[data-figure-layout="composition"] > [data-composition-reading="card"] {
+  border-radius: var(--figure-radius);
+  border: 1px solid var(--figure-line);
+  background: var(--figure-material);
+  box-shadow: var(--figure-shadow);
+}
+@container result-rail (min-width: 62rem) {
+  .reply-section-figures[data-figure-layout="composition"]:not(:has(> [data-composition-tight])) {
+    grid-template-columns: repeat(12,minmax(0,1fr));
+    grid-auto-rows: minmax(var(--space-7), auto);
+  }
+  .reply-section-figures[data-figure-layout="composition"]:not(:has(> [data-composition-tight])) > * {
+    grid-column: var(--composition-column);
+    grid-row: var(--composition-row);
+  }
+}
