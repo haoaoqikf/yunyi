@@ -14,6 +14,7 @@ export type AnswerSection = {
   comparison?: FigureScale;
   focus?: string;
   placements?: FigureAnchor["placements"];
+  skeleton?: FigureAnchor["skeleton"];
 };
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
@@ -60,22 +61,23 @@ function adaptiveWidth(slots: AnswerSlot[], parts: ReplyComponent[]): AnswerSect
 
 /** Direct visual comparison is safe only for verified, static, like-for-like axes. */
 export function comparisonScale(slots: AnswerSlot[], parts: ReplyComponent[]): FigureScale | undefined {
-  if (slots.length !== 2 || slots.some(s=>s.block === undefined || s.width || s.moved)) return;
-  const [left,right] = slots.map(s=>parts[s.block!]);
-  if (!left || !right || [left,right].some(p=>p.state.length || p.computed.length || p.period_binding)) return;
-  const a = left.layout, b = right.layout;
-  if (a.type !== "chart" || b.type !== "chart" || a.kind !== b.kind || !["bar","line"].includes(a.kind)) return;
-  if ([a,b].some(p=>p.stack || p.horizontal || reportPlotSpace(p) === "wide")) return;
-  if (!a.categories?.length || a.categories.length !== b.categories?.length ||
-    a.x.label !== b.x.label || (a.x.unit ?? "") !== (b.x.unit ?? "") ||
-    a.categories.some((label,i)=>label !== b.categories?.[i])) return;
+  if (slots.length < 2 || slots.length > 3 || slots.some(s=>s.block === undefined || s.width || s.moved)) return;
+  const group = slots.map(s=>parts[s.block!]);
+  if (group.some(p=>!p || p.state.length || p.computed.length || p.period_binding)) return;
+  const plots = group.map(p=>p.layout).filter(p=>p.type === "chart");
+  if (plots.length !== group.length) return;
+  const a = plots[0];
+  if (!["bar","line"].includes(a.kind) || !a.categories?.length ||
+    plots.some(p=>p.kind !== a.kind || p.stack || p.horizontal || reportPlotSpace(p) === "wide" ||
+      a.categories!.length !== p.categories?.length || a.x.label !== p.x.label ||
+      (a.x.unit ?? "") !== (p.x.unit ?? "") || a.categories!.some((label,i)=>label !== p.categories?.[i]))) return;
   const unit = (p: typeof a) => p.y?.unit?.trim() || p.series[0]?.unit?.trim();
   const u = unit(a);
   // An axis display label often includes the entity name. The authored relation
   // supplies the semantic assertion; the renderer validates units and periods.
-  if (!u || u !== unit(b)) return;
+  if (!u || plots.some(p=>unit(p) !== u)) return;
   let lo = a.kind === "bar" ? 0 : Infinity, hi = a.kind === "bar" ? 0 : -Infinity;
-  for (const p of [a,b]) {
+  for (const p of plots) {
     let observed = false;
     for (const series of p.series) {
       if ((series.unit?.trim() && series.unit.trim() !== u) || series.points ||
@@ -178,7 +180,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     }
     if (anchor.titles.length === 1 && anchor.layout !== "composition" && anchor.narration) notes.set(anchor.titles[0],anchor.narration);
     sections.push({key:`anchor:${anchor.start}`, start:anchor.start,end:anchor.end, slots,layout:anchor.layout,share:anchor.share,
-      narration:anchor.titles.length === 1 && anchor.layout !== "composition" ? undefined : anchor.narration, context:anchor.context, placements:anchor.placements});
+      narration:anchor.titles.length === 1 && anchor.layout !== "composition" ? undefined : anchor.narration, context:anchor.context, placements:anchor.placements, skeleton:anchor.skeleton, prose:anchor.evidenceProse});
   }
   if (!authored && !narrative && !preciseInline && !resourceFocus && plan?.length) {
     const slots = [...new Set(plan)].filter(title=>!linkedNames.has(title) && byTitle.get(title) !== -1)
@@ -272,6 +274,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     if (section.layout === "composition" && section.placements &&
       section.placements.filter(cell=>cell.item!==readingCell).length === section.slots.length &&
       !section.slots.some(slot=>slot.moved || slot.width==="reading")) {
+      if (section.skeleton==="comparison") section.comparison = comparisonScale(section.slots,parts);
       const widened = section.slots.filter(slot=>slot.width==="wide");
       if (widened.length <= 1) {
         const target = widened[0] && section.placements.find(cell=>cell.item===widened[0].title);
@@ -286,7 +289,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
         continue;
       }
     }
-    if (section.layout === "composition") { section.layout = "reading"; section.placements = undefined; }
+    if (section.layout === "composition") { section.layout = "reading"; section.placements = undefined; section.skeleton = undefined; section.prose = undefined; }
     if (section.layout === "canvas" && section.slots.some(slot => slot.title === edits?.focus)) section.focus = edits?.focus;
     const declaration = declarations.get(section.key);
     if (declaration?.relation !== "compare") continue;
@@ -296,8 +299,8 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     if (!section.comparison) section.layout = "reading";
   }
   sections.sort((a,b)=>a.start-b.start || a.end-b.end);
-  const wideRail = sections.some(({layout,slots,prose}) =>
-    ((layout === "wide" || layout === "composition") && slots.length > 0)
+  const wideRail = sections.some(({layout,slots,prose,skeleton}) =>
+    ((layout === "wide" || (layout === "composition" && skeleton !== "reading")) && slots.length > 0)
     || ((layout === "compare" || layout === "pair" || layout === "support") && slots.length === 2)
     || ((layout === "overview" || layout === "canvas") && slots.length === 3)
     || (layout === "lead" && slots.length === 1 && (notes.has(slots[0].title) || Boolean(prose))));

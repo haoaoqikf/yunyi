@@ -149,3 +149,68 @@ async function spatialComposition(page) {
 }
 
 module.exports = { spatialComposition };
+
+module.exports.layoutSkeletons = async (page) => {
+  const modes = process.env.YUNYI_LAYOUT_BATCH === "2" ? ["overview","radial"]
+    : ["reading","focus","comparison","evidence"];
+  const editor = page.getByRole("textbox",{name:"消息",exact:true});
+  const reply = page.getByRole("region",{name:"当前回答",exact:true});
+  for (const mode of modes) {
+    await page.setViewportSize({width:1440,height:900});
+    await editor.fill(`骨架验证${mode}`);
+    await editor.press("Enter");
+    const scene = reply.locator(`[data-layout-skeleton="${mode}"]`);
+    const figures = scene.getByRole("figure");
+    await figures.nth(2).waitFor();
+    await reply.locator('article[data-author="assistant"][data-status="完成"]').filter({has:page.locator(`[data-layout-skeleton="${mode}"]`)}).waitFor();
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    const note = scene.locator("[data-composition-reading]");
+    const boxes = () => scene.evaluate(el => Object.fromEntries([...el.children].map(c=>{
+      const b=c.getBoundingClientRect();
+      return [c.dataset.chartSlot ?? "$reading",[b.x,b.y,b.width,b.height]];
+    })));
+    const wide = await boxes();
+    if (mode === "reading") assert.equal(wide.净利润[0],wide.营收[0]);
+    if (mode === "focus") {
+      assert(wide.净利润[2] > 1.5 * wide.现金流[2],JSON.stringify(wide));
+      assert.equal(wide.现金流[0],wide.营收[0]);
+      assert(wide.营收[0] > wide.净利润[0]);
+    }
+    if (mode === "comparison") {
+      assert.deepEqual(wide.净利润.slice(1,3), wide.营收.slice(1,3));
+    }
+    if (mode === "evidence") {
+      assert(wide.$reading[0] < wide.净利润[0]);
+      await note.getByText("现金流和利润的口径不同。",{exact:true}).waitFor();
+      assert.equal(await reply.getByText("现金流和利润的口径不同。",{exact:true}).count(),1);
+    }
+    if (mode === "overview") {
+      assert(wide.净利润[2] > 1.5 * wide.营收[2]);
+      assert(wide.$reading[1] < wide.净利润[1]);
+    }
+    if (mode === "radial") assert(wide.净利润[0] < wide.$reading[0] && wide.现金流[0]>wide.$reading[0]);
+    const evidence = process.env.YUNYI_VISUAL_EVIDENCE;
+    if (evidence) {
+      fs.mkdirSync(evidence,{recursive:true});
+      await scene.evaluate(el=>el.closest("article")?.scrollIntoView({block:"start"}));
+      await page.screenshot({path:path.join(evidence,`${mode}.png`),animations:"disabled"});
+    }
+    const profit = scene.getByRole("figure",{name:"净利润",exact:true});
+    const menu=profit.getByRole("button",{name:"图表选项",exact:true});
+    await menu.press("Enter");
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
+    await profit.getByRole("table").getByText("13",{exact:true}).first().waitFor();
+    const original = await profit.elementHandle();
+    for (const width of [1024,445]) {
+      await page.setViewportSize({width,height:width===445?475:640});
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+      const measured = await boxes();
+      assert(await original.evaluate(el=>el.isConnected));
+      assert(await profit.getByRole("table").isVisible());
+      assert(await scene.evaluate(el=>el.scrollWidth <= el.clientWidth+1),mode+" overflow "+width);
+      if (width===445) assert(Object.values(measured).every(r=>Math.abs(r[0]-measured.净利润[0])<2));
+    }
+    await original.dispose();
+    console.log("PASS skeleton",mode,"1440/1024/445, keyboard table held");
+  }
+};

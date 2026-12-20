@@ -19,7 +19,8 @@ from ..diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, MAX_DIA
 from ..panels import MAX_MATRIX_CELLS, MAX_MATRIX_COLUMNS, MAX_MATRIX_ROWS
 from ..visual_workspace import visual_layout_only
 from ..replies import PANEL_UNAVAILABLE, panel_fallback, parse_reply, replace_missing_visual, wire_with_components
-from .desktop_composition import CompositionCell, DESKTOP_COMPOSITION_GUIDANCE, checked_placements
+from .desktop_composition import (CompositionCell, DESKTOP_COMPOSITION_GUIDANCE, Skeleton,
+                                  checked_placements, skeleton_placements)
 from .prompt import web_generation_forbidden
 
 MATRIX_GUIDANCE = (
@@ -418,6 +419,7 @@ class ChartNarrativeSection(BaseModel):
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
     relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview", "canvas", "composition"] | None = Field(
         None, description="描述阅读关系。compare 仅同图种、横轴、单位；sequence 按原顺序；explain 用短结论；overview 首图为主视觉；canvas 是围绕开场简短结论的三证据卡")
+    skeleton: Skeleton | None = Field(None, description="按阅读目的选骨架；figures 的顺序决定区域角色")
     placements: Annotated[list[CompositionCell], Field(max_length=4)] | None = Field(
         None, description="composition 的完整二维安排；图名与 figures 完全对应，可加一个短文位 $reading")
     share: Literal[6, 7, 8] | None = None
@@ -455,11 +457,21 @@ def chart_narrative(opening, sections, titles):
                 value = " ".join(getattr(section, key).split())
                 if value:
                     references[key] = value
-            if section.relation == "composition":
-                values = checked_placements(section.placements, names,
-                    reading=any(references.get(key) for key in ("takeaway", "note", "context")))
+            if section.skeleton or section.relation == "composition":
+                inline_prose = section.skeleton == "evidence" and bool(explanation)
+                reading = bool(inline_prose or any(references.get(key) for key in ("takeaway", "note", "context")))
+                values = None
+                if len(names) == len(section.figures):
+                    values = checked_placements(section.placements, names, reading=reading)
+                    if values is None and section.skeleton:
+                        values = skeleton_placements(section.skeleton, names, reading=reading, share=section.share)
                 if values is not None:
+                    references["relation"] = "composition"
                     references["placements"] = values
+                    if section.skeleton:
+                        references["skeleton"] = section.skeleton
+                    if inline_prose:
+                        references["proseLength"] = len(explanation)
                 else:
                     references["relation"] = "sequence"
             insights = {name: " ".join(section.insights[name].split()) for name in names if section.insights.get(name, "").strip()}
@@ -536,7 +548,7 @@ def progressive_chart_group(fields, *, size=4, targets=(), pure_gallery=False, p
     summary = fields.get("summary")
     if not isinstance(summary, str) or not summary.strip():
         return None
-    raw_axes, raw_charts = fields.get("axes", []), fields.get("charts", ())
+    raw_axes, raw_charts = fields.get("axes", []), fields.get("charts", [])
     if not isinstance(raw_axes, list) or not isinstance(raw_charts, list) or len(raw_axes) > 4 or len(raw_charts) > 4:
         return None
     if raw_sections is not None and (not isinstance(raw_sections, list) or len(raw_sections) > 4):
@@ -695,8 +707,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         """一次交付正文和统计图。按 summary、axes、sections、charts 顺序输出字段，让图在对应位置逐张出现。
         summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
         explanation，figures 精确引用同批 charts 的 title。文字与图表按观点分组；独立图可纵向阅读。
-        relation 选 sequence、explain、parallel、compare、support、overview 或 composition；composition 直接用 placements 指定图和短文的行列位置。
-        explain 用短 takeaway；详细解释在图后。纯出图可省略 sections。
+        优先用 skeleton 选择阅读布局，figures 按区域角色排序。evidence 将 explanation 放在证据旁；其余布局放在图之后。纯出图可省略 sections。
         共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
         没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """
@@ -708,7 +719,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         charts: Annotated[list[KnownBatchChart], Field(max_length=4)],
     ) -> str:
         """一次给出结论和图组，按 summary、sections、charts 顺序；sections 可为 null。
-        sections 先按观点安排：relation=explain 主图配短 takeaway；compare 两图共卡；parallel 两图独立；overview 主图加两个次要图；composition 用 placements 直接安排图与短文，详细解释放在图后。
+        sections 用 skeleton 选择阅读布局：reading 顺读、focus 主图+辅证、comparison 等权、evidence 正文+证据、overview 扫视、radial 核心观点+两侧证据。
         figures 和 charts 的 title 一致。每张图的 metric 逐字引用用户提供的指标名，不重抄数值、单位或横轴。
         charts 只用 title、kind、metric 和可选 appearance。相同指标只提交一张；修复时只补尚未交付的指标。
         """

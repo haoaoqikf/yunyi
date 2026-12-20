@@ -64,3 +64,26 @@ def spatial_composition_probes():
                 ),
             },
         ]
+
+
+def skeleton_probes():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+
+    figures = [("净利润", [8, 10, 13]), ("现金流", [5, 11, 16]), ("营收", [46, 59, 75])]
+    titles = [title for title, _ in figures]
+    for name in ("reading", "focus", "comparison", "evidence", "overview", "radial"):
+        section = ChartNarrativeSection(
+            heading=f"{name}骨架", skeleton=name, figures=titles,
+            takeaway="区别盈利、回款和规模。",
+            explanation="这两段用于核对正文和证据的阅读位置。\n\n现金流和利润的口径不同。",
+        )
+        yield f"骨架验证{name}", [
+            *[{"kind": "tool", "name": "deliver_visual", "args": {
+                "title": title, "report": True,
+                "layout": {"type": "chart", "kind": "bar", "x": {"label": "年度"},
+                           "y": {"label": "金额", "unit": "亿元"},
+                           "categories": ["2022", "2023", "2024"],
+                           "series": [{"label": title, "values": values}]},
+            }} for title, values in figures],
+            {"kind": "text", "text": chart_narrative("同一份虚构数据。", [section], titles)},
+        ]

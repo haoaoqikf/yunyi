@@ -2559,3 +2559,39 @@ tr.selectable:focus-visible {
     grid-row: var(--composition-row);
   }
 }
+
+.reply-section-figures[data-layout-skeleton="focus"] > [data-composition-reading],
+.reply-section-figures[data-layout-skeleton="evidence"] > [data-composition-reading] {
+  align-self: start;
+}
+.reply-section-figures[data-layout-skeleton="evidence"] > [data-composition-reading] > .body {
+  width: 100%;
+  margin-inline: 0;
+}
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-figure-layout="composition"]:is([data-layout-skeleton="focus"],[data-layout-skeleton="comparison"],[data-layout-skeleton="evidence"]):not(:has(> [data-composition-tight])) {
+    grid-template-columns: repeat(12,minmax(0,1fr));
+  }
+  .reply-section-figures[data-figure-layout="composition"]:is([data-layout-skeleton="focus"],[data-layout-skeleton="comparison"],[data-layout-skeleton="evidence"]):not(:has(> [data-composition-tight])) > * {
+    grid-column: var(--composition-column);
+    grid-row: var(--composition-row);
+  }
+}
+
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-layout-skeleton="focus"]:not(:has(> [data-composition-tight])) > :not([data-primary-figure]) .panel-chart {
+    --chart-height: 208px;
+    --common-chart-max-height: 184px;
+  }
+  .reply-section-figures[data-layout-skeleton="focus"]:not(:has(> [data-composition-tight])) > [data-primary-figure] .panel-chart {
+    --chart-height: 450px;
+    --common-chart-max-height: 426px;
+    inline-size: min(100%, 760px);
+  }
+}
+
+@container result-rail (min-width: 53rem) {
+  .reply-result[data-spatial-page]:has(> [data-layout-skeleton]:not([data-layout-skeleton="reading"])) > .body {
+    margin-inline-start: 0;
+  }
+}

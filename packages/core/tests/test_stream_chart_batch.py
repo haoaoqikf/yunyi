@@ -94,3 +94,36 @@ def test_known_metric_retry_mentions_only_missing_and_preserves_first(tmp_path, 
         requests = [r["body"] for r in provider.requests if r["body"].get("stream")]
         assert len(requests) == 2
         assert "本轮只补这些原指标名：检验" in json.dumps(requests[1]["messages"],ensure_ascii=False)
+
+
+def test_http_batch_projects_skeleton_regions_before_receiving_a_chart(tmp_path, vault):
+    fields = payload()
+    titles = [chart["title"] for chart in fields["charts"]]
+    fields["sections"] = [{"heading": "离线统计", "figures": titles, "skeleton": "focus",
+                           "takeaway": "先看产量。"}]
+    charts = fields.pop("charts")
+    prefix = json.dumps(fields, ensure_ascii=False)[:-1] + ","
+    fragments = [prefix, '"charts":' + json.dumps(charts, ensure_ascii=False) + "}"]
+    frames, observed = [], []
+
+    def advance(index):
+        if index != 1:
+            return True
+        end = time.monotonic() + 4
+        while time.monotonic() < end:
+            for frame in frames:
+                if '"skeleton": "focus"' in frame["body"] and not frame["components"]:
+                    observed.append(True)
+                    return True
+            time.sleep(.01)
+        return True
+
+    tool = {"kind":"gated_tool","name":"deliver_chart_group","fragments":fragments,"await_advance":advance}
+    with harness(tmp_path, vault, steps=[tool]) as (app, provider):
+        app.chat.emit = lambda name, value: frames.append(value) if name == "chat.stream" else None
+        app.discovery.changed = lambda: None
+        app.send("不联网。按 Q1/Q2 的虚构示例画三张柱状图：产量12/18件，损耗7/5件，检验18/25件，重点看产量。")
+        assert observed, "The authored skeleton must arrive before the gated chart payload"
+        assert len(provider.requests) == 1
+        answer = app.timeline()["messages"][-1]
+        assert [card["title"] for card in answer["detail"]["components"]] == titles

@@ -280,3 +280,17 @@ describe("desktop composition with checked slots",()=>{
     expect(result.sections[0].placements?.find(p=>p.item==="乙")).toMatchObject({row:2,span:8});
   });
 });
+
+it("keeps evidence prose inline by Unicode length without stealing the next chapter", () => {
+  const text = "解释第一段😀。\n\n解释第二段。";
+  const marker = JSON.stringify({figures:["甲"],relation:"composition",skeleton:"evidence",
+    proseLength:Array.from(text).length,placements:[
+      {item:"$reading",col:1,span:7,row:1,rows:1}, {item:"甲",col:8,span:5,row:1,rows:1}
+    ]});
+  const body = `简短开场。\n\n<!-- yunyi-figures: ${marker} -->\n\n${text}\n\n## 来源\n保留来源。`;
+  const state = composeAnswer({body,parts:[],plan:["甲"],pending:true,unfinished:true});
+  const first = state.sections[0];
+  expect(first.skeleton).toBe("evidence");
+  expect(body.slice(first.prose?.start,first.prose?.end)).toBe(text);
+  expect(body.slice(first.prose?.end)).toContain("来源");
+});

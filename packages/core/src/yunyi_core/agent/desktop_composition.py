@@ -4,6 +4,55 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, StringConstraints
 
 READING = "$reading"
+Skeleton = Literal["reading", "focus", "comparison", "evidence", "overview", "radial"]
+
+
+def skeleton_placements(skeleton, titles, *, reading, share=None):
+    """Resolve named semantic regions. The model orders figures by their role."""
+    n = len(titles)
+    if not 1 <= n <= 3:
+        return None
+
+    def cell(item, col, span, row, rows=1, treatment=None):
+        return CompositionCell(item=item, col=col, span=span, row=row, rows=rows, treatment=treatment)
+
+    if skeleton == "reading":
+        sequence = ([READING] if reading else []) + titles
+        cells = [cell(item, 1, 12, i) for i, item in enumerate(sequence, 1)]
+    elif skeleton == "focus":
+        w = share or 8
+        rows = max(1, n - 1 + int(reading))
+        cells = [cell(titles[0], 1, w, 1, rows)]
+        if reading:
+            cells.insert(0, cell(READING, w + 1, 12 - w, 1))
+        cells += [cell(title, w + 1, 12 - w, i + int(reading)) for i, title in enumerate(titles[1:], 1)]
+    elif skeleton == "comparison" and n >= 2:
+        w = 12 // n
+        cells = [cell(title, 1 + i * w, w, 1) for i, title in enumerate(titles)]
+        if reading:
+            cells.append(cell(READING, 1, 12, 2))
+    elif skeleton == "evidence" and reading:
+        w = share or 7
+        cells = [cell(READING, 1, w, 1), cell(titles[0], w + 1, 12 - w, 1)]
+        if n == 2:
+            cells.append(cell(titles[1], 1, 12, 2))
+        if n == 3:
+            cells += [cell(titles[1], 1, 6, 2), cell(titles[2], 7, 6, 2)]
+    elif skeleton == "overview" and n >= 2:
+        widths = [7, 5] if n == 2 else [6, 3, 3]
+        cells = [cell(READING, 1, 12, 1)] if reading else []
+        col = 1
+        for title, width in zip(titles, widths, strict=True):
+            cells.append(cell(title, col, width, 1 + int(reading)))
+            col += width
+    elif skeleton == "radial" and n >= 2 and reading:
+        cells = [cell(READING, 5, 4, 1, treatment="card"),
+                 cell(titles[0], 1, 4, 1), cell(titles[1], 9, 4, 1)]
+        if n == 3:
+            cells.append(cell(titles[2], 3, 8, 2))
+    else:
+        return None
+    return checked_placements(cells, titles, reading=reading)
 
 
 class CompositionCell(BaseModel):
@@ -38,13 +87,13 @@ def checked_placements(placements, titles, *, reading):
 
 
 DESKTOP_COMPOSITION_GUIDANCE = (
-    "\n桌面2D构图：分析有多个互补证据，或需要主图与文字同屏时，用 relation=composition 和 placements 直接安排位置。"
-    "横向12列、纵向最多6段，允许跨行和留空；主图跟用户重点，不按图数均分。需要对称比较时才同权。"
-    "placements 每项为 item/col/span/row/rows，item 是完整图名；从1编号，span至少3，不相互重叠。"
-    "有 takeaway、note 或 context 就给唯一的 $reading 位，可选 treatment=open/card。"
-    "数组顺序是阅读与键盘顺序；短文紧贴所解释的图，长分析和来源留在构图之后。"
-    "例如一张利润图占第1行1–8列并跨两段，右边第一段短解释、第二段现金流；另一张图在下一段，空格可留白。"
-    "先定位置再交图数据，已有标注/配色/重点字段继续按数据语义选。纯文字直接回答。"
+    "\n桌面布局按阅读目的选 section.skeleton：reading 开放顺读；focus 首图为主体、右侧短解读与辅图；"
+    "comparison 同权对照；evidence 左正文、右证据；overview 快扫多个指标、首图最重要；"
+    "radial 用简短核心结论居中、两侧给两条独立证据。纯文字直接回答。"
+    "figures 按区域用途填图名。focus/evidence 可用 share=6/7/8 改左侧比例；"
+    "evidence 把长文写进 explanation；radial 必须有简短 takeaway/note，长分析留在图后。"
+    "骨架适合时无需输出行列；仅在确有独特构图要求时使用 relation=composition 与完整 placements 自定义。"
+    "短结论先交，在同次生成中先交 sections 后交 charts，不重复提交数据。"
 )
 
 

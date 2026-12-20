@@ -7,7 +7,9 @@ const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide" | "support" | "overview" | "canvas" | "composition";
 export type ColumnShare = 6 | 7 | 8;
 export type FigureNarration = { takeaway?: string; note?: string };
-export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; relation?: "compare" | "explain" | "sequence" | "parallel" | "support" | "overview" | "canvas" | "composition"; heading?: string; share?: ColumnShare; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; narration?: FigureNarration; placements?: CompositionCell[]};
+const skeletonNames = ["reading","focus","comparison","evidence","overview","radial"] as const;
+type LayoutSkeleton = typeof skeletonNames[number];
+export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; relation?: "compare" | "explain" | "sequence" | "parallel" | "support" | "overview" | "canvas" | "composition"; heading?: string; share?: ColumnShare; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; narration?: FigureNarration; placements?: CompositionCell[]; skeleton?: LayoutSkeleton; evidenceProse?: {start: number; end: number}};
 export function figureAnchors(body: string) {
   const anchors: FigureAnchor[] = [];
   let fence = "", start = 0, heading: string | undefined, proseStart: number | undefined;
@@ -26,7 +28,7 @@ export function figureAnchors(body: string) {
         try {
           const input: unknown = JSON.parse(value.slice(prefix.length, -3));
           const descriptor = input && typeof input === "object" && !Array.isArray(input)
-            ? input as {figures?: unknown; layout?: unknown; relation?: unknown; share?: unknown; takeaway?: unknown; note?: unknown; context?: unknown; insights?: unknown; placements?: unknown} : undefined;
+            ? input as {figures?: unknown; layout?: unknown; relation?: unknown; share?: unknown; takeaway?: unknown; note?: unknown; context?: unknown; insights?: unknown; placements?: unknown; skeleton?: unknown; proseLength?: unknown} : undefined;
           const titles = descriptor ? descriptor.figures : input;
           if (Array.isArray(titles) && titles.length >= 1 && titles.length <= 3
             && titles.every((title: unknown) => typeof title === "string" && title.trim()
@@ -52,8 +54,20 @@ export function figureAnchors(body: string) {
             const takeaway = bounded(descriptor?.takeaway, 60);
             const note = bounded(descriptor?.note, 180);
             const context = bounded(descriptor?.context, 100);
+            const skeleton = skeletonNames.find(name => name === descriptor?.skeleton);
+            const length = descriptor?.proseLength;
+            let evidenceProse: FigureAnchor["evidenceProse"];
+            if (skeleton === "evidence" && typeof length === "number" && Number.isSafeInteger(length)
+                && length > 0 && length <= 1200 && body.startsWith("\n\n", end)) {
+              const first = end + 2;
+              const text = Array.from(body.slice(first,first+length*2)).slice(0,length).join("");
+              const last = first + text.length;
+              if (text.trim() && Array.from(text).length === length && (last === body.length || body.startsWith("\n\n",last))) {
+                evidenceProse = {start:first,end:last};
+              }
+            }
             const placements = relation === "composition" && names.length === titles.length
-              ? compositionPlacements(descriptor?.placements,names,Boolean(takeaway || note || context)) : undefined;
+              ? compositionPlacements(descriptor?.placements,names,Boolean(takeaway || note || context || evidenceProse)) : undefined;
             if (placements) layout = "composition";
             const insights = new Map<string,string>();
             const inputInsights = descriptor?.insights;
@@ -67,7 +81,7 @@ export function figureAnchors(body: string) {
             anchors.push({start, end, titles: names, layout, heading, proseStart,
               relation: relation === "compare" || relation === "sequence" || relation === "explain"
                 || relation === "parallel" || relation === "support" || relation === "overview" || relation === "canvas" || relation === "composition" ? relation : undefined,
-              auto: relation === undefined && layout === "reading" && hint !== "reading", share: columnShare, context, insights, placements,
+              auto: relation === undefined && layout === "reading" && hint !== "reading", share: columnShare, context, insights, placements, skeleton: placements ? skeleton : undefined, evidenceProse: placements ? evidenceProse : undefined,
               ...(takeaway || note ? {narration: {takeaway, note}} : {})});
           }
         } catch { /* Malformed HTML comments are omitted by Markdown. */ }

@@ -428,7 +428,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // already-interactive charts. Distinguish repeated names by occurrence.
   const blockKeys = replyBlockKeys(parts);
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus,placements})=>{
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus,placements,skeleton})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
@@ -441,15 +441,17 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       setPeriod={onPeriod} messageId={messageId}/>];
     if (!slots.length) return [...text,context && <p key={`context-${key}`} className="reply-figure-context" data-message-copy-body>{context}</p>,renderNarration(narration,`note-${key}`)];
     if (mainWorkspace && placements) {
-      return [...text,<div key={key} className="reply-section-figures" data-figure-layout="composition"
+      if (comparison) for (const slot of slots) if (slot.block !== undefined) sharedScales.set(slot.block,comparison);
+      return [...text,<div key={key} className="reply-section-figures" data-figure-layout="composition" data-layout-skeleton={skeleton}
         role="group" aria-label="分析构图">
         {placements.map(cell => {
           if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>
             {renderNarration(narration)}
+            {arrangedText}
             {context && <p className="reply-figure-context" data-message-copy-body>{context}</p>}
           </aside>;
           const slot = slots.find(candidate => candidate.title === cell.item);
-          return slot && renderSlot(slot,false,false,false,cell);
+          return slot && renderSlot(slot,false,(skeleton === "focus" || skeleton === "overview") && slot === slots[0],false,cell);
         })}
       </div>];
     }

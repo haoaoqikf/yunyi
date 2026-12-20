@@ -1130,7 +1130,9 @@ class Runtime:
             size, targets, gallery = batch_request
             snapshot = progressive_chart_group(fields, size=size, targets=targets, pure_gallery=gallery,
                                                provided=delivered_visuals.batch_evidence)
-            if snapshot and snapshot[1] and snapshot != batch_published:
+            # A validated skeleton declares regions before the first chart arrives.
+            planned_regions = snapshot and any(section.get("skeleton") for section in fields.get("sections") or ())
+            if snapshot and (snapshot[1] or planned_regions) and snapshot != batch_published:
                 batch_published = snapshot
                 on_visual(*snapshot)
 
