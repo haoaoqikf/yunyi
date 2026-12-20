@@ -86,6 +86,7 @@ async function chartReadoutReturn(page, editor, reading, shot) {
 }
 
 async function visualWorkspace(page, data) {
+  if (process.env.YUNYI_REPORT_REGIONS === "1") return require("./report-regions.cjs").reportRegions(page,data);
   if (process.env.YUNYI_SPATIAL_COMPOSITION_ONLY === "1") return require("./spatial-composition.cjs").spatialComposition(page);
   if (process.env.YUNYI_LAYOUT_SKELETONS_ONLY === "1") return require("./spatial-composition.cjs").layoutSkeletons(page);
   if (process.env.YUNYI_ANSWER_DOCUMENT === "1") return require("./answer-document.cjs").answerDocument(page);

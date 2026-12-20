@@ -2880,3 +2880,14 @@ tr.selectable:focus-visible {
 .reply-editorial-evidence .reply-chart-slot .panel[data-card-subject] {
   padding-inline: var(--answer-inset);
 }
+
+/* A region may need to spend width on axis labels or dense evidence. Keep its
+   authored order, roles and surfaces; only switch the group's track geometry. */
+.reply-section-figures[data-answer-region="evidence"][data-figure-layout="composition"]:has(> [data-long-bar-labels], > [data-composition-tight]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: auto;
+}
+.reply-section-figures[data-answer-region="evidence"][data-figure-layout="composition"]:has(> [data-long-bar-labels], > [data-composition-tight]) > * {
+  grid-column: 1;
+  grid-row: auto;
+}

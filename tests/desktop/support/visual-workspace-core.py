@@ -73,7 +73,7 @@ async def recheck_fixture_fetch(url):
 web.web_fetch = recheck_fixture_fetch
 
 
-def progressive_batch():
+def progressive_batch(focused=False):
     """Physically withhold tool argument bytes until the browser checks each phase."""
     names = ("装配量", "缺陷数", "抽检量")
     authored = {
@@ -82,11 +82,18 @@ def progressive_batch():
         "sections": [{"heading": "装配趋势", "figures": [names[0]], "layout": "lead", "takeaway": "装配增加"},
                      {"heading": "质量观测", "figures": list(names[1:]), "layout": "pair"}],
     }
+    phase_prefix = "batch-focus" if focused else "batch"
+    if focused:
+        authored["sections"] = [{
+            "heading":"同一组证据", "skeleton":"focus", "figures":list(names),
+            "takeaway":"产量增长，缺陷数减少。", "note":"缺陷率还需核对抽检口径。",
+            "explanation":"## 后续分析\n\n把良率与独立抽检结果分开核对。"
+        }]
     chart_objects = [json.dumps({"title": name, "kind": "bar", "unit": "件", "axis": "q",
                                 "series": [{"label": name, "values": values}]}, ensure_ascii=False)
                      for name, values in zip(names, [[12, 18], [7, 5], [18, 25]])]
     prefix = json.dumps(authored, ensure_ascii=False)[:-1] + ', "charts": ['
-    phases = ("batch-finish-first-object", "batch-send-later-objects", "batch-finish-tool")
+    phases = tuple(f"{phase_prefix}-{step}" for step in ("finish-first-object", "send-later-objects", "finish-tool"))
     return {"kind": "gated_tool", "name": "deliver_chart_group", "fragments": [
         prefix + chart_objects[0][:-1], "},", ",".join(chart_objects[1:]) + "]}",
     ], "await_advance": lambda index: gate(phases[index - 1], True)(index)}
@@ -260,6 +267,23 @@ def semantic_comparison():
     return out
 
 
+
+def region_density_probe():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+    titles = ["超长收入渠道名称", "简短分区对比"]
+    names = ["华东地区线上零售渠道及多层级合作伙伴", "华北地区线下门店渠道及多层级经销网络"]
+    section = ChartNarrativeSection(heading="渠道对比", skeleton="comparison", figures=titles,
+                                    explanation="## 后续核对\n\n按统一统计区间阅读。")
+    return [{
+        "kind":"tool","name":"deliver_visual","args":{
+            "title":title,"report":True,"layout":{"type":"chart","kind":"bar","horizontal":True,
+                "x":{"label":"渠道"},"y":{"label":"样本","unit":"件"},"categories":categories,
+                "series":[{"label":"样本","values":[12,18]}]},
+        },
+    } for title,categories in zip(titles,[names,["区域一","区域二"]])] + [
+        {"kind":"text","text":chart_narrative("渠道样本有差异。",[section],titles)},
+    ]
+
 def batch_response(request):
     messages = request["messages"]
     last = messages[-1] if messages else {}
@@ -276,6 +300,7 @@ def batch_response(request):
                 *viewport_focus_probe(),
                 *cognitive_composition_probes(),
                 *answer_document_probes(),
+                ("区域长标签回归", region_density_probe()),
                 ("作品卡过宽验收", [
                     {"kind":"tool", "name":"create_web_artifact", "args":{
                         "name":"复利效应.html", "inline_visual":True,
@@ -302,7 +327,7 @@ def batch_response(request):
                 return steps_for_case[min(delivered, len(steps_for_case)-1)]
     if request.get("stream") and last.get("role") == "user" and isinstance(content, str) and "用虚构材料做设备分析" in content:
         assert any(tool.get("function", {}).get("name") == "deliver_chart_group" for tool in request.get("tools", []))
-        return progressive_batch()
+        return progressive_batch(focused="全页区域流式" in content)
     return None
 
 service.Vault = FixtureVault

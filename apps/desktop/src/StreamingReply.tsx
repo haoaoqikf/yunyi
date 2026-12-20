@@ -1,3 +1,4 @@
+import { planReportRegions } from "./reportRegions";
 import { focusEvidenceValue, focusViewportRoles } from "./openui/focusViewport";
 import { readingCell, type CompositionCell } from "./openui/compositionPlacement";
 import { Disclosure } from "./design-system/components/Disclosure";
@@ -431,7 +432,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // already-interactive charts. Distinguish repeated names by occurrence.
   const blockKeys = replyBlockKeys(parts);
   let offset = 0;
-  let editorialEnd: number | undefined;
+  const report = documentLayout ? planReportRegions(body,composition.sections) : undefined;
   const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus,placements,skeleton})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
@@ -440,19 +441,24 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     for (const slot of slots) if (slot.block !== undefined) blocks.set(slot.block,slot);
     const comparisonHero = isComparisonPlan(skeleton,placements);
     const editorial = documentLayout && Boolean(placements) && (comparisonHero || skeleton === "focus");
-    if (editorial) editorialEnd = end;
+    const region = report?.sections.get(key);
     const splitHero = previous === 0 && editorial &&
        prose.startsWith("<!-- yunyi-report -->") && !/^(?:`{3}|~{3})/m.test(prose)
       ? /(?:^|\n)(## [^\n]{1,64})\s*$/.exec(prose) : null;
-    const headingAt = splitHero ? splitHero.index + (splitHero[0].startsWith("\n") ? 1 : 0) : undefined;
+    const headingAt = region?.heading ? region.heading.start-previous
+      : splitHero ? splitHero.index + Number(splitHero[0].startsWith("\n")) : undefined;
     const text = renderText(clean(prose.slice(0,headingAt)),previous,false,previous>0);
     const chartHeading = headingAt === undefined ? [] : renderText(clean(prose.slice(headingAt)),previous+headingAt,false,true);
     const arrangedText = arranged ? renderText(clean(body.slice(arranged.start,arranged.end)),arranged.start,false,true) : [];
+    const regionText = region?.opening && text.some(Boolean) ? [<div key={`${region.id}:judgment`} className="reply-answer-hero" data-answer-region="judgment">{text}</div>]
+      : region?.analysisBefore && text.some(Boolean) ? [<section key={`${region.id}:analysis`} className="reply-editorial-analysis" data-answer-region="analysis" aria-label="分析">{text}</section>] : text;
     const inlineExplanation = companion && slots.length === 1 && text.some(Boolean);
     if (linkedSection && onPeriod) return [...text,<LinkedCharts key={key} parts={parts} {...periodView}
       setPeriod={onPeriod} messageId={messageId}/>];
     if (!slots.length) return [...text,context && <p key={`context-${key}`} className="reply-figure-context" data-message-copy-body>{context}</p>,renderNarration(narration,`note-${key}`)];
-    if (mainWorkspace && placements) {
+    const evidenceRegion = region?.evidence;
+    const cells = evidenceRegion?.cells.length ? evidenceRegion.cells : placements;
+    if (mainWorkspace && placements && cells) {
       if (comparison) for (const slot of slots) if (slot.block !== undefined) sharedScales.set(slot.block,comparison);
       const viewportRoles = skeleton === "focus" && !slots.some(slot=>slot.width || slot.moved)
         ? focusViewportRoles(placements,slots.map(slot=>slot.title)) : undefined;
@@ -460,7 +466,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const metric = support ? focusEvidenceValue(support.block === undefined ? undefined : parts[support.block]) : undefined;
       const hasHero = previous === 0 && editorial && text.some(Boolean);
       const summary = hasHero && comparisonHero && (comparison ?? comparisonScale(slots,parts)) ? comparisonChanges(slots,parts) : undefined;
-      const sections = hasHero ? [<div key={`hero:${key}`} className="reply-answer-hero" data-answer-editorial data-answer-hero data-answer-hero-kpis={Boolean(summary) || undefined}>
+      const sections = hasHero ? [<div key={`hero:${key}`} className="reply-answer-hero" data-answer-region={region?.opening ? "judgment" : undefined} data-answer-editorial data-answer-hero data-answer-hero-kpis={Boolean(summary) || undefined}>
         <div className="reply-answer-hero-text">{text}</div>
         {summary && <dl className="reply-answer-kpis" aria-label="首末期累计变化">
           {summary.map(change=>change && <div key={change.label} data-answer-kpi>
@@ -469,7 +475,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
             <dd>{change.from} 至 {change.to}</dd>
           </div>)}
         </dl>}
-      </div>] : text;
+      </div>] : regionText;
       const renderCell = (cell: CompositionCell) => {
         if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>
           {renderNarration(narration)}
@@ -482,31 +488,38 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         const slot = slots.find(candidate => candidate.title === cell.item);
         return slot && renderSlot(slot,false,(skeleton === "focus" || skeleton === "overview") && slot === slots[0],false,cell,viewportRoles?.get(slot.title),editorial);
       };
-      const mainCell = placements.find(cell=>cell.item === slots[0]?.title);
-      const reading = placements.find(cell=>cell.item === readingCell);
-      if (editorial && viewportRoles && mainCell && reading) {
-        const supporting = placements.filter(cell=>cell !== mainCell && cell !== reading && viewportRoles.get(cell.item) !== "later");
-        const later = placements.filter(cell=>viewportRoles.get(cell.item) === "later");
-        const share = mainCell.span >= 6 && mainCell.span <= 8 ? mainCell.span : 7;
+      const legacyMain = !region && cells.find(cell=>cell.item === slots[0]?.title);
+      const legacyReading = !region && cells.find(cell=>cell.item === readingCell);
+      const localGroups = evidenceRegion?.groups ?? (viewportRoles && legacyMain && legacyReading ? ([
+        {role:"primary",cells:cells.filter(cell=>cell === legacyMain || cell === legacyReading)},
+        {role:"support",cells:cells.filter(cell=>viewportRoles.get(cell.item) === "support")},
+        {role:"later",cells:cells.filter(cell=>viewportRoles.get(cell.item) === "later")},
+      ] as const) : undefined);
+      if (editorial && localGroups) {
+        const span = evidenceRegion?.primarySpan ?? (legacyMain ? legacyMain.span : 7);
+        const share = span >= 6 && span <= 8 ? span : 7;
         return [...sections,...chartHeading,
-          <div key={key} className="reply-editorial-evidence" data-layout-skeleton="focus" data-viewport-focus="" role="group" aria-label="分析构图">
-            <div className="reply-section-figures reply-editorial-primary" data-answer-primary-card data-answer-surface="card"
-              style={{"--editorial-graph-share": `${share}fr`, "--editorial-note-share": `${12-share}fr`} as React.CSSProperties}>
-              {placements.filter(cell=>cell === mainCell || cell === reading).map(renderCell)}
-            </div>
-            {supporting.length > 0 && <div className="reply-section-figures reply-editorial-support" data-answer-secondary-evidence role="group" aria-label="辅助证据">
-              {supporting.map(renderCell)}
-            </div>}
-            {later.length > 0 && <div className="reply-section-figures reply-editorial-support reply-editorial-later" data-answer-secondary-evidence role="group" aria-label="补充趋势">
-              {later.map(renderCell)}
-            </div>}
+          <div key={key} className="reply-editorial-evidence" data-layout-skeleton="focus" data-viewport-focus=""
+            data-answer-region={region ? "evidence" : undefined} data-answer-region-mode={region ? "focus" : undefined}
+            role="group" aria-label="分析构图">
+            {localGroups.map(({role,cells})=>cells.length > 0 && (role === "primary"
+              ? <div key={role} className="reply-section-figures reply-editorial-primary" data-answer-region-group={role}
+                  data-answer-primary-card data-answer-surface="card"
+                  style={{"--editorial-graph-share": `${share}fr`, "--editorial-note-share": `${12-share}fr`} as React.CSSProperties}>
+                  {cells.map(renderCell)}
+                </div>
+              : <div key={role} className={`reply-section-figures reply-editorial-support${role === "later" ? " reply-editorial-later" : ""}`}
+                  data-answer-region-group={role} data-answer-secondary-evidence role="group" aria-label={role === "later" ? "补充趋势" : "辅助证据"}>
+                  {cells.map(renderCell)}
+                </div>))}
           </div>];
       }
       return [...sections,...chartHeading,<div key={key} className="reply-section-figures"
+        data-answer-region={region ? "evidence" : undefined} data-answer-region-mode={region ? skeleton ?? "placed" : undefined}
         data-answer-secondary-evidence={editorial || undefined} data-answer-surface={documentLayout ? "light" : undefined}
         data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
         role="group" aria-label="分析构图">
-        {placements.map(renderCell)}
+        {cells.map(renderCell)}
       </div>];
     }
     const groups = slots.reduce<{layout: FigureAnchor["layout"]; slots: AnswerSlot[]; edited: boolean}[]>((out,slot)=>{
@@ -551,6 +564,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const sizing = explicitGallery ? "grid" : mainWorkspace && !edited ? adaptive : undefined;
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
         data-answer-surface={documentLayout ? feature || group.length > 1 || context ? "light" : "card" : undefined}
+        data-answer-region={region ? "evidence" : undefined} data-answer-region-mode={region ? actual : undefined}
         data-adaptive={sizing} data-diagram-narration={diagramPlacement}
         data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
@@ -576,7 +590,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       </div>;
     });
     const briefing = mainWorkspace && previous === 0 && layout === "canvas" && prose.trim().length <= 360 && text.some(Boolean);
-    return [...(inlineExplanation ? [] : briefing ? [<div key="spatial-brief" className="reply-spatial-brief">{text}</div>] : text), ...(supplemental ? [<section key={key} className="reply-supplement" aria-label="补充图表">
+    return [...(inlineExplanation ? [] : briefing ? [<div key="spatial-brief" className="reply-spatial-brief">{text}</div>] : regionText), ...chartHeading, ...(supplemental ? [<section key={key} className="reply-supplement" aria-label="补充图表">
       <h2>补充图表</h2>{rendered}
     </section>] : rendered)];
   });
@@ -584,14 +598,16 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // its figure arrives. Use one keyed sibling list so React retains the
   // already-read DOM rather than moving the same key between nested arrays.
   const tail = clean(body.slice(offset));
-  const reportDetails = !unfinished && editorialEnd !== undefined && editorialEnd === offset &&
-    (tail.trim().length >= 180 || /^##\s+\S/m.test(tail));
+  const analysis = report?.analysis?.start === offset && Boolean(tail.trim());
+  const reportDetails = analysis && (tail.trim().length >= 180 || /^##\s+\S/m.test(tail));
   const renderedTail = renderText(tail,offset,true,offset>0);
   const unified = <>
     {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
     {[
       ...ordered,
-      ...(reportDetails ? [<section key={`analysis:${offset}`} className="reply-editorial-analysis" data-answer-analysis data-answer-surface="card" aria-label="详细分析">{renderedTail}</section>] : renderedTail),
+      ...(analysis ? [<section key={`analysis:${offset}`} className="reply-editorial-analysis" data-answer-region="analysis"
+        data-answer-analysis={reportDetails || undefined} data-answer-surface={reportDetails ? "card" : undefined}
+        aria-label="详细分析">{renderedTail}</section>] : renderedTail),
       ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={blockKeys[index]} block={index} messageId={messageId}
         part={quarters && plan?.includes(part.title) ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)?.insight} annotation={blocks.get(index)?.annotation} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)} selectedSeries={sharedSelections.get(index)}/> : null),
     ]}
@@ -601,7 +617,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <div className="reply-result" data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-document={documentLayout || undefined} data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
+  return <div className="reply-result" data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}

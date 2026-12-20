@@ -720,7 +720,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         appearance: ChartAppearanceInput = None,
     ) -> str:
         """一次交付正文和统计图。按 summary、axes、sections、charts 顺序输出字段，让图在对应位置逐张出现。
-        summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
+        summary 是首屏判断；先用 sections 安排主证据、同组短说明与后续分析，然后才填 charts。多图按主题组织，详细解释写在
         explanation，figures 精确引用同批 charts 的 title。文字与图表按观点分组；独立图可纵向阅读。
         优先用 skeleton 选择阅读布局，figures 按区域角色排序。evidence 将 explanation 放在证据旁；其余布局放在图之后。纯出图可省略 sections。
         共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
@@ -734,7 +734,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         charts: Annotated[list[KnownBatchChart], Field(max_length=4)],
     ) -> str:
         """一次给出结论和图组，按 summary、sections、charts 顺序；sections 可为 null。
-        sections 用 skeleton 选择阅读布局：reading 顺读、focus 主图+辅证、comparison 等权、evidence 正文+证据、overview 扫视、radial 核心观点+两侧证据。
+        先交 summary 的判断，再用 sections 安排证据、紧邻解读和后续分析；最后填 charts。sections 用 skeleton 选择阅读布局：reading 顺读、focus 主图+辅证、comparison 等权、evidence 正文+证据、overview 扫视、radial 核心观点+两侧证据。
         figures 和 charts 的 title 一致。每张图的 metric 逐字引用用户提供的指标名，不重抄数值、单位或横轴。
         charts 只用 title、kind、metric 和可选 appearance。相同指标只提交一张；修复时只补尚未交付的指标。
         """
