@@ -11,6 +11,7 @@ import { usePanelFocus } from "./panel/focus";
 import { formatValue } from "./panel/format";
 import { DiagramProgress, FigureActionsContext, FigureTitleContext, FigurePreviewContext, PanelPreviewContext } from "./panel/figureActions";
 import { PanelLayout } from "./openui/PanelLayout";
+import { hasPanelComposition } from "./openui/figureAnchors";
 import { PanelRuntimeProvider, usePanel } from "./panel/runtime";
 import { SelectionContext, type PanelSelection } from "./panel/selection";
 
@@ -54,13 +55,14 @@ function buildLabel(
   return `${part.title}${pieces.length ? "：" + pieces.join("、") : ""}${suffix}`.slice(0, 240);
 }
 
-function PanelShell({ part, messageId, block, expandable = true, publishFocus = true, preview = false, onSelect }: {
+function PanelShell({ part, messageId, block, expandable = true, publishFocus = true, preview = false, onSelect, inProgress }: {
   part: Panel;
   messageId?: number;
   block?: number;
   expandable?: boolean;
   publishFocus?: boolean;
   preview?: boolean;
+  inProgress?: boolean;
   onSelect?: (point: PanelSelection) => void;
 }) {
   const { values, scope, changed, reset, selection, select, interaction } = usePanel();
@@ -134,6 +136,8 @@ function PanelShell({ part, messageId, block, expandable = true, publishFocus = 
       <FigurePreviewContext.Provider value={expanded && figure !== null}>
       <PanelPreviewContext.Provider value={expanded}>
       <section className={isStatic ? "panel panel-inline" : "panel"} aria-label={part.title}
+        data-panel-composition={hasPanelComposition(part.layout) || undefined}
+        data-panel-composition-pending={inProgress || undefined}
         data-card-subject={isStatic && ["chart","diagram","matrix","table","metric"].includes(part.layout.type) || undefined}>
         {((!innerLabel && !groupOwnsTitle) || showPanelExpand || !isStatic) && <header className="panel-head">
           {!innerLabel && !groupOwnsTitle && <h3>{part.title}</h3>}
@@ -211,7 +215,7 @@ export function PanelCard({
   return (
     <DiagramProgress.Provider value={inProgress}>
     <PanelRuntimeProvider panel={part} storageKey={storageKey}>
-      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side && !boundPeriod} preview={side} onSelect={onSelect} />
+      <PanelShell part={part} messageId={messageId} block={block} expandable={!side} publishFocus={!side && !boundPeriod} preview={side} onSelect={onSelect} inProgress={inProgress} />
     </PanelRuntimeProvider>
     </DiagramProgress.Provider>
   );

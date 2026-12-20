@@ -150,14 +150,19 @@ def _node(kind, properties, required=()):
 
 NODES = {
     "vstack": _node("vstack", {"children": _CHILDREN}, ("children",)),
-    "row": _node("row", {"children": _CHILDREN}, ("children",)),
+    "row": _node("row", {
+        "children": _CHILDREN,
+        "share": {"type": "integer", "minimum": 5, "maximum": 8},
+    }, ("children",)),
     "grid": _node("grid", {
         "children": _CHILDREN,
         "columns": {"type": "integer", "minimum": 2, "maximum": 3},
     }, ("children",)),
     "divider": _node("divider", {}),
-    "group": _node("group", {"title": _text(60), "children": _CHILDREN},
-                   ("title", "children")),
+    "group": _node("group", {
+        "title": _text(60), "children": _CHILDREN,
+        "surface": {"enum": ["open", "light", "card"]},
+    }, ("title", "children")),
     "text": _node("text", {
         "text": _text(400),
         "role": {"enum": ["headline", "key_number", "body", "caption", "source"]},
@@ -352,7 +357,8 @@ def rule():
         '{"name":"years","kind":"number","label":"年限","min":1,"max":30,"step":1,"default":20}。'
         '派生值写 {"name":"months","expr":"years * 12"}。幂用 ^，变量名用小写字母开头。'
         "先让关键读数和结果容易找到，常用参数放在受影响的结果旁，"
-        "用 row 并排需要同时对照的内容，按窄窗从上到下的顺序声明节点。输入用 slider/number/select/toggle "
+        "可嵌套 vstack、row 和 group；双列 row 的 share=5–8 指定首列占 12 份中的几份，"
+        "窄窗按节点原顺序堆叠。group 可选 surface=open/light/card。输入用 slider/number/select/toggle "
         '并 bind 参数名；指标和图表用 {"expr":"..."} 引用参数或派生值；'
         "联动序列优先 line/bar/area；静态图按问题选已登记类型，不把流程、矩阵或统计分布换成折线。分类图给 categories 与等长 values，"
         '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'
@@ -498,6 +504,14 @@ def _compile_node(node, depth, names, state, issues=None, path="layout"):
         if not kept:
             return None
         node = {**node, "children": kept[:MAX_CHILDREN]}
+        # Layout hints are optional: retain otherwise valid content. One child
+        # also occurs legitimately while the other column is still streaming.
+        if kind == "row" and "share" in node and (
+            len(node["children"]) > 2 or type(node["share"]) is not int or not 5 <= node["share"] <= 8
+        ):
+            node.pop("share")
+        if kind == "group" and "surface" in node and node["surface"] not in ("open", "light", "card"):
+            node.pop("surface")
     node = _compile_values(node, names)
     if node is None:
         _record_issue(issues, path, "表达式无效或引用了未声明的状态")

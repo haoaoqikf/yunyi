@@ -1437,6 +1437,18 @@ th button {
 .panel-row > :has(.panel-chart, .panel-table) {
   flex: 2 1 min(100%, var(--panel-visual-min));
 }
+/* The same DOM order is used at all widths. Reserve both tracks once the
+   model declares a split, even while the second branch is still streaming. */
+.panel[data-panel-composition] { container: panel-composition / inline-size; }
+.panel-row[data-panel-share] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@container panel-composition (min-width: 52rem) {
+  :is([data-panel-composition-pending] .panel-row[data-panel-share], .panel-row[data-panel-share]:has(> :nth-child(2))):not(:has(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"], .table-scroll[data-prose])) {
+    grid-template-columns: minmax(0, var(--panel-first)) minmax(0, var(--panel-second));
+  }
+}
 .panel-grid {
   --panel-cell-min: var(--panel-control-min);
   --panel-gap: var(--space-4);
@@ -2351,6 +2363,35 @@ tr.selectable:focus-visible {
 .reply-section-figures:is([data-paired], [data-feature], :has(> .reply-card-narration)),
 .reply-result[data-card-rail] :is(.reply-section-figures[data-figure-layout="reading"], .reply-section-figures[data-figure-layout="wide"]) {
   padding: var(--figure-inset);
+}
+/* Surface changes paint only; titles, padding and reading order stay put. */
+.thread .panel-group[data-panel-surface] {
+  position: relative;
+  isolation: isolate;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: var(--figure-inset);
+}
+.panel-group[data-panel-surface]:not([data-panel-surface="open"])::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  z-index: -1;
+  border-radius: var(--figure-radius);
+}
+.panel-group[data-panel-surface="light"]::before {
+  background: color-mix(in srgb, var(--figure-surface) 27%, transparent);
+  box-shadow: inset 0 0 0 1px var(--group-divider);
+}
+.panel-group[data-panel-surface="card"]::before {
+  background: var(--figure-material);
+  box-shadow: inset 0 0 0 1px var(--figure-line), inset 0 1px var(--figure-edge), var(--figure-shadow);
+}
+@media (forced-colors: active) {
+  .panel-group[data-panel-surface]:not([data-panel-surface="open"])::before { outline: 1px solid CanvasText; }
 }
 .reply-section-figures[data-adaptive="grid"] > .reply-chart-slot {
   display: grid;

@@ -1,6 +1,6 @@
 import { readingCell } from "./openui/compositionPlacement";
 import type { FigureLayoutEdits, ReplyComponent } from "./client";
-import { figureAnchors, inferFigureAnchors, isEvidence, reportPlotSpace, sectionEnd, type FigureAnchor, type FigureAnnotation } from "./openui/figureAnchors";
+import { figureAnchors, inferFigureAnchors, hasPanelComposition, isEvidence, reportPlotSpace, sectionEnd, type FigureAnchor, type FigureAnnotation } from "./openui/figureAnchors";
 
 export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean; insight?: string; annotation?: FigureAnnotation };
 export type FigureScale = { min: number; max: number; interval: number };
@@ -368,7 +368,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     if (!section.comparison) section.layout = "reading";
   }
   sections.sort((a,b)=>a.start-b.start || a.end-b.end);
-  const wideRail = sections.some(({layout,slots,prose,skeleton}) =>
+  const wideRail = available.some(({part}) => hasPanelComposition(part.layout)) || sections.some(({layout,slots,prose,skeleton}) =>
     ((layout === "wide" || (layout === "composition" && skeleton !== "reading")) && slots.length > 0)
     || ((layout === "compare" || layout === "pair" || layout === "support") && slots.length === 2)
     || ((layout === "overview" || layout === "canvas") && slots.length === 3)

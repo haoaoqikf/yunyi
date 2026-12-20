@@ -113,6 +113,11 @@ export function isEvidence(node: import("../client").PanelNode): boolean {
   return "children" in node && Array.isArray(node.children) && node.children.some(isEvidence);
 }
 
+export function hasPanelComposition(node: import("../client").PanelNode): boolean {
+  if ((node.type === "row" && node.share !== undefined) || (node.type === "group" && node.surface !== undefined)) return true;
+  return "children" in node && node.children.some(hasPanelComposition);
+}
+
 /** Width is a renderer concern: a prominent card may contain a small drawing. */
 export function reportPlotSpace(chart: import("../client").PanelNode) {
   if (chart.type === "diagram") {

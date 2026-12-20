@@ -845,7 +845,10 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
   const style = node.appearance;
   const geometry = !!(style?.lineStyle || style?.pointShape || style?.colorBy === "category" ||
     style?.grid !== undefined || style?.labels && style.labels !== "auto" || style?.highlight || style?.fill);
-  const comparison = useMemo(() => sharedScale || geometry || style?.legend !== undefined ? null : comparisonFrom(node, data), [node, data, geometry, style?.legend, sharedScale]);
+  // Computed series already follow panel parameters. Do not add a second
+  // chart-local horizon control with a potentially different current value.
+  const comparison = useMemo(() => dynamic || sharedScale || geometry || style?.legend !== undefined
+    ? null : comparisonFrom(node, data), [node, data, dynamic, geometry, style?.legend, sharedScale]);
   const colors = useChartColors();
   const styledPalette = useMemo(() => {
     const palette = node.kind === "line" && node.series.length === 1
@@ -855,7 +858,7 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
   },[style,colors,node.kind,node.series]);
   const legend = style?.legend ?? node.legend;
   const annual = useMemo(() => {
-    if (sharedScale || dynamicPlotEmpty || geometry || comparison || node.kind !== "line") return null;
+    if (sharedScale || dynamic || geometry || comparison || node.kind !== "line") return null;
     if (data.mode === "numeric" && (/年份|年度|year/i.test(node.x.label) || node.x.unit === "年")) {
       const years = [...new Set(data.points.flatMap(item => item.values.map(([year]) => year)))].sort((a,b) => a-b);
       if (years.length < 9 || years.some(year => !Number.isInteger(year) || year < 1800 || year > 2199)) return null;
@@ -877,7 +880,7 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
         points: years.map((year, point) => [year, item.values[point] ?? null] as [number, number | null]),
       })),
     };
-  }, [sharedScale, dynamicPlotEmpty, comparison, geometry, node.kind, node.x.label, node.x.unit, data, styledPalette, colors.line]);
+  }, [sharedScale, dynamic, comparison, geometry, node.kind, node.x.label, node.x.unit, data, styledPalette, colors.line]);
   const common = useMemo(() => sharedScale || comparison || annual || geometry ? null : commonChartData(node, data), [sharedScale, comparison, annual, geometry, node, data]);
   const hasLegend = !useContext(SharedFigureLegendContext) && (legend ?? node.series.length > 1);
   const cartesianFrame = !hasCartesianFooter(node) ? undefined : legendBelowPlot(node) && hasLegend ? "legend" : "plain";

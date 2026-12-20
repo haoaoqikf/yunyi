@@ -80,7 +80,7 @@ from .visual_delivery import (
 )
 from .prompt import (
     COMPACT_TOOLS, PANEL_ARCHITECTURE_FLOW, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    asks_for_missing_panel, external_data_forbidden, named_visual_guidance, requested_native_visuals, requests_visual_delivery,
+    asks_for_missing_panel, continues_panel_series, external_data_forbidden, named_visual_guidance, requested_native_visuals, requests_visual_delivery,
     wants_native_panel, typed_calculation_kind, typed_visual_kind, wants_visual, web_generation_forbidden,
 )
 
@@ -417,7 +417,8 @@ class Runtime:
     def _agent(self, model, ctx, workdir, run, *, compact=False, inquiry=False, visual=False,
                audio_task=False, native_panel=False, read_only=False, read_target="", typed_kind=None,
                workspace_dispatch=None, write_tools=None, panel_followup=None, visual_budget=None, cancellation_token=None,
-               on_retry=None, on_preserve=None, prior_conversation=None, visual_turn=None):
+               on_retry=None, on_preserve=None, prior_conversation=None, visual_turn=None,
+               panel_series_followup=False):
         if typed_kind:
             name = OUTPUT_NAMES[typed_kind]
             # 兼容网关不继承 OpenAI 的严格能力承诺；所有供应商都经本地强校验。
@@ -474,7 +475,7 @@ class Runtime:
                 f"{prefix}{word}" in requested for prefix in ("不要", "无需", "不用")
             ) for word in words)
         has_controls = wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
-        has_controls = has_controls or bool(panel_followup and panel_followup["interactive"])
+        has_controls = has_controls or panel_series_followup or bool(panel_followup and panel_followup["interactive"])
         targets = requested_native_visuals(requested)
         if not targets and panel_followup:
             targets = requested_native_visuals(panel_followup["原问题"])
@@ -616,6 +617,8 @@ class Runtime:
             required = {kind for kind, words in kinds if native_panel and wants(words)}
             if panel_followup and panel_followup["interactive"]:
                 required.add("slider")
+            if panel_series_followup:
+                required.update({"chart", "slider"})
             if native_panel and "diagram" not in required and wants(("图表",)):
                 required.add("chart")
 
@@ -888,7 +891,9 @@ class Runtime:
         with self.store.connect() as db:
             source = db.execute("SELECT body,detail FROM message WHERE id=?", (question,)).fetchone()
         body = source["body"]
-        table_read_only = bool(json.loads(source["detail"] or "{}").get("table_context"))
+        details = json.loads(source["detail"] or "{}")
+        table_read_only = bool(details.get("table_context"))
+        focus = details.get("focus") or {}
         inquiry = capability_state.question_kind(body) is not None
         default_workspace = self._workspace()
         former_request = workspace_followup_request(self.store, item, question, body)
@@ -903,9 +908,10 @@ class Runtime:
             return Outcome(run=run, text=correction)
         if former_request and body != former_request:
             prompt += "\n如用户这轮在选择项目，待继续的原请求：" + json.dumps(former_request, ensure_ascii=False)
-        visual = not inquiry and wants_visual(body)
+        panel_series_followup = not inquiry and bool(focus.get("state")) and continues_panel_series(body)
+        visual = not inquiry and not panel_series_followup and wants_visual(body)
         calculation = typed_calculation_kind(body) if not inquiry and not images else None
-        typed_kind = None if inquiry else (calculation or typed_visual_kind(body))
+        typed_kind = None if inquiry or panel_series_followup else (calculation or typed_visual_kind(body))
         panel_followup = self._missing_panel_context(question, item, body) if not inquiry else None
         if not images and not inquiry and default_mortgage_question(
             panel_followup["原问题"] if panel_followup else body
@@ -915,7 +921,13 @@ class Runtime:
             return Outcome(run=run, presentation=presentation)
         if panel_followup and not typed_kind and not images:
             typed_kind = typed_calculation_kind(panel_followup["原问题"])
-        native_panel = not inquiry and not typed_kind and (wants_native_panel(body) or panel_followup is not None)
+        native_panel = not inquiry and not typed_kind and (
+            wants_native_panel(body) or panel_followup is not None or panel_series_followup
+        )
+        if panel_series_followup:
+            prompt += ("\n用户明确要求在当前图形基础上增添系列。交付新版内置联动面板，"
+                       "原面板保持原样；把界面焦点已校验的当前参数作为同名同义控件的新默认值。"
+                       "沿用原图单位、已核对系列和计算口径，只添加明确要求的新系列。")
         if panel_followup:
             prompt += ("\n用户追问上一条未显示的面板。沿用原问题和参数重做。以下为对话资料：\n"
                        + json.dumps(panel_followup, ensure_ascii=False))
@@ -949,7 +961,8 @@ class Runtime:
                             visual=visual, audio_task=audio_only(body), native_panel=native_panel,
                             read_only=read_policy, typed_kind=typed_kind, workspace_dispatch=dispatch,
                             write_tools=writable, panel_followup=panel_followup, visual_budget=budget,
-                            cancellation_token=token, on_retry=on_reset, on_preserve=on_visual, visual_turn=visual_turn)
+                            cancellation_token=token, on_retry=on_reset, on_preserve=on_visual, visual_turn=visual_turn,
+                            panel_series_followup=panel_series_followup)
         with self.lock:
             self.tokens[run] = token
         try:

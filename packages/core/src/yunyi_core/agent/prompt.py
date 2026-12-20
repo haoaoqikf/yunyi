@@ -182,6 +182,35 @@ _MIXED_LAYOUT = re.compile(
     r"(?:搭配|配合|加上|配上|旁边|结合|放在一起|并列|并排|分别|并给出).{0,12}"
     r"(?:表格|数据表|明细|指标|步骤|时间线|进度|选择器|图)"
 )
+_PANEL_CONTROL_REQUEST = re.compile(
+    r"(?<!不)(?<!别)(?:加(?:上|个|一个)?|给(?:我)?(?:个|一个)?|用|通过|放(?:个|一个)?)\s*(?:一[个条])?滑[块杆条]"
+    r"|(?:可拖动|拖动|滑动|拖拽)\s*(?:的|这个|该)?\s*滑[块杆条]"
+    r"|滑[块杆条](?:来|可|可以|能)?\s*(?:调|控制|改变|选择|联动)",
+)
+_NO_PANEL_CONTROLS = re.compile(
+    r"(?:不要|不用|不需要|无需|别|禁止)\s*(?:加|给|提供|使用|用)?\s*(?:一[个条])?滑[块杆条]"
+)
+_PANEL_CONTROLS_INQUIRY = re.compile(r"(?:什么是|介绍一下)(?:滑[块杆条]|联动控件)|滑[块杆条](?:是什么意思|有什么用)")
+
+
+def requests_panel_controls(text):
+    if _EXPLICIT_WEB.search(_NO_WEB.sub("", text)) or _PANEL_CONTROLS_INQUIRY.search(text):
+        return False
+    if re.search(r"(?:仅|只)(?:用|需|要|给)?(?:文字|文本)|(?:不要|不用|无需|别)\s*(?:做|用|给|生成)?\s*(?:交互|面板)", text):
+        return False
+    return bool(_PANEL_CONTROL_REQUEST.search(_NO_PANEL_CONTROLS.sub("", text)))
+
+
+def continues_panel_series(text):
+    """Recognize an explicit request to extend an already focused chart."""
+    clean = re.sub(r"(?:不要|不用|无需|不必|别|禁止)\s*[^，。！？；\n]*", "", text)
+    return not _EXPLICIT_WEB.search(_NO_WEB.sub("", clean)) and bool(re.search(
+        r"(?:再|另|也|补|新|添)?(?:加上?|添加|加入)\s*"
+        r"(?:[^，。！？；\n]{0,22}(?:曲线|序列|系列)|"
+        r"第?[一两二三四0-9]+[条组种]\s*[^，。！？；\n]{0,14}[%％])", clean,
+    ))
+
+
 _FLOW_CONTROLS = re.compile(r"滑[块杆条]|联动|点击[^，。；]{0,12}(?:修改|切换|运行)")
 
 
@@ -224,7 +253,7 @@ def typed_calculation_kind(text):
 
 def wants_native_panel(text):
     return not typed_visual_kind(text) and (
-        bool(requested_native_visuals(text) or _PANEL_REQUEST.search(text)))
+        bool(requested_native_visuals(text) or _PANEL_REQUEST.search(text) or requests_panel_controls(text)))
 
 
 def wants_visual(text):
@@ -276,7 +305,14 @@ PANEL_ARCHITECTURE_FLOW = (
 
 
 PANEL_CONTROLS = (
-    '有联动时复制下面的字段结构，只替换标题、标签、单位和公式来解本题。'
+    '交互回答先围绕用户意图构图，正文 body 先给一句不随滑块失效的判断；会随控件改变的派生值只写进绑定的指标和图表，不把默认值的计算结果写成固定正文。'
+    '面板同一份 state 绑定控件、图表和指标，先输出 state、computed，再输出 layout；先给完整的可用主图或控件，补充说明晚些到。'
+    '用 vstack、row、group 自由组合短文、指标、控件、图表和表格。恰好两列时可用 row.share=5/6/7/8 分配第一个子块的占比；'
+    '两个子块各可再用 vstack 或 group。group 的 surface 可选 open/light/card，同组避免重复容器。不要写像素或 CSS。'
+    '分析型交互面板应实际声明一种编排属性。对照时用 row.share=8，首列是同轴主图，侧列放差值、简要解释与控件；'
+    '解释机制时先说清机制，在面板开场组合关键读数、短文和控件（例如 group.surface=light），再用图解释；长文不挤进窄列。'
+    '在同一输入范围内图表和指标共用相同公式及单位，年限滑块绑定 years 时，每条年度序列的结尾写 to={"expr":"years"}，不用固定的默认年数或最大年数。'
+    '以下例子只说明字段，不规定实际版式和数据。'
     '输入的 kind 必须是 number，滑块用 bind 引用该状态。'
     '不要添加未登记字段；纵轴标签在 y，数列在 series 内的 values。'
     'to 用数字或 {"expr":"状态名"}，不写裸变量字符串。'

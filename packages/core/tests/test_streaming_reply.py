@@ -175,3 +175,44 @@ def test_ill_formed_escaped_surrogates_can_still_be_read_and_persisted():
     assert body == "首�末�" and parts[0]["layout"]["items"][0]["detail"] == "�记录"
     json.dumps(parts, ensure_ascii=False).encode("utf-8")
     assert parse_reply(raw, "请返回 JSON") == (raw, [], [])
+
+
+def test_composable_interactive_panel_streams_complete_nested_atoms_without_guesses():
+    chart = {"type": "chart", "kind": "line", "title": "两条趋势",
+             "x": {"label": "年份", "unit": "年"}, "y": {"label": "金额", "unit": "元"},
+             "series": [{"label": "甲", "values": {"each": "year", "from": 1,
+                         "to": {"expr": "years"}, "step": 1, "expr": "100 * 1.08 ^ year"}},
+                        {"label": "乙", "values": {"each": "year", "from": 1,
+                         "to": {"expr": "years"}, "step": 1, "expr": "100 * 1.1 ^ year"}}]}
+    metric = {"type": "metric", "label": "期末差额", "value": {"expr": "100 * (1.1 ^ years - 1.08 ^ years)"}}
+    slider = {"type": "slider", "bind": "years"}
+    panel = {"type": "panel", "title": "趋势比较",
+             "state": [{"name": "years", "kind": "number", "default": 50, "min": 1, "max": 50,
+                        "step": 1, "label": "期限", "unit": "年"}],
+             "computed": [], "layout": {"type": "vstack", "children": [
+                 {"type": "row", "share": 8, "children": [
+                     chart, {"type": "group", "title": "参数与结果", "surface": "light",
+                             "children": [slider, metric]},
+                 ]},
+             ]}}
+    raw = wire({"body": "差距会随年限扩大。", "component": panel, "tail": "按固定年化估算。"})
+    first, next_, end = raw.index(wire(slider)), raw.index(wire(metric)), raw.index('"tail"')
+    stream = ReplyPreview()
+    phases = [
+        (0, first + len(wire(slider)) - 1, ["chart"], []),
+        (first + len(wire(slider)) - 1, next_, ["chart", "group"], ["slider"]),
+        (next_, end, ["chart", "group"], ["slider", "metric"]),
+        (end, len(raw), ["chart", "group"], ["slider", "metric"]),
+    ]
+    for start, stop, row_types, group_types in phases:
+        stream.feed(raw[start:stop])
+        body, parts = stream.snapshot()
+        assert body.startswith("差距会随年限扩大。")
+        row = parts[0]["layout"]["children"][0]
+        assert row["share"] == 8
+        assert [child["type"] for child in row["children"]] == row_types
+        assert row["children"][0]["series"][0]["values"]["to"]["ast"]
+        if group_types:
+            assert row["children"][1]["surface"] == "light"
+            assert [child["type"] for child in row["children"][1]["children"]] == group_types
+    assert parse_reply(raw) == (*stream.snapshot(), [])

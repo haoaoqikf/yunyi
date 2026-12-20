@@ -137,10 +137,10 @@ export type PanelNode =
   | DiagramNode
   | { type: "disclosure"; items: { label: string; detail: string }[] }
   | { type: "vstack"; children: PanelNode[] }
-  | { type: "row"; children: PanelNode[] }
+  | { type: "row"; share?: 5 | 6 | 7 | 8; children: PanelNode[] }
   | { type: "grid"; children: PanelNode[]; columns?: number }
   | { type: "divider" }
-  | { type: "group"; title: string; children: PanelNode[] }
+  | { type: "group"; title: string; surface?: "open" | "light" | "card"; children: PanelNode[] }
   | { type: "text"; text: string; role?: "headline" | "key_number" | "body" | "caption" | "source";
       tone?: "body" | "muted" | "strong" | "positive" | "warning" }
   | {

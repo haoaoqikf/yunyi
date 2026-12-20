@@ -819,3 +819,46 @@ def test_text_typography_keeps_semantics_and_rejects_free_style_fields():
     }}
     compiled = compile(part)
     assert compiled["layout"]["children"] == part["layout"]["children"][:5]
+
+
+def test_composition_hints_cannot_drop_valid_nodes_or_supply_css():
+    raw = {"type": "panel", "title": "组合", "layout": {
+        "type": "row", "share": 8, "children": [
+            {"type": "group", "title": "简述", "surface": "open",
+             "children": [{"type": "text", "text": "有意义的内容。"}]},
+            {"type": "text", "text": "其他内容。"},
+        ],
+    }}
+    valid = normalized_component(raw)
+    assert valid["layout"]["share"] == 8
+    assert valid["layout"]["children"][0]["surface"] == "open"
+    raw["layout"]["share"] = "8; color:red"
+    raw["layout"]["children"][0]["surface"] = "url(unsafe)"
+    projected = normalized_component(raw)["layout"]
+    assert "share" not in projected and "surface" not in projected["children"][0]
+    assert len(projected["children"]) == 2
+    raw["layout"]["share"] = 6
+    raw["layout"]["children"].append({"type": "text", "text": "第三段。"})
+    projected = normalized_component(raw)["layout"]
+    assert "share" not in projected and len(projected["children"]) == 3
+
+
+def test_explicit_slider_routes_to_native_without_internal_names():
+    from yunyi_core.agent.prompt import wants_native_panel
+
+    assert wants_native_panel("比较两种年化的复利，用滑块调整年限。")
+    assert wants_native_panel("解释后半段的增速，滑块可以调整年限。")
+    assert not wants_native_panel("介绍一下滑块，有什么用？")
+    assert not wants_native_panel("只要文字，不用滑块。")
+    assert not wants_native_panel("做成独立网页，用滑块调整年限。")
+
+
+def test_only_explicit_focused_chart_additions_can_continue_a_series():
+    from yunyi_core.agent.prompt import continues_panel_series
+
+    assert continues_panel_series("再加一条12%")
+    assert continues_panel_series("在当前图里加入一条12%的曲线")
+    assert not continues_panel_series("不要添加第三条曲线，只继续解释。")
+    assert not continues_panel_series("年化收益率和曲线之间的关系是什么？")
+    assert not continues_panel_series("在网页上加一条新曲线")
+    assert not continues_panel_series("加仓 5% 是什么意思？")

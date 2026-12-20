@@ -73,6 +73,29 @@ async def recheck_fixture_fetch(url):
 web.web_fetch = recheck_fixture_fetch
 
 
+def progressive_composable_panel():
+    years = {"name": "years", "kind": "number", "label": "投资年限",
+             "default": 50, "min": 1, "max": 50, "step": 1, "unit": "年"}
+    chart = {"type": "chart", "kind": "line", "title": "比较两条曲线",
+             "x": {"label": "年限", "unit": "年"}, "y": {"label": "期末金额", "unit": "元"},
+             "series": [{"label": label, "values": {"each": "year", "from": 0,
+                 "to": {"expr": "years"}, "step": 1, "expr": f"100000 * {factor} ^ year"}}
+                         for label, factor in (("8%", 1.08), ("10%", 1.10))]}
+    slider = {"type": "slider", "bind": "years"}
+    metric = {"type": "metric", "label": "期末差额", "tone": "hero",
+              "format": {"style": "number", "digits": 2}, "unit": "元",
+              "value": {"expr": "100000 * (1.10 ^ years - 1.08 ^ years)"}}
+    wire = lambda item: json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+    panel = {"type": "panel", "title": "固定收益率对照", "state": [years], "computed": []}
+    prefix = '{"body":"相同本金下，年限越长，差距越大。","component":' + wire(panel)[:-1]
+    prefix += ',"layout":{"type":"vstack","children":[{"type":"row","share":8,"children":['
+    group = '{"type":"group","title":"差额与年限","surface":"light","children":['
+    later = wire(metric) + ']}]}' + ',' + wire({"type":"text", "text":"按恒定收益率估算。", "role":"caption"}) + ']}}}'
+    phases = ("composition-slider", "composition-fill", "composition-finish")
+    return {"kind": "gated_text", "fragments": [prefix + wire(chart) + ',', group + wire(slider) + ',', later],
+            "await_advance": lambda index: gate(phases[index - 1], True)(index)}
+
+
 def progressive_batch(focused=False):
     """Physically withhold tool argument bytes until the browser checks each phase."""
     names = ("装配量", "缺陷数", "抽检量")
@@ -294,6 +317,7 @@ def batch_response(request):
             request_text = str(messages[matching].get("content", ""))
             # Context can include an earlier case inside the same user field.
             probes = (
+                ("交互组合流式验收", [progressive_composable_panel()]),
                 *spatial_canvas_probes(),
                 *spatial_composition_probes(),
                 *skeleton_probes(),
