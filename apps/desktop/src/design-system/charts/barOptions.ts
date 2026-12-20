@@ -1,5 +1,6 @@
 import type { EChartsCoreOption } from "echarts/core";
 import { chartColorPicker, mixChartColor, type ChartAppearance } from "./chartAppearance";
+import { horizontalBarLabels } from "./horizontalBarLabels";
 import { chartText, chartTooltip, type ChartColors } from "./theme";
 
 export type BarPalette = "blue" | "orange" | "teal" | "purple";
@@ -9,6 +10,7 @@ type BarOptions = {
   categories: string[];
   series: Series[];
   horizontal?: boolean;
+  plotWidth?: number;
   stacked?: boolean;
   palette?: BarPalette;
   pairedSeriesIndex?: number;
@@ -48,17 +50,16 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
   const pointLabel = (isSelected: boolean) => appearance?.labels === "all" ||
     (appearance?.labels === "focus" ? isSelected : appearance?.labels !== "none" && annotate);
   const text = chartText(colors);
-  // Leave room for longer labels on desktop but never borrow a fixed width from a narrow reading lane.
-  const rankLabelWidth = Math.min(188, Math.max(96, ...categories.map(label => label.length * 13)));
-  // Compact labels must be measured as text, not as fixed-width boxes that compete
-  // for room with the adjacent categories on narrow reading surfaces.
+  const rank = horizontal ? horizontalBarLabels(categories, spec.plotWidth ?? 400, colors.fontSize) : undefined;
   const shortTicks = !horizontal && categories.length <= 5 &&
     categories.every(label => Array.from(label).length <= 3);
   const categoryAxis = {
     type: "category", data: categories, inverse: !!horizontal,
     axisTick: { show: false }, axisLine: { show: false },
-    axisLabel: { ...text, margin: 8, hideOverlap: true, overflow: "truncate",
-      ...(horizontal ? { width: rankLabelWidth } : shortTicks ? { interval: 0 } : { width: dense ? 46 : 84 }) },
+    axisLabel: rank ? { ...text, margin: 8, lineHeight: Math.ceil(colors.fontSize * 1.28),
+      formatter: rank.formatter, ...(categories.length <= 8 ? {interval:0, hideOverlap:false} : {hideOverlap:true}) }
+      : { ...text, margin: 8, hideOverlap: true, overflow: "truncate",
+          ...(shortTicks ? { interval: 0 } : { width: dense ? 46 : 84 }) },
   };
   const tick = (value: number) => {
     const absolute = Math.abs(value);
@@ -77,13 +78,11 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
     ? { xAxis: valueAxis, yAxis: categoryAxis }
     : { xAxis: categoryAxis, yAxis: valueAxis };
   // Categorized columns have no separate x-axis title but share the tick row with adjacent plots.
-  const grid = { left: horizontal ? rankLabelWidth + 12 : 55, right: horizontal ? 16 : 10,
+  const grid = { left: rank ? rank.gutter + 12 : 55, right: horizontal ? 16 : 10,
     top: visibleLegend ? 40 : annotate || appearance?.labels === "all" || appearance?.labels === "focus" ? 24 : 14, bottom: horizontal ? 32 : 42 };
-  const media = [{ query: { maxWidth: 420 }, option: {
-    grid: { ...grid, left: horizontal ? 95 : 46, right: horizontal ? 12 : 8 },
-    ...(horizontal
-      ? { yAxis: { axisLabel: { width: 82 } } }
-      : shortTicks ? {} : { xAxis: { axisLabel: { width: dense ? 34 : 54 } } }),
+  const media = horizontal ? undefined : [{ query: { maxWidth: 420 }, option: {
+    grid: { ...grid, left: 46, right: 8 },
+    ...(shortTicks ? {} : { xAxis: { axisLabel: { width: dense ? 34 : 54 } } }),
   } }, { option: { grid, ...axes } }];
   const zeroData = single && categories.length <= 9
     ? series[0]!.values.flatMap((value, index) => (value === null || value === 0 && pointLabel(isFocused(0, index)))

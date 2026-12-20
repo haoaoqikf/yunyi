@@ -8,6 +8,7 @@ import { BarChart, BoxplotChart, GraphChart, HeatmapChart, LineChart, PieChart, 
 import { GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent } from "echarts/components";
 import { LabelLayout } from "echarts/features";
 import { barOptions } from "../design-system/charts/barOptions";
+import { hasLongBarLabels } from "../design-system/charts/horizontalBarLabels";
 import { chartColorPicker, chartHeatPalette, mixChartColor } from "../design-system/charts/chartAppearance";
 import { ChartView } from "../design-system/charts/ChartView";
 import { TrendComparison } from "../design-system/charts/TrendComparison";
@@ -831,6 +832,7 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
   const sharedPeriod = useContext(SharedPeriodContext);
   const sharedScale = useContext(SharedFigureScaleContext);
   const [readoutOpen, setReadoutOpen] = useState(false);
+  const [barWidth, setBarWidth] = useState<number>();
   const [hiddenSlices, setHiddenSlices] = useState<ReadonlySet<string>>(() => new Set());
   const outerTitle = useContext(FigureTitleContext);
   const title = node.title ?? outerTitle;
@@ -890,15 +892,20 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
   const focusIndex = activeSelection?.itemIndex ?? (styledIndex >= 0 ? styledIndex : node.highlight);
   const focusSeries = filteredIndex >= 0 ? 0 : activeSelection?.seriesIndex ?? 0;
   const focusValue = focusIndex !== undefined ? data.series[focusSeries]?.values[focusIndex] : undefined;
+  const rank = bar && !!node.horizontal;
+  const longRank = rank && hasLongBarLabels(data.categories);
+  const minRankHeight = longRank && data.categories.length <= 8
+    ? data.categories.length * (Math.ceil(colors.fontSize * 1.28) * 2 + 4) + (hasLegend ? 72 : 48)
+    : undefined;
   const barHasValues = bar && data.series.some(item => item.values.some(value => value != null));
   const options = useMemo(() => {
     if (bar) return barHasValues ? barOptions({
-      categories: data.categories, series: data.series, horizontal: node.horizontal, stacked: node.stack,
+      categories: data.categories, series: data.series, horizontal: node.horizontal, stacked: node.stack, plotWidth: rank ? barWidth : undefined,
       palette: node.palette, appearance:style, legend: hasLegend,
       unit: valueUnit(node), scale: sharedScale, pairedSeriesIndex: filteredIndex >= 0 ? filteredIndex : undefined, selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
     }, colors) : null;
     return dynamicPlotEmpty || comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices, sharedScale);
-  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend, sharedScale, filteredIndex]);
+  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend, sharedScale, filteredIndex, rank, barWidth]);
   const entries = (node.kind === "pie" || node.kind === "ring") && data.mode === "slices"
     ? data.slices.filter(({ value }) => value !== null) : [];
   const names = distinctLabels(entries.map(({ name }) => name));
@@ -1059,7 +1066,8 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
               <strong>{chartNumber(focusValue)}{valueUnit(node) && <small>{valueUnit(node)}</small>}</strong>
             </output>
           : <div className="panel-chart-axis">{axisNames(node).y}</div>}
-        {options ? <ChartView options={options} onPointClick={selectPoint} label={plotLabel} renderer="svg" />
+        {options ? <ChartView options={options} onPointClick={selectPoint} label={plotLabel} renderer="svg"
+          onWidth={rank ? setBarWidth : undefined} minHeight={minRankHeight} />
           : <p role="status" className="panel-note bar-empty">暂无可绘制的数据</p>}
         {barHasValues && data.series.some(item => item.values.some(value => value === null)) &&
           <p className="panel-note">— 表示缺失数据，不是 0。</p>}

@@ -2466,6 +2466,23 @@ tr.selectable:focus-visible {
     --common-chart-max-height: 190px;
   }
 }
+/* A wide window can still contain a narrow card. Give long-label bars
+   and their explanation enough space before putting them side-by-side. */
+.reply-section-figures[data-feature]:has(> [data-long-bar-labels]:not([data-dense-plot])) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.reply-section-figures[data-feature]:has(> [data-long-bar-labels]:not([data-dense-plot])) > .reply-card-narration {
+  flex: 1 1 15rem;
+  min-inline-size: min(15rem, 100%);
+}
+.reply-section-figures[data-feature] > [data-long-bar-labels]:not([data-dense-plot]) {
+  flex: 2 1 23rem;
+  min-inline-size: min(23rem, 100%);
+}
+.reply-section-figures[data-feature]:has(> [data-long-bar-labels]:not([data-dense-plot])) > .reply-figure-context {
+  flex: 1 0 100%;
+}
 @media (forced-colors: active) {
   .reply-section-figures { border-color: GrayText; }
 }

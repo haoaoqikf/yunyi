@@ -37,6 +37,7 @@ import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply
 import { jumpToTextParagraph } from "./viewState";
 import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
+import { hasLongBarLabels } from "./design-system/charts/horizontalBarLabels";
 import { reportPlotSpace, type FigureAnchor } from "./openui/figureAnchors";
 import { composeAnswer, sharedBarLegend, type AnswerSlot, type FigureScale } from "./answerComposition";
 
@@ -394,10 +395,13 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     const block = slot.block;
     const part = block === undefined ? null : parts[block];
     const space = part ? reportPlotSpace(part.layout) : "regular";
+    const graph = part?.layout;
+    const longBarLabels = graph?.type === "chart" && graph.kind === "bar" && graph.horizontal
+      && hasLongBarLabels(graph.categories ?? []);
     return <section className="reply-chart-slot" key={slot.key} data-result-block={slot.key}
       data-primary-figure={primary || undefined} data-chart-slot={supplemental ? undefined : slot.title}
       data-compact-plot={space === "compact" || undefined} data-dense-plot={space === "wide" || undefined}
-      data-compound-slot={part && isCompound(part) || undefined}
+      data-compound-slot={part && isCompound(part) || undefined} data-long-bar-labels={longBarLabels || undefined}
       data-figure-width={slot.width} data-figure-reordered={slot.moved || undefined}>
       {block === undefined ? <div className="reply-chart-placeholder">
         <span>{slot.title}</span><small>{pending ? "等待数据" : "未生成"}</small>
