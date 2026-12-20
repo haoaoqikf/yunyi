@@ -13,7 +13,7 @@ async function graphicChanges(plot, before) {
 }
 
 const cases = [
-  ["web-card", "做一个完整网页作为作品集。要有顶部导航、项目展示和自我介绍。请实际生成保存为 HTML，只给我打开链接，不要在对话里内嵌。"],
+  ["web-card", "用 create_web_artifact 保存一个名为「复利效应.html」的独立网页作品。HTML 只需要标题“复利效应”和一段说明，保持在 300 字以内，直接生成，不用搜索。只在单独一行返回原始资源链接，不要在对话里内嵌。"],
   ["short-chat", "请用一句完整的话回答：你好，欢迎来到云仪。不要调用工具。"],
   ["mixed-panel", "用一段中文、一张折线图和一个能联动读数的滑杆，讲解定速运动。先说明距离等于速度乘以时间；用一张云仪内置的声明式面板（不要调用网页工具）展示时间、速度和距离。要求可以拖动速度，并改变面板的距离指标读数和图上的轨迹。最后在面板脚注加一条口径说明，使用秒和米。"],
   ["openui-flow-request", "给我画一个流程图吧。"],
@@ -347,7 +347,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       const question = page.locator("article[data-author=user]").filter({
         has: page.getByText(prompt, {exact: true}),
       });
-      const interactive = ["mixed-panel","compound"].includes(id);
+      const interactive = ["mixed-panel","compound","web-card"].includes(id);
       if (!interactive) await question.waitFor();
       const reading = page.getByRole("region", {name:"当前回答",exact:true});
       const failed = (interactive ? reading.locator('[data-status="失败"]') : question)
@@ -450,12 +450,28 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       if (id === "web-card") {
         const reply = await finalReply();
         assert.equal(await failed.count(), 0);
-        const fullWeb = reply.locator("button.resource-chip").first();
+        const card = reply.locator(".web-artifact-card");
+        const fullWeb = card.getByRole("button", {name: /^打开预览：/});
         await fullWeb.waitFor();
+        assert.equal(await card.count(), 1, "作品入口不可重复");
+        assert(!(await card.getByRole("heading").innerText()).match(/\.html?$/i), "标题不应带文件后缀");
         assert.equal(await reply.locator("iframe").count(), 0, "完整站点点击前不能运行内嵌页面");
         const preview = page.locator("aside.resource-panel");
         assert.equal(await preview.count(), 0, "不能自动打开右栏");
-        await fullWeb.click();
+        const desktop = await card.boundingBox();
+        assert(desktop.width >= 420 && desktop.width <= 480, "桌面作品卡应紧凑");
+        if (evidence) {
+          fs.mkdirSync(evidence, {recursive: true});
+          await page.screenshot({path: path.join(evidence, "web-card-desktop.png")});
+        }
+        await page.setViewportSize({width:390, height:845});
+        await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
+        const narrow = await card.boundingBox();
+        assert(narrow.width < desktop.width && narrow.x >= 0 && narrow.x + narrow.width <= 390,
+          "窄窗作品卡不可溢出");
+        if (evidence) await page.screenshot({path: path.join(evidence, "web-card-narrow-dark.png")});
+        await fullWeb.focus();
+        await fullWeb.press("Enter");
         const iframe = preview.locator("iframe");
         await iframe.waitFor();
         assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");

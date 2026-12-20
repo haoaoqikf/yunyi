@@ -41,6 +41,7 @@
   pointer-events: auto;
 }
 .visual-reply:has(.web-fit-fallback) {
+  overflow: visible;
   display: block;
   border: 0;
   background: none;
@@ -109,4 +110,67 @@
 }
 .scene-divider:is(:hover,:focus-visible,:active) {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Match the reading cards without glass blur or viewport-wide rules. */
+.web-artifact-card {
+  box-sizing: border-box;
+  inline-size: min(100%, 450px);
+  min-inline-size: 0;
+  margin-block: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--figure-line);
+  border-radius: var(--radius-2);
+  background: var(--figure-material);
+  box-shadow: inset 0 1px var(--figure-edge), var(--figure-shadow);
+}
+.web-artifact-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.web-artifact-icon {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  flex: none;
+  border-radius: var(--radius-1);
+  background: var(--brand-plaque);
+  color: var(--brand-ink);
+}
+.web-artifact-identity { flex: 1 1 6rem; min-inline-size: 0; }
+.web-artifact-identity h2 {
+  margin: 0;
+  color: var(--ink);
+  font: var(--text-value-label) var(--font-ui);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.web-artifact-kind { color: var(--muted); font: var(--text-meta) var(--font-ui); }
+.web-artifact-open {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  margin-inline-start: auto;
+  min-block-size: 34px;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--figure-line);
+  border-radius: var(--radius-1);
+  background: var(--selected-surface);
+  color: var(--ink);
+  font: var(--text-ui) var(--font-ui);
+  font-weight: 600;
+  cursor: pointer;
+}
+.web-artifact-open:hover { background: var(--fill); }
+.web-artifact-summary { margin: var(--space-2) 0 0; color: var(--muted); font: var(--text-ui) var(--font-ui); }
+.visual-reply > :is(.web-artifact-summary, .visual-notes) { margin-inline: var(--space-4); }
+.web-artifact-card .visual-notes { border-block-start: 1px solid var(--figure-line); }
+.web-artifact-card .visual-notes .markdown { overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  .web-artifact-card, .web-artifact-open { border-color: ButtonText; }
 }

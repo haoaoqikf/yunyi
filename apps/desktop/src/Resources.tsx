@@ -1,6 +1,6 @@
 import { Button } from "./design-system/components/Button";
-import { createContext, lazy, Suspense, useContext, useState } from "react";
-import { Code, File, FileText, Globe, Image as ImageIcon, Maximize2, Play } from "lucide-react";
+import { createContext, lazy, Suspense, useContext, useState, type ReactNode } from "react";
+import { ArrowUpRight, Code, File, FileText, Globe, Image as ImageIcon, Maximize2, Play } from "lucide-react";
 import type { ResourceReference } from "./client";
 import { parseResourceHref, resourceKey, useResourceUrl } from "./resource";
 import { useVideoPosition } from "./useVideoPosition";
@@ -71,10 +71,9 @@ export function ResourceThumb({ resource, onOpen }: {
   );
 }
 
-export function ResourceChip({ resource, onOpen, wide = false, paragraph }: {
+export function ResourceChip({ resource, onOpen, paragraph }: {
   resource: ResourceReference;
   onOpen: OpenResource;
-  wide?: boolean;
   paragraph?: number;
 }) {
   return (
@@ -82,12 +81,52 @@ export function ResourceChip({ resource, onOpen, wide = false, paragraph }: {
       onClick={() => onOpen(resource)}>
       <KindIcon kind={resource.kind} />
       <span>{resource.name}{paragraph ? ` · 第 ${paragraph} 段` : ""}</span>
-      <small>{wide ? "打开完整预览" : resourceKindLabel(resource)}</small>
+      <small>{resourceKindLabel(resource)}</small>
     </Button>
   );
 }
 
+export function WebArtifactCard({resource,onOpen,summary,notes}: {
+  resource: ResourceReference; onOpen: OpenResource; summary?: string; notes?: ReactNode;
+}) {
+  const active = useContext(ActiveResourcePreview) === resourceKey(resource);
+  const title = resource.name.replace(/\.html?$/i,"").trim() || resource.name;
+  return <section className="web-artifact-card" aria-label={title}>
+    <div className="web-artifact-head">
+      <span className="web-artifact-icon"><KindIcon kind="web" /></span>
+      <div className="web-artifact-identity">
+        <h2 title={resource.name}>{title}</h2>
+        <span className="web-artifact-kind">交互网页</span>
+      </div>
+      <Button variant="bare" className="web-artifact-open" data-preview-trigger={resourceKey(resource)}
+        onClick={() => onOpen(resource)} aria-label={`${active ? "已展开预览" : "打开预览"}：${title}`}>
+        {active ? "已展开" : "打开预览"}<ArrowUpRight size={14} aria-hidden="true" />
+      </Button>
+    </div>
+    {summary && <p className="web-artifact-summary" data-message-copy-body>{summary}</p>}
+    {notes}
+  </section>;
+}
+
 const resourceLink = /!?\[(?:\\.|[^\]\\\n])*\]\((resource:[^)\s]+)\)/g;
+
+/** A single delivered web artifact leads its reply; inline citations stay in the prose. */
+export function standaloneWebArtifact(resources: ResourceReference[], body: string) {
+  const web = resources.filter(ref => ref.kind === "web" && !ref.inline_visual);
+  if (web.length !== 1) return undefined;
+  const ref = web[0];
+  const links = [...body.matchAll(resourceLink)].filter(([,href]) => {
+    const parsed = parseResourceHref(href);
+    return parsed && !parsed.paragraph && `${parsed.id}/${parsed.version}` === resourceKey(ref);
+  });
+  return links.every(match => {
+    const start = match.index;
+    const end = start + match[0].length;
+    const lineStart = body.lastIndexOf("\n",start - 1) + 1;
+    const lineEnd = body.indexOf("\n",end);
+    return !body.slice(lineStart,start).trim() && !body.slice(end,lineEnd === -1 ? undefined : lineEnd).trim();
+  }) ? ref : undefined;
+}
 
 /** Markdown 正文和说明共用去重结果，附件尾部也使用同一资源版本键。 */
 export function uniqueResourceLinks(body: string, seen: Set<string>) {
@@ -204,22 +243,25 @@ function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: Op
   );
 }
 
-export function VisualReply({ resource, onOpen }: {
+export function VisualReply({ resource, onOpen, summary, notes }: {
   resource: ResourceReference;
   onOpen: OpenResource;
+  summary?: string;
+  notes?: ReactNode;
 }) {
   const active = useContext(ActiveResourcePreview) === resourceKey(resource);
-  return active ? <ResourcePreviewLink resource={resource} onOpen={onOpen} /> :
-    <WebMedia resource={resource} onOpen={onOpen} />;
+  return active ? <WebArtifactCard resource={resource} onOpen={onOpen} summary={summary} notes={notes} /> :
+    <WebMedia resource={resource} onOpen={onOpen} summary={summary} notes={notes} />;
 }
 
-function WebMedia({resource, onOpen}: {resource: ResourceReference; onOpen: OpenResource}) {
+function WebMedia({resource, onOpen, summary, notes}: {resource: ResourceReference; onOpen: OpenResource; summary?: string; notes?: ReactNode}) {
   const [attempt, setAttempt] = useState(0);
   return (
     <section className="visual-reply" aria-label="交互演示">
       <Suspense fallback={<div className="visual-loading" role="status">正在加载预览…</div>}>
         <VisualWebView key={attempt} resource={resource} inline onRetry={() => setAttempt(attempt + 1)}
-          fallback={<ResourceChip resource={resource} onOpen={onOpen} wide />}
+          fallback={<WebArtifactCard resource={resource} onOpen={onOpen} summary={summary} notes={notes} />}
+          footer={<>{summary && <p className="web-artifact-summary" data-message-copy-body>{summary}</p>}{notes}</>}
           expand={<Button variant="bare" className="visual-expand" data-preview-trigger={resourceKey(resource)} type="button" onClick={() => onOpen(resource)}
             aria-label="展开演示" title="展开演示"><Maximize2 size={16} aria-hidden="true" /></Button>}
         />

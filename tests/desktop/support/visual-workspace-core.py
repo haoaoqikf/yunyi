@@ -268,6 +268,13 @@ def batch_response(request):
             request_text = str(messages[matching].get("content", ""))
             # Context can include an earlier case inside the same user field.
             probes = (
+                ("作品卡过宽验收", [
+                    {"kind":"tool", "name":"create_web_artifact", "args":{
+                        "name":"复利效应.html", "inline_visual":True,
+                        "html":'<html lang="zh"><head><title>复利效应</title></head><body><main style="width:1450px"><h1>复利效应</h1><label>年化收益率<input type="range"></label></main></body></html>',
+                    }},
+                    {"kind":"text","text":"调节年化收益率，观察长期复利效果。"},
+                ]),
                 ("语义排版验收：同口径与解释", semantic_comparison()),
                 ("补读验收来源", [{"kind":"text","text":
                     f"初始核对：样本数值为 70。来源：<{RECHECK_OK}>。另一份尚未读到。"}]),

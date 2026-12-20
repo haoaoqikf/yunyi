@@ -19,8 +19,14 @@ async function requireNoPermission(page) {
   assert.equal(await forbidden(page).count(), 0, "常规操作不应弹工作目录或再次授权");
 }
 async function showWeb(page, expectedAfterInput) {
-  const card = page.locator("article", { hasText: "网页已生成，可以预览。" });
-  await card.getByRole("button", { name: /delivery.html/ }).click();
+  const card = page.locator(".web-artifact-card").filter({has:page.getByRole("button",{name:"打开预览：delivery",exact:true})});
+  const notes = card.locator(".visual-notes > .disclosure-trigger");
+  await notes.waitFor();
+  assert.equal(await notes.getAttribute("aria-expanded"),"false");
+  await notes.click();
+  await card.getByText("网页已生成，可以预览。",{exact:true}).waitFor();
+  await notes.click();
+  await card.getByRole("button",{name:"打开预览：delivery",exact:true}).click();
   const pane = page.getByRole("complementary", { name: "delivery.html 资源面板" });
   const frame = pane.frameLocator("iframe");
   await frame.getByRole("heading", { name: "交付验收网页" }).waitFor();
@@ -38,13 +44,13 @@ async function send(page, text) {
   await input.press("Enter");
 }
 async function showVisual(page) {
-  const reply = page.locator("article[data-author=assistant]", { hasText: "查看说明" })
+  const reply = page.locator("article[data-author=assistant]", { hasText: "可以拖动滑杆查看电压变化。" })
     .filter({ has: page.getByRole("region", { name: "交互演示", exact: true }) });
   const inline = reply.getByRole("region", { name: "交互演示", exact: true });
   const iframe = inline.locator("iframe");
   await iframe.waitFor();
   assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
-  assert.equal(await reply.locator(".visual-notes[data-state=open]").count(), 0);
+  assert.equal(await reply.locator(".visual-notes").count(), 0);
   const frame = inline.frameLocator("iframe");
   const voltage = frame.locator("#voltage");
   await voltage.waitFor();

@@ -33,7 +33,7 @@ import type {
 } from "./client";
 import "./web-evidence.css";
 import { allowUrl, findResource, parseResourceHref, resourceKey } from "./resource";
-import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, uniqueResourceLinks, type OpenResource } from "./Resources";
+import { InlineVideo, MessageResources, ResourceImage, ResourceChip, VisualReply, WebArtifactCard, standaloneWebArtifact, uniqueResourceLinks, type OpenResource } from "./Resources";
 import { jumpToTextParagraph } from "./viewState";
 import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
@@ -359,7 +359,8 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   onOpen: OpenResource;
 }) {
   const [objectFilters,setObjectFilters] = useState<ReadonlyMap<string,string>>(new Map());
-  const visual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
+  const inlineVisual = resources.find(({ kind, inline_visual }) => kind === "web" && inline_visual);
+  const visual = assistant ? inlineVisual ?? (!unfinished ? standaloneWebArtifact(resources,body) : undefined) : undefined;
   const initialLinks = visual ? [resourceKey(visual)] : [];
   const seenLinks = new Set(initialLinks);
   const clean = (text: string) => assistant ? uniqueResourceLinks(text, seenLinks) : text;
@@ -503,11 +504,15 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         part={quarters && plan?.includes(part.title) ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)} selectedSeries={sharedSelections.get(index)}/> : null),
     ]}
   </>;
+  const prose = content.trim();
+  const summary = visual && !parts.length && prose.length <= 90 &&
+    /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
+  const notes = !summary && (prose || parts.length > 0)
+    ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
   return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined}>
-    {visual ? <>
-      <VisualReply key={`resource:${visual.id}/${visual.version}`} resource={visual} onOpen={onOpen}/>
-      {(content.trim() || parts.length > 0) && <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure>}
-    </> : unified}
+    {visual ? (inlineVisual
+      ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
+      : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}
     {others}
   </div>;
 });

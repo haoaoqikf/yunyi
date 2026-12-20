@@ -701,7 +701,7 @@ async function visualWorkspace(page, data) {
   const preserved = await existing.evaluate(el => el.isConnected && el.querySelector("table")?.textContent?.includes("170"));
   assert(preserved,"打开资料并放大主图时，图表实例及其展开数据保留");
   console.log("PASS 语义主次、宽窄对齐、放大加资料与图表状态保留");
-  const sourcePreview = page.locator("aside.resource-panel").getByRole("button",{name:"关闭",exact:true});
+  const sourcePreview = page.locator("aside.resource-panel[data-web]:visible").getByRole("button",{name:"收起",exact:true});
   if (await sourcePreview.count()) await sourcePreview.click();
   await editor.fill("同时读取以下两个公开网址。\n补读验收来源： https://good.example/report\n资料乙： https://late.example/report");
   await editor.press("Enter");
@@ -719,6 +719,27 @@ async function visualWorkspace(page, data) {
   assert.equal(await result.locator(".body").first().textContent(),before);
   await shot("14-原位补读.png");
   console.log("PASS 单独补读暂时超时的已指定来源，原回答不重写");
+
+  await editor.fill("作品卡过宽验收：创建一个名为复利效应的网页演示。");
+  await editor.press("Enter");
+  const web = reading.locator(".web-fit-fallback .web-artifact-card");
+  const open = web.getByRole("button",{name:"打开预览：复利效应",exact:true});
+  await open.waitFor();
+  await web.getByText("调节年化收益率，观察长期复利效果。",{exact:true}).waitFor();
+  assert.equal(await web.getByRole("button",{name:"查看说明"}).count(),0,"一句作品说明直接显示");
+  assert.equal(await reading.locator(".visual-reply iframe").count(),0,"降级后不遗留 iframe");
+  const dismiss = page.getByRole("button",{name:"关闭发现提示",exact:true});
+  if (await dismiss.isVisible()) await dismiss.click();
+  await shot("15-复利效应-作品卡.png");
+  await open.press("Enter");
+  const panel = page.locator('aside.resource-panel[aria-label="复利效应.html 资源面板"]');
+  const iframe = panel.locator("iframe");
+  await iframe.waitFor();
+  assert.equal(await iframe.getAttribute("sandbox"),"allow-scripts");
+  await panel.frameLocator("iframe").getByRole("slider").waitFor();
+  await panel.getByRole("button",{name:"收起",exact:true}).click();
+  await open.waitFor();
+  console.log("PASS 过宽网页降级成作品卡，说明保留，键盘打开应用内预览并返回");
 
 
 }

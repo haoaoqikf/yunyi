@@ -290,12 +290,13 @@ function validDimension(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1_000_000;
 }
 
-export function WebView({ resource, onRetry, inline = false, fallback, expand }: {
+export function WebView({ resource, onRetry, inline = false, fallback, expand, footer }: {
   resource: ResourceReference;
   onRetry: () => void;
   inline?: boolean;
   fallback?: ReactNode;
   expand?: ReactNode;
+  footer?: ReactNode;
 }) {
   const { text, error } = useResourceText(resource);
   const [source, setSource] = useState(false);
@@ -393,12 +394,12 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand }:
       });
     }, 1800);
   }
-  if (error) return <Failure text={error} onRetry={onRetry} retryLabel="重新加载预览" />;
-  if (text === undefined) return <Loading text="正在加载预览…" />;
+  if (error) return <><Failure text={error} onRetry={onRetry} retryLabel="重新加载预览" />{footer}</>;
+  if (text === undefined) return <><Loading text="正在加载预览…" />{footer}</>;
   if (inline && fit === "wide")
     return <div ref={fitContainer} className="web-view web-fit-fallback">{fallback}</div>;
   const checking = inline && fit === "checking";
-  return (
+  return (<>
     <div ref={fitContainer} className={checking ? "web-view web-fit-checking" : "web-view"}>
       {checking && <span className="web-fit-status" role="status">正在加载预览…</span>}
       {inline && <div className="visual-tools">{!checking && expand}</div>}
@@ -422,7 +423,8 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand }:
         />
       )}
     </div>
-  );
+    {footer}
+  </>);
 }
 
 function TextView({ resource, onRetry, markdown }: {
