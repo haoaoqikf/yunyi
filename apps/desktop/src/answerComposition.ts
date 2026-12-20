@@ -35,6 +35,24 @@ export function figureAnnotation(part: ReplyComponent, annotation?: FigureAnnota
   return annotation;
 }
 
+/** Tall one-lane flows should keep a brief explanation close instead of
+ * carving out a sidebar that is mostly empty. Never estimate dense widths
+ * from height or shrink an intricate drawing to make room for a note. */
+export function diagramNarrationPlacement(part: ReplyComponent | undefined, explanation: string) {
+  const layout = part?.layout;
+  if (layout?.type !== "diagram" || !explanation.trim() || reportPlotSpace(layout) === "wide") return;
+  if (layout.kind !== "flow" || layout.direction === "right" || (layout.flowLanes ?? 1) > 1) return;
+  const incoming = new Map<string,number>();
+  const outgoing = new Map<string,number>();
+  for (const {from,to} of layout.edges) {
+    incoming.set(to,(incoming.get(to) ?? 0) + 1);
+    outgoing.set(from,(outgoing.get(from) ?? 0) + 1);
+  }
+  if ([...incoming.values(),...outgoing.values()].some(degree=>degree>1)) return;
+  const count = Array.from(explanation.replace(/\s+/gu,"")).length;
+  return layout.nodes.length >= 4 && count <= 88 ? "compact" : "slim";
+}
+
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
   gallery?: boolean; edits?: FigureLayoutEdits; linked?: Set<number>; resourceFocus?: boolean;

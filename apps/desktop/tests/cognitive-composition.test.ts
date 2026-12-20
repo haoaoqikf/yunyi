@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { composeAnswer, figureAnnotation } from "../src/answerComposition";
+import { diagramNarrationPlacement, composeAnswer, figureAnnotation } from "../src/answerComposition";
 import { reportPlotSpace } from "../src/openui/figureAnchors";
 import type { ReplyComponent } from "../src/client";
 
@@ -36,4 +36,13 @@ it("only attaches annotations to an existing validated node or observed finite c
   }};
   expect(figureAnnotation(bars,{series:"收入",category:"甲",text:"实际零值"})).toBeTruthy();
   expect(figureAnnotation(bars,{series:"收入",category:"乙",text:"没有值"})).toBeUndefined();
+});
+
+it("keeps a brief note in a tall flow's module, lets substantive explanation use columns",()=>{
+  const chain={...diagram,layout:{type:"diagram",kind:"flow",direction:"down",
+    nodes:Array.from({length:5},(_,i)=>({id:`n${i}`,label:`阶段${i}`})),
+    edges:Array.from({length:4},(_,i)=>({from:`n${i}`,to:`n${i+1}`}))}} satisfies ReplyComponent;
+  expect(diagramNarrationPlacement(chain,"只需一条注释。")).toBe("compact");
+  expect(diagramNarrationPlacement(chain,"这是足够长的解读。".repeat(15))).toBe("slim");
+  expect(diagramNarrationPlacement({...chain,layout:{...chain.layout,direction:"right"}},"短注")).toBeUndefined();
 });

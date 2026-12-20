@@ -41,7 +41,7 @@ import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
 import { hasLongBarLabels } from "./design-system/charts/horizontalBarLabels";
 import { reportPlotSpace, type FigureAnchor } from "./openui/figureAnchors";
-import { composeAnswer, sharedBarLegend, type AnswerSlot, type FigureScale } from "./answerComposition";
+import { diagramNarrationPlacement, composeAnswer, sharedBarLegend, type AnswerSlot, type FigureScale } from "./answerComposition";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -247,7 +247,7 @@ const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false,
     : text, [text, unfinished]);
   const context = useMemo(() => ({ source, onOpen, resources, unfinished }), [source, onOpen, resources, unfinished]);
   return (
-    <div className={formatted ? "body markdown" : "body"} data-message-copy-body data-answer-chapter={chapter || undefined}>
+    <div className={formatted ? "body markdown" : "body"} data-message-copy-body data-answer-surface="open" data-answer-chapter={chapter || undefined}>
       {formatted ? (
         <ReplyMarkdownContext.Provider value={context}>
           <Markdown skipHtml urlTransform={allowUrl} remarkPlugins={markdownPlugins} components={components}>
@@ -390,7 +390,8 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   const composition = composeAnswer({body,parts,plan,pending:Boolean(pending),unfinished,
     edits, linked:linkedBlocks, resourceFocus:Boolean(visual), gallery:figureGallery});
   const destinations = new Map<number, HTMLDivElement>();
-  const expanded = mainWorkspace && composition.wideRail && !visual;
+  const documentLayout = mainWorkspace && !visual;
+  const expanded = documentLayout && (composition.wideRail || composition.hasEvidence);
   const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
   const isCompound = (part: ReplyComponent) => ["vstack","grid","row","group"].includes(part.layout.type);
   const cellStyle = (placement: CompositionCell) => ({
@@ -447,7 +448,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         ? focusViewportRoles(placements,slots.map(slot=>slot.title)) : undefined;
       const support = viewportRoles && slots[1];
       const metric = support ? focusEvidenceValue(support.block === undefined ? undefined : parts[support.block]) : undefined;
-      return [...text,<div key={key} className="reply-section-figures" data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
+      return [...text,<div key={key} className="reply-section-figures" data-answer-surface={documentLayout ? "light" : undefined} data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
         role="group" aria-label="分析构图">
         {placements.map(cell => {
           if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>
@@ -484,6 +485,11 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const actual = peerRemainder ? "pair" : (value === "compare" && !paired) || (value === "pair" && !pair) || (value === "lead" && !feature)
         || (value === "support" && !support) || (value === "overview" && !overview) || (value === "canvas" && !canvas)
         ? "reading" : value;
+      const singleton = group.length === 1 && group[0].block !== undefined ? parts[group[0].block] : undefined;
+      const diagramPlacement = documentLayout && feature && !edited
+        ? diagramNarrationPlacement(singleton,[note?.takeaway,note?.note,
+            arranged ? body.slice(arranged.start,arranged.end) : undefined,
+            inlineExplanation ? prose : undefined].filter(Boolean).join(" ")) : undefined;
       const shared = paired && group.every(slot=>slot.block !== undefined && reportPlotSpace(parts[slot.block].layout) !== "wide")
         ? sharedBarLegend(group,parts) : undefined;
       const filterKey = shared && !unfinished && group.every(slot => {
@@ -499,7 +505,8 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
       const sizing = explicitGallery ? "grid" : mainWorkspace && !edited ? adaptive : undefined;
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
-        data-adaptive={sizing}
+        data-answer-surface={documentLayout ? feature || group.length > 1 || context ? "light" : "card" : undefined}
+        data-adaptive={sizing} data-diagram-narration={diagramPlacement}
         data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
         data-figure-share={support || feature ? share : undefined}
@@ -545,7 +552,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <div className="reply-result" data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
+  return <div className="reply-result" data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-document={documentLayout || undefined} data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}

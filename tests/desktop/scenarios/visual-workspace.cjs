@@ -88,6 +88,7 @@ async function chartReadoutReturn(page, editor, reading, shot) {
 async function visualWorkspace(page, data) {
   if (process.env.YUNYI_SPATIAL_COMPOSITION_ONLY === "1") return require("./spatial-composition.cjs").spatialComposition(page);
   if (process.env.YUNYI_LAYOUT_SKELETONS_ONLY === "1") return require("./spatial-composition.cjs").layoutSkeletons(page);
+  if (process.env.YUNYI_ANSWER_DOCUMENT === "1") return require("./answer-document.cjs").answerDocument(page);
   if (process.env.YUNYI_COGNITIVE_COMPOSITION === "1") return require("./cognitive-composition.cjs").cognitiveComposition(page);
   if (process.env.YUNYI_VIEWPORT_FOCUS === "1") return require("./viewport-focus.cjs").viewportFocus(page);
   if (process.env.YUNYI_SPATIAL_CANVAS_ONLY === "1") return require("./spatial-canvas.cjs").spatialCanvas(page);

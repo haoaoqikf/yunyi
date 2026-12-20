@@ -16,7 +16,7 @@ exports.cognitiveComposition = async(page) => {
   const result=page.getByRole("region",{name:"当前回答",exact:true});
   const unit=result.locator('[data-feature][data-figure-layout="lead"]');
   const diagram=unit.getByRole("figure",{name:"虚构知识库的执行回路"});
-  const note=unit.getByText("复用降低重复操作，旧流程迁移时需补回历史记录。",{exact:true});
+  const note=unit.getByText(/^复用降低重复操作，旧流程迁移时需补回历史记录。/);
   await note.waitFor();
   await result.getByRole("heading",{name:"完整分析",exact:true}).waitFor();
   const anchor=diagram.locator('[data-diagram-node="reuse"]');

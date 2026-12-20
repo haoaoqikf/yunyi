@@ -2519,12 +2519,106 @@ tr.selectable:focus-visible {
 
 .acp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 
-/* A semantic canvas keeps the conclusion and its evidence in the first scene. */
-.reply-result[data-spatial-page] > :is(.body,.reply-spatial-brief) {
-  inline-size: 100%;
-  max-inline-size: var(--content-width);
-  margin-inline: auto;
+/* One 12-column document rail for opening, evidence and follow-up reading.
+   Surface paint is a pseudoelement only: no mode alters inset or track math. */
+.reply-result[data-answer-document] {
+  --answer-inset: var(--figure-inset);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(12,minmax(0,1fr));
+  align-items: start;
+  padding-block: var(--space-2);
 }
+.reply-result[data-answer-document] .reply-section-figures[data-answer-surface] {
+  position: relative;
+  isolation: isolate;
+}
+.reply-result[data-answer-document] [data-answer-surface]:is([data-answer-surface="light"],[data-answer-surface="card"])::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--figure-radius);
+  content: "";
+}
+.reply-result[data-answer-document] [data-answer-surface="light"]::before {
+  background: color-mix(in srgb,var(--figure-surface) 27%,transparent);
+  box-shadow: inset 0 0 0 1px var(--group-divider);
+}
+.reply-result[data-answer-document] [data-answer-surface="card"]::before {
+  background: var(--figure-material);
+  box-shadow: inset 0 0 0 1px var(--figure-line), inset 0 1px var(--figure-edge), var(--figure-shadow);
+}
+.reply-result[data-answer-document] > * {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+.reply-result[data-answer-document] > :is(.body,.reply-spatial-brief) {
+  inline-size: 100%;
+  margin-inline: 0;
+  max-inline-size: var(--content-width);
+  padding-inline: calc(var(--answer-inset) + 1px);
+}
+.reply-result[data-answer-document] > .reply-spatial-brief .body.markdown > :is(h1,h2,h3,p) {
+  margin-inline: 0;
+  text-align: start;
+}
+.thread > article[data-result="answer"] > .reply-result[data-answer-document] > .reply-section-figures[data-adaptive] {
+  inline-size: 100%;
+  margin-inline: 0;
+}
+.reply-result[data-answer-document] > .reply-section-figures[data-adaptive="single"] {
+  max-inline-size: var(--single-figure-width);
+}
+.reply-result[data-answer-document] .reply-section-figures[data-answer-surface]:not([data-figure-layout="composition"]) {
+  padding-inline: var(--answer-inset);
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.reply-result[data-answer-document] .panel[data-card-subject] .figure-heading {
+  padding-inline-start: 0;
+}
+.reply-result[data-answer-document] > .reply-section-figures[data-figure-layout="composition"] .panel[data-card-subject] {
+  padding-inline: var(--answer-inset);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.reply-result[data-answer-document] > .reply-section-figures[data-figure-layout="composition"] > [data-composition-reading] {
+  padding-inline: calc(var(--answer-inset) + 1px);
+}
+/* A sole compact group and its prose can share one reading-sized document;
+   paired and multi-figure documents continue to use the full evidence rail. */
+.reply-result[data-answer-document]:has(> [data-diagram-narration="compact"]):not(:has(> .reply-section-figures:not([data-diagram-narration="compact"]), > .reply-supplement)) {
+  --report-width: min(var(--figure-available), calc(var(--content-width) + 2 * var(--answer-inset)));
+}
+.reply-result[data-answer-document] > .reply-section-figures[data-diagram-narration="compact"] {
+  max-inline-size: 39rem;
+  align-items: start;
+}
+.reply-section-figures[data-diagram-narration="compact"] > .reply-card-narration {
+  padding-block: 0 var(--space-3);
+  border-block-end: 1px solid var(--group-divider);
+}
+.reply-section-figures[data-diagram-narration="compact"] .flow-canvas { margin-inline-start: 0; }
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-feature][data-diagram-narration="compact"] {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .reply-section-figures[data-feature][data-diagram-narration="compact"] > :is(.reply-chart-slot,.reply-card-narration,.reply-figure-context) {
+    grid-column: 1; grid-row: auto;
+  }
+  .reply-section-figures[data-feature][data-diagram-narration="slim"] {
+    grid-template-columns: minmax(min(18rem,45%),1fr) minmax(0,2fr);
+  }
+}
+@media (forced-colors: active) {
+  .reply-result[data-answer-document] [data-answer-surface="card"]::before { outline: 1px solid CanvasText; }
+}
+
+/* A semantic canvas keeps the conclusion and its evidence in the first scene. */
 .reply-spatial-brief { margin-block: var(--space-5) var(--space-4); }
 .reply-spatial-brief .body.markdown > :is(h1,h2,h3,p) {
   max-inline-size: min(var(--text-content-measure), 40ic);
@@ -2593,12 +2687,6 @@ tr.selectable:focus-visible {
   .reply-section-figures[data-figure-layout="composition"]:is([data-layout-skeleton="focus"],[data-layout-skeleton="comparison"],[data-layout-skeleton="evidence"]):not(:has(> [data-composition-tight])) > * {
     grid-column: var(--composition-column);
     grid-row: var(--composition-row);
-  }
-}
-
-@container result-rail (min-width: 53rem) {
-  .reply-result[data-spatial-page]:has(> [data-layout-skeleton]:not([data-layout-skeleton="reading"])) > .body {
-    margin-inline-start: 0;
   }
 }
 

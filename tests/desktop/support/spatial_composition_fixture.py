@@ -124,7 +124,7 @@ def cognitive_composition_probes():
         },
     }
     descriptor = {"figures": [title], "relation": "explain", "takeaway": "工具记录形成反馈回路",
-                  "note": "复用降低重复操作，旧流程迁移时需补回历史记录。",
+                  "note": "复用降低重复操作，旧流程迁移时需补回历史记录。只有记录采用统一字段、运行环境和权限一致时，后续步骤才能直接使用原结果。没有导出能力时，迁移既要核对记录也要逐条检查工具的运行入口、环境变量与权限，避免单凭历史轨迹推断步骤都能原样复现。",
                   "annotations": [{"figure": title, "node": "reuse", "text": "同一输入只需处理一次"}]}
     typed = {"kind": "tool", "name": "deliver_flowchart", "args": {
         "body": "先看工具价值如何累积。", "title": title, "explanation": {
@@ -141,3 +141,19 @@ def cognitive_composition_probes():
                                  "explanation": {"takeaway": "直接绑定工具图", "note": "自动保留本图语义。"}}}
     yield "通用挂图语义验收", [generic, {"kind": "text", "text": "另见虚构例子的补充说明。"}]
     yield "认知单元无声明图", [figure, {"kind": "text", "text": "这段话没有引用图名。"}]
+
+
+def answer_document_probes():
+    title = "产品从想法到交付"
+    stages = ["收集需求", "验证选择", "制定执行计划", "交付测试", "复盘决定"]
+    nodes = [{"id": f"n{index}", "label": stage, "shape": "process", "rank": index, "lane": 0}
+             for index, stage in enumerate(stages)]
+    edges = [{"source": f"n{index}", "target": f"n{index + 1}"} for index in range(len(nodes) - 1)]
+    flow = {"kind": "tool", "name": "deliver_flowchart", "args": {
+        "body": "先验证方向，再进入交付。", "title": title,
+        "explanation": {"takeaway": "每个关口只做一次决策", "note": "复盘检验证据并记录下一轮的取舍。"},
+        "lanes": 1, "nodes": nodes, "edges": edges,
+        "tail": "## 详细分析\n\n这个示范把项目推进拆成五个可验证的阶段。真正的风险在交付前能否获得有效反馈，而不仅是任务表上的完成状态。每次进入下一阶段前应保留证据、反馈与负责人。"}}
+    yield "统一容器短解读", [flow]
+    yield "统一容器独立流程图", [{**flow, "args": {**flow["args"], "body": "", "explanation": None, "tail": ""}}]
+    yield "统一容器纯文字", [{"kind": "text", "text": "## 透明正文\n\n连续文字依然按原顺序阅读，不需要额外卡片。"}]
