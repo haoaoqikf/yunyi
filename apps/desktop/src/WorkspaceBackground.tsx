@@ -3,6 +3,7 @@ import { call, errorText, type BackgroundDetail, type BackgroundTask } from "./c
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 import "./workspace-history.css";
+import "./workspace-background.css";
 
 export function backgroundBoardIntent(text: string) {
   return /^(?:请(?:帮我)?|帮我|给我)?\s*(?:(?:打开|显示|查看|看看|看一下)\s*(?:我的|当前的|当前)?\s*(?:后台任务(?:列表|工作台)?|定时任务|持续观察)|(?:我)?(?:现在)?在盯什么|(?:我)?(?:现在)?有(?:哪些|什么)后台任务)$/
@@ -12,10 +13,14 @@ export function backgroundBoardIntent(text: string) {
 const displayTime = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
 });
-function time(value?: string | null) {
-  if (!value) return "";
+function parsedTime(value?: string | null) {
+  if (!value) return undefined;
   const date = new Date(/^\d{4}-\d\d-\d\d \d/.test(value) ? value.replace(" ", "T") + "Z" : value);
-  return Number.isFinite(date.getTime()) ? displayTime.format(date) : "";
+  return Number.isFinite(date.getTime()) ? date : undefined;
+}
+function time(value?: string | null) {
+  const date = parsedTime(value);
+  return date ? displayTime.format(date) : "";
 }
 
 function plan({ schedule }: BackgroundTask) {
@@ -175,23 +180,30 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
                 {online && <Button type="button" variant="quiet" onClick={() => { setReadError(""); setRequest(value => value + 1); }}>重试读取</Button>}
               </p>}
               {open && (!current ? !readError && <p role="status">{online ? "正在读取…" : "重新连接后可查看运行记录。"}</p> : <>
-                <h4>最近运行</h4>
-                {current.runs.length ? <ul aria-label="最近运行">{current.runs.map(run => <li key={run.id}>
-                  <div className="workspace-task-info"><strong>{run.state}</strong>
-                    <small>{time(run.finished ?? run.started)}{run.diagnostic && ` · ${run.diagnostic}`}</small>
-                    <RunReport raw={run.result} /></div>
-                </li>)}</ul> : <p>还没有运行记录。</p>}
+                <h4 className="background-record-title">最近运行</h4>
+                {current.runs.length ? <ul className="background-run-list" aria-label="最近运行">{current.runs.map(run => {
+                  const recordedAt = parsedTime(run.finished ?? run.started);
+                  const failed = ["失败", "中断", "超时"].includes(run.state);
+                  return <li key={run.id} className="background-run-record">
+                    <div className="background-run-meta">
+                      <strong data-state={failed ? "failed" : undefined}>{run.state}</strong>
+                      {recordedAt && <time dateTime={recordedAt.toISOString()}>{displayTime.format(recordedAt)}</time>}
+                    </div>
+                    {run.diagnostic && <p className="background-run-diagnostic">{run.diagnostic}</p>}
+                    <RunReport raw={run.result} />
+                  </li>;
+                })}</ul> : <p>还没有运行记录。</p>}
                 {current.observations.length > 0 && <><h4>观察结果</h4><ul aria-label="观察记录">{current.observations.map(event =>
                   <li key={`${event.source}:${event.id}`}>
                     <div className="workspace-task-info"><strong>{observationLabel[event.disposition] ?? "观察结果"}</strong>
                       <small>{time(event.time)} · {facts(event)}</small></div>
                     {event.message !== null && <Button variant="quiet" onClick={() => onReply(event.message!)}>查看这次结果</Button>}
                   </li>)}</ul></>}
-                <div className="workspace-task-actions">
-                  {task.source !== null && <Button variant="quiet" onClick={() => onReply(task.source!)}>查看规则</Button>}
-                  {task.state !== "已停止" && <Button variant="quiet" disabled={disabled || Boolean(readError)}
+                {(task.source !== null || task.state !== "已停止") && <div className="background-record-actions">
+                  {task.source !== null && <Button variant="quiet" className="background-rule-action" onClick={() => onReply(task.source!)}>查看规则</Button>}
+                  {task.state !== "已停止" && <Button variant="quiet" className="background-stop-action" disabled={disabled || Boolean(readError)}
                     onClick={() => void act(task, "stop")}>停止计划</Button>}
-                </div>
+                </div>}
               </>)}
             </Disclosure>
           </article>;
