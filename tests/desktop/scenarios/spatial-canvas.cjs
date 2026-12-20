@@ -21,6 +21,17 @@ async function spatialCanvas(page){
  const canvas=result.locator(".reply-section-figures[data-figure-layout=canvas]");
  await canvas.waitFor();
  assert.equal(await canvas.locator(":scope > .reply-chart-slot").count(),3);
+ // Test the initial view before scrolling for screenshots or keyboard actions.
+ await page.waitForFunction(() => {
+   const thread = document.querySelector('.thread[aria-label="当前回答"]');
+   const briefing = thread?.querySelector('.reply-spatial-brief');
+   const chart = thread?.querySelector('[data-figure-layout="canvas"] .reply-chart-slot');
+   if (!thread || !briefing || !chart) return false;
+   const frame = thread.getBoundingClientRect();
+   const start = briefing.getBoundingClientRect();
+   return start.top >= frame.top - 1 && chart.getBoundingClientRect().top < frame.bottom;
+ }, null, {timeout:5000});
+
  async function bbox(el){return el.boundingBox();}
  async function check(width,height){
    await page.setViewportSize({width,height});

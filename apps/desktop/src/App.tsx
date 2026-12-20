@@ -339,6 +339,7 @@ export default function App() {
   const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
+  const presentedCanvases = useRef(new WeakSet<Element>());
   const conversationEntry = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const decisionPending = modals.length > 0 || (data.surfaces ?? []).some(requiresDecision);
@@ -842,15 +843,23 @@ export default function App() {
   }, [anchor, anchorVisible, panel, focusedPreview]);
   const lastMessage = data.messages.at(-1);
   const followOutput = useCallback(() => {
-    if (
-      panel === "对话" &&
-      anchor === null &&
-      followTail.current &&
-      thread.current &&
-      !thread.current.closest("[hidden]")
-    )
-      thread.current.scrollTop = thread.current.scrollHeight;
-  }, [anchor, panel]);
+    const view = thread.current;
+    if (panel !== "对话" || anchor !== null || !view || view.closest("[hidden]")) return;
+    const answer = !transcript && view.querySelector(':scope > article[data-result="answer"]:last-of-type');
+    const canvas = answer && answer.querySelector(':scope > [data-spatial-page]');
+    if (canvas && !presentedCanvases.current.has(canvas)) {
+      presentedCanvases.current.add(canvas);
+      // A canvas has an opening view. Growing detail must not make it open
+      // showing references. A reader who already scrolled owns the position.
+      if (followTail.current) {
+        followTail.current = false;
+        view.scrollTop += canvas.getBoundingClientRect().top - view.getBoundingClientRect().top;
+      }
+      return;
+    }
+    if (canvas && answer && answer.getAttribute("data-status") === "生成中") return;
+    if (followTail.current) view.scrollTop = view.scrollHeight;
+  }, [anchor, panel, transcript]);
   useLayoutEffect(() => {
     if (panel !== "对话" || focusedPreview || !thread.current || thread.current.closest("[hidden]")) return;
     const saved = restoreScroll.current;
