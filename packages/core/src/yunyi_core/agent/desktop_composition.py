@@ -87,10 +87,10 @@ def checked_placements(placements, titles, *, reading):
 
 
 DESKTOP_COMPOSITION_GUIDANCE = (
-    "\n桌面布局按阅读目的选 section.skeleton：reading 开放顺读；focus 首图为主体、右侧短解读与辅图；"
+    "\n桌面布局按阅读目的选 section.skeleton：reading 开放顺读；focus 首图是主体，第二图是首选证据，其余图续放下一节；"
     "comparison 同权对照；evidence 左正文、右证据；overview 快扫多个指标、首图最重要；"
     "radial 用简短核心结论居中、两侧给两条独立证据。纯文字直接回答。"
-    "figures 按区域用途填图名。focus/evidence 可用 share=6/7/8 改左侧比例；"
+    "figures 按区域用途填图名。focus 的 summary 和 takeaway 各用一句短句，详细分析放 explanation；focus/evidence 可用 share=6/7/8 改左侧比例；"
     "evidence 把长文写进 explanation；radial 必须有简短 takeaway/note，长分析留在图后。"
     "骨架适合时无需输出行列；仅在确有独特构图要求时使用 relation=composition 与完整 placements 自定义。"
     "短结论先交，在同次生成中先交 sections 后交 charts，不重复提交数据。"

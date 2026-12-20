@@ -87,3 +87,23 @@ def skeleton_probes():
             }} for title, values in figures],
             {"kind": "text", "text": chart_narrative("同一份虚构数据。", [section], titles)},
         ]
+
+
+def viewport_focus_probe():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+
+    figures = [("净利润", [20, 18, 14]), ("现金流", [25, 22, 19]), ("营收", [100, 120, 130])]
+    titles = [title for title, _ in figures]
+    section = ChartNarrativeSection(
+        heading="利润与现金流", skeleton="focus", figures=titles,
+        takeaway="盈利能力减弱，现金流也在下滑。",
+        explanation="营收三年增加 30 亿元，但净利润和现金流各减少了 6 亿元。",
+    )
+    yield "首屏利润样例验证", [
+        *[{"kind":"tool","name":"deliver_visual","args":{
+            "title":title,"report":True,"layout":{"type":"chart","kind":"line",
+                "x":{"label":"年份"},"y":{"label":title,"unit":"亿元"},
+                "categories":["2023","2024","2025"],"series":[{"label":title,"values":values}]},
+        }} for title,values in figures],
+        {"kind":"text","text":chart_narrative("营收增长，利润却连续下滑。",[section],titles)},
+    ]

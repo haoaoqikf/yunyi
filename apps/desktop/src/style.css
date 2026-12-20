@@ -2579,19 +2579,66 @@ tr.selectable:focus-visible {
 }
 
 @container result-rail (min-width: 53rem) {
-  .reply-section-figures[data-layout-skeleton="focus"]:not(:has(> [data-composition-tight])) > :not([data-primary-figure]) .panel-chart {
-    --chart-height: 208px;
-    --common-chart-max-height: 184px;
-  }
-  .reply-section-figures[data-layout-skeleton="focus"]:not(:has(> [data-composition-tight])) > [data-primary-figure] .panel-chart {
-    --chart-height: 450px;
-    --common-chart-max-height: 426px;
-    inline-size: min(100%, 760px);
+  .reply-result[data-spatial-page]:has(> [data-layout-skeleton]:not([data-layout-skeleton="reading"])) > .body {
+    margin-inline-start: 0;
   }
 }
 
+/* Focus uses the measured content-to-composer budget. Grid cells and portal
+   keys remain stable: a complete supporting graph is reflowed, never replaced. */
+.focus-evidence-value { display: none; }
 @container result-rail (min-width: 53rem) {
-  .reply-result[data-spatial-page]:has(> [data-layout-skeleton]:not([data-layout-skeleton="reading"])) > .body {
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) {
+    align-items: start;
+    grid-template-rows: max-content minmax(0, 1fr);
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="main"] {
+    grid-row: 1 / span 2;
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="main"] .panel-chart {
+    --chart-height: var(--focus-main-plot, 300px);
+    --common-chart-max-height: var(--chart-height);
+    inline-size: 100%;
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="support"] .panel-chart {
+    --chart-height: 208px;
+    --common-chart-max-height: 172px;
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role] .annual-chart .plot {
+    height: var(--chart-height);
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="later"] {
+    grid-column: 1 / span 8;
+    grid-row: 3;
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="later"] .panel-chart {
+    inline-size: min(100%, 760px);
     margin-inline-start: 0;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="support"] {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="later"] {
+    grid-column: 7 / span 6;
+    grid-row: 3;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:has(> [data-focus-role="later"]):not(:has(> [data-composition-tight])) > [data-focus-role="support"] {
+    grid-column: 1 / span 6;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="support"] .panel-chart {
+    inline-size: min(100%, 760px);
+    margin-inline-start: 0;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) .focus-evidence-value {
+    display: grid;
+    gap: var(--space-1);
+    margin: var(--space-3) 0 0;
+    color: var(--content-prose);
+  }
+  .focus-evidence-value > strong {
+    color: var(--ink);
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
   }
 }

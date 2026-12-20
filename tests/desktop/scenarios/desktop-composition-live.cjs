@@ -44,7 +44,14 @@ exports.desktopCompositionLive = async (page, timeout) => {
   const profit = geometry.find(g=>/净利/.test(g.title));
   assert(profit,JSON.stringify(geometry));
   if (["explain","focus"].includes(intent)) {
-    assert(geometry.filter(g=>g!==profit).every(g=>profit.width > g.width*1.15 || profit.height > g.height*1.3),JSON.stringify(geometry));
+    if (await canvas.getAttribute("data-viewport-focus") !== null) {
+      const supporting = await canvas.locator('[data-focus-role="support"]').getAttribute("data-chart-slot");
+      const later = await canvas.locator('[data-focus-role="later"]').getAttribute("data-chart-slot");
+      const first = geometry.find(g=>g.title===supporting), next = geometry.find(g=>g.title===later);
+      assert(first && next && profit.width > first.width*1.15 && next.y >= Math.max(first.y + first.height, profit.y + profit.height) - 2,JSON.stringify(geometry));
+    } else {
+      assert(geometry.filter(g=>g!==profit).every(g=>profit.width > g.width*1.15 || profit.height > g.height*1.3),JSON.stringify(geometry));
+    }
     assert.equal(await canvas.locator("[data-composition-reading]").count(),1);
   } else if (["compare","comparison"].includes(intent)) {
     assert(geometry.every(g=>Math.abs(g.y-geometry[0].y)<3 && Math.abs(g.width-geometry[0].width)<3),JSON.stringify(geometry));

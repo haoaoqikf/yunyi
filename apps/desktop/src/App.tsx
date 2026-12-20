@@ -1886,9 +1886,10 @@ export default function App() {
     const tableView = tableContext ? readViewState(tableContext.resource) : undefined;
     // The first submit can happen while the answer lane is still hidden.
     const measured = [mainContent.current, sceneGrid.current].find(lane=>lane?.clientWidth && lane.clientHeight);
+    const focusHeight = Number.parseInt(thread.current?.style.getPropertyValue("--focus-viewport-height") ?? "",10);
     const viewport = {
       width: Math.min(8192, Math.max(1, measured?.clientWidth || window.innerWidth)),
-      height: Math.min(8192, Math.max(1, measured?.clientHeight || window.innerHeight - 96)),
+      height: Math.min(8192, Math.max(1, focusHeight > 0 ? focusHeight : measured?.clientHeight || window.innerHeight - 96)),
     };
     void call<ChatSendResult>("chat.send", {
       text,

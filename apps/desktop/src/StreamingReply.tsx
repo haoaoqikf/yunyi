@@ -1,3 +1,4 @@
+import { focusEvidenceValue, focusViewportRoles } from "./openui/focusViewport";
 import { readingCell, type CompositionCell } from "./openui/compositionPlacement";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { Button } from "./design-system/components/Button";
@@ -396,7 +397,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     "--composition-column": `${placement.col} / span ${placement.span}`,
     "--composition-row": `${placement.row} / span ${placement.rows}`,
   }) as React.CSSProperties;
-  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false, focused = false, placement?: CompositionCell) => {
+  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false, focused = false, placement?: CompositionCell, viewportRole?: "main" | "support" | "later") => {
     const block = slot.block;
     const part = block === undefined ? null : parts[block];
     const space = part ? reportPlotSpace(part.layout) : "regular";
@@ -404,7 +405,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     const longBarLabels = graph?.type === "chart" && graph.kind === "bar" && graph.horizontal
       && hasLongBarLabels(graph.categories ?? []);
     return <section className="reply-chart-slot" key={slot.key} data-result-block={slot.key}
-      data-primary-figure={primary || undefined} data-spatial-focus={focused || undefined} data-chart-slot={supplemental ? undefined : slot.title}
+      data-primary-figure={primary || undefined} data-focus-role={viewportRole} data-spatial-focus={focused || undefined} data-chart-slot={supplemental ? undefined : slot.title}
       data-compact-plot={space === "compact" || undefined} data-dense-plot={space === "wide" || undefined}
       data-compound-slot={part && isCompound(part) || undefined} data-long-bar-labels={longBarLabels || undefined}
       data-figure-width={slot.width} data-figure-reordered={slot.moved || undefined}
@@ -442,16 +443,23 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     if (!slots.length) return [...text,context && <p key={`context-${key}`} className="reply-figure-context" data-message-copy-body>{context}</p>,renderNarration(narration,`note-${key}`)];
     if (mainWorkspace && placements) {
       if (comparison) for (const slot of slots) if (slot.block !== undefined) sharedScales.set(slot.block,comparison);
-      return [...text,<div key={key} className="reply-section-figures" data-figure-layout="composition" data-layout-skeleton={skeleton}
+      const viewportRoles = skeleton === "focus" && !slots.some(slot=>slot.width || slot.moved)
+        ? focusViewportRoles(placements,slots.map(slot=>slot.title)) : undefined;
+      const support = viewportRoles && slots[1];
+      const metric = support ? focusEvidenceValue(support.block === undefined ? undefined : parts[support.block]) : undefined;
+      return [...text,<div key={key} className="reply-section-figures" data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
         role="group" aria-label="分析构图">
         {placements.map(cell => {
           if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>
             {renderNarration(narration)}
             {arrangedText}
+            {metric && support && <p className="focus-evidence-value">
+              <span>{support.title} · {metric.category}</span><strong>{metric.value}</strong>
+            </p>}
             {context && <p className="reply-figure-context" data-message-copy-body>{context}</p>}
           </aside>;
           const slot = slots.find(candidate => candidate.title === cell.item);
-          return slot && renderSlot(slot,false,(skeleton === "focus" || skeleton === "overview") && slot === slots[0],false,cell);
+          return slot && renderSlot(slot,false,(skeleton === "focus" || skeleton === "overview") && slot === slots[0],false,cell,viewportRoles?.get(slot.title));
         })}
       </div>];
     }

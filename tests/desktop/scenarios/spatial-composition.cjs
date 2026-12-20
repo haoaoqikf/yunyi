@@ -173,8 +173,8 @@ module.exports.layoutSkeletons = async (page) => {
     if (mode === "reading") assert.equal(wide.净利润[0],wide.营收[0]);
     if (mode === "focus") {
       assert(wide.净利润[2] > 1.5 * wide.现金流[2],JSON.stringify(wide));
-      assert.equal(wide.现金流[0],wide.营收[0]);
-      assert(wide.营收[0] > wide.净利润[0]);
+      assert(wide.现金流[0] > wide.净利润[0]);
+      assert(wide.营收[1] > wide.现金流[1]);
     }
     if (mode === "comparison") {
       assert.deepEqual(wide.净利润.slice(1,3), wide.营收.slice(1,3));
