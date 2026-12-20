@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
+from .local_reminder import requested_local_reminder
 from .agent.runtime import Runtime
 from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
@@ -744,7 +745,15 @@ class Service:
                 submission_id, fingerprint, lambda: self._send(text, **kwargs)
             )
         if result.get("id") is not None:
-            self.discovery.changed()
+            local_reminder = False
+            if requested_local_reminder(text):
+                with self.store.connect() as db:
+                    local_reminder = db.execute(
+                        "SELECT 1 FROM message WHERE id=? AND json_extract(detail,'$.local_reminder')=1",
+                        (result["id"],),
+                    ).fetchone() is not None
+            if not local_reminder:
+                self.discovery.changed()
             self.poll_wake.set()
         return result
 

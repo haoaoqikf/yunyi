@@ -15,7 +15,7 @@ def normalize_rule(rule):
     return text
 
 
-def history_filter(db, item, mid):
+def history_filter(db, item, mid, *, for_compaction=False):
     where = """FROM message m WHERE item IS ? AND id<? AND status='完成'
                AND json_extract(m.detail,'$.memory') IS NULL
                AND NOT EXISTS (
@@ -24,6 +24,8 @@ def history_filter(db, item, mid):
                        SELECT source FROM memory WHERE enabled=1 AND (item IS NULL OR item=?)
                    )
                )"""
+    if for_compaction:
+        where += " AND json_extract(m.detail,'$.local_reminder') IS NULL"
     args = [item, mid, item]
     # 旧版本没有记录偏好依赖。原话可能只在表格、步骤说明或图中出现。
     retirements = list(db.execute(

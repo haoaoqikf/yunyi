@@ -18,7 +18,7 @@ def compact(store, providers, item, before, *, force=False, stopping=None):
         if not rows:
             return False
         if not force:
-            where, args = history_filter(db, item, before)
+            where, args = history_filter(db, item, before, for_compaction=True)
             amount = db.execute(
                 "SELECT COALESCE(SUM(length(CAST(body AS BLOB)) + 48),0) "
                 + where + " AND id>?", (*args, parent["last_message"] if parent else 0),
@@ -46,7 +46,7 @@ def compact(store, providers, item, before, *, force=False, stopping=None):
                 return False
             # A source can become ineligible while the model is summarizing
             # even when the previous checkpoint is still valid.
-            where, args = history_filter(db, item, before)
+            where, args = history_filter(db, item, before, for_compaction=True)
             still_eligible = db.execute(
                 "SELECT COUNT(*) " + where + " AND id IN (SELECT value FROM json_each(?))",
                 (*args, json.dumps([row["id"] for row in rows])),
@@ -60,7 +60,7 @@ def compact(store, providers, item, before, *, force=False, stopping=None):
 
 
 def latest(db, item, before):
-    where, args = history_filter(db, item, before)
+    where, args = history_filter(db, item, before, for_compaction=True)
     return db.execute(
         f"""SELECT c.* FROM conversation_checkpoint c
            WHERE c.item IS ? AND c.last_message < ?
@@ -75,7 +75,7 @@ def latest(db, item, before):
 
 def next_batch(db, item, before, maximum):
     parent = latest(db, item, before)
-    where, args = history_filter(db, item, before)
+    where, args = history_filter(db, item, before, for_compaction=True)
     rows = db.execute(
         "SELECT id,role,body " + where + " AND id>? ORDER BY id",
         (*args, parent["last_message"] if parent else 0),

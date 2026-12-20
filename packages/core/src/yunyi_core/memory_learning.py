@@ -19,7 +19,7 @@ LEARNABLE = frozenset({"background", "preference", "goal", "habit"})
 # Use the reply's ID because earlier questions can finish later.
 _ELIGIBLE = """FROM message a JOIN message q ON a.reply_to=q.id
     WHERE q.role='用户' AND q.status='完成' AND a.status='完成' AND a.role='云仪'
-    AND json_extract(q.detail,'$.memory') IS NULL
+    AND json_extract(q.detail,'$.memory') IS NULL AND json_extract(q.detail,'$.local_reminder') IS NULL
     AND json_extract(a.detail,'$.memory') IS NULL AND json_extract(a.detail,'$.clarify') IS NULL"""
 
 

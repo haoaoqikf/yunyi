@@ -12,6 +12,7 @@ from pydantic_ai import CancellationToken
 from . import work_scene
 from .workspace_views import LAYOUT_VIEWS, NAVIGATION_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
 from .errors import UserError
+from .local_reminder import local_reminder_plan, local_time_label, requested_local_reminder
 from .context_budget import estimate_tokens
 from .composer_input import validate_text
 from .protocol import COMPOSER_LIMITS
@@ -771,7 +772,7 @@ class Conversation:
         finally:
             flush(force=True, finish=True)
 
-    def _settle(self, mid, text, item, facts, sources, outcome):
+    def _settle(self, mid, text, item, facts, sources, outcome, *, local_reminder=False):
         if outcome.pending is not None:
             with self.store.connect() as db:
                 db.execute(
@@ -832,6 +833,8 @@ class Conversation:
             body, components = map_text(answer, components, lambda text: self.resources.link_body(text, mid))
         with self.store.connect() as db:
             detail = {"sources": [r["id"] for r in sources]}
+            if local_reminder:
+                detail["local_reminder"] = True
             # The registered task, not model wording, authorizes a handoff link.
             setup = db.execute(
                 "SELECT task FROM background_setup WHERE source=? AND revision=1", (mid,),
@@ -883,7 +886,7 @@ class Conversation:
                 (mid,),
             )
         self.emit("timeline", {})
-        if self.on_completed is not None:
+        if self.on_completed is not None and not local_reminder:
             self.on_completed()
         return reply_id
 
@@ -1247,6 +1250,9 @@ class Conversation:
                         detail = {**(detail or {}), "analysis_basis": analysis_basis}
                     if table_context is not None and not clarification:
                         detail = {**(detail or {}), "table_context": table_context}
+                    if (not clarification and not attachments and not any((analysis_basis, workspace, table_context))
+                            and getattr(self.runtime, "background", None) is not None and requested_local_reminder(text)):
+                        detail = {**(detail or {}), "local_reminder": True}
                     mid = message(db, "用户", text.strip(), item,
                                   status="完成" if clarification else "发送中", detail=detail)
                     if clarification:
@@ -1505,6 +1511,29 @@ class Conversation:
                 return None
             return self._settle(mid, text, item, facts, sources, outcome)
 
+    def _settle_local_reminder(self, mid, token, current, reminder):
+        from .agent.runtime import Outcome
+
+        seconds, text = reminder
+        schedule, script = local_reminder_plan(current["created"], seconds, text)
+        # Register and acknowledge under the same foreground stop lock. A stop
+        # accepted before registration cancels this request; after registration
+        # the task owns its own lifecycle and is stopped only in background tasks.
+        with self.lock:
+            if token.cancelled:
+                self._save_cancelled(mid)
+                return None
+            task = self.runtime.background.configure(
+                mid, "一次性对话提醒", script, schedule, 30, "conversation",
+            )
+            if task["state"] == "启用" and self.runtime.background.get(task["id"])["due"] is not None:
+                when = local_time_label(task["schedule"]["at"])
+                body = f"已安排一次对话提醒：本地时间 {when}。提醒只发在云仪对话中。"
+            else:
+                body = "这个一次性提醒已登记过；本次没有重新安排。请在后台任务查看。"
+            return self._settle(mid, current["body"], current["item"], [], [],
+                                Outcome(presentation=(body, [])), local_reminder=True)
+
     def _answer(self, mid, token):
         reply_id = None
         images = []
@@ -1516,14 +1545,17 @@ class Conversation:
                 # Consume only this turn's full, literal chart request. Contextual
                 # analysis, attachments, and editable state keep their existing routes.
                 with self.store.connect() as db:
-                    current = db.execute("SELECT body,item,detail FROM message WHERE id=?", (mid,)).fetchone()
+                    current = db.execute("SELECT body,item,detail,created FROM message WHERE id=?", (mid,)).fetchone()
                     detail = json.loads(current["detail"] or "{}")
                     plain = not any(detail.get(key) for key in
                                     ("work_scene", "table_context", "analysis_basis", "workspace", "focus"))
                     attached = db.execute("SELECT 1 FROM message_resource WHERE message=? LIMIT 1", (mid,)).fetchone()
-                    direct = plain and not attached and compile_direct_charts(current["body"])
-                    reused = None if direct else existing_visual_workspace(db, mid)
-                    evidence = None if direct or reused else numeric_chart_evidence(db, mid)
+                    reminder = requested_local_reminder(current["body"]) if detail.get("local_reminder") else None
+                    direct = not reminder and plain and not attached and compile_direct_charts(current["body"])
+                    reused = None if reminder or direct else existing_visual_workspace(db, mid)
+                    evidence = None if reminder or direct or reused else numeric_chart_evidence(db, mid)
+                if reminder:
+                    return self._settle_local_reminder(mid, token, current, reminder)
                 if direct:
                     return self._settle_known_charts(mid, token, current["body"], current["item"],
                                                     "按给定数据绘制。", direct)
