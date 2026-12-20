@@ -268,14 +268,15 @@ FIGURE_PLACEMENT_GUIDANCE = (
     '<!-- yunyi-figures: {"figures":["营收趋势"],"relation":"explain"} -->'
     "。按阅读顺序引用本轮已交付的完整模块标题，每块只用一次，最多三个/组。"
     "relation: sequence=纵读，explain=主图与短说明，parallel=同级双卡，compare=两图直接对照，"
-    "support=主模块带核对表或短辅卡，overview=主模块在前、两个次要模块随后。"
+    "support=主模块带核对表或短辅卡，overview=主视觉加两个辅助模块，canvas=首屏结论配三张可同屏理解的证据卡。"
     "两个实体的同口径同时间轴优先画成一图多系列；拆开时，只有图种、横轴及单位一致才用 compare。"
-    "不同指标各有长分析时按章节 sequence，用户要总览才用 overview；首图是主项。布局尺寸交给前端。"
+    "财报等有三个互补证据时，可先给简短总判断，紧接 canvas 图组，再展开长分析和来源；"
+    "不要把首屏证据留到参考资料之后。主图明显时用 overview（首图是主项）；两个同级对象用 parallel 或 compare。尺寸交给前端。"
     "图上短结论用 explain 的 takeaway，配套解读用 insights，共用口径写 context；完整分析和来源保留在图后正文。"
 )
 
 
-def has_figure_placement(body, parts):
+def figure_placements(body, parts):
     """Recognize only an existing current-answer visual, never fenced examples."""
     titles = {
         part["title"] for part in parts
@@ -283,7 +284,7 @@ def has_figure_placement(body, parts):
         and part.get("layout", {}).get("type") in {"chart", "diagram", "matrix", "table", "group", "grid", "row", "vstack", "text"}
     }
     if not titles or "<!-- yunyi-figures:" not in body:
-        return False
+        return
     fence = ""
     count = 0
     for line in body.splitlines():
@@ -309,10 +310,14 @@ def has_figure_placement(body, parts):
                 and all(isinstance(name, str) and 1 <= len(name.strip()) <= 80 for name in names)):
             count += 1
             if any(name.strip() in titles for name in names):
-                return True
+                yield {**(descriptor if isinstance(descriptor, dict) else {}), "figures": [name.strip() for name in names]}
             if count >= 16:
                 break
-    return False
+
+
+
+def has_figure_placement(body, parts):
+    return next(figure_placements(body, parts), None) is not None
 
 
 SEMANTIC_VISUAL_GUIDANCE = (
@@ -409,8 +414,8 @@ class ChartNarrativeSection(BaseModel):
     insights: Annotated[dict[str, Annotated[str, StringConstraints(max_length=80)]], Field(max_length=3)] = Field(
         default_factory=dict, description="已交付的完整图名对应一条短解读")
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
-    relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview"] | None = Field(
-        None, description="描述阅读关系。compare 仅同图种、横轴、单位；sequence 按原顺序；explain 用短结论；overview 只用于总览，首图为主")
+    relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview", "canvas"] | None = Field(
+        None, description="描述阅读关系。compare 仅同图种、横轴、单位；sequence 按原顺序；explain 用短结论；overview 首图为主视觉；canvas 是围绕开场简短结论的三证据卡")
     share: Literal[6, 7, 8] | None = None
     layout: Literal["reading", "lead", "pair", "compare", "wide"] | None = None
     takeaway: Annotated[str, StringConstraints(max_length=60)] = ""
@@ -435,7 +440,7 @@ def chart_narrative(opening, sections, titles):
                 layout = "reading"
             references = {"figures": names}
             if section.relation:
-                expected = {"explain": 1, "parallel": 2, "compare": 2, "support": 2, "overview": 3}
+                expected = {"explain": 1, "parallel": 2, "compare": 2, "support": 2, "overview": 3, "canvas": 3}
                 relation = section.relation if expected.get(section.relation, len(names)) == len(names) else "sequence"
                 references["relation"] = relation
                 if relation in ("explain", "support") and section.share is not None:
@@ -679,7 +684,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         """一次交付正文和统计图。按 summary、axes、sections、charts 顺序输出字段，让图在对应位置逐张出现。
         summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
         explanation，figures 精确引用同批 charts 的 title。文字与图表按观点分组；独立图可纵向阅读。
-        relation 选 sequence、explain、parallel、compare、support 或 overview；overview 的主图放在图名列表首位。
+        relation 选 sequence、explain、parallel、compare、support、overview 或 canvas；overview 首图为主，canvas 在简短总判断后放三个互补证据。
         explain 用短 takeaway；详细解释在图后。纯出图可省略 sections。
         共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
         没有核验数据就改用文字说明。已有有效图时只补未交付的图。
@@ -692,7 +697,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         charts: Annotated[list[KnownBatchChart], Field(max_length=4)],
     ) -> str:
         """一次给出结论和图组，按 summary、sections、charts 顺序；sections 可为 null。
-        sections 先按观点安排：relation=explain 主图配短 takeaway；compare 两图共卡；parallel 两图独立；overview 主图加两个次要图。
+        sections 先按观点安排：relation=explain 主图配短 takeaway；compare 两图共卡；parallel 两图独立；overview 主图加两个次要图；canvas 总判断下三项互补证据，详细解释放在图后。
         figures 和 charts 的 title 一致。每张图的 metric 逐字引用用户提供的指标名，不重抄数值、单位或横轴。
         charts 只用 title、kind、metric 和可选 appearance。相同指标只提交一张；修复时只补尚未交付的指标。
         """

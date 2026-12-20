@@ -61,3 +61,30 @@ def test_figure_layout_rpc_only_changes_saved_layout(tmp_path, vault):
             assert json.loads(row[0])["figure_layout_edits"]
     finally:
         app.close()
+
+
+def test_canvas_focus_targets_only_a_checked_member_and_keeps_data(tmp_path, vault):
+    from yunyi_core.service import Service
+
+    app = Service(tmp_path / "canvas", lambda *_: None, vault)
+    charts = [card("营收", [6, 8]), card("净利润", [2, 3]), card("现金流", [1, 4]), card("订单", [8, 9])]
+    marker = '<!-- yunyi-figures: {"figures":["营收","净利润","现金流"],"relation":"canvas"} -->'
+    body = f"结论。\n\n{marker}\n\n详细结论。"
+    try:
+        with app.store.connect() as db:
+            question = message(db, "用户", "分析公司")
+            fenced = message(db, "云仪", f"```md\n{marker}\n```", reply_to=question, detail={"components": charts})
+            second = message(db, "用户", "打开这份分析")
+            answer = message(db, "云仪", body, reply_to=second, detail={"components": charts})
+        assert app.chat.figure_layout(fenced, "聚焦净利润") == {"handled": False}
+        assert app.chat.figure_layout(answer, "重点看订单") == {"handled": False}
+        assert app.chat.figure_layout(answer, "重点看净利润")["handled"]
+        row = next(row for row in app.timeline()["messages"] if row["id"] == answer)
+        assert row["body"] == body
+        assert row["detail"]["figure_layout_edits"] == {"focus": "净利润"}
+        assert row["detail"]["components"] == charts
+        assert app.chat.figure_layout(answer, "恢复图表布局")["handled"]
+        with app.store.connect() as db:
+            assert not db.execute("SELECT 1 FROM agent_run").fetchone()
+    finally:
+        app.close()

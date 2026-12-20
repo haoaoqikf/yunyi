@@ -8,6 +8,7 @@ from .errors import UserError
 _NAME = r"[\w .·（）()—-]{1,72}?"
 _MOVE = re.compile(rf"(?:把|将)?\s*(?P<figure>{_NAME})\s*(?:挪到|移到|放到|移至|挪至|放至)\s*(?P<anchor>{_NAME})(?:的)?(?:下面|下方|后面|之后|后边)")
 _SIZE = re.compile(rf"(?:把|将)?\s*(?P<figure>{_NAME})\s*(?:调|变|放)?(?P<size>全宽(?:显示)?|放宽|放大|宽点|宽一点|宽一些|收窄|缩小|窄点|窄一点|窄一些|和正文同宽|恢复默认宽度)(?:一点|一些)?")
+_FOCUS = re.compile(rf"(?:聚焦|突出|重点看)\s*(?P<figure>{_NAME})")
 _SIZE_FIRST = re.compile(rf"(?P<size>放大|放宽|缩小|收窄)\s*(?P<figure>{_NAME})(?:一点|一些)?")
 _OTHER = re.compile(r"然后|顺便|同时|并且|重新|再画|生成|导出|保存|搜索|计算|\n|[；;，,]")
 _THIS = {"这张图", "当前图", "当前这张图", "它", "这张图表", "这幅图"}
@@ -22,6 +23,8 @@ def figure_layout_intent(text):
         return None
     if text in _RESET:
         return ("reset", "", "")
+    if match := _FOCUS.fullmatch(text):
+        return ("focus", match["figure"].strip(), "")
     if match := _MOVE.fullmatch(text):
         return ("after", match["figure"].strip(), match["anchor"].strip())
     if (match := _SIZE.fullmatch(text) or _SIZE_FIRST.fullmatch(text)) and (
@@ -82,7 +85,13 @@ def apply_figure_layout(parts, previous, operation, block=None, headings=()):
               if key in titles and value in ("reading", "wide")}
     edges = {item["figure"]: item["anchor"] for item in previous.get("after", [])
              if item.get("figure") in titles and item.get("anchor") in titles.union(headings)}
-    if kind == "width":
+    focus = previous.get("focus")
+    if not isinstance(focus, str) or focus not in titles:
+        focus = None
+    if kind == "focus":
+        focus = figure
+        notice = f"已聚焦「{figure}」。"
+    elif kind == "width":
         if argument == "default":
             widths.pop(figure, None)
         else:
@@ -111,4 +120,5 @@ def apply_figure_layout(parts, previous, operation, block=None, headings=()):
         order.append({"figure": name, "anchor": edges[name]})
     for name in edges:
         place(name)
-    return {**({"widths": widths} if widths else {}), **({"after": order} if order else {})}, notice
+    return {**({"widths": widths} if widths else {}), **({"after": order} if order else {}),
+            **({"focus": focus} if focus else {})}, notice

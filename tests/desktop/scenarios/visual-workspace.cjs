@@ -46,7 +46,47 @@ async function semanticComparison(page, editor, shot) {
 }
 
 
+async function chartReadoutReturn(page, editor, reading, shot) {
+  const send = async text => {
+    await editor.fill(text);
+    await editor.press("Enter");
+  };
+  const chart = reading.locator('article[data-status="完成"] figure[data-chart-kind="bar"]');
+  const table = chart.getByRole("table");
+  const data = () => page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true});
+  const menu = () => chart.getByRole("button",{name:"图表选项",exact:true}).click();
+  const expectValues = async () => {
+    await table.waitFor();
+    const cells = await table.getByRole("cell").allTextContents();
+    for (const value of ["甲","10","乙","20","丙","30"]) assert(cells.includes(value), "明细原值不应改变：" + cells);
+  };
+  await page.setViewportSize({width:1024,height:640});
+  await send("画柱状图：甲 10、乙 20、丙 30，只用这些数值，不联网。");
+  await chart.waitFor();
+  const replyId = await chart.locator("xpath=ancestor::article").getAttribute("id");
+  await menu();
+  await data().click();
+  await expectValues();
+  await menu();
+  await page.getByRole("menuitem",{name:"展开图表",exact:true}).click();
+  const preview = page.locator("aside.resource-panel[data-figure]:visible");
+  await preview.getByRole("table").waitFor();
+  await preview.getByRole("button",{name:"收起",exact:true}).click();
+  await expectValues();
+
+  await send("甲和丙相差多少？");
+  await reading.getByText("甲和丙相差 20。",{exact:true}).waitFor();
+  await chart.waitFor({state:"detached"});
+  await send("回到刚才");
+  await chart.waitFor();
+  assert.equal(await chart.locator("xpath=ancestor::article").getAttribute("id"),replyId);
+  await expectValues();
+  await shot("16-回到刚才保留柱图明细.png");
+  console.log("PASS 1024×640 柱图展开、追问 20、回到原回答明细仍打开");
+}
+
 async function visualWorkspace(page, data) {
+  if (process.env.YUNYI_SPATIAL_CANVAS_ONLY === "1") return require("./spatial-canvas.cjs").spatialCanvas(page);
   await page.getByText("本地核心已连接", {exact:true}).waitFor();
   const editor = page.getByRole("textbox", {name:"消息"});
   const reading = page.getByRole("region", {name:"当前回答", exact:true});
@@ -65,6 +105,7 @@ async function visualWorkspace(page, data) {
     await editor.blur();
     await page.screenshot({path:path.join(screenshots,name),animations:"disabled"});
   }
+  if (process.env.YUNYI_CHART_READOUT_ONLY === "1") return chartReadoutReturn(page,editor,reading,shot);
   if (process.env.YUNYI_SEMANTIC_COMPARE_ONLY === "1") return semanticComparison(page,editor,shot);
   await page.getByRole("heading",{name:"今天想做什么？"}).waitFor();
   const shell = await frame();
@@ -589,17 +630,24 @@ async function visualWorkspace(page, data) {
   const details = matched.getByText(/盈利指标的差异需要结合/);
   await details.waitFor();
   assert((await details.boundingBox()).y >= (await companyGroup.boundingBox()).y+(await companyGroup.boundingBox()).height-2);
-  const chartsPlaced = async () => [await sampleProfit.boundingBox(),await sampleCash.boundingBox()];
-  const [wideA,wideB]=await chartsPlaced();
-  assert(wideA.x<wideB.x && Math.abs(wideA.y-wideB.y)<2);
+  const profitNode = await sampleProfit.elementHandle();
+  const cashNode = await sampleCash.elementHandle();
+  const waitForChartPlacement = (stacked) => page.waitForFunction(({ first, second, stacked }) => {
+    const a = first.getBoundingClientRect();
+    const b = second.getBoundingClientRect();
+    if (!(a.width && a.height && b.width && b.height)) return false;
+    return stacked
+      ? Math.abs(a.x-b.x)<2 && a.bottom<=b.y+1
+      : a.x<b.x && Math.abs(a.y-b.y)<2;
+  }, { first:profitNode, second:cashNode, stacked });
+  await waitForChartPlacement(false);
   if (screenshots) {
     await page.setViewportSize({width:1440,height:1040});
     await matched.evaluate(el=>{el.closest(".thread").scrollTop=0;});
     await shot("11-双图共享图例-宽窗.png");
   }
   await page.setViewportSize({width:650,height:1220});
-  const [narrowA,narrowB]=await chartsPlaced();
-  assert(Math.abs(narrowA.x-narrowB.x)<2 && narrowA.y+narrowA.height<=narrowB.y+1);
+  await waitForChartPlacement(true);
   if (screenshots) {
     await matched.evaluate(el=>{el.closest(".thread").scrollTop=0;});
     await shot("12-双图共享图例-窄窗.png");
@@ -740,6 +788,7 @@ async function visualWorkspace(page, data) {
   await panel.getByRole("button",{name:"收起",exact:true}).click();
   await open.waitFor();
   console.log("PASS 过宽网页降级成作品卡，说明保留，键盘打开应用内预览并返回");
+  await chartReadoutReturn(page,editor,reading,shot);
 
 
 }

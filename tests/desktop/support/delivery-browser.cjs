@@ -69,7 +69,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
   env.NO_PROXY = "127.0.0.1,localhost";
   if (script === "visual-live-core.py") {
     env.OPENCODE_GO_API_KEY = liveKey;
-    if (env.YUNYI_VISUAL_CASE === "automatic-visual-live" && env.YUNYI_AUTO_BASELINE_SOURCE)
+    if (["automatic-visual-live","spatial-canvas-live"].includes(env.YUNYI_VISUAL_CASE) && env.YUNYI_AUTO_BASELINE_SOURCE)
       env.PYTHONPATH = [path.resolve(env.YUNYI_AUTO_BASELINE_SOURCE),env.PYTHONPATH].filter(Boolean).join(path.delimiter);
   }
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,

@@ -391,7 +391,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   const expanded = mainWorkspace && composition.wideRail && !visual;
   const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
   const isCompound = (part: ReplyComponent) => ["vstack","grid","row","group"].includes(part.layout.type);
-  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false) => {
+  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false, focused = false) => {
     const block = slot.block;
     const part = block === undefined ? null : parts[block];
     const space = part ? reportPlotSpace(part.layout) : "regular";
@@ -399,7 +399,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     const longBarLabels = graph?.type === "chart" && graph.kind === "bar" && graph.horizontal
       && hasLongBarLabels(graph.categories ?? []);
     return <section className="reply-chart-slot" key={slot.key} data-result-block={slot.key}
-      data-primary-figure={primary || undefined} data-chart-slot={supplemental ? undefined : slot.title}
+      data-primary-figure={primary || undefined} data-spatial-focus={focused || undefined} data-chart-slot={supplemental ? undefined : slot.title}
       data-compact-plot={space === "compact" || undefined} data-dense-plot={space === "wide" || undefined}
       data-compound-slot={part && isCompound(part) || undefined} data-long-bar-labels={longBarLabels || undefined}
       data-figure-width={slot.width} data-figure-reordered={slot.moved || undefined}>
@@ -421,7 +421,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // already-interactive charts. Distinguish repeated names by occurrence.
   const blockKeys = replyBlockKeys(parts);
   let offset = 0;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison})=>{
+  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
@@ -448,10 +448,11 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const pair = (value === "pair" || peerRemainder) && group.length === 2;
       const support = value === "support" && group.length === 2;
       const overview = value === "overview" && group.length === 3;
+      const canvas = value === "canvas" && group.length === 3;
       const note = (group.length === 1 ? composition.notes.get(group[0].title) : undefined) ?? (index === 0 ? narration : undefined);
       const feature = (value === "lead" && group.length === 1 && Boolean(note || arrangedText.some(Boolean))) || Boolean(inlineExplanation && index === 0);
       const actual = peerRemainder ? "pair" : (value === "compare" && !paired) || (value === "pair" && !pair) || (value === "lead" && !feature)
-        || (value === "support" && !support) || (value === "overview" && !overview)
+        || (value === "support" && !support) || (value === "overview" && !overview) || (value === "canvas" && !canvas)
         ? "reading" : value;
       const shared = paired && group.every(slot=>slot.block !== undefined && reportPlotSpace(parts[slot.block].layout) !== "wide")
         ? sharedBarLegend(group,parts) : undefined;
@@ -474,7 +475,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         data-figure-share={support || feature ? share : undefined}
         data-figure-insights={group.some(slot=>slot.insight) || undefined} data-shared-scale={paired && comparison ? "true" : undefined} data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
         role={group.length > 1 || planned || explicitGallery ? "group" : undefined}
-        aria-label={planned || explicitGallery ? "图表工作区" : group.length > 1 ? "本节图表" : undefined}>
+        aria-label={canvas ? "核心证据总览" : planned || explicitGallery ? "图表工作区" : group.length > 1 ? "本节图表" : undefined}>
         {inlineExplanation && index === 0 && <div className="reply-card-narration reply-figure-explanation">{text}</div>}
         {arrangedText.some(Boolean) && index === 0 && <div className="reply-card-narration reply-figure-explanation">{arrangedText}</div>}
         {((index === 0 && context) || shared || (paired && comparison)) && <div className="reply-figure-context">
@@ -489,10 +490,11 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
           }) : undefined} />}
         </div>}
         {renderNarration(note)}
-        {group.map((slot,i)=>renderSlot(slot,supplemental,overview && i === 0))}
+        {group.map((slot,i)=>renderSlot(slot,supplemental,overview && i === 0,canvas && slot.title === focus))}
       </div>;
     });
-    return [...(inlineExplanation ? [] : text), ...(supplemental ? [<section key={key} className="reply-supplement" aria-label="补充图表">
+    const briefing = mainWorkspace && previous === 0 && layout === "canvas" && prose.trim().length <= 360 && text.some(Boolean);
+    return [...(inlineExplanation ? [] : briefing ? [<div key="spatial-brief" className="reply-spatial-brief">{text}</div>] : text), ...(supplemental ? [<section key={key} className="reply-supplement" aria-label="补充图表">
       <h2>补充图表</h2>{rendered}
     </section>] : rendered)];
   });
@@ -513,7 +515,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined}>
+  return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>section.layout==="canvas") || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}

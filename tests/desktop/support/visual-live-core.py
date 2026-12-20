@@ -30,7 +30,7 @@ from yunyi_core.agent import runtime
 from yunyi_core.storage import Store, save_setting
 from yunyi_core.execution_trust import CAPABILITIES
 
-if os.environ.get("YUNYI_VISUAL_CASE") == "automatic-visual-live" and os.environ.get("YUNYI_AUTO_BASELINE_SOURCE"):
+if os.environ.get("YUNYI_VISUAL_CASE") in {"automatic-visual-live", "spatial-canvas-live"} and os.environ.get("YUNYI_AUTO_BASELINE_SOURCE"):
     assert Path(runtime.__file__).resolve().is_relative_to(Path(os.environ["YUNYI_AUTO_BASELINE_SOURCE"]).resolve())
     print("AUTO_BENCH verified baseline core import", file=sys.stderr, flush=True)
 

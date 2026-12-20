@@ -231,3 +231,29 @@ describe("safe semantic comparisons", () => {
     expect(out).toMatchObject({layout:"reading",comparison:undefined,slots:[{key:"slot:甲",width:"wide"},{key:"slot:乙"}]});
   });
 });
+
+describe("spatial canvas", () => {
+  const names = ["营收", "净利润", "经营现金流"];
+  const detail = "## 经营质量\n这段长分析保留在证据之后。\n\n## 主要来源\n[测试来源](https://example.com)";
+  const brief = "规模在增长，经营质量仍有压力。\n\n";
+  const marker = '<!-- yunyi-figures: {"figures":["营收","净利润","经营现金流"],"relation":"canvas"} -->';
+  const body = brief + marker + "\n\n" + detail;
+
+  it("anchors three stable slots before detailed analysis, and focuses a member without reordering", () => {
+    const pending = composeAnswer({ body, parts:[chart(names[0])], plan:names, pending:true, unfinished:true });
+    const done = composeAnswer({...base,body,parts:names.map(title=>chart(title)),edits:{focus:"净利润"}});
+    expect(done.wideRail).toBe(true);
+    expect(done.sections[0]).toMatchObject({layout:"canvas",start:brief.length,focus:"净利润"});
+    expect(done.sections[0].end).toBeLessThan(body.indexOf("## 经营质量"));
+    expect(done.sections[0].slots.map(slot=>slot.key)).toEqual(pending.sections[0].slots.map(slot=>slot.key));
+    expect(done.sections[0].slots.map(slot=>slot.title)).toEqual(names);
+  });
+
+  it("keeps unlocated chart evidence explicit below narrative, without widening it as a gallery", () => {
+    const out = composeAnswer({...base,body:brief+detail,parts:names.map(title=>chart(title)),plan:names});
+    expect(out.sections).toHaveLength(1);
+    expect(out.sections[0]).toMatchObject({layout:"reading",supplemental:true});
+    expect(out.sections[0].adaptive).toBeUndefined();
+    expect(out.sections[0].slots.map(slot=>slot.title)).toEqual(names);
+  });
+});

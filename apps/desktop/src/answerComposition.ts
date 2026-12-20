@@ -11,6 +11,7 @@ export type AnswerSection = {
   prose?: {start: number; end: number};
   context?: string;
   comparison?: FigureScale;
+  focus?: string;
 };
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
@@ -148,6 +149,12 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     : [];
   const anchors = declared.length ? declared : preciseInline ? positioned : inferred;
   const authored = report || !!anchors.length;
+  // Same-offset charts establish only a delivery order, not peer semantics.
+  // A substantial narrative without trustworthy placements must not become
+  // an implicit full-width gallery just because three charts arrived together.
+  const narrative = !gallery && !resourceFocus && !preciseInline && !linked?.size &&
+    available.filter(({part}) => part.layout.type === "chart").length >= 2 &&
+    (body.length >= 360 || /(?:^|\n) {0,3}#{1,6}[ \t]+.{1,120}\n[\s\S]*\n {0,3}#{1,6}[ \t]+/.test(body));
   const occupied = new Set<number>(), usedTitles = new Set<string>();
   const notes = new Map<string, FigureAnchor["narration"]>();
   const sections: AnswerSection[] = [];
@@ -171,7 +178,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     sections.push({key:`anchor:${anchor.start}`, start:anchor.start,end:anchor.end, slots,layout:anchor.layout,share:anchor.share,
       narration:anchor.titles.length === 1 ? undefined : anchor.narration, context:anchor.context});
   }
-  if (!authored && !preciseInline && !resourceFocus && plan?.length) {
+  if (!authored && !narrative && !preciseInline && !resourceFocus && plan?.length) {
     const slots = [...new Set(plan)].filter(title=>!linkedNames.has(title) && byTitle.get(title) !== -1)
       .map(namedSlot);
     for (const slot of slots) if (slot.block !== undefined) occupied.add(slot.block);
@@ -180,7 +187,8 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   for (const entry of available) {
     if (occupied.has(entry.block) || (pending && authored)) continue;
     const offset = boundedOffset(entry.part);
-    const supplemental = authored && (report || !!declared.length) && (!preciseInline || !!declared.length);
+    const supplemental = (narrative && offset === body.length && entry.part.layout.type === "chart")
+      || (authored && (report || !!declared.length) && (!preciseInline || !!declared.length));
     const key = supplemental ? "supplemental" : `position:${offset}`;
     let section = sections.find(value=>value.key===key);
     if (!section) {
@@ -259,6 +267,7 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   }
   const declarations = new Map(declared.map(anchor=>[`anchor:${anchor.start}`, anchor]));
   for (const section of sections) {
+    if (section.layout === "canvas" && section.slots.some(slot => slot.title === edits?.focus)) section.focus = edits?.focus;
     const declaration = declarations.get(section.key);
     if (declaration?.relation !== "compare") continue;
     // Reserve the original slots during streaming; only a complete, compatible pair
@@ -270,12 +279,12 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   const wideRail = sections.some(({layout,slots,prose}) =>
     (layout === "wide" && slots.length > 0)
     || ((layout === "compare" || layout === "pair" || layout === "support") && slots.length === 2)
-    || (layout === "overview" && slots.length === 3)
+    || ((layout === "overview" || layout === "canvas") && slots.length === 3)
     || (layout === "lead" && slots.length === 1 && (notes.has(slots[0].title) || Boolean(prose))));
   // Inferred Markdown headings locate figures but do not specify a layout.
   // Leave authored reports and their supplementary figures on their own rail.
   if (!pending && !unfinished && !gallery && !linked?.size && !resourceFocus && !declared.length && !report && !wideRail) {
-    for (const section of sections) section.adaptive = adaptiveWidth(section.slots,parts);
+    for (const section of sections) if (!section.supplemental) section.adaptive = adaptiveWidth(section.slots,parts);
   }
   return {sections,notes,wideRail};
 }

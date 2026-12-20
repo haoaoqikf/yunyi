@@ -1422,6 +1422,7 @@ class Conversation:
                 self._flow_repairs.discard(id)
 
     def figure_layout(self, reply_id, text, block=None):
+        from .agent.visual_delivery import figure_placements
         from .figure_layout import apply_figure_layout, figure_headings, figure_layout_intent
 
         operation = figure_layout_intent(text)
@@ -1440,12 +1441,23 @@ class Conversation:
             previous = detail.get("figure_layout_edits", {})
             parts = detail.get("components", [])
             authored = "<!-- yunyi-figures:" in row["body"] or row["body"].startswith("<!-- yunyi-report -->")
+            focusable = set()
+            if operation[0] == "focus":
+                chart_titles = [part["title"] for part in parts if part["layout"]["type"] == "chart"]
+                for anchor in figure_placements(row["body"], parts):
+                    names = set(anchor["figures"])
+                    if anchor.get("relation") == "canvas" and len(names) == 3 and all(chart_titles.count(name) == 1 for name in names):
+                        focusable.update(names)
+                if not focusable:
+                    return {"handled": False}
             if (operation[0] != "reset" and not authored
                     and sum(bool(part.get("period_binding")) for part in parts) >= 2):
                 raise UserError("这组图共用一个年份选择。可以逐张展开查看，暂不支持拆开重排。")
             edits, notice = apply_figure_layout(
                 parts, previous, operation, block, figure_headings(row["body"]) if authored else (),
             )
+            if operation[0] == "focus" and edits.get("focus") not in focusable:
+                return {"handled": False}
             if edits != previous:
                 changed = db.execute(
                     "UPDATE message SET detail=json_set(detail,'$.figure_layout_edits',json(?)) WHERE id=? AND detail=?",

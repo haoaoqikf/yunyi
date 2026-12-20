@@ -422,3 +422,16 @@ def test_semantic_narrative_preserves_order_but_flattens_incomplete_overview():
     partial = chart_narrative("本轮结论。", [section], ["核心", "辅一"])
     assert '"figures": ["核心", "辅一"], "relation": "sequence"' in partial
     assert partial.endswith("图后分析。")
+
+
+def test_canvas_narrative_retains_opening_detail_and_checked_references():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative, figure_placements
+
+    titles = ["营收", "净利润", "现金流"]
+    sections = [ChartNarrativeSection(heading="证据", relation="canvas", figures=titles, explanation="详细分析与来源。")]
+    cards = [{"type": "panel", "title": title, "layout": {"type": "chart"}} for title in titles]
+    body = chart_narrative("一句判断。", sections, titles)
+    assert list(figure_placements(body, cards)) == [{"figures": titles, "relation": "canvas"}]
+    assert body.index("一句判断。") < body.index("yunyi-figures") < body.index("详细分析与来源。")
+    incomplete = chart_narrative("一句判断。", sections, titles[:2])
+    assert list(figure_placements(incomplete, cards)) == [{"figures": titles[:2], "relation": "sequence"}]

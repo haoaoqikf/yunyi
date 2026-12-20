@@ -2500,3 +2500,36 @@ tr.selectable:focus-visible {
 .acp-controls > span { color: var(--muted); }
 
 .acp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* A semantic canvas keeps the conclusion and its evidence in the first scene. */
+.reply-result[data-spatial-page] > :is(.body,.reply-spatial-brief) {
+  inline-size: 100%;
+  max-inline-size: var(--content-width);
+  margin-inline: auto;
+}
+.reply-spatial-brief { margin-block: var(--space-5) var(--space-4); }
+.reply-spatial-brief .body.markdown > :is(h1,h2,h3,p) {
+  max-inline-size: min(var(--text-content-measure), 40ic);
+  margin-inline: auto;
+}
+.reply-spatial-brief .body.markdown > :is(h1,h2,h3) { text-align: center; }
+.reply-spatial-brief .body.markdown > p { font: var(--text-content-long) var(--font-ui); color: var(--content-prose); }
+.reply-section-figures[data-figure-layout="canvas"] > .reply-chart-slot { display: grid; min-inline-size: 0; }
+.reply-section-figures[data-figure-layout="canvas"] > :not(.reply-chart-slot),
+.reply-section-figures[data-figure-layout="canvas"] > [data-dense-plot] { grid-column: 1 / -1; }
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-figure-layout="canvas"] { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .reply-section-figures[data-figure-layout="canvas"] > .reply-chart-slot:first-of-type { grid-column: 1 / -1; }
+}
+@container result-rail (min-width: 70rem) {
+  .reply-section-figures[data-figure-layout="canvas"] { grid-template-columns: minmax(0,var(--first-evidence,1fr)) minmax(0,var(--second-evidence,1fr)) minmax(0,var(--third-evidence,1fr)); }
+  .reply-section-figures[data-figure-layout="canvas"] > .reply-chart-slot:first-of-type:not([data-dense-plot]) { grid-column: auto; }
+}
+@container result-rail (min-width: 86rem) {
+  .reply-section-figures[data-figure-layout="canvas"]:has(> .reply-chart-slot:nth-of-type(1)[data-spatial-focus]) { --first-evidence: 1.45fr; }
+  .reply-section-figures[data-figure-layout="canvas"]:has(> .reply-chart-slot:nth-of-type(2)[data-spatial-focus]) { --second-evidence: 1.45fr; }
+  .reply-section-figures[data-figure-layout="canvas"]:has(> .reply-chart-slot:nth-of-type(3)[data-spatial-focus]) { --third-evidence: 1.45fr; }
+}
+.reply-section-figures[data-figure-layout="canvas"] > [data-spatial-focus] .panel[data-card-subject] {
+  border-color: var(--accent);
+}

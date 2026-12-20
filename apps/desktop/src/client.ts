@@ -260,6 +260,7 @@ export interface WebEvidence {
 }
 
 export type FigureLayoutEdits = {
+  focus?: string;
   widths?: Record<string, "reading" | "wide">;
   after?: Array<{figure: string; anchor: string}>;
 };

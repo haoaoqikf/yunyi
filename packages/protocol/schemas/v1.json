@@ -2306,6 +2306,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
+                "focus": { "type": "string", "minLength": 1, "maxLength": 80 },
                 "widths": {
                   "type": "object",
                   "maxProperties": 6,

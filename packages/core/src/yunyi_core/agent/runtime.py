@@ -551,6 +551,7 @@ class Runtime:
                 "你是云仪。只按本轮材料中的年度、原始数值与单位分析；不要估算或扩充数据。"
                 "用 deliver_chart_group 一次交付独立的三张图和分析，保留材料中各指标的原始名称。"
                 "每张图通过 metric 引用原样指标名；不用重复生成数值和坐标。响应用户指定的标题、配色与排版。"
+                "如果三个互补指标一起回答同一个分析问题，summary 写首屏短结论，sections 可用 relation=canvas 布置三张证据，explanation 放在图后。仅画图时允许省略 sections。"
                 + target_guidance + CHART_STYLE_GUIDANCE
             ), capabilities=[OutputRecovery(on_retry)])
         if use_group or semantic_group:
@@ -581,11 +582,12 @@ class Runtime:
                    "用 deliver_metric 交付，程序负责计算与引用；未取到或无法核对则说明，不能自行估算。"
                    if metric_sources else "")
                 + ("\n正文型问题直接回答；有三个或四个不同的、各自有可核对时间点或分类的数值指标需要比较时，"
-                   "首选 deliver_chart_group 一次交付总结与所有指标的独立图；分析题按不同主题填写 sections，图跟着相关解释。不要把不同单位或量级塞在同一张图。"
+                   "首选 deliver_chart_group 一次交付总结与所有指标的独立图；分析题用 sections 明确组织图文；若三图都支撑同一结论，使用 canvas 让结论和三张证据先同屏，长分析放在证据后。不要把不同单位或量级塞在同一张图。"
                    "只使用提供或读到的观测，百分数保留原尺度；简单解释、一两张图、数据不足、明确只用文字时不要用此输出。"
                    "若先排过占位或已交部分图，使用 deliver_visual 补原位置，不用此输出。"
                    if semantic_group else "")
                 + (f"\n有足够核验数据后，直接以 deliver_chart_group 最终输出一次交付 {group_size or '2–4'} 张统计图及正文；"
+                   "分析须填写 sections；三项互补证据可用 canvas，详细分析放在图后。只画图可省略 sections。"
                    "不要先逐图调用工具，也不要重复取数。确实没有数据就用文字说明。"
                    if use_group else "")
 

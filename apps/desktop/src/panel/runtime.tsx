@@ -3,6 +3,7 @@
 import {
   createContext,
   useContext,
+  useCallback,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -16,7 +17,14 @@ import type { PanelSelection } from "./selection";
 export type PanelValues = Record<string, number | boolean>;
 export type PanelScope = Record<string, number | boolean | null>;
 
+interface ChartReadoutStore {
+  subscribe: (notify: () => void) => () => void;
+  read: (path: string) => boolean;
+  set: (path: string, open: boolean | ((current: boolean) => boolean)) => void;
+}
+
 export interface PanelRuntime {
+  chartReadouts: ChartReadoutStore;
   panel: Panel;
   values: PanelValues;
   selection: PanelSelection | null;
@@ -34,6 +42,7 @@ const Runtime = createContext<PanelRuntime | null>(null);
 
 type Snapshot = { values: PanelValues; selection: PanelSelection | null; revision: number };
 interface PanelStore {
+  chartReadouts: ChartReadoutStore;
   subscribe: (notify: () => void) => () => void;
   snapshot: () => Snapshot;
   set: (name: string, value: number | boolean) => void;
@@ -44,6 +53,24 @@ interface PanelStore {
 
 function createStore(defaults: PanelValues): PanelStore {
   const listeners = new Set<() => void>();
+  // Viewing a chart table is display state, not a parameter edit or point selection.
+  const readoutListeners = new Set<() => void>();
+  const openReadouts = new Set<string>();
+  const chartReadouts: ChartReadoutStore = {
+    subscribe: notify => {
+      readoutListeners.add(notify);
+      return () => { readoutListeners.delete(notify); };
+    },
+    read: path => openReadouts.has(path),
+    set: (path, choice) => {
+      const previous = openReadouts.has(path);
+      const open = typeof choice === "function" ? choice(previous) : choice;
+      if (open === previous) return;
+      if (open) openReadouts.add(path);
+      else openReadouts.delete(path);
+      readoutListeners.forEach(notify => notify());
+    },
+  };
   let state: Snapshot = { values: defaults, selection: null, revision: 0 };
   const publish = (next: Omit<Snapshot, "revision">) => {
     state = { ...next, revision: state.revision + 1 };
@@ -56,6 +83,7 @@ function createStore(defaults: PanelValues): PanelStore {
     publish({ values, selection: keep ? state.selection : null });
   }
   return {
+    chartReadouts,
     subscribe: (notify) => {
       listeners.add(notify);
       return () => listeners.delete(notify);
@@ -140,6 +168,7 @@ export function PanelRuntimeProvider({
       setInteraction(({ id }) => ({ id: id + 1, focusRevision }));
     }
     return {
+      chartReadouts: store.chartReadouts,
       panel,
       values,
       selection,
@@ -172,6 +201,14 @@ export function usePanel(): PanelRuntime {
   const runtime = useContext(Runtime);
   if (runtime === null) throw new Error("面板节点必须放在 Panel 内渲染。");
   return runtime;
+}
+
+/** Exposes one chart's disclosure across view remounts, without publishing panel focus. */
+export function useChartReadout(path: string) {
+  const {chartReadouts} = usePanel();
+  const snapshot = useCallback(() => chartReadouts.read(path),[chartReadouts,path]);
+  const open = useSyncExternalStore(chartReadouts.subscribe,snapshot,snapshot);
+  return [open,(next: boolean | ((current: boolean) => boolean)) => chartReadouts.set(path,next)] as const;
 }
 
 export function usePanelValue(value: PanelValue): number | boolean | null {

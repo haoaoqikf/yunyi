@@ -21,7 +21,7 @@ import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColo
 import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
 import { FigureActions, FigureInsight, FigureTitleContext, FigurePreviewContext, SharedFigureLegendContext, SharedFigureScaleContext, SharedFigureSeriesContext } from "./figureActions";
-import { usePanel } from "./runtime";
+import { useChartReadout, usePanel } from "./runtime";
 import { useSelection } from "./selection";
 import { canonicalYear, SharedPeriodContext } from "./sharedPeriod";
 
@@ -831,7 +831,7 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
   const { selection, select } = useSelection();
   const sharedPeriod = useContext(SharedPeriodContext);
   const sharedScale = useContext(SharedFigureScaleContext);
-  const [readoutOpen, setReadoutOpen] = useState(false);
+  const [readoutOpen, setReadoutOpen] = useChartReadout(path);
   const [barWidth, setBarWidth] = useState<number>();
   const [hiddenSlices, setHiddenSlices] = useState<ReadonlySet<string>>(() => new Set());
   const outerTitle = useContext(FigureTitleContext);
