@@ -6,7 +6,7 @@ import { readParallelChildren, saveParallelChildren, type ParallelChild, type Su
 import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, referencesSelectedPeriod, type PeriodView } from "./panel/sharedPeriod";
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
-import { Discovery, DiscoveryDetail } from "./Discovery";
+import { Discovery, DiscoveryDetail, DiscoveryEmpty } from "./Discovery";
 import { DiscoveryNotice } from "./DiscoveryNotice";
 import { useDiscoveryNotice } from "./useDiscoveryNotice";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
@@ -2503,7 +2503,7 @@ export default function App() {
         {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={baseVisible}>
         {utility.kind === "discoveries" && <section className="workspace-utility" aria-label="发现列表">
           <div className="utility-reading">
-            {discoveryItems.length === 0 ? <><h2 data-discovery-heading tabIndex={-1}>发现</h2><p role="status">暂无新发现</p></>
+            {discoveryItems.length === 0 ? <DiscoveryEmpty />
             : <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
               onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? {all:true} : {id}))}
               onInspect={item => setUtility({kind:"discovery",item})}

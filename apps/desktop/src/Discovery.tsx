@@ -5,6 +5,7 @@ import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { WebLink } from "./webLink";
 import type { DiscoveryItem } from "./client";
+import "./discovery-empty.css";
 
 const groups = [
   { kind: "change", label: "相关发现" },
@@ -17,6 +18,13 @@ function dateLabel(value?: string) {
   if (!value) return null;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? sourceDate.format(date) : null;
+}
+
+export function DiscoveryEmpty() {
+  return <header className="discovery-empty">
+    <h2 data-discovery-heading tabIndex={-1}>发现</h2>
+    <p role="status">暂无新发现</p>
+  </header>;
 }
 
 export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onInspect }: {

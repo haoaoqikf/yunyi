@@ -17,6 +17,12 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
+async function choosePreset(preset: string) {
+  const trigger = screen.getByRole("button", {name:/供应商预设/});
+  fireEvent.keyDown(trigger,{key:"Enter"});
+  fireEvent.click(await screen.findByRole("menuitemradio",{name:preset}));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+}
 const settings: SettingsData = {
   default: null,
   providers: [],
@@ -26,7 +32,7 @@ it("保存预设前，当前问答仅展示已有供应商", async () => {
   render(<Settings data={settings} refresh={async () => {}} />);
   expect(screen.queryByText("DeepSeek 官方")).toBeNull();
   fireEvent.click(screen.getByText("添加供应商"));
-  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  await choosePreset("DeepSeek 官方");
   fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "deepseek-flash" } });
   expect(screen.getByLabelText("上下文窗口")).toHaveProperty("value", "256");
   fireEvent.change(screen.getByLabelText("最大输出（Token）"), { target: { value: "8192" } });
@@ -42,7 +48,7 @@ it("保存预设前，当前问答仅展示已有供应商", async () => {
 it("测试草稿可使用百万单位，且不会保存", async () => {
   render(<Settings data={settings} refresh={async () => {}} />);
   fireEvent.click(screen.getByText("添加供应商"));
-  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "OpenCode Go" } });
+  await choosePreset("OpenCode Go");
   fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "m1" } });
   fireEvent.change(screen.getByLabelText("单位"), { target: { value: "M" } });
   fireEvent.change(screen.getByLabelText("上下文窗口"), { target: { value: "1" } });
@@ -57,7 +63,7 @@ it("测试草稿可使用百万单位，且不会保存", async () => {
 it("没有当前模型时，一键保存并使用刚测试的首个模型", async () => {
   render(<Settings data={settings} refresh={async () => {}} />);
   fireEvent.click(screen.getByText("添加供应商"));
-  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  await choosePreset("DeepSeek 官方");
   fireEvent.change(screen.getByLabelText("API 密钥"), { target: { value: "fixture-key" } });
   fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "first-model" } });
   fireEvent.click(screen.getByRole("button", { name: "添加模型" }));
@@ -85,7 +91,7 @@ it("已有当前模型时，测试和保存另一家不改变当前选择", asyn
       models: [{ id: "current-model", context_window: 262144 }], has_key: true }],
   }} refresh={async () => {}} />);
   fireEvent.click(screen.getByText("添加供应商"));
-  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  await choosePreset("DeepSeek 官方");
   fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "other-model" } });
   fireEvent.click(screen.getByText("测试连接"));
   await screen.findByText("连接成功");
@@ -132,7 +138,7 @@ it("供应商已保存但刷新失败时明确告知，关闭编辑避免重复�
   const refresh = vi.fn(async () => { throw Error("fixture refresh failed"); });
   render(<Settings data={settings} refresh={refresh} />);
   fireEvent.click(screen.getByText("添加供应商"));
-  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  await choosePreset("DeepSeek 官方");
   fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "demo" } });
   fireEvent.click(screen.getByText("保存供应商"));
   await screen.findByText(/已保存供应商。列表尚未更新/);
@@ -143,7 +149,7 @@ it("供应商已保存但刷新失败时明确告知，关闭编辑避免重复�
 it("重复模型 ID 在对应行提示，不把无效配置交给核心", async () => {
   render(<Settings data={settings} refresh={async () => {}} />);
   fireEvent.click(screen.getByText("添加供应商"));
-  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  await choosePreset("DeepSeek 官方");
   fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "same" } });
   fireEvent.click(screen.getByRole("button", { name: "添加模型" }));
   const duplicate = screen.getAllByLabelText("模型 ID")[1];
@@ -157,11 +163,31 @@ it("重复模型 ID 在对应行提示，不把无效配置交给核心", async 
 it("切换上下文单位不替用户悄悄取整", async () => {
   render(<Settings data={settings} refresh={async () => {}} />);
   fireEvent.click(screen.getByText("添加供应商"));
-  fireEvent.change(screen.getByLabelText("供应商预设"), { target: { value: "DeepSeek 官方" } });
+  await choosePreset("DeepSeek 官方");
   fireEvent.change(screen.getByLabelText("模型 ID"), { target: { value: "plain" } });
   fireEvent.change(screen.getByLabelText("上下文窗口"), { target: { value: "8.0001" } });
   fireEvent.change(screen.getByLabelText("单位"), { target: { value: "M" } });
   fireEvent.click(screen.getByText("保存供应商"));
   expect((await screen.findByRole("alert")).textContent).toContain("至少 8192 个完整 Token");
   expect(call).not.toHaveBeenCalled();
+});
+
+it("空模型 ID 用可聚焦的内联提示，输出说明关联到字段", async () => {
+  render(<Settings data={settings} refresh={async () => {}} />);
+  fireEvent.click(screen.getByText("添加供应商"));
+  await choosePreset("自定义");
+  fireEvent.change(screen.getByLabelText("显示名称"),{target:{value:"演示供应商"}});
+  fireEvent.change(screen.getByLabelText("API 地址"),{target:{value:"https://example.test"}});
+  const model = screen.getByLabelText("模型 ID");
+  const output = screen.getByLabelText("最大输出（Token）");
+  expect(output.getAttribute("aria-describedby")).toBe(screen.getByText("留空则使用供应商默认值。").id);
+  fireEvent.click(screen.getByRole("button",{name:"测试连接"}));
+  const error = await screen.findByRole("alert");
+  expect(error.textContent).toBe("请填写模型 ID。");
+  expect(model.getAttribute("aria-describedby")).toBe(error.id);
+  expect(model.getAttribute("aria-invalid")).toBe("true");
+  expect(document.activeElement).toBe(model);
+  expect(call).not.toHaveBeenCalled();
+  fireEvent.change(model,{target:{value:"demo-model"}});
+  expect(screen.queryByRole("alert")).toBeNull();
 });

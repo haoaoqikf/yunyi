@@ -1010,19 +1010,35 @@ fieldset p.setting-hint {
 .settings-editor label:not(.ds-check-field) { display: block; margin-block: var(--space-2); }
 .settings-editor .ds-check-field { margin-block: var(--space-2); }
 .settings-editor input:not([type="checkbox"]), .settings-editor select { width: 100%; }
-.settings-editor .settings-field-error { display: block; margin-top: var(--space-1); color: var(--warning);
-  font: var(--text-secondary) var(--font-ui); overflow-wrap: anywhere; }
+.settings-preset { display: grid; gap: var(--space-1); margin-block: var(--space-2); font: var(--text-ui) var(--font-ui); }
+.settings-field-hint { display: block; margin-top: var(--space-1); color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.settings-editor .settings-field-error {
+  display: block;
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--warning) 25%, var(--line));
+  border-radius: var(--radius-1);
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
+  color: var(--ink);
+  font: var(--text-secondary) var(--font-ui);
+  overflow-wrap: anywhere;
+}
 .settings-editor input[aria-invalid="true"] { border-color: var(--warning); }
 .settings-editor details { border-block: 1px solid var(--line); padding-block: var(--space-2); }
 .settings-model {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   align-items: start;
   gap: 0 var(--space-3);
   padding-block-end: var(--space-2);
   border-block-end: 1px solid var(--line);
 }
-.settings-model label:first-child { grid-column: 1 / -1; }
+.settings-model :is(.settings-model-id, .settings-model-context) { grid-column: 1 / -1; min-inline-size: 0; }
+.settings-model-context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(72px, 24%);
+  column-gap: var(--space-3);
+}
 .settings-editor > form > .settings-actions {
   margin-block-start: var(--space-3);
   padding-block-start: var(--space-3);
