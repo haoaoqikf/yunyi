@@ -2769,3 +2769,114 @@ tr.selectable:focus-visible {
     font-variant-numeric: tabular-nums;
   }
 }
+
+/* Editorial report: the conclusion reads as an opening, the focal chart and
+   its interpretation share one surface, and secondary evidence stays light. */
+.reply-answer-hero[data-answer-editorial] {
+  align-items: start;
+  padding-block: var(--space-2) var(--space-3);
+}
+.reply-answer-hero[data-answer-editorial] .reply-answer-hero-text {
+  max-inline-size: min(100%, 52rem);
+}
+.reply-answer-hero[data-answer-editorial] .body > :first-child:is(h1,h2) {
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: clamp(1.3rem, 1rem + .6vi, 1.85rem);
+  font-weight: 650;
+  line-height: 1.38;
+  margin-block: 0;
+  text-wrap: balance;
+}
+.reply-editorial-evidence {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+.reply-editorial-evidence > .reply-section-figures {
+  align-items: start;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0,1fr);
+}
+.reply-editorial-primary > [data-composition-reading] {
+  padding: var(--answer-inset);
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.reply-editorial-primary > .reply-chart-slot .panel[data-card-subject],
+.reply-editorial-support > .reply-chart-slot .panel[data-card-subject] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.reply-editorial-primary .reply-chart-slot .panel-chart {
+  inline-size: 100%;
+  margin-inline: 0;
+}
+.reply-editorial-support .reply-chart-slot {
+  border-block-start: 1px solid var(--group-divider);
+}
+.reply-section-figures .reply-chart-slot[data-low-density-plot] .panel-chart {
+  --chart-height: 180px;
+  --common-chart-max-height: 168px;
+}
+.reply-section-figures .reply-chart-slot[data-low-density-plot][data-focus-role="main"] .panel-chart {
+  --chart-height: 215px;
+  --common-chart-max-height: 200px;
+}
+.reply-chart-slot[data-low-density-plot] .annual-chart .plot { height: var(--chart-height); }
+.reply-editorial-analysis {
+  position: relative;
+  isolation: isolate;
+  inline-size: min(100%, calc(var(--text-content-measure) + 2 * var(--answer-inset)));
+  padding: var(--answer-inset);
+}
+.reply-editorial-analysis > .body {
+  margin-inline: 0;
+  inline-size: 100%;
+  max-inline-size: var(--text-content-measure);
+}
+@container result-rail (min-width: 53rem) {
+  .reply-editorial-evidence > .reply-editorial-primary:not(:has(> [data-composition-tight], > [data-long-bar-labels])) {
+    grid-template-columns: minmax(0,var(--editorial-graph-share,7fr)) minmax(0,var(--editorial-note-share,5fr));
+    gap: var(--space-4);
+  }
+  .reply-editorial-primary:not(:has(> [data-composition-tight], > [data-long-bar-labels])) > [data-focus-role="main"] { grid-area: 1 / 1; }
+  .reply-editorial-primary:not(:has(> [data-composition-tight], > [data-long-bar-labels])) > [data-composition-reading] {
+    grid-area: 1 / 2;
+    margin-block: var(--space-3);
+    border-inline-start: 1px solid var(--group-divider);
+  }
+  .reply-editorial-evidence > .reply-editorial-later:not(:has(> [data-composition-tight], > [data-long-bar-labels])) {
+    grid-column: 1 / -1;
+    inline-size: min(100%, 46rem);
+  }
+}
+@container result-rail (min-width: 78rem) {
+  .reply-editorial-evidence:has(> [data-answer-secondary-evidence]):not(:has([data-composition-tight], [data-long-bar-labels])) {
+    grid-template-columns: minmax(0, 2.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+.thread[data-focus-budget="compact"] .reply-editorial-primary .focus-evidence-value {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  color: var(--content-prose);
+}
+.thread[data-focus-budget="compact"] .reply-editorial-primary .focus-evidence-value > strong {
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+@container result-rail (min-width: 78rem) {
+  .thread[data-focus-budget="compact"] .reply-editorial-evidence {
+    grid-template-columns: minmax(0,1fr);
+  }
+}
+.reply-result[data-answer-document] .reply-editorial-evidence > .reply-editorial-primary[data-answer-surface] {
+  padding-inline: 0;
+}
+.reply-editorial-evidence .reply-chart-slot .panel[data-card-subject] {
+  padding-inline: var(--answer-inset);
+}

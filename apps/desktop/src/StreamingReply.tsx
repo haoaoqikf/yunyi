@@ -398,7 +398,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     "--composition-column": `${placement.col} / span ${placement.span}`,
     "--composition-row": `${placement.row} / span ${placement.rows}`,
   }) as React.CSSProperties;
-  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false, focused = false, placement?: CompositionCell, viewportRole?: "main" | "support" | "later") => {
+  const renderSlot = (slot: AnswerSlot, supplemental = false, primary = false, focused = false, placement?: CompositionCell, viewportRole?: "main" | "support" | "later", editorial = false) => {
     const block = slot.block;
     const part = block === undefined ? null : parts[block];
     const space = part ? reportPlotSpace(part.layout) : "regular";
@@ -407,6 +407,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       && hasLongBarLabels(graph.categories ?? []);
     return <section className="reply-chart-slot" key={slot.key} data-result-block={slot.key}
       data-primary-figure={primary || undefined} data-focus-role={viewportRole} data-spatial-focus={focused || undefined} data-chart-slot={supplemental ? undefined : slot.title}
+      data-low-density-plot={editorial && space === "compact" || undefined}
       data-compact-plot={space === "compact" || undefined} data-dense-plot={space === "wide" || undefined}
       data-compound-slot={part && isCompound(part) || undefined} data-long-bar-labels={longBarLabels || undefined}
       data-figure-width={slot.width} data-figure-reordered={slot.moved || undefined}
@@ -430,6 +431,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // already-interactive charts. Distinguish repeated names by occurrence.
   const blockKeys = replyBlockKeys(parts);
   let offset = 0;
+  let editorialEnd: number | undefined;
   const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus,placements,skeleton})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
@@ -437,7 +439,9 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     offset = Math.max(offset,end,arranged?.end ?? end);
     for (const slot of slots) if (slot.block !== undefined) blocks.set(slot.block,slot);
     const comparisonHero = isComparisonPlan(skeleton,placements);
-    const splitHero = previous === 0 && documentLayout && comparisonHero &&
+    const editorial = documentLayout && Boolean(placements) && (comparisonHero || skeleton === "focus");
+    if (editorial) editorialEnd = end;
+    const splitHero = previous === 0 && editorial &&
        prose.startsWith("<!-- yunyi-report -->") && !/^(?:`{3}|~{3})/m.test(prose)
       ? /(?:^|\n)(## [^\n]{1,64})\s*$/.exec(prose) : null;
     const headingAt = splitHero ? splitHero.index + (splitHero[0].startsWith("\n") ? 1 : 0) : undefined;
@@ -454,9 +458,9 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         ? focusViewportRoles(placements,slots.map(slot=>slot.title)) : undefined;
       const support = viewportRoles && slots[1];
       const metric = support ? focusEvidenceValue(support.block === undefined ? undefined : parts[support.block]) : undefined;
-      const hasHero = previous === 0 && documentLayout && comparisonHero && text.some(Boolean);
-      const summary = hasHero && (comparison ?? comparisonScale(slots,parts)) ? comparisonChanges(slots,parts) : undefined;
-      const sections = hasHero ? [<div key={`hero:${key}`} className="reply-answer-hero" data-answer-hero data-answer-hero-kpis={Boolean(summary) || undefined}>
+      const hasHero = previous === 0 && editorial && text.some(Boolean);
+      const summary = hasHero && comparisonHero && (comparison ?? comparisonScale(slots,parts)) ? comparisonChanges(slots,parts) : undefined;
+      const sections = hasHero ? [<div key={`hero:${key}`} className="reply-answer-hero" data-answer-editorial data-answer-hero data-answer-hero-kpis={Boolean(summary) || undefined}>
         <div className="reply-answer-hero-text">{text}</div>
         {summary && <dl className="reply-answer-kpis" aria-label="首末期累计变化">
           {summary.map(change=>change && <div key={change.label} data-answer-kpi>
@@ -466,20 +470,43 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
           </div>)}
         </dl>}
       </div>] : text;
-      return [...sections,...chartHeading,<div key={key} className="reply-section-figures" data-answer-surface={documentLayout ? "light" : undefined} data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
+      const renderCell = (cell: CompositionCell) => {
+        if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>
+          {renderNarration(narration)}
+          {arrangedText}
+          {metric && support && <p className="focus-evidence-value">
+            <span>{support.title} · {metric.category}</span><strong>{metric.value}</strong>
+          </p>}
+          {context && <p className="reply-figure-context" data-message-copy-body>{context}</p>}
+        </aside>;
+        const slot = slots.find(candidate => candidate.title === cell.item);
+        return slot && renderSlot(slot,false,(skeleton === "focus" || skeleton === "overview") && slot === slots[0],false,cell,viewportRoles?.get(slot.title),editorial);
+      };
+      const mainCell = placements.find(cell=>cell.item === slots[0]?.title);
+      const reading = placements.find(cell=>cell.item === readingCell);
+      if (editorial && viewportRoles && mainCell && reading) {
+        const supporting = placements.filter(cell=>cell !== mainCell && cell !== reading && viewportRoles.get(cell.item) !== "later");
+        const later = placements.filter(cell=>viewportRoles.get(cell.item) === "later");
+        const share = mainCell.span >= 6 && mainCell.span <= 8 ? mainCell.span : 7;
+        return [...sections,...chartHeading,
+          <div key={key} className="reply-editorial-evidence" data-layout-skeleton="focus" data-viewport-focus="" role="group" aria-label="分析构图">
+            <div className="reply-section-figures reply-editorial-primary" data-answer-primary-card data-answer-surface="card"
+              style={{"--editorial-graph-share": `${share}fr`, "--editorial-note-share": `${12-share}fr`} as React.CSSProperties}>
+              {placements.filter(cell=>cell === mainCell || cell === reading).map(renderCell)}
+            </div>
+            {supporting.length > 0 && <div className="reply-section-figures reply-editorial-support" data-answer-secondary-evidence role="group" aria-label="辅助证据">
+              {supporting.map(renderCell)}
+            </div>}
+            {later.length > 0 && <div className="reply-section-figures reply-editorial-support reply-editorial-later" data-answer-secondary-evidence role="group" aria-label="补充趋势">
+              {later.map(renderCell)}
+            </div>}
+          </div>];
+      }
+      return [...sections,...chartHeading,<div key={key} className="reply-section-figures"
+        data-answer-secondary-evidence={editorial || undefined} data-answer-surface={documentLayout ? "light" : undefined}
+        data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
         role="group" aria-label="分析构图">
-        {placements.map(cell => {
-          if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>
-            {renderNarration(narration)}
-            {arrangedText}
-            {metric && support && <p className="focus-evidence-value">
-              <span>{support.title} · {metric.category}</span><strong>{metric.value}</strong>
-            </p>}
-            {context && <p className="reply-figure-context" data-message-copy-body>{context}</p>}
-          </aside>;
-          const slot = slots.find(candidate => candidate.title === cell.item);
-          return slot && renderSlot(slot,false,(skeleton === "focus" || skeleton === "overview") && slot === slots[0],false,cell,viewportRoles?.get(slot.title));
-        })}
+        {placements.map(renderCell)}
       </div>];
     }
     const groups = slots.reduce<{layout: FigureAnchor["layout"]; slots: AnswerSlot[]; edited: boolean}[]>((out,slot)=>{
@@ -556,11 +583,15 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // A paragraph that was the streaming tail becomes a section's prose when
   // its figure arrives. Use one keyed sibling list so React retains the
   // already-read DOM rather than moving the same key between nested arrays.
+  const tail = clean(body.slice(offset));
+  const reportDetails = !unfinished && editorialEnd !== undefined && editorialEnd === offset &&
+    (tail.trim().length >= 180 || /^##\s+\S/m.test(tail));
+  const renderedTail = renderText(tail,offset,true,offset>0);
   const unified = <>
     {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
     {[
       ...ordered,
-      ...renderText(clean(body.slice(offset)),offset,true,offset>0),
+      ...(reportDetails ? [<section key={`analysis:${offset}`} className="reply-editorial-analysis" data-answer-analysis data-answer-surface="card" aria-label="详细分析">{renderedTail}</section>] : renderedTail),
       ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={blockKeys[index]} block={index} messageId={messageId}
         part={quarters && plan?.includes(part.title) ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)?.insight} annotation={blocks.get(index)?.annotation} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)} selectedSeries={sharedSelections.get(index)}/> : null),
     ]}

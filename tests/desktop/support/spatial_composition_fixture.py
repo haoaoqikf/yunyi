@@ -97,7 +97,7 @@ def viewport_focus_probe():
     section = ChartNarrativeSection(
         heading="利润与现金流", skeleton="focus", figures=titles,
         takeaway="盈利能力减弱，现金流也在下滑。",
-        explanation="营收三年增加 30 亿元，但净利润和现金流各减少了 6 亿元。",
+        explanation="## 详细分析\n\n营收三年增加 30 亿元，但净利润和现金流各减少了 6 亿元。作为后续研究，需要补充成本、毛利率和费用明细。",
     )
     yield "首屏利润样例验证", [
         *[{"kind":"tool","name":"deliver_visual","args":{

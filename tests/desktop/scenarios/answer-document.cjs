@@ -12,7 +12,10 @@ exports.answerDocument = async (page) => {
   const send = async text => {
     await editor.fill(text); await editor.press("Enter");
   };
-  const set = (width,height)=>page.setViewportSize({width,height});
+  const set = async (width,height)=>{
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+  };
   const shot=async name=>{
     const dir=process.env.YUNYI_VISUAL_EVIDENCE;
     if(dir) {
@@ -74,7 +77,7 @@ exports.answerDocument = async (page) => {
   await document.locator('[data-answer-surface="open"]').getByRole("heading",{name:"透明正文",exact:true}).waitFor();
   assert.equal(await document.locator('[data-answer-surface="card"],[data-answer-surface="light"]').count(),0);
   await send("首屏利润样例验证：只读离线演示数据，画三张折线图。");
-  const group=document.locator('[data-layout-skeleton="focus"][data-answer-surface="light"]');
+  const group=document.locator('[data-layout-skeleton="focus"][data-viewport-focus]');
   await group.getByRole("figure",{name:"净利润",exact:true}).waitFor();
   await group.evaluate(e=>e.closest(".thread").scrollTop=0);
   await shot("global-focus-1440");
@@ -89,7 +92,13 @@ exports.answerDocument = async (page) => {
   for (const value of ["20","18","14"]) await table.getByText(value,{exact:true}).first().waitFor();
   await set(1024,640);
   await table.getByText("14",{exact:true}).first().waitFor();
-  assert.equal(await document.locator("[data-answer-hero]").count(),0);
+  const opening = document.locator("[data-answer-editorial]");
+  await opening.getByRole("heading",{name:"营收增长，利润却连续下滑。",exact:true}).waitFor();
+  const primary = group.locator("[data-answer-primary-card]");
+  await primary.getByRole("figure",{name:"净利润",exact:true}).waitFor();
+  await primary.getByText("盈利能力减弱，现金流也在下滑。",{exact:true}).waitFor();
+  assert.equal(await group.locator("[data-answer-secondary-evidence] [data-low-density-plot]").count(),2);
+  await document.locator("[data-answer-analysis]").getByText("作为后续研究",{exact:false}).waitFor();
   await send("全页经营对照验证：只读同一份离线样例，画三张折线图。");
   const hero=document.locator("[data-answer-hero]");
   await hero.waitFor();

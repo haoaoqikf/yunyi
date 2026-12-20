@@ -424,7 +424,7 @@ class ChartNarrativeSection(BaseModel):
     explanation: Annotated[str, StringConstraints(max_length=1200)] = Field("", description="图后完整正文，保留长分析和来源，不复述卡内短解读")
     context: Annotated[str, StringConstraints(max_length=100)] = Field("", description="图组共用口径或阅读限制")
     insights: Annotated[dict[str, Annotated[str, StringConstraints(max_length=80)]], Field(max_length=3)] = Field(
-        default_factory=dict, description="已交付的完整图名对应一条短解读")
+        default_factory=dict, description="已交付的完整图名对应一条短解读；不重复开场或主图旁的 takeaway / note")
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
     relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview", "canvas", "composition"] | None = Field(
         None, description="描述阅读关系。compare 仅同图种、横轴、单位；sequence 按原顺序；explain 用短结论；overview 首图为主视觉；canvas 是围绕开场简短结论的三证据卡")
@@ -440,7 +440,13 @@ class ChartNarrativeSection(BaseModel):
 def chart_narrative(opening, sections, titles):
     """Render only links to charts from this response; never re-emit their payload."""
     available = set(titles)
-    blocks = [REPORT_MARK.strip(), opening]
+    headline = opening.strip()
+    editorial = bool(sections and sections[0].skeleton in {"focus", "comparison"})
+    if (editorial and 0 < len(headline) <= 90 and "\n" not in headline
+            and not headline.startswith(("#", "-", "*", ">", "`"))
+            and not re.search(r"[。！？!?](?=.+)", headline)):
+        headline = f"## {headline}"
+    blocks = [REPORT_MARK.strip(), headline]
     for section in sections:
         names = [title for title in dict.fromkeys(section.figures) if title in available]
         available.difference_update(names)

@@ -435,3 +435,18 @@ def test_canvas_narrative_retains_opening_detail_and_checked_references():
     assert body.index("一句判断。") < body.index("yunyi-figures") < body.index("详细分析与来源。")
     incomplete = chart_narrative("一句判断。", sections, titles[:2])
     assert list(figure_placements(incomplete, cards)) == [{"figures": titles[:2], "relation": "sequence"}]
+
+
+def test_editorial_summary_promotes_only_a_single_clear_sentence():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+
+    focus = ChartNarrativeSection(heading="利润证据", skeleton="focus", figures=["利润"],
+                                  note="仍需成本数据。", explanation="## 深入分析\n\n后续核对费用。")
+    report = chart_narrative("利润持续下滑。", [focus], ["利润"])
+    assert "\n\n## 利润持续下滑。\n\n## 利润证据\n" in report
+    assert report.count("仍需成本数据。") == report.count("后续核对费用。") == 1
+    assert report.index("yunyi-figures:") < report.index("## 深入分析")
+    for summary in ["营收上升。利润下降。", "> 引用原始话语"]:
+        assert f"\n\n{summary}\n" in chart_narrative(summary, [focus], ["利润"])
+    reading = focus.model_copy(update={"skeleton": "reading"})
+    assert "\n\n利润持续下滑。\n" in chart_narrative("利润持续下滑。", [reading], ["利润"])

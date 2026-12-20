@@ -88,7 +88,7 @@ def checked_placements(placements, titles, *, reading):
 
 DESKTOP_COMPOSITION_GUIDANCE = (
     "\n桌面布局按阅读目的选 section.skeleton：reading 开放顺读；focus 首图是主体，第二图是首选证据，其余图续放下一节；"
-    "comparison 同权对照；当三条单系列趋势可核对同口径首末期时，界面自动把首末变化和开场结论同排，summary 写结论、不逐项抄百分比。evidence 左正文、右证据；overview 快扫多个指标、首图最重要；"
+    "首句直接给可核实判断；focus 的主图旁写简短解释，不要把后续分析再抄一遍。只有趋势数据时，交代缺少的证据（例如成本、售价或销量），不把同现变化写成原因。长分析只按实质主题分节。comparison 同权对照；当三条单系列趋势可核对同口径首末期时，界面自动把首末变化和开场结论同排，summary 写结论、不逐项抄百分比。evidence 左正文、右证据；overview 快扫多个指标、首图最重要；"
     "radial 用简短核心结论居中、两侧给两条独立证据。纯文字直接回答。"
     "figures 按区域用途填图名。focus 的 summary 和 takeaway 各用一句短句，详细分析放 explanation；focus/evidence 可用 share=6/7/8 改左侧比例；"
     "evidence 把长文写进 explanation；radial 必须有简短 takeaway/note，长分析留在图后。"
