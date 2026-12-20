@@ -1,8 +1,8 @@
 import { readingCell } from "./openui/compositionPlacement";
 import type { FigureLayoutEdits, ReplyComponent } from "./client";
-import { figureAnchors, inferFigureAnchors, reportPlotSpace, sectionEnd, type FigureAnchor } from "./openui/figureAnchors";
+import { figureAnchors, inferFigureAnchors, isEvidence, reportPlotSpace, sectionEnd, type FigureAnchor, type FigureAnnotation } from "./openui/figureAnchors";
 
-export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean; insight?: string };
+export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean; insight?: string; annotation?: FigureAnnotation };
 export type FigureScale = { min: number; max: number; interval: number };
 export type AnswerSection = {
   key: string; start: number; end: number; slots: AnswerSlot[];
@@ -16,6 +16,25 @@ export type AnswerSection = {
   placements?: FigureAnchor["placements"];
   skeleton?: FigureAnchor["skeleton"];
 };
+/** An annotation may only address an existing bound node or finite bar. */
+export function figureAnnotation(part: ReplyComponent, annotation?: FigureAnnotation): FigureAnnotation | undefined {
+  if (!annotation) return;
+  const layout = part.layout;
+  if ("node" in annotation) {
+    if (layout.type === "diagram" && layout.kind === "flow" && layout.direction !== "right" &&
+        layout.nodes.filter(item=>item.id === annotation.node).length === 1) return annotation;
+    return;
+  }
+  if (layout.type !== "chart" || layout.kind !== "bar" || layout.horizontal || layout.stack
+      || part.state.length || part.computed.length || !layout.categories) return;
+  const at = layout.categories.indexOf(annotation.category);
+  const series = layout.series.filter(item=>item.label===annotation.series);
+  if (at < 0 || at !== layout.categories.lastIndexOf(annotation.category) || series.length !== 1 ||
+      !Array.isArray(series[0].values) || typeof series[0].values[at] !== "number" ||
+      !Number.isFinite(series[0].values[at])) return;
+  return annotation;
+}
+
 type Inputs = {
   body: string; parts: ReplyComponent[]; plan?: string[]; pending: boolean; unfinished: boolean;
   gallery?: boolean; edits?: FigureLayoutEdits; linked?: Set<number>; resourceFocus?: boolean;
@@ -50,9 +69,8 @@ function adaptiveWidth(slots: AnswerSlot[], parts: ReplyComponent[]): AnswerSect
     const part = parts[block];
     if (!part || part.state.length || part.computed.length) return;
     const node = part.layout;
-    if (node.type !== "chart" && reportPlotSpace(node) !== "wide") return;
+    if (!isEvidence(node)) return;
     if (slots.length === 1) {
-      if (node.type === "diagram" && node.nodes.length <= 3) return;
       return reportPlotSpace(node) === "wide" ? "wide" : "single";
     }
   }
@@ -135,16 +153,17 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   const boundedOffset = (part: ReplyComponent) => part.after === undefined ? body.length
     : positions[Math.min(positions.length-1, Math.max(0,Math.floor(part.after)))] ?? body.length;
   const preciseInline = available.some(({part}) => boundedOffset(part) < body.length);
-  const inferred = available.some(({part})=>part.layout.type==="chart") && !declared.length && !resourceFocus && !unfinished && !preciseInline && !linked
-    ? inferFigureAnchors(body, available.flatMap(({part}) => part.layout.type === "chart"
-      && byTitle.get(part.title) !== -1 && (!plan?.length || plan.includes(part.title))
-      ? [{title:part.title,labels:[part.title,part.layout.y?.label ?? ""]}] : []))
-    : [];
-  // Explicit offsets still win. On a completed report use the owning chapter
-  // only to bring its short prose into the card, without relocating the chart.
-  const positioned = preciseInline && report && !unfinished && !linked && !declared.length
-    ? inferFigureAnchors(body,available.flatMap(({part})=>part.layout.type === "chart" && known(part.title) && part.after !== undefined
-      ? [{title:part.title,labels:[part.title,part.layout.y?.label ?? ""]}] : []))
+  const references = (positionedOnly = false) => available.flatMap(({part}) =>
+    isEvidence(part.layout) && known(part.title) && (!positionedOnly || part.after !== undefined)
+        && (!plan?.length || plan.includes(part.title))
+      ? [{title:part.title,labels:[part.title,part.layout.type === "chart" ? part.layout.y?.label ?? "" : ""]}]
+      : []);
+  const inferred = !declared.length && !resourceFocus && !unfinished && !preciseInline && !linked
+    ? inferFigureAnchors(body, references()) : [];
+  // Explicit offsets still win. Use a uniquely named owning chapter only to
+  // move its short explanation into the same unit; the figure stays in place.
+  const positioned = preciseInline && !resourceFocus && !unfinished && !linked && !declared.length
+    ? inferFigureAnchors(body,references(true))
       .flatMap(anchor=> {
         const offsets = anchor.titles.map(title=>boundedOffset(parts[byTitle.get(title)!]));
         return offsets.every(offset=>offset===offsets[0] && offset >= anchor.proseStart! && offset <= anchor.end)
@@ -177,8 +196,9 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     for (const slot of slots) if (slot.block !== undefined) {
       occupied.add(slot.block);
       if (["chart","diagram"].includes(parts[slot.block].layout.type)) slot.insight = anchor.insights?.get(slot.title);
+      slot.annotation = figureAnnotation(parts[slot.block],anchor.annotations?.get(slot.title));
     }
-    if (anchor.titles.length === 1 && anchor.layout !== "composition" && anchor.narration) notes.set(anchor.titles[0],anchor.narration);
+    if (slots.length === 1 && anchor.titles.length === 1 && anchor.layout !== "composition" && anchor.narration) notes.set(anchor.titles[0],anchor.narration);
     sections.push({key:`anchor:${anchor.start}`, start:anchor.start,end:anchor.end, slots,layout:anchor.layout,share:anchor.share,
       narration:anchor.titles.length === 1 && anchor.layout !== "composition" ? undefined : anchor.narration, context:anchor.context, placements:anchor.placements, skeleton:anchor.skeleton, prose:anchor.evidenceProse});
   }
@@ -214,13 +234,13 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
   }
   const contextual = anchors.filter(anchor=>anchor.heading && sections.some(
     section=>section.key === `anchor:${anchor.start}` && section.slots.some(slot=>slot.block !== undefined)));
-  if (!pending && !unfinished && !resourceFocus && !linked?.size && !gallery && (report || contextual.length > 1 || contextual.some(anchor=>anchor.relation === "explain"))) {
+  if (!pending && !unfinished && !resourceFocus && !linked?.size && !gallery) {
     for (const section of sections) {
       const anchor = contextual.find(item=>section.key === `anchor:${item.start}`);
       const explicit = anchor?.relation === "explain";
       if (!(anchor?.auto || explicit) || anchor.proseStart === undefined || anchor.narration ||
         section.slots.length !== 1 || section.slots.some(({block,title,insight})=>
-          block === undefined || !!insight || parts[block].layout.type !== "chart" || edits?.widths?.[title] ||
+          block === undefined || !!insight || !isEvidence(parts[block].layout) || edits?.widths?.[title] ||
           edits?.after?.some(edit=>edit.figure === title || edit.anchor === title || edit.anchor === anchor.heading))) continue;
       if (sections.some(other=>other !== section && other.start >= anchor.proseStart! && other.start <= anchor.start)) continue;
       // One unambiguous figure can borrow its short prose. Multiple unlabeled
@@ -306,8 +326,8 @@ export function composeAnswer({body, parts, plan, pending, unfinished, gallery, 
     || (layout === "lead" && slots.length === 1 && (notes.has(slots[0].title) || Boolean(prose))));
   // Inferred Markdown headings locate figures but do not specify a layout.
   // Leave authored reports and their supplementary figures on their own rail.
-  if (!pending && !unfinished && !gallery && !linked?.size && !resourceFocus && !declared.length && !report && !wideRail) {
+  if (!pending && !unfinished && !gallery && !linked?.size && !resourceFocus && !declared.length && !wideRail) {
     for (const section of sections) if (!section.supplemental) section.adaptive = adaptiveWidth(section.slots,parts);
   }
-  return {sections,notes,wideRail};
+  return {sections,notes,wideRail,hasEvidence:available.some(({part})=>isEvidence(part.layout)) || Boolean(linked?.size)};
 }

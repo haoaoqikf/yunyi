@@ -61,3 +61,14 @@ it("separates magnitude and deviation scales, and keeps both ends with a uniform
   expect(chartHeatPalette(appearance, colors)).toEqual([colors.diverging[0], colors.diverging[1], byName.blue.strong]);
   expect(chartHeatPalette(appearance, {...colors, forcedColors:true})).toEqual(colors.diverging);
 });
+
+it("binds a short annotation to an observed bar without inserting data or labeling a missing bar",()=>{
+  const spec = {categories:["甲","乙","丙"], series:[{label:"结果",values:[10,null,-2]}], legend:false};
+  const options = (category: string)=>barOptions({...spec,annotation:{series:"结果",category,text:"这一项发生变化"}},colors);
+  const annotated = options("丙");
+  expect(annotated.series[0].data.map((point: {value:number}|null)=>point?.value ?? null)).toEqual([10,null,-2]);
+  expect(annotated.series[0].markPoint.data).toContainEqual(expect.objectContaining({
+    coord:["丙",-2],label:expect.objectContaining({position:"bottom"}),
+  }));
+  expect(options("乙").series[0].markPoint.data.every((point: {symbolSize?:number})=>point.symbolSize===undefined)).toBe(true);
+});

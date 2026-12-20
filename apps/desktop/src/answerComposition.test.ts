@@ -29,7 +29,7 @@ describe("unified answer document", ()=>{
     const out=composeAnswer({...base,body,parts:[chart("订单")]});
     expect(out.sections[0].slots[0].title).toBe("订单");
     expect(out.sections[0].key).toMatch(/^anchor/);
-    expect(out.wideRail).toBe(false);
+    expect(out.wideRail).toBe(true);
   });
   it("keeps every unambiguous chart with its section, including the fourth", () => {
     const titles = ["来电量", "解决率", "工单时长", "回访人数"];
@@ -43,7 +43,7 @@ describe("unified answer document", ()=>{
   it("ranks an exact heading above a heading that merely contains the chart name", () => {
     const body = "## 云营收\n云业务单列。\n\n## 营收\n总营收口径。\n\n## 下周安排\n整理数据。";
     const out = composeAnswer({...base, body, parts:[chart("营收")]});
-    expect(out.sections[0]).toMatchObject({start:body.indexOf("## 下周安排"), layout:"reading"});
+    expect(out.sections[0]).toMatchObject({start:body.indexOf("## 下周安排"), layout:"lead"});
   });
   it("does not widen three reading charts, but respects an explicit gallery",()=>{
     const names=["营收","净利润","经营现金流"];

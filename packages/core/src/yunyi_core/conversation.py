@@ -30,6 +30,7 @@ from .resources import Resources, infer_kind
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
 from .agent.visual_delivery import REPORT_MARK
+from .cognitive_layout import prepend_units
 from .visual_workspace import (
     automatic_chart_plan, existing_visual_workspace, extend_visual_plan, complete_factual_chart_group,
     numeric_chart_evidence, visual_layout_only,
@@ -646,7 +647,7 @@ class Conversation:
 
     def _agent_answer(self, mid, question, prompt, item, token, *, resume=None, images=()):
         preview = ReplyPreview(question)
-        visual_preview, progressive_cards, visual_plan, opening, visual_report = None, [], [], "", False
+        visual_preview, progressive_cards, visual_plan, opening, visual_report, visual_units = None, [], [], "", False, {}
         next_frame = next_save = 0
         frame_timer = None
         frame_lock = Lock()
@@ -676,9 +677,17 @@ class Conversation:
                 body = REPORT_MARK + body
                 parts = [{**part, "after": part["after"] + len(REPORT_MARK)} for part in parts]
             seen = {part.get("title") for part in parts}
-            return body, [*parts, *(
+            parts = [*parts, *(
                 {**part, "after": len(body)} for part in progressive_cards if part.get("title") not in seen
             )][:MAX_COMPONENTS]
+            if visual_report and body.startswith(REPORT_MARK):
+                composed_body, shifted = prepend_units(body[len(REPORT_MARK):], [
+                    {**part, "after": part["after"] - len(REPORT_MARK)} for part in parts
+                ], visual_units, opening)
+                return REPORT_MARK + composed_body, [
+                    {**part, "after": part["after"] + len(REPORT_MARK)} for part in shifted
+                ]
+            return prepend_units(body, parts, visual_units, opening)
 
         def flush(force=False, *, finish=False):
             nonlocal next_frame, frame_timer, closed
@@ -735,12 +744,13 @@ class Conversation:
                 self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
 
         def on_activity(data):
-            nonlocal stage, run, visual_plan, opening, progressive_cards, visual_report
+            nonlocal stage, run, visual_plan, opening, progressive_cards, visual_report, visual_units
             if "visual_plan" in data or "visual_cards" in data:
                 visual_plan = data.get("visual_plan", visual_plan)
                 opening = data.get("opening") or opening
                 visual_report = visual_report or data.get("visual_report") is True
                 progressive_cards = data.get("visual_cards", progressive_cards)
+                visual_units = data.get("visual_units", visual_units)
                 flush(force=True)
                 return
             if "stage" in data:

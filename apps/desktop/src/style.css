@@ -2456,11 +2456,29 @@ tr.selectable:focus-visible {
 .reply-result[data-card-rail] .reply-section-figures[data-figure-edited][data-figure-layout="reading"] {
   max-inline-size: var(--content-width);
 }
-@container result-rail (min-width: 56rem) {
-  .reply-section-figures[data-feature] {
-    grid-template-columns: minmax(0, var(--secondary-span, 2fr)) minmax(0, var(--primary-span, 3fr));
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-feature]:not(:has(> [data-dense-plot])) {
+    grid-template-columns: minmax(0, var(--primary-span, 3fr)) minmax(0, var(--secondary-span, 2fr));
     gap: var(--space-6);
   }
+  .reply-section-figures[data-feature]:not(:has(> [data-dense-plot])) > .reply-chart-slot {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .reply-section-figures[data-feature]:not(:has(> [data-dense-plot])) > .reply-card-narration {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .reply-section-figures[data-feature]:has(> .reply-chart-slot .panel-diagram) {
+    align-items: start;
+  }
+  .reply-section-figures[data-feature]:has(> .reply-chart-slot .panel-diagram) > .reply-card-narration {
+    padding-block-start: var(--space-2);
+  }
+  .reply-section-figures[data-feature] .flow-viewport {
+    max-block-size: min(68vh, max(170px, calc(var(--focus-viewport-height, 100vh) - 194px)), 660px);
+  }
+  .reply-section-figures[data-feature] > .reply-figure-context { grid-row: 2; }
   .reply-section-figures .reply-chart-slot:not([data-compound-slot]) {
     --chart-height: 260px;
     --common-chart-max-height: 190px;

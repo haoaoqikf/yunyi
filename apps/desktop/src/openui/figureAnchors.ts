@@ -1,4 +1,4 @@
-import { compositionPlacements, type CompositionCell } from "./compositionPlacement";
+import { compositionPlacements, compositionTree, type CompositionCell } from "./compositionPlacement";
 
 // A placement line only references validated reply charts. It never creates
 // content, supplies data, or runs a command. Ignore examples in code fences.
@@ -6,10 +6,11 @@ const prefix = "<!-- yunyi-figures:";
 const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide" | "support" | "overview" | "canvas" | "composition";
 export type ColumnShare = 6 | 7 | 8;
+export type FigureAnnotation = {text:string} & ({node:string} | {series:string;category:string});
 export type FigureNarration = { takeaway?: string; note?: string };
 const skeletonNames = ["reading","focus","comparison","evidence","overview","radial"] as const;
 type LayoutSkeleton = typeof skeletonNames[number];
-export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; relation?: "compare" | "explain" | "sequence" | "parallel" | "support" | "overview" | "canvas" | "composition"; heading?: string; share?: ColumnShare; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; narration?: FigureNarration; placements?: CompositionCell[]; skeleton?: LayoutSkeleton; evidenceProse?: {start: number; end: number}};
+export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; relation?: "compare" | "explain" | "sequence" | "parallel" | "support" | "overview" | "canvas" | "composition"; heading?: string; share?: ColumnShare; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; annotations?: Map<string,FigureAnnotation>; narration?: FigureNarration; placements?: CompositionCell[]; skeleton?: LayoutSkeleton; evidenceProse?: {start: number; end: number}};
 export function figureAnchors(body: string) {
   const anchors: FigureAnchor[] = [];
   let fence = "", start = 0, heading: string | undefined, proseStart: number | undefined;
@@ -28,7 +29,7 @@ export function figureAnchors(body: string) {
         try {
           const input: unknown = JSON.parse(value.slice(prefix.length, -3));
           const descriptor = input && typeof input === "object" && !Array.isArray(input)
-            ? input as {figures?: unknown; layout?: unknown; relation?: unknown; share?: unknown; takeaway?: unknown; note?: unknown; context?: unknown; insights?: unknown; placements?: unknown; skeleton?: unknown; proseLength?: unknown} : undefined;
+            ? input as {figures?: unknown; layout?: unknown; relation?: unknown; share?: unknown; takeaway?: unknown; note?: unknown; context?: unknown; insights?: unknown; annotations?: unknown; placements?: unknown; tree?: unknown; skeleton?: unknown; proseLength?: unknown} : undefined;
           const titles = descriptor ? descriptor.figures : input;
           if (Array.isArray(titles) && titles.length >= 1 && titles.length <= 3
             && titles.every((title: unknown) => typeof title === "string" && title.trim()
@@ -67,7 +68,9 @@ export function figureAnchors(body: string) {
               }
             }
             const placements = relation === "composition" && names.length === titles.length
-              ? compositionPlacements(descriptor?.placements,names,Boolean(takeaway || note || context || evidenceProse)) : undefined;
+              ? descriptor?.tree === undefined
+                ? compositionPlacements(descriptor?.placements,names,Boolean(takeaway || note || context || evidenceProse))
+                : compositionTree(descriptor.tree,names,Boolean(takeaway || note || context || evidenceProse)) : undefined;
             if (placements) layout = "composition";
             const insights = new Map<string,string>();
             const inputInsights = descriptor?.insights;
@@ -78,10 +81,22 @@ export function figureAnchors(body: string) {
                 if (insight) insights.set(name,insight);
               }
             }
+            const annotations = new Map<string, FigureAnnotation>();
+            if (Array.isArray(descriptor?.annotations)) for (const entry of descriptor.annotations.slice(0,3)) {
+              if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+              const {figure,text,node,series,category} = entry;
+              const label = bounded(text,24);
+              if (typeof figure !== "string" || !names.includes(figure) || annotations.has(figure) || !label ||
+                /[\r\n{}]/.test(label)) continue;
+              const nodeId = bounded(node,80), seriesName = bounded(series,80), categoryName = bounded(category,80);
+              if (nodeId && series === undefined && category === undefined) annotations.set(figure,{node:nodeId,text:label});
+              else if (node === undefined && seriesName && categoryName)
+                annotations.set(figure,{series:seriesName,category:categoryName,text:label});
+            }
             anchors.push({start, end, titles: names, layout, heading, proseStart,
               relation: relation === "compare" || relation === "sequence" || relation === "explain"
                 || relation === "parallel" || relation === "support" || relation === "overview" || relation === "canvas" || relation === "composition" ? relation : undefined,
-              auto: relation === undefined && layout === "reading" && hint !== "reading", share: columnShare, context, insights, placements, skeleton: placements ? skeleton : undefined, evidenceProse: placements ? evidenceProse : undefined,
+              auto: relation === undefined && layout === "reading" && hint !== "reading", share: columnShare, context, insights, annotations, placements, skeleton: placements ? skeleton : undefined, evidenceProse: placements ? evidenceProse : undefined,
               ...(takeaway || note ? {narration: {takeaway, note}} : {})});
           }
         } catch { /* Malformed HTML comments are omitted by Markdown. */ }
@@ -92,9 +107,24 @@ export function figureAnchors(body: string) {
   return anchors;
 }
 
+/** Current validated evidence includes compound native visual panels. */
+export function isEvidence(node: import("../client").PanelNode): boolean {
+  if (["chart","diagram","matrix","table"].includes(node.type)) return true;
+  return "children" in node && Array.isArray(node.children) && node.children.some(isEvidence);
+}
+
 /** Width is a renderer concern: a prominent card may contain a small drawing. */
 export function reportPlotSpace(chart: import("../client").PanelNode) {
-  if (chart.type === "diagram" || chart.type === "matrix") return "wide";
+  if (chart.type === "diagram") {
+    const longest = Math.max(0, ...chart.nodes.map(item=>Array.from(item.label).length));
+    const fanout = new Map<string,number>();
+    for (const edge of chart.edges) fanout.set(edge.from,(fanout.get(edge.from) ?? 0) + 1);
+    const compact = (chart.kind === "flow" || chart.kind === "state") && chart.direction !== "right" &&
+      (chart.flowLanes ?? 1) <= 2 && chart.edges.length <= chart.nodes.length * 1.5 &&
+      longest <= 30 && [...fanout.values()].every(n => n <= 2);
+    return compact ? "regular" : "wide";
+  }
+  if (chart.type === "matrix") return "wide";
   if (chart.type === "table" && chart.columns.length > 4) return "wide";
   if (chart.type !== "chart") return "regular";
   if (["heatmap", "sankey", "treemap", "relation", "map"].some(kind => kind === chart.kind)) return "wide";

@@ -434,8 +434,8 @@ class Runtime:
                                       max_retries=1, strict=strict)
             agent = Agent(model, output_type=presentation, instructions=(
                 f"你是云仪。用 {name} 交付用户要的可视化，不调用执行工具，不输出源码。"
-                + DEFINITION[typed_kind] + ("把与图直接相关的解释放在 body 末尾，使图紧随解释；正文和图后的补充说明分别放入 body 和 tail。"
-                                             if typed_kind != "mortgage" else "")
+                + DEFINITION[typed_kind] + ("先用 body 给一句总体判断；与图对应的短解读填 explanation（仅作图留空），详细分析和来源放 tail。"
+                                             if typed_kind in {"flow", "line", "bar", "table"} else "")
             ), capabilities=[OutputRecovery(on_retry)])
 
             @agent.output_validator
@@ -507,7 +507,7 @@ class Runtime:
             or visual_layout_only(requested)
         )
         semantic_guidance = (
-            "\n简单问题直接答。有核验数据且图比文字更清楚时，可用 deliver_visual；多图共享数据时批量交付，不凑数。明确只要文字就不出图；只有独立短摘要、风险或方案比较才用带标题的文字卡，长文用正文。独立图默认阅读宽，禁止按图数拉宽整篇。"
+            "\n简单问题直接答。图比文字更清楚时可用 deliver_visual；定量图先核对数据，定性机制用有据可依的原生流程图；多图共享数据时批量交付，不凑数。明确只要文字就不出图；只有独立短摘要、风险或方案比较才用带标题的文字卡，长文用正文。独立图默认阅读宽，禁止按图数拉宽整篇。"
             + FIGURE_PLACEMENT_GUIDANCE
             if small_window else SEMANTIC_VISUAL_GUIDANCE
         ) + CHART_STYLE_GUIDANCE + viewport_notes
@@ -1141,7 +1141,8 @@ class Runtime:
             delivered_visuals.plan, automatic_chart_plan(delivered_visuals.cards))
         if delivered_visuals.plan or delivered_visuals.cards:
             on_activity({"visual_plan": delivered_visuals.plan, "opening": delivered_visuals.opening,
-                         "visual_cards": delivered_visuals.cards, "visual_report": delivered_visuals.report})
+                         "visual_cards": delivered_visuals.cards, "visual_report": delivered_visuals.report,
+                         "visual_units": delivered_visuals.units})
         try:
             if prefetch:
                 reader, urls = prefetch
@@ -1267,11 +1268,12 @@ class Runtime:
                             if delivered_visuals.cards:
                                 plan = extend_visual_plan(
                                     delivered_visuals.plan, automatic_chart_plan(delivered_visuals.cards))
-                                visual_update = {"visual_cards": delivered_visuals.cards, "visual_report": delivered_visuals.report}
+                                visual_update = {"visual_cards": delivered_visuals.cards, "visual_report": delivered_visuals.report,
+                                                 "visual_units": delivered_visuals.units}
                                 if plan != delivered_visuals.plan:
                                     delivered_visuals.plan = plan
                                     visual_update["visual_plan"] = plan
-                                if metadata.get("visual_opening") and not evidence.empty:
+                                if metadata.get("visual_opening") and (not evidence.empty or delivered_visuals.units):
                                     visual_update["opening"] = evidence.checked_links(metadata["visual_opening"])
                                 on_activity(visual_update)
                         if (name == "create_web_artifact" and succeeded and self.resources is not None

@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { FigureInsightContext, SharedFigureLegendContext, SharedFigureScaleContext, SharedFigureSeriesContext } from "./panel/figureActions";
+import { FigureAnnotationContext, FigureInsightContext, SharedFigureLegendContext, SharedFigureScaleContext, SharedFigureSeriesContext } from "./panel/figureActions";
 import { ReplyCard } from "./ReplyCard";
 import { preserveReplyBlocks, replyBlockKeys } from "./replyBlocks";
 import { usePanelFocus } from "./panel/focus";
@@ -164,9 +164,9 @@ type FigureEdits = import("./client").FigureLayoutEdits;
 
 // Attach an existing subtree at its new location, rather than unmounting the
 // chart and resetting zoom or selection when the user adjusts the layout.
-function MovableFigure({ part, block, messageId, unfinished, destinations, insight, sharedLegend, scale, selectedSeries }: {
+function MovableFigure({ part, block, messageId, unfinished, destinations, insight, annotation, sharedLegend, scale, selectedSeries }: {
   part: ReplyComponent; block: number; messageId?: number; unfinished?: boolean;
-  destinations: Map<number, HTMLDivElement>; insight?: string; sharedLegend?: boolean; scale?: FigureScale; selectedSeries?: string;
+  destinations: Map<number, HTMLDivElement>; insight?: string; annotation?: AnswerSlot["annotation"]; sharedLegend?: boolean; scale?: FigureScale; selectedSeries?: string;
 }) {
   const [host] = useState(() => Object.assign(document.createElement("div"), {className:"reply-figure-mount"}));
   const {min,max,interval} = scale ?? {};
@@ -180,7 +180,7 @@ function MovableFigure({ part, block, messageId, unfinished, destinations, insig
     if (active instanceof HTMLElement) active.focus({preventScroll: true});
   });
   useLayoutEffect(() => () => host.remove(), [host]);
-  return createPortal(<FigureInsightContext.Provider value={insight}>
+  return createPortal(<FigureAnnotationContext.Provider value={annotation}><FigureInsightContext.Provider value={insight}>
     <SharedFigureLegendContext.Provider value={Boolean(sharedLegend)}>
       <SharedFigureSeriesContext.Provider value={selectedSeries}>
       <SharedFigureScaleContext.Provider value={stableScale}>
@@ -188,7 +188,7 @@ function MovableFigure({ part, block, messageId, unfinished, destinations, insig
       </SharedFigureScaleContext.Provider>
       </SharedFigureSeriesContext.Provider>
     </SharedFigureLegendContext.Provider>
-  </FigureInsightContext.Provider>, host);
+  </FigureInsightContext.Provider></FigureAnnotationContext.Provider>, host);
 }
 const markdownPlugins = [remarkGfm, remarkCjkFriendly];
 type ReplyMarkdownValue = {
@@ -421,7 +421,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       {note.takeaway && <p className="reply-card-takeaway"><ContentMeasure text={note.takeaway} /></p>}
       {note.note && <p className="reply-card-note">{note.note}</p>}
     </div>);
-  const blocks = new Map<number, string | undefined>();
+  const blocks = new Map<number, AnswerSlot>();
   const sharedLegends = new Set<number>();
   const sharedScales = new Map<number, FigureScale>();
   const sharedSelections = new Map<number, string>();
@@ -434,7 +434,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
     offset = Math.max(offset,end,arranged?.end ?? end);
-    for (const slot of slots) if (slot.block !== undefined) blocks.set(slot.block,slot.insight);
+    for (const slot of slots) if (slot.block !== undefined) blocks.set(slot.block,slot);
     const text = renderText(clean(prose),previous,false,previous>0);
     const arrangedText = arranged ? renderText(clean(body.slice(arranged.start,arranged.end)),arranged.start,false,true) : [];
     const inlineExplanation = companion && slots.length === 1 && text.some(Boolean);
@@ -537,7 +537,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       ...ordered,
       ...renderText(clean(body.slice(offset)),offset,true,offset>0),
       ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={blockKeys[index]} block={index} messageId={messageId}
-        part={quarters && plan?.includes(part.title) ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)} selectedSeries={sharedSelections.get(index)}/> : null),
+        part={quarters && plan?.includes(part.title) ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)?.insight} annotation={blocks.get(index)?.annotation} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)} selectedSeries={sharedSelections.get(index)}/> : null),
     ]}
   </>;
   const prose = content.trim();
@@ -545,7 +545,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <div className="reply-result" data-answer-composition="" data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
+  return <div className="reply-result" data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}

@@ -20,7 +20,7 @@ import { comparisonFrom } from "./trendComparison";
 import { chartText, chartTooltip, inkOnChartFill, useChartColors, type ChartColors } from "../design-system/charts/theme";
 import { Button } from "../design-system/components/Button";
 import { buildChartData, type ChartNode } from "./chartData";
-import { FigureActions, FigureInsight, FigureTitleContext, FigurePreviewContext, SharedFigureLegendContext, SharedFigureScaleContext, SharedFigureSeriesContext } from "./figureActions";
+import { FigureActions, FigureAnnotationContext, FigureInsight, FigureTitleContext, FigurePreviewContext, SharedFigureLegendContext, SharedFigureScaleContext, SharedFigureSeriesContext } from "./figureActions";
 import { useChartReadout, usePanel } from "./runtime";
 import { useSelection } from "./selection";
 import { canonicalYear, SharedPeriodContext } from "./sharedPeriod";
@@ -822,6 +822,7 @@ function describeChoice(node: ChartNode, data: Data, clicked: Point): Choice | n
 }
 
 export function PanelChartNode({ node: original, path }: { node: ChartNode; path: string }) {
+  const annotation = useContext(FigureAnnotationContext);
   const visibleSeries = useContext(SharedFigureSeriesContext);
   const filteredIndex = original.kind === "bar" && original.series.length === 2 && visibleSeries
     ? original.series.findIndex(series=>series.label===visibleSeries) : -1;
@@ -898,14 +899,17 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
     ? data.categories.length * (Math.ceil(colors.fontSize * 1.28) * 2 + 4) + (hasLegend ? 72 : 48)
     : undefined;
   const barHasValues = bar && data.series.some(item => item.values.some(value => value != null));
+  const barAnnotation = annotation && "series" in annotation &&
+    data.series.some(series=>series.label===annotation.series &&
+      typeof series.values[data.categories.indexOf(annotation.category)] === "number") ? annotation : undefined;
   const options = useMemo(() => {
     if (bar) return barHasValues ? barOptions({
       categories: data.categories, series: data.series, horizontal: node.horizontal, stacked: node.stack, plotWidth: rank ? barWidth : undefined,
-      palette: node.palette, appearance:style, legend: hasLegend,
+      palette: node.palette, appearance:style, legend: hasLegend, annotation:barAnnotation,
       unit: valueUnit(node), scale: sharedScale, pairedSeriesIndex: filteredIndex >= 0 ? filteredIndex : undefined, selected: focusIndex !== undefined ? { category: focusIndex, series: focusSeries } : undefined,
     }, colors) : null;
     return dynamicPlotEmpty || comparison || annual || common || pie ? null : makeOptions(node, data, colors, hiddenSlices, sharedScale);
-  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend, sharedScale, filteredIndex, rank, barWidth]);
+  }, [dynamicPlotEmpty, bar, barHasValues, focusIndex, focusSeries, comparison, annual, common, pie, node, data, colors, hiddenSlices, style, hasLegend, sharedScale, filteredIndex, rank, barWidth, barAnnotation]);
   const entries = (node.kind === "pie" || node.kind === "ring") && data.mode === "slices"
     ? data.slices.filter(({ value }) => value !== null) : [];
   const names = distinctLabels(entries.map(({ name }) => name));
@@ -1022,6 +1026,9 @@ export function PanelChartNode({ node: original, path }: { node: ChartNode; path
           toggle={() => setReadoutOpen((open) => !open)} />
       </figcaption>}
       {!comparison && <FigureInsight />}
+      {barAnnotation && <span className="sr-only" data-message-copy-body>
+        {barAnnotation.series}，{barAnnotation.category}：{barAnnotation.text}
+      </span>}
       {comparison && preview ? (
         <Tabs className="trend-preview-tabs" value={readoutOpen ? "data" : "trend"}
           onValueChange={value => setReadoutOpen(value === "data")}>

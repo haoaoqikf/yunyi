@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from .chart_schema import chart_appearance_schema
 from .components import normalized_component
+from .cognitive_layout import FigureExplanation, explained_marker, safe_label
 from .mortgage import mortgage_presentation
 from .streaming_reply import _Envelope
 
@@ -38,11 +39,21 @@ class FlowEdge(Shape):
 
 
 class VisualReply(Shape):
-    body: Prose = Field(description="图前的简短 Markdown 正文，不能包含图形源码")
+    body: Prose = Field(description="首屏一句总体判断。若只要图可留空。不要写详细分析或图形源码")
     title: Label
 
 
-class FlowReply(VisualReply):
+class ComposedVisualReply(VisualReply):
+    explanation: FigureExplanation | None = Field(None, description="本图需要解释时填写图旁观点与短解读；纯图留空")
+
+
+class FlowAnnotation(Shape):
+    node: Key
+    text: Small
+
+
+class FlowReply(ComposedVisualReply):
+    annotation: FlowAnnotation | None = Field(None, description="可选：给一个确有理解价值的已有节点写短注")
     lanes: Annotated[int, Field(ge=1, le=5)]
     nodes: Annotated[list[FlowNode], Field(min_length=2, max_length=24)]
     edges: Annotated[list[FlowEdge], Field(min_length=1, max_length=36)]
@@ -54,7 +65,7 @@ class Series(Shape):
     values: Annotated[list[float | None], Field(min_length=1, max_length=32)]
 
 
-class ChartReply(VisualReply):
+class ChartReply(ComposedVisualReply):
     unit: Annotated[str, StringConstraints(max_length=24)]
     categories: Annotated[list[Label], Field(min_length=1, max_length=32)]
     series: Annotated[list[Series], Field(min_length=1, max_length=4)]
@@ -70,7 +81,7 @@ class BarReply(ChartReply):
     select: Literal["point"] | None = None
 
 
-class TableReply(VisualReply):
+class TableReply(ComposedVisualReply):
     columns: Annotated[list[Small], Field(min_length=1, max_length=8)]
     rows: Annotated[list[list[Annotated[str, StringConstraints(max_length=160)]]], Field(min_length=1, max_length=30)]
     tail: Prose = Field(description="图后的简短说明，可为空，不能包含图形源码")
@@ -125,8 +136,8 @@ DEFINITION = {
     "numeric_panel": "提交数值联动读数面板。inputs 是有界滑杆参数，readings 是读数，核心负责布局与绑定。"
                      "expr 只能引用声明的小写变量，幂用 ^。使用一致单位，可用 if 处理边界。"
                      "body 写独立可读的简短解释，tail 写口径，不宣称控件已交付。",
-    "flow": "提交一张流程图。按阅读顺序提供 body、title、lanes、nodes、edges、tail。"
-            "主干按层顺序向下。分支节点可在同一层用不同列，每个节点位置与 id 唯一。"
+    "flow": "提交一张流程图。先给一句 body、title 和紧贴图的 explanation，再给 annotation（可选）、lanes、nodes、edges、tail。"
+            "主干按层顺序向下，解释机制时优先约 4～8 个关键节点，把细节放到 tail。分支节点可在同一层用不同列，每个节点位置与 id 唯一。"
             "判断分支在连线上标是和否，source 和 target 引用已有节点。串联只用一列。",
     "line": "提交一张分类折线图。依次填写 body、title、unit、categories、series、tail；缺值用 null。需要时可用 appearance 指定颜色、线型和强调的分类。",
     "bar": "提交一张分类柱状图。依次填写 body、title、unit、categories、series、tail；缺值用 null，零值用 0。"
@@ -258,10 +269,19 @@ def project_visual(kind, values, *, complete=False):
         for field in {"flow": ("nodes", "edges"), "table": ("rows",)}.get(kind, ("series",)):
             if len(layout[field]) != len(values[field]):
                 raise ValueError("有重复、越界或悬空元素，或数据列数不一致")
+    tail = _safe_text(values.get("tail"))
+    title = values.get("title")
+    explanation = values.get("explanation")
+    annotation = None
+    candidate = values.get("annotation")
+    if kind == "flow" and panel is not None and isinstance(candidate, dict):
+        note = safe_label(candidate.get("text"), 24)
+        if note and any(node["id"] == candidate.get("node") for node in layout["nodes"]):
+            annotation = {"node": candidate["node"], "text": note}
+    marker = explained_marker(title, explanation, annotation) if (panel is not None or not complete) else ""
     if panel is not None:
         panel["after"] = len(body)
-    tail = _safe_text(values.get("tail"))
-    return "\n\n".join(p for p in (body, tail) if p), [panel] if panel else []
+    return "\n\n".join(p for p in (body, marker, tail) if p), [panel] if panel else []
 
 
 class VisualDraft:

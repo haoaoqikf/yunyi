@@ -107,3 +107,37 @@ def viewport_focus_probe():
         }} for title,values in figures],
         {"kind":"text","text":chart_narrative("营收增长，利润却连续下滑。",[section],titles)},
     ]
+
+
+def cognitive_composition_probes():
+    title = "虚构知识库的执行回路"
+    figure = {
+        "kind": "tool",
+        "name": "deliver_visual",
+        "args": {
+            "title": title, "report": True,
+            "layout": {"type": "diagram", "kind": "flow", "direction": "down",
+                       "nodes": [{"id": "launch", "label": "开始试用"}, {"id": "capture", "label": "记录工具执行结果"},
+                                 {"id": "reuse", "label": "复用已有记录"}, {"id": "feedback", "label": "反馈给工具团队"}],
+                       "edges": [{"from": "launch", "to": "capture"}, {"from": "capture", "to": "reuse"},
+                                 {"from": "reuse", "to": "feedback"}, {"from": "feedback", "to": "capture", "label": "改进"}]},
+        },
+    }
+    descriptor = {"figures": [title], "relation": "explain", "takeaway": "工具记录形成反馈回路",
+                  "note": "复用降低重复操作，旧流程迁移时需补回历史记录。",
+                  "annotations": [{"figure": title, "node": "reuse", "text": "同一输入只需处理一次"}]}
+    typed = {"kind": "tool", "name": "deliver_flowchart", "args": {
+        "body": "先看工具价值如何累积。", "title": title, "explanation": {
+            "takeaway": descriptor["takeaway"], "note": descriptor["note"],
+        }, "annotation": {"node": "reuse", "text": "同一输入只需处理一次"}, "lanes": 1,
+        "nodes": [{**node, "shape": "process", "rank": i, "lane": 0} for i, node in
+                  enumerate(figure["args"]["layout"]["nodes"])],
+        "edges": [{"source": edge["from"], "target": edge["to"], **({"label": edge["label"]} if "label" in edge else {})}
+                  for edge in figure["args"]["layout"]["edges"]],
+        "tail": "## 完整分析\n\n另需核对导出能力。",
+    }}
+    yield "认知单元单图场景", [typed]
+    generic = {**figure, "args": {**figure["args"], "opening": "通用路径的总判断。",
+                                 "explanation": {"takeaway": "直接绑定工具图", "note": "自动保留本图语义。"}}}
+    yield "通用挂图语义验收", [generic, {"kind": "text", "text": "另见虚构例子的补充说明。"}]
+    yield "认知单元无声明图", [figure, {"kind": "text", "text": "这段话没有引用图名。"}]

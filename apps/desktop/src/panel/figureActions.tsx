@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import { ActionMenu } from "../design-system/components/ActionMenu";
 
+export const FigureAnnotationContext = createContext<import("../openui/figureAnchors").FigureAnnotation | undefined>(undefined);
+
 export const DiagramProgress = createContext(false);
 
 export const FigureActionsContext = createContext<{ show: (trigger: HTMLButtonElement | null) => void; key: string; label: string } | null>(null);

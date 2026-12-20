@@ -9,11 +9,11 @@ import { keepWheelPassive } from "../design-system/charts/nativeWheel";
 import "@xyflow/react/dist/style.css";
 import "./flow.css";
 import type { DiagramNode } from "./DiagramNode";
-import { DiagramProgress, FigureActions, FigureInsight, FigureTitleContext } from "./figureActions";
+import { DiagramProgress, FigureActions, FigureAnnotationContext, FigureInsight, FigureTitleContext } from "./figureActions";
 import { edgeId, layoutFlow, logicalReturns, staging, type FlowRoute, type Geometry } from "./flowLayout";
 
 type PointNode = Node<{
-  label: string; detail?: string; shape: string; horizontal: boolean;
+  label: string; detail?: string; annotation?: string; shape: string; horizontal: boolean;
   inspect?: () => void; active: boolean; detailsId: string; terminalIcon: "inbox" | "forward";
 }, "flow-card">;
 type Link = Edge<{ route: FlowRoute; returning: boolean }, "flow-link">;
@@ -24,7 +24,10 @@ function Step({id, data}: NodeProps<PointNode>) {
     : data.shape === "terminal" ? data.terminalIcon : "file";
   const words = <>
     <span className="flow-node-icon" aria-hidden="true"><Icon name={glyph} size="small" /></span>
-    <span className="flow-node-label" title={[data.label, data.detail].filter(Boolean).join(" · ")}>{data.label}</span>
+    <span className="flow-node-words">
+      <span className="flow-node-label" title={[data.label, data.detail].filter(Boolean).join(" · ")}>{data.label}</span>
+      {data.annotation && <span className="flow-node-annotation" data-message-copy-body>{data.annotation}</span>}
+    </span>
   </>;
   return <div className="flow-node" data-kind={data.shape} data-diagram-node={id} data-inspected={data.active || undefined}>
     <Handle id="in" className="flow-hidden-handle" type="target" position={data.horizontal ? Position.Left : Position.Top} isConnectable={false} />
@@ -59,26 +62,30 @@ function prepareFlowRenderer(flow: HTMLDivElement | null) {
 
 export default function FlowDiagram({node}: {node: DiagramNode}) {
   const active = useContext(DiagramProgress);
+  const annotation = useContext(FigureAnnotationContext);
   const outer = useContext(FigureTitleContext);
   const label = node.title ?? outer ?? "流程图";
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string>();
   const detailsId = useId();
-  const key = useMemo(() => JSON.stringify(node), [node]);
+  const layoutNode = useMemo(() => annotation && "node" in annotation
+    ? {...node,nodes:node.nodes.map(item=>item.id===annotation.node ? {...item,displayAnnotation:annotation.text} : item)}
+    : node, [node,annotation]);
+  const key = useMemo(() => JSON.stringify(layoutNode), [layoutNode]);
   const [done, setDone] = useState<{key: string; data: Geometry} | null>(null);
-  const preset = useMemo(() => staging(node), [node]);
+  const preset = useMemo(() => staging(layoutNode), [layoutNode]);
   const feedbackEdges = useMemo(() => logicalReturns(node), [node]);
   useEffect(() => {
     if (active || node.nodes.length < 2) return;
     let current = true;
-    void layoutFlow(key, node).then(data => {
+    void layoutFlow(key, layoutNode).then(data => {
       if (current) setDone({key, data});
     }).catch(() => {
       // worker 禁用或布局失败时仍有可读节点、连线和文字结构。
       if (current) setDone({key, data: preset});
     });
     return () => { current = false; };
-  }, [active, key, node, preset]);
+  }, [active, key, layoutNode, node.nodes.length, preset]);
   // 当前回合已逐步显示的内容保留到最终几何准备完成。
   const geometry = !active && done?.key === key ? done.data : preset;
   const horizontal = node.direction === "right";
@@ -115,7 +122,7 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
           x:horizontal?box.width:box.width/2,y:horizontal?box.height/2:box.height},
       ],
       position: {x: box.x, y: box.y}, data: {
-        label: item.label, detail: item.detail, shape: item.shape ?? "process", horizontal, detailsId,
+        label: item.label, detail: item.detail, annotation: annotation && "node" in annotation && annotation.node === item.id ? annotation.text : undefined, shape: item.shape ?? "process", horizontal, detailsId,
         active: selectedNode?.id === item.id, terminalIcon:item.id === first ? "inbox" : "forward",
         inspect: active ? undefined : () => setSelected(current => current === item.id ? undefined : item.id),
       },
@@ -155,13 +162,16 @@ export default function FlowDiagram({node}: {node: DiagramNode}) {
       {selectedNode && <>
         <h4>{selectedNode.label} · 后续影响</h4>
         {selectedNode.detail && <p>{selectedNode.detail}</p>}
+        {annotation && "node" in annotation && annotation.node === selectedNode.id && <p>{annotation.text}</p>}
         {affected.length ? <ul>{affected.map(item => <li key={item.id}>
           {item.label}{item.detail ? ` · ${item.detail}` : ""}
         </li>)}</ul> : <p>图中没有后续步骤。</p>}
       </>}
     </section>
     <div className="diagram-transcript" hidden={!open}>
-      <ul>{node.nodes.map(item => <li key={item.id}>{[item.label, groups.get(item.group ?? ""), item.detail].filter(Boolean).join(" · ")}</li>)}</ul>
+      <ul>{node.nodes.map(item => <li key={item.id}>{[item.label, groups.get(item.group ?? ""), item.detail,
+        annotation && "node" in annotation && annotation.node === item.id ? annotation.text : undefined
+      ].filter(Boolean).join(" · ")}</li>)}</ul>
       {node.edges.length > 0 && <ol>{node.edges.map(edge =>
         <li key={edgeId(edge)}>{lookup.get(edge.from)?.label} → {lookup.get(edge.to)?.label}{edge.label ? `（${edge.label}）` : ""}</li>
       )}</ol>}

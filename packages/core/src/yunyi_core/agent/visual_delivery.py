@@ -15,6 +15,7 @@ from pydantic_ai.usage import UsageLimits
 
 from ..chart_schema import batch_chart_appearance, chart_appearance_schema
 from ..components import MAX_COMPONENTS, normalized_component
+from ..cognitive_layout import FigureExplanation, explanation_fields, prepend_units
 from ..diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, MAX_DIAGRAM_GROUPS
 from ..panels import MAX_MATRIX_CELLS, MAX_MATRIX_COLUMNS, MAX_MATRIX_ROWS
 from ..visual_workspace import visual_layout_only
@@ -264,17 +265,24 @@ ChartAppearanceInput = Annotated[Any, WithJsonSchema(chart_appearance_schema())]
 
 
 FIGURE_PLACEMENT_GUIDANCE = (
-    "\n分析报告先给总判断，再按阅读顺序组织章节：要比较什么、哪句话解释哪张图、哪些内容应依次阅读。"
-    "只画图或没有相关解释时，保持原有简洁展示。首个相关 deliver_visual 可传 report=true；"
-    "在相关解释后另起一行（前后空行），如 "
-    '<!-- yunyi-figures: {"figures":["营收趋势"],"relation":"explain"} -->'
-    "。按阅读顺序引用本轮已交付的完整模块标题，每块只用一次，最多三个/组。"
+    "\n纯文本直接回答，纯图保持简洁。有视觉证据的回答（即使只有一张流程图、统计图或数据表）先决定用户需要理解的观点，"
+    "再将每张图和它解释的观点组成认知单元。先给一句总判断，再立即交付相应的布局声明；长说明和来源放在关联单元之后。"
+    "单图用工具 explanation 时由程序挂图；多图同组或没用此字段时，在正文另起一行（前后空行），例如 "
+    '<!-- yunyi-figures: {"figures":["营收趋势"],"relation":"explain","takeaway":"增长已放缓","note":"本期斜率小于前期；详情见下方。"} -->'
+    "。单图若有解释，必须用 explanation 或 explain 并写短 takeaway 或 note；不要先输出整篇文章再挂图，也不要在正文重复说明。机制类流程图优先用约 4～8 个关键步骤、短节点名和纵向主链；细节放旁边解读。"
+    "按阅读顺序引用本轮已交付的完整模块标题，每块只用一次，最多三个/组。"
     "relation: sequence=纵读，explain=主图与短说明，parallel=同级双卡，compare=两图直接对照，"
     "support=主模块带核对表或短辅卡，overview=主视觉加两个辅助模块，composition=明确指定图文的二维位置。"
     "两个实体的同口径同时间轴优先画成一图多系列；拆开时，只有图种、横轴及单位一致才用 compare。"
     "财报等有多项互补证据时，先给简短总判断，优先用 composition 表达主要证据与辅助证据的区别，再展开长分析和来源；"
     "不要把首屏证据留到参考资料之后。主图明显时用 overview（首图是主项）；两个同级对象用 parallel 或 compare。尺寸交给前端。"
     "图上短结论用 explain 的 takeaway，配套解读用 insights，共用口径写 context；完整分析和来源保留在图后正文。"
+    "普通交付的复杂组合可使用 relation=composition 和 tree（替代 placements）。"
+    '例如 "tree":{"kind":"main","children":[{"item":"主图"},{"kind":"column","children":[{"item":"$reading"},{"item":"辅助图"}]}]}。'
+    "原语 row/column/main（左重右轻）/equal/inline（同单元的图文）/flow 按需要嵌套。每个图名和配套短文 $reading 各放一次，"
+    "仅在有 takeaway/note/context 时使用 $reading。"
+    "图内注释可写 annotations：每项使用 figure（完整图名）、text（24 字以内的一句短话）及 node（流程图节点 id），"
+    "或 series 和 category（普通分类柱图中的确切系列及类别）。只引用已验证图中的存在项。"
     + DESKTOP_COMPOSITION_GUIDANCE
 )
 
@@ -326,11 +334,12 @@ def has_figure_placement(body, parts):
 SEMANTIC_VISUAL_GUIDANCE = (
     "\n你有 deliver_visual 工具。是否出图由问题含义和近期问答决定，不靠图名关键词。"
     "当用户说“画一个”“照刚才的形式做”“拿这个例子演示一下”等，结合所指主题确定图种，"
-    "用 deliver_visual 真正交付；没有要求看图、只问含义或明确只要文字时，不强行出图。"
+    "用 deliver_visual 真正交付。没有指定形式时也可自主选图：如果因果或机制有至少三个有据可依的环节，"
+    "其中有反馈、分支或前后依赖且图能降低阅读成本时，用原生流程图讲清链路，无需虚构或查找数值；明确只要文字时仍直接用正文。"
     "多张图先确认数据范围，同一数据来源只获取一次。缺失数据标明，不要猜。"
     "若有 deliver_chart_group 最终输出，统计图同一批提交；否则共享日期、组名或类别时，"
     "优先一次调用 deliver_visual 的 comparison，不生成大段布局 JSON；异构图可独立校验和交付。"
-    "普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
+    "无需视觉的普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
     "（layout.type=group，children 为 1～3 个 text；并列方案允许 row 包 2～3 个这种 group）。"
     "短卡 text 的 role 可为 headline（小结论）、key_number（已核验的静态数字）、body（默认）、caption（图注或口径）、source（来源文字）；"
     "tone 可用 body、muted、strong、positive、warning。只有实际正向或风险才用状态色；每卡只突出一个焦点。"
@@ -764,6 +773,7 @@ class VisualTurn:
     plan: list[str] = field(default_factory=list)
     opening: str = ""
     report: bool = False
+    units: dict = field(default_factory=dict)
     batch_opening: str = ""
     batch_evidence: tuple | None = None
     group_finished: bool = False
@@ -786,6 +796,9 @@ class VisualTurn:
                 if part.tool_name != "deliver_visual":
                     continue
                 self.report = self.report or data.get("visual_report") is True
+                unit = explanation_fields(data.get("visual_explanation"))
+                if unit and isinstance(data.get("visual_title"), str):
+                    self.units[data["visual_title"]] = unit
                 self.opening = self.opening or data.get("visual_opening", "")
                 raw_cards = data.get("visual_cards")
                 if not isinstance(raw_cards, list):
@@ -825,6 +838,7 @@ class VisualTurn:
         return out
 
     def finalize(self, body, parts, sources):
+        body, parts = prepend_units(body, parts, self.units, self.opening)
         # The report mark keeps tool results parked until a semantic position is known.
         if body and not body.startswith(REPORT_MARK) and (self.report or has_figure_placement(body, parts)):
             body = REPORT_MARK + body
@@ -883,14 +897,14 @@ def text_card_layout(layout):
     )
 
 
-THIN_VISUAL_GUIDANCE = ("\n纯文字足够就直接写；有核实数据且图更清楚时主动调用 deliver_visual。"
-                        "图需 type、kind、title、x/y.label、categories、series(label/values)。"
+THIN_VISUAL_GUIDANCE = ("\n纯文字足够就直接写；图更清楚时主动调用 deliver_visual。定量图使用核实数据；定性机制可用原生流程图。"
+                        "统计图需 type、kind、title、x/y.label、categories、series(label/values)。"
                         "缺失值用 null；不要编造数据。")
 
 
 TERMINAL_VISUAL_GUIDANCE = ("\n普通问题直接回答。有核实数据且一张图更清楚时，"
                             "主动用 deliver_visual 一次返回简短结论与单图。"
-                            "图需 type、kind、title、x/y.label、categories、series(label/values)。"
+                            "统计图需 type、kind、title、x/y.label、categories、series(label/values)。"
                             "缺失值用 null，不编造数据。")
 
 
@@ -916,7 +930,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
     async def deliver_visual(
         ctx: RunContext, title: str, layout: dict | None = None,
         web_reason: VisualReason | None = None, brief: str = "", comparison: VisualComparison | None = None,
-        opening: str = "", report: bool = False,
+        opening: str = "", report: bool = False, explanation: FigureExplanation | None = None,
     ) -> ToolReturn[str]:
         """交付已校验的图表、布局或一组短文字卡。根据本轮及近期问答选择呈现方式。
         短文字卡用 group 的标题和 1～3 个 text（每段 240 字内），并列方案用 row 包 2～3 个这样的 group。
@@ -926,7 +940,8 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         比较多项指标时，也可在 comparison 传共享 axis、categories、charts 和可选 appearance。
         单图可用 layout.appearance；同批 charts 各自提供的 appearance 优先于整批样式。
         opening 可同时提交一句已核实、无需等图的简短结论；没有就留空。
-        有图支撑正文解释（一张或多张）时用 report=true，并在相关解释下引用图；只画图和纯文字卡无需 report。
+        单图支撑正文时（包括流程图）填写 explanation，程序会把图和短解读绑在一起。opening 同时给一句总体结论；正文不重复这两项。
+        多图同组时用 report=true 并通过 yunyi-figures 排列；只画图留空 explanation，无需 report。
         comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。
         """
@@ -1006,10 +1021,14 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 turn.failures.pop(clean_title, None)
                 turn.report = turn.report or (report and not note_card)
                 turn.opening = turn.opening or opening.strip()[:300]
-                suffix = "正文不重复卡片内容。" if note_card else "最终用正文说明，不要重复输出图形。"
+                unit = explanation_fields(explanation.model_dump()) if explanation and not note_card and not comparison else {}
+                if unit:
+                    turn.units[clean_title] = unit
+                suffix = ("已有图和短解读；只补长分析或来源，不要重复 opening 或正文内再次引用本图。"
+                          if unit else "正文不重复卡片内容。" if note_card else "最终用正文说明，不要重复输出图形。")
                 return ToolReturn(f"已校验并交付：{clean_title}。{suffix}",
                                   metadata={"visual_card":card, "visual_title":clean_title,
-                                            "visual_report":turn.report, "visual_opening":turn.opening})
+                                            "visual_report":turn.report, "visual_opening":turn.opening, "visual_explanation":unit})
         diagram_kinds = ({kind for node, kind in targets if node == "diagram"}
                          if targets else set(DIAGRAM_NODE_FIELDS["kind"]["enum"]))
         if (diagram_blocks([(0, candidate)], diagram_kinds)
@@ -1060,6 +1079,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         return
 
     @agent.tool(name="deliver_visual")
-    async def deliver_thin_visual(ctx: RunContext, title: str, layout: dict) -> ToolReturn[str]:
-        """用原生布局交付核实过的单图。"""
-        return await deliver_visual(ctx, title, layout=layout)
+    async def deliver_thin_visual(ctx: RunContext, title: str, layout: dict,
+                                  opening: str = "", explanation: FigureExplanation | None = None) -> ToolReturn[str]:
+        """用原生布局交付有依据的单图；同时给一句 opening 和紧贴本图的 explanation，纯图留空。"""
+        return await deliver_visual(ctx, title, layout=layout, opening=opening, explanation=explanation)
