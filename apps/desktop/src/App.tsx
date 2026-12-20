@@ -284,6 +284,27 @@ export default function App() {
   }, [drafts, missingDrafts]);
   const composerRevision = useRef(0);
   const filePicker = useRef<HTMLInputElement>(null);
+  const [pickerStatus, setPickerStatus] = useState("");
+  useEffect(() => {
+    const picker = filePicker.current;
+    const cancel = () => setPickerStatus("");
+    picker?.addEventListener("cancel", cancel);
+    return () => picker?.removeEventListener("cancel", cancel);
+  }, []);
+
+  function openAttachmentPicker() {
+    const picker = filePicker.current;
+    if (!picker) return;
+    // 在本次点击的用户激活期内同步打开，不能等待核心连接或其他异步操作。
+    setPickerStatus("正在打开文件选择窗口…");
+    try {
+      if (picker.showPicker) picker.showPicker();
+      else picker.click();
+    } catch {
+      setPickerStatus("无法打开文件选择窗口。请重试，或直接粘贴图片或文件。");
+    }
+  }
+
   const [notice, setNotice] = useState("");
   const [parallelChildren, setParallelChildren] = useState(readParallelChildren);
   const pendingParallel = useRef(parallelChildren);
@@ -2751,22 +2772,25 @@ export default function App() {
             multiple
             hidden
             onChange={(event) => {
+              setPickerStatus("");
               const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = "";
               void addFiles(files);
             }}
           />
           <IconButton className="attach-image" icon="add" label="添加图片或分析文件"
-            disabled={!online || busy || filesReading || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
-            onClick={() => filePicker.current?.click()}
+            disabled={busy || filesReading || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
+            onClick={openAttachmentPicker}
           />
-          {(inputTooLarge || draftNotSaved || filesReading) && <p className="composer-draft-status" id="composer-draft-status" role="status">
+          {(inputTooLarge || draftNotSaved || filesReading || pickerStatus) && <p className="composer-draft-status" id="composer-draft-status" role="status">
+            {pickerStatus}
             {inputTooLarge && `指令超过 ${composerLimits.inputBytes / mib} MB，原文未截断、未发送。请拆分后再试。`}
             {draftNotSaved && " 无法保存到草稿，刷新前请先复制原文。"}
             {filesReading && " 正在读取附件…"}
           </p>}
           <Textarea variant="composer"
             ref={editor}
+            onFocus={() => setPickerStatus("")}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files);
               if (files.some(file => file.type.startsWith("image/") || /\.(?:xlsx|csv|pdf|json)$/i.test(file.name))) {

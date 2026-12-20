@@ -33,7 +33,45 @@ const empty: TimelineData = {
 
 afterEach(() => {
   cleanup();
+  sessionStorage.clear();
   vi.clearAllMocks();
+});
+
+it("连接核心期间也能打开本地文件选择器，取消后保留文字且可以重选", async () => {
+  vi.mocked(call).mockImplementation(() => new Promise(() => {}));
+  render(<App />);
+  const editor = screen.getByLabelText<HTMLTextAreaElement>("消息");
+  fireEvent.change(editor, { target: { value: "帮我核对" } });
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const showPicker = vi.fn();
+  picker.showPicker = showPicker;
+  const attach = screen.getByLabelText("添加图片或分析文件");
+  fireEvent.click(attach);
+  expect(showPicker).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("正在打开文件选择窗口…")).toBeTruthy();
+  fireEvent(picker, new Event("cancel", { bubbles: true }));
+  expect(screen.queryByText("正在打开文件选择窗口…")).toBeNull();
+  expect(editor.value).toBe("帮我核对");
+  fireEvent.click(attach);
+  expect(showPicker).toHaveBeenCalledTimes(2);
+  fireEvent.change(picker, { target: { files: [new File(["x"], "样本.csv")] } });
+  await screen.findByLabelText("移除 样本.csv");
+  expect(screen.getByLabelText<HTMLButtonElement>("发送").disabled).toBe(true);
+  expect(vi.mocked(call).mock.calls.some(([method]) => method === "chat.send")).toBe(false);
+});
+
+it("系统拒绝打开文件选择器时就地提示，下一次点击可重试", async () => {
+  vi.mocked(call).mockResolvedValue(empty);
+  render(<App />);
+  await screen.findByText("本地核心已连接");
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  picker.showPicker = vi.fn().mockImplementationOnce(() => { throw new DOMException("", "NotAllowedError"); });
+  const attach = screen.getByLabelText("添加图片或分析文件");
+  fireEvent.click(attach);
+  expect(screen.getByText(/无法打开文件选择窗口/)).toBeTruthy();
+  fireEvent.click(attach);
+  expect(picker.showPicker).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/无法打开文件选择窗口/)).toBeNull();
 });
 
 it("选择图片后作为附件随消息发送，发送后清空草稿", async () => {
