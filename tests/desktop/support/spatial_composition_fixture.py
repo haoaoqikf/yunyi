@@ -108,6 +108,19 @@ def viewport_focus_probe():
         {"kind":"text","text":chart_narrative("营收增长，利润却连续下滑。",[section],titles)},
     ]
 
+    section = ChartNarrativeSection(
+        heading="经营指标并列对照", skeleton="comparison", figures=titles,
+        explanation="继续核对口径：虚构样例中的三项指标按相同年份记录。",
+    )
+    yield "全页经营对照验证", [
+        *[{"kind":"tool","name":"deliver_visual","args":{
+            "title":title,"report":True,"layout":{"type":"chart","kind":"line",
+                "x":{"label":"年份"},"y":{"label":title,"unit":"亿元"},
+                "categories":["2023","2024","2025"],"series":[{"label":title,"values":values}]},
+        }} for title,values in figures],
+        {"kind":"text","text":chart_narrative("三项指标的方向有所分化。",[section],titles)},
+    ]
+
 
 def cognitive_composition_probes():
     title = "虚构知识库的执行回路"

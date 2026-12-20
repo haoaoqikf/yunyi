@@ -2618,6 +2618,27 @@ tr.selectable:focus-visible {
   .reply-result[data-answer-document] [data-answer-surface="card"]::before { outline: 1px solid CanvasText; }
 }
 
+.reply-answer-hero {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: var(--space-4);
+  padding-inline: calc(var(--answer-inset) + 1px);
+}
+.reply-answer-hero-text { min-inline-size: 0; max-inline-size: var(--text-content-measure); }
+.reply-answer-hero-text > .body { margin-inline: 0; }
+.reply-answer-kpis {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: var(--space-3); min-inline-size: 0; margin-block: var(--space-2) 0;
+}
+.reply-answer-kpis > div { min-inline-size: 0; padding: var(--space-2); border-block-start: 1px solid var(--group-divider); overflow-wrap: anywhere; }
+.reply-answer-kpis dt { color: var(--ink); }
+.reply-answer-kpis dd { margin: 0; color: var(--muted); }
+.reply-answer-kpis dd:first-of-type { font-size: 1.4rem; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+@container result-rail (min-width: 53rem) {
+  .reply-answer-hero[data-answer-hero-kpis] { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-5); }
+  .reply-section-figures[data-layout-skeleton="comparison"]:has(.reply-figure-insight) .reply-figure-insight { min-block-size: 3lh; }
+}
+
 /* A semantic canvas keeps the conclusion and its evidence in the first scene. */
 .reply-spatial-brief { margin-block: var(--space-5) var(--space-4); }
 .reply-spatial-brief .body.markdown > :is(h1,h2,h3,p) {

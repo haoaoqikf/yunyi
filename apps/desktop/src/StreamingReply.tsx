@@ -41,7 +41,7 @@ import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
 import { hasLongBarLabels } from "./design-system/charts/horizontalBarLabels";
 import { reportPlotSpace, type FigureAnchor } from "./openui/figureAnchors";
-import { diagramNarrationPlacement, composeAnswer, sharedBarLegend, type AnswerSlot, type FigureScale } from "./answerComposition";
+import { diagramNarrationPlacement, composeAnswer, comparisonChanges, comparisonScale, isComparisonPlan, sharedBarLegend, type AnswerSlot, type FigureScale } from "./answerComposition";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -436,7 +436,13 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     const previous = offset;
     offset = Math.max(offset,end,arranged?.end ?? end);
     for (const slot of slots) if (slot.block !== undefined) blocks.set(slot.block,slot);
-    const text = renderText(clean(prose),previous,false,previous>0);
+    const comparisonHero = isComparisonPlan(skeleton,placements);
+    const splitHero = previous === 0 && documentLayout && comparisonHero &&
+       prose.startsWith("<!-- yunyi-report -->") && !/^(?:`{3}|~{3})/m.test(prose)
+      ? /(?:^|\n)(## [^\n]{1,64})\s*$/.exec(prose) : null;
+    const headingAt = splitHero ? splitHero.index + (splitHero[0].startsWith("\n") ? 1 : 0) : undefined;
+    const text = renderText(clean(prose.slice(0,headingAt)),previous,false,previous>0);
+    const chartHeading = headingAt === undefined ? [] : renderText(clean(prose.slice(headingAt)),previous+headingAt,false,true);
     const arrangedText = arranged ? renderText(clean(body.slice(arranged.start,arranged.end)),arranged.start,false,true) : [];
     const inlineExplanation = companion && slots.length === 1 && text.some(Boolean);
     if (linkedSection && onPeriod) return [...text,<LinkedCharts key={key} parts={parts} {...periodView}
@@ -448,7 +454,19 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         ? focusViewportRoles(placements,slots.map(slot=>slot.title)) : undefined;
       const support = viewportRoles && slots[1];
       const metric = support ? focusEvidenceValue(support.block === undefined ? undefined : parts[support.block]) : undefined;
-      return [...text,<div key={key} className="reply-section-figures" data-answer-surface={documentLayout ? "light" : undefined} data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
+      const hasHero = previous === 0 && documentLayout && comparisonHero && text.some(Boolean);
+      const summary = hasHero && (comparison ?? comparisonScale(slots,parts)) ? comparisonChanges(slots,parts) : undefined;
+      const sections = hasHero ? [<div key={`hero:${key}`} className="reply-answer-hero" data-answer-hero data-answer-hero-kpis={Boolean(summary) || undefined}>
+        <div className="reply-answer-hero-text">{text}</div>
+        {summary && <dl className="reply-answer-kpis" aria-label="首末期累计变化">
+          {summary.map(change=>change && <div key={change.label} data-answer-kpi>
+            <dt>{change.label}</dt>
+            <dd>{new Intl.NumberFormat("zh-CN",{style:"percent", signDisplay:"exceptZero", maximumFractionDigits:1}).format(change.change)}</dd>
+            <dd>{change.from} 至 {change.to}</dd>
+          </div>)}
+        </dl>}
+      </div>] : text;
+      return [...sections,...chartHeading,<div key={key} className="reply-section-figures" data-answer-surface={documentLayout ? "light" : undefined} data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
         role="group" aria-label="分析构图">
         {placements.map(cell => {
           if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>

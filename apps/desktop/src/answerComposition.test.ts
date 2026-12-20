@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { composeAnswer, sharedBarLegend } from "./answerComposition";
+import { comparisonChanges, isComparisonPlan, composeAnswer, sharedBarLegend } from "./answerComposition";
 import type { ReplyComponent } from "./client";
 const chart = (title:string, after?:number): ReplyComponent => ({
   type:"panel",title,after,state:[],computed:[],layout:{type:"chart",kind:"bar",x:{label:"季度"},categories:["Q1","Q2"],
@@ -293,4 +293,34 @@ it("keeps evidence prose inline by Unicode length without stealing the next chap
   expect(first.skeleton).toBe("evidence");
   expect(body.slice(first.prose?.start,first.prose?.end)).toBe(text);
   expect(body.slice(first.prose?.end)).toContain("来源");
+});
+
+describe("comparison overview",()=>{
+  const parts: ReplyComponent[] = [
+    ["营收",[100,120,130]], ["利润",[20,18,14]], ["现金流",[25,22,19]],
+  ].map(([title,values])=>({type:"panel",title:title as string,state:[],computed:[],layout:{type:"chart",kind:"line",
+    x:{label:"年份"},y:{label:"金额",unit:"亿元"},categories:["2023","2024","2025"],series:[{label:title as string,values:values as number[]}]}}));
+  const slots=parts.map(({title},block)=>({key:title,title,block}));
+  it("recognizes intentionally equal contiguous authored plots without a named skeleton",()=>{
+    const cells=slots.map((slot,i)=>({item:slot.title,col:i*4+1,span:4,row:2,rows:1}));
+    expect(isComparisonPlan(undefined,cells)).toBe(true);
+    expect(isComparisonPlan("focus",cells)).toBe(false);
+    expect(isComparisonPlan(undefined,[...cells.slice(0,2), {...cells[2],row:3}])).toBe(false);
+    expect(isComparisonPlan(undefined,undefined)).toBe(false);
+  });
+  it("computes cumulative changes from supplied endpoints without mutating the data",()=>{
+    expect(comparisonChanges(slots,parts)?.map(row=>row?.change)).toEqual([.3,-.3,-.24]);
+    expect(parts[0].layout).toMatchObject({series:[{values:[100,120,130]}]});
+  });
+  it("fails closed for invalid or non-chronological static series",()=>{
+    const current = parts[0].layout;
+    if (current.type !== "chart") throw new Error("chart fixture");
+    for (const layout of [
+      {...current,categories:["最新","中期","更早"]},
+      {...current,categories:["2023","2025","2024"]},
+      {...current,y:{label:"百分比",unit:"%"}},
+      {...current,series:[{label:"营收", values:[0,12,8]}]},
+      {...current,series:[{label:"营收", values:[1,null,8]}]},
+    ]) expect(comparisonChanges(slots,[{...parts[0],layout},...parts.slice(1)])).toBeUndefined();
+  });
 });

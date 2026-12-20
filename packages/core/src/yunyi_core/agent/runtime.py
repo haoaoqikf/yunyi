@@ -554,7 +554,7 @@ class Runtime:
                 "你是云仪。只按本轮材料中的年度、原始数值与单位分析；不要估算或扩充数据。"
                 "用 deliver_chart_group 一次交付独立的三张图和分析，保留材料中各指标的原始名称。"
                 "每张图通过 metric 引用原样指标名；不用重复生成数值和坐标。响应用户指定的标题、配色与排版。"
-                "分析用 summary 写首屏短结论，sections 用 relation=composition 布置图和短说明，explanation 在图后；对照和解释应给出不同的面积权重。仅画图时允许省略 sections。"
+                "分析用 summary 写首屏短结论，sections 明确选择 skeleton：指标同权用 comparison，重点分析一个指标用 focus（该指标第一，最能佐证的图第二）；不要为这两种常规构图手写 placements。explanation 在图后。仅画图时允许省略 sections。"
                 + target_guidance + CHART_STYLE_GUIDANCE + DESKTOP_COMPOSITION_GUIDANCE + viewport_notes
             ), capabilities=[OutputRecovery(on_retry)])
         if use_group or semantic_group:

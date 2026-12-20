@@ -16,6 +16,8 @@ exports.answerDocument = async (page) => {
   const shot=async name=>{
     const dir=process.env.YUNYI_VISUAL_EVIDENCE;
     if(dir) {
+      const notice=page.getByRole("button",{name:"关闭发现提示",exact:true});
+      if (await notice.isVisible()) await notice.click();
       fs.mkdirSync(dir,{recursive:true});
       await page.screenshot({path:path.join(dir,`${name}.png`),animations:"disabled"});
     }
@@ -74,6 +76,8 @@ exports.answerDocument = async (page) => {
   await send("首屏利润样例验证：只读离线演示数据，画三张折线图。");
   const group=document.locator('[data-layout-skeleton="focus"][data-answer-surface="light"]');
   await group.getByRole("figure",{name:"净利润",exact:true}).waitFor();
+  await group.evaluate(e=>e.closest(".thread").scrollTop=0);
+  await shot("global-focus-1440");
   const profit = group.getByRole("figure",{name:"净利润",exact:true});
   const figureTitle = await profit.getByRole("heading",{name:"净利润",exact:true}).boundingBox();
   const sectionTitle = await document.getByRole("heading",{name:"利润与现金流",exact:true}).boundingBox();
@@ -85,5 +89,24 @@ exports.answerDocument = async (page) => {
   for (const value of ["20","18","14"]) await table.getByText(value,{exact:true}).first().waitFor();
   await set(1024,640);
   await table.getByText("14",{exact:true}).first().waitFor();
-  console.log("PASS unified answer surfaces, three viewport alignments and original financial values");
+  assert.equal(await document.locator("[data-answer-hero]").count(),0);
+  await send("全页经营对照验证：只读同一份离线样例，画三张折线图。");
+  const hero=document.locator("[data-answer-hero]");
+  await hero.waitFor();
+  for (const value of ["-30%","-24%","+30%"]) await hero.getByText(value,{exact:true}).waitFor();
+  const compare=document.locator('[data-layout-skeleton="comparison"]');
+  const main=compare.getByRole("figure",{name:"净利润",exact:true});
+  const first=await main.elementHandle();
+  for (const [w,h] of [[1440,900],[1024,640],[445,475]]) {
+    await set(w,h);
+    await hero.evaluate(e=>e.closest(".thread").scrollTop=0);
+    const b=await hero.locator(".reply-answer-hero-text").boundingBox();
+    const k=await hero.locator("dl").boundingBox();
+    const grid=await compare.boundingBox();
+    assert(b && k && grid && grid.y > k.y);
+    assert(w===445 ? k.y >= b.y+b.height-2 : k.x >= b.x+b.width-2);
+    assert(await first.evaluate(el=>el.isConnected));
+    await shot(`global-comparison-${w}`);
+  }
+  console.log("PASS unified answer surfaces and distinct comparison/focus layouts with original financial values");
 };

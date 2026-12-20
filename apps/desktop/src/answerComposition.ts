@@ -95,6 +95,37 @@ function adaptiveWidth(slots: AnswerSlot[], parts: ReplyComponent[]): AnswerSect
   return "grid";
 }
 
+/** Recognize intentionally contiguous equal peers without asserting shared axis semantics. */
+export function isComparisonPlan(skeleton: FigureAnchor["skeleton"], placements: FigureAnchor["placements"]) {
+  if (skeleton) return skeleton === "comparison";
+  const cells=placements?.filter(cell=>cell.item !== readingCell).sort((a,b)=>a.col-b.col);
+  return Boolean(cells?.length === 3 && cells.every((cell,i)=>cell.row===cells[0].row &&
+    cell.rows===cells[0].rows && cell.span===cells[0].span &&
+    (i===0 || cell.col===cells[i-1].col+cells[i-1].span)));
+}
+
+/** A compact document summary derived from the same observations as the plots. */
+export function comparisonChanges(slots: AnswerSlot[], parts: ReplyComponent[]) {
+  if (slots.length !== 3 || slots.some(slot=>slot.block === undefined || slot.moved || slot.width)) return;
+  const changes = slots.map(slot=>{
+    const part=parts[slot.block!], node=part?.layout;
+    if (node?.type !== "chart" || node.kind !== "line" || part.state.length || part.computed.length || part.period_binding) return;
+    const periods=node.categories ?? [], values=node.series[0]?.values;
+    const unit=node.y?.unit?.trim() || node.series[0]?.unit?.trim();
+    if (!unit || /[%％‰]|百分|百分点/.test(unit) || node.series.length !== 1 ||
+        !Array.isArray(values) || values.length !== periods.length || periods.length < 2 ||
+        values.some(value=>!Number.isFinite(value))) return;
+    const years=periods.map(period=>/^(?:19|20)\d{2}年?$/.test(period) ? Number.parseInt(period,10) : NaN);
+    if (years.some((year,i)=>!Number.isFinite(year) || (i>0 && year<=years[i-1]))) return;
+    const start=values[0], end=values.at(-1);
+    if (typeof start !== "number" || start <= 0 || typeof end !== "number") return;
+    const change=(end-start)/start;
+    if (!Number.isFinite(change)) return;
+    return {label:slot.title, change, from:periods[0], to:periods.at(-1)!};
+  });
+  if (changes.every(row=>row && row.from===changes[0]?.from && row.to===changes[0]?.to)) return changes;
+}
+
 /** Direct visual comparison is safe only for verified, static, like-for-like axes. */
 export function comparisonScale(slots: AnswerSlot[], parts: ReplyComponent[]): FigureScale | undefined {
   if (slots.length < 2 || slots.length > 3 || slots.some(s=>s.block === undefined || s.width || s.moved)) return;
