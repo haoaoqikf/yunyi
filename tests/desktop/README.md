@@ -121,6 +121,22 @@ npm run test:e2e:desktop -- delivery
 不能替代本地运行的 OpenCode Go 普通问答、结构化面板、勾股与杠杆真实供应商验收。
 
 
+### 归档后待复验项
+
+历史变更已移出活动目录。下列项目仍待按实际环境复验；归档保留原始未勾选项，不计作通过。
+
+| 历史变更 | 待复验 |
+| --- | --- |
+| [联网与发现批处理](../../openspec/changes/archive/2026-12-21-batch-public-web/tasks.md) | 可访问公网的环境里，复验此前 DNS 失败的通用多站正文。 |
+| [单窗口会话](../../openspec/changes/archive/2026-12-21-compose-desktop-window/tasks.md) | 同一套界面在 Windows 安装版走真实模型，核对预览、焦点和草稿。 |
+| [OpenUI 通用组件](../../openspec/changes/archive/2026-12-21-evaluate-openui-prebuilt/tasks.md) | 以真实模型和 Windows 安装版复核原对话、交互状态和能力边界。 |
+| [流程图与复制](../../openspec/changes/archive/2026-12-21-polish-flow-and-copy/tasks.md) | 在 Windows 安装版核对 WebView2 菜单、系统剪贴板及预览。 |
+| [项目发现与提醒](../../openspec/changes/archive/2026-12-21-project-discovery/tasks.md) | 在 Windows 安装版核对托盘后台运行，以及点击系统通知返回原消息。 |
+| [共用视觉体系](../../openspec/changes/archive/2026-12-21-refine-shared-visual-system/tasks.md) | 复核 54 项业务的两种适用状态及 231 对图形的终版原尺寸；记录真实模型和 Windows 安装版结果。 |
+| [结构化图形流式输出](../../openspec/changes/archive/2026-12-21-stream-inline-flow/tasks.md) | 用真实供应商重跑原始提问及独立分支题，检查实际逐步绘图。 |
+| [桌面共用布局与控件](../../openspec/changes/archive/2026-12-21-unify-desktop-frontend-foundation/tasks.md) | 逐场景人工审查原尺寸，并独立跑 Windows 高对比度、输入法和 WebView2。 |
+| [shadcn 控件统一](../../openspec/changes/archive/2026-12-21-unify-shadcn-desktop-controls/tasks.md) | 逐业务、逐组合人工复核原尺寸，单独记录 Windows 安装版。 |
+
 ### 桌面视觉基准
 
 `npm run test:e2e -- browser approved-design` 从真实核心加载确定性复利资料，验证双系列项的期末差额、后十年贡献、键盘读数、深色窄窗以及历史恢复。设定 `YUNYI_CHAT_LAYOUT_EVIDENCE` 可输出 1440×1040 界面实跑图。模型供应商与 Windows 安装版分别验收，不能由该场景替代。
