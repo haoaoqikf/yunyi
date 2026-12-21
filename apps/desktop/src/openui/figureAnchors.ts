@@ -7,7 +7,7 @@ const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 export type FigureLayout = "reading" | "lead" | "pair" | "compare" | "wide" | "support" | "overview" | "canvas" | "composition";
 export type ColumnShare = 6 | 7 | 8;
 export type FigureAnnotation = {text:string} & ({node:string} | {series:string;category:string});
-export type FigureNarration = { takeaway?: string; note?: string };
+export type FigureNarration = { takeaway?: string; note?: string; points?: {title: string; text: string}[] };
 const skeletonNames = ["reading","focus","comparison","evidence","overview","radial"] as const;
 type LayoutSkeleton = typeof skeletonNames[number];
 export type FigureAnchor = {start: number; end: number; titles: string[]; layout: FigureLayout; relation?: "compare" | "explain" | "sequence" | "parallel" | "support" | "overview" | "canvas" | "composition"; heading?: string; share?: ColumnShare; proseStart?: number; auto?: boolean; context?: string; insights?: Map<string,string>; annotations?: Map<string,FigureAnnotation>; narration?: FigureNarration; placements?: CompositionCell[]; skeleton?: LayoutSkeleton; evidenceProse?: {start: number; end: number}};
@@ -29,7 +29,7 @@ export function figureAnchors(body: string) {
         try {
           const input: unknown = JSON.parse(value.slice(prefix.length, -3));
           const descriptor = input && typeof input === "object" && !Array.isArray(input)
-            ? input as {figures?: unknown; layout?: unknown; relation?: unknown; share?: unknown; takeaway?: unknown; note?: unknown; context?: unknown; insights?: unknown; annotations?: unknown; placements?: unknown; tree?: unknown; skeleton?: unknown; proseLength?: unknown} : undefined;
+            ? input as {figures?: unknown; layout?: unknown; relation?: unknown; share?: unknown; takeaway?: unknown; note?: unknown; points?: unknown; context?: unknown; insights?: unknown; annotations?: unknown; placements?: unknown; tree?: unknown; skeleton?: unknown; proseLength?: unknown} : undefined;
           const titles = descriptor ? descriptor.figures : input;
           if (Array.isArray(titles) && titles.length >= 1 && titles.length <= 3
             && titles.every((title: unknown) => typeof title === "string" && title.trim()
@@ -54,6 +54,13 @@ export function figureAnchors(body: string) {
               && text.trim() && Array.from(text).length <= limit ? text.trim() : undefined;
             const takeaway = bounded(descriptor?.takeaway, 60);
             const note = bounded(descriptor?.note, 180);
+            const points = Array.isArray(descriptor?.points) && descriptor.points.length <= 3
+              ? descriptor.points.flatMap((entry: unknown) => {
+                if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
+                const point = entry as Record<string,unknown>;
+                const title = bounded(point.title,24), text = bounded(point.text,120);
+                return title && text && !/[<>\x00]/.test(title + text) ? [{title,text}] : [];
+              }) : [];
             const context = bounded(descriptor?.context, 100);
             const skeleton = skeletonNames.find(name => name === descriptor?.skeleton);
             const length = descriptor?.proseLength;
@@ -69,8 +76,8 @@ export function figureAnchors(body: string) {
             }
             const placements = relation === "composition" && names.length === titles.length
               ? descriptor?.tree === undefined
-                ? compositionPlacements(descriptor?.placements,names,Boolean(takeaway || note || context || evidenceProse))
-                : compositionTree(descriptor.tree,names,Boolean(takeaway || note || context || evidenceProse)) : undefined;
+                ? compositionPlacements(descriptor?.placements,names,Boolean(takeaway || note || points.length || context || evidenceProse))
+                : compositionTree(descriptor.tree,names,Boolean(takeaway || note || points.length || context || evidenceProse)) : undefined;
             if (placements) layout = "composition";
             const insights = new Map<string,string>();
             const inputInsights = descriptor?.insights;
@@ -97,7 +104,7 @@ export function figureAnchors(body: string) {
               relation: relation === "compare" || relation === "sequence" || relation === "explain"
                 || relation === "parallel" || relation === "support" || relation === "overview" || relation === "canvas" || relation === "composition" ? relation : undefined,
               auto: relation === undefined && layout === "reading" && hint !== "reading", share: columnShare, context, insights, annotations, placements, skeleton: placements ? skeleton : undefined, evidenceProse: placements ? evidenceProse : undefined,
-              ...(takeaway || note ? {narration: {takeaway, note}} : {})});
+              ...(takeaway || note || points.length ? {narration: {takeaway, note, ...(points.length ? {points} : {})}} : {})});
           }
         } catch { /* Malformed HTML comments are omitted by Markdown. */ }
       }

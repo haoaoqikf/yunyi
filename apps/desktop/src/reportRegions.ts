@@ -13,6 +13,45 @@ type SectionRegion = {
   evidence: {cells: CompositionCell[]; groups?: EvidenceGroup[]; primarySpan?: number};
 };
 
+/** Heading levels carry grouping intent. Do not split ordered reasoning,
+ * code or Markdown whose reference definitions may be used across sections. */
+export function planAnalysisCards(tail: string) {
+  if (/^ {0,3}\[[^\n]+\]:/m.test(tail)) return;
+  const headings: {level:number; start:number; bodyStart:number}[] = [];
+  let fence = "", offset = 0;
+  for (const line of tail.split("\n")) {
+    const end = offset + line.length + 1;
+    const delimiter = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (delimiter) {
+      if (!fence) fence = delimiter[1];
+      else if (fence[0] === delimiter[1][0] && fence.length <= delimiter[1].length && !delimiter[2].trim()) fence = "";
+    } else if (!fence) {
+      const heading = /^ {0,3}(#{1,6})[ \t]+\S/.exec(line);
+      if (heading) headings.push({level:heading[1].length,start:offset,bodyStart:end});
+    }
+    offset = end;
+  }
+  if (fence || !headings.length) return;
+  const first = headings[0];
+  // Live answers commonly add a short scope note before their peer topics.
+  // Keep that note once, above the cards. A long or multi-part preamble still
+  // reads as a continuous document.
+  const intro = tail.slice(0,first.start).trim();
+  if (intro && (Array.from(intro).length > 140 || /\n[ \t]*\n/.test(intro)
+      || /(?:^|\n) {0,3}(?:> |[-*+] |\d+[.)] |\||`{3,}|~{3,})/.test(intro))) return;
+  if (first.level !== 2 || headings.some(heading=>heading.level < 2 || heading.level > 4)) return;
+  const top = headings.filter(heading=>heading.level === 2);
+  const shared = top.length === 1 && headings[1]?.level === 3 &&
+    !tail.slice(first.bodyStart,headings[1].start).trim();
+  const items = shared ? headings.filter(heading=>heading.level === 3) : top;
+  if (items.length < 2 || items.length > 3) return;
+  const ranges = items.map(({start,bodyStart},index)=>({start,bodyStart,end:items[index+1]?.start ?? tail.length}));
+  if (ranges.some(({bodyStart,end}) =>
+    !tail.slice(bodyStart,end).replace(/^ {0,3}#{3,4}[ \t]+.*$/gm,"").trim())) return;
+  return {layout:shared ? "shared" : "cards", heading:shared ? {start:intro ? 0 : first.start,end:items[0].start} : intro ? {start:0,end:first.start} : undefined,
+    cards:ranges.map(({start,end})=>({start,end}))};
+}
+
 /** Compile the same response's report summary, section anchors and evidence
  * references; neither figure readiness nor window size is part of the plan.
  * A local branch contains groups then existing cells (two levels, no nesting

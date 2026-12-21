@@ -35,10 +35,31 @@ export function figureAnnotation(part: ReplyComponent, annotation?: FigureAnnota
   return annotation;
 }
 
-/** Tall one-lane flows should keep a brief explanation close instead of
- * carving out a sidebar that is mostly empty. Never estimate dense widths
- * from height or shrink an intricate drawing to make room for a note. */
-export function diagramNarrationPlacement(part: ReplyComponent | undefined, explanation: string) {
+/** A short caption does not justify a column beside a tall or dense visual. */
+export function figureCompanionMode(part: ReplyComponent | undefined, explanation: string, pointCount = 0) {
+  const layout = part?.layout;
+  if (!layout || !explanation.trim()) return undefined;
+  const count = Array.from(explanation.replace(/\s+/gu,"")).length;
+  const tall = layout.type === "diagram" && layout.nodes.length >= 4 && layout.direction !== "right";
+  const dense = reportPlotSpace(layout) === "wide";
+  if (pointCount >= 2) return "commentary";
+  if (count <= (tall || dense ? 88 : 42)) return "caption";
+  return "commentary";
+}
+
+/** Size-bounded vertical flow can still share a row on a large rail. Other
+ * dense diagrams continue to need the whole row. */
+export function denseFlowCompanionLanes(part?: ReplyComponent) {
+  const layout = part?.layout;
+  if (layout?.type !== "diagram" || layout.kind !== "flow" || layout.direction === "right" ||
+    layout.nodes.length > 10 || layout.edges.length > layout.nodes.length*2) return;
+  const lanes = Math.max(layout.flowLanes ?? 1, ...layout.nodes.map(node => (node.lane ?? 0) + 1));
+  return lanes <= 3 && reportPlotSpace(layout) === "wide" ? lanes : undefined;
+}
+
+/** Give very narrow linear flows a bounded drawing, independent of the
+ * commentary policy. Branched and dense plots keep their natural width. */
+export function diagramNarrationPlacement(part: ReplyComponent | undefined, explanation: string, pointCount = 0) {
   const layout = part?.layout;
   if (layout?.type !== "diagram" || !explanation.trim() || reportPlotSpace(layout) === "wide") return;
   if (layout.kind !== "flow" || layout.direction === "right" || (layout.flowLanes ?? 1) > 1) return;
@@ -49,8 +70,7 @@ export function diagramNarrationPlacement(part: ReplyComponent | undefined, expl
     outgoing.set(from,(outgoing.get(from) ?? 0) + 1);
   }
   if ([...incoming.values(),...outgoing.values()].some(degree=>degree>1)) return;
-  const count = Array.from(explanation.replace(/\s+/gu,"")).length;
-  return layout.nodes.length >= 4 && count <= 88 ? "compact" : "slim";
+  return layout.nodes.length >= 4 && figureCompanionMode(part,explanation,pointCount) === "caption" ? "compact" : "slim";
 }
 
 type Inputs = {

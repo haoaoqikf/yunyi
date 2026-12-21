@@ -44,7 +44,7 @@ class VisualReply(Shape):
 
 
 class ComposedVisualReply(VisualReply):
-    explanation: FigureExplanation | None = Field(None, description="本图需要解释时填写图旁观点与短解读；纯图留空")
+    explanation: FigureExplanation | None = Field(None, description="本图需要解释时填写图旁观点；多个可解释的步骤、分支或证据用 points；纯图留空")
 
 
 class FlowAnnotation(Shape):
@@ -57,7 +57,7 @@ class FlowReply(ComposedVisualReply):
     lanes: Annotated[int, Field(ge=1, le=5)]
     nodes: Annotated[list[FlowNode], Field(min_length=2, max_length=24)]
     edges: Annotated[list[FlowEdge], Field(min_length=1, max_length=36)]
-    tail: Prose = Field(description="图后的简短说明，可为空，不能包含图形源码")
+    tail: Prose = Field(description="图后的非重复分析或来源，可为空，不能包含图形源码")
 
 
 class Series(Shape):
@@ -70,7 +70,7 @@ class ChartReply(ComposedVisualReply):
     categories: Annotated[list[Label], Field(min_length=1, max_length=32)]
     series: Annotated[list[Series], Field(min_length=1, max_length=4)]
     appearance: Annotated[Any, WithJsonSchema(chart_appearance_schema())] = None
-    tail: Prose = Field(description="图后的简短说明，可为空，不能包含图形源码")
+    tail: Prose = Field(description="图后的非重复分析或来源，可为空，不能包含图形源码")
 
 
 class BarReply(ChartReply):
@@ -84,7 +84,7 @@ class BarReply(ChartReply):
 class TableReply(ComposedVisualReply):
     columns: Annotated[list[Small], Field(min_length=1, max_length=8)]
     rows: Annotated[list[list[Annotated[str, StringConstraints(max_length=160)]]], Field(min_length=1, max_length=30)]
-    tail: Prose = Field(description="图后的简短说明，可为空，不能包含图形源码")
+    tail: Prose = Field(description="图后的非重复分析或来源，可为空，不能包含图形源码")
 
 
 class MortgageReply(Shape):
@@ -137,10 +137,10 @@ DEFINITION = {
                      "expr 只能引用声明的小写变量，幂用 ^。使用一致单位，可用 if 处理边界。"
                      "body 写独立可读的简短解释，tail 写口径，不宣称控件已交付。",
     "flow": "提交一张流程图。先给一句 body、title 和紧贴图的 explanation，再给 annotation（可选）、lanes、nodes、edges、tail。"
-            "主干按层顺序向下，解释机制时优先约 4～8 个关键节点，把细节放到 tail。分支节点可在同一层用不同列，每个节点位置与 id 唯一。"
+            "主干按层顺序向下，解释机制时优先约 4～8 个关键节点，用 explanation.points 解释重要分支；不同主题的后续分析放 tail，独立主题用 2～3 个同级 Markdown 二级标题，同题各角度用一个二级标题下的 2～3 个三级标题。分支节点可在同一层用不同列，每个节点位置与 id 唯一。"
             "判断分支在连线上标是和否，source 和 target 引用已有节点。串联只用一列。",
-    "line": "提交一张分类折线图。依次填写 body、title、unit、categories、series、tail；缺值用 null。需要时可用 appearance 指定颜色、线型和强调的分类。",
-    "bar": "提交一张分类柱状图。依次填写 body、title、unit、categories、series、tail；缺值用 null，零值用 0。"
+    "line": "提交一张分类折线图。依次填写 body、title、explanation（按需）、unit、categories、series、tail；缺值用 null。需要时可用 appearance 指定颜色、线型和强调的分类。",
+    "bar": "提交一张分类柱状图。依次填写 body、title、explanation（按需）、unit、categories、series、tail；缺值用 null，零值用 0。"
            "可选 appearance 用于指定颜色、分色方式、图例、标签和强调的分类。长分类名可用 horizontal=true，"
            "只有同单位的累加分量才用 stack=true，需要点选时用 select=point。单系列可用 highlight 指定需强调的真实分类索引（从 0 开始）。不要声明不存在的周期控件。",
     "table": "提交一个小表格。依次填写 body、title、columns、rows、tail；所有行和列数一致。",

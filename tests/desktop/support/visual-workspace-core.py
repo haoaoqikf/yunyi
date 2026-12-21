@@ -12,6 +12,7 @@ if sys.platform != "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/tests"))
 from fixtures.fake_provider import FakeProvider
 from spatial_canvas_fixture import spatial_canvas_probes
+from report_balance_fixture import report_balance_probes
 from spatial_composition_fixture import answer_document_probes, cognitive_composition_probes, skeleton_probes, spatial_composition_probes, viewport_focus_probe
 from yunyi_core import discovery, discovery_datasets, service
 from local_fixture_network import install as protect_local_fixture
@@ -324,6 +325,7 @@ def batch_response(request):
                 *viewport_focus_probe(),
                 *cognitive_composition_probes(),
                 *answer_document_probes(),
+                *report_balance_probes(),
                 ("区域长标签回归", region_density_probe()),
                 ("作品卡过宽验收", [
                     {"kind":"tool", "name":"create_web_artifact", "args":{

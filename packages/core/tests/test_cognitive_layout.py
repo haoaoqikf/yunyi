@@ -34,3 +34,24 @@ def test_generic_unit_appears_in_the_same_early_region_and_preserves_scalar_offs
     assert body == "没有关联"
     body, _ = prepend_units("安全文字", [part], {"机制图": {"note": "-->\n![外部链接]"}})
     assert body == "安全文字"
+
+
+def test_typed_and_tool_explanations_project_clear_bounded_points_and_keep_tail():
+    from yunyi_core.cognitive_layout import FigureExplanation, explanation_fields, explained_marker
+
+    entries = [{"title": " 替代 ", "text": "规则明确的任务先变。"},
+               {"title": "增强", "text": "判断和协作仍需由人负责。"}]
+    explanation = FigureExplanation(takeaway="岗位由任务构成", points=entries)
+    fields = explanation_fields(explanation.model_dump())
+    assert fields["points"][0]["title"] == "替代"
+    assert explanation_fields({"points": entries + [{"title": "<无效>", "text": "不投影"}]})["points"] == fields["points"]
+    assert not explanation_fields({"points": entries * 2})
+    assert explained_marker("机制图", {"points": [{"title": "错误", "text": "-->"}]}) == ""
+
+    draft = VisualDraft("flow")
+    draft.feed({"title": "机制图", "body": "一句结论。", "explanation": explanation.model_dump()})
+    prefix, _ = draft.snapshot()
+    assert '"points":' in prefix and "替代" in prefix
+    tail = "## 常见误读\n\n任务和职位是两个概念。\n\n## 如何应对\n\n审查实际工作内容。"
+    body, parts = prepend_units(tail, [{"title": "机制图"}], {"机制图": fields})
+    assert '"points":' in body and body.endswith(tail) and parts[0]["after"] == len(body)

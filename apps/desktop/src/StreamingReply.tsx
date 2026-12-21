@@ -1,4 +1,4 @@
-import { planReportRegions } from "./reportRegions";
+import { planAnalysisCards, planReportRegions } from "./reportRegions";
 import { focusEvidenceValue, focusViewportRoles } from "./openui/focusViewport";
 import { readingCell, type CompositionCell } from "./openui/compositionPlacement";
 import { Disclosure } from "./design-system/components/Disclosure";
@@ -42,7 +42,7 @@ import { WebLink } from "./webLink";
 import { splitReplyBlocks } from "./openui/splitReplyBlocks";
 import { hasLongBarLabels } from "./design-system/charts/horizontalBarLabels";
 import { reportPlotSpace, type FigureAnchor } from "./openui/figureAnchors";
-import { diagramNarrationPlacement, composeAnswer, comparisonChanges, comparisonScale, isComparisonPlan, sharedBarLegend, type AnswerSlot, type FigureScale } from "./answerComposition";
+import { diagramNarrationPlacement, denseFlowCompanionLanes, figureCompanionMode, composeAnswer, comparisonChanges, comparisonScale, isComparisonPlan, sharedBarLegend, type AnswerSlot, type FigureScale } from "./answerComposition";
 
 // 流事件只唤醒正在回答的消息，历史页可以包含很长的实验原文。
 export class ReplyStream {
@@ -423,6 +423,8 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     <div key={key} className="reply-card-narration" data-message-copy-body>
       {note.takeaway && <p className="reply-card-takeaway"><ContentMeasure text={note.takeaway} /></p>}
       {note.note && <p className="reply-card-note">{note.note}</p>}
+      {!!note.points?.length && <dl className="reply-card-points">{note.points.map(({title,text},index)=>
+        <div className="reply-card-point" key={index}><dt>{title}</dt><dd>{text}</dd></div>)}</dl>}
     </div>);
   const blocks = new Map<number, AnswerSlot>();
   const sharedLegends = new Set<number>();
@@ -514,7 +516,13 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
                 </div>))}
           </div>];
       }
+      const mainSlot = slots[0];
+      const pairedCompanion = slots.length === 1 && cells.length === 2 && cells[0].row === cells[1].row
+        && cells.some(cell=>cell.item === readingCell) && mainSlot.block !== undefined && !mainSlot.width && !mainSlot.moved
+        ? figureCompanionMode(parts[mainSlot.block],[narration?.takeaway,narration?.note,...(narration?.points ?? []).map(point=>point.text),
+            arranged && body.slice(arranged.start,arranged.end),context].filter(Boolean).join(" "),narration?.points?.length) : undefined;
       return [...sections,...chartHeading,<div key={key} className="reply-section-figures"
+        data-figure-companion={pairedCompanion}
         data-answer-region={region ? "evidence" : undefined} data-answer-region-mode={region ? skeleton ?? "placed" : undefined}
         data-answer-secondary-evidence={editorial || undefined} data-answer-surface={documentLayout ? "light" : undefined}
         data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
@@ -544,10 +552,14 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         || (value === "support" && !support) || (value === "overview" && !overview) || (value === "canvas" && !canvas)
         ? "reading" : value;
       const singleton = group.length === 1 && group[0].block !== undefined ? parts[group[0].block] : undefined;
+      const explanation = [note?.takeaway,note?.note,
+        ...((note?.points ?? []).map(point=>point.text)),
+        arranged ? body.slice(arranged.start,arranged.end) : undefined,
+        inlineExplanation ? prose : undefined].filter(Boolean).join(" ");
+      const companionMode = documentLayout && feature && !edited
+        ? figureCompanionMode(singleton,explanation,note?.points?.length) : undefined;
       const diagramPlacement = documentLayout && feature && !edited
-        ? diagramNarrationPlacement(singleton,[note?.takeaway,note?.note,
-            arranged ? body.slice(arranged.start,arranged.end) : undefined,
-            inlineExplanation ? prose : undefined].filter(Boolean).join(" ")) : undefined;
+        ? diagramNarrationPlacement(singleton,explanation,note?.points?.length) : undefined;
       const shared = paired && group.every(slot=>slot.block !== undefined && reportPlotSpace(parts[slot.block].layout) !== "wide")
         ? sharedBarLegend(group,parts) : undefined;
       const filterKey = shared && !unfinished && group.every(slot => {
@@ -565,7 +577,8 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
         data-answer-surface={documentLayout ? feature || group.length > 1 || context ? "light" : "card" : undefined}
         data-answer-region={region ? "evidence" : undefined} data-answer-region-mode={region ? actual : undefined}
-        data-adaptive={sizing} data-diagram-narration={diagramPlacement}
+        data-adaptive={sizing} data-diagram-narration={diagramPlacement} data-figure-companion={companionMode}
+        data-flow-companion-lanes={companionMode === "commentary" ? denseFlowCompanionLanes(singleton) : undefined}
         data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
         data-figure-share={support || feature ? share : undefined}
@@ -597,17 +610,32 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // A paragraph that was the streaming tail becomes a section's prose when
   // its figure arrives. Use one keyed sibling list so React retains the
   // already-read DOM rather than moving the same key between nested arrays.
-  const tail = clean(body.slice(offset));
-  const analysis = report?.analysis?.start === offset && Boolean(tail.trim());
-  const reportDetails = analysis && (tail.trim().length >= 180 || /^##\s+\S/m.test(tail));
-  const renderedTail = renderText(tail,offset,true,offset>0);
+  const rawTail = body.slice(offset);
+  const analysis = report?.analysis?.start === offset && Boolean(rawTail.trim());
+  const reportDetails = analysis && (rawTail.trim().length >= 180 || /^##\s+\S/m.test(rawTail));
+  // A streaming suffix can still add headings or leave a final topic empty.
+  // Only promote a finished, unambiguous grouping; charts keep their keys.
+  const articlePlan = analysis && !unfinished && !pending ? planAnalysisCards(rawTail) : undefined;
+  const renderTailRange = ({start,end}: {start:number; end:number}) =>
+    renderText(clean(rawTail.slice(start,end)),offset+start,false,true);
+  const renderedTail = !articlePlan ? renderText(clean(rawTail),offset,true,offset>0) : [];
+  const articleBody = articlePlan
+    ? <>
+      {articlePlan.heading && <div className="reply-analysis-heading">{renderTailRange(articlePlan.heading)}</div>}
+      <div className="reply-analysis-grid" data-analysis-count={articlePlan.cards.length}>
+        {articlePlan.cards.map(range=><section className="reply-analysis-card" key={range.start}
+          data-answer-surface={articlePlan.layout === "cards" ? "card" : undefined}>{renderTailRange(range)}</section>)}
+      </div>
+    </>
+    : renderedTail;
   const unified = <>
     {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
     {[
       ...ordered,
       ...(analysis ? [<section key={`analysis:${offset}`} className="reply-editorial-analysis" data-answer-region="analysis"
-        data-answer-analysis={reportDetails || undefined} data-answer-surface={reportDetails ? "card" : undefined}
-        aria-label="详细分析">{renderedTail}</section>] : renderedTail),
+        data-answer-analysis={reportDetails || undefined} data-analysis-layout={articlePlan?.layout}
+        data-answer-surface={reportDetails && articlePlan?.layout !== "cards" ? "card" : undefined}
+        aria-label="详细分析">{articleBody}</section>] : renderedTail),
       ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={blockKeys[index]} block={index} messageId={messageId}
         part={quarters && plan?.includes(part.title) ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)?.insight} annotation={blocks.get(index)?.annotation} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)} selectedSeries={sharedSelections.get(index)}/> : null),
     ]}

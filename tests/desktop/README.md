@@ -28,6 +28,8 @@
 
 设置与授权场景还需在 1024×640 和 390px 窄窗检查供应商菜单的键盘操作、关闭后焦点回到触发按钮、必填错误的播报及定位。一次性提醒检查同一请求去重、取消、停止当次运行、按约定投递与成功后停止调度。
 
+整页图文分配：设置 `YUNYI_REPORT_BALANCE=1` 后运行 `npm run test:e2e:browser -- visual-workspace`，以同一分支图检查短图注、完整侧栏、独立卡和同一主题内的共享卡，并验证连续正文保持单列。实际模型复测用 `YUNYI_VISUAL_CASE=report-balance-live` 走真实供应商的视觉验收入口，`YUNYI_BALANCE_MODE` 可选 `caption` 或 `cards`。
+
 ### 组合验收矩阵
 
 `matrix-data`、`matrix-engineering` 和 `matrix-interaction` 分别覆盖 D、E、I 三组，每组六例。编号用于定位样例和截图，不限制产品可用的组合。用真实对话入口核对持久化后的回答和操作结果。

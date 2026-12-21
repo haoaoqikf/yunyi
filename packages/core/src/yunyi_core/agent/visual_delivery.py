@@ -15,7 +15,7 @@ from pydantic_ai.usage import UsageLimits
 
 from ..chart_schema import batch_chart_appearance, chart_appearance_schema
 from ..components import MAX_COMPONENTS, normalized_component
-from ..cognitive_layout import FigureExplanation, explanation_fields, prepend_units
+from ..cognitive_layout import FigureExplanation, FigurePoint, explanation_fields, prepend_units
 from ..diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, MAX_DIAGRAM_GROUPS
 from ..panels import MAX_MATRIX_CELLS, MAX_MATRIX_COLUMNS, MAX_MATRIX_ROWS
 from ..visual_workspace import visual_layout_only
@@ -270,6 +270,9 @@ FIGURE_PLACEMENT_GUIDANCE = (
     "单图用工具 explanation 时由程序挂图；多图同组或没用此字段时，在正文另起一行（前后空行），例如 "
     '<!-- yunyi-figures: {"figures":["营收趋势"],"relation":"explain","takeaway":"增长已放缓","note":"本期斜率小于前期；详情见下方。"} -->'
     "。单图若有解释，必须用 explanation 或 explain 并写短 takeaway 或 note；不要先输出整篇文章再挂图，也不要在正文重复说明。机制类流程图优先用约 4～8 个关键步骤、短节点名和纵向主链；细节放旁边解读。"
+    "解读有多个具体步骤、分支、转折或证据时，在 explanation 或 explain 的 points 放 2～3 条 {title,text}，各自解释对应证据；简单图注不扩写。"
+    "把直接解释图的文字放在其配套解读里，图后只留不同主题的详细分析。独立主题按 2～3 个同级 ## 标题组织，每个有正文；"
+    "同一问题下可并读的角度用一个 ## 总题，下面紧接 2～3 个 ### 小节。连续论证或依赖前文时保留顺读。"
     "按阅读顺序引用本轮已交付的完整模块标题，每块只用一次，最多三个/组。"
     "relation: sequence=纵读，explain=主图与短说明，parallel=同级双卡，compare=两图直接对照，"
     "support=主模块带核对表或短辅卡，overview=主视觉加两个辅助模块，composition=明确指定图文的二维位置。"
@@ -280,7 +283,7 @@ FIGURE_PLACEMENT_GUIDANCE = (
     "普通交付的复杂组合可使用 relation=composition 和 tree（替代 placements）。"
     '例如 "tree":{"kind":"main","children":[{"item":"主图"},{"kind":"column","children":[{"item":"$reading"},{"item":"辅助图"}]}]}。'
     "原语 row/column/main（左重右轻）/equal/inline（同单元的图文）/flow 按需要嵌套。每个图名和配套短文 $reading 各放一次，"
-    "仅在有 takeaway/note/context 时使用 $reading。"
+    "仅在有 takeaway/note/points/context 时使用 $reading。"
     "图内注释可写 annotations：每项使用 figure（完整图名）、text（24 字以内的一句短话）及 node（流程图节点 id），"
     "或 series 和 category（普通分类柱图中的确切系列及类别）。只引用已验证图中的存在项。"
     + DESKTOP_COMPOSITION_GUIDANCE
@@ -346,7 +349,7 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "不要指定字体、字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
     + FIGURE_PLACEMENT_GUIDANCE
     + "简单说明沿用连续阅读；只有语义明确的相邻块才编组，观看空间由前端计算。"
-    "explain 可用 takeaway 写一句短结论、note 写补充；compare 共用容器，parallel 保留独立卡。"
+    "explain 可用 takeaway 写一句短结论、note 写简短补充、points 放配套的小标题解读；compare 共用容器，parallel 保留独立卡。"
     "长文和来源链接留在正文，简短解读放进相关图卡。"
     "风险图留在风险解释之后，表格、口径和来源紧邻相关章节。"
     "不要写“见上方四张图”等假定位置，不要用代码块包放图位置，不要回显图的数据结构。"
@@ -435,6 +438,8 @@ class ChartNarrativeSection(BaseModel):
     layout: Literal["reading", "lead", "pair", "compare", "wide"] | None = None
     takeaway: Annotated[str, StringConstraints(max_length=60)] = ""
     note: Annotated[str, StringConstraints(max_length=180)] = ""
+    points: Annotated[list[FigurePoint], Field(max_length=3)] = Field(
+        default_factory=list, description="主图同时有多个需要解释的证据时，列 2～3 条小标题解读")
 
 
 def chart_narrative(opening, sections, titles):
@@ -472,9 +477,12 @@ def chart_narrative(opening, sections, titles):
                 value = " ".join(getattr(section, key).split())
                 if value:
                     references[key] = value
+            points = explanation_fields({"points": [point.model_dump() for point in section.points]}).get("points")
+            if points and (len(names) == 1 or section.relation == "composition"):
+                references["points"] = points
             if section.skeleton or section.relation == "composition":
                 inline_prose = section.skeleton == "evidence" and bool(explanation)
-                reading = bool(inline_prose or any(references.get(key) for key in ("takeaway", "note", "context")))
+                reading = bool(inline_prose or any(references.get(key) for key in ("takeaway", "note", "points", "context")))
                 values = None
                 if len(names) == len(section.figures):
                     values = checked_placements(section.placements, names, reading=reading)
@@ -497,6 +505,7 @@ def chart_narrative(opening, sections, titles):
             blocks.append("<!-- yunyi-figures: " + marker + " -->")
         else:
             blocks.extend((section.takeaway.strip(), section.note.strip(), section.context.strip()))
+            blocks.extend(f"**{point.title.strip()}**：{point.text.strip()}" for point in section.points)
         blocks.append(explanation)
     return "\n\n".join(block for block in blocks if block)
 
@@ -946,7 +955,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         比较多项指标时，也可在 comparison 传共享 axis、categories、charts 和可选 appearance。
         单图可用 layout.appearance；同批 charts 各自提供的 appearance 优先于整批样式。
         opening 可同时提交一句已核实、无需等图的简短结论；没有就留空。
-        单图支撑正文时（包括流程图）填写 explanation，程序会把图和短解读绑在一起。opening 同时给一句总体结论；正文不重复这两项。
+        单图支撑正文时（包括流程图）填写 explanation，程序会把图和解读绑在一起。opening 同时给一句总体结论；正文不重复这两项。
         多图同组时用 report=true 并通过 yunyi-figures 排列；只画图留空 explanation，无需 report。
         comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。

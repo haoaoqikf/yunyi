@@ -25,3 +25,11 @@ ${example}
         {layout:"pair",titles:["利润","现金"]}]);
   });
 });
+
+it("accepts bounded chart-specific points without replacing or polluting chart references", () => {
+  const marker = (points: unknown) => '<!-- yunyi-figures: ' +
+    JSON.stringify({figures:["来源图"],relation:"explain",points}) + ' -->';
+  const points = [{title:"替代",text:"标准化环节先变。"},{title:"互补",text:"关键判断仍需负责。"}];
+  expect(figureAnchors(marker([...points,{title:"无效",text:"<script>"}]))[0]).toMatchObject({titles:["来源图"],narration:{points}});
+  expect(figureAnchors(marker([...points,...points]))[0].narration).toBeUndefined();
+});

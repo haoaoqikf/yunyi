@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { comparisonChanges, isComparisonPlan, composeAnswer, sharedBarLegend } from "./answerComposition";
+import { figureCompanionMode, denseFlowCompanionLanes, comparisonChanges, isComparisonPlan, composeAnswer, sharedBarLegend } from "./answerComposition";
 import type { ReplyComponent } from "./client";
 const chart = (title:string, after?:number): ReplyComponent => ({
   type:"panel",title,after,state:[],computed:[],layout:{type:"chart",kind:"bar",x:{label:"季度"},categories:["Q1","Q2"],
@@ -322,5 +322,27 @@ describe("comparison overview",()=>{
       {...current,series:[{label:"营收", values:[0,12,8]}]},
       {...current,series:[{label:"营收", values:[1,null,8]}]},
     ]) expect(comparisonChanges(slots,[{...parts[0],layout},...parts.slice(1)])).toBeUndefined();
+  });
+});
+
+describe("visual companion only reserves a column for substantive reading", () => {
+  const flow: ReplyComponent = {type:"panel",title:"流程",state:[],computed:[],layout:{
+    type:"diagram",kind:"flow",flowLanes:2,
+    nodes:["a","b","c","d","e"].map((id,i)=>({id,label:id,rank:i, lane:i%2})),
+    edges:[{from:"a",to:"b"},{from:"a",to:"c"},{from:"b",to:"d"},{from:"c",to:"e"}],
+  }};
+  it("only permits a bounded dense vertical diagram to share a wide report", () => {
+    if (flow.layout.type !== "diagram") throw Error("invalid fixture");
+    const layout = {...flow.layout,flowLanes:3 as const};
+    expect(denseFlowCompanionLanes({...flow,layout})).toBe(3);
+    expect(denseFlowCompanionLanes({...flow,layout:{...layout,flowLanes:4}})).toBeUndefined();
+    expect(denseFlowCompanionLanes({...flow,layout:{...layout,direction:"right"}})).toBeUndefined();
+  });
+  it("handles a branched tall diagram as well as a standard chart", () => {
+    expect(figureCompanionMode(flow,"短图注。")).toBe("caption");
+    expect(figureCompanionMode(flow,"说明替代与补充如何发生。".repeat(12))).toBe("commentary");
+    expect(figureCompanionMode(flow,"替代与增强。",2)).toBe("commentary");
+    expect(figureCompanionMode(chart("营收"),"短图注。")).toBe("caption");
+    expect(figureCompanionMode(undefined,"等待图")).toBeUndefined();
   });
 });

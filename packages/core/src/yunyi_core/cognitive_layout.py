@@ -5,9 +5,15 @@ from collections import Counter
 from pydantic import BaseModel, Field
 
 
+class FigurePoint(BaseModel):
+    title: str = Field(max_length=24)
+    text: str = Field(max_length=120)
+
+
 class FigureExplanation(BaseModel):
     takeaway: str = Field("", max_length=60, description="紧贴该图的一句短观点")
     note: str = Field("", max_length=180, description="解释图中证据怎样支持观点，不重复长正文")
+    points: list[FigurePoint] = Field(default_factory=list, max_length=3, description="需要逐条解释图中分支或证据时，用 2～3 条有短标题的解读；简单图注留空")
 
 
 def safe_label(value, limit):
@@ -21,8 +27,16 @@ def safe_label(value, limit):
 def explanation_fields(value):
     if not isinstance(value, dict):
         return {}
-    return {key: text for key, width in (("takeaway", 60), ("note", 180))
-            if (text := safe_label(value.get(key), width))}
+    fields = {key: text for key, width in (("takeaway", 60), ("note", 180))
+              if (text := safe_label(value.get(key), width))}
+    points = value.get("points")
+    if isinstance(points, list) and 1 <= len(points) <= 3:
+        valid = [{"title": title, "text": text} for entry in points if isinstance(entry, dict)
+                 and (title := safe_label(entry.get("title"), 24))
+                 and (text := safe_label(entry.get("text"), 120))]
+        if valid:
+            fields["points"] = valid
+    return fields
 
 
 def explained_marker(title, explanation, annotation=None):
