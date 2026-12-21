@@ -14,7 +14,74 @@
 
 柱状图设计验证：`npm run test:e2e -- browser bars` 检查八种场景，单独检查全缺失空态。真实对话管道与核心处理受控工具输出，Chromium 读取实际绘制后的标记、图表明细和键盘反馈。设置 `YUNYI_BAR_EVIDENCE` 可逐场景保存截图。将本地环境变量 `YUNYI_VISUAL_CASE` 设为 `native-bar` 可单独复验真实模型；截图不替代 Windows WebView2 验收。
 
-三组组合回归 `matrix-data`、`matrix-engineering`、`matrix-interaction` 每组包含六个不同业务场景；具体组合、样例编号与证据见[验收矩阵](../../docs/VISUAL-COMBINATIONS.md)。
+### 本地回归入口
+
+在仓库根目录运行 `npm test` 做界面回归。完成上述构建和环境准备后，用 `npm run test:e2e:browser -- <入口>` 逐组运行。界面要求见[前端规范](../../docs/FRONTEND.md)。临时截图、日志和验收报告统一放在 `.cache/` 或系统临时目录。
+
+| 场景 | 回归入口 | 主要核对项 |
+| --- | --- | --- |
+| 阅读与报告 | `reading-polish`、`business-shell`、`clipboard`、`composition`、`visual-workspace` | 正文、图与解释的位置、宽窄重排、阅读锚点、长表排序与键盘操作 |
+| 启动、生成与任务 | `startup-scene`、`progress`、`progressive`、`parallel-chat`、`workbench` | 可读流式结果、进度不推移输入、成功或失败回执、草稿和任务恢复 |
+| 发现、资料与主区调度 | `discovery`、`suggestions`、`resources`、`global-surface` | 发现浮卡不抢焦、临时预览及明示并排、返回恢复焦点 |
+| 设置和授权 | `delivery`、`release-review`、`approved-design` | 表单、确认与取消、保存和错误重试 |
+| 图形与业务组合 | `flow-design`、`matrix-data`、`matrix-engineering`、`matrix-interaction`、`supply-review` | 真实画布、缺值、单位、分组、联动、窄窗与键盘行为 |
+
+设置与授权场景还需在 1024×640 和 390px 窄窗检查供应商菜单的键盘操作、关闭后焦点回到触发按钮、必填错误的播报及定位。一次性提醒检查同一请求去重、取消、停止当次运行、按约定投递与成功后停止调度。
+
+### 组合验收矩阵
+
+`matrix-data`、`matrix-engineering` 和 `matrix-interaction` 分别覆盖 D、E、I 三组，每组六例。编号用于定位样例和截图，不限制产品可用的组合。用真实对话入口核对持久化后的回答和操作结果。
+
+| 编号 | 场景 | 看什么 |
+| --- | --- | --- |
+| D01 | 指标＋趋势 | 先给带单位的关键读数，正文与趋势对齐 |
+| D02 | 多图对照 | 同一分类顺序，单位说明清楚，宽屏并列合理，窄窗按顺序堆叠 |
+| D03 | 同画布柱线组合 | 不拆成两张图，同单位系列可在数据中分别核对 |
+| D04 | 构成图＋明细表 | 分类、配色和数值对应，明细有标题且能排序 |
+| D05 | 分布／热力＋异常说明 | 频数、矩阵维度与异常口径不互相替代，坐标名称不被画布裁切 |
+| D06 | 统计图＋阶段时间线 | 数值变化与事件纪要读起来有连贯顺序 |
+| E01 | 流程图＋步骤 | 分支和回路可读，操作清单能独立折叠，文字结构按需展开 |
+| E02 | 架构图＋请求流程 | 分清组件归属和单次请求顺序，自然表达请求两种图不用指定内部组件 |
+| E03 | 状态图＋时序图 | 状态转换和参与者消息分别核对，终态和时间顺序明确 |
+| E04 | 甘特图＋里程碑 | 日期、依赖、进度百分比和关键事件各有位置 |
+| E05 | ER 图＋字段表 | 主外键、关系基数与排序后的业务字典一致 |
+| E06 | 流程图＋转化漏斗 | 阶段名称对应，流程分支与漏斗原始人数各自清晰 |
+| I01 | 单参数＋一张图 | 键盘调整参数，图及底层可读明细即时用同一结果刷新 |
+| I02 | 多参数＋多图及指标 | 输入有界，共享状态的图形和读数同时更新 |
+| I03 | 图表选点＋追问 | 选点可见，追问携带实际选中的数据项 |
+| I04 | 表格排序选行＋追问 | 排序后的目标行仍能通过键盘选中并携带到下一问 |
+| I05 | 时间线选阶段＋追问 | 仅一项标记选中，后续提问使用当前项 |
+| I06 | 正文＋静态图＋工程图＋可调面板 | 文图顺序不乱，状态在主区展开和返回时保持，同一组不重复挂载 |
+
+将 `YUNYI_CHAT_LAYOUT_EVIDENCE` 指向证据目录，按编号复核 1440×1040 浅色和 390×845 深色截图。D04 另查 960px 下的排序、单位和长说明。D02 与 I02 分别核对独立纵轴的量程和调参后的读数。工程图应核对节点、边和文字结构。选中数据项与共享参数触发的重算需分别验证。
+
+### 单图验收
+
+单图场景按 `solo-charts-cartesian`、`solo-charts-distribution`、`solo-charts-engineering` 分组。用 `YUNYI_SOLO_CHART_EVIDENCE` 保存 21 种图形的宽窗、窄窗、展开与交互截图。逐图检查数据或文字结构、键盘操作和关闭后焦点回到触发按钮。重点核对非等距坐标、分箱边界、零值与缺值、隐藏图例后的比例、流向及工程图的依赖关系。
+
+### 双图配对
+
+21 种图形允许同类配对、忽略排列顺序，得到 P001–P231。分别运行 `pairs-statistical`（120 对）、`pairs-mixed`（90 对）和 `pairs-engineering`（21 对）。每对检查宽窗浅色、窄窗深色和主区展开，共 693 个状态。核对实绘标签边界、重排与滚动、两图各自的数据或结构入口、展开复用实例及收起后恢复焦点。按原尺寸复核画面，尤其注意 Canvas 文字、散点末端刻度、关系图箭头和矩形树标签对比度。
+
+用 `YUNYI_PAIR_EVIDENCE` 收集审计 JSON 和截图，`YUNYI_PAIR_OFFSET` 与 `YUNYI_PAIR_LIMIT` 可分段复验，`YUNYI_PAIR_KINDS=relation,treemap` 可筛选指定图种。运行 `node tests/desktop/support/pair-report.cjs <证据目录> <CSV文件>` 检查缺项与重复。
+
+复跑桑基图交叉流带时，在本地浏览器环境设置 `YUNYI_PAIR_CROSSING_SANKEY=1`、`YUNYI_PAIR_OFFSET=26`、`YUNYI_PAIR_LIMIT=1`，运行 `npm run test:e2e:browser -- pairs-statistical`。该样例独立检查真实绘制的边线、四条起讫点和流量，以及键盘选中，不替换默认的组合数据。
+
+### 业务场景验收
+
+各组使用隔离数据库、合成材料和受控服务。核对版本、原始依据、下载内容及重启恢复，避免向外部系统写入、发送通知或重复执行。仅实际观察到的步骤记为通过，单独标注部分覆盖、未验和失败。
+
+| 浏览器入口 | 核对重点 |
+| --- | --- |
+| `finance-review` | 同名供应商、重复流水、跨账户同号隔离，核对 ¥1,000 差额及调整后的同版依据与导出。 |
+| `inspection-review` | 同名 PDF、图片证据、读取失败重试及纠正归属后 5 项待整改、2 项待复验、1 项证据不足。 |
+| `school-review` | 12 场中 11 场可排、1 场待协调。重复停用事件只入队一次，采纳后仅调整 C11，通知只生成草稿。 |
+| `supply-review` | 原件冻结、审批页定位、共享库存不重复分配。排除替代料和延期到货后缺口由 A50/B60 变为 A120/B60，拒绝迟到旧结果。 |
+| `release-review`、`parallel-chat` | 三项独立任务分别停止或恢复，图表修复不重复生成文件，保留 PDF 第 8 页、125% 缩放及草稿。 |
+| `ceo-review` | 核对并行事项、来源版本与修订。CSV 提醒只匹配当前筛选范围内完全相同的项目和批次标识，拒绝重复或缺失标记，不更改聚合和导出。 |
+| `rail-review`、`city-review`、`ai-research-review` | 核对证据定位、错误版本隔离、晚到结果和历史恢复。独立核算不计为界面通过，合成场景不证明真实外部系统已接入。 |
+
+财务、装修和缺料场景可分别用 Python 运行 `tests/desktop/support/` 下的 `finance-check.py`、`inspection-check.py` 和 `supply-check.py` 核对核心行为。排课场景运行 `python -m pytest packages/core/tests/e2e/test_e2e_school_review.py`。研究和城市演练可用 [研究台账脚本](support/ai-acceptance-ledger.py)和[城市台账脚本](support/city-acceptance-ledger.py)汇总本地回执。
 
 ## 真实模型视觉验收
 
@@ -42,10 +109,6 @@ npm run test:e2e:desktop -- delivery
 交付场景从空白会话出发：生成并操作网页、下载两个同名且内容不同的 PDF、检查两个文件都保留、从结果卡请求打开正确目录、确认没有多余工作目录或全局授权卡，重启后再回看。项目专用的测试核心只安装到临时测试目录，不进入正式包。它从本机假服务器读取文件，Windows 场景调用真实系统定位；浏览器场景只检查传给系统入口的路径。失败截图保留在隔离的证据目录。
 
 `resources`、`views`、`surfaces`、`modal`、`config` 仍可通过同一个 Windows 入口单独运行。真实供应商与 ACP 发布前验收见 [experiments](../../experiments/README.md)。
-
-测试精简：文档读取失败后的重试、生成网页的源码切换与隔离、交付文件的目录定位均已有浏览器业务场景，移除了三条仅检查组件渲染或动作转发的重复测试。
-
-已下线的物理课堂、一次性启动性能对照、重复供应商探针和外观采样已移除；常规截图、失败证据及业务断言仍保留。
 
 真实视觉验收失败时，日志仅保留 HTTP 请求阶段和响应状态码、异常类型及资源计数。
 `saved` 是运行已登记的资源数，`inline` 是其中标为内嵌的资源数，`linked` 是已挂到消息的资源数。
@@ -105,9 +168,6 @@ npm run test:e2e:desktop -- delivery
 - 本地 `npm run test:e2e:browser -- resources`：真实生产界面和 Python 核心，原生 WebView2 命令与系统浏览器启动边界由夹具代替。检查点击、展开与收起、地址回调、加载失败、手动外开、关闭恢复焦点与草稿。
 - Windows 原生自动检查：设置 `YUNYI_E2E_LIVE_WEB=1` 后运行桌面 `resources` 场景，以 https://example.com/ 检查真实 WebView2 的加载、收起和同一实例恢复。
 - Windows 安装版验收：打开对话里的公共项目文档链接，确认网页真正加载且没有弹出系统浏览器；在网页内顺序点两个同窗口链接再用工具栏返回。分别在 100% 与 125% 显示缩放拖分隔线、切全宽、缩放窗口、切换应用页面、关闭预览。网页不可盖住导航和输入区，也不能在重新布局时返回首页。另试离线失败和手动外开。只有实际运行 WebView2 才能签收这一项。
-
-复跑桑基图交叉流带：在本地浏览器环境设置 `YUNYI_PAIR_CROSSING_SANKEY=1`、`YUNYI_PAIR_OFFSET=26`、`YUNYI_PAIR_LIMIT=1`，运行 `npm run test:e2e:browser -- pairs-statistical`。该样例独立检查真实绘制的边线、四条起讫点和流量，以及键盘选中，不替换默认的组合数据。
-
 
 `discovery-value` 默认验证有任务即自动使用所选模型；设置 `YUNYI_DISCOVERY_FIXTURE=fresh` 或 `upgrade`，可用同一浏览器入口分别验证无执行授权的新装、以及带有原全局授权和已下线确认卡的升级。测试供应商和公开源响应是隔离夹具。
 

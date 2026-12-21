@@ -6,9 +6,9 @@
 
 <p align="center">Windows x64 · 早期预览 · <a href="LICENSE">MIT</a></p>
 
-<p align="center"><a href="#在-windows-从源码启动">从源码启动</a> · <a href="docs/USAGE.md">使用手册</a> · <a href="docs/PRIVACY.md">数据与权限</a></p>
+<p align="center"><a href="#在-windows-从源码启动">从源码启动</a> · <a href="#数据与权限">数据与权限</a> · <a href="docs/PLANS.md">长期规划</a></p>
 
-![云仪的主界面：同一界面展示当前回答和新发现提示](docs/media/workspace.webp)
+![云仪的主界面：同一界面展示当前回答和新发现提示](.github/assets/workspace.webp)
 
 *真实界面截图；使用隔离的演示数据。*
 
@@ -48,18 +48,23 @@ npm ci
 npm run desktop
 ```
 
-打开「设置」，在「供应商管理」添加**你自己的模型 API 密钥**，测试连接并保存；再到「当前问答」选择默认供应商和模型。第一句可以试：「把本金 1 万元、年化 5% 的 10 年增长画成折线图。」无需开启文件或终端权限。
+打开「设置」中的「供应商管理」，添加**你自己的模型 API 密钥**，按供应商实际支持的容量设置上下文窗口。测试连接并保存后，在「当前问答」选择默认供应商和模型。第一句可以试「把本金 1 万元、年化 5% 的 10 年增长画成折线图」。普通问答和图表无需开启本地执行权限。
 
-## 使用前了解
+按 Enter 发送，Shift+Enter 换行。用「＋」选择附件，或把图片粘贴到草稿中。说「打开历史」可以找回之前的回答。下载和导出默认放在系统下载目录的「云仪」子目录，可从结果卡定位。
 
-- 会话与工作数据默认保存在本机；使用模型、搜索或网页预览时，必要内容会发送给相应服务。云仪不是纯离线软件。
-- 允许本地执行后，云仪可使用当前 Windows 用户的权限运行 PowerShell、跨目录读写。这不是沙箱；只想体验问答和图表时，无需授权。见[数据与权限说明](docs/PRIVACY.md)。
-- 目前是早期预览，不建议把云仪当成重要文件或工作记录的唯一存放位置。正式的 Windows 安装包将单独发布。
+## 数据与权限
+
+- 会话、附件、生成资源与后台任务默认保存在 `%USERPROFILE%\.yunyi`。模型和任务凭据由 Windows 凭据管理器保存。当前仍是早期预览，请为重要文件和工作记录保留独立备份。
+- 使用**在线服务**时，问答请求可能把指令、相关历史、记忆、图片和工具读取的内容发给所选模型。发现功能可能向模型提交兴趣摘要，并向搜索服务发送审核后的公开查询。网页预览和下载会访问对应站点。请勿提交不允许交给外部服务的资料。
+- 选择**「永久授权全部功能」**后，云仪可用当前 Windows 用户的权限运行 PowerShell、跨目录读写文件。工作目录不限制访问范围。后台脚本和外部执行器也可能访问网络，委托执行器还受其自身账号和权限设置约束。
+- 说「查看你的权限」可查看授权范围，说**「撤回全部授权」**并确认即可撤权，也可从托盘急停并撤权。关闭窗口后后台任务仍可运行，从托盘选择「退出」才会结束应用和本机核心。
 
 ## 开发与反馈
 
-- [使用手册](docs/USAGE.md) · [项目架构](ARCHITECTURE.md) · [前端规范](docs/FRONTEND.md)
-- [桌面测试与验收](tests/desktop/README.md) · [产品规格](openspec/specs/) · [第三方组件](docs/THIRD-PARTY.md)
+- [长期规划](docs/PLANS.md) · [项目架构](ARCHITECTURE.md) · [前端规范](docs/FRONTEND.md)
+- [桌面测试与验收](tests/desktop/README.md) · [产品规格](openspec/specs/) · [协作约定](AGENTS.md)
 - [反馈问题](https://github.com/haoaoqikf/yunyi/issues)时请带上系统版本、操作步骤和预期结果，**不要贴 API 密钥、私人会话或本机数据目录**。
 
 项目名「云仪」借用《云笈七签》中聆听与感知的意象。云仪自身源码采用 [MIT](LICENSE) 许可，第三方组件保留各自许可。
+
+已收录的声明包括 [shadcn/ui](apps/desktop/public/third-party/shadcn-ui-MIT.txt)、[React Flow](apps/desktop/public/third-party/react-flow-MIT.txt) 和 [elkjs](apps/desktop/public/third-party/elkjs-EPL-2.0.txt)。另见[图形库来源与版本](apps/desktop/public/third-party/flow-libraries.txt)。发布安装包前还需按实际分发内容核对声明。
