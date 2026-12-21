@@ -44,7 +44,7 @@ export function planAnalysisCards(tail: string) {
   const shared = top.length === 1 && headings[1]?.level === 3 &&
     !tail.slice(first.bodyStart,headings[1].start).trim();
   const items = shared ? headings.filter(heading=>heading.level === 3) : top;
-  if (items.length < 2 || items.length > 3) return;
+  if (items.length < 2 || items.length > 16) return;
   const ranges = items.map(({start,bodyStart},index)=>({start,bodyStart,end:items[index+1]?.start ?? tail.length}));
   if (ranges.some(({bodyStart,end}) =>
     !tail.slice(bodyStart,end).replace(/^ {0,3}#{3,4}[ \t]+.*$/gm,"").trim())) return;

@@ -226,7 +226,8 @@ function makeOptions(node: ChartNode, data: Data, colors: ChartColors, hiddenSli
     grid: {
       left: data.mode === "heatmap" || node.horizontal ? 32 : 12,
       right: endLabels ? 74 : 10,
-      top: legend.show && !legendBelow ? 40 : 12,
+      top: legend.show && !legendBelow ? 40
+        : style?.labels === "all" || style?.labels === "focus" ? colors.lineHeight + 8 : 12,
       bottom: legendBelow && legend.show ? 58 : 36,
       containLabel: true,
     },

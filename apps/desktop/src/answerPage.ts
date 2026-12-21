@@ -1,3 +1,4 @@
+import type { AnswerSection } from "./answerComposition";
 import type { AnswerPage, AnswerRegion, FigureLayoutEdits, ReplyComponent } from "./client";
 
 type DisplayRegion = AnswerRegion & {reading?: boolean};
@@ -70,4 +71,46 @@ export function arrangeAnswerRegions(page: AnswerPage, parts: readonly ReplyComp
     }
   }
   return regions;
+}
+
+
+type Chapter = {start: number; end: number};
+type DocumentSection = AnswerSection & {chapter?: Chapter};
+
+/** Map validated Python text offsets to JS once. Only wrap unambiguous owners.
+ * A chapter spanning several insertion points must retain its original flow. */
+export function documentSections(body: string, sections: AnswerSection[], page?: AnswerPage): DocumentSection[] {
+  if (!page?.document) return sections;
+  const positions = [0];
+  for (const glyph of body) positions.push(positions[positions.length-1] + glyph.length);
+  const result: DocumentSection[] = sections.slice();
+  const independent = page.regions.filter(r => r.kind === "chapter");
+  const ranges = independent.flatMap<Chapter & {owner?: AnswerSection}>(({items:[heading,...figures]}) => {
+    const text = page.blocks[heading];
+    if (!text || !("start" in text) || !text.ready || text.end >= positions.length) return [];
+    const start = positions[text.start], end = positions[text.end];
+    const matches = sections.filter(section => section.start > start && section.start <= end && !section.supplemental);
+    if (!matches.length && !figures.length && !body.slice(start,end).includes("<!-- yunyi-figures:")) {
+      return [{start,end,owner:undefined}];
+    }
+    if (matches.length !== 1) return [];
+    const owner = matches[0];
+    if (owner.end > end || owner.placements || owner.linked || owner.planned || owner.gallery ||
+      !["wide","reading","lead"].includes(owner.layout) || !owner.slots.length ||
+      owner.slots.some(slot => slot.moved || slot.width || slot.block === undefined) ||
+      !figures.every(ref => {
+        const block = page.blocks[ref];
+        return block && "index" in block && owner.slots.some(slot => slot.block === block.index);
+      })) return [];
+    return [{start,end,owner}];
+  });
+  // Keep standalone trailing articles on their own reading surface. Interleaved
+  // independent text participates in the very same rows as adjacent evidence.
+  if (!ranges.some(range => range.owner)) return sections;
+  for (const {start,end,owner} of ranges) {
+    const chapter = {start,end};
+    if (owner) result[result.indexOf(owner)] = {...owner,chapter};
+    else result.push({key:"chapter:"+start, start,end,layout:"reading",slots:[],chapter});
+  }
+  return result.sort((a,b) => a.start-b.start || a.end-b.end);
 }

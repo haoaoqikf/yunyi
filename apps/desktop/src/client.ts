@@ -240,13 +240,14 @@ export interface ChatSendResult {
 }
 
 export type AnswerRegion = {
-  kind: "flow" | "cards" | "main" | "group";
+  kind: "flow" | "cards" | "main" | "group" | "chapter";
   items: string[];
   source: "model" | "fallback";
   share?: number;
   tall?: boolean;
 };
 export type AnswerPage = {
+  document?: boolean;
   source: "model" | "mixed" | "fallback";
   reason: "none" | "missing" | "invalid" | "coverage";
   regions: AnswerRegion[];

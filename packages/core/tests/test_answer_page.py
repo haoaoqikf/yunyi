@@ -164,3 +164,53 @@ def test_internal_layout_comment_does_not_make_short_unplanned_opening_substanti
     out, _, page = compile_wire(body, [], [{"kind": "cards", "items": ["t1", "t2", "t3"]}])
     assert out == body
     assert (page["source"], page["reason"]) == ("model", "none")
+
+
+def test_document_chapters_bind_evidence_before_delivery_order_at_any_count():
+    for count in (1, 2, 3, 5):
+        body = "<!-- yunyi-report -->\n\n摘要。"
+        parts = []
+        for i in range(count):
+            titles = [f"样本{i}"] + (["附图"] if i == 1 else [])
+            marker = json.dumps({"layout": "wide", "figures": titles}, ensure_ascii=False)
+            body += f"\n\n## 观测{i}\n\n<!-- yunyi-figures: {marker} -->"
+            parts.extend({"type": "panel", "title": t, "layout": {"type": "chart"}} for t in titles)
+        parts.reverse()
+        for part in parts:
+            part["after"] = len(body)
+        for pending in (True, False):
+            out, components, page = compile_answer_page("比较样本", body, parts, pending=pending)
+            assert out == body and components == parts
+            assert page["document"] and page["source"] == "fallback"
+            assert page["regions"][0]["items"] == ["t0"]
+            assert page["regions"][1]["items"] == ["t1", "v:样本0"]
+            if not pending:
+                assert all(region["kind"] == "chapter" for region in page["regions"][1:])
+            if count > 1:
+                assert page["regions"][2]["items"] == ["t2", "v:样本1", "v:附图"]
+            Draft7Validator({"definitions": SCHEMA["definitions"], "$ref": "#/definitions/answerPage"}).validate(page)
+
+
+def test_document_preserves_each_unclaimed_visual_and_rejects_broken_plan():
+    data = "摘要。\n\n## 标题\n\n<!-- yunyi-figures: [\"缺项\"] -->"
+    cards = [semantic_flow(len(data), "重复") for _ in range(2)]
+    _, _, page = compile_wire(data, cards, [{"kind": "cards", "items": ["v99"]}])
+    assert page["document"] and page["reason"] == "invalid"
+    assert [item for r in page["regions"] for item in r["items"]] == ["t0", "t1", "v:重复", "v:重复#2"]
+
+
+def test_section_cards_keep_implicit_figures_with_their_headings():
+    body = '## 供给\n\n<!-- yunyi-figures: ["样本"] -->\n\n## 需求\n\n文字说明。'
+    part = {"type": "panel", "title": "样本", "layout": {"type": "chart"}}
+    _, _, page = compile_wire(body, [part], [{"kind": "cards", "items": ["t1", "t2"]}])
+    assert page["document"] and page["source"] == "model"
+    assert [r["items"] for r in page["regions"]] == [["t1", "v:样本"], ["t2"]]
+
+
+def test_mid_chapter_offsets_do_not_pair_a_visual_with_the_following_topic():
+    body = headings(2)
+    chart = semantic_flow(body.index("## 议题 2"))
+    _, _, page = compile_answer_page("分析材料", body, [chart])
+    assert page["document"]
+    assert page["regions"][1]["items"] == ["t1", "v:时间线"]
+    assert page["regions"][2]["items"] == ["t2"]

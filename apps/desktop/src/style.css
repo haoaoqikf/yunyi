@@ -2400,17 +2400,6 @@ tr.selectable:focus-visible {
 .reply-section-figures[data-adaptive="grid"] > .reply-chart-slot:is([data-compound-slot], [data-dense-plot], [data-figure-reordered]) {
   grid-column: 1 / -1;
 }
-@container result-rail (min-width: 52.5rem) {
-  .reply-section-figures[data-adaptive="grid"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container result-rail (min-width: 75rem) {
-  /* Keep four peers in two equal rows. A dense plot always starts its own row. */
-  .reply-section-figures[data-adaptive="grid"]:has(> .reply-chart-slot:nth-of-type(3)):not(:has(> .reply-chart-slot:nth-of-type(3n + 1):last-of-type)) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
 /* Percentages are resolved against the report rail, even inside a split preview.
    Full-width children stay in logical DOM order. No visual-only reordering. */
 @container result-rail (min-width: 54rem) {
@@ -3006,16 +2995,10 @@ tr.selectable:focus-visible {
   margin-block-end: var(--space-3);
 }
 @container result-rail (min-width: 52rem) {
-  .reply-analysis-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .reply-editorial-analysis[data-analysis-layout="shared"] .reply-analysis-card + .reply-analysis-card {
     padding-inline-start: var(--space-3);
     border-inline-start: 1px solid var(--group-divider);
   }
-  .reply-analysis-grid[data-analysis-count="3"] > :last-child { grid-column: 1 / -1; }
-}
-@container result-rail (min-width: 74rem) {
-  .reply-analysis-grid[data-analysis-count="3"] { grid-template-columns: repeat(3,minmax(0,1fr)); }
-  .reply-analysis-grid[data-analysis-count="3"] > :last-child { grid-column: auto; }
 }
 .reply-section-figures[data-figure-layout="composition"][data-figure-companion="caption"] {
   grid-template-columns: minmax(0,1fr);
@@ -3069,16 +3052,16 @@ tr.selectable:focus-visible {
 
 /* Page regions use the same material and width as verified report evidence.
    Row-major grid deliberately leaves the last row in reading order. */
-.reply-result[data-answer-page] {
+.reply-result[data-answer-page]:not([data-page-document]) {
   --answer-page-gap: var(--space-4);
   --answer-page-inset: var(--figure-inset);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
-.reply-result[data-answer-page] > :is(.body,.reply-page-region) {
+.reply-result[data-answer-page]:not([data-page-document]) > :is(.body,.reply-page-region) {
   grid-column: 1 / -1;
 }
-.reply-result[data-answer-page] > .body {
+.reply-result[data-answer-page]:not([data-page-document]) > .body {
   margin-inline-start: 0;
   padding-inline: var(--answer-page-inset);
 }
@@ -3111,9 +3094,6 @@ tr.selectable:focus-visible {
 .reply-page-continued,
 .reply-page-region > [data-page-dense] { grid-column: 1 / -1; }
 @container result-rail (min-width: 52rem) {
-  .reply-page-region:is([data-page-region="cards"],[data-page-region="group"]) {
-    grid-template-columns: repeat(2,minmax(0,1fr));
-  }
   .reply-page-region[data-page-region="main"]:not(:has(> [data-page-dense])) {
     grid-template-columns: minmax(0,var(--answer-main)) minmax(0,var(--answer-support));
   }
@@ -3121,15 +3101,55 @@ tr.selectable:focus-visible {
     grid-row: span 2;
   }
 }
-@container result-rail (min-width: 76rem) {
-  .reply-page-region:is([data-page-region="cards"],[data-page-region="group"]) {
-    grid-template-columns: repeat(3,minmax(0,1fr));
-  }
-  .reply-page-region:is([data-page-region="cards"],[data-page-region="group"]):has(> :nth-child(2):last-child) {
-    grid-template-columns: repeat(2,minmax(0,1fr));
-  }
-}
 @media (forced-colors: active) {
   .reply-page-region[data-page-region="main"], .reply-page-region[data-page-region="group"],
   .reply-page-region[data-page-region="cards"] > .reply-page-text { border-color: CanvasText; }
+}
+
+/* One track budget for chapters, cards and local peers. Unmeasured content
+   stays in reading order until the containing grid has a non-zero width. */
+.reply-result [data-page-grid] {
+  display: grid;
+  grid-template-columns: repeat(12,minmax(0,1fr));
+  gap: var(--space-4);
+}
+.reply-result [data-page-grid] > * {
+  --page-span: 12;
+  --page-limit: 100%;
+  grid-column: span var(--page-span);
+  min-inline-size: 0;
+  max-inline-size: min(100%,var(--page-limit));
+}
+.reply-chapters { align-items: stretch; margin-block: var(--space-3) var(--space-6); }
+.reply-chapter-content { container: answer-chapter / inline-size; }
+.reply-chapter {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.reply-chapters > .reply-analysis-card { grid-row: span 2; padding: var(--answer-inset); }
+.reply-chapter-heading > .body, .reply-chapter-content > .body {
+  margin-block: 0;
+  padding-inline: var(--answer-inset);
+  max-inline-size: var(--content-width);
+}
+.reply-chapter-content > .body:last-child { margin-block: var(--space-3) 0; }
+.reply-chapter-content > .reply-section-figures { margin-block: 0; }
+.reply-result[data-answer-document] > .reply-section-figures:is([data-figure-layout="wide"],[data-figure-layout="reading"]):not([data-figure-edited]):has(> .reply-chart-slot[data-compact-plot]:only-of-type),
+.reply-page-region[data-page-region="flow"]:not([data-page-edited-reading]) > .reply-page-figure:has(> .reply-chart-slot[data-compact-plot]:not([data-figure-width])) {
+  max-inline-size: min(100%,calc(var(--report-compact-plot) + 2 * var(--answer-inset) + 2px));
+}
+.reply-chapter .reply-section-figures[data-page-grid] > :is(.reply-card-narration,.reply-figure-context) {
+  grid-column: 1 / -1;
+}
+@container answer-chapter (max-width: 52rem) {
+  .reply-chapter-content > .reply-section-figures[data-feature] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reply-chapter-content > .reply-section-figures[data-feature] > * {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
 }

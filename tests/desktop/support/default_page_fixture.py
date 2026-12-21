@@ -53,3 +53,18 @@ def progressive_page_probe(await_advance):
     chart_wire = "```json\n" + json.dumps({"component":chart}, ensure_ascii=False) + "\n```\n\n"
     return {"kind":"gated_text", "fragments":[body + marker, chart_wire, "## 图旁解读\n\n说明图中的示例变化。\n\n## 适用边界\n\n保留核对口径。\n\n## 后续工作\n\n记录验证结果。"],
             "await_advance":await_advance}
+
+
+def chapter_page_probe():
+    """Multiple compact chapters, a dense full-width section."""
+    names = ["到站量", "换乘量", "出站量", "分站客流"]
+    axes = [{"key": "time", "label": "时段", "categories": ["上午", "中午", "下午"]},
+            {"key": "station", "label": "站点", "categories": [f"站点{i}" for i in range(20)]}]
+    sections = [{"heading": name + "变化", "figures": [name], "layout": "wide",
+                 "takeaway": name + "增加。", "context": "采样单位为人次。"} for name in names]
+    charts = [{"title": name, "kind": "line", "axis": "station" if i == 3 else "time", "unit": "人次",
+               "series": [{"label": name, "values": list(range(20)) if i == 3 else [11, 16, 19]}]}
+              for i, name in enumerate(names)]
+    return {"kind": "tool", "name": "deliver_chart_group", "args": {
+        "summary": "客流观测样例。", "axes": axes, "sections": sections, "charts": charts,
+    }}

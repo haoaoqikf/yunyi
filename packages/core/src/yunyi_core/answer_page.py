@@ -157,6 +157,77 @@ def _compact(part):
     return False
 
 
+def figure_placements(body, parts):
+    """Recognize only an existing current-answer visual, never fenced examples."""
+    titles = {
+        part["title"] for part in parts
+        if part.get("type") == "panel" and part.get("title")
+        and part.get("layout", {}).get("type") in {"chart", "diagram", "matrix", "table", "group", "grid", "row", "vstack", "text"}
+    }
+    if not titles or "<!-- yunyi-figures:" not in body:
+        return
+    fence = ""
+    count = 0
+    for line in body.splitlines():
+        if match := re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line):
+            marker, tail = match.groups()
+            if not fence:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence) and not tail.strip():
+                fence = ""
+            continue
+        if fence:
+            continue
+        line = line.strip()
+        prefix = "<!-- yunyi-figures:"
+        if len(line) > 2048 or not line.startswith(prefix) or not line.endswith("-->"):
+            continue
+        try:
+            descriptor = json.loads(line[len(prefix):-3])
+        except (ValueError, RecursionError):
+            continue
+        names = descriptor.get("figures") if isinstance(descriptor, dict) else descriptor
+        if (isinstance(names, list) and 1 <= len(names) <= 3
+                and all(isinstance(name, str) and 1 <= len(name.strip()) <= 80 for name in names)):
+            count += 1
+            if any(name.strip() in titles for name in names):
+                yield {**(descriptor if isinstance(descriptor, dict) else {}), "figures": [name.strip() for name in names]}
+            if count >= 16:
+                break
+
+
+def _document_regions(body, text, parts, visuals):
+    """Bind explicit anchors before using delivery offsets (often all at EOF)."""
+    refs = {index: ref for ref, index in visuals.items() if index is not None}
+    titles = [part.get("title") for part in parts]
+    unique = {name: refs[i] for i, name in enumerate(titles) if titles.count(name) == 1}
+    claimed = set()
+    regions = []
+    for ref, start, end, independent, _ in text:
+        items = [ref]
+        for anchor in figure_placements(body[start:end], parts):
+            for name in anchor["figures"]:
+                visual = unique.get(name)
+                if visual and visual not in claimed:
+                    items.append(visual)
+                    claimed.add(visual)
+        regions.append({"kind": "chapter" if independent else "flow", "items": items, "source": "fallback"})
+    # A verified position inside a chapter is stronger than an inferred title.
+    # A boundary at the beginning of the next heading belongs to the preceding text.
+    for i, (_, start, end, *_) in enumerate(text):
+        for index, ref in refs.items():
+            after = parts[index].get("after", len(body))
+            if ref not in claimed and start < after <= end and after < len(body):
+                regions[i]["items"].append(ref)
+                claimed.add(ref)
+    # Unlocated visuals keep their delivery order and do not become evidence
+    # for the last chapter merely because they arrived at the end of the wire.
+    for ref in refs.values():
+        if ref not in claimed:
+            regions.append({"kind": "flow", "items": [ref], "source": "fallback"})
+    return regions
+
+
 def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     """Return clean content and a normalized plan, or no plan for direct reading."""
     if LITERAL_REQUEST.search(question):
@@ -164,14 +235,12 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     body, parts, authored, had_marker = _extract(body, parts, pending)
     if _PLAIN.search(question):
         return body, parts, None
-    # Existing unambiguous chart groups retain their own registered graph
-    # relations unless the model actually declares a page over them.
+    # Registered positions bind visuals to their surrounding text even when all
+    # delivery offsets point at the end of the reply.
     registered = body.startswith("<!-- yunyi-report -->") or "<!-- yunyi-figures:" in body
     expected = expected if pending and isinstance(expected, (list, tuple)) else ()
     text = _sections(body, pending)
     by_ref = {ref: (start, end, card) for ref, start, end, card, _ in text}
-    if not authored and registered and sum(card for _, _, card in by_ref.values()) < 4:
-        return body, parts, None
     visuals = _visual_refs(parts, expected)
     known = set(by_ref) | set(visuals)
     compact = {key for key, index in visuals.items() if index is not None and _compact(parts[index])}
@@ -249,7 +318,29 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
         else:
             fallback.append({"kind": "flow", "items": [ref], "source": "fallback"})
             i += 1
-    if not regions and (pending or not any(e["kind"] != "flow" for e in fallback)):
+    # A bound document already carries precise placements, group narration and
+    # scale relationships. Keep them even for a single section and while streaming.
+    inline = any(ref != "t0" and start < part.get("after", len(body)) <= end
+                 for ref, start, end, *_ in text for part in parts)
+    has_layout = any(r["kind"] != "flow" for r in fallback)
+    document = not regions and (registered or inline or bool(parts and not has_layout))
+    # A plan naming independent section cards may leave their in-text visuals
+    # implicit. Resolve these cards as whole chapters, never as bare headings.
+    section_cards = registered and bool(parts and regions) and all(
+        r["kind"] == "cards" and all(ref.startswith("t") for ref in r["items"])
+        or r["kind"] == "flow" and r["items"] == ["t0"] for r in regions
+    ) and any(r["kind"] == "cards" for r in regions)
+    if document or section_cards:
+        document = True
+        fallback = _document_regions(body, text, parts, visuals)
+        if section_cards:
+            for region in fallback:
+                if region["items"][0] in used or region["items"][0] == "t0" and by_ref["t0"][1] <= 180:
+                    region["source"] = "model"
+            regions = []
+    elif not regions and (pending or not has_layout):
+        return body, parts, None
+    if not regions and not fallback:
         return body, parts, None
     # A short preface is structurally a full-width introduction. Its
     # mandatory placement is implicit when every substantive block is authored.
@@ -277,6 +368,8 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     for ref, (start, end, card) in by_ref.items():
         blocks[ref] = {"start": start, "end": end, "ready": not pending or end < len(body) or ref == "t0"}
     blocks.update({ref: {"index": index} for ref, index in visuals.items() if index is not None})
-    source = "mixed" if regions and (broken or any(e["source"] == "fallback" for e in plan)) else "model" if regions else "fallback"
+    authored_regions = any(region["source"] == "model" for region in plan)
+    repaired = broken or any(region["source"] == "fallback" for region in plan)
+    source = "mixed" if authored_regions and repaired else "model" if authored_regions else "fallback"
     return body, parts, {"source": source, "reason": "invalid" if broken else "missing" if missing_page else "coverage" if source == "mixed" else "none",
-                         "regions": plan, "blocks": blocks}
+                         "regions": plan, "blocks": blocks, **({"document": True} if document else {})}

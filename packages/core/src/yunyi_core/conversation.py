@@ -1468,7 +1468,8 @@ class Conversation:
             authored = "<!-- yunyi-figures:" in row["body"] or row["body"].startswith("<!-- yunyi-report -->")
             page = detail.get("answer_page")
             focusable = set()
-            if isinstance(page, dict):
+            custom_page = isinstance(page, dict) and not page.get("document")
+            if custom_page:
                 page_blocks = page.get("blocks", {})
                 for block_data in page_blocks.values():
                     index = block_data.get("index")
@@ -1497,7 +1498,7 @@ class Conversation:
                     and sum(bool(part.get("period_binding")) for part in parts) >= 2):
                 raise UserError("这组图共用一个年份选择。可以逐张展开查看，暂不支持拆开重排。")
             edits, notice = apply_figure_layout(
-                parts, previous, operation, block, page_headings if page else figure_headings(row["body"]) if authored else (),
+                parts, previous, operation, block, page_headings if custom_page else figure_headings(row["body"]) if authored else (),
             )
             if operation[0] == "focus" and edits.get("focus") not in focusable:
                 return {"handled": False}

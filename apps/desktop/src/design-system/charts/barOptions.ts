@@ -58,8 +58,10 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
     (appearance?.labels === "focus" ? isSelected : appearance?.labels !== "none" && annotate);
   const text = chartText(colors);
   const rank = horizontal ? horizontalBarLabels(categories, spec.plotWidth ?? 400, colors.fontSize) : undefined;
-  const shortTicks = !horizontal && categories.length <= 5 &&
-    categories.every(label => Array.from(label).length <= 3);
+  // Give short labels their measured glyph bounds. A fixed truncation box
+  // makes the axis skip readable ticks when a chart moves into a narrower cell.
+  const shortTicks = !horizontal && !dense &&
+    categories.every(label => Array.from(label).length <= 8);
   const categoryAxis = {
     type: "category", data: categories, inverse: !!horizontal,
     axisTick: { show: false }, axisLine: { show: false },

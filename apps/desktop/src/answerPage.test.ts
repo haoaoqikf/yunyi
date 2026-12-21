@@ -1,6 +1,6 @@
 import {describe,expect,it} from "vitest";
 import type {AnswerPage,ReplyComponent} from "./client";
-import {arrangeAnswerRegions} from "./answerPage";
+import {arrangeAnswerRegions,documentSections} from "./answerPage";
 
 const part = (title: string) => ({title, layout:{type:"text"}} as ReplyComponent);
 const plan: AnswerPage = {source:"model", reason:"none",regions:[
@@ -37,5 +37,31 @@ describe("answer page identity and user placement",()=>{
   });
   it("does not move ambiguous equal titles",()=>{
     expect(arrangeAnswerRegions(plan,[part("甲"),part("乙"),part("乙")],{focus:"乙"})).toEqual(plan.regions);
+  });
+});
+
+describe("document chapter ownership",()=>{
+  const body = "概览😀\n## 甲\n说明\n## 乙\n说明";
+  const second = body.indexOf("## 乙");
+  const page: AnswerPage = {document:true,source:"fallback",reason:"missing",blocks:{
+    t0:{start:0,end:4,ready:true},t1:{start:4,end:second-1,ready:true},
+    t2:{start:second-1,end:body.length-1,ready:true},"v:图":{index:0},
+  },regions:[
+    {kind:"flow",items:["t0"],source:"fallback"},
+    {kind:"chapter",items:["t1","v:图"],source:"fallback"},
+    {kind:"chapter",items:["t2"],source:"fallback"},
+  ]};
+  const section = {key:"figure",start:second,end:second,layout:"wide" as const,
+    slots:[{key:"one",title:"图",block:0}]};
+  it("keeps text-only peers beside evidence with Unicode ranges",()=>{
+    const rows=documentSections(body,[section],page);
+    expect(rows.map(row=>body.slice(row.chapter!.start,row.chapter!.end))).toEqual(["## 甲\n说明\n","## 乙\n说明"]);
+    expect(rows[0].slots).toBe(section.slots);
+  });
+  it("never absorbs a manual placement or a second insertion point",()=>{
+    const duplicate = {...section,key:"another",start:second-2,end:second-2};
+    const moved = {...section,slots:[{...section.slots[0],moved:true}]};
+    expect(documentSections(body,[moved],page)).toEqual([moved]);
+    expect(documentSections(body,[duplicate,section],page)).toEqual([duplicate,section]);
   });
 });

@@ -13,7 +13,7 @@ from pydantic_ai import Agent, ModelRetry, RunCancelled, RunContext, StructuredD
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.usage import UsageLimits
 
-from ..answer_page import AnswerPageInput, join_page_declaration
+from ..answer_page import AnswerPageInput, figure_placements, join_page_declaration
 from ..chart_schema import batch_chart_appearance, chart_appearance_schema
 from ..components import MAX_COMPONENTS, normalized_component
 from ..cognitive_layout import FigureExplanation, FigurePoint, explanation_fields, prepend_units
@@ -289,46 +289,6 @@ FIGURE_PLACEMENT_GUIDANCE = (
     "或 series 和 category（普通分类柱图中的确切系列及类别）。只引用已验证图中的存在项。"
     + DESKTOP_COMPOSITION_GUIDANCE
 )
-
-
-def figure_placements(body, parts):
-    """Recognize only an existing current-answer visual, never fenced examples."""
-    titles = {
-        part["title"] for part in parts
-        if part.get("type") == "panel" and part.get("title")
-        and part.get("layout", {}).get("type") in {"chart", "diagram", "matrix", "table", "group", "grid", "row", "vstack", "text"}
-    }
-    if not titles or "<!-- yunyi-figures:" not in body:
-        return
-    fence = ""
-    count = 0
-    for line in body.splitlines():
-        if match := re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line):
-            marker, tail = match.groups()
-            if not fence:
-                fence = marker
-            elif marker[0] == fence[0] and len(marker) >= len(fence) and not tail.strip():
-                fence = ""
-            continue
-        if fence:
-            continue
-        line = line.strip()
-        prefix = "<!-- yunyi-figures:"
-        if len(line) > 2048 or not line.startswith(prefix) or not line.endswith("-->"):
-            continue
-        try:
-            descriptor = json.loads(line[len(prefix):-3])
-        except (ValueError, RecursionError):
-            continue
-        names = descriptor.get("figures") if isinstance(descriptor, dict) else descriptor
-        if (isinstance(names, list) and 1 <= len(names) <= 3
-                and all(isinstance(name, str) and 1 <= len(name.strip()) <= 80 for name in names)):
-            count += 1
-            if any(name.strip() in titles for name in names):
-                yield {**(descriptor if isinstance(descriptor, dict) else {}), "figures": [name.strip() for name in names]}
-            if count >= 16:
-                break
-
 
 
 def has_figure_placement(body, parts):

@@ -74,3 +74,14 @@ it("binds a short annotation to an observed bar without inserting data or labeli
   }));
   expect(options("乙").series[0].markPoint.data.every((point: {symbolSize?:number})=>point.symbolSize===undefined)).toBe(true);
 });
+
+
+it("短类别在并排绘图区按真实字宽避让，长文本仍然有截断边界", () => {
+  const axis = (categories:string[]) => (barOptions({
+    categories, series:[{label:"观测",values:categories.map((_,i)=>i)}], legend:false,
+  },colors) as {xAxis:{axisLabel:{width?:number;interval?:number;hideOverlap:boolean}}}).xAxis.axisLabel;
+  const ticks = axis(["阶段一","阶段二","阶段三","阶段四","阶段五","阶段六"]);
+  expect(ticks).toMatchObject({interval:0,hideOverlap:true});
+  expect(ticks.width).toBeUndefined();
+  expect(axis(["这段内容无法在一根柱的宽度内完整展示"]).width).toBeGreaterThan(0);
+});

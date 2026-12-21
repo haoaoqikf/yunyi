@@ -1,4 +1,5 @@
-import { arrangeAnswerRegions } from "./answerPage";
+import { fullRow, groupMeasure, measureUnit, pageGrid, type Measure } from "./pageLayout";
+import { arrangeAnswerRegions, documentSections } from "./answerPage";
 import { planAnalysisCards, planReportRegions } from "./reportRegions";
 import { focusEvidenceValue, focusViewportRoles } from "./openui/focusViewport";
 import { readingCell, type CompositionCell } from "./openui/compositionPlacement";
@@ -164,6 +165,35 @@ const emptyResources: ResourceReference[] = [];
 const Card = memo(ReplyCard);
 
 type FigureEdits = import("./client").FigureLayoutEdits;
+function figureMeasure(part?: ReplyComponent): Measure {
+  if (!part) return fullRow;
+  const node = part.layout;
+  const density = reportPlotSpace(node);
+  if (density === "wide" || ["vstack","group","grid","row"].includes(node.type) ||
+    (node.type === "chart" && node.horizontal && hasLongBarLabels(node.categories ?? []))) return fullRow;
+  return measureUnit(node.type === "diagram" ? "diagram" : density);
+}
+
+// Keep the direct children stable as widths change. Text, explicit layouts and
+// manual actions delimit runs, so a later card can never jump an intervening block.
+function arrangeChapters(nodes: React.ReactNode[], measures: Map<React.ReactNode,Measure>) {
+  const result: React.ReactNode[] = [];
+  let run: React.ReactNode[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    result.push(<div key={`chapters-${(run[0] as React.ReactElement).key}`} className="reply-chapters"
+      data-page-grid ref={pageGrid(run.map(node => measures.get(node)!))}>{run}</div>);
+    run = [];
+  };
+  for (const node of nodes) {
+    if (!node) continue;
+    if (measures.has(node)) run.push(node);
+    else { flush(); result.push(node); }
+  }
+  flush();
+  return result;
+}
+
 const cleanPageText = (text: string, seen: Set<string>) => uniqueResourceLinks(text, seen);
 
 // Attach an existing subtree at its new location, rather than unmounting the
@@ -300,7 +330,7 @@ function LinkedCharts({parts, year, years, setPeriod, messageId}: {
       </Select></label>
       <span>{years ? `最近 ${years} 年` : "全部年份"} · {shown[0]}{shown.length > 1 ? "–" + shown.at(-1) : ""}</span>
     </div>
-    <div className="reply-section-figures" data-figure-layout="reading">{linked.group.map(part => {
+    <div className="reply-section-figures" data-figure-layout="reading" data-page-grid ref={pageGrid(linked.group.map(figureMeasure))}>{linked.group.map(part => {
       const chart = part.layout;
       if (chart.type !== "chart") return null;
       const indexes = chart.categories!.flatMap((label, i) => Number(canonicalYear(label)) >= earliest ? [i] : []);
@@ -439,7 +469,9 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   const blockKeys = replyBlockKeys(parts);
   let offset = 0;
   const report = documentLayout ? planReportRegions(body,composition.sections) : undefined;
-  const ordered = composition.sections.flatMap(({key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus,placements,skeleton})=>{
+  const chapterMeasures = new Map<React.ReactNode,Measure>();
+  const sections = documentSections(body,composition.sections,documentLayout && !linked ? answerPage : undefined);
+  const ordered = sections.flatMap(({chapter:range,key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus,placements,skeleton})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
     const previous = offset;
@@ -451,7 +483,16 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     const splitHero = previous === 0 && editorial &&
        prose.startsWith("<!-- yunyi-report -->") && !/^(?:`{3}|~{3})/m.test(prose)
       ? /(?:^|\n)(## [^\n]{1,64})\s*$/.exec(prose) : null;
-    const headingAt = region?.heading ? region.heading.start-previous
+    if (range && !slots.length) {
+      const text = renderText(clean(prose),previous,false,previous>0);
+      const card = <section className="reply-analysis-card" key={key} data-answer-surface="card" data-page-chapter>
+        {renderText(clean(body.slice(start,end)),start,false,true)}
+      </section>;
+      chapterMeasures.set(card,measureUnit("text",end-start));
+      return [...text,card];
+    }
+    const bound = range && range.start >= previous && range.end >= offset ? range : undefined;
+    const headingAt = bound ? bound.start-previous : region?.heading ? region.heading.start-previous
       : splitHero ? splitHero.index + Number(splitHero[0].startsWith("\n")) : undefined;
     const text = renderText(clean(prose.slice(0,headingAt)),previous,false,previous>0);
     const chartHeading = headingAt === undefined ? [] : renderText(clean(prose.slice(headingAt)),previous+headingAt,false,true);
@@ -542,6 +583,10 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       else out.push({layout:value,slots:[slot],edited:Boolean(width)});
       return out;
     },[]);
+    const peer = documentLayout && !supplemental && !gallery && !planned && groups.length === 1 &&
+      !groups[0].edited && (layout === "wide" || layout === "reading" || layout === "lead") &&
+      (bound || (!answerPage && region?.heading)) && !linkedSection;
+    let hasCommentary = false;
     const rendered = groups.map(({layout:value,slots:group,edited},index)=>{
       const paired = value === "compare" && group.length === 2;
       // Resizing the main block must not pull its two untouched peers out of their row.
@@ -562,6 +607,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         inlineExplanation ? prose : undefined].filter(Boolean).join(" ");
       const companionMode = documentLayout && feature && !edited
         ? figureCompanionMode(singleton,explanation,note?.points?.length) : undefined;
+      if (companionMode === "commentary") hasCommentary = true;
       const diagramPlacement = documentLayout && feature && !edited
         ? diagramNarrationPlacement(singleton,explanation,note?.points?.length) : undefined;
       const shared = paired && group.every(slot=>slot.block !== undefined && reportPlotSpace(parts[slot.block].layout) !== "wide")
@@ -578,7 +624,10 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       if (paired && comparison) for (const slot of group) sharedScales.set(slot.block!,comparison);
       const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
       const sizing = explicitGallery ? "grid" : mainWorkspace && !edited ? adaptive : undefined;
+      const autoGrid = !edited && group.length > 1 && (sizing === "grid" || planned || value === "wide" || value === "reading");
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
+        data-page-grid={autoGrid || undefined}
+        ref={autoGrid ? pageGrid(group.map(slot => figureMeasure(slot.block === undefined ? undefined : parts[slot.block])), ".reply-chart-slot") : undefined}
         data-answer-surface={documentLayout ? feature || group.length > 1 || context ? "light" : "card" : undefined}
         data-answer-region={region ? "evidence" : undefined} data-answer-region-mode={region ? actual : undefined}
         data-adaptive={sizing} data-diagram-narration={diagramPlacement} data-figure-companion={companionMode}
@@ -606,6 +655,17 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         {group.map((slot,i)=>renderSlot(slot,supplemental,overview && i === 0,canvas && slot.title === focus))}
       </div>;
     });
+    if (peer && !inlineExplanation) {
+      const trailing = bound ? renderText(clean(body.slice(offset,bound.end)),offset,false,true) : [];
+      if (bound) offset = bound.end;
+      const chapter = <section className="reply-chapter" key={key} data-page-chapter>
+        <div className="reply-chapter-heading">{chartHeading}</div>
+        <div className="reply-chapter-content">{rendered}{trailing}</div>
+      </section>;
+      const measure = groupMeasure(slots.map(slot => figureMeasure(slot.block === undefined ? undefined : parts[slot.block])));
+      chapterMeasures.set(chapter, hasCommentary ? fullRow : measure);
+      return [...regionText, chapter];
+    }
     const briefing = mainWorkspace && previous === 0 && layout === "canvas" && prose.trim().length <= 360 && text.some(Boolean);
     return [...(inlineExplanation ? [] : briefing ? [<div key="spatial-brief" className="reply-spatial-brief">{text}</div>] : regionText), ...chartHeading, ...(supplemental ? [<section key={key} className="reply-supplement" aria-label="补充图表">
       <h2>补充图表</h2>{rendered}
@@ -626,13 +686,15 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   const articleBody = articlePlan
     ? <>
       {articlePlan.heading && <div className="reply-analysis-heading">{renderTailRange(articlePlan.heading)}</div>}
-      <div className="reply-analysis-grid" data-analysis-count={articlePlan.cards.length}>
+      <div className="reply-analysis-grid" data-analysis-count={articlePlan.cards.length} data-page-grid
+        ref={pageGrid(articlePlan.cards.map(range=>measureUnit("text",range.end-range.start)))}>
         {articlePlan.cards.map(range=><section className="reply-analysis-card" key={range.start}
           data-answer-surface={articlePlan.layout === "cards" ? "card" : undefined}>{renderTailRange(range)}</section>)}
       </div>
     </>
     : renderedTail;
-  const activePage = documentLayout && !linked ? answerPage : undefined;
+  const page = documentLayout && !linked ? answerPage : undefined;
+  const activePage = page?.document ? undefined : page;
   const pageContent = activePage ? (() => {
     // Text ranges are Python code points; map them once to UTF-16 boundaries.
     const offsets = [0];
@@ -664,6 +726,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         hasLongBarLabels(part.layout.categories ?? []);
       return <div key={ref} className="reply-page-figure" data-page-block={ref}
         data-page-dense={wide || denseLabels || isCompound(part) || undefined}>
+        {owner?.context && <div className="reply-figure-context" data-message-copy-body>{owner.context}</div>}
         {renderSlot(slot)}
         {renderNarration(note)}
       </div>;
@@ -674,7 +737,14 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         if (block && "start" in block) return renderText(
           cleanPageText(body.slice(offsets[block.start], offsets[block.end]), seen), 0, unfinished, false);
       }
-      return <section className="reply-page-region" key={region.items[0]} data-page-region={region.kind}
+      const peers = region.kind === "cards" || region.kind === "group";
+      const measures = region.items.map(ref => {
+        const block = activePage.blocks[ref];
+        return !block ? fullRow : "index" in block ? figureMeasure(parts[block.index])
+          : block.ready ? measureUnit("text", block.end-block.start) : fullRow;
+      });
+      return <section className="reply-page-region" data-page-grid={peers || undefined}
+        ref={peers ? pageGrid(measures) : undefined} key={region.items[0]} data-page-region={region.kind}
         data-page-region-source={region.source} data-page-tall={region.tall || undefined}
         data-page-edited-reading={region.reading || undefined}
         style={{"--answer-main": `${region.share ?? 6}fr`, "--answer-support": `${12 - (region.share ?? 6)}fr`} as React.CSSProperties}>
@@ -685,7 +755,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   const unified = <>
     {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
     {[
-      ...(pageContent ?? [...ordered,
+      ...(pageContent ?? [...arrangeChapters(ordered,chapterMeasures),
       ...(analysis ? [<section key={`analysis:${offset}`} className="reply-editorial-analysis" data-answer-region="analysis"
         data-answer-analysis={reportDetails || undefined} data-analysis-layout={articlePlan?.layout}
         data-answer-surface={reportDetails && articlePlan?.layout !== "cards" ? "card" : undefined}
@@ -699,7 +769,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <div className="reply-result" data-answer-page={activePage?.source} data-answer-page-reason={activePage?.reason} data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
+  return <div className="reply-result" data-answer-page={page?.source} data-page-document={page?.document || undefined} data-answer-page-reason={page?.reason} data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}
