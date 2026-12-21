@@ -2,6 +2,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "./design-system/tokens.css";
+@import "./design-system/content-typography.css";
 @import "./design-system/components/controls.css";
 @import "./design-system/components/surfaces.css";
 @import "./design-system/charts/trend.css";
@@ -3191,30 +3192,12 @@ tr.selectable:focus-visible {
   border-block-end: 0;
   color: var(--muted);
 }
-.reply-result [data-answer-text-role="headline"] > :is(p,h1,h2):first-child {
-  color: var(--answer-title-ink);
-  font-size: clamp(1.25rem, 1rem + .7vw, 1.65rem);
-  font-weight: var(--text-content-weight);
-  line-height: 1.38;
-  text-wrap: pretty;
-}
-.reply-result [data-answer-text-role="key_number"] > p {
-  font-size: var(--text-content-stat);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--text-content-weight);
-}
-.reply-result [data-answer-text-role="caption"] > p,
-.reply-result [data-answer-text-role="source"] > p {
-  color: var(--muted);
-  font-size: var(--text-data-label-size);
-  line-height: 1.55;
-}
+.reply-result [data-answer-text-tone="muted"] { --answer-local-ink: var(--muted); }
 .reply-result [data-answer-text-tone="accent"] { --answer-local-ink: var(--accent); }
 .reply-result [data-answer-text-tone="positive"] { --answer-local-ink: var(--success); }
-.reply-result [data-answer-text-tone="caution"] { --answer-local-ink: var(--warning); }
-.reply-result [data-answer-text-tone="adverse"] { --answer-local-ink: var(--answer-adverse-ink); }
+.reply-result :is([data-answer-text-tone="caution"],[data-answer-text-tone="warning"]) { --answer-local-ink: var(--warning); }
+.reply-result :is([data-answer-text-tone="adverse"],[data-answer-text-tone="negative"]) { --answer-local-ink: var(--answer-adverse-ink); }
 .reply-result .body[data-answer-text-tone] :is(p,li) > strong,
-.reply-result [data-answer-text-tone][data-answer-text-role="key_number"] > p,
 .reply-result .reply-card-takeaway[data-answer-text-tone] {
   color: var(--answer-local-ink, var(--ink));
 }
@@ -3227,6 +3210,6 @@ tr.selectable:focus-visible {
 }
 /* A section without a separate takeaway can carry its one accent on the
    heading instead; do not paint both the heading and the takeaway. */
-.reply-result :is(.reply-chapter,.reply-page-text):not(:has(.reply-card-takeaway[data-answer-text-tone])) .body:is([data-answer-text-tone="accent"],[data-answer-text-tone="positive"],[data-answer-text-tone="caution"],[data-answer-text-tone="adverse"]) > :is(h2,h3):first-child {
+.reply-result :is(.reply-chapter,.reply-page-text):not(:has(.reply-card-takeaway[data-answer-text-tone])) .body:is([data-answer-text-tone="accent"],[data-answer-text-tone="positive"],[data-answer-text-tone="caution"],[data-answer-text-tone="adverse"],[data-answer-text-tone="negative"],[data-answer-text-tone="warning"]) > :is(h2,h3):first-child {
   color: var(--answer-local-ink);
 }

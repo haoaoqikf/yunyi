@@ -330,7 +330,7 @@ it("renders semantic text and quiet status icons without promoting all copy to h
     ]},
   }} />);
   expect(screen.getByRole("heading",{name:"营收回升",level:4})).toBeTruthy();
-  expect(container.querySelector('[data-text-role="key_number"]')?.textContent).toBe("+21%");
+  expect(container.querySelector('[data-text-role="metric"]')?.textContent).toBe("+21%");
   expect(container.querySelector('[data-text-role="source"]')?.textContent).toBe("四季度报告");
   expect(container.querySelector('[data-text-role="caption"]')?.textContent).toBe("环比");
   expect(screen.getByText("原有普通内容").parentElement?.dataset.textRole).toBe("body");

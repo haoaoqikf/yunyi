@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/test
 from fixtures.fake_provider import FakeProvider
 from spatial_canvas_fixture import spatial_canvas_probes
 from report_balance_fixture import report_balance_probes
-from default_page_fixture import chapter_page_probe, default_page_probe, progressive_page_probe, seven_text_page_probe
+from default_page_fixture import chapter_page_probe, default_page_probe, progressive_page_probe, seven_text_page_probe, text_axes_probe
 from spatial_composition_fixture import answer_document_probes, cognitive_composition_probes, skeleton_probes, spatial_composition_probes, viewport_focus_probe
 from yunyi_core import discovery, discovery_datasets, service
 from local_fixture_network import install as protect_local_fixture
@@ -326,6 +326,7 @@ def batch_response(request):
                 *viewport_focus_probe(),
                 *cognitive_composition_probes(),
                 *answer_document_probes(),
+                ("文字四维验收", text_axes_probe()),
                 ("视觉语义验收", [chapter_page_probe(styled=True)]),
                 ("整页客流验收", [chapter_page_probe()]),
                 ("默认整页隔离样例", [default_page_probe()]),

@@ -24,6 +24,7 @@ import { usePanelFocus } from "./panel/focus";
 import { Select } from "./design-system/components/FormControls";
 import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, type PeriodView, SharedPeriodContext } from "./panel/sharedPeriod";
 import Markdown, { type Components } from "react-markdown";
+import { textStyleAttributes } from "./design-system/textStyle";
 import { ContentMeasure } from "./design-system/components/ContentMeasure";
 import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
@@ -231,9 +232,14 @@ type ReplyMarkdownValue = {
   resources: ResourceReference[];
   onOpen: OpenResource;
   unfinished: boolean;
+  metric: boolean;
 };
 const ReplyMarkdownContext = createContext<ReplyMarkdownValue | null>(null);
 const components: Components = {
+  p: function ReplyParagraph({node: _node, children, ...props}) {
+    const metric = useContext(ReplyMarkdownContext)?.metric;
+    return <p {...props}>{metric && typeof children === "string" ? <ContentMeasure text={children} /> : children}</p>;
+  },
   a: function ReplyLink({ node, href, children, ...link }) {
     const { resources, onOpen, source, unfinished } = useContext(ReplyMarkdownContext)!;
     // GFM 会把还未写完的裸地址当链接。等尾部多一个分隔符或整条回复结束。
@@ -281,10 +287,12 @@ const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false,
   const source = useMemo(() => unfinished
     ? remend(text, { linkMode: "text-only", katex: false })
     : text, [text, unfinished]);
-  const context = useMemo(() => ({ source, onOpen, resources, unfinished }), [source, onOpen, resources, unfinished]);
+  const typography = textStyleAttributes(presentation);
+  const metric = typography["data-text-role"] === "metric";
+  const context = useMemo(() => ({ source, onOpen, resources, unfinished, metric }), [source, onOpen, resources, unfinished, metric]);
   return (
     <div className={formatted ? "body markdown" : "body"} data-message-copy-body data-answer-surface="open" data-answer-chapter={chapter || undefined}
-      data-answer-text-role={presentation?.role} data-answer-text-tone={presentation?.tone}>
+      data-answer-text-role={presentation?.role} data-answer-text-tone={presentation?.tone} {...typography}>
       {formatted ? (
         <ReplyMarkdownContext.Provider value={context}>
           <Markdown skipHtml urlTransform={allowUrl} remarkPlugins={markdownPlugins} components={components}>

@@ -10,11 +10,10 @@ from typing import Annotated, Any
 from pydantic import WithJsonSchema
 
 from .replies import LITERAL_REQUEST
+from .text_style import TEXT_STYLE_FIELDS, TEXT_STYLE_GUIDANCE, text_style
 
 MAX_SECTIONS = 16
 MAX_REGIONS = 24
-_VISUAL_ROLES = ("headline", "key_number", "body", "caption", "source")
-_VISUAL_TONES = ("neutral", "accent", "positive", "caution", "adverse")
 _VISUAL_SURFACES = ("open", "light", "card")
 MARK = "<!-- yunyi-page:"
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -31,10 +30,11 @@ ANSWER_PAGE_GUIDANCE = (
     'main 首项和一到两个辅助（首项相对宽度 share=4..8；两个辅助需要纵向排列可设 tall=true），group 共同阅读一组（同一边界）。同级可超过三节；'
     '紧凑单图有相关正文时可用 main 将图和一个或两个章节并排。相同正文和图仅引用一次，不抄数据。'
     '可随同一计划给 presentation，按 t0/t1 等区块赋义，例如 '
-    '"presentation":{"t0":{"role":"headline"},"t1":{"surface":"card","tone":"adverse"},"t2":{"surface":"light"} }。'
-    '首段若声明 headline，只写一句核心判断；key_number 只用于独立短数值，caption/source 用于说明/出处，正文默认 body。'
+    '"presentation":{"t0":{"role":"title","size":"xl","emphasis":"strong"},"t1":{"surface":"card","tone":"negative"},"t2":{"surface":"light"} }。'
+    + TEXT_STYLE_GUIDANCE +
+    '只标记原有文字，不要复制图表数据。'
     'open 用于连续阅读，light 用于辅助信息，card 用于独立主题或有对应证据的完整章节。'
-    'tone 只强调短指标、正文中已有的 **重点** 或章节 takeaway：neutral、accent、positive、caution、adverse；'
+    'tone 只强调短指标、正文中已有的 **重点** 或章节 takeaway，按文字语义选择；'
     '按实际意义选色而非看数字正负，仍用文字说清变化。不要为配色重复数字、添加无来源判断或指定颜色/CSS。'
     '报告图位已绑定的章节，可只声明 t0 和各章节；不用重复引用已绑定的图。'
     '用户明说保留原文或纯文本时顺读；只禁图仍可组织文字。不要为了布局增加工具调用。'
@@ -49,8 +49,7 @@ _PLAN_SCHEMA = {"type": ["object", "null"], "properties": {"regions": {"type": "
         "tall": {"type": "boolean"},
     }, "required": ["kind", "items"]}},
     "presentation": {"type": "object", "maxProperties": MAX_SECTIONS + 1, "additionalProperties": {
-        "type": "object", "properties": {"role": {"enum": list(_VISUAL_ROLES)},
-            "tone": {"enum": list(_VISUAL_TONES)}, "surface": {"enum": list(_VISUAL_SURFACES)}}}},
+        "type": "object", "properties": {**TEXT_STYLE_FIELDS, "surface": {"enum": list(_VISUAL_SURFACES)}}}},
     }, "required": ["regions"]}
 AnswerPageInput = Annotated[Any, WithJsonSchema(_PLAN_SCHEMA)]
 
@@ -253,21 +252,26 @@ def _presentation(authored, by_ref, body):
         if ref not in by_ref or not isinstance(choice, dict):
             continue
         start, end, _ = by_ref[ref]
-        role, tone, surface = (choice.get(key) for key in ("role", "tone", "surface"))
+        role, surface = choice.get("role"), choice.get("surface")
         clean = re.sub(r"<!-- yunyi-[^\n]*?-->", "", body[start:end]).strip()
-        if role in ("caption", "source") and clean.startswith(("# ", "## ", "### ")):
-            clean = clean.partition("\n")[2].strip()
-        paragraphs = [p for p in re.split(r"\r?\n[ \t]*\r?\n", clean) if p.strip()]
-        # Chapter headings retain their semantic heading levels via Markdown.
-        line_limit = {"headline": 96, "key_number": 48, "caption": 160, "source": 240}
-        if role in _VISUAL_ROLES and role != "body":
-            if len(clean) <= line_limit[role] and len(paragraphs) == 1 and not clean.startswith(("#", "```", "~~~", "|")):
-                if role != "key_number" or re.search(r"\d", clean):
-                    result.setdefault(ref, {})["role"] = role
-        if tone in _VISUAL_TONES:
-            result.setdefault(ref, {})["tone"] = tone
+        line, _, remainder = clean.partition("\n")
+        heading = _HEAD.match(line)
+        if heading and role in ("title", "subtitle"):
+            # Style the existing chapter heading, preserving its Markdown level.
+            clean = re.sub(r"^#{1,6}[ \t]+", "", line)
+        elif heading and role in ("metric", "key_number", "caption", "source", "body"):
+            clean = remainder.strip()
+        plain = bool(clean) and not re.match(r"^(?:#{1,6}\s|```|~~~|[|>]|[-*+]\s|\d+[.)]\s)", clean)
+        # Paragraph overrides require one standalone short block. Heading
+        # overrides can target the heading alone within a whole chapter.
+        style = text_style(clean, choice, compact=plain and len(clean.splitlines()) == 1 and len(clean) <= 96)
+        if not plain or (role in ("caption", "source") and (len(clean) > (160 if role == "caption" else 240)
+                          or re.search(r"\n[ \t]*\n", clean))):
+            style.pop("role", None)
         if surface in _VISUAL_SURFACES:
-            result.setdefault(ref, {})["surface"] = surface
+            style["surface"] = surface
+        if style:
+            result[ref] = style
     return result
 
 

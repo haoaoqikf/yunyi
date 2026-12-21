@@ -1,3 +1,4 @@
+import type { TextStyle, TextTone } from "./design-system/textStyle";
 import type { ChartAppearance } from "./design-system/charts/chartAppearance";
 import type { StructuredSnapshot } from "./StructuredWorkspace";
 import type { WorkbenchSnapshot } from "./DataWorkbench";
@@ -141,8 +142,7 @@ export type PanelNode =
   | { type: "grid"; children: PanelNode[]; columns?: number }
   | { type: "divider" }
   | { type: "group"; title: string; surface?: "open" | "light" | "card"; children: PanelNode[] }
-  | { type: "text"; text: string; role?: "headline" | "key_number" | "body" | "caption" | "source";
-      tone?: "body" | "muted" | "strong" | "positive" | "warning" }
+  | ({ type: "text"; text: string; tone?: TextTone | "body" | "strong" } & Omit<TextStyle, "tone">)
   | {
       type: "metric";
       label: string;
@@ -246,11 +246,7 @@ export type AnswerRegion = {
   share?: number;
   tall?: boolean;
 };
-export type AnswerPresentation = {
-  role?: "headline" | "key_number" | "body" | "caption" | "source";
-  tone?: "neutral" | "accent" | "positive" | "caution" | "adverse";
-  surface?: "open" | "light" | "card";
-};
+export type AnswerPresentation = TextStyle & { surface?: "open" | "light" | "card" };
 export type AnswerPage = {
   presentation?: Record<string, AnswerPresentation>;
   document?: boolean;

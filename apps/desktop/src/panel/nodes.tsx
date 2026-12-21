@@ -5,7 +5,7 @@ import type { PanelNode, PanelStateDecl } from "../client";
 import { NumberInput, Select } from "../design-system/components/FormControls";
 import { ToggleInput, Disclosures } from "../design-system/components/PanelControls";
 import { Icon } from "../design-system/icons/Icon";
-import "../design-system/panel-typography.css";
+import { textStyleAttributes } from "../design-system/textStyle";
 import { ContentMeasure } from "../design-system/components/ContentMeasure";
 import { Slider } from "../design-system/components/Slider";
 import { MatrixView } from "./MatrixView";
@@ -159,13 +159,15 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
     case "divider":
       return <hr className="panel-divider" />;
     case "text": {
-      const role = node.role ?? "body";
-      const tone = node.tone ?? "body";
-      const Element = role === "headline" ? "h4" : "p";
+      const style = textStyleAttributes(node);
+      const role = style["data-text-role"] ?? "body";
+      const tone = style["data-ink-tone"];
+      const indicator = tone === "warning" || tone === "positive" ? tone : undefined;
+      const Element = role === "title" ? "h4" : role === "subtitle" ? "h5" : "p";
       return (
-        <Element className="panel-text" data-text-role={role} data-tone={tone}>
-          {(tone === "warning" || tone === "positive") && <Icon name={tone} size="small" />}
-          <span>{tone === "warning" && <span className="sr-only">注意：</span>}{role === "key_number" ? <ContentMeasure text={node.text} /> : node.text}</span>
+        <Element className="panel-text" {...style} data-text-role={role} data-tone={node.tone ?? "body"}>
+          {indicator && <Icon name={indicator} size="small" />}
+          <span>{tone === "warning" && <span className="sr-only">注意：</span>}{role === "metric" ? <ContentMeasure text={node.text} /> : node.text}</span>
         </Element>
       );
     }

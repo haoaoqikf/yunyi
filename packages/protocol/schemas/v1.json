@@ -625,24 +625,10 @@
               "maxLength": 400,
               "pattern": "\\S"
             },
-            "role": {
-              "enum": [
-                "headline",
-                "key_number",
-                "body",
-                "caption",
-                "source"
-              ]
-            },
-            "tone": {
-              "enum": [
-                "body",
-                "muted",
-                "strong",
-                "positive",
-                "warning"
-              ]
-            }
+            "role": { "enum": ["title", "subtitle", "body", "metric", "caption", "source", "headline", "key_number"] },
+            "tone": { "enum": ["neutral", "muted", "accent", "positive", "negative", "warning", "caution", "adverse", "body", "strong"] },
+            "size": { "enum": ["xs", "sm", "md", "lg", "xl", "2xl"] },
+            "emphasis": { "enum": ["subtle", "normal", "medium", "strong"] }
           }
         },
         {
@@ -1966,8 +1952,10 @@
           "additionalProperties": {
             "type": "object", "additionalProperties": false, "minProperties": 1,
             "properties": {
-              "role": { "enum": ["headline", "key_number", "body", "caption", "source"] },
-              "tone": { "enum": ["neutral", "accent", "positive", "caution", "adverse"] },
+              "role": { "enum": ["title", "subtitle", "body", "metric", "caption", "source", "headline", "key_number"] },
+              "tone": { "enum": ["neutral", "muted", "accent", "positive", "negative", "warning", "caution", "adverse"] },
+              "size": { "enum": ["xs", "sm", "md", "lg", "xl", "2xl"] },
+              "emphasis": { "enum": ["subtle", "normal", "medium", "strong"] },
               "surface": { "enum": ["open", "light", "card"] }
             }
           }

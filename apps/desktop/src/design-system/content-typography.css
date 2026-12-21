@@ -1,0 +1,83 @@
+/* One typography scale for annotated markdown and authored panel leaves. */
+:is(.panel-text, .body[data-answer-surface]) {
+  --type-xs: .8125rem;
+  --type-sm: .875rem;
+  --type-md: 1rem;
+  --type-lg: 1.125rem;
+  --type-xl: clamp(1.25rem, 1rem + .7vw, 1.5rem);
+  --type-2xl: clamp(1.5rem, 1rem + 1.5vw, 2rem);
+}
+:is(.panel-text, .body[data-answer-surface])[data-text-role="title"] {
+  --type-default-size: var(--type-xl);
+  --type-default-weight: var(--text-content-weight);
+  --type-default-line: 1.38;
+  --type-default-ink: var(--answer-title-ink);
+}
+:is(.panel-text, .body[data-answer-surface])[data-text-role="subtitle"] {
+  --type-default-size: var(--type-lg);
+  --type-default-weight: var(--text-content-weight);
+  --type-default-line: 1.42;
+  --type-default-ink: var(--answer-title-ink);
+}
+:is(.panel-text, .body[data-answer-surface])[data-text-role="metric"] {
+  --type-default-size: var(--type-2xl);
+  --type-default-weight: var(--text-content-weight);
+  --type-default-line: 1.2;
+  --type-default-ink: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+:is(.panel-text, .body[data-answer-surface]):is([data-text-role="caption"],[data-text-role="source"]) {
+  --type-default-size: var(--type-xs);
+  --type-default-line: 1.55;
+  --type-default-ink: var(--muted);
+}
+[data-text-size="xs"] { --type-size: var(--type-xs); }
+[data-text-size="sm"] { --type-size: var(--type-sm); }
+[data-text-size="md"] { --type-size: var(--type-md); }
+[data-text-size="lg"] { --type-size: var(--type-lg); }
+[data-text-size="xl"] { --type-size: var(--type-xl); }
+[data-text-size="2xl"] { --type-size: var(--type-2xl); }
+[data-text-emphasis="subtle"] { --type-weight: 400; }
+[data-text-emphasis="normal"] { --type-weight: 500; }
+[data-text-emphasis="medium"] { --type-weight: 600; }
+[data-text-emphasis="strong"] { --type-weight: 700; }
+[data-ink-tone="neutral"] { --type-ink: var(--ink); }
+[data-ink-tone="muted"] { --type-ink: var(--muted); }
+[data-ink-tone="accent"] { --type-ink: var(--accent); }
+[data-ink-tone="positive"] { --type-ink: var(--success); }
+[data-ink-tone="warning"] { --type-ink: var(--warning); }
+[data-ink-tone="negative"] { --type-ink: var(--answer-adverse-ink); }
+
+/* Style one paragraph or heading, never the surrounding chapter or figures. */
+.panel-text[data-text-role],
+.reply-result .body:is([data-text-role]:not([data-text-role="body"]),[data-text-size],[data-text-emphasis]) > p:only-child,
+.reply-result .body:is([data-text-role="metric"],[data-text-role="caption"],[data-text-role="source"],[data-text-role="body"][data-text-size],[data-text-role="body"][data-text-emphasis]) > :is(h1,h2,h3,h4,h5,h6):first-child + p:last-child,
+.reply-result .body:is([data-text-role="title"],[data-text-role="subtitle"]) > :is(h1,h2,h3,h4,h5,h6):first-child {
+  font-family: var(--font-ui);
+  font-size: var(--type-size, var(--type-default-size, var(--type-md)));
+  font-weight: var(--type-weight, var(--type-default-weight, 400));
+  line-height: var(--type-default-line, 1.65);
+  color: var(--type-ink, var(--type-default-ink, var(--content-prose)));
+  overflow-wrap: anywhere;
+}
+.panel-text[data-text-role="body"] { --type-default-size: .9375rem; }
+.panel-text[data-text-role="metric"],
+.reply-result .body[data-text-role="metric"] > p:is(:only-child,:last-child) { font-family: var(--numeric-font); }
+:is(.panel-text, .body)[data-text-role="metric"] .content-measure-unit {
+  font-size: max(.8125rem, .64em);
+  white-space: nowrap;
+}
+.panel-text[data-text-role]:is([data-ink-tone="positive"],[data-ink-tone="warning"]) {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.panel-text[data-text-role] > svg {
+  flex: none;
+  align-self: flex-start;
+  margin-block-start: .25em;
+}
+@media (forced-colors: active) {
+  .panel-text[data-text-role],
+  .reply-result .body[data-answer-surface] > :is(p,h1,h2,h3,h4,h5,h6) { --type-ink: CanvasText; }
+}

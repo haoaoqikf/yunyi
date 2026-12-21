@@ -74,3 +74,23 @@ def chapter_page_probe(styled=False):
         "summary": "客流观测样例。", "axes": axes, "sections": sections, "charts": charts,
         **({"answer_page": presentation} if styled else {}),
     }}
+
+
+def text_axes_probe():
+    import json
+    plan = {
+        "regions": [{"kind": "flow", "items": ["t0"]},
+                    {"kind": "group", "items": ["v:样例读数", "t1"]}],
+        "presentation": {"t0": {"role": "metric", "tone": "positive", "size": "2xl", "emphasis": "strong"}},
+    }
+    marker = "<!-- yunyi-page: " + json.dumps(plan, ensure_ascii=False) + " -->"
+    return [
+        {"kind": "tool", "name": "deliver_visual", "args": {
+            "title": "样例读数", "layout": {"type": "group", "title": "可组合文字", "surface": "card", "children": [
+                {"type": "text", "text": "一份独立的文字内容", "role": "subtitle"},
+                {"type": "text", "text": "+128.60万元", **plan["presentation"]["t0"]},
+                {"type": "text", "text": "确认口径后再比较", "role": "body", "tone": "warning", "size": "sm", "emphasis": "medium"},
+            ]},
+        }},
+        {"kind": "text", "text": "+128.60万元\n\n" + marker + "\n\n## 统计口径\n\n这是离线合成数据。"},
+    ]

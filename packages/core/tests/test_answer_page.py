@@ -255,3 +255,29 @@ def test_anchored_report_keeps_model_surface_while_preserving_figure_anchor():
 def test_short_direct_answer_does_not_create_a_visual_page():
     _, _, page = compile_answer_page("9乘7是多少", "63。", [])
     assert page is None
+
+
+def test_typography_axes_keep_original_copy_and_never_resize_long_chapters():
+    original = "+128.60万元\n\n## 结论\n\n" + "保留完整的长期说明。" * 18
+    plan = {
+        "regions": [{"kind": "flow", "items": ["t0"]}, {"kind": "cards", "items": ["t1"]}],
+        "presentation": {
+            "t0": {"role": "metric", "tone": "positive", "size": "2xl", "emphasis": "strong"},
+            "t1": {"role": "body", "tone": "negative", "size": "lg", "emphasis": "strong", "surface": "card"},
+        },
+    }
+    body, parts = join_page_declaration(plan, original, [])
+    out, _, page = compile_answer_page("呈现经营对照", body, parts)
+    assert out == original
+    assert page["presentation"] == {"t0": plan["presentation"]["t0"], "t1": {"role": "body", "tone": "negative", "surface": "card"}}
+    Draft7Validator({"definitions": SCHEMA["definitions"], "$ref": "#/definitions/answerPage"}).validate(page)
+
+
+def test_title_style_targets_heading_without_rewriting_markdown():
+    original = "说明。\n\n## 同一级的章节标题\n\n" + "正文保留。" * 30
+    choice = {"role": "subtitle", "size": "lg", "emphasis": "medium"}
+    plan = {"regions": [{"kind": "flow", "items": ["t0"]},
+                        {"kind": "cards", "items": ["t1"]}], "presentation": {"t1": choice}}
+    body, parts = join_page_declaration(plan, original, [])
+    out, _, page = compile_answer_page("说明各主题", body, parts)
+    assert out == original and page["presentation"] == {"t1": choice}

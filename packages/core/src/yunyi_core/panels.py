@@ -25,6 +25,7 @@ from . import expressions
 from .errors import UserError
 from .chart_schema import chart_ok, chart_properties, clean_chart_appearance
 from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, diagram_issue
+from .text_style import PANEL_TEXT_STYLE_FIELDS, TEXT_STYLE_GUIDANCE, text_style
 
 MAX_PANELS = 1
 MAX_NODES = 40
@@ -165,8 +166,7 @@ NODES = {
     }, ("title", "children")),
     "text": _node("text", {
         "text": _text(400),
-        "role": {"enum": ["headline", "key_number", "body", "caption", "source"]},
-        "tone": {"enum": ["body", "muted", "strong", "positive", "warning"]},
+        **PANEL_TEXT_STYLE_FIELDS,
     }, ("text",)),
     "metric": _node("metric", {
         "label": _text(40),
@@ -363,7 +363,7 @@ def rule():
         "联动序列优先 line/bar/area；静态图按问题选已登记类型，不把流程、矩阵或统计分布换成折线。分类图给 categories 与等长 values，"
         '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'
         f"一条回答最多一个带输入状态的面板，节点不超过 {MAX_NODES} 个；只写能由参数算出的值，"
-        "不写死结果。"
+        "不写死结果。" + TEXT_STYLE_GUIDANCE
     )
 
 
@@ -604,7 +604,7 @@ def _ordered(computed, state_names):
     return [candidates[name] for name in order]
 
 
-def _chart_style_for_budget(node, *, strip=False, depth=0):
+def _optional_style_for_budget(node, *, strip=False, depth=0):
     if depth > MAX_DEPTH or not isinstance(node, dict):
         return node
     clean = node
@@ -612,9 +612,15 @@ def _chart_style_for_budget(node, *, strip=False, depth=0):
         clean = {key: value for key, value in node.items() if key != "appearance"}
         if not strip and (appearance := clean_chart_appearance(node["appearance"], node)):
             clean["appearance"] = appearance
+    elif node.get("type") == "text" and isinstance(node.get("text"), str):
+        style = {} if strip else text_style(node["text"], node, panel=True)
+        keys = {"size", "emphasis"} if strip else PANEL_TEXT_STYLE_FIELDS
+        normalized = {**{key: value for key, value in node.items() if key not in keys}, **style}
+        if normalized != node:
+            clean = normalized
     children = node.get("children")
     if isinstance(children, list):
-        normalized = [_chart_style_for_budget(child, strip=strip, depth=depth + 1) for child in children]
+        normalized = [_optional_style_for_budget(child, strip=strip, depth=depth + 1) for child in children]
         if any(before is not after for before, after in zip(children, normalized)):
             clean = {**clean, "children": normalized}
     return clean
@@ -629,11 +635,11 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
             if issues is not None:
                 issues.append(f"{key} 必须是数组")
             return {}
-    layout = _chart_style_for_budget(part.get("layout"))
+    layout = _optional_style_for_budget(part.get("layout"))
     if layout is not part.get("layout"):
         part = {**part, "layout": layout}
     if len(json.dumps(part, ensure_ascii=False)) > max_chars:
-        without_style = _chart_style_for_budget(layout, strip=True)
+        without_style = _optional_style_for_budget(layout, strip=True)
         if without_style is layout:
             return {}
         part = {**part, "layout": without_style}
@@ -678,7 +684,7 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
         if "format" in item:
             entry["format"] = item["format"]
         compiled["computed"].append(entry)
-    base_layout = _chart_style_for_budget(compiled["layout"], strip=True)
+    base_layout = _optional_style_for_budget(compiled["layout"], strip=True)
     if base_layout is not compiled["layout"] and len(json.dumps(_strip_ast(compiled), ensure_ascii=False)) > max_chars:
         compiled["layout"] = base_layout
     return compiled

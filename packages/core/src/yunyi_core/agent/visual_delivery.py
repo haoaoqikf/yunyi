@@ -13,6 +13,7 @@ from pydantic_ai import Agent, ModelRetry, RunCancelled, RunContext, StructuredD
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.usage import UsageLimits
 
+from ..text_style import TEXT_STYLE_GUIDANCE
 from ..answer_page import AnswerPageInput, figure_placements, join_page_declaration
 from ..chart_schema import batch_chart_appearance, chart_appearance_schema
 from ..components import MAX_COMPONENTS, normalized_component
@@ -305,9 +306,9 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "优先一次调用 deliver_visual 的 comparison，不生成大段布局 JSON；异构图可独立校验和交付。"
     "无需视觉的普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
     "（layout.type=group，children 为 1～3 个 text；并列方案允许 row 包 2～3 个这种 group）。"
-    "短卡 text 的 role 可为 headline（小结论）、key_number（已核验的静态数字）、body（默认）、caption（图注或口径）、source（来源文字）；"
-    "tone 可用 body、muted、strong、positive、warning。只有实际正向或风险才用状态色；每卡只突出一个焦点。"
-    "不要指定字体、字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
+    + TEXT_STYLE_GUIDANCE +
+    "短卡每张只突出一个焦点。"
+    "不要指定字体、绝对字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
     + FIGURE_PLACEMENT_GUIDANCE
     + "简单说明沿用连续阅读；只有语义明确的相邻块才编组，观看空间由前端计算。"
     "explain 可用 takeaway 写一句短结论、note 写简短补充、points 放配套的小标题解读；compare 共用容器，parallel 保留独立卡。"
@@ -914,6 +915,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
     ) -> ToolReturn[str]:
         """交付已校验的图表、布局或一组短文字卡。根据本轮及近期问答选择呈现方式。
         短文字卡用 group 的标题和 1～3 个 text（每段 240 字内），并列方案用 row 包 2～3 个这样的 group。
+        text 示例：{"type":"text","text":"+12%","role":"metric","tone":"positive","size":"2xl","emphasis":"strong"}。
         连续正文不要转成文字卡。
         layout 用与原生面板相同的 chart/diagram/matrix/table 字段。柱图和线图需要 x、y、categories、series；
         x 和 y 各有 label，series 的每项有 label 和 values。

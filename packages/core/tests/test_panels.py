@@ -818,7 +818,10 @@ def test_text_typography_keeps_semantics_and_rejects_free_style_fields():
         ],
     }}
     compiled = compile(part)
-    assert compiled["layout"]["children"] == part["layout"]["children"][:5]
+    assert compiled["layout"]["children"] == part["layout"]["children"][:5] + [
+        {"type": "text", "text": "无效角色"},
+        {"type": "text", "role": "body", "text": "无效语义色"},
+    ]
 
 
 def test_composition_hints_cannot_drop_valid_nodes_or_supply_css():
@@ -862,3 +865,18 @@ def test_only_explicit_focused_chart_additions_can_continue_a_series():
     assert not continues_panel_series("年化收益率和曲线之间的关系是什么？")
     assert not continues_panel_series("在网页上加一条新曲线")
     assert not continues_panel_series("加仓 5% 是什么意思？")
+
+
+def test_text_style_axes_are_independent_and_bad_hints_keep_panel_text():
+    part = compile({"type": "panel", "title": "文字", "layout": {"type": "vstack", "children": [
+        {"type": "text", "text": "+128.60万元", "role": "metric", "tone": "positive", "size": "2xl", "emphasis": "strong"},
+        {"type": "text", "text": "辅助判断", "role": "subtitle", "tone": "bad", "size": "sm", "emphasis": []},
+        {"type": "text", "text": "要保留的文字" * 25, "role": "title", "size": "2xl", "emphasis": "strong"},
+        {"type": "text", "text": "旧记录", "role": "headline", "tone": "strong"},
+    ]}})
+    assert part is not None
+    a, b, c, d = part["layout"]["children"]
+    assert (a["role"], a["tone"], a["size"], a["emphasis"]) == ("metric", "positive", "2xl", "strong")
+    assert b == {"type": "text", "text": "辅助判断", "role": "subtitle", "size": "sm"}
+    assert c == {"type": "text", "text": "要保留的文字" * 25}
+    assert (d["role"], d["tone"]) == ("headline", "strong")

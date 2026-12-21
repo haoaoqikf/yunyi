@@ -14,6 +14,8 @@
 
 视觉语义验收可设置 `YUNYI_VISUAL_SEMANTICS=1` 后运行同一 Chromium 入口。模拟供应商同时验证三种材质、章标题归属、图注位置、主题及 445/1024/1707 窗宽下的明细保留；真实测试使用既有 `visual-live` 入口及隔离数据，选择 `YUNYI_VISUAL_CASE=default-answer-page-live`、`YUNYI_VISUAL_SEMANTICS=1` 和 `YUNYI_SEMANTICS_CASE=pressure|recovery|compare|simple`。
 
+共用文字样式验收：`YUNYI_TEXT_AXES=1` 下运行 `visual-workspace`，验证两种结果的字号、字重、单位、明暗、高对比和三种窗宽。真实模型走 `visual-live`、`YUNYI_VISUAL_CASE=default-answer-page-live` 和 `YUNYI_TEXT_AXES_CASE=answer|panel`。
+
 先安装仓库依赖并运行 `npm run build`。用 `YUNYI_TEST_PYTHON` 指向已装核心依赖的 Python，用 `YUNYI_TEST_CHROMIUM` 指向 Chromium，或者先执行 `npx playwright-core install chromium --only-shell`。可按需运行 `npm run test:e2e:browser -- delivery`、`-- resources` 或 `-- suggestions`。观察场景从对话查内存入手，走真实核心和脚本登记、异常投递、恢复、暂停；使用受控内存读数，Linux 以夹具替代 Windows PowerShell。若系统 Chromium 只有启动脚本，先用真实可执行文件运行 `--version` 核对，再用 `YUNYI_TEST_CHROMIUM` 指向该文件，不需要改系统安装。 在本地 Windows 用 `npm run test:e2e:core` 验证实际 PowerShell 和核心协议，不依赖 WebView2。
 
 柱状图设计验证：`npm run test:e2e -- browser bars` 检查八种场景，单独检查全缺失空态。真实对话管道与核心处理受控工具输出，Chromium 读取实际绘制后的标记、图表明细和键盘反馈。设置 `YUNYI_BAR_EVIDENCE` 可逐场景保存截图。将本地环境变量 `YUNYI_VISUAL_CASE` 设为 `native-bar` 可单独复验真实模型；截图不替代 Windows WebView2 验收。

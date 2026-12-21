@@ -2,6 +2,8 @@
 
 import re
 
+from ..text_style import TEXT_STYLE_GUIDANCE
+
 _VISUAL_INTENT = re.compile(
     r"可视化|交互(?:式)?(?:演示|图|动画|网页)|形象(?:地|的|一点|化)|可操作的图|"
     r"(?:用|画|做|生成)(?:一[幅张个]?)?(?:动图|动画|示意图|交互图)"
@@ -276,6 +278,7 @@ PANEL_FOCUS = (
     '甘特给任务日期和依赖，里程碑用 timeline；ER 图配字段表；流程和统计图用相同阶段名称但各用可验证数据。'
     '短解释穿插用 text 节点；图后的总结用 tail，口径用 note。Markdown 只放在 body 和 tail，整个 JSON 外不加围栏或文字。'
     '静态内容不需要 state/computed。共享参数的输入、图表与读数放进同一块面板；可选数据点、表格行或时间线标明 select，不声称选择会改写其它图。'
+    + TEXT_STYLE_GUIDANCE
 )
 
 PANEL_COMPARISON = (
