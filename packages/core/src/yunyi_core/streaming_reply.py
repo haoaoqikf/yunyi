@@ -15,6 +15,7 @@ from .replies import (
     joined_sections,
     place,
     readable_unicode,
+    reply_page_declaration,
 )
 
 
@@ -333,6 +334,7 @@ class ReplyPreview:
                         (
                             self.prose.getvalue().strip(),
                             body.strip(),
+                            reply_page_declaration(root.get("answer_page")),
                         )
                     )
                     self.parts = merged(self.parts, place(cards, self.sections))
@@ -366,7 +368,7 @@ class ReplyPreview:
             body = body.strip()
             if self.wire.reading_field == "body" and sections[-1].startswith(body):
                 body = ""
-            sections.append(body)
+            sections.extend((body, reply_page_declaration(self.wire.root.get("answer_page"))))
             cards = merged(cards, place(current, sections))
             sections.append(self.wire.text_field("tail").strip())
         return joined_sections(sections), cards

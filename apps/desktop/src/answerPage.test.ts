@@ -29,6 +29,12 @@ describe("answer page identity and user placement",()=>{
     expect(arrangeAnswerRegions(plan,parts,{focus:"丙"})[1]).toMatchObject({items:["v:丙"]});
     expect(plan.regions[1].items).toEqual(["v:甲","t1","t2"]);
   });
+  it("resolves page heading anchors and keeps order when resizing the moved chart",()=>{
+    const edits = {after:[{figure:"乙",anchor:"适用边界"}],widths:{乙:"reading" as const}};
+    const result = arrangeAnswerRegions(plan,parts,edits,false,start=>start===2?"## 适用边界\n说明":"正文");
+    expect(result.flatMap(r=>r.items)).toEqual(["t0","v:甲","t1","v:乙","t2","v:丙"]);
+    expect(result.find(r=>r.items[0]==="v:乙")?.reading).toBe(true);
+  });
   it("does not move ambiguous equal titles",()=>{
     expect(arrangeAnswerRegions(plan,[part("甲"),part("乙"),part("乙")],{focus:"乙"})).toEqual(plan.regions);
   });

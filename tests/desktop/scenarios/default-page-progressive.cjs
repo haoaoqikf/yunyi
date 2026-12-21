@@ -32,6 +32,41 @@ exports.progressivePage=async(page,data)=>{
   assert(await summaryHandle.evaluate(n=>n.isConnected),"visible summary must survive final fill");
   assert.deepEqual(await article.locator("h2").allTextContents(),["图旁解读","适用边界","后续工作"]);
   await chart.getByRole("table").getByText("9",{exact:true}).waitFor();
+  const blocks=article.locator("[data-page-block]");
+  const order=()=>blocks.evaluateAll(nodes=>nodes.map(node=>node.getAttribute("data-page-block")));
+  const original=await order();
+  const visual=original.find(item=>item.startsWith("v:"));
+  const edit=async (command, notice)=>{
+    await editor.fill(command);
+    await editor.press("Enter");
+    await page.getByText(notice,{exact:true}).waitFor({timeout:8000});
+    assert(await handle.evaluate(n=>n.isConnected), "figure identity must survive local layout edits");
+    await chart.getByRole("table").getByText("9",{exact:true}).waitFor();
+  };
+  await edit("把阶段趋势移到适用边界之后","已将「阶段趋势」移到「适用边界」之后。");
+  const idOfAnswer=await article.getAttribute("id");
+  const waitOrder=(expected)=>page.waitForFunction(({id,expected})=>{
+    const ids=Array.from(document.getElementById(id)?.querySelectorAll("[data-page-block]")||[],node=>node.getAttribute("data-page-block"));
+    return ids.length===expected.length && ids.every((item,index)=>item===expected[index]);
+  },{id:idOfAnswer,expected},{timeout:7000});
+  await waitOrder(["t1","t2",visual,"t3"]);
+  const moved=await order();
+  assert.equal(moved.indexOf(visual),moved.indexOf("t2")+1);
+  await edit("缩小阶段趋势","已调整「阶段趋势」的显示宽度。");
+  assert.deepEqual(await order(),moved);
+  await article.locator('[data-page-edited-reading="true"]').getByRole("figure",{name:"阶段趋势",exact:true}).waitFor();
+  await edit("聚焦阶段趋势","已聚焦「阶段趋势」。");
+  await waitOrder([visual,"t1","t2","t3"]);
+  await edit("恢复图表布局","已恢复原来的图表排版。");
+  await waitOrder(original);
+  await page.context().grantPermissions(["clipboard-read","clipboard-write"]);
+  await article.getByRole("button",{name:"回答操作",exact:true}).press("Enter");
+  await page.getByRole("menuitem",{name:"复制全文",exact:true}).press("Enter");
+  await page.getByText("已复制",{exact:true}).waitFor();
+  const copied=await page.evaluate(()=>navigator.clipboard.readText());
+  assert.deepEqual(copied.match(/图旁解读|适用边界|后续工作/g),["图旁解读","适用边界","后续工作"]);
+  assert(!copied.includes("yunyi-page"));
+  console.log("PASS 整页图表移到实际章节后、缩小、聚焦、还原，原图及明细不重挂，实际剪贴板按阅读顺序");
   // Start this independent answer again and stop after the graph becomes
   // readable but before the other declared blocks are sent.
   for (const n of [1,2]) fs.rmSync(path.join(data,"default-page-"+n),{force:true});

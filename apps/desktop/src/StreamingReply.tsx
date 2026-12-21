@@ -637,7 +637,8 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     // Text ranges are Python code points; map them once to UTF-16 boundaries.
     const offsets = [0];
     for (const glyph of body) offsets.push(offsets[offsets.length - 1] + glyph.length);
-    const display = arrangeAnswerRegions(activePage, parts, edits, Boolean(pending));
+    const display = arrangeAnswerRegions(activePage, parts, edits, Boolean(pending),
+      (start,end) => body.slice(offsets[start], offsets[end]));
     const seen = new Set(initialLinks);
     const shown = (ref: string) => {
       const block = activePage.blocks[ref];

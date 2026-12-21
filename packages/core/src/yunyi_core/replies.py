@@ -47,7 +47,7 @@ def presentation_for(*, visual=False):
 
 
 _decoder = json.JSONDecoder()
-REPLY_FIELDS = {"body", "tail", "components", "component", "memory_sources"}
+REPLY_FIELDS = {"body", "tail", "components", "component", "memory_sources", "answer_page"}
 _INTERNAL_FIELDS = REPLY_FIELDS - {"body", "tail"}
 
 
@@ -89,7 +89,7 @@ def _wire_blocks(text, *, issues=None):
             value, stop = _decoder.raw_decode(payload)
         except (ValueError, RecursionError) as error:
             # 个别网关交付残缺的组件；完整的 body 仍可独立阅读。
-            prefix = re.match(r'^\{\s*"(body|tail|components?|memory_sources)"\s*:\s*', payload)
+            prefix = re.match(r'^\{\s*"(body|tail|components?|memory_sources|answer_page)"\s*:\s*', payload)
             partial_key = re.fullmatch(r'\{\s*"([a-z_]+)"?\s*', payload)
             if prefix or (partial_key and any(k.startswith(partial_key[1]) for k in REPLY_FIELDS)):
                 body = None
@@ -194,6 +194,17 @@ def map_text(body, parts, transform):
     return "".join(result), cards
 
 
+def reply_page_declaration(value):
+    """Keep a validated panel envelope and its page declaration in one turn."""
+    if not isinstance(value, dict):
+        return ""
+    # Local import: answer_page also uses the literal-request rules above.
+    from .answer_page import join_page_declaration
+
+    text, _ = join_page_declaration(value, "", [])
+    return text.strip()
+
+
 def parse_reply(raw, question="", *, issues=None, offered=None, rejected=None):
     raw = readable_unicode(raw)
     if LITERAL_REQUEST.search(question):
@@ -215,7 +226,7 @@ def parse_reply(raw, question="", *, issues=None, offered=None, rejected=None):
         )
         body = value.get("body")
         body = body.strip() if isinstance(body, str) else ""
-        sections.append(body)
+        sections.extend((body, reply_page_declaration(value.get("answer_page"))))
         if failed:
             rejected.extend((len(joined_sections(sections)), candidate) for candidate in failed)
         parts = merged(parts, place(fresh, sections))

@@ -1,7 +1,7 @@
 import type { AnswerPage, AnswerRegion, FigureLayoutEdits, ReplyComponent } from "./client";
 
 type DisplayRegion = AnswerRegion & {reading?: boolean};
-export function arrangeAnswerRegions(page: AnswerPage, parts: readonly ReplyComponent[], edits?: FigureLayoutEdits, pending=false): DisplayRegion[] {
+export function arrangeAnswerRegions(page: AnswerPage, parts: readonly ReplyComponent[], edits?: FigureLayoutEdits, pending=false, sectionText?: (start: number, end: number) => string): DisplayRegion[] {
   const seen = new Set<string>();
   const regions: DisplayRegion[] = page.regions.flatMap(region => {
     const items = region.items.filter(ref => {
@@ -19,6 +19,16 @@ export function arrangeAnswerRegions(page: AnswerPage, parts: readonly ReplyComp
     const found = figure(title);
     return found.length === 1 ? found[0][0] : undefined;
   };
+  const resolveAnchor = (name: string) => {
+    const chart = resolve(name);
+    if (chart || !sectionText) return chart;
+    const headings = Object.entries(page.blocks).filter(([, block]) => {
+      if (!("start" in block)) return false;
+      const heading = sectionText(block.start, block.end).match(/^ {0,3}#{1,6}[ \t]+([^\n\r]+)/)?.[1].trim();
+      return heading === name;
+    });
+    return headings.length === 1 ? headings[0][0] : undefined;
+  };
   const find = (ref: string) => regions.findIndex(r=>r.items.includes(ref));
   const take = (ref: string) => {
     const at = find(ref);
@@ -29,7 +39,7 @@ export function arrangeAnswerRegions(page: AnswerPage, parts: readonly ReplyComp
     return at;
   };
   for (const {figure: target, anchor} of edits.after ?? []) {
-    const a = resolve(target), b = resolve(anchor);
+    const a = resolve(target), b = resolveAnchor(anchor);
     if (!a || !b || a === b || find(a) < 0 || find(b) < 0) continue;
     take(a);
     const at = find(b);
@@ -43,8 +53,14 @@ export function arrangeAnswerRegions(page: AnswerPage, parts: readonly ReplyComp
   for (const [title, size] of Object.entries(edits.widths ?? {})) {
     const ref = resolve(title);
     if (!ref) continue;
-    const at = take(ref);
-    if (at >= 0) regions.splice(at,0,{kind:"flow",source:"model",items:[ref], reading:size === "reading"});
+    const at = find(ref);
+    if (at < 0) continue;
+    const current = regions[at], index = current.items.indexOf(ref);
+    const wrap = (items: string[]): DisplayRegion[] => items.length ? [{...current,items,
+      kind: items.length > 1 && (current.kind === "cards" || current.kind === "group") ? current.kind : "flow"}] : [];
+    regions.splice(at,1,...wrap(current.items.slice(0,index)),
+      {kind:"flow",source:current.source,items:[ref],reading:size === "reading"},
+      ...wrap(current.items.slice(index+1)));
   }
   if (edits.focus) {
     const ref = resolve(edits.focus);

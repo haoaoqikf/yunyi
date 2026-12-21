@@ -588,6 +588,9 @@ class Runtime:
                 + ((TERMINAL_VISUAL_GUIDANCE if terminal_visual else
                      THIN_VISUAL_GUIDANCE if thin_visual else semantic_guidance) if semantic_visual else "")
                 + (ANSWER_PAGE_GUIDANCE + viewport_notes if semantic_visual else "")
+                + ("\n整页计划作为同一个面板 JSON 的 answer_page 字段提交（紧接 body），不要另写 HTML 注释。"
+                   "v1 指首个已交付面板，tail 承载其余同级 ## 文字节，简单单面板可省略额外说明。"
+                   if native_panel else "")
                 + self._web_research_instructions(requested, compact, inquiry, small_window)
                 + ("\n本轮只用本轮或已有登记数据，不搜索、不抓取公开网页，也不要用终端联网。" if no_external else "")
                 + ("\n用户指定了用于统计的公开接口。真实读取后，若请求是该数据的独立计算，"
