@@ -13,6 +13,9 @@ from .replies import LITERAL_REQUEST
 
 MAX_SECTIONS = 16
 MAX_REGIONS = 24
+_VISUAL_ROLES = ("headline", "key_number", "body", "caption", "source")
+_VISUAL_TONES = ("neutral", "accent", "positive", "caution", "adverse")
+_VISUAL_SURFACES = ("open", "light", "card")
 MARK = "<!-- yunyi-page:"
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEAD = re.compile(r"^ {0,3}(#{1,6})[ \t]+\S")
@@ -27,6 +30,13 @@ ANSWER_PAGE_GUIDANCE = (
     '专用图形输出使用 v1 引用唯一图、表或面板；图组可用 v1、v2 指已交付的顺序；通用工具也能用 v:完整标题，标题自身的 # 写成 ##，重名可加 #2 区分第几次。flow 通栏顺读，cards 同级按顺序换行，'
     'main 首项和一到两个辅助（首项相对宽度 share=4..8；两个辅助需要纵向排列可设 tall=true），group 共同阅读一组（同一边界）。同级可超过三节；'
     '紧凑单图有相关正文时可用 main 将图和一个或两个章节并排。相同正文和图仅引用一次，不抄数据。'
+    '可随同一计划给 presentation，按 t0/t1 等区块赋义，例如 '
+    '"presentation":{"t0":{"role":"headline"},"t1":{"surface":"card","tone":"adverse"},"t2":{"surface":"light"} }。'
+    '首段若声明 headline，只写一句核心判断；key_number 只用于独立短数值，caption/source 用于说明/出处，正文默认 body。'
+    'open 用于连续阅读，light 用于辅助信息，card 用于独立主题或有对应证据的完整章节。'
+    'tone 只强调短指标、正文中已有的 **重点** 或章节 takeaway：neutral、accent、positive、caution、adverse；'
+    '按实际意义选色而非看数字正负，仍用文字说清变化。不要为配色重复数字、添加无来源判断或指定颜色/CSS。'
+    '报告图位已绑定的章节，可只声明 t0 和各章节；不用重复引用已绑定的图。'
     '用户明说保留原文或纯文本时顺读；只禁图仍可组织文字。不要为了布局增加工具调用。'
 )
 
@@ -37,7 +47,11 @@ _PLAN_SCHEMA = {"type": ["object", "null"], "properties": {"regions": {"type": "
         "items": {"type": "array", "maxItems": MAX_SECTIONS, "items": {"type": "string"}},
         "share": {"type": "integer", "minimum": 4, "maximum": 8},
         "tall": {"type": "boolean"},
-    }, "required": ["kind", "items"]}}}, "required": ["regions"]}
+    }, "required": ["kind", "items"]}},
+    "presentation": {"type": "object", "maxProperties": MAX_SECTIONS + 1, "additionalProperties": {
+        "type": "object", "properties": {"role": {"enum": list(_VISUAL_ROLES)},
+            "tone": {"enum": list(_VISUAL_TONES)}, "surface": {"enum": list(_VISUAL_SURFACES)}}}},
+    }, "required": ["regions"]}
 AnswerPageInput = Annotated[Any, WithJsonSchema(_PLAN_SCHEMA)]
 
 
@@ -228,6 +242,35 @@ def _document_regions(body, text, parts, visuals):
     return regions
 
 
+def _presentation(authored, by_ref, body):
+    raw = authored.get("presentation") if authored else None
+    if not isinstance(raw, dict) or len(raw) > MAX_SECTIONS + 1:
+        return {}
+    result = {}
+    # Keys are content references only. Presentation mistakes never invalidate
+    # an otherwise usable layout and never introduce new text or a retry.
+    for ref, choice in raw.items():
+        if ref not in by_ref or not isinstance(choice, dict):
+            continue
+        start, end, _ = by_ref[ref]
+        role, tone, surface = (choice.get(key) for key in ("role", "tone", "surface"))
+        clean = re.sub(r"<!-- yunyi-[^\n]*?-->", "", body[start:end]).strip()
+        if role in ("caption", "source") and clean.startswith(("# ", "## ", "### ")):
+            clean = clean.partition("\n")[2].strip()
+        paragraphs = [p for p in re.split(r"\r?\n[ \t]*\r?\n", clean) if p.strip()]
+        # Chapter headings retain their semantic heading levels via Markdown.
+        line_limit = {"headline": 96, "key_number": 48, "caption": 160, "source": 240}
+        if role in _VISUAL_ROLES and role != "body":
+            if len(clean) <= line_limit[role] and len(paragraphs) == 1 and not clean.startswith(("#", "```", "~~~", "|")):
+                if role != "key_number" or re.search(r"\d", clean):
+                    result.setdefault(ref, {})["role"] = role
+        if tone in _VISUAL_TONES:
+            result.setdefault(ref, {})["tone"] = tone
+        if surface in _VISUAL_SURFACES:
+            result.setdefault(ref, {})["surface"] = surface
+    return result
+
+
 def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     """Return clean content and a normalized plan, or no plan for direct reading."""
     if LITERAL_REQUEST.search(question):
@@ -370,6 +413,17 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     blocks.update({ref: {"index": index} for ref, index in visuals.items() if index is not None})
     authored_regions = any(region["source"] == "model" for region in plan)
     repaired = broken or any(region["source"] == "fallback" for region in plan)
+    presentation = _presentation(authored, by_ref, body)
+    # Pages opt in explicitly; a plain single paragraph still uses the standard reading surface.
+    opening = by_ref.get("t0")
+    if opening and "role" not in presentation.get("t0", {}) and parts:
+        start, end, _ = opening
+        clean = re.sub(r"<!-- yunyi-[^\n]*?-->", "", body[start:end]).strip()
+        lead = re.split(r"\r?\n[ \t]*\r?\n", clean, maxsplit=1)[0]
+        if (0 < len(lead) <= 72 and len(lead.splitlines()) == 1
+                and not re.match(r"^(?:[#>*|]|[-+] |[0-9]+[.)] |```|~~~|\[|(?:来源|数据来源)[：:])", lead)):
+            presentation.setdefault("t0", {})["role"] = "headline"
     source = "mixed" if authored_regions and repaired else "model" if authored_regions else "fallback"
     return body, parts, {"source": source, "reason": "invalid" if broken else "missing" if missing_page else "coverage" if source == "mixed" else "none",
-                         "regions": plan, "blocks": blocks, **({"document": True} if document else {})}
+                         "regions": plan, "blocks": blocks, **({"document": True} if document else {}),
+                         **({"presentation": presentation} if presentation else {})}

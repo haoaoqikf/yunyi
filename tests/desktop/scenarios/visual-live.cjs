@@ -97,6 +97,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
   if (webBatch) return require("./web-batch-live.cjs").webBatchLive(page, webBatch[1], timeout);
   if (process.env.YUNYI_VISUAL_CASE === "unified-answer-live") return require("./unified-answer-live.cjs").unifiedAnswerLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "default-answer-page-live") {
+    if (process.env.YUNYI_VISUAL_SEMANTICS === "1") return require("./visual-semantics.cjs").live(page,timeout);
     try { return await require("./default-answer-page-live.cjs").desktopCompositionLive(page, timeout); }
     finally { report(); }
   }

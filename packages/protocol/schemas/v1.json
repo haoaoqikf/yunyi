@@ -1960,6 +1960,18 @@
         "source": { "enum": ["model", "mixed", "fallback"] },
         "reason": { "enum": ["none", "missing", "invalid", "coverage"] },
         "document": { "type": "boolean" },
+        "presentation": {
+          "type": "object", "maxProperties": 17,
+          "propertyNames": { "pattern": "^t(?:[0-9]|1[0-6])$" },
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "minProperties": 1,
+            "properties": {
+              "role": { "enum": ["headline", "key_number", "body", "caption", "source"] },
+              "tone": { "enum": ["neutral", "accent", "positive", "caution", "adverse"] },
+              "surface": { "enum": ["open", "light", "card"] }
+            }
+          }
+        },
         "regions": {
           "type": "array", "minItems": 1, "maxItems": 47,
           "items": {

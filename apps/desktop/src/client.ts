@@ -246,7 +246,13 @@ export type AnswerRegion = {
   share?: number;
   tall?: boolean;
 };
+export type AnswerPresentation = {
+  role?: "headline" | "key_number" | "body" | "caption" | "source";
+  tone?: "neutral" | "accent" | "positive" | "caution" | "adverse";
+  surface?: "open" | "light" | "card";
+};
 export type AnswerPage = {
+  presentation?: Record<string, AnswerPresentation>;
   document?: boolean;
   source: "model" | "mixed" | "fallback";
   reason: "none" | "missing" | "invalid" | "coverage";

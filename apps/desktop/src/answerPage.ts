@@ -96,7 +96,7 @@ export function documentSections(body: string, sections: AnswerSection[], page?:
     if (matches.length !== 1) return [];
     const owner = matches[0];
     if (owner.end > end || owner.placements || owner.linked || owner.planned || owner.gallery ||
-      !["wide","reading","lead"].includes(owner.layout) || !owner.slots.length ||
+      !["wide","reading","lead","compare","pair"].includes(owner.layout) || !owner.slots.length ||
       owner.slots.some(slot => slot.moved || slot.width || slot.block === undefined) ||
       !figures.every(ref => {
         const block = page.blocks[ref];

@@ -30,6 +30,7 @@ import remarkCjkFriendly from "remark-cjk-friendly";
 import remend from "remend";
 import type {
   AnswerPage,
+  AnswerPresentation,
   ChatMessage,
   ReplyComponent,
   ReplySnapshot,
@@ -267,10 +268,11 @@ const components: Components = {
   table: ({ node: _node, ...table }) => <div className="table-scroll"><table {...table} /></div>,
 };
 
-const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false, resources, onOpen, chapter }: {
+const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false, resources, onOpen, chapter, presentation }: {
   text: string;
   formatted: boolean;
   chapter?: boolean;
+  presentation?: AnswerPresentation;
   unfinished?: boolean;
   resources: ResourceReference[];
   onOpen: OpenResource;
@@ -281,7 +283,8 @@ const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false,
     : text, [text, unfinished]);
   const context = useMemo(() => ({ source, onOpen, resources, unfinished }), [source, onOpen, resources, unfinished]);
   return (
-    <div className={formatted ? "body markdown" : "body"} data-message-copy-body data-answer-surface="open" data-answer-chapter={chapter || undefined}>
+    <div className={formatted ? "body markdown" : "body"} data-message-copy-body data-answer-surface="open" data-answer-chapter={chapter || undefined}
+      data-answer-text-role={presentation?.role} data-answer-text-tone={presentation?.tone}>
       {formatted ? (
         <ReplyMarkdownContext.Provider value={context}>
           <Markdown skipHtml urlTransform={allowUrl} remarkPlugins={markdownPlugins} components={components}>
@@ -408,13 +411,13 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   const others = assistant && (
     <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} assistant />
   );
-  const renderText = (text: string, index: number, isTail = false, chapter = false) => {
+  const renderText = (text: string, index: number, isTail = false, chapter = false, presentation?: AnswerPresentation) => {
     if (!assistant) return [<ReplyText key={`text-${index}`} text={text} formatted={false}
       resources={resources} onOpen={onOpen} />];
     return splitReplyBlocks(text).map((block, partIndex, blocks) => {
       const key = `text-${index}-${partIndex}`;
       if (block.kind === "openui") return null; // 旧展示块不解析、不显示原始协议。
-      return block.value.trim() ? <ReplyText key={key} text={block.value} formatted chapter={chapter}
+      return block.value.trim() ? <ReplyText key={key} text={block.value} formatted chapter={chapter} presentation={presentation}
         unfinished={isTail && unfinished && partIndex === blocks.length - 1} resources={resources} onOpen={onOpen} /> : null;
     });
   };
@@ -453,9 +456,9 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       </div> : <div className="reply-figure-mount" ref={el=>{if (el) destinations.set(block,el);}}/>}
     </section>;
   };
-  const renderNarration = (note: FigureAnchor["narration"], key?: string) => note && (
+  const renderNarration = (note: FigureAnchor["narration"], key?: string, tone?: AnswerPresentation["tone"]) => note && (
     <div key={key} className="reply-card-narration" data-message-copy-body>
-      {note.takeaway && <p className="reply-card-takeaway"><ContentMeasure text={note.takeaway} /></p>}
+      {note.takeaway && <p className="reply-card-takeaway" data-answer-text-tone={tone}><ContentMeasure text={note.takeaway} /></p>}
       {note.note && <p className="reply-card-note">{note.note}</p>}
       {!!note.points?.length && <dl className="reply-card-points">{note.points.map(({title,text},index)=>
         <div className="reply-card-point" key={index}><dt>{title}</dt><dd>{text}</dd></div>)}</dl>}
@@ -470,7 +473,19 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   let offset = 0;
   const report = documentLayout ? planReportRegions(body,composition.sections) : undefined;
   const chapterMeasures = new Map<React.ReactNode,Measure>();
-  const sections = documentSections(body,composition.sections,documentLayout && !linked ? answerPage : undefined);
+  const page = documentLayout && !linked ? answerPage : undefined;
+  const offsets = [0];
+  const presentationAt = new Map<number,AnswerPresentation>();
+  if (page) {
+    for (const glyph of body) offsets.push(offsets.at(-1)! + glyph.length);
+    for (const [ref,presentation] of Object.entries(page.presentation ?? {})) {
+      const block = page.blocks[ref];
+      if (block && "start" in block && offsets[block.start] !== undefined)
+        presentationAt.set(offsets[block.start], presentation);
+    }
+  }
+  const openingPresentation = presentationAt.get(0);
+  const sections = documentSections(body,composition.sections,page);
   const ordered = sections.flatMap(({chapter:range,key,start,end,slots,layout,share,narration,planned,gallery,adaptive,supplemental,linked:linkedSection,companion,prose:localProse,context,comparison,focus,placements,skeleton})=>{
     const arranged = mainWorkspace && localProse && localProse.start >= offset ? localProse : undefined;
     const prose = body.slice(offset, Math.max(offset,Math.min(start,arranged?.start ?? start)));
@@ -484,9 +499,10 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
        prose.startsWith("<!-- yunyi-report -->") && !/^(?:`{3}|~{3})/m.test(prose)
       ? /(?:^|\n)(## [^\n]{1,64})\s*$/.exec(prose) : null;
     if (range && !slots.length) {
-      const text = renderText(clean(prose),previous,false,previous>0);
-      const card = <section className="reply-analysis-card" key={key} data-answer-surface="card" data-page-chapter>
-        {renderText(clean(body.slice(start,end)),start,false,true)}
+      const text = renderText(clean(prose),previous,false,previous>0,previous === 0 ? openingPresentation : undefined);
+      const presentation = presentationAt.get(range.start);
+      const card = <section className="reply-analysis-card" key={key} data-answer-shell={presentation?.surface ?? "card"} data-page-chapter>
+        {renderText(clean(body.slice(start,end)),start,false,true,presentation)}
       </section>;
       chapterMeasures.set(card,measureUnit("text",end-start));
       return [...text,card];
@@ -494,8 +510,10 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     const bound = range && range.start >= previous && range.end >= offset ? range : undefined;
     const headingAt = bound ? bound.start-previous : region?.heading ? region.heading.start-previous
       : splitHero ? splitHero.index + Number(splitHero[0].startsWith("\n")) : undefined;
-    const text = renderText(clean(prose.slice(0,headingAt)),previous,false,previous>0);
-    const chartHeading = headingAt === undefined ? [] : renderText(clean(prose.slice(headingAt)),previous+headingAt,false,true);
+    const presentation = headingAt !== undefined ? presentationAt.get(previous+headingAt) : undefined;
+    const text = renderText(clean(prose.slice(0,headingAt)),previous,false,previous>0,
+      previous === 0 ? openingPresentation : undefined);
+    const chartHeading = headingAt === undefined ? [] : renderText(clean(prose.slice(headingAt)),previous+headingAt,false,true,presentation);
     const arrangedText = arranged ? renderText(clean(body.slice(arranged.start,arranged.end)),arranged.start,false,true) : [];
     const regionText = region?.opening && text.some(Boolean) ? [<div key={`${region.id}:judgment`} className="reply-answer-hero" data-answer-region="judgment">{text}</div>]
       : region?.analysisBefore && text.some(Boolean) ? [<section key={`${region.id}:analysis`} className="reply-editorial-analysis" data-answer-region="analysis" aria-label="分析">{text}</section>] : text;
@@ -525,7 +543,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       </div>] : regionText;
       const renderCell = (cell: CompositionCell) => {
         if (cell.item === readingCell) return <aside key={cell.item} data-composition-reading={cell.treatment ?? "open"} style={cellStyle(cell)}>
-          {renderNarration(narration)}
+          {renderNarration(narration,undefined,presentation?.tone)}
           {arrangedText}
           {metric && support && <p className="focus-evidence-value">
             <span>{support.title} · {metric.category}</span><strong>{metric.value}</strong>
@@ -569,7 +587,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       return [...sections,...chartHeading,<div key={key} className="reply-section-figures"
         data-figure-companion={pairedCompanion}
         data-answer-region={region ? "evidence" : undefined} data-answer-region-mode={region ? skeleton ?? "placed" : undefined}
-        data-answer-secondary-evidence={editorial || undefined} data-answer-surface={documentLayout ? "light" : undefined}
+        data-answer-secondary-evidence={editorial || undefined} data-answer-surface={documentLayout ? presentation?.surface ?? "card" : undefined}
         data-figure-layout="composition" data-layout-skeleton={skeleton} data-viewport-focus={viewportRoles ? "" : undefined}
         role="group" aria-label="分析构图">
         {cells.map(renderCell)}
@@ -584,8 +602,9 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       return out;
     },[]);
     const peer = documentLayout && !supplemental && !gallery && !planned && groups.length === 1 &&
-      !groups[0].edited && (layout === "wide" || layout === "reading" || layout === "lead") &&
+      !groups[0].edited && ["wide","reading","lead","compare","pair"].includes(layout) &&
       (bound || (!answerPage && region?.heading)) && !linkedSection;
+    const chapterShell = peer && !inlineExplanation ? presentation?.surface ?? "card" : undefined;
     let hasCommentary = false;
     const rendered = groups.map(({layout:value,slots:group,edited},index)=>{
       const paired = value === "compare" && group.length === 2;
@@ -625,14 +644,15 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const explicitGallery = Boolean(gallery && mainWorkspace && !edited);
       const sizing = explicitGallery ? "grid" : mainWorkspace && !edited ? adaptive : undefined;
       const autoGrid = !edited && group.length > 1 && (sizing === "grid" || planned || value === "wide" || value === "reading");
+      const contextIsFootnote = Boolean(chapterShell && index === 0 && context && !shared && !(paired && comparison));
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
         data-page-grid={autoGrid || undefined}
         ref={autoGrid ? pageGrid(group.map(slot => figureMeasure(slot.block === undefined ? undefined : parts[slot.block])), ".reply-chart-slot") : undefined}
-        data-answer-surface={documentLayout ? feature || group.length > 1 || context ? "light" : "card" : undefined}
+        data-answer-surface={documentLayout ? chapterShell ? "open" : presentation?.surface ?? (feature || group.length > 1 || context ? "light" : "card") : undefined}
         data-answer-region={region ? "evidence" : undefined} data-answer-region-mode={region ? actual : undefined}
         data-adaptive={sizing} data-diagram-narration={diagramPlacement} data-figure-companion={companionMode}
         data-flow-companion-lanes={companionMode === "commentary" ? denseFlowCompanionLanes(singleton) : undefined}
-        data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined}
+        data-figure-plan={planned || undefined} data-figure-gallery={explicitGallery || undefined} data-chapter-figures={Boolean(chapterShell) || undefined}
         data-figure-layout={feature && actual === "reading" && !edited ? "lead" : actual} data-figure-edited={edited || undefined}
         data-figure-share={support || feature ? share : undefined}
         data-figure-insights={group.some(slot=>slot.insight) || undefined} data-shared-scale={paired && comparison ? "true" : undefined} data-paired={paired || undefined} data-side-by-side={pair || undefined} data-feature={feature || undefined}
@@ -640,7 +660,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         aria-label={canvas ? "核心证据总览" : planned || explicitGallery ? "图表工作区" : group.length > 1 ? "本节图表" : undefined}>
         {inlineExplanation && index === 0 && <div className="reply-card-narration reply-figure-explanation">{text}</div>}
         {arrangedText.some(Boolean) && index === 0 && <div className="reply-card-narration reply-figure-explanation">{arrangedText}</div>}
-        {((index === 0 && context) || shared || (paired && comparison)) && <div className="reply-figure-context">
+        {!contextIsFootnote && ((index === 0 && context) || shared || (paired && comparison)) && <div className="reply-figure-context">
           {index === 0 && context && <p data-message-copy-body>{context}</p>}
           {paired && comparison && <span>统一纵轴刻度</span>}
           {shared && <SharedReportLegend legend={shared} active={active} onChange={filterKey ? (value=>{
@@ -651,19 +671,20 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
             });
           }) : undefined} />}
         </div>}
-        {renderNarration(note)}
+        {renderNarration(note,undefined,presentation?.tone)}
         {group.map((slot,i)=>renderSlot(slot,supplemental,overview && i === 0,canvas && slot.title === focus))}
+        {contextIsFootnote && <div className="reply-figure-context" data-answer-footnote data-message-copy-body>{context}</div>}
       </div>;
     });
     if (peer && !inlineExplanation) {
       const trailing = bound ? renderText(clean(body.slice(offset,bound.end)),offset,false,true) : [];
       if (bound) offset = bound.end;
-      const chapter = <section className="reply-chapter" key={key} data-page-chapter>
+      const chapter = <section className="reply-chapter" key={key} data-page-chapter data-answer-shell={chapterShell}>
         <div className="reply-chapter-heading">{chartHeading}</div>
         <div className="reply-chapter-content">{rendered}{trailing}</div>
       </section>;
       const measure = groupMeasure(slots.map(slot => figureMeasure(slot.block === undefined ? undefined : parts[slot.block])));
-      chapterMeasures.set(chapter, hasCommentary ? fullRow : measure);
+      chapterMeasures.set(chapter, hasCommentary || layout === "compare" || layout === "pair" ? fullRow : measure);
       return [...regionText, chapter];
     }
     const briefing = mainWorkspace && previous === 0 && layout === "canvas" && prose.trim().length <= 360 && text.some(Boolean);
@@ -693,16 +714,12 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       </div>
     </>
     : renderedTail;
-  const page = documentLayout && !linked ? answerPage : undefined;
   const activePage = page?.document ? undefined : page;
   const pageContent = activePage ? (() => {
-    // Text ranges are Python code points; map them once to UTF-16 boundaries.
-    const offsets = [0];
-    for (const glyph of body) offsets.push(offsets[offsets.length - 1] + glyph.length);
     const display = arrangeAnswerRegions(activePage, parts, edits, Boolean(pending),
       (start,end) => body.slice(offsets[start], offsets[end]));
     const seen = new Set(initialLinks);
-    const shown = (ref: string) => {
+    const shown = (ref: string, kind: AnswerPage["regions"][number]["kind"]) => {
       const block = activePage.blocks[ref];
       if (!block) return pending ? <div className="reply-page-reserved" key={ref} data-page-block={ref} aria-hidden="true"/> : null;
       if ("start" in block) {
@@ -711,8 +728,10 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         if (!block.ready && pending) return <div key={ref} className="reply-page-continued" data-page-block={ref}>
           {renderText(value, offsets[block.start], true, true)}
         </div>;
-        return <div key={ref} className="reply-page-text" data-page-block={ref}>
-          {renderText(value, offsets[block.start], !block.ready || unfinished, true)}
+        const presentation = activePage.presentation?.[ref];
+        const surface = kind === "cards" ? presentation?.surface ?? "card" : kind === "flow" ? presentation?.surface : undefined;
+        return <div key={ref} className="reply-page-text" data-page-block={ref} data-answer-shell={surface}>
+          {renderText(value, offsets[block.start], !block.ready || unfinished, true,presentation)}
         </div>;
       }
       const part = parts[block.index];
@@ -734,8 +753,8 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     return display.map(region => {
       if (region.kind === "flow" && region.items.length === 1 && region.items[0] === "t0") {
         const block = activePage.blocks.t0;
-        if (block && "start" in block) return renderText(
-          cleanPageText(body.slice(offsets[block.start], offsets[block.end]), seen), 0, unfinished, false);
+        if (block && "start" in block && (!openingPresentation?.surface || openingPresentation.surface === "open")) return renderText(
+          cleanPageText(body.slice(offsets[block.start], offsets[block.end]), seen), 0, unfinished, false,openingPresentation);
       }
       const peers = region.kind === "cards" || region.kind === "group";
       const measures = region.items.map(ref => {
@@ -743,12 +762,14 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         return !block ? fullRow : "index" in block ? figureMeasure(parts[block.index])
           : block.ready ? measureUnit("text", block.end-block.start) : fullRow;
       });
-      return <section className="reply-page-region" data-page-grid={peers || undefined}
+      const sharedShell = region.kind === "main" || region.kind === "group"
+        ? region.items.map(ref=>activePage.presentation?.[ref]?.surface).find(Boolean) ?? "card" : undefined;
+      return <section className="reply-page-region" data-page-grid={peers || undefined} data-answer-shell={sharedShell}
         ref={peers ? pageGrid(measures) : undefined} key={region.items[0]} data-page-region={region.kind}
         data-page-region-source={region.source} data-page-tall={region.tall || undefined}
         data-page-edited-reading={region.reading || undefined}
         style={{"--answer-main": `${region.share ?? 6}fr`, "--answer-support": `${12 - (region.share ?? 6)}fr`} as React.CSSProperties}>
-        {region.items.map(shown)}
+        {region.items.map(ref=>shown(ref,region.kind))}
       </section>;
     }).flat();
   })() : undefined;

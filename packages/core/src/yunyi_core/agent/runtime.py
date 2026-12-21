@@ -439,7 +439,7 @@ class Runtime:
                 + DEFINITION[typed_kind] + ("先用 body 给一句总体判断；图旁用 explanation 交付具体解读：仅一句图注用 note；多步骤、分支或证据用 2～3 个带标题的 points。仅作图留空。tail 保留不同主题的分析和来源，不重复图旁解释。"
                                              if typed_kind in {"flow", "line", "bar", "table"} else "")
                 + ANSWER_PAGE_GUIDANCE
-                + "\n这里用可选 answer_page 参数传同样 regions（排在 body 后），不要在正文抄写标记。"
+                + "\n这里用可选 answer_page 参数传同样的 regions 与 presentation（排在 body 后），不要在正文抄写标记。"
                 + (desktop_viewport_guidance(question_viewport(self.store, ctx.question)) if ctx else "")
                 + ("\n本题有多个独立分析主题，用 sections 逐条交付；answer_page 直接用 v1 代表唯一图，t1 起每节依次编号；把 v1 和 t1 放进 main，其余主题用 cards，share 用 4 到 8 的整数。sections 只包含用户明确要求逐项分析的主题，不能把共通读法、图表观测或综合结论另立一节；这些写入 body 或 explanation。不要猜图名、不要把各主题改写成列表或重复到 tail。"
                    if typed_kind in {"flow", "line", "bar", "table"} and ctx and independent_topic_request(question_text(self.store, ctx.question)) else "")
@@ -563,7 +563,7 @@ class Runtime:
                 "每张图通过 metric 引用原样指标名；不用重复生成数值和坐标。响应用户指定的标题、配色与排版。"
                 "分析用 summary 写首屏判断：一句、不超过 45 字，像标题一样直接给判断，不罗列数值也不加「总结：」，sections 明确选择 skeleton：指标同权用 comparison，重点分析一个指标用 focus（该指标第一，最能佐证的图第二）；不要为这两种常规构图手写 placements。summary 像报告标题一样直接给关键判断，不复述图名；focus 用 takeaway 写主判断，有多个需要解释的主图证据时用带小标题的 points，insights 不重复主图旁的解释。数据只反映同现变化时，点明缺少哪类证据，勿断言原因。长分析留在 explanation。仅画图时允许省略 sections。"
                 + target_guidance + CHART_STYLE_GUIDANCE + DESKTOP_COMPOSITION_GUIDANCE + viewport_notes
-                + ANSWER_PAGE_GUIDANCE + "\n用 deliver_chart_group 的 answer_page 参数交付 regions，不抄写标记。"
+                + ANSWER_PAGE_GUIDANCE + "\n用 deliver_chart_group 的 answer_page 参数交付 regions 与 presentation，不抄写标记。分析默认给 t0 headline；有确切改善或风险时，为对应章节的 takeaway 选择 positive 或 adverse 等语义色；同权图文用一致材质。"
             ), capabilities=[OutputRecovery(on_retry)])
         if use_group or semantic_group:
             outputs.append(chart_group_output(
@@ -603,7 +603,7 @@ class Runtime:
                    if semantic_group else "")
                 + (f"\n有足够核验数据后，直接以 deliver_chart_group 最终输出一次交付 {group_size or '2–4'} 张统计图及正文；"
                    "分析须填写 sections；需要组织整屏时优先用 composition，详细分析放在证据后。只画图可省略 sections。"
-                   "整页可用 answer_page 交付 regions，不抄写标记。不要先逐图调用工具，也不要重复取数。确实没有数据就用文字说明。"
+                   "分析用 answer_page 同时交付 regions 与 presentation，不抄写标记；为 summary 声明 t0 headline，并在实际有风险或改善的主题上选择 tone。不要先逐图调用工具，也不要重复取数。确实没有数据就用文字说明。"
                    if use_group else "")
 
             ),

@@ -214,3 +214,44 @@ def test_mid_chapter_offsets_do_not_pair_a_visual_with_the_following_topic():
     assert page["document"]
     assert page["regions"][1]["items"] == ["t1", "v:时间线"]
     assert page["regions"][2]["items"] == ["t2"]
+
+
+def test_presentation_is_bounded_and_cannot_break_geometry_or_manufacture_text():
+    body = headings(2)
+    parts = [semantic_flow(body.index("##"))]
+    plan = {
+        "regions": [{"kind": "flow", "items": ["t0"]},
+                    {"kind": "group", "items": ["v1", "t1", "t2"]}],
+        "presentation": {
+            "t0": {"role": "headline", "tone": "accent"},
+            "t1": {"role": "headline", "tone": "adverse", "surface": "card", "css": "color:red"},
+            "t2": {"tone": ["positive"], "surface": "purple"},
+            "t99": {"role": "headline"}, "v1": {"surface": "card"},
+        },
+    }
+    wire, parts_with_marker = join_page_declaration(plan, body, parts)
+    for pending in (False, True):
+        out, projected, page = compile_answer_page("分析", wire, parts_with_marker, pending=pending)
+        assert out == body and projected == parts and page["source"] == "model"
+        assert page["presentation"] == {
+            "t0": {"role": "headline", "tone": "accent"}, "t1": {"tone": "adverse", "surface": "card"}
+        }
+        Draft7Validator({"definitions": SCHEMA["definitions"], "$ref": "#/definitions/answerPage"}).validate(page)
+    assert compile_answer_page("只给纯文字", wire, parts_with_marker)[2] is None
+
+
+def test_anchored_report_keeps_model_surface_while_preserving_figure_anchor():
+    body = '<!-- yunyi-report -->\n\n订单增加，利润承压。\n\n## 订单\n\n<!-- yunyi-figures: ["样本"] -->\n\n## 方法\n\n口径须一致。'
+    parts = [{"type": "panel", "title": "样本", "layout": {"type": "chart"}, "after": len(body)}]
+    plan = {"regions": [{"kind": "flow", "items": ["t0"]}, {"kind": "cards", "items": ["t1", "t2"]}],
+            "presentation": {"t1": {"tone": "positive", "surface": "card"}, "t2": {"surface": "open"}}}
+    out, projected = join_page_declaration(plan, body, parts)
+    out, projected, page = compile_answer_page("分析", out, projected)
+    assert out == body and projected == parts and page["document"]
+    assert page["regions"][1]["items"] == ["t1", "v:样本"]
+    assert page["presentation"] == {"t0": {"role": "headline"}, **plan["presentation"]}
+
+
+def test_short_direct_answer_does_not_create_a_visual_page():
+    _, _, page = compile_answer_page("9乘7是多少", "63。", [])
+    assert page is None

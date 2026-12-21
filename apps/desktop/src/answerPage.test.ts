@@ -58,6 +58,12 @@ describe("document chapter ownership",()=>{
     expect(rows.map(row=>body.slice(row.chapter!.start,row.chapter!.end))).toEqual(["## 甲\n说明\n","## 乙\n说明"]);
     expect(rows[0].slots).toBe(section.slots);
   });
+  it("keeps a same-scale comparison together with its full chapter",()=>{
+    const pair={...section,layout:"compare" as const,slots:[...section.slots,{key:"two",title:"佐证",block:1}]};
+    const rows=documentSections(body,[pair],page);
+    expect(rows[0].chapter).toEqual({start:body.indexOf("## 甲"),end:second});
+    expect(rows[0].slots).toBe(pair.slots);
+  });
   it("never absorbs a manual placement or a second insertion point",()=>{
     const duplicate = {...section,key:"another",start:second-2,end:second-2};
     const moved = {...section,slots:[{...section.slots[0],moved:true}]};

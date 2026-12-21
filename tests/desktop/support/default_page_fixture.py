@@ -55,16 +55,22 @@ def progressive_page_probe(await_advance):
             "await_advance":await_advance}
 
 
-def chapter_page_probe():
+def chapter_page_probe(styled=False):
     """Multiple compact chapters, a dense full-width section."""
     names = ["到站量", "换乘量", "出站量", "分站客流"]
     axes = [{"key": "time", "label": "时段", "categories": ["上午", "中午", "下午"]},
             {"key": "station", "label": "站点", "categories": [f"站点{i}" for i in range(20)]}]
     sections = [{"heading": name + "变化", "figures": [name], "layout": "wide",
-                 "takeaway": name + "增加。", "context": "采样单位为人次。"} for name in names]
+                 "takeaway": name + ("下滑。" if styled and i == 1 else "增加。"), "context": "采样单位为人次。"} for i, name in enumerate(names)]
     charts = [{"title": name, "kind": "line", "axis": "station" if i == 3 else "time", "unit": "人次",
-               "series": [{"label": name, "values": list(range(20)) if i == 3 else [11, 16, 19]}]}
+               "series": [{"label": name, "values": list(range(20)) if i == 3 else [19,16,11] if styled and i == 1 else [11,16,19]}]}
               for i, name in enumerate(names)]
+    presentation = {
+        "regions": [{"kind": "flow", "items": ["t0"]}, {"kind": "cards", "items": ["t1","t2","t3","t4"]}],
+        "presentation": {"t0": {"role": "headline"}, "t1": {"surface": "card", "tone": "positive"},
+                         "t2": {"surface": "light", "tone": "adverse"}, "t3": {"surface": "open"}},
+    }
     return {"kind": "tool", "name": "deliver_chart_group", "args": {
         "summary": "客流观测样例。", "axes": axes, "sections": sections, "charts": charts,
+        **({"answer_page": presentation} if styled else {}),
     }}

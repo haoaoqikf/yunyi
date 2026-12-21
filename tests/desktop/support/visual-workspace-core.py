@@ -326,6 +326,7 @@ def batch_response(request):
                 *viewport_focus_probe(),
                 *cognitive_composition_probes(),
                 *answer_document_probes(),
+                ("视觉语义验收", [chapter_page_probe(styled=True)]),
                 ("整页客流验收", [chapter_page_probe()]),
                 ("默认整页隔离样例", [default_page_probe()]),
                 ("默认整页模型样例", [default_page_probe("model")]),

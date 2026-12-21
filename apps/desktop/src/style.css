@@ -2573,12 +2573,12 @@ tr.selectable:focus-visible {
   content: "";
 }
 .reply-result[data-answer-document] [data-answer-surface="light"]::before {
-  background: color-mix(in srgb,var(--figure-surface) 27%,transparent);
+  background: var(--answer-light-material);
   box-shadow: inset 0 0 0 1px var(--group-divider);
 }
 .reply-result[data-answer-document] [data-answer-surface="card"]::before {
-  background: var(--figure-material);
-  box-shadow: inset 0 0 0 1px var(--figure-line), inset 0 1px var(--figure-edge), var(--figure-shadow);
+  background: var(--answer-card-material);
+  box-shadow: inset 0 0 0 1px var(--answer-card-line), inset 0 1px var(--figure-edge), var(--figure-shadow);
 }
 .reply-result[data-answer-document] > * {
   grid-column: 1 / -1;
@@ -3079,14 +3079,6 @@ tr.selectable:focus-visible {
 .reply-page-region[data-page-region="flow"] .reply-page-text { padding-inline: var(--answer-page-inset); }
 .reply-page-figure .reply-chart-slot { margin: 0; }
 .reply-page-figure > .reply-card-narration { margin: var(--space-2) var(--answer-page-inset) var(--space-3); }
-.reply-page-region[data-page-region="main"],
-.reply-page-region[data-page-region="group"],
-.reply-page-region[data-page-region="cards"] > .reply-page-text {
-  background: var(--figure-material);
-  box-shadow: inset 0 1px var(--figure-edge), var(--figure-shadow);
-  border: 1px solid var(--figure-line);
-  border-radius: var(--figure-radius);
-}
 .reply-page-region[data-page-region="cards"] { align-items: stretch; }
 .reply-page-region[data-page-region="cards"] > .reply-page-text,
 .reply-page-region:is([data-page-region="main"],[data-page-region="group"]) { padding: var(--answer-page-inset); }
@@ -3101,10 +3093,7 @@ tr.selectable:focus-visible {
     grid-row: span 2;
   }
 }
-@media (forced-colors: active) {
-  .reply-page-region[data-page-region="main"], .reply-page-region[data-page-region="group"],
-  .reply-page-region[data-page-region="cards"] > .reply-page-text { border-color: CanvasText; }
-}
+
 
 /* One track budget for chapters, cards and local peers. Unmeasured content
    stays in reading order until the containing grid has a non-zero width. */
@@ -3152,4 +3141,92 @@ tr.selectable:focus-visible {
     grid-column: 1 / -1;
     grid-row: auto;
   }
+}
+
+/* Geometry stays with the answer grid. Semantic chapter surfaces are painted
+   behind it so a heading and its evidence keep the same alignment tracks. */
+.reply-result [data-answer-shell] {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.reply-result [data-answer-shell]:is([data-answer-shell="light"],[data-answer-shell="card"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--figure-radius);
+}
+.reply-result [data-answer-shell="light"]::before {
+  background: var(--answer-light-material);
+  box-shadow: inset 0 0 0 1px var(--group-divider);
+}
+.reply-result [data-answer-shell="card"]::before {
+  background: var(--answer-card-material);
+  box-shadow: inset 0 0 0 1px var(--answer-card-line), inset 0 1px var(--figure-edge), var(--figure-shadow);
+}
+.reply-page-region[data-page-region="flow"] > .reply-page-text:is([data-answer-shell="light"],[data-answer-shell="card"]) {
+  padding: var(--answer-page-inset);
+}
+.reply-chapter[data-answer-shell] { padding-block: var(--space-3); }
+.reply-result[data-answer-document] .reply-chapter .reply-section-figures[data-chapter-figures] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: var(--answer-inset);
+}
+.reply-chapter-heading > .body.markdown > :is(h2,h3):first-child {
+  margin-block: 0;
+  color: var(--answer-title-ink);
+}
+.reply-chapter [data-answer-footnote] {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  margin-block: var(--space-2) 0;
+  padding: var(--space-2) 0 0;
+  border-block-start: 1px solid var(--group-divider);
+  border-block-end: 0;
+  color: var(--muted);
+}
+.reply-result [data-answer-text-role="headline"] > :is(p,h1,h2):first-child {
+  color: var(--answer-title-ink);
+  font-size: clamp(1.25rem, 1rem + .7vw, 1.65rem);
+  font-weight: var(--text-content-weight);
+  line-height: 1.38;
+  text-wrap: pretty;
+}
+.reply-result [data-answer-text-role="key_number"] > p {
+  font-size: var(--text-content-stat);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--text-content-weight);
+}
+.reply-result [data-answer-text-role="caption"] > p,
+.reply-result [data-answer-text-role="source"] > p {
+  color: var(--muted);
+  font-size: var(--text-data-label-size);
+  line-height: 1.55;
+}
+.reply-result [data-answer-text-tone="accent"] { --answer-local-ink: var(--accent); }
+.reply-result [data-answer-text-tone="positive"] { --answer-local-ink: var(--success); }
+.reply-result [data-answer-text-tone="caution"] { --answer-local-ink: var(--warning); }
+.reply-result [data-answer-text-tone="adverse"] { --answer-local-ink: var(--answer-adverse-ink); }
+.reply-result .body[data-answer-text-tone] :is(p,li) > strong,
+.reply-result [data-answer-text-tone][data-answer-text-role="key_number"] > p,
+.reply-result .reply-card-takeaway[data-answer-text-tone] {
+  color: var(--answer-local-ink, var(--ink));
+}
+@media (forced-colors: active) {
+  .reply-result [data-answer-shell]:is([data-answer-shell="light"],[data-answer-shell="card"])::before {
+    outline: 1px solid CanvasText;
+  }
+  .reply-result [data-answer-text-tone],
+  .reply-result .reply-card-takeaway[data-answer-text-tone] { --answer-local-ink: CanvasText; }
+}
+/* A section without a separate takeaway can carry its one accent on the
+   heading instead; do not paint both the heading and the takeaway. */
+.reply-result :is(.reply-chapter,.reply-page-text):not(:has(.reply-card-takeaway[data-answer-text-tone])) .body:is([data-answer-text-tone="accent"],[data-answer-text-tone="positive"],[data-answer-text-tone="caution"],[data-answer-text-tone="adverse"]) > :is(h2,h3):first-child {
+  color: var(--answer-local-ink);
 }
