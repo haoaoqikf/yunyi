@@ -217,6 +217,9 @@ _FLOW_CONTROLS = re.compile(r"滑[块杆条]|联动|点击[^，。；]{0,12}(?:�
 def typed_visual_kind(text):
     # 仅接管本轮明确请求的静态图；查询、执行、连续轴和联动保持原运行路径。
     lookup = _NO_EXTERNAL_LOOKUP.sub("", text)
+    # A data sentence such as "分别为 17、26、28" is not a request
+    # for several independent visualizations.
+    lookup = re.sub(r"分别(?:为|是|等于)\s*[-+￥¥]?\s*(?=\d)", "", lookup)
     if (_PANEL_REQUEST.search(text) or _FLOW_CONTROLS.search(text)
         or _EXPLICIT_WEB.search(_NO_WEB.sub("", lookup))
         or re.search(r"(?:先|帮我|请)查(?:询|找|看)|联网|上网|实际检索|读取文件|当前目录|执行命令|生成.*(?:JSON|源码)|"

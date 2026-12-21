@@ -239,9 +239,23 @@ export interface ChatSendResult {
   presentation?: { kind: "panel"; message: number; block: number; title: string };
 }
 
+export type AnswerRegion = {
+  kind: "flow" | "cards" | "main" | "group";
+  items: string[];
+  source: "model" | "fallback";
+  share?: number;
+  tall?: boolean;
+};
+export type AnswerPage = {
+  source: "model" | "mixed" | "fallback";
+  reason: "none" | "missing" | "invalid" | "coverage";
+  regions: AnswerRegion[];
+  blocks: Record<string, {start:number; end:number; ready:boolean} | {index:number}>;
+};
 export interface ReplyContent {
   body: string;
   components: ReplyComponent[];
+  answer_page?: AnswerPage;
 }
 export type ReplyStage = "waiting_model" | "thinking" | "generating_web" | "preview_ready" | "responding" | "reading_web" | "summarizing_web";
 export interface ReplySnapshot extends ReplyContent {
@@ -283,6 +297,7 @@ export interface ChatMessage {
     partial?: ReplyContent & { resources?: ResourceReference[] };
     error?: string;
     components?: ReplyComponent[];
+    answer_page?: AnswerPage;
     visual_plan?: string[];
     figure_layout_edits?: FigureLayoutEdits;
     figure_gallery?: true;

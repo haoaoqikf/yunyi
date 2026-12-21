@@ -1,0 +1,35 @@
+import {describe,expect,it} from "vitest";
+import type {AnswerPage,ReplyComponent} from "./client";
+import {arrangeAnswerRegions} from "./answerPage";
+
+const part = (title: string) => ({title, layout:{type:"text"}} as ReplyComponent);
+const plan: AnswerPage = {source:"model", reason:"none",regions:[
+  {kind:"flow",items:["t0"],source:"model"},
+  {kind:"main",items:["v:甲","t1","t2"],source:"model",share:7,tall:true},
+  {kind:"cards",items:["v:乙","v:丙"],source:"model"},
+],blocks:{
+  t0:{start:0,end:2,ready:true}, t1:{start:2,end:4,ready:true},t2:{start:4,end:6,ready:true},
+  "v:甲":{index:0},"v:乙":{index:1},"v:丙":{index:2},
+}};
+describe("answer page identity and user placement",()=>{
+  const parts = [part("甲"),part("乙"),part("丙")];
+  it("keeps authored order, relative weights and spanning",()=>{
+    expect(arrangeAnswerRegions(plan,parts)).toEqual(plan.regions);
+  });
+  it("reserves declared missing slots only while in flight",()=>{
+    const partial = {...plan,blocks:{t0:plan.blocks.t0}};
+    expect(arrangeAnswerRegions(partial,[],undefined,true)).toEqual(plan.regions);
+    expect(arrangeAnswerRegions(partial,[]).flatMap(r=>r.items)).toEqual(["t0"]);
+  });
+  it("honors move, reading width and focus without mutating original plan",()=>{
+    expect(arrangeAnswerRegions(plan,parts,{after:[{figure:"甲",anchor:"乙"}]}).flatMap(r=>r.items))
+      .toEqual(["t0","t1","t2","v:乙","v:甲","v:丙"]);
+    expect(arrangeAnswerRegions(plan,parts,{widths:{甲:"reading"}})[1])
+      .toMatchObject({kind:"flow",items:["v:甲"],reading:true});
+    expect(arrangeAnswerRegions(plan,parts,{focus:"丙"})[1]).toMatchObject({items:["v:丙"]});
+    expect(plan.regions[1].items).toEqual(["v:甲","t1","t2"]);
+  });
+  it("does not move ambiguous equal titles",()=>{
+    expect(arrangeAnswerRegions(plan,[part("甲"),part("乙"),part("乙")],{focus:"乙"})).toEqual(plan.regions);
+  });
+});

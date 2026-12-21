@@ -1,11 +1,10 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
-import { createRequire } from "node:module";
 import Ajv from "ajv";
 import standalone from "ajv/dist/standalone/index.js";
 
-const require = createRequire(import.meta.url);
-const schema = require("@yunyi/protocol/schema");
+// Compile the schema of this checkout, even when dependency installs are shared.
+import schema from "../../packages/protocol/schemas/v1.json" with { type: "json" };
 const moduleId = "virtual:yunyi-protocol";
 export default defineConfig({
   // OpenUI's ESM entries use extensionless imports. Resolve them in Vite in

@@ -13,6 +13,7 @@ from pydantic_ai import Agent, ModelRetry, RunCancelled, RunContext, StructuredD
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.usage import UsageLimits
 
+from ..answer_page import AnswerPageInput, join_page_declaration
 from ..chart_schema import batch_chart_appearance, chart_appearance_schema
 from ..components import MAX_COMPONENTS, normalized_component
 from ..cognitive_layout import FigureExplanation, FigurePoint, explanation_fields, prepend_units
@@ -567,7 +568,7 @@ def _batch_card(node):
 def progressive_chart_group(fields, *, size=4, targets=(), pure_gallery=False, provided=None):
     """Project complete children only, with stable authored positions and normal chart validation."""
     raw_sections = fields.get("sections")
-    if "sections" not in fields and not pure_gallery:
+    if "sections" not in fields and not pure_gallery and not fields.get("answer_page"):
         return None
     summary = fields.get("summary")
     if not isinstance(summary, str) or not summary.strip():
@@ -585,7 +586,7 @@ def progressive_chart_group(fields, *, size=4, targets=(), pure_gallery=False, p
     except ValidationError:
         return None
     titles = list(dict.fromkeys(title for section in sections for title in section.figures))
-    if not sections and not pure_gallery:
+    if not sections and not pure_gallery and not fields.get("answer_page"):
         return None
     body = chart_narrative(summary[:400].strip(), sections, titles) if sections else summary[:400].strip()
     cards, entities, seen, metrics = [], {}, set(), set()
@@ -611,7 +612,7 @@ def progressive_chart_group(fields, *, size=4, targets=(), pure_gallery=False, p
             if provided:
                 metrics.add(known.metric)
             cards.append({**card, "after":len(body)})
-    return body, cards
+    return join_page_declaration(fields.get("answer_page"), body, cards)
 
 
 def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=False, provided=None):
@@ -621,12 +622,14 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
     retried = False
     intended_count = size
     planned_sections = ()
+    page_plan = None
     entities = {}
     accepted_metrics = set()
 
-    def finalize(ctx, summary, axes, charts, sections=(), appearance=None):
-        nonlocal opening, retried, intended_count, planned_sections
+    def finalize(ctx, summary, axes, charts, sections=(), appearance=None, answer_page=None):
+        nonlocal opening, retried, intended_count, planned_sections, page_plan
         planned_sections = planned_sections or sections
+        page_plan = page_plan or answer_page
         intended_count = intended_count or max(1 if automatic else 2, len(charts))
         if required_source and not any(
             received_chart_source(part, required_source)
@@ -699,7 +702,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
             else:
                 failed.append(title)
         body = chart_narrative(opening, planned_sections, accepted) if planned_sections and not official_series else opening
-        parts = turn.merge(body, [])
+        body, parts = join_page_declaration(page_plan, body, turn.merge(body, []))
         missing = intended_count - len(accepted)
         complete = not missing and set(targets) <= {
             ("chart", card["layout"]["kind"]) for card in accepted.values()
@@ -724,7 +727,8 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
 
     def deliver_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
-        *, sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None = None,
+        *, answer_page: AnswerPageInput = None,
+        sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None = None,
         charts: Annotated[list[BatchChart], Field(max_length=4)],
         appearance: ChartAppearanceInput = None,
     ) -> str:
@@ -735,30 +739,31 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
         共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
         没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """
-        return finalize(ctx, summary, axes, charts, sections or (), appearance)
+        return finalize(ctx, summary, axes, charts, sections or (), appearance, answer_page)
 
     def deliver_known_chart_group(
         ctx: RunContext, summary: str,
         sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None,
         charts: Annotated[list[KnownBatchChart], Field(max_length=4)],
+        *, answer_page: AnswerPageInput = None,
     ) -> str:
         """一次给出结论和图组，按 summary、sections、charts 顺序；sections 可为 null。
         先交 summary 的判断，再用 sections 安排证据、紧邻解读和后续分析；最后填 charts。sections 用 skeleton 选择阅读布局：reading 顺读、focus 主图+辅证、comparison 等权、evidence 正文+证据、overview 扫视、radial 核心观点+两侧证据。
         figures 和 charts 的 title 一致。每张图的 metric 逐字引用用户提供的指标名，不重抄数值、单位或横轴。
         charts 只用 title、kind、metric 和可选 appearance。相同指标只提交一张；修复时只补尚未交付的指标。
         """
-        return finalize(ctx, summary, [_known_axis(provided)], charts, sections or ())
+        return finalize(ctx, summary, [_known_axis(provided)], charts, sections or (), answer_page=answer_page)
 
     def deliver_public_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
         charts: Annotated[list[PublicSeriesChart], Field(max_length=4)],
-        appearance: ChartAppearanceInput = None,
+        appearance: ChartAppearanceInput = None, *, answer_page: AnswerPageInput = None,
     ) -> str:
         """读取指定来源后一次交付整组图，无须重抄或计算观测数值。只选标题、图种、单位、对应年份和可选 appearance。
         若一张表示同比增长，在标题中明确说“同比”，单位用“%”；程序用同一来源的逐年原值计算。
         未读到数据时用文字说明；若已有有效图，只补未交付的图。
         """
-        return finalize(ctx, summary, axes, charts, appearance=appearance)
+        return finalize(ctx, summary, axes, charts, appearance=appearance, answer_page=answer_page)
 
     from ..discovery_datasets import world_bank_observations_request
 

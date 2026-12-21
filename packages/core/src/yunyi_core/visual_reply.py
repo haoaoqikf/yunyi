@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, WithJsonSchema
 
+from .answer_page import AnswerPageInput, join_page_declaration
 from .chart_schema import chart_appearance_schema
 from .components import normalized_component
 from .cognitive_layout import FigureExplanation, explained_marker, safe_label
@@ -38,12 +39,26 @@ class FlowEdge(Shape):
     label: Small | None = None
 
 
+class AnswerTopic(Shape):
+    heading: Label = Field(description="可独立阅读的内容标题，单行，不带 Markdown 标题标记")
+    text: Annotated[str, StringConstraints(min_length=1, max_length=1000)] = Field(
+        description="完整单节 Markdown 正文，不包含其他主题的大标题")
+
+
+class AnswerTextReply(Shape):
+    body: Prose = Field(description="先交短开场判断，不重写各主题")
+    answer_page: AnswerPageInput = Field(None, description="有序 regions，必须覆盖全部 sections。各独立 sections 依次为 t1、t2、t3…，开场为 t0")
+    sections: Annotated[list[AnswerTopic], Field(min_length=1, max_length=16)]
+
+
 class VisualReply(Shape):
     body: Prose = Field(description="首屏一句总体判断。若只要图可留空。不要写详细分析或图形源码")
+    answer_page: AnswerPageInput = Field(None, description="按同轮编排说明提交有序 regions；简单直接展示可省略")
     title: Label
 
 
 class ComposedVisualReply(VisualReply):
+    sections: Annotated[list[AnswerTopic], Field(max_length=16)] = Field(default_factory=list, description="独立分析主题；按顺序对应 t1、t2、t3…，避免在 tail 重复。")
     explanation: FigureExplanation | None = Field(None, description="本图需要解释时填写图旁观点；多个可解释的步骤、分支或证据用 points；纯图留空")
 
 
@@ -125,12 +140,13 @@ class NumericPanelReply(VisualReply):
     tail: Prose
 
 
-OUTPUTS = {"flow": FlowReply, "line": ChartReply, "bar": BarReply, "table": TableReply,
+OUTPUTS = {"answer_text": AnswerTextReply, "flow": FlowReply, "line": ChartReply, "bar": BarReply, "table": TableReply,
            "mortgage": MortgageReply, "numeric_panel": NumericPanelReply}
-OUTPUT_NAMES = {"flow": "deliver_flowchart", "line": "deliver_line_chart", "bar": "deliver_bar_chart",
+OUTPUT_NAMES = {"answer_text": "deliver_answer_page", "flow": "deliver_flowchart", "line": "deliver_line_chart", "bar": "deliver_bar_chart",
                 "table": "deliver_table", "mortgage": "calculate_mortgage",
                 "numeric_panel": "deliver_numeric_panel"}
 DEFINITION = {
+    "answer_text": "提交纯文字整页。先给短 body，再给 answer_page，最后逐条给 sections 的 heading 和 text。sections 只收用户要分析的独立主题，不额外添加总评、共同提醒或虚构主题；共通说明仅放在 body 通栏。各主题互相独立时使用 cards 一次排列 t1、t2、t3 等并逐一覆盖全部小节；t0 为通栏开场。不要输出表格、图形或网页来代替独立主题，也不要在正文重复小节。",
     "mortgage": "调用已登记的房贷计算。提取用户给定的贷款本金、年利率、整数年限，"
                 "保留原数值和单位换算；缺少参数时分别用示例 100 万、3%、30 年。不要输出公式或界面结构。",
     "numeric_panel": "提交数值联动读数面板。inputs 是有界滑杆参数，readings 是读数，核心负责布局与绑定。"
@@ -243,13 +259,24 @@ def _numeric_panel(values, *, complete):
         if complete:
             raise ValueError("面板存在无效或重复的变量、公式或读数" + ("：" + "；".join(issues) if issues else ""))
         return body, []
-    return "\n\n".join(filter(None, (body, _safe_text(model.tail)))), [{**panel, "after": len(body)}]
+    return join_page_declaration(values.get("answer_page"), "\n\n".join(filter(None, (body, _safe_text(model.tail)))), [{**panel, "after": len(body)}])
+
+
+def _sectioned(values):
+    return [
+        "## " + " ".join(title.split()) + "\n\n" + prose
+        for raw in values.get("sections", [])[:16] if isinstance(raw, dict)
+        if (title := _safe_text(raw.get("heading"))) and (prose := _safe_text(raw.get("text")))
+    ] if isinstance(values.get("sections"), list) else []
 
 
 def project_visual(kind, values, *, complete=False):
     """仅发经过验证的完整元素；坏数组条目不可成为正常完成结果。"""
     if not isinstance(values, dict):
         return "", []
+    if kind == "answer_text":
+        body = "\n\n".join(filter(None, (_safe_text(values.get("body")), *_sectioned(values))))
+        return join_page_declaration(values.get("answer_page"), body, [])
     if kind == "mortgage":
         try:
             params = MortgageReply.model_validate(values)
@@ -281,7 +308,7 @@ def project_visual(kind, values, *, complete=False):
     marker = explained_marker(title, explanation, annotation) if (panel is not None or not complete) else ""
     if panel is not None:
         panel["after"] = len(body)
-    return "\n\n".join(p for p in (body, marker, tail) if p), [panel] if panel else []
+    return join_page_declaration(values.get("answer_page"), "\n\n".join(p for p in (body, marker, *_sectioned(values), tail) if p), [panel] if panel else [])
 
 
 class VisualDraft:

@@ -86,6 +86,8 @@ async function chartReadoutReturn(page, editor, reading, shot) {
 }
 
 async function visualWorkspace(page, data) {
+  if (process.env.YUNYI_DEFAULT_PAGE_STREAM === "1") return require("./default-page-progressive.cjs").progressivePage(page,data);
+  if (process.env.YUNYI_DEFAULT_PAGE_BASELINE === "1") return require("./default-page-proof.cjs").baseline(page, data);
   if (process.env.YUNYI_REPORT_BALANCE === "1") return require("./report-balance.cjs").reportBalance(page);
   if (process.env.YUNYI_COMPOSABLE_PANEL === "1") return require("./composable-panel.cjs").composablePanel(page,data);
   if (process.env.YUNYI_REPORT_REGIONS === "1") return require("./report-regions.cjs").reportRegions(page,data);

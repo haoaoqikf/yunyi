@@ -1953,6 +1953,39 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 60 }
     },
+    "answerPage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source", "reason", "regions", "blocks"],
+      "properties": {
+        "source": { "enum": ["model", "mixed", "fallback"] },
+        "reason": { "enum": ["none", "missing", "invalid", "coverage"] },
+        "regions": {
+          "type": "array", "minItems": 1, "maxItems": 47,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["kind", "items", "source"],
+            "properties": {
+              "kind": { "enum": ["flow", "cards", "main", "group"] },
+              "source": { "enum": ["model", "fallback"] },
+              "items": { "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 2, "maxLength": 96 } },
+              "share": { "type": "integer", "minimum": 4, "maximum": 8 },
+              "tall": { "type": "boolean" }
+            }
+          }
+        },
+        "blocks": {
+          "type": "object", "maxProperties": 23,
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "object", "additionalProperties": false, "required": ["start", "end", "ready"],
+                "properties": { "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 0 }, "ready": { "type": "boolean" } } },
+              { "type": "object", "additionalProperties": false, "required": ["index"],
+                "properties": { "index": { "type": "integer", "minimum": 0, "maximum": 5 } } }
+            ]
+          }
+        }
+      }
+    },
     "webEvidence": {
       "type": "object",
       "additionalProperties": false,
@@ -2000,6 +2033,7 @@
         "components": {
           "$ref": "#/definitions/components"
         },
+        "answer_page": { "$ref": "#/definitions/answerPage" },
         "visual_plan": {
           "$ref": "#/definitions/visualPlan"
         },
@@ -2310,6 +2344,7 @@
         "detail": {
           "type": "object",
           "properties": {
+            "answer_page": { "$ref": "#/definitions/answerPage" },
             "visual_plan": {
               "$ref": "#/definitions/visualPlan"
             },
@@ -2360,6 +2395,7 @@
                 "components": {
                   "$ref": "#/definitions/components"
                 },
+                "answer_page": { "$ref": "#/definitions/answerPage" },
                 "resources": {
                   "type": "array",
                   "maxItems": 32,

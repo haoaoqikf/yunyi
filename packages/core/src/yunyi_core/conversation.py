@@ -15,6 +15,7 @@ from .errors import UserError
 from .local_reminder import local_reminder_plan, local_time_label, requested_local_reminder
 from .context_budget import estimate_tokens
 from .viewport import validate_viewport
+from .answer_page import compile_answer_page
 from .composer_input import validate_text
 from .protocol import COMPOSER_LIMITS
 from . import basic_memory, checkpoints
@@ -621,8 +622,12 @@ class Conversation:
             self._resources_cache[mid] = (now, resources)
         return resources
 
-    def _publish(self, mid, body, components, *, stage=None, run=None, visual_plan=None):
+    def _publish(self, mid, body, components, *, stage=None, run=None, visual_plan=None, request="", normalized=None):
+        body, components, page = normalized if normalized is not None else compile_answer_page(
+            request, body, components, pending=True, expected=visual_plan or ())
         frame = {"question": mid, "body": body, "components": components}
+        if page:
+            frame["answer_page"] = page
         if visual_plan:
             frame["visual_plan"] = visual_plan
         if stage is not None:
@@ -643,7 +648,7 @@ class Conversation:
     def _partial(draft):
         if not draft or not (draft["body"] or draft["components"] or draft.get("resources")):
             return None
-        return {key: draft[key] for key in ("body", "components", "resources") if key in draft}
+        return {key: draft[key] for key in ("body", "components", "resources", "answer_page") if key in draft}
 
     def _agent_answer(self, mid, question, prompt, item, token, *, resume=None, images=()):
         preview = ReplyPreview(question)
@@ -701,12 +706,14 @@ class Conversation:
                     frame_timer = None
                 now = monotonic()
                 body, parts = composed()
+                body, parts, page = normalized = compile_answer_page(
+                    question, body, parts, pending=True, expected=visual_plan)
                 current = self._stream(mid)
-                if current is None and not (body or parts or visual_plan):
+                if current is None and not (body or parts or visual_plan or page):
                     return
                 same_parts = current is not None and parts == current["components"]
                 same_plan = current is not None and visual_plan == current.get("visual_plan", [])
-                if same_parts and same_plan and body == current["body"]:
+                if same_parts and same_plan and body == current["body"] and page == current.get("answer_page"):
                     return
                 if same_parts and same_plan and not force and now < next_frame:
                     # 节流不能丢掉停顿前的最后一个增量；即使供应商暂时不再发包，也按时显示。
@@ -723,7 +730,7 @@ class Conversation:
                     frame_timer.cancel()
                     frame_timer = None
                 next_frame = now + 0.04
-                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan, normalized=normalized)
                 save_partial(now)
 
         def on_text(delta):
@@ -741,7 +748,7 @@ class Conversation:
             if stage != "generating_web":
                 preview = ReplyPreview(question)
                 body, parts = composed()
-                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan, request=question)
 
         def on_activity(data):
             nonlocal stage, run, visual_plan, opening, progressive_cards, visual_report, visual_units
@@ -760,7 +767,7 @@ class Conversation:
                     with self.lock:
                         self._resources_cache.pop(mid, None)
                 body, parts = composed()
-                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan, request=question)
                 if stage == "preview_ready":
                     save_partial(monotonic(), immediate=True)
                 if resume is not None and stage == "waiting_model":
@@ -868,6 +875,10 @@ class Conversation:
                     refs = [*refs, ref]
                 location = f"resource:{ref['id']}/{ref['version']}"
                 body = f"{body}\n\n已选分析依据：第 {basis['version']} 版 · [查看本版结果]({location})"
+            if outcome.workspace_view not in NAVIGATION_VIEWS:
+                body, components, answer_page = compile_answer_page(text, body, components)
+                if answer_page and not any(ref.get("inline_visual") for ref in refs):
+                    detail["answer_page"] = answer_page
             if dependencies:
                 detail["memory_sources"] = dependencies
             if components:
@@ -1521,7 +1532,7 @@ class Conversation:
         if token.cancelled:
             self._save_cancelled(mid)
             return None
-        self._publish(mid, body, parts, stage="responding", visual_plan=plan)
+        self._publish(mid, body, parts, stage="responding", visual_plan=plan, request=text)
         return self._commit_outcome(mid, token, text, item, [],
                                     [{"id": source, "body": ""}] if source is not None else [],
                                     Outcome(presentation=(body, parts), visual_plan=plan))

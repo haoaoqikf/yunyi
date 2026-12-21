@@ -1,3 +1,4 @@
+import { arrangeAnswerRegions } from "./answerPage";
 import { planAnalysisCards, planReportRegions } from "./reportRegions";
 import { focusEvidenceValue, focusViewportRoles } from "./openui/focusViewport";
 import { readingCell, type CompositionCell } from "./openui/compositionPlacement";
@@ -27,6 +28,7 @@ import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remend from "remend";
 import type {
+  AnswerPage,
   ChatMessage,
   ReplyComponent,
   ReplySnapshot,
@@ -149,7 +151,7 @@ export function withPendingReplies(messages: ChatMessage[]) {
       status: m.status === "发送中" ? "生成中" : (partial ? "回答中断" : "已停止"),
       body: partial?.body ?? "",
       resources: partial?.resources,
-      detail: { components: partial?.components },
+      detail: { components: partial?.components, answer_page: partial?.answer_page },
     };
     return [m, reply];
   });
@@ -162,6 +164,7 @@ const emptyResources: ResourceReference[] = [];
 const Card = memo(ReplyCard);
 
 type FigureEdits = import("./client").FigureLayoutEdits;
+const cleanPageText = (text: string, seen: Set<string>) => uniqueResourceLinks(text, seen);
 
 // Attach an existing subtree at its new location, rather than unmounting the
 // chart and resetting zoom or selection when the user adjusts the layout.
@@ -346,7 +349,7 @@ function SharedReportLegend({legend, active, onChange}: {legend: NonNullable<Ret
   </div>;
 }
 
-const Content = memo(function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, periodView, onPeriod, pending, figureEdits, figureGallery }: {
+const Content = memo(function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, answerPage, periodView, onPeriod, pending, figureEdits, figureGallery }: {
   body: string;
   parts: ReplyComponent[];
   assistant: boolean;
@@ -356,6 +359,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   figureEdits?: FigureEdits;
   figureGallery?: boolean;
   plan?: string[];
+  answerPage?: AnswerPage;
   periodView?: PeriodView;
   onPeriod?: (view: PeriodView) => void;
   messageId?: number;
@@ -628,14 +632,63 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       </div>
     </>
     : renderedTail;
+  const activePage = documentLayout && !linked ? answerPage : undefined;
+  const pageContent = activePage ? (() => {
+    // Text ranges are Python code points; map them once to UTF-16 boundaries.
+    const offsets = [0];
+    for (const glyph of body) offsets.push(offsets[offsets.length - 1] + glyph.length);
+    const display = arrangeAnswerRegions(activePage, parts, edits, Boolean(pending));
+    const seen = new Set(initialLinks);
+    const shown = (ref: string) => {
+      const block = activePage.blocks[ref];
+      if (!block) return pending ? <div className="reply-page-reserved" key={ref} data-page-block={ref} aria-hidden="true"/> : null;
+      if ("start" in block) {
+        if (block.start >= block.end || offsets[block.end] === undefined) return null;
+        const value = cleanPageText(body.slice(offsets[block.start], offsets[block.end]), seen);
+        if (!block.ready && pending) return <div key={ref} className="reply-page-continued" data-page-block={ref}>
+          {renderText(value, offsets[block.start], true, true)}
+        </div>;
+        return <div key={ref} className="reply-page-text" data-page-block={ref}>
+          {renderText(value, offsets[block.start], !block.ready || unfinished, true)}
+        </div>;
+      }
+      const part = parts[block.index];
+      if (!part) return null;
+      const slot = blocks.get(block.index) ?? { block: block.index, key: blockKeys[block.index], title: part.title };
+      blocks.set(block.index, slot);
+      const owner = composition.sections.find(section => section.slots[0]?.block === block.index);
+      const note = composition.notes.get(part.title) ?? owner?.narration;
+      const wide = reportPlotSpace(part.layout) === "wide";
+      const denseLabels = part.layout.type === "chart" && part.layout.horizontal &&
+        hasLongBarLabels(part.layout.categories ?? []);
+      return <div key={ref} className="reply-page-figure" data-page-block={ref}
+        data-page-dense={wide || denseLabels || isCompound(part) || undefined}>
+        {renderSlot(slot)}
+        {renderNarration(note)}
+      </div>;
+    };
+    return display.map(region => {
+      if (region.kind === "flow" && region.items.length === 1 && region.items[0] === "t0") {
+        const block = activePage.blocks.t0;
+        if (block && "start" in block) return renderText(
+          cleanPageText(body.slice(offsets[block.start], offsets[block.end]), seen), 0, unfinished, false);
+      }
+      return <section className="reply-page-region" key={region.items[0]} data-page-region={region.kind}
+        data-page-region-source={region.source} data-page-tall={region.tall || undefined}
+        data-page-edited-reading={region.reading || undefined}
+        style={{"--answer-main": `${region.share ?? 6}fr`, "--answer-support": `${12 - (region.share ?? 6)}fr`} as React.CSSProperties}>
+        {region.items.map(shown)}
+      </section>;
+    }).flat();
+  })() : undefined;
   const unified = <>
     {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
     {[
-      ...ordered,
+      ...(pageContent ?? [...ordered,
       ...(analysis ? [<section key={`analysis:${offset}`} className="reply-editorial-analysis" data-answer-region="analysis"
         data-answer-analysis={reportDetails || undefined} data-analysis-layout={articlePlan?.layout}
         data-answer-surface={reportDetails && articlePlan?.layout !== "cards" ? "card" : undefined}
-        aria-label="详细分析">{articleBody}</section>] : renderedTail),
+        aria-label="详细分析">{articleBody}</section>] : renderedTail)]),
       ...parts.map((part,index)=>blocks.has(index) ? <MovableFigure key={blockKeys[index]} block={index} messageId={messageId}
         part={quarters && plan?.includes(part.title) ? cropChartQuarters(part,quarters) : part} unfinished={unfinished} destinations={destinations} insight={blocks.get(index)?.insight} annotation={blocks.get(index)?.annotation} sharedLegend={sharedLegends.has(index)} scale={sharedScales.get(index)} selectedSeries={sharedSelections.get(index)}/> : null),
     ]}
@@ -645,7 +698,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <div className="reply-result" data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
+  return <div className="reply-result" data-answer-page={activePage?.source} data-answer-page-reason={activePage?.reason} data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}
@@ -751,20 +804,22 @@ export const MessageContent = memo(function MessageContent({
   const assistant = message.role === "云仪";
   const webEvidence = assistant && !pending ? message.detail.web_evidence : undefined;
   const rawBody = snapshot?.body ?? message.body;
+  const answerPage = mainWorkspace ? snapshot?.answer_page ?? message.detail.answer_page : undefined;
   // Preserve the plain-text caveat for copies and non-interactive history. In
   // this view the status itself carries that meaning; component offsets stay intact.
-  const body = webEvidence?.unavailable && !parts.length
+  const body = webEvidence?.unavailable && !parts.length && !answerPage
     ? rawBody.replace(/^部分网页未读到可核对的正文；仅已读取的来源可作为证据。\n\n/, "")
     : rawBody;
   useLayoutEffect(() => {
     if (visible && pending) onGrow();
-  }, [visible, pending, body, parts, plan, shownResources, onGrow]);
+  }, [visible, pending, body, parts, plan, answerPage, shownResources, onGrow]);
   return (
     <>
       <Content
         body={body}
         parts={parts}
         plan={plan}
+        answerPage={answerPage}
         figureEdits={message.detail.figure_layout_edits}
         figureGallery={message.detail.figure_gallery}
         mainWorkspace={mainWorkspace}

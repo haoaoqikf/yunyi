@@ -30,6 +30,8 @@
 
 整页图文分配：设置 `YUNYI_REPORT_BALANCE=1` 后运行 `npm run test:e2e:browser -- visual-workspace`，以同一分支图检查短图注、完整侧栏、独立卡和同一主题内的共享卡，并验证连续正文保持单列。实际模型复测用 `YUNYI_VISUAL_CASE=report-balance-live` 走真实供应商的视觉验收入口，`YUNYI_BALANCE_MODE` 可选 `caption` 或 `cards`。
 
+默认整页回答：将 `YUNYI_DEFAULT_CONTROL` 分别设为 `model`、`fallback`、`mixed`，同时设置 `YUNYI_DEFAULT_PAGE_BASELINE=1`，然后运行 `npm run test:e2e:browser -- visual-workspace`。通过真实核心和构建产物检查同一份离线八节点七连线流程图、七节正文、精确来源、宽窄顺序、重开及无额外请求；另用七个同级主题检查 3/2/1/3 列及卡片身份。设置 `YUNYI_DEFAULT_PAGE_STREAM=1` 运行受控流式场景。以上是 Chromium 搭配隔离输入的验证，不替代真实供应商或 Windows WebView2 验收。
+
 ### 组合验收矩阵
 
 `matrix-data`、`matrix-engineering` 和 `matrix-interaction` 分别覆盖 D、E、I 三组，每组六例。编号用于定位样例和截图，不限制产品可用的组合。用真实对话入口核对持久化后的回答和操作结果。
@@ -92,6 +94,8 @@
 设置 `YUNYI_VISUAL_CASE=discovery-live` 可从生产构建的输入框提交公开研究问题，走真实 DeepSeek、真实公网搜索与取证、精排、SQLite 和发现面板。测试要求卡片证据能和本次探索结果对应，宽窄窗口都能查看，并验证应用发出打开原始来源的宿主请求。真实公网无结果、网络故障或排序未交付证据均不判通过。该用例用 Chromium，宿主请求走测试桥接，不代表 Windows 原生 WebView2 已复测。
 
 `npm run test:e2e:visual:live` 使用真实的 OpenCode Go（`deepseek-v4.1-flash`）、真实核心、生产构建与 Chromium；仅替换桌面宿主传输及测试凭据来源。需要 `OPENCODE_GO_API_KEY`；无密钥直接失败，不回落到假模型。设置 `YUNYI_VISUAL_EVIDENCE` 可在本地保存各题目的截图。天气使用固定预报，不访问天气网站；复利检查滑杆同时改变图形和读数；明确路径场景用两种自然问法读取隔离目录中的随机项目名，并通过工具记录确认真正执行了读取。
+
+默认整页编排真实模型矩阵：设置 `YUNYI_VISUAL_CASE=default-answer-page-live`，再运行 `npm run test:e2e:visual:live`。分别设置 `YUNYI_DEFAULT_MODE=simple|text|rich` 和 `YUNYI_DEFAULT_CASE=0|1|2`，各题从独立会话发出，无布局提示。短答不能生成空布局；纯文字多主题和图文题须由模型同轮给计划，并在实际宽窗出现横向并排。界面记录各区编排来源、首段耗时和请求计数；降级仍显示完整内容，但不计为模型独立编排通过。用 `YUNYI_DEFAULT_EVIDENCE` 指向一个已创建的目录采集宽中窄窗截图。
 
 ## Windows 安装版验收
 
