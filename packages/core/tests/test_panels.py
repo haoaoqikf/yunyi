@@ -912,3 +912,10 @@ def test_html_escape_is_bounded_resource_leaf():
     assert html_keys([part]) == {("12345678-1234-1234-1234-123456789abc",2)}
     assert referenced_html([part],[{"id":"12345678-1234-1234-1234-123456789abc","version":2,"kind":"web"}])
     assert not referenced_html([part],[{"id":"12345678-1234-1234-1234-123456789abc","version":2,"kind":"image"}])
+
+
+def test_html_design_classes_are_not_custom_tags():
+    from yunyi_core.media_nodes import invalid_html_design_tag
+    assert invalid_html_design_tag('<yy-card><yy-button>错误</yy-button></yy-card>') == "yy-card"
+    assert invalid_html_design_tag('<button class="yy-primary">正确</button>') is None
+    assert invalid_html_design_tag('<script>const example = "<yy-card>";</script><!-- <yy-button> -->') is None

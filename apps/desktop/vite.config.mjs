@@ -9,7 +9,7 @@ const moduleId = "virtual:yunyi-protocol";
 export default defineConfig({
   // OpenUI's ESM entries use extensionless imports. Resolve them in Vite in
   // jsdom just as the desktop build does, rather than using bare Node ESM.
-  test: { setupFiles: ["./tests/browser-shims.ts"], server: { deps: { inline: [/@openuidev\/react-ui/] } } },
+  test: { css: { include: [/(?:tokens|artifact)\.css(?:\?raw)?$/] }, setupFiles: ["./tests/browser-shims.ts"], server: { deps: { inline: [/@openuidev\/react-ui/] } } },
   plugins: [
     tailwindcss(),
     {

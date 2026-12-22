@@ -237,3 +237,5 @@ npm run test:e2e:desktop -- delivery
 
 
 HTML 逃生舱验收：`YUNYI_HTML_ESCAPE=1` 下执行 `visual-workspace`，覆盖完整作品登记、旧 inline 标志去重、图表混排、手动启动/停止、CSP 网络阻止、实际三维旋转（软件环境无 WebGL 时使用 CPU 透视投影）、Web Audio 用户启停、展开返回、历史静止。真实模型场景 `YUNYI_VISUAL_CASE=html-escape-live`。设置 `YUNYI_HTML_EVIDENCE` 保存截图。Windows WebView2 原生导航钩子需实际安装验证；Chromium 测试不证明原生进程级隔离。
+
+逃生舱视觉验收场景同时检查共享令牌、透明绘图区、明暗主题同步与 Canvas 重绘，主题切换后同一滑块 DOM 和数值保留；展开预览也使用相同主题，窄窗仍可操作。独立网页不注入逃生舱视觉样式。

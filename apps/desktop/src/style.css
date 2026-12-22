@@ -3256,7 +3256,8 @@ tr.selectable:focus-visible {
 .panel-html[data-html-aspect="landscape"] .panel-html-placeholder { aspect-ratio: 16/9; max-block-size: 18rem; }
 .panel-html[data-html-aspect="square"] .panel-html-placeholder { aspect-ratio: 1; max-block-size: 18rem; }
 .panel-html[data-html-aspect="portrait"] .panel-html-placeholder { aspect-ratio: 3/4; max-block-size: 18rem; }
-.panel-html .visual-reply { inline-size: 100%; max-inline-size: 100%; }
+.panel-html .visual-reply { inline-size: 100%; max-inline-size: 100%; margin-top: 0; border: 0; border-radius: 0; background: transparent; }
+.web-view iframe[data-yunyi-artifact] { border: 0; background: transparent; }
 
 .panel-html .visual-tools:empty { display: none; }
 .panel-html { container-type: inline-size; }

@@ -643,7 +643,11 @@ def test_panel_artifact_is_registered_without_automatic_inline_flag(tmp_path, va
     with harness(tmp_path, vault) as (app, provider):
         provider.steps.extend([
             {"kind":"tool","name":"create_web_artifact","args":{
-                "name":"demo.html","html":"<!doctype html><canvas></canvas>",
+                "name":"invalid.html","html":"<!doctype html><yy-button>不具备原生语义</yy-button>",
+                "inline_visual":True,"for_panel":True,
+            }},
+            {"kind":"tool","name":"create_web_artifact","args":{
+                "name":"demo.html","html":"<!doctype html><canvas></canvas><button class=\"yy-primary\">开始</button>",
                 "inline_visual":True,"for_panel":True,
             }},
             {"kind":"text","text":"已登记演示。"},
@@ -651,4 +655,4 @@ def test_panel_artifact_is_registered_without_automatic_inline_flag(tmp_path, va
         mid=app.handlers["chat.send"](text="做一个交互演示直接嵌进来。")["id"]
         reply=next(m for m in app.handlers["timeline"]()["messages"] if m.get("reply_to")==mid)
         ref,=reply["resources"]
-        assert ref["kind"]=="web" and not ref.get("inline_visual")
+        assert ref["kind"]=="web" and ref["name"]=="demo.html" and not ref.get("inline_visual")

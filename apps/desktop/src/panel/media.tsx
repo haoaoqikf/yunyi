@@ -78,7 +78,7 @@ export function PanelHtml({node}: {node: Extract<PanelNode,{type:"html"}>}) {
       }} aria-label={`展开演示：${node.title}`} data-preview-trigger={resourceKey(resource!)}>{expanded?"已展开":"展开演示"}</Button>}
     </header>
     {node.summary && <p className="panel-text">{node.summary}</p>}
-    {running && canRun && resource?.kind === "web" ? <VisualReply key={attempt} resource={resource}
+    {running && canRun && resource?.kind === "web" ? <VisualReply key={attempt} resource={{...resource,escape_html:true}}
       onOpen={ref=>{setRunning(false);context!.onOpen({...ref,escape_html:true});}} hideExpand /> :
       <div className="panel-html-placeholder">
         {canRun ? <Button variant="primary" type="button" onClick={start}>运行演示</Button> :

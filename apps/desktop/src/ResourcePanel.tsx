@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
 import type { Components } from "react-markdown";
@@ -8,6 +8,7 @@ const Markdown = lazy(() => import("react-markdown"));
 import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import { WebLink } from "./webLink";
+import { artifactAppearance, injectArtifactDesign, observeArtifactAppearance, syncArtifactAppearance } from "./design-system/artifact";
 import { allowUrl, injectViewParams, restrictArtifactHtml, resourceKey, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 import { useVideoPosition } from "./useVideoPosition";
@@ -319,6 +320,18 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand, f
   const fitTimer = useRef<number>(0);
   const waitForBlur = useRef(false);
   const rejectedWidth = useRef(0);
+  const themed = resource.escape_html === true;
+  // Build once per resource/parameter revision, not on appearance changes.
+  // Theme updates go over the narrow visual-only channel and preserve iframe state.
+  const srcDoc = useMemo(() => {
+    if (text === undefined) return undefined;
+    const documentHtml = injectViewParams(text, initialParams, inline);
+    return restrictArtifactHtml(themed ? injectArtifactDesign(documentHtml, artifactAppearance()) : documentHtml);
+  }, [text, initialParams, inline, themed]);
+  useEffect(() => {
+    if (themed) return observeArtifactAppearance(() => frame.current);
+  }, [themed]);
+
   const loseFit = () => {
     rejectedWidth.current = frame.current?.clientWidth ?? 0;
     if (document.activeElement === frame.current) waitForBlur.current = true;
@@ -394,6 +407,7 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand, f
     setSource(!source);
   }
   function loaded() {
+    if (themed) syncArtifactAppearance(frame.current);
     if (!inline || fit !== "checking") return;
     // 没有尺寸回报也不能让不可用的 iframe 一直占据会话。
     fitTimer.current = window.setTimeout(() => {
@@ -425,13 +439,14 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand, f
       ) : (
         <iframe
           ref={frame}
+          data-yunyi-artifact={themed || undefined}
           title={resource.name}
           sandbox="allow-scripts"
           aria-hidden={checking || undefined}
           tabIndex={checking ? -1 : undefined}
           onLoad={loaded}
           style={inline && visualHeight ? { minHeight: visualHeight } : undefined}
-          srcDoc={restrictArtifactHtml(injectViewParams(text, initialParams, inline))}
+          srcDoc={srcDoc}
           referrerPolicy="no-referrer"
           allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; usb 'none'; display-capture 'none'"
         />

@@ -1,0 +1,43 @@
+/* Uses the exact spatial tokens. Only injected into HTML escape-hatch documents. */
+/* A root/body background would recreate an unrelated second page. Creative
+   backgrounds belong to the actual canvas or an inner scene, not the host surface. */
+:root, body { background: transparent !important; }
+body { margin: 0; padding: var(--space-1); color: var(--content-prose); font: var(--text-content-card) var(--font-ui); overflow-wrap: anywhere; }
+*, *::before, *::after { box-sizing: border-box; }
+:where(h1,h2,h3,h4,p,figure) { margin: 0; }
+:where(h1,.yy-title) { font: var(--text-title) var(--font-ui); color: var(--answer-title-ink); font-weight: var(--text-content-weight); }
+:where(h2,h3,h4,.yy-heading) { font: var(--text-content-card-title) var(--font-ui); color: var(--answer-title-ink); font-weight: var(--text-content-weight); }
+.yy-text { font: var(--text-content-card) var(--font-ui); color: var(--content-prose); }
+.yy-muted, .yy-caption { color: var(--muted); font: var(--text-content-caption) var(--font-ui); }
+.yy-metric { color: var(--answer-title-ink); font: var(--text-content-stat) var(--numeric-font); font-weight: var(--text-content-weight); font-variant-numeric: tabular-nums; }
+.yy-accent { color: var(--accent); }
+.yy-positive { color: var(--success); }
+.yy-negative { color: var(--answer-adverse-ink); }
+.yy-warning { color: var(--warning); }
+.yy-stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.yy-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; }
+.yy-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 180px),1fr)); gap: var(--space-4); }
+.yy-grid > *, .yy-row > *, .yy-stack > * { min-width: 0; }
+.yy-card { background: var(--answer-card-material); border: 1px solid var(--answer-card-line); border-radius: var(--figure-radius); padding: var(--space-4); box-shadow: var(--figure-shadow); }
+:where(canvas,svg,img,video) { max-width: 100%; }
+:where(button,input,select,textarea) { font: inherit; color: inherit; max-width: 100%; }
+:where(button,.yy-button) { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--slider-hit-size); padding: var(--space-2) var(--space-3); border: 1px solid var(--control-line); border-radius: var(--radius-1); background: var(--field-surface); color: var(--ink); cursor: pointer; transition: background var(--motion-feedback) var(--ease-ui); }
+:where(button:hover:not(:disabled),.yy-button:hover:not(:disabled)) { background: var(--selected-surface); }
+:where(button:disabled,.yy-button:disabled) { opacity: .65; cursor: default; }
+:where(.yy-primary,.yy-primary:hover:not(:disabled)) { background: var(--action-fill); color: var(--on-accent); border-color: transparent; }
+:where(input:not([type]),input[type="text"],input[type="number"],select,textarea) { background: var(--field-surface); border: 1px solid var(--control-line); border-radius: var(--radius-1); padding: var(--space-2); }
+:where(input[type="range"]) { appearance: none; inline-size: 100%; min-height: var(--slider-hit-size); margin: 0; accent-color: var(--accent); background: transparent; border-radius: var(--radius-1); cursor: pointer; }
+:where(input[type="range"])::-webkit-slider-runnable-track { block-size: var(--slider-track-size); border-radius: var(--radius-1); background: var(--control-line); }
+:where(input[type="range"])::-webkit-slider-thumb { appearance: none; inline-size: var(--slider-thumb-size); block-size: var(--slider-thumb-size); margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size))/2); border: 1px solid var(--accent); border-radius: 50%; background: var(--field-surface); box-shadow: var(--field-shadow); }
+:where(input[type="range"])::-moz-range-track { block-size: var(--slider-track-size); border-radius: var(--radius-1); background: var(--control-line); }
+:where(input[type="range"])::-moz-range-thumb { inline-size: var(--slider-thumb-size); block-size: var(--slider-thumb-size); border: 1px solid var(--accent); border-radius: 50%; background: var(--field-surface); }
+:where(button,input,select,textarea,a,[tabindex]):focus-visible { outline: 2px solid var(--composer-focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  :where(button,.yy-button) { transition: none; }
+}
+@media (forced-colors: active) {
+  .yy-card { border-color: ButtonText; }
+  :where(input[type="range"]) { appearance: auto; }
+  :where(input[type="range"])::-webkit-slider-thumb { appearance: auto; }
+  :where(.yy-primary,.yy-primary:hover:not(:disabled)) { background: Highlight; color: HighlightText; border-color: ButtonText; }
+}
