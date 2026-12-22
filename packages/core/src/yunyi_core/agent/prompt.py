@@ -4,6 +4,7 @@ import re
 
 from ..media_nodes import MEDIA_GUIDANCE, HTML_GUIDANCE
 from ..text_style import TEXT_STYLE_GUIDANCE
+from ..panel_controls import EXAMPLE_GUIDANCE as NATIVE_CONTROL_GUIDANCE
 
 _VISUAL_INTENT = re.compile(
     r"可视化|交互(?:式)?(?:演示|图|动画|网页)|形象(?:地|的|一点|化)|可操作的图|"
@@ -196,12 +197,18 @@ _NO_PANEL_CONTROLS = re.compile(
 _PANEL_CONTROLS_INQUIRY = re.compile(r"(?:什么是|介绍一下)(?:滑[块杆条]|联动控件)|滑[块杆条](?:是什么意思|有什么用)")
 
 
+_NEW_CONTROL_REQUEST = re.compile(
+    r"(?:生成|制作|设计|创建|提供|添加|加上|加个|用|通过|支持)\s*(?:一个|一组|一套|可交互的|可操作的)?\s*(?:文本输入框|输入框|多选框|多选控件|日期选择器|时间选择器|区间滑块|区间选择|提交按钮|交互表单|表单)"
+    r"|(?:多选|下拉选择|日期选择|区间滑块|文本输入)(?:筛选|过滤|控件|联动)"
+)
+
+
 def requests_panel_controls(text):
     if _EXPLICIT_WEB.search(_NO_WEB.sub("", text)) or _PANEL_CONTROLS_INQUIRY.search(text):
         return False
     if re.search(r"(?:仅|只)(?:用|需|要|给)?(?:文字|文本)|(?:不要|不用|无需|别)\s*(?:做|用|给|生成)?\s*(?:交互|面板)", text):
         return False
-    return bool(_PANEL_CONTROL_REQUEST.search(_NO_PANEL_CONTROLS.sub("", text)))
+    return bool(_PANEL_CONTROL_REQUEST.search(_NO_PANEL_CONTROLS.sub("", text)) or _NEW_CONTROL_REQUEST.search(re.sub(r"(?:不要|不用|无需|别)[^，。！？；\n]*", "", text)))
 
 
 def continues_panel_series(text):
@@ -223,7 +230,7 @@ def typed_visual_kind(text):
     # A data sentence such as "分别为 17、26、28" is not a request
     # for several independent visualizations.
     lookup = re.sub(r"分别(?:为|是|等于)\s*[-+￥¥]?\s*(?=\d)", "", lookup)
-    if (_PANEL_REQUEST.search(text) or _FLOW_CONTROLS.search(text)
+    if (_PANEL_REQUEST.search(text) or _FLOW_CONTROLS.search(text) or requests_panel_controls(text)
         or _EXPLICIT_WEB.search(_NO_WEB.sub("", lookup))
         or re.search(r"(?:先|帮我|请)查(?:询|找|看)|联网|上网|实际检索|读取文件|当前目录|执行命令|生成.*(?:JSON|源码)|"
                      r"分别|多张|连续(?:数值)?轴|数值横轴|不要.{0,4}(?:流程图|表格)", lookup)):
@@ -320,10 +327,10 @@ PANEL_CONTROLS = (
     '解释机制时先说清机制，在面板开场组合关键读数、短文和控件（例如 group.surface=light），再用图解释；长文不挤进窄列。'
     '在同一输入范围内图表和指标共用相同公式及单位，年限滑块绑定 years 时，每条年度序列的结尾写 to={"expr":"years"}，不用固定的默认年数或最大年数。'
     '以下例子只说明字段，不规定实际版式和数据。'
-    '输入的 kind 必须是 number，滑块用 bind 引用该状态。'
+    '普通滑块的 kind 必须是 number，滑块用 bind 引用该状态。其它互动控件使用对应已登记状态类型。'
     '不要添加未登记字段；纵轴标签在 y，数列在 series 内的 values。'
     'to 用数字或 {"expr":"状态名"}，不写裸变量字符串。'
-    '完整结构示例：'
+    + NATIVE_CONTROL_GUIDANCE + '完整结构示例：'
     '{"body":"调整输入会改变结果。","component":{"type":"panel","title":"结果演示",'
     '"state":[{"name":"factor","kind":"number","label":"输入","min":1,"max":10,"step":1,"default":3}],'
     '"computed":[],"layout":{"type":"vstack","children":['

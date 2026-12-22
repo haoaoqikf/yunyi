@@ -81,7 +81,7 @@ from .visual_delivery import (
 )
 from .prompt import (
     COMPACT_TOOLS, PANEL_ARCHITECTURE_FLOW, PANEL_COMPARISON, PANEL_CONTROLS, PANEL_FOCUS, TOOLS, VISUAL_FOCUS, WEB_TOOLS,
-    asks_for_missing_panel, continues_panel_series, external_data_forbidden, named_visual_guidance, requested_native_visuals, requests_visual_delivery,
+    asks_for_missing_panel, continues_panel_series, external_data_forbidden, named_visual_guidance, requested_native_visuals, requests_visual_delivery, requests_panel_controls,
     wants_native_panel, typed_calculation_kind, typed_visual_kind, wants_visual, web_generation_forbidden,
 )
 
@@ -480,7 +480,7 @@ class Runtime:
             return any(word in requested and not any(
                 f"{prefix}{word}" in requested for prefix in ("不要", "无需", "不用")
             ) for word in words)
-        has_controls = wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
+        has_controls = requests_panel_controls(requested) or wants(("滑杆", "滑块", "滑条", "调参数", "联动"))
         has_controls = has_controls or panel_series_followup or bool(panel_followup and panel_followup["interactive"])
         targets = requested_native_visuals(requested)
         if not targets and panel_followup:
@@ -591,6 +591,11 @@ class Runtime:
                 + ("\n整页计划作为同一个面板 JSON 的 answer_page 字段提交（紧接 body），不要另写 HTML 注释。"
                    "v1 指首个已交付面板，tail 承载其余同级 ## 文字节，简单单面板可省略额外说明。"
                    if native_panel else "")
+                + ("\n此轮必须保留用户明确请求的每个交互原语。直接输出裸 JSON {body,component}；"
+                   "带 state 的动态面板不能通过静态 deliver_visual 工具交付，禁止改成 HTML。"
+                   "输入节点只写 type/bind/可选外观；日期 mode=date、日期时间 mode=datetime、日期区间 mode=range，"
+                   "按钮只写 type/label/action/可选外观。核对 layout.children 中每个要求的节点实际存在。"
+                   if native_panel and requests_panel_controls(requested) else "")
                 + self._web_research_instructions(requested, compact, inquiry, small_window)
                 + ("\n本轮只用本轮或已有登记数据，不搜索、不抓取公开网页，也不要用终端联网。" if no_external else "")
                 + ("\n用户指定了用于统计的公开接口。真实读取后，若请求是该数据的独立计算，"
@@ -623,9 +628,16 @@ class Runtime:
             kinds = (
                 ("chart", ("折线图", "曲线", "柱状图", "散点图", "瀑布图", "漏斗图", "桑基图", "关系图", "热力图", "箱线图")),
                 ("slider", ("滑杆", "滑块", "滑条")),
+                ("range", ("区间滑块", "区间滑杆", "双端滑块")),
+                ("input", ("文本输入框", "文本输入控件")),
+                ("multi", ("多选控件", "多选框")),
+                ("date", ("日期选择器", "时间选择器")),
+                ("button", ("提交按钮",)),
                 ("diagram", ("流程图", "时序图", "状态图", "架构图", "甘特图", "ER 图", "ER图")),
             )
             required = {kind for kind, words in kinds if native_panel and wants(words)}
+            if "range" in required and not re.search(r"(?<!区间)(?<!双端)滑[杆块条]", requested):
+                required.discard("slider")
             if panel_followup and panel_followup["interactive"]:
                 required.add("slider")
             if panel_series_followup:

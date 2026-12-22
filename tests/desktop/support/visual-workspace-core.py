@@ -319,6 +319,12 @@ def batch_response(request):
         matching = next((i for i in reversed(range(len(messages))) if messages[i].get("role") == "user"), None)
         if matching is not None:
             request_text = str(messages[matching].get("content", ""))
+            if "请根据当前面板选定的条件和参数继续分析。" in request_text:
+                assert re.search(r'"companies"\s*:\s*\[1\]', request_text), "missing filtered focus"
+                return {"kind":"text","text":"已收到当前选定的条件。"}
+            if "交互组件隔离验收" in request_text:
+                from native_controls_fixture import panel
+                return {"kind":"text","text":json.dumps({"body":"离线样例：调整条件即可筛选。","component":panel()},ensure_ascii=False)}
             if "HTML逃生舱隔离验收" in request_text:
                 return html_escape_step(messages, matching)
             if "原生媒体组合验收" in request_text:

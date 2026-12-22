@@ -27,3 +27,10 @@ export function CheckField({ children, ...props }: CheckProps) {
     <span>{children}</span>
   </label>;
 }
+
+export function TextInput({className,tone="surface",...props}: ComponentPropsWithRef<"input"> & {tone?: Tone}) {
+  return <input data-slot="input" {...props} className={["ds-native-field",className].filter(Boolean).join(" ")} data-tone={tone}/>;
+}
+export function TextArea({className,...props}: ComponentPropsWithRef<"textarea">) {
+  return <textarea data-slot="textarea" {...props} className={["ds-native-field",className].filter(Boolean).join(" ")} />;
+}

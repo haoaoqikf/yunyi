@@ -6,7 +6,8 @@ import { useContext, useEffect, useMemo, useRef } from "react";
 import type { Panel, PanelFocus, PanelNode } from "./client";
 import { evaluate } from "./panel/expr";
 import { PanelExpandContext, panelKey } from "./panel/expand";
-import { usePanelFocus } from "./panel/focus";
+import { PanelActionContext, usePanelFocus } from "./panel/focus";
+import { describeInput } from "./panel/controls";
 import { formatValue } from "./panel/format";
 import { DiagramProgress, FigureTitleContext, FigurePreviewContext } from "./panel/figureActions";
 import { PanelLayout } from "./openui/PanelLayout";
@@ -42,13 +43,13 @@ function selectedNode(root: PanelNode, path: string): PanelNode | undefined {
 
 function buildLabel(
   part: Panel,
-  values: Record<string, number | boolean>,
+  values: import("./panel/runtime").PanelValues,
   selection: PanelSelection | null,
 ) {
   const pieces = part.state.slice(0, 3).map((declaration) => {
     const unit =
       declaration.unit && !declaration.format ? ` ${declaration.unit}` : "";
-    return `${declaration.label} ${formatValue(values[declaration.name], declaration.format)}${unit}`;
+    return `${declaration.label} ${describeInput(declaration, values[declaration.name])}${unit}`;
   });
   const suffix = selection ? `（已选 ${selection.label}）` : "";
   return `${part.title}${pieces.length ? "：" + pieces.join("、") : ""}${suffix}`.slice(0, 240);
@@ -87,6 +88,16 @@ function PanelShell({ part, messageId, block, publishFocus = true, preview = fal
     () => buildLabel(part, values, selection),
     [part, values, selection],
   );
+  function action(kind: "apply" | "submit") {
+    if (!publishFocus || !focus || messageId === undefined || messageId <= 0 || inProgress) return false;
+    const next: PanelFocus = {
+      message:messageId, block, title:part.title,state:values,metrics,label,
+      selection:selection ? {path:selection.path,label:selection.label} : undefined,
+    };
+    if(kind==="submit") return focus.prepare?.(next) ?? false;
+    focus.publish(next);
+    return true;
+  }
   useEffect(() => {
     if (!publishFocus || focus === null || messageId === undefined || messageId <= 0) return;
     if (handledInteraction.current === interaction.id || interaction.focusRevision !== focus.revision()) return;
@@ -135,7 +146,7 @@ function PanelShell({ part, messageId, block, publishFocus = true, preview = fal
             </Button>}
           </div>
         </header>}
-        <div className="panel-body"><PanelLayout root={part.layout} /></div>
+        <PanelActionContext.Provider value={action}><div className="panel-body"><PanelLayout root={part.layout} /></div></PanelActionContext.Provider>
         {selection && selectedNode(part.layout, selection.path)?.type !== "chart" && (
           <p className="panel-selection" aria-live="polite">
             已选：{selection.label}

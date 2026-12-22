@@ -62,7 +62,7 @@ class SafeDiagnostics(logging.Handler):
             print("DISCOVERY_LIVE " + record.getMessage(), file=sys.stderr, flush=True)
         if record.name == "yunyi_core.panel_output":
             message = record.getMessage()
-            if re.fullmatch(r"native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+", message):
+            if re.fullmatch(r"native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind|range|input|multi|date|button|metric),?){1,12} text=\d+", message):
                 print("VISUAL_PANEL " + message, file=sys.stderr, flush=True)
         if record.name == "yunyi_core.agent.visual_delivery" and re.fullmatch(
             r"chart batch retry missing=\d+ invalid=\d+ accepted=\d+", record.getMessage(),
@@ -467,7 +467,7 @@ if __name__ == "__main__":
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},
             })
-    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live", "media-nodes-live", "html-escape-live"):
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live", "media-nodes-live", "html-escape-live", "native-controls-live"):
         # This scenario asks a real model about synthetic local inputs only.
         # Keep the background RSS/search jobs out of this focused acceptance run.
         import importlib

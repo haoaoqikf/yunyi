@@ -239,3 +239,8 @@ npm run test:e2e:desktop -- delivery
 HTML 逃生舱验收：`YUNYI_HTML_ESCAPE=1` 下执行 `visual-workspace`，覆盖完整作品登记、旧 inline 标志去重、图表混排、手动启动/停止、CSP 网络阻止、实际三维旋转（软件环境无 WebGL 时使用 CPU 透视投影）、Web Audio 用户启停、展开返回、历史静止。真实模型场景 `YUNYI_VISUAL_CASE=html-escape-live`。设置 `YUNYI_HTML_EVIDENCE` 保存截图。Windows WebView2 原生导航钩子需实际安装验证；Chromium 测试不证明原生进程级隔离。
 
 逃生舱视觉验收场景同时检查共享令牌、透明绘图区、明暗主题同步与 Canvas 重绘，主题切换后同一滑块 DOM 和数值保留；展开预览也使用相同主题，窄窗仍可操作。独立网页不注入逃生舱视觉样式。
+
+
+### 原生交互扩展
+
+`YUNYI_NATIVE_CONTROLS=1 node tests/desktop/support/delivery-browser.cjs visual-workspace` 验证隔离真实核心的文本、多选、日期区间、双端滑杆、提交、单选/开关外观、图表数据明细与表格联动、空态、宽窄窗及原有数值计算。真实供应商场景 `YUNYI_VISUAL_CASE=native-controls-live` 使用虚构数据，无需外部资料；Windows WebView2 单独核对日期输入、双端滑杆、输入法、焦点与主题。

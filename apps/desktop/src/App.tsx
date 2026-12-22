@@ -235,9 +235,11 @@ export default function App() {
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
   const panelFocusRevision = useRef(0);
+  const preparePanelAction = useRef<(next: PanelFocus) => boolean>(()=>false);
   const panelFocusPublisher = useMemo(() => ({
     publish: setPanelFocus,
     revision: () => panelFocusRevision.current,
+    prepare: (next: PanelFocus) => preparePanelAction.current(next),
   }), []);
   function clearPanelFocus() {
     panelFocusRevision.current++;
@@ -1559,6 +1561,20 @@ export default function App() {
     setVisiblePane("preview");
     contentHost.changeLayout(edit);
   }
+
+  preparePanelAction.current = (next: PanelFocus) => {
+    if (input.trim() || drafts.length || focus || decisionPending || !online || activeAction.current) {
+      setNotice("请先完成当前输入或待确认事项，再提交面板参数。");
+      return false;
+    }
+    composerRevision.current++;
+    panelFocusRevision.current++;
+    setPanelFocus(next);
+    setInput("请根据当前面板选定的条件和参数继续分析。");
+    setNotice("面板参数已准备好，确认后发送。");
+    editor.current?.focus();
+    return true;
+  };
 
   function submit(skipChartStyle = false) {
     if (inputTooLarge || missingDrafts.length || filesReading || fileReadInProgress.current) return;

@@ -86,17 +86,27 @@ export interface PanelOption {
   value: number;
   label: string;
 }
+export type PanelInputValue = number | boolean | string | number[] | string[];
+export interface PanelFilter {
+  bind: string;
+  target: "series" | "category" | "column";
+  column?: number;
+}
 export interface PanelStateDecl {
   name: string;
-  kind: "number" | "boolean" | "select";
+  kind: "number" | "boolean" | "select" | "text" | "multi" | "date" | "range";
   label: string;
-  default: number | boolean;
-  min?: number;
-  max?: number;
+  default: PanelInputValue;
+  min?: number | string;
+  max?: number | string;
   step?: number;
   unit?: string;
   format?: PanelFormat;
   options?: PanelOption[];
+  mode?: "date" | "datetime" | "range";
+  maxLength?: number;
+  placeholder?: string;
+  required?: boolean;
 }
 export interface PanelComputed {
   name: string;
@@ -135,6 +145,11 @@ export interface PanelTimelineItem {
   detail?: string;
 }
 
+export interface PanelControlStyle {
+  size?: "sm" | "md" | "lg";
+  tone?: "neutral" | "accent";
+  orientation?: "horizontal" | "vertical";
+}
 export type PanelNode =
   | DiagramNode
   | { type: "disclosure"; items: { label: string; detail: string }[] }
@@ -143,7 +158,7 @@ export type PanelNode =
   | { type: "grid"; children: PanelNode[]; columns?: number }
   | { type: "divider" }
   | { type: "group"; title: string; surface?: "open" | "light" | "card"; children: PanelNode[] }
-  | ({ type: "text"; text: string; tone?: TextTone | "body" | "strong" } & Omit<TextStyle, "tone">)
+  | ({ type: "text"; text: string; bind?: string; tone?: TextTone | "body" | "strong" } & Omit<TextStyle, "tone">)
   | { type: "image"; resource: string; alt: string; caption?: string; size?: "sm" | "md" | "lg" | "full"; aspect?: "auto" | "square" | "landscape" | "portrait"; fit?: "contain" | "cover" }
   | { type: "html"; resource: string; title: string; summary?: string; mode?: "interactive" | "3d" | "audio"; size?: "md" | "lg" | "full"; aspect?: "auto" | "square" | "landscape" | "portrait" }
   | { type: "icon"; name: ContentIconName; label?: string; size?: "xs" | "sm" | "md" | "lg" | "xl"; tone?: "neutral" | "muted" | "accent" | "positive" | "negative" | "warning" }
@@ -181,6 +196,7 @@ export type PanelNode =
       columns: string[];
       rows: string[][];
       select?: "row";
+      filters?: PanelFilter[];
     }
   | {
       type: "chart";
@@ -199,11 +215,17 @@ export type PanelNode =
       categories?: string[];
       series: PanelSeries[];
       select?: "point" | "series";
+      filters?: PanelFilter[];
     }
-  | { type: "slider"; bind: string }
-  | { type: "number"; bind: string }
-  | { type: "select"; bind: string }
-  | { type: "toggle"; bind: string };
+  | ({ type: "slider"; bind: string } & PanelControlStyle)
+  | ({ type: "number"; bind: string } & PanelControlStyle)
+  | ({ type: "select"; bind: string; variant?: "dropdown" | "radio" | "segmented" } & PanelControlStyle)
+  | ({ type: "toggle"; bind: string; variant?: "switch" | "checkbox" } & PanelControlStyle)
+  | ({ type: "input"; bind: string; variant?: "line" | "multiline" } & PanelControlStyle)
+  | ({ type: "multi"; bind: string } & PanelControlStyle)
+  | ({ type: "date"; bind: string } & PanelControlStyle)
+  | ({ type: "range"; bind: string } & PanelControlStyle)
+  | ({ type: "button"; label: string; action: "reset" | "apply" | "submit"; variant?: "default" | "primary" | "quiet" } & PanelControlStyle);
 
 export interface Panel {
   type: "panel";
@@ -221,7 +243,7 @@ export interface PanelFocus {
   message: number;
   block?: number;
   title: string;
-  state: Record<string, number | boolean>;
+  state: Record<string, PanelInputValue>;
   metrics: { label: string; text: string }[];
   selection?: { path: string; label: string };
   period?: {year: string; years?: number};

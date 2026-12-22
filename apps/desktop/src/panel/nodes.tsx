@@ -2,8 +2,10 @@
 
 import { lazy, Suspense, useEffect, useState } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
-import { NumberInput, Select } from "../design-system/components/FormControls";
+import { CheckField, NumberInput, Select } from "../design-system/components/FormControls";
 import { ToggleInput, Disclosures } from "../design-system/components/PanelControls";
+import { ChoiceGroup, ExtendedControl, ControlButton } from "./ControlNode";
+import { filterRows, filterChart, describeInput } from "./controls";
 import { PanelImage, PanelHtml } from "./media";
 import { ContentIcon } from "../design-system/icons/ContentIcon";
 import { Icon } from "../design-system/icons/Icon";
@@ -26,8 +28,8 @@ type BoundNode = Extract<
 >;
 
 function inRange(value: number, decl: PanelStateDecl) {
-  if (decl.min !== undefined && value < decl.min) return false;
-  if (decl.max !== undefined && value > decl.max) return false;
+  if (typeof decl.min === "number" && value < decl.min) return false;
+  if (typeof decl.max === "number" && value > decl.max) return false;
   return true;
 }
 
@@ -54,8 +56,8 @@ function NumberField({
         <NumberInput
           aria-label={decl.label}
           value={draft}
-          min={decl.min}
-          max={decl.max}
+          min={typeof decl.min==="number"?decl.min:undefined}
+          max={typeof decl.max==="number"?decl.max:undefined}
           step={decl.step ?? "any"}
           aria-invalid={invalid}
           onChange={(event) => {
@@ -87,10 +89,12 @@ function BoundInput({ node }: { node: BoundNode }) {
   if (!decl) return null;
   const value = values[decl.name];
   if (node.type === "toggle") {
+    if (node.variant==="checkbox") return <CheckField checked={value===true} onChange={e=>set(decl.name,e.currentTarget.checked)}>{decl.label}</CheckField>;
     return <ToggleInput label={decl.label} checked={value === true} change={(next) => set(decl.name, next)} />;
   }
   const number = typeof value === "number" ? value : 0;
   if (node.type === "select") {
+    if(node.variant==="radio"||node.variant==="segmented")return <ChoiceGroup decl={decl} value={number} variant={node.variant} change={v=>set(decl.name,v)}/>;
     return <label className="panel-input">
       <span className="panel-input-label">{decl.label}</span>
       <Select value={number} onChange={event => set(decl.name, Number(event.currentTarget.value))}>
@@ -101,8 +105,8 @@ function BoundInput({ node }: { node: BoundNode }) {
   if (node.type === "number") {
     return <NumberField decl={decl} value={number} change={(next) => set(decl.name, next)} />;
   }
-  const minimum = decl.min ?? 0;
-  const maximum = decl.max ?? 100;
+  const minimum = typeof decl.min==="number"?decl.min:0;
+  const maximum = typeof decl.max==="number"?decl.max:100;
   return (
     <div className="panel-input">
       <span className="panel-input-label">
@@ -157,11 +161,15 @@ export type PanelLeafNode = Exclude<PanelNode, { children: PanelNode[] }>;
 
 export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string }) {
   const { select, selection } = useSelection();
+  const {panel,values} = usePanel();
   switch (node.type) {
     case "divider":
       return <hr className="panel-divider" />;
     case "text": {
       const style = textStyleAttributes(node);
+      const declaration = node.bind ? panel.state.find(d=>d.name===node.bind) : undefined;
+      const bound = declaration ? values[declaration.name] : undefined;
+      const text = node.text + (declaration ? (declaration.kind==="text" && typeof bound==="string" ? bound : describeInput(declaration,bound)) : "");
       const role = style["data-text-role"] ?? "body";
       const tone = style["data-ink-tone"];
       const indicator = tone === "warning" || tone === "positive" ? tone : undefined;
@@ -169,7 +177,7 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
       return (
         <Element className="panel-text" {...style} data-text-role={role} data-tone={node.tone ?? "body"}>
           {indicator && <Icon name={indicator} size="small" />}
-          <span>{tone === "warning" && <span className="sr-only">注意：</span>}{role === "metric" ? <ContentMeasure text={node.text} /> : node.text}</span>
+          <span>{tone === "warning" && <span className="sr-only">注意：</span>}{role === "metric" ? <ContentMeasure text={text} /> : text}</span>
         </Element>
       );
     }
@@ -228,14 +236,15 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
       return <Disclosures items={node.items} />;
     case "matrix":
       return <MatrixView node={node} />;
-    case "table":
+    case "table": {
+      const rows=filterRows(node,values,panel.state);
       return (
         <div className="panel-table">
         {path && node.title && <h4 className="panel-table-title">{node.title}</h4>}
         <SortableTable
           label={node.title ?? "面板表格"}
           columns={node.columns}
-          rows={node.rows}
+          rows={rows}
           onSelect={
             node.select === "row"
               ? (row) =>
@@ -246,15 +255,22 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
               : undefined
           }
         />
+        {!rows.length&&<p className="panel-filter-empty" role="status">没有符合当前条件的数据</p>}
         </div>
-      );
-    case "chart":
-      return <Suspense fallback={<p className="panel-note">正在加载图表…</p>}><PanelChartNode node={node} path={path} /></Suspense>;
+      );}
+    case "chart": {
+      const chart=filterChart(node,values,panel.state);
+      return chart ? <Suspense fallback={<p className="panel-note">正在加载图表…</p>}><PanelChartNode node={chart} path={path} /></Suspense>
+        : <div className="panel-filter-empty" role="status">{node.title && <strong>{node.title}：</strong>}没有符合当前条件的数据</div>;
+    }
+    case "input": case "multi": case "date": case "range":
+      return <div className="panel-control-frame" data-control-size={node.size} data-control-tone={node.tone} data-control-orientation={node.orientation}><ExtendedControl node={node}/></div>;
+    case "button": return <div className="panel-control-frame" data-control-size={node.size} data-control-tone={node.tone}><ControlButton node={node}/></div>;
     case "slider":
     case "number":
     case "select":
     case "toggle":
-      return <BoundInput node={node} />;
+      return <div className="panel-control-frame" data-control-size={node.size} data-control-tone={node.tone} data-control-orientation={node.orientation}><BoundInput node={node} /></div>;
     default:
       return null;
   }

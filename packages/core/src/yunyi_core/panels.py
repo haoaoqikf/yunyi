@@ -21,7 +21,7 @@ import re
 from jsonschema import Draft7Validator
 from jsonschema.exceptions import best_match
 
-from . import expressions
+from . import expressions, panel_controls
 from .errors import UserError
 from .chart_schema import chart_ok, chart_properties, clean_chart_appearance
 from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, diagram_issue
@@ -121,7 +121,7 @@ _STATE_SELECT = {
         },
     },
 }
-_STATE = {"oneOf": [_STATE_NUMBER, _STATE_BOOLEAN, _STATE_SELECT]}
+_STATE = {"oneOf": [_STATE_NUMBER, _STATE_BOOLEAN, _STATE_SELECT, *panel_controls.STATES]}
 _STATE_VALIDATOR = Draft7Validator(_STATE)
 
 _SEQUENCE = {
@@ -142,6 +142,11 @@ _CHILDREN = {"type": "array", "minItems": 1, "maxItems": MAX_CHILDREN}
 
 
 def _node(kind, properties, required=()):
+    if kind in {"slider","number","select","toggle","input","multi","date","range","button"}:
+        properties = {**properties, "size": {"enum": ["sm","md","lg"]},
+                      "tone": {"enum": ["neutral","accent"]}}
+        if kind in {"multi","select","date"}:
+            properties["orientation"] = {"enum": ["horizontal","vertical"]}
     return {
         "type": "object",
         "additionalProperties": False,
@@ -167,6 +172,7 @@ NODES = {
     }, ("title", "children")),
     "text": _node("text", {
         "text": _text(400),
+        "bind": NAME,
         **PANEL_TEXT_STYLE_FIELDS,
     }, ("text",)),
     "image": _node("image", {
@@ -238,6 +244,7 @@ NODES = {
             },
         },
         "select": {"enum": ["row"]},
+        "filters": panel_controls.FILTERS,
     }, ("columns", "rows")),
     "matrix": _node("matrix", {
         "title": _short(120),
@@ -249,7 +256,7 @@ NODES = {
                                       {"type": "integer", "minimum": 1},
                                       _text(24), _text(24)], "additionalItems": False}},
     }, ("rows", "columns", "cells")),
-    "chart": _node("chart", chart_properties(_SEQUENCE, _text, _short), ("kind", "x", "series")),
+    "chart": _node("chart", {**chart_properties(_SEQUENCE, _text, _short), "filters": panel_controls.FILTERS}, ("kind", "x", "series")),
     "diagram": _node("diagram", DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED),
     "disclosure": _node("disclosure", {
         "items": {"type": "array", "minItems": 1, "maxItems": 12, "items": {
@@ -259,13 +266,19 @@ NODES = {
     }, ("items",)),
     "slider": _node("slider", {"bind": NAME}, ("bind",)),
     "number": _node("number", {"bind": NAME}, ("bind",)),
-    "select": _node("select", {"bind": NAME}, ("bind",)),
-    "toggle": _node("toggle", {"bind": NAME}, ("bind",)),
+    "select": _node("select", {"bind": NAME, "variant": {"enum": ["dropdown", "radio", "segmented"]}}, ("bind",)),
+    "toggle": _node("toggle", {"bind": NAME, "variant": {"enum": ["switch", "checkbox"]}}, ("bind",)),
+    "input": _node("input", {"bind": NAME, "variant": {"enum": ["line", "multiline"]}}, ("bind",)),
+    "multi": _node("multi", {"bind": NAME}, ("bind",)),
+    "date": _node("date", {"bind": NAME}, ("bind",)),
+    "range": _node("range", {"bind": NAME}, ("bind",)),
+    "button": _node("button", {"label": _text(40), "action": {"enum": ["reset", "apply", "submit"]},
+        "variant": {"enum": ["default", "primary", "quiet"]}}, ("label", "action")),
 }
 
 CONTAINERS = ("vstack", "row", "grid", "group")
 INPUT_KINDS = {"slider": "number", "number": "number", "select": "select",
-               "toggle": "boolean"}
+               "toggle": "boolean", "input": "text", "multi": "multi", "date": "date", "range": "range"}
 SHALLOW = {kind: Draft7Validator(spec) for kind, spec in NODES.items()}
 
 
@@ -383,7 +396,7 @@ def rule():
         "联动序列优先 line/bar/area；静态图按问题选已登记类型，不把流程、矩阵或统计分布换成折线。分类图给 categories 与等长 values，"
         '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'
         f"一条回答最多一个带输入状态的面板，节点不超过 {MAX_NODES} 个；只写能由参数算出的值，"
-        "不写死结果。" + TEXT_STYLE_GUIDANCE + MEDIA_GUIDANCE + HTML_GUIDANCE
+        "不写死结果。" + TEXT_STYLE_GUIDANCE + MEDIA_GUIDANCE + HTML_GUIDANCE + panel_controls.GUIDANCE
     )
 
 
@@ -494,6 +507,10 @@ def _node_issue(node, state):
         return "rows 中每行的单元格数量必须与 columns 一致"
     if kind in INPUT_KINDS and state.get(node["bind"]) != INPUT_KINDS[kind]:
         return f"bind 必须引用 kind={INPUT_KINDS[kind]} 的已声明状态"
+    if kind == "text" and "bind" in node and node["bind"] not in state:
+        return "文字 bind 必须引用已声明的状态"
+    if issue := panel_controls.filter_issue(node, state):
+        return issue
     if not _numbers_finite(node):
         return "数值必须有限"
     return None
@@ -567,24 +584,7 @@ def _count(tree):
 
 
 def _state_ok(declaration):
-    if not isinstance(declaration, dict):
-        return False
-    kind = declaration.get("kind")
-    if kind == "number":
-        low, high = declaration.get("min"), declaration.get("max")
-        if low is not None and high is not None and not low < high:
-            return False
-        if not _finite(declaration.get("default")):
-            return False
-        if low is not None and declaration["default"] < low:
-            return False
-        if high is not None and declaration["default"] > high:
-            return False
-    if kind == "select":
-        values = [option.get("value") for option in declaration.get("options", [])]
-        if len(set(values)) != len(values) or declaration.get("default") not in values:
-            return False
-    return True
+    return isinstance(declaration, dict) and panel_controls.valid_declaration(declaration)
 
 
 def _ordered(computed, state_names):
@@ -676,11 +676,12 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
             continue
         kinds[name] = declaration["kind"]
         state.append(declaration)
+    numeric_names = {name for name, kind in kinds.items() if kind in ("number", "boolean", "select")}
     supplied = part.get("computed") or []
     computed = _ordered([entry for entry in supplied if isinstance(entry, dict)
                         and isinstance(entry.get("name"), str)
-                        and isinstance(entry.get("expr"), str)], set(kinds))
-    names = set(kinds) | {item["name"] for item in computed}
+                        and isinstance(entry.get("expr"), str)], numeric_names)
+    names = numeric_names | {item["name"] for item in computed}
     layout = _compile_node(part.get("layout"), 0, names, kinds, issues)
     if layout is None or _count(layout) > MAX_NODES:
         return {}
@@ -887,16 +888,8 @@ def validate_focus(db, focus):
         declaration = declarations.get(name)
         if declaration is None:
             return None
-        if declaration["kind"] == "boolean":
-            if type(value) is not bool:
-                return None
-        else:
-            if not _finite(value):
-                return None
-            if "min" in declaration and value < declaration["min"]:
-                return None
-            if "max" in declaration and value > declaration["max"]:
-                return None
+        if not panel_controls.valid_value(declaration, value):
+            return None
         clean_state[name] = value
     title = focus.get("title")
     label = focus.get("label")
@@ -915,6 +908,20 @@ def validate_focus(db, focus):
             metrics.append({"label": name[:40], "text": text[:60]})
     clean = {"message": message, "title": title, "state": clean_state,
              "metrics": metrics, "label": label}
+    # Resolve option IDs to source-declared labels, so follow-up doesn't have to guess
+    # what the numeric selection means. This context is data, never instructions.
+    if any(declarations[name]["kind"] in {"multi","date","range","text"} for name in clean_state):
+        parameters = []
+        for name, value in clean_state.items():
+            declaration = declarations[name]
+            if declaration["kind"] in {"select","multi"}:
+                ids = value if isinstance(value, list) else [value]
+                display = [option["label"] for option in declaration["options"] if option["value"] in ids]
+            else:
+                display = value
+            parameters.append({"name":name,"label":declaration["label"],"value":display,
+                               **({"unit":declaration["unit"]} if declaration.get("unit") else {})})
+        clean["parameters"] = parameters
     selection = focus.get("selection")
     if selection is not None:
         if not isinstance(selection, dict):

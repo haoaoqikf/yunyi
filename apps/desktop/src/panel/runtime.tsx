@@ -9,12 +9,13 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { Panel, PanelStateDecl, PanelValue } from "../client";
+import type { Panel, PanelStateDecl, PanelValue, PanelInputValue } from "../client";
+import { sameInput, validInput } from "./controls";
 import { evaluate } from "./expr";
 import { usePanelFocus } from "./focus";
 import type { PanelSelection } from "./selection";
 
-export type PanelValues = Record<string, number | boolean>;
+export type PanelValues = Record<string, PanelInputValue>;
 export type PanelScope = Record<string, number | boolean | null>;
 
 interface ChartReadoutStore {
@@ -33,7 +34,7 @@ export interface PanelRuntime {
   scope: PanelScope;
   changed: boolean;
   interaction: { id: number; focusRevision: number };
-  set: (name: string, value: number | boolean) => void;
+  set: (name: string, value: PanelInputValue) => void;
   reset: () => void;
   declaration: (name: string) => PanelStateDecl | undefined;
 }
@@ -45,7 +46,7 @@ interface PanelStore {
   chartReadouts: ChartReadoutStore;
   subscribe: (notify: () => void) => () => void;
   snapshot: () => Snapshot;
-  set: (name: string, value: number | boolean) => void;
+  set: (name: string, value: PanelInputValue) => void;
   select: (next: PanelSelection | null, matches?: (values: PanelValues) => boolean) => void;
   reset: (defaults: PanelValues) => void;
   compareSet: (revision: number, name: string, value: number) => boolean;
@@ -126,7 +127,7 @@ function sharedStore(key: string, initial: PanelStore) {
 
 function resolveScope(panel: Panel, values: PanelValues) {
   // 核心已按依赖排好顺序，这里顺序求值即可。
-  const scope: PanelScope = { ...values };
+  const scope: PanelScope = Object.fromEntries(Object.entries(values).filter(([,v])=>typeof v==="number" || typeof v==="boolean")) as PanelScope;
   const derived: Record<string, number | null> = {};
   for (const item of panel.computed) {
     const value = evaluate(item.ast, scope);
@@ -180,10 +181,22 @@ export function PanelRuntimeProvider({
       derived,
       scope,
       changed: panel.state.some(
-        (item) => values[item.name] !== item.default,
+        (item) => !sameInput(values[item.name], item.default),
       ),
       interaction,
       set: (name, value) => {
+        const declaration = panel.state.find(item=>item.name===name);
+        if (!declaration || !validInput(declaration,value) || sameInput(values[name],value)) return;
+        // Clear only selections on the filtered view whose projection is changing.
+        // Numeric/boolean selections still use the original value-aware check.
+        if (selection) {
+          let target = panel.layout;
+          for (const index of selection.path ? selection.path.split(".") : []) {
+            if (!("children" in target) || !target.children[Number(index)]) break;
+            target = target.children[Number(index)];
+          }
+          if ("filters" in target && target.filters?.some(filter=>filter.bind===name)) store.select(null);
+        }
         store.set(name, value);
         recordInteraction();
       },
