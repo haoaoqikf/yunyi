@@ -897,3 +897,18 @@ def test_recursive_icon_and_image_schema_and_invalid_references():
     assert part and len(part["layout"]["children"][1]["children"]) == 2
     assert image_keys([part]) == {("12345678-1234-1234-1234-123456789abc",2)}
     assert "chip" in ICON_NAMES
+
+
+def test_html_escape_is_bounded_resource_leaf():
+    from yunyi_core.media_nodes import html_keys, referenced_html
+    ref = "resource:12345678-1234-1234-1234-123456789abc/2"
+    part = compile({"type":"panel","title":"演示组","layout":{"type":"row","children":[
+        {"type":"html","resource":ref,"title":"三维","mode":"3d","aspect":"landscape","size":"lg"},
+        {"type":"text","text":"独立说明"},
+        {"type":"html","resource":"https://example.com/a","title":"禁止URL"},
+        {"type":"html","resource":ref,"title":"不接受内联代码","html":"<script>test()</script>"},
+    ]}})
+    assert part and len(part["layout"]["children"]) == 2
+    assert html_keys([part]) == {("12345678-1234-1234-1234-123456789abc",2)}
+    assert referenced_html([part],[{"id":"12345678-1234-1234-1234-123456789abc","version":2,"kind":"web"}])
+    assert not referenced_html([part],[{"id":"12345678-1234-1234-1234-123456789abc","version":2,"kind":"image"}])

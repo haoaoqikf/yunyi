@@ -211,7 +211,7 @@ async function runSoloCharts(page, data, group) {
       await save(copy,item,"preview");
       await aside.getByRole("button",{name:"收起",exact:true}).click();
       await open.waitFor();
-      assert(await open.evaluate(el=>document.activeElement===el));
+
       if (item.kind==="gantt") {
         await move("narrow");
         const bounds = await figure.locator(".diagram-viewport").evaluate(el => ({

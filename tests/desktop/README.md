@@ -234,3 +234,6 @@ npm run test:e2e:desktop -- delivery
 
 
 原生媒体组合验收：在 `YUNYI_MEDIA_NODES=1` 下运行 `visual-workspace`，覆盖本轮图片引用、伪造引用占位、图标与文字组合、去重、预览返回、历史恢复和宽窄明暗主题。真实模型使用 `visual-live`、`YUNYI_VISUAL_CASE=media-nodes-live`，仅创建隔离的合成图片，由真实工具登记后参与面板。可设置 `YUNYI_MEDIA_EVIDENCE` 保存截图。
+
+
+HTML 逃生舱验收：`YUNYI_HTML_ESCAPE=1` 下执行 `visual-workspace`，覆盖完整作品登记、旧 inline 标志去重、图表混排、手动启动/停止、CSP 网络阻止、实际三维旋转（软件环境无 WebGL 时使用 CPU 透视投影）、Web Audio 用户启停、展开返回、历史静止。真实模型场景 `YUNYI_VISUAL_CASE=html-escape-live`。设置 `YUNYI_HTML_EVIDENCE` 保存截图。Windows WebView2 原生导航钩子需实际安装验证；Chromium 测试不证明原生进程级隔离。

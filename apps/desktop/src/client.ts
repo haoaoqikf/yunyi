@@ -145,6 +145,7 @@ export type PanelNode =
   | { type: "group"; title: string; surface?: "open" | "light" | "card"; children: PanelNode[] }
   | ({ type: "text"; text: string; tone?: TextTone | "body" | "strong" } & Omit<TextStyle, "tone">)
   | { type: "image"; resource: string; alt: string; caption?: string; size?: "sm" | "md" | "lg" | "full"; aspect?: "auto" | "square" | "landscape" | "portrait"; fit?: "contain" | "cover" }
+  | { type: "html"; resource: string; title: string; summary?: string; mode?: "interactive" | "3d" | "audio"; size?: "md" | "lg" | "full"; aspect?: "auto" | "square" | "landscape" | "portrait" }
   | { type: "icon"; name: ContentIconName; label?: string; size?: "xs" | "sm" | "md" | "lg" | "xl"; tone?: "neutral" | "muted" | "accent" | "positive" | "negative" | "warning" }
   | {
       type: "metric";
@@ -332,6 +333,8 @@ export interface ResourceReference {
   version: number;
   kind: "image" | "video" | "document" | "code" | "pdf" | "web";
   name: string;
+  /** UI-only flag: an explicit escape-hatch preview stops its runtime when hidden. */
+  escape_html?: boolean;
 }
 export interface Memory {
   id: number;

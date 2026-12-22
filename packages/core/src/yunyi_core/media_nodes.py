@@ -15,13 +15,21 @@ MEDIA_GUIDANCE = (
     "图标不是操作按钮，不接受自定义 SVG；图标和关联文字可同一 row，不指定 share，避免一个小图标独占大列。图片已在组件内展示时不再重复 Markdown 链接。"
 )
 
+HTML_GUIDANCE = (
+    "原生组件能表达时优先原生；特殊三维、Web Audio、Canvas 或自定义实验可用 HTML 逃生舱。"
+    "先调用 create_web_artifact 登记完整自包含 HTML，for_panel=true，再用 html 节点在布局树引用真实 resource:UUID/版本。"
+    "字段：title、summary、resource、mode=interactive/3d/audio、size=md/lg/full、aspect=auto/square/landscape/portrait。"
+    "不要重复 Markdown 链接；图片、图标、图表和 HTML 可共同编排。页面默认无联网、无宿主权限，使用原生 Canvas/WebGL/Web Audio；"
+    "仅点击后启动音频，提供停止，限制动画工作量；离开时停止循环并释放资源。不使用 CDN、外部脚本、网络导航或任意宿主接口。"
+)
 
-def image_keys(parts):
+
+def _media_keys(parts, kind):
     keys = set()
     def walk(node):
         if not isinstance(node, dict):
             return
-        if node.get("type") == "image":
+        if node.get("type") == kind:
             ref = node.get("resource")
             if isinstance(ref, str) and re.fullmatch(IMAGE_REF, ref):
                 rid, version = ref.removeprefix("resource:").split("/")
@@ -31,6 +39,19 @@ def image_keys(parts):
     for part in parts:
         walk(part.get("layout"))
     return keys
+
+
+def image_keys(parts):
+    return _media_keys(parts, "image")
+
+
+def html_keys(parts):
+    return _media_keys(parts, "html")
+
+
+def referenced_html(parts, refs):
+    keys = html_keys(parts)
+    return [ref for ref in refs if ref["kind"] == "web" and (ref["id"], ref["version"]) in keys]
 
 
 def referenced_images(parts, refs):

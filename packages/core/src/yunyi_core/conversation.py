@@ -28,7 +28,7 @@ from .components import MAX_COMPONENTS, current_detail, normalized_component
 from .replies import map_text, parse_reply, presentation_for, references_controls
 from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind, wants_native_panel
 from .resources import Resources, infer_kind
-from .media_nodes import image_keys, referenced_images, merge_refs
+from .media_nodes import image_keys, referenced_images, html_keys, referenced_html, merge_refs
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
 from .agent.visual_delivery import REPORT_MARK
@@ -637,9 +637,9 @@ class Conversation:
         if run is not None:
             frame["run"] = run
         if self.resources is not None:
-            resources, scoped = self._stream_resources(mid, bool(image_keys(components)))
+            resources, scoped = self._stream_resources(mid, bool(image_keys(components) or html_keys(components)))
             if scoped is not None:
-                resources = merge_refs(resources, referenced_images(components, scoped))
+                resources = merge_refs(resources, [*referenced_images(components, scoped), *referenced_html(components, scoped)])
             if resources:
                 frame["resources"] = resources
         with self.lock:
@@ -846,8 +846,9 @@ class Conversation:
                     start = len(components)
                     components.extend({**card, "after":len(answer)} for card in extra)
                     components = assign_default_appearance(components, start=start)
-        if self.resources is not None and image_keys(components):
-            refs = merge_refs(refs, referenced_images(components, self.resources.for_turn(mid)))
+        if self.resources is not None and (image_keys(components) or html_keys(components)):
+            scoped = self.resources.for_turn(mid)
+            refs = merge_refs(refs, [*referenced_images(components, scoped), *referenced_html(components, scoped)])
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
@@ -883,7 +884,7 @@ class Conversation:
                 body = f"{body}\n\n已选分析依据：第 {basis['version']} 版 · [查看本版结果]({location})"
             if outcome.workspace_view not in NAVIGATION_VIEWS:
                 body, components, answer_page = compile_answer_page(text, body, components)
-                if answer_page and not any(ref.get("inline_visual") for ref in refs):
+                if answer_page and not any(ref.get("inline_visual") and (ref["id"], ref["version"]) not in html_keys(components) for ref in refs):
                     detail["answer_page"] = answer_page
             if dependencies:
                 detail["memory_sources"] = dependencies

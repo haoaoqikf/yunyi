@@ -1,12 +1,10 @@
-import { useContext, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { PanelNode } from "../client";
-import { PanelPreviewContext } from "./figureActions";
 import "./matrix.css";
 
 export function MatrixView({node}: {node: Extract<PanelNode, {type: "matrix"}>}) {
   const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const preview = useContext(PanelPreviewContext);
   useLayoutEffect(() => {
     const el = frame.current;
     if (!el) return;
@@ -26,8 +24,6 @@ export function MatrixView({node}: {node: Extract<PanelNode, {type: "matrix"}>})
   const categoryCode = (index: number) =>
     <span aria-hidden="true" className="matrix-category-code" data-code={index + 1} />;
   return <div ref={frame} className="matrix-frame" data-category-codes={groups.length <= 4 ? "forced" : undefined}>
-    {!fits && !preview ? <p className="matrix-summary">{node.rows} 行 × {node.columns} 列 · 打开预览查看完整布局</p> :
-      <>
         <div className="matrix-meta">
           <span>{node.rows} 行 × {node.columns} 列</span>
           <span>{node.cells.length} 个填充项{groups.length ? ` · ${groups.length} 个分类` : ""}</span>
@@ -48,6 +44,5 @@ export function MatrixView({node}: {node: Extract<PanelNode, {type: "matrix"}>})
         {groups.length > 0 && <ul className="matrix-legend" aria-label="分类">
           {groups.map((group, i) => <li key={group} data-tone={i % 4}>{categoryCode(i)}{group}</li>)}
         </ul>}
-      </>}
   </div>;
 }

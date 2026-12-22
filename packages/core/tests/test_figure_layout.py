@@ -88,3 +88,15 @@ def test_canvas_focus_targets_only_a_checked_member_and_keeps_data(tmp_path, vau
             assert not db.execute("SELECT 1 FROM agent_run").fetchone()
     finally:
         app.close()
+
+def test_current_native_figure_can_widen_inline_without_replacing_parts():
+    parts = [card("营收", [6, 8]), {"title": "复盘流程", "layout": {"type": "diagram"}}]
+    operation = figure_layout_intent("请帮我把这张图解展开。")
+    assert operation == ("width", "这张图", "wide")
+    inline, _ = apply_figure_layout(parts, {}, operation, block=1)
+    assert inline == {"widths":{"复盘流程":"wide"}}
+    assert apply_figure_layout(parts, {}, figure_layout_intent("把图放大"), block=1)[0] == inline
+    next_edit, _ = apply_figure_layout(parts, inline, figure_layout_intent("把营收放大"))
+    assert next_edit == {"widths":{"复盘流程":"wide","营收":"wide"}}
+    assert parts[0]["layout"]["series"][0]["values"] == [6, 8]
+    assert figure_layout_intent("展开「复盘流程」") is None

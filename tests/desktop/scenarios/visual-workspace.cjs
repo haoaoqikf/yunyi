@@ -67,11 +67,11 @@ async function chartReadoutReturn(page, editor, reading, shot) {
   await menu();
   await data().click();
   await expectValues();
-  await menu();
-  await page.getByRole("menuitem",{name:"展开图表",exact:true}).click();
-  const preview = page.locator("aside.resource-panel[data-figure]:visible");
-  await preview.getByRole("table").waitFor();
-  await preview.getByRole("button",{name:"收起",exact:true}).click();
+  const graph = await chart.elementHandle();
+  await send("展开这张图");
+  await reading.locator("[data-figure-width=wide] figure[data-chart-kind=bar]").waitFor();
+  assert.equal(await page.locator("aside.resource-panel[data-figure]:visible").count(),0);
+  assert(await graph.evaluate(el=>el.isConnected && !!el.querySelector("table")));
   await expectValues();
 
   await send("甲和丙相差多少？");
@@ -82,10 +82,11 @@ async function chartReadoutReturn(page, editor, reading, shot) {
   assert.equal(await chart.locator("xpath=ancestor::article").getAttribute("id"),replyId);
   await expectValues();
   await shot("16-回到刚才保留柱图明细.png");
-  console.log("PASS 1024×640 柱图展开、追问 20、回到原回答明细仍打开");
+  console.log("PASS 1024×640 柱图原位放宽、追问 20、回到原回答明细仍打开");
 }
 
 async function visualWorkspace(page, data) {
+  if (process.env.YUNYI_HTML_ESCAPE === "1") return require("./html-escape.cjs").controlled(page);
   if (process.env.YUNYI_MEDIA_NODES === "1") return require("./media-nodes.cjs").controlled(page);
   if (process.env.YUNYI_TEXT_AXES === "1") return require("./text-axes.cjs").controlled(page);
   if (process.env.YUNYI_VISUAL_SEMANTICS === "1") return require("./visual-semantics.cjs").controlled(page);

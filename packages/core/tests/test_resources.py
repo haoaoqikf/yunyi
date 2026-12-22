@@ -637,3 +637,18 @@ def test_panel_media_references_only_images_of_same_turn(tmp_path):
     usable = referenced_images(parts, resources.for_turn(question))
     assert [i["id"] for i in usable] == [authorized["id"]]
     assert len(merge_refs(usable, usable)) == 1
+
+
+def test_panel_artifact_is_registered_without_automatic_inline_flag(tmp_path, vault):
+    with harness(tmp_path, vault) as (app, provider):
+        provider.steps.extend([
+            {"kind":"tool","name":"create_web_artifact","args":{
+                "name":"demo.html","html":"<!doctype html><canvas></canvas>",
+                "inline_visual":True,"for_panel":True,
+            }},
+            {"kind":"text","text":"已登记演示。"},
+        ])
+        mid=app.handlers["chat.send"](text="做一个交互演示直接嵌进来。")["id"]
+        reply=next(m for m in app.handlers["timeline"]()["messages"] if m.get("reply_to")==mid)
+        ref,=reply["resources"]
+        assert ref["kind"]=="web" and not ref.get("inline_visual")

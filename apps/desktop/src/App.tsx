@@ -1572,6 +1572,7 @@ export default function App() {
         ?? [...reading].reverse().find(message => message.role === "云仪" && message.status === "完成")?.id;
       const figures = reply === undefined ? [] : reading.find(message => message.id === reply)?.detail.components ?? [];
       const chartTitles = figures.filter(part => part.layout.type === "chart").map(part => part.title);
+      const visualTitles = figures.filter(part => ["chart", "diagram"].includes(part.layout.type)).map(part => part.title);
       const compound = figureAndSource(input, chartTitles);
       if (reply !== undefined && compound) {
         const {figure, open} = compound;
@@ -1608,7 +1609,7 @@ export default function App() {
           });
         return;
       }
-      const figureEdit = possibleFigureLayout(input, chartTitles);
+      const figureEdit = possibleFigureLayout(input, visualTitles);
       if (reply !== undefined && figures.length && (figureEdit || possibleChartStyle(input))) {
         const revision = composerRevision.current;
         const command = input;

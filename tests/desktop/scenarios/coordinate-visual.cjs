@@ -12,7 +12,11 @@ async function coordinateVisual(page) {
     await editor.fill(text);
     await editor.press("Enter");
     const reply = reading.locator(assistant + (previous ? `:not(#${previous})` : "")).last();
-    await reply.getByText(expected, {exact:true}).first().waitFor({timeout:20000});
+    const copy = reply.getByText(expected, {exact:true}).first();
+    const notes = reply.locator(".visual-notes button.disclosure-trigger").first();
+    await copy.or(notes).first().waitFor({timeout:20000});
+    if (!await copy.isVisible() && await notes.isVisible()) await notes.click();
+    await copy.waitFor({timeout:20000});
     return reply;
   };
   await page.getByText("本地核心已连接", {exact:true}).waitFor();
@@ -47,17 +51,13 @@ async function coordinateVisual(page) {
   await page.setViewportSize({width:390,height:760});
   await page.emulateMedia({colorScheme:"dark",reducedMotion:"reduce"});
   await periodic.getByText(/9 行 × 18 列/).waitFor();
-  assert.equal(await table.count(),0);
-  await periodic.getByRole("button",{name:"展开",exact:true}).press("Enter");
-  // The workspace keeps previously visited resources mounted but hidden.
-  const preview = page.locator("aside.resource-panel:not([hidden])");
-  assert.equal(await preview.locator(".coordinate-matrix td[data-filled]").count(),118);
+  assert.equal(await table.locator("td[data-filled]").count(),118);
+  assert.equal(await periodic.getByRole("button",{name:"展开",exact:true}).count(),0);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
-  await page.keyboard.press("Escape");
-  await preview.waitFor({state:"detached"});
+  const preview = page.locator("aside.resource-panel:not([hidden])");
   await page.setViewportSize({width:1360,height:900});
   await page.emulateMedia({colorScheme:"light"});
-  console.log("PASS 118 个元素经核心进入实际矩阵，核对坐标、空位和窄窗预览");
+  console.log("PASS 118 个元素经核心进入实际矩阵，核对坐标、空位和窄窗内滚动");
   const room = await send("给我画一下这个会场座位图。", "过道留空。");
   const row = room.locator(".coordinate-matrix tr").first();
   assert.deepEqual((await row.locator("td").allTextContents()).slice(0,5),["A1","A2","","A3",""]);
@@ -83,18 +83,16 @@ async function coordinateVisual(page) {
   await categoryCodes(room);
   await page.setViewportSize({width:390,height:760});
   await room.getByText(/2 行 × 14 列/).waitFor();
-  await room.getByRole("button",{name:"展开",exact:true}).press("Enter");
-  await categoryCodes(preview);
-  const narrowMatrix = preview.locator(".matrix-scroll");
+  assert.equal(await room.getByRole("button",{name:"展开",exact:true}).count(),0);
+  await categoryCodes(room);
+  const narrowMatrix = room.locator(".matrix-scroll");
   await narrowMatrix.focus();
   await narrowMatrix.press("ArrowRight");
   await page.waitForFunction(el=>el.scrollLeft>0, await narrowMatrix.elementHandle());
-  await page.keyboard.press("Escape");
-  await preview.waitFor({state:"detached"});
   await page.setViewportSize({width:1360,height:900});
-  console.log("PASS 不同题材复用矩阵，过道不被补格；宽窄视图同色类别编号与图例一致，支持键盘平移");
+  console.log("PASS 不同题材复用矩阵，过道不被补格；宽窄窗口同色类别编号与图例一致，支持键盘平移");
   const oversized = await send("给我画一下这个施工点的排布。", "按位置标注施工点。");
-  const link = oversized.getByRole("button", {name: /位置排布\.html/});
+  const link = oversized.getByRole("button", {name: /(?:位置排布\.html|打开预览：位置排布)/});
   await link.waitFor();
   assert(!/看这张图时/.test(await oversized.innerText()));
   assert.equal(await preview.count(),0,"网页不自动打开");
@@ -104,7 +102,7 @@ async function coordinateVisual(page) {
   await preview.getByRole("button", {name:"收起",exact:true}).click();
   await preview.waitFor({state:"detached"});
   const mixed = await send("给我画一下对照的场地布局，两张图。", "已有座位图可以照看。");
-  await mixed.getByRole("button", {name: /跨格施工图\.html/}).waitFor();
+  await mixed.getByRole("button", {name: /(?:跨格施工图\.html|打开预览：跨格施工图)/}).waitFor();
   assert.equal(await mixed.locator(".coordinate-matrix").count(),1);
   assert.equal(await mixed.locator(".matrix-category-code:visible").count(),0,
     "底色未复用的简单矩阵不增加编号");
@@ -142,7 +140,7 @@ async function coordinateVisual(page) {
   assert.match(await repaired.innerText(),/第二块有一个位置错误/);
   assert.equal(await repaired.locator(".resource-chip").count(),0,"重复坐标只修结构，不转网页");
   const tooWide = await send("给我画一下大型场地分区。", "这次需要超过原生上限。");
-  await tooWide.getByRole("button",{name:/大幅分区图\.html/}).waitFor();
+  await tooWide.getByRole("button",{name:/(?:大幅分区图\.html|打开预览：大幅分区图)/}).waitFor();
   assert.equal(await tooWide.locator(".coordinate-matrix").count(),0);
   assert.equal(await page.evaluate(()=>window.__rawVisualText),false);
   console.log("PASS 重复坐标只修第二块；首轮明确超限直接用网页；重试不泄漏协议 JSON");
@@ -159,7 +157,7 @@ async function coordinateVisual(page) {
   assert.equal(await followup.locator("figure").count(),1);
   console.log("PASS 跨轮不重复图名，模型从历史选择工具；实际桑基图数据 70 与 30");
   const fallback=await send("下一张就这样做，北区横跨两个位置。","我已整理出分区。");
-  await fallback.getByRole("button",{name:/全部分区\.html/}).waitFor();
+  await fallback.getByRole("button",{name:/(?:全部分区\.html|打开预览：全部分区)/}).waitFor();
   const forbidden=await send("这个也照刚才做，但不要网页。","这次保留文字说明。");
   await forbidden.getByText(/未能生成：该图/).waitFor();
   assert.equal(await forbidden.locator(".resource-chip").count(),0);
@@ -196,7 +194,7 @@ async function coordinateVisual(page) {
   assert.doesNotMatch(await redrawn.innerText(),/未完整生成|repair_native_diagram/);
 
   const expanded = await send("画一下这个园区的架构图，保留全部 25 个系统。","展开全部系统。");
-  const detailLink = expanded.getByRole("button",{name:/项目架构\.html/});
+  const detailLink = expanded.getByRole("button",{name:/(?:项目架构\.html|打开预览：项目架构)/});
   await detailLink.click();
   const fullPage = preview.frameLocator("iframe");
   await fullPage.getByRole("heading",{name:"园区完整架构"}).waitFor();
@@ -206,25 +204,21 @@ async function coordinateVisual(page) {
 
   const noPage = await send("画一下这个园区的架构图，保留全部细节，不要网页。","禁止网页时按层分开。");
   const toggles = noPage.getByRole("button", {name:"在对话中展开图",exact:true});
-  assert.equal(await toggles.count(),2);
+  assert.equal(await toggles.count(),0);
   const names = [];
   for (const [index, expected] of [13,12].entries()) {
-    await toggles.first().focus();
-    await toggles.first().press("Enter");
     const graph = noPage.locator('[data-diagram-kind=architecture]').nth(index);
     await graph.locator(`[data-diagram-node="n${index === 0 ? 12 : 24}"]`).waitFor();
-    assert(await graph.evaluate(el => el.closest(".panel-body").contains(document.activeElement)),
-      "用键盘展开密集架构图后，焦点应留在刚打开的图区域");
-    await page.keyboard.press("Tab");
-    assert(await graph.evaluate(el => el.contains(document.activeElement)),
-      "展开后下一次 Tab 应进入新图自己的操作");
+    await graph.getByRole("button",{name:"图形选项"}).press("Enter");
+    assert.equal(await page.getByRole("menuitem",{name:"展开图解",exact:true}).count(),0);
+    await page.keyboard.press("Escape");
     assert.equal(await graph.locator('[data-diagram-node]').count(),expected);
     names.push(...await graph.locator('[data-diagram-node] > title').allTextContents());
   }
   assert.equal(new Set(names).size,25);
   assert.equal(await noPage.locator(".resource-chip").count(),0);
   const automatic = await send("画一张系统架构图，全部 25 个节点都要。","这次按完整节点交付。");
-  await automatic.getByRole("button",{name:/项目架构\.html/}).waitFor();
+  await automatic.getByRole("button",{name:/(?:项目架构\.html|打开预览：项目架构)/}).waitFor();
   assert.equal(await automatic.locator("[data-diagram-kind]").count(),0);
   console.log("PASS 架构图无效字段仅补图，跨轮重画保留图种，超限自动转应用内网页，不要网页时分图");
 

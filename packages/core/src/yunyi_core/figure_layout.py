@@ -11,16 +11,19 @@ _SIZE = re.compile(rf"(?:把|将)?\s*(?P<figure>{_NAME})\s*(?:调|变|放)?(?P<s
 _FOCUS = re.compile(rf"(?:聚焦|突出|重点看)\s*(?P<figure>{_NAME})")
 _SIZE_FIRST = re.compile(rf"(?P<size>放大|放宽|缩小|收窄)\s*(?P<figure>{_NAME})(?:一点|一些)?")
 _OTHER = re.compile(r"然后|顺便|同时|并且|重新|再画|生成|导出|保存|搜索|计算|\n|[；;，,]")
-_THIS = {"这张图", "当前图", "当前这张图", "它", "这张图表", "这幅图"}
+_EXPAND_CURRENT = re.compile(r"(?:展开\s*(?:这张图(?:表|解)?|当前图|这幅图)|(?:把|将)\s*(?:这张图(?:表|解)?|当前图|这幅图)\s*展开)")
+_THIS = {"图", "图表", "图解", "这张图", "当前图", "当前这张图", "它", "这张图表", "这张图解", "这幅图"}
 _RESET = {"恢复图表布局", "重置图表布局", "还原图表布局"}
 
 
 def figure_layout_intent(text):
     if not isinstance(text, str) or len(text) > 160:
         return None
-    text = re.sub(r"^(?:请|帮我|麻烦|能不能|我想|我希望)\s*", "", text.strip()).rstrip("。！？!? ").strip()
+    text = re.sub(r"^(?:请(?:帮我)?|帮我|麻烦|能不能|我想|我希望)\s*", "", text.strip()).rstrip("。！？!? ").strip()
     if _OTHER.search(text):
         return None
+    if _EXPAND_CURRENT.fullmatch(text):
+        return ("width", "这张图", "wide")
     if text in _RESET:
         return ("reset", "", "")
     if match := _FOCUS.fullmatch(text):
@@ -55,10 +58,16 @@ def figure_headings(body):
 
 
 def apply_figure_layout(parts, previous, operation, block=None, headings=()):
-    candidates = [(i, part["title"]) for i, part in enumerate(parts) if part.get("layout", {}).get("type") == "chart"]
+    kind, target, argument = operation
+    visual = [(i, part["title"], part.get("layout", {}).get("type")) for i, part in enumerate(parts)
+              if part.get("layout", {}).get("type") in {"chart", "diagram"}]
+    candidates = [(i, title) for i, title, _ in visual]
     counts = Counter(title for _, title in candidates)
     charts = [(i, title) for i, title in candidates if counts[title] == 1]
     titles = {title for _, title in charts}
+    chart_only = {i for i, _, part_type in visual if part_type == "chart"}
+    if kind != "width":
+        charts = [(i, title) for i, title in charts if i in chart_only]
 
     def resolve(value, *, section=False):
         if value in _THIS:
@@ -76,7 +85,6 @@ def apply_figure_layout(parts, previous, operation, block=None, headings=()):
             raise UserError("请说出要移动的完整图表标题，或说清目标章节。")
         return matched[0]
 
-    kind, target, argument = operation
     if kind == "reset":
         return {}, "已恢复原来的图表排版。"
     figure = resolve(target)

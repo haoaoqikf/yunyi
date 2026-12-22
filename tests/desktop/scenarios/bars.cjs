@@ -1,4 +1,3 @@
-const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -120,18 +119,8 @@ async function bars(page) {
     await feature.evaluate(node=>node.style.removeProperty("max-inline-size"));
     await page.setViewportSize({width:445,height:475});
     await audit(figure,labels,"B-long-445-inline");
-    await expandFigure(figure,true);
-    const preview = page.locator("aside.resource-panel:visible");
-    const expanded = preview.getByRole("figure",{name:"六个地区的渠道表现",exact:true});
-    await expanded.waitFor();
-    await audit(expanded,labels,"B-long-445-expanded");
-    await page.setViewportSize({width:1024,height:640});
-    await audit(expanded,labels,"B-long-1024-expanded");
-    await page.setViewportSize({width:1440,height:960});
-    await audit(expanded,labels,"B-long-1440-expanded");
-    await preview.getByRole("button",{name:"收起",exact:true}).click();
     const menu = figure.getByRole("button",{name:"图表选项",exact:true});
-    await page.waitForFunction(el=>el===document.activeElement,await menu.elementHandle());
+    await menu.waitFor();
     await menu.press("Enter");
     await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
     const table = figure.getByRole("table",{name:"图表数据"});
@@ -144,14 +133,20 @@ async function bars(page) {
     }
     await table.getByRole("button",{name:/选择 西南地区企业团购渠道/}).press("Enter");
     await figure.getByRole("status",{name:/已选：.*西南地区企业团购渠道/}).waitFor();
+    const originalFigure = await figure.elementHandle();
+    await editor.fill("展开这张图");
+    await editor.press("Enter");
+    await page.locator("[data-figure-width=wide] figure").waitFor();
+    assert(await originalFigure.evaluate(el=>el.isConnected && el.querySelector("table")?.textContent.includes("西南地区企业团购渠道")));
+    assert.equal(await page.locator("aside.resource-panel:visible").count(),0);
+    await audit(figure,labels,"B-long-445-wide");
+    await page.setViewportSize({width:1024,height:640});
+    await audit(figure,labels,"B-long-1024-wide");
+    await page.setViewportSize({width:1440,height:960});
+    await audit(figure,labels,"B-long-1440-wide");
     await page.setViewportSize({width:445,height:475});
     const short = await before("短类别渠道表现",3);
     await audit(short,expected,"B-short-445-inline");
-    await expandFigure(short,true);
-    const shortExpanded = preview.getByRole("figure",{name:"短类别渠道表现",exact:true});
-    await shortExpanded.waitFor();
-    await audit(shortExpanded,expected,"B-short-445-expanded");
-    await preview.getByRole("button",{name:"收起",exact:true}).click();
     const wrap = await before("可换行渠道表现",3);
     await audit(wrap,["华东地区大型商场线上零售渠道", "华北地区社区综合线下门店渠道", "西南地区跨城市企业团购服务渠道"],
       "B-wrapped-445-inline",{wrapped:true});
@@ -178,11 +173,10 @@ async function bars(page) {
     await shot("B01-timeline",figure);
     await options.hover();
     await page.getByRole("tooltip",{name:"图表选项",exact:true}).waitFor();
-    await expandFigure(figure, true);
+    await options.press("Enter");
+    assert.equal(await page.getByRole("menuitem",{name:"展开图表",exact:true}).count(),0);
+    await page.keyboard.press("Escape");
     const preview = page.locator("aside.resource-panel");
-    await preview.getByRole("figure",{name:"专注时间",exact:true}).waitFor();
-    await preview.getByRole("button",{name:"收起",exact:true}).click();
-    assert(await options.evaluate(el=>el===document.activeElement),"收起后焦点回到原图表菜单");
     await page.context().grantPermissions(["clipboard-read","clipboard-write"]);
     await options.press("Enter");
     await page.getByRole("menuitem",{name:"复制数据",exact:true}).press("Enter");
@@ -191,10 +185,20 @@ async function bars(page) {
     assert(grid.includes("周五\t6"),"复制的是表格原值");
     assert(!grid.includes("展开图表"));
     assert.match(await figure.getByRole("status").innerText(), /周五.*6/s);
+    await options.press("Enter");
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
+    await figure.getByRole("cell",{name:"周五",exact:true}).waitFor();
+    const graph = await figure.elementHandle();
+    const composer = page.getByRole("textbox",{name:"消息",exact:true});
+    await composer.fill("展开这张图");
+    await composer.press("Enter");
+    await page.locator('[data-chart-slot="专注时间"][data-figure-width="wide"]').waitFor();
+    assert(await graph.evaluate(el=>el.isConnected && el.querySelector("table")?.textContent.includes("周五")));
+    assert.equal(await preview.count(),0,"当前图原位放宽，不创建独立面板");
     await page.setViewportSize({width:390,height:845});
     await measure();
     await page.setViewportSize({width:1440,height:960});
-    console.log("PASS chart header: one menu, keyboard expand, restored focus, data copy and narrow inset");
+    console.log("PASS chart header: one menu, current figure widens inline with data, narrow inset");
   }
   {
     const figure = await before("项目投入",3);

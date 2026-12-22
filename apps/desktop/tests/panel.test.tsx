@@ -1,3 +1,4 @@
+import { PanelExpandContext } from "../src/panel/expand";
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { render } from "./render";
@@ -305,13 +306,20 @@ it("图表只换外观时同一图的选点、明细和已挂载画布不重置"
     type: "chart", kind: "bar", x: {label:"季度"}, y: {label:"利润",unit:"亿元"},
     categories:["Q1","Q2"], series:[{label:"利润",values:[100,150]}], select:"point",
   }};
-  const view = render(<PanelCard part={part} />);
+  const legacyShow = vi.fn();
+  const view = render(<PanelExpandContext.Provider value={{open:null,outlet:null,show:legacyShow}}>
+    <PanelCard part={part} messageId={1} />
+  </PanelExpandContext.Provider>);
   const figure = await screen.findByRole("figure", {name:"利润"});
   fireEvent.keyDown(within(figure).getByRole("button",{name:"图表选项"}),{key:"ArrowDown"});
+  expect(screen.queryByRole("menuitem",{name:/展开/})).toBeNull();
+  expect(legacyShow).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole("menuitemcheckbox",{name:"查看数据"}));
   fireEvent.click(within(figure).getByRole("button",{name:/选择 Q2/}));
   expect(within(figure).getByRole("status",{name:/已选.*Q2/}).textContent).toContain("150");
-  view.rerender(<PanelCard part={{...part,layout:{...part.layout,appearance:{color:"#006887"}} as PanelNode}} />);
+  view.rerender(<PanelExpandContext.Provider value={{open:null,outlet:null,show:legacyShow}}>
+    <PanelCard part={{...part,layout:{...part.layout,appearance:{color:"#006887"}} as PanelNode}} messageId={1} />
+  </PanelExpandContext.Provider>);
   expect(screen.getByRole("figure",{name:"利润"})).toBe(figure);
   expect(figure.getAttribute("data-chart-accent")).toBe("#006887");
   expect(within(figure).getByRole("button",{name:/选择 Q2/}).getAttribute("aria-pressed")).toBe("true");
@@ -336,4 +344,15 @@ it("renders semantic text and quiet status icons without promoting all copy to h
   expect(screen.getByText("原有普通内容").parentElement?.dataset.textRole).toBe("body");
   expect(screen.getByText("现金流波动").parentElement?.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
   expect(container.querySelectorAll(".panel-text > svg")).toHaveLength(2);
+});
+
+it("窄窗直接显示可键盘滚动的矩阵，无需展开入口", () => {
+  render(<PanelCard messageId={1} part={{
+    type:"panel",title:"现场布局",state:[],computed:[],
+    layout:{type:"matrix", title:"场地矩阵",rows:2,columns:14,cells:[[1,1,"入口"],[2,14,"出口"]]},
+  }} />);
+  const table=screen.getByRole("table",{name:"场地矩阵"});
+  expect(within(table).getByRole("cell",{name:"出口"})).toBeTruthy();
+  expect(screen.getByRole("region",{name:"场地矩阵"}).tabIndex).toBe(0);
+  expect(screen.queryByRole("button",{name:/^展开$/})).toBeNull();
 });

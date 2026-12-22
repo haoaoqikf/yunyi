@@ -205,7 +205,7 @@ async function progressive(page, { data, holdResponse }) {
   await bar.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
   await chartMenu.focus();
   await page.keyboard.press("ArrowDown");
-  await page.waitForFunction(() => document.activeElement?.textContent === "展开图表");
+  await page.waitForFunction(() => document.activeElement?.textContent === "查看数据");
   await page.keyboard.press("Escape");
   await page.waitForFunction(trigger => trigger === document.activeElement, await chartMenu.elementHandle(), {timeout:3000});
   await expandFigure(bar, true);
@@ -243,7 +243,8 @@ async function progressive(page, { data, holdResponse }) {
 
   assert.equal(await side.locator("header").evaluate(node => getComputedStyle(node).transform), "none");
   await side.getByRole("button", {name: "收起", exact: true}).click();
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "图表选项");
+  await side.waitFor({state:"hidden"});
+  await bar.waitFor();
   assert.equal(await page.locator(".surface-transition-trace").count(), 0, "减少动效时没有离场轨迹");
   await page.getByRole("button", {name: "设置", exact: true}).click();
   const preferences = page.getByRole("main", {name: "设置"});

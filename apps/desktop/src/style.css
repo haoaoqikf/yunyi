@@ -3245,3 +3245,21 @@ tr.selectable:focus-visible {
   .panel-content-icon, .panel-content-image figcaption, .panel-image-unavailable { color: CanvasText; }
   .panel-image-frame { border: 1px solid CanvasText; }
 }
+
+.panel-html { min-inline-size: 0; max-inline-size: 100%; display: grid; align-content: start; align-self: start; gap: var(--space-2); }
+.panel-html[data-html-size="md"] { max-inline-size: 32rem; }
+.panel-html[data-html-size="lg"] { max-inline-size: 54rem; }
+.panel-html-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.panel-html-head h4 { flex: 1 1 10rem; margin: 0; }
+.panel-html-placeholder { display: grid; min-block-size: 5rem; place-items: center; background: var(--fill); border-radius: var(--radius-1); }
+.panel-html-placeholder p { margin: 0; color: var(--muted); }
+.panel-html[data-html-aspect="landscape"] .panel-html-placeholder { aspect-ratio: 16/9; max-block-size: 18rem; }
+.panel-html[data-html-aspect="square"] .panel-html-placeholder { aspect-ratio: 1; max-block-size: 18rem; }
+.panel-html[data-html-aspect="portrait"] .panel-html-placeholder { aspect-ratio: 3/4; max-block-size: 18rem; }
+.panel-html .visual-reply { inline-size: 100%; max-inline-size: 100%; }
+
+.panel-html .visual-tools:empty { display: none; }
+.panel-html { container-type: inline-size; }
+.panel-html[data-html-aspect="landscape"] .visual-reply iframe { height: clamp(220px, 56.25cqi, 500px); }
+.panel-html[data-html-aspect="square"] .visual-reply iframe { height: clamp(220px, 100cqi, 500px); }
+.panel-html[data-html-aspect="portrait"] .visual-reply iframe { height: clamp(220px, 133.333cqi, 500px); }

@@ -248,3 +248,14 @@ export function injectViewParams(html: string, params: Record<string, unknown>, 
   const doctype = html.match(/^\s*<!doctype[^>]*>/i)?.[0];
   return doctype ? doctype + script + html.slice(doctype.length) : script + html;
 }
+
+
+/** Self-contained artifacts run without remote requests or privileged host APIs.
+ * Native WebView2 separately blocks child frame navigation. A CSP alone cannot
+ * reliably block location assignments or bound an infinite JS loop. */
+export function restrictArtifactHtml(html: string) {
+  const policy = "default-src 'none'; script-src 'unsafe-inline' data: blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'";
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
+  const doctype = html.match(/^\s*<!doctype[^>]*>/i)?.[0];
+  return doctype ? doctype + meta + html.slice(doctype.length) : "<!doctype html>" + meta + html;
+}

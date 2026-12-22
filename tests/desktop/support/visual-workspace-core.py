@@ -12,6 +12,7 @@ if sys.platform != "win32":
         sys.modules[name] = ModuleType(name)
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/tests"))
 from fixtures.fake_provider import FakeProvider
+from html_escape_fixture import html_escape_step
 from spatial_canvas_fixture import spatial_canvas_probes
 from report_balance_fixture import report_balance_probes
 from default_page_fixture import chapter_page_probe, default_page_probe, progressive_page_probe, seven_text_page_probe, text_axes_probe
@@ -318,6 +319,8 @@ def batch_response(request):
         matching = next((i for i in reversed(range(len(messages))) if messages[i].get("role") == "user"), None)
         if matching is not None:
             request_text = str(messages[matching].get("content", ""))
+            if "HTML逃生舱隔离验收" in request_text:
+                return html_escape_step(messages, matching)
             if "原生媒体组合验收" in request_text:
                 match = re.search(r"resource:[0-9a-f-]{36}/[1-9][0-9]*", request_text)
                 assert match, "missing exact image attachment reference"

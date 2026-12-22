@@ -244,18 +244,19 @@ function VideoMedia({resource, onOpen}: {resource: ResourceReference; onOpen: Op
   );
 }
 
-export function VisualReply({ resource, onOpen, summary, notes }: {
+export function VisualReply({ resource, onOpen, summary, notes, hideExpand = false }: {
   resource: ResourceReference;
   onOpen: OpenResource;
   summary?: string;
   notes?: ReactNode;
+  hideExpand?: boolean;
 }) {
   const active = useContext(ActiveResourcePreview) === resourceKey(resource);
   return active ? <WebArtifactCard resource={resource} onOpen={onOpen} summary={summary} notes={notes} /> :
-    <WebMedia resource={resource} onOpen={onOpen} summary={summary} notes={notes} />;
+    <WebMedia resource={resource} onOpen={onOpen} summary={summary} notes={notes} hideExpand={hideExpand} />;
 }
 
-function WebMedia({resource, onOpen, summary, notes}: {resource: ResourceReference; onOpen: OpenResource; summary?: string; notes?: ReactNode}) {
+function WebMedia({resource, onOpen, summary, notes, hideExpand}: {resource: ResourceReference; onOpen: OpenResource; summary?: string; notes?: ReactNode; hideExpand?: boolean}) {
   const [attempt, setAttempt] = useState(0);
   return (
     <section className="visual-reply" aria-label="交互演示">
@@ -263,7 +264,7 @@ function WebMedia({resource, onOpen, summary, notes}: {resource: ResourceReferen
         <VisualWebView key={attempt} resource={resource} inline onRetry={() => setAttempt(attempt + 1)}
           fallback={<WebArtifactCard resource={resource} onOpen={onOpen} summary={summary} notes={notes} />}
           footer={<>{summary && <p className="web-artifact-summary" data-message-copy-body>{summary}</p>}{notes}</>}
-          expand={<Button variant="bare" className="visual-expand" data-preview-trigger={resourceKey(resource)} type="button" onClick={() => onOpen(resource)}
+          expand={!hideExpand && <Button variant="bare" className="visual-expand" data-preview-trigger={resourceKey(resource)} type="button" onClick={() => onOpen(resource)}
             aria-label="展开演示" title="展开演示"><Maximize2 size={16} aria-hidden="true" /></Button>}
         />
       </Suspense>

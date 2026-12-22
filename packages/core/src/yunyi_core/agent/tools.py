@@ -267,12 +267,12 @@ def register(agent, ctx, *, history_only=False):
     def create_web_artifact(
         name: str, html: str, previous_id: str | None = None, previous_version: int = 1,
         assets: dict[str, str] | None = None,
-        inline_visual: bool = False,
+        inline_visual: bool = False, for_panel: bool = False,
     ) -> ToolReturn[str]:
-        """将自包含 HTML 交付到当前回答，无需目录。默认只提供打开入口；紧凑演示才建议 inline_visual=true。
+        """将自包含 HTML 交付到当前回答，无需目录。默认只提供打开入口；紧凑演示才建议 inline_visual=true；若 HTML 将作为递归布局叶节点，for_panel=true，仅登记，不独立自动运行。
         修改已有的对话网页时，使用原资源链接中的 ID 和版本；原版本保留。
         name 只传文件名，绝对不能传路径。assets 可选，用文件名映射同目录 CSS 或
-        JavaScript 等文本内容，核心自动打包。返回的 Markdown 链接原样写入回答。
+        JavaScript 等文本内容，核心自动打包。返回的 Markdown 链接原样写入回答；如需递归混排，亦可将 resource:UUID/版本原样用作 html.resource，不重复附链接。
         """
         if ctx.resources is None or ctx.run is None:
             return ToolReturn("当前无法创建网页产物。", metadata={"yunyi_tool_failed": True})
@@ -285,12 +285,12 @@ def register(agent, ctx, *, history_only=False):
             preference = web_display_hint(requested)
             ref = ctx.resources.register_web_artifact(
                 ctx.run, name, html, previous_id=previous_id, previous_version=previous_version,
-                assets=assets, inline_visual=inline_visual if preference is None else preference,
+                assets=assets, inline_visual=False if for_panel else (inline_visual if preference is None else preference),
             )
         except UserError as exc:
             return ToolReturn(str(exc), metadata={"yunyi_tool_failed": True})
         record_capability(ctx.store, "web-artifact")
-        return ToolReturn(f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})")
+        return ToolReturn(f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})，或作为 html 节点的 resource 引用参与编排，二者选一。")
 
     def user_delivery_folder(body):
         # 最后一个明确、肯定说出的系统落点获胜，否定句不是授权。

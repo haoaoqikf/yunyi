@@ -13,7 +13,7 @@ from pydantic_ai import Agent, ModelRetry, RunCancelled, RunContext, StructuredD
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.usage import UsageLimits
 
-from ..media_nodes import MEDIA_GUIDANCE, image_keys, referenced_images
+from ..media_nodes import MEDIA_GUIDANCE, HTML_GUIDANCE, image_keys, referenced_images, html_keys, referenced_html
 from ..text_style import TEXT_STYLE_GUIDANCE
 from ..answer_page import AnswerPageInput, figure_placements, join_page_declaration
 from ..chart_schema import batch_chart_appearance, chart_appearance_schema
@@ -307,7 +307,7 @@ SEMANTIC_VISUAL_GUIDANCE = (
     "优先一次调用 deliver_visual 的 comparison，不生成大段布局 JSON；异构图可独立校验和交付。"
     "无需视觉的普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
     "（layout.type=group，children 为 1～3 个 text；并列方案允许 row 包 2～3 个这种 group）。"
-    + TEXT_STYLE_GUIDANCE + MEDIA_GUIDANCE +
+    + TEXT_STYLE_GUIDANCE + MEDIA_GUIDANCE + HTML_GUIDANCE +
     "短卡每张只突出一个焦点。"
     "不要指定字体、绝对字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
     + FIGURE_PLACEMENT_GUIDANCE
@@ -920,7 +920,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         短文字卡用 group 的标题和 1～3 个 text（每段 240 字内），并列方案用 row 包 2～3 个这样的 group。
         text 示例：{"type":"text","text":"+12%","role":"metric","tone":"positive","size":"2xl","emphasis":"strong"}。
         连续正文不要转成文字卡。
-        layout 用与原生面板相同的 chart/diagram/matrix/table/image/icon 字段。
+        layout 用与原生面板相同的 chart/diagram/matrix/table/image/icon/html 字段。
         image 只能使用本轮已登记的 resource:UUID/版本；icon 使用登记的语义名称。柱图和线图需要 x、y、categories、series；
         x 和 y 各有 label，series 的每项有 label 和 values。
         比较多项指标时，也可在 comparison 传共享 axis、categories、charts 和可选 appearance。
@@ -989,6 +989,8 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         issue = []
         candidate = {"type":"panel", "title":clean_title, "layout":layout}
         card = normalized_component(candidate, issues=issue) if layout is not None else None
+        if card and not issue and html_keys([card]) and web_generation_forbidden(request):
+            return ToolReturn("本轮不允许生成网页，请使用原生组件。", metadata={"yunyi_tool_failed": True})
         if card and not issue:
             todo = [card["layout"]]
             kinds = set()
@@ -996,7 +998,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 node = todo.pop()
                 kinds.add((node["type"],node.get("kind")))
                 todo.extend(node.get("children", []))
-            graphics = {"chart", "diagram", "matrix", "table", "image"}
+            graphics = {"chart", "diagram", "matrix", "table", "image", "html"}
             if not note_card and not any(kind in graphics for kind, _ in kinds):
                 issue.append("请提供经校验的图形，或带标题的简短文字卡；普通说明直接用正文。")
             elif targets and not kinds.intersection(targets):
@@ -1017,6 +1019,11 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                     usable = referenced_images([card], resources.for_turn(question)) if resources is not None and question else []
                     if len(usable) < len(requested_images):
                         suffix += "部分图片未登记为本轮可用图片，保留说明占位；不要声称已经看到或成功读取图片。"
+                requested_html = html_keys([card])
+                if requested_html:
+                    usable_html = referenced_html([card], resources.for_turn(question)) if resources is not None and question else []
+                    if len(usable_html) < len(requested_html):
+                        suffix += "HTML 资源尚不可用；保留组件说明，不要声称运行成功。"
                 return ToolReturn(f"已校验并交付：{clean_title}。{suffix}",
                                   metadata={"visual_card":card, "visual_title":clean_title,
                                             "visual_report":turn.report, "visual_opening":turn.opening, "visual_explanation":unit})

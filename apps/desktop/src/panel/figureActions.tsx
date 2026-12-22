@@ -5,8 +5,6 @@ export const FigureAnnotationContext = createContext<import("../openui/figureAnc
 
 export const DiagramProgress = createContext(false);
 
-export const FigureActionsContext = createContext<{ show: (trigger: HTMLButtonElement | null) => void; key: string; label: string } | null>(null);
-
 export const FigureTitleContext = createContext<string | undefined>(undefined);
 
 export const SharedFigureLegendContext = createContext(false);
@@ -21,17 +19,14 @@ export function FigureInsight() {
 }
 
 export const FigurePreviewContext = createContext(false);
-export const PanelPreviewContext = createContext(false);
 
 export function FigureActions({ label, disclosure, open, toggle, copy }: {
   label: string; disclosure: string; open: boolean; toggle: () => void;
   copy?: {run: () => void; status: string};
 }) {
-  const expand = useContext(FigureActionsContext);
   return <div className="figure-tools">
     {copy && <span aria-live="polite" className={copy.status ? "figure-action-status" : "sr-only"}>{copy.status}</span>}
-    <ActionMenu label={label} previewKey={expand?.key} actions={[
-      ...(expand ? [{id:"expand", label:expand.label, run:expand.show, transferFocus:true}] : []),
+    <ActionMenu label={label} actions={[
       {id:"disclosure", label:disclosure, pressed:open, run:toggle},
       ...(copy ? [{id:"copy-data", label:"复制数据", run:copy.run}] : []),
     ]} />

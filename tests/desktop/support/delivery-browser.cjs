@@ -220,7 +220,9 @@ async function main() {
     core = start(runVisualWorkspace ? "visual-workspace-core.py" : runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
+    browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined,
+      ...(process.env.YUNYI_HTML_ESCAPE === "1" || process.env.YUNYI_VISUAL_CASE === "html-escape-live"
+        ? {args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]} : {}) });
     page = await browser.newPage({
       viewport: {width: 1360, height: 900},
       deviceScaleFactor: Number(process.env.YUNYI_TEST_DEVICE_SCALE || 1),
@@ -289,6 +291,7 @@ async function main() {
             return;
           }
           if (cmd === "startup_snapshot") return null;
+          if (cmd === "artifact_guard_ready") return window.__artifactGuardReady !== false;
           if (cmd === "sync_titlebar") { window.__nativeCaptionOps.push(args); return; }
           if (["reconnect", "plugin:event|unlisten"].includes(cmd)) return;
           throw new Error("未声明的宿主命令：" + cmd);

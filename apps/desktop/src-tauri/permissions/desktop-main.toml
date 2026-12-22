@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "desktop-main"
 description = "仅应用主 WebView 使用的本地核心与窗口命令。"
-commands.allow = ["core_request", "reconnect", "startup_snapshot", "sync_titlebar", "web_preview"]
+commands.allow = ["core_request", "reconnect", "startup_snapshot", "sync_titlebar", "web_preview", "artifact_guard_ready"]

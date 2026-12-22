@@ -87,6 +87,7 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
 }
 
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead, verifyOnlineWorkspace }) {
+  if (process.env.YUNYI_VISUAL_CASE === "html-escape-live") return require("./html-escape.cjs").live(page,timeout);
   if (process.env.YUNYI_VISUAL_CASE === "media-nodes-live") return require("./media-nodes.cjs").live(page, workspaceRoot, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "default-answer-page-live" && process.env.YUNYI_TEXT_AXES === "1") {
     return require("./text-axes.cjs").live(page,timeout);

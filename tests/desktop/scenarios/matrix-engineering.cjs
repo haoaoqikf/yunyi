@@ -39,7 +39,7 @@ async function run({page, ask, verify, shot}) {
   assert.equal(await diagramEdges(architecture).count(), 2);
   const request = figure(reply, "订单请求流程");
   await request.locator(".diagram-viewport").getByText("返回订单摘要", {exact:true}).waitFor();
-  assert.equal(await reply.getByRole("button", {name:"展开", exact:true}).count(), 1);
+  assert.equal(await reply.getByRole("button", {name:"展开", exact:true}).count(), 0);
   await verify("E02", reply);
   for (const [width, height, colorScheme] of [[390, 845, "dark"], [1440, 1040, "light"]]) {
     await page.setViewportSize({width, height});

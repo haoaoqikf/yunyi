@@ -182,8 +182,10 @@ async function run({page, ask, verify, shot}) {
       await narrowAmount.press("Enter");
       assert.match(await recordList.locator("li").first().locator(".disclosure-trigger").innerText(),/运输\s*6/);
       await page.setViewportSize({width:1100,height:900});
-      const trigger = frame.getByRole("button",{name:"展开",exact:true});
-      await trigger.click();
+      assert.equal(await frame.getByRole("button",{name:"展开",exact:true}).count(),0);
+      const editor=page.getByRole("textbox",{name:"消息",exact:true});
+      await editor.fill("展开「维修支出构成」");
+      await editor.press("Enter");
       const preview = page.getByRole("complementary",{name:"维修支出构成 面板",exact:true});
       const sideTable = preview.getByRole("table",{name:"分项支出"});
       const sideRecords = preview.getByRole("region",{name:"分项支出",exact:true});
@@ -206,8 +208,7 @@ async function run({page, ask, verify, shot}) {
       }
       await shot("D04-split-table",sideTable.or(sideRecords));
       await preview.getByRole("button",{name:"收起",exact:true}).click();
-      await trigger.waitFor();
-      assert(await trigger.evaluate(el => document.activeElement === el),"分栏关闭后回到原入口");
+      await frame.waitFor();
     } finally {
       await page.setViewportSize(viewport);
     }
