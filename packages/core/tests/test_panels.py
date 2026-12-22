@@ -880,3 +880,20 @@ def test_text_style_axes_are_independent_and_bad_hints_keep_panel_text():
     assert b == {"type": "text", "text": "辅助判断", "role": "subtitle", "size": "sm"}
     assert c == {"type": "text", "text": "要保留的文字" * 25}
     assert (d["role"], d["tone"]) == ("headline", "strong")
+
+
+def test_recursive_icon_and_image_schema_and_invalid_references():
+    from yunyi_core.media_nodes import image_keys, ICON_NAMES
+    ref = "resource:12345678-1234-1234-1234-123456789abc/2"
+    part = compile({"type":"panel","title":"样例","layout":{"type":"row","children":[
+        {"type":"image","resource":ref,"alt":"样例图","aspect":"landscape","size":"lg","fit":"contain"},
+        {"type":"group","title":"解释","children":[
+            {"type":"icon","name":"chip","size":"xl","tone":"accent","label":"芯片"},
+            {"type":"text","role":"subtitle","text":"配置说明"},
+            {"type":"image","resource":"https://example.com/invalid.png","alt":"禁止直接访问"},
+            {"type":"icon","name":"arbitrary-svg"}
+        ]}
+    ]}})
+    assert part and len(part["layout"]["children"][1]["children"]) == 2
+    assert image_keys([part]) == {("12345678-1234-1234-1234-123456789abc",2)}
+    assert "chip" in ICON_NAMES

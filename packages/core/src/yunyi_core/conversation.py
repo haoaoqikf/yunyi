@@ -28,6 +28,7 @@ from .components import MAX_COMPONENTS, current_detail, normalized_component
 from .replies import map_text, parse_reply, presentation_for, references_controls
 from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind, wants_native_panel
 from .resources import Resources, infer_kind
+from .media_nodes import image_keys, referenced_images, merge_refs
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
 from .agent.visual_delivery import REPORT_MARK
@@ -610,17 +611,18 @@ class Conversation:
         with self.lock:
             return self._streams.get(mid)
 
-    def _stream_resources(self, mid):
+    def _stream_resources(self, mid, include_images=False):
         """流式帧不逐帧查库；新登记的资源最多晚半秒出现。"""
         now = monotonic()
         with self.lock:
             cached = self._resources_cache.get(mid)
-        if cached is not None and now - cached[0] < 0.5:
-            return cached[1]
+        if cached is not None and now - cached[0] < 0.5 and (not include_images or cached[2] is not None):
+            return cached[1], cached[2]
         resources = self.resources.for_question_run(mid)
+        scoped = self.resources.for_turn(mid) if include_images else None
         with self.lock:
-            self._resources_cache[mid] = (now, resources)
-        return resources
+            self._resources_cache[mid] = (now, resources, scoped)
+        return resources, scoped
 
     def _publish(self, mid, body, components, *, stage=None, run=None, visual_plan=None, request="", normalized=None):
         body, components, page = normalized if normalized is not None else compile_answer_page(
@@ -635,7 +637,9 @@ class Conversation:
         if run is not None:
             frame["run"] = run
         if self.resources is not None:
-            resources = self._stream_resources(mid)
+            resources, scoped = self._stream_resources(mid, bool(image_keys(components)))
+            if scoped is not None:
+                resources = merge_refs(resources, referenced_images(components, scoped))
             if resources:
                 frame["resources"] = resources
         with self.lock:
@@ -842,6 +846,8 @@ class Conversation:
                     start = len(components)
                     components.extend({**card, "after":len(answer)} for card in extra)
                     components = assign_default_appearance(components, start=start)
+        if self.resources is not None and image_keys(components):
+            refs = merge_refs(refs, referenced_images(components, self.resources.for_turn(mid)))
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
@@ -955,7 +961,9 @@ class Conversation:
                 "基础记忆": basic_memory.memory_document(selected_memory), "引用原文": sources, "问题": text}
         if attachments:
             data["本轮附件"] = [
-                {"名称": item["name"], "类型": item["kind"]} for item in attachments[:16]
+                {"名称": item["name"], "类型": item["kind"],
+                 **({"图片引用": f"resource:{item['id']}/{item['version']}"} if item["kind"] == "image" else {})}
+                for item in attachments[:16]
             ]
         if focus:
             data["界面焦点"] = focus

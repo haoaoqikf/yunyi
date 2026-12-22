@@ -612,7 +612,7 @@ class Runtime:
         tools.register(agent, ctx, history_only=compact or inquiry)
         if semantic_visual and not explicit_batch_source and not terminal_visual:
             register_visual_delivery(agent, visual_turn, request=requested, resources=self.resources,
-                                     run=run, budget=visual_budget, token=cancellation_token, targets=targets,
+                                     run=run, question=ctx.question, budget=visual_budget, token=cancellation_token, targets=targets,
                                      diagram_web_allowed=diagram_web_allowed, thin=thin_visual)
             if not small_window and not native_panel and not has_controls and not use_group:
                 register_visual_workspace(agent, visual_turn, requested)

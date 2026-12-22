@@ -615,3 +615,25 @@ def test_sharing_pdf_with_display_name_keeps_pdf_preview(tmp_path, vault, monkey
             text="打开这个 PDF", kind="document", target={"kind": "resource", "id": ref["id"], "version": ref["version"]},
         )
         assert opened["target"] == {"kind": "resource", "resource": ref}
+
+
+def test_panel_media_references_only_images_of_same_turn(tmp_path):
+    from yunyi_core.media_nodes import referenced_images, merge_refs
+    store = Store(tmp_path)
+    resources = Resources(store)
+    with store.connect() as db:
+        question = message(db, "用户", "编排附件")
+        other = message(db, "用户", "之前的文件")
+    authorized = resources.register(b"image", "a.png", kind="image")
+    secret = resources.register(b"unrelated", "b.png", kind="image")
+    document = resources.register(b"txt", "a.txt", kind="document")
+    resources.attach(question, authorized["id"])
+    resources.attach(other, secret["id"])
+    resources.attach(question, document["id"])
+    parts = [{"layout":{"type":"row","children":[
+        {"type":"image","resource":f"resource:{ref['id']}/{ref['version']}","alt":"样例"}
+        for ref in (authorized, secret, document)
+    ]}}]
+    usable = referenced_images(parts, resources.for_turn(question))
+    assert [i["id"] for i in usable] == [authorized["id"]]
+    assert len(merge_refs(usable, usable)) == 1

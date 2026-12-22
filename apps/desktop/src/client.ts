@@ -1,3 +1,4 @@
+import type { ContentIconName } from "./design-system/icons/ContentIcon";
 import type { TextStyle, TextTone } from "./design-system/textStyle";
 import type { ChartAppearance } from "./design-system/charts/chartAppearance";
 import type { StructuredSnapshot } from "./StructuredWorkspace";
@@ -143,6 +144,8 @@ export type PanelNode =
   | { type: "divider" }
   | { type: "group"; title: string; surface?: "open" | "light" | "card"; children: PanelNode[] }
   | ({ type: "text"; text: string; tone?: TextTone | "body" | "strong" } & Omit<TextStyle, "tone">)
+  | { type: "image"; resource: string; alt: string; caption?: string; size?: "sm" | "md" | "lg" | "full"; aspect?: "auto" | "square" | "landscape" | "portrait"; fit?: "contain" | "cover" }
+  | { type: "icon"; name: ContentIconName; label?: string; size?: "xs" | "sm" | "md" | "lg" | "xl"; tone?: "neutral" | "muted" | "accent" | "positive" | "negative" | "warning" }
   | {
       type: "metric";
       label: string;

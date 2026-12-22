@@ -462,12 +462,12 @@ if __name__ == "__main__":
                 }))
             assert all(cards)
             message(db, "云仪", "三项数据均已核对。", reply_to=source, detail={"components": cards})
-        if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read", "workspace-web", "supplier-facts-live"):
+        if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read", "workspace-web", "supplier-facts-live", "media-nodes-live"):
             # 仅对一次性测试数据库预置全局能力，覆盖用户实际遇到的已授权情形。
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},
             })
-    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live"):
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live", "media-nodes-live"):
         # This scenario asks a real model about synthetic local inputs only.
         # Keep the background RSS/search jobs out of this focused acceptance run.
         import importlib

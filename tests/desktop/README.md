@@ -231,3 +231,6 @@ npm run test:e2e:desktop -- delivery
 
 
 `YUNYI_COMPOSABLE_PANEL=1 npm run test:e2e:browser -- visual-workspace` 从聊天入口验收可组合交互区：分别放出主图、滑块、指标和完成信号，再检查本地联动、键盘焦点、图形身份和宽窄窗。此为有门闩的本地供应商夹具，不围绕网页或外部模型。
+
+
+原生媒体组合验收：在 `YUNYI_MEDIA_NODES=1` 下运行 `visual-workspace`，覆盖本轮图片引用、伪造引用占位、图标与文字组合、去重、预览返回、历史恢复和宽窄明暗主题。真实模型使用 `visual-live`、`YUNYI_VISUAL_CASE=media-nodes-live`，仅创建隔离的合成图片，由真实工具登记后参与面板。可设置 `YUNYI_MEDIA_EVIDENCE` 保存截图。

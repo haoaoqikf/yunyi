@@ -86,6 +86,7 @@ async function chartReadoutReturn(page, editor, reading, shot) {
 }
 
 async function visualWorkspace(page, data) {
+  if (process.env.YUNYI_MEDIA_NODES === "1") return require("./media-nodes.cjs").controlled(page);
   if (process.env.YUNYI_TEXT_AXES === "1") return require("./text-axes.cjs").controlled(page);
   if (process.env.YUNYI_VISUAL_SEMANTICS === "1") return require("./visual-semantics.cjs").controlled(page);
   if (process.env.YUNYI_CHAPTER_PAGE === "1") return require("./chapter-page.cjs").chapterPage(page);

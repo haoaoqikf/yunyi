@@ -4,6 +4,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import type { PanelNode, PanelStateDecl } from "../client";
 import { NumberInput, Select } from "../design-system/components/FormControls";
 import { ToggleInput, Disclosures } from "../design-system/components/PanelControls";
+import { PanelImage } from "./media";
+import { ContentIcon } from "../design-system/icons/ContentIcon";
 import { Icon } from "../design-system/icons/Icon";
 import { textStyleAttributes } from "../design-system/textStyle";
 import { ContentMeasure } from "../design-system/components/ContentMeasure";
@@ -173,6 +175,10 @@ export function PanelLeaf({ node, path }: { node: PanelLeafNode; path: string })
     }
     case "metric":
       return <MetricView node={node} />;
+    case "image":
+      return <PanelImage node={node} />;
+    case "icon":
+      return <ContentIcon {...node} />;
     case "tag":
       return (
         <span className="panel-tag" data-tone={node.tone ?? "neutral"}>

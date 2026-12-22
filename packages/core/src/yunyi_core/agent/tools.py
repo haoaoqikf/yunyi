@@ -423,7 +423,7 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def share_resource(path: str, name: str | None = None, paragraph: int | None = None) -> str:
-        """把本地文件登记为回答里的资源。图片和视频会内嵌在回答中，文档、代码、PDF 和网页可从原消息打开。UTF-8 的 TXT 可填已核对的段落编号，空行分段，从 1 开始。返回的 Markdown 链接要原样写进回答。"""
+        """把本地文件登记为回答里的资源。图片和视频会内嵌在回答中，文档、代码、PDF 和网页可从原消息打开。UTF-8 的 TXT 可填已核对的段落编号，空行分段，从 1 开始。返回的 Markdown 链接要原样写进回答；图片也可将其中的 resource:UUID/版本原样作为 image.resource 参与面板编排。"""
         if ctx.resources is None or ctx.run is None:
             return "当前无法登记资源。"
         try:
@@ -439,7 +439,7 @@ def register(agent, ctx, *, history_only=False):
                 return "已登记文件，但指定段落不存在或不适用；请不要引用错误段落。"
             location = f"#p{paragraph}"
         link = f"{marker}[{ref['name']}](resource:{ref['id']}/{ref['version']}{location})"
-        return f"已登记资源。请在回答里原样使用这个链接：{link}"
+        return f"已登记资源。请在回答里原样使用这个链接：{link}" + (" 或在 image 节点中引用同一资源，不重复展示。" if ref["kind"] == "image" else "")
 
     @agent.tool_plain
     async def configure_background_task(

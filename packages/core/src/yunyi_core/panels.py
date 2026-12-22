@@ -25,6 +25,7 @@ from . import expressions
 from .errors import UserError
 from .chart_schema import chart_ok, chart_properties, clean_chart_appearance
 from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, diagram_issue
+from .media_nodes import IMAGE_REF, ICON_NAMES, TONES, MEDIA_GUIDANCE
 from .text_style import PANEL_TEXT_STYLE_FIELDS, TEXT_STYLE_GUIDANCE, text_style
 
 MAX_PANELS = 1
@@ -168,6 +169,18 @@ NODES = {
         "text": _text(400),
         **PANEL_TEXT_STYLE_FIELDS,
     }, ("text",)),
+    "image": _node("image", {
+        "resource": {"type": "string", "pattern": IMAGE_REF},
+        "alt": _text(160), "caption": _short(240),
+        "size": {"enum": ["sm", "md", "lg", "full"]},
+        "aspect": {"enum": ["auto", "square", "landscape", "portrait"]},
+        "fit": {"enum": ["contain", "cover"]},
+    }, ("resource", "alt")),
+    "icon": _node("icon", {
+        "name": {"enum": list(ICON_NAMES)}, "label": _short(80),
+        "size": {"enum": ["xs", "sm", "md", "lg", "xl"]},
+        "tone": {"enum": list(TONES)},
+    }, ("name",)),
     "metric": _node("metric", {
         "label": _text(40),
         "value": _VALUE,
@@ -363,7 +376,7 @@ def rule():
         "联动序列优先 line/bar/area；静态图按问题选已登记类型，不把流程、矩阵或统计分布换成折线。分类图给 categories 与等长 values，"
         '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'
         f"一条回答最多一个带输入状态的面板，节点不超过 {MAX_NODES} 个；只写能由参数算出的值，"
-        "不写死结果。" + TEXT_STYLE_GUIDANCE
+        "不写死结果。" + TEXT_STYLE_GUIDANCE + MEDIA_GUIDANCE
     )
 
 

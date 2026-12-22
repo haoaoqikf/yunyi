@@ -625,10 +625,168 @@
               "maxLength": 400,
               "pattern": "\\S"
             },
-            "role": { "enum": ["title", "subtitle", "body", "metric", "caption", "source", "headline", "key_number"] },
-            "tone": { "enum": ["neutral", "muted", "accent", "positive", "negative", "warning", "caution", "adverse", "body", "strong"] },
-            "size": { "enum": ["xs", "sm", "md", "lg", "xl", "2xl"] },
-            "emphasis": { "enum": ["subtle", "normal", "medium", "strong"] }
+            "role": {
+              "enum": [
+                "title",
+                "subtitle",
+                "body",
+                "metric",
+                "caption",
+                "source",
+                "headline",
+                "key_number"
+              ]
+            },
+            "tone": {
+              "enum": [
+                "neutral",
+                "muted",
+                "accent",
+                "positive",
+                "negative",
+                "warning",
+                "caution",
+                "adverse",
+                "body",
+                "strong"
+              ]
+            },
+            "size": {
+              "enum": [
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl",
+                "2xl"
+              ]
+            },
+            "emphasis": {
+              "enum": [
+                "subtle",
+                "normal",
+                "medium",
+                "strong"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "resource",
+            "alt"
+          ],
+          "properties": {
+            "type": {
+              "const": "image"
+            },
+            "resource": {
+              "type": "string",
+              "pattern": "^resource:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[1-9][0-9]{0,8}$"
+            },
+            "alt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160,
+              "pattern": "\\S"
+            },
+            "caption": {
+              "type": "string",
+              "maxLength": 240
+            },
+            "size": {
+              "enum": [
+                "sm",
+                "md",
+                "lg",
+                "full"
+              ]
+            },
+            "aspect": {
+              "enum": [
+                "auto",
+                "square",
+                "landscape",
+                "portrait"
+              ]
+            },
+            "fit": {
+              "enum": [
+                "contain",
+                "cover"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "name"
+          ],
+          "properties": {
+            "type": {
+              "const": "icon"
+            },
+            "name": {
+              "enum": [
+                "idea",
+                "trend-up",
+                "trend-down",
+                "chart",
+                "globe",
+                "building",
+                "factory",
+                "chip",
+                "shield",
+                "settings",
+                "file",
+                "clock",
+                "calendar",
+                "target",
+                "layers",
+                "book",
+                "users",
+                "wallet",
+                "calculator",
+                "search",
+                "link",
+                "check",
+                "warning",
+                "info",
+                "image",
+                "sparkles",
+                "arrow-right",
+                "minus"
+              ]
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "size": {
+              "enum": [
+                "xs",
+                "sm",
+                "md",
+                "lg",
+                "xl"
+              ]
+            },
+            "tone": {
+              "enum": [
+                "neutral",
+                "muted",
+                "accent",
+                "positive",
+                "negative",
+                "warning"
+              ]
+            }
           }
         },
         {

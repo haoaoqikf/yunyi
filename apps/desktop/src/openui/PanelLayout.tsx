@@ -24,6 +24,7 @@ const Layout = defineComponent({
     columns: z.number(),
     share: z.number(),
     surface: z.enum(["", "open", "light", "card"]),
+    iconEdge: z.enum(["", "start", "end"]),
     children: z.array(z.unknown()),
   }),
   component: ({ props, renderNode }) => {
@@ -36,7 +37,7 @@ const Layout = defineComponent({
     const share = props.kind === "row" && props.share >= 5 && props.share <= 8 ? props.share : undefined;
     const style = props.kind === "grid" ? {"--panel-columns":props.columns}
       : share === undefined ? undefined : {"--panel-first":share + "fr","--panel-second":12-share + "fr"};
-    return <div className={className} data-panel-share={share} style={style as CSSProperties | undefined}>
+    return <div className={className} data-panel-share={share} data-icon-edge={props.iconEdge || undefined} style={style as CSSProperties | undefined}>
       {content}
     </div>;
   },
@@ -53,7 +54,10 @@ function layoutProgram(root: PanelNode) {
       const columns = node.type === "grid" ? node.columns ?? 2 : 2;
       const share = node.type === "row" ? node.share ?? 0 : 0;
       const surface = node.type === "group" ? node.surface ?? "" : "";
-      return `Layout(${JSON.stringify(node.type)}, ${JSON.stringify(title)}, ${columns}, ${share}, ${JSON.stringify(surface)}, [${children.join(", ")}])`;
+      const iconEdge = node.type === "row" && !node.share && node.children.length === 2
+        ? node.children[0].type === "icon" && node.children[1].type === "text" ? "start"
+          : node.children[1].type === "icon" && node.children[0].type === "text" ? "end" : "" : "";
+      return `Layout(${JSON.stringify(node.type)}, ${JSON.stringify(title)}, ${columns}, ${share}, ${JSON.stringify(surface)}, ${JSON.stringify(iconEdge)}, [${children.join(", ")}])`;
     }
     leaves.set(path, node);
     return `Leaf(${JSON.stringify(path)})`;

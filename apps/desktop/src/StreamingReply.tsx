@@ -1,3 +1,4 @@
+import { PanelMediaContext, panelImageKeys } from "./panel/media";
 import { fullRow, groupMeasure, measureUnit, pageGrid, type Measure } from "./pageLayout";
 import { arrangeAnswerRegions, documentSections } from "./answerPage";
 import { planAnalysisCards, planReportRegions } from "./reportRegions";
@@ -417,7 +418,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   // of the single ordered pass that renders each prose interval.
   const content = visual ? uniqueResourceLinks(body, new Set(initialLinks)) : body;
   const others = assistant && (
-    <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} assistant />
+    <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} claimed={panelImageKeys(parts, resources)} assistant />
   );
   const renderText = (text: string, index: number, isTail = false, chapter = false, presentation?: AnswerPresentation) => {
     if (!assistant) return [<ReplyText key={`text-${index}`} text={text} formatted={false}
@@ -798,12 +799,12 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <div className="reply-result" data-answer-page={page?.source} data-page-document={page?.document || undefined} data-answer-page-reason={page?.reason} data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
+  return <PanelMediaContext.Provider value={{resources,onOpen}}><div className="reply-result" data-answer-page={page?.source} data-page-document={page?.document || undefined} data-answer-page-reason={page?.reason} data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}
     {others}
-  </div>;
+  </div></PanelMediaContext.Provider>;
 });
 
 type Props = {

@@ -141,14 +141,15 @@ export function uniqueResourceLinks(body: string, seen: Set<string>) {
   });
 }
 
-export function MessageResources({ resources, body, onOpen, featured, assistant = false }: {
+export function MessageResources({ resources, body, onOpen, featured, assistant = false, claimed = [] }: {
   resources?: ResourceReference[];
   body: string;
   onOpen: OpenResource;
   featured?: ResourceReference;
   assistant?: boolean;
+  claimed?: string[];
 }) {
-  const used = new Set<string>(featured ? [resourceKey(featured)] : []);
+  const used = new Set<string>([...claimed, ...(featured ? [resourceKey(featured)] : [])]);
   if (body) {
     for (const match of body.matchAll(resourceLink)) {
       const parsed = parseResourceHref(match[1]);
@@ -193,7 +194,7 @@ export function ResourceImage({ resource, alt, onOpen }: {
   const active = useContext(ActiveResourcePreview) === resourceKey(resource);
   const { url, status, onError } = useInlineImage(resource);
   return <Button variant="bare" type="button" className={active ? "preview-link" : status || !url ? "resource-chip" : "inline-image"}
-    data-preview-trigger={resourceKey(resource)} onClick={() => onOpen(resource)} title={`打开${resource.name}`}>
+    data-preview-trigger={resourceKey(resource)} data-resource-image-state={active ? "expanded" : status ? "error" : url ? "loaded" : "loading"} onClick={() => onOpen(resource)} title={`打开${resource.name}`}>
     {active ? <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>已展开</small></> :
       url && !status ? <img src={url} alt={alt || resource.name} onError={onError} /> :
       <><KindIcon kind={resource.kind} /><span>{resource.name}</span><small>{status ?? "正在加载图片…"}</small></>}

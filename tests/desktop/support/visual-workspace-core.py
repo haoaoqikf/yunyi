@@ -1,6 +1,7 @@
 """Deterministic HTTP/E2E fixture; the real model uses the separate live gate."""
 import argparse
 import json
+import re
 from pathlib import Path
 import sys
 import time
@@ -317,6 +318,25 @@ def batch_response(request):
         matching = next((i for i in reversed(range(len(messages))) if messages[i].get("role") == "user"), None)
         if matching is not None:
             request_text = str(messages[matching].get("content", ""))
+            if "原生媒体组合验收" in request_text:
+                match = re.search(r"resource:[0-9a-f-]{36}/[1-9][0-9]*", request_text)
+                assert match, "missing exact image attachment reference"
+                delivered = sum(m.get("role") == "tool" for m in messages[matching+1:])
+                if delivered:
+                    return {"kind":"text","text":"以上使用本轮提供的样例素材。"}
+                return {"kind":"tool","name":"deliver_visual","args":{"title":"样例工厂","layout":{
+                    "type":"row","share":7,"children":[
+                        {"type":"image","resource":match.group(0),"alt":"样例厂房插图","aspect":"landscape","fit":"contain","caption":"离线合成示意"},
+                        {"type":"group","title":"生产环节","surface":"card","children":[
+                            {"type":"row","children":[
+                                {"type":"icon","name":"factory","size":"xl","tone":"accent","label":"生产"},
+                                {"type":"text","role":"title","text":"制造与交付"}]},
+                            {"type":"text","text":"图示与产量均为合成样例。"},
+                            {"type":"chart","kind":"bar","title":"样例产量","x":{"label":"时段"},"y":{"label":"产量","unit":"件"},"categories":["甲","乙","丙"],"series":[{"label":"产量","values":[10,15,20]}]},
+                            {"type":"image","resource":"resource:11111111-1111-4111-8111-111111111111/1","alt":"缺失图片"},
+                        ]},
+                    ]
+                }}}
             # Context can include an earlier case inside the same user field.
             probes = (
                 ("交互组合流式验收", [progressive_composable_panel()]),
@@ -373,7 +393,7 @@ with FakeProvider("openai", steps, concurrent_steps=True, extra_response=batch_r
     with Store(path).connect() as db:
         db.execute("INSERT INTO provider VALUES (?,?,?,?,?)", (
             "visual-workspace", "流式图表验收", "openai", provider.base_url,
-            json.dumps([{"id": "fake", "context_window": 262144}]),
+            json.dumps([{"id": "fake", "context_window": 262144, "image_input": "supported"}]),
         ))
         save_setting(db, "model", {"id": "visual-workspace", "model": "fake"})
     sys.argv = [sys.argv[0], "--data-dir", str(path)]
