@@ -98,3 +98,10 @@
   .flow-node-icon { outline: 1px solid CanvasText; }
   .flow-link .react-flow__edge-path { stroke: CanvasText; }
 }
+
+.flow-node-words { display: grid; min-inline-size: 0; }
+.flow-node-annotation {
+  margin-block-start: 3px;
+  color: var(--muted); overflow-wrap: anywhere;
+  font: var(--text-content-caption) var(--font-ui);
+}

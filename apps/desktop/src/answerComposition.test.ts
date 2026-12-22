@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { composeAnswer, sharedBarLegend } from "./answerComposition";
+import { figureCompanionMode, denseFlowCompanionLanes, comparisonChanges, isComparisonPlan, composeAnswer, sharedBarLegend } from "./answerComposition";
 import type { ReplyComponent } from "./client";
 const chart = (title:string, after?:number): ReplyComponent => ({
   type:"panel",title,after,state:[],computed:[],layout:{type:"chart",kind:"bar",x:{label:"季度"},categories:["Q1","Q2"],
@@ -29,7 +29,7 @@ describe("unified answer document", ()=>{
     const out=composeAnswer({...base,body,parts:[chart("订单")]});
     expect(out.sections[0].slots[0].title).toBe("订单");
     expect(out.sections[0].key).toMatch(/^anchor/);
-    expect(out.wideRail).toBe(false);
+    expect(out.wideRail).toBe(true);
   });
   it("keeps every unambiguous chart with its section, including the fourth", () => {
     const titles = ["来电量", "解决率", "工单时长", "回访人数"];
@@ -43,7 +43,7 @@ describe("unified answer document", ()=>{
   it("ranks an exact heading above a heading that merely contains the chart name", () => {
     const body = "## 云营收\n云业务单列。\n\n## 营收\n总营收口径。\n\n## 下周安排\n整理数据。";
     const out = composeAnswer({...base, body, parts:[chart("营收")]});
-    expect(out.sections[0]).toMatchObject({start:body.indexOf("## 下周安排"), layout:"reading"});
+    expect(out.sections[0]).toMatchObject({start:body.indexOf("## 下周安排"), layout:"lead"});
   });
   it("does not widen three reading charts, but respects an explicit gallery",()=>{
     const names=["营收","净利润","经营现金流"];
@@ -229,5 +229,120 @@ describe("safe semantic comparisons", () => {
   it("preserves a local user's explicit move or width rather than enforcing the comparison", () => {
     const out = composeAnswer({...base,body,parts:[a,b],edits:{widths:{甲:"wide"}}}).sections[0];
     expect(out).toMatchObject({layout:"reading",comparison:undefined,slots:[{key:"slot:甲",width:"wide"},{key:"slot:乙"}]});
+  });
+});
+
+describe("spatial canvas", () => {
+  const names = ["营收", "净利润", "经营现金流"];
+  const detail = "## 经营质量\n这段长分析保留在证据之后。\n\n## 主要来源\n[测试来源](https://example.com)";
+  const brief = "规模在增长，经营质量仍有压力。\n\n";
+  const marker = '<!-- yunyi-figures: {"figures":["营收","净利润","经营现金流"],"relation":"canvas"} -->';
+  const body = brief + marker + "\n\n" + detail;
+
+  it("anchors three stable slots before detailed analysis, and focuses a member without reordering", () => {
+    const pending = composeAnswer({ body, parts:[chart(names[0])], plan:names, pending:true, unfinished:true });
+    const done = composeAnswer({...base,body,parts:names.map(title=>chart(title)),edits:{focus:"净利润"}});
+    expect(done.wideRail).toBe(true);
+    expect(done.sections[0]).toMatchObject({layout:"canvas",start:brief.length,focus:"净利润"});
+    expect(done.sections[0].end).toBeLessThan(body.indexOf("## 经营质量"));
+    expect(done.sections[0].slots.map(slot=>slot.key)).toEqual(pending.sections[0].slots.map(slot=>slot.key));
+    expect(done.sections[0].slots.map(slot=>slot.title)).toEqual(names);
+  });
+
+  it("keeps unlocated chart evidence explicit below narrative, without widening it as a gallery", () => {
+    const out = composeAnswer({...base,body:brief+detail,parts:names.map(title=>chart(title)),plan:names});
+    expect(out.sections).toHaveLength(1);
+    expect(out.sections[0]).toMatchObject({layout:"reading",supplemental:true});
+    expect(out.sections[0].adaptive).toBeUndefined();
+    expect(out.sections[0].slots.map(slot=>slot.title)).toEqual(names);
+  });
+});
+
+describe("desktop composition with checked slots",()=>{
+  const titles=["甲","乙","丙"];
+  const description={figures:titles,relation:"composition",takeaway:"先看乙的变化。",placements:[
+    {item:"乙",col:1,span:8,row:1,rows:2},{item:"$reading",col:9,span:4,row:1,rows:1},
+    {item:"丙",col:9,span:4,row:2,rows:1},{item:"甲",col:1,span:5,row:3,rows:1},
+  ]};
+  const body="开场。\n\n<!-- yunyi-figures: "+JSON.stringify(description)+" -->\n\n详细分析。";
+  it("keeps the first confirmed plot in its authored position and reserves known peers",()=>{
+    const initial=composeAnswer({body,parts:[chart("乙")],plan:titles,pending:true,unfinished:true});
+    const done=composeAnswer({...base,body,parts:titles.map(t=>chart(t))});
+    expect(initial.sections[0].placements).toEqual(done.sections[0].placements);
+    expect(initial.sections[0].slots.map(s=>s.key)).toEqual(done.sections[0].slots.map(s=>s.key));
+    expect(initial.sections[0].slots.map(s=>s.block)).toEqual([undefined,0,undefined]);
+    expect(done.wideRail).toBe(true);
+  });
+  it("promotes only the explicitly enlarged chart and keeps the relative geometry of peers",()=>{
+    const result=composeAnswer({...base,body,parts:titles.map(t=>chart(t)),edits:{widths:{"丙":"wide"}}});
+    expect(result.sections[0].layout).toBe("composition");
+    expect(result.sections[0].placements?.[0]).toMatchObject({item:"丙",col:1,span:12,row:1});
+    expect(result.sections[0].placements?.find(p=>p.item==="乙")).toMatchObject({row:2,span:8});
+  });
+});
+
+it("keeps evidence prose inline by Unicode length without stealing the next chapter", () => {
+  const text = "解释第一段😀。\n\n解释第二段。";
+  const marker = JSON.stringify({figures:["甲"],relation:"composition",skeleton:"evidence",
+    proseLength:Array.from(text).length,placements:[
+      {item:"$reading",col:1,span:7,row:1,rows:1}, {item:"甲",col:8,span:5,row:1,rows:1}
+    ]});
+  const body = `简短开场。\n\n<!-- yunyi-figures: ${marker} -->\n\n${text}\n\n## 来源\n保留来源。`;
+  const state = composeAnswer({body,parts:[],plan:["甲"],pending:true,unfinished:true});
+  const first = state.sections[0];
+  expect(first.skeleton).toBe("evidence");
+  expect(body.slice(first.prose?.start,first.prose?.end)).toBe(text);
+  expect(body.slice(first.prose?.end)).toContain("来源");
+});
+
+describe("comparison overview",()=>{
+  const parts: ReplyComponent[] = [
+    ["营收",[100,120,130]], ["利润",[20,18,14]], ["现金流",[25,22,19]],
+  ].map(([title,values])=>({type:"panel",title:title as string,state:[],computed:[],layout:{type:"chart",kind:"line",
+    x:{label:"年份"},y:{label:"金额",unit:"亿元"},categories:["2023","2024","2025"],series:[{label:title as string,values:values as number[]}]}}));
+  const slots=parts.map(({title},block)=>({key:title,title,block}));
+  it("recognizes intentionally equal contiguous authored plots without a named skeleton",()=>{
+    const cells=slots.map((slot,i)=>({item:slot.title,col:i*4+1,span:4,row:2,rows:1}));
+    expect(isComparisonPlan(undefined,cells)).toBe(true);
+    expect(isComparisonPlan("focus",cells)).toBe(false);
+    expect(isComparisonPlan(undefined,[...cells.slice(0,2), {...cells[2],row:3}])).toBe(false);
+    expect(isComparisonPlan(undefined,undefined)).toBe(false);
+  });
+  it("computes cumulative changes from supplied endpoints without mutating the data",()=>{
+    expect(comparisonChanges(slots,parts)?.map(row=>row?.change)).toEqual([.3,-.3,-.24]);
+    expect(parts[0].layout).toMatchObject({series:[{values:[100,120,130]}]});
+  });
+  it("fails closed for invalid or non-chronological static series",()=>{
+    const current = parts[0].layout;
+    if (current.type !== "chart") throw new Error("chart fixture");
+    for (const layout of [
+      {...current,categories:["最新","中期","更早"]},
+      {...current,categories:["2023","2025","2024"]},
+      {...current,y:{label:"百分比",unit:"%"}},
+      {...current,series:[{label:"营收", values:[0,12,8]}]},
+      {...current,series:[{label:"营收", values:[1,null,8]}]},
+    ]) expect(comparisonChanges(slots,[{...parts[0],layout},...parts.slice(1)])).toBeUndefined();
+  });
+});
+
+describe("visual companion only reserves a column for substantive reading", () => {
+  const flow: ReplyComponent = {type:"panel",title:"流程",state:[],computed:[],layout:{
+    type:"diagram",kind:"flow",flowLanes:2,
+    nodes:["a","b","c","d","e"].map((id,i)=>({id,label:id,rank:i, lane:i%2})),
+    edges:[{from:"a",to:"b"},{from:"a",to:"c"},{from:"b",to:"d"},{from:"c",to:"e"}],
+  }};
+  it("only permits a bounded dense vertical diagram to share a wide report", () => {
+    if (flow.layout.type !== "diagram") throw Error("invalid fixture");
+    const layout = {...flow.layout,flowLanes:3 as const};
+    expect(denseFlowCompanionLanes({...flow,layout})).toBe(3);
+    expect(denseFlowCompanionLanes({...flow,layout:{...layout,flowLanes:4}})).toBeUndefined();
+    expect(denseFlowCompanionLanes({...flow,layout:{...layout,direction:"right"}})).toBeUndefined();
+  });
+  it("handles a branched tall diagram as well as a standard chart", () => {
+    expect(figureCompanionMode(flow,"短图注。")).toBe("caption");
+    expect(figureCompanionMode(flow,"说明替代与补充如何发生。".repeat(12))).toBe("commentary");
+    expect(figureCompanionMode(flow,"替代与增强。",2)).toBe("commentary");
+    expect(figureCompanionMode(chart("营收"),"短图注。")).toBe("caption");
+    expect(figureCompanionMode(undefined,"等待图")).toBeUndefined();
   });
 });

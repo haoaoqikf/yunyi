@@ -46,6 +46,11 @@
   --reading-top: clamp(var(--space-5), 4.5vh, var(--space-8));
   --reading-group-gap: clamp(var(--space-5), 3.6vh, var(--space-7));
   --figure-surface: light-dark(#f9fafc, #20242c);
+  --answer-light-material: color-mix(in srgb, var(--figure-surface) 67%, transparent);
+  --answer-card-material: light-dark(#fdfdff, #292f3b);
+  --answer-card-line: light-dark(#c6d0df, #525e72);
+  --answer-title-ink: light-dark(#243047, #eef2fa);
+  --answer-adverse-ink: light-dark(#a4384e, #ffa8b7);
   --figure-tint: light-dark(rgb(250 252 255 / 74%), rgb(34 39 49 / 88%));
   --figure-tint-feature: light-dark(rgb(249 252 255 / 88%), rgb(37 44 56 / 94%));
   --figure-light: linear-gradient(151deg, light-dark(rgb(255 255 255 / 70%), rgb(178 204 252 / 6%)), transparent 62%);

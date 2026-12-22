@@ -49,6 +49,8 @@ def current_detail(detail):
             panel for panel in records[:MAX_COMPONENTS]
             if isinstance(panel, dict) and _VALIDATOR.is_valid(panel)
         ] if isinstance(records, list) else []
+        if not isinstance(records, list) or len(result["components"]) != len(records):
+            result.pop("answer_page", None)
     if isinstance(detail.get("partial"), dict):
         result["partial"] = current_detail(detail["partial"])
     return result

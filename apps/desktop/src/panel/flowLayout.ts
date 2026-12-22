@@ -59,7 +59,7 @@ function size(item: DiagramItem) {
   const min = 144;
   return {
     width: Math.min(WIDTH_MAX, Math.max(min, Math.ceil(width(item.label, emphasis) + 64))),
-    height: Math.max(48, lines * LINE + 24),
+    height: Math.max(48, lines * LINE + 24) + (item.displayAnnotation ? 40 : 0),
   };
 }
 const has = (boxes: Map<string, Box>, { from, to }: DiagramEdge) => boxes.has(from) && boxes.has(to);

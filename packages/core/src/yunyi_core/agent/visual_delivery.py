@@ -13,12 +13,18 @@ from pydantic_ai import Agent, ModelRetry, RunCancelled, RunContext, StructuredD
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.usage import UsageLimits
 
+from ..media_nodes import MEDIA_GUIDANCE, HTML_GUIDANCE, image_keys, referenced_images, html_keys, referenced_html
+from ..text_style import TEXT_STYLE_GUIDANCE
+from ..answer_page import AnswerPageInput, figure_placements, join_page_declaration
 from ..chart_schema import batch_chart_appearance, chart_appearance_schema
 from ..components import MAX_COMPONENTS, normalized_component
+from ..cognitive_layout import FigureExplanation, FigurePoint, explanation_fields, prepend_units
 from ..diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, MAX_DIAGRAM_EDGES, MAX_DIAGRAM_NODES, MAX_DIAGRAM_GROUPS
 from ..panels import MAX_MATRIX_CELLS, MAX_MATRIX_COLUMNS, MAX_MATRIX_ROWS
 from ..visual_workspace import visual_layout_only
 from ..replies import PANEL_UNAVAILABLE, panel_fallback, parse_reply, replace_missing_visual, wire_with_components
+from .desktop_composition import (CompositionCell, DESKTOP_COMPOSITION_GUIDANCE, Skeleton,
+                                  checked_placements, skeleton_placements)
 from .prompt import web_generation_forbidden
 
 MATRIX_GUIDANCE = (
@@ -262,74 +268,51 @@ ChartAppearanceInput = Annotated[Any, WithJsonSchema(chart_appearance_schema())]
 
 
 FIGURE_PLACEMENT_GUIDANCE = (
-    "\n分析报告先给总判断，再按阅读顺序组织章节：要比较什么、哪句话解释哪张图、哪些内容应依次阅读。"
-    "只画图或没有相关解释时，保持原有简洁展示。首个相关 deliver_visual 可传 report=true；"
-    "在相关解释后另起一行（前后空行），如 "
-    '<!-- yunyi-figures: {"figures":["营收趋势"],"relation":"explain"} -->'
-    "。按阅读顺序引用本轮已交付的完整模块标题，每块只用一次，最多三个/组。"
+    "\n纯文本直接回答，纯图保持简洁。有视觉证据的回答（即使只有一张流程图、统计图或数据表）先决定用户需要理解的观点，"
+    "再将每张图和它解释的观点组成认知单元。先给一句总判断，再立即交付相应的布局声明；长说明和来源放在关联单元之后。"
+    "单图用工具 explanation 时由程序挂图；多图同组或没用此字段时，在正文另起一行（前后空行），例如 "
+    '<!-- yunyi-figures: {"figures":["营收趋势"],"relation":"explain","takeaway":"增长已放缓","note":"本期斜率小于前期；详情见下方。"} -->'
+    "。单图若有解释，必须用 explanation 或 explain 并写短 takeaway 或 note；不要先输出整篇文章再挂图，也不要在正文重复说明。机制类流程图优先用约 4～8 个关键步骤、短节点名和纵向主链；细节放旁边解读。"
+    "解读有多个具体步骤、分支、转折或证据时，在 explanation 或 explain 的 points 放 2～3 条 {title,text}，各自解释对应证据；简单图注不扩写。"
+    "把直接解释图的文字放在其配套解读里，图后只留不同主题的详细分析。独立主题按 2～3 个同级 ## 标题组织，每个有正文；"
+    "同一问题下可并读的角度用一个 ## 总题，下面紧接 2～3 个 ### 小节。连续论证或依赖前文时保留顺读。"
+    "按阅读顺序引用本轮已交付的完整模块标题，每块只用一次，最多三个/组。"
     "relation: sequence=纵读，explain=主图与短说明，parallel=同级双卡，compare=两图直接对照，"
-    "support=主模块带核对表或短辅卡，overview=主模块在前、两个次要模块随后。"
+    "support=主模块带核对表或短辅卡，overview=主视觉加两个辅助模块，composition=明确指定图文的二维位置。"
     "两个实体的同口径同时间轴优先画成一图多系列；拆开时，只有图种、横轴及单位一致才用 compare。"
-    "不同指标各有长分析时按章节 sequence，用户要总览才用 overview；首图是主项。布局尺寸交给前端。"
+    "财报等有多项互补证据时，先给简短总判断，优先用 composition 表达主要证据与辅助证据的区别，再展开长分析和来源；"
+    "不要把首屏证据留到参考资料之后。主图明显时用 overview（首图是主项）；两个同级对象用 parallel 或 compare。尺寸交给前端。"
     "图上短结论用 explain 的 takeaway，配套解读用 insights，共用口径写 context；完整分析和来源保留在图后正文。"
+    "普通交付的复杂组合可使用 relation=composition 和 tree（替代 placements）。"
+    '例如 "tree":{"kind":"main","children":[{"item":"主图"},{"kind":"column","children":[{"item":"$reading"},{"item":"辅助图"}]}]}。'
+    "原语 row/column/main（左重右轻）/equal/inline（同单元的图文）/flow 按需要嵌套。每个图名和配套短文 $reading 各放一次，"
+    "仅在有 takeaway/note/points/context 时使用 $reading。"
+    "图内注释可写 annotations：每项使用 figure（完整图名）、text（24 字以内的一句短话）及 node（流程图节点 id），"
+    "或 series 和 category（普通分类柱图中的确切系列及类别）。只引用已验证图中的存在项。"
+    + DESKTOP_COMPOSITION_GUIDANCE
 )
 
 
 def has_figure_placement(body, parts):
-    """Recognize only an existing current-answer visual, never fenced examples."""
-    titles = {
-        part["title"] for part in parts
-        if part.get("type") == "panel" and part.get("title")
-        and part.get("layout", {}).get("type") in {"chart", "diagram", "matrix", "table", "group", "grid", "row", "vstack", "text"}
-    }
-    if not titles or "<!-- yunyi-figures:" not in body:
-        return False
-    fence = ""
-    count = 0
-    for line in body.splitlines():
-        if match := re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line):
-            marker, tail = match.groups()
-            if not fence:
-                fence = marker
-            elif marker[0] == fence[0] and len(marker) >= len(fence) and not tail.strip():
-                fence = ""
-            continue
-        if fence:
-            continue
-        line = line.strip()
-        prefix = "<!-- yunyi-figures:"
-        if len(line) > 2048 or not line.startswith(prefix) or not line.endswith("-->"):
-            continue
-        try:
-            descriptor = json.loads(line[len(prefix):-3])
-        except (ValueError, RecursionError):
-            continue
-        names = descriptor.get("figures") if isinstance(descriptor, dict) else descriptor
-        if (isinstance(names, list) and 1 <= len(names) <= 3
-                and all(isinstance(name, str) and 1 <= len(name.strip()) <= 80 for name in names)):
-            count += 1
-            if any(name.strip() in titles for name in names):
-                return True
-            if count >= 16:
-                break
-    return False
+    return next(figure_placements(body, parts), None) is not None
 
 
 SEMANTIC_VISUAL_GUIDANCE = (
     "\n你有 deliver_visual 工具。是否出图由问题含义和近期问答决定，不靠图名关键词。"
     "当用户说“画一个”“照刚才的形式做”“拿这个例子演示一下”等，结合所指主题确定图种，"
-    "用 deliver_visual 真正交付；没有要求看图、只问含义或明确只要文字时，不强行出图。"
+    "用 deliver_visual 真正交付。没有指定形式时也可自主选图：如果因果或机制有至少三个有据可依的环节，"
+    "其中有反馈、分支或前后依赖且图能降低阅读成本时，用原生流程图讲清链路，无需虚构或查找数值；明确只要文字时仍直接用正文。"
     "多张图先确认数据范围，同一数据来源只获取一次。缺失数据标明，不要猜。"
     "若有 deliver_chart_group 最终输出，统计图同一批提交；否则共享日期、组名或类别时，"
     "优先一次调用 deliver_visual 的 comparison，不生成大段布局 JSON；异构图可独立校验和交付。"
-    "普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
+    "无需视觉的普通解释和长文直接输出正文。独立的短摘要、风险或可比较方案可用 deliver_visual 的带标题文字卡"
     "（layout.type=group，children 为 1～3 个 text；并列方案允许 row 包 2～3 个这种 group）。"
-    "短卡 text 的 role 可为 headline（小结论）、key_number（已核验的静态数字）、body（默认）、caption（图注或口径）、source（来源文字）；"
-    "tone 可用 body、muted、strong、positive、warning。只有实际正向或风险才用状态色；每卡只突出一个焦点。"
-    "不要指定字体、字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
+    + TEXT_STYLE_GUIDANCE + MEDIA_GUIDANCE + HTML_GUIDANCE +
+    "短卡每张只突出一个焦点。"
+    "不要指定字体、绝对字号、颜色值或图标；真实链接仍走受验证的引用路径。连续正文不套卡，卡内内容不用在正文重复。"
     + FIGURE_PLACEMENT_GUIDANCE
     + "简单说明沿用连续阅读；只有语义明确的相邻块才编组，观看空间由前端计算。"
-    "explain 可用 takeaway 写一句短结论、note 写补充；compare 共用容器，parallel 保留独立卡。"
+    "explain 可用 takeaway 写一句短结论、note 写简短补充、points 放配套的小标题解读；compare 共用容器，parallel 保留独立卡。"
     "长文和来源链接留在正文，简短解读放进相关图卡。"
     "风险图留在风险解释之后，表格、口径和来源紧邻相关章节。"
     "不要写“见上方四张图”等假定位置，不要用代码块包放图位置，不要回显图的数据结构。"
@@ -407,20 +390,31 @@ class ChartNarrativeSection(BaseModel):
     explanation: Annotated[str, StringConstraints(max_length=1200)] = Field("", description="图后完整正文，保留长分析和来源，不复述卡内短解读")
     context: Annotated[str, StringConstraints(max_length=100)] = Field("", description="图组共用口径或阅读限制")
     insights: Annotated[dict[str, Annotated[str, StringConstraints(max_length=80)]], Field(max_length=3)] = Field(
-        default_factory=dict, description="已交付的完整图名对应一条短解读")
+        default_factory=dict, description="已交付的完整图名对应一条短解读；不重复开场或主图旁的 takeaway / note")
     figures: Annotated[list[str], Field(min_length=1, max_length=3)]
-    relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview"] | None = Field(
-        None, description="描述阅读关系。compare 仅同图种、横轴、单位；sequence 按原顺序；explain 用短结论；overview 只用于总览，首图为主")
+    relation: Literal["sequence", "explain", "parallel", "compare", "support", "overview", "canvas", "composition"] | None = Field(
+        None, description="描述阅读关系。compare 仅同图种、横轴、单位；sequence 按原顺序；explain 用短结论；overview 首图为主视觉；canvas 是围绕开场简短结论的三证据卡")
+    skeleton: Skeleton | None = Field(None, description="按阅读目的选骨架；figures 的顺序决定区域角色")
+    placements: Annotated[list[CompositionCell], Field(max_length=4)] | None = Field(
+        None, description="composition 的完整二维安排；图名与 figures 完全对应，可加一个短文位 $reading")
     share: Literal[6, 7, 8] | None = None
     layout: Literal["reading", "lead", "pair", "compare", "wide"] | None = None
     takeaway: Annotated[str, StringConstraints(max_length=60)] = ""
     note: Annotated[str, StringConstraints(max_length=180)] = ""
+    points: Annotated[list[FigurePoint], Field(max_length=3)] = Field(
+        default_factory=list, description="主图同时有多个需要解释的证据时，列 2～3 条小标题解读")
 
 
 def chart_narrative(opening, sections, titles):
     """Render only links to charts from this response; never re-emit their payload."""
     available = set(titles)
-    blocks = [REPORT_MARK.strip(), opening]
+    headline = opening.strip()
+    editorial = bool(sections and sections[0].skeleton in {"focus", "comparison"})
+    if (editorial and 0 < len(headline) <= 90 and "\n" not in headline
+            and not headline.startswith(("#", "-", "*", ">", "`"))
+            and not re.search(r"[。！？!?](?=.+)", headline)):
+        headline = f"## {headline}"
+    blocks = [REPORT_MARK.strip(), headline]
     for section in sections:
         names = [title for title in dict.fromkeys(section.figures) if title in available]
         available.difference_update(names)
@@ -435,7 +429,7 @@ def chart_narrative(opening, sections, titles):
                 layout = "reading"
             references = {"figures": names}
             if section.relation:
-                expected = {"explain": 1, "parallel": 2, "compare": 2, "support": 2, "overview": 3}
+                expected = {"explain": 1, "parallel": 2, "compare": 2, "support": 2, "overview": 3, "canvas": 3}
                 relation = section.relation if expected.get(section.relation, len(names)) == len(names) else "sequence"
                 references["relation"] = relation
                 if relation in ("explain", "support") and section.share is not None:
@@ -446,6 +440,26 @@ def chart_narrative(opening, sections, titles):
                 value = " ".join(getattr(section, key).split())
                 if value:
                     references[key] = value
+            points = explanation_fields({"points": [point.model_dump() for point in section.points]}).get("points")
+            if points and (len(names) == 1 or section.relation == "composition"):
+                references["points"] = points
+            if section.skeleton or section.relation == "composition":
+                inline_prose = section.skeleton == "evidence" and bool(explanation)
+                reading = bool(inline_prose or any(references.get(key) for key in ("takeaway", "note", "points", "context")))
+                values = None
+                if len(names) == len(section.figures):
+                    values = checked_placements(section.placements, names, reading=reading)
+                    if values is None and section.skeleton:
+                        values = skeleton_placements(section.skeleton, names, reading=reading, share=section.share)
+                if values is not None:
+                    references["relation"] = "composition"
+                    references["placements"] = values
+                    if section.skeleton:
+                        references["skeleton"] = section.skeleton
+                    if inline_prose:
+                        references["proseLength"] = len(explanation)
+                else:
+                    references["relation"] = "sequence"
             insights = {name: " ".join(section.insights[name].split()) for name in names if section.insights.get(name, "").strip()}
             if insights:
                 references["insights"] = insights
@@ -454,6 +468,7 @@ def chart_narrative(opening, sections, titles):
             blocks.append("<!-- yunyi-figures: " + marker + " -->")
         else:
             blocks.extend((section.takeaway.strip(), section.note.strip(), section.context.strip()))
+            blocks.extend(f"**{point.title.strip()}**：{point.text.strip()}" for point in section.points)
         blocks.append(explanation)
     return "\n\n".join(block for block in blocks if block)
 
@@ -515,12 +530,12 @@ def _batch_card(node):
 def progressive_chart_group(fields, *, size=4, targets=(), pure_gallery=False, provided=None):
     """Project complete children only, with stable authored positions and normal chart validation."""
     raw_sections = fields.get("sections")
-    if "sections" not in fields and not pure_gallery:
+    if "sections" not in fields and not pure_gallery and not fields.get("answer_page"):
         return None
     summary = fields.get("summary")
     if not isinstance(summary, str) or not summary.strip():
         return None
-    raw_axes, raw_charts = fields.get("axes", []), fields.get("charts", ())
+    raw_axes, raw_charts = fields.get("axes", []), fields.get("charts", [])
     if not isinstance(raw_axes, list) or not isinstance(raw_charts, list) or len(raw_axes) > 4 or len(raw_charts) > 4:
         return None
     if raw_sections is not None and (not isinstance(raw_sections, list) or len(raw_sections) > 4):
@@ -533,7 +548,7 @@ def progressive_chart_group(fields, *, size=4, targets=(), pure_gallery=False, p
     except ValidationError:
         return None
     titles = list(dict.fromkeys(title for section in sections for title in section.figures))
-    if not sections and not pure_gallery:
+    if not sections and not pure_gallery and not fields.get("answer_page"):
         return None
     body = chart_narrative(summary[:400].strip(), sections, titles) if sections else summary[:400].strip()
     cards, entities, seen, metrics = [], {}, set(), set()
@@ -559,7 +574,7 @@ def progressive_chart_group(fields, *, size=4, targets=(), pure_gallery=False, p
             if provided:
                 metrics.add(known.metric)
             cards.append({**card, "after":len(body)})
-    return body, cards
+    return join_page_declaration(fields.get("answer_page"), body, cards)
 
 
 def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=False, provided=None):
@@ -569,12 +584,14 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
     retried = False
     intended_count = size
     planned_sections = ()
+    page_plan = None
     entities = {}
     accepted_metrics = set()
 
-    def finalize(ctx, summary, axes, charts, sections=(), appearance=None):
-        nonlocal opening, retried, intended_count, planned_sections
+    def finalize(ctx, summary, axes, charts, sections=(), appearance=None, answer_page=None):
+        nonlocal opening, retried, intended_count, planned_sections, page_plan
         planned_sections = planned_sections or sections
+        page_plan = page_plan or answer_page
         intended_count = intended_count or max(1 if automatic else 2, len(charts))
         if required_source and not any(
             received_chart_source(part, required_source)
@@ -647,7 +664,7 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
             else:
                 failed.append(title)
         body = chart_narrative(opening, planned_sections, accepted) if planned_sections and not official_series else opening
-        parts = turn.merge(body, [])
+        body, parts = join_page_declaration(page_plan, body, turn.merge(body, []))
         missing = intended_count - len(accepted)
         complete = not missing and set(targets) <= {
             ("chart", card["layout"]["kind"]) for card in accepted.values()
@@ -672,42 +689,43 @@ def chart_group_output(turn, size, targets, on_preserve, request, *, automatic=F
 
     def deliver_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
-        *, sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None = None,
+        *, answer_page: AnswerPageInput = None,
+        sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None = None,
         charts: Annotated[list[BatchChart], Field(max_length=4)],
         appearance: ChartAppearanceInput = None,
     ) -> str:
         """一次交付正文和统计图。按 summary、axes、sections、charts 顺序输出字段，让图在对应位置逐张出现。
-        summary 先交一句已核实结论；多图分析用 sections 按主题组织，解释写在
+        summary 是首屏判断；先用 sections 安排主证据、同组短说明与后续分析，然后才填 charts。多图按主题组织，详细解释写在
         explanation，figures 精确引用同批 charts 的 title。文字与图表按观点分组；独立图可纵向阅读。
-        relation 选 sequence、explain、parallel、compare、support 或 overview；overview 的主图放在图名列表首位。
-        explain 用短 takeaway；详细解释在图后。纯出图可省略 sections。
+        优先用 skeleton 选择阅读布局，figures 按区域角色排序。evidence 将 explanation 放在证据旁；其余布局放在图之后。纯出图可省略 sections。
         共用类别只定义一次横轴；缺值用 null。有需要用 appearance 传共用的颜色映射，单图自己的 appearance 优先。
         没有核验数据就改用文字说明。已有有效图时只补未交付的图。
         """
-        return finalize(ctx, summary, axes, charts, sections or (), appearance)
+        return finalize(ctx, summary, axes, charts, sections or (), appearance, answer_page)
 
     def deliver_known_chart_group(
         ctx: RunContext, summary: str,
         sections: Annotated[list[ChartNarrativeSection], Field(max_length=4)] | None,
         charts: Annotated[list[KnownBatchChart], Field(max_length=4)],
+        *, answer_page: AnswerPageInput = None,
     ) -> str:
         """一次给出结论和图组，按 summary、sections、charts 顺序；sections 可为 null。
-        sections 先按观点安排：relation=explain 主图配短 takeaway；compare 两图共卡；parallel 两图独立；overview 主图加两个次要图。
+        先交 summary 的判断，再用 sections 安排证据、紧邻解读和后续分析；最后填 charts。sections 用 skeleton 选择阅读布局：reading 顺读、focus 主图+辅证、comparison 等权、evidence 正文+证据、overview 扫视、radial 核心观点+两侧证据。
         figures 和 charts 的 title 一致。每张图的 metric 逐字引用用户提供的指标名，不重抄数值、单位或横轴。
         charts 只用 title、kind、metric 和可选 appearance。相同指标只提交一张；修复时只补尚未交付的指标。
         """
-        return finalize(ctx, summary, [_known_axis(provided)], charts, sections or ())
+        return finalize(ctx, summary, [_known_axis(provided)], charts, sections or (), answer_page=answer_page)
 
     def deliver_public_chart_group(
         ctx: RunContext, summary: str, axes: Annotated[list[ChartAxis], Field(max_length=4)],
         charts: Annotated[list[PublicSeriesChart], Field(max_length=4)],
-        appearance: ChartAppearanceInput = None,
+        appearance: ChartAppearanceInput = None, *, answer_page: AnswerPageInput = None,
     ) -> str:
         """读取指定来源后一次交付整组图，无须重抄或计算观测数值。只选标题、图种、单位、对应年份和可选 appearance。
         若一张表示同比增长，在标题中明确说“同比”，单位用“%”；程序用同一来源的逐年原值计算。
         未读到数据时用文字说明；若已有有效图，只补未交付的图。
         """
-        return finalize(ctx, summary, axes, charts, appearance=appearance)
+        return finalize(ctx, summary, axes, charts, appearance=appearance, answer_page=answer_page)
 
     from ..discovery_datasets import world_bank_observations_request
 
@@ -737,6 +755,7 @@ class VisualTurn:
     plan: list[str] = field(default_factory=list)
     opening: str = ""
     report: bool = False
+    units: dict = field(default_factory=dict)
     batch_opening: str = ""
     batch_evidence: tuple | None = None
     group_finished: bool = False
@@ -759,6 +778,9 @@ class VisualTurn:
                 if part.tool_name != "deliver_visual":
                     continue
                 self.report = self.report or data.get("visual_report") is True
+                unit = explanation_fields(data.get("visual_explanation"))
+                if unit and isinstance(data.get("visual_title"), str):
+                    self.units[data["visual_title"]] = unit
                 self.opening = self.opening or data.get("visual_opening", "")
                 raw_cards = data.get("visual_cards")
                 if not isinstance(raw_cards, list):
@@ -798,6 +820,7 @@ class VisualTurn:
         return out
 
     def finalize(self, body, parts, sources):
+        body, parts = prepend_units(body, parts, self.units, self.opening)
         # The report mark keeps tool results parked until a semantic position is known.
         if body and not body.startswith(REPORT_MARK) and (self.report or has_figure_placement(body, parts)):
             body = REPORT_MARK + body
@@ -846,9 +869,11 @@ def text_card_layout(layout):
         return (isinstance(node, dict) and node.get("type") == "group"
                 and isinstance(node.get("title"), str) and bool(node["title"].strip())
                 and isinstance(node.get("children"), list) and 1 <= len(node["children"]) <= 3
-                and all(isinstance(part, dict) and part.get("type") == "text"
+                and any(isinstance(part, dict) and part.get("type") == "text" for part in node["children"])
+                and all(isinstance(part, dict) and (part.get("type") == "icon" or (
+                        part.get("type") == "text"
                         and isinstance(part.get("text"), str) and bool(part["text"].strip())
-                        and len(part["text"]) <= 240 for part in node["children"]))
+                        and len(part["text"]) <= 240)) for part in node["children"]))
     return group(layout) or (
         isinstance(layout, dict) and layout.get("type") == "row"
         and isinstance(layout.get("children"), list)
@@ -856,14 +881,14 @@ def text_card_layout(layout):
     )
 
 
-THIN_VISUAL_GUIDANCE = ("\n纯文字足够就直接写；有核实数据且图更清楚时主动调用 deliver_visual。"
-                        "图需 type、kind、title、x/y.label、categories、series(label/values)。"
+THIN_VISUAL_GUIDANCE = ("\n纯文字足够就直接写；图更清楚时主动调用 deliver_visual。定量图使用核实数据；定性机制可用原生流程图。"
+                        "统计图需 type、kind、title、x/y.label、categories、series(label/values)。"
                         "缺失值用 null；不要编造数据。")
 
 
 TERMINAL_VISUAL_GUIDANCE = ("\n普通问题直接回答。有核实数据且一张图更清楚时，"
                             "主动用 deliver_visual 一次返回简短结论与单图。"
-                            "图需 type、kind、title、x/y.label、categories、series(label/values)。"
+                            "统计图需 type、kind、title、x/y.label、categories、series(label/values)。"
                             "缺失值用 null，不编造数据。")
 
 
@@ -884,22 +909,25 @@ def terminal_visual_output(turn):
     return ToolOutput(deliver_visual, name="deliver_visual", max_retries=1)
 
 
-def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, targets=(),
+def register_visual_delivery(agent, turn, *, request, resources, run, budget, token, question=None, targets=(),
                              diagram_web_allowed=True, thin=False):
     async def deliver_visual(
         ctx: RunContext, title: str, layout: dict | None = None,
         web_reason: VisualReason | None = None, brief: str = "", comparison: VisualComparison | None = None,
-        opening: str = "", report: bool = False,
+        opening: str = "", report: bool = False, explanation: FigureExplanation | None = None,
     ) -> ToolReturn[str]:
         """交付已校验的图表、布局或一组短文字卡。根据本轮及近期问答选择呈现方式。
         短文字卡用 group 的标题和 1～3 个 text（每段 240 字内），并列方案用 row 包 2～3 个这样的 group。
+        text 示例：{"type":"text","text":"+12%","role":"metric","tone":"positive","size":"2xl","emphasis":"strong"}。
         连续正文不要转成文字卡。
-        layout 用与原生面板相同的 chart/diagram/matrix/table 字段。柱图和线图需要 x、y、categories、series；
+        layout 用与原生面板相同的 chart/diagram/matrix/table/image/icon/html 字段。
+        image 只能使用本轮已登记的 resource:UUID/版本；icon 使用登记的语义名称。柱图和线图需要 x、y、categories、series；
         x 和 y 各有 label，series 的每项有 label 和 values。
         比较多项指标时，也可在 comparison 传共享 axis、categories、charts 和可选 appearance。
         单图可用 layout.appearance；同批 charts 各自提供的 appearance 优先于整批样式。
         opening 可同时提交一句已核实、无需等图的简短结论；没有就留空。
-        有图支撑正文解释（一张或多张）时用 report=true，并在相关解释下引用图；只画图和纯文字卡无需 report。
+        单图支撑正文时（包括流程图）填写 explanation，程序会把图和解读绑在一起。opening 同时给一句总体结论；正文不重复这两项。
+        多图同组时用 report=true 并通过 yunyi-figures 排列；只画图留空 explanation，无需 report。
         comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。
         """
@@ -961,6 +989,8 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         issue = []
         candidate = {"type":"panel", "title":clean_title, "layout":layout}
         card = normalized_component(candidate, issues=issue) if layout is not None else None
+        if card and not issue and html_keys([card]) and web_generation_forbidden(request):
+            return ToolReturn("本轮不允许生成网页，请使用原生组件。", metadata={"yunyi_tool_failed": True})
         if card and not issue:
             todo = [card["layout"]]
             kinds = set()
@@ -968,7 +998,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 node = todo.pop()
                 kinds.add((node["type"],node.get("kind")))
                 todo.extend(node.get("children", []))
-            graphics = {"chart", "diagram", "matrix", "table"}
+            graphics = {"chart", "diagram", "matrix", "table", "image", "html"}
             if not note_card and not any(kind in graphics for kind, _ in kinds):
                 issue.append("请提供经校验的图形，或带标题的简短文字卡；普通说明直接用正文。")
             elif targets and not kinds.intersection(targets):
@@ -979,10 +1009,24 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 turn.failures.pop(clean_title, None)
                 turn.report = turn.report or (report and not note_card)
                 turn.opening = turn.opening or opening.strip()[:300]
-                suffix = "正文不重复卡片内容。" if note_card else "最终用正文说明，不要重复输出图形。"
+                unit = explanation_fields(explanation.model_dump()) if explanation and not note_card and not comparison else {}
+                if unit:
+                    turn.units[clean_title] = unit
+                suffix = ("已有图和短解读；只补长分析或来源，不要重复 opening 或正文内再次引用本图。"
+                          if unit else "正文不重复卡片内容。" if note_card else "最终用正文说明，不要重复输出图形。")
+                requested_images = image_keys([card])
+                if requested_images:
+                    usable = referenced_images([card], resources.for_turn(question)) if resources is not None and question else []
+                    if len(usable) < len(requested_images):
+                        suffix += "部分图片未登记为本轮可用图片，保留说明占位；不要声称已经看到或成功读取图片。"
+                requested_html = html_keys([card])
+                if requested_html:
+                    usable_html = referenced_html([card], resources.for_turn(question)) if resources is not None and question else []
+                    if len(usable_html) < len(requested_html):
+                        suffix += "HTML 资源尚不可用；保留组件说明，不要声称运行成功。"
                 return ToolReturn(f"已校验并交付：{clean_title}。{suffix}",
                                   metadata={"visual_card":card, "visual_title":clean_title,
-                                            "visual_report":turn.report, "visual_opening":turn.opening})
+                                            "visual_report":turn.report, "visual_opening":turn.opening, "visual_explanation":unit})
         diagram_kinds = ({kind for node, kind in targets if node == "diagram"}
                          if targets else set(DIAGRAM_NODE_FIELDS["kind"]["enum"]))
         if (diagram_blocks([(0, candidate)], diagram_kinds)
@@ -1033,6 +1077,7 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         return
 
     @agent.tool(name="deliver_visual")
-    async def deliver_thin_visual(ctx: RunContext, title: str, layout: dict) -> ToolReturn[str]:
-        """用原生布局交付核实过的单图。"""
-        return await deliver_visual(ctx, title, layout=layout)
+    async def deliver_thin_visual(ctx: RunContext, title: str, layout: dict,
+                                  opening: str = "", explanation: FigureExplanation | None = None) -> ToolReturn[str]:
+        """用原生布局交付有依据的单图；同时给一句 opening 和紧贴本图的 explanation，纯图留空。"""
+        return await deliver_visual(ctx, title, layout=layout, opening=opening, explanation=explanation)

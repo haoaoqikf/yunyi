@@ -6,7 +6,7 @@ import { EntityDiagram, GanttDiagram } from "./EngineeringDiagrams";
 
 export type DiagramAttribute = { name: string; data_type?: string; key?: "primary" | "foreign" | "unique" };
 export type DiagramItem = {
-  id: string; label: string; detail?: string; shape?: "process" | "decision" | "terminal" | "initial" | "final"; group?: string;
+  id: string; label: string; detail?: string; displayAnnotation?: string; shape?: "process" | "decision" | "terminal" | "initial" | "final"; group?: string;
   rank?: number; lane?: number;
   start?: string; end?: string; progress?: number; attributes?: DiagramAttribute[];
 };

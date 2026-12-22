@@ -22,15 +22,23 @@ const Layout = defineComponent({
     kind: z.enum(["vstack", "row", "grid", "group"]),
     label: z.string(),
     columns: z.number(),
+    share: z.number(),
+    surface: z.enum(["", "open", "light", "card"]),
+    iconEdge: z.enum(["", "start", "end"]),
+    actionRow: z.boolean(),
     children: z.array(z.unknown()),
   }),
   component: ({ props, renderNode }) => {
     const content = renderNode(props.children);
     if (props.kind === "group")
-      return <section className="panel-group" aria-label={props.label}><h4>{props.label}</h4>{content}</section>;
+      return <section className="panel-group" aria-label={props.label} data-panel-surface={props.surface || undefined}>
+        <h4>{props.label}</h4>{content}
+      </section>;
     const className = props.kind === "vstack" ? "panel-stack" : "panel-" + props.kind;
-    return <div className={className}
-      style={props.kind === "grid" ? { "--panel-columns": props.columns } as CSSProperties : undefined}>
+    const share = props.kind === "row" && props.share >= 5 && props.share <= 8 ? props.share : undefined;
+    const style = props.kind === "grid" ? {"--panel-columns":props.columns}
+      : share === undefined ? undefined : {"--panel-first":share + "fr","--panel-second":12-share + "fr"};
+    return <div className={className} data-panel-share={share} data-icon-edge={props.iconEdge || undefined} data-panel-action-row={props.actionRow || undefined} style={style as CSSProperties | undefined}>
       {content}
     </div>;
   },
@@ -45,7 +53,13 @@ function layoutProgram(root: PanelNode) {
       const children = node.children.map((child, index) => encode(child, path ? path + "." + index : String(index)));
       const title = node.type === "group" ? node.title : "";
       const columns = node.type === "grid" ? node.columns ?? 2 : 2;
-      return `Layout(${JSON.stringify(node.type)}, ${JSON.stringify(title)}, ${columns}, [${children.join(", ")}])`;
+      const share = node.type === "row" ? node.share ?? 0 : 0;
+      const surface = node.type === "group" ? node.surface ?? "" : "";
+      const iconEdge = node.type === "row" && !node.share && node.children.length === 2
+        ? node.children[0].type === "icon" && node.children[1].type === "text" ? "start"
+          : node.children[1].type === "icon" && node.children[0].type === "text" ? "end" : "" : "";
+      const actionRow = node.type==="row" && node.children.every(child=>child.type==="button");
+      return `Layout(${JSON.stringify(node.type)}, ${JSON.stringify(title)}, ${columns}, ${share}, ${JSON.stringify(surface)}, ${JSON.stringify(iconEdge)}, ${actionRow}, [${children.join(", ")}])`;
     }
     leaves.set(path, node);
     return `Leaf(${JSON.stringify(path)})`;

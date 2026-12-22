@@ -5,7 +5,7 @@ mod titlebar;
 mod web_preview;
 use bridge::Bridge;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem},
@@ -13,6 +13,51 @@ use tauri::{
     AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_winrt_notification::Toast;
+
+// Fail closed for generated HTML if the native guard could not be installed,
+// without breaking ordinary application startup on older WebView2 versions.
+static ARTIFACT_GUARD_READY: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+fn artifact_guard_ready(webview: tauri::Webview) -> bool {
+    webview.label() == "main" && ARTIFACT_GUARD_READY.load(Ordering::Acquire)
+}
+
+// Local HTML artifacts use a sandboxed srcdoc. Their own frame navigation must
+// never become an external browsing surface (external pages use web_preview).
+#[cfg(windows)]
+unsafe fn guard_artifact_frames(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+) -> windows_core::Result<()> {
+    use webview2_com::{take_pwstr, NavigationStartingEventHandler, LaunchingExternalUriSchemeEventHandler,
+        Microsoft::Web::WebView2::Win32::ICoreWebView2_18};
+    use windows_core::Interface;
+    if let Ok(extension) = core.cast::<ICoreWebView2_18>() {
+        extension.add_LaunchingExternalUriScheme(
+            &LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args { args.SetCancel(true)?; }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+    }
+    core.add_FrameNavigationStarting(
+        &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            if let Some(args) = args {
+                let mut raw = windows_core::PWSTR::null();
+                args.Uri(&mut raw)?;
+                let uri = take_pwstr(raw);
+                let (base, _) = uri.split_once('#').unwrap_or((uri.as_str(), ""));
+                if !matches!(base, "about:blank" | "about:srcdoc") {
+                    args.SetCancel(true)?;
+                }
+            }
+            Ok(())
+        })),
+        &mut 0,
+    )?;
+    Ok(())
+}
 
 fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -103,13 +148,17 @@ fn main() {
             // WebView2 中已经嵌入的页面不会被读取或注入代码。
             #[cfg(windows)]
             webview.with_webview(|view| unsafe {
-                let result = view
-                    .controller()
-                    .CoreWebView2()
-                    .and_then(|core| core.Settings())
-                    .and_then(|settings| settings.SetAreDefaultContextMenusEnabled(false));
+                let result = view.controller().CoreWebView2().and_then(|core| {
+                    guard_artifact_frames(&core)?;
+                    ARTIFACT_GUARD_READY.store(true, Ordering::Release);
+                    if let Err(error) = core.Settings().and_then(|settings| settings.SetAreDefaultContextMenusEnabled(false)) {
+                        eprintln!("无法关闭 WebView2 默认右键菜单：{error}");
+                    }
+                    Ok(())
+                });
                 if let Err(error) = result {
-                    eprintln!("无法关闭 WebView2 默认右键菜单：{error}");
+                    eprintln!("无法配置 WebView2 本地预览防护：{error}");
+                    ARTIFACT_GUARD_READY.store(false, Ordering::Release);
                 }
             })?;
 
@@ -164,7 +213,8 @@ fn main() {
             bridge::reconnect,
             startup::startup_snapshot,
             titlebar::sync_titlebar,
-            web_preview::web_preview
+            web_preview::web_preview,
+            artifact_guard_ready
         ])
         .build(tauri::generate_context!())
         .expect("无法初始化桌面应用")

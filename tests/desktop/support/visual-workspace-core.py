@@ -1,6 +1,7 @@
 """Deterministic HTTP/E2E fixture; the real model uses the separate live gate."""
 import argparse
 import json
+import re
 from pathlib import Path
 import sys
 import time
@@ -11,10 +12,15 @@ if sys.platform != "win32":
         sys.modules[name] = ModuleType(name)
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/tests"))
 from fixtures.fake_provider import FakeProvider
+from html_escape_fixture import html_escape_step
+from spatial_canvas_fixture import spatial_canvas_probes
+from report_balance_fixture import report_balance_probes
+from default_page_fixture import chapter_page_probe, default_page_probe, progressive_page_probe, seven_text_page_probe, text_axes_probe
+from spatial_composition_fixture import answer_document_probes, cognitive_composition_probes, skeleton_probes, spatial_composition_probes, viewport_focus_probe
 from yunyi_core import discovery, discovery_datasets, service
 from local_fixture_network import install as protect_local_fixture
 from yunyi_core.__main__ import main
-from yunyi_core.agent import runtime
+from yunyi_core.agent import runtime, web
 from yunyi_core.storage import Store, save_setting
 
 parser = argparse.ArgumentParser()
@@ -54,8 +60,47 @@ async def read_fixture_indicators(url):
 
 
 discovery_datasets.read_public_indicator = read_fixture_indicators
+RECHECK_OK = "https://good.example/report"
+RECHECK_LATE = "https://late.example/report"
+fixture_web_fetch = web.web_fetch
+recheck_requests = []
 
-def progressive_batch():
+async def recheck_fixture_fetch(url):
+    if url not in (RECHECK_OK, RECHECK_LATE):
+        return await fixture_web_fetch(url)
+    recheck_requests.append(url)
+    if url == RECHECK_LATE and recheck_requests.count(url) == 1:
+        raise web.PublicFetchFailed("模拟首次读取超时", "timeout")
+    return {"url":url, "title":"核对资料", "content":("补读公开样本：记录为 108。"
+        if url == RECHECK_LATE else "已核对公开样本：记录为 70。")}
+
+web.web_fetch = recheck_fixture_fetch
+
+
+def progressive_composable_panel():
+    years = {"name": "years", "kind": "number", "label": "投资年限",
+             "default": 50, "min": 1, "max": 50, "step": 1, "unit": "年"}
+    chart = {"type": "chart", "kind": "line", "title": "比较两条曲线",
+             "x": {"label": "年限", "unit": "年"}, "y": {"label": "期末金额", "unit": "元"},
+             "series": [{"label": label, "values": {"each": "year", "from": 0,
+                 "to": {"expr": "years"}, "step": 1, "expr": f"100000 * {factor} ^ year"}}
+                         for label, factor in (("8%", 1.08), ("10%", 1.10))]}
+    slider = {"type": "slider", "bind": "years"}
+    metric = {"type": "metric", "label": "期末差额", "tone": "hero",
+              "format": {"style": "number", "digits": 2}, "unit": "元",
+              "value": {"expr": "100000 * (1.10 ^ years - 1.08 ^ years)"}}
+    wire = lambda item: json.dumps(item, ensure_ascii=False, separators=(",", ":"))
+    panel = {"type": "panel", "title": "固定收益率对照", "state": [years], "computed": []}
+    prefix = '{"body":"相同本金下，年限越长，差距越大。","component":' + wire(panel)[:-1]
+    prefix += ',"layout":{"type":"vstack","children":[{"type":"row","share":8,"children":['
+    group = '{"type":"group","title":"差额与年限","surface":"light","children":['
+    later = wire(metric) + ']}]}' + ',' + wire({"type":"text", "text":"按恒定收益率估算。", "role":"caption"}) + ']}}}'
+    phases = ("composition-slider", "composition-fill", "composition-finish")
+    return {"kind": "gated_text", "fragments": [prefix + wire(chart) + ',', group + wire(slider) + ',', later],
+            "await_advance": lambda index: gate(phases[index - 1], True)(index)}
+
+
+def progressive_batch(focused=False):
     """Physically withhold tool argument bytes until the browser checks each phase."""
     names = ("装配量", "缺陷数", "抽检量")
     authored = {
@@ -64,11 +109,18 @@ def progressive_batch():
         "sections": [{"heading": "装配趋势", "figures": [names[0]], "layout": "lead", "takeaway": "装配增加"},
                      {"heading": "质量观测", "figures": list(names[1:]), "layout": "pair"}],
     }
+    phase_prefix = "batch-focus" if focused else "batch"
+    if focused:
+        authored["sections"] = [{
+            "heading":"同一组证据", "skeleton":"focus", "figures":list(names),
+            "takeaway":"产量增长，缺陷数减少。", "note":"缺陷率还需核对抽检口径。",
+            "explanation":"## 后续分析\n\n把良率与独立抽检结果分开核对。"
+        }]
     chart_objects = [json.dumps({"title": name, "kind": "bar", "unit": "件", "axis": "q",
                                 "series": [{"label": name, "values": values}]}, ensure_ascii=False)
                      for name, values in zip(names, [[12, 18], [7, 5], [18, 25]])]
     prefix = json.dumps(authored, ensure_ascii=False)[:-1] + ', "charts": ['
-    phases = ("batch-finish-first-object", "batch-send-later-objects", "batch-finish-tool")
+    phases = tuple(f"{phase_prefix}-{step}" for step in ("finish-first-object", "send-later-objects", "finish-tool"))
     return {"kind": "gated_tool", "name": "deliver_chart_group", "fragments": [
         prefix + chart_objects[0][:-1], "},", ",".join(chart_objects[1:]) + "]}",
     ], "await_advance": lambda index: gate(phases[index - 1], True)(index)}
@@ -242,6 +294,23 @@ def semantic_comparison():
     return out
 
 
+
+def region_density_probe():
+    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+    titles = ["超长收入渠道名称", "简短分区对比"]
+    names = ["华东地区线上零售渠道及多层级合作伙伴", "华北地区线下门店渠道及多层级经销网络"]
+    section = ChartNarrativeSection(heading="渠道对比", skeleton="comparison", figures=titles,
+                                    explanation="## 后续核对\n\n按统一统计区间阅读。")
+    return [{
+        "kind":"tool","name":"deliver_visual","args":{
+            "title":title,"report":True,"layout":{"type":"chart","kind":"bar","horizontal":True,
+                "x":{"label":"渠道"},"y":{"label":"样本","unit":"件"},"categories":categories,
+                "series":[{"label":"样本","values":[12,18]}]},
+        },
+    } for title,categories in zip(titles,[names,["区域一","区域二"]])] + [
+        {"kind":"text","text":chart_narrative("渠道样本有差异。",[section],titles)},
+    ]
+
 def batch_response(request):
     messages = request["messages"]
     last = messages[-1] if messages else {}
@@ -250,9 +319,63 @@ def batch_response(request):
         matching = next((i for i in reversed(range(len(messages))) if messages[i].get("role") == "user"), None)
         if matching is not None:
             request_text = str(messages[matching].get("content", ""))
+            if "请根据当前面板选定的条件和参数继续分析。" in request_text:
+                assert re.search(r'"companies"\s*:\s*\[1\]', request_text), "missing filtered focus"
+                return {"kind":"text","text":"已收到当前选定的条件。"}
+            if "交互组件隔离验收" in request_text:
+                from native_controls_fixture import panel
+                return {"kind":"text","text":json.dumps({"body":"离线样例：调整条件即可筛选。","component":panel()},ensure_ascii=False)}
+            if "HTML逃生舱隔离验收" in request_text:
+                return html_escape_step(messages, matching)
+            if "原生媒体组合验收" in request_text:
+                match = re.search(r"resource:[0-9a-f-]{36}/[1-9][0-9]*", request_text)
+                assert match, "missing exact image attachment reference"
+                delivered = sum(m.get("role") == "tool" for m in messages[matching+1:])
+                if delivered:
+                    return {"kind":"text","text":"以上使用本轮提供的样例素材。"}
+                return {"kind":"tool","name":"deliver_visual","args":{"title":"样例工厂","layout":{
+                    "type":"row","share":7,"children":[
+                        {"type":"image","resource":match.group(0),"alt":"样例厂房插图","aspect":"landscape","fit":"contain","caption":"离线合成示意"},
+                        {"type":"group","title":"生产环节","surface":"card","children":[
+                            {"type":"row","children":[
+                                {"type":"icon","name":"factory","size":"xl","tone":"accent","label":"生产"},
+                                {"type":"text","role":"title","text":"制造与交付"}]},
+                            {"type":"text","text":"图示与产量均为合成样例。"},
+                            {"type":"chart","kind":"bar","title":"样例产量","x":{"label":"时段"},"y":{"label":"产量","unit":"件"},"categories":["甲","乙","丙"],"series":[{"label":"产量","values":[10,15,20]}]},
+                            {"type":"image","resource":"resource:11111111-1111-4111-8111-111111111111/1","alt":"缺失图片"},
+                        ]},
+                    ]
+                }}}
             # Context can include an earlier case inside the same user field.
             probes = (
+                ("交互组合流式验收", [progressive_composable_panel()]),
+                *spatial_canvas_probes(),
+                *spatial_composition_probes(),
+                *skeleton_probes(),
+                *viewport_focus_probe(),
+                *cognitive_composition_probes(),
+                *answer_document_probes(),
+                ("文字四维验收", text_axes_probe()),
+                ("视觉语义验收", [chapter_page_probe(styled=True)]),
+                ("整页客流验收", [chapter_page_probe()]),
+                ("默认整页隔离样例", [default_page_probe()]),
+                ("默认整页模型样例", [default_page_probe("model")]),
+                ("默认整页损坏样例", [default_page_probe("invalid")]),
+                ("默认整页七张文字卡", [seven_text_page_probe()]),
+                ("默认整页流式样例", [progressive_page_probe(lambda index: gate(f"default-page-{index}", True)(index))]),
+                *report_balance_probes(),
+                ("区域长标签回归", region_density_probe()),
+                ("作品卡过宽验收", [
+                    {"kind":"tool", "name":"create_web_artifact", "args":{
+                        "name":"复利效应.html", "inline_visual":True,
+                        "html":'<html lang="zh"><head><title>复利效应</title></head><body><main style="width:1450px"><h1>复利效应</h1><label>年化收益率<input type="range"></label></main></body></html>',
+                    }},
+                    {"kind":"text","text":"调节年化收益率，观察长期复利效果。"},
+                ]),
+                ("甲和丙相差多少？", [{"kind":"text","text":"甲和丙相差 20。"}]),
                 ("语义排版验收：同口径与解释", semantic_comparison()),
+                ("补读验收来源", [{"kind":"text","text":
+                    f"初始核对：样本数值为 70。来源：<{RECHECK_OK}>。另一份尚未读到。"}]),
                 ("季度排版验收三图", quarterly_three),
                 ("季度排版验收四图", quarterly_four),
                 ("排版验收：趋势与原表", support_steps),
@@ -268,7 +391,7 @@ def batch_response(request):
                 return steps_for_case[min(delivered, len(steps_for_case)-1)]
     if request.get("stream") and last.get("role") == "user" and isinstance(content, str) and "用虚构材料做设备分析" in content:
         assert any(tool.get("function", {}).get("name") == "deliver_chart_group" for tool in request.get("tools", []))
-        return progressive_batch()
+        return progressive_batch(focused="全页区域流式" in content)
     return None
 
 service.Vault = FixtureVault
@@ -279,7 +402,7 @@ with FakeProvider("openai", steps, concurrent_steps=True, extra_response=batch_r
     with Store(path).connect() as db:
         db.execute("INSERT INTO provider VALUES (?,?,?,?,?)", (
             "visual-workspace", "流式图表验收", "openai", provider.base_url,
-            json.dumps([{"id": "fake", "context_window": 262144}]),
+            json.dumps([{"id": "fake", "context_window": 262144, "image_input": "supported"}]),
         ))
         save_setting(db, "model", {"id": "visual-workspace", "model": "fake"})
     sys.argv = [sys.argv[0], "--data-dir", str(path)]

@@ -348,6 +348,13 @@ class BackgroundTasks:
                 due = None
                 with self.store.connect() as db:
                     schedule = row["schedule"]
+                    if (action == "resume" and schedule["kind"] == "once" and db.execute(
+                        """SELECT 1 FROM background_delivery d JOIN message q ON q.id=?
+                           WHERE d.task=? AND d.message IS NOT NULL
+                           AND json_extract(q.detail,'$.local_reminder')=1""",
+                        (row["source"], id),
+                    ).fetchone()):
+                        raise UserError("这条一次性提醒已完成，不会重复运行。")
                     if schedule["kind"] == "once":
                         # 保留尚未执行的一次性时刻。任务状态控制能否运行和是否展示下次时间；
                         # 单凭失败的运行记录无法区分进程已执行与从未启动。
@@ -617,11 +624,19 @@ class BackgroundTasks:
                     (row["id"], result["key"]),
                 )
                 if db.execute("SELECT changes()").fetchone()[0]:
-                    mid = message(db, "云仪", result["text"], detail={
-                        "background_task": row["id"], "source": result["source"], "run": run,
-                    })
+                    detail = {"background_task": row["id"], "source": result["source"], "run": run}
+                    if db.execute("""SELECT 1 FROM message WHERE id=?
+                                  AND json_extract(detail,'$.local_reminder')=1""", (row["source"],)).fetchone():
+                        detail["local_reminder"] = True
+                    mid = message(db, "云仪", result["text"], detail=detail)
                     db.execute("UPDATE background_delivery SET message=? WHERE task=? AND key=?",
                                (mid, row["id"], result["key"]))
+                    if detail.get("local_reminder") and row["schedule"]["kind"] == "once":
+                        # Literal reminders are spent when their one delivery is saved.
+                        # Keep the run's genuine success and prevent manual relaunch.
+                        db.execute("""UPDATE background_task SET state='已停止',due=NULL,revision=revision+1
+                                      WHERE id=? AND revision=? AND state='启用'""",
+                                   (row["id"], row["revision"]))
                     if row["delivery"] == result["kind"] == "notification":
                         alert = {"message": mid, "item": None, "text": result["text"][:200]}
         if alert:

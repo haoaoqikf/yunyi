@@ -205,7 +205,7 @@ async function progressive(page, { data, holdResponse }) {
   await bar.page().getByRole("menuitemcheckbox",{name:"查看数据", exact: true}).click();
   await chartMenu.focus();
   await page.keyboard.press("ArrowDown");
-  await page.waitForFunction(() => document.activeElement?.textContent === "展开图表");
+  await page.waitForFunction(() => document.activeElement?.textContent === "查看数据");
   await page.keyboard.press("Escape");
   await page.waitForFunction(trigger => trigger === document.activeElement, await chartMenu.elementHandle(), {timeout:3000});
   await expandFigure(bar, true);
@@ -243,7 +243,8 @@ async function progressive(page, { data, holdResponse }) {
 
   assert.equal(await side.locator("header").evaluate(node => getComputedStyle(node).transform), "none");
   await side.getByRole("button", {name: "收起", exact: true}).click();
-  await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "图表选项");
+  await side.waitFor({state:"hidden"});
+  await bar.waitFor();
   assert.equal(await page.locator(".surface-transition-trace").count(), 0, "减少动效时没有离场轨迹");
   await page.getByRole("button", {name: "设置", exact: true}).click();
   const preferences = page.getByRole("main", {name: "设置"});
@@ -262,10 +263,34 @@ async function progressive(page, { data, holdResponse }) {
   const add = preferences.getByRole("button", {name:"添加供应商", exact:true});
   await add.click();
   const dialog = page.getByRole("dialog", {name:"添加供应商"});
-  await dialog.getByRole("combobox", {name:"供应商预设"}).selectOption("自定义");
+  await page.setViewportSize({width:1024,height:640});
+  const preset = dialog.getByRole("button",{name:/供应商预设/});
+  await preset.press("Enter");
+  const presetMenu = page.getByRole("menu",{name:"供应商预设"});
+  await presetMenu.waitFor();
+  assert(await presetMenu.evaluate(el => parseFloat(getComputedStyle(el).borderTopLeftRadius) > 0));
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await presetMenu.waitFor({state:"hidden"});
+  await page.waitForFunction(el => el === document.activeElement, await preset.elementHandle());
+  assert(await dialog.isVisible(),"Escape 返回预设按钮并保留设置弹层");
+  await preset.press("Enter");
+  await page.locator("[role=menuitemradio]:focus").waitFor();
+  await page.keyboard.press("End");
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "自定义");
+  await page.keyboard.press("Enter");
   await dialog.getByRole("textbox", {name:"显示名称"}).fill("前端验收供应商");
   await dialog.getByRole("textbox", {name:"API 地址"}).fill("https://example.test");
-  await dialog.getByRole("textbox", {name:"模型 ID"}).fill("acceptance-test-model");
+  const firstModel = dialog.getByRole("textbox",{name:"模型 ID",exact:true});
+  await dialog.getByRole("button",{name:"测试连接",exact:true}).click();
+  const validation = dialog.getByRole("alert");
+  await validation.getByText("请填写模型 ID。",{exact:true}).waitFor();
+  await page.waitForFunction(el => document.activeElement === el, await firstModel.elementHandle());
+  assert.equal(await firstModel.getAttribute("aria-invalid"),"true");
+  const hint = dialog.getByText("留空则使用供应商默认值。",{exact:true});
+  assert(await hint.evaluate(el => el.getBoundingClientRect().width >= 145 && el.scrollWidth <= el.clientWidth),
+    "1024×640 应完整呈现最大输出说明");
+  await firstModel.fill("acceptance-test-model");
   const modelIds = dialog.getByRole("textbox", { name: "模型 ID", exact: true });
   await dialog.getByRole("button", { name: "添加模型", exact: true }).press("Enter");
   const newModel = modelIds.nth(1);
@@ -294,7 +319,8 @@ async function progressive(page, { data, holdResponse }) {
   await dialog.waitFor({state:"hidden"});
   await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "添加供应商");
   await add.click();
-  await dialog.getByRole("combobox", {name:"供应商预设"}).selectOption("自定义");
+  await dialog.getByRole("button",{name:/供应商预设/}).press("Enter");
+  await page.getByRole("menuitemradio",{name:"自定义",exact:true}).click();
   await dialog.getByRole("textbox", {name:"显示名称"}).fill("前端验收供应商");
   await dialog.getByRole("textbox", {name:"API 地址"}).fill("https://example.test");
   await dialog.getByRole("textbox", {name:"模型 ID"}).fill("acceptance-test-model");

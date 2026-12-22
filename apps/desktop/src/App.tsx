@@ -3,10 +3,10 @@ import type { AcpExecutor } from "./client";
 import { figureAndSource, possibleFigureLayout } from "./figureLayoutIntent";
 import { possibleChartStyle } from "./chartStyleIntent";
 import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
-import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, type PeriodView } from "./panel/sharedPeriod";
+import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, referencesSelectedPeriod, type PeriodView } from "./panel/sharedPeriod";
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
-import { Discovery, DiscoveryDetail } from "./Discovery";
+import { Discovery, DiscoveryDetail, DiscoveryEmpty } from "./Discovery";
 import { DiscoveryNotice } from "./DiscoveryNotice";
 import { useDiscoveryNotice } from "./useDiscoveryNotice";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
@@ -235,9 +235,11 @@ export default function App() {
   const [focus, setFocus] = useState<string | null>(null);
   const [panelFocus, setPanelFocus] = useState<PanelFocus | null>(null);
   const panelFocusRevision = useRef(0);
+  const preparePanelAction = useRef<(next: PanelFocus) => boolean>(()=>false);
   const panelFocusPublisher = useMemo(() => ({
     publish: setPanelFocus,
     revision: () => panelFocusRevision.current,
+    prepare: (next: PanelFocus) => preparePanelAction.current(next),
   }), []);
   function clearPanelFocus() {
     panelFocusRevision.current++;
@@ -284,6 +286,27 @@ export default function App() {
   }, [drafts, missingDrafts]);
   const composerRevision = useRef(0);
   const filePicker = useRef<HTMLInputElement>(null);
+  const [pickerStatus, setPickerStatus] = useState("");
+  useEffect(() => {
+    const picker = filePicker.current;
+    const cancel = () => setPickerStatus("");
+    picker?.addEventListener("cancel", cancel);
+    return () => picker?.removeEventListener("cancel", cancel);
+  }, []);
+
+  function openAttachmentPicker() {
+    const picker = filePicker.current;
+    if (!picker) return;
+    // 在本次点击的用户激活期内同步打开，不能等待核心连接或其他异步操作。
+    setPickerStatus("正在打开文件选择窗口…");
+    try {
+      if (picker.showPicker) picker.showPicker();
+      else picker.click();
+    } catch {
+      setPickerStatus("无法打开文件选择窗口。请重试，或直接粘贴图片或文件。");
+    }
+  }
+
   const [notice, setNotice] = useState("");
   const [parallelChildren, setParallelChildren] = useState(readParallelChildren);
   const pendingParallel = useRef(parallelChildren);
@@ -316,6 +339,7 @@ export default function App() {
   const modalVersions = useRef(new Map<string, Pick<Surface, "revision" | "phase">>());
   const startupModalVersions = useRef(new Map<string, number>());
   const thread = useRef<HTMLElement>(null);
+  const mainContent = useRef<HTMLDivElement>(null);
   const layoutRoot = useRef<HTMLDivElement>(null);
   const settingsEntry = useRef<HTMLButtonElement>(null);
   const [transcript, setTranscript] = useState(false);
@@ -339,6 +363,7 @@ export default function App() {
   const utilityVisit = useRef(0);
   const restoreScroll = useRef<ReadingAnchor | null>(null);
   const followTail = useRef(true);
+  const presentedCanvases = useRef(new WeakSet<Element>());
   const conversationEntry = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const decisionPending = modals.length > 0 || (data.surfaces ?? []).some(requiresDecision);
@@ -842,15 +867,23 @@ export default function App() {
   }, [anchor, anchorVisible, panel, focusedPreview]);
   const lastMessage = data.messages.at(-1);
   const followOutput = useCallback(() => {
-    if (
-      panel === "对话" &&
-      anchor === null &&
-      followTail.current &&
-      thread.current &&
-      !thread.current.closest("[hidden]")
-    )
-      thread.current.scrollTop = thread.current.scrollHeight;
-  }, [anchor, panel]);
+    const view = thread.current;
+    if (panel !== "对话" || anchor !== null || !view || view.closest("[hidden]")) return;
+    const answer = !transcript && view.querySelector(':scope > article[data-result="answer"]:last-of-type');
+    const canvas = answer && answer.querySelector(':scope > [data-spatial-page]');
+    if (canvas && !presentedCanvases.current.has(canvas)) {
+      presentedCanvases.current.add(canvas);
+      // A canvas has an opening view. Growing detail must not make it open
+      // showing references. A reader who already scrolled owns the position.
+      if (followTail.current) {
+        followTail.current = false;
+        view.scrollTop += canvas.getBoundingClientRect().top - view.getBoundingClientRect().top;
+      }
+      return;
+    }
+    if (canvas && answer && answer.getAttribute("data-status") === "生成中") return;
+    if (followTail.current) view.scrollTop = view.scrollHeight;
+  }, [anchor, panel, transcript]);
   useLayoutEffect(() => {
     if (panel !== "对话" || focusedPreview || !thread.current || thread.current.closest("[hidden]")) return;
     const saved = restoreScroll.current;
@@ -1529,6 +1562,20 @@ export default function App() {
     contentHost.changeLayout(edit);
   }
 
+  preparePanelAction.current = (next: PanelFocus) => {
+    if (input.trim() || drafts.length || focus || decisionPending || !online || activeAction.current) {
+      setNotice("请先完成当前输入或待确认事项，再提交面板参数。");
+      return false;
+    }
+    composerRevision.current++;
+    panelFocusRevision.current++;
+    setPanelFocus(next);
+    setInput("请根据当前面板选定的条件和参数继续分析。");
+    setNotice("面板参数已准备好，确认后发送。");
+    editor.current?.focus();
+    return true;
+  };
+
   function submit(skipChartStyle = false) {
     if (inputTooLarge || missingDrafts.length || filesReading || fileReadInProgress.current) return;
     setContentChoices(null);
@@ -1541,6 +1588,7 @@ export default function App() {
         ?? [...reading].reverse().find(message => message.role === "云仪" && message.status === "完成")?.id;
       const figures = reply === undefined ? [] : reading.find(message => message.id === reply)?.detail.components ?? [];
       const chartTitles = figures.filter(part => part.layout.type === "chart").map(part => part.title);
+      const visualTitles = figures.filter(part => ["chart", "diagram"].includes(part.layout.type)).map(part => part.title);
       const compound = figureAndSource(input, chartTitles);
       if (reply !== undefined && compound) {
         const {figure, open} = compound;
@@ -1577,7 +1625,7 @@ export default function App() {
           });
         return;
       }
-      const figureEdit = possibleFigureLayout(input, chartTitles);
+      const figureEdit = possibleFigureLayout(input, visualTitles);
       if (reply !== undefined && figures.length && (figureEdit || possibleChartStyle(input))) {
         const revision = composerRevision.current;
         const command = input;
@@ -1632,7 +1680,19 @@ export default function App() {
               ? {quarters: rangeQuarters || undefined} : null;
           if (range) {
             composerRevision.current++;
-            setReplyPeriod(lastAnswer.id, {...periodViews.get(lastAnswer.id), ...range});
+            const next = {...periodViews.get(lastAnswer.id), ...range};
+            const parts = detail.components ?? [];
+            const linked = rangeYears !== undefined ? linkedPeriods(parts) : null;
+            if (linked) {
+              const end = Number(linked.years.at(-1));
+              next.year = next.year && (!next.years || Number(next.year) >= end - next.years + 1)
+                ? next.year : linked.years.at(-1);
+              const first = linked.group[0]!;
+              if (next.year) setPanelFocus({message:lastAnswer.id, block:parts.indexOf(first),
+                title:first.title, state:{}, metrics:[], label:`同源数据 · ${next.year} 年`,
+                period:{year:next.year, ...(next.years ? {years:next.years} : {})}});
+            }
+            setReplyPeriod(lastAnswer.id, next);
             setInput("");
             setNotice("");
             return;
@@ -1808,7 +1868,8 @@ export default function App() {
       if (rootWorkspace) exitAnalysisView();
     }
     const sending = drafts;
-    const change = !sending.length && !focus && !decisionPending ? panelCommand(text, data.messages, panelFocus) : null;
+    const replyFocus = panelFocus?.period && !referencesSelectedPeriod(text) ? null : panelFocus;
+    const change = !sending.length && !focus && !decisionPending ? panelCommand(text, data.messages, replyFocus) : null;
     if (change?.error) {
       setNotice(change.error);
       return;
@@ -1852,7 +1913,7 @@ export default function App() {
     const continuation = /^(?:继续(?:讲|说|解释|展开)|(?:再)?举(?:个|一[个些])例子|能(?:再)?详细(?:讲|说)不?)/.test(text);
     const previousReading = continuation
       ? [...data.messages].reverse().find(message => message.role === "云仪")?.id : undefined;
-    setRelatedReading(panelFocus?.message ?? previousReading);
+    setRelatedReading(replyFocus?.message ?? previousReading);
     setInput("");
     setDrafts([]);
     setFocus(null);
@@ -1861,8 +1922,16 @@ export default function App() {
     setNotice("");
     editor.current?.focus();
     const tableView = tableContext ? readViewState(tableContext.resource) : undefined;
+    // The first submit can happen while the answer lane is still hidden.
+    const measured = [mainContent.current, sceneGrid.current].find(lane=>lane?.clientWidth && lane.clientHeight);
+    const focusHeight = Number.parseInt(thread.current?.style.getPropertyValue("--focus-viewport-height") ?? "",10);
+    const viewport = {
+      width: Math.min(8192, Math.max(1, measured?.clientWidth || window.innerWidth)),
+      height: Math.min(8192, Math.max(1, focusHeight > 0 ? focusHeight : measured?.clientHeight || window.innerHeight - 96)),
+    };
     void call<ChatSendResult>("chat.send", {
       text,
+      viewport,
       reference: focus,
       ...(tableContext ? {table_context: {id: tableContext.resource.id, version: tableContext.resource.version,
         sheet: tableView?.sheet ?? 0, months: tableView?.months ?? 0}} : {}),
@@ -1871,7 +1940,7 @@ export default function App() {
         ...(rootWorkspace?.kind === "analysis" ? { workbench_version: rootWorkspace.snapshot.version } : {}),
       } : {}),
       ...(selectedStructured ? { structured_id: selectedStructured, structured_version: taskStructured?.version } : {}),
-      ...(change?.target ? { panel_change: change.target } : panelFocus ? { focus: panelFocus } : {}),
+      ...(change?.target ? { panel_change: change.target } : replyFocus ? { focus: replyFocus } : {}),
       ...(structuredSubmission ? {
         structured_files: sending.map(({ name, content_base64 }) => ({ name, content_base64 })),
       } : sending.length ? {
@@ -2352,7 +2421,7 @@ export default function App() {
             {tableQuestion.status === "失败" && failedFollowUp(tableQuestion)}
           </section>}
           enabled={panel === "对话" && focusedPreview && !modals.length} panelInThread={panelInThread} />
-        <div className="scene-base" hidden={!baseVisible}>
+        <div ref={mainContent} className="scene-base" hidden={!baseVisible}>
         <PanelFocusContext.Provider value={panelFocusPublisher}>
           <PanelExpandContext.Provider value={contentHost.panelPreview}>
           <ActiveResourcePreview.Provider value={contentHost.resourcePreview}>
@@ -2490,7 +2559,7 @@ export default function App() {
         {utility && <WorkspaceReveal key={`utility-${utility.kind}`} visible={baseVisible}>
         {utility.kind === "discoveries" && <section className="workspace-utility" aria-label="发现列表">
           <div className="utility-reading">
-            {discoveryItems.length === 0 ? <><h2 data-discovery-heading tabIndex={-1}>发现</h2><p role="status">暂无新发现</p></>
+            {discoveryItems.length === 0 ? <DiscoveryEmpty />
             : <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
               onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? {all:true} : {id}))}
               onInspect={item => setUtility({kind:"discovery",item})}
@@ -2720,22 +2789,25 @@ export default function App() {
             multiple
             hidden
             onChange={(event) => {
+              setPickerStatus("");
               const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = "";
               void addFiles(files);
             }}
           />
           <IconButton className="attach-image" icon="add" label="添加图片或分析文件"
-            disabled={!online || busy || filesReading || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
-            onClick={() => filePicker.current?.click()}
+            disabled={busy || filesReading || drafts.length >= (drafts[0]?.kind === "analysis" ? 12 : 4)}
+            onClick={openAttachmentPicker}
           />
-          {(inputTooLarge || draftNotSaved || filesReading) && <p className="composer-draft-status" id="composer-draft-status" role="status">
+          {(inputTooLarge || draftNotSaved || filesReading || pickerStatus) && <p className="composer-draft-status" id="composer-draft-status" role="status">
+            {pickerStatus}
             {inputTooLarge && `指令超过 ${composerLimits.inputBytes / mib} MB，原文未截断、未发送。请拆分后再试。`}
             {draftNotSaved && " 无法保存到草稿，刷新前请先复制原文。"}
             {filesReading && " 正在读取附件…"}
           </p>}
           <Textarea variant="composer"
             ref={editor}
+            onFocus={() => setPickerStatus("")}
             onPaste={(event) => {
               const files = Array.from(event.clipboardData.files);
               if (files.some(file => file.type.startsWith("image/") || /\.(?:xlsx|csv|pdf|json)$/i.test(file.name))) {

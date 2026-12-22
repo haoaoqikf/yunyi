@@ -238,6 +238,39 @@ def test_focus_validation(store):
             assert panels.validate_focus(db, bad) is None
 
 
+def test_same_source_period_focus_uses_only_stored_values(store):
+    from yunyi_core.conversation import Conversation
+
+    def bound(title, dates, values, unit):
+        return compile({"type": "panel", "title": title, "period_binding": "a" * 24,
+                        "layout": {"type": "chart", "kind": "line", "x": {"label": "年份"},
+                                   "categories": dates, "y": {"label": title, "unit": unit},
+                                   "series": [{"label": title, "values": values, "unit": unit}]}})
+
+    cards = [bound("总量", ["2020", "2021", "2022"], [10, 0, 14], "美元"),
+             bound("同比", ["2021", "2022"], [None, 5], "%")]
+    with store.connect() as db:
+        m = message(db, "云仪", "来源：世界银行", detail={"components": cards})
+        focus = {"message": m, "block": 0, "title": "总量", "period": {"year": "2021", "years": 2},
+                 "metrics": [{"label": "同比", "text": "999"}], "label": "客户端标签"}
+        vetted = panels.validate_focus(db, focus)
+        assert vetted["period"] == {"year": "2021", "visible_years": ["2021", "2022"], "range_series": [
+            {"label": "总量", "unit": "美元", "values": [0, 14]},
+            {"label": "同比", "unit": "%", "values": [None, 5]},
+        ]}
+        assert vetted["metrics"] == [{"label": "总量", "text": "0 美元"}, {"label": "同比", "text": "无数据"}]
+        assert panels.validate_focus(db, {**focus, "period": {"year": "2020", "years": 2}}) is None
+        assert panels.validate_focus(db, {**focus, "period": {"year": "2021", "years": True}}) is None
+        assert panels.validate_focus(db, {**focus, "block": 1}) is None
+
+    chat = Conversation(store, None, lambda *_: None, None)
+    chat._answer = lambda mid, _token: chat._release(mid)
+    sent = chat.send("解释我选中的年份", focus=focus)
+    prompt = chat._prepare(sent["id"])[4]
+    assert "所选 2021 年" in prompt and "0 美元" in prompt and "无数据" in prompt
+    assert "999" not in prompt and "客户端标签" not in prompt
+
+
 def test_send_stores_and_prepare_injects_focus(store):
     from yunyi_core.conversation import Conversation
 
@@ -785,4 +818,104 @@ def test_text_typography_keeps_semantics_and_rejects_free_style_fields():
         ],
     }}
     compiled = compile(part)
-    assert compiled["layout"]["children"] == part["layout"]["children"][:5]
+    assert compiled["layout"]["children"] == part["layout"]["children"][:5] + [
+        {"type": "text", "text": "无效角色"},
+        {"type": "text", "role": "body", "text": "无效语义色"},
+    ]
+
+
+def test_composition_hints_cannot_drop_valid_nodes_or_supply_css():
+    raw = {"type": "panel", "title": "组合", "layout": {
+        "type": "row", "share": 8, "children": [
+            {"type": "group", "title": "简述", "surface": "open",
+             "children": [{"type": "text", "text": "有意义的内容。"}]},
+            {"type": "text", "text": "其他内容。"},
+        ],
+    }}
+    valid = normalized_component(raw)
+    assert valid["layout"]["share"] == 8
+    assert valid["layout"]["children"][0]["surface"] == "open"
+    raw["layout"]["share"] = "8; color:red"
+    raw["layout"]["children"][0]["surface"] = "url(unsafe)"
+    projected = normalized_component(raw)["layout"]
+    assert "share" not in projected and "surface" not in projected["children"][0]
+    assert len(projected["children"]) == 2
+    raw["layout"]["share"] = 6
+    raw["layout"]["children"].append({"type": "text", "text": "第三段。"})
+    projected = normalized_component(raw)["layout"]
+    assert "share" not in projected and len(projected["children"]) == 3
+
+
+def test_explicit_slider_routes_to_native_without_internal_names():
+    from yunyi_core.agent.prompt import wants_native_panel
+
+    assert wants_native_panel("比较两种年化的复利，用滑块调整年限。")
+    assert wants_native_panel("解释后半段的增速，滑块可以调整年限。")
+    assert not wants_native_panel("介绍一下滑块，有什么用？")
+    assert not wants_native_panel("只要文字，不用滑块。")
+    assert not wants_native_panel("做成独立网页，用滑块调整年限。")
+
+
+def test_only_explicit_focused_chart_additions_can_continue_a_series():
+    from yunyi_core.agent.prompt import continues_panel_series
+
+    assert continues_panel_series("再加一条12%")
+    assert continues_panel_series("在当前图里加入一条12%的曲线")
+    assert not continues_panel_series("不要添加第三条曲线，只继续解释。")
+    assert not continues_panel_series("年化收益率和曲线之间的关系是什么？")
+    assert not continues_panel_series("在网页上加一条新曲线")
+    assert not continues_panel_series("加仓 5% 是什么意思？")
+
+
+def test_text_style_axes_are_independent_and_bad_hints_keep_panel_text():
+    part = compile({"type": "panel", "title": "文字", "layout": {"type": "vstack", "children": [
+        {"type": "text", "text": "+128.60万元", "role": "metric", "tone": "positive", "size": "2xl", "emphasis": "strong"},
+        {"type": "text", "text": "辅助判断", "role": "subtitle", "tone": "bad", "size": "sm", "emphasis": []},
+        {"type": "text", "text": "要保留的文字" * 25, "role": "title", "size": "2xl", "emphasis": "strong"},
+        {"type": "text", "text": "旧记录", "role": "headline", "tone": "strong"},
+    ]}})
+    assert part is not None
+    a, b, c, d = part["layout"]["children"]
+    assert (a["role"], a["tone"], a["size"], a["emphasis"]) == ("metric", "positive", "2xl", "strong")
+    assert b == {"type": "text", "text": "辅助判断", "role": "subtitle", "size": "sm"}
+    assert c == {"type": "text", "text": "要保留的文字" * 25}
+    assert (d["role"], d["tone"]) == ("headline", "strong")
+
+
+def test_recursive_icon_and_image_schema_and_invalid_references():
+    from yunyi_core.media_nodes import image_keys, ICON_NAMES
+    ref = "resource:12345678-1234-1234-1234-123456789abc/2"
+    part = compile({"type":"panel","title":"样例","layout":{"type":"row","children":[
+        {"type":"image","resource":ref,"alt":"样例图","aspect":"landscape","size":"lg","fit":"contain"},
+        {"type":"group","title":"解释","children":[
+            {"type":"icon","name":"chip","size":"xl","tone":"accent","label":"芯片"},
+            {"type":"text","role":"subtitle","text":"配置说明"},
+            {"type":"image","resource":"https://example.com/invalid.png","alt":"禁止直接访问"},
+            {"type":"icon","name":"arbitrary-svg"}
+        ]}
+    ]}})
+    assert part and len(part["layout"]["children"][1]["children"]) == 2
+    assert image_keys([part]) == {("12345678-1234-1234-1234-123456789abc",2)}
+    assert "chip" in ICON_NAMES
+
+
+def test_html_escape_is_bounded_resource_leaf():
+    from yunyi_core.media_nodes import html_keys, referenced_html
+    ref = "resource:12345678-1234-1234-1234-123456789abc/2"
+    part = compile({"type":"panel","title":"演示组","layout":{"type":"row","children":[
+        {"type":"html","resource":ref,"title":"三维","mode":"3d","aspect":"landscape","size":"lg"},
+        {"type":"text","text":"独立说明"},
+        {"type":"html","resource":"https://example.com/a","title":"禁止URL"},
+        {"type":"html","resource":ref,"title":"不接受内联代码","html":"<script>test()</script>"},
+    ]}})
+    assert part and len(part["layout"]["children"]) == 2
+    assert html_keys([part]) == {("12345678-1234-1234-1234-123456789abc",2)}
+    assert referenced_html([part],[{"id":"12345678-1234-1234-1234-123456789abc","version":2,"kind":"web"}])
+    assert not referenced_html([part],[{"id":"12345678-1234-1234-1234-123456789abc","version":2,"kind":"image"}])
+
+
+def test_html_design_classes_are_not_custom_tags():
+    from yunyi_core.media_nodes import invalid_html_design_tag
+    assert invalid_html_design_tag('<yy-card><yy-button>错误</yy-button></yy-card>') == "yy-card"
+    assert invalid_html_design_tag('<button class="yy-primary">正确</button>') is None
+    assert invalid_html_design_tag('<script>const example = "<yy-card>";</script><!-- <yy-button> -->') is None

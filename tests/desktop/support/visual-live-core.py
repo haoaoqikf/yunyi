@@ -30,7 +30,7 @@ from yunyi_core.agent import runtime
 from yunyi_core.storage import Store, save_setting
 from yunyi_core.execution_trust import CAPABILITIES
 
-if os.environ.get("YUNYI_VISUAL_CASE") == "automatic-visual-live" and os.environ.get("YUNYI_AUTO_BASELINE_SOURCE"):
+if os.environ.get("YUNYI_VISUAL_CASE") in {"automatic-visual-live", "spatial-canvas-live"} and os.environ.get("YUNYI_AUTO_BASELINE_SOURCE"):
     assert Path(runtime.__file__).resolve().is_relative_to(Path(os.environ["YUNYI_AUTO_BASELINE_SOURCE"]).resolve())
     print("AUTO_BENCH verified baseline core import", file=sys.stderr, flush=True)
 
@@ -62,7 +62,7 @@ class SafeDiagnostics(logging.Handler):
             print("DISCOVERY_LIVE " + record.getMessage(), file=sys.stderr, flush=True)
         if record.name == "yunyi_core.panel_output":
             message = record.getMessage()
-            if re.fullmatch(r"native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind),?){1,4} text=\d+", message):
+            if re.fullmatch(r"native_panel missing=(?:(?:panel|chart|diagram|slider|requested_kind|range|input|multi|date|button|metric),?){1,12} text=\d+", message):
                 print("VISUAL_PANEL " + message, file=sys.stderr, flush=True)
         if record.name == "yunyi_core.agent.visual_delivery" and re.fullmatch(
             r"chart batch retry missing=\d+ invalid=\d+ accepted=\d+", record.getMessage(),
@@ -102,6 +102,13 @@ def report_state(data):
             "AND json_extract(c.value,'$.type')='panel'", (run[0],),
         ).fetchone()[0]
         print(f"VISUAL_COMPONENTS panels={panel_count}")
+        raw_usage = db.execute("SELECT usage FROM agent_run WHERE id=?", (run[0],)).fetchone()[0]
+        if raw_usage:
+            usage = json.loads(raw_usage)
+            print("VISUAL_USAGE " + json.dumps({
+                key: value for key in ("requests", "tool_calls", "input_tokens", "output_tokens")
+                if type(value := usage.get(key)) is int
+            }, separators=(",", ":")))
 
 
 def trace_model():
@@ -455,12 +462,12 @@ if __name__ == "__main__":
                 }))
             assert all(cards)
             message(db, "云仪", "三项数据均已核对。", reply_to=source, detail={"components": cards})
-        if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read", "workspace-web", "supplier-facts-live"):
+        if os.environ.get("YUNYI_VISUAL_CASE") in (None, "", "workspace-read", "workspace-web", "supplier-facts-live", "media-nodes-live"):
             # 仅对一次性测试数据库预置全局能力，覆盖用户实际遇到的已授权情形。
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},
             })
-    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live"):
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live", "media-nodes-live", "html-escape-live", "native-controls-live"):
         # This scenario asks a real model about synthetic local inputs only.
         # Keep the background RSS/search jobs out of this focused acceptance run.
         import importlib

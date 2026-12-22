@@ -23,22 +23,27 @@ export function DiagramViewport({label, children, flow}: {
   flow?: {layout: string; streaming: boolean};
 }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState(false);
+  const [overflow, setOverflow] = useState({x:false,y:false});
   useEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    const measure = () => setOverflow(el.scrollWidth - el.clientWidth > 2);
+    const measure = () => {
+      const x=el.scrollWidth - el.clientWidth > 2;
+      const y=Boolean(flow) && el.scrollHeight - el.clientHeight > 2;
+      setOverflow(previous=>previous.x === x && previous.y === y ? previous : {x,y});
+    };
     const observer = new ResizeObserver(measure);
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
     measure();
     return () => observer.disconnect();
-  }, []);
+  }, [Boolean(flow)]);
+  const direction=overflow.x ? overflow.y ? "横向或纵向" : "左右" : overflow.y ? "上下" : "";
   return <>
-    {overflow && <p className="diagram-scroll-hint" aria-hidden="true">↔ 左右滚动查看</p>}
-    <div ref={viewport} className={flow ? "diagram-viewport flow-viewport" : "diagram-viewport"} tabIndex={overflow ? 0 : undefined}
-      role={overflow ? "region" : undefined}
-      aria-label={overflow ? `${label}图形；可左右滚动查看` : undefined}
+    {direction && <p className="diagram-scroll-hint" aria-hidden="true">{overflow.x ? "↔" : "↕"} {direction}滚动查看</p>}
+    <div ref={viewport} className={flow ? "diagram-viewport flow-viewport" : "diagram-viewport"} tabIndex={direction ? 0 : undefined}
+      role={direction ? "region" : undefined}
+      aria-label={direction ? `${label}图形；可${direction}滚动查看` : undefined}
       data-flow-layout={flow?.layout} data-flow-stream={flow?.streaming ? "true" : undefined}>
       {children}
     </div>

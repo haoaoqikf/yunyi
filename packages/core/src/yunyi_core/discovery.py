@@ -279,7 +279,8 @@ def _local_relevance(row, turns):
 def _recent(messages, now, *, local_boundary=True):
     users = []
     for row in reversed(messages):
-        if row["role"] != "用户":
+        detail = row.get("detail")
+        if row["role"] != "用户" or (isinstance(detail, dict) and detail.get("local_reminder")):
             continue
         stamp = row.get("created")
         try:
@@ -573,7 +574,8 @@ class Discovery:
             now = self.now()
             users = _recent([dict(row) for row in db.execute(
                 "SELECT id,role,body,created FROM message WHERE role='用户'"
-                " AND json_extract(detail,'$.memory_capacity_audit') IS NULL ORDER BY id DESC LIMIT 24"
+                " AND json_extract(detail,'$.memory_capacity_audit') IS NULL"
+                " AND json_extract(detail,'$.local_reminder') IS NULL ORDER BY id DESC LIMIT 24"
             )][::-1], now)
             focus = self._current_exploration_focus(db)
             if not focus or not focus.model:
@@ -586,7 +588,8 @@ class Discovery:
     def _dialogue(self, db):
         return _recent([dict(row) for row in db.execute(
             "SELECT id,role,body,created FROM message WHERE role='用户'"
-            " AND json_extract(detail,'$.memory_capacity_audit') IS NULL ORDER BY id DESC LIMIT 8"
+            " AND json_extract(detail,'$.memory_capacity_audit') IS NULL"
+            " AND json_extract(detail,'$.local_reminder') IS NULL ORDER BY id DESC LIMIT 8"
         )][::-1], self.now(), local_boundary=False)
 
     def _current_exploration_focus(self, db):
@@ -1016,7 +1019,8 @@ class Discovery:
                     return
                 users = _recent([dict(row) for row in db.execute(
                     "SELECT id,role,body,created FROM message WHERE role='用户'"
-                    " AND json_extract(detail,'$.memory_capacity_audit') IS NULL ORDER BY id DESC LIMIT 24"
+                    " AND json_extract(detail,'$.memory_capacity_audit') IS NULL"
+                    " AND json_extract(detail,'$.local_reminder') IS NULL ORDER BY id DESC LIMIT 24"
                 )][::-1], now)
                 if not self._current_exploration_focus(db) and not _interests(users):
                     return

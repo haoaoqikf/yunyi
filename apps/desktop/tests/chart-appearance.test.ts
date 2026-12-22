@@ -61,3 +61,27 @@ it("separates magnitude and deviation scales, and keeps both ends with a uniform
   expect(chartHeatPalette(appearance, colors)).toEqual([colors.diverging[0], colors.diverging[1], byName.blue.strong]);
   expect(chartHeatPalette(appearance, {...colors, forcedColors:true})).toEqual(colors.diverging);
 });
+
+it("binds a short annotation to an observed bar without inserting data or labeling a missing bar",()=>{
+  const spec = {categories:["甲","乙","丙"], series:[{label:"结果",values:[10,null,-2]}], legend:false};
+  const options = (category: string)=>barOptions({...spec,annotation:{series:"结果",category,text:"这一项发生变化"}},colors) as {
+    series: {data: ({value:number}|null)[]; markPoint:{data:{coord?:[string,number];symbolSize?:number}[]}}[];
+  };
+  const annotated = options("丙");
+  expect(annotated.series[0].data.map((point: {value:number}|null)=>point?.value ?? null)).toEqual([10,null,-2]);
+  expect(annotated.series[0].markPoint.data).toContainEqual(expect.objectContaining({
+    coord:["丙",-2],label:expect.objectContaining({position:"bottom"}),
+  }));
+  expect(options("乙").series[0].markPoint.data.every((point: {symbolSize?:number})=>point.symbolSize===undefined)).toBe(true);
+});
+
+
+it("短类别在并排绘图区按真实字宽避让，长文本仍然有截断边界", () => {
+  const axis = (categories:string[]) => (barOptions({
+    categories, series:[{label:"观测",values:categories.map((_,i)=>i)}], legend:false,
+  },colors) as {xAxis:{axisLabel:{width?:number;interval?:number;hideOverlap:boolean}}}).xAxis.axisLabel;
+  const ticks = axis(["阶段一","阶段二","阶段三","阶段四","阶段五","阶段六"]);
+  expect(ticks).toMatchObject({interval:0,hideOverlap:true});
+  expect(ticks.width).toBeUndefined();
+  expect(axis(["这段内容无法在一根柱的宽度内完整展示"]).width).toBeGreaterThan(0);
+});

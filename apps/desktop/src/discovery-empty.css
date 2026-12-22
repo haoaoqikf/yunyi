@@ -1,0 +1,16 @@
+/* An empty utility keeps the reading-page title hierarchy and a local focus ring. */
+.discovery-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+.discovery-empty h2 {
+  max-inline-size: 100%;
+  border-radius: var(--radius-1);
+  font: var(--text-reading-title) var(--font-ui);
+  font-weight: 650;
+}
+.discovery-empty [role="status"] {
+  color: var(--muted);
+  font: var(--text-figure) var(--font-ui);
+}

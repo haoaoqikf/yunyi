@@ -13,7 +13,7 @@ async function graphicChanges(plot, before) {
 }
 
 const cases = [
-  ["web-card", "做一个完整网页作为作品集。要有顶部导航、项目展示和自我介绍。请实际生成保存为 HTML，只给我打开链接，不要在对话里内嵌。"],
+  ["web-card", "用 create_web_artifact 保存一个名为「复利效应.html」的独立网页作品。HTML 只需要标题“复利效应”和一段说明，保持在 300 字以内，直接生成，不用搜索。只在单独一行返回原始资源链接，不要在对话里内嵌。"],
   ["short-chat", "请用一句完整的话回答：你好，欢迎来到云仪。不要调用工具。"],
   ["mixed-panel", "用一段中文、一张折线图和一个能联动读数的滑杆，讲解定速运动。先说明距离等于速度乘以时间；用一张云仪内置的声明式面板（不要调用网页工具）展示时间、速度和距离。要求可以拖动速度，并改变面板的距离指标读数和图上的轨迹。最后在面板脚注加一条口径说明，使用秒和米。"],
   ["openui-flow-request", "给我画一个流程图吧。"],
@@ -87,11 +87,29 @@ async function checkReadingLane(reply, page, chart = reply.locator(".panel-chart
 }
 
 async function visualLive(page, { evidence, timeout, report, workspaceRoot, verifyWorkspaceRead, verifyWebRead, verifyOnlineWorkspace }) {
+  if (process.env.YUNYI_VISUAL_CASE === "native-controls-live") return require("./native-controls.cjs").live(page,timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "html-escape-live") return require("./html-escape.cjs").live(page,timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "media-nodes-live") return require("./media-nodes.cjs").live(page, workspaceRoot, timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "default-answer-page-live" && process.env.YUNYI_TEXT_AXES === "1") {
+    return require("./text-axes.cjs").live(page,timeout);
+  }
   await page.getByText("本地核心已连接", { exact: true }).waitFor();
   const webBatch = /^web-batch-(sources|search|pipeline-fixture)-live$/.exec(process.env.YUNYI_VISUAL_CASE);
-  if (process.env.YUNYI_VISUAL_CASE === "automatic-visual-live") return require("./automatic-visual-live.cjs").automaticVisualLive(page, timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "automatic-visual-live") {
+    await require("./automatic-visual-live.cjs").automaticVisualLive(page, timeout);
+    report();
+    return;
+  }
   if (webBatch) return require("./web-batch-live.cjs").webBatchLive(page, webBatch[1], timeout);
   if (process.env.YUNYI_VISUAL_CASE === "unified-answer-live") return require("./unified-answer-live.cjs").unifiedAnswerLive(page, timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "default-answer-page-live") {
+    if (process.env.YUNYI_VISUAL_SEMANTICS === "1") return require("./visual-semantics.cjs").live(page,timeout);
+    try { return await require("./default-answer-page-live.cjs").desktopCompositionLive(page, timeout); }
+    finally { report(); }
+  }
+  if (process.env.YUNYI_VISUAL_CASE === "desktop-composition-live") return require("./desktop-composition-live.cjs").desktopCompositionLive(page, timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "report-balance-live") return require("./report-balance-live.cjs").desktopCompositionLive(page, timeout);
+  if (process.env.YUNYI_VISUAL_CASE === "spatial-canvas-live") return require("./spatial-canvas-live.cjs").spatialCanvasLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "release-live") return require("./release-live.cjs").releaseLive(page, timeout);
   if (process.env.YUNYI_VISUAL_CASE === "supplier-facts-live") {
     return require("./supplier-facts-live.cjs").supplierFactsLive(page, { workspaceRoot, timeout, verifyWorkspaceRead });
@@ -307,6 +325,7 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           : `这个目录是干嘛的？ "${project}"`;
       }
       console.log("START", id);
+      const sentAt = Date.now();
       const previous = page.locator("article[data-author=assistant] .visual-reply");
       const index = await previous.count();
       await editor.fill(prompt);
@@ -321,6 +340,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         await body.waitFor({ timeout });
         assert((await body.innerText()).trim().length > 3, "缺少回答正文");
         assert.equal(await reply.locator(".panel,.visual-reply").count(), 0);
+        console.log("PLAIN_TIMING",JSON.stringify({complete:Date.now()-sentAt}));
+        report();
         console.log("PASS OpenCode Go / deepseek-v4.1-flash: 普通问答返回正文");
         continue;
       }
@@ -340,9 +361,13 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       const question = page.locator("article[data-author=user]").filter({
         has: page.getByText(prompt, {exact: true}),
       });
-      await question.waitFor();
-      const failed = question.getByRole("button", { name: "重试", exact: true });
-      const currentReply = question.locator(`xpath=following-sibling::article[1][@data-author='assistant' and starts-with(@id,'msg-')]`);
+      const interactive = ["mixed-panel","compound","web-card"].includes(id);
+      if (!interactive) await question.waitFor();
+      const reading = page.getByRole("region", {name:"当前回答",exact:true});
+      const failed = (interactive ? reading.locator('[data-status="失败"]') : question)
+        .getByRole("button", { name: "重试", exact: true });
+      const currentReply = interactive ? reading.locator('article[data-author="assistant"][data-status="完成"]').last()
+        : question.locator(`xpath=following-sibling::article[1][@data-author='assistant' and starts-with(@id,'msg-')]`);
       async function finalReply() {
         const result = await Promise.race([
           currentReply.waitFor({ timeout }).then(() => "ready"),
@@ -439,12 +464,28 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
       if (id === "web-card") {
         const reply = await finalReply();
         assert.equal(await failed.count(), 0);
-        const fullWeb = reply.locator("button.resource-chip").first();
+        const card = reply.locator(".web-artifact-card");
+        const fullWeb = card.getByRole("button", {name: /^打开预览：/});
         await fullWeb.waitFor();
+        assert.equal(await card.count(), 1, "作品入口不可重复");
+        assert(!(await card.getByRole("heading").innerText()).match(/\.html?$/i), "标题不应带文件后缀");
         assert.equal(await reply.locator("iframe").count(), 0, "完整站点点击前不能运行内嵌页面");
         const preview = page.locator("aside.resource-panel");
         assert.equal(await preview.count(), 0, "不能自动打开右栏");
-        await fullWeb.click();
+        const desktop = await card.boundingBox();
+        assert(desktop.width >= 420 && desktop.width <= 480, "桌面作品卡应紧凑");
+        if (evidence) {
+          fs.mkdirSync(evidence, {recursive: true});
+          await page.screenshot({path: path.join(evidence, "web-card-desktop.png")});
+        }
+        await page.setViewportSize({width:390, height:845});
+        await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
+        const narrow = await card.boundingBox();
+        assert(narrow.width < desktop.width && narrow.x >= 0 && narrow.x + narrow.width <= 390,
+          "窄窗作品卡不可溢出");
+        if (evidence) await page.screenshot({path: path.join(evidence, "web-card-narrow-dark.png")});
+        await fullWeb.focus();
+        await fullWeb.press("Enter");
         const iframe = preview.locator("iframe");
         await iframe.waitFor();
         assert.equal(await iframe.getAttribute("sandbox"), "allow-scripts");
@@ -458,9 +499,12 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "完整网页只在点击后进入沙箱预览");
         continue;
       }
-      if (["mixed-panel", "compound"].includes(id)) {
-        // 真实模型验收形态；流的精确先后和保持控件状态由可控节奏的浏览器回归验证。
+      if (interactive) {
+        const liveReply = reading.locator('article[data-author="assistant"]').last();
+        const firstText = liveReply.locator(".body").first().waitFor({timeout}).then(()=>Date.now()-sentAt,()=>null);
+        const firstControl = liveReply.getByRole("slider").first().waitFor({timeout}).then(()=>Date.now()-sentAt,()=>null);
         const reply = await finalReply();
+        const complete = Date.now()-sentAt;
         assert.equal(await failed.count(), 0);
         const text = reply.locator(".body").first();
         await text.waitFor();
@@ -496,6 +540,8 @@ async function visualLive(page, { evidence, timeout, report, workspaceRoot, veri
           fs.mkdirSync(evidence, {recursive: true});
           await reply.screenshot({path: path.join(evidence, id + ".png")});
         }
+        console.log("INTERACTIVE_TIMING",JSON.stringify({firstText:await firstText,firstControl:await firstControl,complete}));
+        report();
         console.log("PASS OpenCode Go / deepseek-v4.1-flash:", id, "同条回复有正文、图和有效联动的滑杆");
         continue;
       }

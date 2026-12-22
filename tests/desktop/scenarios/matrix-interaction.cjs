@@ -39,8 +39,10 @@ async function run({page, ask, verify, shot, lastRequest}) {
     Array.from(row.cells, cell => cell.textContent.trim()))),[["1","6"],["2","12"],["3","18"]]);
   assert(await production.getByRole("columnheader",{name:"周期"}).evaluate(el => getComputedStyle(el).textAlign === "end"));
   await verify("I01",single);
-  const launch = single.getByRole("button",{name:"展开",exact:true});
-  await launch.click();
+  assert.equal(await single.getByRole("button",{name:"展开",exact:true}).count(),0);
+  const editor=page.getByRole("textbox",{name:"消息",exact:true});
+  await editor.fill("展开「三天产量试算」");
+  await editor.press("Enter");
   const preview = page.getByRole("complementary",{name:"三天产量试算 面板",exact:true});
   assert.equal(await slider(preview,"日产量").getAttribute("aria-valuetext"),"6 件");
   const splitData = await readChart(figure(preview,"累计产出"));
@@ -48,7 +50,7 @@ async function run({page, ask, verify, shot, lastRequest}) {
   await finalValue(splitData,18);
   await shot("I01-split");
   await preview.getByRole("button",{name:"收起",exact:true}).click();
-  assert(await launch.evaluate(el => el === document.activeElement));
+  await daily.waitFor();
   assert.equal(await daily.getAttribute("aria-valuetext"),"6 件");
 
   const multi = await ask("用内置组合面板试算入库，同时调整每期投入与每期损耗。","投入与损耗都能改变结果。");
@@ -84,8 +86,9 @@ async function run({page, ask, verify, shot, lastRequest}) {
   await selected.waitFor();
   const chartSelection = (await selected.getAttribute("aria-label")).replace(/^已选：/,"");
   assert.match(chartSelection,/第二期.*14/);
-  const details = graph.locator("[data-preview-trigger]").first();
-  await details.click();
+  assert.equal(await graph.getByRole("button",{name:"展开",exact:true}).count(),0);
+  await editor.fill("展开「监测数据选点」");
+  await editor.press("Enter");
   const side = page.getByRole("complementary",{name:"监测数据选点 面板"});
   const selectedInSide = side.getByRole("status",{name:/^已选：/});
   await page.setViewportSize({width:1260,height:850});
@@ -93,7 +96,7 @@ async function run({page, ask, verify, shot, lastRequest}) {
 
   await side.getByRole("button",{name:"收起",exact:true}).click();
   assert.equal(await selected.getAttribute("aria-label"),"已选：" + chartSelection);
-  assert(await details.evaluate(el => el === document.activeElement));
+  await chart.waitFor();
   await verify("I03",graph);
   await follow(section(graph,"监测数据选点"),"请解释我刚选的到货观测。","在本例中，第二期有 14 件到货。",chartSelection);
 

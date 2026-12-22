@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } from "pdfjs-dist";
 import type { Components } from "react-markdown";
@@ -7,7 +8,8 @@ const Markdown = lazy(() => import("react-markdown"));
 import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import { WebLink } from "./webLink";
-import { allowUrl, injectViewParams, resourceKey, useResourceText, useResourceUrl } from "./resource";
+import { artifactAppearance, injectArtifactDesign, observeArtifactAppearance, syncArtifactAppearance } from "./design-system/artifact";
+import { allowUrl, injectViewParams, restrictArtifactHtml, resourceKey, useResourceText, useResourceUrl } from "./resource";
 import { readViewState, saveViewState, readWebParams, publishWebParams, subscribeWebParams, subscribePdfPage, subscribeTextParagraph } from "./viewState";
 import { useVideoPosition } from "./useVideoPosition";
 
@@ -60,7 +62,7 @@ function ResourceView({ resource, onRetry, active, tableMonths }: {
   if (resource.kind === "document" && /\.(?:csv|xlsx)$/i.test(resource.name)) return <Suspense fallback={<Loading text="正在读取表格…" />}>
     <TableResource key={resource.id + "/" + resource.version} resource={resource} months={tableMonths} />
   </Suspense>;
-  if (resource.kind === "web") return <WebView resource={resource} onRetry={onRetry} />;
+  if (resource.kind === "web") return active || !resource.escape_html ? <WebView resource={resource} onRetry={onRetry} /> : <Loading text="演示已暂停" />;
   return <TextView resource={resource} onRetry={onRetry} markdown={resource.kind === "document" && /\.(md|markdown)$/i.test(resource.name)} />;
 }
 
@@ -290,14 +292,24 @@ function validDimension(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 1_000_000;
 }
 
-export function WebView({ resource, onRetry, inline = false, fallback, expand }: {
+export function WebView({ resource, onRetry, inline = false, fallback, expand, footer }: {
   resource: ResourceReference;
   onRetry: () => void;
   inline?: boolean;
   fallback?: ReactNode;
   expand?: ReactNode;
+  footer?: ReactNode;
 }) {
   const { text, error } = useResourceText(resource);
+  const [guardReady,setGuardReady] = useState<boolean | null>(()=>isTauri() ? null : true);
+  useEffect(()=>{
+    if (!isTauri()) return;
+    let active = true;
+    // Native runtime reports the WebView2 frame-navigation guard outcome.
+    void invoke<boolean>("artifact_guard_ready").then(value=>{if(active)setGuardReady(value===true);},
+      ()=>{if(active)setGuardReady(false);});
+    return ()=>{active=false;};
+  },[]);
   const [source, setSource] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const fitContainer = useRef<HTMLDivElement>(null);
@@ -308,6 +320,18 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand }:
   const fitTimer = useRef<number>(0);
   const waitForBlur = useRef(false);
   const rejectedWidth = useRef(0);
+  const themed = resource.escape_html === true;
+  // Build once per resource/parameter revision, not on appearance changes.
+  // Theme updates go over the narrow visual-only channel and preserve iframe state.
+  const srcDoc = useMemo(() => {
+    if (text === undefined) return undefined;
+    const documentHtml = injectViewParams(text, initialParams, inline);
+    return restrictArtifactHtml(themed ? injectArtifactDesign(documentHtml, artifactAppearance()) : documentHtml);
+  }, [text, initialParams, inline, themed]);
+  useEffect(() => {
+    if (themed) return observeArtifactAppearance(() => frame.current);
+  }, [themed]);
+
   const loseFit = () => {
     rejectedWidth.current = frame.current?.clientWidth ?? 0;
     if (document.activeElement === frame.current) waitForBlur.current = true;
@@ -383,6 +407,7 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand }:
     setSource(!source);
   }
   function loaded() {
+    if (themed) syncArtifactAppearance(frame.current);
     if (!inline || fit !== "checking") return;
     // 没有尺寸回报也不能让不可用的 iframe 一直占据会话。
     fitTimer.current = window.setTimeout(() => {
@@ -393,12 +418,14 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand }:
       });
     }, 1800);
   }
-  if (error) return <Failure text={error} onRetry={onRetry} retryLabel="重新加载预览" />;
-  if (text === undefined) return <Loading text="正在加载预览…" />;
+  if (guardReady === null) return <><Loading text="正在检查演示隔离环境…" />{footer}</>;
+  if (guardReady === false) return <><p role="status">当前 WebView2 未启用演示隔离防护，已停止执行网页。</p>{!inline && text !== undefined && <details><summary>查看源码</summary><pre className="code-view">{text}</pre></details>}{footer}</>;
+  if (error) return <><Failure text={error} onRetry={onRetry} retryLabel="重新加载预览" />{footer}</>;
+  if (text === undefined) return <><Loading text="正在加载预览…" />{footer}</>;
   if (inline && fit === "wide")
     return <div ref={fitContainer} className="web-view web-fit-fallback">{fallback}</div>;
   const checking = inline && fit === "checking";
-  return (
+  return (<>
     <div ref={fitContainer} className={checking ? "web-view web-fit-checking" : "web-view"}>
       {checking && <span className="web-fit-status" role="status">正在加载预览…</span>}
       {inline && <div className="visual-tools">{!checking && expand}</div>}
@@ -412,17 +439,21 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand }:
       ) : (
         <iframe
           ref={frame}
+          data-yunyi-artifact={themed || undefined}
           title={resource.name}
           sandbox="allow-scripts"
           aria-hidden={checking || undefined}
           tabIndex={checking ? -1 : undefined}
           onLoad={loaded}
           style={inline && visualHeight ? { minHeight: visualHeight } : undefined}
-          srcDoc={injectViewParams(text, initialParams, inline)}
+          srcDoc={srcDoc}
+          referrerPolicy="no-referrer"
+          allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; usb 'none'; display-capture 'none'"
         />
       )}
     </div>
-  );
+    {footer}
+  </>);
 }
 
 function TextView({ resource, onRetry, markdown }: {

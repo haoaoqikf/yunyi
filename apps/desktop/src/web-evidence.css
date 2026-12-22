@@ -18,3 +18,14 @@
   padding: 0;
   list-style: none;
 }
+.web-evidence-retry > span {
+  display: inline-block;
+  max-inline-size: min(100%, 36ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.web-evidence-retry > [role="status"] {
+  overflow-wrap: anywhere;
+}

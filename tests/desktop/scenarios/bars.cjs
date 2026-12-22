@@ -1,4 +1,3 @@
-const {expandFigure} = require("../support/figure-menu.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -53,6 +52,107 @@ async function bars(page) {
     console.log("PASS", id);
   }
   {
+    const labels = ["华东地区线上零售渠道", "华北地区线下门店渠道", "西南地区企业团购渠道",
+      "华南地区跨境电商渠道", "东北地区社区配送渠道", "西北地区合作伙伴渠道"];
+    const values = [12, 18, 22, 15, 9, 13];
+    const expected = ["华东", "华北", "西南"];
+    async function audit(figure, labels, id, {wrapped = false} = {}) {
+      const svg = figure.locator(".plot svg");
+      await svg.locator("text").first().waitFor();
+      const plot = await figure.locator(".plot").elementHandle();
+      try {
+        // ECharts SVG may either split wrapped rows into several <text>
+        // elements or use <tspan>s within one. Associate pieces by bar center.
+        const snapshot = await figure.page().waitForFunction(({plot,labels})=>{
+          const view = plot.querySelector("svg");
+          if (!view) return false;
+          const svg = view.getBoundingClientRect();
+          const bars = [...view.querySelectorAll("path[fill]:not([fill=none]):not([fill=transparent])")].filter(node => {
+            const {width,height} = node.getBBox();
+            return width > 2 && height > 2;
+          });
+          if (Math.abs(svg.width - plot.clientWidth) > 1 || bars.length !== labels.length) return false;
+          const rows = bars.map(bar=>bar.getBoundingClientRect().toJSON()).sort((a,b)=>a.y-b.y);
+          const centers = rows.map(row=>row.y+row.height/2);
+          const pieces = rows.map(()=>[]);
+          for (const node of view.querySelectorAll("text")) {
+            const text = node.textContent.replace(/\s+/g,"");
+            const box = node.getBoundingClientRect().toJSON();
+            if (!text || box.right > rows[0].left-2 || box.width===0 || box.height===0) continue;
+            const y = box.y+box.height/2;
+            const index = centers.reduce((best,c,index)=>Math.abs(y-c)<Math.abs(y-centers[best])?index:best,0);
+            pieces[index].push({...box,text});
+          }
+          const ticks = pieces.map(items=>items.sort((a,b)=>a.y-b.y || a.x-b.x));
+          const actual = ticks.map(items=>items.map(item=>item.text).join(""));
+          return labels.every((label,i)=>label===actual[i])
+            ? {viewWidth:svg.width, viewLeft:svg.left, rows,ticks,actual,
+               wrapped:ticks.some(parts=>parts.length>1 || parts.some(p=>p.height>22))} : false;
+        }, {plot,labels});
+        const {viewWidth,viewLeft,rows,ticks,actual,wrapped:didWrap} = await snapshot.jsonValue();
+        if (wrapped) assert(didWrap, "超出标签列宽的类别应显示在两行");
+        const widest = Math.max(...rows.map(bar=>bar.width));
+        assert.deepEqual(actual,labels);
+        assert(widest>=Math.max(90,viewWidth*.42),"让绘图区保留足够宽度");
+        assert(ticks.every((parts,i)=>parts.every(t=>t.left>=viewLeft-1) &&
+          (i===0 || ticks[i-1].at(-1).bottom<=parts[0].top+1)), "类别标签在轴区且各行不重叠");
+        console.log("BAR_LAYOUT",JSON.stringify({id,width:viewWidth,ticks:ticks.length,widest}));
+        await shot(id,figure);
+      } finally {
+        await plot.dispose();
+      }
+    }
+    await page.setViewportSize({width:1024,height:640});
+    const figure = await before("六个地区的渠道表现",6);
+    const feature = figure.locator("xpath=ancestor::*[@data-feature][1]");
+    const prose = feature.locator(".reply-figure-explanation");
+    const wide = await Promise.all([prose.boundingBox(),figure.boundingBox()]);
+    assert(wide.every(Boolean) && wide[0].x+wide[0].width<wide[1].x, "空间充裕的图文卡保持并排");
+    await audit(figure,labels,"B-long-1024-inline");
+    // 1024px window does not imply a wide card. Reproduce the narrower
+    // reading lane reported on Windows without depending on OS chrome.
+    await feature.evaluate(node=>node.style.maxInlineSize="528px");
+    const tight = await Promise.all([feature.boundingBox(),prose.boundingBox(),figure.boundingBox()]);
+    assert(tight.every(Boolean) && Math.abs(tight[0].width-528)<=1 &&
+      tight[2].y>=tight[1].y+tight[1].height-1, "528px 图文卡须先文后图");
+    await audit(figure,labels,"B-long-528-card");
+    await feature.evaluate(node=>node.style.removeProperty("max-inline-size"));
+    await page.setViewportSize({width:445,height:475});
+    await audit(figure,labels,"B-long-445-inline");
+    const menu = figure.getByRole("button",{name:"图表选项",exact:true});
+    await menu.waitFor();
+    await menu.press("Enter");
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
+    const table = figure.getByRole("table",{name:"图表数据"});
+    await table.waitFor();
+    const rows = table.getByRole("row");
+    assert.equal(await rows.count(),7);
+    for (const [index,label] of labels.entries()) {
+      const row = rows.nth(index+1);
+      assert.match(await row.innerText(),new RegExp(label+"\\s+"+values[index]));
+    }
+    await table.getByRole("button",{name:/选择 西南地区企业团购渠道/}).press("Enter");
+    await figure.getByRole("status",{name:/已选：.*西南地区企业团购渠道/}).waitFor();
+    const originalFigure = await figure.elementHandle();
+    await editor.fill("展开这张图");
+    await editor.press("Enter");
+    await page.locator("[data-figure-width=wide] figure").waitFor();
+    assert(await originalFigure.evaluate(el=>el.isConnected && el.querySelector("table")?.textContent.includes("西南地区企业团购渠道")));
+    assert.equal(await page.locator("aside.resource-panel:visible").count(),0);
+    await audit(figure,labels,"B-long-445-wide");
+    await page.setViewportSize({width:1024,height:640});
+    await audit(figure,labels,"B-long-1024-wide");
+    await page.setViewportSize({width:1440,height:960});
+    await audit(figure,labels,"B-long-1440-wide");
+    await page.setViewportSize({width:445,height:475});
+    const short = await before("短类别渠道表现",3);
+    await audit(short,expected,"B-short-445-inline");
+    const wrap = await before("可换行渠道表现",3);
+    await audit(wrap,["华东地区大型商场线上零售渠道", "华北地区社区综合线下门店渠道", "西南地区跨城市企业团购服务渠道"],
+      "B-wrapped-445-inline",{wrapped:true});
+    await page.setViewportSize({width:1440,height:960});
+  }
+  {
     const figure = await before("专注时间",5);
     const columns = await geometry(figure);
     assert.equal(new Set(columns.map(item => item.fill)).size,2);
@@ -73,11 +173,10 @@ async function bars(page) {
     await shot("B01-timeline",figure);
     await options.hover();
     await page.getByRole("tooltip",{name:"图表选项",exact:true}).waitFor();
-    await expandFigure(figure, true);
+    await options.press("Enter");
+    assert.equal(await page.getByRole("menuitem",{name:"展开图表",exact:true}).count(),0);
+    await page.keyboard.press("Escape");
     const preview = page.locator("aside.resource-panel");
-    await preview.getByRole("figure",{name:"专注时间",exact:true}).waitFor();
-    await preview.getByRole("button",{name:"收起",exact:true}).click();
-    assert(await options.evaluate(el=>el===document.activeElement),"收起后焦点回到原图表菜单");
     await page.context().grantPermissions(["clipboard-read","clipboard-write"]);
     await options.press("Enter");
     await page.getByRole("menuitem",{name:"复制数据",exact:true}).press("Enter");
@@ -86,10 +185,20 @@ async function bars(page) {
     assert(grid.includes("周五\t6"),"复制的是表格原值");
     assert(!grid.includes("展开图表"));
     assert.match(await figure.getByRole("status").innerText(), /周五.*6/s);
+    await options.press("Enter");
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).press("Enter");
+    await figure.getByRole("cell",{name:"周五",exact:true}).waitFor();
+    const graph = await figure.elementHandle();
+    const composer = page.getByRole("textbox",{name:"消息",exact:true});
+    await composer.fill("展开这张图");
+    await composer.press("Enter");
+    await page.locator('[data-chart-slot="专注时间"][data-figure-width="wide"]').waitFor();
+    assert(await graph.evaluate(el=>el.isConnected && el.querySelector("table")?.textContent.includes("周五")));
+    assert.equal(await preview.count(),0,"当前图原位放宽，不创建独立面板");
     await page.setViewportSize({width:390,height:845});
     await measure();
     await page.setViewportSize({width:1440,height:960});
-    console.log("PASS chart header: one menu, keyboard expand, restored focus, data copy and narrow inset");
+    console.log("PASS chart header: one menu, current figure widens inline with data, narrow inset");
   }
   {
     const figure = await before("项目投入",3);

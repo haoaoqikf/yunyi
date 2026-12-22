@@ -69,7 +69,7 @@ function start(script, data, onEvent = () => {}, extra = []) {
   env.NO_PROXY = "127.0.0.1,localhost";
   if (script === "visual-live-core.py") {
     env.OPENCODE_GO_API_KEY = liveKey;
-    if (env.YUNYI_VISUAL_CASE === "automatic-visual-live" && env.YUNYI_AUTO_BASELINE_SOURCE)
+    if (["automatic-visual-live","spatial-canvas-live"].includes(env.YUNYI_VISUAL_CASE) && env.YUNYI_AUTO_BASELINE_SOURCE)
       env.PYTHONPATH = [path.resolve(env.YUNYI_AUTO_BASELINE_SOURCE),env.PYTHONPATH].filter(Boolean).join(path.delimiter);
   }
   const child = spawn(python, ["-X", "utf8", path.join(__dirname, script), "--data-dir", data,
@@ -220,7 +220,9 @@ async function main() {
     core = start(runVisualWorkspace ? "visual-workspace-core.py" : runVisualLive ? "visual-live-core.py" : runSupplyReview ? "supply-core.py" : roles ? "roles-core.py" : "delivery-core.py", data, forward, roles === "inspection" ? ["--fail-first-plan"] : roles === "rail" ? ["--slow-rail"] : roles === "ai-research" ? ["--slow-research"] : roles === "city" ? ["--slow-city"] : []);
     await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined });
+    browser = await chromium.launch({ executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined,
+      ...(process.env.YUNYI_HTML_ESCAPE === "1" || process.env.YUNYI_VISUAL_CASE === "html-escape-live"
+        ? {args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]} : {}) });
     page = await browser.newPage({
       viewport: {width: 1360, height: 900},
       deviceScaleFactor: Number(process.env.YUNYI_TEST_DEVICE_SCALE || 1),
@@ -289,6 +291,7 @@ async function main() {
             return;
           }
           if (cmd === "startup_snapshot") return null;
+          if (cmd === "artifact_guard_ready") return window.__artifactGuardReady !== false;
           if (cmd === "sync_titlebar") { window.__nativeCaptionOps.push(args); return; }
           if (["reconnect", "plugin:event|unlisten"].includes(cmd)) return;
           throw new Error("未声明的宿主命令：" + cmd);
@@ -475,6 +478,8 @@ async function main() {
             const counts = lines.find((line) => /^VISUAL_COMPONENTS panels=\d+$/.test(line));
             console.error(state ?? "VISUAL_STATE unavailable");
             if (counts) console.error(counts);
+            const usage = lines.find(line => /^VISUAL_USAGE \{[0-9,":_a-z]*\}$/.test(line));
+            if (usage) console.log(usage);
           },
         });
       } else if (runProgress) {

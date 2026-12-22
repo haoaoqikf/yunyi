@@ -12,6 +12,8 @@ type Props = {
   label?: string;
   renderer?: "canvas" | "svg";
   cartesianFrame?: "plain" | "legend";
+  onWidth?: (width: number) => void;
+  minHeight?: number;
 };
 
 function createPlot(container: HTMLDivElement, renderer: Props["renderer"]) {
@@ -25,7 +27,7 @@ function createPlot(container: HTMLDivElement, renderer: Props["renderer"]) {
 }
 
 /** 一个容器只创建一次实例；主题、增量和数据更新不更换画布。 */
-export function ChartView({ options, label, onPointClick, renderer = "canvas", cartesianFrame }: Props) {
+export function ChartView({ options, label, onPointClick, renderer = "canvas", cartesianFrame, onWidth, minHeight }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<EChartsType | null>(null);
   const onClick = useRef(onPointClick);
@@ -36,18 +38,23 @@ export function ChartView({ options, label, onPointClick, renderer = "canvas", c
     const plot = createPlot(container.current, renderer);
     instance.current = plot;
     plot.on("click", (event) => onClick.current?.(event));
-    const resize = new ResizeObserver(() => plot.resize());
+    const measure = () => {
+      plot.resize();
+      const width = container.current?.clientWidth;
+      if (width) onWidth?.(width);
+    };
+    const resize = new ResizeObserver(measure);
     resize.observe(container.current);
     return () => {
       resize.disconnect();
       plot.dispose();
       instance.current = null;
     };
-  }, [renderer]);
+  }, [renderer, onWidth]);
 
   useEffect(() => {
     instance.current?.setOption(options, { notMerge: true });
   }, [options]);
 
-  return <div ref={container} className="plot" data-cartesian-frame={cartesianFrame} role={label ? "img" : undefined} aria-label={label} />;
+  return <div ref={container} className="plot" style={minHeight === undefined ? undefined : {minHeight}} data-cartesian-frame={cartesianFrame} role={label ? "img" : undefined} aria-label={label} />;
 }

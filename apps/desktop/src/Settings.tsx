@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Sheet } from "./design-system/components/Sheet";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
+import { ChoiceMenu } from "./design-system/components/ChoiceMenu";
 import { Input } from "./design-system/components/Input";
 import { Button } from "./design-system/components/Button";
 import { call, errorText, type Api, type Provider, type SettingsData } from "./client";
@@ -149,50 +150,82 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
     document.getElementById(`${fieldBase}-model-${index}`)?.focus();
   }, [draft.models.length, fieldBase]);
   type ModelField = "id" | "size" | "output";
-  const [fieldError, setFieldError] = useState<{ index: number; field: ModelField; message: string }>();
+  const [fieldError, setFieldError] = useState<{id: string; message: string}>();
   const fieldId = (index: number, field: ModelField) => field === "id"
     ? `${fieldBase}-model-${index}` : `${fieldBase}-${index}-${field}`;
+  const nameId = `${fieldBase}-name`;
+  const addressId = `${fieldBase}-address`;
   useEffect(() => {
     if (!fieldError) return;
-    const input = document.getElementById(fieldId(fieldError.index, fieldError.field));
+    const input = document.getElementById(fieldError.id);
+    const details = input?.closest("details");
+    if (details) details.open = true;
     input?.closest("label")?.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
     input?.focus({ preventScroll: true });
-  }, [fieldBase, fieldError]);
+  }, [fieldError]);
 
+  function clearError(id: string) {
+    if (fieldError?.id === id) setFieldError(undefined);
+  }
   function changeModel(index: number, change: Partial<ReturnType<typeof newModel>>) {
-    if (fieldError?.index === index && (fieldError.field in change || "unit" in change)) setFieldError(undefined);
+    (["id", "size", "output"] as const).forEach(field => {
+      if (field in change) clearError(fieldId(index, field));
+    });
     setDraft({ ...draft, models: draft.models.map((m, i) => i === index ? { ...m, ...change } : m) });
   }
-  function errorProps(index: number, field: ModelField) {
-    const invalid = fieldError?.index === index && fieldError.field === field;
-    return { id: fieldId(index, field), "aria-invalid": invalid || undefined,
-      "aria-describedby": invalid ? `${fieldId(index, field)}-error` : undefined };
+  function errorProps(id: string, hint?: string) {
+    const invalid = fieldError?.id === id;
+    return { id, "aria-invalid": invalid || undefined,
+      "aria-describedby": [hint, invalid ? `${id}-error` : undefined].filter(Boolean).join(" ") || undefined };
   }
-  function inlineError(index: number, field: ModelField) {
-    return fieldError?.index === index && fieldError.field === field &&
-      <span id={`${fieldId(index, field)}-error`} role="alert" className="settings-field-error">{fieldError.message}</span>;
+  function inlineError(id: string) {
+    return fieldError?.id === id &&
+      <span id={`${id}-error`} role="alert" className="settings-field-error">{fieldError.message}</span>;
+  }
+  function invalidInput(id: string) {
+    const field = document.getElementById(id);
+    return field instanceof HTMLInputElement && field.validity.badInput;
+  }
+  function changePreset(name: string) {
+    if (name === preset) return;
+    const entry = presets.find(([label]) => label === name);
+    setPreset(name);
+    setFieldError(undefined);
+    setCredential({ key: "", remove: false });
+    setDraft({ ...blank(), name: entry?.[0] ?? "", base_url: entry?.[1] ?? "" });
   }
   async function submit(test: boolean) {
     if (busy) return;
     setStatus("");
     if (test) setVerified(undefined);
+    if (!(provider || preset)) return;
+    if (!draft.name.trim()) {
+      setFieldError({id:nameId,message:"请填写供应商显示名称。"}); return;
+    }
+    const address = document.getElementById(addressId);
+    if (!draft.base_url.trim() || address instanceof HTMLInputElement && address.validity.typeMismatch) {
+      setFieldError({id:addressId,message:"请填写完整的 API 地址。"}); return;
+    }
     const models = [];
     const ids = new Set<string>();
     for (const [index, m] of draft.models.entries()) {
       const id = m.id.trim();
+      if (!id) {
+        setFieldError({id:fieldId(index,"id"),message:"请填写模型 ID。"}); return;
+      }
       if (ids.has(id)) {
-        setFieldError({ index, field: "id", message: "模型 ID 已存在，请给这一行填写不同的 ID。" }); return;
+        setFieldError({ id:fieldId(index,"id"), message: "模型 ID 已存在，请给这一行填写不同的 ID。" }); return;
       }
       ids.add(id);
       const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
       const context_window = Math.round(tokens);
-      if (!Number.isSafeInteger(context_window) || context_window < 8192 ||
+      if (invalidInput(fieldId(index,"size")) || !Number.isSafeInteger(context_window) || context_window < 8192 ||
           Math.abs(tokens - context_window) > Number.EPSILON * Math.abs(tokens)) {
-        setFieldError({ index, field: "size", message: "上下文窗口须换算为至少 8192 个完整 Token。" }); return;
+        setFieldError({ id:fieldId(index,"size"), message: "上下文窗口须换算为至少 8192 个完整 Token。" }); return;
       }
       const max_output_tokens = m.output.trim() ? Number(m.output) : undefined;
-      if (max_output_tokens !== undefined && (!Number.isSafeInteger(max_output_tokens) || max_output_tokens < 1)) {
-        setFieldError({ index, field: "output", message: "最大输出须为正整数 Token。" }); return;
+      if (invalidInput(fieldId(index,"output")) || max_output_tokens !== undefined && (!Number.isSafeInteger(max_output_tokens) || max_output_tokens < 1)) {
+        setFieldError({ id:fieldId(index,"output"), message: "最大输出须为正整数 Token。" }); return;
       }
       models.push({ id, context_window, max_output_tokens, image_input: m.image_input });
     }
@@ -217,7 +250,7 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
   }
 
   return <Sheet className="settings-editor" labelledBy="provider-editor-title" close={close} busy={busy}>
-    <form
+    <form noValidate
       onSubmit={(e) => {
         e.preventDefault();
         const button = (e.nativeEvent as SubmitEvent).submitter;
@@ -227,22 +260,15 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
       <h3 id="provider-editor-title">{provider ? "编辑供应商" : "添加供应商"}</h3>
       <div className="settings-fields">
       <fieldset disabled={busy}>
-        {!provider && <label>供应商预设
-          <Select data-initial-focus required value={preset} onChange={(e) => {
-            const name = e.target.value;
-            const entry = presets.find(([label]) => label === name);
-            setPreset(name);
-            setFieldError(undefined);
-            setCredential({ key: "", remove: false });
-            setDraft({ ...blank(), name: entry?.[0] ?? "", base_url: entry?.[1] ?? "" });
-          }}>
-            <option value="" disabled>请选择</option>
-            {presets.map(([name]) => <option key={name}>{name}</option>)}
-            <option>自定义</option>
-          </Select>
-        </label>}
+        {!provider && <div className="settings-preset">
+          <span id={`${fieldBase}-preset`}>供应商预设</span>
+          <ChoiceMenu labelId={`${fieldBase}-preset`} value={preset} options={[...presets.map(([name]) => name), "自定义"]}
+            onValueChange={changePreset} disabled={busy} />
+        </div>}
         {(provider || preset) && <>
-          <label>显示名称<Input data-initial-focus={provider ? true : undefined} required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>
+          <label>显示名称<Input {...errorProps(nameId)} aria-label="显示名称" data-initial-focus={provider ? true : undefined}
+            required value={draft.name} onChange={e => { clearError(nameId); setDraft({ ...draft, name: e.target.value }); }} />
+            {inlineError(nameId)}</label>
           <label>API 密钥<Input type="password" autoComplete="new-password" disabled={remove}
             placeholder={provider?.has_key ? "已配置，留空保留" : "请输入 API 密钥"}
             value={key} onChange={(e) => setCredential({ ...credential, key: e.target.value })} /></label>
@@ -254,22 +280,28 @@ function ProviderEditor({ provider, offerFirstModel, close, saved }: {
               <option value="openai">OpenAI Chat Completions</option>
               <option value="anthropic">Anthropic Messages</option>
             </Select></label>
-            <label>API 地址<Input required type="url" value={draft.base_url}
-              onChange={(e) => setDraft({ ...draft, base_url: e.target.value })} /></label>
+            <label>API 地址<Input {...errorProps(addressId)} aria-label="API 地址" required type="url" value={draft.base_url}
+              onChange={e => { clearError(addressId); setDraft({ ...draft, base_url: e.target.value }); }} />
+              {inlineError(addressId)}</label>
           </details>
           <h4>模型配置</h4>
           {draft.models.map((m, i) => <div className="settings-model" key={i}>
-            <label>模型 ID<Input {...errorProps(i, "id")} aria-label="模型 ID" required value={m.id}
-              onChange={(e) => changeModel(i, { id: e.target.value })} />{inlineError(i, "id")}</label>
-            <label>上下文窗口<NumberInput {...errorProps(i, "size")} aria-label="上下文窗口" step="any" min="0" placeholder="256" value={m.size}
-              onChange={(e) => changeModel(i, { size: e.target.value })} />{inlineError(i, "size")}</label>
-            <label>单位<Select value={m.unit} onChange={(e) => {
-              const unit = e.target.value as Unit;
-              const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
-              changeModel(i, { unit, size: String(tokens / units[unit]) });
-            }}><option>K</option><option>M</option></Select></label>
-            <label>最大输出（Token）<NumberInput {...errorProps(i, "output")} aria-label="最大输出（Token）" min="1" placeholder="留空使用供应商默认" value={m.output}
-              onChange={(e) => changeModel(i, { output: e.target.value })} />{inlineError(i, "output")}</label>
+            <label className="settings-model-id">模型 ID<Input {...errorProps(fieldId(i, "id"))} aria-label="模型 ID" required value={m.id}
+              onChange={e => changeModel(i, { id: e.target.value })} />{inlineError(fieldId(i, "id"))}</label>
+            <div className="settings-model-context">
+              <label>上下文窗口<NumberInput {...errorProps(fieldId(i, "size"))} aria-label="上下文窗口" step="any" min="0" placeholder="256" value={m.size}
+                onChange={e => changeModel(i, { size: e.target.value })} />{inlineError(fieldId(i, "size"))}</label>
+              <label>单位<Select value={m.unit} onChange={e => {
+                const unit = e.target.value as Unit;
+                const tokens = m.size.trim() ? Number(m.size) * units[m.unit] : 262144;
+                changeModel(i, { unit, size: String(tokens / units[unit]) });
+              }}><option>K</option><option>M</option></Select></label>
+            </div>
+            <label>最大输出（Token）<NumberInput {...errorProps(fieldId(i, "output"), `${fieldId(i, "output")}-hint`)}
+              aria-label="最大输出（Token）" min="1" value={m.output}
+              onChange={e => changeModel(i, { output: e.target.value })} />
+              <span id={`${fieldId(i, "output")}-hint`} className="settings-field-hint">留空则使用供应商默认值。</span>
+              {inlineError(fieldId(i, "output"))}</label>
             <label>图片输入<Select value={m.image_input} onChange={(e) =>
               changeModel(i, { image_input: e.target.value as ImageInput })}>
               <option value="unknown">未确定</option>

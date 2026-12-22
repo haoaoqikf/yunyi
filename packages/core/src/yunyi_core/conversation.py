@@ -12,7 +12,10 @@ from pydantic_ai import CancellationToken
 from . import work_scene
 from .workspace_views import LAYOUT_VIEWS, NAVIGATION_VIEWS, WORKSPACE_VIEWS, confirmed_layout_scope
 from .errors import UserError
+from .local_reminder import local_reminder_plan, local_time_label, requested_local_reminder
 from .context_budget import estimate_tokens
+from .viewport import validate_viewport
+from .answer_page import compile_answer_page
 from .composer_input import validate_text
 from .protocol import COMPOSER_LIMITS
 from . import basic_memory, checkpoints
@@ -25,9 +28,11 @@ from .components import MAX_COMPONENTS, current_detail, normalized_component
 from .replies import map_text, parse_reply, presentation_for, references_controls
 from .agent.prompt import requested_native_visuals, typed_calculation_kind, typed_visual_kind, wants_native_panel
 from .resources import Resources, infer_kind
+from .media_nodes import image_keys, referenced_images, html_keys, referenced_html, merge_refs
 from .storage import message, setting
 from .streaming_reply import ReplyPreview
 from .agent.visual_delivery import REPORT_MARK
+from .cognitive_layout import prepend_units
 from .visual_workspace import (
     automatic_chart_plan, existing_visual_workspace, extend_visual_plan, complete_factual_chart_group,
     numeric_chart_evidence, visual_layout_only,
@@ -550,6 +555,7 @@ class Conversation:
         self._active = {}
         self._streams = {}
         self._flow_repairs = set()
+        self._source_retries = set()
         self._resources_cache = {}
         self._sequence = time_ns() // 1000
         with store.connect() as db:
@@ -605,20 +611,25 @@ class Conversation:
         with self.lock:
             return self._streams.get(mid)
 
-    def _stream_resources(self, mid):
+    def _stream_resources(self, mid, include_images=False):
         """流式帧不逐帧查库；新登记的资源最多晚半秒出现。"""
         now = monotonic()
         with self.lock:
             cached = self._resources_cache.get(mid)
-        if cached is not None and now - cached[0] < 0.5:
-            return cached[1]
+        if cached is not None and now - cached[0] < 0.5 and (not include_images or cached[2] is not None):
+            return cached[1], cached[2]
         resources = self.resources.for_question_run(mid)
+        scoped = self.resources.for_turn(mid) if include_images else None
         with self.lock:
-            self._resources_cache[mid] = (now, resources)
-        return resources
+            self._resources_cache[mid] = (now, resources, scoped)
+        return resources, scoped
 
-    def _publish(self, mid, body, components, *, stage=None, run=None, visual_plan=None):
+    def _publish(self, mid, body, components, *, stage=None, run=None, visual_plan=None, request="", normalized=None):
+        body, components, page = normalized if normalized is not None else compile_answer_page(
+            request, body, components, pending=True, expected=visual_plan or ())
         frame = {"question": mid, "body": body, "components": components}
+        if page:
+            frame["answer_page"] = page
         if visual_plan:
             frame["visual_plan"] = visual_plan
         if stage is not None:
@@ -626,7 +637,9 @@ class Conversation:
         if run is not None:
             frame["run"] = run
         if self.resources is not None:
-            resources = self._stream_resources(mid)
+            resources, scoped = self._stream_resources(mid, bool(image_keys(components) or html_keys(components)))
+            if scoped is not None:
+                resources = merge_refs(resources, [*referenced_images(components, scoped), *referenced_html(components, scoped)])
             if resources:
                 frame["resources"] = resources
         with self.lock:
@@ -639,11 +652,11 @@ class Conversation:
     def _partial(draft):
         if not draft or not (draft["body"] or draft["components"] or draft.get("resources")):
             return None
-        return {key: draft[key] for key in ("body", "components", "resources") if key in draft}
+        return {key: draft[key] for key in ("body", "components", "resources", "answer_page") if key in draft}
 
     def _agent_answer(self, mid, question, prompt, item, token, *, resume=None, images=()):
         preview = ReplyPreview(question)
-        visual_preview, progressive_cards, visual_plan, opening, visual_report = None, [], [], "", False
+        visual_preview, progressive_cards, visual_plan, opening, visual_report, visual_units = None, [], [], "", False, {}
         next_frame = next_save = 0
         frame_timer = None
         frame_lock = Lock()
@@ -673,9 +686,17 @@ class Conversation:
                 body = REPORT_MARK + body
                 parts = [{**part, "after": part["after"] + len(REPORT_MARK)} for part in parts]
             seen = {part.get("title") for part in parts}
-            return body, [*parts, *(
+            parts = [*parts, *(
                 {**part, "after": len(body)} for part in progressive_cards if part.get("title") not in seen
             )][:MAX_COMPONENTS]
+            if visual_report and body.startswith(REPORT_MARK):
+                composed_body, shifted = prepend_units(body[len(REPORT_MARK):], [
+                    {**part, "after": part["after"] - len(REPORT_MARK)} for part in parts
+                ], visual_units, opening)
+                return REPORT_MARK + composed_body, [
+                    {**part, "after": part["after"] + len(REPORT_MARK)} for part in shifted
+                ]
+            return prepend_units(body, parts, visual_units, opening)
 
         def flush(force=False, *, finish=False):
             nonlocal next_frame, frame_timer, closed
@@ -689,12 +710,14 @@ class Conversation:
                     frame_timer = None
                 now = monotonic()
                 body, parts = composed()
+                body, parts, page = normalized = compile_answer_page(
+                    question, body, parts, pending=True, expected=visual_plan)
                 current = self._stream(mid)
-                if current is None and not (body or parts or visual_plan):
+                if current is None and not (body or parts or visual_plan or page):
                     return
                 same_parts = current is not None and parts == current["components"]
                 same_plan = current is not None and visual_plan == current.get("visual_plan", [])
-                if same_parts and same_plan and body == current["body"]:
+                if same_parts and same_plan and body == current["body"] and page == current.get("answer_page"):
                     return
                 if same_parts and same_plan and not force and now < next_frame:
                     # 节流不能丢掉停顿前的最后一个增量；即使供应商暂时不再发包，也按时显示。
@@ -711,7 +734,7 @@ class Conversation:
                     frame_timer.cancel()
                     frame_timer = None
                 next_frame = now + 0.04
-                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan, normalized=normalized)
                 save_partial(now)
 
         def on_text(delta):
@@ -729,15 +752,16 @@ class Conversation:
             if stage != "generating_web":
                 preview = ReplyPreview(question)
                 body, parts = composed()
-                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan, request=question)
 
         def on_activity(data):
-            nonlocal stage, run, visual_plan, opening, progressive_cards, visual_report
+            nonlocal stage, run, visual_plan, opening, progressive_cards, visual_report, visual_units
             if "visual_plan" in data or "visual_cards" in data:
                 visual_plan = data.get("visual_plan", visual_plan)
                 opening = data.get("opening") or opening
                 visual_report = visual_report or data.get("visual_report") is True
                 progressive_cards = data.get("visual_cards", progressive_cards)
+                visual_units = data.get("visual_units", visual_units)
                 flush(force=True)
                 return
             if "stage" in data:
@@ -747,7 +771,7 @@ class Conversation:
                     with self.lock:
                         self._resources_cache.pop(mid, None)
                 body, parts = composed()
-                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan)
+                self._publish(mid, body, parts, stage=stage, run=run, visual_plan=visual_plan, request=question)
                 if stage == "preview_ready":
                     save_partial(monotonic(), immediate=True)
                 if resume is not None and stage == "waiting_model":
@@ -770,7 +794,7 @@ class Conversation:
         finally:
             flush(force=True, finish=True)
 
-    def _settle(self, mid, text, item, facts, sources, outcome):
+    def _settle(self, mid, text, item, facts, sources, outcome, *, local_reminder=False):
         if outcome.pending is not None:
             with self.store.connect() as db:
                 db.execute(
@@ -822,6 +846,9 @@ class Conversation:
                     start = len(components)
                     components.extend({**card, "after":len(answer)} for card in extra)
                     components = assign_default_appearance(components, start=start)
+        if self.resources is not None and (image_keys(components) or html_keys(components)):
+            scoped = self.resources.for_turn(mid)
+            refs = merge_refs(refs, [*referenced_images(components, scoped), *referenced_html(components, scoped)])
         dependencies = memory_dependencies(
             text, facts, sources, reported, answer, components, _query_terms(text)
         )
@@ -831,6 +858,8 @@ class Conversation:
             body, components = map_text(answer, components, lambda text: self.resources.link_body(text, mid))
         with self.store.connect() as db:
             detail = {"sources": [r["id"] for r in sources]}
+            if local_reminder:
+                detail["local_reminder"] = True
             # The registered task, not model wording, authorizes a handoff link.
             setup = db.execute(
                 "SELECT task FROM background_setup WHERE source=? AND revision=1", (mid,),
@@ -853,6 +882,10 @@ class Conversation:
                     refs = [*refs, ref]
                 location = f"resource:{ref['id']}/{ref['version']}"
                 body = f"{body}\n\n已选分析依据：第 {basis['version']} 版 · [查看本版结果]({location})"
+            if outcome.workspace_view not in NAVIGATION_VIEWS:
+                body, components, answer_page = compile_answer_page(text, body, components)
+                if answer_page and not any(ref.get("inline_visual") and (ref["id"], ref["version"]) not in html_keys(components) for ref in refs):
+                    detail["answer_page"] = answer_page
             if dependencies:
                 detail["memory_sources"] = dependencies
             if components:
@@ -865,6 +898,10 @@ class Conversation:
                     detail["figure_gallery"] = True
             if outcome.web_evidence and outcome.workspace_view not in NAVIGATION_VIEWS:
                 detail["web_evidence"] = outcome.web_evidence
+                if outcome.web_recheck:
+                    from .agent.web import supplied_recheck_urls
+                    if recheck := supplied_recheck_urls(text, outcome.web_recheck):
+                        detail["web_recheck"] = recheck
             if body and outcome.presentation is None and _missing_static_flow(text, body, components):
                 detail["retry_flowchart"] = True
             reply_id = message(db, "云仪", body, item, reply_to=mid, detail=detail)
@@ -878,7 +915,7 @@ class Conversation:
                 (mid,),
             )
         self.emit("timeline", {})
-        if self.on_completed is not None:
+        if self.on_completed is not None and not local_reminder:
             self.on_completed()
         return reply_id
 
@@ -925,7 +962,9 @@ class Conversation:
                 "基础记忆": basic_memory.memory_document(selected_memory), "引用原文": sources, "问题": text}
         if attachments:
             data["本轮附件"] = [
-                {"名称": item["name"], "类型": item["kind"]} for item in attachments[:16]
+                {"名称": item["name"], "类型": item["kind"],
+                 **({"图片引用": f"resource:{item['id']}/{item['version']}"} if item["kind"] == "image" else {})}
+                for item in attachments[:16]
             ]
         if focus:
             data["界面焦点"] = focus
@@ -1208,8 +1247,9 @@ class Conversation:
         self.emit("timeline", {})
         return {"id": question, "panel_change": update}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None, scene=None, table_context=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None, scene=None, table_context=None, viewport=None):
         validate_text(text)
+        viewport = validate_viewport(viewport)
         attachments = self._attachments(attachments)
         placement = requested_placement(text)
         result, token = None, None
@@ -1234,6 +1274,8 @@ class Conversation:
                         clean = panels.validate_focus(db, focus)
                         if clean is not None:
                             detail = {"focus": clean}
+                    if viewport is not None and not clarification:
+                        detail = {**(detail or {}), "viewport": viewport}
                     if scene is not None and not clarification:
                         detail = {**(detail or {}), "work_scene": scene}
                     if workspace is not None and not clarification:
@@ -1242,6 +1284,9 @@ class Conversation:
                         detail = {**(detail or {}), "analysis_basis": analysis_basis}
                     if table_context is not None and not clarification:
                         detail = {**(detail or {}), "table_context": table_context}
+                    if (not clarification and not attachments and not any((analysis_basis, workspace, table_context))
+                            and getattr(self.runtime, "background", None) is not None and requested_local_reminder(text)):
+                        detail = {**(detail or {}), "local_reminder": True}
                     mid = message(db, "用户", text.strip(), item,
                                   status="完成" if clarification else "发送中", detail=detail)
                     if clarification:
@@ -1330,6 +1375,45 @@ class Conversation:
         reply_id = self._answer(id, token)
         return {"id": id, "reply_id": reply_id} if reply_id is not None else {"id": id}
 
+    def retry_web_source(self, id, index):
+        """Retry exactly one stored, transient public-source failure, without the model."""
+        from urllib.parse import urlsplit
+        from .agent.web import WebReads, _automatic_public_url, result_url, supplied_recheck_urls
+
+        if type(id) is not int or id < 1 or type(index) is not int or not 0 <= index < 4:
+            raise UserError("请选择这条回答中未读到的来源。")
+        with self.store.connect() as db:
+            row = db.execute(
+                """SELECT a.detail, q.body AS question FROM message a JOIN message q ON q.id=a.reply_to
+                   WHERE a.id=? AND a.role='云仪' AND a.status='完成' AND q.role='用户'""", (id,),
+            ).fetchone()
+        detail = json.loads(row["detail"] or "{}") if row else {}
+        targets = detail.get("web_recheck", [])
+        if (index >= len(targets) or not (url := result_url(targets[index]))
+                or not supplied_recheck_urls(row["question"], [url])):
+            raise UserError("此来源没有可重试的读取记录。")
+        key = (id, index)
+        with self.lock:
+            if key in self._source_retries or len(self._source_retries) >= 2:
+                raise UserError("已有来源正在重新读取，请稍候。")
+            self._source_retries.add(key)
+
+        async def read():
+            return await asyncio.wait_for(WebReads().read_source(urlsplit(url).hostname, url, retry_timeout=False), 12)
+
+        try:
+            page = asyncio.run(read())
+            if page["status"] != "read":
+                return {"status": page["status"]}
+            validated_url = result_url(page.get("url"))
+            return {"status": "read", "url": validated_url if validated_url and _automatic_public_url(validated_url) else None,
+                    "title": page.get("title") or urlsplit(url).hostname, "excerpt": page["content"][:320].strip()}
+        except TimeoutError:
+            return {"status": "timeout"}
+        finally:
+            with self.lock:
+                self._source_retries.discard(key)
+
     def retry_flowchart(self, id):
         if type(id) is not int or id < 1:
             raise UserError("重试流程图需要有效的回答编号。")
@@ -1372,6 +1456,7 @@ class Conversation:
                 self._flow_repairs.discard(id)
 
     def figure_layout(self, reply_id, text, block=None):
+        from .agent.visual_delivery import figure_placements
         from .figure_layout import apply_figure_layout, figure_headings, figure_layout_intent
 
         operation = figure_layout_intent(text)
@@ -1390,12 +1475,42 @@ class Conversation:
             previous = detail.get("figure_layout_edits", {})
             parts = detail.get("components", [])
             authored = "<!-- yunyi-figures:" in row["body"] or row["body"].startswith("<!-- yunyi-report -->")
+            page = detail.get("answer_page")
+            focusable = set()
+            custom_page = isinstance(page, dict) and not page.get("document")
+            if custom_page:
+                page_blocks = page.get("blocks", {})
+                for block_data in page_blocks.values():
+                    index = block_data.get("index")
+                    if type(index) is int and 0 <= index < len(parts) and parts[index]["layout"]["type"] == "chart":
+                        focusable.add(parts[index]["title"])
+                # Only actual page-level heading ranges can be moved beside a chart.
+                unique_headings = set(figure_headings(row["body"]))
+                page_headings = [
+                    headings[0]
+                    for key, value in page_blocks.items()
+                    if key != "t0" and "start" in value
+                    for headings in [figure_headings(row["body"][value["start"]:value["end"]])]
+                    if headings and headings[0] in unique_headings
+                ]
+            else:
+                page_headings = []
+            if operation[0] == "focus":
+                chart_titles = [part["title"] for part in parts if part["layout"]["type"] == "chart"]
+                for anchor in figure_placements(row["body"], parts):
+                    names = set(anchor["figures"])
+                    if anchor.get("relation") == "canvas" and len(names) == 3 and all(chart_titles.count(name) == 1 for name in names):
+                        focusable.update(names)
+                if not focusable:
+                    return {"handled": False}
             if (operation[0] != "reset" and not authored
                     and sum(bool(part.get("period_binding")) for part in parts) >= 2):
                 raise UserError("这组图共用一个年份选择。可以逐张展开查看，暂不支持拆开重排。")
             edits, notice = apply_figure_layout(
-                parts, previous, operation, block, figure_headings(row["body"]) if authored else (),
+                parts, previous, operation, block, page_headings if custom_page else figure_headings(row["body"]) if authored else (),
             )
+            if operation[0] == "focus" and edits.get("focus") not in focusable:
+                return {"handled": False}
             if edits != previous:
                 changed = db.execute(
                     "UPDATE message SET detail=json_set(detail,'$.figure_layout_edits',json(?)) WHERE id=? AND detail=?",
@@ -1445,7 +1560,7 @@ class Conversation:
         if token.cancelled:
             self._save_cancelled(mid)
             return None
-        self._publish(mid, body, parts, stage="responding", visual_plan=plan)
+        self._publish(mid, body, parts, stage="responding", visual_plan=plan, request=text)
         return self._commit_outcome(mid, token, text, item, [],
                                     [{"id": source, "body": ""}] if source is not None else [],
                                     Outcome(presentation=(body, parts), visual_plan=plan))
@@ -1461,6 +1576,29 @@ class Conversation:
                 return None
             return self._settle(mid, text, item, facts, sources, outcome)
 
+    def _settle_local_reminder(self, mid, token, current, reminder):
+        from .agent.runtime import Outcome
+
+        seconds, text = reminder
+        schedule, script = local_reminder_plan(current["created"], seconds, text)
+        # Register and acknowledge under the same foreground stop lock. A stop
+        # accepted before registration cancels this request; after registration
+        # the task owns its own lifecycle and is stopped only in background tasks.
+        with self.lock:
+            if token.cancelled:
+                self._save_cancelled(mid)
+                return None
+            task = self.runtime.background.configure(
+                mid, "一次性对话提醒", script, schedule, 30, "conversation",
+            )
+            if task["state"] == "启用" and self.runtime.background.get(task["id"])["due"] is not None:
+                when = local_time_label(task["schedule"]["at"])
+                body = f"已安排一次对话提醒：本地时间 {when}。提醒只发在云仪对话中。"
+            else:
+                body = "这个一次性提醒已登记过；本次没有重新安排。请在后台任务查看。"
+            return self._settle(mid, current["body"], current["item"], [], [],
+                                Outcome(presentation=(body, [])), local_reminder=True)
+
     def _answer(self, mid, token):
         reply_id = None
         images = []
@@ -1472,14 +1610,17 @@ class Conversation:
                 # Consume only this turn's full, literal chart request. Contextual
                 # analysis, attachments, and editable state keep their existing routes.
                 with self.store.connect() as db:
-                    current = db.execute("SELECT body,item,detail FROM message WHERE id=?", (mid,)).fetchone()
+                    current = db.execute("SELECT body,item,detail,created FROM message WHERE id=?", (mid,)).fetchone()
                     detail = json.loads(current["detail"] or "{}")
                     plain = not any(detail.get(key) for key in
                                     ("work_scene", "table_context", "analysis_basis", "workspace", "focus"))
                     attached = db.execute("SELECT 1 FROM message_resource WHERE message=? LIMIT 1", (mid,)).fetchone()
-                    direct = plain and not attached and compile_direct_charts(current["body"])
-                    reused = None if direct else existing_visual_workspace(db, mid)
-                    evidence = None if direct or reused else numeric_chart_evidence(db, mid)
+                    reminder = requested_local_reminder(current["body"]) if detail.get("local_reminder") else None
+                    direct = not reminder and plain and not attached and compile_direct_charts(current["body"])
+                    reused = None if reminder or direct else existing_visual_workspace(db, mid)
+                    evidence = None if reminder or direct or reused else numeric_chart_evidence(db, mid)
+                if reminder:
+                    return self._settle_local_reminder(mid, token, current, reminder)
                 if direct:
                     return self._settle_known_charts(mid, token, current["body"], current["item"],
                                                     "按给定数据绘制。", direct)

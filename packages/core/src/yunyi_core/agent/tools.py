@@ -15,6 +15,7 @@ from .. import surface_policy
 from ..background import DEFAULT_MEMORY_INTERVAL_SECONDS, validate_schedule
 from ..background_samples import BackgroundSetupError, observation_script
 from ..errors import UserError
+from ..media_nodes import invalid_html_design_tag
 from ..file_delivery import export_file, fetch_download, safe_filename, user_desktop
 from ..resources import MAX_IMPORT_BYTES, infer_kind
 from .capabilities import question_kind, record_capability
@@ -267,12 +268,16 @@ def register(agent, ctx, *, history_only=False):
     def create_web_artifact(
         name: str, html: str, previous_id: str | None = None, previous_version: int = 1,
         assets: dict[str, str] | None = None,
-        inline_visual: bool = False,
+        inline_visual: bool = False, for_panel: bool = False,
     ) -> ToolReturn[str]:
-        """将自包含 HTML 交付到当前回答，无需目录。默认只提供打开入口；紧凑演示才建议 inline_visual=true。
+        """将自包含 HTML 交付到当前回答，无需目录。默认只提供打开入口；紧凑演示才建议 inline_visual=true；若 HTML 将作为递归布局叶节点，for_panel=true，仅登记，不独立自动运行。
+        for_panel=true 时复用宿主自动注入的视觉令牌；下面的 yy-* 全是 CSS class，而非自定义标签。例如 <div class="yy-stack"><button class="yy-primary">加一</button></div>。使用 yy-stack/yy-row/yy-grid/yy-card、
+        yy-title/yy-heading/yy-text/yy-caption/yy-metric、yy-button/yy-primary、yy-accent/yy-positive/yy-negative/yy-warning；主按钮使用 yy-primary，不自行重写通用按钮、字体、全局配色和卡片 CSS。
+        body 透明，不重复外部标题、导航和卡片边界，场景背景放入画布或内部元素。Canvas/WebGL 用 window.yunyiDesign.color('--data-primary') 获取真实颜色，
+        监听 yunyi:theme 重绘，不重置用户参数；独立打开源码时提供 CSS/JS 后备样式。普通独立网页保留自身样式。
         修改已有的对话网页时，使用原资源链接中的 ID 和版本；原版本保留。
         name 只传文件名，绝对不能传路径。assets 可选，用文件名映射同目录 CSS 或
-        JavaScript 等文本内容，核心自动打包。返回的 Markdown 链接原样写入回答。
+        JavaScript 等文本内容，核心自动打包。返回的 Markdown 链接原样写入回答；如需递归混排，亦可将 resource:UUID/版本原样用作 html.resource，不重复附链接。
         """
         if ctx.resources is None or ctx.run is None:
             return ToolReturn("当前无法创建网页产物。", metadata={"yunyi_tool_failed": True})
@@ -282,15 +287,23 @@ def register(agent, ctx, *, history_only=False):
                 raise UserError("本轮是重排应用内界面，请用已登记的图形组件，不创建网页文件。")
             if web_generation_forbidden(requested):
                 raise UserError("用户本轮不允许生成网页。")
+            if for_panel and len(html) <= MAX_IMPORT_BYTES:
+                invalid_tag = invalid_html_design_tag(html)
+                if invalid_tag:
+                    raise ModelRetry(
+                        f"<{invalid_tag}> 不是可用组件标签。yy-* 是 CSS class，"
+                        "使用原生 <div class=\"yy-stack\">、<span class=\"yy-metric\">、"
+                        "<button class=\"yy-primary\">，保留交互与键盘语义，然后重新登记。"
+                    )
             preference = web_display_hint(requested)
             ref = ctx.resources.register_web_artifact(
                 ctx.run, name, html, previous_id=previous_id, previous_version=previous_version,
-                assets=assets, inline_visual=inline_visual if preference is None else preference,
+                assets=assets, inline_visual=False if for_panel else (inline_visual if preference is None else preference),
             )
         except UserError as exc:
             return ToolReturn(str(exc), metadata={"yunyi_tool_failed": True})
         record_capability(ctx.store, "web-artifact")
-        return ToolReturn(f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})")
+        return ToolReturn(f"已生成网页。请原样展示：[{ref['name']}](resource:{ref['id']}/{ref['version']})，或作为 html 节点的 resource 引用参与编排，二者选一。")
 
     def user_delivery_folder(body):
         # 最后一个明确、肯定说出的系统落点获胜，否定句不是授权。
@@ -423,7 +436,7 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def share_resource(path: str, name: str | None = None, paragraph: int | None = None) -> str:
-        """把本地文件登记为回答里的资源。图片和视频会内嵌在回答中，文档、代码、PDF 和网页可从原消息打开。UTF-8 的 TXT 可填已核对的段落编号，空行分段，从 1 开始。返回的 Markdown 链接要原样写进回答。"""
+        """把本地文件登记为回答里的资源。图片和视频会内嵌在回答中，文档、代码、PDF 和网页可从原消息打开。UTF-8 的 TXT 可填已核对的段落编号，空行分段，从 1 开始。返回的 Markdown 链接要原样写进回答；图片也可将其中的 resource:UUID/版本原样作为 image.resource 参与面板编排。"""
         if ctx.resources is None or ctx.run is None:
             return "当前无法登记资源。"
         try:
@@ -439,7 +452,7 @@ def register(agent, ctx, *, history_only=False):
                 return "已登记文件，但指定段落不存在或不适用；请不要引用错误段落。"
             location = f"#p{paragraph}"
         link = f"{marker}[{ref['name']}](resource:{ref['id']}/{ref['version']}{location})"
-        return f"已登记资源。请在回答里原样使用这个链接：{link}"
+        return f"已登记资源。请在回答里原样使用这个链接：{link}" + (" 或在 image 节点中引用同一资源，不重复展示。" if ref["kind"] == "image" else "")
 
     @agent.tool_plain
     async def configure_background_task(

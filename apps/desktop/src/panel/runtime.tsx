@@ -3,20 +3,29 @@
 import {
   createContext,
   useContext,
+  useCallback,
   useMemo,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { Panel, PanelStateDecl, PanelValue } from "../client";
+import type { Panel, PanelStateDecl, PanelValue, PanelInputValue } from "../client";
+import { sameInput, validInput } from "./controls";
 import { evaluate } from "./expr";
 import { usePanelFocus } from "./focus";
 import type { PanelSelection } from "./selection";
 
-export type PanelValues = Record<string, number | boolean>;
+export type PanelValues = Record<string, PanelInputValue>;
 export type PanelScope = Record<string, number | boolean | null>;
 
+interface ChartReadoutStore {
+  subscribe: (notify: () => void) => () => void;
+  read: (path: string) => boolean;
+  set: (path: string, open: boolean | ((current: boolean) => boolean)) => void;
+}
+
 export interface PanelRuntime {
+  chartReadouts: ChartReadoutStore;
   panel: Panel;
   values: PanelValues;
   selection: PanelSelection | null;
@@ -25,7 +34,7 @@ export interface PanelRuntime {
   scope: PanelScope;
   changed: boolean;
   interaction: { id: number; focusRevision: number };
-  set: (name: string, value: number | boolean) => void;
+  set: (name: string, value: PanelInputValue) => void;
   reset: () => void;
   declaration: (name: string) => PanelStateDecl | undefined;
 }
@@ -34,9 +43,10 @@ const Runtime = createContext<PanelRuntime | null>(null);
 
 type Snapshot = { values: PanelValues; selection: PanelSelection | null; revision: number };
 interface PanelStore {
+  chartReadouts: ChartReadoutStore;
   subscribe: (notify: () => void) => () => void;
   snapshot: () => Snapshot;
-  set: (name: string, value: number | boolean) => void;
+  set: (name: string, value: PanelInputValue) => void;
   select: (next: PanelSelection | null, matches?: (values: PanelValues) => boolean) => void;
   reset: (defaults: PanelValues) => void;
   compareSet: (revision: number, name: string, value: number) => boolean;
@@ -44,6 +54,24 @@ interface PanelStore {
 
 function createStore(defaults: PanelValues): PanelStore {
   const listeners = new Set<() => void>();
+  // Viewing a chart table is display state, not a parameter edit or point selection.
+  const readoutListeners = new Set<() => void>();
+  const openReadouts = new Set<string>();
+  const chartReadouts: ChartReadoutStore = {
+    subscribe: notify => {
+      readoutListeners.add(notify);
+      return () => { readoutListeners.delete(notify); };
+    },
+    read: path => openReadouts.has(path),
+    set: (path, choice) => {
+      const previous = openReadouts.has(path);
+      const open = typeof choice === "function" ? choice(previous) : choice;
+      if (open === previous) return;
+      if (open) openReadouts.add(path);
+      else openReadouts.delete(path);
+      readoutListeners.forEach(notify => notify());
+    },
+  };
   let state: Snapshot = { values: defaults, selection: null, revision: 0 };
   const publish = (next: Omit<Snapshot, "revision">) => {
     state = { ...next, revision: state.revision + 1 };
@@ -56,6 +84,7 @@ function createStore(defaults: PanelValues): PanelStore {
     publish({ values, selection: keep ? state.selection : null });
   }
   return {
+    chartReadouts,
     subscribe: (notify) => {
       listeners.add(notify);
       return () => listeners.delete(notify);
@@ -98,7 +127,7 @@ function sharedStore(key: string, initial: PanelStore) {
 
 function resolveScope(panel: Panel, values: PanelValues) {
   // 核心已按依赖排好顺序，这里顺序求值即可。
-  const scope: PanelScope = { ...values };
+  const scope: PanelScope = Object.fromEntries(Object.entries(values).filter(([,v])=>typeof v==="number" || typeof v==="boolean")) as PanelScope;
   const derived: Record<string, number | null> = {};
   for (const item of panel.computed) {
     const value = evaluate(item.ast, scope);
@@ -140,6 +169,7 @@ export function PanelRuntimeProvider({
       setInteraction(({ id }) => ({ id: id + 1, focusRevision }));
     }
     return {
+      chartReadouts: store.chartReadouts,
       panel,
       values,
       selection,
@@ -151,10 +181,22 @@ export function PanelRuntimeProvider({
       derived,
       scope,
       changed: panel.state.some(
-        (item) => values[item.name] !== item.default,
+        (item) => !sameInput(values[item.name], item.default),
       ),
       interaction,
       set: (name, value) => {
+        const declaration = panel.state.find(item=>item.name===name);
+        if (!declaration || !validInput(declaration,value) || sameInput(values[name],value)) return;
+        // Clear only selections on the filtered view whose projection is changing.
+        // Numeric/boolean selections still use the original value-aware check.
+        if (selection) {
+          let target = panel.layout;
+          for (const index of selection.path ? selection.path.split(".") : []) {
+            if (!("children" in target) || !target.children[Number(index)]) break;
+            target = target.children[Number(index)];
+          }
+          if ("filters" in target && target.filters?.some(filter=>filter.bind===name)) store.select(null);
+        }
         store.set(name, value);
         recordInteraction();
       },
@@ -172,6 +214,14 @@ export function usePanel(): PanelRuntime {
   const runtime = useContext(Runtime);
   if (runtime === null) throw new Error("面板节点必须放在 Panel 内渲染。");
   return runtime;
+}
+
+/** Exposes one chart's disclosure across view remounts, without publishing panel focus. */
+export function useChartReadout(path: string) {
+  const {chartReadouts} = usePanel();
+  const snapshot = useCallback(() => chartReadouts.read(path),[chartReadouts,path]);
+  const open = useSyncExternalStore(chartReadouts.subscribe,snapshot,snapshot);
+  return [open,(next: boolean | ((current: boolean) => boolean)) => chartReadouts.set(path,next)] as const;
 }
 
 export function usePanelValue(value: PanelValue): number | boolean | null {

@@ -8,6 +8,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import uuid4
 
+from .local_reminder import requested_local_reminder
 from .agent.runtime import Runtime
 from .agent.tools import WORKSPACE_CONTINUATION
 from .agent.trust import RULES_SETTING, TRASH_OPERATION
@@ -153,6 +154,7 @@ class Service:
             "chat.submission_status": self.submission_receipts.status,
             "chat.retry": self.chat.retry,
             "chat.retry_flowchart": self.chat.retry_flowchart,
+            "chat.retry_web_source": self.chat.retry_web_source,
             "chat.chart_style": self.chat.chart_style,
             "chat.figure_layout": self.chat.figure_layout,
             "chat.stop": self.chat.stop,
@@ -743,11 +745,19 @@ class Service:
                 submission_id, fingerprint, lambda: self._send(text, **kwargs)
             )
         if result.get("id") is not None:
-            self.discovery.changed()
+            local_reminder = False
+            if requested_local_reminder(text):
+                with self.store.connect() as db:
+                    local_reminder = db.execute(
+                        "SELECT 1 FROM message WHERE id=? AND json_extract(detail,'$.local_reminder')=1",
+                        (result["id"],),
+                    ).fetchone() is not None
+            if not local_reminder:
+                self.discovery.changed()
             self.poll_wake.set()
         return result
 
-    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None, table_context=None):
+    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None, table_context=None, viewport=None):
         validate_text(text)
         if table_context is not None:
             if attachments or structured_files is not None or panel_change is not None or not isinstance(table_context, dict):
@@ -756,7 +766,7 @@ class Service:
                 raise UserError("表格上下文无效。")
             table = self._registered_table(table_context["id"], table_context["version"])
             shown = self.preview_registered_table(**table_context)
-            return self.chat.send(text, item, reference, focus, table_context={
+            return self.chat.send(text, item, reference, focus, viewport=viewport, table_context={
                 "resource": {"id": table["id"], "version": table["version"]},
                 "name": table["name"], "sheet": shown["sheets"][shown["sheet"]],
                 "columns": [name[:60] for name in shown["columns"][:12]], "filter": shown["filter_note"],
@@ -780,7 +790,7 @@ class Service:
                 scene = work_scene.resolve(db, work_scene_id)["id"]
         if attachments:
             # 带图片的消息直接交给对话：登记附件、判断模型能力，再决定是否请求。
-            return self.chat.send(text, item, reference, focus, attachments, scene=scene)
+            return self.chat.send(text, item, reference, focus, attachments, scene=scene, viewport=viewport)
         intent = text.strip().rstrip("。！？?!")
         if preference := default_preference(intent):
             action, target = preference
@@ -827,10 +837,10 @@ class Service:
                 with self.store.connect() as db:
                     item, clarification = locate(db, preference, None, reference)
                 if clarification:
-                    return self.chat.send(text, reference=reference, focus=focus)
+                    return self.chat.send(text, reference=reference, focus=focus, viewport=viewport)
             return self.chat.remember(text, preference, item)
         if scene is not None:
-            return self.chat.send(text, item, reference, focus, scene=scene)
+            return self.chat.send(text, item, reference, focus, scene=scene, viewport=viewport)
         if structured_id is not None or (item is None and reference is None and focus is None):
             if (analysis := self.supply_analyses.from_chat(text, structured_id, version=structured_version)) is not None:
                 return analysis
@@ -855,7 +865,7 @@ class Service:
                 active = db.execute("SELECT version FROM data_workbench WHERE id=?", (workbench_id,)).fetchone()
             if active and active["version"] == workbench_version:
                 workspace = {"kind": "analysis", "id": workbench_id, "version": workbench_version}
-        return self.chat.send(text, item, reference, focus, analysis_basis=basis, workspace=workspace)
+        return self.chat.send(text, item, reference, focus, analysis_basis=basis, workspace=workspace, viewport=viewport)
 
     def _discovery_model_ready(self, db):
         try:

@@ -15,6 +15,7 @@ from .replies import (
     joined_sections,
     place,
     readable_unicode,
+    reply_page_declaration,
 )
 
 
@@ -62,7 +63,7 @@ class _Envelope:
             path[0] in ("components", "component")
             and (
                 len(path) <= (3 if path[0] == "components" else 2)
-                or ("layout" in path and len(path) <= 7)
+                or ("layout" in path and (len(path) <= 7 or path[-1] == "children"))
             )
         ):
             self.cards_dirty = True
@@ -164,6 +165,26 @@ class _Envelope:
         value = self.string.getvalue() if self.reading_field == field else self.root.get(field, "")
         return value if isinstance(value, str) else ""
 
+    @staticmethod
+    def _container_prefix(root, path, frames, *, composed=False, depth=0):
+        """Read only complete nested leaves. Open containers may supply the
+        next prefix, but never a half-written slider, expression or graph."""
+        array = frames.get((*path, "children"))
+        if not array or not isinstance(array.value, list):
+            return root
+        children = list(array.value)
+        next_path = (*path, "children", len(children))
+        upcoming = frames.get(next_path)
+        composed = composed or root.get("type") == "row" and "share" in root
+        if (upcoming and depth < 6 and isinstance(upcoming.value, dict)
+                and upcoming.value.get("type") in {"row", "vstack", "grid", "group"}
+                and (composed or upcoming.value.get("type") == "row" and "share" in upcoming.value)):
+            nested = _Envelope._container_prefix(dict(upcoming.value), next_path, frames,
+                                                composed=composed, depth=depth + 1)
+            if nested.get("children"):
+                children.append(nested)
+        return {**root, "children": children}
+
     def snapshot(self):
         body = self.text_field("body")
         if self.cards_dirty:
@@ -185,12 +206,8 @@ class _Envelope:
                     current = dict(current)
                     if current.get("type") == "panel" and "layout" not in current:
                         layout = open_frames.get((*path, "layout"))
-                        children = open_frames.get((*path, "layout", "children"))
                         if layout and isinstance(layout.value, dict):
-                            root = dict(layout.value)
-                            if children and isinstance(children.value, list):
-                                # 只投影已完整校验的根节点；半个控件或公式不显示。
-                                root["children"] = list(children.value)
+                            root = self._container_prefix(dict(layout.value), (*path, "layout"), open_frames)
                             for field in ("rows", "items"):
                                 frame = open_frames.get((*path, "layout", field))
                                 if frame and isinstance(frame.value, list):
@@ -317,6 +334,7 @@ class ReplyPreview:
                         (
                             self.prose.getvalue().strip(),
                             body.strip(),
+                            reply_page_declaration(root.get("answer_page")),
                         )
                     )
                     self.parts = merged(self.parts, place(cards, self.sections))
@@ -350,7 +368,7 @@ class ReplyPreview:
             body = body.strip()
             if self.wire.reading_field == "body" and sections[-1].startswith(body):
                 body = ""
-            sections.append(body)
+            sections.extend((body, reply_page_declaration(self.wire.root.get("answer_page"))))
             cards = merged(cards, place(current, sections))
             sections.append(self.wire.text_field("tail").strip())
         return joined_sections(sections), cards

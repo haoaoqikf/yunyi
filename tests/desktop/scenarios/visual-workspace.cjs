@@ -46,7 +46,63 @@ async function semanticComparison(page, editor, shot) {
 }
 
 
+async function chartReadoutReturn(page, editor, reading, shot) {
+  const send = async text => {
+    await editor.fill(text);
+    await editor.press("Enter");
+  };
+  const chart = reading.locator('article[data-status="完成"] figure[data-chart-kind="bar"]');
+  const table = chart.getByRole("table");
+  const data = () => page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true});
+  const menu = () => chart.getByRole("button",{name:"图表选项",exact:true}).click();
+  const expectValues = async () => {
+    await table.waitFor();
+    const cells = await table.getByRole("cell").allTextContents();
+    for (const value of ["甲","10","乙","20","丙","30"]) assert(cells.includes(value), "明细原值不应改变：" + cells);
+  };
+  await page.setViewportSize({width:1024,height:640});
+  await send("画柱状图：甲 10、乙 20、丙 30，只用这些数值，不联网。");
+  await chart.waitFor();
+  const replyId = await chart.locator("xpath=ancestor::article").getAttribute("id");
+  await menu();
+  await data().click();
+  await expectValues();
+  const graph = await chart.elementHandle();
+  await send("展开这张图");
+  await reading.locator("[data-figure-width=wide] figure[data-chart-kind=bar]").waitFor();
+  assert.equal(await page.locator("aside.resource-panel[data-figure]:visible").count(),0);
+  assert(await graph.evaluate(el=>el.isConnected && !!el.querySelector("table")));
+  await expectValues();
+
+  await send("甲和丙相差多少？");
+  await reading.getByText("甲和丙相差 20。",{exact:true}).waitFor();
+  await chart.waitFor({state:"detached"});
+  await send("回到刚才");
+  await chart.waitFor();
+  assert.equal(await chart.locator("xpath=ancestor::article").getAttribute("id"),replyId);
+  await expectValues();
+  await shot("16-回到刚才保留柱图明细.png");
+  console.log("PASS 1024×640 柱图原位放宽、追问 20、回到原回答明细仍打开");
+}
+
 async function visualWorkspace(page, data) {
+  if (process.env.YUNYI_NATIVE_CONTROLS === "1") return require("./native-controls.cjs").controlled(page);
+  if (process.env.YUNYI_HTML_ESCAPE === "1") return require("./html-escape.cjs").controlled(page);
+  if (process.env.YUNYI_MEDIA_NODES === "1") return require("./media-nodes.cjs").controlled(page);
+  if (process.env.YUNYI_TEXT_AXES === "1") return require("./text-axes.cjs").controlled(page);
+  if (process.env.YUNYI_VISUAL_SEMANTICS === "1") return require("./visual-semantics.cjs").controlled(page);
+  if (process.env.YUNYI_CHAPTER_PAGE === "1") return require("./chapter-page.cjs").chapterPage(page);
+  if (process.env.YUNYI_DEFAULT_PAGE_STREAM === "1") return require("./default-page-progressive.cjs").progressivePage(page,data);
+  if (process.env.YUNYI_DEFAULT_PAGE_BASELINE === "1") return require("./default-page-proof.cjs").baseline(page, data);
+  if (process.env.YUNYI_REPORT_BALANCE === "1") return require("./report-balance.cjs").reportBalance(page);
+  if (process.env.YUNYI_COMPOSABLE_PANEL === "1") return require("./composable-panel.cjs").composablePanel(page,data);
+  if (process.env.YUNYI_REPORT_REGIONS === "1") return require("./report-regions.cjs").reportRegions(page,data);
+  if (process.env.YUNYI_SPATIAL_COMPOSITION_ONLY === "1") return require("./spatial-composition.cjs").spatialComposition(page);
+  if (process.env.YUNYI_LAYOUT_SKELETONS_ONLY === "1") return require("./spatial-composition.cjs").layoutSkeletons(page);
+  if (process.env.YUNYI_ANSWER_DOCUMENT === "1") return require("./answer-document.cjs").answerDocument(page);
+  if (process.env.YUNYI_COGNITIVE_COMPOSITION === "1") return require("./cognitive-composition.cjs").cognitiveComposition(page);
+  if (process.env.YUNYI_VIEWPORT_FOCUS === "1") return require("./viewport-focus.cjs").viewportFocus(page);
+  if (process.env.YUNYI_SPATIAL_CANVAS_ONLY === "1") return require("./spatial-canvas.cjs").spatialCanvas(page);
   await page.getByText("本地核心已连接", {exact:true}).waitFor();
   const editor = page.getByRole("textbox", {name:"消息"});
   const reading = page.getByRole("region", {name:"当前回答", exact:true});
@@ -65,6 +121,7 @@ async function visualWorkspace(page, data) {
     await editor.blur();
     await page.screenshot({path:path.join(screenshots,name),animations:"disabled"});
   }
+  if (process.env.YUNYI_CHART_READOUT_ONLY === "1") return chartReadoutReturn(page,editor,reading,shot);
   if (process.env.YUNYI_SEMANTIC_COMPARE_ONLY === "1") return semanticComparison(page,editor,shot);
   await page.getByRole("heading",{name:"今天想做什么？"}).waitFor();
   const shell = await frame();
@@ -277,6 +334,16 @@ async function visualWorkspace(page, data) {
   assert.match(await readout.innerText(), /100 美元/);
   assert.match(await readout.innerText(), /无数据/);
   const first = await linked.locator(".panel-chart").first().elementHandle();
+  const rangeControl = linked.getByRole("combobox", {name:"时间范围"});
+  await rangeControl.selectOption("2");
+  assert.equal(await select.inputValue(),"2022","屏蔽的年份自动回到实际可见的最新年份");
+  assert.match(await readout.innerText(), /132 美元/);
+  await page.getByRole("button", {name:"移除界面焦点"}).getByText("界面：同源数据 · 2022 年 ×").waitFor();
+  await linked.evaluate(el=>el.scrollIntoView({block:"start"}));
+  await shot("06-同源年份与范围.png");
+  await rangeControl.selectOption("0");
+  assert.equal(await select.inputValue(),"2022","恢复范围时仍保留视口内的年份");
+  await select.selectOption("2020");
   await editor.fill("只看最近两年");
   await editor.press("Enter");
   await linked.getByText("最近 2 年 · 2021–2022").waitFor();
@@ -559,22 +626,44 @@ async function visualWorkspace(page, data) {
   assert.equal(await companyGroup.getByText("财季不同，仅作量级参照").count(),1);
   const sampleProfit = companyGroup.locator('[data-chart-slot="盈利表现"]');
   const sampleCash = companyGroup.locator('[data-chart-slot="投入与现金流"]');
+  const objectFilter = companyGroup.getByRole("combobox",{name:"对照对象"});
+  for (const slot of [sampleProfit, sampleCash]) {
+    await slot.getByRole("button",{name:"图表选项"}).click();
+    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+  }
+  const originalObjects = await companyGroup.getByRole("figure").elementHandles();
+  await objectFilter.selectOption("样例乙 2025Q3");
+  for (const slot of [sampleProfit,sampleCash]) {
+    const details = slot.getByRole("table");
+    assert.equal(await details.getByRole("columnheader",{name:/样例甲/}).count(),0);
+    assert.equal(await details.getByRole("columnheader",{name:/样例乙/}).count(),1);
+  }
+  await objectFilter.selectOption("");
+  assert.equal(await companyGroup.getByRole("columnheader",{name:/样例甲/}).count(),2);
+  assert((await Promise.all(originalObjects.map(node=>node.evaluate(el=>el.isConnected)))).every(Boolean));
   await sampleProfit.getByText("样例甲归母净利高于营业利润，样例乙相反。",{exact:true}).waitFor();
   await sampleCash.getByText("样例乙自由现金流为 33 亿元；样例甲留空。",{exact:true}).waitFor();
   const details = matched.getByText(/盈利指标的差异需要结合/);
   await details.waitFor();
   assert((await details.boundingBox()).y >= (await companyGroup.boundingBox()).y+(await companyGroup.boundingBox()).height-2);
-  const chartsPlaced = async () => [await sampleProfit.boundingBox(),await sampleCash.boundingBox()];
-  const [wideA,wideB]=await chartsPlaced();
-  assert(wideA.x<wideB.x && Math.abs(wideA.y-wideB.y)<2);
+  const profitNode = await sampleProfit.elementHandle();
+  const cashNode = await sampleCash.elementHandle();
+  const waitForChartPlacement = (stacked) => page.waitForFunction(({ first, second, stacked }) => {
+    const a = first.getBoundingClientRect();
+    const b = second.getBoundingClientRect();
+    if (!(a.width && a.height && b.width && b.height)) return false;
+    return stacked
+      ? Math.abs(a.x-b.x)<2 && a.bottom<=b.y+1
+      : a.x<b.x && Math.abs(a.y-b.y)<2;
+  }, { first:profitNode, second:cashNode, stacked });
+  await waitForChartPlacement(false);
   if (screenshots) {
     await page.setViewportSize({width:1440,height:1040});
     await matched.evaluate(el=>{el.closest(".thread").scrollTop=0;});
     await shot("11-双图共享图例-宽窗.png");
   }
   await page.setViewportSize({width:650,height:1220});
-  const [narrowA,narrowB]=await chartsPlaced();
-  assert(Math.abs(narrowA.x-narrowB.x)<2 && narrowA.y+narrowA.height<=narrowB.y+1);
+  await waitForChartPlacement(true);
   if (screenshots) {
     await matched.evaluate(el=>{el.closest(".thread").scrollTop=0;});
     await shot("12-双图共享图例-窄窗.png");
@@ -676,6 +765,47 @@ async function visualWorkspace(page, data) {
   const preserved = await existing.evaluate(el => el.isConnected && el.querySelector("table")?.textContent?.includes("170"));
   assert(preserved,"打开资料并放大主图时，图表实例及其展开数据保留");
   console.log("PASS 语义主次、宽窄对齐、放大加资料与图表状态保留");
+  const sourcePreview = page.locator("aside.resource-panel[data-web]:visible").getByRole("button",{name:"收起",exact:true});
+  if (await sourcePreview.count()) await sourcePreview.click();
+  await editor.fill("同时读取以下两个公开网址。\n补读验收来源： https://good.example/report\n资料乙： https://late.example/report");
+  await editor.press("Enter");
+  const result = reading.locator('article[data-status="完成"][data-author="assistant"]').filter({hasText:"初始核对"}).last();
+  await result.getByText("初始核对：样本数值为 70。",{exact:false}).waitFor();
+  const before = await result.locator(".body").first().textContent();
+  const reportId = await result.getAttribute("id");
+  await result.getByRole("button",{name:"核实 1 个来源，另 1 个网页未读到"}).click();
+  const retries = result.getByRole("list",{name:"可单独重读的来源"});
+  assert.equal(await retries.getByRole("button",{name:"重读此来源"}).count(),1);
+  assert.equal(await retries.getByRole("link").count(),0);
+  await retries.getByRole("button",{name:"重读此来源"}).press("Enter");
+  await retries.getByText("补读公开样本：记录为 108。",{exact:true}).waitFor();
+  assert.equal(await result.getAttribute("id"),reportId);
+  assert.equal(await result.locator(".body").first().textContent(),before);
+  await shot("14-原位补读.png");
+  console.log("PASS 单独补读暂时超时的已指定来源，原回答不重写");
+
+  await editor.fill("作品卡过宽验收：创建一个名为复利效应的网页演示。");
+  await editor.press("Enter");
+  const web = reading.locator(".web-fit-fallback .web-artifact-card");
+  const open = web.getByRole("button",{name:"打开预览：复利效应",exact:true});
+  await open.waitFor();
+  await web.getByText("调节年化收益率，观察长期复利效果。",{exact:true}).waitFor();
+  assert.equal(await web.getByRole("button",{name:"查看说明"}).count(),0,"一句作品说明直接显示");
+  assert.equal(await reading.locator(".visual-reply iframe").count(),0,"降级后不遗留 iframe");
+  const dismiss = page.getByRole("button",{name:"关闭发现提示",exact:true});
+  if (await dismiss.isVisible()) await dismiss.click();
+  await shot("15-复利效应-作品卡.png");
+  await open.press("Enter");
+  const panel = page.locator('aside.resource-panel[aria-label="复利效应.html 资源面板"]');
+  const iframe = panel.locator("iframe");
+  await iframe.waitFor();
+  assert.equal(await iframe.getAttribute("sandbox"),"allow-scripts");
+  await panel.frameLocator("iframe").getByRole("slider").waitFor();
+  await panel.getByRole("button",{name:"收起",exact:true}).click();
+  await open.waitFor();
+  console.log("PASS 过宽网页降级成作品卡，说明保留，键盘打开应用内预览并返回");
+  await chartReadoutReturn(page,editor,reading,shot);
+
 
 }
 

@@ -58,3 +58,28 @@ it("读取运行记录失败时可当场重试，长运行结果可展开原文"
   expect(screen.queryByText(/简报开头。.*…$/)).toBeNull();
   expect(mocked.call).toHaveBeenNthCalledWith(2,"background.get",{id:"brief"});
 });
+
+it("运行状态、可读时间与失败原因分行；查看规则先于停止计划", async () => {
+  const task = {...scheduled, source:12};
+  const diagnostic = "测试：脚本没有返回可校验的 UTF-8 JSON 结果。";
+  mocked.call.mockResolvedValue({...task,runs:[
+    {id:"failed",state:"失败",started:"2026-12-19 09:00:00",finished:"2026-12-19 09:00:01",diagnostic},
+    {id:"ok",state:"完成",started:"2026-12-18 09:00:00",finished:null},
+  ],observations:[]});
+  const onReply = vi.fn();
+  render(<WorkspaceBackground online tasks={[task]} canEdit onEdit={vi.fn()} onReply={onReply}
+    onReconnect={vi.fn()} onRefresh={async () => {}} />);
+  fireEvent.click(screen.getByRole("button",{name:"运行记录"}));
+  const list = await screen.findByRole("list",{name:"最近运行"});
+  const [failed,completed]=within(list).getAllByRole("listitem");
+  expect(within(failed).getByText("失败").getAttribute("data-state")).toBe("failed");
+  expect(failed.querySelector("time")?.dateTime).toBe("2026-12-19T09:00:01.000Z");
+  expect(within(failed).getByText(diagnostic).tagName).toBe("P");
+  expect(within(completed).queryByText(diagnostic)).toBeNull();
+  const rule=screen.getByRole("button",{name:"查看规则"});
+  const stop=screen.getByRole("button",{name:"停止计划"});
+  expect(rule.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(rule);
+  expect(onReply).toHaveBeenCalledWith(12);
+  expect(mocked.call.mock.calls).toEqual([["background.get",{id:"brief"}]]);
+});

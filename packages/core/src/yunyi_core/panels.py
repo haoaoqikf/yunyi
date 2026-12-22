@@ -21,10 +21,12 @@ import re
 from jsonschema import Draft7Validator
 from jsonschema.exceptions import best_match
 
-from . import expressions
+from . import expressions, panel_controls
 from .errors import UserError
 from .chart_schema import chart_ok, chart_properties, clean_chart_appearance
 from .diagram_schema import DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED, diagram_issue
+from .media_nodes import IMAGE_REF, ICON_NAMES, TONES, MEDIA_GUIDANCE, HTML_GUIDANCE
+from .text_style import PANEL_TEXT_STYLE_FIELDS, TEXT_STYLE_GUIDANCE, text_style
 
 MAX_PANELS = 1
 MAX_NODES = 40
@@ -119,7 +121,7 @@ _STATE_SELECT = {
         },
     },
 }
-_STATE = {"oneOf": [_STATE_NUMBER, _STATE_BOOLEAN, _STATE_SELECT]}
+_STATE = {"oneOf": [_STATE_NUMBER, _STATE_BOOLEAN, _STATE_SELECT, *panel_controls.STATES]}
 _STATE_VALIDATOR = Draft7Validator(_STATE)
 
 _SEQUENCE = {
@@ -140,6 +142,11 @@ _CHILDREN = {"type": "array", "minItems": 1, "maxItems": MAX_CHILDREN}
 
 
 def _node(kind, properties, required=()):
+    if kind in {"slider","number","select","toggle","input","multi","date","range","button"}:
+        properties = {**properties, "size": {"enum": ["sm","md","lg"]},
+                      "tone": {"enum": ["neutral","accent"]}}
+        if kind in {"multi","select","date"}:
+            properties["orientation"] = {"enum": ["horizontal","vertical"]}
     return {
         "type": "object",
         "additionalProperties": False,
@@ -150,19 +157,43 @@ def _node(kind, properties, required=()):
 
 NODES = {
     "vstack": _node("vstack", {"children": _CHILDREN}, ("children",)),
-    "row": _node("row", {"children": _CHILDREN}, ("children",)),
+    "row": _node("row", {
+        "children": _CHILDREN,
+        "share": {"type": "integer", "minimum": 5, "maximum": 8},
+    }, ("children",)),
     "grid": _node("grid", {
         "children": _CHILDREN,
         "columns": {"type": "integer", "minimum": 2, "maximum": 3},
     }, ("children",)),
     "divider": _node("divider", {}),
-    "group": _node("group", {"title": _text(60), "children": _CHILDREN},
-                   ("title", "children")),
+    "group": _node("group", {
+        "title": _text(60), "children": _CHILDREN,
+        "surface": {"enum": ["open", "light", "card"]},
+    }, ("title", "children")),
     "text": _node("text", {
         "text": _text(400),
-        "role": {"enum": ["headline", "key_number", "body", "caption", "source"]},
-        "tone": {"enum": ["body", "muted", "strong", "positive", "warning"]},
+        "bind": NAME,
+        **PANEL_TEXT_STYLE_FIELDS,
     }, ("text",)),
+    "image": _node("image", {
+        "resource": {"type": "string", "pattern": IMAGE_REF},
+        "alt": _text(160), "caption": _short(240),
+        "size": {"enum": ["sm", "md", "lg", "full"]},
+        "aspect": {"enum": ["auto", "square", "landscape", "portrait"]},
+        "fit": {"enum": ["contain", "cover"]},
+    }, ("resource", "alt")),
+    "html": _node("html", {
+        "resource": {"type": "string", "pattern": IMAGE_REF},
+        "title": _text(80), "summary": _short(300),
+        "mode": {"enum": ["interactive", "3d", "audio"]},
+        "size": {"enum": ["md", "lg", "full"]},
+        "aspect": {"enum": ["auto", "square", "landscape", "portrait"]},
+    }, ("resource", "title")),
+    "icon": _node("icon", {
+        "name": {"enum": list(ICON_NAMES)}, "label": _short(80),
+        "size": {"enum": ["xs", "sm", "md", "lg", "xl"]},
+        "tone": {"enum": list(TONES)},
+    }, ("name",)),
     "metric": _node("metric", {
         "label": _text(40),
         "value": _VALUE,
@@ -213,6 +244,7 @@ NODES = {
             },
         },
         "select": {"enum": ["row"]},
+        "filters": panel_controls.FILTERS,
     }, ("columns", "rows")),
     "matrix": _node("matrix", {
         "title": _short(120),
@@ -224,7 +256,7 @@ NODES = {
                                       {"type": "integer", "minimum": 1},
                                       _text(24), _text(24)], "additionalItems": False}},
     }, ("rows", "columns", "cells")),
-    "chart": _node("chart", chart_properties(_SEQUENCE, _text, _short), ("kind", "x", "series")),
+    "chart": _node("chart", {**chart_properties(_SEQUENCE, _text, _short), "filters": panel_controls.FILTERS}, ("kind", "x", "series")),
     "diagram": _node("diagram", DIAGRAM_NODE_FIELDS, DIAGRAM_NODE_REQUIRED),
     "disclosure": _node("disclosure", {
         "items": {"type": "array", "minItems": 1, "maxItems": 12, "items": {
@@ -234,13 +266,19 @@ NODES = {
     }, ("items",)),
     "slider": _node("slider", {"bind": NAME}, ("bind",)),
     "number": _node("number", {"bind": NAME}, ("bind",)),
-    "select": _node("select", {"bind": NAME}, ("bind",)),
-    "toggle": _node("toggle", {"bind": NAME}, ("bind",)),
+    "select": _node("select", {"bind": NAME, "variant": {"enum": ["dropdown", "radio", "segmented"]}}, ("bind",)),
+    "toggle": _node("toggle", {"bind": NAME, "variant": {"enum": ["switch", "checkbox"]}}, ("bind",)),
+    "input": _node("input", {"bind": NAME, "variant": {"enum": ["line", "multiline"]}}, ("bind",)),
+    "multi": _node("multi", {"bind": NAME}, ("bind",)),
+    "date": _node("date", {"bind": NAME}, ("bind",)),
+    "range": _node("range", {"bind": NAME}, ("bind",)),
+    "button": _node("button", {"label": _text(40), "action": {"enum": ["reset", "apply", "submit"]},
+        "variant": {"enum": ["default", "primary", "quiet"]}}, ("label", "action")),
 }
 
 CONTAINERS = ("vstack", "row", "grid", "group")
 INPUT_KINDS = {"slider": "number", "number": "number", "select": "select",
-               "toggle": "boolean"}
+               "toggle": "boolean", "input": "text", "multi": "multi", "date": "date", "range": "range"}
 SHALLOW = {kind: Draft7Validator(spec) for kind, spec in NODES.items()}
 
 
@@ -352,12 +390,13 @@ def rule():
         '{"name":"years","kind":"number","label":"年限","min":1,"max":30,"step":1,"default":20}。'
         '派生值写 {"name":"months","expr":"years * 12"}。幂用 ^，变量名用小写字母开头。'
         "先让关键读数和结果容易找到，常用参数放在受影响的结果旁，"
-        "用 row 并排需要同时对照的内容，按窄窗从上到下的顺序声明节点。输入用 slider/number/select/toggle "
+        "可嵌套 vstack、row 和 group；双列 row 的 share=5–8 指定首列占 12 份中的几份，"
+        "窄窗按节点原顺序堆叠。group 可选 surface=open/light/card。输入用 slider/number/select/toggle "
         '并 bind 参数名；指标和图表用 {"expr":"..."} 引用参数或派生值；'
         "联动序列优先 line/bar/area；静态图按问题选已登记类型，不把流程、矩阵或统计分布换成折线。分类图给 categories 与等长 values，"
         '随时间变化用 {"each":"year","from":1,"to":{"expr":"years"},"step":1,"expr":"..."}。'
         f"一条回答最多一个带输入状态的面板，节点不超过 {MAX_NODES} 个；只写能由参数算出的值，"
-        "不写死结果。"
+        "不写死结果。" + TEXT_STYLE_GUIDANCE + MEDIA_GUIDANCE + HTML_GUIDANCE + panel_controls.GUIDANCE
     )
 
 
@@ -468,6 +507,10 @@ def _node_issue(node, state):
         return "rows 中每行的单元格数量必须与 columns 一致"
     if kind in INPUT_KINDS and state.get(node["bind"]) != INPUT_KINDS[kind]:
         return f"bind 必须引用 kind={INPUT_KINDS[kind]} 的已声明状态"
+    if kind == "text" and "bind" in node and node["bind"] not in state:
+        return "文字 bind 必须引用已声明的状态"
+    if issue := panel_controls.filter_issue(node, state):
+        return issue
     if not _numbers_finite(node):
         return "数值必须有限"
     return None
@@ -498,6 +541,14 @@ def _compile_node(node, depth, names, state, issues=None, path="layout"):
         if not kept:
             return None
         node = {**node, "children": kept[:MAX_CHILDREN]}
+        # Layout hints are optional: retain otherwise valid content. One child
+        # also occurs legitimately while the other column is still streaming.
+        if kind == "row" and "share" in node and (
+            len(node["children"]) > 2 or type(node["share"]) is not int or not 5 <= node["share"] <= 8
+        ):
+            node.pop("share")
+        if kind == "group" and "surface" in node and node["surface"] not in ("open", "light", "card"):
+            node.pop("surface")
     node = _compile_values(node, names)
     if node is None:
         _record_issue(issues, path, "表达式无效或引用了未声明的状态")
@@ -533,24 +584,7 @@ def _count(tree):
 
 
 def _state_ok(declaration):
-    if not isinstance(declaration, dict):
-        return False
-    kind = declaration.get("kind")
-    if kind == "number":
-        low, high = declaration.get("min"), declaration.get("max")
-        if low is not None and high is not None and not low < high:
-            return False
-        if not _finite(declaration.get("default")):
-            return False
-        if low is not None and declaration["default"] < low:
-            return False
-        if high is not None and declaration["default"] > high:
-            return False
-    if kind == "select":
-        values = [option.get("value") for option in declaration.get("options", [])]
-        if len(set(values)) != len(values) or declaration.get("default") not in values:
-            return False
-    return True
+    return isinstance(declaration, dict) and panel_controls.valid_declaration(declaration)
 
 
 def _ordered(computed, state_names):
@@ -590,7 +624,7 @@ def _ordered(computed, state_names):
     return [candidates[name] for name in order]
 
 
-def _chart_style_for_budget(node, *, strip=False, depth=0):
+def _optional_style_for_budget(node, *, strip=False, depth=0):
     if depth > MAX_DEPTH or not isinstance(node, dict):
         return node
     clean = node
@@ -598,9 +632,15 @@ def _chart_style_for_budget(node, *, strip=False, depth=0):
         clean = {key: value for key, value in node.items() if key != "appearance"}
         if not strip and (appearance := clean_chart_appearance(node["appearance"], node)):
             clean["appearance"] = appearance
+    elif node.get("type") == "text" and isinstance(node.get("text"), str):
+        style = {} if strip else text_style(node["text"], node, panel=True)
+        keys = {"size", "emphasis"} if strip else PANEL_TEXT_STYLE_FIELDS
+        normalized = {**{key: value for key, value in node.items() if key not in keys}, **style}
+        if normalized != node:
+            clean = normalized
     children = node.get("children")
     if isinstance(children, list):
-        normalized = [_chart_style_for_budget(child, strip=strip, depth=depth + 1) for child in children]
+        normalized = [_optional_style_for_budget(child, strip=strip, depth=depth + 1) for child in children]
         if any(before is not after for before, after in zip(children, normalized)):
             clean = {**clean, "children": normalized}
     return clean
@@ -615,11 +655,11 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
             if issues is not None:
                 issues.append(f"{key} 必须是数组")
             return {}
-    layout = _chart_style_for_budget(part.get("layout"))
+    layout = _optional_style_for_budget(part.get("layout"))
     if layout is not part.get("layout"):
         part = {**part, "layout": layout}
     if len(json.dumps(part, ensure_ascii=False)) > max_chars:
-        without_style = _chart_style_for_budget(layout, strip=True)
+        without_style = _optional_style_for_budget(layout, strip=True)
         if without_style is layout:
             return {}
         part = {**part, "layout": without_style}
@@ -636,11 +676,12 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
             continue
         kinds[name] = declaration["kind"]
         state.append(declaration)
+    numeric_names = {name for name, kind in kinds.items() if kind in ("number", "boolean", "select")}
     supplied = part.get("computed") or []
     computed = _ordered([entry for entry in supplied if isinstance(entry, dict)
                         and isinstance(entry.get("name"), str)
-                        and isinstance(entry.get("expr"), str)], set(kinds))
-    names = set(kinds) | {item["name"] for item in computed}
+                        and isinstance(entry.get("expr"), str)], numeric_names)
+    names = numeric_names | {item["name"] for item in computed}
     layout = _compile_node(part.get("layout"), 0, names, kinds, issues)
     if layout is None or _count(layout) > MAX_NODES:
         return {}
@@ -664,7 +705,7 @@ def prepare_panel(part, *, max_chars=MAX_CHARS, issues=None):
         if "format" in item:
             entry["format"] = item["format"]
         compiled["computed"].append(entry)
-    base_layout = _chart_style_for_budget(compiled["layout"], strip=True)
+    base_layout = _optional_style_for_budget(compiled["layout"], strip=True)
     if base_layout is not compiled["layout"] and len(json.dumps(_strip_ast(compiled), ensure_ascii=False)) > max_chars:
         compiled["layout"] = base_layout
     return compiled
@@ -766,6 +807,57 @@ def control_change(db, text, target):
             "display": raw + (f" {declaration['unit']}" if declaration.get("unit") else "")}
 
 
+def _period_focus(detail, panel, period, message):
+    from .components import current_detail
+
+    if not isinstance(period, dict) or not set(period) <= {"year", "years"}:
+        return None
+    year, years = period.get("year"), period.get("years")
+    if (not isinstance(year, str) or not re.fullmatch(r"[0-9]{4}", year)
+            or (years is not None and (type(years) is not int or not 1 <= years <= 24))):
+        return None
+    binding = panel.get("period_binding")
+    if not binding:
+        return None
+    groups = {}
+    for part in current_detail(detail).get("components", []):
+        chart = part["layout"]
+        if not part.get("period_binding") or chart["type"] != "chart" or chart.get("kind") not in ("bar", "line"):
+            continue
+        dates, series = chart.get("categories", []), chart.get("series", [])
+        if (not dates or not all(re.fullmatch(r"[0-9]{4}年?", d) for d in dates)
+                or len({d[:4] for d in dates}) != len(dates)
+                or len(series) != 1 or not isinstance(series[0].get("values"), list)
+                or len(series[0]["values"]) != len(dates)):
+            continue
+        groups.setdefault(part["period_binding"], []).append((part, dates, series[0]))
+    linked = [key for key, parts in groups.items() if len(parts) > 1]
+    if linked != [binding]:
+        return None
+    group = groups[binding]
+    available = sorted({d[:4] for _, dates, _ in group for d in dates})
+    visible = [d for d in available if years is None or int(d) >= int(available[-1]) - years + 1]
+    if year not in visible:
+        return None
+    metrics, range_series = [], []
+    for part, dates, series in group:
+        values = {date[:4]: value for date, value in zip(dates, series["values"])}
+        value = values.get(year)
+        unit = series.get("unit") or part["layout"].get("y", {}).get("unit", "")
+        metrics.append({"label": part["title"][:40], "text": "无数据" if value is None else f"{value} {unit}".strip()})
+        if years is not None:
+            # The explicit time window contains at most 24 years. Nulls and
+            # observed zeros stay distinct in series sent with the follow-up.
+            range_series.append({"label": part["title"][:40], "unit": unit,
+                                 "values": [values.get(label) for label in visible]})
+    viewport = {"year": year, "visible_years": visible}
+    if range_series:
+        viewport["range_series"] = range_series
+    return {"message": message, "title": panel["title"], "state": {}, "metrics": metrics,
+            "label": f"同源数据：所选 {year} 年；可见年份：{visible[0]}–{visible[-1]}",
+            "period": viewport}
+
+
 def validate_focus(db, focus):
     """校验并规范化焦点；任何不成立都返回 None，调用方按无焦点处理。"""
     if not isinstance(focus, dict):
@@ -785,6 +877,8 @@ def validate_focus(db, focus):
     panel = _panel_in(detail, focus.get("title"), focus.get("block"))
     if panel is None:
         return None
+    if "period" in focus:
+        return _period_focus(detail, panel, focus["period"], message)
     state = focus.get("state")
     declarations = {item["name"]: item for item in panel.get("state") or []}
     if not isinstance(state, dict) or len(state) > MAX_STATE:
@@ -794,16 +888,8 @@ def validate_focus(db, focus):
         declaration = declarations.get(name)
         if declaration is None:
             return None
-        if declaration["kind"] == "boolean":
-            if type(value) is not bool:
-                return None
-        else:
-            if not _finite(value):
-                return None
-            if "min" in declaration and value < declaration["min"]:
-                return None
-            if "max" in declaration and value > declaration["max"]:
-                return None
+        if not panel_controls.valid_value(declaration, value):
+            return None
         clean_state[name] = value
     title = focus.get("title")
     label = focus.get("label")
@@ -822,6 +908,20 @@ def validate_focus(db, focus):
             metrics.append({"label": name[:40], "text": text[:60]})
     clean = {"message": message, "title": title, "state": clean_state,
              "metrics": metrics, "label": label}
+    # Resolve option IDs to source-declared labels, so follow-up doesn't have to guess
+    # what the numeric selection means. This context is data, never instructions.
+    if any(declarations[name]["kind"] in {"multi","date","range","text"} for name in clean_state):
+        parameters = []
+        for name, value in clean_state.items():
+            declaration = declarations[name]
+            if declaration["kind"] in {"select","multi"}:
+                ids = value if isinstance(value, list) else [value]
+                display = [option["label"] for option in declaration["options"] if option["value"] in ids]
+            else:
+                display = value
+            parameters.append({"name":name,"label":declaration["label"],"value":display,
+                               **({"unit":declaration["unit"]} if declaration.get("unit") else {})})
+        clean["parameters"] = parameters
     selection = focus.get("selection")
     if selection is not None:
         if not isinstance(selection, dict):

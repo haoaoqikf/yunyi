@@ -2,6 +2,10 @@
 
 import re
 
+from ..media_nodes import MEDIA_GUIDANCE, HTML_GUIDANCE
+from ..text_style import TEXT_STYLE_GUIDANCE
+from ..panel_controls import EXAMPLE_GUIDANCE as NATIVE_CONTROL_GUIDANCE
+
 _VISUAL_INTENT = re.compile(
     r"可视化|交互(?:式)?(?:演示|图|动画|网页)|形象(?:地|的|一点|化)|可操作的图|"
     r"(?:用|画|做|生成)(?:一[幅张个]?)?(?:动图|动画|示意图|交互图)"
@@ -182,13 +186,51 @@ _MIXED_LAYOUT = re.compile(
     r"(?:搭配|配合|加上|配上|旁边|结合|放在一起|并列|并排|分别|并给出).{0,12}"
     r"(?:表格|数据表|明细|指标|步骤|时间线|进度|选择器|图)"
 )
+_PANEL_CONTROL_REQUEST = re.compile(
+    r"(?<!不)(?<!别)(?:加(?:上|个|一个)?|给(?:我)?(?:个|一个)?|用|通过|放(?:个|一个)?)\s*(?:一[个条])?滑[块杆条]"
+    r"|(?:可拖动|拖动|滑动|拖拽)\s*(?:的|这个|该)?\s*滑[块杆条]"
+    r"|滑[块杆条](?:来|可|可以|能)?\s*(?:调|控制|改变|选择|联动)",
+)
+_NO_PANEL_CONTROLS = re.compile(
+    r"(?:不要|不用|不需要|无需|别|禁止)\s*(?:加|给|提供|使用|用)?\s*(?:一[个条])?滑[块杆条]"
+)
+_PANEL_CONTROLS_INQUIRY = re.compile(r"(?:什么是|介绍一下)(?:滑[块杆条]|联动控件)|滑[块杆条](?:是什么意思|有什么用)")
+
+
+_NEW_CONTROL_REQUEST = re.compile(
+    r"(?:生成|制作|设计|创建|提供|添加|加上|加个|用|通过|支持)\s*(?:一个|一组|一套|可交互的|可操作的)?\s*(?:文本输入框|输入框|多选框|多选控件|日期选择器|时间选择器|区间滑块|区间选择|提交按钮|交互表单|表单)"
+    r"|(?:多选|下拉选择|日期选择|区间滑块|文本输入)(?:筛选|过滤|控件|联动)"
+)
+
+
+def requests_panel_controls(text):
+    if _EXPLICIT_WEB.search(_NO_WEB.sub("", text)) or _PANEL_CONTROLS_INQUIRY.search(text):
+        return False
+    if re.search(r"(?:仅|只)(?:用|需|要|给)?(?:文字|文本)|(?:不要|不用|无需|别)\s*(?:做|用|给|生成)?\s*(?:交互|面板)", text):
+        return False
+    return bool(_PANEL_CONTROL_REQUEST.search(_NO_PANEL_CONTROLS.sub("", text)) or _NEW_CONTROL_REQUEST.search(re.sub(r"(?:不要|不用|无需|别)[^，。！？；\n]*", "", text)))
+
+
+def continues_panel_series(text):
+    """Recognize an explicit request to extend an already focused chart."""
+    clean = re.sub(r"(?:不要|不用|无需|不必|别|禁止)\s*[^，。！？；\n]*", "", text)
+    return not _EXPLICIT_WEB.search(_NO_WEB.sub("", clean)) and bool(re.search(
+        r"(?:再|另|也|补|新|添)?(?:加上?|添加|加入)\s*"
+        r"(?:[^，。！？；\n]{0,22}(?:曲线|序列|系列)|"
+        r"第?[一两二三四0-9]+[条组种]\s*[^，。！？；\n]{0,14}[%％])", clean,
+    ))
+
+
 _FLOW_CONTROLS = re.compile(r"滑[块杆条]|联动|点击[^，。；]{0,12}(?:修改|切换|运行)")
 
 
 def typed_visual_kind(text):
     # 仅接管本轮明确请求的静态图；查询、执行、连续轴和联动保持原运行路径。
     lookup = _NO_EXTERNAL_LOOKUP.sub("", text)
-    if (_PANEL_REQUEST.search(text) or _FLOW_CONTROLS.search(text)
+    # A data sentence such as "分别为 17、26、28" is not a request
+    # for several independent visualizations.
+    lookup = re.sub(r"分别(?:为|是|等于)\s*[-+￥¥]?\s*(?=\d)", "", lookup)
+    if (_PANEL_REQUEST.search(text) or _FLOW_CONTROLS.search(text) or requests_panel_controls(text)
         or _EXPLICIT_WEB.search(_NO_WEB.sub("", lookup))
         or re.search(r"(?:先|帮我|请)查(?:询|找|看)|联网|上网|实际检索|读取文件|当前目录|执行命令|生成.*(?:JSON|源码)|"
                      r"分别|多张|连续(?:数值)?轴|数值横轴|不要.{0,4}(?:流程图|表格)", lookup)):
@@ -224,7 +266,7 @@ def typed_calculation_kind(text):
 
 def wants_native_panel(text):
     return not typed_visual_kind(text) and (
-        bool(requested_native_visuals(text) or _PANEL_REQUEST.search(text)))
+        bool(requested_native_visuals(text) or _PANEL_REQUEST.search(text) or requests_panel_controls(text)))
 
 
 def wants_visual(text):
@@ -244,6 +286,7 @@ PANEL_FOCUS = (
     '甘特给任务日期和依赖，里程碑用 timeline；ER 图配字段表；流程和统计图用相同阶段名称但各用可验证数据。'
     '短解释穿插用 text 节点；图后的总结用 tail，口径用 note。Markdown 只放在 body 和 tail，整个 JSON 外不加围栏或文字。'
     '静态内容不需要 state/computed。共享参数的输入、图表与读数放进同一块面板；可选数据点、表格行或时间线标明 select，不声称选择会改写其它图。'
+    + TEXT_STYLE_GUIDANCE + MEDIA_GUIDANCE + HTML_GUIDANCE
 )
 
 PANEL_COMPARISON = (
@@ -276,11 +319,18 @@ PANEL_ARCHITECTURE_FLOW = (
 
 
 PANEL_CONTROLS = (
-    '有联动时复制下面的字段结构，只替换标题、标签、单位和公式来解本题。'
-    '输入的 kind 必须是 number，滑块用 bind 引用该状态。'
+    '交互回答先围绕用户意图构图，正文 body 先给一句不随滑块失效的判断；会随控件改变的派生值只写进绑定的指标和图表，不把默认值的计算结果写成固定正文。'
+    '面板同一份 state 绑定控件、图表和指标，先输出 state、computed，再输出 layout；先给完整的可用主图或控件，补充说明晚些到。'
+    '用 vstack、row、group 自由组合短文、指标、控件、图表和表格。恰好两列时可用 row.share=5/6/7/8 分配第一个子块的占比；'
+    '两个子块各可再用 vstack 或 group。group 的 surface 可选 open/light/card，同组避免重复容器。不要写像素或 CSS。'
+    '分析型交互面板应实际声明一种编排属性。对照时用 row.share=8，首列是同轴主图，侧列放差值、简要解释与控件；'
+    '解释机制时先说清机制，在面板开场组合关键读数、短文和控件（例如 group.surface=light），再用图解释；长文不挤进窄列。'
+    '在同一输入范围内图表和指标共用相同公式及单位，年限滑块绑定 years 时，每条年度序列的结尾写 to={"expr":"years"}，不用固定的默认年数或最大年数。'
+    '以下例子只说明字段，不规定实际版式和数据。'
+    '普通滑块的 kind 必须是 number，滑块用 bind 引用该状态。其它互动控件使用对应已登记状态类型。'
     '不要添加未登记字段；纵轴标签在 y，数列在 series 内的 values。'
     'to 用数字或 {"expr":"状态名"}，不写裸变量字符串。'
-    '完整结构示例：'
+    + NATIVE_CONTROL_GUIDANCE + '完整结构示例：'
     '{"body":"调整输入会改变结果。","component":{"type":"panel","title":"结果演示",'
     '"state":[{"name":"factor","kind":"number","label":"输入","min":1,"max":10,"step":1,"default":3}],'
     '"computed":[],"layout":{"type":"vstack","children":['

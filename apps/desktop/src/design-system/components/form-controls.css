@@ -53,3 +53,31 @@ input.ds-native-field[type="number"] { font-variant-numeric: tabular-nums; }
   .ds-native-field { border-color: ButtonText; }
   .ds-native-field:disabled { color: GrayText; border-color: GrayText; }
 }
+
+.ds-choice-trigger {
+  display: flex;
+  inline-size: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  text-align: start;
+  cursor: pointer;
+}
+.ds-choice-trigger > svg { flex: none; color: var(--muted); }
+.ds-choice-menu { min-inline-size: var(--radix-dropdown-menu-trigger-width); }
+.ds-choice-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-block-size: 34px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  font: var(--text-ui) var(--font-ui);
+  cursor: pointer;
+}
+.ds-choice-item[data-state="checked"] { color: var(--ink); font-weight: 600; }
+.ds-choice-item[data-highlighted] { background: var(--selected-surface); outline: 1px solid var(--line); outline-offset: -1px; }
+@media (forced-colors: active) {
+  .ds-choice-item[data-highlighted] { outline: 2px solid Highlight; }
+}

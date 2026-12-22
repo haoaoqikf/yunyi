@@ -5,7 +5,15 @@ async function workflowRecovery(page, {calls, holdResponse, request}) {
   page.setDefaultTimeout(18000);
   const editor = page.getByRole("textbox", { name: "消息", exact: true });
   const send = page.getByRole("button", {name:"发送",exact:true});
-  const attachments = page.locator('input[type=file][accept*="csv"]');
+  const attach = page.getByRole("button", {name:"添加图片或分析文件",exact:true});
+  async function chooseFiles(files, keyboard = false) {
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      keyboard ? attach.press("Enter") : attach.click(),
+    ]);
+    assert(chooser.isMultiple());
+    await chooser.setFiles(files);
+  }
   const connected = () => page.getByText("本地核心已连接", {exact:true}).waitFor();
   const ask = async (text) => { await editor.fill(text); await editor.press("Enter"); };
   await connected();
@@ -24,7 +32,7 @@ async function workflowRecovery(page, {calls, holdResponse, request}) {
   console.log("PASS 复合历史指令整句交付；纯历史仍走本地");
 
   await ask("请同时读取以下两个公开网址。\n甲：https://example.invalid/a\n乙：https://example.test/b");
-  const webOutcome = page.getByRole("button", {name:"核实 0 个来源，另 2 个网页未读到",exact:true});
+  const webOutcome = page.getByRole("button", {name:"未核实到来源，2 个网页未读到",exact:true});
   await webOutcome.waitFor();
   assert.equal(await page.getByText(/域名解析失败/).count(),0);
   await webOutcome.press("Enter");
@@ -35,9 +43,12 @@ async function workflowRecovery(page, {calls, holdResponse, request}) {
     name:"恢复验收.csv",mimeType:"text/csv",
     buffer:Buffer.from("地区,销售额\n华东,120\n华北,80\n华东,150\n"),
   };
-  await attachments.setInputFiles([csv]);
-  await page.getByRole("button",{name:"移除 恢复验收.csv",exact:true}).waitFor();
   await editor.fill("分析这份销售数据");
+  await chooseFiles([]);
+  assert.equal(await editor.inputValue(),"分析这份销售数据");
+  assert.equal(await page.locator(".attachment-draft").count(),0);
+  await chooseFiles([csv]);
+  await page.getByRole("button",{name:"移除 恢复验收.csv",exact:true}).waitFor();
   await page.reload();
   await connected();
   const reminder=page.getByRole("button",{name:"移除待重新选择的 恢复验收.csv",exact:true});
@@ -49,7 +60,7 @@ async function workflowRecovery(page, {calls, holdResponse, request}) {
   assert.equal(calls.filter(call=>call.method==="chat.send").length,sentCount);
   const metadata=await page.evaluate(()=>sessionStorage.getItem("yunyi:composer-attachment-names"));
   assert.deepEqual(JSON.parse(metadata), [{kind:"analysis",name:csv.name,size:csv.buffer.length}]);
-  await attachments.setInputFiles([csv]);
+  await chooseFiles([csv], true);
   await page.getByRole("button",{name:"移除 恢复验收.csv",exact:true}).waitFor();
   assert.equal(await reminder.count(),0);
   assert.equal(await send.isEnabled(),true);
@@ -66,14 +77,14 @@ async function workflowRecovery(page, {calls, holdResponse, request}) {
   assert.deepEqual(await editor.evaluate(el => [el.selectionStart, el.selectionEnd]),[2,5]);
   assert.equal(await send.isEnabled(),true);
   assert.equal(await editor.inputValue(),"分析这份销售数据");
-  await attachments.setInputFiles([csv]);
+  await chooseFiles([csv]);
   const attached = page.getByRole("button",{name:"移除 恢复验收.csv",exact:true});
   await attached.press("Space");
   await attached.waitFor({state:"detached"});
   assert(await editor.evaluate(el=>el===document.activeElement), "用空格移除实际附件后可继续编辑");
   assert.equal(await editor.inputValue(),"分析这份销售数据");
   assert.equal(calls.filter(call=>call.method==="chat.send").length,beforeRemove);
-  await attachments.setInputFiles([csv]);
+  await chooseFiles([csv]);
   await attached.waitFor();
   await editor.press("Enter");
   const ws=page.getByRole("region",{name:"数据分析工作空间"});

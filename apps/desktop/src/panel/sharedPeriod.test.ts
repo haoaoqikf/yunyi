@@ -45,5 +45,9 @@ describe("只调整多图季度视图", () => {
     expect(quarterRangeCommand("只看最近四季，再把报表发给我")).toBeUndefined();
     expect(canFilterQuarters([chart("a",[1,2,3]), chart("b",[4,5,6], [...periods].reverse())], ["a","b","c"])).toBe(false);
     expect(canFilterQuarters([chart("a",[1,2,3]), chart("b",[4,5,6])], ["a","b"])).toBe(false);
+    const duplicate = chart("a",[1,2,3]);
+    expect(canFilterQuarters([duplicate,duplicate,chart("b",[4,5,6])],["a","b","c"])).toBe(false);
+    const mixed = chart("不同轴",[1,2,3],["2023","2024Q3","2024Q4"]);
+    expect(cropChartQuarters(mixed,2)).toBe(mixed);
   });
 });

@@ -45,6 +45,44 @@ async function discovery(page, { calls, request, restart, events, deliverDiscove
   assert.equal(await page.getByRole("button", { name: "值得看看", exact: true }).count(), 0, "彻底移除旧入口");
   await noPanel();
 
+  const originalViewport = page.viewportSize();
+  await page.setViewportSize({width:1024,height:640});
+  const emptyList = page.getByRole("region",{name:"发现列表",exact:true});
+  const emptyHeading = emptyList.getByRole("heading",{name:"发现",exact:true});
+  const beforeEmpty = writes();
+  for (const colorScheme of ["light","dark"]) {
+    await page.emulateMedia({colorScheme});
+    await box.fill("打开发现");
+    await box.press("Enter");
+    await emptyHeading.waitFor();
+    assert.equal(await emptyList.getByRole("status").textContent(), "暂无新发现");
+    const appearance = await emptyHeading.evaluate(el=>{
+      const style = getComputedStyle(el);
+      const status = el.parentElement.querySelector("[role=status]");
+      const title = el.getBoundingClientRect();
+      return {
+        focused: el===document.activeElement,
+        width:title.width, parentWidth:el.parentElement.clientWidth,
+        size:parseFloat(style.fontSize), radius:parseFloat(style.borderTopLeftRadius),
+        outline: parseFloat(style.outlineWidth), outlineStyle:style.outlineStyle,
+        gap:status.getBoundingClientRect().top-title.bottom,
+        statusSize:parseFloat(getComputedStyle(status).fontSize),
+      };
+    });
+    assert(appearance.focused && appearance.width < appearance.parentWidth / 2 &&
+      appearance.outline >= 2 && appearance.outlineStyle === "solid" && appearance.radius >= 6,
+      "空发现保留圆角且收窄的可见标题焦点：" + JSON.stringify(appearance));
+    assert(appearance.size >= 24 && appearance.statusSize >= 16 && appearance.gap >= 8,
+      "空发现保留页面标题层级与说明留白：" + JSON.stringify(appearance));
+    await page.keyboard.press("Escape");
+    await emptyList.waitFor({state:"detached"});
+    assert(await box.evaluate(el=>el===document.activeElement),"退出空发现回到原输入");
+  }
+  assert.equal(writes(),beforeEmpty,"打开或退出空发现不提交模型请求");
+  console.log("PASS 1024×640 明暗空发现：标题层级、圆角焦点与键盘返回");
+  await page.emulateMedia({colorScheme:null});
+  if (originalViewport) await page.setViewportSize(originalViewport);
+
   await send("帮我分析浏览器 CSS 兼容性，我在做一个交互网页。", "可以从 CSS 属性、浏览器版本和回退样式三方面检查。");
   const change = await wait(async () => (await items()).find(item => item.kind === "change" && item.title === headline));
   assert.match(change.source.url, /^https:\/\/(?:example|other)\.test\/css-compat$/);
@@ -296,7 +334,7 @@ async function discovery(page, { calls, request, restart, events, deliverDiscove
   await box.press("Enter");
   await history.waitFor();
   await box.fill(novel.draft);
-  const file = page.getByRole("button", { name: /discovery-check\.html/ });
+  const file = history.getByRole("button", {name:"打开预览：discovery-check",exact:true});
   assert.equal(await page.locator("aside.resource-panel:not([hidden])").count(), 0, "推荐不主动展开新内容");
   await file.click();
   const preview = page.getByRole("complementary", { name: /discovery-check\.html 资源面板/ });

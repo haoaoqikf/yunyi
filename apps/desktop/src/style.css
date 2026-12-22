@@ -2,6 +2,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "./design-system/tokens.css";
+@import "./design-system/content-typography.css";
 @import "./design-system/components/controls.css";
 @import "./design-system/components/surfaces.css";
 @import "./design-system/charts/trend.css";
@@ -1010,19 +1011,35 @@ fieldset p.setting-hint {
 .settings-editor label:not(.ds-check-field) { display: block; margin-block: var(--space-2); }
 .settings-editor .ds-check-field { margin-block: var(--space-2); }
 .settings-editor input:not([type="checkbox"]), .settings-editor select { width: 100%; }
-.settings-editor .settings-field-error { display: block; margin-top: var(--space-1); color: var(--warning);
-  font: var(--text-secondary) var(--font-ui); overflow-wrap: anywhere; }
+.settings-preset { display: grid; gap: var(--space-1); margin-block: var(--space-2); font: var(--text-ui) var(--font-ui); }
+.settings-field-hint { display: block; margin-top: var(--space-1); color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.settings-editor .settings-field-error {
+  display: block;
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--warning) 25%, var(--line));
+  border-radius: var(--radius-1);
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
+  color: var(--ink);
+  font: var(--text-secondary) var(--font-ui);
+  overflow-wrap: anywhere;
+}
 .settings-editor input[aria-invalid="true"] { border-color: var(--warning); }
 .settings-editor details { border-block: 1px solid var(--line); padding-block: var(--space-2); }
 .settings-model {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
   align-items: start;
   gap: 0 var(--space-3);
   padding-block-end: var(--space-2);
   border-block-end: 1px solid var(--line);
 }
-.settings-model label:first-child { grid-column: 1 / -1; }
+.settings-model :is(.settings-model-id, .settings-model-context) { grid-column: 1 / -1; min-inline-size: 0; }
+.settings-model-context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(72px, 24%);
+  column-gap: var(--space-3);
+}
 .settings-editor > form > .settings-actions {
   margin-block-start: var(--space-3);
   padding-block-start: var(--space-3);
@@ -1420,6 +1437,18 @@ th button {
 .panel-row > :is(.panel-chart, .panel-table),
 .panel-row > :has(.panel-chart, .panel-table) {
   flex: 2 1 min(100%, var(--panel-visual-min));
+}
+/* The same DOM order is used at all widths. Reserve both tracks once the
+   model declares a split, even while the second branch is still streaming. */
+.panel[data-panel-composition] { container: panel-composition / inline-size; }
+.panel-row[data-panel-share] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@container panel-composition (min-width: 52rem) {
+  :is([data-panel-composition-pending] .panel-row[data-panel-share], .panel-row[data-panel-share]:has(> :nth-child(2))):not(:has(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"], .table-scroll[data-prose])) {
+    grid-template-columns: minmax(0, var(--panel-first)) minmax(0, var(--panel-second));
+  }
 }
 .panel-grid {
   --panel-cell-min: var(--panel-control-min);
@@ -2336,23 +2365,41 @@ tr.selectable:focus-visible {
 .reply-result[data-card-rail] :is(.reply-section-figures[data-figure-layout="reading"], .reply-section-figures[data-figure-layout="wide"]) {
   padding: var(--figure-inset);
 }
+/* Surface changes paint only; titles, padding and reading order stay put. */
+.thread .panel-group[data-panel-surface] {
+  position: relative;
+  isolation: isolate;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: var(--figure-inset);
+}
+.panel-group[data-panel-surface]:not([data-panel-surface="open"])::before {
+  position: absolute;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+  z-index: -1;
+  border-radius: var(--figure-radius);
+}
+.panel-group[data-panel-surface="light"]::before {
+  background: color-mix(in srgb, var(--figure-surface) 27%, transparent);
+  box-shadow: inset 0 0 0 1px var(--group-divider);
+}
+.panel-group[data-panel-surface="card"]::before {
+  background: var(--figure-material);
+  box-shadow: inset 0 0 0 1px var(--figure-line), inset 0 1px var(--figure-edge), var(--figure-shadow);
+}
+@media (forced-colors: active) {
+  .panel-group[data-panel-surface]:not([data-panel-surface="open"])::before { outline: 1px solid CanvasText; }
+}
 .reply-section-figures[data-adaptive="grid"] > .reply-chart-slot {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
 .reply-section-figures[data-adaptive="grid"] > .reply-chart-slot:is([data-compound-slot], [data-dense-plot], [data-figure-reordered]) {
   grid-column: 1 / -1;
-}
-@container result-rail (min-width: 52.5rem) {
-  .reply-section-figures[data-adaptive="grid"] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@container result-rail (min-width: 75rem) {
-  /* Keep four peers in two equal rows. A dense plot always starts its own row. */
-  .reply-section-figures[data-adaptive="grid"]:has(> .reply-chart-slot:nth-of-type(3)):not(:has(> .reply-chart-slot:nth-of-type(3n + 1):last-of-type)) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
 }
 /* Percentages are resolved against the report rail, even inside a split preview.
    Full-width children stay in logical DOM order. No visual-only reordering. */
@@ -2403,6 +2450,9 @@ tr.selectable:focus-visible {
   overflow-wrap: anywhere;
 }
 .reply-figure-context p { margin: 0; }
+.reply-shared-legend-wrap { display: flex; gap: var(--space-2) var(--space-4); align-items: center; flex-wrap: wrap; }
+.reply-shared-legend-wrap label { display: inline-flex; align-items: center; gap: var(--space-2); }
+.reply-shared-legend li[data-filtered] { text-decoration: line-through; }
 .reply-shared-legend { margin: 0 0 0 auto; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); list-style: none; }
 .reply-shared-legend li { display: inline-flex; align-items: center; gap: var(--space-2); }
 .reply-shared-legend li > span { inline-size: 10px; block-size: 9px; border-radius: 2px; outline: 1px solid var(--control-line); }
@@ -2437,15 +2487,50 @@ tr.selectable:focus-visible {
 .reply-result[data-card-rail] .reply-section-figures[data-figure-edited][data-figure-layout="reading"] {
   max-inline-size: var(--content-width);
 }
-@container result-rail (min-width: 56rem) {
-  .reply-section-figures[data-feature] {
-    grid-template-columns: minmax(0, var(--secondary-span, 2fr)) minmax(0, var(--primary-span, 3fr));
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-feature]:not(:has(> [data-dense-plot])) {
+    grid-template-columns: minmax(0, var(--primary-span, 3fr)) minmax(0, var(--secondary-span, 2fr));
     gap: var(--space-6);
   }
+  .reply-section-figures[data-feature]:not(:has(> [data-dense-plot])) > .reply-chart-slot {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .reply-section-figures[data-feature]:not(:has(> [data-dense-plot])) > .reply-card-narration {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .reply-section-figures[data-feature]:has(> .reply-chart-slot .panel-diagram) {
+    align-items: start;
+  }
+  .reply-section-figures[data-feature]:has(> .reply-chart-slot .panel-diagram) > .reply-card-narration {
+    padding-block-start: var(--space-2);
+  }
+  .reply-section-figures[data-feature] .flow-viewport {
+    max-block-size: min(68vh, max(170px, calc(var(--focus-viewport-height, 100vh) - 194px)), 660px);
+  }
+  .reply-section-figures[data-feature] > .reply-figure-context { grid-row: 2; }
   .reply-section-figures .reply-chart-slot:not([data-compound-slot]) {
     --chart-height: 260px;
     --common-chart-max-height: 190px;
   }
+}
+/* A wide window can still contain a narrow card. Give long-label bars
+   and their explanation enough space before putting them side-by-side. */
+.reply-section-figures[data-feature]:has(> [data-long-bar-labels]:not([data-dense-plot])) {
+  display: flex;
+  flex-wrap: wrap;
+}
+.reply-section-figures[data-feature]:has(> [data-long-bar-labels]:not([data-dense-plot])) > .reply-card-narration {
+  flex: 1 1 15rem;
+  min-inline-size: min(15rem, 100%);
+}
+.reply-section-figures[data-feature] > [data-long-bar-labels]:not([data-dense-plot]) {
+  flex: 2 1 23rem;
+  min-inline-size: min(23rem, 100%);
+}
+.reply-section-figures[data-feature]:has(> [data-long-bar-labels]:not([data-dense-plot])) > .reply-figure-context {
+  flex: 1 0 100%;
 }
 @media (forced-colors: active) {
   .reply-section-figures { border-color: GrayText; }
@@ -2464,3 +2549,718 @@ tr.selectable:focus-visible {
 .acp-controls > span { color: var(--muted); }
 
 .acp-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* One 12-column document rail for opening, evidence and follow-up reading.
+   Surface paint is a pseudoelement only: no mode alters inset or track math. */
+.reply-result[data-answer-document] {
+  --answer-inset: var(--figure-inset);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(12,minmax(0,1fr));
+  align-items: start;
+  padding-block: var(--space-2);
+}
+.reply-result[data-answer-document] .reply-section-figures[data-answer-surface] {
+  position: relative;
+  isolation: isolate;
+}
+.reply-result[data-answer-document] [data-answer-surface]:is([data-answer-surface="light"],[data-answer-surface="card"])::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--figure-radius);
+  content: "";
+}
+.reply-result[data-answer-document] [data-answer-surface="light"]::before {
+  background: var(--answer-light-material);
+  box-shadow: inset 0 0 0 1px var(--group-divider);
+}
+.reply-result[data-answer-document] [data-answer-surface="card"]::before {
+  background: var(--answer-card-material);
+  box-shadow: inset 0 0 0 1px var(--answer-card-line), inset 0 1px var(--figure-edge), var(--figure-shadow);
+}
+.reply-result[data-answer-document] > * {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+.reply-result[data-answer-document] > :is(.body,.reply-spatial-brief) {
+  inline-size: 100%;
+  margin-inline: 0;
+  max-inline-size: var(--content-width);
+  padding-inline: calc(var(--answer-inset) + 1px);
+}
+.reply-result[data-answer-document] > .reply-spatial-brief .body.markdown > :is(h1,h2,h3,p) {
+  margin-inline: 0;
+  text-align: start;
+}
+.thread > article[data-result="answer"] > .reply-result[data-answer-document] > .reply-section-figures[data-adaptive] {
+  inline-size: 100%;
+  margin-inline: 0;
+}
+.reply-result[data-answer-document] > .reply-section-figures[data-adaptive="single"] {
+  max-inline-size: var(--single-figure-width);
+}
+.reply-result[data-answer-document] .reply-section-figures[data-answer-surface]:not([data-figure-layout="composition"]) {
+  padding-inline: var(--answer-inset);
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.reply-result[data-answer-document] .panel[data-card-subject] .figure-heading {
+  padding-inline-start: 0;
+}
+.reply-result[data-answer-document] > .reply-section-figures[data-figure-layout="composition"] .panel[data-card-subject] {
+  padding-inline: var(--answer-inset);
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.reply-result[data-answer-document] > .reply-section-figures[data-figure-layout="composition"] > [data-composition-reading] {
+  padding-inline: calc(var(--answer-inset) + 1px);
+}
+/* A sole compact group and its prose can share one reading-sized document;
+   paired and multi-figure documents continue to use the full evidence rail. */
+.reply-result[data-answer-document]:has(> [data-diagram-narration="compact"]):not(:has(> .reply-section-figures:not([data-diagram-narration="compact"]), > .reply-supplement)) {
+  --report-width: min(var(--figure-available), calc(var(--content-width) + 2 * var(--answer-inset)));
+}
+.reply-result[data-answer-document] > .reply-section-figures[data-diagram-narration="compact"] {
+  max-inline-size: 39rem;
+  align-items: start;
+}
+.reply-section-figures[data-diagram-narration="compact"] > .reply-card-narration {
+  padding-block: 0 var(--space-3);
+  border-block-end: 1px solid var(--group-divider);
+}
+.reply-section-figures[data-diagram-narration="compact"] .flow-canvas { margin-inline-start: 0; }
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-feature][data-diagram-narration="compact"] {
+    grid-template-columns: minmax(0,1fr);
+  }
+  .reply-section-figures[data-feature][data-diagram-narration="compact"] > :is(.reply-chart-slot,.reply-card-narration,.reply-figure-context) {
+    grid-column: 1; grid-row: auto;
+  }
+  .reply-section-figures[data-feature][data-diagram-narration="slim"] {
+    grid-template-columns: minmax(min(18rem,45%),1fr) minmax(0,2fr);
+  }
+}
+@media (forced-colors: active) {
+  .reply-result[data-answer-document] [data-answer-surface="card"]::before { outline: 1px solid CanvasText; }
+}
+
+.reply-answer-hero {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: var(--space-4);
+  padding-inline: calc(var(--answer-inset) + 1px);
+}
+.reply-answer-hero-text { min-inline-size: 0; max-inline-size: var(--text-content-measure); }
+.reply-answer-hero-text > .body { margin-inline: 0; }
+.reply-answer-kpis {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: var(--space-3); min-inline-size: 0; margin-block: var(--space-2) 0;
+}
+.reply-answer-kpis > div { min-inline-size: 0; padding: var(--space-2); border-block-start: 1px solid var(--group-divider); overflow-wrap: anywhere; }
+.reply-answer-kpis dt { color: var(--ink); }
+.reply-answer-kpis dd { margin: 0; color: var(--muted); }
+.reply-answer-kpis dd:first-of-type { font-size: 1.4rem; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+@container result-rail (min-width: 53rem) {
+  .reply-answer-hero[data-answer-hero-kpis] { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: var(--space-5); }
+  .reply-section-figures[data-layout-skeleton="comparison"]:has(.reply-figure-insight) .reply-figure-insight { min-block-size: 3lh; }
+}
+
+/* A semantic canvas keeps the conclusion and its evidence in the first scene. */
+.reply-spatial-brief { margin-block: var(--space-5) var(--space-4); }
+.reply-spatial-brief .body.markdown > :is(h1,h2,h3,p) {
+  max-inline-size: min(var(--text-content-measure), 40ic);
+  margin-inline: auto;
+}
+.reply-spatial-brief .body.markdown > :is(h1,h2,h3) { text-align: center; }
+.reply-spatial-brief .body.markdown > p { font: var(--text-content-long) var(--font-ui); color: var(--content-prose); }
+.reply-section-figures[data-figure-layout="canvas"] > .reply-chart-slot { display: grid; min-inline-size: 0; }
+.reply-section-figures[data-figure-layout="canvas"] > :not(.reply-chart-slot),
+.reply-section-figures[data-figure-layout="canvas"] > [data-dense-plot] { grid-column: 1 / -1; }
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-figure-layout="canvas"] { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .reply-section-figures[data-figure-layout="canvas"] > .reply-chart-slot:first-of-type { grid-column: 1 / -1; }
+}
+@container result-rail (min-width: 70rem) {
+  .reply-section-figures[data-figure-layout="canvas"] { grid-template-columns: minmax(0,var(--first-evidence,1fr)) minmax(0,var(--second-evidence,1fr)) minmax(0,var(--third-evidence,1fr)); }
+  .reply-section-figures[data-figure-layout="canvas"] > .reply-chart-slot:first-of-type:not([data-dense-plot]) { grid-column: auto; }
+}
+@container result-rail (min-width: 86rem) {
+  .reply-section-figures[data-figure-layout="canvas"]:has(> .reply-chart-slot:nth-of-type(1)[data-spatial-focus]) { --first-evidence: 1.45fr; }
+  .reply-section-figures[data-figure-layout="canvas"]:has(> .reply-chart-slot:nth-of-type(2)[data-spatial-focus]) { --second-evidence: 1.45fr; }
+  .reply-section-figures[data-figure-layout="canvas"]:has(> .reply-chart-slot:nth-of-type(3)[data-spatial-focus]) { --third-evidence: 1.45fr; }
+}
+.reply-section-figures[data-figure-layout="canvas"] > [data-spatial-focus] .panel[data-card-subject] {
+  border-color: var(--accent);
+}
+
+/* The model owns row/column placement and logical order. Small render targets
+   use the declared reading order when the two-dimensional scene is unsafe. */
+.reply-section-figures[data-figure-layout="composition"] > .reply-chart-slot { min-inline-size: 0; display: grid; }
+.reply-section-figures[data-figure-layout="composition"] > [data-composition-reading] {
+  min-inline-size: 0;
+  align-self: center;
+  padding: var(--space-3) var(--space-4);
+  overflow-wrap: anywhere;
+}
+.reply-section-figures[data-figure-layout="composition"] > [data-composition-reading="card"] {
+  border-radius: var(--figure-radius);
+  border: 1px solid var(--figure-line);
+  background: var(--figure-material);
+  box-shadow: var(--figure-shadow);
+}
+@container result-rail (min-width: 62rem) {
+  .reply-section-figures[data-figure-layout="composition"]:where(:not([data-figure-companion="caption"])):not(:has(> [data-composition-tight])) {
+    grid-template-columns: repeat(12,minmax(0,1fr));
+    grid-auto-rows: minmax(var(--space-7), auto);
+  }
+  .reply-section-figures[data-figure-layout="composition"]:where(:not([data-figure-companion="caption"])):not(:has(> [data-composition-tight])) > * {
+    grid-column: var(--composition-column);
+    grid-row: var(--composition-row);
+  }
+}
+
+.reply-section-figures[data-layout-skeleton="focus"] > [data-composition-reading],
+.reply-section-figures[data-layout-skeleton="evidence"] > [data-composition-reading] {
+  align-self: start;
+}
+.reply-section-figures[data-layout-skeleton="evidence"] > [data-composition-reading] > .body {
+  width: 100%;
+  margin-inline: 0;
+}
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-figure-layout="composition"]:where(:not([data-figure-companion="caption"])):is([data-layout-skeleton="focus"],[data-layout-skeleton="comparison"],[data-layout-skeleton="evidence"]):not(:has(> [data-composition-tight])) {
+    grid-template-columns: repeat(12,minmax(0,1fr));
+  }
+  .reply-section-figures[data-figure-layout="composition"]:where(:not([data-figure-companion="caption"])):is([data-layout-skeleton="focus"],[data-layout-skeleton="comparison"],[data-layout-skeleton="evidence"]):not(:has(> [data-composition-tight])) > * {
+    grid-column: var(--composition-column);
+    grid-row: var(--composition-row);
+  }
+}
+
+/* Focus uses the measured content-to-composer budget. Grid cells and portal
+   keys remain stable: a complete supporting graph is reflowed, never replaced. */
+.focus-evidence-value { display: none; }
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) {
+    align-items: start;
+    grid-template-rows: max-content minmax(0, 1fr);
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="main"] {
+    grid-row: 1 / span 2;
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="main"] .panel-chart {
+    --chart-height: var(--focus-main-plot, 300px);
+    --common-chart-max-height: var(--chart-height);
+    inline-size: 100%;
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="support"] .panel-chart {
+    --chart-height: 208px;
+    --common-chart-max-height: 172px;
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role] .annual-chart .plot {
+    height: var(--chart-height);
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="later"] {
+    grid-column: 1 / span 8;
+    grid-row: 3;
+  }
+  .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="later"] .panel-chart {
+    inline-size: min(100%, 760px);
+    margin-inline-start: 0;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="support"] {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="later"] {
+    grid-column: 7 / span 6;
+    grid-row: 3;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:has(> [data-focus-role="later"]):not(:has(> [data-composition-tight])) > [data-focus-role="support"] {
+    grid-column: 1 / span 6;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) > [data-focus-role="support"] .panel-chart {
+    inline-size: min(100%, 760px);
+    margin-inline-start: 0;
+  }
+  .thread[data-focus-budget="compact"] .reply-section-figures[data-viewport-focus]:not(:has(> [data-composition-tight])) .focus-evidence-value {
+    display: grid;
+    gap: var(--space-1);
+    margin: var(--space-3) 0 0;
+    color: var(--content-prose);
+  }
+  .focus-evidence-value > strong {
+    color: var(--ink);
+    font-size: 1.35rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Editorial report: the conclusion reads as an opening, the focal chart and
+   its interpretation share one surface, and secondary evidence stays light. */
+.reply-answer-hero[data-answer-editorial] {
+  align-items: start;
+  padding-block: var(--space-2) var(--space-3);
+}
+.reply-answer-hero[data-answer-editorial] .reply-answer-hero-text {
+  max-inline-size: min(100%, 52rem);
+}
+.reply-answer-hero[data-answer-editorial] .body > :first-child:is(h1,h2) {
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: clamp(1.3rem, 1rem + .6vi, 1.85rem);
+  font-weight: 650;
+  line-height: 1.38;
+  margin-block: 0;
+  text-wrap: balance;
+}
+.reply-editorial-evidence {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+.reply-editorial-evidence > .reply-section-figures {
+  align-items: start;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0,1fr);
+}
+.reply-editorial-primary > [data-composition-reading] {
+  padding: var(--answer-inset);
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.reply-editorial-primary > .reply-chart-slot .panel[data-card-subject],
+.reply-editorial-support > .reply-chart-slot .panel[data-card-subject] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.reply-editorial-primary .reply-chart-slot .panel-chart {
+  inline-size: 100%;
+  margin-inline: 0;
+}
+.reply-editorial-support .reply-chart-slot {
+  border-block-start: 1px solid var(--group-divider);
+}
+.reply-section-figures .reply-chart-slot[data-low-density-plot] .panel-chart {
+  --chart-height: 180px;
+  --common-chart-max-height: 168px;
+}
+.reply-section-figures .reply-chart-slot[data-low-density-plot][data-focus-role="main"] .panel-chart {
+  --chart-height: 215px;
+  --common-chart-max-height: 200px;
+}
+.reply-chart-slot[data-low-density-plot] .annual-chart .plot { height: var(--chart-height); }
+.reply-editorial-analysis {
+  position: relative;
+  isolation: isolate;
+  inline-size: min(100%, calc(var(--text-content-measure) + 2 * var(--answer-inset)));
+  padding: var(--answer-inset);
+}
+.reply-editorial-analysis > .body {
+  margin-inline: 0;
+  inline-size: 100%;
+  max-inline-size: var(--text-content-measure);
+}
+@container result-rail (min-width: 53rem) {
+  .reply-editorial-evidence > .reply-editorial-primary:not(:has(> [data-composition-tight], > [data-long-bar-labels])) {
+    grid-template-columns: minmax(0,var(--editorial-graph-share,7fr)) minmax(0,var(--editorial-note-share,5fr));
+    gap: var(--space-4);
+  }
+  .reply-editorial-primary:not(:has(> [data-composition-tight], > [data-long-bar-labels])) > [data-focus-role="main"] { grid-area: 1 / 1; }
+  .reply-editorial-primary:not(:has(> [data-composition-tight], > [data-long-bar-labels])) > [data-composition-reading] {
+    grid-area: 1 / 2;
+    margin-block: var(--space-3);
+    border-inline-start: 1px solid var(--group-divider);
+  }
+  .reply-editorial-evidence > .reply-editorial-later:not(:has(> [data-composition-tight], > [data-long-bar-labels])) {
+    grid-column: 1 / -1;
+    inline-size: min(100%, 46rem);
+  }
+}
+@container result-rail (min-width: 78rem) {
+  .reply-editorial-evidence:has(> [data-answer-secondary-evidence]):not(:has([data-composition-tight], [data-long-bar-labels])) {
+    grid-template-columns: minmax(0, 2.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+.thread[data-focus-budget="compact"] .reply-editorial-primary .focus-evidence-value {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  color: var(--content-prose);
+}
+.thread[data-focus-budget="compact"] .reply-editorial-primary .focus-evidence-value > strong {
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+}
+@container result-rail (min-width: 78rem) {
+  .thread[data-focus-budget="compact"] .reply-editorial-evidence {
+    grid-template-columns: minmax(0,1fr);
+  }
+}
+.reply-result[data-answer-document] .reply-editorial-evidence > .reply-editorial-primary[data-answer-surface] {
+  padding-inline: 0;
+}
+.reply-editorial-evidence .reply-chart-slot .panel[data-card-subject] {
+  padding-inline: var(--answer-inset);
+}
+
+/* A region may need to spend width on axis labels or dense evidence. Keep its
+   authored order, roles and surfaces; only switch the group's track geometry. */
+.reply-section-figures[data-answer-region="evidence"][data-figure-layout="composition"]:has(> [data-long-bar-labels], > [data-composition-tight]) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: auto;
+}
+.reply-section-figures[data-answer-region="evidence"][data-figure-layout="composition"]:has(> [data-long-bar-labels], > [data-composition-tight]) > * {
+  grid-column: 1;
+  grid-row: auto;
+}
+
+/* One answer rail, with space driven by the amount of related reading. */
+.reply-section-figures[data-figure-companion="commentary"] > .reply-card-narration {
+  align-content: start;
+  gap: var(--space-3);
+}
+.reply-section-figures[data-figure-companion="commentary"] > .reply-card-narration > .reply-card-takeaway {
+  font: var(--text-content-weight) clamp(1.125rem, 1.8cqi, 1.5rem)/1.38 var(--font-ui);
+  text-wrap: pretty;
+}
+.reply-card-points {
+  display: grid;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  margin: 0;
+}
+.reply-card-point {
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--group-divider);
+}
+.reply-card-point dt { color: var(--ink); font-weight: var(--text-content-weight); }
+.reply-card-point dd {
+  margin: var(--space-1) 0 0;
+  color: var(--content-prose);
+  font: var(--text-content-long) var(--font-ui);
+}
+.reply-section-figures[data-feature][data-figure-companion="caption"] > .reply-card-narration {
+  padding-block-end: var(--space-2);
+}
+@container result-rail (min-width: 53rem) {
+  .reply-section-figures[data-feature][data-figure-companion="caption"] {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    align-items: start;
+    gap: var(--space-3);
+  }
+  .reply-section-figures[data-feature][data-figure-companion="caption"] > :is(.reply-chart-slot,.reply-card-narration,.reply-figure-context) {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .reply-section-figures[data-feature][data-figure-companion="commentary"]:not(:has(> [data-dense-plot])) {
+    align-items: start;
+  }
+}
+.reply-editorial-analysis[data-analysis-layout] {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.reply-editorial-analysis[data-analysis-layout="cards"] { padding: 0; }
+.reply-analysis-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: var(--space-4);
+  align-items: stretch;
+}
+.reply-analysis-card {
+  position: relative;
+  isolation: isolate;
+  min-inline-size: 0;
+}
+.reply-editorial-analysis[data-analysis-layout="cards"] .reply-analysis-card { padding: var(--answer-inset); }
+.reply-analysis-card > .body, .reply-analysis-heading > .body {
+  margin: 0;
+  inline-size: 100%;
+  max-inline-size: var(--text-content-measure);
+}
+.reply-editorial-analysis[data-analysis-layout="cards"] > .reply-analysis-heading {
+  margin-block-end: var(--space-3);
+  padding-inline: var(--answer-inset);
+}
+.reply-editorial-analysis[data-analysis-layout="shared"] .reply-analysis-heading {
+  margin-block-end: var(--space-3);
+}
+@container result-rail (min-width: 52rem) {
+  .reply-editorial-analysis[data-analysis-layout="shared"] .reply-analysis-card + .reply-analysis-card {
+    padding-inline-start: var(--space-3);
+    border-inline-start: 1px solid var(--group-divider);
+  }
+}
+.reply-section-figures[data-figure-layout="composition"][data-figure-companion="caption"] {
+  grid-template-columns: minmax(0,1fr);
+  grid-auto-rows: auto;
+}
+.reply-section-figures[data-figure-layout="composition"][data-figure-companion="caption"] > * {
+  grid-column: 1;
+  grid-row: auto;
+}
+.reply-section-figures[data-figure-companion="commentary"] > [data-composition-reading] > .reply-card-narration {
+  gap: var(--space-3);
+}
+/* With no wider companion analysis, a modest diagram and its caption can
+   share a tighter canvas. Keep the full rail for dense diagrams and grouped
+   analysis so the document never gains an arbitrary second alignment edge. */
+.reply-result[data-answer-document]:not(:has(> [data-analysis-layout]))
+  > .reply-section-figures[data-figure-companion="caption"]:not([data-diagram-narration="compact"]):has(> .reply-chart-slot:not([data-dense-plot]) .panel-diagram) {
+  max-inline-size: 60rem;
+}
+/* Vertical flow nodes are capped by the renderer. Reserve the staged lane
+   width (263px per lane + padding) and a readable narration track only
+   where both fit. Other dense/sideways diagrams keep their own row. */
+@container result-rail (min-width: 69rem) {
+  .reply-section-figures[data-feature][data-figure-companion="commentary"][data-flow-companion-lanes]:not([data-flow-companion-lanes="3"]) {
+    grid-template-columns: minmax(35rem, 8fr) minmax(17rem, 4fr);
+    gap: var(--space-4);
+  }
+  .reply-section-figures[data-feature][data-figure-companion="commentary"][data-flow-companion-lanes]:not([data-flow-companion-lanes="3"]) > .reply-chart-slot {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .reply-section-figures[data-feature][data-figure-companion="commentary"][data-flow-companion-lanes]:not([data-flow-companion-lanes="3"]) > .reply-card-narration {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@container result-rail (min-width: 76rem) {
+  .reply-section-figures[data-feature][data-figure-companion="commentary"][data-flow-companion-lanes="3"] {
+    grid-template-columns: minmax(51rem, 8fr) minmax(17rem, 4fr);
+    gap: var(--space-4);
+  }
+  .reply-section-figures[data-feature][data-figure-companion="commentary"][data-flow-companion-lanes="3"] > .reply-chart-slot {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .reply-section-figures[data-feature][data-figure-companion="commentary"][data-flow-companion-lanes="3"] > .reply-card-narration {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+/* Page regions use the same material and width as verified report evidence.
+   Row-major grid deliberately leaves the last row in reading order. */
+.reply-result[data-answer-page]:not([data-page-document]) {
+  --answer-page-gap: var(--space-4);
+  --answer-page-inset: var(--figure-inset);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.reply-result[data-answer-page]:not([data-page-document]) > :is(.body,.reply-page-region) {
+  grid-column: 1 / -1;
+}
+.reply-result[data-answer-page]:not([data-page-document]) > .body {
+  margin-inline-start: 0;
+  padding-inline: var(--answer-page-inset);
+}
+.reply-page-region {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--answer-page-gap);
+  margin-block: var(--space-3);
+  min-inline-size: 0;
+}
+.reply-page-region > * { min-inline-size: 0; overflow-wrap: anywhere; }
+.reply-page-region[data-page-edited-reading] { max-inline-size: var(--content-width); }
+.reply-page-region :is(.reply-page-text,.reply-page-continued) > .body { margin: 0; max-inline-size: min(100%,var(--text-content-measure)); }
+.reply-page-region[data-page-region="flow"] .reply-page-text { padding-inline: var(--answer-page-inset); }
+.reply-page-figure .reply-chart-slot { margin: 0; }
+.reply-page-figure > .reply-card-narration { margin: var(--space-2) var(--answer-page-inset) var(--space-3); }
+.reply-page-region[data-page-region="cards"] { align-items: stretch; }
+.reply-page-region[data-page-region="cards"] > .reply-page-text,
+.reply-page-region:is([data-page-region="main"],[data-page-region="group"]) { padding: var(--answer-page-inset); }
+.reply-page-reserved { min-block-size: 4.5em; color: var(--muted); border-block-start: 1px solid var(--figure-line); }
+.reply-page-continued,
+.reply-page-region > [data-page-dense] { grid-column: 1 / -1; }
+@container result-rail (min-width: 52rem) {
+  .reply-page-region[data-page-region="main"]:not(:has(> [data-page-dense])) {
+    grid-template-columns: minmax(0,var(--answer-main)) minmax(0,var(--answer-support));
+  }
+  .reply-page-region[data-page-region="main"][data-page-tall]:not(:has(> [data-page-dense])) > :first-child {
+    grid-row: span 2;
+  }
+}
+
+
+/* One track budget for chapters, cards and local peers. Unmeasured content
+   stays in reading order until the containing grid has a non-zero width. */
+.reply-result [data-page-grid] {
+  display: grid;
+  grid-template-columns: repeat(12,minmax(0,1fr));
+  gap: var(--space-4);
+}
+.reply-result [data-page-grid] > * {
+  --page-span: 12;
+  --page-limit: 100%;
+  grid-column: span var(--page-span);
+  min-inline-size: 0;
+  max-inline-size: min(100%,var(--page-limit));
+}
+.reply-chapters { align-items: stretch; margin-block: var(--space-3) var(--space-6); }
+.reply-chapter-content { container: answer-chapter / inline-size; }
+.reply-chapter {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.reply-chapters > .reply-analysis-card { grid-row: span 2; padding: var(--answer-inset); }
+.reply-chapter-heading > .body, .reply-chapter-content > .body {
+  margin-block: 0;
+  padding-inline: var(--answer-inset);
+  max-inline-size: var(--content-width);
+}
+.reply-chapter-content > .body:last-child { margin-block: var(--space-3) 0; }
+.reply-chapter-content > .reply-section-figures { margin-block: 0; }
+.reply-result[data-answer-document] > .reply-section-figures:is([data-figure-layout="wide"],[data-figure-layout="reading"]):not([data-figure-edited]):has(> .reply-chart-slot[data-compact-plot]:only-of-type),
+.reply-page-region[data-page-region="flow"]:not([data-page-edited-reading]) > .reply-page-figure:has(> .reply-chart-slot[data-compact-plot]:not([data-figure-width])) {
+  max-inline-size: min(100%,calc(var(--report-compact-plot) + 2 * var(--answer-inset) + 2px));
+}
+.reply-chapter .reply-section-figures[data-page-grid] > :is(.reply-card-narration,.reply-figure-context) {
+  grid-column: 1 / -1;
+}
+@container answer-chapter (max-width: 52rem) {
+  .reply-chapter-content > .reply-section-figures[data-feature] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .reply-chapter-content > .reply-section-figures[data-feature] > * {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
+
+/* Geometry stays with the answer grid. Semantic chapter surfaces are painted
+   behind it so a heading and its evidence keep the same alignment tracks. */
+.reply-result [data-answer-shell] {
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.reply-result [data-answer-shell]:is([data-answer-shell="light"],[data-answer-shell="card"])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--figure-radius);
+}
+.reply-result [data-answer-shell="light"]::before {
+  background: var(--answer-light-material);
+  box-shadow: inset 0 0 0 1px var(--group-divider);
+}
+.reply-result [data-answer-shell="card"]::before {
+  background: var(--answer-card-material);
+  box-shadow: inset 0 0 0 1px var(--answer-card-line), inset 0 1px var(--figure-edge), var(--figure-shadow);
+}
+.reply-page-region[data-page-region="flow"] > .reply-page-text:is([data-answer-shell="light"],[data-answer-shell="card"]) {
+  padding: var(--answer-page-inset);
+}
+.reply-chapter[data-answer-shell] { padding-block: var(--space-3); }
+.reply-result[data-answer-document] .reply-chapter .reply-section-figures[data-chapter-figures] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-inline: var(--answer-inset);
+}
+.reply-chapter-heading > .body.markdown > :is(h2,h3):first-child {
+  margin-block: 0;
+  color: var(--answer-title-ink);
+}
+.reply-chapter [data-answer-footnote] {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  margin-block: var(--space-2) 0;
+  padding: var(--space-2) 0 0;
+  border-block-start: 1px solid var(--group-divider);
+  border-block-end: 0;
+  color: var(--muted);
+}
+.reply-result [data-answer-text-tone="muted"] { --answer-local-ink: var(--muted); }
+.reply-result [data-answer-text-tone="accent"] { --answer-local-ink: var(--accent); }
+.reply-result [data-answer-text-tone="positive"] { --answer-local-ink: var(--success); }
+.reply-result :is([data-answer-text-tone="caution"],[data-answer-text-tone="warning"]) { --answer-local-ink: var(--warning); }
+.reply-result :is([data-answer-text-tone="adverse"],[data-answer-text-tone="negative"]) { --answer-local-ink: var(--answer-adverse-ink); }
+.reply-result .body[data-answer-text-tone] :is(p,li) > strong,
+.reply-result .reply-card-takeaway[data-answer-text-tone] {
+  color: var(--answer-local-ink, var(--ink));
+}
+@media (forced-colors: active) {
+  .reply-result [data-answer-shell]:is([data-answer-shell="light"],[data-answer-shell="card"])::before {
+    outline: 1px solid CanvasText;
+  }
+  .reply-result [data-answer-text-tone],
+  .reply-result .reply-card-takeaway[data-answer-text-tone] { --answer-local-ink: CanvasText; }
+}
+/* A section without a separate takeaway can carry its one accent on the
+   heading instead; do not paint both the heading and the takeaway. */
+.reply-result :is(.reply-chapter,.reply-page-text):not(:has(.reply-card-takeaway[data-answer-text-tone])) .body:is([data-answer-text-tone="accent"],[data-answer-text-tone="positive"],[data-answer-text-tone="caution"],[data-answer-text-tone="adverse"],[data-answer-text-tone="negative"],[data-answer-text-tone="warning"]) > :is(h2,h3):first-child {
+  color: var(--answer-local-ink);
+}
+
+/* Native content media are leaves in the same recursive panel layout. */
+.panel-content-icon { display: inline-flex; align-items: center; justify-content: center; width: fit-content; color: var(--ink); }
+.panel-content-icon[data-icon-tone="muted"] { color: var(--muted); }
+.panel-content-icon[data-icon-tone="accent"] { color: var(--accent); }
+.panel-content-icon[data-icon-tone="positive"] { color: var(--success); }
+.panel-content-icon[data-icon-tone="negative"] { color: var(--answer-adverse-ink); }
+.panel-content-icon[data-icon-tone="warning"] { color: var(--warning); }
+.panel-content-image { margin: 0; min-inline-size: 0; max-inline-size: 100%; inline-size: 100%; }
+.panel-content-image[data-image-size="sm"] { max-inline-size: 12rem; }
+.panel-content-image[data-image-size="md"] { max-inline-size: 22rem; }
+.panel-content-image[data-image-size="lg"] { max-inline-size: 40rem; }
+.panel-image-frame { display: grid; place-items: center; min-inline-size: 0; min-block-size: 3rem; overflow: hidden; border-radius: var(--radius-1); background: var(--fill); }
+.panel-image-frame > * { min-inline-size: 0; max-inline-size: 100%; }
+.panel-content-image[data-image-aspect="square"] .panel-image-frame { aspect-ratio: 1; }
+.panel-content-image[data-image-aspect="landscape"] .panel-image-frame { aspect-ratio: 16 / 9; }
+.panel-content-image[data-image-aspect="portrait"] .panel-image-frame { aspect-ratio: 3 / 4; }
+.panel-content-image:not([data-image-aspect="auto"]) .panel-image-frame > .inline-image { inline-size: 100%; block-size: 100%; min-block-size: 0; }
+.panel-content-image .inline-image img { inline-size: 100%; max-inline-size: 100%; max-block-size: 28rem; object-fit: contain; border: 0; }
+.panel-content-image:not([data-image-aspect="auto"]) .inline-image img { block-size: 100%; max-block-size: none; }
+.panel-content-image[data-image-fit="cover"]:not([data-image-aspect="auto"]) .inline-image img { object-fit: cover; }
+.panel-content-image[data-image-aspect="auto"] .panel-image-frame:has([data-resource-image-state="loading"]) { aspect-ratio: 4 / 3; max-block-size: 20rem; }
+.panel-content-image .panel-image-frame:has(.panel-image-unavailable,[data-resource-image-state="error"],[data-resource-image-state="expanded"]) { aspect-ratio: auto; }
+.panel-row[data-icon-edge="start"] { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: var(--space-2); }
+.panel-row[data-icon-edge="end"] { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: var(--space-2); }
+.panel-content-image figcaption, .panel-image-unavailable { color: var(--muted); font: var(--text-content-caption) var(--font-ui); overflow-wrap: anywhere; }
+.panel-content-image figcaption { margin-block-start: var(--space-2); }
+.panel-image-unavailable { padding: var(--space-3); margin: 0; }
+@media (forced-colors: active) {
+  .panel-content-icon, .panel-content-image figcaption, .panel-image-unavailable { color: CanvasText; }
+  .panel-image-frame { border: 1px solid CanvasText; }
+}
+
+.panel-html { min-inline-size: 0; max-inline-size: 100%; display: grid; align-content: start; align-self: start; gap: var(--space-2); }
+.panel-html[data-html-size="md"] { max-inline-size: 32rem; }
+.panel-html[data-html-size="lg"] { max-inline-size: 54rem; }
+.panel-html-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.panel-html-head h4 { flex: 1 1 10rem; margin: 0; }
+.panel-html-placeholder { display: grid; min-block-size: 5rem; place-items: center; background: var(--fill); border-radius: var(--radius-1); }
+.panel-html-placeholder p { margin: 0; color: var(--muted); }
+.panel-html[data-html-aspect="landscape"] .panel-html-placeholder { aspect-ratio: 16/9; max-block-size: 18rem; }
+.panel-html[data-html-aspect="square"] .panel-html-placeholder { aspect-ratio: 1; max-block-size: 18rem; }
+.panel-html[data-html-aspect="portrait"] .panel-html-placeholder { aspect-ratio: 3/4; max-block-size: 18rem; }
+.panel-html .visual-reply { inline-size: 100%; max-inline-size: 100%; margin-top: 0; border: 0; border-radius: 0; background: transparent; }
+.web-view iframe[data-yunyi-artifact] { border: 0; background: transparent; }
+
+.panel-html .visual-tools:empty { display: none; }
+.panel-html { container-type: inline-size; }
+.panel-html[data-html-aspect="landscape"] .visual-reply iframe { height: clamp(220px, 56.25cqi, 500px); }
+.panel-html[data-html-aspect="square"] .visual-reply iframe { height: clamp(220px, 100cqi, 500px); }
+.panel-html[data-html-aspect="portrait"] .visual-reply iframe { height: clamp(220px, 133.333cqi, 500px); }

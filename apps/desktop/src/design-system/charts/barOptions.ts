@@ -1,5 +1,6 @@
 import type { EChartsCoreOption } from "echarts/core";
 import { chartColorPicker, mixChartColor, type ChartAppearance } from "./chartAppearance";
+import { horizontalBarLabels } from "./horizontalBarLabels";
 import { chartText, chartTooltip, type ChartColors } from "./theme";
 
 export type BarPalette = "blue" | "orange" | "teal" | "purple";
@@ -9,12 +10,15 @@ type BarOptions = {
   categories: string[];
   series: Series[];
   horizontal?: boolean;
+  plotWidth?: number;
   stacked?: boolean;
   palette?: BarPalette;
+  pairedSeriesIndex?: number;
   appearance?: ChartAppearance;
   legend: boolean;
   selected?: { category?: number; series?: number };
   unit?: string;
+  annotation?: {series:string;category:string;text:string};
   scale?: {min: number; max: number; interval: number};
 };
 
@@ -23,13 +27,20 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
   const visibleLegend = appearance?.legend ?? spec.legend;
   const single = series.length === 1;
   const annotate = single && !horizontal && categories.length <= 6;
+  const annotation = !horizontal && !stacked ? spec.annotation : undefined;
+  const annotationIndex = annotation ? categories.indexOf(annotation.category) : -1;
+  const annotationSeries = annotation ? series.findIndex(item=>item.label===annotation.series) : -1;
+  const annotationValue = series[annotationSeries]?.values[annotationIndex];
+  const annotated = annotation && annotationIndex >= 0 && typeof annotationValue === "number" &&
+    Number.isFinite(annotationValue) ? annotation : undefined;
   const dense = categories.length > 9 || appearance?.density === "compact";
   const signed = series.some(item => item.values.some(value => value != null && value < 0));
   const primary = colors.bars[spec.palette ?? "purple"];
   const alternative = spec.palette === "orange" ? colors.bars.blue : colors.bars.orange;
   const shades = [primary, alternative, ...Object.values(colors.bars).filter(shade => shade !== primary && shade !== alternative)];
-  const seriesColors = series.length === 2 && !stacked
-    ? [primary.quiet, primary.strong]
+  const seriesColors = spec.pairedSeriesIndex !== undefined
+    ? [spec.pairedSeriesIndex === 0 ? primary.quiet : primary.strong]
+    : series.length === 2 && !stacked ? [primary.quiet, primary.strong]
     : shades.map(shade => stacked ? shade.quiet : shade.strong);
   const byCategory = appearance?.colorBy === "category";
   const styleKey = (seriesLabel: string, category: string) =>
@@ -46,17 +57,18 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
   const pointLabel = (isSelected: boolean) => appearance?.labels === "all" ||
     (appearance?.labels === "focus" ? isSelected : appearance?.labels !== "none" && annotate);
   const text = chartText(colors);
-  // Leave room for longer labels on desktop but never borrow a fixed width from a narrow reading lane.
-  const rankLabelWidth = Math.min(188, Math.max(96, ...categories.map(label => label.length * 13)));
-  // Compact labels must be measured as text, not as fixed-width boxes that compete
-  // for room with the adjacent categories on narrow reading surfaces.
-  const shortTicks = !horizontal && categories.length <= 5 &&
-    categories.every(label => Array.from(label).length <= 3);
+  const rank = horizontal ? horizontalBarLabels(categories, spec.plotWidth ?? 400, colors.fontSize) : undefined;
+  // Give short labels their measured glyph bounds. A fixed truncation box
+  // makes the axis skip readable ticks when a chart moves into a narrower cell.
+  const shortTicks = !horizontal && !dense &&
+    categories.every(label => Array.from(label).length <= 8);
   const categoryAxis = {
     type: "category", data: categories, inverse: !!horizontal,
     axisTick: { show: false }, axisLine: { show: false },
-    axisLabel: { ...text, margin: 8, hideOverlap: true, overflow: "truncate",
-      ...(horizontal ? { width: rankLabelWidth } : shortTicks ? { interval: 0 } : { width: dense ? 46 : 84 }) },
+    axisLabel: rank ? { ...text, margin: 8, lineHeight: Math.ceil(colors.fontSize * 1.28),
+      formatter: rank.formatter, ...(categories.length <= 8 ? {interval:0, hideOverlap:false} : {hideOverlap:true}) }
+      : { ...text, margin: 8, hideOverlap: true, overflow: "truncate",
+          ...(shortTicks ? { interval: 0 } : { width: dense ? 46 : 84 }) },
   };
   const tick = (value: number) => {
     const absolute = Math.abs(value);
@@ -75,16 +87,14 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
     ? { xAxis: valueAxis, yAxis: categoryAxis }
     : { xAxis: categoryAxis, yAxis: valueAxis };
   // Categorized columns have no separate x-axis title but share the tick row with adjacent plots.
-  const grid = { left: horizontal ? rankLabelWidth + 12 : 55, right: horizontal ? 16 : 10,
-    top: visibleLegend ? 40 : annotate || appearance?.labels === "all" || appearance?.labels === "focus" ? 24 : 14, bottom: horizontal ? 32 : 42 };
-  const media = [{ query: { maxWidth: 420 }, option: {
-    grid: { ...grid, left: horizontal ? 95 : 46, right: horizontal ? 12 : 8 },
-    ...(horizontal
-      ? { yAxis: { axisLabel: { width: 82 } } }
-      : shortTicks ? {} : { xAxis: { axisLabel: { width: dense ? 34 : 54 } } }),
+  const grid = { left: rank ? rank.gutter + 12 : 55, right: horizontal ? 16 : 10,
+    top: visibleLegend ? 40 : annotated || annotate || appearance?.labels === "all" || appearance?.labels === "focus" ? 29 : 14, bottom: horizontal ? 32 : annotationValue !== undefined && annotationValue !== null && annotationValue < 0 ? 58 : 42 };
+  const media = horizontal ? undefined : [{ query: { maxWidth: 420 }, option: {
+    grid: { ...grid, left: 46, right: 8 },
+    ...(shortTicks ? {} : { xAxis: { axisLabel: { width: dense ? 34 : 54 } } }),
   } }, { option: { grid, ...axes } }];
   const zeroData = single && categories.length <= 9
-    ? series[0]!.values.flatMap((value, index) => (value === null || value === 0 && pointLabel(isFocused(0, index)))
+    ? series[0]!.values.flatMap((value, index) => (value === null || value === 0 && pointLabel(isFocused(0, index)) && !(annotated && annotationSeries === 0 && index === annotationIndex))
         ? [{ name: value === null ? "缺失" : "零值", value: value === null ? "—" : "0",
           coord: horizontal ? [0, categories[index]] : [categories[index], 0] }] : [])
     : [];
@@ -135,7 +145,7 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
             ] }
           : fill;
         return { value,
-          ...(pointLabel(isSelected) && value !== 0 ? {label: {
+          ...(pointLabel(isSelected) && value !== 0 && !(annotated && index===annotationSeries && point===annotationIndex) ? {label: {
             show: true, position: horizontal ? negative ? "left" : "right" : negative ? "bottom" : "top", distance: 5,
             ...chartText(colors, isSelected ? primary.strong : colors.caption),
             fontWeight: isSelected ? 650 : 450, formatter: () => tick(value),
@@ -150,10 +160,22 @@ export function barOptions(spec: BarOptions, colors: ChartColors): EChartsCoreOp
         label: { show: false }, lineStyle: { type: "solid", color: colors.caption, opacity: .58 },
         data: [horizontal ? { xAxis: 0 } : { yAxis: 0 }],
       } : undefined,
-      markPoint: index === 0 && zeroData.length ? {
+      markPoint: ((index === 0 && zeroData.length) || (annotated && index === annotationSeries)) ? {
         silent: true, symbol: "circle", symbolSize: 1, itemStyle: { color: "transparent" },
         label: { show: true, position: horizontal ? "right" : "top", distance: 5,
-          ...text, formatter: "{c}" }, data: zeroData,
+          ...text, formatter: "{c}" },
+        data: [
+          ...(index === 0 ? zeroData : []),
+          ...(annotated && index === annotationSeries ? [{
+            coord:[annotated.category,annotationValue],
+            symbolSize:5, itemStyle:{color:colors.ink},
+            label:{
+              show:true, position:(annotationValue ?? 0) < 0 ? "bottom" : "top",
+              ...text,color:colors.ink, distance:7, formatter:()=>annotated.text,
+              width:150, overflow:"truncate", backgroundColor:colors.surface, padding:[2,4],
+            },
+          }] : []),
+        ],
       } : undefined,
     })),
   };

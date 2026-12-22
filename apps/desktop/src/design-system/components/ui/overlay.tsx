@@ -20,8 +20,10 @@ export const DropdownMenu = Menu.Root;
 export const DropdownMenuTrigger = Menu.Trigger;
 export const DropdownMenuItem = Menu.Item;
 export const DropdownMenuCheckboxItem = Menu.CheckboxItem;
-export function DropdownMenuContent({ className, ...props }: ComponentPropsWithRef<typeof Menu.Content>) {
-  return <Menu.Portal><Menu.Content data-slot="dropdown-menu-content" sideOffset={4} collisionPadding={8}
+export const DropdownMenuRadioGroup = Menu.RadioGroup;
+export const DropdownMenuRadioItem = Menu.RadioItem;
+export function DropdownMenuContent({ className, container, ...props }: ComponentPropsWithRef<typeof Menu.Content> & {container?: HTMLElement}) {
+  return <Menu.Portal container={container}><Menu.Content data-slot="dropdown-menu-content" sideOffset={4} collisionPadding={8}
     className={cn("z-[80] grid max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[132px]", surface, className)} {...props} /></Menu.Portal>;
 }
 export const PopoverRoot = Popover.Root;
