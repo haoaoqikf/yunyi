@@ -926,8 +926,8 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         比较多项指标时，也可在 comparison 传共享 axis、categories、charts 和可选 appearance。
         单图可用 layout.appearance；同批 charts 各自提供的 appearance 优先于整批样式。
         opening 可同时提交一句已核实、无需等图的简短结论；没有就留空。
-        单图支撑正文时（包括流程图）填写 explanation，程序会把图和解读绑在一起。opening 同时给一句总体结论；正文不重复这两项。
-        多图同组时用 report=true 并通过 yunyi-figures 排列；只画图留空 explanation，无需 report。
+        独立图、表、图片等支撑正文时填写 explanation，程序会把图和解读绑在一起。opening 同时给一句总体结论；正文不重复这两项。
+        多个可视化模块同组时用 report=true 并通过 yunyi-figures 排列；只展示组件可留空 explanation，无需 report。
         comparison 和 layout / web_reason 互斥。空值用 null，不改成 0。
         仅当内置不能表达时用 web_reason，并在 brief 给出该图必需的真实数据及排布。
         """

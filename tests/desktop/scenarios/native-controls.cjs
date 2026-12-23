@@ -101,18 +101,25 @@ exports.live=async(page,timeout)=>{
   assert(await section.getByRole("checkbox").count()>=2);
   assert(await section.locator(".panel-control-action button").count()>0);
   const chart=section.locator(".panel-chart").first();
-  if(await chart.count()){
-    await chart.getByRole("button",{name:"图表选项"}).click();
-    await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
-    const data=chart.getByRole("table");
-    await data.waitFor();
-    const before=await data.innerText();
-    const box=section.getByRole("checkbox").first();
-    await box.uncheck();
-    const after=await data.innerText();
-    assert.notEqual(before,after,"real generated controls should change chart data projection");
-    await box.check();
-  }
+  const details=section.locator(".panel-table table").first();
+  await chart.waitFor({timeout});
+  await details.waitFor({timeout});
+  await chart.getByRole("button",{name:"图表选项"}).click();
+  await page.getByRole("menuitemcheckbox",{name:"查看数据",exact:true}).click();
+  const data=chart.getByRole("table");
+  await data.waitFor();
+  const check=async(table,values,absent=[])=>{
+    const cells=await table.locator("tbody td,tbody th").allTextContents();
+    const numbers=cells.map(cell=>/^\s*(?:[+−-]?\d+(?:\.\d+)?)(?:\s*万元)?\s*$/.test(cell)?Number.parseFloat(cell):NaN);
+    for(const value of values) assert(numbers.includes(value),"missing original observation "+value+" in "+JSON.stringify(cells));
+    for(const value of absent) assert(!numbers.includes(value),"unselected observation "+value+" still present");
+  };
+  await check(data,[10,20,5,9]);await check(details,[10,20,5,9]);
+  const box=section.getByRole("checkbox",{name:/乙/}).first();
+  await box.uncheck();
+  await check(data,[10,20],[5,9]);await check(details,[10,20],[5,9]);
+  await box.check();
+  await check(data,[10,20,5,9]);await check(details,[10,20,5,9]);
   await page.mouse.move(320,250);await page.mouse.wheel(0,-2000);await page.waitForTimeout(250);
   await shot(page,"真实模型-交互控件.png");
   console.log("PASS real model generated all five native control types");

@@ -467,7 +467,7 @@ if __name__ == "__main__":
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},
             })
-    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live", "media-nodes-live", "html-escape-live", "native-controls-live"):
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live", "media-nodes-live", "html-escape-live", "native-controls-live", "unified-content-live"):
         # This scenario asks a real model about synthetic local inputs only.
         # Keep the background RSS/search jobs out of this focused acceptance run.
         import importlib

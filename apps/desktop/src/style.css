@@ -1446,7 +1446,7 @@ th button {
   grid-template-columns: minmax(0, 1fr);
 }
 @container panel-composition (min-width: 52rem) {
-  :is([data-panel-composition-pending] .panel-row[data-panel-share], .panel-row[data-panel-share]:has(> :nth-child(2))):not(:has(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"], .table-scroll[data-prose])) {
+  :is([data-panel-composition-pending] .panel-row[data-panel-share], .panel-row[data-panel-share]:has(> :nth-child(2))):not([data-main-fit="false"]):not(:has(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"], .table-scroll[data-prose])) {
     grid-template-columns: minmax(0, var(--panel-first)) minmax(0, var(--panel-second));
   }
 }
@@ -2185,16 +2185,14 @@ tr.selectable:focus-visible {
 
 /* Expand just the figure section. The surrounding prose and entry keep their measure. */
 .thread > article[data-result="answer"] > .reply-result > .reply-section-figures[data-adaptive],
-.thread > article[data-result="answer"] > .reply-result .reply-section-figures[data-figure-edited][data-figure-layout="wide"],
-.thread > article[data-result="answer"] > .reply-result:not([data-card-rail]) > .body.markdown > .table-scroll:has(th:nth-child(5)) {
+.thread > article[data-result="answer"] > .reply-result .reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
   --visual-width: min(var(--figure-available), var(--figure-limit, var(--report-max-width)));
   width: max(100%, var(--visual-width));
   margin-inline: calc((100% - max(100%, var(--visual-width))) / 2);
 }
 .reply-section-figures[data-adaptive="single"] { --figure-limit: var(--single-figure-width); }
 .reply-section-figures[data-adaptive="wide"],
-.reply-section-figures[data-figure-edited][data-figure-layout="wide"],
-.reply-result > .body.markdown > .table-scroll:has(th:nth-child(5)) {
+.reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
   --figure-limit: 94cqi;
   max-inline-size: none;
 }
@@ -3087,10 +3085,10 @@ tr.selectable:focus-visible {
 .reply-page-continued,
 .reply-page-region > [data-page-dense] { grid-column: 1 / -1; }
 @container result-rail (min-width: 52rem) {
-  .reply-page-region[data-page-region="main"]:not(:has(> [data-page-dense])) {
+  .reply-page-region[data-page-region="main"]:not([data-main-fit="false"]):not(:has(> [data-page-dense])) {
     grid-template-columns: minmax(0,var(--answer-main)) minmax(0,var(--answer-support));
   }
-  .reply-page-region[data-page-region="main"][data-page-tall]:not(:has(> [data-page-dense])) > :first-child {
+  .reply-page-region[data-page-region="main"][data-page-tall]:not([data-main-fit="false"]):not(:has(> [data-page-dense])) > :first-child {
     grid-row: span 2;
   }
 }
@@ -3264,3 +3262,43 @@ tr.selectable:focus-visible {
 .panel-html[data-html-aspect="landscape"] .visual-reply iframe { height: clamp(220px, 56.25cqi, 500px); }
 .panel-html[data-html-aspect="square"] .visual-reply iframe { height: clamp(220px, 100cqi, 500px); }
 .panel-html[data-html-aspect="portrait"] .visual-reply iframe { height: clamp(220px, 133.333cqi, 500px); }
+
+/* Embedded Markdown and registered nodes use the same answer-grid budget.
+   A short table is not a reason to change the surrounding reading rail. */
+.reply-markdown-composition { min-inline-size:0; }
+.reply-markdown-region { min-inline-size:0; margin-block:var(--space-3); }
+.reply-markdown-region[data-page-grid] { padding:var(--answer-inset); align-items:start; }
+.reply-markdown-unit { min-inline-size:0; }
+.reply-markdown-unit[data-answer-shell] { padding:var(--answer-inset); }
+.reply-markdown-unit > .body { margin-block:0; min-inline-size:0; }
+.reply-markdown-unit[data-content-kind="text"] > .body {
+  max-inline-size:min(100%,var(--text-content-measure));
+  overflow-wrap:anywhere;
+}
+.reply-markdown-unit[data-content-kind="text"] .markdown :is(p,ul,ol,blockquote) {
+  font:var(--text-content-long) var(--font-ui);
+  color:var(--content-prose);
+}
+.markdown-table { max-inline-size:100%; overflow:auto; }
+.markdown-table table {
+  inline-size:min(100%,var(--table-ideal,100%));
+  min-inline-size:var(--table-min,0px);
+  table-layout:fixed;
+}
+.markdown-table :is(th,td) { overflow-wrap:anywhere; font-size:14px; }
+.reply-result .panel-table [data-content-table] .full-sortable-table table {
+  inline-size:min(100%,var(--table-ideal,100%));
+}
+
+.panel-row[data-panel-measured]:not([data-panel-share]) > * {
+  flex:var(--panel-grow,1) 1 min(100%,var(--panel-min,var(--panel-control-min)));
+}
+
+/* The image is sized by its allocated content cell, not the old reading-column
+   440px preview cap. Intrinsic aspect ratio and a height limit remain intact. */
+.reply-markdown-unit[data-content-kind="media"] .inline-image img {
+  max-inline-size:100%;
+  max-width:100%;
+  max-block-size:min(420px,65dvh);
+  object-fit:contain;
+}

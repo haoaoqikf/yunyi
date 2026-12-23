@@ -1,3 +1,4 @@
+import { hasVisualContent, tableGeometry } from "../contentMeasure";
 import { compositionPlacements, compositionTree, type CompositionCell } from "./compositionPlacement";
 
 // A placement line only references validated reply charts. It never creates
@@ -116,8 +117,7 @@ export function figureAnchors(body: string) {
 
 /** Current validated evidence includes compound native visual panels. */
 export function isEvidence(node: import("../client").PanelNode): boolean {
-  if (["chart","diagram","matrix","table"].includes(node.type)) return true;
-  return "children" in node && Array.isArray(node.children) && node.children.some(isEvidence);
+  return hasVisualContent(node);
 }
 
 export function hasPanelComposition(node: import("../client").PanelNode): boolean {
@@ -137,7 +137,10 @@ export function reportPlotSpace(chart: import("../client").PanelNode) {
     return compact ? "regular" : "wide";
   }
   if (chart.type === "matrix") return "wide";
-  if (chart.type === "table" && chart.columns.length > 4) return "wide";
+  if (chart.type === "table") {
+    const {measure} = tableGeometry(chart.columns,chart.rows,true);
+    return measure.min > 880 ? "wide" : measure.ideal < 650 ? "compact" : "regular";
+  }
   if (chart.type !== "chart") return "regular";
   if (["heatmap", "sankey", "treemap", "relation", "map"].some(kind => kind === chart.kind)) return "wide";
   const labels = chart.categories ?? [];

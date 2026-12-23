@@ -28,7 +28,10 @@ ANSWER_PAGE_GUIDANCE = (
     't0 是开场，t1 起按随后 ## 同级完整章节的顺序；没有开场可省 t0，连续正文或代码用 flow。'
     '专用图形输出使用 v1 引用唯一图、表或面板；图组可用 v1、v2 指已交付的顺序；通用工具也能用 v:完整标题，标题自身的 # 写成 ##，重名可加 #2 区分第几次。flow 通栏顺读，cards 同级按顺序换行，'
     'main 首项和一到两个辅助（首项相对宽度 share=4..8；两个辅助需要纵向排列可设 tall=true），group 共同阅读一组（同一边界）。同级可超过三节；'
-    '紧凑单图有相关正文时可用 main 将图和一个或两个章节并排。相同正文和图仅引用一次，不抄数据。'
+    '布局默认由意图而非输出格式决定：正文只要包含表格、图、图片、时间线、交互控件或 HTML，就以整页画布组织主次与阅读关系；'
+    '已有可视化交付入口时优先用原生结构化节点（table、image、html 等），用 v 引用；不为排版额外发起模型调用或搜索。'
+    '普通 Markdown 中已有表格或已登记图片时也要在对应 t 章节组织解释，避免把所有纯文字集中在图表上下方。'
+    '紧凑单个证据有相关正文时优先考虑 main；宽表或密集图可在独立区域，空余空间不要机械拉伸组件。相同正文和图仅引用一次，不抄数据。'
     '可随同一计划给 presentation，按 t0/t1 等区块赋义，例如 '
     '"presentation":{"t0":{"role":"title","size":"xl","emphasis":"strong"},"t1":{"surface":"card","tone":"negative"},"t2":{"surface":"light"} }。'
     + TEXT_STYLE_GUIDANCE +
@@ -167,7 +170,16 @@ def _compact(part):
         return node.get("kind") == "flow" and node.get("direction") != "right" and node.get("flowLanes", 1) <= 2 and len(node.get("nodes", ())) <= 12
     if node.get("type") == "chart":
         return node.get("kind") in {"line", "bar", "area", "pie", "ring", "scatter"} and len(node.get("categories", ())) <= 14 and len(node.get("series", ())) <= 3
-    return False
+    if node.get("type") == "table":
+        columns, rows = node.get("columns", ()), node.get("rows", ())
+        # A bounded estimate is only for semantic pairing; exact geometry
+        # belongs to the frontend and uses visible cell widths.
+        widths = [max([len(str(column)), *(len(str(row[i])) for row in rows if i < len(row))])
+                  for i, column in enumerate(columns)]
+        return bool(widths and sum(max(5,min(width,24)) for width in widths) <= 46)
+    if node.get("type") in {"image", "html"}:
+        return node.get("size") != "full"
+    return node.get("type") in {"metric", "timeline", "progress", "icon", "tag"}
 
 
 def figure_placements(body, parts):
@@ -175,7 +187,7 @@ def figure_placements(body, parts):
     titles = {
         part["title"] for part in parts
         if part.get("type") == "panel" and part.get("title")
-        and part.get("layout", {}).get("type") in {"chart", "diagram", "matrix", "table", "group", "grid", "row", "vstack", "text"}
+        and isinstance(part.get("layout"), dict) and part["layout"].get("type")
     }
     if not titles or "<!-- yunyi-figures:" not in body:
         return

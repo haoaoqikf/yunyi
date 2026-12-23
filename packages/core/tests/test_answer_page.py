@@ -281,3 +281,17 @@ def test_title_style_targets_heading_without_rewriting_markdown():
     body, parts = join_page_declaration(plan, original, [])
     out, _, page = compile_answer_page("说明各主题", body, parts)
     assert out == original and page["presentation"] == {"t1": choice}
+
+
+def test_visual_layout_covers_compact_native_tables_media_and_real_heading():
+    body = "结论。\n\n## 解读\n\n已知数据支持这一判断。"
+    for layout in [
+        {"type": "table", "columns": ["指标", "甲", "乙", "丙", "丁"], "rows": [["营收", "1", "2", "3", "4"]]},
+        {"type": "image", "resource": "resource:11111111-1111-4111-8111-111111111111/1", "alt": "示意"},
+        {"type": "timeline", "items": []},
+    ]:
+        parts = [{"type": "panel", "title": "证据", "after": body.index("##"), "layout": layout}]
+        out, verified, page = compile_answer_page("解释给定信息", body, parts)
+        assert out == body and verified == parts
+        assert page["regions"][1]["kind"] == "main"
+        assert page["regions"][1]["items"] == ["v:证据", "t1"]

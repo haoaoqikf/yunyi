@@ -48,3 +48,19 @@ def test_chart_appearance_keeps_checked_properties_without_losing_values():
     # Even valid outfit must not suppress a chart when only the original data fits.
     max_chars = len(json.dumps(normalized_component(_SIMPLE), ensure_ascii=False))
     assert normalized_component({**_SIMPLE, "layout": chart}, max_chars=max_chars) == normalized_component(_SIMPLE)
+
+def test_markdown_media_resolution_is_scoped_and_ignores_code():
+    from yunyi_core.media_nodes import markdown_media_keys, referenced_markdown_media
+    rid = "11111111-1111-4111-8111-111111111111"
+    other = "22222222-2222-4222-8222-222222222222"
+    ref = {"id":rid,"version":1,"kind":"image"}
+    direct = f"![image](resource:{rid}/1)"
+    reference = f"![image][Fixture]\n\n[fixture]: resource:{rid}/1"
+    assert markdown_media_keys(direct) == markdown_media_keys(reference) == {(rid,1)}
+    assert referenced_markdown_media(reference,[ref]) == [ref]
+    assert referenced_markdown_media(reference,[]) == []
+    assert referenced_markdown_media(reference,[{"id":other,"version":1,"kind":"image"}]) == []
+    assert referenced_markdown_media(reference,[{**ref,"kind":"web"}]) == []
+    assert markdown_media_keys(f"```md\n{direct}\n```") == set()
+    assert markdown_media_keys(f"[unused]: resource:{rid}/1") == set()
+    assert markdown_media_keys(f"`{direct}`") == set()

@@ -92,8 +92,10 @@ describe("adaptive result width", () => {
   it("separates prose positions and gives dense results a full row", () => {
     const separate = composeAnswer({...base,body,parts:[chart("营收",2),chart("利润",body.length)]});
     expect(separate.sections.map(s=>s.adaptive)).toEqual(["single","single"]);
-    const table: ReplyComponent = {...chart("明细"),layout:{type:"table",columns:["季度","甲","乙","丙","丁"],rows:[]}};
-    expect(composeAnswer({...base,body,parts:[table]}).sections[0].adaptive).toBe("wide");
+    const table: ReplyComponent = {...chart("明细"),layout:{type:"table",columns:["季度","甲","乙","丙","丁"],rows:[["2024","10","20","30","40"]]}};
+    expect(composeAnswer({...base,body,parts:[table]}).sections[0].adaptive).toBe("single");
+    const wideTable: ReplyComponent = {...table,layout:{type:"table",columns:Array.from({length:12},(_,i)=>"长指标"+i),rows:[]}};
+    expect(composeAnswer({...base,body,parts:[wideTable]}).sections[0].adaptive).toBe("wide");
     const dense = chart("长序列");
     if (dense.layout.type === "chart") dense.layout.categories = Array.from({length:24},(_,i)=>String(i));
     expect(composeAnswer({...base,body,parts:[dense]}).sections[0].adaptive).toBe("wide");

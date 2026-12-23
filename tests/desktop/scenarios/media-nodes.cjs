@@ -86,3 +86,5 @@ exports.live=async(page,root,timeout)=>{
   try { await inspect(page,reply,false); }
   catch(e){console.log("MEDIA_LIVE",await reply.innerText());throw e;}
 };
+
+exports.samplePng = samplePng;

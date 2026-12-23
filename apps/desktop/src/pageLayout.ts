@@ -1,5 +1,5 @@
 /** A unit is indivisible in reading order. Widths and gaps use CSS pixels. */
-export type Measure = { min: number; ideal: number; height: number };
+export type Measure = { min: number; ideal: number; height: number; max?: number };
 export const fullRow: Measure = {min: Infinity, ideal: Infinity, height: 0};
 const tracks = 12;
 
@@ -85,7 +85,9 @@ export function pageGrid(measures: Measure[], selector = "*") {
           const cell = cells[index];
           cell.style.setProperty("--page-span", String(span));
           const limit = measures[index++].ideal;
-          if (row.length === 1 && Number.isFinite(limit)) cell.style.setProperty("--page-limit", `${limit}px`);
+          const maximum = measures[index-1].max;
+          if (Number.isFinite(maximum ?? Infinity)) cell.style.setProperty("--page-limit", `${maximum}px`);
+          else if (row.length === 1 && Number.isFinite(limit)) cell.style.setProperty("--page-limit", `${limit}px`);
           else cell.style.removeProperty("--page-limit");
         }
       }
@@ -96,5 +98,32 @@ export function pageGrid(measures: Measure[], selector = "*") {
     const observer = new ResizeObserver(([entry]) => layout(entry.contentRect.width));
     observer.observe(element);
     return () => observer.disconnect();
+  };
+}
+
+/** Honor a model's primary/support proportion only inside actual readable
+ * bounds. The same child identities remain mounted when a narrow canvas stacks. */
+export function mainGrid(measures:Measure[],share=6,tall=false, primaryVar="--answer-main",supportVar="--answer-support") {
+  return (el:HTMLElement|null) => {
+    if (!el || measures.length<2) return;
+    const update=(width:number)=>{
+      if(width<=0)return;
+      const gap=parseFloat(getComputedStyle(el).columnGap)||16;
+      const budget=width-gap;
+      const left=measures[0].min, right=tall?Math.max(...measures.slice(1).map(m=>m.min)):measures[1].min;
+      const fits = budget>=left+right;
+      el.dataset.mainFit=String(fits);
+      if(fits){
+        const primary=Math.max(left,Math.min(budget-right,budget*share/12));
+        el.style.setProperty(primaryVar,`${primary}px`);
+        el.style.setProperty(supportVar,`${budget-primary}px`);
+      }
+    };
+    const style=getComputedStyle(el);
+    update(el.clientWidth-parseFloat(style.paddingLeft||"0")-parseFloat(style.paddingRight||"0"));
+    if(typeof ResizeObserver==="undefined")return;
+    const observer=new ResizeObserver(([entry])=>update(entry.contentRect.width));
+    observer.observe(el);
+    return ()=>observer.disconnect();
   };
 }

@@ -101,3 +101,49 @@ def merge_refs(base, extra):
             result.append(ref)
             seen.add(key)
     return result
+
+
+def markdown_media_keys(body):
+    """Resolve only actual registered-media candidates, not bare IDs or examples.
+
+    Frontend GFM parsing determines visible layout; this bounded scanner only
+    chooses candidates to intersect with the existing authorization scope.
+    """
+    if not isinstance(body, str) or "resource:" not in body:
+        return set()
+    fence = ""
+    lines = []
+    for line in body.splitlines():
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if marker:
+            token, tail = marker.groups()
+            if not fence:
+                fence = token
+            elif token[0] == fence[0] and len(token) >= len(fence) and not tail.strip():
+                fence = ""
+            continue
+        if not fence and not line.startswith(("    ", "\t")):
+            lines.append(re.sub(r"(`+)[^\n]*?\1", "", line))
+    visible = "\n".join(lines)
+    address = r"resource:([0-9a-fA-F-]{36})/([1-9][0-9]{0,8})"
+    keys = {(rid.lower(), int(version)) for rid, version in re.findall(
+        r"!?\[[^\]\n]{0,200}\]\(\s*" + address + r"\s*\)", visible)}
+    label = lambda value: " ".join(value.casefold().split())
+    definitions = {}
+    for name, rid, version in re.findall(
+            r"^ {0,3}\[([^\]\n]{1,200})\]:\s*<?" + address + r">?\s*$", visible, re.M):
+        definitions.setdefault(label(name), (rid.lower(), int(version)))
+    uses = re.sub(r"^ {0,3}\[[^\]\n]{1,200}\]:[^\n]*$", "", visible, flags=re.M)
+    for first, second in re.findall(r"!?\[([^\]\n]{1,200})\]\[([^\]\n]{0,200})\]", uses):
+        if key := definitions.get(label(second or first)):
+            keys.add(key)
+    # GFM shortcut images, without treating ordinary bracketed text as links.
+    for name in re.findall(r"!\[([^\]\n]{1,200})\](?![\[(])", uses):
+        if key := definitions.get(label(name)):
+            keys.add(key)
+    return keys
+
+
+def referenced_markdown_media(body, refs):
+    keys = markdown_media_keys(body)
+    return [ref for ref in refs if ref["kind"] in {"image", "video"} and (ref["id"], ref["version"]) in keys]

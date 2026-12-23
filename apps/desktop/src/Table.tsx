@@ -1,3 +1,4 @@
+import {tableGeometry} from "./contentMeasure";
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -141,8 +142,9 @@ export function SortableTable({
       descending:current?.columnsKey === columnsKey && current.column === index && !current.descending}));
   }
   // 说明列优先；数值列比普通短文本多保留一些空间给字段名、单位和排序图标。
-  const weights = prose.map((isProse, column) => isProse ? 2.7 : numeric[column] ? 1.35 : 1);
-  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const geometry = useMemo(()=>tableGeometry(columns,rows,true),[columns,rows]);
+  const weights = geometry.cells.map(cell=>cell.ideal);
+  const totalWeight = geometry.ideal;
   const records = rows.map((row, index) => ({ row, index }));
   const ordered = sort ? records.sort(({row:a}, {row:b}) => {
     const { column, descending } = sort;
@@ -158,9 +160,10 @@ export function SortableTable({
     return descending ? -order : order;
   }) : records;
   return (
-    <div ref={shell} className="table-scroll @container" data-prose={hasProse || undefined} data-table-density={compact}>
+    <div ref={shell} className="table-scroll @container" data-content-table="" data-prose={hasProse || undefined} data-table-density={compact}
+      style={{"--table-min":`${geometry.min}px`,"--table-ideal":`${geometry.ideal}px`} as React.CSSProperties}>
       <div className="full-sortable-table"><Table aria-label={label}>
-        {hasProse && <colgroup>
+        {totalWeight>0 && <colgroup>
           {weights.map((weight, index) => <col key={index} style={{width: `${weight / totalWeight * 100}%`}} />)}
         </colgroup>}
         <TableHeader>

@@ -1,5 +1,7 @@
 import { PanelMediaContext, panelImageKeys, panelHtmlKeys } from "./panel/media";
-import { fullRow, groupMeasure, measureUnit, pageGrid, type Measure } from "./pageLayout";
+import { fullRow, groupMeasure, measureUnit, pageGrid, mainGrid, type Measure } from "./pageLayout";
+import { panelMeasure, tableGeometry } from "./contentMeasure";
+import { markdownUnits, markdownRows, preserveAnswerFormat, markdownResourceUrls } from "./markdownLayout";
 import { arrangeAnswerRegions, documentSections } from "./answerPage";
 import { planAnalysisCards, planReportRegions } from "./reportRegions";
 import { focusEvidenceValue, focusViewportRoles } from "./openui/focusViewport";
@@ -8,6 +10,7 @@ import { Disclosure } from "./design-system/components/Disclosure";
 import { Button } from "./design-system/components/Button";
 import { call } from "./client";
 import {
+  Children, cloneElement, isValidElement,
   createContext,
   memo,
   useCallback,
@@ -172,9 +175,8 @@ function figureMeasure(part?: ReplyComponent): Measure {
   if (!part) return fullRow;
   const node = part.layout;
   const density = reportPlotSpace(node);
-  if (density === "wide" || ["vstack","group","grid","row"].includes(node.type) ||
-    (node.type === "chart" && node.horizontal && hasLongBarLabels(node.categories ?? []))) return fullRow;
-  return measureUnit(node.type === "diagram" ? "diagram" : density);
+  if (node.type === "chart" && node.horizontal && hasLongBarLabels(node.categories ?? [])) return fullRow;
+  return panelMeasure(node,density,reportPlotSpace);
 }
 
 // Keep the direct children stable as widths change. Text, explicit layouts and
@@ -236,6 +238,29 @@ type ReplyMarkdownValue = {
   metric: boolean;
 };
 const ReplyMarkdownContext = createContext<ReplyMarkdownValue | null>(null);
+function MarkdownTable({node, children, ...table}: React.ComponentProps<"table"> & {node?: import("hast").Element}) {
+  const rows = (node?.children ?? []).flatMap(section => section.type === "element"
+    ? section.children.filter((row): row is import("hast").Element => row.type === "element" && row.tagName === "tr") : []);
+  const cellText = (n:import("hast").ElementContent):string => n.type === "text" ? n.value : n.type === "element"
+    ? (n.tagName === "img" ? String(n.properties.alt ?? "") : n.children.map(cellText).join("")) : "";
+  const values = rows.map(row=>row.children.filter((n):n is import("hast").Element=>n.type==="element" && ["td","th"].includes(n.tagName)).map(cellText));
+  const [header,...data] = values;
+  const geometry = tableGeometry(header??[],data);
+  const aligned = (items:React.ReactNode):React.ReactNode => Children.map(items,child=>{
+    if (!isValidElement<{children?:React.ReactNode;align?:string; "data-align"?:string}>(child)) return child;
+    if (child.type === "tr") { let column=0; return cloneElement(child,{},Children.map(child.props.children,cell=>{
+      if (!isValidElement<{align?:string;"data-align"?:string}>(cell) || !["td","th"].includes(String(cell.type))) return cell;
+      return geometry.cells[column++]?.numeric && !cell.props.align ? cloneElement(cell,{"data-align":"right"}) : cell;
+    })); }
+    if (["thead","tbody","tfoot"].includes(String(child.type))) return cloneElement(child,{},aligned(child.props.children));
+    return child;
+  });
+  return <div className="table-scroll markdown-table" data-content-table="" role="region" aria-label="表格" tabIndex={0}
+    style={{"--table-min":`${geometry.min}px`,"--table-ideal":`${geometry.ideal}px`} as React.CSSProperties}>
+    <table {...table}>{geometry.ideal>0 && <colgroup>{geometry.cells.map((cell,i)=><col key={i} style={{width:`${cell.ideal/geometry.ideal*100}%`}} />)}</colgroup>}
+      {aligned(children)}</table></div>;
+}
+
 const components: Components = {
   p: function ReplyParagraph({node: _node, children, ...props}) {
     const metric = useContext(ReplyMarkdownContext)?.metric;
@@ -272,7 +297,7 @@ const components: Components = {
     if (resource.kind === "image") return <ResourceImage resource={resource} alt={alt || resource.name} onOpen={onOpen} />;
     return <ResourceChip resource={resource} onOpen={onOpen} />;
   },
-  table: ({ node: _node, ...table }) => <div className="table-scroll"><table {...table} /></div>,
+  table: MarkdownTable,
 };
 
 const ReplyText = memo(function ReplyText({ text, formatted, unfinished = false, resources, onOpen, chapter, presentation }: {
@@ -391,13 +416,14 @@ function SharedReportLegend({legend, active, onChange}: {legend: NonNullable<Ret
   </div>;
 }
 
-const Content = memo(function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, answerPage, periodView, onPeriod, pending, figureEdits, figureGallery }: {
+const Content = memo(function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, answerPage, periodView, onPeriod, pending, figureEdits, figureGallery, preserveFormat }: {
   body: string;
   parts: ReplyComponent[];
   assistant: boolean;
   unfinished: boolean;
   mainWorkspace?: boolean;
   pending?: boolean;
+  preserveFormat?: boolean;
   figureEdits?: FigureEdits;
   figureGallery?: boolean;
   plan?: string[];
@@ -414,13 +440,21 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   const inlineVisual = !pending && !unfinished ? unclaimedResources.find(({ kind, inline_visual }) => kind === "web" && inline_visual) : undefined;
   const visual = assistant ? inlineVisual ?? (!unfinished ? standaloneWebArtifact(unclaimedResources,body) : undefined) : undefined;
   const initialLinks = [...claimedHtml, ...(visual ? [resourceKey(visual)] : [])];
+  const isMedia = useCallback((href:string) => {
+    const ref = findResource(resources,href);
+    return Boolean(ref && ["image","video"].includes(ref.kind) && !parseResourceHref(href)?.paragraph);
+  },[resources]);
+  const markdownVisual = useMemo(()=>Boolean(mainWorkspace && assistant && !visual && !preserveFormat && markdownUnits(body,unfinished,isMedia)),[mainWorkspace,assistant,visual,preserveFormat,body,unfinished,isMedia]);
   const seenLinks = new Set(initialLinks);
   const clean = (text: string) => assistant ? uniqueResourceLinks(text, seenLinks) : text;
   // Attachment visibility needs the whole body; keep that scan independent
   // of the single ordered pass that renders each prose interval.
   const content = visual ? uniqueResourceLinks(body, new Set(initialLinks)) : body;
+  const markdownResources = useMemo(()=>markdownResourceUrls(content).flatMap(url=>{
+    const ref=findResource(resources,url);return ref?[resourceKey(ref)]:[];
+  }),[content,resources]);
   const others = assistant && (
-    <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} claimed={[...panelImageKeys(parts, resources), ...claimedHtml]} assistant />
+    <MessageResources resources={resources} body={content} onOpen={onOpen} featured={visual} claimed={[...panelImageKeys(parts, resources), ...claimedHtml, ...markdownResources]} assistant />
   );
   const renderText = (text: string, index: number, isTail = false, chapter = false, presentation?: AnswerPresentation) => {
     if (!assistant) return [<ReplyText key={`text-${index}`} text={text} formatted={false}
@@ -428,8 +462,35 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     return splitReplyBlocks(text).map((block, partIndex, blocks) => {
       const key = `text-${index}-${partIndex}`;
       if (block.kind === "openui") return null; // 旧展示块不解析、不显示原始协议。
-      return block.value.trim() ? <ReplyText key={key} text={block.value} formatted chapter={chapter} presentation={presentation}
-        unfinished={isTail && unfinished && partIndex === blocks.length - 1} resources={resources} onOpen={onOpen} /> : null;
+      if (!block.value.trim()) return null;
+      const partial = isTail && unfinished && partIndex === blocks.length - 1;
+      const units = markdownVisual ? markdownUnits(block.value,partial,isMedia) : undefined;
+      if (units) {
+        const rows = markdownRows(units);
+        const max = !parts.length && !answerPage ? Math.max(0,...rows.filter(row=>row.some(unit=>unit.kind!=="text"))
+          .map(row=>row.length===2&&row.every(unit=>Number.isFinite(unit.measure.ideal))
+            ? row.reduce((sum,unit)=>sum+unit.measure.ideal,64)
+            : row.length===1 ? row[0].measure.max??row[0].measure.ideal : Infinity)) : Infinity;
+        return <div key={key} className="reply-markdown-composition" data-markdown-composition=""
+          style={Number.isFinite(max)&&max>0?{maxInlineSize:`min(100%, ${max}px)`,marginInline:"auto"}:undefined}>
+        {rows.map(row=>{
+          const peer = row.length>1 && row.some(unit=>unit.kind!=="text");
+          return <section key={row[0].start} className="reply-markdown-region" data-page-region={peer?"group":"flow"}
+            data-page-grid={peer||undefined} data-answer-shell={peer?"card":undefined} ref={peer?pageGrid(row.map(unit=>unit.measure)):undefined}
+            style={peer&&row.length===2&&row.every(unit=>Number.isFinite(unit.measure.ideal))?{maxInlineSize:`min(100%, ${row.reduce((sum,unit)=>sum+unit.measure.ideal,64)}px)`}:undefined}>
+            {row.map(unit=><div key={unit.start} className="reply-markdown-unit" data-content-kind={unit.kind}
+              data-answer-shell={!peer && unit.kind!=="text"?"card":undefined}
+              style={!peer&&unit.kind!=="text"&&Number.isFinite(unit.measure.max??unit.measure.ideal)?
+                {maxInlineSize:`min(100%, ${unit.measure.max??unit.measure.ideal}px)`}:undefined}>
+              <ReplyText text={unit.source} formatted chapter={chapter} presentation={unit.kind==="text"?presentation:undefined}
+                unfinished={partial && unit.end===block.value.trimEnd().length} resources={resources} onOpen={onOpen}/>
+            </div>)}
+          </section>;
+        })}
+      </div>;
+      }
+      return <ReplyText key={key} text={block.value} formatted chapter={chapter} presentation={presentation}
+        unfinished={partial} resources={resources} onOpen={onOpen} />;
     });
   };
   if (!assistant) return <>{renderText(body, 0, true)}</>;
@@ -440,7 +501,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     edits, linked:linkedBlocks, resourceFocus:Boolean(visual), gallery:figureGallery});
   const destinations = new Map<number, HTMLDivElement>();
   const documentLayout = mainWorkspace && !visual;
-  const expanded = documentLayout && (composition.wideRail || composition.hasEvidence);
+  const expanded = documentLayout && !preserveFormat && (composition.wideRail || composition.hasEvidence || markdownVisual);
   const quarters = periodView?.quarters && canFilterQuarters(parts, plan) ? periodView.quarters : undefined;
   const isCompound = (part: ReplyComponent) => ["vstack","grid","row","group"].includes(part.layout.type);
   const cellStyle = (placement: CompositionCell) => ({
@@ -484,7 +545,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
   let offset = 0;
   const report = documentLayout ? planReportRegions(body,composition.sections) : undefined;
   const chapterMeasures = new Map<React.ReactNode,Measure>();
-  const page = documentLayout && !linked ? answerPage : undefined;
+  const page = documentLayout && !linked && !preserveFormat ? answerPage : undefined;
   const offsets = [0];
   const presentationAt = new Map<number,AnswerPresentation>();
   if (page) {
@@ -656,7 +717,9 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const sizing = explicitGallery ? "grid" : mainWorkspace && !edited ? adaptive : undefined;
       const autoGrid = !edited && group.length > 1 && (sizing === "grid" || planned || value === "wide" || value === "reading");
       const contextIsFootnote = Boolean(chapterShell && index === 0 && context && !shared && !(paired && comparison));
+      const contentMaximum = !edited && !feature && !chapterShell && !explicitGallery && singleton ? figureMeasure(singleton).max : undefined;
       return <div key={`${key}:${group[0].key}`} className="reply-section-figures"
+        style={contentMaximum?{maxInlineSize:`min(100%,${contentMaximum}px)`}:undefined}
         data-page-grid={autoGrid || undefined}
         ref={autoGrid ? pageGrid(group.map(slot => figureMeasure(slot.block === undefined ? undefined : parts[slot.block])), ".reply-chart-slot") : undefined}
         data-answer-surface={documentLayout ? chapterShell ? "open" : presentation?.surface ?? (feature || group.length > 1 || context ? "light" : "card") : undefined}
@@ -755,7 +818,8 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const denseLabels = part.layout.type === "chart" && part.layout.horizontal &&
         hasLongBarLabels(part.layout.categories ?? []);
       return <div key={ref} className="reply-page-figure" data-page-block={ref}
-        data-page-dense={wide || denseLabels || isCompound(part) || undefined}>
+        data-page-dense={wide || denseLabels || figureMeasure(part).min > 880 || undefined}
+        style={kind==="flow" && figureMeasure(part).max && !slot.width ? {maxInlineSize:`min(100%,${figureMeasure(part).max}px)`}:undefined}>
         {owner?.context && <div className="reply-figure-context" data-message-copy-body>{owner.context}</div>}
         {renderSlot(slot)}
         {renderNarration(note)}
@@ -770,13 +834,21 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const peers = region.kind === "cards" || region.kind === "group";
       const measures = region.items.map(ref => {
         const block = activePage.blocks[ref];
-        return !block ? fullRow : "index" in block ? figureMeasure(parts[block.index])
-          : block.ready ? measureUnit("text", block.end-block.start) : fullRow;
+        if (!block) return fullRow;
+        if ("index" in block) return figureMeasure(parts[block.index]);
+        if (!block.ready) return fullRow;
+        const units = markdownVisual ? markdownUnits(body.slice(offsets[block.start],offsets[block.end]),false,isMedia) : undefined;
+        if (!units) return measureUnit("text",block.end-block.start);
+        const evidence = units.filter(unit=>unit.kind!=="text").map(unit=>unit.measure);
+        // A nested text+evidence section is a complete cognitive unit. Do
+        // not give it the fixed narrow prose width merely because it is Markdown.
+        return evidence.length ? {min:Math.max(...evidence.map(m=>m.min),376),
+          ideal:Math.max(...evidence.map(m=>m.ideal),560),height:units.reduce((n,u)=>n+u.measure.height,0)} : measureUnit("text",block.end-block.start);
       });
       const sharedShell = region.kind === "main" || region.kind === "group"
         ? region.items.map(ref=>activePage.presentation?.[ref]?.surface).find(Boolean) ?? "card" : undefined;
       return <section className="reply-page-region" data-page-grid={peers || undefined} data-answer-shell={sharedShell}
-        ref={peers ? pageGrid(measures) : undefined} key={region.items[0]} data-page-region={region.kind}
+        ref={peers ? pageGrid(measures) : region.kind==="main" ? mainGrid(measures,region.share??6,region.tall) : undefined} key={region.items[0]} data-page-region={region.kind}
         data-page-region-source={region.source} data-page-tall={region.tall || undefined}
         data-page-edited-reading={region.reading || undefined}
         style={{"--answer-main": `${region.share ?? 6}fr`, "--answer-support": `${12 - (region.share ?? 6)}fr`} as React.CSSProperties}>
@@ -801,7 +873,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <PanelMediaContext.Provider value={{resources,onOpen,pending: Boolean(pending || unfinished)}}><div className="reply-result" data-answer-page={page?.source} data-page-document={page?.document || undefined} data-answer-page-reason={page?.reason} data-answer-composition={composition.hasEvidence ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
+  return <PanelMediaContext.Provider value={{resources,onOpen,pending: Boolean(pending || unfinished)}}><div className="reply-result" data-answer-page={page?.source} data-page-document={page?.document || undefined} data-answer-page-reason={page?.reason} data-answer-composition={composition.hasEvidence || markdownVisual ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}
@@ -815,6 +887,7 @@ type Props = {
   onGrow: () => void;
   visible: boolean;
   mainWorkspace?: boolean;
+  questionText?: string;
   periodView?: PeriodView;
   onPeriod?: (view: PeriodView) => void;
   resources?: ResourceReference[];
@@ -886,6 +959,7 @@ export const MessageContent = memo(function MessageContent({
   onGrow,
   visible,
   mainWorkspace,
+  questionText,
   periodView,
   onPeriod,
   resources,
@@ -926,6 +1000,7 @@ export const MessageContent = memo(function MessageContent({
         figureEdits={message.detail.figure_layout_edits}
         figureGallery={message.detail.figure_gallery}
         mainWorkspace={mainWorkspace}
+        preserveFormat={preserveAnswerFormat(questionText)}
         periodView={periodView}
         onPeriod={mainWorkspace ? onPeriod : undefined}
         assistant={assistant}

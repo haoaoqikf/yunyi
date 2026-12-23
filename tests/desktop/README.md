@@ -244,3 +244,5 @@ HTML 逃生舱验收：`YUNYI_HTML_ESCAPE=1` 下执行 `visual-workspace`，覆�
 ### 原生交互扩展
 
 `YUNYI_NATIVE_CONTROLS=1 node tests/desktop/support/delivery-browser.cjs visual-workspace` 验证隔离真实核心的文本、多选、日期区间、双端滑杆、提交、单选/开关外观、图表数据明细与表格联动、空态、宽窄窗及原有数值计算。真实供应商场景 `YUNYI_VISUAL_CASE=native-controls-live` 使用虚构数据，无需外部资料；Windows WebView2 单独核对日期输入、双端滑杆、输入法、焦点与主题。
+
+统一内容排版回归：`YUNYI_UNIFIED_CONTENT=1 node tests/desktop/support/delivery-browser.cjs visual-workspace` 覆盖 Markdown 五列短表、十二列宽表、登记图片、纯文字、原格式请求与宽窄/明暗适配。设置 `YUNYI_VISUAL_CASE=unified-content-live` 通过现有真实供应商入口，使用离线虚构值验证模型实际生成的表格、全部八个原值及整页布局；设置 `YUNYI_VISUAL_EVIDENCE` 保存截图。Chromium 测试不代替 Windows 原生 WebView2；后者仍须验证表格局部滚动、键盘及原生输入。

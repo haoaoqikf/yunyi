@@ -2498,6 +2498,7 @@ export default function App() {
                 onGrow={followOutput}
                 visible={panel === "对话"}
                 mainWorkspace={!transcript}
+                questionText={data.messages.find(question=>question.id === m.reply_to)?.body ?? (candidate?.id===m.reply_to?candidate?.body:undefined)}
                 periodView={periodViews.get(m.id)}
                 onPeriod={m.detail.components?.some(part => part.period_binding) ? view => setReplyPeriod(m.id, view) : undefined}
                 resources={m.resources}

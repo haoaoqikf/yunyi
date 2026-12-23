@@ -322,6 +322,29 @@ def batch_response(request):
             if "请根据当前面板选定的条件和参数继续分析。" in request_text:
                 assert re.search(r'"companies"\s*:\s*\[1\]', request_text), "missing filtered focus"
                 return {"kind":"text","text":"已收到当前选定的条件。"}
+            content_case = max(("统一内容短表验收", "统一内容宽表验收", "统一内容图片验收", "统一内容纯文验收"),
+                               key=lambda phrase: request_text.rfind(phrase))
+            if content_case == "统一内容短表验收" and content_case in request_text:
+                return {"kind":"text","text":(
+                    "示例结论：四个版本存在不同表现。\n\n"
+                    "| 指标 | 版本 A | 版本 B | 版本 C | 版本 D |\n| --- | --- | --- | --- | --- |\n"
+                    "| FrontierCode 2.0 | 57.6% | 47.3% | 52.1% | 42.2% |\n"
+                    "| Terminal-Bench 4.1 | 73.0% | 69.2% | 67.9% | 68.8% |\n"
+                    "| 智能指数 | 65 | 55 | 59 | 52 |\n\n"
+                    "**比较解读：** A 的第一项比 B 高 10.3 个百分点；第二项的差距较小。"
+                    "报告使用固定演示数字，所有列均为相同指标口径。\n\n"
+                    "来源：[演示来源](https://example.test/source)")}
+            if content_case == "统一内容宽表验收" and content_case in request_text:
+                columns = ["地区与渠道", *[f"详细指标 {i}" for i in range(1, 12)]]
+                values = ["华东地区线上及线下渠道", *[str(i) + " 项，说明字段保留全部内容" for i in range(1, 12)]]
+                table = "\n".join("| " + " | ".join(row) + " |" for row in (columns, ["---"] * len(columns), values))
+                return {"kind":"text","text":"宽表说明。\n\n" + table + "\n\n核对完整字段。"}
+            if content_case == "统一内容图片验收" and content_case in request_text:
+                match = re.search(r"resource:[0-9a-f-]{36}/[1-9][0-9]*", request_text)
+                assert match, "missing registered image"
+                return {"kind":"text","text":f"厂房示意。\n\n![示例厂房][factory]\n\n**图文说明：** 此为离线合成的厂房示例，展示建筑轮廓。\n\n[factory]: {match.group(0)}"}
+            if content_case == "统一内容纯文验收" and content_case in request_text:
+                return {"kind":"text","text":"这是普通连续阅读，不包含可视化组件。"}
             if "交互组件隔离验收" in request_text:
                 from native_controls_fixture import panel
                 return {"kind":"text","text":json.dumps({"body":"离线样例：调整条件即可筛选。","component":panel()},ensure_ascii=False)}
