@@ -18,17 +18,25 @@ _VISUAL_SURFACES = ("open", "light", "card")
 MARK = "<!-- yunyi-page:"
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEAD = re.compile(r"^ {0,3}(#{1,6})[ \t]+\S")
+_BOLD_HEAD = re.compile(r"^ {0,3}\*\*([^*\r\n]{2,80})\*\*[ \t]*$")
+_NUMBERED_HEAD = re.compile(r"^(?:[一二三四五六七八九十]+[、.．]|[0-9]{1,2}[、.．)]|[（(][一二三四五六七八九十0-9]+[）)])")
 _RELATIONS = {"flow", "cards", "main", "group"}
 _PLAIN = re.compile(r"只(?:给|用|要)(?:文本|纯(?:文字|文本))|不要排版|保留原(?:文)?格式|保持原(?:样|(?:文)?格式)|只(?:给|用)Markdown|(?:全文|整篇)(?:连续|顺序)阅读", re.I)
-_SOURCE = re.compile(r"^(?:来源|参考资料|参考文献|数据来源|附录)(?:[ ：:]|$)")
+_SOURCE = re.compile(r"^(?:来源|参考资料|参考文献|数据来源|附录|Sources?|References?)(?:\*\*)?(?:[\s：:]|$)", re.I)
+
+
+def _source_line(value):
+    return bool(_SOURCE.match(re.sub(r"^#{1,6}\s+", "", value.lstrip()).removeprefix("**")))
+
+
 _READING = re.compile(r"推导过程|证明过程|连续论证|^[ \t]*(?:接着|继而|上一步|由上[文式]|沿用上一)", re.M)
 ANSWER_PAGE_GUIDANCE = (
     '\n整页交付：简单释义、短翻译直接回答；复杂回答（包括多个独立文字主题）在本轮首个短结论后、其余内容前，'
     '独立一行发 <!-- yunyi-page: {"regions":[{"kind":"flow","items":["t0"]},{"kind":"cards","items":["t1","t2"]}]} -->。'
     't0 是开场，t1 起按随后 ## 同级完整章节的顺序；没有开场可省 t0，连续正文或代码用 flow。'
     '专用图形输出使用 v1 引用唯一图、表或面板；图组可用 v1、v2 指已交付的顺序；通用工具也能用 v:完整标题，标题自身的 # 写成 ##，重名可加 #2 区分第几次。flow 通栏顺读，cards 同级按顺序换行，'
-    'main 首项和一到两个辅助（首项相对宽度 share=4..8；两个辅助需要纵向排列可设 tall=true），group 共同阅读一组（同一边界）。同级可超过三节；'
-    '布局默认由意图而非输出格式决定：正文只要包含表格、图、图片、时间线、交互控件或 HTML，就以整页画布组织主次与阅读关系；'
+    'main 首项和一到两个辅助（首项相对宽度 share=4..8；tall=true 时可以纵向排列最多三个辅助），group 共同阅读一组（同一边界）。同级可超过三节；'
+    '有表格、图、图片、时间线、控件或 HTML 时先构图再填内容：紧凑证据与正文用 main/group，同级证据用 cards；密集内容才通栏。'
     '已有可视化交付入口时优先用原生结构化节点（table、image、html 等），用 v 引用；不为排版额外发起模型调用或搜索。'
     '普通 Markdown 中已有表格或已登记图片时也要在对应 t 章节组织解释，避免把所有纯文字集中在图表上下方。'
     '紧凑单个证据有相关正文时优先考虑 main；宽表或密集图可在独立区域，空余空间不要机械拉伸组件。相同正文和图仅引用一次，不抄数据。'
@@ -124,20 +132,38 @@ def _extract(body, parts, pending):
     return "".join(pieces), [{**part, "after": position(part.get("after", len(body)))} for part in parts], declaration, True
 
 
-def _sections(body, pending):
-    head = [(start, len(m[1]), line.strip().lstrip("#").strip()) for start, line, open_line in _lines(body)
+def _sections(body, pending, *, visual_fallback=False):
+    lines = list(_lines(body))
+    head = [(start, len(m[1]), line.strip().lstrip("#").strip()) for start, line, open_line in lines
             if open_line and (m := _HEAD.match(line))]
     unsafe = re.search(r"^ {0,3}\[[^\]\n]+\]:", body, re.M)
     if unsafe:
         return [("t0", 0, len(body), False, "")]
     levels = [level for _, level, _ in head if 2 <= level <= 3]
-    # A single H2 followed by several H3 is one continuous chapter unless
-    # the model declares a different heading structure through separate H2s.
-    if not levels:
-        return [("t0", 0, len(body), False, "")]
-    level = min(levels)
-    headings = [(at, title) for at, depth, title in head if depth == level]
-    if len(headings) > MAX_SECTIONS:
+    # Retain declared Markdown IDs. In an undeclared visual answer, headings
+    # frequently arrive as standalone bold numbered paragraphs instead of H2.
+    if levels:
+        level = min(levels)
+        headings = [(at, title) for at, depth, title in head if depth == level]
+    elif visual_fallback:
+        headings = [(at, m[1].strip()) for at, line, open_line in lines
+                    if open_line and (m := _BOLD_HEAD.match(line.rstrip("\r\n")))
+                    and (_NUMBERED_HEAD.match(m[1].strip()) or
+                         len(m[1].strip()) <= 40 and not re.search(r"[。！？；!?;]", m[1].strip()))
+                    and (at == 0 or re.search(r"\n[ \t]*\r?\n$", body[:at]))]
+        if len(headings) < 2:
+            headings = []
+    else:
+        headings = []
+    if visual_fallback:
+        # A final source paragraph is not the explanation of the visual. Do
+        # not consume it when choosing a companion or when projecting EOF.
+        sources = [(at, line.strip()) for at,line,open_line in lines
+                   if open_line and _source_line(line.strip()) and
+                   not any(position > at for position, _ in headings)]
+        if sources and sources[0][0] > 0 and not any(at == sources[0][0] for at, _ in headings):
+            headings = sorted({*headings, sources[0]}, key=lambda pair: pair[0])
+    if not headings or len(headings) > MAX_SECTIONS:
         return [("t0", 0, len(body), False, "")]
     starts = [(0, ""), *headings]
     return [
@@ -145,11 +171,142 @@ def _sections(body, pending):
         for i, (start, title) in enumerate(starts)
         for end in (starts[i + 1][0] if i + 1 < len(starts) else len(body),)
         for prose in (body[start:end].strip(),)
-        for independent in (not (pending and end == len(body)) and not _SOURCE.match(title)
+        for independent in (not (pending and end == len(body)) and not _source_line(title)
                              and not re.search(r"^[ \t]*(?:`{3,}|~{3,}|\||>)", prose, re.M)
                              and not _READING.search(prose),)
         if prose
     ]
+
+
+def _terminal_visual(body, part):
+    """Delivery at EOF (or just before references) is not an inline anchor."""
+    after = part.get("after", len(body))
+    remaining = body[after:].strip()
+    return not remaining or bool(_source_line(remaining) and not any(_HEAD.match(line) and not _source_line(line) for line in remaining.splitlines()))
+
+
+def _leading_visual(body, part):
+    """A figure before substantive prose is also unlocated unless anchored."""
+    before = body[:part.get("after", len(body))].strip()
+    return (len(before) <= 180 and not _source_line(before)
+            and not any(_HEAD.match(line) or _BOLD_HEAD.match(line) or _FENCE.match(line)
+                        for line in before.splitlines()))
+
+
+def visual_content(node):
+    if not isinstance(node, dict):
+        return False
+    if "children" in node:
+        return any(visual_content(child) for child in node["children"])
+    return node.get("type") not in {None, "text", "divider"}
+
+
+def _eligible_companion(body, ref, by_ref, pending):
+    start, end, independent = by_ref[ref]
+    value = body[start:end].strip()
+    return (bool(value) and not (pending and end == len(body) and ref != "t0")
+            and not _source_line(value) and not _READING.search(value)
+            and not re.search(r"^[ \t]*(?:`{3,}|~{3,}|\||>)", value, re.M)
+            and not re.search(r"^ {0,3}\[[^\]\n]+\]:", value, re.M)
+            and (independent or ref == "t0"))
+
+
+def _visual_height(node):
+    kind = node.get("type")
+    children = [child for child in node.get("children", ()) if visual_content(child)]
+    if kind in {"group", "vstack"} and children:
+        return sum(_visual_height(child) for child in children) + 32
+    if kind == "timeline":
+        return 90 + sum(72 + (20 if item.get("detail") else 0) for item in node.get("items", ()))
+    if kind == "table":
+        return 76 + min(12, len(node.get("rows", ()))) * 32
+    if kind in {"diagram", "html"}:
+        return 480
+    if kind in {"chart", "image"}:
+        return 400
+    return 120
+
+
+def _whole_page_fallback(body, ordered, by_ref, compact, visuals, pending, parts):
+    """Compose unbound visual evidence globally without changing content.
+
+    Only an unanchored boundary delivery is promoted: it is evidence for
+    the answer as a whole, not an asserted source for an unrelated chapter.
+    Text order and visual order remain stable; an opening or a source remains
+    an independent reading region. Genuine inline/explicit anchors use their
+    dedicated document compiler.
+    """
+    text = [ref for ref in ordered if ref in by_ref]
+    figures = [ref for ref in ordered if ref in visuals]
+    if not figures:
+        return None
+    companion = None
+    if figures[0] in compact:
+        candidates = [ref for ref in text if _eligible_companion(body, ref, by_ref, pending)]
+        if candidates:
+            # Prefer a substantive complete section after a brief lead;
+            # otherwise pair the complete continuous prose with the evidence.
+            companion = next((ref for ref in candidates
+                              if by_ref[ref][1] - by_ref[ref][0] >= 180), None)
+            if companion is None:
+                companion = next((ref for ref in candidates if ref != "t0"), None)
+            if companion is None and by_ref[candidates[0]][1] - by_ref[candidates[0]][0] >= 72:
+                companion = candidates[0]
+    stacked = []
+    if companion is not None:
+        at = text.index(companion)
+        # Several neighboring complete sections can share the support column
+        # of tall evidence. Stop before a source, reading barrier, or overflow.
+        def height(ref):
+            start, end, _ = by_ref[ref]
+            return 60 + ((end - start + 33) // 34) * 24
+        visual_height = _visual_height(parts[visuals[figures[0]]].get("layout", {}))
+        total = height(companion)
+        if total < visual_height * .8:
+            for following in text[at + 1:at + 3]:
+                extra = height(following) + 16
+                if (not _eligible_companion(body, following, by_ref, pending)
+                        or not by_ref[following][2] or total + extra > visual_height * 1.4):
+                    break
+                stacked.append(following)
+                total += extra
+    result = []
+    run = []
+    def flush():
+        if run:
+            result.append({"kind": "cards" if len(run) > 1 else "flow",
+                           "items": list(run), "source": "fallback"})
+            run.clear()
+    # Terminal source paragraphs belong after the evidence even if their
+    # delivery offset equals a text-section boundary.
+    notes = []
+    for ref in reversed(text[1:]):
+        start, end, _ = by_ref[ref]
+        if not _source_line(body[start:end].strip()):
+            break
+        notes.insert(0, ref)
+    for ref in text:
+        start, end, independent = by_ref[ref]
+        if ref in notes:
+            continue
+        if ref in stacked:
+            continue
+        if ref == companion:
+            flush()
+            first = figures.pop(0)
+            result.append({"kind": "main", "items": [first, ref, *stacked] if stacked else [ref, first],
+                           "share": 5 if stacked else 7, "tall": bool(stacked), "source": "fallback"})
+        elif independent:
+            run.append(ref)
+        else:
+            flush()
+            result.append({"kind": "flow", "items": [ref], "source": "fallback"})
+    flush()
+    if figures:
+        result.append({"kind": "cards" if len(figures) > 1 else "flow",
+                       "items": figures, "source": "fallback"})
+    result.extend({"kind": "flow", "items": [ref], "source": "fallback"} for ref in notes)
+    return result
 
 
 def _visual_refs(parts, expected):
@@ -179,7 +336,12 @@ def _compact(part):
         return bool(widths and sum(max(5,min(width,24)) for width in widths) <= 46)
     if node.get("type") in {"image", "html"}:
         return node.get("size") != "full"
-    return node.get("type") in {"metric", "timeline", "progress", "icon", "tag"}
+    if node.get("type") in {"group", "vstack"}:
+        children = [child for child in node.get("children", ()) if visual_content(child)]
+        return bool(children) and all(_compact({"layout": child}) for child in children)
+    return node.get("type") in {"metric", "timeline", "progress", "icon", "tag",
+                                "slider", "number", "select", "toggle", "input",
+                                "multi", "date", "range", "button"}
 
 
 def figure_placements(body, parts):
@@ -253,6 +415,67 @@ def _document_regions(body, text, parts, visuals):
     return regions
 
 
+def _simple_bound_page(body, regions, by_ref, visuals, compact, parts, pending):
+    """Resolve simple section-card plans into the normal spatial page.
+
+    Preserve real authored geometry, comparative data scales and report
+    layouts. A bare anchor establishes ownership, not a full-width mandate.
+    Only a single compact visual is handled here; complex figure groups keep
+    their verified document placements.
+    """
+    if pending or len(parts) != 1:
+        return None
+    anchors = list(figure_placements(body, parts))
+    if len(anchors) != 1 or any(anchors[0].get(key) for key in
+            ("tree", "placements", "skeleton", "annotations", "insights", "context")):
+        return None
+    if anchors[0].get("relation") not in (None, "sequence", "explain") or anchors[0].get("layout") not in (None, "reading", "wide", "lead"):
+        return None
+    owner = next((i for i, region in enumerate(regions)
+                  if len(region["items"]) == 2 and region["items"][0] in by_ref
+                  and region["items"][1] in compact), None)
+    if owner is None:
+        return None
+    # A short single explanation with an intentionally placed note already
+    # has a meaningful reading unit. The multi-section case is where leaving
+    # a compact evidence card on its own row wastes the desktop.
+    if not any(r["source"] == "model" for r in regions):
+        independent = [ref for ref in by_ref if by_ref[ref][2] and _eligible_companion(body, ref, by_ref, pending)]
+        if len(independent) < 2:
+            return None
+    heading, figure = regions[owner]["items"]
+    start, end, _ = by_ref[heading]
+    content = re.sub(r"<!-- yunyi-figures:[^\r\n]*-->", "", body[start:end]).strip()
+    # A visual-only chapter may be followed by an independent explanation.
+    # Keep its heading before the evidence; do not move the evidence past any
+    # unrelated source or dependent reading section.
+    lead = re.sub(r"^#{1,6}[^\n]*", "", content, count=1).strip()
+    if len(lead) >= 180 and _eligible_companion(body, heading, by_ref, pending):
+        return [*regions[:owner],
+                {"kind":"main","items":[heading,figure],"share":7,"tall":False,"source":"fallback"},
+                *regions[owner+1:]]
+    follower = []
+    for region in regions[owner+1:owner+4]:
+        ref = region["items"][0]
+        if len(region["items"]) != 1 or ref not in by_ref or not _eligible_companion(body, ref, by_ref, pending):
+            break
+        follower.append(ref)
+    if not follower:
+        if lead and _eligible_companion(body, heading, by_ref, pending):
+            return [*regions[:owner],
+                    {"kind":"main","items":[heading,figure],"share":7,"tall":False,"source":"fallback"},
+                    *regions[owner+1:]]
+        return None
+    # Use the very same intrinsic-height composition strategy as unbound
+    # evidence. All actual text references are retained, with the heading
+    # immediately preceding its visual and its next independent sections.
+    composed = _whole_page_fallback(body, [*follower, figure], by_ref, compact, visuals, pending, parts)
+    if not composed or not any(region["kind"] == "main" for region in composed):
+        return None
+    return [*regions[:owner], {"kind":"flow","items":[heading],"source":regions[owner]["source"]},
+            *composed, *regions[owner+1+len(follower):]]
+
+
 def _presentation(authored, by_ref, body):
     raw = authored.get("presentation") if authored else None
     if not isinstance(raw, dict) or len(raw) > MAX_SECTIONS + 1:
@@ -296,9 +519,15 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
         return body, parts, None
     # Registered positions bind visuals to their surrounding text even when all
     # delivery offsets point at the end of the reply.
-    registered = body.startswith("<!-- yunyi-report -->") or "<!-- yunyi-figures:" in body
+    registered = (body.startswith("<!-- yunyi-report -->")
+                  or (pending and "<!-- yunyi-figures:" in body)
+                  or next(figure_placements(body, parts), None) is not None)
     expected = expected if pending and isinstance(expected, (list, tuple)) else ()
-    text = _sections(body, pending)
+    visual_parts = any(visual_content(part.get("layout")) for part in parts)
+    terminal = visual_parts and not registered and all(_terminal_visual(body, part) for part in parts)
+    leading = visual_parts and not registered and all(_leading_visual(body, part) for part in parts)
+    unbound = terminal or leading
+    text = _sections(body, pending, visual_fallback=visual_parts and not authored)
     by_ref = {ref: (start, end, card) for ref, start, end, card, _ in text}
     visuals = _visual_refs(parts, expected)
     known = set(by_ref) | set(visuals)
@@ -336,7 +565,7 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
             share = spec.get("share", 6)
             tall = spec.get("tall", False)
             if (type(share) is not int or not 4 <= share <= 8 or type(tall) is not bool
-                    or kind == "main" and not 2 <= len(items) <= 3
+                    or kind == "main" and not 2 <= len(items) <= (4 if tall else 3)
                     or tall and kind != "main"):
                 broken = True
                 continue
@@ -352,6 +581,20 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     elif had_marker:
         broken = True
 
+    # A valid syntax can still request a wholly linear page. In terminal
+    # evidence answers, repair that default only when a readable companion
+    # or a group of peers exists. Keep authored mixed layouts and explicit
+    # reading boundaries; do not relabel a repaired plan as model-authored.
+    if unbound and not pending and regions and all(r["kind"] == "flow" for r in regions) and all(
+        r["items"] == [ref] for r in regions for ref in r["items"]
+    ):
+        all_refs = [ref for ref, *_ in text] + list(visuals)
+        trial = _whole_page_fallback(body, all_refs, by_ref, compact, visuals, pending, parts)
+        if trial and any(r["kind"] != "flow" for r in trial):
+            regions, used = [], set()
+    if unbound and not regions and authored:
+        text = _sections(body, pending, visual_fallback=True)
+        by_ref = {ref: (start, end, card) for ref, start, end, card, _ in text}
     remaining = []
     for ref, start, *_ in text:
         if ref not in used:
@@ -360,6 +603,7 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
         if ref not in used and index is not None:
             remaining.append((parts[index].get("after", len(body)), 0, ref))
     ordered = [ref for _, _, ref in sorted(remaining)]
+    whole = _whole_page_fallback(body, ordered, by_ref, compact, visuals, pending, parts) if terminal and not regions else None
     fallback = []
     i = 0
     while i < len(ordered):
@@ -379,10 +623,15 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
             i += 1
     # A bound document already carries precise placements, group narration and
     # scale relationships. Keep them even for a single section and while streaming.
-    inline = any(ref != "t0" and start < part.get("after", len(body)) <= end
+    if whole is None and leading and not regions and not any(r["kind"] != "flow" for r in fallback):
+        whole = _whole_page_fallback(body, ordered, by_ref, compact, visuals, pending, parts)
+    if whole is not None:
+        fallback = whole
+    inline = any(ref != "t0" and start < part.get("after", len(body)) <= end and
+                 not _terminal_visual(body, part) and not _leading_visual(body, part)
                  for ref, start, end, *_ in text for part in parts)
     has_layout = any(r["kind"] != "flow" for r in fallback)
-    document = not regions and (registered or inline or bool(parts and not has_layout))
+    document = not regions and (registered or inline or bool(parts and not has_layout and not unbound))
     # A plan naming independent section cards may leave their in-text visuals
     # implicit. Resolve these cards as whole chapters, never as bare headings.
     section_cards = registered and bool(parts and regions) and all(
@@ -397,7 +646,18 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
                 if region["items"][0] in used or region["items"][0] == "t0" and by_ref["t0"][1] <= 180:
                     region["source"] = "model"
             regions = []
-    elif not regions and (pending or not has_layout):
+        if simple := _simple_bound_page(body, fallback, by_ref, visuals, compact, parts, pending):
+            document = False
+            fallback = []
+            for r in simple:
+                r = {**r, "kind": "cards" if r["kind"] == "chapter" else r["kind"]}
+                if (fallback and fallback[-1]["kind"] == r["kind"] == "cards"
+                        and fallback[-1]["source"] == r["source"]
+                        and len(fallback[-1]["items"]) + len(r["items"]) <= MAX_SECTIONS):
+                    fallback[-1] = {**fallback[-1], "items": fallback[-1]["items"] + r["items"]}
+                else:
+                    fallback.append(r)
+    elif not regions and not unbound and (pending or not has_layout):
         return body, parts, None
     if not regions and not fallback:
         return body, parts, None
@@ -440,6 +700,23 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
                 and not re.match(r"^(?:[#>*|]|[-+] |[0-9]+[.)] |```|~~~|\[|(?:来源|数据来源)[：:])", lead)):
             presentation.setdefault("t0", {})["role"] = "headline"
     source = "mixed" if authored_regions and repaired else "model" if authored_regions else "fallback"
-    return body, parts, {"source": source, "reason": "invalid" if broken else "missing" if missing_page else "coverage" if source == "mixed" else "none",
+    return body, parts, {"source": source, "reason": "invalid" if broken else "missing" if missing_page else "coverage" if source != "model" else "none",
                          "regions": plan, "blocks": blocks, **({"document": True} if document else {}),
                          **({"presentation": presentation} if presentation else {})}
+
+
+def refresh_legacy_page(question, body, detail):
+    """Read-time upgrade for old unanchored visual replies. Never persist or
+    replace an authored plan, declared figure placement, or user adjustment."""
+    page = detail.get("answer_page")
+    parts = detail.get("components", ())
+    if (page and not isinstance(page, dict) or not parts or detail.get("figure_layout_edits") or detail.get("figure_gallery")
+            or detail.get("workspace_view") or "partial" in detail
+            or page and (page.get("source") != "fallback" or not page.get("document"))
+            or body.startswith("<!-- yunyi-report -->") or next(figure_placements(body, parts), None) is not None
+            or not all(_terminal_visual(body, part) for part in parts)):
+        return detail
+    clean, projected, plan = compile_answer_page(question, body, parts)
+    if clean == body and projected == parts and plan and not plan.get("document"):
+        return {**detail, "answer_page": plan}
+    return detail

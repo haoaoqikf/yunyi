@@ -345,6 +345,25 @@ def batch_response(request):
                 return {"kind":"text","text":f"厂房示意。\n\n![示例厂房][factory]\n\n**图文说明：** 此为离线合成的厂房示例，展示建筑轮廓。\n\n[factory]: {match.group(0)}"}
             if content_case == "统一内容纯文验收" and content_case in request_text:
                 return {"kind":"text","text":"这是普通连续阅读，不包含可视化组件。"}
+            terminal_case = max(("时间线布局隔离复现", "时间线布局对照实验", "时间线布局线性声明", "时间线布局章节卡声明"),
+                                key=lambda phrase: request_text.rfind(phrase))
+            if terminal_case in request_text:
+                body = ("现有材料说明：这是使用虚构数据的离线测试。\n\n"
+                    "**一、时间点核对**\n\n" + "第一阶段的记录明确了项目的初始日期，后续安排仍然需要根据新的材料核实。这里保留详细说明与结论，以复现长文阅读区域。" * 5
+                    + "\n\n**二、原话上下文**\n\n" + "第二阶段需要核对证据和结论是否一致，同时关注相关信息之间的关系以及来源的可靠程度。" * 5
+                    + "\n\n**三、对时间表结论的更新**\n\n" + "第三阶段仍需根据实际情况核实后续时间，来源的详细分析和解释保留完整。" * 4 + "\n\n来源：隔离演示材料。")
+                component = {"type":"panel","title":"离线项目时间线","layout":{"type":"timeline","items":[{"time":f"2026-0{i}-01","label":f"阶段 {i}","detail":"独立模拟记录，需要保留完整信息"} for i in range(1,6)]}}
+                data={"body":body,"component":component}
+                if terminal_case == "时间线布局对照实验":
+                    data["body"]='<!-- yunyi-page: {"regions":[{"kind":"main","items":["t0","v1"],"share":7}]} -->\n\n'+body
+                if terminal_case == "时间线布局线性声明":
+                    data["body"]='<!-- yunyi-page: {"regions":[{"kind":"flow","items":["t0"]},{"kind":"flow","items":["v1"]}]} -->\n\n'+body
+                if terminal_case == "时间线布局章节卡声明":
+                    chart_anchor = '<!-- yunyi-figures: {"figures":["离线项目时间线"],"layout":"wide"} -->'
+                    body = body.replace("**一、时间点核对**", "## 里程碑\n\n" + chart_anchor + "\n\n## 一、时间点核对")
+                    body = body.replace("**二、原话上下文**", "## 二、原话上下文").replace("**三、对时间表结论的更新**", "## 三、对时间表结论的更新")
+                    data["body"] = '<!-- yunyi-page: {"regions":[{"kind":"flow","items":["t0"]},{"kind":"cards","items":["t1","t2","t3","t4"]}]} -->\n\n'+body
+                return {"kind":"text","text":json.dumps(data,ensure_ascii=False)}
             if "交互组件隔离验收" in request_text:
                 from native_controls_fixture import panel
                 return {"kind":"text","text":json.dumps({"body":"离线样例：调整条件即可筛选。","component":panel()},ensure_ascii=False)}

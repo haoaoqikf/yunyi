@@ -72,7 +72,7 @@ exports.answerDocument = async (page) => {
   assert(styles.every(x=>x.every((value,i)=>almost(value,initial.group[i]))),"appearance does not alter geometry");
   await title.waitFor();
   await send("统一容器独立流程图：只画流程图。");
-  await document.locator('[data-answer-surface="card"] .panel-diagram').waitFor();
+  await document.locator(':is([data-answer-shell="card"],[data-answer-surface="card"]) .panel-diagram').waitFor();
   await send("统一容器纯文字：只用文字说明。");
   await document.locator('[data-answer-surface="open"]').getByRole("heading",{name:"透明正文",exact:true}).waitFor();
   assert.equal(await document.locator('[data-answer-surface="card"],[data-answer-surface="light"]').count(),0);

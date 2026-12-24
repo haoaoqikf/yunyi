@@ -818,6 +818,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const denseLabels = part.layout.type === "chart" && part.layout.horizontal &&
         hasLongBarLabels(part.layout.categories ?? []);
       return <div key={ref} className="reply-page-figure" data-page-block={ref}
+        data-answer-shell={kind === "flow" || kind === "cards" ? "card" : undefined}
         data-page-dense={wide || denseLabels || figureMeasure(part).min > 880 || undefined}
         style={kind==="flow" && figureMeasure(part).max && !slot.width ? {maxInlineSize:`min(100%,${figureMeasure(part).max}px)`}:undefined}>
         {owner?.context && <div className="reply-figure-context" data-message-copy-body>{owner.context}</div>}
@@ -838,7 +839,10 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         if ("index" in block) return figureMeasure(parts[block.index]);
         if (!block.ready) return fullRow;
         const units = markdownVisual ? markdownUnits(body.slice(offsets[block.start],offsets[block.end]),false,isMedia) : undefined;
-        if (!units) return measureUnit("text",block.end-block.start);
+        if (!units) {
+          const measure=measureUnit("text",block.end-block.start);
+          return region.kind==="main" ? {...measure,max:680} : measure;
+        }
         const evidence = units.filter(unit=>unit.kind!=="text").map(unit=>unit.measure);
         // A nested text+evidence section is a complete cognitive unit. Do
         // not give it the fixed narrow prose width merely because it is Markdown.
@@ -851,7 +855,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         ref={peers ? pageGrid(measures) : region.kind==="main" ? mainGrid(measures,region.share??6,region.tall) : undefined} key={region.items[0]} data-page-region={region.kind}
         data-page-region-source={region.source} data-page-tall={region.tall || undefined}
         data-page-edited-reading={region.reading || undefined}
-        style={{"--answer-main": `${region.share ?? 6}fr`, "--answer-support": `${12 - (region.share ?? 6)}fr`} as React.CSSProperties}>
+        style={{"--answer-main": `${region.share ?? 6}fr`, "--answer-support": `${12 - (region.share ?? 6)}fr`, "--answer-main-rows": Math.max(1,region.items.length-1)} as React.CSSProperties}>
         {region.items.map(ref=>shown(ref,region.kind))}
       </section>;
     }).flat();

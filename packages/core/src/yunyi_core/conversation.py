@@ -15,7 +15,7 @@ from .errors import UserError
 from .local_reminder import local_reminder_plan, local_time_label, requested_local_reminder
 from .context_budget import estimate_tokens
 from .viewport import validate_viewport
-from .answer_page import compile_answer_page
+from .answer_page import compile_answer_page, refresh_legacy_page
 from .composer_input import validate_text
 from .protocol import COMPOSER_LIMITS
 from . import basic_memory, checkpoints
@@ -70,8 +70,25 @@ def timeline(db, at=None):
         messages.append(data)
     page = list(reversed(messages[:100]))
     refs = Resources.message_refs(db, [item["id"] for item in page])
+    # Upgrade legacy unanchored visual layouts on projection, with the actual
+    # parent request so explicit literal/reading instructions remain honored.
+    # No saved answer, panel, resource, or manual layout is changed.
+    candidates = [item for item in page if item["role"] == "云仪" and item["status"] == "完成"
+                  and item["reply_to"] and item["detail"].get("components")
+                  and (not item["detail"].get("answer_page") or
+                       isinstance(item["detail"]["answer_page"], dict) and
+                       item["detail"]["answer_page"].get("document") and
+                       item["detail"]["answer_page"].get("source") == "fallback")]
+    parents = {}
+    if candidates:
+        ids = list({item["reply_to"] for item in candidates})
+        parents = {row["id"]: row["body"] for row in db.execute(
+            f"SELECT id, body FROM message WHERE role='用户' AND id IN ({','.join('?' for _ in ids)})", ids)}
     for item in page:
         item["resources"] = refs.get(item["id"], [])
+    for item in candidates:
+        if item["reply_to"] in parents and not any(ref.get("inline_visual") for ref in item["resources"]):
+            item["detail"] = refresh_legacy_page(parents[item["reply_to"]], item["body"], item["detail"])
     return {
         "messages": page,
         "older": len(messages) > 100,

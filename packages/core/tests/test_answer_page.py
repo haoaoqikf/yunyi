@@ -195,8 +195,10 @@ def test_document_preserves_each_unclaimed_visual_and_rejects_broken_plan():
     data = "摘要。\n\n## 标题\n\n<!-- yunyi-figures: [\"缺项\"] -->"
     cards = [semantic_flow(len(data), "重复") for _ in range(2)]
     _, _, page = compile_wire(data, cards, [{"kind": "cards", "items": ["v99"]}])
-    assert page["document"] and page["reason"] == "invalid"
-    assert [item for r in page["regions"] for item in r["items"]] == ["t0", "t1", "v:重复", "v:重复#2"]
+    assert not page.get("document") and page["reason"] == "invalid"
+    order = [item for r in page["regions"] for item in r["items"]]
+    assert set(order) == {"t0", "t1", "v:重复", "v:重复#2"} and len(order) == 4
+    assert order.index("t0") < order.index("t1") and order.index("v:重复") < order.index("v:重复#2")
 
 
 def test_section_cards_keep_implicit_figures_with_their_headings():
@@ -295,3 +297,163 @@ def test_visual_layout_covers_compact_native_tables_media_and_real_heading():
         assert out == body and verified == parts
         assert page["regions"][1]["kind"] == "main"
         assert page["regions"][1]["items"] == ["v:证据", "t1"]
+
+
+def _late_evidence():
+    body = ("核对结果：以下是离线演示。\n\n"
+            "**一、日期核对**\n\n" + "这是完整证据的详细解释。" * 25
+            + "\n\n**二、原始上下文**\n\n" + "逐项说明原始材料。" * 18
+            + "\n\n**三、后续判断**\n\n" + "保留后续行动。" * 9
+            + "\n\n来源：演示材料。")
+    part = {"type": "panel", "title": "演示时间线", "layout": {
+        "type": "timeline", "items": [{"time": "2026-01", "label": "阶段1", "detail": "说明"}]},
+        "after": body.index("来源：")}
+    return body, part
+
+
+def test_terminal_visual_and_bold_sections_compose_without_a_model_plan():
+    body, part = _late_evidence()
+    out, parts, page = compile_answer_page("核对项目时间线", body, [part])
+    assert out == body and parts == [part]
+    assert not page.get("document") and page["source"] == "fallback"
+    assert [(r["kind"], r["items"]) for r in page["regions"]] == [
+        ("flow", ["t0"]), ("main", ["t1", "v:演示时间线"]), ("cards", ["t2", "t3"]), ("flow", ["t4"])]
+    assert body[page["blocks"]["t1"]["start"]:page["blocks"]["t1"]["end"]].startswith("**一、")
+    assert body[page["blocks"]["t4"]["start"]:page["blocks"]["t4"]["end"]] == "来源：演示材料。"
+    Draft7Validator({"definitions": SCHEMA["definitions"], "$ref": "#/definitions/answerPage"}).validate(page)
+
+
+def test_terminal_visual_linear_model_plan_is_repaired_and_manual_reading_stays():
+    body, part = _late_evidence()
+    raw, offset = join_page_declaration({"regions": [
+        {"kind": "flow", "items": ["t0"]}, {"kind": "flow", "items": ["v1"]}]}, body, [part])
+    out, parts, page = compile_answer_page("核对时间线", raw, offset)
+    assert out == body and parts == [part]
+    assert page["reason"] == "coverage" and page["source"] == "fallback"
+    assert any(r["kind"] == "main" for r in page["regions"])
+    assert compile_answer_page("保留原格式",raw,offset)[2] is None
+
+
+def test_unanchored_visual_peers_and_dense_cases_still_use_a_page():
+    body = "说明。"
+    parts = [dict(_late_evidence()[1], title=f"样本{i}", after=len(body)) for i in range(3)]
+    _, _, page = compile_answer_page("多个证据", body, parts)
+    assert not page.get("document") and page["regions"][-1]["kind"] == "cards"
+    wide = {"type": "panel", "title": "矩阵", "layout": {"type": "matrix"}, "after": len(body)}
+    _, _, page = compile_answer_page("矩阵", body, [wide])
+    assert not page.get("document") and page["regions"][-1]["items"] == ["v:矩阵"]
+    assert page["regions"][-1]["kind"] == "flow"
+
+
+def test_terminal_legacy_upgrade_preserves_user_request_and_edits():
+    from yunyi_core.answer_page import refresh_legacy_page
+    body, part = _late_evidence()
+    detail = {"components": [part], "answer_page": {"source": "fallback", "document": True}}
+    changed = refresh_legacy_page("核对", body, detail)
+    assert changed is not detail and not changed["answer_page"].get("document")
+    assert changed["components"] == detail["components"] and detail["answer_page"]["document"]
+    assert refresh_legacy_page("保持原格式", body, detail) is detail
+    edited = {**detail, "figure_layout_edits": {"focus": "演示时间线"}}
+    assert refresh_legacy_page("核对", body, edited) is edited
+
+
+def test_bold_heading_like_example_does_not_split_fenced_code_or_reference_definitions():
+    body = "```md\n**一、示例**\n**二、示例**\n```\n\n完整示例。"
+    part = dict(_late_evidence()[1], after=len(body))
+    _, _, page = compile_answer_page("展示这个例子",body,[part])
+    assert set(page["blocks"]) == {"t0", "v:演示时间线"}
+    assert all(r["kind"] == "flow" for r in page["regions"])
+
+
+def test_tall_evidence_uses_two_adjacent_support_chapters_when_they_fit():
+    body, part = _late_evidence()
+    part["layout"]["items"] *= 6
+    _, _, page = compile_answer_page("核对项目时间线", body, [part])
+    primary = next(r for r in page["regions"] if r["kind"] == "main")
+    assert primary["tall"] and primary["items"][:3] == ["v:演示时间线", "t1", "t2"]
+    assert [ref for r in page["regions"] for ref in r["items"] if ref.startswith("t")] == ["t0","t1","t2","t3","t4"]
+
+
+def test_saved_legacy_reply_is_recomposed_on_read_without_migration(store):
+    from yunyi_core.components import normalized_component
+    from yunyi_core.conversation import timeline
+    from yunyi_core.storage import message
+    body, part = _late_evidence()
+    panel = normalized_component(part)
+    assert panel
+    panel["after"] = part["after"]
+    with store.connect() as db:
+        question = message(db, "用户", "核对项目")
+        old = {"components": [panel], "answer_page": {"source": "fallback", "document": True}}
+        reply = message(db, "云仪", body, reply_to=question, detail=old)
+        projected = next(m for m in timeline(db)["messages"] if m["id"] == reply)
+        assert projected["body"] == body
+        assert projected["detail"]["components"] == [panel]
+        assert not projected["detail"]["answer_page"].get("document")
+        persisted = json.loads(db.execute("SELECT detail FROM message WHERE id=?", (reply,)).fetchone()[0])
+        assert persisted == old
+
+
+def test_unanchored_leading_visual_and_continuous_prose_also_use_composition():
+    body = "这是一段完整的连续分析。" * 21
+    part = dict(_late_evidence()[1], after=0)
+    _, _, page = compile_answer_page("解释", body, [part])
+    assert not page.get("document")
+    assert page["regions"][0]["kind"] == "main"
+    assert set(page["regions"][0]["items"]) == {"v:演示时间线", "t0"}
+
+
+def test_source_heading_is_last_and_not_duplicated_by_fallback():
+    body = "## 分析\n\n" + "完整解释。" * 50 + "\n\n## 来源\n\n样例链接。"
+    part = dict(_late_evidence()[1], after=body.index("## 来源"))
+    _, _, page = compile_answer_page("解释", body, [part])
+    assert not page.get("document")
+    order = [ref for region in page["regions"] for ref in region["items"]]
+    assert len(order) == len(set(order)) == len(page["blocks"])
+    assert order[-1] == "t2"
+    assert body[page["blocks"]["t2"]["start"]:].startswith("## 来源")
+
+
+def test_simple_model_chapter_cards_with_timeline_use_spatial_page():
+    body = ('摘要。\n\n## 里程碑\n\n<!-- yunyi-figures: {"figures":["样例"],"layout":"wide"} -->'
+            '\n\n## 时间安排\n\n' + "阶段之间需要核对。" * 12 +
+            '\n\n## 风险\n\n' + "保留风险说明。" * 12 +
+            '\n\n## 验收\n\n' + "保留完整条件。" * 8)
+    part = dict(_late_evidence()[1], title="样例", after=len(body))
+    part["layout"]["items"] *= 5
+    _, _, page = compile_wire(body,[part],[{"kind":"flow","items":["t0"]},
+                                          {"kind":"cards","items":["t1","t2","t3","t4"]}])
+    assert not page.get("document") and page["source"] == "mixed"
+    placed = next(r for r in page["regions"] if "v:样例" in r["items"])
+    assert placed["kind"] == "main"
+    order = [ref for r in page["regions"] for ref in r["items"]]
+    assert len(order) == len(set(order)) == len(page["blocks"])
+    assert [ref for ref in order if ref.startswith("t")] == ["t0","t1","t2","t3","t4"]
+
+
+def test_short_bound_intro_uses_substantive_following_sections_instead_of_empty_column():
+    body = ('项目摘要。\n\n<!-- yunyi-figures: {"figures":["样例"],"layout":"wide"} -->'
+            '\n\n## 时间安排\n\n' + "阶段之间需要核对。" * 22 +
+            '\n\n## 风险\n\n' + "保留风险说明。" * 12 +
+            '\n\n## 验收\n\n' + "保留完整条件。" * 8)
+    part = dict(_late_evidence()[1], title="样例", after=len(body))
+    part["layout"]["items"] *= 5
+    _, _, page = compile_wire(body,[part],[{"kind":"flow","items":["t0"]},
+                                          {"kind":"cards","items":["t1","t2","t3"]}])
+    assert not page.get("document")
+    primary = next(r for r in page["regions"] if "v:样例" in r["items"])
+    assert primary["kind"] == "main" and "t1" in primary["items"] and "t0" not in primary["items"]
+    assert page["regions"][0]["items"] == ["t0"]
+
+
+def test_simple_unplanned_anchored_timeline_with_multiple_analyses_uses_spatial_page():
+    body = ('摘要。\n\n<!-- yunyi-figures: {"figures":["样例"],"relation":"explain","takeaway":"按日期核对"} -->'
+            '\n\n**一、时间安排**\n\n' + "阶段之间需要核对。" * 22 +
+            '\n\n**二、风险**\n\n' + "保留风险说明。" * 12 +
+            '\n\n**三、验收**\n\n' + "保留完整条件。" * 8)
+    part = dict(_late_evidence()[1], title="样例", after=len(body))
+    part["layout"]["items"] *= 5
+    _, _, page = compile_answer_page("核对",body,[part])
+    assert not page.get("document") and page["source"] == "fallback"
+    placed = next(r for r in page["regions"] if "v:样例" in r["items"])
+    assert placed["kind"] == "main" and "t1" in placed["items"]

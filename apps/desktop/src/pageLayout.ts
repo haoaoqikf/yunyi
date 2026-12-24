@@ -101,6 +101,20 @@ export function pageGrid(measures: Measure[], selector = "*") {
   };
 }
 
+/** Limit columns by their actual readable bounds rather than distributing
+ * space to a narrow text column or compact visual merely because it exists. */
+export function mainWidths(measures: Measure[], width: number, gap: number, share = 6, tall = false) {
+  if (measures.length < 2) return undefined;
+  const left=measures[0], supports=tall?measures.slice(1):measures.slice(1,2);
+  const rightMin=Math.max(...supports.map(m=>m.min));
+  const rightMax=Math.max(...supports.map(m=>m.max??Infinity));
+  const leftMax=left.max??Infinity;
+  const budget=Math.min(width-gap,leftMax+rightMax);
+  if (budget<left.min+rightMin) return undefined;
+  const primary=Math.max(left.min,budget-rightMax,Math.min(leftMax,budget-rightMin,budget*share/12));
+  return [primary,budget-primary] as const;
+}
+
 /** Honor a model's primary/support proportion only inside actual readable
  * bounds. The same child identities remain mounted when a narrow canvas stacks. */
 export function mainGrid(measures:Measure[],share=6,tall=false, primaryVar="--answer-main",supportVar="--answer-support") {
@@ -109,14 +123,11 @@ export function mainGrid(measures:Measure[],share=6,tall=false, primaryVar="--an
     const update=(width:number)=>{
       if(width<=0)return;
       const gap=parseFloat(getComputedStyle(el).columnGap)||16;
-      const budget=width-gap;
-      const left=measures[0].min, right=tall?Math.max(...measures.slice(1).map(m=>m.min)):measures[1].min;
-      const fits = budget>=left+right;
-      el.dataset.mainFit=String(fits);
-      if(fits){
-        const primary=Math.max(left,Math.min(budget-right,budget*share/12));
-        el.style.setProperty(primaryVar,`${primary}px`);
-        el.style.setProperty(supportVar,`${budget-primary}px`);
+      const columns=mainWidths(measures,width,gap,share,tall);
+      el.dataset.mainFit=String(Boolean(columns));
+      if(columns){
+        el.style.setProperty(primaryVar,`${columns[0]}px`);
+        el.style.setProperty(supportVar,`${columns[1]}px`);
       }
     };
     const style=getComputedStyle(el);

@@ -3077,6 +3077,10 @@ tr.selectable:focus-visible {
 .reply-page-region :is(.reply-page-text,.reply-page-continued) > .body { margin: 0; max-inline-size: min(100%,var(--text-content-measure)); }
 .reply-page-region[data-page-region="flow"] .reply-page-text { padding-inline: var(--answer-page-inset); }
 .reply-page-figure .reply-chart-slot { margin: 0; }
+.reply-page-figure[data-answer-shell="card"] { padding: var(--answer-page-inset); }
+.reply-page-figure[data-answer-shell] .panel[data-card-subject] {
+  background: transparent; border: 0; box-shadow: none; padding: 0;
+}
 .reply-page-figure > .reply-card-narration { margin: var(--space-2) var(--answer-page-inset) var(--space-3); }
 .reply-page-region[data-page-region="cards"] { align-items: stretch; }
 .reply-page-region[data-page-region="cards"] > .reply-page-text,
@@ -3087,9 +3091,10 @@ tr.selectable:focus-visible {
 @container result-rail (min-width: 52rem) {
   .reply-page-region[data-page-region="main"]:not([data-main-fit="false"]):not(:has(> [data-page-dense])) {
     grid-template-columns: minmax(0,var(--answer-main)) minmax(0,var(--answer-support));
+    justify-content: start;
   }
   .reply-page-region[data-page-region="main"][data-page-tall]:not([data-main-fit="false"]):not(:has(> [data-page-dense])) > :first-child {
-    grid-row: span 2;
+    grid-row: span var(--answer-main-rows,2);
   }
 }
 

@@ -61,6 +61,12 @@ export function panelMeasure(node: PanelNode, density: "compact" | "regular" | "
   if (node.type === "text") return measureUnit("text",node.text.length);
   if (node.type === "metric" || node.type === "icon" || node.type === "tag" || node.type === "progress")
     return {min:node.type==="metric" ? clamp(textPixels(node.label)+40,104,220):node.type==="icon"||node.type==="tag"?104:220,ideal:340,max:440,height:100};
-  if (node.type === "timeline") return {min:340,ideal:560,height:Math.min(560,100 + node.items.length*62)};
+  if (node.type === "timeline") {
+    const lengths=node.items.map(item=>Math.max(textPixels(item.label),textPixels(item.detail??""),textPixels(item.time??"")));
+    const longest=Math.max(0,...lengths);
+    const ideal=clamp(longest+72,440,680);
+    return {min:clamp(longest+40,300,420),ideal,max:ideal+64,
+      height:100+node.items.reduce((sum,item,i)=>sum+66+Math.max(0,Math.ceil(lengths[i]/Math.max(1,ideal-68))-1)*22+(item.detail?18:0),0)};
+  }
   return {min:300,ideal:460,height:node.type === "disclosure" ? 180 : 100};
 }

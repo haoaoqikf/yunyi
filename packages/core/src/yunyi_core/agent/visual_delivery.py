@@ -15,7 +15,7 @@ from pydantic_ai.usage import UsageLimits
 
 from ..media_nodes import MEDIA_GUIDANCE, HTML_GUIDANCE, image_keys, referenced_images, html_keys, referenced_html
 from ..text_style import TEXT_STYLE_GUIDANCE
-from ..answer_page import AnswerPageInput, figure_placements, join_page_declaration
+from ..answer_page import AnswerPageInput, figure_placements, join_page_declaration, visual_content
 from ..chart_schema import batch_chart_appearance, chart_appearance_schema
 from ..components import MAX_COMPONENTS, normalized_component
 from ..cognitive_layout import FigureExplanation, FigurePoint, explanation_fields, prepend_units
@@ -920,7 +920,8 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
         短文字卡用 group 的标题和 1～3 个 text（每段 240 字内），并列方案用 row 包 2～3 个这样的 group。
         text 示例：{"type":"text","text":"+12%","role":"metric","tone":"positive","size":"2xl","emphasis":"strong"}。
         连续正文不要转成文字卡。
-        layout 用与原生面板相同的 chart/diagram/matrix/table/image/icon/html 字段。
+        layout 用与原生面板相同的递归组件字段；任何有效非纯文字节点均可交付，包括 chart/diagram/matrix/table/image/icon/html、timeline、metric、progress、tag。
+        时间线的 items 每项为 label、time、可选 detail；按已知日期排列。交互状态仍须经过面板协议校验。
         image 只能使用本轮已登记的 resource:UUID/版本；icon 使用登记的语义名称。柱图和线图需要 x、y、categories、series；
         x 和 y 各有 label，series 的每项有 label 和 values。
         比较多项指标时，也可在 comparison 传共享 axis、categories、charts 和可选 appearance。
@@ -998,8 +999,10 @@ def register_visual_delivery(agent, turn, *, request, resources, run, budget, to
                 node = todo.pop()
                 kinds.add((node["type"],node.get("kind")))
                 todo.extend(node.get("children", []))
-            graphics = {"chart", "diagram", "matrix", "table", "image", "html"}
-            if not note_card and not any(kind in graphics for kind, _ in kinds):
+            # The validated recursive node registry, not a stale chart-only
+            # allowlist, defines what can be visual evidence. This includes
+            # timelines, metrics, icons and other valid native leaves.
+            if not note_card and not visual_content(card["layout"]):
                 issue.append("请提供经校验的图形，或带标题的简短文字卡；普通说明直接用正文。")
             elif targets and not kinds.intersection(targets):
                 issue.append("请交付本轮明确指定的图种。")

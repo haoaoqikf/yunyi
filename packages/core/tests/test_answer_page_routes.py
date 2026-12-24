@@ -91,3 +91,19 @@ def test_batched_report_validates_one_page_over_three_charts(tmp_path, vault):
         reply,_,req=run(app,provider,"分析 A、B 季营收（10/20 亿元）、利润（2/3 亿元）和现金流（4/5 亿元），分章阅读，只用给定数据，不联网。")
         assert "deliver_chart_group" in str(req["tools"])
         assert {c["title"]:c["layout"]["series"][0]["values"] for c in reply["detail"]["components"]} == dict(values)
+
+
+def test_general_visual_delivery_accepts_timeline_and_compiles_unbound_page(tmp_path, vault):
+    timeline = {"type":"timeline","items":[{"time":"2026-01-01","label":"立项"},{"time":"2026-02-01","label":"交付"}]}
+    body = "完整解释：" + "保留项目时间和来源信息。" * 25
+    with harness(tmp_path, vault, steps=[
+        {"kind":"tool","name":"deliver_visual","args":{"title":"项目证据","layout":timeline}},
+        {"kind":"text","text":body},
+    ]) as (app, provider):
+        sent = app.send("分析虚构项目的安排和风险，只使用本地演示数据，不联网。")
+        reply = next(m for m in app.timeline()["messages"] if m.get("reply_to")==sent["id"])
+        detail = reply["detail"]
+        assert detail["components"][0]["layout"] == timeline
+        assert "未能生成" not in reply["body"]
+        assert not detail["answer_page"].get("document")
+        assert any(r["kind"]=="main" for r in detail["answer_page"]["regions"])
