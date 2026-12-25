@@ -140,6 +140,7 @@ class BackgroundTasks:
     def __init__(self, store, trust, vault, emit, wake):
         self.store, self.trust, self.emit, self.wake = store, trust, emit, wake
         self.vault = vault
+        self.worker_broker = None
         self.root = store.path.parent.resolve() / "tasks"
         self.lock = RLock()
         self.running = {}
@@ -448,6 +449,8 @@ class BackgroundTasks:
 
     def _start(self, row, manual=False):
         id = row["id"]
+        if self.worker_broker is not None and not self.worker_broker.status()["online"]:
+            raise UserError("本地执行节点离线，后台任务等待连接。")
         if self.closed or id in self.running or len(self.running) >= 2:
             raise UserError("后台任务正在运行或执行名额已满。")
         with self.store.connect() as db:
@@ -461,6 +464,12 @@ class BackgroundTasks:
         trust_revision = None
 
         def terminate_process():
+            if process and self.worker_broker is not None:
+                try:
+                    process.kill_tree()
+                except Exception:
+                    log.warning("节点停止结果待核实")
+                return
             if process and process.poll() is None:
                 if os.name == "nt":
                     subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
@@ -502,14 +511,22 @@ class BackgroundTasks:
             if secret:
                 env["YUNYI_TASK_SECRET"] = secret
             try:
-                process = subprocess.Popen(
-                    [shell, "-NoProfile", "-NonInteractive", "-File", str(path)],
-                    cwd=self.directory(id), env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-                )
-            except OSError:
-                self._settle(row, run, "失败", None, diagnostic="无法启动 PowerShell。",
-                             retry_slot=not manual)
+                argv = [shell, "-NoProfile", "-NonInteractive", "-File", str(path)]
+                if self.worker_broker is not None:
+                    from .remote_execution import RemoteProcess
+                    process = RemoteProcess(self.worker_broker, argv, self.directory(id), env)
+                else:
+                    process = subprocess.Popen(argv, cwd=self.directory(id), env=env,
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            except (OSError, UserError):
+                # A Worker may have accepted the launch before the connection
+                # failed. Only the original local Popen failure proves no
+                # process started; never re-dispatch the same remote slot.
+                remote = self.worker_broker is not None
+                diagnostic = ("节点启动结果待核实，当前执行期未重新派发。" if remote else "无法启动 PowerShell。")
+                self._settle(row, run, "失败", None, diagnostic=diagnostic,
+                             retry_slot=not manual and not remote)
                 raise
             return process
 

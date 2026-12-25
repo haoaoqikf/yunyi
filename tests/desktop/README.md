@@ -248,3 +248,22 @@ HTML 逃生舱验收：`YUNYI_HTML_ESCAPE=1` 下执行 `visual-workspace`，覆�
 统一内容排版回归：`YUNYI_UNIFIED_CONTENT=1 node tests/desktop/support/delivery-browser.cjs visual-workspace` 覆盖 Markdown 五列短表、十二列宽表、登记图片、纯文字、原格式请求与宽窄/明暗适配。设置 `YUNYI_VISUAL_CASE=unified-content-live` 通过现有真实供应商入口，使用离线虚构值验证模型实际生成的表格、全部八个原值及整页布局；设置 `YUNYI_VISUAL_EVIDENCE` 保存截图。Chromium 测试不代替 Windows 原生 WebView2；后者仍须验证表格局部滚动、键盘及原生输入。
 
 设置 `YUNYI_VISUAL_CASE=discovery-handoff-live` 运行既有 `visual-live` 入口：预置两条合成发现，不运行公网探索，使用真实模型完成主对话研究交接；核对列表与详情、取消、修改发送、仅处理对应条目和窄窗焦点。
+
+## 单机三角色
+
+在 Windows 源码环境启用核心虚拟环境后，安装更新的 `packages/core` 依赖，使用独立的测试数据目录进行验收。桌面打开时自动带起 Server 和 Worker。独立角色均使用本机回环，默认不开放其他设备访问。
+
+```powershell
+# 三个终端也可分别启动：
+python -m yunyi_core --role server --data-dir "$HOME/.yunyi-role-test"
+python -m yunyi_core --role worker --data-dir "$HOME/.yunyi-role-test"
+$env:YUNYI_DATA_DIR = "$HOME/.yunyi-role-test"
+npm run tauri -w @yunyi/desktop -- dev
+
+# 角色管理（同一数据目录，已启动服务时）
+python -m yunyi_core --role status --data-dir "$HOME/.yunyi-role-test"
+python -m yunyi_core --role stop-worker --data-dir "$HOME/.yunyi-role-test"
+python -m yunyi_core --role stop-server --data-dir "$HOME/.yunyi-role-test"
+```
+
+已打包版本使用安装目录中的 `core/yunyi-core.exe` 代替 `python -m yunyi_core`。务必使用隔离数据目录验证，不修改真实任务；只有明确停止后台角色才关闭其进程。分别验证关窗与托盘退出、节点离线、真实 PowerShell/ACP、硬件查询、在途停止、重连和安装包。核心测试入口 `python -m pytest packages/core/tests/test_local_roles.py` 从实际 HTTP、WS 和独立进程验证请求、文件读写、节点离线、恢复及 ACP/进程路径；设置 `YUNYI_ROLE_LIVE=1` 并通过既有安全凭据入口提供模型密钥可验证实际 DeepSeek。生产前端构建后执行 `node tests/desktop/support/local-roles-browser.cjs` 可验证双客户端和独立进程，使用既有 Python/Chromium 环境变量，`YUNYI_ROLE_EVIDENCE` 记录实拍。Linux 验证不替代原生 Windows 验收。

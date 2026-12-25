@@ -163,7 +163,7 @@ fn main() {
             })?;
 
             let open = MenuItem::with_id(app, "open", "打开云仪", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "退出界面（后台继续）", true, None::<&str>)?;
             let stop = MenuItem::with_id(
                 app,
                 "emergency-stop",

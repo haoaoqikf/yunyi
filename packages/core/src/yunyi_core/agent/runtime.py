@@ -169,8 +169,12 @@ class WorkspaceDispatch:
             raise ModelRetry(self.blocked)
         if self.backend is None:
             root = self.selected.path or str(Path.home())
-            backend = WindowsWorkspace(root, read_only=self.selected.read_only or not self.write_tools)
-            self.backend = Workspace(backend.get_workspace(ctx, ref=None))
+            if self.context.worker_broker is not None:
+                from ..remote_execution import remote_workspace
+                self.backend = remote_workspace(self.context.worker_broker, root, self.selected.read_only or not self.write_tools)
+            else:
+                backend = WindowsWorkspace(root, read_only=self.selected.read_only or not self.write_tools)
+                self.backend = Workspace(backend.get_workspace(ctx, ref=None))
         ctx.workspace = self.backend
         return self.selected
 
@@ -191,8 +195,12 @@ class WorkspaceDispatch:
             raise ModelRetry("本轮只读范围不能切换到其他驱动器。")
         key = paths.normcase(drive)
         if key not in self.file_drives:
-            provider = WindowsWorkspace(drive + paths.sep, read_only=not self.write_tools)
-            self.file_drives[key] = Workspace(provider.get_workspace(ctx, ref=None))
+            if self.context.worker_broker is not None:
+                from ..remote_execution import remote_workspace
+                self.file_drives[key] = remote_workspace(self.context.worker_broker, drive + paths.sep, not self.write_tools)
+            else:
+                provider = WindowsWorkspace(drive + paths.sep, read_only=not self.write_tools)
+                self.file_drives[key] = Workspace(provider.get_workspace(ctx, ref=None))
         return self.file_drives[key]
 
 
@@ -246,6 +254,7 @@ class Runtime:
         self.revise_memory = revise_memory
         self.disable_memory = disable_memory
         self.resources = resources
+        self.worker_broker = None
         self.loop = asyncio.new_event_loop()
         self.thread = Thread(target=self._serve, daemon=True)
         self.thread.start()
@@ -360,6 +369,7 @@ class Runtime:
             revise_memory=self.revise_memory,
             disable_memory=self.disable_memory,
             resources=self.resources,
+            worker_broker=self.worker_broker,
         )
 
     def _workspace(self):
@@ -468,8 +478,14 @@ class Runtime:
             capabilities.extend(web_capabilities(on_verified_series=visual_turn.record_public_series))
         if not inquiry and not compact:
             root = str(Path.home()) if workspace_dispatch else workdir or str(Path.home())
+            if self.worker_broker is not None:
+                from ..remote_execution import remote_workspace
+                from .remote_workspace_capability import RemoteWorkspaceCapability
+                workspace_provider = RemoteWorkspaceCapability(workspace=remote_workspace(self.worker_broker, root, read_only))
+            else:
+                workspace_provider = WindowsWorkspace(root)
             capabilities.extend([
-                WindowsWorkspace(root),
+                workspace_provider,
                 ScopedFileSystem(root_dir=None if read_only else "/", max_read_chars=OUTPUT_CHARS,
                                  read_only=read_only or not write_tools,
                                  dispatch=workspace_dispatch),
@@ -1688,5 +1704,18 @@ class Runtime:
         return {}
 
     def close(self):
+        if not self.loop.is_running():
+            return
+        async def settle():
+            current = asyncio.current_task()
+            tasks = [task for task in asyncio.all_tasks() if task is not current]
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            asyncio.run_coroutine_threadsafe(settle(), self.loop).result(timeout=4)
+        except Exception:
+            pass
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(timeout=3)

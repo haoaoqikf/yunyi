@@ -648,6 +648,7 @@ export default function App() {
   }, [invalidatePresentation, rememberModal]);
 
   const sequence = useRef(0);
+  const latestObservedQuestion = useRef<number | undefined>(undefined);
   const pageEnd = useRef<number | null>(null);
   const windowStart = useRef(0);
   const retrying = useRef(new Set<number>());
@@ -673,6 +674,15 @@ export default function App() {
       }
     }
     if (id !== sequence.current) return;
+    if (pageEnd.current === null) {
+      const latest = latestQuestion(value.messages, 0, false)?.id ?? 0;
+      // Another client can submit while this one is on the empty/idle surface.
+      // Reveal the new answer without clearing its draft or changing an open
+      // utility, preview, historical anchor or explicitly selected task.
+      if (latestObservedQuestion.current !== undefined && latest > latestObservedQuestion.current)
+        setStandby(false);
+      latestObservedQuestion.current = Math.max(latestObservedQuestion.current ?? 0, latest);
+    }
     if (preview.current && !followTail.current)
       restoreScroll.current =
         readAnchor(thread.current) ?? restoreScroll.current;
@@ -828,6 +838,14 @@ export default function App() {
           stream.reset();
           setConnection("offline");
           setNotice("本地核心已断开。");
+        }
+      }),
+      listen("core-online", () => {
+        if (active) {
+          connectSequence.current++;
+          setConnection("ready");
+          setNotice("");
+          void refresh().catch(e => setNotice(errorText(e)));
         }
       }),
       listen<{ message: number; item: string | null }>("open-reminder", (e) => {

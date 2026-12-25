@@ -57,6 +57,8 @@ impl Bridge {
             .map_err(|_| "无法定位核心")?;
         let directory = data_directory(app)?;
         let mut child = Command::new(exe)
+            .arg("--role")
+            .arg("client")
             .arg("--data-dir")
             .arg(directory)
             .creation_flags(0x08000000)
@@ -92,6 +94,14 @@ impl Bridge {
                         }
                     }
                     Some("event") => {
+                        if value["name"] == "core-offline" {
+                            let _ = app.emit("core-offline", ());
+                            continue;
+                        }
+                        if value["name"] == "core-online" {
+                            let _ = app.emit("core-online", ());
+                            continue;
+                        }
                         if value["name"] == "reminder" {
                             super::notify(&app, &value["data"]);
                         }
@@ -125,9 +135,9 @@ impl Bridge {
                 }
                 thread::sleep(Duration::from_millis(100));
             }
-            // 异常退出时也回收核心可能启动的执行器。
+            // 只停止桌面通信适配器，独立服务端与节点不属于界面生命周期。
             let _ = Command::new("taskkill.exe")
-                .args(["/T", "/F", "/PID", &process.child.id().to_string()])
+                .args(["/F", "/PID", &process.child.id().to_string()])
                 .creation_flags(0x08000000)
                 .output();
             let _ = process.child.wait();
@@ -170,7 +180,7 @@ pub async fn core_request(
     let wait_seconds = match request["method"].as_str() {
         Some("provider.test" | "acp.probe") => 240,
         Some("acp.install") => 420,
-        Some("status") => 12,
+        Some("status") => 60,
         _ => 120,
     };
     match tokio::time::timeout(Duration::from_secs(wait_seconds), rx).await {

@@ -32,6 +32,8 @@ a = Analysis([str(core / "src/yunyi_core/__main__.py")], pathex=[str(core / "src
              + collect_submodules("pydantic_ai")
              + collect_submodules("pydantic_ai_harness")
              + collect_submodules("httpx2")
+             + collect_submodules("uvicorn")
+             + collect_submodules("websockets")
              + ["sqlalchemy.dialects.sqlite.pysqlite", "send2trash"])
 pyz = PYZ(a.pure)
 if os.environ.get("YUNYI_CORE_ONEFILE") == "1":

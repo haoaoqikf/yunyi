@@ -48,6 +48,7 @@ class ToolContext:
     workspace_view: str | None = None
     workspace_history_query: str = ""
     workspace_companion: dict | None = None
+    worker_broker: object = None
 
 
 def _limit(value, size=600):
@@ -590,7 +591,11 @@ def register(agent, ctx, *, history_only=False):
     @agent.tool_plain
     async def read_computer_specs() -> str:
         """只读查询本机 CPU、内存容量与当前物理内存占用率、显卡、主板和 Windows 版本，无需配置目录。"""
-        result = await query_computer_specs()
+        if ctx.worker_broker is not None:
+            from ..remote_execution import worker_call
+            result = await worker_call(ctx.worker_broker, "computer_specs.query", {})
+        else:
+            result = await query_computer_specs()
         record_capability(ctx.store, "computer-specs")
         return result
 
@@ -600,6 +605,9 @@ def register(agent, ctx, *, history_only=False):
         “打开电脑声音”“取消静音”用 unmute；设定具体百分比才用 set_volume。"""
         if action != AudioAction.STATUS and not audio_only(question_text(ctx.store, ctx.question)):
             raise UserError("只有用户本轮明确要求调整本机声音时才操作。")
+        if ctx.worker_broker is not None:
+            from ..remote_execution import worker_call
+            return await worker_call(ctx.worker_broker, "audio.control", {"action":action.value, "volume":volume})
         return await asyncio.to_thread(output_audio, action, volume)
 
     @agent.tool_plain
@@ -635,7 +643,7 @@ def register(agent, ctx, *, history_only=False):
         return "已准备委托，等待用户确认执行器和工作目录。"
 
     @agent.tool_plain
-    def move_to_trash(paths: list[str]) -> str:
+    async def move_to_trash(paths: list[str]) -> str:
         """把文件或目录移入回收站。不执行永久删除。"""
         if not paths or len(paths) > 20:
             return "一次最多处理 20 个路径。"
@@ -650,7 +658,11 @@ def register(agent, ctx, *, history_only=False):
                 return f"拒绝处理工作目录之外的目标：{raw}"
             targets.append(str(target))
         try:
-            send2trash(targets)
+            if ctx.worker_broker is not None:
+                from ..remote_execution import worker_call
+                await worker_call(ctx.worker_broker, "workspace.trash", {"root":str(root), "read_only":False, "targets":targets})
+            else:
+                await asyncio.to_thread(send2trash, targets)
         except OSError as exc:
             return f"移入回收站失败：{exc}"
         return f"已移入回收站：{', '.join(paths)}"
