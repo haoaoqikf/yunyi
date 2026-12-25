@@ -16,7 +16,7 @@ from yunyi_core.service import Service
 
 def main():
     parser = argparse.ArgumentParser(description="云仪独立角色进程")
-    parser.add_argument("--role", choices=["stdio", "client", "server", "worker", "status", "stop-server", "stop-worker"], default="stdio")
+    parser.add_argument("--role", choices=["stdio", "client", "server", "worker", "status", "stop-server", "stop-worker", "web"], default="stdio")
     parser.add_argument("--data-dir", type=Path)
     args = parser.parse_args()
     if args.data_dir is None:
@@ -35,6 +35,10 @@ def main():
     if args.role == "client":
         from yunyi_core.role_client import run_client
         run_client(args.data_dir)
+        return
+    if args.role == "web":
+        from yunyi_core.role_client import open_web
+        open_web(args.data_dir)
         return
     if args.role != "stdio":
         from yunyi_core.role_client import command

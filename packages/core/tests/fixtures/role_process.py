@@ -72,7 +72,21 @@ def server(data, work):
 if __name__=="__main__":
     role, data, work=sys.argv[1],Path(sys.argv[2]),Path(sys.argv[3])
     if role=="server":
-        server(data,work)
+        if os.environ.get("ROLE_TEST_WEB_FIXTURE") == "1":
+            from fake_provider import FakeProvider
+            steps = [
+                {"kind":"tool","name":"write_file","args":{"path":"web-result.txt","content":"网页端实际任务完成"}},
+                {"kind":"text","text":"网页端实际任务完成。"},
+                {"kind":"tool","name":"create_web_artifact","args":{
+                    "name":"web-test.html","inline_visual":True,
+                    "html":"<!doctype html><html><body><button onclick=\"document.getElementById('out').textContent='执行成功'\">点按测试</button><p id='out'>等待</p></body></html>"}},
+                {"kind":"text","text":"已生成内嵌网页。"},
+            ]
+            with FakeProvider("openai", steps) as provider:
+                os.environ["ROLE_TEST_PROVIDER"] = provider.base_url
+                server(data,work)
+        else:
+            server(data,work)
     elif role=="worker":
         run_worker(data)
     elif role=="client":

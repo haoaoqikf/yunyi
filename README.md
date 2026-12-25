@@ -119,6 +119,17 @@ npm run desktop
 
 在输入框提问即可。Enter 发送，Shift+Enter 换行；「＋」添加附件，也可直接粘贴图片。说「打开历史」查找过去的回答。
 
+## 本机网页端
+
+从桌面右上角点击「网页端」，或在源码目录运行：
+
+```powershell
+npm run build
+.venv/Scripts/python -m yunyi_core --role web
+```
+
+同一份 React 界面、会话与后台任务由本机 Server 提供；浏览器关闭不停止 Worker。入口只监听回环地址，连接码一次有效。Server 重启后从可信入口重新打开；外部网页使用新标签页。暂不开放局域网、公网或跨设备访问。
+
 ## 数据与权限
 
 - 会话、附件、生成资源与任务默认保存在 `%USERPROFILE%\.yunyi`；模型及任务凭据由 Windows 凭据管理器保存。保留重要文件的独立备份。

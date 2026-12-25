@@ -4,7 +4,7 @@ import { figureAndSource, possibleFigureLayout } from "./figureLayoutIntent";
 import { possibleChartStyle } from "./chartStyleIntent";
 import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
 import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, referencesSelectedPeriod, type PeriodView } from "./panel/sharedPeriod";
-import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
+import { decidePresentation, foregroundQuestion, latestQuestion, newerSharedQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail, DiscoveryEmpty } from "./Discovery";
 import { matchingResearch, readResearchDraft, researchDraft, saveResearchDraft } from "./discoveryDraft";
@@ -27,8 +27,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { listen } from "@tauri-apps/api/event";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke, listen, browserClient, logoutBrowser } from "./clientHost";
+import { isTauri } from "@tauri-apps/api/core";
 import { composerLimits } from "virtual:yunyi-protocol";
 import {
   call,
@@ -837,7 +837,7 @@ export default function App() {
           connectSequence.current++;
           stream.reset();
           setConnection("offline");
-          setNotice("本地核心已断开。");
+          setNotice(browserClient() ? "网页连接已断开。若服务重启，请从云仪桌面重新打开网页端。" : "本地核心已断开。");
         }
       }),
       listen("core-online", () => {
@@ -873,7 +873,7 @@ export default function App() {
       .catch(() => {
         if (active) {
           setConnection("offline");
-          setNotice("请从云仪桌面程序连接本地核心。");
+          setNotice(browserClient() ? "请从云仪桌面或命令行重新打开网页端。" : "请从云仪桌面程序连接本地核心。");
         }
       });
     return () => {
@@ -2179,6 +2179,17 @@ export default function App() {
   }
   const byMessage = useMemo(() => indexSurfaces(data.surfaces ?? []), [data.surfaces]);
   const messages = useMemo(() => withPendingReplies(data.messages), [data.messages]);
+  const sharedQuestion = newerSharedQuestion(messages, submittedIntent);
+  // An explicitly browsed scene stays put. Only the idle, current reading
+  // surface follows another client's new question, without altering drafts.
+  const sharedReady = !!sharedQuestion && !sendingQuestion && !utility && !focusedPreview
+    && !transcript && !analysisView && panel === "对话" && !rootWorkspace
+    && !modals.length && pageEnd.current === null;
+  useEffect(() => {
+    if (!sharedReady || !followTail.current || relatedReading !== undefined) return;
+    setSubmittedIntent(undefined);
+    setStandby(false);
+  }, [sharedReady, sharedQuestion?.id, relatedReading]);
   const foreground = foregroundQuestion(messages, submittedIntent);
   const candidate = submittedIntent
     ? (foreground && foreground.id > submittedIntent.after ? foreground : undefined)
@@ -2397,6 +2408,12 @@ export default function App() {
             <Button variant="quiet" className="workspace-root-exit" onClick={() => arrangeResults(displayArrangement === "compare" ? "flow" : "compare")}>
               {displayArrangement === "compare" ? "上下阅读" : "并排对照"}
             </Button>}
+          {sharedReady && <Button variant="quiet" className="workspace-root-exit"
+            onClick={() => { setSubmittedIntent(undefined); setRelatedReading(undefined); setStandby(false); followTail.current = true; }}>最新回答</Button>}
+          {nativeCaption && online && <Button variant="quiet" className="workspace-root-exit"
+            onClick={() => void call("web.open_local").catch(error => setNotice(errorText(error)))}>网页端</Button>}
+          {browserClient() && <Button variant="quiet" className="workspace-root-exit"
+            onClick={() => void logoutBrowser().catch(error => setNotice(errorText(error)))}>退出网页</Button>}
           <Button variant="quiet" className="toolbar-icon" ref={settingsEntry} onClick={openSettings} aria-label="设置" title="设置">
             <Icon name="settings" size="toolbar" />
           </Button>

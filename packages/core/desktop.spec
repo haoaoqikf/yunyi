@@ -6,6 +6,9 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy
 core = Path(SPECPATH)
 files = [(str(core / "migrations"), "yunyi_core/migrations"),
          (str(core.parent / "protocol/schemas/v1.json"), "yunyi_core/resources")]
+web = core.parents[1] / "apps/desktop/dist"
+if web.is_dir():
+    files.append((str(web), "yunyi_core/web"))
 # 运行时用 importlib.metadata 读取版本信息，缺少发行版元数据会在启动时失败。
 metadata = []
 for distribution in (

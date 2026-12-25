@@ -3307,3 +3307,16 @@ tr.selectable:focus-visible {
   max-block-size:min(420px,65dvh);
   object-fit:contain;
 }
+
+/* Same visual system for the browser's local authorization handoff. */
+.web-connect {
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  max-width: 550px;
+  margin-inline: auto;
+  padding: 32px;
+  gap: 12px;
+}
+.web-connect h1, .web-connect h2, .web-connect p { margin: 0; }

@@ -20,6 +20,16 @@ export function foregroundQuestion(messages: ChatMessage[], submitted?: Submitte
     ?? messages.find(m => m.role === "用户" && m.id === submitted.previous);
 }
 
+// A settled locally submitted turn must not pin an idle client's canvas
+// forever when another client submits a newer ordinary question.
+export function newerSharedQuestion(messages: ChatMessage[], intent?: SubmittedIntent) {
+  if (intent?.question === undefined) return undefined;
+  const own = messages.find(m => m.id === intent.question && m.role === "用户");
+  if (!own || !["完成", "失败", "已取消"].includes(own.status)) return undefined;
+  const latest = latestQuestion(messages, 0, false);
+  return latest && latest.id > own.id ? latest : undefined;
+}
+
 export function readingMessages(messages: ChatMessage[], contextMessage?: number, intent?: SubmittedIntent) {
   const latest = foregroundQuestion(messages, intent);
   if (!latest) return messages.filter(message => message.role !== "用户" && !message.detail.workspace_view).slice(-1);

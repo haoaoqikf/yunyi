@@ -267,3 +267,10 @@ python -m yunyi_core --role stop-server --data-dir "$HOME/.yunyi-role-test"
 ```
 
 已打包版本使用安装目录中的 `core/yunyi-core.exe` 代替 `python -m yunyi_core`。务必使用隔离数据目录验证，不修改真实任务；只有明确停止后台角色才关闭其进程。分别验证关窗与托盘退出、节点离线、真实 PowerShell/ACP、硬件查询、在途停止、重连和安装包。核心测试入口 `python -m pytest packages/core/tests/test_local_roles.py` 从实际 HTTP、WS 和独立进程验证请求、文件读写、节点离线、恢复及 ACP/进程路径；设置 `YUNYI_ROLE_LIVE=1` 并通过既有安全凭据入口提供模型密钥可验证实际 DeepSeek。生产前端构建后执行 `node tests/desktop/support/local-roles-browser.cjs` 可验证双客户端和独立进程，使用既有 Python/Chromium 环境变量，`YUNYI_ROLE_EVIDENCE` 记录实拍。Linux 验证不替代原生 Windows 验收。
+
+
+## 单机 Web 客户端
+
+先构建 `npm run build`，再用当前 Python 环境执行 `python -m yunyi_core --role web --data-dir <绝对隔离目录>`，或从对应已启动的桌面点击「网页端」。打开后在浏览器中提交柱图、查看发现、背景任务、资源，桌面同步更新；两端分别关闭，核对 Server/Worker 保持运行。重启 Server 后旧浏览器会话不再有效，重新打开后核对历史恢复。外部网站通过新标签页访问。
+
+自动验收：`node tests/desktop/support/local-web-browser.cjs`（配置 `YUNYI_TEST_PYTHON`、`PYTHONPATH`、`YUNYI_TEST_CHROMIUM`；真实模型模式 `YUNYI_ROLE_LIVE=1` 使用隔离测试凭据）。浏览器页面直接连接实际 HTTP/WS Server，不注入 Tauri；配对桌面页使用生产 React 与真实桌面适配器进程，Windows WebView2/安装包仍需原生验收。测试包含短时一次性连接码、Origin/Host 校验、cookie 范围、原生角色隔离、双向同步及断线恢复。

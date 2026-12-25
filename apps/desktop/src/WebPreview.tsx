@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./design-system/components/Button";
 import { openExternal } from "./client";
+import { browserClient } from "./clientHost";
 import { webUrl } from "./webLink";
 
 type Navigation = { id: number; url?: string; phase: "loading" | "ready" | "failed" | "blocked"; back?: boolean };
@@ -19,7 +20,16 @@ function send(id: number, action: string, params: Record<string, unknown> = {}) 
   return enqueue(() => invoke("web_preview", { id, action, ...params }));
 }
 
-export function WebPreview({ id, url, enabled }: { id: number; url: string; enabled: boolean }) {
+export function WebPreview(props: { id: number; url: string; enabled: boolean }) {
+  // Arbitrary remote sites cannot be reliably embedded (frame policies).
+  if (browserClient()) return <div className="web-preview" data-web-state="external">
+    <div className="web-preview-tools"><span className="web-preview-address" title={props.url}>{new URL(props.url).host}</span>
+      <a href={webUrl(props.url) ?? "#"} target="_blank" rel="noopener noreferrer">在新标签页打开</a></div>
+    <p className="web-preview-status">外部网页在浏览器的新标签页中打开，当前云仪现场保持不变。</p>
+  </div>;
+  return <NativeWebPreview {...props}/>;
+}
+function NativeWebPreview({ id, url, enabled }: { id: number; url: string; enabled: boolean }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [nav, setNav] = useState<Navigation>({ id, phase: "loading" });
   const [failure, setFailure] = useState("");

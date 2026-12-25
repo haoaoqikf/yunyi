@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import socket
 from threading import Lock
 
@@ -138,6 +139,9 @@ def gateway(data, descriptor, *, service_factory=Service, on_shutdown=lambda: No
     from .remote_execution import acp_spawn
     service.tasks.spawn = acp_spawn(broker)
     service.handlers["status"] = lambda: {"ready": True, "roles": {"server": "online", "worker": broker.status()}}
+    from .role_web import BrowserSessions, install_browser
+    browser = BrowserSessions(descriptor)
+    service.handlers["web.open_local"] = browser.launch
     requests = Requests(service)
 
     @asynccontextmanager
@@ -187,10 +191,8 @@ def gateway(data, descriptor, *, service_factory=Service, on_shutdown=lambda: No
         authorize(request.headers, "client")
         return await requests.invoke(await body(request))
 
-    @app.websocket("/v1/events")
-    async def subscribe(ws: WebSocket):
+    async def event_stream(ws: WebSocket, still_authorized=lambda: True):
         try:
-            authorize(ws.headers, "client")
             cursor = int(ws.query_params.get("after", "-1"))
         except (HTTPException, ValueError):
             await ws.close(code=1008)
@@ -200,7 +202,7 @@ def gateway(data, descriptor, *, service_factory=Service, on_shutdown=lambda: No
         # released even if there are no new events to write.
         receive = asyncio.create_task(ws.receive())
         try:
-            while not receive.done():
+            while not receive.done() and still_authorized():
                 for seq, event in events.after(cursor):
                     await ws.send_json({"seq": seq, "event": event})
                     cursor = seq
@@ -209,6 +211,22 @@ def gateway(data, descriptor, *, service_factory=Service, on_shutdown=lambda: No
             pass
         finally:
             receive.cancel()
+            if not receive.done():
+                try:
+                    await ws.close(code=1008)
+                except (RuntimeError, OSError):
+                    pass
+
+    @app.websocket("/v1/events")
+    async def subscribe(ws: WebSocket):
+        try:
+            authorize(ws.headers, "client")
+        except HTTPException:
+            await ws.close(code=1008)
+            return
+        await event_stream(ws)
+
+    install_browser(app, browser, requests, body, authorize, event_stream)
 
     @app.post("/v1/worker/{action}")
     async def worker(action: str, request: Request):
@@ -247,7 +265,20 @@ def run_server(data):
         if not acquired:
             return
         with socket.socket() as listener:
-            listener.bind((HOST, 0))
+            port_file = directory / "server.port"
+            try:
+                preferred = int(port_file.read_text(encoding="ascii"))
+                if not 1 <= preferred <= 65535:
+                    preferred = 0
+            except (OSError, ValueError):
+                preferred = 0
+            if os.name != "nt":
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                listener.bind((HOST, preferred))
+            except OSError:
+                listener.bind((HOST, 0))
+            port_file.write_text(str(listener.getsockname()[1]), encoding="ascii")
             listener.listen(128)
             descriptor = write_descriptor(directory, listener.getsockname()[1])
             server = None

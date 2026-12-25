@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decidePresentation, projectWorkspace, readingMessages, sameWorkspaceScope } from "../src/intentPresentation";
+import { decidePresentation, newerSharedQuestion, projectWorkspace, readingMessages, sameWorkspaceScope } from "../src/intentPresentation";
 import type { ChatMessage } from "../src/client";
 
 const message = (id: number, role: string, status = "完成", reply_to: number | null = null): ChatMessage =>
@@ -23,6 +23,14 @@ describe("intent presentation", () => {
       {...message(5,"用户"), body:"相同前缀", body_preview:true as const}, message(6,"云仪","完成",5)];
     expect(readingMessages(history,undefined,{text:"相同前缀",after:2,previous:1}).map(m => m.id)).toEqual([1,2]);
     expect(readingMessages(history,undefined,{text:"相同前缀后的原文",after:2,previous:1,question:5}).map(m => m.id)).toEqual([5,6]);
+  });
+  it("allows an idle shared client to follow a newer ordinary question only after its own turn settles", () => {
+    const intent={text:"原问题",after:0,question:1};
+    const next=message(3,"用户","发送中");
+    expect(newerSharedQuestion([message(1,"用户","发送中"),next],intent)).toBeUndefined();
+    expect(newerSharedQuestion([message(1,"用户"),message(2,"云仪","完成",1),next],intent)?.id).toBe(3);
+    expect(newerSharedQuestion([message(1,"用户"),{...next,detail:{navigation:"view"}}],intent)).toBeUndefined();
+    expect(newerSharedQuestion([message(1,"用户"),next],{text:"原问题",after:0})).toBeUndefined();
   });
   it("keeps in-place results and only switches to a different verified workspace", () => {
     const current = {structured: 10};

@@ -5,7 +5,7 @@ import type { StructuredSnapshot } from "./StructuredWorkspace";
 import type { WorkbenchSnapshot } from "./DataWorkbench";
 import type { DiagramNode } from "./panel/DiagramNode";
 import validate from "virtual:yunyi-protocol";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, browserClient } from "./clientHost";
 
 export const validEnvelope = validate;
 export type Call = <T = Record<string, unknown>>(
@@ -511,5 +511,12 @@ export const errorText = (error: unknown) =>
 
 /** 只从网页工具栏上的显式操作调用。失败留在原面板，不隐式跳转。 */
 export async function openExternal(url: string) {
+  if (browserClient()) {
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password)
+      throw new Error("不支持此网页地址。");
+    window.open(parsed.href, "_blank", "noopener,noreferrer");
+    return;
+  }
   await call("browser.open", { url });
 }

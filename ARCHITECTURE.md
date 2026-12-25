@@ -12,7 +12,9 @@
 
 ```mermaid
 flowchart TD
-    UI["呈现层 · React / TypeScript"] -->|Tauri 命令与事件| Host["宿主层 · Tauri / Rust"]
+    UI["共享呈现层 · React / TypeScript"] -->|桌面适配| Host["宿主层 · Tauri / Rust"]
+    UI -->|浏览器适配 · 同源 HTTP/WS| Web["本机 Web 会话网关"]
+    Web --> Core
     Host -->|本机适配器 · HTTP / WebSocket| Core["Server · Python / FastAPI"]
     Core --> Resources["SQLite / Windows 凭据 / 模型 / 主动智能"]
     Core <-->|注册、心跳、任务回执| Worker["Worker · 文件 / 终端 / ACP / 设备"]
@@ -64,7 +66,7 @@ flowchart TD
 
 - 新增跨层能力时先更新共享契约和共用样例，再同步两端实现。统一回复面板与其节点的协议定义由核心登记表经[同步脚本](scripts/sync-protocol-schema.py)生成。
 - 主动感知通过仓库外任务实现。核心管理任务登记、到期唤醒、执行授权、运行记录和投递。任务脚本自行选择授权数据源与变化条件，保存各自的检查点。观察脚本提交结构化事件，核心统一记录、归并与投递；具体任务与阈值保存在用户数据目录。当前行为见 [OpenSpec 主规格](openspec/specs/)，后续方向见[长期规划](docs/PLANS.md)。
-- 单机三角色当前仅使用本机认证 HTTP/WS。服务端和客户端可分别启动，节点出站登记并轮询领取任务；同一请求 ID 持久去重，节点失联的已派发任务标记待核实而不重派。超出事件回放窗口时恢复时间线。用户本机路径解析、ACP 安装配置和资源仍在同机 Server 维护。异机 Server、Web、Android 与远程设备授权仍待下一阶段，见[三角色变更](openspec/changes/local-three-roles/)。
+- 单机三角色当前仅使用本机认证 HTTP/WS。服务端和客户端可分别启动，节点出站登记并轮询领取任务；同一请求 ID 持久去重，节点失联的已派发任务标记待核实而不重派。超出事件回放窗口时恢复时间线。用户本机路径解析、ACP 安装配置和资源仍在同机 Server 维护。本机 Web 端复用同一 React 构建产物和业务协议；可信桌面或 CLI 签发短时单次连接码，浏览器只持有独立同源会话，不持有内部角色令牌。外部站点以浏览器新标签页打开；浏览器无法执行角色管理。会话随 Server 重启失效，重新打开恢复原历史。异机 Server、Android 与远程设备授权仍待下一阶段，见[三角色变更](openspec/changes/local-three-roles/)。
 
 ## 后台任务脚本契约
 

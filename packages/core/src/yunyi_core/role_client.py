@@ -147,3 +147,23 @@ def command(data, role):
             response=http.post(url+"/v1/control/"+target,headers=headers)
             response.raise_for_status()
             print(json.dumps(response.json(),ensure_ascii=False))
+
+
+def open_web(data):
+    """Trusted OS launch; use a one-time browser ticket, never a role token."""
+    import webbrowser
+    directory = runtime_directory(data)
+    value = ensure_server(data, directory)
+    with httpx.Client(trust_env=False, timeout=5) as http:
+        headers = auth(value, "client")
+        url = endpoint(value)
+        health = http.get(url + "/v1/health", headers=headers)
+        health.raise_for_status()
+        if not health.json().get("worker", {}).get("online"):
+            launch_role("worker", data)
+        ticket = http.post(url + "/v1/web/ticket", headers=headers)
+        if not ticket.is_success:
+            raise SystemExit("网页端尚未就绪，请构建前端后重试。")
+        # A fragment never reaches the HTTP request or access log.
+        if not webbrowser.open(ticket.json()["url"], new=2):
+            raise SystemExit("无法打开系统浏览器。")

@@ -7,6 +7,7 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @yunyi/desktop",
+    "web": "npm run build && python -m yunyi_core --role web",
     "build": "npm run build -w @yunyi/desktop",
     "test": "npm test -w @yunyi/desktop",
     "test:e2e:memory": "node tests/desktop/scenarios/verify-memory-desktop.cjs",

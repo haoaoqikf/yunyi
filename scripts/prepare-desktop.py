@@ -18,6 +18,9 @@ target = parser.parse_args().target
 single_file = os.environ.get("YUNYI_CORE_ONEFILE") == "1"
 host = root / "apps/desktop/src-tauri"
 subprocess.run([sys.executable, str(root / "scripts/desktop-icons.py")], check=True)
+# The server serves the exact same production frontend as Tauri.
+subprocess.run(["npm.cmd" if os.name == "nt" else "npm", "run", "build"],
+               cwd=root, check=True)
 subprocess.run(
     [
         sys.executable,
