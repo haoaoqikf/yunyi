@@ -1,3 +1,4 @@
+import { mobileClient } from "./clientHost";
 import { invoke } from "@tauri-apps/api/core";
 import { subscribeAppearance } from "./design-system/appearance";
 
@@ -33,7 +34,7 @@ function rgb(color: string) {
 }
 
 export function syncNativeTitlebar(palette: HTMLElement) {
-  if (!("__TAURI_INTERNALS__" in window)) return;
+  if (mobileClient() || !("__TAURI_INTERNALS__" in window)) return;
   const update = () => {
     // The dedicated opaque palette resolves independently of transparent web chrome.
     const style = getComputedStyle(palette);

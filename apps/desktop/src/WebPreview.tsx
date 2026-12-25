@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./design-system/components/Button";
 import { openExternal } from "./client";
-import { browserClient } from "./clientHost";
+import { browserClient, mobileClient } from "./clientHost";
 import { webUrl } from "./webLink";
 
 type Navigation = { id: number; url?: string; phase: "loading" | "ready" | "failed" | "blocked"; back?: boolean };
@@ -22,6 +22,7 @@ function send(id: number, action: string, params: Record<string, unknown> = {}) 
 
 export function WebPreview(props: { id: number; url: string; enabled: boolean }) {
   // Arbitrary remote sites cannot be reliably embedded (frame policies).
+  if (mobileClient()) return <div className="web-preview"><p>在手机浏览器中打开网页。</p><Button onClick={()=>void openExternal(props.url)}>打开链接</Button></div>;
   if (browserClient()) return <div className="web-preview" data-web-state="external">
     <div className="web-preview-tools"><span className="web-preview-address" title={props.url}>{new URL(props.url).host}</span>
       <a href={webUrl(props.url) ?? "#"} target="_blank" rel="noopener noreferrer">在新标签页打开</a></div>

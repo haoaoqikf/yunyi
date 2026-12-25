@@ -27,7 +27,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { invoke, listen, browserClient, logoutBrowser } from "./clientHost";
+import { invoke, listen, browserClient, logoutBrowser, mobileClient } from "./clientHost";
 import { isTauri } from "@tauri-apps/api/core";
 import { composerLimits } from "virtual:yunyi-protocol";
 import {
@@ -52,6 +52,7 @@ import { readAnalysisView, readWorkspaceTask, saveAnalysisView, saveWorkspaceTas
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
 import { toolLabel } from "./runLabels";
+import { MobileSetup } from "./MobileSetup";
 import { ModalHost } from "./ModalHost";
 import { panelCommand } from "./panel/command";
 import { PanelFocusContext } from "./panel/focus";
@@ -837,7 +838,7 @@ export default function App() {
           connectSequence.current++;
           stream.reset();
           setConnection("offline");
-          setNotice(browserClient() ? "网页连接已断开。若服务重启，请从云仪桌面重新打开网页端。" : "本地核心已断开。");
+          setNotice(mobileClient() ? "与电脑的局域网连接已断开。" : browserClient() ? "网页连接已断开。若服务重启，请从云仪桌面重新打开网页端。" : "本地核心已断开。");
         }
       }),
       listen("core-online", () => {
@@ -873,10 +874,13 @@ export default function App() {
       .catch(() => {
         if (active) {
           setConnection("offline");
-          setNotice(browserClient() ? "请从云仪桌面或命令行重新打开网页端。" : "请从云仪桌面程序连接本地核心。");
+          setNotice(mobileClient() ? "请确认电脑云仪服务已开启且手机连接同一网络。" : browserClient() ? "请从云仪桌面或命令行重新打开网页端。" : "请从云仪桌面程序连接本地核心。");
         }
       });
+    const onVisible=()=>{if(mobileClient() && document.visibilityState==="visible" && active) void connect(true);};
+    document.addEventListener("visibilitychange",onVisible);
     return () => {
+      document.removeEventListener("visibilitychange",onVisible);
       active = false;
       clearTimeout(redraw);
       subs.forEach((s) => void s.then((unsub) => unsub()).catch(() => {}));
@@ -1958,6 +1962,7 @@ export default function App() {
     const measured = [mainContent.current, sceneGrid.current].find(lane=>lane?.clientWidth && lane.clientHeight);
     const focusHeight = Number.parseInt(thread.current?.style.getPropertyValue("--focus-viewport-height") ?? "",10);
     const viewport = {
+      ...(mobileClient() ? {device:"mobile"} : {}),
       width: Math.min(8192, Math.max(1, measured?.clientWidth || window.innerWidth)),
       height: Math.min(8192, Math.max(1, focusHeight > 0 ? focusHeight : measured?.clientHeight || window.innerHeight - 96)),
     };
@@ -2297,7 +2302,7 @@ export default function App() {
     && !transcript && (standby || (messages.length === 0 && !data.older && !data.newer))
     && !(data.streams?.length) && !sendingQuestion && !data.tasks.length && !decisionPending;
 
-  const nativeCaption = isTauri();
+  const nativeCaption = isTauri() && !mobileClient();
   const workspacePending = analysisView && Boolean(workspaceTask) && !selectedWorkspace && loaded
     && (workspaceTask?.kind !== missingWorkspace?.kind || workspaceTask?.id !== missingWorkspace?.id);
   const canKeepBase = Boolean(utility || rootWorkspace || workspacePending || messages.some(message=>message.role==="云仪"));
@@ -2410,6 +2415,8 @@ export default function App() {
             </Button>}
           {sharedReady && <Button variant="quiet" className="workspace-root-exit"
             onClick={() => { setSubmittedIntent(undefined); setRelatedReading(undefined); setStandby(false); followTail.current = true; }}>最新回答</Button>}
+          {nativeCaption && online && <MobileSetup/>}
+          {mobileClient() && !utility && !focusedPreview && !transcript && <Button variant="quiet" className="workspace-root-exit" onClick={()=>openUtility({kind:"history",query:"",direct:true,visit:++utilityVisit.current})}>历史</Button>}
           {nativeCaption && online && <Button variant="quiet" className="workspace-root-exit"
             onClick={() => void call("web.open_local").catch(error => setNotice(errorText(error)))}>网页端</Button>}
           {browserClient() && <Button variant="quiet" className="workspace-root-exit"
@@ -2931,7 +2938,8 @@ export default function App() {
           />
         </Suspense>
       )}
-      {online && modals.length > 0 && (
+      {online && modals.length > 0 && mobileClient() && <div className="mobile-approval" role="status">此操作需要在电脑端确认。<Button onClick={closeModal}>知道了</Button></div>}
+      {online && modals.length > 0 && !mobileClient() && (
         <ModalHost
           surface={modals[0]}
           busy={busy}

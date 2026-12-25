@@ -12,6 +12,8 @@
     "test": "npm test -w @yunyi/desktop",
     "test:e2e:memory": "node tests/desktop/scenarios/verify-memory-desktop.cjs",
     "test:e2e:resources": "node tests/desktop/run.cjs browser resources",
+    "android:build": "npm --prefix apps/android run build -- --debug",
+    "android:dev": "npm --prefix apps/android run tauri -- android dev",
     "desktop": "npm run tauri -w @yunyi/desktop -- dev",
     "bundle": "npm run tauri -w @yunyi/desktop -- build",
     "test:e2e": "node tests/desktop/run.cjs",

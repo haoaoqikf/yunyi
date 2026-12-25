@@ -100,6 +100,8 @@ DESKTOP_COMPOSITION_GUIDANCE = (
 def desktop_viewport_guidance(viewport):
     if viewport is None:
         return ""
+    if viewport.get("device") == "mobile":
+        return f"\n当前手机主区 {viewport['width']} × {viewport['height']} CSS 像素。先呈现核心结论，优先单列和紧凑认知单元，图表与对应说明邻近，避免宽表和细小标签；保持内容可在电脑端重新编排。"
     return ("\n当前桌面主区可用尺寸（CSS 像素）："
             f"{viewport['width']} × {viewport['height']}。根据实际空间安排重点、轴字、长说明和留白；"
             "空间有限时用纵向分组或让关键图占更大宽度。")

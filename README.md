@@ -128,7 +128,13 @@ npm run build
 .venv/Scripts/python -m yunyi_core --role web
 ```
 
-同一份 React 界面、会话与后台任务由本机 Server 提供；浏览器关闭不停止 Worker。入口只监听回环地址，连接码一次有效。Server 重启后从可信入口重新打开；外部网页使用新标签页。暂不开放局域网、公网或跨设备访问。
+同一份 React 界面、会话与后台任务由本机 Server 提供；浏览器关闭不停止 Worker。入口只监听回环地址，连接码一次有效。Server 重启后从可信入口重新打开；外部网页使用新标签页。该网页入口不开放局域网或公网。
+
+## Android 局域网客户端（开发预览）
+
+手机和电脑使用同一服务端，历史与生成式组件共享，手机根据实际屏幕重新排版。电脑云仪右上角选择「移动端」，选择 Wi-Fi 私有 IPv4 地址，开启局域网并生成二维码；在 Android 应用扫码（也可粘贴配对码）。可在电脑撤销每个设备。请仅在可信 Wi-Fi 中启用，Windows 防火墙只允许专用网络的所选端口（默认 TCP 17680），无需设置公网映射。电脑停止 Server 后手机暂不可用。
+
+更新电脑端时先重新安装 Python 核心依赖（`.venv/Scripts/python -m pip install -e packages/core`）。构建预览 APK（ARM64，调试签名）：安装 JDK 17、Android SDK Platform 37、Build Tools 37、NDK 27.2.12479018、Rust 1.92+（aarch64-linux-android target）后，设置 `JAVA_HOME`、`ANDROID_HOME`、`NDK_HOME`，执行 `npm ci` 与 `npm run android:build`。输出位于 `apps/android/src-tauri/gen/android/app/build/outputs/apk/`。不含手机本地 Worker、后台系统推送或移动内联 HTML 执行。原生真机验收状态见 OpenSpec。
 
 ## 数据与权限
 

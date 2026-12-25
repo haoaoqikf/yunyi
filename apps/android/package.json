@@ -1,0 +1,9 @@
+{
+  "name":"@yunyi/android","private":true,"type":"module",
+  "scripts":{
+    "build:ui":"npm --prefix ../desktop run build -- --mode android",
+    "dev:ui":"npm --prefix ../desktop run dev -- --mode android --port 1430",
+    "tauri":"tauri",
+    "build":"tauri android build --apk --target aarch64"
+  }
+}

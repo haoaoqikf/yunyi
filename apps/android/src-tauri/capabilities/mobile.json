@@ -1,0 +1,7 @@
+{
+  "identifier":"mobile",
+  "description":"Android 主界面仅访问配对后的局域网传输与扫码能力。",
+  "windows":["main"],
+  "platforms":["android"],
+  "permissions":["core:event:allow-listen","core:event:allow-unlisten","yunyi-mobile:default","barcode-scanner:allow-scan","barcode-scanner:allow-cancel","barcode-scanner:allow-check-permissions","barcode-scanner:allow-request-permissions"]
+}

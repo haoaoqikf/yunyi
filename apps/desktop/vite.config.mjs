@@ -6,11 +6,13 @@ import standalone from "ajv/dist/standalone/index.js";
 // Compile the schema of this checkout, even when dependency installs are shared.
 import schema from "../../packages/protocol/schemas/v1.json" with { type: "json" };
 const moduleId = "virtual:yunyi-protocol";
-export default defineConfig({
+export default defineConfig(({mode}) => ({
   // OpenUI's ESM entries use extensionless imports. Resolve them in Vite in
   // jsdom just as the desktop build does, rather than using bare Node ESM.
   test: { css: { include: [/(?:tokens|artifact)\.css(?:\?raw)?$/] }, setupFiles: ["./tests/browser-shims.ts"], server: { deps: { inline: [/@openuidev\/react-ui/] } } },
+  build: { outDir: mode === "android" ? "dist-android" : "dist" },
   plugins: [
+    {name:"yunyi-mobile-client", transformIndexHtml: () => mode === "android" ? [{tag:"meta",attrs:{name:"yunyi-client",content:"android"},injectTo:"head"}] : []},
     tailwindcss(),
     {
       name: "yunyi-protocol",
@@ -34,4 +36,4 @@ export default defineConfig({
       },
     },
   ],
-});
+}));

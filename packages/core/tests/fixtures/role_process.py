@@ -33,6 +33,11 @@ class Vault:
 
 
 def server(data, work):
+    if os.environ.get("ROLE_TEST_MOBILE_LOOPBACK")=="1":
+        # Sandbox lacks a real NIC; test TLS and authentication on loopback.
+        from ipaddress import ip_network
+        from yunyi_core import role_mobile
+        role_mobile.interfaces=lambda:{"127.0.0.1":ip_network("127.0.0.0/8")}
     key = os.environ.pop("ROLE_TEST_KEY", "fixture-key")
     provider_url = os.environ["ROLE_TEST_PROVIDER"]
     model_id = os.environ.get("ROLE_TEST_MODEL", "fake")

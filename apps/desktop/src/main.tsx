@@ -5,13 +5,21 @@ import { SurfaceMotion } from "./design-system/SurfaceMotion";
 import { OpenUITheme } from "./design-system/OpenUITheme";
 import { applyAppearance, readAppearance } from "./appearance";
 import "./style.css";
-import { browserClient, connectBrowser } from "./clientHost";
+import "./mobile.css";
+import { MobileConnect } from "./MobileConnect";
+import { browserClient, connectBrowser, mobileClient, mobileSaved } from "./clientHost";
 import { Button } from "./design-system/components/Button";
 
 applyAppearance(readAppearance());
 const root = createRoot(document.getElementById("root")!);
 const showApp = () => root.render(<SurfaceMotion><HintProvider delayDuration={450}><OpenUITheme><App /></OpenUITheme></HintProvider></SurfaceMotion>);
-if (!browserClient()) showApp();
+if (mobileClient()) {
+  document.documentElement.dataset.client="android";
+  const connect = () => root.render(<MobileConnect done={showApp}/>);
+  window.addEventListener("yunyi-mobile-auth-lost",connect);
+  root.render(<main className="web-connect"><h1>云仪</h1><p role="status">正在读取设备身份…</p></main>);
+  void mobileSaved().then(value => value.paired ? showApp() : connect()).catch(connect);
+} else if (!browserClient()) showApp();
 else {
   root.render(<main className="web-connect"><h1>云仪</h1><p role="status">正在连接本机智能中枢…</p></main>);
   void connectBrowser().then(showApp).catch(() => root.render(

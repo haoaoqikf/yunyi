@@ -1,0 +1,3 @@
+[default]
+description = "Yunyi mobile transport and user-initiated device linking"
+permissions = ["allow-pair","allow-connect","allow-rpc","allow-disconnect","allow-unpair","allow-saved","allow-open-link","allow-check-permissions","allow-request-permissions","allow-register-listener","allow-remove-listener"]

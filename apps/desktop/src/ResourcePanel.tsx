@@ -1,3 +1,4 @@
+import { mobileClient } from "./clientHost";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Download, FileWarning, Minus, Plus, RotateCw } from "lucide-react";
@@ -301,9 +302,9 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand, f
   footer?: ReactNode;
 }) {
   const { text, error } = useResourceText(resource);
-  const [guardReady,setGuardReady] = useState<boolean | null>(()=>isTauri() ? null : true);
+  const [guardReady,setGuardReady] = useState<boolean | null>(()=>mobileClient() ? false : isTauri() ? null : true);
   useEffect(()=>{
-    if (!isTauri()) return;
+    if (mobileClient() || !isTauri()) return;
     let active = true;
     // Native runtime reports the WebView2 frame-navigation guard outcome.
     void invoke<boolean>("artifact_guard_ready").then(value=>{if(active)setGuardReady(value===true);},
@@ -419,7 +420,7 @@ export function WebView({ resource, onRetry, inline = false, fallback, expand, f
     }, 1800);
   }
   if (guardReady === null) return <><Loading text="正在检查演示隔离环境…" />{footer}</>;
-  if (guardReady === false) return <><p role="status">当前 WebView2 未启用演示隔离防护，已停止执行网页。</p>{!inline && text !== undefined && <details><summary>查看源码</summary><pre className="code-view">{text}</pre></details>}{footer}</>;
+  if (guardReady === false) return <><p role="status">{mobileClient() ? "移动端暂不执行 HTML 演示，请在电脑或 Web 端打开。" : "当前 WebView2 未启用演示隔离防护，已停止执行网页。"}</p>{!inline && text !== undefined && <details><summary>查看源码</summary><pre className="code-view">{text}</pre></details>}{footer}</>;
   if (error) return <><Failure text={error} onRetry={onRetry} retryLabel="重新加载预览" />{footer}</>;
   if (text === undefined) return <><Loading text="正在加载预览…" />{footer}</>;
   if (inline && fit === "wide")

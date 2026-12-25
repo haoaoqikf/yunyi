@@ -143,14 +143,20 @@ def gateway(data, descriptor, *, service_factory=Service, on_shutdown=lambda: No
     browser = BrowserSessions(descriptor)
     service.handlers["web.open_local"] = browser.launch
     requests = Requests(service)
+    mobile = None
 
     @asynccontextmanager
     async def lifespan(_):
         service.start_polling()
         events.emit("ready", {})
+        mobile.restore()
         try:
             yield
         finally:
+            try:
+                mobile.stop(persist=False)
+            except UserError:
+                logging.getLogger(__name__).warning("局域网服务关闭待核实")
             broker.close()
             service.close()
             requests.close()
@@ -189,11 +195,23 @@ def gateway(data, descriptor, *, service_factory=Service, on_shutdown=lambda: No
     @app.post("/v1/rpc")
     async def rpc(request: Request):
         authorize(request.headers, "client")
-        return await requests.invoke(await body(request))
+        packet = await body(request)
+        # Trusted native management bypasses persistent request receipts: a
+        # one-time pairing code must never be written to the role journal.
+        method = packet.get("method") if isinstance(packet,dict) else None
+        if isinstance(method,str) and method.startswith("mobile."):
+            if not validator.is_valid(packet) or packet.get("kind")!="request":
+                raise HTTPException(400,"协议消息格式无效。")
+            try:
+                result=await asyncio.to_thread(mobile.native,method,packet["params"])
+                return envelope("response",id=packet["id"],result=result)
+            except UserError as exc:
+                return envelope("response",id=packet["id"],error=str(exc))
+        return await requests.invoke(packet)
 
-    async def event_stream(ws: WebSocket, still_authorized=lambda: True):
+    async def event_stream(ws: WebSocket, still_authorized=lambda: True, reset=False):
         try:
-            cursor = int(ws.query_params.get("after", "-1"))
+            cursor = -1 if reset else int(ws.query_params.get("after", "-1"))
         except (HTTPException, ValueError):
             await ws.close(code=1008)
             return
@@ -226,6 +244,9 @@ def gateway(data, descriptor, *, service_factory=Service, on_shutdown=lambda: No
             return
         await event_stream(ws)
 
+    from .role_mobile import MobileGateway
+    mobile = MobileGateway(data, requests, events, body, event_stream, descriptor)
+    app.state.mobile=mobile
     install_browser(app, browser, requests, body, authorize, event_stream)
 
     @app.post("/v1/worker/{action}")

@@ -4,12 +4,12 @@ import json
 
 
 def validate_viewport(value):
-    if not isinstance(value, dict) or value.keys() != {"width", "height"}:
+    if not isinstance(value, dict) or not {"width", "height"} <= value.keys() or not value.keys() <= {"width", "height", "device"} or ("device" in value and value["device"] not in ("mobile", "desktop")):
         return None
     width, height = value["width"], value["height"]
     if not all(type(size) is int and 1 <= size <= 8192 for size in (width, height)):
         return None
-    return {"width": width, "height": height}
+    return {"width": width, "height": height, **({"device": value["device"]} if "device" in value else {})}
 
 
 def question_viewport(store, question):
