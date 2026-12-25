@@ -457,3 +457,72 @@ def test_simple_unplanned_anchored_timeline_with_multiple_analyses_uses_spatial_
     assert not page.get("document") and page["source"] == "fallback"
     placed = next(r for r in page["regions"] if "v:样例" in r["items"])
     assert placed["kind"] == "main" and "t1" in placed["items"]
+
+
+def _interior_evidence():
+    body = ("我已读取公告并完成独立核对，结论如下：目标模型是语音与实时多模态更新。\n\n"
+            "下表为逐项核对结果。\n\n"
+            "**发布范围**：面向消费端的默认语音模型按订阅档分两条线。" + "说明保留原样。" * 18 +
+            "\n\n**API 可用性与计费**：开发者可直接使用模型 ID。" + "逐项说明计费口径。" * 14 +
+            "\n\n**实时视频用途**：官方定位为四类用途。" + "保留用途说明。" * 9 +
+            "\n\n**跟踪记录更新**：\n\n新增条目与状态变更。" + "保留变更内容。" * 12 +
+            "\n\n**尚存缺口**：尚无第三方复现。" + "保留缺口说明。" * 5 +
+            "\n\n来源：演示材料。")
+    table = {"type": "panel", "title": "核对表", "layout": {"type": "table",
+             "columns": ["核对项", "结论"], "rows": [["发布范围", "按订阅档区分"], ["计费", "按活跃时长计费"]]},
+             "after": body.index("**发布范围**") - 2}
+    timeline = {"type": "panel", "title": "新品时间线", "layout": {"type": "timeline", "items": [
+        {"time": "2026-12-14", "label": "A", "detail": "说明"}, {"time": "2026-12-18", "label": "B", "detail": "说明"}]},
+        "after": body.index("**跟踪记录更新**") + 4}
+    return body, [table, timeline]
+
+
+def test_interior_evidence_with_bold_label_sections_uses_spatial_page():
+    body, parts = _interior_evidence()
+    out, projected, page = compile_answer_page("核实发布范围并更新跟踪记录", body, parts)
+    assert out == body and projected == parts
+    assert not page.get("document") and page["source"] == "fallback"
+    record = [(r["kind"], r["items"]) for r in page["regions"]]
+    assert record == [
+        ("flow", ["t0"]),
+        ("main", ["v:核对表", "t1"]),
+        ("cards", ["t2", "t3"]),
+        ("main", ["v:新品时间线", "t4"]),
+        ("flow", ["t5"]),
+        ("flow", ["t6"]),
+    ]
+    assert body[page["blocks"]["t1"]["start"]:].startswith("**发布范围**：")
+    assert body[page["blocks"]["t4"]["start"]:].startswith("**跟踪记录更新**：")
+    assert body[page["blocks"]["t6"]["start"]:page["blocks"]["t6"]["end"]] == "来源：演示材料。"
+    Draft7Validator({"definitions": SCHEMA["definitions"], "$ref": "#/definitions/answerPage"}).validate(page)
+
+
+def test_saved_interior_fallback_document_upgrades_on_read_without_migration():
+    from yunyi_core.answer_page import refresh_legacy_page
+    body, parts = _interior_evidence()
+    detail = {"components": parts, "answer_page": {"source": "fallback", "document": True}}
+    changed = refresh_legacy_page("核实发布范围并更新跟踪记录", body, detail)
+    assert changed is not detail and not changed["answer_page"].get("document")
+    assert any(r["kind"] == "main" for r in changed["answer_page"]["regions"])
+    assert detail["answer_page"]["document"] and changed["components"] == detail["components"]
+    assert refresh_legacy_page("保持原格式", body, detail) is detail
+
+
+def test_fenced_bold_labels_do_not_split_sections():
+    body = "```md\n**发布范围**：示例\n**结论**：示例\n```\n\n完整示例。"
+    part = {"type": "panel", "title": "样例", "layout": {"type": "timeline", "items": []}, "after": len(body)}
+    _, _, page = compile_answer_page("展示这个例子", body, [part])
+    assert set(page["blocks"]) == {"t0", "v:样例"}
+
+
+def test_interior_linear_model_plan_is_repaired_into_spatial_page():
+    body, parts = _interior_evidence()
+    raw, offset = join_page_declaration({"regions": [
+        {"kind": "flow", "items": ["t0"]}, {"kind": "flow", "items": ["v1"]},
+        {"kind": "flow", "items": ["v2"]}]}, body, parts)
+    out, projected, page = compile_answer_page("核实发布范围并更新跟踪记录", raw, offset)
+    assert out == body and projected == parts
+    assert page["source"] == "fallback" and not page.get("document")
+    assert any(r["kind"] == "main" for r in page["regions"])
+    order = [ref for r in page["regions"] for ref in r["items"]]
+    assert len(order) == len(set(order)) == len(page["blocks"])

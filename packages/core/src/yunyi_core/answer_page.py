@@ -19,6 +19,7 @@ MARK = "<!-- yunyi-page:"
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _HEAD = re.compile(r"^ {0,3}(#{1,6})[ \t]+\S")
 _BOLD_HEAD = re.compile(r"^ {0,3}\*\*([^*\r\n]{2,80})\*\*[ \t]*$")
+_BOLD_LABEL = re.compile(r"^ {0,3}\*\*([^*\r\n]{2,40})\*\*[ \t]*[：:]")
 _NUMBERED_HEAD = re.compile(r"^(?:[一二三四五六七八九十]+[、.．]|[0-9]{1,2}[、.．)]|[（(][一二三四五六七八九十0-9]+[）)])")
 _RELATIONS = {"flow", "cards", "main", "group"}
 _PLAIN = re.compile(r"只(?:给|用|要)(?:文本|纯(?:文字|文本))|不要排版|保留原(?:文)?格式|保持原(?:样|(?:文)?格式)|只(?:给|用)Markdown|(?:全文|整篇)(?:连续|顺序)阅读", re.I)
@@ -146,10 +147,18 @@ def _sections(body, pending, *, visual_fallback=False):
         level = min(levels)
         headings = [(at, title) for at, depth, title in head if depth == level]
     elif visual_fallback:
-        headings = [(at, m[1].strip()) for at, line, open_line in lines
-                    if open_line and (m := _BOLD_HEAD.match(line.rstrip("\r\n")))
-                    and (_NUMBERED_HEAD.match(m[1].strip()) or
-                         len(m[1].strip()) <= 40 and not re.search(r"[。！？；!?;]", m[1].strip()))
+        # Bold paragraphs arrive either as standalone headings or as a labeled
+        # lead-in paragraph ("**发布范围**：正文…"). Both mark a section when
+        # they start a block and read as a short heading, not a sentence.
+        def bold_heading(line):
+            match = _BOLD_HEAD.match(line.rstrip("\r\n")) or _BOLD_LABEL.match(line.rstrip("\r\n"))
+            if not match:
+                return None
+            label = match[1].strip()
+            return label if (_NUMBERED_HEAD.match(label) or
+                             len(label) <= 40 and not re.search(r"[。！？；!?;]", label)) else None
+        headings = [(at, label) for at, line, open_line in lines
+                    if open_line and (label := bold_heading(line)) is not None
                     and (at == 0 or re.search(r"\n[ \t]*\r?\n$", body[:at]))]
         if len(headings) < 2:
             headings = []
@@ -176,6 +185,11 @@ def _sections(body, pending, *, visual_fallback=False):
                              and not _READING.search(prose),)
         if prose
     ]
+
+
+def _declared_heading(body, start):
+    """Only real Markdown headings declare a chapter range for inline binding."""
+    return start > 0 and bool(_HEAD.match(body[start:].split("\n", 1)[0]))
 
 
 def _terminal_visual(body, part):
@@ -306,6 +320,65 @@ def _whole_page_fallback(body, ordered, by_ref, compact, visuals, pending, parts
         result.append({"kind": "cards" if len(figures) > 1 else "flow",
                        "items": figures, "source": "fallback"})
     result.extend({"kind": "flow", "items": [ref], "source": "fallback"} for ref in notes)
+    return result
+
+
+def _adjacent_regions(body, ordered, by_ref, compact, visuals, pending, parts):
+    """Compose interior-delivered compact evidence with adjacent sections.
+
+    A delivery offset inside unheaded prose records stream arrival, not an
+    authored position. Pair each compact visual with the nearest unclaimed
+    complete section (the containing one, else the next) and keep all remaining
+    references in their original reading order.
+    """
+    sections = {ref for ref in by_ref
+                if by_ref[ref][2] and _eligible_companion(body, ref, by_ref, pending)}
+    opening = next((ref for ref in by_ref if ref == "t0"
+                    and _eligible_companion(body, ref, by_ref, pending)
+                    and by_ref[ref][1] - by_ref[ref][0] >= 72), None)
+    claimed, paired = set(), {}
+
+    for visual in ordered:
+        if visual not in visuals or visual not in compact or visuals.get(visual) is None:
+            continue
+        after = parts[visuals[visual]].get("after", 0)
+        candidates = [ref for ref in ordered if ref in sections and ref not in claimed]
+        companion = next((ref for ref in candidates if by_ref[ref][0] <= after < by_ref[ref][1]), None)
+        if companion is None:
+            companion = next((ref for ref in candidates if by_ref[ref][0] >= after), None)
+        if companion is None and opening and opening not in claimed:
+            companion = opening
+        if companion is None:
+            continue
+        claimed.add(companion)
+        paired[companion] = visual
+
+    result, run = [], []
+
+    def flush():
+        if run:
+            result.append({"kind": "cards" if len(run) > 1 else "flow",
+                           "items": list(run), "source": "fallback"})
+            run.clear()
+
+    emitted = set()
+    for ref in ordered:
+        if ref in emitted or ref in paired.values():
+            continue
+        if ref in paired:
+            flush()
+            visual = paired[ref]
+            emitted.update((visual, ref))
+            result.append({"kind": "main", "items": [visual, ref], "share": 5,
+                           "tall": False, "source": "fallback"})
+        elif ref in by_ref and by_ref[ref][2]:
+            if run and int(ref[1:]) != int(run[-1][1:]) + 1:
+                flush()
+            run.append(ref)
+        else:
+            flush()
+            result.append({"kind": "flow", "items": [ref], "source": "fallback"})
+    flush()
     return result
 
 
@@ -526,9 +599,18 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     visual_parts = any(visual_content(part.get("layout")) for part in parts)
     terminal = visual_parts and not registered and all(_terminal_visual(body, part) for part in parts)
     leading = visual_parts and not registered and all(_leading_visual(body, part) for part in parts)
-    unbound = terminal or leading
     text = _sections(body, pending, visual_fallback=visual_parts and not authored)
     by_ref = {ref: (start, end, card) for ref, start, end, card, _ in text}
+    # Delivery inside a declared Markdown chapter binds the visual to that
+    # chapter. Ranges inferred from bold lead-ins are composition boundaries,
+    # not authored placements, so stream arrival offsets never bind to them.
+    inline = any(ref != "t0" and start < part.get("after", len(body)) <= end
+                 and _declared_heading(body, start)
+                 and not _terminal_visual(body, part) and not _leading_visual(body, part)
+                 for ref, start, end, *_ in text for part in parts)
+    # Unanchored visuals are unlocated even when streamed mid-answer: the
+    # delivery offset records arrival, not an authored reading position.
+    unbound = terminal or leading or (visual_parts and not registered and not pending and not inline)
     visuals = _visual_refs(parts, expected)
     known = set(by_ref) | set(visuals)
     compact = {key for key, index in visuals.items() if index is not None and _compact(parts[index])}
@@ -604,32 +686,13 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
             remaining.append((parts[index].get("after", len(body)), 0, ref))
     ordered = [ref for _, _, ref in sorted(remaining)]
     whole = _whole_page_fallback(body, ordered, by_ref, compact, visuals, pending, parts) if terminal and not regions else None
-    fallback = []
-    i = 0
-    while i < len(ordered):
-        ref = ordered[i]
-        if ref in compact and i + 1 < len(ordered) and by_ref.get(ordered[i+1], (0, 0, False))[2]:
-            fallback.append({"kind": "main", "items": [ref, ordered[i+1]], "share": 5, "tall": False, "source": "fallback"})
-            i += 2
-        elif ref in by_ref and by_ref[ref][2]:
-            j = i + 1
-            while (j < len(ordered) and ordered[j] in by_ref and by_ref[ordered[j]][2]
-                   and int(ordered[j][1:]) == int(ordered[j - 1][1:]) + 1):
-                j += 1
-            fallback.append({"kind": "cards" if j - i > 1 else "flow", "items": ordered[i:j], "source": "fallback"})
-            i = j
-        else:
-            fallback.append({"kind": "flow", "items": [ref], "source": "fallback"})
-            i += 1
+    fallback = _adjacent_regions(body, ordered, by_ref, compact, visuals, pending, parts)
     # A bound document already carries precise placements, group narration and
     # scale relationships. Keep them even for a single section and while streaming.
     if whole is None and leading and not regions and not any(r["kind"] != "flow" for r in fallback):
         whole = _whole_page_fallback(body, ordered, by_ref, compact, visuals, pending, parts)
     if whole is not None:
         fallback = whole
-    inline = any(ref != "t0" and start < part.get("after", len(body)) <= end and
-                 not _terminal_visual(body, part) and not _leading_visual(body, part)
-                 for ref, start, end, *_ in text for part in parts)
     has_layout = any(r["kind"] != "flow" for r in fallback)
     document = not regions and (registered or inline or bool(parts and not has_layout and not unbound))
     # A plan naming independent section cards may leave their in-text visuals
@@ -713,8 +776,7 @@ def refresh_legacy_page(question, body, detail):
     if (page and not isinstance(page, dict) or not parts or detail.get("figure_layout_edits") or detail.get("figure_gallery")
             or detail.get("workspace_view") or "partial" in detail
             or page and (page.get("source") != "fallback" or not page.get("document"))
-            or body.startswith("<!-- yunyi-report -->") or next(figure_placements(body, parts), None) is not None
-            or not all(_terminal_visual(body, part) for part in parts)):
+            or body.startswith("<!-- yunyi-report -->") or next(figure_placements(body, parts), None) is not None):
         return detail
     clean, projected, plan = compile_answer_page(question, body, parts)
     if clean == body and projected == parts and plan and not plan.get("document"):
