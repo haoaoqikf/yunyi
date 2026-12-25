@@ -946,6 +946,17 @@ class Discovery:
                 return {_signal_key(row) for row in group}
         return set()
 
+    def process_research(self, db, id, text):
+        item = next((item for item in setting(db, INBOX, {}).get("items", ())
+                     if item["id"] == id and item["kind"] == "change"), None)
+        if item is None:
+            return
+        url = (item.get("source") or {}).get("url")
+        if text.strip() == item["draft"].strip() or (url and url in text):
+            # Reuse the same seen-event/alias suppression and vacancy policy.
+            # The user's actual research request remains in conversation history.
+            self.dismiss(db, id)
+
     def dismiss(self, db, id=None, *, all=False):
         now = self.now()
         inbox = setting(db, INBOX, {})

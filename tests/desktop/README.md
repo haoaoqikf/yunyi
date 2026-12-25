@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | 阅读与报告 | `reading-polish`、`business-shell`、`clipboard`、`composition`、`visual-workspace` | 正文、图与解释的位置、宽窄重排、阅读锚点、长表排序与键盘操作 |
 | 启动、生成与任务 | `startup-scene`、`progress`、`progressive`、`parallel-chat`、`workbench` | 可读流式结果、进度不推移输入、成功或失败回执、草稿和任务恢复 |
-| 发现、资料与主区调度 | `discovery`、`suggestions`、`resources`、`global-surface` | 发现浮卡不抢焦、临时预览及明示并排、返回恢复焦点 |
+| 发现、资料与主区调度 | `discovery`、`suggestions`、`resources`、`global-surface` | 发现浮卡不抢焦、研究草稿交接与提交/取消、临时预览及明示并排、返回恢复焦点 |
 | 设置和授权 | `delivery`、`release-review`、`approved-design` | 表单、确认与取消、保存和错误重试 |
 | 图形与业务组合 | `flow-design`、`matrix-data`、`matrix-engineering`、`matrix-interaction`、`supply-review` | 真实画布、缺值、单位、分组、联动、窄窗与键盘行为 |
 
@@ -246,3 +246,5 @@ HTML 逃生舱验收：`YUNYI_HTML_ESCAPE=1` 下执行 `visual-workspace`，覆�
 `YUNYI_NATIVE_CONTROLS=1 node tests/desktop/support/delivery-browser.cjs visual-workspace` 验证隔离真实核心的文本、多选、日期区间、双端滑杆、提交、单选/开关外观、图表数据明细与表格联动、空态、宽窄窗及原有数值计算。真实供应商场景 `YUNYI_VISUAL_CASE=native-controls-live` 使用虚构数据，无需外部资料；Windows WebView2 单独核对日期输入、双端滑杆、输入法、焦点与主题。
 
 统一内容排版回归：`YUNYI_UNIFIED_CONTENT=1 node tests/desktop/support/delivery-browser.cjs visual-workspace` 覆盖 Markdown 五列短表、十二列宽表、登记图片、纯文字、原格式请求与宽窄/明暗适配。设置 `YUNYI_VISUAL_CASE=unified-content-live` 通过现有真实供应商入口，使用离线虚构值验证模型实际生成的表格、全部八个原值及整页布局；设置 `YUNYI_VISUAL_EVIDENCE` 保存截图。Chromium 测试不代替 Windows 原生 WebView2；后者仍须验证表格局部滚动、键盘及原生输入。
+
+设置 `YUNYI_VISUAL_CASE=discovery-handoff-live` 运行既有 `visual-live` 入口：预置两条合成发现，不运行公网探索，使用真实模型完成主对话研究交接；核对列表与详情、取消、修改发送、仅处理对应条目和窄窗焦点。

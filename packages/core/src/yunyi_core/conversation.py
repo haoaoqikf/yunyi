@@ -1264,11 +1264,11 @@ class Conversation:
         self.emit("timeline", {})
         return {"id": question, "panel_change": update}
 
-    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None, scene=None, table_context=None, viewport=None):
+    def send(self, text, item=None, reference=None, focus=None, attachments=None, *, analysis_basis=None, workspace=None, scene=None, table_context=None, viewport=None, on_registered=None):
         validate_text(text)
         viewport = validate_viewport(viewport)
         attachments = self._attachments(attachments)
-        placement = requested_placement(text)
+        placement = None if on_registered is not None else requested_placement(text)
         result, token = None, None
         with self.lock:
             with self.store.connect() as db:
@@ -1335,6 +1335,13 @@ class Conversation:
                 self._release(mid)
             self.emit("timeline", {})
             raise UserError(INCOMPLETE_INPUT) from None
+        if on_registered is not None and not clarification:
+            try:
+                on_registered()
+            except Exception:
+                # Registration already succeeded: never retry the user's question
+                # just because retiring the recommendation failed.
+                logging.getLogger(__name__).exception("发现处理状态未保存")
         self.emit("timeline", {})
         reply = self._answer(mid, token) if token is not None else None
         result = {"id": mid}

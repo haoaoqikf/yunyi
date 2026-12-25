@@ -31,7 +31,7 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onIn
   items: DiscoveryItem[];
   draftBlocked: boolean;
   busy: boolean;
-  onChoose: (text: string) => void;
+  onChoose: (item: DiscoveryItem) => void;
   onDismiss: (id?: string) => void;
   onInspect: (id: string) => void;
 }) {
@@ -88,7 +88,7 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onIn
               </div>
               <div className="discovery-actions">
                 <Button variant="quiet" className="discovery-fill" disabled={draftBlocked || busy}
-                  aria-label={`${action}：${item.title}`} onClick={() => onChoose(item.draft)}>
+                  aria-label={`${action}：${item.title}`} onClick={() => onChoose(item)}>
                   {action} <Icon name="forward" size="small" />
                 </Button>
                 <div className="discovery-secondary">
@@ -108,10 +108,11 @@ export function Discovery({ items, draftBlocked, busy, onChoose, onDismiss, onIn
   );
 }
 
-export function DiscoveryDetail({item, draftBlocked, onChoose, onSource}: {
+export function DiscoveryDetail({item, draftBlocked, busy, onChoose, onSource}: {
   item?: DiscoveryItem;
   draftBlocked: boolean;
-  onChoose: (text: string) => void;
+  busy: boolean;
+  onChoose: (item: DiscoveryItem) => void;
   onSource: (url: string) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -128,7 +129,7 @@ export function DiscoveryDetail({item, draftBlocked, onChoose, onSource}: {
         {item.source?.url && <Button variant="quiet" type="button" onClick={() => onSource(item.source!.url!)}>
           查看来源 · {item.source.label}
         </Button>}
-        <Button variant="quiet" type="button" disabled={draftBlocked} onClick={() => onChoose(item.draft)}>
+        <Button variant="quiet" type="button" disabled={draftBlocked || busy} onClick={() => onChoose(item)}>
           {item.kind === "change" ? "深入研究" : "填入问题"}
         </Button>
         {draftBlocked && <p className="utility-kicker">已有草稿，清空后可填入建议。</p>}

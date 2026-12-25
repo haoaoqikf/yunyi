@@ -51,6 +51,7 @@ const runCoordinateVisual = process.argv[2] === "coordinate-visual";
 const runStatistics = process.argv[2] === "statistics";
 const runVisualWorkspace = process.argv[2] === "visual-workspace";
 const runVisualLive = process.argv[2] === "visual-live";
+const runResearchHandoffLive = runVisualLive && process.env.YUNYI_VISUAL_CASE === "discovery-handoff-live";
 const runDiscoveryLive = runVisualLive && /^discovery-(?:indicator-)?live$/.test(process.env.YUNYI_VISUAL_CASE);
 const liveKey = runVisualLive ? process.env.OPENCODE_GO_API_KEY : undefined;
 if (runVisualLive && !liveKey) throw new Error("缺少 OPENCODE_GO_API_KEY，未运行真实模型");
@@ -200,7 +201,7 @@ async function main() {
       withheldEvents.push(packet);
       return;
     }
-    if (runSuggestions || runDiscovery || runGlobalSurface || runCeoReview) events.push(packet);
+    if (runSuggestions || runDiscovery || runResearchHandoffLive || runGlobalSurface || runCeoReview) events.push(packet);
     if (page) void page.evaluate((event) => window.__deliveryDispatch?.(event), packet).catch(() => {});
   };
   let failed = true;
@@ -241,7 +242,7 @@ async function main() {
     }
     await page.exposeBinding("__deliveryCoreRequest", async ({frame}, request) => {
       assert.equal(frame, page.mainFrame());
-      if (runOrchestration || roles === "city" || runSuggestions || runDiscovery || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell || runIntentWorkspace || runWorkflowRecovery || runExecutionScene) calls.push(request);
+      if (runOrchestration || roles === "city" || runSuggestions || runDiscovery || runResearchHandoffLive || runGlobalSurface || runParallelChat || runReleaseReview || runWorkbench || runStartupScene || runCeoReview || matrixGroup || runReadingPolish || runBusinessShell || runIntentWorkspace || runWorkflowRecovery || runExecutionScene) calls.push(request);
       if (!connected) throw Error("测试传输已断开");
       const latch = hold?.predicate(request) ? hold : null;
       if (latch) hold = null;
@@ -431,6 +432,10 @@ async function main() {
         await require("../scenarios/openui.cjs").openUI(page, { data, core });
       } else if (runVisualWorkspace) {
         await require("../scenarios/visual-workspace.cjs").visualWorkspace(page, data);
+      } else if (runResearchHandoffLive) {
+        await require("../scenarios/discovery-handoff-live.cjs").discoveryHandoffLive(page, {
+          request: packet => core.request(packet), calls, evidence: process.env.YUNYI_VISUAL_EVIDENCE,
+        });
       } else if (runDiscoveryLive) {
         await require("../scenarios/discovery-live.cjs").discoveryLive(page, {
           indicatorOnly: process.env.YUNYI_VISUAL_CASE === "discovery-indicator-live",

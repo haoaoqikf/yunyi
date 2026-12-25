@@ -757,8 +757,16 @@ class Service:
             self.poll_wake.set()
         return result
 
-    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None, table_context=None, viewport=None):
+    def _send(self, text, item=None, reference=None, focus=None, attachments=None, workbench_id=None, structured_id=None, structured_files=None, panel_change=None, structured_version=None, workbench_version=None, work_scene_id=None, table_context=None, viewport=None, discovery_id=None):
         validate_text(text)
+        if discovery_id is not None:
+            if (not isinstance(discovery_id, str) or not re.fullmatch(r"change:[a-f0-9]{24}", discovery_id)
+                    or any(value is not None for value in (item, reference, focus, workbench_id, structured_id,
+                           structured_files, panel_change, structured_version, workbench_version, work_scene_id, table_context))):
+                raise UserError("请单独发送当前发现的研究请求。")
+            # Research is an explicit new conversation, not a command for the previously open workspace.
+            return self.chat.send(text, attachments=attachments, viewport=viewport,
+                                  on_registered=lambda: self._process_discovery(discovery_id, text))
         if table_context is not None:
             if attachments or structured_files is not None or panel_change is not None or not isinstance(table_context, dict):
                 raise UserError("请单独发送当前表格的分析请求。")
@@ -872,6 +880,14 @@ class Service:
             return bool(setting(db, "model")) and not self.providers.context_budget(db).compact
         except (UserError, KeyError, ValueError):
             return False
+
+    def _process_discovery(self, id, text):
+        # The request has been registered, including any input resources. Consume only
+        # its selected, still-visible public change; an unrelated replacement draft
+        # or stale ID must not remove another item.
+        with self.discovery.inbox_lock, self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self.discovery.process_research(db, id, text)
 
     def dismiss_discovery(self, id=None, all=False):
         if type(all) is not bool or (all and id is not None) or (not all and not isinstance(id, str)):

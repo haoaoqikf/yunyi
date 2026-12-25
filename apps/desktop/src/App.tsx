@@ -7,6 +7,7 @@ import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeComma
 import { decidePresentation, foregroundQuestion, latestQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail, DiscoveryEmpty } from "./Discovery";
+import { matchingResearch, readResearchDraft, researchDraft, saveResearchDraft } from "./discoveryDraft";
 import { DiscoveryNotice } from "./DiscoveryNotice";
 import { useDiscoveryNotice } from "./useDiscoveryNotice";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
@@ -35,6 +36,7 @@ import {
   openExternal,
   validEnvelope,
   type ChatSendResult,
+  type DiscoveryItem,
   type TimelineData,
   type SettingsData,
   type Task,
@@ -249,17 +251,25 @@ export default function App() {
     try { return sessionStorage.getItem(draftKey) ?? ""; }
     catch { return ""; }
   });
+  const discoveryDraft = useRef<ReturnType<typeof researchDraft>>(null);
+  const recoveredResearch = useRef(false);
+  if (!recoveredResearch.current) {
+    recoveredResearch.current = true;
+    try { discoveryDraft.current = readResearchDraft(sessionStorage, input); } catch { /* unavailable */ }
+  }
   const inputTooLarge = useMemo(() => input.length > composerLimits.inputBytes / 3
     && encoder.encode(input).byteLength > composerLimits.inputBytes, [input]);
   const [draftNotSaved, setDraftNotSaved] = useState(false);
   useEffect(() => {
+    discoveryDraft.current = matchingResearch(discoveryDraft.current, input);
     try {
+      saveResearchDraft(sessionStorage, discoveryDraft.current);
       if (input) sessionStorage.setItem(draftKey, input);
       else sessionStorage.removeItem(draftKey);
       setDraftNotSaved(false);
     } catch {
       // Avoid restoring a previous shorter version as if it were the whole draft.
-      try { sessionStorage.removeItem(draftKey); } catch { /* storage unavailable */ }
+      try { sessionStorage.removeItem(draftKey); saveResearchDraft(sessionStorage, null); } catch { /* storage unavailable */ }
       setDraftNotSaved(Boolean(input));
     }
   }, [input]);
@@ -1579,7 +1589,12 @@ export default function App() {
   function submit(skipChartStyle = false) {
     if (inputTooLarge || missingDrafts.length || filesReading || fileReadInProgress.current) return;
     setContentChoices(null);
-    if (!skipChartStyle && !drafts.length && !decisionPending && online && !rootWorkspace && !utility
+    const research = !focus && !panelFocus && !decisionPending && utility?.kind !== "execution" && !rootWorkspace
+      && !drafts.some(draft => draft.kind === "analysis") ? matchingResearch(discoveryDraft.current, input) : null;
+    const viewedTable = !research && !drafts.length && !decisionPending && online ? activeTable() : undefined;
+    // An explicitly selected research draft is a conversation request. Its source URL
+    // and wording must not be intercepted as a local "open source" or layout command.
+    if (!research && !skipChartStyle && !drafts.length && !decisionPending && online && !rootWorkspace && !utility
         && !sendingQuestion) {
       const opened = contentHost.panelPreview.open;
       const scoped = opened && reading.some(message => message.id === opened.messageId) ? opened : undefined;
@@ -1649,7 +1664,7 @@ export default function App() {
         return;
       }
     }
-    if (!drafts.length && !decisionPending && executionIntent(input)) {
+    if (!research && !drafts.length && !decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
       const recent = readExecutionLocation()?.question;
       const question = utility?.kind === "execution" ? utility.question : recent ?? last;
@@ -1659,14 +1674,14 @@ export default function App() {
       openExecution(question);
       return;
     }
-    if (!drafts.length && !decisionPending && (backgroundBoardIntent(input) || taskBoardIntent(input))) {
+    if (!research && !drafts.length && !decisionPending && (backgroundBoardIntent(input) || taskBoardIntent(input))) {
       const background = backgroundBoardIntent(input);
       composerRevision.current++;
       setInput("");
       openUtility(background ? { kind: "background", visit: ++utilityVisit.current } : { kind: "tasks" });
       return;
     }
-    if (!drafts.length && !decisionPending && !utility && !transcript && !rootWorkspace
+    if (!research && !drafts.length && !decisionPending && !utility && !transcript && !rootWorkspace
         && (!focusedPreview || joined)) {
       const rangeYears = linkedRangeCommand(input);
       const rangeQuarters = quarterRangeCommand(input);
@@ -1700,7 +1715,6 @@ export default function App() {
         }
       }
     }
-    const viewedTable = !drafts.length && !decisionPending && online ? activeTable() : undefined;
     const months = viewedTable ? tableMonthIntent(input) : undefined;
     if (viewedTable && months !== undefined) {
       const {key, resource} = viewedTable;
@@ -1722,10 +1736,10 @@ export default function App() {
         }).finally(() => setInFlight(count => count - 1));
       return;
     }
-    const table = !drafts.length && !decisionPending && online ? tableIntent(input) : null;
+    const table = !research && !drafts.length && !decisionPending && online ? tableIntent(input) : null;
     if (table) { openTable(table); return; }
-    const navigation = !drafts.length && !decisionPending ? workspaceIntent(input) : null;
-    const external = !drafts.length ? externalContentCommand(input) : null;
+    const navigation = !research && !drafts.length && !decisionPending ? workspaceIntent(input) : null;
+    const external = !research && !drafts.length ? externalContentCommand(input) : null;
     if (external) {
       const url = external.url;
       if (decisionPending || !online || external.ambiguous || !url) {
@@ -1742,7 +1756,7 @@ export default function App() {
       });
       return;
     }
-    const open = !drafts.length ? contentCommand(input) : null;
+    const open = !research && !drafts.length ? contentCommand(input) : null;
     if (open && decisionPending) { setNotice("请先处理当前待确认事项。"); return; }
     if (open && navigation?.kind !== "source") {
       if (!online) { setNotice("连接本地核心后才能打开内容。"); return; }
@@ -1803,9 +1817,9 @@ export default function App() {
       openContentRequest(input.trim(),open.kind,open.placement,explicit,!open.recent);
       return;
     }
-    const edit = !drafts.length && !decisionPending && focusedPreview ? layoutCommand(input) : undefined;
+    const edit = !research && !drafts.length && !decisionPending && focusedPreview ? layoutCommand(input) : undefined;
     if (edit) { setInput(""); setNotice(""); changeContentLayout(edit); return; }
-    if (focusedPreview && !drafts.length && !decisionPending && needsLayoutPlanner(input)) {
+    if (!research && focusedPreview && !drafts.length && !decisionPending && needsLayoutPlanner(input)) {
       if (!online) { setNotice("连接本地核心后才能判断布局。"); return; }
       const text = input.trim();
       const ticket = invalidatePresentation();
@@ -1838,7 +1852,7 @@ export default function App() {
       return;
     }
     if (navigation) { handleWorkspaceIntent(navigation); return; }
-    const historicalQuery = !drafts.length ? historicalIntent(input) : undefined;
+    const historicalQuery = !research && !drafts.length ? historicalIntent(input) : undefined;
     if (historicalQuery && !decisionPending) {
       composerRevision.current++;
       setInput("");
@@ -1854,7 +1868,7 @@ export default function App() {
       ? utility.question : undefined;
     if (!activeExecution) rememberExecutionLocation();
     if (utility && !activeExecution) leaveUtilityForResult();
-    if (submitParallel(text,activeExecution)) return;
+    if (!research && submitParallel(text,activeExecution)) return;
     if (drafts.some(draft => draft.kind === "analysis") && !input.trim()) {
       setNotice("请说明这些材料要用于什么分析。");
       return;
@@ -1869,7 +1883,7 @@ export default function App() {
     }
     const sending = drafts;
     const replyFocus = panelFocus?.period && !referencesSelectedPeriod(text) ? null : panelFocus;
-    const change = !sending.length && !focus && !decisionPending ? panelCommand(text, data.messages, replyFocus) : null;
+    const change = !research && !sending.length && !focus && !decisionPending ? panelCommand(text, data.messages, replyFocus) : null;
     if (change?.error) {
       setNotice(change.error);
       return;
@@ -1933,6 +1947,7 @@ export default function App() {
       text,
       viewport,
       reference: focus,
+      ...(research ? {discovery_id: research.id} : {}),
       ...(tableContext ? {table_context: {id: tableContext.resource.id, version: tableContext.resource.version,
         sheet: tableView?.sheet ?? 0, months: tableView?.months ?? 0}} : {}),
       ...(activeExecution ? { work_scene_id: activeExecution } : {}),
@@ -1949,6 +1964,7 @@ export default function App() {
     }).catch(error => {
       // 早发的失败不能把新问题已经清空的编辑器恢复成旧草稿。
       if (latestSubmission.current === submission && composerRevision.current === composerAtSubmit) {
+        discoveryDraft.current = research;
         setInput(draft => draft || input);
         setDrafts(current => current.length ? current : sending);
       }
@@ -2074,11 +2090,25 @@ export default function App() {
     if (!latest?.workbenches?.some(bench => bench.id === taskWorkbench.id)) setRecoveredWorkbench(result.workbenches[0]);
     if (!result.applied) throw new Error("筛选刚刚更新，请重试这个操作。");
   }
-  function chooseSuggestion(draft: string) {
-    if (input || drafts.length || focus || panelFocus || !online || activeAction.current) return;
+  function chooseSuggestion(item: DiscoveryItem) {
+    if (input || drafts.length || missingDrafts.length || filesReading || focus || panelFocus || !online || activeAction.current || decisionPending) return;
     composerRevision.current++;
-    setInput(draft);
-    editor.current?.focus();
+    discoveryDraft.current = researchDraft(item);
+    setInput(item.draft);
+    // Returning from a detail is not the same as choosing its research action.
+    // Keep the old reading anchor; leave the entire discovery/utility stack.
+    invalidateNavigation();
+    discoveryReturn.current = undefined;
+    beforeDiscoveries.current = null;
+    if (discoveryPausedPreview.current) {
+      discoveryPausedPreview.current = false;
+      setPausedScene("preview");
+    }
+    if (rootWorkspace) exitAnalysisView();
+    setShowUtilityResource(false);
+    setUtility(null);
+    setTranscript(false);
+    requestAnimationFrame(() => editor.current?.focus({ preventScroll: true }));
   }
   async function act(
     surface: Surface,
@@ -2561,17 +2591,17 @@ export default function App() {
         {utility.kind === "discoveries" && <section className="workspace-utility" aria-label="发现列表">
           <div className="utility-reading">
             {discoveryItems.length === 0 ? <DiscoveryEmpty />
-            : <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || focus || panelFocus)} busy={busy}
+            : <Discovery items={discoveryItems} draftBlocked={Boolean(input || drafts.length || missingDrafts.length || focus || panelFocus)} busy={busy || filesReading || decisionPending || !online}
               onDismiss={id => void run(() => call("discovery.dismiss", id === undefined ? {all:true} : {id}))}
               onInspect={item => setUtility({kind:"discovery",item})}
-              onChoose={draft => { chooseSuggestion(draft); leaveDiscoveries(); requestAnimationFrame(() => editor.current?.focus()); }} />}
+              onChoose={chooseSuggestion} />}
           </div>
         </section>}
         {utility.kind === "discovery" && <DiscoveryDetail
           item={data.discovery?.items.find(item => item.id === utility.item)}
-          draftBlocked={Boolean(input || drafts.length || focus || panelFocus)}
+          draftBlocked={Boolean(input || drafts.length || missingDrafts.length || focus || panelFocus)} busy={busy || filesReading || decisionPending || !online}
           onSource={openWebLink}
-          onChoose={draft => { chooseSuggestion(draft); closeUtility(); discoveryReturn.current = undefined; requestAnimationFrame(() => editor.current?.focus()); }} />}
+          onChoose={chooseSuggestion} />}
         {utility.kind === "background" && <WorkspaceBackground key={utility.visit}
           initial={utility.task} online={online} tasks={data.background ?? []}
           canEdit={!input && !drafts.length && !focus && !panelFocus}

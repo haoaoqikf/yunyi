@@ -435,6 +435,22 @@ if __name__ == "__main__":
              json.dumps([{"id": MODEL, "context_window": window}])),
         )
         save_setting(db, "model", {"id": PROVIDER, "model": MODEL})
+        if os.environ.get("YUNYI_VISUAL_CASE") == "discovery-handoff-live":
+            from yunyi_core.discovery import INBOX
+            from yunyi_core.storage import message
+            first = message(db, "用户", "这是隔离的发现交互验收。")
+            message(db, "云仪", "原研究现场仍可继续阅读。", reply_to=first)
+            items = [
+                {"id": "change:" + "a" * 24, "kind": "change", "title": "合成发现甲",
+                 "reason": "验证深入研究交接", "evidence": "仅供测试的虚构资料。",
+                 "source": {"label": "合成来源", "url": "https://example.org/fixture-a"},
+                 "draft": "这是虚构的离线交接测试，不打开来源、不联网、不调用工具。请用一句话说明为什么图表应与解释相邻，句末写「交接验证成功」。来源标识：https://example.org/fixture-a"},
+                {"id": "change:" + "b" * 24, "kind": "change", "title": "合成发现乙",
+                 "reason": "验证另一条仍保留", "source": {"label": "合成来源", "url": "https://example.org/fixture-b"},
+                 "draft": "仅供测试：研究合成资料乙。来源：https://example.org/fixture-b"},
+            ]
+            save_setting(db, INBOX, {"items": items, "batch": [item["id"] for item in items]})
+
         if os.environ.get("YUNYI_VISUAL_CASE") == "workspace-numeric-live":
             from yunyi_core.storage import message
 
@@ -467,7 +483,7 @@ if __name__ == "__main__":
             save_setting(db, "execution_trust", {
                 "revision": 1, "granted": {cap: spec[0] for cap, spec in CAPABILITIES.items()},
             })
-    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live", "media-nodes-live", "html-escape-live", "native-controls-live", "unified-content-live", "terminal-layout-live"):
+    if os.environ.get("YUNYI_VISUAL_CASE") in ("unified-answer-live", "automatic-visual-live", "media-nodes-live", "html-escape-live", "native-controls-live", "unified-content-live", "terminal-layout-live", "discovery-handoff-live"):
         # This scenario asks a real model about synthetic local inputs only.
         # Keep the background RSS/search jobs out of this focused acceptance run.
         import importlib
