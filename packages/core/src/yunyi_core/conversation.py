@@ -1614,6 +1614,7 @@ class Conversation:
                 return None
             task = self.runtime.background.configure(
                 mid, "一次性对话提醒", script, schedule, 30, "conversation",
+                result_contract="reminder", sample_result={"kind":"conversation","text":"提醒样例","key":"local-reminder","source":"本地定时提醒"},
             )
             if task["state"] == "启用" and self.runtime.background.get(task["id"])["due"] is not None:
                 when = local_time_label(task["schedule"]["at"])

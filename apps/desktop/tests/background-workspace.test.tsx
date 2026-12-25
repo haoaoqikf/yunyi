@@ -83,3 +83,21 @@ it("运行状态、可读时间与失败原因分行；查看规则先于停止�
   expect(onReply).toHaveBeenCalledWith(12);
   expect(mocked.call.mock.calls).toEqual([["background.get",{id:"brief"}]]);
 });
+
+it("修复期间禁止重复运行，失败阶段和修复版本独立展示", async () => {
+  const task={...scheduled,last_run:{id:"r",state:"失败",started:"2026-12-25 00:00:00",finished:null,
+    stage:"validate",delivery_state:"not_delivered",diagnostic:"观察事件不接受 report。"},
+    repair:{id:"fix",run:"r",state:"分析中",attempts:1}};
+  mocked.call.mockResolvedValue({...task,runs:[task.last_run],observations:[],
+    repairs:[{...task.repair,state:"已修复",applied_revision:2,diagnostic:"下次按原计划运行。"}]});
+  render(background([task]));
+  expect(screen.getByText("自动修复：分析中")).toBeTruthy();
+  expect(screen.getByText(/校验 · 观察事件不接受 report/)).toBeTruthy();
+  expect((screen.getByRole("button",{name:"立即运行"}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button",{name:"运行记录"}));
+  const record=await screen.findByRole("list",{name:"最近运行"});
+  expect(within(record).getByText("校验 · 未投递")).toBeTruthy();
+  const repair=await screen.findByRole("list",{name:"修复记录"});
+  expect(within(repair).getByText("已修复")).toBeTruthy();
+  expect(within(repair).getByText(/版本 2/)).toBeTruthy();
+});

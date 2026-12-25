@@ -31,6 +31,8 @@ function plan({ schedule }: BackgroundTask) {
 }
 
 const deliveryLabel = { silent: "仅记录", conversation: "写入对话", notification: "系统通知" };
+const stageLabel: Record<string,string> = {schedule:"调度",launch:"启动",execute:"执行",decode:"解码",parse:"解析",validate:"校验",deliver:"投递",complete:"完成"};
+const deliveryStateLabel: Record<string,string> = {not_delivered:"未投递",pending:"待投递",delivered:"已投递",duplicate:"已去重",silent:"仅记录",evaluated:"已按观察规则处理"};
 const observationLabel: Record<string, string> = {
   opened: "检测到异常", ongoing: "异常持续", recovered: "已恢复", unchanged: "无变化", stale: "旧采样（未生效）",
 };
@@ -148,6 +150,8 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
             ? fromDetails : task.last_run;
           const waitingAuthorization = task.blocked && task.state === "启用";
           const state = waitingAuthorization ? "等待授权" : task.state;
+          const repair = task.repair;
+          const repairing = repair && ["待修复", "分析中"].includes(repair.state);
           const problem = task.error || (last && ["失败", "中断", "超时"].includes(last.state));
           const missedAt = time(task.last_missed);
           const disabled = !online || Boolean(pending);
@@ -163,10 +167,15 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
               最近错过：{missedAt} · 超过补跑时限，未执行
             </p>}
             {task.error && <p role="status">{task.error}</p>}
+            {!open && last?.diagnostic && <p className="background-run-diagnostic">{last.stage && stageLabel[last.stage] ? stageLabel[last.stage] + " · " : ""}{last.diagnostic}</p>}
+            {repair && <div className="background-repair-status" role="status">
+              <strong>自动修复：{repair.state}</strong>
+              {repair.diagnostic && <p>{repair.diagnostic}</p>}
+            </div>}
             {task.first_sample && <p className="utility-kicker">首次采样：{task.first_sample.state}
               {task.first_sample.reason && ` · ${task.first_sample.reason}`}</p>}
             {task.state !== "已停止" && <div className="workspace-task-actions">
-              <Button variant="quiet" className="background-run-action" disabled={disabled || task.blocked || task.state !== "启用" || last?.state === "运行中"}
+              <Button variant="quiet" className="background-run-action" disabled={disabled || task.blocked || task.state !== "启用" || last?.state === "运行中" || Boolean(repairing)}
                 onClick={() => void act(task, "run")}>{pending?.id === task.id && pending.mode === "run" ? "请求中…" : "立即运行"}</Button>
               <Button variant="quiet" disabled={disabled || task.blocked && change === "resume"}
                 onClick={() => void act(task, change)}>{change === "pause" ? "暂停" : "恢复"}</Button>
@@ -187,12 +196,18 @@ export function WorkspaceBackground({ online, tasks, initial, canEdit, onEdit, o
                   return <li key={run.id} className="background-run-record">
                     <div className="background-run-meta">
                       <strong data-state={failed ? "failed" : undefined}>{run.state}</strong>
+                      {run.stage && stageLabel[run.stage] && <small>{stageLabel[run.stage]}{run.delivery_state && deliveryStateLabel[run.delivery_state] ? " · " + deliveryStateLabel[run.delivery_state] : ""}</small>}
                       {recordedAt && <time dateTime={recordedAt.toISOString()}>{displayTime.format(recordedAt)}</time>}
                     </div>
                     {run.diagnostic && <p className="background-run-diagnostic">{run.diagnostic}</p>}
                     <RunReport raw={run.result} />
                   </li>;
                 })}</ul> : <p>还没有运行记录。</p>}
+                {Boolean(current.repairs?.length) && <><h4 className="background-record-title">修复记录</h4>
+                  <ul className="background-run-list" aria-label="修复记录">{current.repairs!.map(entry =>
+                    <li key={entry.id} className="background-run-record"><div className="background-run-meta">
+                      <strong>{entry.state}</strong><small>分析 {entry.attempts} 次{entry.applied_revision != null ? ` · 版本 ${entry.applied_revision}` : ""}</small>
+                    </div>{entry.diagnostic && <p className="background-run-diagnostic">{entry.diagnostic}</p>}</li>)}</ul></>}
                 {current.observations.length > 0 && <><h4>观察结果</h4><ul aria-label="观察记录">{current.observations.map(event =>
                   <li key={`${event.source}:${event.id}`}>
                     <div className="workspace-task-info"><strong>{observationLabel[event.disposition] ?? "观察结果"}</strong>

@@ -274,3 +274,10 @@ python -m yunyi_core --role stop-server --data-dir "$HOME/.yunyi-role-test"
 先构建 `npm run build`，再用当前 Python 环境执行 `python -m yunyi_core --role web --data-dir <绝对隔离目录>`，或从对应已启动的桌面点击「网页端」。打开后在浏览器中提交柱图、查看发现、背景任务、资源，桌面同步更新；两端分别关闭，核对 Server/Worker 保持运行。重启 Server 后旧浏览器会话不再有效，重新打开后核对历史恢复。外部网站通过新标签页访问。
 
 自动验收：`node tests/desktop/support/local-web-browser.cjs`（配置 `YUNYI_TEST_PYTHON`、`PYTHONPATH`、`YUNYI_TEST_CHROMIUM`；真实模型模式 `YUNYI_ROLE_LIVE=1` 使用隔离测试凭据）。浏览器页面直接连接实际 HTTP/WS Server，不注入 Tauri；配对桌面页使用生产 React 与真实桌面适配器进程，Windows WebView2/安装包仍需原生验收。测试包含短时一次性连接码、Origin/Host 校验、cookie 范围、原生角色隔离、双向同步及断线恢复。
+
+
+## 后台任务契约与自愈
+
+核心验收：`pytest packages/core/tests/test_task_harness.py`，以错误周期报告事件触发实际 Server/Worker 执行、结果诊断、模型分类、候选适配器验证与下一计划槽投递。Linux 使用固定 JSON 输出进程模拟 PowerShell；Windows 使用实际 PowerShell。设置 `YUNYI_TASK_LIVE=1` 与隔离的 OpenCode Go 测试凭据可验证真实 DeepSeek 分类。不得借生产任务试跑；原计划与失败历史保留。
+
+界面回归：后台列表显示最近失败阶段和诊断，展开可见修复记录和版本；修复期间禁止重复运行，停止计划仍可用。部署后实际存在的旧任务，需在已授权的隔离/正常计划中收到首次可识别的无效结果才会触发自愈；不从历史通用错误臆测旧输出。

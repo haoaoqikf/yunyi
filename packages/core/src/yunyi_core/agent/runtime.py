@@ -1132,6 +1132,7 @@ class Runtime:
         result = None
         current_stage = None
         active_tools = {}
+        background_retry_error = None
         public_web_tools = {"search_web", "search_web_batch", "read_web_batch", "web_fetch"}
         draft, visual_index = None, None
         batch_draft, batch_index = None, None
@@ -1311,6 +1312,12 @@ class Runtime:
                         metadata = part.metadata if isinstance(part, ToolReturnPart) else None
                         rejected = isinstance(metadata, dict) and metadata.get("yunyi_tool_failed") is True
                         succeeded = isinstance(part, ToolReturnPart) and part.outcome == "success" and not rejected
+                        if name == "configure_background_task" and not succeeded and any(hint in str(getattr(part,"content","")) for hint in ("结果契约校验失败","成功 sample_result","PowerShell 脚本语法检查失败","检查计划失败","请按原请求修正计划")):
+                            # An AI may stop after retry feedback. Never render
+                            # a claimed registration without a durable receipt.
+                            background_retry_error = ("登记任务失败：PowerShell 脚本语法检查失败。"
+                                if "PowerShell 脚本语法检查失败" in str(part.content)
+                                else "后台任务未登记：计划、脚本或结果契约未通过校验。")
                         if succeeded:
                             evidence.observe(part)
                         if succeeded and name == "plan_visual_workspace" and isinstance(metadata, dict):
@@ -1418,6 +1425,12 @@ class Runtime:
             self.surfaces.refresh("run", f"run:{run}")
             self.surfaces.refresh_all("tasks")
             return Outcome(run=run, pending=requests)
+
+        if background_retry_error and self.background is not None and not self.background.setup_result(question):
+            self._save_run(run, result.conversation, result.usage, "失败")
+            self._close_surfaces(run, "已中断", background_retry_error)
+            self._finish_run_surface(run, "失败", background_retry_error)
+            return Outcome(run=run,error=background_retry_error)
 
         text = result.output if isinstance(result.output, str) else ""
         if not typed_kind and evidence.empty and not delivered_visuals.used and not delivered_visuals.group_finished:

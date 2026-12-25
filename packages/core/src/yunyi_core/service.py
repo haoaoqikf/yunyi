@@ -88,6 +88,7 @@ class Service:
         self.providers = Providers(self.store, vault)
         self.poll_wake = Event()
         self.background = BackgroundTasks(self.store, self.trust, vault, emit, self.poll_wake)
+        self.background.repair_answer = self.providers.answer_background_repair
         self.discovery = Discovery(
             self.background, discovery_feeds, discovery_fetch, value_answer=self.providers.answer_discovery,
             intent_answer=partial(self.providers.answer_discovery, intent=True),

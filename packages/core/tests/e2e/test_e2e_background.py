@@ -13,6 +13,7 @@ def test_conversation_registers_external_script_and_controls_it():
     with TemporaryDirectory(prefix='yunyi-e2e-background-') as directory, running(Path(directory), steps=[
         {"kind": "tool", "name": "configure_background_task",
          "args": {"name": "定时观察", "code": code,
+                  "result_contract":"custom","sample_result":{"kind":"notification","text":"后台任务已执行","source":"本地测试","key":"first"},
                   "schedule": {"kind": "interval", "seconds": 60}, "delivery": "notification"}},
         {"kind": "text", "text": "已登记。"},
     ]) as h:
@@ -48,6 +49,7 @@ def test_external_observation_contract_survives_restart_and_respects_delivery():
             h.steps(
                 {"kind": "tool", "name": "configure_background_task", "args": {
                     "name": name, "code": code,
+                    "result_contract":"observation","sample_result":{"kind":"event","version":1,"id":"sample","source":"fixture","subject":"fixture","type":"alert","time":"2000-01-01T00:00:00Z","facts":{"value":1}},
                     "schedule": {"kind": "interval", "seconds": 3600}, "delivery": delivery,
                 }},
                 {"kind": "text", "text": "已登记。"},
@@ -141,7 +143,7 @@ def test_external_observation_contract_survives_restart_and_respects_delivery():
 def _configure(**kwargs):
     return {"kind": "tool", "name": "configure_background_task",
             "args": {"name": "内存监控", "schedule": {"kind": "interval", "seconds": 3600},
-                     "delivery": "notification", **kwargs}}
+                     "delivery": "notification", "result_contract":"custom","sample_result":{"kind":"silent"}, **kwargs}}
 
 
 def test_failed_setup_shows_cause_and_replay_only_commits_one_task():

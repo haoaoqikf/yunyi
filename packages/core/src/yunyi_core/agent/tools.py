@@ -1,6 +1,7 @@
 """云仪特有的业务工具。通用文件与命令能力来自 Pydantic AI Harness。"""
 
 import asyncio
+from typing import Literal
 import json
 import re
 from dataclasses import dataclass
@@ -460,11 +461,17 @@ def register(agent, ctx, *, history_only=False):
         name: str, schedule: dict | None = None, delivery: str = "conversation", timeout: int = 120,
         code: str | None = None, observation: str | None = None,
         threshold: float | None = None, task_id: str | None = None, revision: int | None = None,
+        result_contract: Literal["report","observation","reminder","custom"] | None = None,
+        sample_result: dict | None = None,
     ) -> dict:
         """只按用户明确要求创建或修改一个后台任务，无需填写任意路径。
         schedule: interval/seconds、daily/time( HH:MM )/zone(IANA)、once/at(带时区)；
         delivery: silent / conversation / notification。仅修改既有任务才传 task_id 和当前 revision。
         一般任务传入完整 PowerShell code，登记后按计划运行，不自动试跑；stdout 只写一个 UTF-8 JSON。
+        新建周期日报使用 result_contract=report；成功输出 {"kind":"report","text":"正文","source":"数据源"}。
+        程序负责计划时刻去重键、投递方式。不要把日报写成 event/report。
+        监控用 observation 契约，简单提醒用 reminder，通用任务用 custom。新任务同时提供
+        无敏感内容的成功样例 sample_result，登记前使用同一运行时校验器。
         观察可上报 kind=event, version=1, id(重试不变), source, subject, type(alert/recovered),
         time(ISO 带时区), facts；无变化用 kind=silent，采集失败用 kind=failed。
         对于明确要求物理内存阈值监控，传 observation=physical_memory 和 threshold 百分比，
@@ -479,10 +486,15 @@ def register(agent, ctx, *, history_only=False):
                 if code is not None:
                     raise BackgroundSetupError("检查计划失败：只读监控不要同时提交自定义脚本。")
                 code = observation_script(observation, threshold, question_text(ctx.store, ctx.question))
+                result_contract = "observation"
+                sample_result = {"kind":"event","version":1,"id":"sample","source":"local-device","subject":"physical-memory",
+                    "type":"alert","time":"2000-01-01T00:00:00Z","facts":{"usage_percent":90,"threshold_percent":threshold}}
                 if schedule is None and task_id is None and revision is None:
                     schedule = {"kind": "interval", "seconds": DEFAULT_MEMORY_INTERVAL_SECONDS}
             elif threshold is not None:
                 raise BackgroundSetupError("检查计划失败：阈值参数只用于受支持的只读监控。")
+            elif result_contract is None or sample_result is None:
+                raise ModelRetry("新建或修改自定义后台任务必须提交 result_contract（report/observation/reminder/custom）与无敏感信息的成功 sample_result。日报成功样例：{\"kind\":\"report\",\"text\":\"天气摘要\",\"source\":\"天气数据源\"}。保留用户原定任务目标和计划。")
             try:
                 schedule = validate_schedule(schedule)
                 if first_sample and schedule["kind"] == "once":
@@ -494,10 +506,16 @@ def register(agent, ctx, *, history_only=False):
                     "只有新建内存监控且用户未指定频率时才省略 schedule；"
                     "若用户指定的计划本身不受支持，说明限制，不要改成别的频率。"
                 ) from None
-            existing = await asyncio.to_thread(
-                ctx.background.configure, ctx.question, name, code, schedule, timeout, delivery,
-                target=task_id, revision=revision, first_sample=first_sample,
-            )
+            try:
+                existing = await asyncio.to_thread(
+                    ctx.background.configure, ctx.question, name, code, schedule, timeout, delivery,
+                    target=task_id, revision=revision, first_sample=first_sample,
+                    result_contract=result_contract, sample_result=sample_result,
+                )
+            except BackgroundSetupError as exc:
+                if str(exc).startswith(("结果契约校验失败：","登记任务失败：PowerShell 脚本语法检查失败")):
+                    raise ModelRetry(str(exc) + " 请修正脚本输出及对应的成功样例，保持用户原定计划。") from None
+                raise
         # 不让模型提前宣布试采成功。只读验证等待有界，极慢或槽位占满时仍已登记。
         deadline = asyncio.get_running_loop().time() + 15
         while existing["first_sample"] and existing["first_sample"]["state"] in {"待采样", "运行中"}:
@@ -509,7 +527,7 @@ def register(agent, ctx, *, history_only=False):
 
     @agent.tool_plain
     def list_background_tasks(id: str | None = None) -> dict:
-        """查看后台任务。给出标识时查询最近运行及观察事件。"""
+        """查看后台任务。列表包含最近故障阶段和诊断；给出标识时查询最近运行、观察及修复记录。"""
         return ctx.background.get(id)
 
     @agent.tool_plain

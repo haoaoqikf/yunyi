@@ -129,6 +129,7 @@ def main():
                 {"kind": "text", "text": "这是随后补充的说明。", "delay": 60},
 
                 {"kind": "tool", "name": "configure_background_task", "args": {
+                    "result_contract":"custom","sample_result":{"kind":"silent"},
                     "name": "每小时查验", "code": """Write-Output '{"kind":"silent"}'""",
                     "schedule": {"kind": "interval", "seconds": 3600}, "delivery": "silent",
                 }},
@@ -168,6 +169,7 @@ def main():
                 {"kind": "text", "text": "本机物理内存占用 64%。"},
                 {"kind": "tool", "name": "configure_background_task", "args": {
                     "name": "电脑物理内存观察", "code": WATCH_SCRIPT,
+                    "result_contract":"custom","sample_result":{"kind":"silent"},
                     "schedule": {"kind": "interval", "seconds": 3600}, "delivery": "notification",
                 }},
                 {"kind": "text", "text": "内存观察已登记。"},
