@@ -4,7 +4,7 @@
     "build:ui":"npm --prefix ../desktop run build -- --mode android",
     "dev:ui":"npm --prefix ../desktop run dev -- --mode android --port 1430",
     "tauri":"tauri",
-    "build":"tauri android build --apk --target aarch64 && python ../../scripts/android-apk-size.py --variant release",
+    "build":"tauri android build --apk --target aarch64 && python ../../scripts/android-apk-size.py --variant release --verify-release --max-mib 30",
     "build:debug":"tauri android build --apk --target aarch64 --debug && python ../../scripts/android-apk-size.py --variant debug"
   }
 }

@@ -19,9 +19,11 @@ tauri-plugin-barcode-scanner = "2"
 
 
 # Optimize the mobile release library independently of desktop/native debug builds.
-# Gradle strips the packaged .so and saves the separate symbol table for diagnosis.
+# Strip at the Cargo boundary: Gradle can silently keep the original .so.
+# Debug builds remain available for native diagnosis.
 [profile.release]
 opt-level = "s"
 lto = "thin"
 codegen-units = 1
-debug = 1
+debug = 0
+strip = "symbols"

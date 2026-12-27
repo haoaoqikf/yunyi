@@ -63,8 +63,7 @@ android {
             isDebuggable = false
             isJniDebuggable = false
             signingConfig = signingConfigs.getByName(if (hasReleaseKey) "yunyiRelease" else "debug")
-            // Keep symbol tables outside the APK. The release .so is stripped by AGP.
-            ndk.debugSymbolLevel = "SYMBOL_TABLE"
+            // Cargo strips the native Release library before Gradle packages it.
             optimization {
                 enable = true
             }
