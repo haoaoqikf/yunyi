@@ -88,6 +88,12 @@ async function main(){
  await page.getByRole("button",{name:"历史",exact:true}).click();
  await page.getByText(question,{exact:false}).first().waitFor({timeout:30000});
  if(process.env.YUNYI_ROLE_EVIDENCE)await page.screenshot({path:path.join(process.env.YUNYI_ROLE_EVIDENCE,"mobile-history.png")});
- console.log("PASS production Android UI + real TLS Server + mobile/desktop history + chart viewport");
+ await page.getByRole("button",{name:"返回对话",exact:true}).click();
+ await page.getByRole("button",{name:"设置",exact:true}).click();
+ await page.getByText("模型配置和高风险操作授权在电脑管理。",{exact:true}).waitFor();
+ assert(await page.getByRole("button",{name:"解除设备连接",exact:true}).isVisible());
+ assert.equal(await page.getByRole("button",{name:"移动端",exact:true}).count(),0);
+ if(process.env.YUNYI_ROLE_EVIDENCE)await page.screenshot({path:path.join(process.env.YUNYI_ROLE_EVIDENCE,"mobile-settings.png")});
+ console.log("PASS production Android UI + real TLS Server + mobile/desktop history + chart viewport + mobile settings");
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{ws?.terminate();await browser?.close();server?.close();child?.kill();fs.rmSync(temp,{recursive:true,force:true});});

@@ -16,3 +16,12 @@ tauri-plugin-yunyi-mobile = { path = "../mobile-plugin" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-barcode-scanner = "2"
+
+
+# Optimize the mobile release library independently of desktop/native debug builds.
+# Gradle strips the packaged .so and saves the separate symbol table for diagnosis.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+debug = 1

@@ -14,6 +14,19 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Local preview builds use the existing Android debug key so upgrades from the
+// previous debug APK work on the same machine. An explicit private release key
+// can be provided via environment variables; never commit the key or passwords.
+val releaseKeyNames = listOf(
+    "YUNYI_ANDROID_KEYSTORE", "YUNYI_ANDROID_STORE_PASSWORD",
+    "YUNYI_ANDROID_KEY_ALIAS", "YUNYI_ANDROID_KEY_PASSWORD"
+)
+val releaseKeyValues = releaseKeyNames.map { providers.environmentVariable(it).orNull }
+val hasReleaseKey = releaseKeyValues.any { !it.isNullOrBlank() }
+require(!hasReleaseKey || releaseKeyValues.all { !it.isNullOrBlank() }) {
+    "Set all four YUNYI_ANDROID_* signing environment variables or none for local preview."
+}
+
 android {
     compileSdk = 37
     namespace = "app.yunyi.mobile"
@@ -24,6 +37,14 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    if (hasReleaseKey) {
+        signingConfigs.create("yunyiRelease") {
+            storeFile = file(releaseKeyValues[0]!!)
+            storePassword = releaseKeyValues[1]!!
+            keyAlias = releaseKeyValues[2]!!
+            keyPassword = releaseKeyValues[3]!!
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -39,8 +60,13 @@ android {
             }
         }
         getByName("release") {
+            isDebuggable = false
+            isJniDebuggable = false
+            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "yunyiRelease" else "debug")
+            // Keep symbol tables outside the APK. The release .so is stripped by AGP.
+            ndk.debugSymbolLevel = "SYMBOL_TABLE"
             optimization {
-               enable = true
+                enable = true
             }
             proguardFiles(
                 *fileTree(".") {

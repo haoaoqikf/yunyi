@@ -90,7 +90,7 @@ export default function Preferences(props: Props) {
             <option value="dark">深色</option>
           </Select>
         </label>
-        {mobileClient() ? <section className="mobile-device-settings">
+        {(import.meta.env.MODE === "android" || mobileClient()) ? <section className="mobile-device-settings">
           <p>模型配置和高风险操作授权在电脑管理。</p>
           <Button onClick={()=>void unlinkMobile().then(result=>{if(!result.revoked) alert("电脑暂不可达，请稍后在电脑的移动端管理中撤销此设备。");location.reload();})}>解除设备连接</Button>
         </section> : props.settings ? (

@@ -134,7 +134,22 @@ npm run build
 
 手机和电脑使用同一服务端，历史与生成式组件共享，手机根据实际屏幕重新排版。电脑云仪右上角选择「移动端」，选择 Wi-Fi 私有 IPv4 地址，开启局域网并生成二维码；在 Android 应用扫码（也可粘贴配对码）。可在电脑撤销每个设备。请仅在可信 Wi-Fi 中启用，Windows 防火墙只允许专用网络的所选端口（默认 TCP 17680），无需设置公网映射。电脑停止 Server 后手机暂不可用。
 
-更新电脑端时先重新安装 Python 核心依赖（`.venv/Scripts/python -m pip install -e packages/core`）。构建预览 APK（ARM64，调试签名）：安装 JDK 17、Android SDK Platform 37、Build Tools 37、NDK 27.2.12479018、Rust 1.92+（aarch64-linux-android target）后，设置 `JAVA_HOME`、`ANDROID_HOME`、`NDK_HOME`，执行 `npm ci` 与 `npm run android:build`。输出位于 `apps/android/src-tauri/gen/android/app/build/outputs/apk/`。不含手机本地 Worker、后台系统推送或移动内联 HTML 执行。原生真机验收状态见 OpenSpec。
+更新电脑端时先重新安装 Python 核心依赖（`.venv/Scripts/python -m pip install -e packages/core`）。构建预览 APK（仅 ARM64）：安装 JDK 17、Python 3.12、Android SDK Platform 37、Build Tools 37、NDK 27.2.12479018、Rust 1.92+（aarch64-linux-android target）后，设置 `JAVA_HOME`、`ANDROID_HOME`、`NDK_HOME`，执行：
+
+```powershell
+npm ci
+npm run android:build
+```
+
+默认构建非调试的优化 Release APK，并自动打印包体分类和最大文件；输出位于 `apps/android/src-tauri/gen/android/app/build/outputs/apk/`。本地开发预览默认使用原 Android 调试签名（同一电脑、同一密钥可覆盖此前调试 APK）；公开发行前设定自己的持久签名密钥，通过环境变量 `YUNYI_ANDROID_KEYSTORE`（绝对路径）、`YUNYI_ANDROID_STORE_PASSWORD`、`YUNYI_ANDROID_KEY_ALIAS`、`YUNYI_ANDROID_KEY_PASSWORD` 四项配置。密钥与密码不得提交到仓库。不同签名不能覆盖升级，请先确认设备历史配对数据再决定是否更换签名。
+
+需要开发诊断时使用 `npm run android:build:debug`。查看已有 APK 大小或对比旧 APK：
+
+```powershell
+npm run android:size -- "D:\path\new.apk" --baseline "D:\path\old.apk"
+```
+
+统计使用 APK 内实际压缩字节（与安装后占用不同），以 30 MiB 为初期预警目标，可用 `--max-mib 30` 严格检查。原生调试符号与 R8 映射文件保留在构建输出中，不进入 APK。移动端仍保留图表、工程图、PDF、历史、设备配对和交互控件；不含手机本地 Worker、后台系统推送或移动内联 HTML 执行。原生真机验收状态见 OpenSpec。
 
 ## 数据与权限
 

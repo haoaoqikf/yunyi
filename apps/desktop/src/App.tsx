@@ -2415,7 +2415,7 @@ export default function App() {
             </Button>}
           {sharedReady && <Button variant="quiet" className="workspace-root-exit"
             onClick={() => { setSubmittedIntent(undefined); setRelatedReading(undefined); setStandby(false); followTail.current = true; }}>最新回答</Button>}
-          {nativeCaption && online && <MobileSetup/>}
+          {import.meta.env.MODE !== "android" && nativeCaption && online && <MobileSetup/>}
           {mobileClient() && !utility && !focusedPreview && !transcript && <Button variant="quiet" className="workspace-root-exit" onClick={()=>openUtility({kind:"history",query:"",direct:true,visit:++utilityVisit.current})}>历史</Button>}
           {nativeCaption && online && <Button variant="quiet" className="workspace-root-exit"
             onClick={() => void call("web.open_local").catch(error => setNotice(errorText(error)))}>网页端</Button>}
@@ -2939,7 +2939,7 @@ export default function App() {
         </Suspense>
       )}
       {online && modals.length > 0 && mobileClient() && <div className="mobile-approval" role="status">此操作需要在电脑端确认。<Button onClick={closeModal}>知道了</Button></div>}
-      {online && modals.length > 0 && !mobileClient() && (
+      {import.meta.env.MODE !== "android" && online && modals.length > 0 && !mobileClient() && (
         <ModalHost
           surface={modals[0]}
           busy={busy}
