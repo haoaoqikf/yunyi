@@ -87,12 +87,10 @@ def checked_placements(placements, titles, *, reading):
 
 
 DESKTOP_COMPOSITION_GUIDANCE = (
-    "\n桌面布局按阅读目的选 section.skeleton：reading 开放顺读；focus 首图是主体，第二图是首选证据，其余图续放下一节；"
-    "首句直接给可核实判断；focus 的主图旁写简短解释，不要把后续分析再抄一遍。只有趋势数据时，交代缺少的证据（例如成本、售价或销量），不把同现变化写成原因。长分析只按实质主题分节。comparison 同权对照；当三条单系列趋势可核对同口径首末期时，界面自动把首末变化和开场结论同排，summary 写结论、不逐项抄百分比。evidence 左正文、右证据；overview 快扫多个指标、首图最重要；"
-    "radial 用简短核心结论居中、两侧给两条独立证据。纯文字直接回答。"
-    "figures 按区域用途填图名。focus 的 summary 和 takeaway 各用一句短句，详细分析放 explanation；focus/evidence 可用 share=6/7/8 改左侧比例；"
-    "evidence 把长文写进 explanation；radial 必须有简短 takeaway/note，长分析留在图后。"
-    "骨架适合时无需输出行列；仅在确有独特构图要求时使用 relation=composition 与完整 placements 自定义。"
+    "\n按用户的认知目标组织语义：重点证据标 primary，比较对象建立 comparison 关系，观点和证据、图与解释应有明确关系。"
+    "首句直接给可核实判断，图旁说明不重复后续分析。仅有趋势数据时交代缺少的证据，不把同现变化写成原因。"
+    "长分析按实质主题分节，保持阅读顺序。用 answer_page.semantic 表达整页结构与内容权重；不要指定列数和左右位置。"
+    "section.figures 仍绑定对应图表；旧 skeleton/placements 仅用于明确要求固定版式的历史兼容场景。"
     "短结论先交，在同次生成中先交 sections 后交 charts，不重复提交数据。"
 )
 
@@ -100,8 +98,7 @@ DESKTOP_COMPOSITION_GUIDANCE = (
 def desktop_viewport_guidance(viewport):
     if viewport is None:
         return ""
-    if viewport.get("device") == "mobile":
-        return f"\n当前手机主区 {viewport['width']} × {viewport['height']} CSS 像素。先呈现核心结论，优先单列和紧凑认知单元，图表与对应说明邻近，避免宽表和细小标签；保持内容可在电脑端重新编排。"
-    return ("\n当前桌面主区可用尺寸（CSS 像素）："
-            f"{viewport['width']} × {viewport['height']}。根据实际空间安排重点、轴字、长说明和留白；"
-            "空间有限时用纵向分组或让关键图占更大宽度。")
+    device = "当前手机主区" if viewport.get("device") == "mobile" else "当前桌面主区可用尺寸"
+    return (f"\n{device} {viewport['width']} × {viewport['height']} CSS 像素。"
+            "优先表达核心信息，保持组件标签与单位清晰、认知单元完整；语义内容和关系可跨设备复用。"
+            "布局引擎依据实际可用空间生成坐标，不随设备改变数据、删节解释或指定固定行列。")

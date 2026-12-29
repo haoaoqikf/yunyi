@@ -3348,3 +3348,42 @@ tr.selectable:focus-visible {
   grid-template-columns:minmax(0,var(--answer-main)) minmax(0,var(--answer-support));
 }
 .reply-page-figure-pair > .reply-card-narration { margin:var(--space-2) var(--answer-page-inset) var(--space-3); }
+
+
+/* A device-neutral semantic graph maps to one shared track system. Units
+   stay mounted while the local strategy changes their track assignment. */
+.reply-result > .reply-semantic-page {
+  grid-column: 1 / -1;
+  align-items: start;
+  margin-block: var(--space-3) var(--space-5);
+  min-inline-size: 0;
+}
+.reply-semantic-unit {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: var(--space-3);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.reply-semantic-unit[data-answer-shell] { padding: var(--answer-page-inset); }
+.reply-semantic-unit[data-semantic-solo="true"] { justify-self: center; inline-size: 100%; }
+.reply-semantic-unit[data-semantic-role="heading"] { justify-self: start; }
+.reply-semantic-unit :is(.reply-page-text,.reply-page-continued) > .body {
+  margin: 0;
+  max-inline-size: min(100%,var(--text-content-measure));
+}
+.reply-semantic-unit .reply-page-figure { min-inline-size: 0; }
+.reply-semantic-unit[data-answer-shell="card"] .reply-page-figure .panel[data-card-subject] {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.reply-semantic-page[data-semantic-strategy="narrow"] > .reply-semantic-unit[data-semantic-solo="true"] {
+  max-inline-size: 100%;
+  justify-self: stretch;
+}
+
+.reply-semantic-unit[data-semantic-pair][data-main-fit="true"] {
+  grid-template-columns: minmax(0,var(--semantic-first,1fr)) minmax(0,var(--semantic-second,1fr));
+}

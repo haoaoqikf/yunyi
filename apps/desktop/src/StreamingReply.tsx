@@ -1,8 +1,10 @@
 import { PanelMediaContext, panelImageKeys, panelHtmlKeys } from "./panel/media";
-import { fullRow, groupMeasure, measureUnit, textMeasure, stackMeasure, companionMeasure, pageGrid, mainGrid, type Measure } from "./pageLayout";
+import { fullRow, groupMeasure, measureUnit, textMeasure, stackMeasure, companionMeasure, pageGrid, mainGrid, balancedMainWidths, measuredHeight, type Measure } from "./pageLayout";
 import { panelMeasure, tableGeometry } from "./contentMeasure";
 import { markdownUnits, markdownRows, preserveAnswerFormat, markdownResourceUrls } from "./markdownLayout";
 import { arrangeAnswerRegions, documentSections } from "./answerPage";
+import { semanticUnits } from "./ui-engine/semantic";
+import { semanticGrid } from "./ui-engine/layout/engine";
 import { planAnalysisCards, planReportRegions } from "./reportRegions";
 import { focusEvidenceValue, focusViewportRoles } from "./openui/focusViewport";
 import { readingCell, type CompositionCell } from "./openui/compositionPlacement";
@@ -791,11 +793,19 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       </div>
     </>
     : renderedTail;
-  const activePage = page?.document ? undefined : page;
+  // Explicit report anchors, focus edits and linked experiences retain their
+  // established contract. Unanchored legacy documents may be recomposed.
+  const boundDocument=Boolean(page?.document && (edits || figureGallery || /<!-- yunyi-(?:report|figures):?/.test(body) || !page.semantic));
+  const activePage = boundDocument ? undefined : page;
   const pageContent = activePage ? (() => {
     const display = arrangeAnswerRegions(activePage, parts, edits, Boolean(pending),
       (start,end) => body.slice(offsets[start], offsets[end]));
     const seen = new Set(initialLinks);
+    // Existing manual figure placement remains authoritative. The new graph
+    // is a device-neutral input, never a persisted geometry edit.
+    const units = !edits && !figureGallery && (activePage.semantic?.source === "model" || activePage.source === "model" || !pending && !unfinished)
+      ? semanticUnits(activePage,Boolean(pending)) : undefined;
+    const semanticBlocks = units ? {...activePage.blocks,...activePage.semantic?.fragments} : activePage.blocks;
     const figureContent = (part: ReplyComponent, index:number) => {
       const owner = composition.sections.find(section => section.slots[0]?.block === index);
       const note = composition.notes.get(part.title) ?? owner?.narration;
@@ -817,7 +827,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       return {owner,note,figure,narration,canPair,measure};
     };
     const shown = (ref: string, kind: AnswerPage["regions"][number]["kind"]) => {
-      const block = activePage.blocks[ref];
+      const block = semanticBlocks[ref];
       if (!block) return pending ? <div className="reply-page-reserved" key={ref} data-page-block={ref} aria-hidden="true"/> : null;
       if ("start" in block) {
         if (block.start >= block.end || offsets[block.end] === undefined) return null;
@@ -849,6 +859,57 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
         </div> : <>{renderSlot(slot)}{renderNarration(note)}</>}
       </div>;
     };
+    const measureRef = (ref:string, kind:AnswerPage["regions"][number]["kind"]):Measure => {
+      const block=semanticBlocks[ref];
+      if (!block) return pending ? measureUnit(ref.startsWith("v")?"regular":"text") : fullRow;
+      if ("index" in block) return parts[block.index] ? figureContent(parts[block.index],block.index).measure : fullRow;
+      if (!block.ready) return fullRow;
+      const value=body.slice(offsets[block.start],offsets[block.end]);
+      const nested=markdownVisual ? markdownUnits(value,false,isMedia) : undefined;
+      if(nested?.some(unit=>unit.kind!=="text")) return stackMeasure(nested.map(unit=>unit.measure));
+      const m=textMeasure(value);
+      return kind==="main"?{...m,max:680}:m;
+    };
+    if (units) {
+      const measured=units.map(unit=>{
+        const children=unit.items.map(ref=>measureRef(ref,"group"));
+        let measure=children.length===1?children[0]:stackMeasure(children);
+        const visualIndex=unit.items.findIndex(ref=>semanticBlocks[ref] && "index" in semanticBlocks[ref]);
+        const share=visualIndex===0?7:5;
+        const pair=unit.role==="content" && children.length===2 && visualIndex>=0 &&
+          unit.items.filter(ref=>semanticBlocks[ref] && "index" in semanticBlocks[ref]).length===1 &&
+          Boolean(balancedMainWidths(children,1440,16,share));
+        // A semantic unit may own a heading and a figure, or a figure and
+        // its explanation. Size the entire unit, not just its first leaf.
+        if (children.length>1 && measure!==fullRow) {
+          const maxes=children.map(m=>m.max);
+          if(maxes.some(m=>m!==undefined)) measure={...measure,max:Math.max(...children.map(m=>m.max??m.ideal))+32};
+        }
+        if (pair && measure!==fullRow) {
+          const stacked=measure;
+          const ideal=children.reduce((sum,m)=>sum+m.ideal,16);
+          const heightAt=(width:number)=>{
+            const widths=balancedMainWidths(children,width,16,share);
+            return widths?Math.max(...children.map((m,i)=>measuredHeight(m,widths[i]))):measuredHeight(stacked,width);
+          };
+          measure={...stacked,ideal,max:Math.max(ideal,children.reduce((sum,m)=>sum+(m.max??m.ideal),16)),height:heightAt(ideal),heightAt};
+        }
+        return {unit,measure,children,pair,share};
+      });
+      return [<section key="semantic-page" className="reply-semantic-page" data-semantic-page={activePage.semantic!.source} data-page-grid
+        ref={semanticGrid(measured,activePage.semantic!.relations)}>
+        {measured.map(({unit,children,pair,share})=>{
+          const style=unit.items.map(ref=>activePage.presentation?.[ref]?.surface).find(Boolean);
+          const surface=unit.role==="content"?style??"card":style==="light"?style:undefined;
+          const content=unit.items.map(ref=>shown(ref,unit.role==="content"?"group":"flow"));
+          return <section key={unit.id} className="reply-semantic-unit" data-semantic-unit={unit.id}
+            data-semantic-role={unit.role} data-semantic-importance={unit.importance} data-answer-shell={surface}
+            data-semantic-pair={pair||undefined} ref={pair?mainGrid(children,share,false,"--semantic-first","--semantic-second"):undefined}>
+            {content}
+          </section>;
+        })}
+      </section>];
+    }
     return display.map(region => {
       if (region.kind === "flow" && region.items.length === 1 && region.items[0] === "t0") {
         const block = activePage.blocks.t0;
@@ -856,21 +917,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
           cleanPageText(body.slice(offsets[block.start], offsets[block.end]), seen), 0, unfinished, false,openingPresentation);
       }
       const peers = region.kind === "cards" || region.kind === "group";
-      const measures = region.items.map(ref => {
-        const block = activePage.blocks[ref];
-        if (!block) return fullRow;
-        if ("index" in block) return parts[block.index] ? figureContent(parts[block.index],block.index).measure : fullRow;
-        if (!block.ready) return fullRow;
-        const units = markdownVisual ? markdownUnits(body.slice(offsets[block.start],offsets[block.end]),false,isMedia) : undefined;
-        if (!units) {
-          const measure=textMeasure(body.slice(offsets[block.start],offsets[block.end]));
-          return region.kind==="main" ? {...measure,max:680} : measure;
-        }
-        const evidence = units.filter(unit=>unit.kind!=="text").map(unit=>unit.measure);
-        // A nested text+evidence section is a complete cognitive unit. Do
-        // not give it the fixed narrow prose width merely because it is Markdown.
-        return evidence.length ? stackMeasure(units.map(u=>u.measure)) : textMeasure(body.slice(offsets[block.start],offsets[block.end]));
-      });
+      const measures = region.items.map(ref=>measureRef(ref,region.kind));
       const sharedShell = region.kind === "main" || region.kind === "group"
         ? region.items.map(ref=>activePage.presentation?.[ref]?.surface).find(Boolean) ?? "card" : undefined;
       return <section className="reply-page-region" data-page-grid={peers || undefined} data-answer-shell={sharedShell}
@@ -899,7 +946,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     /^[\p{L}\p{N}。，、！？；：,.!?;:·（）()“”‘’ \-]+$/u.test(prose) ? prose : undefined;
   const notes = !summary && (prose || parts.length > 0)
     ? <Disclosure className="visual-notes" label={<>查看说明</>}>{unified}</Disclosure> : undefined;
-  return <PanelMediaContext.Provider value={{resources,onOpen,pending: Boolean(pending || unfinished)}}><div className="reply-result" data-answer-page={page?.source} data-page-document={page?.document || undefined} data-answer-page-reason={page?.reason} data-answer-composition={composition.hasEvidence || markdownVisual ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
+  return <PanelMediaContext.Provider value={{resources,onOpen,pending: Boolean(pending || unfinished)}}><div className="reply-result" data-answer-page={page?.source} data-page-document={boundDocument || undefined} data-answer-page-reason={page?.reason} data-answer-composition={composition.hasEvidence || markdownVisual ? "evidence" : "reading"} data-answer-region-plan={Boolean(report?.sections.size) || undefined} data-answer-document={documentLayout || undefined} data-card-rail={expanded || Boolean(activePage) || undefined} data-spatial-page={expanded && composition.sections.some(section=>(section.layout==="canvas" || section.layout==="composition")) || undefined}>
     {visual ? (inlineVisual
       ? <VisualReply key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>
       : <WebArtifactCard key={resourceKey(visual)} resource={visual} onOpen={onOpen} summary={summary} notes={notes}/>) : unified}

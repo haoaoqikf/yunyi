@@ -25,7 +25,7 @@ exports.controlled=async page=>{
     await page.setViewportSize({width:1920,height:1080});
     const prompt=mode==="整页"?"二维构图整页验收，展示样本趋势及解读，使用离线虚构数据。":"二维构图"+mode+"验收，使用原生面板，离线合成数据，不联网。";
     const reply=await send(page,prompt);
-    const target=mode==="整页"?reply.locator(".reply-page-region[data-page-region=main]").first():reply.locator(mode==="网格"?".panel-grid":".panel-row").first();
+    const target=mode==="整页"?reply.locator(".reply-semantic-page").first():reply.locator(mode==="网格"?".panel-grid":".panel-row").first();
     await target.waitFor({timeout:12000});
     const items=target.locator(":scope > *");
     assert.equal(await items.count(),2);
@@ -89,7 +89,7 @@ exports.live=async (page,timeout)=>{
     const result=await reply.locator(".reply-result").evaluate(el=>{
       const splits=[...el.querySelectorAll('[data-main-fit="true"]')].filter(n=>n.children.length===2);
       const disjoint=splits.map(n=>[...n.children].map(c=>c.getBoundingClientRect().toJSON())).filter(([a,b])=>b.left>=a.right-2&&Math.abs(a.top-b.top)<5);
-      return {overflow:el.scrollWidth-el.clientWidth,disjoint,figures:el.querySelectorAll('[data-chart-kind="line"]').length,table:el.querySelectorAll('tbody tr').length};
+      return {semantic:el.querySelector("[data-semantic-page]")?.dataset.semanticPage??null,overflow:el.scrollWidth-el.clientWidth,disjoint,figures:el.querySelectorAll('[data-chart-kind="line"]').length,table:el.querySelectorAll('tbody tr').length};
     });
     assert.equal(result.figures,1);
     assert(result.table>=8 && result.overflow<=3);

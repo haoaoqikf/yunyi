@@ -16,6 +16,7 @@ from .local_reminder import local_reminder_plan, local_time_label, requested_loc
 from .context_budget import estimate_tokens
 from .viewport import validate_viewport
 from .answer_page import compile_answer_page, refresh_legacy_page
+from .semantic_page import with_semantic_page
 from .composer_input import validate_text
 from .protocol import COMPOSER_LIMITS
 from . import basic_memory, checkpoints
@@ -89,6 +90,10 @@ def timeline(db, at=None):
     for item in candidates:
         if item["reply_to"] in parents and not any(ref.get("inline_visual") for ref in item["resources"]):
             item["detail"] = refresh_legacy_page(parents[item["reply_to"]], item["body"], item["detail"])
+    for item in page:
+        detail = item["detail"]
+        if item["role"] == "云仪" and not detail.get("figure_layout_edits") and isinstance(detail.get("answer_page"), dict):
+            detail["answer_page"] = with_semantic_page(detail["answer_page"], item["body"])
     return {
         "messages": page,
         "older": len(messages) > 100,

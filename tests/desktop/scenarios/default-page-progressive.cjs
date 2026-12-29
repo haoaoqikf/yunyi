@@ -33,7 +33,7 @@ exports.progressivePage=async(page,data)=>{
   assert.deepEqual(await article.locator("h2").allTextContents(),["图旁解读","适用边界","后续工作"]);
   await chart.getByRole("table").getByText("9",{exact:true}).waitFor();
   const blocks=article.locator("[data-page-block]");
-  const order=()=>blocks.evaluateAll(nodes=>nodes.map(node=>node.getAttribute("data-page-block")));
+  const order=()=>blocks.evaluateAll(nodes=>nodes.map(node=>node.getAttribute("data-page-block")).filter(id=>id!=="t0"));
   const original=await order();
   const visual=original.find(item=>item.startsWith("v:"));
   const edit=async (command, notice)=>{
@@ -46,7 +46,7 @@ exports.progressivePage=async(page,data)=>{
   await edit("把阶段趋势移到适用边界之后","已将「阶段趋势」移到「适用边界」之后。");
   const idOfAnswer=await article.getAttribute("id");
   const waitOrder=(expected)=>page.waitForFunction(({id,expected})=>{
-    const ids=Array.from(document.getElementById(id)?.querySelectorAll("[data-page-block]")||[],node=>node.getAttribute("data-page-block"));
+    const ids=Array.from(document.getElementById(id)?.querySelectorAll("[data-page-block]")||[],node=>node.getAttribute("data-page-block")).filter(id=>id!=="t0");
     return ids.length===expected.length && ids.every((item,index)=>item===expected[index]);
   },{id:idOfAnswer,expected},{timeout:7000});
   await waitOrder(["t1","t2",visual,"t3"]);
