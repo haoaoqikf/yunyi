@@ -13,6 +13,7 @@ if sys.platform != "win32":
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/tests"))
 from fixtures.fake_provider import FakeProvider
 from html_escape_fixture import html_escape_step
+from balance_fixture import layout_balance_probe
 from spatial_canvas_fixture import spatial_canvas_probes
 from report_balance_fixture import report_balance_probes
 from default_page_fixture import chapter_page_probe, default_page_probe, progressive_page_probe, seven_text_page_probe, text_axes_probe
@@ -322,6 +323,12 @@ def batch_response(request):
             if "请根据当前面板选定的条件和参数继续分析。" in request_text:
                 assert re.search(r'"companies"\s*:\s*\[1\]', request_text), "missing filtered focus"
                 return {"kind":"text","text":"已收到当前选定的条件。"}
+            balance_modes = ("整页","显式","隐式","网格","对照")
+            mode = max(balance_modes,key=lambda value: request_text.rfind("二维构图"+value+"验收"))
+            if "二维构图"+mode+"验收" in request_text:
+                outputs=layout_balance_probe(mode)
+                delivered=sum(m.get("role")=="tool" for m in messages[matching+1:])
+                return outputs[min(delivered,len(outputs)-1)]
             content_case = max(("统一内容短表验收", "统一内容宽表验收", "统一内容图片验收", "统一内容纯文验收"),
                                key=lambda phrase: request_text.rfind(phrase))
             if content_case == "统一内容短表验收" and content_case in request_text:

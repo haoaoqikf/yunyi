@@ -1,5 +1,5 @@
 import type { PanelNode } from "./client";
-import { fullRow, groupMeasure, measureUnit, type Measure } from "./pageLayout";
+import { fullRow, groupMeasure, measureUnit, textMeasure, stackMeasure, fitRows, measuredHeight, balancedMainWidths, type Measure } from "./pageLayout";
 
 /** Shared intrinsic measurements, independent of surface/material and model. */
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max,n));
@@ -23,8 +23,14 @@ export function tableGeometry(columns: readonly string[], rows: readonly (readon
   const ideal = cells.reduce((n,c)=>n+c.ideal,0);
   // Small tables remain compact; long text and many columns can scroll locally.
   // The outer layout also reserves room for the common card padding.
+  const rowPixels = rows.map(row=>row.map(textPixels));
+  const heightAt = (width:number) => {
+    const budget = Math.min(ideal,Math.max(min,width-24));
+    const widths = cells.map(c=>c.min + (ideal>min ? (budget-min)*(c.ideal-c.min)/(ideal-min) : 0));
+    return 76+rowPixels.reduce((sum,row)=>sum+Math.max(32,...row.map((px,i)=>20*Math.max(1,Math.ceil(px/Math.max(30,(widths[i]??76)-20)))+12)),0);
+  };
   return {cells,min,ideal,measure:{min:min+24,ideal:ideal+24,max:ideal+52,
-    height:76 + Math.min(12, rows.length)*32} satisfies Measure};
+    height:heightAt(ideal+24),heightAt} satisfies Measure};
 }
 
 /** Nodes with independently rendered content participate in the same answer rail. */
@@ -45,20 +51,35 @@ export function panelMeasure(node: PanelNode, density: "compact" | "regular" | "
   if ("children" in node) {
     const children = node.children.filter(child=>child.type!=="divider").map(child=>panelMeasure(child,classify(child),classify));
     if (!children.length || children.some(child=>child===fullRow)) return fullRow;
-    if (node.type === "row") return groupMeasure(children);
-    if (node.type === "grid") {
-      const cols = Math.max(1,Math.min(children.length,node.columns ?? 2));
+    if (node.type === "row" || node.type === "grid") {
+      const cols = node.type === "grid" ? Math.max(1,Math.min(children.length,node.columns??2)) : children.length;
       const rows: Measure[] = [];
       for (let i=0;i<children.length;i+=cols) rows.push(groupMeasure(children.slice(i,i+cols)));
-      return {min:Math.max(...rows.map(m=>m.min)),ideal:Math.max(...rows.map(m=>m.ideal)),height:rows.reduce((n,m)=>n+m.height,0)};
+      const peers = {min:Math.max(...rows.map(m=>m.min)),ideal:Math.max(...rows.map(m=>m.ideal))};
+      // If the contents cannot form a worthwhile row even on a wide rail,
+      // keep the standalone surface at its readable content width rather
+      // than leave an enormous empty half-card after stacking.
+      const probe = Math.max(1,Math.min(1440,peers.ideal+64));
+      const stacked = node.type === "row" && children.length===2
+        ? !balancedMainWidths(children,probe,16,node.share??6)
+        : fitRows(children,probe,16,cols).every(row=>row.length===1);
+      if (stacked && children.length>1 && !children.some(child=>child.controls)) {
+        const single=stackMeasure(children);
+        // A dense/unbounded node has already returned fullRow above.
+        return {...single,max:Math.max(single.ideal+64,...children.map(child=>child.max??child.ideal))};
+      }
+      const heightAt = (width:number) => {
+        const rows=fitRows(children,width,16,cols);
+        let index=0;
+        return rows.reduce((sum,row)=>sum+Math.max(...row.map(span=>measuredHeight(children[index++],span*(width+16)/12-16))),0)+Math.max(0,rows.length-1)*16;
+      };
+      return {...peers,height:heightAt(peers.ideal),heightAt,controls:children.some(child=>child.controls)};
     }
-    const chrome = node.type === "group" ? 40 : 0;
-    return {min:Math.max(...children.map(m=>m.min))+chrome,ideal:Math.max(...children.map(m=>m.ideal))+chrome,
-      height:children.reduce((n,m)=>n+m.height,chrome) + Math.max(0,children.length-1)*16};
+    return stackMeasure(children,16,node.type === "group" ? 40 : 0);
   }
   if (node.type === "chart" || node.type === "diagram" || node.type === "matrix")
     return density === "wide" || node.type === "matrix" ? fullRow : measureUnit(node.type === "diagram" ? "diagram" : density);
-  if (node.type === "text") return measureUnit("text",node.text.length);
+  if (node.type === "text") return textMeasure(node.text);
   if (node.type === "metric" || node.type === "icon" || node.type === "tag" || node.type === "progress")
     return {min:node.type==="metric" ? clamp(textPixels(node.label)+40,104,220):node.type==="icon"||node.type==="tag"?104:220,ideal:340,max:440,height:100};
   if (node.type === "timeline") {
@@ -68,5 +89,5 @@ export function panelMeasure(node: PanelNode, density: "compact" | "regular" | "
     return {min:clamp(longest+40,300,420),ideal,max:ideal+64,
       height:100+node.items.reduce((sum,item,i)=>sum+66+Math.max(0,Math.ceil(lengths[i]/Math.max(1,ideal-68))-1)*22+(item.detail?18:0),0)};
   }
-  return {min:300,ideal:460,height:node.type === "disclosure" ? 180 : 100};
+  return {min:300,ideal:460,height:node.type === "disclosure" ? 180 : 100, controls:"bind" in node || node.type==="button"};
 }

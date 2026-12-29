@@ -40,7 +40,7 @@ ANSWER_PAGE_GUIDANCE = (
     '有表格、图、图片、时间线、控件或 HTML 时先构图再填内容：紧凑证据与正文用 main/group，同级证据用 cards；密集内容才通栏。'
     '已有可视化交付入口时优先用原生结构化节点（table、image、html 等），用 v 引用；不为排版额外发起模型调用或搜索。'
     '普通 Markdown 中已有表格或已登记图片时也要在对应 t 章节组织解释，避免把所有纯文字集中在图表上下方。'
-    '紧凑单个证据有相关正文时优先考虑 main；宽表或密集图可在独立区域，空余空间不要机械拉伸组件。相同正文和图仅引用一次，不抄数据。'
+    '开场短结论使用 flow，不与高图表或长明细各占一列；只有内容高度相近且语义相关时才用 main/group 并列。图及其完整解读作为一个整体计算高度；宽表或密集图可独立，空余空间不要机械拉伸或补写文字。相同正文和图仅引用一次，不抄数据。'
     '可随同一计划给 presentation，按 t0/t1 等区块赋义，例如 '
     '"presentation":{"t0":{"role":"title","size":"xl","emphasis":"strong"},"t1":{"surface":"card","tone":"negative"},"t2":{"surface":"light"} }。'
     + TEXT_STYLE_GUIDANCE +

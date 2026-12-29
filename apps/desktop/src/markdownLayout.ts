@@ -2,7 +2,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
-import { fullRow, measureUnit, type Measure } from "./pageLayout";
+import { fullRow, measureUnit, textMeasure, type Measure } from "./pageLayout";
 import { tableGeometry } from "./contentMeasure";
 
 type Node = {
@@ -71,9 +71,9 @@ export function markdownUnits(source:string, pending=false, isMedia:(href:string
 }
 function proseMeasure(value:string):Measure {
   const length=Array.from(value).length;
-  if(length>260)return measureUnit("text",length);
+  if(length>260)return textMeasure(value);
   // Short commentary should not demand a full reading-column width.
-  return {min:280,ideal:length<100?400:480,height:80+Math.ceil(length/24)*24};
+  return textMeasure(value,{min:280,ideal:length<100?400:480,height:80+Math.ceil(length/24)*24});
 }
 
 /** Use adjacent independent content only; preserve semantic/read order. */

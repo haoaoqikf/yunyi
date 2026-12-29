@@ -281,3 +281,5 @@ python -m yunyi_core --role stop-server --data-dir "$HOME/.yunyi-role-test"
 核心验收：`pytest packages/core/tests/test_task_harness.py`，以错误周期报告事件触发实际 Server/Worker 执行、结果诊断、模型分类、候选适配器验证与下一计划槽投递。Linux 使用固定 JSON 输出进程模拟 PowerShell；Windows 使用实际 PowerShell。设置 `YUNYI_TASK_LIVE=1` 与隔离的 OpenCode Go 测试凭据可验证真实 DeepSeek 分类。不得借生产任务试跑；原计划与失败历史保留。
 
 界面回归：后台列表显示最近失败阶段和诊断，展开可见修复记录和版本；修复期间禁止重复运行，停止计划仍可用。部署后实际存在的旧任务，需在已授权的隔离/正常计划中收到首次可识别的无效结果才会触发自愈；不从历史通用错误臆测旧输出。
+
+二维构图回归：`YUNYI_BALANCE_LAYOUT=1 node tests/desktop/support/delivery-browser.cjs visual-workspace`，覆盖显式横排、隐式横排、网格、等权对照、整页图文；`YUNYI_VISUAL_CASE=layout-balance-live` 使用真实模型入口和离线合成数据。`YUNYI_VISUAL_EVIDENCE` 指定截图目录；Windows WebView2 与 Android 原生运行仍须单独核验。

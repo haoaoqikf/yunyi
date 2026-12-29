@@ -3320,3 +3320,31 @@ tr.selectable:focus-visible {
   gap: 12px;
 }
 .web-connect h1, .web-connect h2, .web-connect p { margin: 0; }
+
+/* A recursive content row shares the same two-dimensional fit as the answer.
+   Keep the DOM order and leave icon/action rows to their compact controls. */
+.panel-row[data-panel-auto-split] { display:grid; grid-template-columns:minmax(0,1fr); }
+.panel-row[data-panel-auto-split][data-main-fit="true"]:not(:has(.panel-diagram,[data-chart-kind="heatmap"],[data-chart-kind="sankey"],[data-chart-kind="relation"],[data-chart-kind="treemap"],.table-scroll[data-prose])) {
+  grid-template-columns:minmax(0,var(--panel-first)) minmax(0,var(--panel-second));
+}
+.panel-row[data-panel-adaptive-grid], .panel-grid[data-panel-adaptive-grid] {
+  display:grid;
+  grid-template-columns:repeat(12,minmax(0,1fr));
+}
+:is(.panel-row,.panel-grid)[data-panel-adaptive-grid] > * {
+  grid-column:span var(--page-span,12);
+  min-inline-size:0;
+  max-inline-size:min(100%,var(--page-limit,100%));
+}
+.reply-page-figure-pair {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:var(--answer-page-gap);
+  align-items:start;
+  min-inline-size:0;
+}
+.reply-page-figure-pair > * { min-inline-size:0; }
+.reply-page-figure-pair[data-main-fit="true"] {
+  grid-template-columns:minmax(0,var(--answer-main)) minmax(0,var(--answer-support));
+}
+.reply-page-figure-pair > .reply-card-narration { margin:var(--space-2) var(--answer-page-inset) var(--space-3); }

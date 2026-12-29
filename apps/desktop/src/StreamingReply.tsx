@@ -1,5 +1,5 @@
 import { PanelMediaContext, panelImageKeys, panelHtmlKeys } from "./panel/media";
-import { fullRow, groupMeasure, measureUnit, pageGrid, mainGrid, type Measure } from "./pageLayout";
+import { fullRow, groupMeasure, measureUnit, textMeasure, stackMeasure, companionMeasure, pageGrid, mainGrid, type Measure } from "./pageLayout";
 import { panelMeasure, tableGeometry } from "./contentMeasure";
 import { markdownUnits, markdownRows, preserveAnswerFormat, markdownResourceUrls } from "./markdownLayout";
 import { arrangeAnswerRegions, documentSections } from "./answerPage";
@@ -176,7 +176,10 @@ function figureMeasure(part?: ReplyComponent): Measure {
   const node = part.layout;
   const density = reportPlotSpace(node);
   if (node.type === "chart" && node.horizontal && hasLongBarLabels(node.categories ?? [])) return fullRow;
-  return panelMeasure(node,density,reportPlotSpace);
+  const measure=panelMeasure(node,density,reportPlotSpace);
+  if (!part.note || measure===fullRow) return measure;
+  const combined=stackMeasure([measure,textMeasure(part.note)]);
+  return {...combined,max:measure.max};
 }
 
 // Keep the direct children stable as widths change. Text, explicit layouts and
@@ -782,7 +785,7 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     ? <>
       {articlePlan.heading && <div className="reply-analysis-heading">{renderTailRange(articlePlan.heading)}</div>}
       <div className="reply-analysis-grid" data-analysis-count={articlePlan.cards.length} data-page-grid
-        ref={pageGrid(articlePlan.cards.map(range=>measureUnit("text",range.end-range.start)))}>
+        ref={pageGrid(articlePlan.cards.map(range=>textMeasure(rawTail.slice(range.start,range.end))))}>
         {articlePlan.cards.map(range=><section className="reply-analysis-card" key={range.start}
           data-answer-surface={articlePlan.layout === "cards" ? "card" : undefined}>{renderTailRange(range)}</section>)}
       </div>
@@ -793,6 +796,26 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
     const display = arrangeAnswerRegions(activePage, parts, edits, Boolean(pending),
       (start,end) => body.slice(offsets[start], offsets[end]));
     const seen = new Set(initialLinks);
+    const figureContent = (part: ReplyComponent, index:number) => {
+      const owner = composition.sections.find(section => section.slots[0]?.block === index);
+      const note = composition.notes.get(part.title) ?? owner?.narration;
+      const description = [note?.takeaway,note?.note,...(note?.points??[]).map(point=>point.title+"\n"+point.text)].filter(Boolean).join("\n");
+      const outerFigure = figureMeasure(part);
+      // Long time series with compact axis labels need a substantial plotting
+      // area, not necessarily the entire screen. Keep the outer region wide
+      // but allow its *own* explanation alongside when both readable widths fit.
+      const node=part.layout;
+      const compactAxisTrend = outerFigure===fullRow && node.type==="chart" &&
+        (node.kind==="line" || node.kind==="area") && !node.horizontal &&
+        (node.categories?.length??0)<=96 && (node.categories??[]).every(label=>Array.from(label).length<=9) &&
+        node.series.length<=2;
+      const figure = compactAxisTrend ? {min:650,ideal:840,height:470} : outerFigure;
+      const narration = description ? textMeasure(description) : undefined;
+      const canPair = Boolean(narration && figure!==fullRow && figureCompanionMode(part,description,note?.points?.length)==="commentary");
+      const combined = outerFigure===fullRow ? fullRow : narration ? (canPair ? companionMeasure(figure,narration) : stackMeasure([figure,narration])) : figure;
+      const measure = owner?.context ? stackMeasure([textMeasure(owner.context),combined]) : combined;
+      return {owner,note,figure,narration,canPair,measure};
+    };
     const shown = (ref: string, kind: AnswerPage["regions"][number]["kind"]) => {
       const block = activePage.blocks[ref];
       if (!block) return pending ? <div className="reply-page-reserved" key={ref} data-page-block={ref} aria-hidden="true"/> : null;
@@ -812,18 +835,18 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       if (!part) return null;
       const slot = blocks.get(block.index) ?? { block: block.index, key: blockKeys[block.index], title: part.title };
       blocks.set(block.index, slot);
-      const owner = composition.sections.find(section => section.slots[0]?.block === block.index);
-      const note = composition.notes.get(part.title) ?? owner?.narration;
+      const {owner,note,figure,narration,canPair,measure} = figureContent(part,block.index);
       const wide = reportPlotSpace(part.layout) === "wide";
       const denseLabels = part.layout.type === "chart" && part.layout.horizontal &&
         hasLongBarLabels(part.layout.categories ?? []);
       return <div key={ref} className="reply-page-figure" data-page-block={ref}
         data-answer-shell={kind === "flow" || kind === "cards" ? "card" : undefined}
         data-page-dense={wide || denseLabels || figureMeasure(part).min > 880 || undefined}
-        style={kind==="flow" && figureMeasure(part).max && !slot.width ? {maxInlineSize:`min(100%,${figureMeasure(part).max}px)`}:undefined}>
+        style={kind==="flow" && measure.max && !slot.width ? {maxInlineSize:`min(100%,${measure.max}px)`}:undefined}>
         {owner?.context && <div className="reply-figure-context" data-message-copy-body>{owner.context}</div>}
-        {renderSlot(slot)}
-        {renderNarration(note)}
+        {canPair && narration ? <div className="reply-page-figure-pair" ref={mainGrid([figure,narration],7)}>
+          {renderSlot(slot)}{renderNarration(note)}
+        </div> : <>{renderSlot(slot)}{renderNarration(note)}</>}
       </div>;
     };
     return display.map(region => {
@@ -836,18 +859,17 @@ const Content = memo(function Content({ body, parts, messageId, resources = empt
       const measures = region.items.map(ref => {
         const block = activePage.blocks[ref];
         if (!block) return fullRow;
-        if ("index" in block) return figureMeasure(parts[block.index]);
+        if ("index" in block) return parts[block.index] ? figureContent(parts[block.index],block.index).measure : fullRow;
         if (!block.ready) return fullRow;
         const units = markdownVisual ? markdownUnits(body.slice(offsets[block.start],offsets[block.end]),false,isMedia) : undefined;
         if (!units) {
-          const measure=measureUnit("text",block.end-block.start);
+          const measure=textMeasure(body.slice(offsets[block.start],offsets[block.end]));
           return region.kind==="main" ? {...measure,max:680} : measure;
         }
         const evidence = units.filter(unit=>unit.kind!=="text").map(unit=>unit.measure);
         // A nested text+evidence section is a complete cognitive unit. Do
         // not give it the fixed narrow prose width merely because it is Markdown.
-        return evidence.length ? {min:Math.max(...evidence.map(m=>m.min),376),
-          ideal:Math.max(...evidence.map(m=>m.ideal),560),height:units.reduce((n,u)=>n+u.measure.height,0)} : measureUnit("text",block.end-block.start);
+        return evidence.length ? stackMeasure(units.map(u=>u.measure)) : textMeasure(body.slice(offsets[block.start],offsets[block.end]));
       });
       const sharedShell = region.kind === "main" || region.kind === "group"
         ? region.items.map(ref=>activePage.presentation?.[ref]?.surface).find(Boolean) ?? "card" : undefined;

@@ -5,7 +5,7 @@ import type { PanelNode } from "../client";
 import { PanelLeaf, type PanelLeafNode } from "../panel/nodes";
 import { panelMeasure } from "../contentMeasure";
 import { reportPlotSpace } from "./figureAnchors";
-import { mainGrid, type Measure } from "../pageLayout";
+import { mainGrid, pageGrid, fullRow, type Measure } from "../pageLayout";
 
 const Leaves = createContext<ReadonlyMap<string, PanelLeafNode> | null>(null);
 const Measures = createContext<ReadonlyMap<string, Measure[]> | null>(null);
@@ -43,11 +43,20 @@ const Layout = defineComponent({
     const className = props.kind === "vstack" ? "panel-stack" : "panel-" + props.kind;
     const share = props.kind === "row" && props.share >= 5 && props.share <= 8 ? props.share : undefined;
     const measured = props.kind === "row" && !props.iconEdge && !props.actionRow && measures.length>0;
+    // Keep compact controls, badges and icon/text rows on their existing layout.
+    // Meaningful content collections use the same row fitting as the whole page.
+    const adaptive = (props.kind==="row" || props.kind==="grid") && !props.iconEdge && !props.actionRow
+      && measures.length>1 && measures.some(m=>m.height>140 || m.heightAt || m===fullRow);
+    const split = measured && measures.length===2 && (share!==undefined || adaptive);
+    const suggestedShare = share ?? Math.max(4,Math.min(8,Math.round(12*measures[0]?.ideal/(measures[0]?.ideal+measures[1]?.ideal))||6));
     const gridMin = Math.max(0,...measures.filter(m=>Number.isFinite(m.min)).map(m=>m.min));
     const style = props.kind === "grid" ? {"--panel-columns":props.columns,...(gridMin?{"--panel-cell-min":`${gridMin}px`}:{})}
       : share === undefined ? undefined : {"--panel-first":share + "fr","--panel-second":12-share + "fr"};
     return <div className={className} data-panel-measured={measured||undefined}
-      ref={measured&&share!==undefined&&measures.length>=2?mainGrid(measures,share,false,"--panel-first","--panel-second"):
+      data-panel-auto-split={split&&share===undefined||undefined}
+      data-panel-adaptive-grid={adaptive&&!split||undefined}
+      ref={split?mainGrid(measures,suggestedShare,false,"--panel-first","--panel-second"):
+        adaptive?pageGrid(measures,"*",props.kind==="grid"?props.columns:12):
         measured&&share===undefined?(el:HTMLDivElement|null)=>{
           if(!el)return;
           Array.from(el.children).forEach((child,i)=>{
