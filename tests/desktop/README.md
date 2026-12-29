@@ -283,3 +283,14 @@ python -m yunyi_core --role stop-server --data-dir "$HOME/.yunyi-role-test"
 界面回归：后台列表显示最近失败阶段和诊断，展开可见修复记录和版本；修复期间禁止重复运行，停止计划仍可用。部署后实际存在的旧任务，需在已授权的隔离/正常计划中收到首次可识别的无效结果才会触发自愈；不从历史通用错误臆测旧输出。
 
 二维构图回归：`YUNYI_BALANCE_LAYOUT=1 node tests/desktop/support/delivery-browser.cjs visual-workspace`，覆盖显式横排、隐式横排、网格、等权对照、整页图文；`YUNYI_VISUAL_CASE=layout-balance-live` 使用真实模型入口和离线合成数据。`YUNYI_VISUAL_EVIDENCE` 指定截图目录；Windows WebView2 与 Android 原生运行仍须单独核验。
+
+
+### Windows Release 包体
+
+`python scripts/desktop-package-size.py` 校验实际安装包及冻结核心，`--core-only` 适用于尚未构建 NSIS 的阶段。检查脚本测试：`python -m pytest tests/test_desktop_package_size.py`。Windows 原生验收使用全新临时数据目录，直接执行安装目录中的 `core/yunyi-core.exe`：
+
+```powershell
+.venv/Scripts/python tests/desktop/support/verify-frozen-core.py "<installed>/core/yunyi-core.exe" --models
+```
+
+`--models` 使用隔离的本机假供应商覆盖 OpenAI-compatible/Anthropic SDK、Worker 文件读取和真实 Server/Client/Web 传输。它不接触生产任务。Linux 可用同一 production spec 的独立 `packaging-core.spec` 入口（仅替代 Windows API 与测试凭据），不会将 Linux 声称为 Windows 原生结果。若比较包体，在相同依赖下用默认精简构建与 `YUNYI_CORE_FULL=1` 分别重新冻结，并记录实际 NSIS 文件字节数；Linux 压缩对照仅用于判断优化方向。

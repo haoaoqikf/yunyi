@@ -115,6 +115,19 @@ npm ci
 npm run desktop
 ```
 
+### Windows 安装包
+
+完成上述依赖安装和 `prepare-desktop.py` 后，运行以下命令构建 x64 NSIS Release 并检查包体（使用同一 Python 虚拟环境）：
+
+```powershell
+npm run tauri -w @yunyi/desktop -- build --bundles nsis
+.venv/Scripts/python scripts/desktop-package-size.py
+```
+
+默认构建以下载体积为优先：冻结核心仅收集产品实际使用的 Harness 能力，Python 模块保持可随机读取的索引归档，交给 NSIS 的整体 LZMA 压缩，Rust 使用体积优先 Release。该策略会增加安装后的核心磁盘占用；若优先节省安装盘空间，设置 `$env:YUNYI_CORE_COMPACT_DISK="1"` 后重新准备核心和打包。排查动态依赖问题可临时设置 `$env:YUNYI_CORE_FULL="1"` 使用完整收集，诊断完移除环境变量并重新构建。源码开发、客户端与服务端各自的资源加载路径保持不变。
+
+体积检查分别报告冻结目录和实际 NSIS 安装包大小，40 MiB 为首轮警戒目标（可调整），`--strict-budget` 可启用强制预算检查，`--installer <path>` 可明确指定产物。安装包检查与功能验收分开记录。
+
 启动后，在「设置 → 供应商管理」添加自己的模型 API 密钥，按供应商实际支持的上下文容量配置模型。测试连接并保存，在「当前问答」选择默认模型。最大输出可留空使用供应商默认行为。
 
 在输入框提问即可。Enter 发送，Shift+Enter 换行；「＋」添加附件，也可直接粘贴图片。说「打开历史」查找过去的回答。

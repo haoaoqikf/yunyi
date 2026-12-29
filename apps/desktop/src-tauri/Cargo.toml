@@ -17,3 +17,12 @@ windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
 windows-core = "0.62"
+
+
+# Keep desktop Release lean without changing Debug diagnostics or permissions.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+debug = 0
+strip = "symbols"
