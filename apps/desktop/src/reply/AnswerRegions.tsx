@@ -84,13 +84,15 @@ export function renderAnswerRegions({
     if ("start" in block) {
       if (block.start >= block.end || offsets[block.end] === undefined) return null;
       const value = uniqueResourceLinks(body.slice(offsets[block.start], offsets[block.end]), seen);
+      // Preserve the opening Markdown title when the page is split into semantic regions.
+      const chapter = block.start !== 0 || !/^ {0,3}#[ \t]+/.test(value);
       if (!block.ready && pending) return <div key={ref} className="reply-page-continued" data-page-block={ref}>
-        {renderText(value, offsets[block.start], true, true)}
+        {renderText(value, offsets[block.start], true, chapter)}
       </div>;
       const presentation = activePage.presentation?.[ref];
       const surface = kind === "cards" ? presentation?.surface ?? "card" : kind === "flow" ? presentation?.surface : undefined;
       return <div key={ref} className="reply-page-text" data-page-block={ref} data-answer-shell={surface}>
-        {renderText(value, offsets[block.start], !block.ready || unfinished, true,presentation)}
+        {renderText(value, offsets[block.start], !block.ready || unfinished, chapter, presentation)}
       </div>;
     }
     const part = parts[block.index];

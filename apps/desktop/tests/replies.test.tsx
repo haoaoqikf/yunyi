@@ -109,6 +109,32 @@ it("普通回答只显示文字", async () => {
   expect(screen.queryByRole("figure")).toBeNull();
 });
 
+it("语义布局分段后，长文首标题和后续小节保留各自层级", async () => {
+  const title = "# 交付报告\n\n";
+  const body = title + "## 实施步骤\n\n核查依据。";
+  boot({ answer_page: {
+    document: true, source: "fallback", reason: "none", regions: [],
+    blocks: {
+      t0: { start: 0, end: title.length, ready: true },
+      t1: { start: title.length, end: body.length, ready: true },
+    },
+    semantic: {
+      version: 1, source: "legacy", readingOrder: ["intro", "steps"], relations: [],
+      units: [
+        { id: "intro", items: ["t0"], importance: "primary", role: "heading" },
+        { id: "steps", items: ["t1"], importance: "secondary", role: "reading" },
+      ],
+    },
+  } }, (method, _, data) => {
+    if (method === "timeline") data.messages[1].body = body;
+  });
+  const heading = await screen.findByRole("heading", { level: 1, name: "交付报告" });
+  const section = screen.getByRole("heading", { level: 2, name: "实施步骤" });
+  expect(heading.closest("[data-semantic-page]")).toBeTruthy();
+  expect(heading.closest("[data-answer-chapter]")).toBeNull();
+  expect(section.closest("[data-answer-chapter]")).toBeTruthy();
+});
+
 const panel = (title: string, layout: PanelNode, after?: number): ReplyComponent =>
   ({ type: "panel", title, layout, state: [], computed: [], after });
 const steps = panel("阅读安排", {
