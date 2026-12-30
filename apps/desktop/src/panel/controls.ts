@@ -1,4 +1,4 @@
-import type { PanelInputValue, PanelStateDecl, PanelFilter, PanelNode } from "../client";
+import type { PanelInputValue, PanelStateDecl, PanelFilter, PanelNode } from "../contracts/panel";
 import type { PanelValues } from "./runtime";
 import { formatValue } from "./format";
 

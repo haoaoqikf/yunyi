@@ -1,10 +1,10 @@
+import type { DiscoveryItem } from "./contracts/conversation";
 import { m } from "motion/react";
 import { EnteringRail, RailGroup, RailItems, railRowMotion, useSurfaceTiming } from "./design-system/SurfaceMotion";
 import { useLayoutEffect, useRef } from "react";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { WebLink } from "./webLink";
-import type { DiscoveryItem } from "./client";
 import "./discovery-empty.css";
 
 const groups = [

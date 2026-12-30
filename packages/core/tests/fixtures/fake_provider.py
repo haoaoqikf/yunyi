@@ -11,7 +11,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def _openai_tool(name, args):
+def openai_tool(name, args):
     return {
         "id": "chatcmpl-1",
         "object": "chat.completion",
@@ -41,7 +41,7 @@ def _openai_tool(name, args):
     }
 
 
-def _openai_text(text):
+def openai_text(text):
     return {
         "id": "chatcmpl-2",
         "object": "chat.completion",
@@ -86,7 +86,7 @@ def _sse(events):
     return "".join(f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n" for name, data in events)
 
 
-def _openai_stream(step):
+def openai_stream(step):
     if step["kind"] == "tool":
         chunks = [
             {
@@ -297,6 +297,10 @@ class FakeProvider:
                     )
                     return
                 content = next((m.get("content") for m in body.get("messages", []) if m.get("role") == "user"), None)
+                # Anthropic 将同一条消息编码为内容块，后台判断不能消耗前台的响应步骤。
+                if isinstance(content, list):
+                    content = next((part.get("text") for part in content
+                                    if isinstance(part, dict) and part.get("type") == "text"), None)
                 intent = isinstance(content, str) and content.startswith("你判断这段近期对话")
                 with owner._lock:
                     requests = owner.discovery_intent_requests if intent else owner.requests
@@ -332,7 +336,7 @@ class FakeProvider:
                 if body.get("stream") and step["kind"] in ("gated_tool", "gated_text"):
                     self._send_gated(step)
                 elif body.get("stream") and step["kind"] == "cutoff":
-                    payload = _openai_stream(step)
+                    payload = openai_stream(step)
                     first = (payload.split("\n\n", 1)[0] + "\n\n").encode()
                     self.send_response(200)
                     self.send_header("content-type", "text/event-stream")
@@ -345,10 +349,10 @@ class FakeProvider:
                     # Stop without finish_reason or [DONE], and before the declared byte count.
                     step["await_cutoff"]()
                 elif body.get("stream"):
-                    payload = _openai_stream(step)
+                    payload = openai_stream(step)
                     self._send_stream(payload, step.get("delay"))
                 else:
-                    payload = _openai_tool(step["name"], step["args"]) if step["kind"] == "tool" else _openai_text(step["text"])
+                    payload = openai_tool(step["name"], step["args"]) if step["kind"] == "tool" else openai_text(step["text"])
                     self._send_json(200, payload)
 
             def _send_gated(self, step):

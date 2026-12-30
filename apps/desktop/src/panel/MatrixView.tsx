@@ -1,5 +1,5 @@
+import type { PanelNode } from "../contracts/panel";
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import type { PanelNode } from "../client";
 import "./matrix.css";
 
 export function MatrixView({node}: {node: Extract<PanelNode, {type: "matrix"}>}) {

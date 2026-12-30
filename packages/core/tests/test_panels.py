@@ -7,7 +7,7 @@ import pytest
 
 from yunyi_core import panels
 from yunyi_core.components import normalized_component
-from yunyi_core.conversation import _panel_outline
+from yunyi_core.conversation_context import _panel_outline
 from yunyi_core.replies import parse_reply
 from yunyi_core.storage import message
 

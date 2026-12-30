@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import type { ChatMessage } from "../src/contracts/conversation";
+import type { Panel } from "../src/contracts/panel";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "../src/App";
-import { call, type ChatMessage, type Panel } from "../src/client";
+import { call } from "../src/client";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn().mockResolvedValue(null) }));
 vi.mock("@tauri-apps/api/event", () => ({

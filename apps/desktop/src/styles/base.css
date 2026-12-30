@@ -1,0 +1,12 @@
+* {
+  box-sizing: border-box;
+}
+/* 窗口只承载固定外壳；时间线、设置和预览分别是滚动区域。 */
+html, body, #root {
+  block-size: 100%;
+  overflow: clip;
+}
+body {
+  margin: 0;
+  color: var(--ink);
+}

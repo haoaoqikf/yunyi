@@ -1,5 +1,6 @@
+import type { AcpExecutor, AcpStatus } from "./contracts/provider";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { call, errorText, type AcpExecutor, type AcpStatus } from "./client";
+import { call, errorText } from "./client";
 import { Button } from "./design-system/components/Button";
 
 const labels: Record<AcpExecutor, string> = {claude:"Claude Code",codex:"Codex"};

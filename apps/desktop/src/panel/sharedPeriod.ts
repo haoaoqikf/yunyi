@@ -1,5 +1,5 @@
+import type { Panel } from "../contracts/panel";
 import { createContext } from "react";
-import type { Panel } from "../client";
 
 export type PeriodView = { year?: string; years?: number; quarters?: number };
 export const SharedPeriodContext = createContext<{ year?: string; pick: (year: string) => void } | null>(null);

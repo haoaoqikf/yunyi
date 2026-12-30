@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import type { WorkbenchSnapshot } from "../src/contracts/workspace";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "./render";
-import { WorkbenchResults, type WorkbenchSnapshot } from "../src/DataWorkbench";
+import { WorkbenchResults } from "../src/DataWorkbench";
 
 vi.mock("../src/design-system/charts/AnnualTrendChart", () => ({ default: () => null }));
 afterEach(cleanup);

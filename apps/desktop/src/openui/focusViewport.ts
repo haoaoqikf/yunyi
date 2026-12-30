@@ -1,4 +1,4 @@
-import type { ReplyComponent } from "../client";
+import type { ReplyComponent } from "../contracts/panel";
 import { readingCell, type CompositionCell } from "./compositionPlacement";
 
 /** Match the declared focus geometry. Custom compositions and explicit

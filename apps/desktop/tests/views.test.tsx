@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
+import type { Surface } from "../src/contracts/conversation";
 import schema from "@yunyi/protocol/schema";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { SURFACE_VIEWS, SurfaceHost } from "../src/SurfaceHost";
-import type { Surface } from "../src/client";
 
 afterEach(cleanup);
 

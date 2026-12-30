@@ -409,7 +409,7 @@ def test_same_turn_queries_reuse_success_and_failed_attempt_across_tools(monkeyp
 
 
 def test_chart_reuses_verified_pipeline_body_but_not_search_candidate():
-    from yunyi_core.agent.visual_delivery import received_chart_source
+    from yunyi_core.agent.chart_group import received_chart_source
 
     good, unverified = "https://example.org/verified", "https://example.com/snippet"
     tool = ToolReturnPart("search_web_batch", [

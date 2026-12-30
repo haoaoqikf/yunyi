@@ -1,6 +1,6 @@
 ## Context
 
-见 [proposal](proposal.md) 的动机。当前实现里，组件类型即整张卡的形态：核心 [`components.py`](../../../packages/core/src/yunyi_core/components.py) 一处登记 schema、提示词规则与校验，协议由 [`sync-protocol-schema.py`](../../../scripts/sync-protocol-schema.py) 镜像，桌面 [`ReplyCard.tsx`](../../../apps/desktop/src/ReplyCard.tsx) 按类型分派。流式通路 [`streaming_reply.py`](../../../packages/core/src/yunyi_core/streaming_reply.py) 已能容忍半截 JSON 并按容器闭合上屏；交互实例 [`surfaces.py`](../../../packages/core/src/yunyi_core/surfaces.py) 负责核心发起的审批与配置，本变更不触碰它。
+见 [proposal](proposal.md) 的动机。当前实现里，组件类型即整张卡的形态：核心 [`components.py`](../../../../packages/core/src/yunyi_core/components.py) 一处登记 schema、提示词规则与校验，协议由 [`sync-protocol-schema.py`](../../../../scripts/sync-protocol-schema.py) 镜像，桌面 [`ReplyCard.tsx`](../../../../apps/desktop/src/ReplyCard.tsx) 按类型分派。流式通路 [`streaming_reply.py`](../../../../packages/core/src/yunyi_core/streaming_reply.py) 已能容忍半截 JSON 并按容器闭合上屏；交互实例 [`surfaces.py`](../../../../packages/core/src/yunyi_core/surfaces.py) 负责核心发起的审批与配置，本变更不触碰它。
 
 约束：桌面与核心同机、单用户；模型输出不可信；协议 v1 只能增量演进；面板必须能在旧消息上安全降级。
 

@@ -1,5 +1,7 @@
+import type { ChatMessage, ReplySnapshot } from "./contracts/conversation";
+import type { ResourceReference } from "./contracts/resource";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { call, errorText, type ChatMessage, type ReplySnapshot, type ResourceReference } from "./client";
+import { call, errorText } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { ResultBlocks } from "./design-system/components/ResultBlocks";

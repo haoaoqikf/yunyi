@@ -1,5 +1,6 @@
+import type { BackgroundDetail, BackgroundTask } from "./contracts/background";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { call, errorText, type BackgroundDetail, type BackgroundTask } from "./client";
+import { call, errorText } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 import "./workspace-history.css";

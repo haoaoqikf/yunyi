@@ -1,7 +1,7 @@
+import type { PanelFocus } from "../contracts/panel";
 /** 焦点上送：面板把当前参数与选中项交给对话入口。 */
 
 import { createContext, useContext } from "react";
-import type { PanelFocus } from "../client";
 
 type PanelFocusPublisher = {
   publish: (focus: PanelFocus | null) => void;

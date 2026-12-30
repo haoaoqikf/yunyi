@@ -1,4 +1,5 @@
-import type { ChatMessage, PanelFocus } from "../client";
+import type { ChatMessage } from "../contracts/conversation";
+import type { PanelFocus } from "../contracts/panel";
 import { panelKey } from "./expand";
 import { preparePanelChange } from "./runtime";
 

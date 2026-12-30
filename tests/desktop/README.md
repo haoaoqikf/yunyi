@@ -5,10 +5,16 @@
 | 入口 | 实际覆盖 | 已替换的边界 |
 | --- | --- | --- |
 | `npm run test:e2e:core` | Windows 上真实核心子进程、逐行协议和 SQLite | 本机假模型等外部服务 |
-| `npm run test:e2e:browser` | Chromium + 真实构建产物 + 核心，默认运行交付、预览和能力建议 | Tauri 传输、测试专用外部输入及系统目录定位 |
+| `npm run test:e2e:browser` | Chromium + 真实构建产物 + 核心，默认运行全部常规场景，专项图表组按需指定 | Tauri 传输、测试专用外部输入及系统目录定位 |
 | `npm run test:e2e:desktop -- delivery` | Windows 测试安装版 + 真实 Tauri IPC、WebView2、核心、目录定位调用 | 模型、文件 HTTP 服务及测试目录，不接触日常凭据 |
 
+日常改动先运行 `python -m pytest packages/core/tests --ignore=packages/core/tests/e2e` 和 `npm test`。核心测试默认使用系统临时目录，后台脚本需要位于 Git 仓库外。Windows 核心子进程和安装版验收分别按表中入口执行。
+
 ## 浏览器验证
+
+构建后可用 `node --test tests/desktop/support/desktop-assets.test.cjs` 核对桌面验收的静态资源入口。运行 `npm run test:e2e:browser -- --list` 查看默认场景和额外场景。省略场景名会按列表顺序运行整个默认集合。真实模型验收使用下文的独立入口。
+
+二维构图回归：`YUNYI_BALANCE_LAYOUT=1 node tests/desktop/support/delivery-browser.cjs visual-workspace`，覆盖显式横排、隐式横排、网格、等权对照、整页图文；`YUNYI_VISUAL_CASE=layout-balance-live` 使用真实模型入口和离线合成数据。`YUNYI_VISUAL_EVIDENCE` 指定截图目录；Windows WebView2 与 Android 原生运行仍须单独核验。
 
 整页空间验收可在 PowerShell 中设置 `$env:YUNYI_CHAPTER_PAGE="1"` 后执行 `node tests/desktop/support/delivery-browser.cjs visual-workspace`，结束后执行 `Remove-Item Env:YUNYI_CHAPTER_PAGE`。该用例通过隔离核心和受控供应商交付客流数据，核对同级章节随容器换行、密集图独行、图卡占比、图文归属和明细状态。
 
@@ -92,6 +98,17 @@
 | `rail-review`、`city-review`、`ai-research-review` | 核对证据定位、错误版本隔离、晚到结果和历史恢复。独立核算不计为界面通过，合成场景不证明真实外部系统已接入。 |
 
 财务、装修和缺料场景可分别用 Python 运行 `tests/desktop/support/` 下的 `finance-check.py`、`inspection-check.py` 和 `supply-check.py` 核对核心行为。排课场景运行 `python -m pytest packages/core/tests/e2e/test_e2e_school_review.py`。研究和城市演练可用 [研究台账脚本](support/ai-acceptance-ledger.py)和[城市台账脚本](support/city-acceptance-ledger.py)汇总本地回执。
+
+### 户型与现场证据验收数据
+
+这是一套测试适配器，不是云仪的装修功能或现场结论。它使用确定性的 JSON 描述和真实格式的合成 PDF / PNG，验证通用工作台、区域定位、原件预览、重试、纠正和恢复。未使用模型猜测照片房间，也未把模型回复作为验收事实。
+
+- 两份原始图纸都叫 `plan.pdf`，通过 R1/R2、批准状态和 SHA-256 选择。示意图几何由输入清单提供，不声称从任意 PDF 自动识别户型。
+- 初查照片通过明确的 SHA、问题标识和房间标识关联；同一 SHA 的重复照片计一次。未定位或冲突照片不会填上猜测的房间。
+- 将 P1 归属从主卫改到次卫后追加关联 Q1 和 Q6 的两张复验照片，得到 5 项待整改、2 项待复验、1 项证据不足。没有自动验收通过或联系施工方。
+- 浏览器控制故障只使首次图纸读取失败；重试复用已经计算的照片和条款，原文件保持不变。程序重启后仍可恢复同一图纸和已选问题。
+
+复跑：`npm run test:e2e:browser -- inspection-review`。独立数据校验：`PYTHONPATH=packages/core/src python tests/desktop/support/inspection-check.py`（使用已安装项目依赖的解释器）。
 
 ## 真实模型视觉验收
 
@@ -276,10 +293,25 @@ python -m yunyi_core --role stop-server --data-dir "$HOME/.yunyi-role-test"
 自动验收：`node tests/desktop/support/local-web-browser.cjs`（配置 `YUNYI_TEST_PYTHON`、`PYTHONPATH`、`YUNYI_TEST_CHROMIUM`；真实模型模式 `YUNYI_ROLE_LIVE=1` 使用隔离测试凭据）。浏览器页面直接连接实际 HTTP/WS Server，不注入 Tauri；配对桌面页使用生产 React 与真实桌面适配器进程，Windows WebView2/安装包仍需原生验收。测试包含短时一次性连接码、Origin/Host 校验、cookie 范围、原生角色隔离、双向同步及断线恢复。
 
 
+## Android 局域网客户端
+
+在仓库根目录安装 npm 依赖（含 `ws`）并配置与本机 Web 回归相同的 Python 和 Chromium。下面的脚本替换了原生 IPC，使用隔离 Server、HTTPS 和 WebSocket 验证配对与共享界面。相机扫码、系统权限、证书存储和 Android WebView 仍需真机核验。
+
+```powershell
+npm --prefix apps/android run build:ui
+node tests/desktop/support/mobile-lan-browser.cjs
+```
+
+[构建与签名](../../README.md#android-局域网客户端开发预览)使用预览版配置。需要开发诊断时使用 `npm run android:build:debug`。查看已有 APK 大小或对比旧 APK：
+
+```powershell
+npm run android:size -- "D:\path\new.apk" --baseline "D:\path\old.apk"
+```
+
+统计使用 APK 内实际压缩字节（与安装后占用不同），默认 Release 构建严格检查 30 MiB 预算、ARM64 ELF、ZIP 完整性和 APK 签名；独立统计历史 APK 时仍可选 `--max-mib 30` 或 `--verify-release`。原生 Release 编译阶段直接关闭调试信息并剥离符号，避免 Gradle 未实际剥离时将符号带入 APK；保留独立 Debug 构建用于原生调试，R8 映射文件仍由构建工具生成。
+
 ## 后台任务契约与自愈
 
 核心验收：`pytest packages/core/tests/test_task_harness.py`，以错误周期报告事件触发实际 Server/Worker 执行、结果诊断、模型分类、候选适配器验证与下一计划槽投递。Linux 使用固定 JSON 输出进程模拟 PowerShell；Windows 使用实际 PowerShell。设置 `YUNYI_TASK_LIVE=1` 与隔离的 OpenCode Go 测试凭据可验证真实 DeepSeek 分类。不得借生产任务试跑；原计划与失败历史保留。
 
 界面回归：后台列表显示最近失败阶段和诊断，展开可见修复记录和版本；修复期间禁止重复运行，停止计划仍可用。部署后实际存在的旧任务，需在已授权的隔离/正常计划中收到首次可识别的无效结果才会触发自愈；不从历史通用错误臆测旧输出。
-
-二维构图回归：`YUNYI_BALANCE_LAYOUT=1 node tests/desktop/support/delivery-browser.cjs visual-workspace`，覆盖显式横排、隐式横排、网格、等权对照、整页图文；`YUNYI_VISUAL_CASE=layout-balance-live` 使用真实模型入口和离线合成数据。`YUNYI_VISUAL_EVIDENCE` 指定截图目录；Windows WebView2 与 Android 原生运行仍须单独核验。

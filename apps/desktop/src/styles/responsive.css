@@ -1,0 +1,19 @@
+@media (max-width: 640px) {
+  .panel-view { padding: 16px 14px 24px; }
+  .settings > fieldset, .task, .panel-view article { padding-inline: 13px; }
+  .settings-editor { padding: 16px; }
+  .settings-model { align-items: stretch; }
+  .settings-actions button { flex: 1 1 auto; }
+}
+
+@media (forced-colors: active) {
+  .composer, .resource-chip, .resource-panel > header { border-color: ButtonText; }
+  :focus-visible, .composer:focus-within { outline-color: Highlight; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}

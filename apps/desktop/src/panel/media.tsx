@@ -1,5 +1,6 @@
+import type { PanelNode, ReplyComponent } from "../contracts/panel";
+import type { ResourceReference } from "../contracts/resource";
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import type { PanelNode, ReplyComponent, ResourceReference } from "../client";
 import { findResource, resourceKey } from "../resource";
 import { ActiveResourcePreview, ResourceImage, VisualReply, type OpenResource } from "../Resources";
 import { Button } from "../design-system/components/Button";

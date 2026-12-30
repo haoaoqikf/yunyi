@@ -1,21 +1,8 @@
+import type { SpatialEvidenceProjection } from "./contracts/workspace";
 import { useId, useState } from "react";
-import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import "./spatial-evidence.css";
 
-type Region = { id: string; label: string; x: number; y: number; width: number; height: number };
-export type SpatialEvidenceProjection = {
-  plan: ResourceReference;
-  planVersion: string;
-  planSha: string;
-  regions: Region[];
-  title?: string;
-  planError?: string;
-  labelField: string;
-  statusField?: string;
-  selectedKey?: string | null;
-  selectedRegion?: string | null;
-};
 type Finding = { key: string; values: Record<string, string | number>; regionKey?: string | null };
 
 export function SpatialEvidence({ spatial, rows, onSelect, onSelectRegion, onOpenPlan, onRetryPlan, retryLabel }: {

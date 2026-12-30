@@ -143,13 +143,7 @@ npm run android:build
 
 默认构建非调试的优化 Release APK，并自动打印包体分类和最大文件；输出位于 `apps/android/src-tauri/gen/android/app/build/outputs/apk/`。本地开发预览默认使用原 Android 调试签名（同一电脑、同一密钥可覆盖此前调试 APK）；公开发行前设定自己的持久签名密钥，通过环境变量 `YUNYI_ANDROID_KEYSTORE`（绝对路径）、`YUNYI_ANDROID_STORE_PASSWORD`、`YUNYI_ANDROID_KEY_ALIAS`、`YUNYI_ANDROID_KEY_PASSWORD` 四项配置。密钥与密码不得提交到仓库。不同签名不能覆盖升级，请先确认设备历史配对数据再决定是否更换签名。
 
-需要开发诊断时使用 `npm run android:build:debug`。查看已有 APK 大小或对比旧 APK：
-
-```powershell
-npm run android:size -- "D:\path\new.apk" --baseline "D:\path\old.apk"
-```
-
-统计使用 APK 内实际压缩字节（与安装后占用不同），默认 Release 构建严格检查 30 MiB 预算、ARM64 ELF、ZIP 完整性和 APK 签名；独立统计历史 APK 时仍可选 `--max-mib 30` 或 `--verify-release`。原生 Release 编译阶段直接关闭调试信息并剥离符号，避免 Gradle 未实际剥离时将符号带入 APK；保留独立 Debug 构建用于原生调试，R8 映射文件仍由构建工具生成。移动端仍保留图表、工程图、PDF、历史、设备配对和交互控件；不含手机本地 Worker、后台系统推送或移动内联 HTML 执行。原生真机验收状态见 OpenSpec。
+移动端支持图表、工程图、PDF、历史和交互控件，不含手机本地 Worker、后台系统推送或移动内联 HTML 执行。调试、包体验证和真机验收边界见[移动端验收](tests/desktop/README.md#android-局域网客户端)。
 
 ## 数据与权限
 

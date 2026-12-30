@@ -1,5 +1,5 @@
+import type { DiagramEdge, DiagramItem, DiagramNode } from "../contracts/diagram";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
-import type { DiagramEdge, DiagramItem, DiagramNode } from "./DiagramNode";
 
 export type XY = { x: number; y: number };
 export type Box = XY & { width: number; height: number };

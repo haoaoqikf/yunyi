@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import type { StructuredSnapshot } from "../src/contracts/workspace";
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "./render";
-import { EvidenceDetails, type StructuredSnapshot } from "../src/StructuredWorkspace";
+import { EvidenceDetails } from "../src/StructuredWorkspace";
 
 afterEach(cleanup);
 

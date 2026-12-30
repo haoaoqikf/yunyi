@@ -1,6 +1,6 @@
+import type { ChatMessage } from "../src/contracts/conversation";
 import {describe,expect,it} from "vitest";
 import {contentCommand, contextualTarget, editLayout, initialLayout, layoutCommand, needsLayoutPlanner, opensChart} from "../src/contentNavigation";
-import type {ChatMessage} from "../src/client";
 
 const answer = {id:10, role:"云仪", status:"完成", reply_to:null, item:null, detail:{},
   created:"2026-12-15 09:00:00",body:"财报见 [来源](https://example.org/filing)。"} satisfies ChatMessage;

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import type { AcpStatus } from "../src/contracts/provider";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AcpButtons, useAcpStatus } from "../src/AcpTaskControls";
-import { call, type AcpStatus } from "../src/client";
+import { call } from "../src/client";
 
 vi.mock("../src/client", async (original) => ({
   ...(await original<typeof import("../src/client")>()),

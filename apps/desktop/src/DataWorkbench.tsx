@@ -1,3 +1,4 @@
+import type { Country, Metric, WorkbenchSnapshot, WorkbenchPatch, WorkbenchUpdate } from "./contracts/workspace";
 import type { ReactNode } from "react";
 import type { ResultArrangement } from "./design-system/components/ResultBlocks";
 import { ContentComparison } from "./design-system/components/ContentComparison";
@@ -11,24 +12,6 @@ import { useChartColors } from "./design-system/charts/theme";
 import "./data-workbench.css";
 
 const AnnualTrendChart = lazy(() => import("./design-system/charts/AnnualTrendChart"));
-export type Country = "CHN" | "JPN" | "KOR";
-type Metric = "gdp" | "gni";
-export interface WorkbenchSnapshot {
-  id: number;
-  version: number;
-  objective: string;
-  metric: Metric;
-  countries: Country[];
-  start: number;
-  end: number;
-  phase: "loading" | "complete" | "partial" | "failed" | "stopped" | "interrupted";
-  series: Partial<Record<Country, [number, number][]>>;
-  failures: Country[];
-}
-export type WorkbenchPatch = Partial<Pick<WorkbenchSnapshot, "metric" | "countries" | "start" | "end">>
-  & { action?: "set" | "refresh" | "stop" };
-export type WorkbenchUpdate = (patch: WorkbenchPatch) => Promise<void>;
-
 const units = "2015 年不变美元";
 const metrics = {
   gdp: ["人均国内生产总值", "NY.GDP.PCAP.KD"],

@@ -25,6 +25,7 @@
     "test:e2e:browser": "node tests/desktop/run.cjs browser"
   },
   "devDependencies": {
-    "playwright-core": "1.65.1"
+    "playwright-core": "1.65.1",
+    "ws": "8.23.1"
   }
 }

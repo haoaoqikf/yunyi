@@ -1,6 +1,6 @@
+import type { PanelNode } from "../contracts/panel";
 import { describe, expect, it } from "vitest";
 import { figureAnchors, reportPlotSpace } from "./figureAnchors";
-import type { PanelNode } from "../client";
 
 const bar = (categories: string[]): PanelNode => ({
   type:"chart",kind:"bar",x:{label:"季度"},categories,

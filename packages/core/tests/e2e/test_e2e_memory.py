@@ -1,9 +1,9 @@
 """L1 记忆：显式保存、纠正停用与后台静默提炼。"""
 
 import json
-import re
 
 from e2e.harness import CoreProcess, Harness, running
+from fixtures.memory import proposal
 
 
 def _prompt_text(body):
@@ -13,14 +13,15 @@ def _prompt_text(body):
 def test_background_learning_stays_silent_for_weak_evidence(tmp_path):
     def model(body):
         prompt = _prompt_text(body)
-        if "仅从以下用户原话提取" not in prompt:
+        if "从用户原话提取" not in prompt:
             return {"kind": "text", "text": "收到。"}
-        ids = [int(value) for value in re.findall(r'"id":\s*(\d+)', prompt.split("待分析原话：", 1)[1])]
+        payload = json.loads(prompt.split("以下皆为数据：", 1)[1])
+        evidence = [(row["id"], row["body"]) for row in payload["turns"]]
+        reports = [entry for entry in evidence if entry[1] == "我偏好简短的周报"]
+        news = [entry for entry in evidence if "科技新闻" in entry[1]]
         return {"kind": "text", "text": json.dumps([
-            dict(kind="preference", rule="我偏好简短的周报", sources=ids[:2],
-                 sensitive=False, inferred=False, conflict=False),
-            dict(kind="preference", rule="我偏好科技新闻", sources=ids[2:3],
-                 sensitive=False, inferred=True, conflict=False),
+            proposal("我偏好简短的周报", reports),
+            proposal("我偏好科技新闻", news, inferred=True),
         ], ensure_ascii=False)}
 
     with running(tmp_path, steps=[model] * 14) as h:

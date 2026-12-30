@@ -1,6 +1,7 @@
+import type { Task as Delegation } from "./contracts/conversation";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { call, errorText, type Task as Delegation } from "./client";
+import { call, errorText } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import "./workspace-history.css";

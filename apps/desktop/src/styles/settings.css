@@ -1,0 +1,201 @@
+.settings-reconnect { padding-inline: var(--space-3); }
+.settings-reconnect[aria-disabled="false"] { color: var(--accent); }
+.settings-reconnect[aria-disabled="false"]:hover { background: var(--selected-surface); }
+.settings-reconnect[aria-disabled="true"] {
+  color: var(--muted);
+  background: var(--fill);
+  cursor: default;
+}
+.preferences-heading h1:focus { outline:0; }
+.preferences-heading h1 { color: var(--ink); margin: 0; font: var(--text-title) var(--font-ui); font-weight: 660; }
+.preferences-heading p { margin: var(--space-2) 0 0; color: var(--muted); font: var(--text-ui) var(--font-ui); }
+h2,
+legend,
+figcaption {
+  font-size: 16px;
+  font-weight: 620;
+}
+.settings label:not(.ds-check-field), .surface-config label:not(.ds-check-field) {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+}
+.settings label:has(input[type="checkbox"]):not(.ds-check-field),
+.surface-config label:has(input[type="checkbox"]):not(.ds-check-field) {
+  display: flex;
+  align-items: center;
+}
+input,
+select,
+textarea {
+  padding: 6px 9px;
+}
+label.appearance {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 44%);
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  font: var(--text-ui) var(--font-ui);
+}
+.setting-glyph {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-1);
+  color: var(--blue);
+  background: var(--fill);
+}
+.settings > fieldset,
+.task,
+.panel-view article {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--radius-2);
+}
+.settings > fieldset,
+.panel-view article {
+  margin: 12px 0;
+}
+figure {
+  min-width: 0;
+  margin: var(--space-4) 0;
+}
+.task { margin-block: var(--space-3); }
+.settings > fieldset {
+  position: relative;
+  margin-block: var(--space-3);
+  padding-block-start: calc(var(--space-6) + var(--space-3));
+}
+.settings > fieldset > legend {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--space-4);
+  padding: 0;
+  font: var(--text-figure) var(--font-ui);
+  font-weight: 625;
+}
+.settings > fieldset > label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 44%);
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-3) 0;
+  font: var(--text-ui) var(--font-ui);
+}
+.settings > fieldset > .settings-actions {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-4);
+}
+@media (max-width: 380px) {
+  .settings > fieldset > .settings-actions { position: static; justify-content: start; }
+}
+.settings > fieldset > .settings-actions > button {
+  min-height: 32px;
+  padding-block: var(--space-1);
+  font: var(--text-ui) var(--font-ui);
+}
+.settings > fieldset > label + label { border-block-start: 1px solid var(--line); }
+.settings > .notice:empty { display: none; }
+.settings-editor .notice:empty { margin: 0; }
+.settings .provider:last-child { border: 0; margin: 0; }
+.settings .provider strong { margin-inline-end: var(--space-2); }
+.settings .provider small { margin-inline-end: auto; color: var(--muted); }
+fieldset p.setting-hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.provider,
+.feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.provider {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+.settings-editor {
+  width: min(calc(100% - 2 * var(--space-4)), var(--settings-width));
+  max-height: calc(100dvh - var(--space-6));
+  overflow: hidden;
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-3);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 72px var(--shadow);
+}
+.settings-editor > form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--space-6) - 2 * var(--space-5) - 2px);
+}
+.settings-editor > form > :not(.settings-fields) { flex: none; }
+.settings-editor h3 { margin: 0; font: var(--text-main) var(--font-ui); font-weight: 650; }
+.settings-editor h4 { margin: var(--space-4) 0 var(--space-2); font: var(--text-figure) var(--font-ui); font-weight: 600; }
+.settings-fields {
+  @apply min-h-0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: var(--space-1);
+  margin: var(--space-2) calc(-1 * var(--space-1)) 0;
+}
+.settings-editor fieldset { border: 0; background: none; padding: 0; margin: 0; }
+.settings-editor :is(label, summary, button) { font: var(--text-ui) var(--font-ui); }
+.settings-editor label:not(.ds-check-field) { display: block; margin-block: var(--space-2); }
+.settings-editor .ds-check-field { margin-block: var(--space-2); }
+.settings-editor input:not([type="checkbox"]), .settings-editor select { width: 100%; }
+.settings-preset { display: grid; gap: var(--space-1); margin-block: var(--space-2); font: var(--text-ui) var(--font-ui); }
+.settings-field-hint { display: block; margin-top: var(--space-1); color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.settings-editor .settings-field-error {
+  display: block;
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--warning) 25%, var(--line));
+  border-radius: var(--radius-1);
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
+  color: var(--ink);
+  font: var(--text-secondary) var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.settings-editor input[aria-invalid="true"] { border-color: var(--warning); }
+.settings-editor details { border-block: 1px solid var(--line); padding-block: var(--space-2); }
+.settings-model {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  align-items: start;
+  gap: 0 var(--space-3);
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--line);
+}
+.settings-model :is(.settings-model-id, .settings-model-context) { grid-column: 1 / -1; min-inline-size: 0; }
+.settings-model-context {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(72px, 24%);
+  column-gap: var(--space-3);
+}
+.settings-editor > form > .settings-actions {
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--group-divider);
+}
+.settings-actions {
+  @apply flex flex-wrap justify-end gap-ui-2;
+}
+.settings > h2 {
+  position: absolute;
+  clip-path: inset(50%);
+}

@@ -1,8 +1,8 @@
-import type { ChatMessage, ResourceReference } from "./client";
+import type { ChatMessage } from "./contracts/conversation";
+import type { ResourceReference, ContentTarget } from "./contracts/resource";
 import { webUrl } from "./webLink";
 
 export type Placement = "temporary" | "compare" | "stack" | "switch";
-export type ContentTarget = {kind:"web";url:string} | {kind:"resource";resource:ResourceReference};
 export type TargetRequest = {kind:"web";url:string;source?:number} | {kind:"resource";id:string;version:number};
 
 const opening = /(?:打开|展开|查看|显示|调出|看看)/;

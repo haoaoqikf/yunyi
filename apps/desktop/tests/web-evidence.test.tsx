@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
+import type { ChatMessage } from "../src/contracts/conversation";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "./render";
 import { MessageContent, ReplyStream } from "../src/StreamingReply";
-import type { ChatMessage } from "../src/client";
 
 afterEach(cleanup);
 

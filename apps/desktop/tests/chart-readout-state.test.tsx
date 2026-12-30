@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
+import type { Panel } from "../src/contracts/panel";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import type { Panel } from "../src/client";
 import { preparePanelChange, PanelRuntimeProvider, useChartReadout, usePanel } from "../src/panel/runtime";
 import { render } from "./render";
 

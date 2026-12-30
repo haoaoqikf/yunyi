@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
+import type { Surface } from "../src/contracts/conversation";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApprovalSurface } from "../src/ApprovalSurface";
 import { SurfaceHost } from "../src/SurfaceHost";
-import type { Surface } from "../src/client";
 
 afterEach(cleanup);
 

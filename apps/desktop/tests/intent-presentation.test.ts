@@ -1,6 +1,6 @@
+import type { ChatMessage } from "../src/contracts/conversation";
 import { describe, expect, it } from "vitest";
 import { decidePresentation, newerSharedQuestion, projectWorkspace, readingMessages, sameWorkspaceScope } from "../src/intentPresentation";
-import type { ChatMessage } from "../src/client";
 
 const message = (id: number, role: string, status = "完成", reply_to: number | null = null): ChatMessage =>
   ({id, role, status, reply_to, body: String(id), detail:{}, item:null, created:"2026-12-14T00:00:00Z"});

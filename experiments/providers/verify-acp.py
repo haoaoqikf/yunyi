@@ -6,7 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from yunyi_core.conversation import timeline
+from yunyi_core.timeline import timeline
 from yunyi_core.delegation import Delegations
 from yunyi_core.storage import Store
 

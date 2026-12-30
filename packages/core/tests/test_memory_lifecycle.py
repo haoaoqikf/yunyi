@@ -2,7 +2,8 @@ import json
 
 import pytest
 
-from yunyi_core.conversation import Conversation, timeline
+from yunyi_core.conversation import Conversation
+from yunyi_core.timeline import timeline
 from yunyi_core.storage import Store, message
 
 from support import StubRuntime

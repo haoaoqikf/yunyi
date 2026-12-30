@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
+import type { Surface } from "../src/contracts/conversation";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { render } from "./render";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { ModalHost } from "../src/ModalHost";
 import { SurfaceSlot } from "../src/SurfaceHost";
-import type { Surface } from "../src/client";
 
 beforeAll(() => {
   // jsdom 没有实现对话框的显示方法，测试只需要语义：打开、关闭与 Esc。

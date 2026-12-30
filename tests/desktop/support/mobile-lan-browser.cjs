@@ -96,4 +96,6 @@ async function main(){
  if(process.env.YUNYI_ROLE_EVIDENCE)await page.screenshot({path:path.join(process.env.YUNYI_ROLE_EVIDENCE,"mobile-settings.png")});
  console.log("PASS production Android UI + real TLS Server + mobile/desktop history + chart viewport + mobile settings");
 }
-main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{ws?.terminate();await browser?.close();server?.close();child?.kill();fs.rmSync(temp,{recursive:true,force:true});});
+main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{ws?.terminate();await browser?.close();server?.close();child?.kill();
+ await fs.promises.rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+});

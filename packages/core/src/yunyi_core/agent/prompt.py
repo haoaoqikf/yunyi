@@ -124,11 +124,6 @@ def requested_native_visuals(text):
     return tuple(targets)
 
 
-def named_native_visual(text):
-    targets = requested_native_visuals(text)
-    return targets[0] if len(targets) == 1 else None
-
-
 def named_visual_guidance(target):
     node, kind = target
     shape = f"含 type={node}" + (f"、kind={kind}" if kind else "") + " 的节点。"

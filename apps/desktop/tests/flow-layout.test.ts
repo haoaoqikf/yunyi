@@ -1,5 +1,5 @@
+import type { DiagramEdge, DiagramNode } from "../src/contracts/diagram";
 import { describe, expect, it } from "vitest";
-import type { DiagramEdge, DiagramNode } from "../src/panel/DiagramNode";
 import { detourLayout, logicalReturns } from "../src/panel/flowLayout";
 
 const flow = (edges: DiagramEdge[]): DiagramNode => ({

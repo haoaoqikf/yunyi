@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from e2e.harness import CoreError, running
+from yunyi_core.protocol import COMPOSER_LIMITS
 
 
 def test_cold_start_reports_ready_and_empty_timeline(tmp_path):
@@ -109,10 +110,10 @@ def test_paging_returns_strictly_older_messages(tmp_path):
 
 def test_invalid_input_is_rejected_without_touching_the_timeline(tmp_path):
     with running(tmp_path) as h:
-        with pytest.raises(CoreError, match="1 至 12000"):
+        with pytest.raises(CoreError, match="请输入指令或问题"):
             h.chat("   ")
-        with pytest.raises(CoreError, match="1 至 12000"):
-            h.chat("字" * 12001)
+        with pytest.raises(CoreError, match="指令原文超过"):
+            h.chat("字" * (COMPOSER_LIMITS["inputBytes"] // 3 + 1))
         with pytest.raises(CoreError, match="未知的核心操作"):
             h.core.request("no-such-method")
 
@@ -129,7 +130,7 @@ def test_anthropic_protocol_streams_and_saves_the_same_way(tmp_path):
         assert h.core.named("chat.stream")
         chat_requests = [request for request in h.provider.requests
                          if request["path"].endswith("/messages")]
-        assert chat_requests
+        assert len(chat_requests) == 1
 
 
 def test_concurrent_questions_get_their_own_answers(tmp_path):

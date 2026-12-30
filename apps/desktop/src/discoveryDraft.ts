@@ -1,4 +1,4 @@
-import type { DiscoveryItem } from "./client";
+import type { DiscoveryItem } from "./contracts/conversation";
 
 type ResearchDraft = { id: string; draft: string; url?: string };
 const key = "yunyi:discovery-draft";

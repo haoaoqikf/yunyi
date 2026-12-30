@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 
+from yunyi_core.config import Config
 from yunyi_core.protocol import validator
 from yunyi_core.storage import Store
 
@@ -87,26 +88,30 @@ def test_core_entry_rejects_invalid_frame_and_correlates_following_requests(tmp_
     assert "未知" in replies["二"]["error"]
 
 
-def test_config_requests_are_reachable_over_the_wire(tmp_path):
+def test_config_requests_are_reachable_over_the_wire(tmp_path, vault):
     """界面通过 passthrough 调用的是同一套方法名，这里按协议帧验证。"""
     work = tmp_path / "work"
     work.mkdir()
     store = Store(tmp_path / "data")
+    config = Config(store, vault)
+    ref = config.form_ref(config.item("local_workspace"))
     with store.connect() as db:
         db.execute(
-            "INSERT INTO surface(id,kind,origin,payload,state) VALUES (?,?,?,?,?)",
+            "INSERT INTO surface(id,kind,origin,payload,state,ref) VALUES (?,?,?,?,?,?)",
             (
                 "config:1",
                 "config",
                 "model",
                 json.dumps({"item": "local_workspace"}, ensure_ascii=False),
-                "待确认",
+                "待确认", ref,
             ),
         )
+    listing = run_core(tmp_path / "data", [
+        {"version": 1, "kind": "request", "method": "config.list", "id": "1", "params": {}},
+    ])
     replies = run_core(
         tmp_path / "data",
         [
-            {"version": 1, "kind": "request", "method": "config.list", "id": "1", "params": {}},
             {
                 "version": 1,
                 "kind": "request",
@@ -122,7 +127,7 @@ def test_config_requests_are_reachable_over_the_wire(tmp_path):
             },
         ],
     )
-    items = {item["name"]: item for item in replies["1"]["result"]["items"]}
+    items = {item["name"]: item for item in listing["1"]["result"]["items"]}
     assert items["local_workspace"]["configured"] is False
     assert replies["2"]["result"]["applied"] is True
     assert replies["2"]["result"]["surface"]["state"] == "已完成"

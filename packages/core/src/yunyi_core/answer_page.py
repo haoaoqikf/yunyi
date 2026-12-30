@@ -52,6 +52,17 @@ ANSWER_PAGE_GUIDANCE = (
     '用户明说保留原文或纯文本时顺读；只禁图仍可组织文字。不要为了布局增加工具调用。'
 )
 
+
+def page_guidance(small_window):
+    # 预估与实际交付共用同一档提示，给历史证据、工具和正文留出空间。
+    if small_window:
+        return (
+            '\n短答直接写。复杂回答在开场后单列 <!-- yunyi-page: {"regions":[{"kind":"cards","items":["t1","t2"]}]} -->。'
+            't0 开场，t1 起按 ## 章节，v1 起按已交付图表顺序。flow 顺读，cards 同级，main 主辅，group 同组。'
+            '图和说明一起排，内容高度失衡时顺读。保留指定格式，不为排版额外调用工具。'
+        )
+    return ANSWER_PAGE_GUIDANCE
+
 # Lenient input type keeps a bad optional plan from causing a model retry.
 _PLAN_SCHEMA = {"type": ["object", "null"], "properties": {"regions": {"type": "array", "maxItems": MAX_REGIONS,
     "items": {"type": "object", "properties": {

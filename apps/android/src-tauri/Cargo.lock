@@ -2888,10 +2888,8 @@ dependencies = [
 name = "tauri-plugin-yunyi-mobile"
 version = "0.1.0"
 dependencies = [
- "serde",
  "tauri",
  "tauri-plugin",
- "thiserror 2.0.24",
 ]
 
 [[package]]

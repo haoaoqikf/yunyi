@@ -1,0 +1,114 @@
+/* 回答以演示为主，正文不抢占首屏。 */
+.thread article[data-author="assistant"] > .body { text-wrap: pretty; }
+.visual-reply {
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.visual-reply .web-view iframe {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  height: clamp(320px, 51vh, 500px);
+  border: 0;
+  background: var(--surface);
+}
+.visual-loading {
+  min-height: 240px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.visual-notes {
+  margin-top: 8px;
+}
+.visual-notes > .disclosure-trigger {
+  width: fit-content;
+  padding-block: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.reply-terminal { margin-block: var(--space-1); color: var(--muted); font: var(--text-ui) var(--font-ui); }
+.command-status {
+  width: var(--reading-width);
+  min-inline-size: 0;
+  min-block-size: 32px;
+  margin-inline: auto;
+  padding-inline: var(--space-3);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font: var(--text-ui) var(--font-ui);
+  color: var(--muted);
+}
+.command-status-label,.command-status-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.command-status-label { min-inline-size: 0; }
+.command-status-label > span:not([aria-hidden]) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.command-status-actions { flex-shrink: 0; }
+.command-status-actions .ds-button { min-block-size: 32px; padding-inline: var(--space-2); }
+.chat-view[data-welcome] .command-status { display: none; }
+/* The foreground status shares the composer edge; background notices stay separate. */
+.chat-view:not([data-welcome]) .conversation-entry > .command-status[data-executing] {
+  min-block-size: 34px;
+  border: 1px solid var(--glass-line);
+  border-block-end: 0;
+  border-start-start-radius: var(--radius-2);
+  border-start-end-radius: var(--radius-2);
+  background: var(--composer-state);
+  color: var(--composer-state-ink);
+}
+.chat-view:not([data-welcome]) .conversation-entry > .command-status[data-executing] + .composer {
+  margin-block-start: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+@media (forced-colors: active) {
+  .chat-view:not([data-welcome]) .conversation-entry > .command-status[data-executing] {
+    border-color: ButtonText;
+  }
+}
+
+/* 静态面板与段落共用边缘，不再额外套卡或重复添加内横距。 */
+.panel.panel-inline {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.thread article[data-author="assistant"] > .panel + .body {
+  margin-top: var(--space-4);
+}
+.diagram-viewport {
+  max-width: 100%;
+  overflow: auto;
+}
+.diagram-scroll-hint {
+  margin: 0 0 var(--space-1);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: end;
+}
+.diagram-viewport:focus-visible { outline: 2px solid var(--accent); }
+.diagram-viewport > svg { display: block; margin-inline: auto; }
+.diagram-transcript {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+@media (max-height: 820px) {
+  .thread { padding-block-start:var(--space-3); }
+  .thread > article[data-author="assistant"] .panel-inline:has(.has-trend) { margin-block:var(--space-2); }
+  .trend-chart { padding-block:var(--space-2); }
+  .thread article[data-author="assistant"] > .panel + .body { margin-block-start:var(--space-2); }
+  .markdown :is(p, ul, ol, blockquote) { margin-block-end:var(--space-2); }
+}

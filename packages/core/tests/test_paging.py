@@ -1,4 +1,4 @@
-from yunyi_core.conversation import timeline
+from yunyi_core.timeline import timeline
 
 
 def test_history_pages_and_item_anchor(store):

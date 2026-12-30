@@ -1,10 +1,10 @@
+import type { SettingsData } from "./contracts/provider";
 import { mobileClient, unlinkMobile } from "./clientHost";
 import { Button } from "./design-system/components/Button";
 import { useEffect, useRef } from "react";
 import { Select } from "./design-system/components/FormControls";
 import { Icon } from "./design-system/icons/Icon";
 import type { Appearance } from "./appearance";
-import type { SettingsData } from "./client";
 import { Settings } from "./Settings";
 
 interface Props {

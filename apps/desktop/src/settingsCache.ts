@@ -1,4 +1,4 @@
-import type { SettingsData } from "./client";
+import type { SettingsData } from "./contracts/provider";
 
 const key = "yunyi.settings";
 

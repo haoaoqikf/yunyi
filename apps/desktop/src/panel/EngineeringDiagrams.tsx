@@ -1,7 +1,7 @@
+import type { DiagramAttribute, DiagramNode } from "../contracts/diagram";
 import { useId, useState, type ReactNode, type Ref } from "react";
 import { DiagramMaterials, DiagramViewport, useDiagramWidth } from "./DiagramViewport";
 import { FigureActions } from "./figureActions";
-import type { DiagramAttribute, DiagramNode } from "./DiagramNode";
 
 function short(value: string, capacity: number) {
   let used = 0, result = "";

@@ -1,0 +1,140 @@
+/* Remote pages occupy only this native rectangle, never the app WebView. */
+.resource-panel[data-web] .resource-body { overflow: hidden; padding: 0; }
+.web-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.web-preview-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--group-divider);
+}
+.web-preview-address {
+  flex: 1;
+  min-width: 0;
+  padding-inline: var(--space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+}
+.web-preview-status {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  color: var(--muted);
+  font: var(--text-ui) var(--font-ui);
+}
+.web-preview-viewport { flex: 1; min-height: 0; }
+
+.disclosure-trigger { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; text-align: start; }
+
+.disclosure-trigger[data-indicator]::before {
+  content: "›";
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+}
+.disclosure-trigger[data-indicator][data-state=open]::before { rotate: 90deg; }
+
+/* Paint-only trace: the preview and its focus/reading state close immediately. */
+
+
+.resource-video-player { min-block-size: 0; display: flex; flex: 1; flex-direction: column; }
+.discovery-secondary { display: flex; align-items: center; gap: var(--space-3); }
+.discovery-detail { display: grid; justify-items: start; gap: var(--space-3); }
+.discovery-detail-evidence { border-inline-start: 2px solid var(--group-divider); padding-inline-start: var(--space-3); }
+.discovery-detail-evidence h3 { font: var(--text-ui) var(--font-ui); font-weight: 620; margin-block-end: var(--space-1); }
+
+.surface-transition-trace {
+  position: fixed;
+  z-index: 7;
+  pointer-events: none;
+  transform-origin: top left;
+  border-radius: var(--radius-1);
+  background: var(--muted);
+}
+
+/* Circular detail stays adjacent at desktop widths, and wraps below the wheel in a narrow Surface. */
+.circular-composition { display: grid; min-inline-size: 0; align-items: center; }
+.circular-composition .circular-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+.circular-details .ds-button.quiet {
+  display: grid;
+  /* Long exact values and units can wrap instead of consuming the category track. */
+  grid-template-columns: 8px minmax(0, 1fr) fit-content(50%) minmax(3.5em, auto);
+  justify-content: stretch;
+  inline-size: 100%;
+  min-block-size: 36px;
+  column-gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+.circular-details .ds-button.quiet + .ds-button.quiet { border-block-start: 1px solid var(--line); }
+.circular-details .circular-category { color: var(--ink); }
+.circular-details .ds-button.quiet[data-circular-focus]:not(:hover) { background: var(--selected-surface); }
+.circular-details [data-share-only] .circular-share { grid-column: 4; }
+.ring-stage { position: relative; min-inline-size: 0; }
+.ring-focus {
+  position: absolute; inset: 0; margin: auto;
+  inline-size: min(30%, 100px); block-size: max-content;
+  display: grid; justify-items: center; pointer-events: none;
+  color: var(--ink); line-height: 1.25; font-variant-numeric: tabular-nums;
+}
+.ring-focus > span {
+  max-inline-size: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: var(--muted); font-size: 12px;
+}
+.ring-focus > strong { font-size: clamp(16px, 5cqi, 25px); font-weight: 680; }
+.circular-details .circular-amount { min-inline-size: 0; text-align: end; }
+.circular-details .circular-amount, .circular-details .circular-share {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+@container (min-width: 480px) {
+  .circular-composition[data-with-details] {
+    grid-template-columns: minmax(0, 1fr) minmax(208px, 1fr);
+    column-gap: var(--space-5);
+  }
+}
+
+/* Expand just the figure section. The surrounding prose and entry keep their measure. */
+.thread > article[data-result="answer"] > .reply-result > .reply-section-figures[data-adaptive],
+.thread > article[data-result="answer"] > .reply-result .reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
+  --visual-width: min(var(--figure-available), var(--figure-limit, var(--report-max-width)));
+  width: max(100%, var(--visual-width));
+  margin-inline: calc((100% - max(100%, var(--visual-width))) / 2);
+}
+.reply-section-figures[data-adaptive="single"] { --figure-limit: var(--single-figure-width); }
+.reply-section-figures[data-adaptive="wide"],
+.reply-section-figures[data-figure-edited][data-figure-layout="wide"] {
+  --figure-limit: 94cqi;
+  max-inline-size: none;
+}
+.reply-figure-mount { display: contents; }
+.reply-chart-slot[data-figure-width="reading"] { max-inline-size: var(--content-width); justify-self: center; inline-size: 100%; }
+.thread .panel-group { padding: var(--figure-inset); }
+.thread .panel-row:has(> .panel-group) { align-items: stretch; }
+.thread .panel-group .panel-group {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.thread .panel-group .panel-chart[data-reading-figure] {
+  padding: 0;
+  background: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer { transition: none; }
+}
+.reply-chart-slot { min-width: 0; }
+.reply-chart-range { color: var(--muted); font: var(--text-meta) var(--font-ui); }
+.reply-chart-placeholder {
+  min-height: 240px;
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  border-radius: var(--bubble-radius);
+  background: var(--composer-surface);
+}
+.reply-chart-placeholder small { color: var(--muted); }

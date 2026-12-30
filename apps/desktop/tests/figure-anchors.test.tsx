@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import type { ChatMessage } from "../src/contracts/conversation";
+import type { ReplyComponent } from "../src/contracts/panel";
 import { act, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { MessageContent, ReplyStream } from "../src/StreamingReply";
 import { figureAnchors, inferFigureAnchors } from "../src/openui/figureAnchors";
-import type { ChatMessage, ReplyComponent } from "../src/client";
 
 vi.mock("../src/ReplyCard", () => ({
   ReplyCard: ({part}: {part: ReplyComponent}) => <button>{part.title}</button>,

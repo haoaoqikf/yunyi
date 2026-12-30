@@ -1,5 +1,3 @@
-import asyncio
-import base64
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -60,7 +58,7 @@ def test_three_real_processes_share_state_and_dispatch(tmp_path):
         {"kind":"text","text":"读到蓝鲸271。"},
         {"kind":"tool","name":"write_file","args":{"path":"result.txt","content":"角色写入已核验"}},
         {"kind":"text","text":"已写入角色验收文件。"},
-        {"kind":"tool","name":"shell" if os.name=="nt" else "run_command",
+        {"kind":"tool","name":"start_command",
          "args":({"command":"Write-Output 'worker-terminal-271'"} if os.name=="nt" else {"command":"printf worker-terminal-271"})},
         {"kind":"text","text":"终端输出 worker-terminal-271。"},
     ]

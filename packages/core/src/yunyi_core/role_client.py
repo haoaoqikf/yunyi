@@ -3,13 +3,14 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 import sys
 from threading import Event, Lock, Thread
-from time import monotonic, sleep
+from time import monotonic
 
 import httpx
 from websockets.sync.client import connect
 
 from .local_roles import auth, endpoint, ensure_server, exclusive_role, launch_role, ready_server, runtime_directory
 from .protocol import envelope, validator
+from .rpc_policy import is_control
 
 
 def run_client(data):
@@ -109,8 +110,7 @@ def run_client(data):
             except (ValueError, RecursionError):
                 write(envelope("event",name="notice",data={"text":"协议消息格式无效。"}))
                 continue
-            fast = packet["method"] in {"status","timeline","chat.stop","agent.cancel","trust.emergency_stop","background.stop_run"}
-            fast = fast or packet["method"]=="surface.act" and packet["params"].get("action")=="stop"
+            fast = is_control(packet) or packet["method"] in {"status", "timeline"}
             (control if fast else work).submit(rpc,packet)
     finally:
         stopped.set()

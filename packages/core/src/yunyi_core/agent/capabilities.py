@@ -26,41 +26,30 @@ def question_kind(text):
     )
 
 
-def local_tools_available(workdir, compact):
-    return not compact
+def describe(granted, compact):
+    if compact:
+        return {
+            "历史检索与有依据的图表": "已支持",
+            "本地执行、后台任务与联网": "紧凑模式，切换到更大窗口的模型后可用",
+        }
 
-
-def describe(config, granted, workdir, compact):
-    def availability(capability, configured, missing):
-        if compact:
-            return "紧凑模式，操作工具不可用"
-        if not configured:
-            return f"{missing}；" + ("授权已就绪" if capability in granted else "需要确认授权")
-        if capability not in granted:
-            return "需要确认授权"
-        return "授权已就绪"
+    def availability(capability):
+        return "授权已就绪" if capability in granted else "需要确认授权"
 
     return {
-        "文件读取（默认当前用户主目录）": availability("files", True, ""),
-        "本机硬件与系统信息": availability("terminal", True, ""),
-        "默认播放设备的音量与静音": availability("terminal", True, ""),
-        "生成对话网页并在右侧预览": "无需配置本地工作目录" if not compact else "紧凑模式，操作工具不可用",
-        "下载公开文件": availability("files", True, ""),
-        "文件写入与编辑": availability(
-            "files", True, ""
-        ),
-        "通用 PowerShell 命令": availability(
-            "terminal", True, ""
-        ),
-        "定时任务、持续观察与会话投递": availability("background", True, ""),
+        "文件读取（默认当前用户主目录）": availability("files"),
+        "本机硬件与系统信息": availability("terminal"),
+        "默认播放设备的音量与静音": availability("terminal"),
+        "生成对话网页并在右侧预览": "无需配置本地工作目录",
+        "下载公开文件": availability("files"),
+        "文件写入与编辑": availability("files"),
+        "通用 PowerShell 命令": availability("terminal"),
+        "定时任务、持续观察与会话投递": availability("background"),
         "方案整理、数据分析、交互展示与长期偏好": "已支持",
         "本地执行器委托（Claude Code / Codex）": (
-            availability("delegation", True, "") + "；首次可选择、安装执行器并确认目录"
+            availability("delegation") + "；首次可选择、安装执行器并确认目录"
         ),
-        "公开网络搜索与网页读取": (
-            "紧凑模式，切换到更大窗口的模型后可用" if compact
-            else "已支持，实际结果取决于网络和目标网站"
-        ),
+        "公开网络搜索与网页读取": "已支持，实际结果取决于网络和目标网站",
     }
 
 

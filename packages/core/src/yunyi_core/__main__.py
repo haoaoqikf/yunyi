@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from yunyi_core.errors import UserError
 from yunyi_core.protocol import envelope, validator
+from yunyi_core.rpc_policy import is_control
 from yunyi_core.service import Service
 
 
@@ -95,8 +96,7 @@ def stdio(data_dir):
                 except (ValueError, RecursionError):
                     emit("notice", {"text": "协议消息格式或版本无效。"})
                     continue
-                stopping = req["method"] == "surface.act" and req["params"].get("action") == "stop"
-                target = control if stopping or req["method"] in {"chat.stop", "agent.cancel", "trust.emergency_stop"} else pool
+                target = control if is_control(req) else pool
                 target.submit(handle, req)
     finally:
         service.close()

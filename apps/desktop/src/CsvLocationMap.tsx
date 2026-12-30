@@ -1,13 +1,8 @@
+import type { CsvGeography } from "./contracts/workspace";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { useId, useState } from "react";
 import { Button } from "./design-system/components/Button";
 import "./csv-location.css";
-
-type MapRow = { rowKey: string; label: string };
-export type CsvGeography = {
-  points: (MapRow & { latitude: number; longitude: number })[];
-  unlocated: (MapRow & { reason: "missing" | "invalid" })[];
-};
 
 function plot(points: CsvGeography["points"]) {
   // Wrap the smallest continuous longitude interval, including the antimeridian.

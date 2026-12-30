@@ -157,7 +157,7 @@ def test_unnumbered_chart_group_also_uses_single_response(tmp_path, vault):
 
 
 def test_group_count_does_not_misread_twelve_or_explicit_negation():
-    from yunyi_core.agent.visual_delivery import chart_group_size
+    from yunyi_core.agent.chart_group import chart_group_size
 
     assert chart_group_size("不要画两张图，只画一张柱状图。") == 0
     assert chart_group_size("给我12张图。") == 0

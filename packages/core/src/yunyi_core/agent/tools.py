@@ -19,7 +19,7 @@ from ..errors import UserError
 from ..media_nodes import invalid_html_design_tag
 from ..file_delivery import export_file, fetch_download, safe_filename, user_desktop
 from ..resources import MAX_IMPORT_BYTES, infer_kind
-from .capabilities import question_kind, record_capability
+from .capabilities import record_capability
 from .computer_specs import query_computer_specs
 from .audio import AudioAction, Volume, output_audio
 from .workspaces import audio_only, question_text, setting_intent, user_paths
@@ -85,7 +85,7 @@ def request(ctx, spec, note=""):
 
 def register(agent, ctx, *, history_only=False):
     def history_rows(scope, clause, args, limit, width):
-        from ..conversation import _display_excerpt, _excerpt
+        from ..conversation_context import _display_excerpt, _excerpt
         from ..memory_context import history_filter
 
         records = []

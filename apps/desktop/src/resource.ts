@@ -1,5 +1,6 @@
+import type { ResourceReference } from "./contracts/resource";
 import { useEffect, useState } from "react";
-import { call, type ResourceReference } from "./client";
+import { call } from "./client";
 
 const CHUNK = 4 * 1024 * 1024;
 const CACHE_LIMIT = 8;

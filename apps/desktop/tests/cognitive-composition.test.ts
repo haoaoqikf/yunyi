@@ -1,7 +1,7 @@
+import type { ReplyComponent } from "../src/contracts/panel";
 import { expect, it } from "vitest";
 import { diagramNarrationPlacement, composeAnswer, figureAnnotation } from "../src/answerComposition";
 import { reportPlotSpace } from "../src/openui/figureAnchors";
-import type { ReplyComponent } from "../src/client";
 
 const diagram: ReplyComponent = {type:"panel",title:"执行飞轮",state:[],computed:[],layout:{
   type:"diagram",kind:"flow",direction:"down",nodes:[{id:"one",label:"准备"},{id:"two",label:"执行"}],edges:[{from:"one",to:"two"}],

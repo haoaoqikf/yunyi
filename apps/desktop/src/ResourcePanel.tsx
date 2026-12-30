@@ -1,3 +1,4 @@
+import type { ResourceReference } from "./contracts/resource";
 import { mobileClient } from "./clientHost";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -6,7 +7,6 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFWorker, RenderTask } 
 import type { Components } from "react-markdown";
 const TableResource = lazy(() => import("./TableResource").then(module => ({default: module.TableResource})));
 const Markdown = lazy(() => import("react-markdown"));
-import type { ResourceReference } from "./client";
 import { Button } from "./design-system/components/Button";
 import { WebLink } from "./webLink";
 import { artifactAppearance, injectArtifactDesign, observeArtifactAppearance, syncArtifactAppearance } from "./design-system/artifact";

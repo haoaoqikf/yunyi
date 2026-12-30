@@ -1,9 +1,9 @@
+import type { Surface } from "./contracts/conversation";
 import { useLayoutEffect, useRef } from "react";
 import { Sheet } from "./design-system/components/Sheet";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { SurfaceHost, type Act } from "./SurfaceHost";
-import type { Surface } from "./client";
 
 /**
  * 弹窗承载：一次只呈现一个实例，关闭不等于拒绝。

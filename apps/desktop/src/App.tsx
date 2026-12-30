@@ -1,13 +1,17 @@
-import { AcpButtons, executorLabel, useAcpStatus } from "./AcpTaskControls";
-import type { AcpExecutor } from "./client";
+import { submissionTarget, submissionViewport } from "./composer/submission";
+import { useWorkspaceLayout, WorkspaceGrid } from "./workspace/WorkspaceGrid";
+import type { SettingsData } from "./contracts/provider";
+import type { ContentTarget, ResourceReference } from "./contracts/resource";
+import type { ChatSendResult, DiscoveryItem, TimelineData, ChatMessage, ReplySnapshot, Activity, Surface } from "./contracts/conversation";
+import type { PanelFocus, Panel } from "./contracts/panel";
+import type { WorkbenchPatch, WorkbenchSnapshot, EvidenceLocation, StructuredSnapshot } from "./contracts/workspace";
 import { figureAndSource, possibleFigureLayout } from "./figureLayoutIntent";
 import { possibleChartStyle } from "./chartStyleIntent";
-import { readParallelChildren, saveParallelChildren, type ParallelChild, type SubmissionReceipt } from "./parallelSubmission";
 import { canFilterQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand, referencesSelectedPeriod, type PeriodView } from "./panel/sharedPeriod";
-import { decidePresentation, foregroundQuestion, latestQuestion, newerSharedQuestion, projectWorkspace, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
+import { decidePresentation, foregroundQuestion, latestQuestion, newerSharedQuestion, readingMessages, sameWorkspaceScope, type SubmittedIntent } from "./intentPresentation";
 import { CommandStatus, presentableReply } from "./CommandStatus";
 import { Discovery, DiscoveryDetail, DiscoveryEmpty } from "./Discovery";
-import { matchingResearch, readResearchDraft, researchDraft, saveResearchDraft } from "./discoveryDraft";
+import { matchingResearch, researchDraft } from "./discoveryDraft";
 import { DiscoveryNotice } from "./DiscoveryNotice";
 import { useDiscoveryNotice } from "./useDiscoveryNotice";
 import { WorkspaceReveal } from "./design-system/SurfaceMotion";
@@ -15,39 +19,13 @@ import { useThreadResize } from "./threadResize";
 import { useFloatingEntry } from "./floatingEntry";
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink, WebLinkContext } from "./webLink";
-import { boundedShare, contentCommand, contextualSources, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, opensChart, type ContentTarget, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
+import { contentCommand, contextualSources, contextualTarget, externalContentCommand, isLayoutEdit, layoutCommand, needsLayoutPlanner, opensChart, type LayoutEdit, type Placement, type TargetRequest } from "./contentNavigation";
 import type { ReactNode } from "react";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { invoke, listen, browserClient, logoutBrowser, mobileClient } from "./clientHost";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { invoke, listen, connectionNotice, browserClient, logoutBrowser, mobileClient } from "./clientHost";
 import { isTauri } from "@tauri-apps/api/core";
 import { composerLimits } from "virtual:yunyi-protocol";
-import {
-  call,
-  errorText,
-  openExternal,
-  validEnvelope,
-  type ChatSendResult,
-  type DiscoveryItem,
-  type TimelineData,
-  type SettingsData,
-  type Task,
-  type ChatMessage,
-  type ReplySnapshot,
-  type Activity,
-  type ResourceReference,
-  type Surface,
-  type PanelFocus,
-  type Panel,
-} from "./client";
+import { call, errorText, openExternal, validEnvelope } from "./client";
 import { readAnalysisView, readWorkspaceTask, saveAnalysisView, saveWorkspaceTask, readWorkspaceSources, saveWorkspaceSources, workspaceTaskKey, type WorkspaceProgress, type WorkspaceTask } from "./workspaceTask";
 import { CopyContextMenu, MessageCopy } from "./ClipboardActions";
 import { SurfaceSlot } from "./SurfaceHost";
@@ -60,18 +38,11 @@ import { indexSurfaces, mergeSnapshot, mergeSurface, retainHistorySurfaces, requ
 import { readCachedSettings, saveCachedSettings } from "./settingsCache";
 import { readAppearance, saveAppearance, syncNativeTitlebar, type Appearance } from "./appearance";
 import { BrandMark } from "./design-system/icons/BrandMark";
-import {
-  MessageContent,
-  ReplyStream,
-  useReplyReady,
-  withPendingReplies,
-} from "./StreamingReply";
+import { MessageContent, ReplyStream, useReplyReady, withPendingReplies } from "./StreamingReply";
 import { MessageResources, ActiveResourcePreview } from "./Resources";
 import { resourceKey } from "./resource";
 import { PanelExpandContext } from "./panel/expand";
-import type { WorkbenchPatch, WorkbenchSnapshot } from "./DataWorkbench";
 import { WorkspaceObjective, WorkspaceRoot, type RootWorkspace } from "./WorkspaceRoot";
-import type { EvidenceLocation, StructuredSnapshot } from "./StructuredWorkspace";
 import { jumpToPdfPage, readViewState } from "./viewState";
 import { referencesOpenTable, tableIntent, tableMonthIntent, workspaceIntent } from "./workspaceIntent";
 import { forgetExecutionLocation, initialWorkspace, readExecutionLocation, readPrimaryDocument, rememberExecutionLocation, rememberPrimaryDocument } from "./workspaceStartup";
@@ -86,7 +57,11 @@ import type { ResultArrangement } from "./design-system/components/ResultBlocks"
 import { IconButton } from "./design-system/components/IconButton";
 import { Textarea } from "./design-system/components/Textarea";
 import { Icon } from "./design-system/icons/Icon";
-import { readAttachmentReminders, resolveAttachmentReminders, writeAttachmentReminders } from "./composerAttachmentDraft";
+import { WorkDirectory } from "./workspace/WorkDirectory";
+import { useAttachments } from "./composer/useAttachments";
+import { useComposerDraft } from "./composer/useComposerDraft";
+import { useParallelSubmission } from "./conversation/useParallelSubmission";
+
 const clock = new Intl.DateTimeFormat("zh-CN", {
   month: "numeric",
   day: "numeric",
@@ -100,64 +75,6 @@ function localTime(utc: string) {
 }
 const Preferences = lazy(() => import("./Preferences"));
 
-function WorkDirectory({
-  task,
-  run,
-}: {
-  task: Task;
-  run: (fn: () => Promise<unknown>) => void;
-}) {
-  const [dir, setDir] = useState(task.directory);
-  const [override, setOverride] = useState<AcpExecutor | "">("");
-  const controller = useAcpStatus(task.state !== "完成" && task.state !== "执行中");
-  const {status,pending,notice,act} = controller;
-  const executor = override || task.executor || "";
-  const agent = status?.agents.find(row=>row.id === executor);
-  const canStart = agent && agent.state !== "missing" && agent.state !== "login_required" && !pending;
-  if (task.state === "完成") return null;
-  return (
-    <div className="task" id={`delegation-${task.id}`} tabIndex={-1}>
-      <strong>{task.goal}</strong> · {task.state}{executor && <> · {executorLabel(executor)}</>}
-      {task.state === "执行中" ? (
-        <Button variant="bare" onClick={() => run(() => call("task.cancel", { id: task.id }))}>
-          取消委托
-        </Button>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (executor && canStart) run(() => call("task.confirm", { id: task.id, directory: dir, executor }));
-          }}
-        >
-          <label>
-            本次执行器
-            <select value={executor} onChange={e=>setOverride(e.target.value as AcpExecutor | "")} disabled={Boolean(pending)}>
-              <option value="" disabled>选择执行器</option>
-              <option value="claude">Claude Code</option>
-              <option value="codex">Codex</option>
-            </select>
-          </label>
-          {executor && <>
-            <AcpButtons controller={controller} executor={executor} />
-            {status && status.default !== executor && <Button type="button" variant="quiet" disabled={Boolean(pending)}
-              onClick={()=>void act("acp.default",executor)}>设为默认执行器</Button>}
-          </>}
-          {(notice || pending) && <p role="status">{pending ?? notice}</p>}
-          <label>
-            工作目录
-            <input
-              required
-              value={dir}
-              onChange={(e) => setDir(e.target.value)}
-            />
-          </label>
-          <Button variant="bare" disabled={!canStart}>确认目录并执行</Button>
-        </form>
-      )}
-    </div>
-  );
-}
-
 const empty: TimelineData = {
   messages: [],
   memories: [],
@@ -165,42 +82,8 @@ const empty: TimelineData = {
   tasks: [],
 };
 
-interface ComposerDraft {
-  kind: "image" | "analysis";
-  size: number;
-  name: string;
-  media_type: string;
-  content_base64: string;
-  preview: string;
-}
-
 const mib = 1024 * 1024;
-const encoder = new TextEncoder();
-const draftKey = "yunyi:composer-draft";
 
-function readDraft(file: File, kind: ComposerDraft["kind"]): Promise<ComposerDraft> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("读取附件失败。"));
-    reader.onload = () => {
-      const value = String(reader.result ?? "");
-      const comma = value.indexOf(",");
-      if (comma < 0) {
-        reject(new Error("读取附件失败。"));
-        return;
-      }
-      resolve({
-        kind,
-        size: file.size,
-        name: file.name || "截图.png",
-        media_type: file.type || "image/png",
-        content_base64: value.slice(comma + 1),
-        preview: kind === "image" ? value : "",
-      });
-    };
-    reader.readAsDataURL(file);
-  });
-}
 const ignoreGrowth = () => {};
 const firstSampleLabels: Record<string, string> = {
   待采样: "等待首次采样",
@@ -248,85 +131,17 @@ export default function App() {
     panelFocusRevision.current++;
     setPanelFocus(null);
   }
-  const [input, setInput] = useState(() => {
-    try { return sessionStorage.getItem(draftKey) ?? ""; }
-    catch { return ""; }
-  });
-  const discoveryDraft = useRef<ReturnType<typeof researchDraft>>(null);
-  const recoveredResearch = useRef(false);
-  if (!recoveredResearch.current) {
-    recoveredResearch.current = true;
-    try { discoveryDraft.current = readResearchDraft(sessionStorage, input); } catch { /* unavailable */ }
-  }
-  const inputTooLarge = useMemo(() => input.length > composerLimits.inputBytes / 3
-    && encoder.encode(input).byteLength > composerLimits.inputBytes, [input]);
-  const [draftNotSaved, setDraftNotSaved] = useState(false);
-  useEffect(() => {
-    discoveryDraft.current = matchingResearch(discoveryDraft.current, input);
-    try {
-      saveResearchDraft(sessionStorage, discoveryDraft.current);
-      if (input) sessionStorage.setItem(draftKey, input);
-      else sessionStorage.removeItem(draftKey);
-      setDraftNotSaved(false);
-    } catch {
-      // Avoid restoring a previous shorter version as if it were the whole draft.
-      try { sessionStorage.removeItem(draftKey); saveResearchDraft(sessionStorage, null); } catch { /* storage unavailable */ }
-      setDraftNotSaved(Boolean(input));
-    }
-  }, [input]);
-  const [drafts, renderDrafts] = useState<ComposerDraft[]>([]);
-  const [missingDrafts, renderMissingDrafts] = useState(() => {
-    try { return readAttachmentReminders(sessionStorage); } catch { return []; }
-  });
-  const currentDrafts = useRef(drafts);
-  const currentMissingDrafts = useRef(missingDrafts);
-  function setDrafts(update: ComposerDraft[] | ((current: ComposerDraft[]) => ComposerDraft[])) {
-    currentDrafts.current = typeof update === "function" ? update(currentDrafts.current) : update;
-    renderDrafts(currentDrafts.current);
-  }
-  function setMissingDrafts(update: (current: typeof missingDrafts) => typeof missingDrafts) {
-    currentMissingDrafts.current = update(currentMissingDrafts.current);
-    renderMissingDrafts(currentMissingDrafts.current);
-  }
-  const [filesReading, setFilesReading] = useState(false);
-  const fileReadInProgress = useRef(false);
-  const pendingFileBatches = useRef<{ files: File[]; workspaceImage: boolean }[]>([]);
-  useLayoutEffect(() => {
-    try { writeAttachmentReminders(sessionStorage, [...drafts, ...missingDrafts]); }
-    catch { /* inaccessible session storage is not a composition failure */ }
-  }, [drafts, missingDrafts]);
-  const composerRevision = useRef(0);
-  const filePicker = useRef<HTMLInputElement>(null);
-  const [pickerStatus, setPickerStatus] = useState("");
-  useEffect(() => {
-    const picker = filePicker.current;
-    const cancel = () => setPickerStatus("");
-    picker?.addEventListener("cancel", cancel);
-    return () => picker?.removeEventListener("cancel", cancel);
-  }, []);
-
-  function openAttachmentPicker() {
-    const picker = filePicker.current;
-    if (!picker) return;
-    // 在本次点击的用户激活期内同步打开，不能等待核心连接或其他异步操作。
-    setPickerStatus("正在打开文件选择窗口…");
-    try {
-      if (picker.showPicker) picker.showPicker();
-      else picker.click();
-    } catch {
-      setPickerStatus("无法打开文件选择窗口。请重试，或直接粘贴图片或文件。");
-    }
-  }
-
+  const { input, setInput, discoveryDraft, inputTooLarge, draftNotSaved } = useComposerDraft();
   const [notice, setNotice] = useState("");
-  const [parallelChildren, setParallelChildren] = useState(readParallelChildren);
-  const pendingParallel = useRef(parallelChildren);
-  const parallelOperations = useRef(new Set<string>());
+  const { drafts, missingDrafts, setDrafts, setMissingDrafts, filesReading, fileReadInProgress,
+    composerRevision, filePicker, pickerStatus, setPickerStatus, openAttachmentPicker, addFiles } = useAttachments(setNotice);
   const [surfaceError, setSurfaceError] = useState<{ id: string; text: string } | null>(null);
   const [connection, setConnection] = useState<
     "starting" | "ready" | "offline"
   >("starting");
   const online = connection === "ready";
+  const { parallelChildren, submitParallel, checkParallel, sendParallel, discardParallel } =
+    useParallelSubmission(online, setNotice, setInFlight);
   const [loaded, setLoaded] = useState(false);
   const [startupResolved, setStartupResolved] = useState(false);
   const [standby, setStandby] = useState(false);
@@ -393,30 +208,7 @@ export default function App() {
   const [showUtilityResource, setShowUtilityResource] = useState(false);
   const [contentChoices,setContentChoices] = useState<{text:string;kind:string;placement:Placement;
     items:{target:ContentTarget;label:string;source:number}[]} | null>(null);
-  const [sceneWidth,setSceneWidth] = useState(1400);
-  const [sceneHeight,setSceneHeight] = useState(800);
-  const [visiblePane,setVisiblePane] = useState<"content"|"preview">("preview");
   const switchOrigin = useRef<{analysis:boolean; preview:boolean; utility:typeof utility} | undefined>(undefined);
-  const sceneGrid = useRef<HTMLDivElement>(null);
-  const sceneDivider = useRef<HTMLDivElement>(null);
-  const scenePanes = useRef<HTMLElement>(null);
-  const resizingFocus = useRef<HTMLElement | null>(null);
-  const [dragShare,setDragShare] = useState<number>();
-  const drag = useRef<{id:number;share:number} | undefined>(undefined);
-  useLayoutEffect(() => {
-    const el = sceneGrid.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const focused = document.activeElement;
-      resizingFocus.current = focused instanceof HTMLElement &&
-        (focused === sceneDivider.current || scenePanes.current?.contains(focused)) ? focused : null;
-      setSceneWidth(Math.round(entry.contentRect.width));
-      setSceneHeight(Math.round(entry.contentRect.height));
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  },[]);
   const focusedPreview = Boolean(contentHost.session && (!utility || showUtilityResource));
   const { invalidatePresentation, isPresentationCurrent, presentPanel, openWeb } = contentHost;
   const hasUtility = Boolean(utility);
@@ -838,7 +630,7 @@ export default function App() {
           connectSequence.current++;
           stream.reset();
           setConnection("offline");
-          setNotice(mobileClient() ? "与电脑的局域网连接已断开。" : browserClient() ? "网页连接已断开。若服务重启，请从云仪桌面重新打开网页端。" : "本地核心已断开。");
+          setNotice(connectionNotice(true));
         }
       }),
       listen("core-online", () => {
@@ -874,7 +666,7 @@ export default function App() {
       .catch(() => {
         if (active) {
           setConnection("offline");
-          setNotice(mobileClient() ? "请确认电脑云仪服务已开启且手机连接同一网络。" : browserClient() ? "请从云仪桌面或命令行重新打开网页端。" : "请从云仪桌面程序连接本地核心。");
+          setNotice(connectionNotice(false));
         }
       });
     const onVisible=()=>{if(mobileClient() && document.visibilityState==="visible" && active) void connect(true);};
@@ -923,76 +715,6 @@ export default function App() {
     if (!saved || !restoreReadingAnchor(thread.current, saved)) followOutput();
   }, [data.messages, lastMessage?.status, followOutput, panel, focusedPreview, analysisView, utility, transcript]);
 
-  async function readFileBatch(files: File[], workspaceImage: boolean) {
-    const ready = currentDrafts.current;
-    const missing = currentMissingDrafts.current;
-    const analysisMedia = /\.(?:xlsx|csv|pdf|json)$/i;
-    const photoBatch = files.some(file => /\.json$/i.test(file.name))
-      || [...ready, ...missing].some(file => /\.json$/i.test(file.name)) || workspaceImage;
-    const analysis = files.filter(file => analysisMedia.test(file.name)
-      || (photoBatch && /\.(?:png|jpe?g)$/i.test(file.name)));
-    const images = files.filter(file => file.type.startsWith("image/") && !analysis.includes(file));
-    if (analysis.length && (images.length || ready.some(draft => draft.kind === "image"))
-        || images.length && ready.some(draft => draft.kind === "analysis")) {
-      return "图片和分析材料请分开提交。";
-    }
-    const kind = analysis.length ? "analysis" : "image";
-    const selected = analysis.length ? analysis : images;
-    const limit = analysis.length ? 12 : 4;
-    if (selected.length !== files.length || !selected.length) {
-      return "请选择图片，或使用 XLSX、CSV、PDF、JSON 分析材料。";
-    }
-    if (ready.length + selected.length > limit) return `一次最多添加 ${limit} ${kind === "image" ? "张图片" : "份分析材料"}。`;
-    const unresolved = resolveAttachmentReminders(missing, selected.map(file => ({
-      kind, name: file.name || "截图.png", size: file.size,
-    })));
-    if (ready.length + selected.length + unresolved.length > 12) {
-      return "请先移除不再需要的附件，再添加新文件。";
-    }
-    if (analysis.length && (analysis.some(file => file.size <= 0 || file.size > 5 * 1024 * 1024)
-        || [...ready, ...analysis].reduce((sum, item) => sum + item.size, 0) > 12 * 1024 * 1024)) {
-      return "分析材料单份最多 5 MB，合计最多 12 MB，不能为空。";
-    }
-    if (!analysis.length && images.some(file => !file.size || file.size > composerLimits.imageBytes)) {
-      return `图片不能为空，单张最多 ${composerLimits.imageBytes / mib} MB。`;
-    }
-    const next = await Promise.all(selected.map(file => readDraft(file, kind)));
-    composerRevision.current++;
-    setDrafts(current => [...current, ...next]);
-    setMissingDrafts(current => resolveAttachmentReminders(current, next));
-  }
-
-  async function addFiles(files: File[]) {
-    if (!files.length) return;
-    // Paste can occur while the picker and send button are disabled. Keep its
-    // File objects in order until the current batch has finished reading.
-    if (files.length + pendingFileBatches.current.reduce((count, batch) => count + batch.files.length, 0) > 12) {
-      setNotice("最多同时排队读取 12 份附件，请减少文件或等当前附件读完。");
-      return;
-    }
-    pendingFileBatches.current.push({
-      files, workspaceImage: Boolean(taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input)),
-    });
-    composerRevision.current++;
-    if (fileReadInProgress.current) return;
-    fileReadInProgress.current = true;
-    setFilesReading(true);
-    setNotice("");
-    try {
-      let batch;
-      while ((batch = pendingFileBatches.current.shift())) {
-        try {
-          const warning = await readFileBatch(batch.files, batch.workspaceImage);
-          if (warning) setNotice(warning);
-        } catch (error) {
-          setNotice(errorText(error));
-        }
-      }
-    } finally {
-      fileReadInProgress.current = false;
-      setFilesReading(false);
-    }
-  }
   function invalidateNavigation() {
     setStartupAttention(undefined);
     workspaceTaskRevision.current++;
@@ -1283,92 +1005,6 @@ export default function App() {
       setFlowRetries(current => new Set([...current].filter(active => active !== id)));
     }
   }
-  function storeParallel(children: ParallelChild[]) {
-    saveParallelChildren(children);
-    pendingParallel.current = children;
-    setParallelChildren(children);
-  }
-  function updateParallel(child: ParallelChild, record: SubmissionReceipt) {
-    const state: ParallelChild["state"] = record.state === "pending" ? "checking" : record.state;
-    const children = pendingParallel.current.map(item => item.key === child.key
-      ? { ...item, state, question: record.id } : item);
-    // Resolved, wholly successful groups should leave no extra interface.
-    storeParallel(children.every(item => item.state === "registered") ? [] : children);
-  }
-  async function resolveParallel(child: ParallelChild) {
-    const receipt = await call<SubmissionReceipt>("chat.submission_status", { submission_id: child.key });
-    updateParallel(child, receipt);
-  }
-  async function checkParallel(child: ParallelChild) {
-    if (!online || parallelOperations.current.has(child.key)) return;
-    parallelOperations.current.add(child.key);
-    try { await resolveParallel(child); }
-    catch { setNotice("暂时查不到这条任务是否已登记，原文已保留。连接后可重新核对。"); }
-    finally { parallelOperations.current.delete(child.key); }
-  }
-  async function sendParallel(child: ParallelChild) {
-    if (parallelOperations.current.has(child.key)) return;
-    parallelOperations.current.add(child.key);
-    setInFlight(count => count + 1);
-    try {
-      updateParallel(child, {state:"pending"});
-      const receipt = await call<ChatSendResult & {submission_pending?: boolean}>("chat.send", {
-        text: child.text, submission_id: child.key,
-        ...(child.workScene ? {work_scene_id:child.workScene} : {}),
-      });
-      if (receipt.id) updateParallel(child, {state:"registered", id:receipt.id});
-      else await resolveParallel(child);
-    } catch {
-      // Both a transport error before delivery and a lost reply after durable
-      // registration reach here. Only the core may disambiguate them.
-      try { await resolveParallel(child); }
-      catch { setNotice("暂时查不到这条任务是否已登记，原文已保留。连接后可重新核对。"); }
-    } finally {
-      parallelOperations.current.delete(child.key);
-      setInFlight(count => count - 1);
-    }
-  }
-  function submitParallel(text: string, workScene?:number) {
-    const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    if (!/^并行处理[：:]$/.test(lines[0] ?? "")) return false;
-    const jobs = lines.slice(1).map(line => /^[-•]\s+(.+)$/.exec(line)?.[1]?.trim());
-    if (jobs.length < 2 || jobs.length > 3 || jobs.some(job => !job) || new Set(jobs).size !== jobs.length) {
-      setNotice("在「并行处理：」下一行起，用短横线逐条列出 2 到 3 个不同任务。");
-      return true;
-    }
-    if (drafts.length || focus || panelFocus) {
-      setNotice("并行任务请分别注明材料；先清除当前附件或引用再发送。");
-      return true;
-    }
-    if (pendingParallel.current.length) {
-      setNotice("请先在下方处理上一批并行任务的未确认提交。");
-      return true;
-    }
-    let children: ParallelChild[];
-    try {
-      children = jobs.map(job => ({key:crypto.randomUUID(), text:job!, workScene, state:"checking"}));
-      storeParallel(children);
-    }
-    catch {
-      setNotice("无法保存并行提交的恢复信息。草稿保留，请缩短任务文字或逐条发送。");
-      return true;
-    }
-    followTail.current = true;
-    pageEnd.current = null;
-    keepHistory.current = false;
-    setAnchor(null);
-    invalidatePresentation();
-    latestSubmission.current++;
-    workspaceTaskRevision.current++;
-    setTranscript(false);
-    setSubmittedIntent(undefined);
-    setInput("");
-    setNotice("");
-    void Promise.allSettled(children.map(sendParallel))
-      .then(() => refresh()).catch(error => setNotice(errorText(error)));
-    return true;
-  }
-
   function handleWorkspaceIntent(intent: NonNullable<ReturnType<typeof workspaceIntent>>) {
     composerRevision.current++;
     setInput("");
@@ -1616,7 +1252,15 @@ export default function App() {
     const viewedTable = !research && !drafts.length && !decisionPending && online ? activeTable() : undefined;
     // An explicitly selected research draft is a conversation request. Its source URL
     // and wording must not be intercepted as a local "open source" or layout command.
-    if (!research && !skipChartStyle && !drafts.length && !decisionPending && online && !rootWorkspace && !utility
+    if (!research && !drafts.length) {
+      if (!skipChartStyle && handleFigureCommand()) return;
+      if (handleWorkspaceCommand(viewedTable) || handleNavigationCommand()) return;
+    }
+    sendQuestion(research, viewedTable);
+  }
+
+  function handleFigureCommand(): boolean {
+    if (!decisionPending && online && !rootWorkspace && !utility
         && !sendingQuestion) {
       const opened = contentHost.panelPreview.open;
       const scoped = opened && reading.some(message => message.id === opened.messageId) ? opened : undefined;
@@ -1632,7 +1276,7 @@ export default function App() {
         const target = contextualTarget(open, data.messages, undefined, reply);
         if (!target) {
           setNotice("请给出具体的财报链接。当前图表和阅读位置已保留。");
-          return;
+          return true;
         }
         const placement = open.placement === "stack" ? "stack" : "compare";
         const revision = composerRevision.current;
@@ -1660,7 +1304,7 @@ export default function App() {
             setInFlight(count=>count-1);
             setPresentationWait(value=>value?.ticket === ticket ? undefined : value);
           });
-        return;
+        return true;
       }
       const figureEdit = possibleFigureLayout(input, visualTitles);
       if (reply !== undefined && figures.length && (figureEdit || possibleChartStyle(input))) {
@@ -1683,27 +1327,31 @@ export default function App() {
         }).catch(error => {
           if (composerRevision.current === revision) setNotice(errorText(error));
         }).finally(() => setInFlight(count => count - 1));
-        return;
+        return true;
       }
     }
-    if (!research && !drafts.length && !decisionPending && executionIntent(input)) {
+    return false;
+  }
+
+  function handleWorkspaceCommand(viewedTable: ReturnType<typeof activeTable>): boolean {
+    if (!decisionPending && executionIntent(input)) {
       const last = foregroundQuestion(data.messages, submittedIntent)?.id;
       const recent = readExecutionLocation()?.question;
       const question = utility?.kind === "execution" ? utility.question : recent ?? last;
-      if (!question) { setNotice("还没有可打开的工作现场。先交办一件事。"); return; }
+      if (!question) { setNotice("还没有可打开的工作现场。先交办一件事。"); return true; }
       composerRevision.current++;
       setInput("");
       openExecution(question);
-      return;
+      return true;
     }
-    if (!research && !drafts.length && !decisionPending && (backgroundBoardIntent(input) || taskBoardIntent(input))) {
+    if (!decisionPending && (backgroundBoardIntent(input) || taskBoardIntent(input))) {
       const background = backgroundBoardIntent(input);
       composerRevision.current++;
       setInput("");
       openUtility(background ? { kind: "background", visit: ++utilityVisit.current } : { kind: "tasks" });
-      return;
+      return true;
     }
-    if (!research && !drafts.length && !decisionPending && !utility && !transcript && !rootWorkspace
+    if (!decisionPending && !utility && !transcript && !rootWorkspace
         && (!focusedPreview || joined)) {
       const rangeYears = linkedRangeCommand(input);
       const rangeQuarters = quarterRangeCommand(input);
@@ -1732,7 +1380,7 @@ export default function App() {
             setReplyPeriod(lastAnswer.id, next);
             setInput("");
             setNotice("");
-            return;
+            return true;
           }
         }
       }
@@ -1756,17 +1404,21 @@ export default function App() {
           if (composerRevision.current === revision) setInput(draft => draft || text);
           setNotice(errorText(error));
         }).finally(() => setInFlight(count => count - 1));
-      return;
+      return true;
     }
-    const table = !research && !drafts.length && !decisionPending && online ? tableIntent(input) : null;
-    if (table) { openTable(table); return; }
-    const navigation = !research && !drafts.length && !decisionPending ? workspaceIntent(input) : null;
-    const external = !research && !drafts.length ? externalContentCommand(input) : null;
+    const table = !decisionPending && online ? tableIntent(input) : null;
+    if (table) { openTable(table); return true; }
+    return false;
+  }
+
+  function handleNavigationCommand(): boolean {
+    const navigation = !decisionPending ? workspaceIntent(input) : null;
+    const external = externalContentCommand(input);
     if (external) {
       const url = external.url;
       if (decisionPending || !online || external.ambiguous || !url) {
         setNotice("请给出要外开的网页链接，或点网页预览里的「在浏览器中打开」。");
-        return;
+        return true;
       }
       const text = input;
       const revision = ++composerRevision.current;
@@ -1776,19 +1428,19 @@ export default function App() {
         if (composerRevision.current === revision) setInput(draft => draft || text);
         setNotice(errorText(error));
       });
-      return;
+      return true;
     }
-    const open = !research && !drafts.length ? contentCommand(input) : null;
-    if (open && decisionPending) { setNotice("请先处理当前待确认事项。"); return; }
+    const open = contentCommand(input);
+    if (open && decisionPending) { setNotice("请先处理当前待确认事项。"); return true; }
     if (open && navigation?.kind !== "source") {
-      if (!online) { setNotice("连接本地核心后才能打开内容。"); return; }
+      if (!online) { setNotice("连接本地核心后才能打开内容。"); return true; }
       const view = contentHost.session?.view;
       const current = view?.kind === "resource" ? {kind:"resource" as const,resource:view.resource}
         : view?.kind === "web" ? {kind:"web" as const,url:view.url} : undefined;
       if (!open.url && open.recent && current?.kind === "web" && open.kind === "web") {
         setInput("");
         if (open.placement === "compare" || open.placement === "stack") changeContentLayout(open.placement);
-        return;
+        return true;
       }
       const focusedResult = rootWorkspace?.snapshot.id;
       const sourceMessage = focusedResult !== undefined && data.messages.some(message => message.id === focusedResult && message.role === "云仪")
@@ -1821,28 +1473,28 @@ export default function App() {
           setInput("");
           setNotice("当前内容关联了多份原文，请选一份打开。");
           setContentChoices({text:open.text,kind:open.kind,placement:open.placement,items:options.slice(0,8)});
-          return;
+          return true;
         }
         if (current?.kind === "web") {
           setInput("");
           setNotice("");
           setVisiblePane("preview");
           changeContentLayout(open.placement === "compare" || open.placement === "stack" ? open.placement : "temporary");
-          return;
+          return true;
         }
         if (structuredSource) {
           setInput("");
           setNotice("当前报告没有可打开的原始文件。可以提供原文链接或打开已有文件。");
-          return;
+          return true;
         }
       }
       openContentRequest(input.trim(),open.kind,open.placement,explicit,!open.recent);
-      return;
+      return true;
     }
-    const edit = !research && !drafts.length && !decisionPending && focusedPreview ? layoutCommand(input) : undefined;
-    if (edit) { setInput(""); setNotice(""); changeContentLayout(edit); return; }
-    if (!research && focusedPreview && !drafts.length && !decisionPending && needsLayoutPlanner(input)) {
-      if (!online) { setNotice("连接本地核心后才能判断布局。"); return; }
+    const edit = !decisionPending && focusedPreview ? layoutCommand(input) : undefined;
+    if (edit) { setInput(""); setNotice(""); changeContentLayout(edit); return true; }
+    if (focusedPreview && !decisionPending && needsLayoutPlanner(input)) {
+      if (!online) { setNotice("连接本地核心后才能判断布局。"); return true; }
       const text = input.trim();
       const ticket = invalidatePresentation();
       const revision = ++composerRevision.current;
@@ -1864,23 +1516,27 @@ export default function App() {
           setInFlight(count=>count-1);
           setPresentationWait(current=>current?.ticket===ticket ? undefined : current);
         });
-      return;
+      return true;
     }
 
     if (navigation?.kind === "transcript") {
       composerRevision.current++;
       setInput("");
       if (!transcript) showTranscript();
-      return;
+      return true;
     }
-    if (navigation) { handleWorkspaceIntent(navigation); return; }
-    const historicalQuery = !research && !drafts.length ? historicalIntent(input) : undefined;
+    if (navigation) { handleWorkspaceIntent(navigation); return true; }
+    const historicalQuery = historicalIntent(input);
     if (historicalQuery && !decisionPending) {
       composerRevision.current++;
       setInput("");
       openUtility({ kind: "history", ...historicalQuery, visit: ++utilityVisit.current });
-      return;
+      return true;
     }
+    return false;
+  }
+
+  function sendQuestion(research: ReturnType<typeof matchingResearch>, viewedTable: ReturnType<typeof activeTable>) {
     if (!online || activeAction.current || (!input.trim() && !drafts.length)) return;
     setStandby(false);
     setStartupAttention(undefined);
@@ -1890,7 +1546,19 @@ export default function App() {
       ? utility.question : undefined;
     if (!activeExecution) rememberExecutionLocation();
     if (utility && !activeExecution) leaveUtilityForResult();
-    if (!research && submitParallel(text,activeExecution)) return;
+    if (!research && submitParallel(text, Boolean(drafts.length || focus || panelFocus), () => {
+      followTail.current = true;
+      pageEnd.current = null;
+      keepHistory.current = false;
+      setAnchor(null);
+      invalidatePresentation();
+      latestSubmission.current++;
+      workspaceTaskRevision.current++;
+      setTranscript(false);
+      setSubmittedIntent(undefined);
+      setInput("");
+      setNotice("");
+    }, refresh, activeExecution)) return;
     if (drafts.some(draft => draft.kind === "analysis") && !input.trim()) {
       setNotice("请说明这些材料要用于什么分析。");
       return;
@@ -1923,14 +1591,13 @@ export default function App() {
     const taskRevision = workspaceTaskRevision.current;
     const canPresent = () => latestSubmission.current === submission && workspaceTaskRevision.current === taskRevision
       && isPresentationCurrent(ticket) && !explicitChat;
-    // An explicit message/component reference wins over ambient analysis context.
-    const selectedTask = (!focusedPreview || keepJoinedContent) && !activeExecution && !transcript && !explicitChat && !change && !focus && !panelFocus && !sending.length ? taskWorkbench?.id : undefined;
-    const appendToWorkspace = taskStructured?.acceptsAppend && (taskStructured.domain === "csv"
-      ? /^(?:请)?(?:更新|替换|修订)(?:这份|当前)?\s*(?:CSV|数据|来源)(?:\s*(?:数据|来源))?[。！!]?$/i.test(text)
-      : /新增|补充|追加|补拍/.test(text));
-    const structuredSubmission = sending[0]?.kind === "analysis" || (appendToWorkspace && sending.length > 0);
-    const selectedStructured = (!focusedPreview || keepJoinedContent) && !activeExecution && rootWorkspace?.kind === "structured" && !transcript && !explicitChat && !change && !focus && !panelFocus && (!sending.length || appendToWorkspace) ? taskStructured?.id : undefined;
-    if ((!focusedPreview || keepJoinedContent) && !activeExecution && !transcript && !explicitChat && rootWorkspace && !sending.length) {
+    const { selectedTask, selectedStructured, structuredSubmission, followWorkspace } = submissionTarget({
+      text, fileKind: sending[0]?.kind, workbench: taskWorkbench?.id, structured: taskStructured,
+      structuredVisible: rootWorkspace?.kind === "structured",
+      workspaceVisible: (!focusedPreview || keepJoinedContent) && !activeExecution && !transcript && !explicitChat,
+      explicitReference: Boolean(change || focus || panelFocus),
+    });
+    if (followWorkspace && rootWorkspace) {
       setWorkspaceFollow({
         key: workspaceTaskKey({kind: rootWorkspace.kind, id: rootWorkspace.snapshot.id}),
         after: latestQuestion(data.messages)?.id ?? 0,
@@ -1958,14 +1625,7 @@ export default function App() {
     setNotice("");
     editor.current?.focus();
     const tableView = tableContext ? readViewState(tableContext.resource) : undefined;
-    // The first submit can happen while the answer lane is still hidden.
-    const measured = [mainContent.current, sceneGrid.current].find(lane=>lane?.clientWidth && lane.clientHeight);
-    const focusHeight = Number.parseInt(thread.current?.style.getPropertyValue("--focus-viewport-height") ?? "",10);
-    const viewport = {
-      ...(mobileClient() ? {device:"mobile"} : {}),
-      width: Math.min(8192, Math.max(1, measured?.clientWidth || window.innerWidth)),
-      height: Math.min(8192, Math.max(1, focusHeight > 0 ? focusHeight : measured?.clientHeight || window.innerHeight - 96)),
-    };
+    const viewport = submissionViewport([mainContent.current, sceneGrid.current], thread.current, mobileClient());
     void call<ChatSendResult>("chat.send", {
       text,
       viewport,
@@ -2306,32 +1966,12 @@ export default function App() {
   const workspacePending = analysisView && Boolean(workspaceTask) && !selectedWorkspace && loaded
     && (workspaceTask?.kind !== missingWorkspace?.kind || workspaceTask?.id !== missingWorkspace?.id);
   const canKeepBase = Boolean(utility || rootWorkspace || workspacePending || messages.some(message=>message.role==="云仪"));
-  const place = contentHost.layout.placement;
-  const scene = projectWorkspace({
+  const layout = useWorkspaceLayout({
     base: utility ? "utility" : welcome ? "standby" : (rootWorkspace || workspacePending) && !transcript ? "workspace" : "reading",
-    hasContent:canKeepBase, preview:focusedPreview, placement:place, width:sceneWidth, height:sceneHeight, pane:visiblePane,
+    hasContent:canKeepBase, preview:focusedPreview, placement:contentHost.layout.placement,
   });
-  const {joined, compactPair, baseVisible, previewVisible, expanded} = scene;
-  const stack = place === "stack";
-  const baseMinimum = stack ? 200 : 380;
-  const previewMinimum = stack ? 250 : 360;
-  const span = Math.max(1, stack ? sceneHeight : sceneWidth);
-  const minPreviewPercent = Math.max(34, 100 * previewMinimum / span);
-  const maxPreviewPercent = Math.min(66, 100 * (span - baseMinimum) / span);
-  const visibleShare = (share: number) => Math.min(maxPreviewPercent, Math.max(minPreviewPercent, share));
-  const shownShare = visibleShare(dragShare ?? contentHost.layout.share);
-  const reportedPercent = (share: number) => Math.round(share * 10) / 10;
-  useLayoutEffect(() => {
-    const previous = resizingFocus.current;
-    resizingFocus.current = null;
-    // The compact selector and the wide divider replace one another on resize.
-    // Only recover focus lost with that control, never interrupt other input.
-    if (!previous || previous.isConnected || document.activeElement !== document.body) return;
-    const replacement = compactPair
-      ? scenePanes.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
-      : sceneDivider.current;
-    replacement?.focus({ preventScroll: true });
-  }, [sceneWidth, sceneHeight, compactPair]);
+  const { scene, sceneGrid, setVisiblePane } = layout;
+  const { joined, baseVisible, previewVisible, expanded } = scene;
   const threadVisible = panel === "对话" && scene.readingVisible;
   const arrangement = workspaceTask ? arrangements.get(workspaceTaskKey(workspaceTask)) : undefined;
   const canArrange = rootWorkspace?.kind === "analysis" || Boolean(rootWorkspace?.kind === "structured"
@@ -2434,54 +2074,7 @@ export default function App() {
         aria-label={expanded ? "工作空间" : "对话"} hidden={panel !== "对话"}>
         {showingDiscoveryNotice && <DiscoveryNotice items={discoveryNotice.items} count={discoveryItems.length}
           onClose={discoveryNotice.close} onOpen={showDiscoveries} />}
-        {compactPair && <nav ref={scenePanes} className="scene-panes" aria-label="切换工作区内容">
-          <Button variant="quiet" aria-pressed={visiblePane === "content"} onClick={() => setVisiblePane("content")}>工作内容</Button>
-          <Button variant="quiet" aria-pressed={visiblePane === "preview"} onClick={() => setVisiblePane("preview")}>预览内容</Button>
-        </nav>}
-        <div ref={sceneGrid} className="scene-grid" data-placement={joined && !compactPair ? place : undefined}
-          data-preview={previewVisible || undefined}
-          style={{"--preview-share":(dragShare ?? contentHost.layout.share) + "%",
-            "--split-base-min":baseMinimum + "px", "--split-preview-min":previewMinimum + "px"} as import("react").CSSProperties}>
-        {joined && !compactPair && <div ref={sceneDivider} className="scene-divider" role="separator" tabIndex={0}
-          aria-label="调整预览大小" aria-orientation={place === "stack" ? "horizontal" : "vertical"}
-          aria-valuemin={reportedPercent(minPreviewPercent)} aria-valuemax={reportedPercent(maxPreviewPercent)}
-          aria-valuenow={reportedPercent(shownShare)}
-          onPointerDown={event=>{
-            if (event.button !== 0) return;
-            invalidatePresentation();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            drag.current = {id:contentHost.session!.id,share:contentHost.layout.share};
-          }}
-          onPointerMove={event=>{
-            const current = drag.current;
-            const bounds = sceneGrid.current?.getBoundingClientRect();
-            if (!current || !bounds || current.id !== contentHost.session?.id
-                || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-            const fraction = place === "stack" ? (bounds.bottom-event.clientY)/bounds.height
-              : (bounds.right-event.clientX)/bounds.width;
-            current.share = boundedShare(fraction*100);
-            setDragShare(current.share);
-          }}
-          onPointerUp={event=>{
-            if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-            const current = drag.current;
-            drag.current = undefined;
-            setDragShare(undefined);
-            if (current?.id === contentHost.session?.id && current) contentHost.changeLayout(current.share);
-          }}
-          onLostPointerCapture={()=>{drag.current=undefined;setDragShare(undefined);}}
-          onKeyDown={event=>{
-            const wider = place === "stack" ? "ArrowUp" : "ArrowLeft";
-            const smaller = place === "stack" ? "ArrowDown" : "ArrowRight";
-            const next = event.key === "Home" ? 34 : event.key === "End" ? 66
-              : event.key === wider ? shownShare+4 : event.key === smaller ? shownShare-4 : undefined;
-            if (next !== undefined) {
-              event.preventDefault();
-              const requested = boundedShare(next);
-              if (visibleShare(requested) !== shownShare) contentHost.changeLayout(requested);
-            }
-          }} />}
-
+        <WorkspaceGrid layout={layout} contentHost={contentHost}>
         <WorkspaceSurfaces host={contentHost} visible={panel === "对话" && previewVisible}
           canArrange={canKeepBase && previewVisible} onLayout={changeContentLayout} onDismiss={dismissContent}
           tableMonths={tableMonths}
@@ -2693,7 +2286,7 @@ export default function App() {
           </PanelExpandContext.Provider>
         </PanelFocusContext.Provider>
         </div>
-        </div>
+        </WorkspaceGrid>
         {welcome && <div className="welcome-copy">
           <span className="welcome-mark"><BrandMark /></span>
           <h1>今天想做什么？</h1>
@@ -2716,12 +2309,7 @@ export default function App() {
               onClick={() => void checkParallel(child)}>核对登记</Button>}
             {child.state === "missing" && <>
               <Button variant="quiet" type="button" disabled={!online} onClick={() => void sendParallel(child)}>仅重试这条</Button>
-              <Button variant="quiet" type="button" onClick={() => {
-                if (parallelOperations.current.has(child.key)) return;
-                const remaining = pendingParallel.current.filter(item => item.key !== child.key);
-                try { storeParallel(remaining.some(item => item.state !== "registered") ? remaining : []); }
-                catch { setNotice("暂时无法清除这条恢复记录，任务原文仍保留。"); }
-              }}>放弃重试</Button>
+              <Button variant="quiet" type="button" onClick={() => discardParallel(child)}>放弃重试</Button>
             </>}
           </li>)}</ul>
         </section>}
@@ -2865,7 +2453,7 @@ export default function App() {
               setPickerStatus("");
               const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = "";
-              void addFiles(files);
+              void addFiles(files, Boolean(taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input)));
             }}
           />
           <IconButton className="attach-image" icon="add" label="添加图片或分析文件"
@@ -2892,7 +2480,7 @@ export default function App() {
                   composerRevision.current++;
                   setInput(target.value);
                 }
-                void addFiles(files);
+                void addFiles(files, Boolean(taskStructured?.acceptsAppend && /新增|补充|追加|补拍/.test(input)));
               }
             }}
             onKeyDown={(event) => {

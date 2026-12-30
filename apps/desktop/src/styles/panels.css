@@ -1,0 +1,301 @@
+/* ---- 交互面板 ---- */
+.panel {
+  color: var(--ink);
+  min-width: 0;
+  margin: var(--space-5) 0;
+  padding: var(--space-4) 0;
+  border-block: 1px solid var(--line);
+  container-type: inline-size;
+}
+/* Segmented shadcn tabs within the trend preview. */
+.trend-preview-tabs [data-slot="tabs-list"] { align-self: flex-end; gap: 2px; }
+.trend-preview-tabs [data-slot="tabs-trigger"] {
+  min-height: 26px; padding: 2px 10px; font: var(--text-secondary) var(--font-ui);
+}
+.trend-preview-tabs [data-slot="tabs-trigger"]:focus-visible { outline-offset: -2px; }
+.preview-figure:has(.trend-preview-tabs) .trend-insight { margin-block-start:var(--space-2); }
+.figure-tools {
+  @apply ms-auto flex flex-none items-center gap-ui-1;
+  margin-inline-end: var(--space-2);
+}
+.figure-action-status { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.figure-action {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+.figure-action:is(:hover, [aria-expanded="true"]) { color: var(--ink); background: var(--fill); }
+.figure-action:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.panel[data-card-subject] .figure-heading { padding-inline-start: var(--space-2); }
+.preview-link {
+  display:flex; align-items:center; width:100%; gap:var(--space-2); padding:var(--space-2) var(--space-3);
+  margin-block:var(--space-3); text-align:start; color:var(--ink); background:var(--workspace-surface);
+  border:1px solid var(--line); border-radius:var(--radius-1); font:var(--text-ui) var(--font-ui);
+}
+.preview-link span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.preview-link small { color:var(--blue); white-space:nowrap; font:var(--text-secondary) var(--font-ui); }
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+.panel-head h3 {
+  min-width: 0;
+  margin: 0;
+  font: var(--text-heading) var(--font-ui);
+  font-weight: 625;
+  overflow-wrap: anywhere;
+}
+.panel-actions {
+  @apply ms-auto flex flex-wrap items-center justify-end gap-ui-2;
+}
+.panel-actions:empty { display: none; }
+.panel-actions button {
+  min-height: 32px;
+  padding: 2px var(--space-2);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+.panel-body {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.panel-note {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+}
+.panel-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+.panel-row, .panel-grid {
+  gap: var(--space-4);
+  align-items: start;
+}
+.panel-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+.panel-row > * {
+  flex: 1 1 min(100%, var(--panel-control-min));
+  min-width: 0;
+}
+.panel-row > :is(.panel-chart, .panel-table),
+.panel-row > :has(.panel-chart, .panel-table) {
+  flex: 2 1 min(100%, var(--panel-visual-min));
+}
+/* The same DOM order is used at all widths. Reserve both tracks once the
+   model declares a split, even while the second branch is still streaming. */
+.panel[data-panel-composition] { container: panel-composition / inline-size; }
+.panel-row[data-panel-share] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@container panel-composition (min-width: 52rem) {
+  :is([data-panel-composition-pending] .panel-row[data-panel-share], .panel-row[data-panel-share]:has(> :nth-child(2))):not([data-main-fit="false"]):not(:has(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"], .table-scroll[data-prose])) {
+    grid-template-columns: minmax(0, var(--panel-first)) minmax(0, var(--panel-second));
+  }
+}
+.panel-grid {
+  --panel-cell-min: var(--panel-control-min);
+  --panel-gap: var(--space-4);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--panel-cell-min),
+    calc((100% - (var(--panel-columns, 2) - 1) * var(--panel-gap)) / var(--panel-columns, 2))
+  )), 1fr));
+}
+.panel-grid:has(> .panel-metric):not(:has(> :not(.panel-metric))) {
+  /* Three short peer metrics should stay one group; long values still wrap in each cell. */
+  --panel-cell-min: 100px;
+}
+.panel-grid:has(> :is(.panel-chart, .panel-table), > * :is(.panel-chart, .panel-table)) {
+  --panel-cell-min: var(--panel-visual-min);
+}
+/* 工程图和依靠宽画布的统计图不为了并排而牺牲文字或走线。 */
+:is(.panel-row, .panel-grid) > :is(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"]),
+:is(.panel-row, .panel-grid) > :has(.panel-diagram, [data-chart-kind="heatmap"], [data-chart-kind="sankey"], [data-chart-kind="relation"], [data-chart-kind="treemap"]) {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+}
+/* 说明列需要正常段落宽度；小数值表照旧能和图并排。 */
+:is(.panel-row, .panel-grid):has(> .panel-table .table-scroll[data-prose]) > * {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+}
+.panel-divider {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+.panel-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+}
+/* Card headings and short notes share the reply type scale. */
+.panel-group > h4, .panel-table-title {
+  margin: 0;
+  font: var(--text-figure) var(--font-ui);
+  font-weight: 620;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.panel-group:has(> .panel-text):not(:has(> :not(h4, .panel-text, .panel-divider))) > h4 {
+  font: var(--text-content-weight) var(--text-content-card-title) var(--font-ui);
+  text-wrap: balance;
+}
+.panel-table {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.panel-table-title {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+.panel-text {
+  color: var(--ink);
+  margin: 0;
+}
+
+.panel-metric {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+}
+.panel-metric-label {
+  font: var(--text-secondary) var(--font-ui);
+  color: var(--muted);
+}
+.panel-metric-value {
+  color: var(--ink);
+  font: var(--text-content-stat) var(--numeric-font);
+  font-weight: var(--text-content-weight);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.panel-metric[data-tone="hero"] .panel-metric-value {
+  font: 620 var(--text-data-hero) var(--numeric-font);
+  letter-spacing: -.04em;
+}
+.panel-unit {
+  font-size: 12px;
+  color: var(--muted);
+}
+.panel-tag {
+  display: inline-flex;
+  align-self: start;
+  justify-self: start;
+  padding: 2px 8px;
+  border-radius: var(--radius-1);
+  background: var(--fill);
+  font: var(--text-secondary) var(--font-ui);
+  color: var(--muted);
+}
+.panel-tag[data-tone="positive"] {
+  color: var(--success);
+}
+.panel-tag[data-tone="warning"] {
+  color: var(--warning);
+}
+.panel-input {
+  display: grid;
+  gap: var(--space-1);
+  align-self: start;
+  margin: 0;
+}
+.panel-input-label {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.panel-input-label strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.panel-number {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.panel-number input {
+  width: 100%;
+}
+.panel-hint {
+  font-size: 12px;
+  color: var(--warning);
+}
+.panel-progress {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--muted);
+  font: var(--text-meta) var(--font-ui);
+}
+.panel-progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.panel-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.panel-timeline-item {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-inline-start: 2px solid transparent;
+  background: none;
+  text-align: left;
+}
+.panel-timeline-item[aria-pressed="true"] {
+  border-inline-start-color: var(--blue); background: var(--selected-surface);
+  border-start-end-radius: var(--radius-1); border-end-end-radius: var(--radius-1);
+}
+.panel-timeline-time,
+.panel-timeline-detail {
+  font-size: 12px;
+  color: var(--muted);
+}
+.panel-chart,
+.panel-diagram {
+  color: var(--ink);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}

@@ -1,3 +1,4 @@
+import type { Surface } from "./contracts/conversation";
 import type { ComponentType, ReactNode } from "react";
 import { Button } from "./design-system/components/Button";
 import { ApprovalSurface } from "./ApprovalSurface";
@@ -7,7 +8,6 @@ import { TableSurface } from "./TableSurface";
 import { FileSurface } from "./FileSurface";
 import { ExecutionTrustSurface } from "./ExecutionTrustSurface";
 import { DecisionSurface } from "./DecisionSurface";
-import type { Surface } from "./client";
 
 /** 视图提交动作的唯一出口；动作标识来自核心投影，界面只负责转发。 */
 export type Act = (

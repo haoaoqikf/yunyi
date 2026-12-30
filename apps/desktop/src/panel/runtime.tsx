@@ -1,3 +1,4 @@
+import type { Panel, PanelStateDecl, PanelValue, PanelInputValue } from "../contracts/panel";
 /** 面板运行器：状态值、派生值、依赖顺序与重置。 */
 
 import {
@@ -9,7 +10,6 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { Panel, PanelStateDecl, PanelValue, PanelInputValue } from "../client";
 import { sameInput, validInput } from "./controls";
 import { evaluate } from "./expr";
 import { usePanelFocus } from "./focus";

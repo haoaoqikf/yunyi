@@ -1,6 +1,6 @@
+import type { ReplyComponent } from "./contracts/panel";
 import { describe, it, expect } from "vitest";
 import { figureCompanionMode, denseFlowCompanionLanes, comparisonChanges, isComparisonPlan, composeAnswer, sharedBarLegend } from "./answerComposition";
-import type { ReplyComponent } from "./client";
 const chart = (title:string, after?:number): ReplyComponent => ({
   type:"panel",title,after,state:[],computed:[],layout:{type:"chart",kind:"bar",x:{label:"季度"},categories:["Q1","Q2"],
     series:[{label:title,values:[9,12]}]},

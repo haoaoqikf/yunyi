@@ -26,7 +26,8 @@ def test_background_pass_merges_pending_range_into_one_checkpoint(tmp_path, vaul
     app = Service(tmp_path / "data", lambda *_: None, vault, defer_polling=True)
     try:
         provider(app, 65536)
-        body = "已完成的记录。" * 100
+        # 十二条消息跨过半窗口压缩阈值，并且一批能够容纳。
+        body = "已完成的记录。" * 150
         with app.store.connect() as db:
             for turn in range(6):
                 question = message(db, "用户", f"第 {turn} 轮。" + body)

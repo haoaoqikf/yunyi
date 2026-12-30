@@ -1,5 +1,5 @@
+import type { DiscoveryItem } from "./contracts/conversation";
 import { useEffect, useRef, useState } from "react";
-import type { DiscoveryItem } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { DISCOVERY_NOTICE_MS } from "./useDiscoveryNotice";

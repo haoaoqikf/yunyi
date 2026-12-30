@@ -144,15 +144,14 @@ def test_oversized_question_reports_budget_error_without_calling_the_model(tmp_p
         assert h.provider.requests == []
 
 
-def test_compact_mode_registers_only_history_tools(tmp_path):
+def test_compact_mode_registers_only_history_and_checked_visual_tools(tmp_path):
     with running(tmp_path, window=8192,
                  steps=[{"kind": "text", "text": "收到。"}]) as h:
         h.chat("你好")
         assert len(h.provider.requests) == 1
         body = h.provider.requests[0]["body"]
         names = {tool["function"]["name"] for tool in body.get("tools") or []}
-        assert "search_history" in names
-        assert names <= {"search_history", "read_history"}
+        assert names == {"search_history", "read_history", "deliver_visual"}
 
 
 def test_panel_focus_is_validated_before_reaching_the_model(tmp_path):

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ChatMessage } from "../src/contracts/conversation";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -11,7 +12,7 @@ import {
 import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "../src/App";
-import { call, type ChatMessage } from "../src/client";
+import { call } from "../src/client";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({

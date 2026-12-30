@@ -1,5 +1,5 @@
+import type { PanelNode, PanelStateDecl, PanelInputValue } from "../contracts/panel";
 import {useContext, useId, useState} from "react";
-import type { PanelNode, PanelStateDecl, PanelInputValue } from "../client";
 import { CheckField, TextArea, TextInput } from "../design-system/components/FormControls";
 import { Button } from "../design-system/components/Button";
 import { RangeSlider } from "../design-system/components/Slider";

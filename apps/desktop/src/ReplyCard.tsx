@@ -1,8 +1,8 @@
+import type { ReplyComponent } from "./contracts/panel";
 import { lazy, Suspense, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PanelExpandContext, panelKey } from "./panel/expand";
 import { Button } from "./design-system/components/Button";
-import type { ReplyComponent } from "./client";
 import { SharedPeriodContext } from "./panel/sharedPeriod";
 
 // Inline and preview must share the same resolved lazy component.

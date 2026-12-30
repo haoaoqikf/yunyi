@@ -2,7 +2,7 @@ import json
 import time
 
 from support import harness
-from yunyi_core.agent.visual_delivery import progressive_chart_group
+from yunyi_core.agent.chart_group import progressive_chart_group
 from yunyi_core.visual_reply import VisualDraft
 
 

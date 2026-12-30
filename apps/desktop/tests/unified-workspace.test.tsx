@@ -1,10 +1,11 @@
-import { historicalIntent } from "../src/WorkspaceHistory";
 // @vitest-environment jsdom
+import type { ChatMessage, ChatSendResult } from "../src/contracts/conversation";
+import { historicalIntent } from "../src/WorkspaceHistory";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Provider as TooltipProvider } from "@radix-ui/react-tooltip";
 import App from "../src/App";
-import { call, type ChatMessage, type ChatSendResult } from "../src/client";
+import { call } from "../src/client";
 
 vi.mock("@tauri-apps/api/core", () => ({isTauri:()=>false,invoke:vi.fn(async()=>null)}));
 vi.mock("@tauri-apps/api/event", () => ({listen:vi.fn(async()=>()=>{})}));

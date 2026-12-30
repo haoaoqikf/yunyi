@@ -1,6 +1,6 @@
 import json
 
-from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+from yunyi_core.agent.chart_group import ChartNarrativeSection, chart_narrative
 from yunyi_core.agent.desktop_composition import desktop_viewport_guidance
 
 
@@ -83,7 +83,7 @@ def test_evidence_without_short_caption_can_reserve_region_before_charts():
     for name in ["relation", "placements", "takeaway"]:
         del raw[name]
     raw["skeleton"] = "evidence"
-    from yunyi_core.agent.visual_delivery import progressive_chart_group
+    from yunyi_core.agent.chart_group import progressive_chart_group
     body, parts = progressive_chart_group({"summary": "开场", "sections": [raw]})
     assert not parts
     assert marker(body)["proseLength"] == len(raw["explanation"])

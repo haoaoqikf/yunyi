@@ -6,127 +6,15 @@
 
 import argparse
 import json
-import re
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "packages/core/tests"))
+from fixtures.fake_provider import openai_stream, openai_text, openai_tool
+
 FILES = {"笔记": "笔记.md", "继续": "继续.md", "撤权": "撤权.md", "取消": "取消.md"}
 FINAL = {"笔记": "已写入。", "继续": "已继续写入。", "撤权": "已写入。", "取消": "已取消。"}
-
-
-def _openai_tool(name, args):
-    return {
-        "id": "chatcmpl-1",
-        "object": "chat.completion",
-        "created": 0,
-        "model": "fake",
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": None,
-                    "tool_calls": [
-                        {
-                            "id": "call_1",
-                            "type": "function",
-                            "function": {
-                                "name": name,
-                                "arguments": json.dumps(args, ensure_ascii=False),
-                            },
-                        }
-                    ],
-                },
-                "finish_reason": "tool_calls",
-            }
-        ],
-        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-    }
-
-
-def _openai_text(text):
-    return {
-        "id": "chatcmpl-2",
-        "object": "chat.completion",
-        "created": 0,
-        "model": "fake",
-        "choices": [
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": text},
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-    }
-
-
-def _openai_stream(step):
-    if step["kind"] == "tool":
-        chunks = [
-            {
-                "id": "chatcmpl-s",
-                "object": "chat.completion.chunk",
-                "created": 0,
-                "model": "fake",
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": {
-                            "role": "assistant",
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_1",
-                                    "type": "function",
-                                    "function": {
-                                        "name": step["name"],
-                                        "arguments": json.dumps(
-                                            step["args"], ensure_ascii=False
-                                        ),
-                                    },
-                                }
-                            ],
-                        },
-                        "finish_reason": None,
-                    }
-                ],
-            },
-            {
-                "id": "chatcmpl-s",
-                "object": "chat.completion.chunk",
-                "created": 0,
-                "model": "fake",
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
-            },
-        ]
-    else:
-        chunks = [
-            {
-                "id": "chatcmpl-s",
-                "object": "chat.completion.chunk",
-                "created": 0,
-                "model": "fake",
-                "choices": [
-                    {
-                        "index": 0,
-                        "delta": {"role": "assistant", "content": step["text"]},
-                        "finish_reason": None,
-                    }
-                ],
-            },
-            {
-                "id": "chatcmpl-s",
-                "object": "chat.completion.chunk",
-                "created": 0,
-                "model": "fake",
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-            },
-        ]
-    body = "".join(
-        f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n" for chunk in chunks
-    )
-    return body + "data: [DONE]\n\n"
 
 
 def _text(value):
@@ -204,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
         self._record(body)
         step = decide(body)
         if body.get("stream"):
-            data = _openai_stream(step).encode()
+            data = openai_stream(step).encode()
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.send_header("content-length", str(len(data)))
@@ -212,9 +100,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         else:
             payload = (
-                _openai_tool(step["name"], step["args"])
+                openai_tool(step["name"], step["args"])
                 if step["kind"] == "tool"
-                else _openai_text(step["text"])
+                else openai_text(step["text"])
             )
             data = json.dumps(payload, ensure_ascii=False).encode()
             self.send_response(200)

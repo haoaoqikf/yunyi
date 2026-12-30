@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
+import type { DiscoveryItem } from "../src/contracts/conversation";
 import { afterEach, expect, it } from "vitest";
 import { matchingResearch, readResearchDraft, researchDraft, saveResearchDraft } from "../src/discoveryDraft";
-import type { DiscoveryItem } from "../src/client";
 
 const item: DiscoveryItem = {
   id: "change:" + "a".repeat(24), kind: "change", title: "资料", reason: "更新",

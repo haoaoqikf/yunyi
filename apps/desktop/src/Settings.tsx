@@ -1,10 +1,11 @@
+import type { Api, Provider, SettingsData } from "./contracts/provider";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Sheet } from "./design-system/components/Sheet";
 import { CheckField, NumberInput, Select } from "./design-system/components/FormControls";
 import { ChoiceMenu } from "./design-system/components/ChoiceMenu";
 import { Input } from "./design-system/components/Input";
 import { Button } from "./design-system/components/Button";
-import { call, errorText, type Api, type Provider, type SettingsData } from "./client";
+import { call, errorText } from "./client";
 
 const presets = [
   ["DeepSeek 官方", "https://api.deepseek.com"],

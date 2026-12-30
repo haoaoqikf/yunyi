@@ -1,4 +1,4 @@
-import type { ChartTreeItem, PanelNode, PanelSequence, PanelSeries } from "../client";
+import type { ChartTreeItem, PanelNode, PanelSequence, PanelSeries } from "../contracts/panel";
 import { evaluate, type Scope } from "./expr";
 
 export type ChartNode = Extract<PanelNode, { type: "chart" }>;

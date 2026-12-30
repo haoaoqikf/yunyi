@@ -1,7 +1,8 @@
 import json
 
 import pytest
-from yunyi_core.conversation import Conversation, timeline
+from yunyi_core.conversation import Conversation
+from yunyi_core.timeline import timeline
 from yunyi_core.errors import UserError
 from yunyi_core.replies import PRESENTATION
 from yunyi_core.storage import Store, message

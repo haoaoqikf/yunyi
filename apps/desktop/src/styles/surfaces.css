@@ -1,0 +1,238 @@
+.plot {
+  height: 215px;
+}
+.table-scroll { min-inline-size: 0; max-inline-size: 100%; overflow: auto; }
+.table-scroll table, .body.markdown table { table-layout: fixed; }
+.table-scroll :is(th, td), .body.markdown :is(th, td) {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  vertical-align: top;
+}
+.table-scroll [data-slot="table-head"], .body.markdown th { background: var(--table-heading); }
+.table-scroll :is(td, th) { font-variant-numeric: tabular-nums; }
+.table-scroll tr.selectable:hover { background: var(--selected-surface); }
+.table-scroll th button { text-align: start; min-width: 0; max-width: 100%; }
+.table-scroll th button svg { flex: none; }
+.table-scroll [data-align="right"] { text-align: right; }
+.table-scroll th[data-align="right"] button { text-align: right; }
+.chart-data-point { max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+table {
+  color: var(--ink);
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+td,
+th {
+  text-align: left;
+  padding: 7px 11px;
+  border-top: 1px solid var(--line);
+  min-width: 5em;
+  vertical-align: top;
+}
+th {
+  background: var(--fill);
+}
+th button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .thread { padding-top: var(--space-3); }
+  .thread > article[data-author="assistant"] { padding-bottom: var(--space-5); }
+  .composer { margin-bottom: var(--space-3); }
+}
+
+/* Surface styles specify the card density and state. */
+.ds-card {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  gap: var(--space-2);
+}
+.surface-approval, .surface-config {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-2);
+  padding: var(--space-4);
+  margin-top: var(--space-3);
+  background: var(--surface);
+  display: grid;
+  gap: var(--space-2);
+}
+.surface-approval:has(button:not(:disabled)), .surface-config:has(button:not(:disabled)) {
+  background: var(--workspace-surface);
+}
+.surface-approval h4,
+.surface-config h4 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font: var(--text-figure) var(--font-ui);
+  font-weight: 620;
+}
+.surface-approval p,
+.surface-config p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.surface-approval .surface-state, .surface-config .surface-state {
+  color: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font: var(--text-secondary) var(--font-ui);
+}
+.surface-approval[data-state="允许"] .surface-state,
+.surface-config[data-state="已完成"] .surface-state { color: var(--success); }
+.surface-state small {
+  color: var(--muted);
+}
+.surface-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.surface-actions:empty { display: none; }
+.surface-actions button { font: var(--text-ui) var(--font-ui); }
+.execution-trust {
+  text-align: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.execution-trust p.execution-trust-state {
+  color: var(--ink);
+  font: var(--text-ui) var(--font-ui);
+  font-weight: 600;
+}
+.execution-trust p.execution-trust-state[data-authorized="true"] { color: var(--success); }
+.execution-trust-scope {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  font: var(--text-ui) var(--font-ui);
+}
+.execution-trust-scope li { display: grid; gap: var(--space-1); min-width: 0; }
+.execution-trust-capability {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+.execution-trust-capability strong { color: var(--ink); font-weight: 600; }
+.execution-trust-capability small { color: var(--muted); font: var(--text-secondary) var(--font-ui); }
+.surface-notice {
+  align-self: center;
+  width: min(calc(100% - 2 * var(--gutter)), var(--content-width));
+  padding: 4px 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.thread > article[data-result="action"] { padding-block: 0; }
+.thread > article[data-result="answer"] { padding-block-start: var(--space-4); }
+
+.surface-placeholder {
+  border-block-start: 1px solid var(--group-divider);
+  padding-block: var(--space-2);
+  margin-block-start: var(--space-3);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+.surface-placeholder p {
+  margin: 0;
+  color: var(--muted);
+  font: var(--text-ui) var(--font-ui);
+}
+.surface-modal {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-3);
+  padding: var(--space-5);
+  width: min(29rem, calc(100% - var(--space-6)));
+  max-height: calc(100% - var(--space-6));
+  overflow: auto;
+  background: var(--surface, #fff);
+  color: inherit;
+  box-shadow: 0 24px 72px var(--shadow);
+}
+.surface-modal-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1;
+}
+.surface-modal .surface-approval,
+.surface-modal .surface-config,
+.surface-modal .surface-approval:has(button:not(:disabled)),
+.surface-modal .surface-config:has(button:not(:disabled)) {
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  margin: 0;
+  background: none;
+}
+.surface-modal :is(.surface-approval, .surface-config) h4 { padding-inline-end: var(--space-6); }
+.surface-modal .surface-decision h4 {
+  font: var(--text-value-label) var(--font-ui);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.surface-decision { text-align: start; }
+.surface-decision .surface-state:empty { position: absolute; }
+.surface-decision p.decision-target { color: var(--ink); font-weight: 560; }
+.surface-decision .decision-workdir { font: var(--text-secondary) var(--font-ui); }
+.surface-modal .surface-decision .surface-actions {
+  justify-content: flex-end;
+  margin-block-start: var(--space-3);
+}
+
+.surface-tasks, .surface-table, .surface-file {
+  min-width: 0;
+  border-block-start: 1px solid var(--group-divider);
+  padding-block: var(--space-3);
+  margin-block-start: var(--space-3);
+  display: grid;
+  gap: var(--space-2);
+}
+.surface-tasks h4,
+.surface-table h4,
+.surface-file h4 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font: var(--text-figure) var(--font-ui);
+  font-weight: 620;
+}
+.surface-tasks p,
+.surface-table p,
+.surface-file p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.surface-file .surface-detail { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); font: var(--text-secondary) var(--font-ui); }
+.surface-file .surface-detail small { font: inherit; }
+/* A tool result can be anchored below a user bubble without inheriting its position. */
+.thread > article[data-author="user"] > :is(.surface-config, .surface-file, .surface-tasks) {
+  align-self: stretch;
+}
+.surface-tasks .ds-row-list > li { justify-content: start; }
+.surface-tasks li > span { min-width: 0; overflow-wrap: anywhere; }
+.surface-link { justify-self: start; padding-inline-start: 0; color: var(--blue); }
+.surface-config .surface-actions :is(input, select) { flex: 1 1 11rem; }

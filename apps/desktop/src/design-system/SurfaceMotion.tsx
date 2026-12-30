@@ -58,12 +58,7 @@ export function ContentTransitionTrace({ trace, onDone }: {trace: SharedContentT
     transition={{duration: view, ease}} onAnimationComplete={onDone} />;
 }
 
-export function MotionChevron({expanded, children}: {expanded: boolean; children: ReactNode}) {
-  const { feedback: duration } = useSurfaceTiming();
-  return <m.span initial={false} animate={{rotate: expanded ? 90 : 0}}
-    transition={{duration, ease: [0.2, 0.8, 0.2, 1]}}
-    className="inline-flex shrink-0" data-motion={duration ? "rotate" : "static"} aria-hidden="true">{children}</m.span>;
-}
+
 
 export function ProgressPulse() {
   const { feedback: duration } = useSurfaceTiming();

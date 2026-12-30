@@ -1,5 +1,6 @@
+import type { ResourceReference } from "./contracts/resource";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { call, errorText, type ResourceReference } from "./client";
+import { call, errorText } from "./client";
 import { hasAdditionalWork } from "./contentNavigation";
 import { figureAnchors } from "./openui/figureAnchors";
 import { Button } from "./design-system/components/Button";

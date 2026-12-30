@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { SettingsData } from "../src/contracts/provider";
 import {
   cleanup,
   fireEvent,
@@ -8,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Settings } from "../src/Settings";
-import { call, type SettingsData } from "../src/client";
+import { call } from "../src/client";
 vi.mock("../src/client", async (original) => ({
   ...(await original<typeof import("../src/client")>()),
   call: vi.fn(),

@@ -116,17 +116,17 @@ export function figureAnchors(body: string) {
 }
 
 /** Current validated evidence includes compound native visual panels. */
-export function isEvidence(node: import("../client").PanelNode): boolean {
+export function isEvidence(node: import("../contracts/panel").PanelNode): boolean {
   return hasVisualContent(node);
 }
 
-export function hasPanelComposition(node: import("../client").PanelNode): boolean {
+export function hasPanelComposition(node: import("../contracts/panel").PanelNode): boolean {
   if ((node.type === "row" && node.share !== undefined) || (node.type === "group" && node.surface !== undefined)) return true;
   return "children" in node && node.children.some(hasPanelComposition);
 }
 
 /** Width is a renderer concern: a prominent card may contain a small drawing. */
-export function reportPlotSpace(chart: import("../client").PanelNode) {
+export function reportPlotSpace(chart: import("../contracts/panel").PanelNode) {
   if (chart.type === "diagram") {
     const longest = Math.max(0, ...chart.nodes.map(item=>Array.from(item.label).length));
     const fanout = new Map<string,number>();

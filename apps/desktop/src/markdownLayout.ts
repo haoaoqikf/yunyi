@@ -2,7 +2,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
-import { fullRow, measureUnit, textMeasure, type Measure } from "./pageLayout";
+import { fullRow, textMeasure, type Measure } from "./pageLayout";
 import { tableGeometry } from "./contentMeasure";
 
 type Node = {

@@ -4,6 +4,7 @@ import pytest
 from types import SimpleNamespace
 from threading import Event
 
+from fixtures.memory import proposal
 from yunyi_core import basic_memory as memory
 from yunyi_core.memory_learning import CURSOR, learn
 from yunyi_core.storage import Store, message, save_setting, setting
@@ -20,12 +21,6 @@ def batch(store, texts, *, idle=False):
                 db.execute("UPDATE message SET created=datetime('now','-3 minutes') WHERE id=?", (reply,))
             out.append(id)
         return out
-
-
-def proposal(rule, evidence, **extra):
-    return {"kind": "preference", "rule": rule, "target": None,
-            "evidence": [{"id": id, "quote": text} for id, text in evidence],
-            "sensitive": False, "inferred": False, "conflict": False, **extra}
 
 
 def test_semantic_repeat_uses_two_quotes_and_keeps_secrets_on_device(store):

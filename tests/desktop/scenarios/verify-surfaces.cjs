@@ -14,38 +14,8 @@ const { chromium } = require("playwright-core");
 
 const work = process.argv[2];
 const out = process.argv[3] || process.env.TEMP;
-const dist = path.join(__dirname, "../../..", "apps", "desktop", "dist");
+const { dist, serve, check } = require("../support/desktop-assets.cjs");
 const shots = [];
-const types = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".woff2": "font/woff2",
-  ".ico": "image/x-icon",
-};
-
-function check(ok, message) {
-  if (!ok) throw new Error(message);
-  console.log(`PASS ${message}`);
-}
-
-function serve(route) {
-  const url = new URL(route.request().url());
-  let rel = decodeURIComponent(url.pathname);
-  if (rel.endsWith("/") || rel === "") rel += "index.html";
-  const file = path.join(dist, rel);
-  if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-    return route.fulfill({ status: 404, body: "not found" });
-  }
-  route.fulfill({
-    status: 200,
-    contentType: types[path.extname(file)] || "application/octet-stream",
-    body: fs.readFileSync(file),
-  });
-}
 
 async function main() {
   if (!work) throw new Error("用法：node tests/desktop/scenarios/verify-surfaces.cjs <工作目录> [输出目录]");

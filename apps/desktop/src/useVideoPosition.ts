@@ -1,5 +1,5 @@
+import type { ResourceReference } from "./contracts/resource";
 import { useCallback, useRef, type SyntheticEvent } from "react";
-import type { ResourceReference } from "./client";
 import { readViewState, saveViewState } from "./viewState";
 
 export function useVideoPosition(resource: ResourceReference) {

@@ -376,7 +376,7 @@ def test_tall_evidence_uses_two_adjacent_support_chapters_when_they_fit():
 
 def test_saved_legacy_reply_is_recomposed_on_read_without_migration(store):
     from yunyi_core.components import normalized_component
-    from yunyi_core.conversation import timeline
+    from yunyi_core.timeline import timeline
     from yunyi_core.storage import message
     body, part = _late_evidence()
     panel = normalized_component(part)

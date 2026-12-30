@@ -1,8 +1,9 @@
+import type { WorkbenchSnapshot, WorkbenchUpdate, StructuredSnapshot, EvidenceLocation, StructuredAction } from "./contracts/workspace";
 import type { ResultArrangement } from "./design-system/components/ResultBlocks";
 import type { ReactNode } from "react";
 import { ObjectivePopover } from "./design-system/components/ObjectivePopover";
-import { WorkbenchResults, type WorkbenchSnapshot, type WorkbenchUpdate } from "./DataWorkbench";
-import { StructuredWorkspace, type StructuredSnapshot, type EvidenceLocation, type StructuredAction } from "./StructuredWorkspace";
+import { WorkbenchResults } from "./DataWorkbench";
+import { StructuredWorkspace } from "./StructuredWorkspace";
 import "./workspace-root.css";
 
 export type RootWorkspace = { kind: "analysis"; snapshot: WorkbenchSnapshot } | { kind: "structured"; snapshot: StructuredSnapshot };

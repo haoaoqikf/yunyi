@@ -31,7 +31,7 @@ def steps(data):
 
     def crash_probe(body):
         assert "模拟核心意外退出" in json.dumps(body, ensure_ascii=False)
-        with (data / "parallel-crash-probe").open("a", encoding="utf-8") as out:
+        with (data / "parallel-crash-probe").open("a", encoding="utf-8", newline="\n") as out:
             out.write("requested\n")
         return {"kind": "text", "text": "中断测试已开始。", "delay": 60}
 

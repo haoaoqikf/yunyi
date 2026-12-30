@@ -1,7 +1,7 @@
+import type { ResourceReference } from "./contracts/resource";
 import { Button } from "./design-system/components/Button";
 import { createContext, lazy, Suspense, useContext, useState, type ReactNode } from "react";
 import { ArrowUpRight, Code, File, FileText, Globe, Image as ImageIcon, Maximize2, Play } from "lucide-react";
-import type { ResourceReference } from "./client";
 import { parseResourceHref, resourceKey, useResourceUrl } from "./resource";
 import { useVideoPosition } from "./useVideoPosition";
 import "./resource-preview.css";

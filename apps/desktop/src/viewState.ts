@@ -1,4 +1,4 @@
-import type { ResourceReference } from "./client";
+import type { ResourceReference } from "./contracts/resource";
 import { resourceKey } from "./resource";
 
 export interface ResourceViewState {

@@ -4,7 +4,7 @@ import json
 import pytest
 
 from support import harness
-from yunyi_core.conversation import timeline
+from yunyi_core.timeline import timeline
 from yunyi_core.errors import UserError
 from yunyi_core.execution_trust import CAPABILITIES
 from yunyi_core.resources import Resources

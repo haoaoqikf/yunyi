@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
+import type { ChatMessage } from "../src/contracts/conversation";
+import type { ResourceReference } from "../src/contracts/resource";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { call, type ChatMessage, type ResourceReference } from "../src/client";
+import { call } from "../src/client";
 import { ResourceContent } from "../src/ResourcePanel";
 import { loadResourceText } from "../src/resource";
 import { ActiveResourcePreview, InlineVideo, MessageResources, VisualReply } from "../src/Resources";

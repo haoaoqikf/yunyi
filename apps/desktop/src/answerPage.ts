@@ -1,5 +1,6 @@
+import type { AnswerPage, AnswerRegion, FigureLayoutEdits } from "./contracts/conversation";
+import type { ReplyComponent } from "./contracts/panel";
 import type { AnswerSection } from "./answerComposition";
-import type { AnswerPage, AnswerRegion, FigureLayoutEdits, ReplyComponent } from "./client";
 
 type DisplayRegion = AnswerRegion & {reading?: boolean};
 export function arrangeAnswerRegions(page: AnswerPage, parts: readonly ReplyComponent[], edits?: FigureLayoutEdits, pending=false, sectionText?: (start: number, end: number) => string): DisplayRegion[] {

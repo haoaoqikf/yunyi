@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 import pytest
-from yunyi_core.conversation import timeline
+from yunyi_core.timeline import timeline
 from yunyi_core.delegation import Delegations
 from yunyi_core.errors import UserError
 from yunyi_core.process_tree import spawn_executor

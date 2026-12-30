@@ -1,7 +1,7 @@
+import type { PanelNode, PanelStateDecl } from "../contracts/panel";
 /** 面板节点视图：布局、信息、表格与输入；类型由核心登记表约束。 */
 
 import { lazy, Suspense, useEffect, useState } from "react";
-import type { PanelNode, PanelStateDecl } from "../client";
 import { CheckField, NumberInput, Select } from "../design-system/components/FormControls";
 import { ToggleInput, Disclosures } from "../design-system/components/PanelControls";
 import { ChoiceGroup, ExtendedControl, ControlButton } from "./ControlNode";

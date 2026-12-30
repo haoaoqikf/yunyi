@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import type { ChatMessage, ReplySnapshot, TimelineData } from "../src/contracts/conversation";
+import type { ReplyComponent } from "../src/contracts/panel";
 import { HintProvider } from "../src/design-system/components/Hint";
 import {
   act,
@@ -12,13 +14,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { listen } from "@tauri-apps/api/event";
 import App from "../src/App";
-import {
-  call,
-  type ChatMessage,
-  type ReplyComponent,
-  type ReplySnapshot,
-  type TimelineData,
-} from "../src/client";
+import { call } from "../src/client";
 
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,

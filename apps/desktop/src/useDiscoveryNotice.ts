@@ -1,5 +1,5 @@
+import type { DiscoveryItem } from "./contracts/conversation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DiscoveryItem } from "./client";
 
 export const DISCOVERY_NOTICE_MS = 10_000;
 const STORAGE = "yunyi.discovery.notice.v1";

@@ -340,8 +340,3 @@ def references_controls(body):
     return INTERACTIVE_PANEL_UNAVAILABLE in body or bool(
         _PANEL_REFERENCE.search(body) and re.search(r"拖动|拖拽|滑[杆块条]", body)
     )
-
-
-def unpack_reply(raw):
-    body, components, _ = parse_reply(raw)
-    return body, components

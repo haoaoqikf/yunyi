@@ -1,0 +1,202 @@
+.composer, .chat-notice { width:var(--reading-width); margin-inline:auto; }
+.composer {
+  display:grid;
+  grid-template:"drafts drafts drafts" auto "reference reference reference" auto "attach input send" auto "composer-status composer-status composer-status" auto / auto minmax(0, 1fr) auto;
+  align-items:center; gap:0 var(--space-2);
+  min-height:56px; padding:var(--space-2) var(--space-3);
+  margin-block:var(--space-2) clamp(var(--space-4), 2.8vh, var(--space-6));
+  background: var(--glass-input);
+  border: 1px solid var(--glass-line); border-radius: var(--radius-3);
+  box-shadow: var(--composer-lift);
+  transition: border-color var(--motion-feedback) var(--ease-ui), box-shadow var(--motion-feedback) var(--ease-ui);
+}
+@media (hover: hover) {
+  .composer:hover:not(:focus-within) {
+    box-shadow: inset 0 1px 0 1px var(--surface-edge), var(--surface-lift);
+  }
+}
+/* Small fixed surface only; avoid blur over each scrolling card or embedded WebView. */
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  .chat-view[data-floating-entry] > .conversation-entry .composer {
+    backdrop-filter: blur(var(--glass-blur));
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .composer { background: var(--intent-surface); }
+}
+.attachment-drafts {
+  grid-area: drafts;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-self: start;
+  padding: 2px 4px;
+}
+.attachment-draft {
+  position: relative;
+}
+.attachment-missing-hint {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+}
+.composer-draft-status {
+  grid-area: composer-status;
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+}
+.attachment-draft-missing { min-width: 0; max-width: 100%; padding-inline-end: 16px; }
+.attachment-draft-missing .analysis-file-draft { min-height: 0; padding-block-end: 0; }
+.attachment-draft-missing small {
+  display: block;
+  padding-inline-start: var(--space-2);
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+}
+.workspace-retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.workspace-retry > p { margin: 0; }
+.attachment-draft img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+}
+.attachment-draft .ds-button {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-end: -4px;
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 50%;
+  color: var(--ink);
+  background: var(--field-surface);
+  box-shadow: none;
+}
+.attachment-draft .ds-button:not(:disabled):is(:hover, :active) {
+  color: var(--ink);
+  background: var(--fill);
+}
+.attachment-draft .ds-button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.attach-image {
+  grid-area: attach;
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.composer .ds-textarea { grid-area: input; font-size: 1rem; }
+.composer .primary { grid-area: send; }
+.composer:has(.ds-textarea:focus) {
+  border-color: var(--composer-focus);
+  box-shadow: var(--composer-focus-halo), var(--composer-lift);
+}
+.composer:has(.ds-textarea:focus-visible) {
+  outline: 1px solid var(--composer-focus);
+  outline-offset: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .composer .primary { transition: scale var(--motion-feedback) var(--ease-ui); }
+  .composer .primary:active:not(:disabled) { scale: .94; }
+}
+.composer .references {
+  grid-area: reference;
+  margin-block-end: var(--space-1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-self: start;
+  max-width: 100%;
+}
+.composer .reference {
+  min-height: 28px;
+  padding: 2px var(--space-2);
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--blue);
+  font: var(--text-secondary) var(--font-ui);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-notice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+  background: var(--fill);
+  color: var(--muted);
+  font-size: 13px;
+}
+.chat-notice button {
+  color: var(--blue);
+  flex: none;
+}
+.parallel-submission-notice ul {
+  min-width: 0;
+  width: 100%;
+  display: grid;
+  gap: var(--space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.parallel-submission-notice li {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.parallel-submission-notice li p { margin-block: var(--space-1); }
+.sr-only {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.panel-view {
+  overflow: auto;
+  padding: var(--space-5) var(--gutter) var(--space-6);
+  background: var(--workspace-surface);
+  color: var(--ink);
+}
+.preferences-inner {
+  max-width: var(--settings-width);
+  margin-inline: auto;
+}
+.preferences-heading { margin: var(--space-2) 0 var(--space-5); }
+.preferences-inner > .notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}

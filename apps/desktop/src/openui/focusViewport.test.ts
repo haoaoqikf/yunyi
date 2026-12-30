@@ -1,5 +1,5 @@
+import type { ReplyComponent } from "../contracts/panel";
 import { describe,expect,it } from "vitest";
-import type { ReplyComponent } from "../client";
 import { focusEvidenceValue,focusViewportRoles } from "./focusViewport";
 
 const chart = (values: Array<number | null>,unit="亿元") => ({

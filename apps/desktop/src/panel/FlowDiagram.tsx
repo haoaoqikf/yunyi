@@ -1,3 +1,4 @@
+import type { DiagramNode } from "../contracts/diagram";
 import { useContext, useEffect, useId, useMemo, useState } from "react";
 import { DiagramViewport } from "./DiagramViewport";
 import {
@@ -8,7 +9,6 @@ import { Icon } from "../design-system/icons/Icon";
 import { keepWheelPassive } from "../design-system/charts/nativeWheel";
 import "@xyflow/react/dist/style.css";
 import "./flow.css";
-import type { DiagramNode } from "./DiagramNode";
 import { DiagramProgress, FigureActions, FigureAnnotationContext, FigureInsight, FigureTitleContext } from "./figureActions";
 import { edgeId, layoutFlow, logicalReturns, staging, type FlowRoute, type Geometry } from "./flowLayout";
 

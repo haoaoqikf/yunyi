@@ -5,7 +5,7 @@ import pytest
 from pydantic_ai.capabilities import LocalWorkspace
 
 from support import harness
-from yunyi_core.agent import runtime, tools
+from yunyi_core.agent import agent_factory, workspace_dispatch, tools
 from yunyi_core.errors import UserError
 from yunyi_core.execution_trust import CAPABILITIES
 from yunyi_core.file_delivery import DownloadedFile
@@ -16,7 +16,8 @@ from yunyi_core.storage import message
 @pytest.fixture(autouse=True)
 def posix_workspace_for_cloud_acceptance(monkeypatch):
     if sys.platform != "win32":
-        monkeypatch.setattr(runtime, "WindowsWorkspace", LocalWorkspace)
+        monkeypatch.setattr(workspace_dispatch, "WindowsWorkspace", LocalWorkspace)
+        monkeypatch.setattr(agent_factory, "WindowsWorkspace", LocalWorkspace)
 
 
 def grant(app):

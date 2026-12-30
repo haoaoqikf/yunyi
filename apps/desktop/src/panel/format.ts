@@ -1,6 +1,6 @@
+import type { PanelFormat } from "../contracts/panel";
 /** 面板数值格式化：只允许几种固定样式，避免出现格式 DSL。 */
 
-import type { PanelFormat } from "../client";
 
 const MISSING = "—";
 
@@ -36,8 +36,4 @@ export function formatValue(value: unknown, format?: PanelFormat): string {
     }).format(value);
   }
   return (format?.prefix ?? "") + text + (format?.suffix ?? "");
-}
-
-export function humanNumber(value: number): string {
-  return new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 }).format(value);
 }

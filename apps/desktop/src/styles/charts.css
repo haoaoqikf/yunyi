@@ -1,0 +1,221 @@
+.panel-chart { container-type: inline-size; }
+.panel-chart[data-reading-figure] {
+  background: var(--figure-surface);
+  border-radius: var(--radius-2);
+  padding: var(--space-4) clamp(var(--space-3), 2.8cqi, var(--space-5));
+}
+/* 一个明确的主指标和一张趋势图，可作为同一阅读单元；多指标各保留层级。 */
+.panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child) {
+  gap: var(--space-3);
+  padding: var(--space-4) clamp(var(--space-3), 2.8cqi, var(--space-5));
+  background: var(--figure-surface); border-radius: var(--radius-2);
+}
+.panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child)
+  > .panel-chart[data-reading-figure] { padding: 0; background: none; }
+.panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child)
+  > .panel-metric { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--space-1) var(--space-2); }
+.panel-stack:has(> .panel-metric[data-tone="hero"]:first-child + .panel-chart[data-reading-figure]:last-child)
+  > .panel-metric > .panel-metric-label { grid-column: 1 / -1; }
+.panel-chart[data-reading-figure] .figure-heading { margin-block-end: var(--space-2); }
+/* 同一比较组内的图权重一致，不因图形类型给某一张图加底色。 */
+:is(.panel-row, .panel-grid) > .panel-chart[data-reading-figure] {
+  padding: 0; background: none;
+}
+:is(.panel-row, .panel-grid) > .panel-chart[data-reading-figure] .figure-heading { margin-block-end: 0; }
+@media (forced-colors: active) {
+  .panel-chart[data-reading-figure] { outline: 1px solid GrayText; }
+}
+.figure-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--ink);
+  font: var(--text-figure) var(--font-ui);
+  font-weight: 600;
+}
+.plot { font-variant-numeric: tabular-nums; }
+.figure-heading h3 {
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  overflow-wrap: anywhere;
+}
+.figure-heading small {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--muted);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.panel-chart-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}
+.panel-heat-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.panel-heat-range {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--figure-line);
+  border-radius: var(--radius-1);
+  background: var(--figure-surface);
+}
+.panel-heat-range i {
+  width: clamp(2.75rem, 10cqi, 4.25rem);
+  height: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-1);
+}
+.panel-heat-missing {
+  color: var(--muted);
+  white-space: nowrap;
+}
+@media (forced-colors: active) {
+  .panel-heat-range i {
+    border-color: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+.panel-chart-axis {
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.panel-chart .plot {
+  width: 100%;
+  height: clamp(208px, 56cqi, var(--chart-height));
+}
+/* ECharts puts tick labels and the axis name inside its canvas; OpenUI
+   draws its title outside the SVG. Reserve the footer without shrinking data. */
+.panel-chart .plot[data-cartesian-frame] {
+  --axis-footer: 22px;
+  --legend-footer: 0px;
+  height: calc(clamp(208px, 56cqi, var(--chart-height)) + var(--axis-footer) + var(--legend-footer));
+}
+.panel-chart .plot[data-cartesian-frame="legend"] { --legend-footer: 22px; }
+.panel-chart[data-chart-kind="bar"] .bar-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  color: var(--muted);
+  font: var(--text-secondary) var(--font-ui);
+}
+.bar-readout strong {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: normal;
+  font-variant-numeric: tabular-nums;
+}
+.bar-readout small {
+  margin-inline-start: var(--space-1);
+  font-size: .875rem;
+  font-weight: 500;
+  letter-spacing: normal;
+}
+.panel-chart[data-chart-kind="bar"] .bar-empty { padding-block: var(--space-5); }
+.panel-readout tr[data-selected] td {
+  background: var(--figure-surface);
+}
+.panel-readout [aria-pressed="true"] { font-weight: 650; }
+.panel-chart[data-chart-kind="bar"] .panel-readout table { table-layout: fixed; }
+.panel-chart[data-chart-kind="bar"] .panel-readout :is(th, td) { overflow-wrap: anywhere; }
+/* 饼、环共用绘图区和独立图例，图例换行也不挪动圆心。 */
+.panel-chart .circular-plot,
+.panel-chart[data-chart-kind="ring"] .plot {
+  height: min(100cqi, clamp(152px, 50cqi, 192px));
+}
+.panel-chart .circular-plot { display: grid; place-items: center; min-width: 0; }
+.circular-legend .ds-button.quiet {
+  background: transparent;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  min-width: 0;
+  text-align: start;
+}
+.circular-legend .ds-button.quiet:hover {
+  background: var(--fill);
+  color: color-mix(in srgb, var(--muted) 78%, var(--ink));
+}
+.circular-legend i { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.circular-legend button[aria-pressed="false"] i { opacity: .3; }
+.circular-share { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.circular-legend button[aria-pressed="false"] span { text-decoration: line-through; }
+.panel-readout .table-scroll {
+  max-height: min(45dvh, 340px);
+  overflow: auto;
+}
+.panel-table :is(th, td),
+.panel-readout :is(th, td) {
+  padding: var(--space-2) var(--space-3);
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 20px;
+}
+.panel-table th,
+.panel-readout th {
+  color: var(--muted);
+  background: var(--table-heading);
+  font-weight: 600;
+}
+table [data-numeric="true"] { text-align: end; }
+.chart-data-point {
+  min-height: 28px;
+  padding: 0 var(--space-1);
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+.panel-readout th { position: sticky; top: 0; }
+/* The plot is the lead; a sortable detail table reads like a listing, not a second card. */
+.panel-table .table-scroll [data-slot="table-head"] {
+  background: transparent;
+  border-bottom-color: var(--group-divider);
+}
+.panel-table .table-scroll th[aria-sort]:not([aria-sort="none"]) button { color: var(--ink); }
+.panel-table .table-scroll th button svg { color: var(--muted); }
+.panel-table .table-scroll th[aria-sort]:not([aria-sort="none"]) button svg { color: var(--accent); }
+.panel-table .table-scroll tbody tr:last-child td,
+.panel-readout tr:last-child td { border-bottom-color: transparent; }
+.panel > .panel-selection { margin: var(--space-2) 0 0; }
+.panel-selection {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+.panel-focus {
+  white-space: nowrap;
+}
+tr.selectable {
+  cursor: pointer;
+}
+tr.selectable:hover {
+  background: var(--fill);
+}
+tr.selectable:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}

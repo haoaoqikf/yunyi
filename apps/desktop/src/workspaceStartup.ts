@@ -1,4 +1,5 @@
-import type { ResourceReference, TimelineData } from "./client";
+import type { ResourceReference } from "./contracts/resource";
+import type { TimelineData } from "./contracts/conversation";
 
 const documentKey = "yunyi.primary-document";
 const recentConversation = 24 * 60 * 60 * 1000;

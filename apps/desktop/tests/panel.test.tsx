@@ -1,9 +1,9 @@
-import { PanelExpandContext } from "../src/panel/expand";
 // @vitest-environment jsdom
+import type { Panel, PanelNode } from "../src/contracts/panel";
+import { PanelExpandContext } from "../src/panel/expand";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Panel, PanelNode } from "../src/client";
 import { PanelCard } from "../src/Panel";
 import { PanelFocusContext } from "../src/panel/focus";
 import { buildChartData } from "../src/panel/chartData";

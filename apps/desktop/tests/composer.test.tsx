@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import type { TimelineData } from "../src/contracts/conversation";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "./render";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "../src/App";
-import { call, type TimelineData } from "../src/client";
+import { call } from "../src/client";
 
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,

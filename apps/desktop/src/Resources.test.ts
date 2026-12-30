@@ -1,5 +1,5 @@
+import type { ResourceReference } from "./contracts/resource";
 import { describe, expect, it } from "vitest";
-import type { ResourceReference } from "./client";
 import { standaloneWebArtifact, uniqueResourceLinks } from "./Resources";
 
 const web: ResourceReference = { id:"1747bf32-f700-4086-a408-a5f683fc6fa0", version:1, kind:"web", name:"复利效应.html" };

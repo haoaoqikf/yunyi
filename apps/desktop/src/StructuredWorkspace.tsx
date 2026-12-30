@@ -1,3 +1,6 @@
+import type { ResourceReference } from "./contracts/resource";
+import type { StructuredAction, EvidenceLocation, StructuredSnapshot, CsvSelection } from "./contracts/workspace";
+import { csvFields } from "./contracts/workspace";
 import type { ReactNode } from "react";
 import { ResultBlocks, type ResultArrangement } from "./design-system/components/ResultBlocks";
 import { ContentComparison } from "./design-system/components/ContentComparison";
@@ -5,57 +8,18 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from ".
 import { Disclosure } from "./design-system/components/Disclosure";
 import { WebLink } from "./webLink";
 import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
-import { call, type Panel, type ResourceReference } from "./client";
-import { SpatialEvidence, type SpatialEvidenceProjection } from "./SpatialEvidence";
+import { call } from "./client";
+import { SpatialEvidence } from "./SpatialEvidence";
 import { Button } from "./design-system/components/Button";
 import { Select } from "./design-system/components/FormControls";
 import { Input } from "./design-system/components/Input";
-import { CsvLocationMap, type CsvGeography } from "./CsvLocationMap";
+import { CsvLocationMap } from "./CsvLocationMap";
 import { CompactTableRecord, tableSummaryColumn } from "./Table";
 import { useResourceUrl } from "./resource";
 import "./structured-workspace.css";
 
 const ReadOnlyPanel = lazy(() => import("./Panel").then(module => ({ default: module.PanelCard })));
 
-export type EvidenceLocation = {
-  label: string;
-  locator: string;
-  excerpt?: string;
-  resource?: ResourceReference;
-  page?: number;
-  sha256?: string;
-};
-
-export type StructuredSnapshot = {
-  id: number;
-  version: number;
-  title: string;
-  objective: string;
-  acceptsAppend?: boolean;
-  domain?: string;
-  status: "loading" | "complete" | "partial" | "failed";
-  columns: { key: string; label: string }[];
-  rows: { key: string; values: Record<string, string | number>; evidence: EvidenceLocation[]; regionKey?: string | null }[];
-  evidence?: EvidenceLocation[];
-  audit?: EvidenceLocation[];
-  selection?: { deadline?: string; includeSubstitutes?: boolean; inboundOverrides?: Record<string, string> } & Partial<CsvSelection>;
-  state?: { csv?: { columns: string[] } };
-  summary?: string;
-  timeCoverage?: { column: string; start: string; end: string; bucketMinutes: number };
-  export?: ResourceReference;
-  visual?: Panel;
-  geography?: CsvGeography;
-  visualEvidence?: { path: string; index: number; rowKey: string }[];
-  spatial?: SpatialEvidenceProjection & { selectAction?: string; selectRegionAction?: string; retryAction?: string };
-  notices?: { key: string; text: string; note?: string; action?: WorkspaceControl }[];
-  batchReminders?: { id: string; title: string; projectId: string; batchId: string;
-    source: { label: string; url: string; time: string } }[];
-  controls?: WorkspaceControl[];
-  drafts?: { title: string; items: { key: string; text: string }[] };
-};
-
-const csvFields = ["group", "value", "subtract", "target", "filter", "equals", "bucket", "currencyUnit"] as const;
-type CsvSelection = Record<typeof csvFields[number], string>;
 const csvLabels = {
   filter: "筛选列", equals: "等于", group: "按列分组", value: "汇总数值列", subtract: "逐行减去", target: "对照列", bucket: "时间窗口", currencyUnit: "显示金额单位",
 } as const;
@@ -162,9 +126,6 @@ function CsvControls({ snapshot, action }: { snapshot: StructuredSnapshot; actio
     </form>
   </Disclosure>;
 }
-
-type WorkspaceControl = { id: string; label: string; payload: Record<string, string>; rowKey?: string };
-export type StructuredAction = (action: string, payload: Record<string, string>) => void | Promise<void>;
 
 type OpenEvidence = (entry: EvidenceLocation) => void;
 

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from yunyi_core import checkpoints
 from yunyi_core.context_budget import ContextBudget, estimate_tokens
-from yunyi_core.conversation import context
+from yunyi_core.conversation_context import context
 from yunyi_core.storage import Store, message, save_setting
 
 

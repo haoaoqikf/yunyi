@@ -1,5 +1,5 @@
+import type { Surface } from "../src/contracts/conversation";
 import { expect, it } from "vitest";
-import type { Surface } from "../src/client";
 import { requiresDecision } from "../src/surfaceState";
 
 const surface = (overrides: Partial<Surface> = {}): Surface => ({

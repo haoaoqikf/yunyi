@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
+import type { DiscoveryItem } from "../src/contracts/conversation";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DiscoveryNotice } from "../src/DiscoveryNotice";
 import { DISCOVERY_NOTICE_MS, useDiscoveryNotice } from "../src/useDiscoveryNotice";
-import type { DiscoveryItem } from "../src/client";
 
 const item = (id: string): DiscoveryItem => ({id, kind: "change", title: id, reason: "有新资料", draft: "深入研究"});
 const one = item("研究资料一"), two = item("研究资料二");

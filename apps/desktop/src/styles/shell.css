@@ -1,0 +1,145 @@
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+.layout {
+  @apply grid h-dvh overflow-clip text-ui-ink;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--ambient-background);
+}
+.toolbar {
+  color: var(--ink);
+  grid-area: 1 / 1 / 2 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--toolbar-height);
+  padding: var(--space-1) var(--gutter);
+  background: var(--context-toolbar-surface);
+}
+
+.toolbar[data-native-caption] { justify-content: flex-end; min-height: var(--toolbar-quiet-height); padding-block: 2px; }
+.toolbar:has(.toolbar-icon):not(:has(.workspace-root-exit, .workspace-objective)) {
+  /* Reserve a safe top margin for the gear, without painting a second titlebar. */
+  min-height: var(--toolbar-quiet-height);
+  padding-block: 2px;
+  background: transparent;
+}
+.native-caption-palette {
+  background-color: var(--native-caption-surface);
+  color: var(--native-caption-ink);
+  forced-color-adjust: none;
+}
+
+.toolbar-actions { display:flex; align-items:center; gap:var(--space-2); }
+.toolbar-icon { min-width:36px; min-height:34px; justify-content:center; }
+.toolbar-back { min-height:32px; color:var(--blue); }
+
+.brand,
+.quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand {
+  color: var(--ink);
+  font: var(--text-ui) var(--font-ui);
+  font-weight: 650;
+}
+.ds-brand-mark {
+  display: inline-block;
+  width: 21px;
+  height: 21px;
+  flex: none;
+  background: currentColor;
+  mask: url("../design-system/icons/yunyi-mark.svg") center / contain no-repeat;
+}
+.brand .ds-brand-mark { color: var(--brand-ink); }
+.welcome-mark .ds-brand-mark { width: 30px; height: 30px; }
+
+@media (forced-colors: active) {
+  .ds-brand-mark { forced-color-adjust: none; background: CanvasText; }
+}
+
+.quiet {
+  min-height: 34px;
+  padding: var(--space-1) var(--space-2);
+  font: var(--text-ui) var(--font-ui);
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+.chat-view {
+  --reading-width: min(calc(100% - 2 * var(--gutter)), var(--content-width));
+  grid-area: 2 / 1 / 3 / -1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: result-rail / inline-size;
+}
+@supports (width: 1cqi) {
+  /* 用聊天列宽而不是滚动区内宽；两边预留的滚动条不改变正文和输入框的对齐。 */
+  .chat-view { --reading-width: min(calc(100cqi - 2 * var(--gutter)), var(--content-width)); }
+}
+.thread {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable both-edges;
+  padding-block: var(--reading-top) var(--space-5);
+}
+.thread > :where(article, .task) {
+  width: var(--reading-width);
+  max-width: 100%;
+  margin-inline: auto;
+}
+.thread > button {
+  display: block;
+  margin: 8px auto 18px;
+  color: var(--blue);
+}
+.thread > article {
+  position: relative;
+  padding-block: var(--space-3) var(--space-7);
+  scroll-margin: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.thread > article[data-author="user"] { padding-block: 0; }
+.thread > article[data-author="assistant"] { padding-block: var(--space-2) var(--reading-group-gap); }
+.thread[data-transcript] > article[data-author="user"] > .body {
+  display: inline-block;
+  max-width: min(88%, 560px);
+  padding: var(--space-3) var(--space-4);
+  background: var(--composer-surface);
+  border-radius: var(--bubble-radius);
+  text-align: start;
+  font: var(--text-body) var(--font-ui);
+}
+.thread > article[data-author="user"] > .message-resources { justify-content: flex-end; }
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font: var(--text-meta) var(--font-ui);
+  color: var(--muted);
+}
+.meta b { color: var(--ink); font-weight: 600; }
+.meta .ds-brand-mark { inline-size: 16px; block-size: 16px; color: var(--muted); }
+.meta time {
+  font-variant-numeric: tabular-nums;
+}
+.body {
+  white-space: pre-wrap;
+  margin: var(--space-2) 0 0;
+  color: var(--ink);
+  font: var(--text-body) var(--font-ui);
+}
+.body.markdown {
+  white-space: normal;
+}

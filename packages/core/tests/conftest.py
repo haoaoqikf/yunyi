@@ -1,7 +1,16 @@
 import os
+from tempfile import TemporaryDirectory
 
 import pytest
 from yunyi_core.storage import Store
+
+
+def pytest_configure(config):
+    # 后台脚本必须位于 Git 仓库外。每轮独立目录也避免 Windows 的 pytest-current 联接冲突。
+    if config.option.basetemp is None:
+        session = TemporaryDirectory(prefix="yunyi-core-")
+        config.option.basetemp = os.path.join(session.name, "tests")
+        config.add_cleanup(session.cleanup)
 
 
 @pytest.fixture(autouse=True)

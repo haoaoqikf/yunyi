@@ -1,11 +1,13 @@
+import type { ContentTarget, ResourceReference } from "./contracts/resource";
+import type { ChatSendResult, TimelineData } from "./contracts/conversation";
+import type { Panel } from "./contracts/panel";
 import { ContentTransitionTrace, EnteringRail, SurfaceEntrance, type MotionRect, type SharedContentTrace } from "./design-system/SurfaceMotion";
 import { WebPreview } from "./WebPreview";
 import { webUrl } from "./webLink";
-import {boundedShare, editLayout, initialLayout, type ContentTarget, type LayoutEdit, type Placement, type PreviewLayout} from "./contentNavigation";
+import { boundedShare, editLayout, initialLayout, type LayoutEdit, type Placement, type PreviewLayout } from "./contentNavigation";
 import type { WorkspaceProgress } from "./workspaceTask";
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ComponentPropsWithoutRef, ReactNode, RefObject } from "react";
-import type { ChatSendResult, Panel, ResourceReference, TimelineData } from "./client";
 import { Button } from "./design-system/components/Button";
 import { Icon } from "./design-system/icons/Icon";
 import { panelKey, type PanelPreview } from "./panel/expand";

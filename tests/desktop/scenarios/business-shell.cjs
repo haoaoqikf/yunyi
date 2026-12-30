@@ -174,6 +174,7 @@ async function businessShell(page, { data, calls, holdResponse }) {
     has: page.getByRole("heading", { name: "交付摘要", exact: true }),
   });
   await document.getByRole("heading", { name: "实施步骤", level: 2, exact: true }).waitFor();
+  assert.equal(await document.getByRole("heading", {level: 1}).count(), 1);
   assert.equal(await document.getByRole("heading", {level: 2}).count(), 2);
   assert.equal(await document.getByRole("heading", {level: 3}).count(), 2);
   assert.equal(await document.getByRole("listitem").count(), 5);
@@ -183,9 +184,9 @@ async function businessShell(page, { data, calls, holdResponse }) {
   await businessShot(page, "A02", "long-document-headings");
   for (const width of [1360, 390]) {
     await page.setViewportSize({width, height: 850});
-    const hierarchy = await document.locator(".body.markdown").evaluate(el => {
+    const hierarchy = await document.evaluate(el => {
       const style = node => { const css = getComputedStyle(node); return [parseFloat(css.fontSize), Number(css.fontWeight)]; };
-      return [el.querySelector(":first-child"), el.querySelectorAll("h2")[1], el.querySelector("h3"), el.querySelector("p")].map(style);
+      return ["h1", "h2", "h3", "p"].map(tag => style(el.querySelector(".body.markdown " + tag)));
     });
     const [title, section, subheading, body] = hierarchy;
     assert(title[0] > section[0] && section[0] > subheading[0] && subheading[0] > body[0],

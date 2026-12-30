@@ -1,5 +1,5 @@
+import type { PanelNode, PanelStateDecl } from "../contracts/panel";
 import {describe,it,expect} from "vitest";
-import type {PanelNode,PanelStateDecl} from "../client";
 import {filterChart,filterRows,validInput,sameInput,requiredComplete} from "./controls";
 const state:PanelStateDecl[]=[
   {name:"query",kind:"text",label:"搜索",default:"",maxLength:3,required:true},

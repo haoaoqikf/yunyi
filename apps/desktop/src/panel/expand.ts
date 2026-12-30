@@ -1,5 +1,5 @@
+import type { Panel } from "../contracts/panel";
 import { createContext } from "react";
-import type { Panel } from "../client";
 
 export type PanelPreview = { part: Panel; messageId: number; block?: number };
 

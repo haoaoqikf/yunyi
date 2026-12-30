@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
+import type { ResourceReference } from "../src/contracts/resource";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { call, type ResourceReference } from "../src/client";
+import { call } from "../src/client";
 import { TableResource } from "../src/TableResource";
 
 vi.mock("../src/client", async (original) => ({

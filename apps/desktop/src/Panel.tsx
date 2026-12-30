@@ -1,9 +1,9 @@
+import type { Panel, PanelFocus, PanelNode } from "./contracts/panel";
 import { Button } from "./design-system/components/Button";
 import { Disclosure } from "./design-system/components/Disclosure";
 /** 面板外壳：标题、重置、脚注，以及焦点上送。 */
 
 import { useContext, useEffect, useMemo, useRef } from "react";
-import type { Panel, PanelFocus, PanelNode } from "./client";
 import { evaluate } from "./panel/expr";
 import { PanelExpandContext, panelKey } from "./panel/expand";
 import { PanelActionContext, usePanelFocus } from "./panel/focus";

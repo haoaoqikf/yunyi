@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import pytest
+
 from e2e.harness import CoreError, running
 
 
@@ -67,6 +69,12 @@ def test_external_observation_contract_survives_restart_and_respects_delivery():
         def inspect(task_id):
             return h.core.request("background.get", {"id": task_id})
 
+        def observation_alerts():
+            # 脚本故障另发任务修复通知，不能把它们计为重复的业务告警。
+            details = {row["id"]: row["detail"] for row in h.timeline()["messages"]}
+            return [event["message"] for event in h.core.named("reminder")
+                    if details[event["message"]].get("source") != "任务修复"]
+
         def run_result(task_id, payload):
             task = inspect(task_id)
             folder = h.data_dir / "tasks" / task_id
@@ -118,7 +126,7 @@ def test_external_observation_contract_survives_restart_and_respects_delivery():
         assert recovered["observations"][0]["disposition"] == "recovered"
         assert "已恢复" in h.message(recovered["observations"][0]["message"])["body"]
         assert run_result(memory_watch, event("late", 3))["observations"][0]["disposition"] == "stale"
-        assert len(h.core.named("reminder")) == 1
+        assert observation_alerts() == [alerted["message"]]
         reopened = run_result(memory_watch, event("a3", 5))
         assert reopened["observations"][0]["disposition"] == "opened"
         h.core.wait_event("reminder", lambda data: data["message"] == reopened["observations"][0]["message"])
@@ -127,9 +135,14 @@ def test_external_observation_contract_survives_restart_and_respects_delivery():
             "id": memory_watch, "action": "pause", "revision": reopened["revision"],
         })
         assert paused["state"] == "暂停" and paused["due"] is None
-        after_pause = run_result(memory_watch, event("not-delivered", 6, "recovered"))
-        assert all(item["id"] != "not-delivered" for item in after_pause["observations"])
-        assert len(h.core.named("reminder")) == 2
+        with pytest.raises(CoreError, match="只有启用的后台任务可以立即运行"):
+            h.core.request("background.action", {
+                "id": memory_watch, "action": "run", "revision": paused["revision"],
+            })
+        after_pause = inspect(memory_watch)
+        assert after_pause["runs"] == paused["runs"]
+        assert after_pause["observations"] == paused["observations"]
+        assert observation_alerts() == [alerted["message"], reopened["observations"][0]["message"]]
 
         build_watch = register("构建观察", "conversation")
         other = run_result(build_watch, event(
@@ -137,7 +150,7 @@ def test_external_observation_contract_survives_restart_and_respects_delivery():
         ))["observations"][0]
         assert other["disposition"] == "opened"
         assert h.message(other["message"])["detail"]["observation"]["facts"]["status"] == "failed"
-        assert len(h.core.named("reminder")) == 2
+        assert observation_alerts() == [alerted["message"], reopened["observations"][0]["message"]]
 
 
 def _configure(**kwargs):
@@ -147,7 +160,6 @@ def _configure(**kwargs):
 
 
 def test_failed_setup_shows_cause_and_replay_only_commits_one_task():
-    from pytest import raises
 
     same = _configure(code="""@{kind='silent'} | ConvertTo-Json -Compress""")
     with TemporaryDirectory(prefix="yunyi-e2e-setup-") as directory, running(Path(directory)) as h:
@@ -155,7 +167,7 @@ def test_failed_setup_shows_cause_and_replay_only_commits_one_task():
         h.steps(_configure(code="function {"))
         sent = h.chat("创建一个定时任务，每小时整理状态，不需要立即运行。")
         approval = h.wait_for(lambda: h.surface("execution_trust"))
-        with raises(CoreError, match="登记任务失败：PowerShell 脚本语法检查失败"):
+        with pytest.raises(CoreError, match="登记任务失败：PowerShell 脚本语法检查失败"):
             h.act(approval, "grant_all")
         h.wait_status(sent["id"], "失败")
         assert h.core.request("background.get")["items"] == []
@@ -192,13 +204,12 @@ def test_memory_threshold_first_sample_and_no_duplicate_alert(monkeypatch):
     import shlex
     import shutil
     import sys
-    from pytest import skip
 
     if sys.platform == "win32":
-        skip("精确边界用可控 CIM 输入；安装版另验真实物理内存采集")
+        pytest.skip("精确边界用可控 CIM 输入；安装版另验真实物理内存采集")
     pwsh = shutil.which("pwsh")
     if not pwsh:
-        skip("需要本机真实 PowerShell")
+        pytest.skip("需要本机真实 PowerShell")
     with TemporaryDirectory(prefix="yunyi-e2e-first-sample-") as directory:
         path = Path(directory)
         fixture = path / "fixture-bin"

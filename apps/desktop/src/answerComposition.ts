@@ -1,5 +1,6 @@
+import type { FigureLayoutEdits } from "./contracts/conversation";
+import type { ReplyComponent } from "./contracts/panel";
 import { readingCell } from "./openui/compositionPlacement";
-import type { FigureLayoutEdits, ReplyComponent } from "./client";
 import { figureAnchors, inferFigureAnchors, hasPanelComposition, isEvidence, reportPlotSpace, sectionEnd, type FigureAnchor, type FigureAnnotation } from "./openui/figureAnchors";
 
 export type AnswerSlot = { key: string; title: string; block?: number; width?: "reading" | "wide"; moved?: boolean; insight?: string; annotation?: FigureAnnotation };

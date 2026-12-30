@@ -1,5 +1,5 @@
+import type { ChatMessage, ReplySnapshot } from "./contracts/conversation";
 import {useCallback, useEffect, useState, useSyncExternalStore} from "react";
-import type {ChatMessage, ReplySnapshot} from "./client";
 import {Button} from "./design-system/components/Button";
 import {FeedbackLabel, ProgressPulse} from "./design-system/SurfaceMotion";
 import {replyHasContent, type ReplyStream} from "./StreamingReply";

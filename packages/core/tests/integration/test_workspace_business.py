@@ -244,7 +244,7 @@ RECOMMENDATION_URL = (
 
 
 def test_recommendation_url_reaches_web_tool_without_resolving_workspace(tmp_path, vault, monkeypatch):
-    from yunyi_core.agent import runtime, web, workspaces
+    from yunyi_core.agent import workspace_dispatch, web, workspaces
 
     calls = []
 
@@ -255,7 +255,7 @@ def test_recommendation_url_reaches_web_tool_without_resolving_workspace(tmp_pat
         calls.append(url)
         return "GitHub Copilot 代码审查测试页面内容"
 
-    monkeypatch.setattr(runtime, "resolve_workspace", no_workspace)
+    monkeypatch.setattr(workspace_dispatch, "resolve_workspace", no_workspace)
     monkeypatch.setattr(workspaces, "_DIRECT", workspaces._DIRECT_WINDOWS)
     monkeypatch.setattr(web, "web_fetch", web_fetch)
     prompt = f"请核对这个来源刚发布的变化，分析它和我最近聊到的「first」有什么关系。来源：{RECOMMENDATION_URL}"
@@ -280,7 +280,7 @@ def test_recommendation_url_reaches_web_tool_without_resolving_workspace(tmp_pat
 
 
 def test_url_and_explicit_project_use_independent_tool_scopes(tmp_path, vault, monkeypatch):
-    from yunyi_core.agent import runtime, web, workspaces
+    from yunyi_core.agent import workspace_dispatch, web, workspaces
 
     root = tmp_path / "workspace"
     root.mkdir()
@@ -301,7 +301,7 @@ def test_url_and_explicit_project_use_independent_tool_scopes(tmp_path, vault, m
         assert "local-only-marker" in text and "web-only-marker" in text
         return {"kind": "text", "text": "网页和本地项目均已核对。"}
 
-    monkeypatch.setattr(runtime, "resolve_workspace", resolve)
+    monkeypatch.setattr(workspace_dispatch, "resolve_workspace", resolve)
     monkeypatch.setattr(web, "web_fetch", web_fetch)
     steps = [
         {"kind": "tool", "name": "web_fetch", "args": {"url": RECOMMENDATION_URL}},

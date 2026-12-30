@@ -1,5 +1,5 @@
+import type { Panel } from "../contracts/panel";
 import { describe, expect, it } from "vitest";
-import type { Panel } from "../client";
 import { canFilterQuarters, canonicalYear, cropChartQuarters, linkedPeriods, linkedRangeCommand, quarterRangeCommand } from "./sharedPeriod";
 
 const panel = (title: string, binding?: string, categories = ["2022", "2023"]): Panel => ({

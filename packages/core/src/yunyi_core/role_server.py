@@ -18,16 +18,10 @@ import uvicorn
 from .errors import UserError
 from .local_roles import HOST, exclusive_role, runtime_directory, write_descriptor
 from .protocol import envelope, validator
-from .role_broker import WorkerBroker, LEASE_SECONDS
+from .role_broker import WorkerBroker
+from .rpc_policy import READS, is_control
 from .service import Service
 
-# Read-only projections need no durable dedup record. All other invocations
-# have at-most-once registration, including if the caller disconnects.
-READS = frozenset({"status", "timeline", "history.search", "history.inspect", "history.question_body",
-    "history.answer_body", "runs.overview", "runs.inspect", "resource.get", "settings",
-    "background.get", "config.list", "config.history", "workbench.get", "structured.get",
-    "structured.compare", "chat.submission_status", "acp.status", "resource.preview_table"})
-CONTROL = frozenset({"chat.stop", "agent.cancel", "trust.emergency_stop", "background.stop_run", "task.cancel"})
 MAX_PACKET = 100 * 1024 * 1024
 
 
@@ -120,7 +114,7 @@ class Requests:
                     db.execute("INSERT INTO role_request(id,fingerprint,state) VALUES (?,?,'running')", (id, fingerprint))
                     future = None
             if future is None:
-                stopping = method in CONTROL or method == "surface.act" and packet["params"].get("action") == "stop"
+                stopping = is_control(packet)
                 future = (self.control if stopping else self.work).submit(self._finish, packet)
                 self.pending[id] = future
         return await asyncio.shield(asyncio.wrap_future(future))

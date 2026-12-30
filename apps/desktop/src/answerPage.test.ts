@@ -1,5 +1,6 @@
+import type { AnswerPage } from "./contracts/conversation";
+import type { ReplyComponent } from "./contracts/panel";
 import {describe,expect,it} from "vitest";
-import type {AnswerPage,ReplyComponent} from "./client";
 import {arrangeAnswerRegions,documentSections} from "./answerPage";
 
 const part = (title: string) => ({title, layout:{type:"text"}} as ReplyComponent);

@@ -330,7 +330,7 @@ def test_explicit_text_cards_use_checked_native_groups(tmp_path, vault):
 
 
 def test_chart_narrative_places_only_available_figures_once():
-    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+    from yunyi_core.agent.chart_group import ChartNarrativeSection, chart_narrative
     sections = [
         ChartNarrativeSection(heading="经营\n变化", explanation="营收和利润一起看。", figures=["营收", "利润", "营收"], layout="compare"),
         ChartNarrativeSection(heading="风险", explanation="只用已有数据。", figures=["营收", "未校验", "承诺"]),
@@ -344,7 +344,7 @@ def test_chart_narrative_places_only_available_figures_once():
 
 
 def test_report_card_narration_is_bounded_to_verified_figures():
-    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+    from yunyi_core.agent.chart_group import ChartNarrativeSection, chart_narrative
     sections = [
         ChartNarrativeSection(heading="营收", figures=["营收"], layout="lead",
                               takeaway="150 亿元", note="比较 Q3 --> Q4"),
@@ -413,7 +413,7 @@ def test_figure_placement_only_matches_current_verified_visual_outside_fences():
 
 
 def test_semantic_narrative_preserves_order_but_flattens_incomplete_overview():
-    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+    from yunyi_core.agent.chart_group import ChartNarrativeSection, chart_narrative
 
     section = ChartNarrativeSection(heading="经营质量", relation="overview", figures=["核心", "辅一", "辅二"],
                                     explanation="图后分析。")
@@ -425,7 +425,8 @@ def test_semantic_narrative_preserves_order_but_flattens_incomplete_overview():
 
 
 def test_canvas_narrative_retains_opening_detail_and_checked_references():
-    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative, figure_placements
+    from yunyi_core.agent.chart_group import ChartNarrativeSection, chart_narrative
+    from yunyi_core.answer_page import figure_placements
 
     titles = ["营收", "净利润", "现金流"]
     sections = [ChartNarrativeSection(heading="证据", relation="canvas", figures=titles, explanation="详细分析与来源。")]
@@ -438,7 +439,7 @@ def test_canvas_narrative_retains_opening_detail_and_checked_references():
 
 
 def test_editorial_summary_promotes_only_a_single_clear_sentence():
-    from yunyi_core.agent.visual_delivery import ChartNarrativeSection, chart_narrative
+    from yunyi_core.agent.chart_group import ChartNarrativeSection, chart_narrative
 
     focus = ChartNarrativeSection(heading="利润证据", skeleton="focus", figures=["利润"],
                                   note="仍需成本数据。", explanation="## 深入分析\n\n后续核对费用。")

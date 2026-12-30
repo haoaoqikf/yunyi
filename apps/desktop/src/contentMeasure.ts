@@ -1,4 +1,4 @@
-import type { PanelNode } from "./client";
+import type { PanelNode } from "./contracts/panel";
 import { fullRow, groupMeasure, measureUnit, textMeasure, stackMeasure, fitRows, measuredHeight, balancedMainWidths, type Measure } from "./pageLayout";
 
 /** Shared intrinsic measurements, independent of surface/material and model. */

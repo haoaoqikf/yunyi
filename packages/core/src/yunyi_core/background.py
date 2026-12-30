@@ -17,7 +17,6 @@ from keyring.errors import KeyringError
 
 from . import discovery, observation, task_contract, task_repair
 from .agent.capabilities import background_capability, use_capability
-from .background_protocol import release_rows
 from .background_samples import BackgroundSetupError
 from .errors import UserError
 from .execution_trust import CAPABILITIES, TRUST_SETTING

@@ -1,5 +1,6 @@
+import type { ResourceReference } from "./contracts/resource";
 import { useEffect, useRef, useState } from "react";
-import { call, errorText, type ResourceReference } from "./client";
+import { call, errorText } from "./client";
 import { Button } from "./design-system/components/Button";
 import { useResourceUrl } from "./resource";
 import {readViewState, saveViewState} from "./viewState";

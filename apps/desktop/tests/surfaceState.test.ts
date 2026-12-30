@@ -1,6 +1,6 @@
+import type { Surface } from "../src/contracts/conversation";
 import { describe, expect, it } from "vitest";
 import { mergeSnapshot, mergeSurface, retainHistorySurfaces } from "../src/surfaceState";
-import type { Surface } from "../src/client";
 
 const base: Surface = {
   id: "s1",

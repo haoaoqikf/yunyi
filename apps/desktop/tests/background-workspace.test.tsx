@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
+import type { BackgroundTask } from "../src/contracts/background";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { WorkspaceBackground } from "../src/WorkspaceBackground";
-import { type BackgroundTask } from "../src/client";
 import { render } from "./render";
 
 const mocked = vi.hoisted(() => ({call:vi.fn()}));

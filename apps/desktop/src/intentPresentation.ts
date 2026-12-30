@@ -1,5 +1,5 @@
+import type { ChatMessage, ChatSendResult } from "./contracts/conversation";
 import type { Placement } from "./contentNavigation";
-import type { ChatMessage, ChatSendResult } from "./client";
 
 export function latestQuestion(messages: ChatMessage[], after = 0, includeNavigation = true) {
   for (let index = messages.length - 1; index >= 0; index--) {

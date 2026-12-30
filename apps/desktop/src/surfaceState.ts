@@ -1,4 +1,4 @@
-import type { Surface } from "./client";
+import type { Surface } from "./contracts/conversation";
 
 /**
  * 事件只更新已知实例：未知标识直接丢弃。

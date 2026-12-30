@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import type { SettingsData } from "../src/contracts/provider";
+import type { Surface } from "../src/contracts/conversation";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConfigSurface } from "../src/ConfigSurface";
 import Preferences from "../src/Preferences";
-import type { SettingsData, Surface } from "../src/client";
 
 vi.mock("../src/client", async (original) => ({
   ...(await original<typeof import("../src/client")>()),

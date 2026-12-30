@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from yunyi_core.conversation import compact_timeline_messages, timeline
+from yunyi_core.timeline import compact_timeline_messages, timeline
 from yunyi_core.errors import UserError
 from yunyi_core.protocol import envelope, validator
 from yunyi_core.service import Service

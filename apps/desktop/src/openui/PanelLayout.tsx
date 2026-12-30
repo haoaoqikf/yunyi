@@ -1,7 +1,7 @@
+import type { PanelNode } from "../contracts/panel";
 import { createContext, useContext, useMemo, type CSSProperties } from "react";
 import { Renderer, createLibrary, defineComponent } from "@openuidev/react-lang";
 import { z } from "zod";
-import type { PanelNode } from "../client";
 import { PanelLeaf, type PanelLeafNode } from "../panel/nodes";
 import { panelMeasure } from "../contentMeasure";
 import { reportPlotSpace } from "./figureAnchors";
