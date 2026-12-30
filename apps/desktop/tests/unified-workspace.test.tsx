@@ -21,7 +21,7 @@ const hint = {id:3, workspace_companion:{target:{kind:"web",url},placement:"comp
 function msg(id:number,role:string,body:string,reply_to:number|null=null):ChatMessage {
   return {id,role,body,status:"完成",reply_to,item:null,created:"2026-12-15T00:00:00Z",detail:{}};
 }
-function setup(stall = false) {
+function setup(stall = false, pending?: { method: string; result: Promise<unknown> }) {
   let messages = [msg(1,"用户","原问题"),msg(2,"云仪","先前结论",1)];
   const discovery = {items:[{id:"seed",kind:"change",title:"新增资料",reason:"有新来源",draft:"查这条资料"}]};
   let release: (()=>void) | undefined;
@@ -29,6 +29,7 @@ function setup(stall = false) {
   mock.mockImplementation(async (method, args) => {
     if (method==="status") return {ready:true};
     if (method==="timeline") return {messages,items:[],memories:[],tasks:[],discovery};
+    if (method === pending?.method) return pending.result;
     if (method==="chat.send") {
       if (stall) await new Promise<void>(resolve=>{release=resolve;});
       messages=[...messages,msg(3,"用户",(args as {text:string}).text),msg(4,"云仪","主要结论已经就绪。",3)];
@@ -79,6 +80,45 @@ it("用户已进入历史时忽略后来抵达的配对资料", async () => {
   await act(async()=>release());
   expect(screen.queryByTestId("companion-instance")).toBeNull();
   expect(screen.getByRole("region",{name:"连续对话"})).toBeTruthy();
+});
+
+it.each([
+  ["chat.send", "解释转换成本", false],
+  ["workspace.open_content", "打开网页 " + url, false],
+  ["chat.send", "解释转换成本", true],
+  ["workspace.open_content", "打开网页 " + url, true],
+] as const)("%s 失败只恢复未经编辑的草稿（%s，重新清空输入框 %s）", async (method, text, edited) => {
+  let reject!: (error: Error) => void;
+  const result = new Promise<never>((_, fail) => { reject = fail; });
+  const { send, mock } = setup(false, { method, result });
+  await screen.findByText("先前结论");
+  const editor = screen.getByRole("textbox", { name: "消息" }) as HTMLTextAreaElement;
+  send(text);
+  expect(mock.mock.calls.some(([name]) => name === method)).toBe(true);
+  expect(editor.value).toBe("");
+  if (edited) {
+    fireEvent.change(editor, { target: { value: "另一个想法" } });
+    fireEvent.change(editor, { target: { value: "" } });
+  }
+  await act(async () => reject(new Error("请求未完成")));
+  expect(await screen.findByText("请求未完成")).toBeTruthy();
+  expect(editor.value).toBe(edited ? "" : text);
+  fireEvent.change(editor, { target: { value: "" } });
+});
+
+it("打开网页期间切到连续对话，迟到的预览不会覆盖当前页面", async () => {
+  let resolve!: (value: unknown) => void;
+  const result = new Promise(done => { resolve = done; });
+  const { send, mock } = setup(false, { method: "workspace.open_content", result });
+  await screen.findByText("先前结论");
+  send("打开网页 " + url);
+  expect(mock.mock.calls.some(([name]) => name === "workspace.open_content")).toBe(true);
+  send("查看连续对话");
+  await screen.findByRole("region", { name: "连续对话" });
+  await act(async () => resolve({ target: { kind: "web", url } }));
+  expect(screen.getByRole("region", { name: "连续对话" })).toBeTruthy();
+  expect(screen.queryByTestId("companion-instance")).toBeNull();
+  expect(mock.mock.calls.some(([name]) => name === "chat.send")).toBe(false);
 });
 
 it("指明话题查原话无需开新模型任务，复合和开放式追问仍保留", () => {

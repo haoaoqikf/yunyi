@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it } from "vitest";
-import { submissionTarget, submissionViewport } from "../src/composer/submission";
+import { submissionFiles, submissionTarget, submissionViewport } from "../src/composer/submission";
 import { browserClient, connectionNotice, mobileClient } from "../src/host/capabilities";
 
 const scope = {
@@ -28,6 +28,17 @@ it("CSV 更新、其他材料补拍和普通图片分别选择正确的提交目
     structured: { id: 43, acceptsAppend: true } };
   expect(submissionTarget(photo)).toMatchObject({ selectedStructured: 43, structuredSubmission: true });
   expect(submissionTarget({ ...photo, explicitReference: true }).selectedStructured).toBeUndefined();
+});
+
+it("消息附件与分析材料分别组装，只发送对应协议字段", () => {
+  const draft = { name: "照片.png", media_type: "image/png", content_base64: "AQID", preview: "本地预览" };
+  expect(submissionFiles([draft], false)).toEqual({
+    attachments: [{ name: "照片.png", media_type: "image/png", content_base64: "AQID" }],
+  });
+  expect(submissionFiles([draft], true)).toEqual({
+    structured_files: [{ name: "照片.png", content_base64: "AQID" }],
+  });
+  expect(submissionFiles([], false)).toEqual({});
 });
 
 it("提交时选择首个可见容器，焦点高度优先并限制最大尺寸", () => {

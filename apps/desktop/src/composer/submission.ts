@@ -25,6 +25,18 @@ export function submissionTarget(context: SubmissionContext) {
   };
 }
 
+type SubmissionFile = { name: string; media_type: string; content_base64: string };
+
+export function submissionFiles(files: readonly SubmissionFile[], structured: boolean) {
+  if (structured) return {
+    structured_files: files.map(({ name, content_base64 }) => ({ name, content_base64 })),
+  };
+  if (!files.length) return {};
+  return {
+    attachments: files.map(({ name, media_type, content_base64 }) => ({ name, media_type, content_base64 })),
+  };
+}
+
 export function submissionViewport(lanes: (HTMLElement | null)[], thread: HTMLElement | null, mobile: boolean) {
   // The first submit can happen while the answer lane is still hidden.
   const measured = lanes.find(lane => lane?.clientWidth && lane.clientHeight);
