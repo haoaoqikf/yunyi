@@ -2469,10 +2469,50 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 60 }
     },
+    "semanticPage": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "source", "units", "relations", "readingOrder"],
+      "properties": {
+        "version": { "const": 1 },
+        "source": { "enum": ["model", "legacy"] },
+        "units": {
+          "type": "array", "minItems": 1, "maxItems": 64,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "items", "importance", "role"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "items": { "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 2, "maxLength": 100 } },
+              "importance": { "enum": ["primary", "secondary", "detail"] },
+              "role": { "enum": ["content", "reading", "heading"] }
+            }
+          }
+        },
+        "relations": {
+          "type": "array", "maxItems": 64,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["type", "source", "target"],
+            "properties": {
+              "type": { "enum": ["sequence", "comparison", "explanation", "evidence", "composition", "independent"] },
+              "source": { "type": "string", "maxLength": 100 },
+              "target": { "type": "string", "maxLength": 100 }
+            }
+          }
+        },
+        "readingOrder": { "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": { "type": "string", "maxLength": 100 } },
+        "fragments": {
+          "type": "object", "maxProperties": 64,
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["start", "end", "ready"],
+            "properties": { "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 0 }, "ready": { "type": "boolean" } }
+          }
+        }
+      }
+    },
     "answerPage": {
       "type": "object", "additionalProperties": false,
       "required": ["source", "reason", "regions", "blocks"],
       "properties": {
+        "semantic": { "$ref": "#/definitions/semanticPage" },
         "source": { "enum": ["model", "mixed", "fallback"] },
         "reason": { "enum": ["none", "missing", "invalid", "coverage"] },
         "document": { "type": "boolean" },

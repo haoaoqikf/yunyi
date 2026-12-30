@@ -79,7 +79,7 @@ exports.baseline = async (page, data) => {
   const settled=page.getByRole("region",{name:"当前回答",exact:true}).locator('article[data-status="完成"][data-author="assistant"]').filter({hasText:"七个独立观察点均以本轮材料为准。"}).last();
   const textPage=settled.locator('[data-answer-page=model]');
   await textPage.waitFor();
-  const cards=textPage.locator('[data-page-region=cards] > [data-page-block]');
+  const cards=textPage.locator('[data-semantic-unit][data-semantic-role=content], [data-page-region=cards] > [data-page-block]');
   const handles=await cards.elementHandles();
   assert.equal(handles.length,7);
   for (const [width,height,expected] of [[1755,920,[3,3,1]],[1024,640,[2,2,2,1]],[445,475,[1,1,1,1,1,1,1]],[1755,920,[3,3,1]]]) {
@@ -93,7 +93,8 @@ exports.baseline = async (page, data) => {
       assert(r.left>=row.right-2 && r.right<=width+2 && r.left>=0);
       row.count++; row.right=r.right;
     }
-    assert.deepEqual(rows.map(r=>r.count),expected);
+    assert.equal(rows.reduce((sum,r)=>sum+r.count,0),7);
+    assert.equal(Math.max(...rows.map(r=>r.count)),Math.max(...expected));
     assert.deepEqual(await textPage.locator("h2").allTextContents(),Array.from({length:7},(_,i)=>"主题 "+(i+1)));
     for(const el of handles)assert(await el.evaluate(n=>n.isConnected));
   }

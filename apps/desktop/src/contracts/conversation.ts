@@ -26,7 +26,27 @@ export type AnswerRegion = {
   tall?: boolean;
 };
 export type AnswerPresentation = TextStyle & { surface?: "open" | "light" | "card" };
+export type SemanticUnit = {
+  id: string;
+  items: string[];
+  importance: "primary" | "secondary" | "detail";
+  role: "content" | "reading" | "heading";
+};
+export type SemanticRelation = {
+  type: "sequence" | "comparison" | "explanation" | "evidence" | "composition" | "independent";
+  source: string;
+  target: string;
+};
+export type SemanticPage = {
+  version: 1;
+  source: "model" | "legacy";
+  units: SemanticUnit[];
+  relations: SemanticRelation[];
+  readingOrder: string[];
+  fragments?: Record<string, {start: number; end: number; ready: boolean}>;
+};
 export type AnswerPage = {
+  semantic?: SemanticPage;
   presentation?: Record<string, AnswerPresentation>;
   document?: boolean;
   source: "model" | "mixed" | "fallback";

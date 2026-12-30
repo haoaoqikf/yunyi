@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from pydantic import WithJsonSchema
 
 from .replies import LITERAL_REQUEST
+from .semantic_page import SEMANTIC_INPUT, model_graph, compat_regions, with_semantic_page
 from .text_style import TEXT_STYLE_FIELDS, TEXT_STYLE_GUIDANCE, text_style
 
 MAX_SECTIONS = 16
@@ -32,17 +33,15 @@ def _source_line(value):
 
 _READING = re.compile(r"推导过程|证明过程|连续论证|^[ \t]*(?:接着|继而|上一步|由上[文式]|沿用上一)", re.M)
 ANSWER_PAGE_GUIDANCE = (
-    '\n整页交付：简单释义、短翻译直接回答；复杂回答（包括多个独立文字主题）在本轮首个短结论后、其余内容前，'
-    '独立一行发 <!-- yunyi-page: {"regions":[{"kind":"flow","items":["t0"]},{"kind":"cards","items":["t1","t2"]}]} -->。'
-    't0 是开场，t1 起按随后 ## 同级完整章节的顺序；没有开场可省 t0，连续正文或代码用 flow。'
-    '专用图形输出使用 v1 引用唯一图、表或面板；图组可用 v1、v2 指已交付的顺序；通用工具也能用 v:完整标题，标题自身的 # 写成 ##，重名可加 #2 区分第几次。flow 通栏顺读，cards 同级按顺序换行，'
-    'main 首项和一到两个辅助（首项相对宽度 share=4..8；tall=true 时可以纵向排列最多三个辅助），group 共同阅读一组（同一边界）。同级可超过三节；'
-    '有表格、图、图片、时间线、控件或 HTML 时先构图再填内容：紧凑证据与正文用 main/group，同级证据用 cards；密集内容才通栏。'
-    '已有可视化交付入口时优先用原生结构化节点（table、image、html 等），用 v 引用；不为排版额外发起模型调用或搜索。'
-    '普通 Markdown 中已有表格或已登记图片时也要在对应 t 章节组织解释，避免把所有纯文字集中在图表上下方。'
-    '开场短结论使用 flow，不与高图表或长明细各占一列；只有内容高度相近且语义相关时才用 main/group 并列。图及其完整解读作为一个整体计算高度；宽表或密集图可独立，空余空间不要机械拉伸或补写文字。相同正文和图仅引用一次，不抄数据。'
-    '可随同一计划给 presentation，按 t0/t1 等区块赋义，例如 '
-    '"presentation":{"t0":{"role":"title","size":"xl","emphasis":"strong"},"t1":{"surface":"card","tone":"negative"},"t2":{"surface":"light"} }。'
+    '\n整页交付：简单释义、短翻译直接回答。复杂回答优先生成跨端语义计划，在短结论后、余下内容前单独一行：'
+    '<!-- yunyi-page: {"semantic":{"version":1,"units":[{"id":"overview","items":["t0"],"importance":"primary","role":"reading"},{"id":"trend","items":["v1","t1"],"importance":"primary"},{"id":"driver","items":["t2"],"importance":"secondary"}],"relations":[{"type":"evidence","source":"trend","target":"overview"}],"readingOrder":["overview","trend","driver"]}} -->。'
+    't0 为开场，t1 起对应 ## 同级章节；v1 等照图表顺序，v:完整标题亦可引用真实面板。units 的 items 引用实际内容，每个引用恰好一次，id 唯一稳定，readingOrder 覆盖全部单元且保持文字章节顺序。'
+    '语义关系 sequence（递进）、comparison（对比）、explanation（解释）、evidence（证据）、composition（整体局部）、independent（独立）。importance 取 primary、secondary、detail；'
+    'role 默认 content，连续阅读用 reading，独立章节组的短标题可用 heading。关系描述逻辑，不指定列数、左右、宽度或像素。'
+    '先拆分语义再生成内容：多种独立类别各用一个同级 ## 完整小节，避免一个巨大的项目列表；同一图表及其短解释可放一单元，长分析拆为独立且关联的单元。'
+    '有表格、图、图片、时间线、控件或 HTML 时必须组织语义单元。优先原生结构化组件；避免重复数据、添加无来源内容或为了排版再调用模型。'
+    '可选 presentation 仍按 t0/t1 引用声明语义文字样式和表面，不指定 CSS。'
+    '旧 regions 语法作为兼容输入，优先使用 semantic；专用可视化工具的 answer_page 参数同样传 semantic。'
     + TEXT_STYLE_GUIDANCE +
     '只标记原有文字，不要复制图表数据。'
     'open 用于连续阅读，light 用于辅助信息，card 用于独立主题或有对应证据的完整章节。'
@@ -64,7 +63,7 @@ def page_guidance(small_window):
     return ANSWER_PAGE_GUIDANCE
 
 # Lenient input type keeps a bad optional plan from causing a model retry.
-_PLAN_SCHEMA = {"type": ["object", "null"], "properties": {"regions": {"type": "array", "maxItems": MAX_REGIONS,
+_PLAN_SCHEMA = {"type": ["object", "null"], "properties": {"semantic": SEMANTIC_INPUT, "regions": {"type": "array", "maxItems": MAX_REGIONS,
     "items": {"type": "object", "properties": {
         "kind": {"enum": sorted(_RELATIONS)},
         "items": {"type": "array", "maxItems": MAX_SECTIONS, "items": {"type": "string"}},
@@ -73,7 +72,7 @@ _PLAN_SCHEMA = {"type": ["object", "null"], "properties": {"regions": {"type": "
     }, "required": ["kind", "items"]}},
     "presentation": {"type": "object", "maxProperties": MAX_SECTIONS + 1, "additionalProperties": {
         "type": "object", "properties": {**TEXT_STYLE_FIELDS, "surface": {"enum": list(_VISUAL_SURFACES)}}}},
-    }, "required": ["regions"]}
+    }, "anyOf": [{"required": ["semantic"]}, {"required": ["regions"]}]}
 AnswerPageInput = Annotated[Any, WithJsonSchema(_PLAN_SCHEMA)]
 
 
@@ -87,7 +86,7 @@ def independent_topic_request(text):
 
 def join_page_declaration(value, body, parts):
     """Carry the same declarative syntax through structured visual tools."""
-    if not isinstance(value, dict) or not isinstance(value.get("regions"), list):
+    if not isinstance(value, dict) or not isinstance(value.get("regions"), list) and not isinstance(value.get("semantic"), dict):
         return body, parts
     marker = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
     if len(marker) > 4096:
@@ -629,7 +628,11 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     broken = False
     regions, used = [], set()
     text_rank = -1
-    raw = authored.get("regions") if authored else None
+    graph = model_graph(authored.get("semantic"), {**{ref:{"start":start,"end":end} for ref,(start,end,_) in by_ref.items()},
+                        **{ref:{"index":index} for ref,index in visuals.items() if index is not None}}, visuals, pending=pending) if authored else None
+    raw = compat_regions(graph) if graph else authored.get("regions") if authored else None
+    if authored and "semantic" in authored and graph is None:
+        broken = True
     if raw is not None:
         if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_REGIONS:
             broken = True
@@ -678,7 +681,7 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     # evidence answers, repair that default only when a readable companion
     # or a group of peers exists. Keep authored mixed layouts and explicit
     # reading boundaries; do not relabel a repaired plan as model-authored.
-    if unbound and not pending and regions and all(r["kind"] == "flow" for r in regions) and all(
+    if graph is None and unbound and not pending and regions and all(r["kind"] == "flow" for r in regions) and all(
         r["items"] == [ref] for r in regions for ref in r["items"]
     ):
         all_refs = [ref for ref, *_ in text] + list(visuals)
@@ -708,7 +711,7 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
     document = not regions and (registered or inline or bool(parts and not has_layout and not unbound))
     # A plan naming independent section cards may leave their in-text visuals
     # implicit. Resolve these cards as whole chapters, never as bare headings.
-    section_cards = registered and bool(parts and regions) and all(
+    section_cards = graph is None and registered and bool(parts and regions) and all(
         r["kind"] == "cards" and all(ref.startswith("t") for ref in r["items"])
         or r["kind"] == "flow" and r["items"] == ["t0"] for r in regions
     ) and any(r["kind"] == "cards" for r in regions)
@@ -774,9 +777,10 @@ def compile_answer_page(question, body, parts, *, pending=False, expected=()):
                 and not re.match(r"^(?:[#>*|]|[-+] |[0-9]+[.)] |```|~~~|\[|(?:来源|数据来源)[：:])", lead)):
             presentation.setdefault("t0", {})["role"] = "headline"
     source = "mixed" if authored_regions and repaired else "model" if authored_regions else "fallback"
-    return body, parts, {"source": source, "reason": "invalid" if broken else "missing" if missing_page else "coverage" if source != "model" else "none",
+    result = {"source": source, "reason": "invalid" if broken else "missing" if missing_page else "coverage" if source != "model" else "none",
                          "regions": plan, "blocks": blocks, **({"document": True} if document else {}),
                          **({"presentation": presentation} if presentation else {})}
+    return body, parts, with_semantic_page(result, body, pending=pending, graph=graph)
 
 
 def refresh_legacy_page(question, body, detail):

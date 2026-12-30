@@ -3,6 +3,7 @@ import json
 
 
 from .answer_page import refresh_legacy_page
+from .semantic_page import with_semantic_page
 from .components import current_detail
 from .resources import Resources
 from .surfaces import page as surface_page
@@ -40,6 +41,10 @@ def timeline(db, at=None):
     for item in candidates:
         if item["reply_to"] in parents and not any(ref.get("inline_visual") for ref in item["resources"]):
             item["detail"] = refresh_legacy_page(parents[item["reply_to"]], item["body"], item["detail"])
+    for item in page:
+        detail = item["detail"]
+        if item["role"] == "云仪" and not detail.get("figure_layout_edits") and isinstance(detail.get("answer_page"), dict):
+            detail["answer_page"] = with_semantic_page(detail["answer_page"], item["body"])
     return {
         "messages": page,
         "older": len(messages) > 100,

@@ -21,10 +21,12 @@ async function check(page,answer,name,{live=false}={}) {
    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
    const result=await answer.locator(".reply-result").evaluate(el=>{
      const box=e=>{const r=e.getBoundingClientRect();return {x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)}};
-     const timeline=el.querySelector(".panel-timeline"), region=timeline.closest(".reply-page-region");
-     const text=region?.querySelector(".reply-page-text");
+     const timeline=el.querySelector(".panel-timeline"), region=timeline.closest(".reply-page-region,.reply-semantic-unit");
+     const peers=region?.closest(".reply-semantic-page");
+     const text=region?.querySelector(".reply-page-text")??(peers&&[...peers.querySelectorAll(".reply-semantic-unit[data-semantic-role=content]")].filter(n=>n!==region)
+       .map(n=>n.querySelector(".reply-page-text")).filter(Boolean).sort((a,b)=>Math.abs(a.getBoundingClientRect().top-timeline.getBoundingClientRect().top)-Math.abs(b.getBoundingClientRect().top-timeline.getBoundingClientRect().top))[0]);
      return {mode:el.dataset.answerPage,document:el.dataset.pageDocument,reason:el.dataset.answerPageReason,
-       rail:box(el),overflow:el.scrollWidth-el.clientWidth,text:text&&box(text),timeline:box(timeline),region:region?.dataset.pageRegion,
+       rail:box(el),overflow:el.scrollWidth-el.clientWidth,text:text&&box(text),timeline:box(timeline),region:region?.dataset.pageRegion??(peers?"semantic":undefined),
        regions:[...el.querySelectorAll("[data-page-region]")].map(x=>x.dataset.pageRegion)};
    });
    console.log("TERMINAL_LAYOUT",name,w,JSON.stringify(result));
@@ -37,7 +39,7 @@ async function check(page,answer,name,{live=false}={}) {
      assert.equal(result.reason,name==="缺省布局"?"missing":"coverage");
    }
    if(w>=1440){
-     assert(result.text&&["main","group","cards"].includes(result.region)&&Math.min(result.timeline.x+result.timeline.w,result.text.x+result.text.w)<=Math.max(result.timeline.x,result.text.x)+2,"wide evidence and text should compose side-by-side");
+     assert(result.text&&["main","group","cards","semantic"].includes(result.region)&&Math.min(result.timeline.x+result.timeline.w,result.text.x+result.text.w)<=Math.max(result.timeline.x,result.text.x)+2,"wide evidence and text should compose side-by-side");
      assert(Math.abs(result.timeline.y-result.text.y)<130,"wide evidence and explanation should begin together");
      assert(result.timeline.w<900,"timeline must retain intrinsic width");
    }

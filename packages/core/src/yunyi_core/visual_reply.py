@@ -47,13 +47,13 @@ class AnswerTopic(Shape):
 
 class AnswerTextReply(Shape):
     body: Prose = Field(description="先交短开场判断，不重写各主题")
-    answer_page: AnswerPageInput = Field(None, description="有序 regions，必须覆盖全部 sections。各独立 sections 依次为 t1、t2、t3…，开场为 t0")
+    answer_page: AnswerPageInput = Field(None, description="语义 semantic 计划，必须覆盖全部 sections。各独立 sections 依次为 t1、t2、t3…，开场为 t0")
     sections: Annotated[list[AnswerTopic], Field(min_length=1, max_length=16)]
 
 
 class VisualReply(Shape):
     body: Prose = Field(description="首屏一句总体判断。若只要图可留空。不要写详细分析或图形源码")
-    answer_page: AnswerPageInput = Field(None, description="按同轮编排说明提交有序 regions；简单直接展示可省略")
+    answer_page: AnswerPageInput = Field(None, description="按同轮编排说明提交 semantic 语义计划；简单直接展示可省略")
     title: Label
 
 
@@ -146,7 +146,7 @@ OUTPUT_NAMES = {"answer_text": "deliver_answer_page", "flow": "deliver_flowchart
                 "table": "deliver_table", "mortgage": "calculate_mortgage",
                 "numeric_panel": "deliver_numeric_panel"}
 DEFINITION = {
-    "answer_text": "提交纯文字整页。先给短 body，再给 answer_page，最后逐条给 sections 的 heading 和 text。sections 只收用户要分析的独立主题，不额外添加总评、共同提醒或虚构主题；共通说明仅放在 body 通栏。各主题互相独立时使用 cards 一次排列 t1、t2、t3 等并逐一覆盖全部小节；t0 为通栏开场。不要输出表格、图形或网页来代替独立主题，也不要在正文重复小节。",
+    "answer_text": "提交纯文字整页。先给短 body，再给 answer_page，最后逐条给 sections 的 heading 和 text。sections 只收用户要分析的独立主题，不额外添加总评、共同提醒或虚构主题；共通说明仅放在 body 通栏。各主题互相独立时为 t1、t2、t3 等分别建立认知单元，声明 independent 关系、同等重要度并逐一覆盖全部小节；t0 为开场。不要输出表格、图形或网页来代替独立主题，也不要在正文重复小节。",
     "mortgage": "调用已登记的房贷计算。提取用户给定的贷款本金、年利率、整数年限，"
                 "保留原数值和单位换算；缺少参数时分别用示例 100 万、3%、30 年。不要输出公式或界面结构。",
     "numeric_panel": "提交数值联动读数面板。inputs 是有界滑杆参数，readings 是读数，核心负责布局与绑定。"

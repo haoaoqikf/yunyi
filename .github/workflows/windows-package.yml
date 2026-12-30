@@ -1,0 +1,60 @@
+name: Windows package check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/windows-package.yml'
+      - 'apps/desktop/src-tauri/**'
+      - 'packages/core/desktop.spec'
+      - 'packages/core/pyproject.toml'
+      - 'packages/core/requirements-dev.txt'
+      - 'scripts/prepare-desktop.py'
+      - 'scripts/desktop-package-size.py'
+      - 'tests/desktop/support/verify-frozen-core.py'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-package:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked build dependencies
+        run: |
+          python -m pip install -c packages/core/requirements-dev.txt -e "packages/core[dev]"
+          npm ci
+          rustup default stable
+      - name: Build release core and x64 installer
+        run: |
+          python scripts/prepare-desktop.py
+          npm run tauri -w @yunyi/desktop -- build --bundles nsis
+      - name: Inspect archive and verify installed frozen core
+        shell: pwsh
+        run: |
+          $setups = @(Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis -Filter '*-setup.exe')
+          if ($setups.Count -ne 1) { throw "Expected exactly one Windows setup" }
+          $setup = $setups[0]
+          python scripts/desktop-package-size.py --installer $setup.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $install = Join-Path $env:RUNNER_TEMP 'yunyi-package-check'
+          $process = Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$install" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "NSIS install failed: $($process.ExitCode)" }
+          python tests/desktop/support/verify-frozen-core.py (Join-Path $install 'core/yunyi-core.exe') --models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yunyi-windows-x64-development
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7

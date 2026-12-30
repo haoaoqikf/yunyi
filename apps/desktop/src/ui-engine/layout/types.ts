@@ -1,0 +1,10 @@
+import type {SemanticUnit, SemanticRelation} from "../../contracts/conversation";
+import type {Measure} from "../../pageLayout";
+export type LayoutUnit = {unit: SemanticUnit; measure: Measure};
+export type LayoutRow = {ids: string[]; spans: number[]; limits: number[]};
+export type LayoutStrategy = "wide"|"compact"|"narrow";
+export type LayoutTree = {strategy:LayoutStrategy; rows:LayoutRow[]};
+export type LayoutInput = {units:LayoutUnit[]; relations:SemanticRelation[]; width:number; gap:number};
+export const TRACKS=12;
+export const dedicated = (item:LayoutUnit)=>item.unit.role!=="content" || !Number.isFinite(item.measure.min);
+export const singleLimit=(item:LayoutUnit,width:number)=>Math.min(width,item.measure.max??(item.unit.role!=="content"?680:item.measure.ideal));
