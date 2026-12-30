@@ -6,7 +6,7 @@ import { parseResourceHref, resourceKey, useResourceUrl } from "./resource";
 import { useVideoPosition } from "./useVideoPosition";
 import "./resource-preview.css";
 
-const VisualWebView = lazy(() => import("./ResourcePanel").then(({ WebView }) => ({ default: WebView })));
+const VisualWebView = lazy(() => import("./resources/WebView").then(({ WebView }) => ({ default: WebView })));
 
 export type OpenResource = (resource: ResourceReference) => void;
 export const ActiveResourcePreview = createContext<string | null>(null);

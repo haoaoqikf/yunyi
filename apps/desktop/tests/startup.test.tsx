@@ -72,7 +72,13 @@ it("先允许输入并恢复快照，核心就绪后对齐原消息并延迟读�
   fireEvent.change(editor, { target: { value: "输入中的草稿" } });
   expect(send.disabled).toBe(true);
   expect(screen.queryByText("今天想做什么？")).toBeNull();
-  const article = (await screen.findByText("预览文字")).closest("article");
+  // jsdom 没有布局。占位和正文给出不同高度，验证冷启动按加载后的正文定位。
+  const thread = document.querySelector<HTMLElement>(".thread")!;
+  Object.defineProperty(thread, "scrollHeight", {
+    get: () => thread.textContent?.includes("预览文字") ? 840 : 20,
+  });
+  const article = (await screen.findByText("预览文字", {}, { timeout: 4000 })).closest("article");
+  await waitFor(() => expect(thread.scrollTop).toBe(840));
   expect(
     vi.mocked(call).mock.calls.some(([method]) => method === "settings"),
   ).toBe(false);

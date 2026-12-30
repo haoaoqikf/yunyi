@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { boundedShare } from "../contentNavigation";
 import { Button } from "../design-system/components/Button";
 import { projectWorkspace } from "../intentPresentation";
-import type { useWorkspaceSurfaces } from "../WorkspaceSurfaces";
+import type { useWorkspaceSurfaces } from "./useWorkspaceSurfaces";
 
 type LayoutInput = Omit<Parameters<typeof projectWorkspace>[0], "width" | "height" | "pane">;
 

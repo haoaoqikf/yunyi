@@ -1,10 +1,10 @@
-import type { AnswerPage, AnswerPresentation } from "../contracts/conversation";
+import type { AnswerPage, AnswerPresentation, FigureLayoutEdits as FigureEdits } from "../contracts/conversation";
 import type { ReplyComponent } from "../contracts/panel";
 import type { ResourceReference } from "../contracts/resource";
 import { PanelMediaContext, panelImageKeys, panelHtmlKeys } from "../panel/media";
-import { fullRow, groupMeasure, measureUnit, textMeasure, stackMeasure, companionMeasure, pageGrid, mainGrid, type Measure } from "../pageLayout";
+import { fullRow, groupMeasure, measureUnit, textMeasure, pageGrid, type Measure } from "../pageLayout";
 import { markdownUnits, markdownRows, markdownResourceUrls } from "../markdownLayout";
-import { arrangeAnswerRegions, documentSections } from "../answerPage";
+import { documentSections } from "../answerPage";
 import { planAnalysisCards, planReportRegions } from "../reportRegions";
 import { focusEvidenceValue, focusViewportRoles } from "../openui/focusViewport";
 import { readingCell, type CompositionCell } from "../openui/compositionPlacement";
@@ -12,7 +12,6 @@ import { Disclosure } from "../design-system/components/Disclosure";
 import { memo, useCallback, useMemo, useState } from "react";
 import { replyBlockKeys } from "../replyBlocks";
 import { canFilterQuarters, cropChartQuarters, linkedPeriods, type PeriodView } from "../panel/sharedPeriod";
-import { ContentMeasure } from "../design-system/components/ContentMeasure";
 import { findResource, parseResourceHref, resourceKey } from "../resource";
 import { MessageResources, VisualReply, WebArtifactCard, standaloneWebArtifact, uniqueResourceLinks, type OpenResource } from "../Resources";
 import { splitReplyBlocks } from "../openui/splitReplyBlocks";
@@ -22,10 +21,9 @@ import { diagramNarrationPlacement, denseFlowCompanionLanes, figureCompanionMode
 import { MovableFigure, LinkedCharts, SharedReportLegend } from "./ReplyFigures";
 import { ReplyText } from "./ReplyMarkdown";
 import { figureMeasure } from "./figureMeasure";
+import { renderNarration, renderAnswerRegions } from "./AnswerRegions";
 
 const emptyResources: ResourceReference[] = [];
-
-type FigureEdits = import("../contracts/conversation").FigureLayoutEdits;
 
 // Keep the direct children stable as widths change. Text, explicit layouts and
 // manual actions delimit runs, so a later card can never jump an intervening block.
@@ -46,8 +44,6 @@ function arrangeChapters(nodes: React.ReactNode[], measures: Map<React.ReactNode
   flush();
   return result;
 }
-
-const cleanPageText = (text: string, seen: Set<string>) => uniqueResourceLinks(text, seen);
 
 export const Content = memo(function Content({ body, parts, messageId, resources = emptyResources, onOpen, assistant, unfinished, mainWorkspace, plan, answerPage, periodView, onPeriod, pending, figureEdits, figureGallery, preserveFormat }: {
   body: string;
@@ -161,13 +157,6 @@ export const Content = memo(function Content({ body, parts, messageId, resources
       </div> : <div className="reply-figure-mount" ref={el=>{if (el) destinations.set(block,el);}}/>}
     </section>;
   };
-  const renderNarration = (note: FigureAnchor["narration"], key?: string, tone?: AnswerPresentation["tone"]) => note && (
-    <div key={key} className="reply-card-narration" data-message-copy-body>
-      {note.takeaway && <p className="reply-card-takeaway" data-answer-text-tone={tone}><ContentMeasure text={note.takeaway} /></p>}
-      {note.note && <p className="reply-card-note">{note.note}</p>}
-      {!!note.points?.length && <dl className="reply-card-points">{note.points.map(({title,text},index)=>
-        <div className="reply-card-point" key={index}><dt>{title}</dt><dd>{text}</dd></div>)}</dl>}
-    </div>);
   const blocks = new Map<number, AnswerSlot>();
   const sharedLegends = new Set<number>();
   const sharedScales = new Map<number, FigureScale>();
@@ -422,96 +411,15 @@ export const Content = memo(function Content({ body, parts, messageId, resources
     </>
     : renderedTail;
   const activePage = page?.document ? undefined : page;
-  const pageContent = activePage ? (() => {
-    const display = arrangeAnswerRegions(activePage, parts, edits, Boolean(pending),
-      (start,end) => body.slice(offsets[start], offsets[end]));
-    const seen = new Set(initialLinks);
-    const figureContent = (part: ReplyComponent, index:number) => {
-      const owner = composition.sections.find(section => section.slots[0]?.block === index);
-      const note = composition.notes.get(part.title) ?? owner?.narration;
-      const description = [note?.takeaway,note?.note,...(note?.points??[]).map(point=>point.title+"\n"+point.text)].filter(Boolean).join("\n");
-      const outerFigure = figureMeasure(part);
-      // Long time series with compact axis labels need a substantial plotting
-      // area, not necessarily the entire screen. Keep the outer region wide
-      // but allow its *own* explanation alongside when both readable widths fit.
-      const node=part.layout;
-      const compactAxisTrend = outerFigure===fullRow && node.type==="chart" &&
-        (node.kind==="line" || node.kind==="area") && !node.horizontal &&
-        (node.categories?.length??0)<=96 && (node.categories??[]).every(label=>Array.from(label).length<=9) &&
-        node.series.length<=2;
-      const figure = compactAxisTrend ? {min:650,ideal:840,height:470} : outerFigure;
-      const narration = description ? textMeasure(description) : undefined;
-      const canPair = Boolean(narration && figure!==fullRow && figureCompanionMode(part,description,note?.points?.length)==="commentary");
-      const combined = outerFigure===fullRow ? fullRow : narration ? (canPair ? companionMeasure(figure,narration) : stackMeasure([figure,narration])) : figure;
-      const measure = owner?.context ? stackMeasure([textMeasure(owner.context),combined]) : combined;
-      return {owner,note,figure,narration,canPair,measure};
-    };
-    const shown = (ref: string, kind: AnswerPage["regions"][number]["kind"]) => {
-      const block = activePage.blocks[ref];
-      if (!block) return pending ? <div className="reply-page-reserved" key={ref} data-page-block={ref} aria-hidden="true"/> : null;
-      if ("start" in block) {
-        if (block.start >= block.end || offsets[block.end] === undefined) return null;
-        const value = cleanPageText(body.slice(offsets[block.start], offsets[block.end]), seen);
-        if (!block.ready && pending) return <div key={ref} className="reply-page-continued" data-page-block={ref}>
-          {renderText(value, offsets[block.start], true, true)}
-        </div>;
-        const presentation = activePage.presentation?.[ref];
-        const surface = kind === "cards" ? presentation?.surface ?? "card" : kind === "flow" ? presentation?.surface : undefined;
-        return <div key={ref} className="reply-page-text" data-page-block={ref} data-answer-shell={surface}>
-          {renderText(value, offsets[block.start], !block.ready || unfinished, true,presentation)}
-        </div>;
-      }
-      const part = parts[block.index];
-      if (!part) return null;
-      const slot = blocks.get(block.index) ?? { block: block.index, key: blockKeys[block.index], title: part.title };
-      blocks.set(block.index, slot);
-      const {owner,note,figure,narration,canPair,measure} = figureContent(part,block.index);
-      const wide = reportPlotSpace(part.layout) === "wide";
-      const denseLabels = part.layout.type === "chart" && part.layout.horizontal &&
-        hasLongBarLabels(part.layout.categories ?? []);
-      return <div key={ref} className="reply-page-figure" data-page-block={ref}
-        data-answer-shell={kind === "flow" || kind === "cards" ? "card" : undefined}
-        data-page-dense={wide || denseLabels || figureMeasure(part).min > 880 || undefined}
-        style={kind==="flow" && measure.max && !slot.width ? {maxInlineSize:`min(100%,${measure.max}px)`}:undefined}>
-        {owner?.context && <div className="reply-figure-context" data-message-copy-body>{owner.context}</div>}
-        {canPair && narration ? <div className="reply-page-figure-pair" ref={mainGrid([figure,narration],7)}>
-          {renderSlot(slot)}{renderNarration(note)}
-        </div> : <>{renderSlot(slot)}{renderNarration(note)}</>}
-      </div>;
-    };
-    return display.map(region => {
-      if (region.kind === "flow" && region.items.length === 1 && region.items[0] === "t0") {
-        const block = activePage.blocks.t0;
-        if (block && "start" in block && (!openingPresentation?.surface || openingPresentation.surface === "open")) return renderText(
-          cleanPageText(body.slice(offsets[block.start], offsets[block.end]), seen), 0, unfinished, false,openingPresentation);
-      }
-      const peers = region.kind === "cards" || region.kind === "group";
-      const measures = region.items.map(ref => {
-        const block = activePage.blocks[ref];
-        if (!block) return fullRow;
-        if ("index" in block) return parts[block.index] ? figureContent(parts[block.index],block.index).measure : fullRow;
-        if (!block.ready) return fullRow;
-        const units = markdownVisual ? markdownUnits(body.slice(offsets[block.start],offsets[block.end]),false,isMedia) : undefined;
-        if (!units) {
-          const measure=textMeasure(body.slice(offsets[block.start],offsets[block.end]));
-          return region.kind==="main" ? {...measure,max:680} : measure;
-        }
-        const evidence = units.filter(unit=>unit.kind!=="text").map(unit=>unit.measure);
-        // A nested text+evidence section is a complete cognitive unit. Do
-        // not give it the fixed narrow prose width merely because it is Markdown.
-        return evidence.length ? stackMeasure(units.map(u=>u.measure)) : textMeasure(body.slice(offsets[block.start],offsets[block.end]));
-      });
-      const sharedShell = region.kind === "main" || region.kind === "group"
-        ? region.items.map(ref=>activePage.presentation?.[ref]?.surface).find(Boolean) ?? "card" : undefined;
-      return <section className="reply-page-region" data-page-grid={peers || undefined} data-answer-shell={sharedShell}
-        ref={peers ? pageGrid(measures) : region.kind==="main" ? mainGrid(measures,region.share??6,region.tall) : undefined} key={region.items[0]} data-page-region={region.kind}
-        data-page-region-source={region.source} data-page-tall={region.tall || undefined}
-        data-page-edited-reading={region.reading || undefined}
-        style={{"--answer-main": `${region.share ?? 6}fr`, "--answer-support": `${12 - (region.share ?? 6)}fr`, "--answer-main-rows": Math.max(1,region.items.length-1)} as React.CSSProperties}>
-        {region.items.map(ref=>shown(ref,region.kind))}
-      </section>;
-    }).flat();
-  })() : undefined;
+  const pageContent = activePage ? renderAnswerRegions({
+    activePage, parts, edits, pending, unfinished, body, offsets, initialLinks, composition,
+    markdownVisual, isMedia, openingPresentation, renderText, renderSlot,
+    slotFor(index) {
+      const slot = blocks.get(index) ?? { block: index, key: blockKeys[index], title: parts[index].title };
+      blocks.set(index, slot);
+      return slot;
+    },
+  }) : undefined;
   const unified = <>
     {quarters && <p className="reply-chart-range" role="status">图表显示最近 {quarters} 季；正文保留原分析。</p>}
     {[

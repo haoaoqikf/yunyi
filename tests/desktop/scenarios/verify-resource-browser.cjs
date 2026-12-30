@@ -26,9 +26,18 @@ function startCore(data) {
   const calls = [];
   const pending = new Map();
   const lines = readline.createInterface({ input: process.stdout });
+  // 等待核心初始化完成，避免把进程启动时间计入首个业务请求的超时。
+  const { promise: ready, resolve: started, reject: failed } = Promise.withResolvers();
+  const startup = setTimeout(() => failed(new Error("资源验收核心启动超时")), 45000);
+  process.once("error", error => { clearTimeout(startup); failed(error); });
   process.stderr.on("data", (data) => console.error(data.toString()));
   lines.on("line", (line) => {
     const packet = JSON.parse(line);
+    if (packet.kind === "event" && packet.name === "ready") {
+      clearTimeout(startup);
+      started();
+      return;
+    }
     const request = pending.get(packet.id);
     if (packet.kind === "response" && request) {
       pending.delete(packet.id);
@@ -37,13 +46,15 @@ function startCore(data) {
     }
   });
   process.on("exit", () => {
+    clearTimeout(startup);
+    failed(new Error("资源验收核心在就绪前退出"));
     for (const request of pending.values()) {
       clearTimeout(request.timer);
       request.reject(new Error("Python 核心已退出"));
     }
   });
   return {
-    calls,
+    calls, ready,
     request(request) {
       calls.push(request);
       return new Promise((resolve, reject) => {
@@ -84,6 +95,7 @@ async function main(fixture = "") {
   let passes = 0;
   function pass(label) { console.log("PASS", ++passes, label); }
   try {
+    await core.ready;
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     browser = await chromium.launch({
       executablePath: process.env.YUNYI_TEST_CHROMIUM || undefined,
@@ -291,7 +303,13 @@ async function main(fixture = "") {
       pass("窄窗历史分页保留 52 条和重试游标；键盘进入新增条目，等待时保护用户焦点");
       return;
     }
-    const transcript = async () => { const input = page.getByRole("textbox", {name:"消息"}); await input.fill("查看连续对话"); await input.press("Enter"); };
+    const transcript = async () => {
+      await page.getByText("本地核心已连接", { exact: true }).waitFor({ state: "attached", timeout: 24000 });
+      const input = page.getByRole("textbox", { name: "消息" });
+      await input.fill("查看连续对话");
+      await input.press("Enter");
+      await page.getByRole("region", { name: "连续对话" }).waitFor();
+    };
     await transcript();
     const editor = page.locator(".composer textarea");
     const mode = () => page.locator("[data-content-mode]").getAttribute("data-content-mode");
@@ -641,7 +659,7 @@ async function main(fixture = "") {
     pass("三页 PDF 实际绘制，缩放视口及收起重开保留第 3 页和同一视图；加载中关闭不会重新打开，坏文件可回退");
 
     const oldCard = page.locator("article", { hasText: "旧版网页：" }).getByRole("button", { name: /calculator.html/ });
-    const newCard = page.locator("article", { hasText: "新版网页卡片如下。" }).getByRole("button", { name: /calculator.html/ });
+    const newCard = page.locator("article", { hasText: "新版网页卡片如下。" }).getByRole("button", { name: "打开预览：calculator", exact: true });
     const website = panel("calculator.html");
     assert.equal(await website.count(), 0, "完整网页不能自动开右栏");
     assert.equal(core.calls.filter((r) => r.method === "resource.get" && r.params.id === seed.web).length, 0,
@@ -708,13 +726,13 @@ async function main(fixture = "") {
     await inlineSlider.waitFor();
     assert.equal(await inlineSlider.inputValue(), fromExpanded, "放大视图的参数应同步回同一版本内嵌演示");
     await page.setViewportSize({width: 320, height: 760});
-    await demoArticle.getByRole("button", {name: /inline-calculator.html/}).waitFor();
+    await demoArticle.getByRole("button", { name: "打开预览：inline-calculator", exact: true }).waitFor();
     assert.equal(await demoArticle.locator("iframe").count(), 0);
     await page.setViewportSize({width: 1400, height: 900});
     await inlineSlider.waitFor();
     assert.equal(await inlineSlider.inputValue(), fromExpanded, "恢复宽度后内嵌演示与参数接续");
 
-    const wideCard = page.locator("article").getByRole("button", { name: /wide-demo.html/ });
+    const wideCard = page.locator("article").getByRole("button", { name: "打开预览：wide-demo", exact: true });
     const rejectedInline = wideCard.locator("xpath=ancestor::article[1]");
     await wideCard.waitFor();
     assert.equal(await rejectedInline.locator("iframe").count(), 0, "横向裁切的演示只保留入口");
@@ -993,9 +1011,17 @@ async function main(fixture = "") {
     const previousCalls = core.calls;
     await core.close();
     core = startCore(data);
+    await core.ready;
+    // 让自动恢复的 PDF 在切回对话后才完成绘制，覆盖隐藏容器高度为零的情况。
+    await page.addInitScript(() => { window.__yunyiHoldPdfPage = 3; });
     await page.reload();
-    await page.getByText("本地核心已连接", { exact: true }).waitFor({timeout:24000});
-    await transcript();
+    await page.waitForFunction(() => typeof window.__yunyiReleasePdfPage === "function");
+    try {
+      await transcript();
+    } finally {
+      await page.evaluate(() => window.__yunyiReleasePdfPage?.());
+    }
+    await page.locator('aside[hidden] .pdf-canvas[aria-busy="false"]').waitFor({ state: "attached" });
     await oldCard.click();
     await calculator.locator("#principal").waitFor();
     await calculator.locator("#result").filter({hasText: "93,219"}).waitFor();

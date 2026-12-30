@@ -3,7 +3,8 @@ import type { ChatMessage } from "../src/contracts/conversation";
 import type { ReplyComponent } from "../src/contracts/panel";
 import { act, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { MessageContent, ReplyStream } from "../src/StreamingReply";
+import { ReplyStream } from "../src/StreamingReply";
+import { MessageContent } from "../src/reply/MessageContent";
 import { figureAnchors, inferFigureAnchors } from "../src/openui/figureAnchors";
 
 vi.mock("../src/ReplyCard", () => ({

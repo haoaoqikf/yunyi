@@ -6,6 +6,7 @@
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "node scripts/check-design-system.mjs && tsc --noEmit && vite build",
     "test": "vitest run",
+    "test:bundle": "node scripts/check-bundle.mjs",
     "tauri": "tauri"
   },
   "dependencies": {

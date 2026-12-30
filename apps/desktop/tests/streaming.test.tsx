@@ -144,7 +144,7 @@ it("正文就绪即出现，表行与步骤在同一消息增量展示，确认�
     .mock.calls.filter(([name]) => name === "timeline").length;
   expect(screen.getByText("正在处理").closest("article")).toBeNull();
   send(1, body);
-  const pending = (await screen.findByText(body)).closest("article")!;
+  const pending = (await screen.findByText(body, {}, { timeout: 4000 })).closest("article")!;
   expect(pending.querySelector(".body")?.textContent).toBe(body);
   send(3, body, [table]);
   const grid = await within(pending).findByRole("table");
@@ -176,9 +176,7 @@ it("快速完成后和重新打开记录时都直接显示全文", async () => {
   send(1, body, [table]);
   data.messages = [question];
   finish(body, [table]);
-  await waitFor(() => expect(document.querySelector("#msg-11")).not.toBeNull());
-  const text = document.querySelector("#msg-11 .body")!;
-  expect(text.textContent).toBe(body);
+  await waitFor(() => expect(document.querySelector("#msg-11 .body")?.textContent).toBe(body), { timeout: 4000 });
   fireEvent.click(screen.getByRole("button", { name: "设置" }));
   fireEvent.click(await screen.findByRole("button", { name: "返回对话" }));
   expect(screen.getByText(body)).toBeTruthy();

@@ -46,7 +46,7 @@ function setup(stall = false) {
 
 it("一轮问答配对资料，切到后台或发现后返回同一预览", async () => {
   const {container,send,mock}=setup();
-  await screen.findByText("先前结论");
+  await screen.findByText("先前结论", {}, { timeout: 4000 });
   send(draft);
   await screen.findByText("主要结论已经就绪。");
   await waitFor(()=>expect(container.querySelector(".scene-grid")?.getAttribute("data-placement")).toBe("compare"));

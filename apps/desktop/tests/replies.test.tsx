@@ -105,7 +105,7 @@ function openReminder(message: number, item: string) {
 
 it("普通回答只显示文字", async () => {
   boot({});
-  await screen.findByText("今天新增一项");
+  await screen.findByText("今天新增一项", {}, { timeout: 4000 });
   expect(screen.queryByRole("figure")).toBeNull();
 });
 

@@ -158,10 +158,13 @@ export function useResourceUrl(ref: ResourceReference | null) {
     return () => {
       active = false;
       observers.delete(recover);
-      if (!observers.size) {
+      // 切换阅读模式时 React 先卸载旧视图，再挂载同版本的新视图。
+      // 等本次交接完成后再淘汰，避免短暂无订阅时撤销仍要显示的图片。
+      if (!observers.size) queueMicrotask(() => {
+        if (observers.size || urlObservers.get(key) !== observers) return;
         urlObservers.delete(key);
         trimResourceCache();
-      }
+      });
     };
   }, [ref?.id, ref?.version]);
   return key && state.key === key ? state : {};

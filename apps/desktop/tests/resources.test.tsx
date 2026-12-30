@@ -7,7 +7,8 @@ import { call } from "../src/client";
 import { ResourceContent } from "../src/ResourcePanel";
 import { loadResourceText } from "../src/resource";
 import { ActiveResourcePreview, InlineVideo, MessageResources, VisualReply } from "../src/Resources";
-import { MessageContent, ReplyStream } from "../src/StreamingReply";
+import { ReplyStream } from "../src/StreamingReply";
+import { MessageContent } from "../src/reply/MessageContent";
 import { cleanWebParams } from "../src/viewState";
 
 vi.mock("../src/client", async (original) => ({
@@ -54,6 +55,20 @@ it("消息里的图片先显示缩略图，点击打开同一资源版本", asyn
     start: 0,
     length: 4 * 1024 * 1024,
   });
+});
+
+it("当前回答切换到连续对话时，超出缓存上限的在用图片也只读取一次", async () => {
+  mockCall.mockResolvedValue({
+    resource: { media_type: "image/png", size: 3 },
+    content_base64: "aW1n",
+  });
+  const images = Array.from({ length: 10 }, (_, index) => resource({ kind: "image", name: `图库 ${index}.png` }));
+  const gallery = (key: string) => <MessageResources key={key} resources={images} body="" onOpen={vi.fn()} />;
+  const { rerender } = render(gallery("reading"));
+  expect(await screen.findAllByRole("img")).toHaveLength(10);
+  rerender(gallery("transcript"));
+  expect(await screen.findAllByRole("img")).toHaveLength(10);
+  expect(mockCall).toHaveBeenCalledTimes(10);
 });
 
 it("正文已经内嵌的资源链接不再重复列出", async () => {

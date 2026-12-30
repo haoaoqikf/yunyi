@@ -10,6 +10,10 @@
 
 日常改动先运行 `python -m pytest packages/core/tests --ignore=packages/core/tests/e2e` 和 `npm test`。核心测试默认使用系统临时目录，后台脚本需要位于 Git 仓库外。Windows 核心子进程和安装版验收分别按表中入口执行。
 
+## 前端分块检查
+
+在仓库根目录运行 `npm run test:bundle -w @yunyi/desktop`。检查 Android 前端时在命令后追加 `-- android`。[检查脚本](../../apps/desktop/scripts/check-bundle.mjs) 在内存中执行 Vite 构建，沿入口的静态引用统计 JavaScript 字节数和各分块 gzip 大小之和。统计不含样式、动态入口和独立 Worker 文件。任意应用 JS 分块超过 500 kB，或回答正文、资源面板、Markdown、图表、PDF 和流程图库被同步引入时，检查失败。
+
 ## 浏览器验证
 
 构建后可用 `node --test tests/desktop/support/desktop-assets.test.cjs` 核对桌面验收的静态资源入口。运行 `npm run test:e2e:browser -- --list` 查看默认场景和额外场景。省略场景名会按列表顺序运行整个默认集合。真实模型验收使用下文的独立入口。
